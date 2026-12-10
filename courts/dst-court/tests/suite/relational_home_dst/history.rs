@@ -200,7 +200,7 @@ pub(super) fn undo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
             after.effects.insert(effect, Effect::Cancelled);
         }
     }
-    match (attempt_after(sim.home().undo(branch), &after)?, span) {
+    match (attempt_after(sim.home().undo(branch, None), &after)?, span) {
         (Ok(_), Some(_)) if !sent => sim.model = after,
         (Err(Error::EffectAlreadySent { .. }), Some(_)) if sent => {}
         (Err(Error::NothingToUndo), None) => {}
@@ -233,7 +233,7 @@ pub(super) fn redo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
             }
         }
     }
-    match (attempt_after(sim.home().redo(branch), &after)?, &span) {
+    match (attempt_after(sim.home().redo(branch, None), &after)?, &span) {
         (Ok(_), Some(_)) => sim.model = after,
         (Err(Error::NothingToRedo), None) => {}
         (other, span) => panic!("redo (span={span:?}) answered {other:?}"),

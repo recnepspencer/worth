@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
-use worth_authz::{DisclosedField, FieldPolicy, RowDisclosure, RowShape};
-use worth_id::CommitId;
+use worth_authz::{DisclosedField, FieldPolicy, GateId, RowDisclosure, RowShape};
+use worth_id::{CommitId, EntityId};
 use worth_value::{Timestamp, Value};
 
 use super::ReadView;
@@ -28,6 +28,13 @@ pub struct DisclosedCommit {
     /// read-sensitive on the branch.
     pub actor: DisclosedField,
     pub summary: String,
+    /// For a pick or revert: the commit it replays.
+    pub replayed_from: Option<CommitId>,
+    /// The approvers whose recorded approvals a merge counted, each
+    /// withheld as the actor is.
+    pub approvers: Vec<DisclosedField>,
+    /// The gates and approval rules the commit's principal bypassed.
+    pub bypassed: Vec<GateId>,
 }
 
 /// One page of a branch's first-parent history of accounts.
@@ -108,6 +115,26 @@ impl ReadView {
     }
 }
 
+impl ReadView {
+    /// `principals` recorded on the view's branch, each disclosed as an
+    /// account's actor is (a sensitive field); none unless the audience
+    /// may enter the branch.
+    pub(crate) fn disclosed_principals(
+        &self,
+        principals: &[EntityId],
+    ) -> Result<Vec<DisclosedField>, Error> {
+        let Some(disclosure) = self.account_disclosure()? else {
+            return Ok(Vec::new());
+        };
+        let mut shown = Vec::with_capacity(principals.len());
+        for principal in principals {
+            let principal = Value::Entity(*principal);
+            shown.push(disclosure.set_field(ACTOR, FieldPolicy::Sensitive, &principal)?);
+        }
+        Ok(shown)
+    }
+}
+
 fn shape() -> RowShape {
     RowShape::new([FieldPolicy::Sensitive])
 }
@@ -125,6 +152,11 @@ fn disclosed(
     }
     let actor = Value::Entity(meta.actor);
     let actor = disclosure.set_field(ACTOR, FieldPolicy::Sensitive, &actor)?;
+    let mut approvers = Vec::with_capacity(meta.approvers.len());
+    for approver in &meta.approvers {
+        let approver = Value::Entity(*approver);
+        approvers.push(disclosure.set_field(ACTOR, FieldPolicy::Sensitive, &approver)?);
+    }
     Ok(Some(DisclosedCommit {
         commit: node.id,
         kind: node.kind,
@@ -132,5 +164,8 @@ fn disclosed(
         at: meta.at,
         actor,
         summary: meta.summary.clone(),
+        replayed_from: meta.replayed_from,
+        approvers,
+        bypassed: meta.bypassed.clone(),
     }))
 }

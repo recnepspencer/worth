@@ -9,6 +9,7 @@
 )]
 mod suite {
     mod ancestor_memo;
+    mod approval_quorums;
     mod branch_data_separation;
     mod branch_isolation;
     mod capability_fields;

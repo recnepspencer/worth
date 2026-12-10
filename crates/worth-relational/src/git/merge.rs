@@ -8,12 +8,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use worth_authz::AbilityId;
 use worth_id::{CommitId, EntityId, HomeId, SchemaAspectId};
 use worth_merge::{
     check_all_bases_agree, reconcile_counter, CounterEvent, FieldOutcome, MergePlan, SignedDelta,
 };
 use worth_value::{encode_column, Value};
 
+use super::manual::{manual_escalation, ManualMerge};
 use crate::naming::{is_lineage_row, resolve_lineage, NameResolution};
 use crate::rows::{cell, Cell, RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::schema::{AspectMerge, Schema};
@@ -40,6 +42,9 @@ pub enum ConflictKind {
     /// The merge bases disagree on the row's outcome (a criss-cross
     /// history), so no single base decides it.
     BasesDisagree,
+    /// The source changed a manual field: only an explicit resolution
+    /// merges it.
+    Manual,
 }
 
 /// One unresolved merge conflict.
@@ -145,6 +150,9 @@ pub(crate) fn subject(key: &RowKey) -> Vec<u8> {
 pub(crate) struct MergeOutcome {
     pub(crate) writes: Vec<(RowKey, Option<Cell>)>,
     pub(crate) conflicts: Vec<MergeConflict>,
+    /// Every escalated manual row the resolutions resolved whose field
+    /// names an ability its resolution needs.
+    pub(crate) resolved: Vec<(RowKey, AbilityId)>,
 }
 
 /// The sides of a merge: every maximal common ancestor (one, unless the
@@ -153,6 +161,8 @@ pub(crate) struct MergeSides<'a> {
     pub(crate) bases: &'a [RowSpace],
     pub(crate) target: &'a RowSpace,
     pub(crate) source: &'a RowSpace,
+    /// How manual fields merge: escalated only by a branch merge.
+    pub(crate) manual: ManualMerge<'a>,
 }
 
 /// Merges `keys` (every key either side changed since a base). Each key is
@@ -173,6 +183,31 @@ pub(crate) fn merge_rows(
         let (target, source) = (read(sides.target)?, read(sides.source)?);
         if target == source {
             continue;
+        }
+        if sides.manual.escalates() {
+            let bases = sides
+                .bases
+                .iter()
+                .map(read)
+                .collect::<Result<Vec<_>, _>>()?;
+            let escalated =
+                manual_escalation(schema, key, sides.manual, (&bases, &target, &source));
+            if let Some(abilities) = escalated {
+                match resolutions.choice(key) {
+                    Some(side) => {
+                        let resolved = abilities.into_iter().map(|ability| (*key, ability));
+                        outcome.resolved.extend(resolved);
+                        if side == Side::Source {
+                            outcome.writes.push((*key, source));
+                        }
+                    }
+                    None => outcome.conflicts.push(MergeConflict {
+                        key: *key,
+                        kind: ConflictKind::Manual,
+                    }),
+                }
+                continue;
+            }
         }
         let mut decided = Vec::with_capacity(sides.bases.len());
         for base in sides.bases {

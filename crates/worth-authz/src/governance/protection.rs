@@ -1,5 +1,6 @@
 //! A branch's protection settings, as its branch ref records them.
 
+use super::BranchPolicyId;
 use crate::rebac::{Decision, DenialReason};
 
 /// What a branch demands beyond ordinary rights.
@@ -12,6 +13,7 @@ pub struct BranchProtection {
     forbid_merge_into: bool,
     forbid_branch_from: bool,
     share_workspace: bool,
+    policy: Option<BranchPolicyId>,
 }
 
 /// An operation on a branch that its protection may forbid outright.
@@ -40,6 +42,7 @@ impl BranchProtection {
             forbid_merge_into: false,
             forbid_branch_from: false,
             share_workspace: false,
+            policy: None,
         }
     }
 
@@ -93,6 +96,19 @@ impl BranchProtection {
     pub const fn share_workspace(mut self) -> Self {
         self.share_workspace = true;
         self
+    }
+
+    /// Every movement of the branch is decided by the program's branch
+    /// policy `policy`: its quality gates and its approval rules.
+    #[must_use]
+    pub const fn governed_by(mut self, policy: BranchPolicyId) -> Self {
+        self.policy = Some(policy);
+        self
+    }
+
+    /// The branch policy deciding every movement of the branch, if any.
+    pub const fn policy(self) -> Option<BranchPolicyId> {
+        self.policy
     }
 
     pub const fn forbids_direct_writes(self) -> bool {

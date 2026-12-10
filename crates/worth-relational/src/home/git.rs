@@ -184,11 +184,16 @@ impl Home {
 
     /// Rewinds `branch` by its head's undo group. Pending effects of the
     /// undone commits are cancelled in the same delta; an undo is refused
-    /// if any of them may already have been sent.
-    pub fn undo(&self, branch: BranchId) -> Result<Receipt, Error> {
+    /// if any of them may already have been sent. Bound to a principal by
+    /// `by`, it is refused unless that principal could write every row the
+    /// undone commits wrote directly, under the branch's protection; any
+    /// undo is refused unless every gate of the branch's policy holds over
+    /// the head it rewinds to.
+    pub fn undo(&self, branch: BranchId, by: Option<EntityId>) -> Result<Receipt, Error> {
         let pass = admit::<UndoOp>(&self.shared.admission)?;
         self.moved(&pass, &[branch], |root| {
             let (undone, to) = undo_span(root, branch)?;
+            self.rewind_admits(root, (branch, by), (&undone, to))?;
             let home = cancel_effects(root, &undone)?;
             Ok(RootDelta::Move {
                 branch,
@@ -200,8 +205,9 @@ impl Home {
     }
 
     /// Replays the next undone group of `branch`, re-enqueueing the effects
-    /// its undo cancelled.
-    pub fn redo(&self, branch: BranchId) -> Result<Receipt, Error> {
+    /// its undo cancelled; governed by `by` and the branch's policy exactly
+    /// as [`Home::undo`] is.
+    pub fn redo(&self, branch: BranchId, by: Option<EntityId>) -> Result<Receipt, Error> {
         let pass = admit::<RedoOp>(&self.shared.admission)?;
         self.moved(&pass, &[branch], |root| {
             let reference = root.reference(branch)?;
@@ -225,6 +231,7 @@ impl Home {
             };
             let redone = chain.get(..span).ok_or(Error::NothingToRedo)?;
             let last = redone.last().ok_or(Error::NothingToRedo)?;
+            self.rewind_admits(root, (branch, by), (redone, last.id))?;
             let mut home = Vec::new();
             for effect in redone.iter().flat_map(|commit| commit.effects.iter()) {
                 if let Some(row) = root.home_rows.get(&effect_key(*effect))? {

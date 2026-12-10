@@ -8,6 +8,7 @@
 //! counter merge rule, unique claims, indexes and probes read the declared
 //! field of an application row by the position its schema gives.
 
+mod approval;
 mod claim;
 mod directory;
 mod effect;
@@ -20,6 +21,7 @@ mod schedule;
 mod sharing;
 mod wire;
 
+pub(crate) use approval::ApprovalRow;
 pub(crate) use claim::UniqueClaimRow;
 pub(crate) use directory::DirectoryRow;
 pub(crate) use effect::{EffectRow, PayloadCell};

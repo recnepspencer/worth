@@ -6,6 +6,7 @@ use worth_expr::{
     AdmittedExpression, CompiledExpression, ExpressionInputs, ExpressionProfile, ExpressionSchema,
     ExpressionType, ExpressionValue,
 };
+
 use worth_value::Value;
 
 /// A boolean expression over the disclosed fields of a row.
@@ -79,6 +80,22 @@ impl ExpressionFilter {
     }
 }
 
+impl ExpressionFilter {
+    /// Whether one stored row's slots, one per declared field, satisfy
+    /// the expression; a row missing an operand's value does not.
+    pub fn matches(&self, slots: &[Option<Value>]) -> Result<bool, crate::Error> {
+        let mut values = Vec::with_capacity(self.operands.len());
+        for &(_, field) in &self.operands {
+            let Some(value) = slots.get(field).and_then(Option::as_ref) else {
+                return Ok(false);
+            };
+            values.push(value);
+        }
+        self.evaluate(&values)
+            .map_err(|error| crate::Error::invalid("expression", error.to_string()))
+    }
+}
+
 impl From<ExpressionFilter> for RowFilter {
     /// The disclosed-row filter that reads the operands' fields and
     /// evaluates the expression over their values.
@@ -94,7 +111,7 @@ fn expression_error(error: worth_expr::Error) -> Error {
 
 /// The expression value of a stored value, for the kinds the expression
 /// language reads.
-fn operand_value(operand: &str, value: &Value) -> Result<ExpressionValue, Error> {
+pub(crate) fn operand_value(operand: &str, value: &Value) -> Result<ExpressionValue, Error> {
     let converted = match value {
         Value::Bool(value) => ExpressionValue::bool(*value),
         Value::Int(value) => ExpressionValue::integer(i128::from(*value)),

@@ -62,7 +62,7 @@ fn capabilities(fields: &[FieldDecl]) -> Rights {
 }
 
 /// Refuses a domain ability in `used` that no declared ability set holds.
-fn require_declared(by: &str, declared: Rights, used: Rights) -> Result<(), Error> {
+pub(super) fn require_declared(by: &str, declared: Rights, used: Rights) -> Result<(), Error> {
     match used
         .without(declared)
         .iter()

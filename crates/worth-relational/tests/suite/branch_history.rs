@@ -41,11 +41,11 @@ fn undo_rewinds_a_whole_group_and_redo_replays_it() {
             .unwrap();
         home.commit(tx, None).into_result().unwrap();
     }
-    home.undo(MAIN).unwrap();
+    home.undo(MAIN, None).unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(1)));
-    home.redo(MAIN).unwrap();
+    home.redo(MAIN, None).unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(3)));
-    assert!(matches!(home.redo(MAIN), Err(Error::NothingToRedo)));
+    assert!(matches!(home.redo(MAIN, None), Err(Error::NothingToRedo)));
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn a_new_commit_after_undo_discards_the_redo_tip() {
     let home = home();
     let node = labelled(&home, "n", 1);
     set_rank(&home, MAIN, node, 2);
-    home.undo(MAIN).unwrap();
+    home.undo(MAIN, None).unwrap();
     set_rank(&home, MAIN, node, 9);
     assert_eq!(home.branch(MAIN).unwrap().redo_tip(), None);
 }
@@ -201,7 +201,7 @@ fn an_undone_merge_can_be_reapplied_as_a_merge() {
     home.merge_branch(MAIN, fork, &MergeOptions::default(), None)
         .unwrap();
     let merge = home.branch(MAIN).unwrap().head();
-    home.undo(MAIN).unwrap();
+    home.undo(MAIN, None).unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(1)));
     home.reapply_undone_merge(MAIN, merge, None, None).unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(4)));
@@ -220,10 +220,10 @@ fn an_adopted_gesture_lands_as_one_commit_and_closes() {
         set_rank(&home, gesture, node, rank);
     }
     let before = home.branch(MAIN).unwrap().head();
-    home.adopt_gesture(gesture, None).unwrap();
+    home.adopt_gesture(gesture, None, None).unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(4)));
     assert!(home.branch(gesture).is_err());
-    home.undo(MAIN).unwrap();
+    home.undo(MAIN, None).unwrap();
     assert_eq!(home.branch(MAIN).unwrap().head(), before);
 }
 

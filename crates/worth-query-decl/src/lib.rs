@@ -49,9 +49,9 @@ mod row;
 pub use decl::{
     custom_slot, AbilitySetDecl, ActionDecl, AllOpen, BranchPattern, BranchRuleDecl, CompareOp,
     EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, IndexDecl, IndexKind,
-    LineagePosture, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, Openness, OrderDecl,
-    OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, RankOrder, RecordDecl,
-    RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, UniqueDecl,
+    LineagePosture, ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl,
+    Openness, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, RankOrder,
+    RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, UniqueDecl,
     WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
     WorthNamingScheme, WorthOwned, WorthProducer, WorthQuery, WorthRecord, WorthRelation, Writes,
 };
@@ -63,9 +63,11 @@ pub use field::{
 pub use filter::ExpressionFilter;
 pub use handles::{EntityRef, IndexRef, RelationRef};
 pub use invariant::{
-    ChangedKey, KeyChange, Row, RowsAreReadInCheck, RuleDecl, Scope, ScopeRows, ScopeSelect,
-    StoredRow, Violation, WorthInvariant,
+    ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, ChangedKey, KeyChange,
+    Landing, LandingMove, LoweredGate, Row, RowsAreReadInCheck, RuleDecl, Scope, ScopeRows,
+    ScopeSelect, StoredRow, Violation, WorthBranchPolicy, WorthGate, WorthInvariant,
 };
+pub use names::name_digest;
 pub use naming::{NameKey, WorthNameDiscriminator, WorthNameRole};
 pub use program::{Declares, ProgramDecl, ProgramParts, WorthProgram};
 pub use row::{
@@ -73,9 +75,10 @@ pub use row::{
 };
 
 pub use worth_authz::{
-    Ability, AbilityId, AuthChallengePolicy, BranchAuthorization, BranchProtection, Comparison,
-    DisclosedField, FieldPolicy, Hop, HopPredicate, PathEffect, PathRule, PurposeId, RebacPolicy,
-    RelationKind, Rights, RowFilter, RowOrder, SortDirection,
+    Ability, AbilityId, AuthChallengePolicy, AuthorSet, BranchAuthorization, BranchPolicyId,
+    BranchProtection, Bypass, Comparison, DisclosedField, FieldPolicy, GateId, Hop, HopPredicate,
+    PathEffect, PathRule, PurposeId, QuorumExpr, RebacPolicy, RelationKind, Rights, RowFilter,
+    RowOrder, RuleId, SortDirection,
 };
 pub use worth_id::{EntityId, ScopeKey, TableId};
 pub use worth_macros::{

@@ -69,7 +69,7 @@ pub(super) fn gesture(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<B
     ));
     let mut after = sim.model.clone();
     after.advance(parent, UNSEEN, merged.rows.clone(), Vec::new(), None, None);
-    match attempt_after(sim.home().adopt_gesture(gesture, None), &after)? {
+    match attempt_after(sim.home().adopt_gesture(gesture, None, None), &after)? {
         Ok(receipt) if merged.conflicts.is_empty() && merged.orphans == 0 => {
             sim.model
                 .land(parent, commit_of(&receipt), merged.rows, Vec::new(), None)

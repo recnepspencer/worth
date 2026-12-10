@@ -20,6 +20,8 @@ mod suite {
     mod branch_and_data_rights;
     mod branch_authority;
     mod branch_existence;
+    mod branch_landing;
+    mod branch_policies;
     mod commit_accounts;
     mod config_refusals;
     mod crash_recovery;

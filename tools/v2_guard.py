@@ -131,7 +131,7 @@ DEAD_EXPORT_ALLOW: dict[str, str] = {
     **dict.fromkeys((
         "BranchPrecondition", "CommitLifecycle", "CommitStage", "CommitStageSpec", "ConflictSurface",
         "EditConflict", "EntityLifecycle", "EntityStageSpec", "HomeLifecycle",
-        "HomeOperation", "HomeStageSpec", "NameStanding", "ProtectionCheck",
+        "HomeOperation", "HomeStageSpec", "NameStanding", "PolicyCheck", "ProtectionCheck",
         "Publication", "Restoration", "SourceRead", "Writability"), _LIFECYCLE),
     **dict.fromkeys((
         "AspectMerge", "BranchRef", "CommitFacts", "CommitNote", "ExpectedHeadToken", "GroupName",

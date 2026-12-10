@@ -19,11 +19,7 @@ pub(crate) fn note(
     actor: EntityId,
     summary: Option<String>,
 ) -> Result<(), Error> {
-    let meta = CommitMeta {
-        actor,
-        at: core.now()?,
-        summary: summary.unwrap_or_default(),
-    };
+    let meta = CommitMeta::new(actor, core.now()?, summary.unwrap_or_default());
     Ok(tx.note(meta)?)
 }
 

@@ -110,11 +110,11 @@ fn an_undo_refuses_to_take_back_a_sent_effect_but_cancels_a_pending_one() {
     court.home.drive_effects(&Provider::new(|| ()), 4).unwrap();
     let head = court.home.branch(MAIN).unwrap().head();
     assert!(
-        matches!(court.home.undo(MAIN), Err(Error::EffectAlreadySent { effect }) if effect == sent)
+        matches!(court.home.undo(MAIN, None), Err(Error::EffectAlreadySent { effect }) if effect == sent)
     );
     assert_eq!(court.home.branch(MAIN).unwrap().head(), head);
     let pending = enqueue(&court, 2);
-    court.home.undo(MAIN).unwrap();
+    court.home.undo(MAIN, None).unwrap();
     assert_eq!(
         court.home.effect(pending).unwrap().state(),
         EffectState::Cancelled

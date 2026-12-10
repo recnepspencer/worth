@@ -103,6 +103,8 @@ impl Error {
             Self::BreakGlass(_) => row("REL_BREAK_GLASS", FINAL, SAFE, 422, "Give a reason and a positive time of at most a day, through the elevation operation."),
             Self::EffectDispatchHeld { .. } => row("REL_EFFECT_DISPATCH_HELD", FINAL, SAFE, 409, "Set the home's effect posture to admit the effect's destination."),
             Self::EnvironmentForkSharesHome { .. } => row("REL_ENVIRONMENT_FORK_SHARES_HOME", FINAL, SAFE, 400, "Open the environment fork under a home id distinct from its parent's."),
+            Self::UnknownBranchPolicy(_) => row("REL_UNKNOWN_BRANCH_POLICY", FINAL, SAFE, 409, "Declare the policy the branch's protection names, or protect the branch with a declared one."),
+            Self::GateRefused { .. } => row("REL_GATE_REFUSED", FINAL, SAFE, 409, "Make the gate hold over the rows the movement leaves, or land it as a principal holding its bypass ability."),
         }
     }
 }

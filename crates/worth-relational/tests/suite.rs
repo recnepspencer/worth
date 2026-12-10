@@ -13,15 +13,20 @@
 mod suite {
     mod fixture;
     mod gates;
+    mod governance_twins;
+    mod governed;
 
+    mod approval_evidence;
     mod authority_clock;
     mod authority_posture;
     mod branch_and_data_rights;
     mod branch_history;
     mod branch_lanes;
+    mod branch_policies;
     mod branch_scoped_history;
     mod commit_accounts;
     mod commit_fence;
+    mod conflict_refusals;
     mod corrupt_blobs;
     mod criss_cross_merges;
     mod disclosed_reads;
@@ -37,12 +42,16 @@ mod suite {
     mod inherited_rights;
     mod live_and_naming;
     mod live_postures;
+    mod manual_fields;
+    mod manual_resolution;
     mod merge_admission;
+    mod merge_approvals;
     mod merge_authority;
     mod merged_uniqueness;
     mod moved_uniqueness;
     mod partition_moves;
     mod quint_traces;
+    mod readiness_twins;
     mod refusal_specs;
     mod reopen_recovery;
     mod replay_fencing;

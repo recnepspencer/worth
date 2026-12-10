@@ -62,6 +62,9 @@ impl Error {
             Self::MergeAsSourceForbidden { branch } => Error::MergeAsSourceForbidden { branch },
             Self::MergeIntoForbidden { branch } => Error::MergeIntoForbidden { branch },
             Self::BranchFromForbidden { branch } => Error::BranchFromForbidden { branch },
+            Self::QuorumUnmet { branch, rule } => Error::QuorumUnmet { branch, rule },
+            Self::AuthorsUnknown { branch } => Error::AuthorsUnknown { branch },
+            Self::ApproverRepeated { approver } => Error::ApproverRepeated { approver },
             Self::CorpusStore(never) => match never {},
         }
     }

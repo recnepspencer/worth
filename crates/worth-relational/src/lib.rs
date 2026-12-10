@@ -60,18 +60,19 @@ pub use git::{
     ExpectedHeadToken, MergeConflict, Movement, Resolutions, Sharing, Side, MAX_COMMIT_SUMMARY,
 };
 pub use home::{
-    no_note, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, CommitNote, CommitOutcome,
-    DriveReport, Elevation, Fired, ForkPlan, ForkProtection, Home, HomeConfig, HomeRecords,
-    KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview, OpenReport,
-    PostureChange, PostureWatch, Receipt, ReconciliationStatus, ReconciliationWatch, RecordEdit,
-    ReplayAs, SessionHold, Subscription, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    no_note, ApprovalProgress, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, CommitNote,
+    CommitOutcome, DriveReport, Elevation, Fired, ForkPlan, ForkProtection, GateReadiness, Home,
+    HomeConfig, HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions,
+    MergePreview, MergeReadiness, OpenReport, PostureChange, PostureWatch, Receipt,
+    ReconciliationStatus, ReconciliationWatch, RecordEdit, ReplayAs, SessionHold, Subscription,
+    MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::Arena;
 pub use lifecycle::{
     BranchPrecondition, CommitLifecycle, CommitStageSpec, ConflictSurface, EditConflict,
     EntityLifecycle, EntityStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,
-    HomeStageSpec, NameStanding, PrincipalPolicy, ProtectionCheck, Publication, Restoration,
-    SourceRead, Writability,
+    HomeStageSpec, NameStanding, PolicyCheck, PrincipalPolicy, ProtectionCheck, Publication,
+    Restoration, SourceRead, Writability,
 };
 pub use naming::{
     Birth, EntityName, GroupName, GroupPart, Lineage, LineageOp, MergePosture, NameHolder,
@@ -80,10 +81,11 @@ pub use naming::{
 };
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use schema::{
-    AspectDecl, AspectMerge, ChangedRow, DerivedDecl, DerivedOutput, DerivedReads, ExtractInput,
-    Extractor, IndexDecl, InvariantDecl, InvariantRefusal, InvariantScope, InvariantSetDigest,
-    NamingScheme, OwnerEdge, Producer, RelationDecl, RolloutPosture, Schema, SchemaBuilder,
-    ScopedRow, UniqueDecl, Unproduced,
+    ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangedRow,
+    DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, GateDecl, GateLanding,
+    IndexDecl, InvariantDecl, InvariantRefusal, InvariantScope, InvariantSetDigest, ManualField,
+    ManualSides, NamingScheme, OwnerEdge, Producer, RefMove, RelationDecl, RolloutPosture, Schema,
+    SchemaBuilder, ScopedRow, UniqueDecl, Unproduced,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{

@@ -6,6 +6,7 @@ use worth_id::{BranchId, EntityId};
 use worth_value::ValueKind;
 
 use crate::facts::{Ability, GrantTarget};
+use crate::governance::RuleId;
 use crate::reauth::FreshAuthRefusal;
 use crate::rebac::DelegationFault;
 
@@ -135,6 +136,21 @@ pub enum Error<E = Infallible> {
     },
     BranchFromForbidden {
         branch: BranchId,
+    },
+    /// An approval rule the merge triggers is short of its quorum among
+    /// the approvers who still count.
+    QuorumUnmet {
+        branch: BranchId,
+        rule: RuleId,
+    },
+    /// A quorum separates approvers from the authors of what the merge
+    /// carries, and some carried commit records no author.
+    AuthorsUnknown {
+        branch: BranchId,
+    },
+    /// One approver is named twice; each principal approves once.
+    ApproverRepeated {
+        approver: EntityId,
     },
     /// Reading or writing a corpus tree failed in its node store. The
     /// corpus is as it was before the call.

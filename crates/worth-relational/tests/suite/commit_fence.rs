@@ -76,7 +76,7 @@ fn an_undo_between_prepare_and_commit_refuses_as_rewound() {
     labelled(&home, "one", 1);
     let mut tx = home.begin(MAIN, None).unwrap();
     label(&mut tx, "two", 2);
-    home.undo(MAIN).unwrap();
+    home.undo(MAIN, None).unwrap();
     assert_eq!(conflict(home.commit(tx, None)), ConflictReason::Rewound);
 }
 

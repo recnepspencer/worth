@@ -62,7 +62,7 @@ fn a_gesture_adoption_merges_field_by_field_with_its_moved_parent() {
     let gesture = home.begin_gesture(MAIN).unwrap();
     put(&home, gesture, node, "dragged", 1);
     put(&home, MAIN, node, "alpha", 7);
-    home.adopt_gesture(gesture, None).unwrap();
+    home.adopt_gesture(gesture, None, None).unwrap();
     assert_eq!(
         label_on(&home, node),
         Some(vec![text("dragged"), Value::Int(7)])

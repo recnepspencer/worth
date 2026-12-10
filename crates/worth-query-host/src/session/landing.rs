@@ -1,0 +1,75 @@
+//! Landing a merge once it is ready: one call previews the merge as the
+//! requester may see it, reads its readiness under the target's policy,
+//! and lands it bound to exactly the previewed plan, as the requester —
+//! never as an actorless system merge. Nothing runs in the background: a
+//! merge not ready yet comes back with its review, for the caller to try
+//! again when something changed.
+
+use worth_id::BranchId;
+use worth_relational::{GateReadiness as Gate, Receipt, Resolutions};
+
+use super::branches::SessionBranches;
+use super::merges::MergeReview;
+use crate::Error;
+
+/// A merge to land into the session's branch.
+// v2-guard: plain-data
+#[derive(Clone, Debug)]
+pub struct LandingRequest {
+    pub source: BranchId,
+    pub resolutions: Resolutions,
+}
+
+/// What trying to land a merge did.
+#[derive(Clone, Debug)]
+pub enum LandingOutcome {
+    /// The merge landed.
+    Landed(Receipt),
+    /// The merge is not ready: a conflict the requester sees is
+    /// unresolved, a gate the requester can judge fails, or an approval
+    /// rule's quorum is unmet. Nothing landed.
+    NotReady(MergeReview),
+}
+
+impl<P> SessionBranches<'_, P> {
+    /// Lands `request` into the session's branch when its review shows it
+    /// ready, bound to the reviewed plan, as the session's principal; a
+    /// conflict or a moved plan the merge meets answers `NotReady` with a
+    /// fresh review. A principal no longer active or holding the
+    /// rights the merge needs, a lapsed elevation and every gate and quorum
+    /// are decided again by the merge itself — a gate readiness could not
+    /// judge for the requester too, refusing naming only the gate.
+    pub fn try_land(&self, request: &LandingRequest) -> Result<LandingOutcome, Error> {
+        let review = self.preview_merge(request.source, &request.resolutions)?;
+        if !ready(&review) {
+            return Ok(LandingOutcome::NotReady(review));
+        }
+        let expected = Some(review.digest());
+        match self.merge_branch(request.source, &request.resolutions, expected, None) {
+            Ok(landed) => Ok(LandingOutcome::Landed(landed)),
+            // A conflict or a plan that changed since the review is not a
+            // refusal of the requester: the merge is not ready, as a fresh
+            // review now shows.
+            Err(Error::Relational(refused))
+                if matches!(
+                    *refused,
+                    worth_relational::Error::MergeConflicts { .. }
+                        | worth_relational::Error::MergePlanChanged
+                ) =>
+            {
+                let review = self.preview_merge(request.source, &request.resolutions)?;
+                Ok(LandingOutcome::NotReady(review))
+            }
+            Err(refused) => Err(refused),
+        }
+    }
+}
+
+/// Whether `review` shows a merge the requester may land now.
+fn ready(review: &MergeReview) -> bool {
+    let readiness = review.readiness();
+    review.conflicts().is_empty()
+        && (review.landed().is_some() || review.up_to_date())
+        && readiness.gates.iter().all(|(_, gate)| *gate != Gate::Fail)
+        && readiness.approvals.iter().all(|(_, progress)| progress.met)
+}

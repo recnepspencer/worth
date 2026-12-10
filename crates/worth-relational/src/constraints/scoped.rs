@@ -14,7 +14,7 @@ use worth_id::{EntityId, ScopeKey, TableId};
 use worth_value::Value;
 
 use crate::rows::{aspect_key, directory_key, locate, targets, DirectoryRow, Draft, RowKey};
-use crate::schema::{ChangedRow, InvariantDecl, InvariantScope, Schema, ScopedRow};
+use crate::schema::{ChangedRow, InvariantDecl, InvariantScope, OwnerEdge, Schema, ScopedRow};
 use crate::Error;
 
 /// Decides every scoped invariant over the scopes `entities` reach.
@@ -63,7 +63,12 @@ fn decide(
     scopes: BTreeSet<InvariantScope>,
 ) -> Result<(), Error> {
     for scope in scopes {
-        let rows = load(invariant, draft, scope)?;
+        let reading = ScopeReading {
+            table: invariant.table,
+            reads: &invariant.reads,
+            owner: invariant.owner,
+        };
+        let rows = load_scope(&reading, draft, scope)?;
         (invariant.check)(scope, &rows).map_err(|refusal| Error::RuleViolated {
             rule: invariant.name,
             message: refusal.0,
@@ -131,10 +136,18 @@ fn parent_of(cell: Option<Vec<Value>>) -> Option<EntityId> {
     }
 }
 
-/// The rows of `scope`, in id order, each with the aspects the
-/// invariant reads; every read is tracked.
-fn load(
-    invariant: &InvariantDecl,
+/// What a scope check reads: the rows of one table, the aspects it reads of
+/// each, and the owner edge a children scope follows.
+pub(crate) struct ScopeReading<'r> {
+    pub(crate) table: TableId,
+    pub(crate) reads: &'r [worth_id::SchemaAspectId],
+    pub(crate) owner: Option<OwnerEdge>,
+}
+
+/// The rows of `scope`, in id order, each with the aspects `invariant`
+/// reads; every read is tracked.
+pub(crate) fn load_scope(
+    invariant: &ScopeReading<'_>,
     draft: &mut Draft,
     scope: InvariantScope,
 ) -> Result<Vec<ScopedRow>, Error> {
@@ -163,7 +176,7 @@ fn load(
             continue;
         };
         let mut aspects = Vec::with_capacity(invariant.reads.len());
-        for aspect in &invariant.reads {
+        for aspect in invariant.reads {
             let key = aspect_key(placement, entity, *aspect);
             aspects.push(draft.get(&key)?.map(|cell| cell.to_vec()));
         }

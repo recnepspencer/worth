@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use worth_authz::BranchProtection;
 
+use crate::names::name_digest;
 use crate::Error;
 
 /// Which branch names a rule covers.
@@ -41,6 +42,7 @@ impl BranchPattern {
 pub struct BranchRuleDecl {
     pattern: BranchPattern,
     protection: BranchProtection,
+    policy: Option<&'static str>,
 }
 
 impl BranchRuleDecl {
@@ -48,7 +50,27 @@ impl BranchRuleDecl {
         Self {
             pattern,
             protection,
+            policy: None,
         }
+    }
+
+    /// The covered branches are governed by the policy named `policy`
+    /// (a `WorthBranchPolicy`'s, as `policy = P` names it): their
+    /// protection names it, so every movement of their refs passes its
+    /// gates and every merge into them meets its approval rules. The
+    /// program refuses a name no declared policy carries.
+    pub const fn policy(self, policy: &'static str) -> Self {
+        let id = worth_authz::BranchPolicyId::new(name_digest(policy));
+        Self {
+            protection: self.protection.governed_by(id),
+            policy: Some(policy),
+            ..self
+        }
+    }
+
+    /// The name of the policy governing the covered branches.
+    pub const fn policy_name(&self) -> Option<&'static str> {
+        self.policy
     }
 
     pub const fn pattern(&self) -> BranchPattern {

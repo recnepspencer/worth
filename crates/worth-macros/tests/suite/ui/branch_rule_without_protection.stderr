@@ -1,4 +1,4 @@
-error: a branch rule declares at least one protection: forbid_direct_writes, require_distinct_approver, forbid_delete, forbid_merge_as_source, forbid_merge_into, forbid_branch_from, share_workspace
+error: a branch rule declares at least one protection or a `policy = Policy`: forbid_direct_writes, require_distinct_approver, forbid_delete, forbid_merge_as_source, forbid_merge_into, forbid_branch_from, share_workspace
  --> tests/suite/ui/branch_rule_without_protection.rs:3:12
   |
 3 | pub struct Main;

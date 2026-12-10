@@ -204,9 +204,11 @@ impl ReviewCandidate {
         if approver.principal() == self.author {
             return Err(Error::SelfApproval);
         }
-        let approval = approver
-            .branches()
-            .approve(self.target, self.source, digest)?;
+        let resolutions = self.resolutions()?;
+        let approval =
+            approver
+                .branches()
+                .approve_plan((self.target, self.source), &resolutions, digest)?;
         self.approval = Some(approval);
         Ok(())
     }

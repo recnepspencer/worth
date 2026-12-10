@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use worth_authz::{BranchPolicyId, GateId};
 use worth_id::{BranchId, CommitId, EntityId, HomeId, SchemaAspectId, TableId};
 use worth_value::{GraphBreach, PersistentNameId};
 
@@ -206,6 +207,15 @@ pub enum Error {
     EnvironmentForkSharesHome {
         home: HomeId,
     },
+    /// A branch's protection names a policy the program does not declare;
+    /// every movement of the branch refuses until it names one it does.
+    UnknownBranchPolicy(BranchPolicyId),
+    /// A quality gate of the target branch's policy refused the rows the
+    /// movement would leave. Only the gate is named: its reasons may read
+    /// rows the mover may not see.
+    GateRefused {
+        gate: GateId,
+    },
 }
 
 impl fmt::Display for Error {
@@ -271,6 +281,8 @@ impl fmt::Display for Error {
             Self::ExternalEffectCannotRewind { commit, effect } => write!(f, "commit {commit} sent effect {effect}, which already left the home; answer it with a forward compensating action instead of a revert"),
             Self::EffectDispatchHeld { effect } => write!(f, "effect {effect} is held back by this environment's effect posture and cannot be dispatched"),
             Self::EnvironmentForkSharesHome { home } => write!(f, "an environment fork cannot run under its parent's home id {home}; give it a home id of its own"),
+            Self::UnknownBranchPolicy(policy) => write!(f, "the branch's protection names policy {:08x}, which the program does not declare; declare it or protect the branch with a declared policy", policy.get()),
+            Self::GateRefused { gate } => write!(f, "{gate} of the target branch's policy refused the movement; make it hold, or land it as a principal holding the gate's bypass ability"),
         }
     }
 }

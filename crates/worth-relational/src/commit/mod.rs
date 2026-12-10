@@ -8,6 +8,7 @@ mod authorized;
 mod expect;
 mod feed;
 mod fence;
+mod governed;
 mod probes;
 mod record;
 mod root;

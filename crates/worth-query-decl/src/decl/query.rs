@@ -2,15 +2,12 @@
 //! disclosure.
 
 use worth_authz::{Ability, RowFilter, RowOrder, SortDirection};
-use worth_expr::{
-    ExpressionDraft, ExpressionFunctionCatalog, ExpressionProfile, ExpressionSchema,
-    ExpressionType, IntegerType,
-};
+use worth_expr::{ExpressionType, IntegerType};
 use worth_value::{Value, ValueKind};
 
 use super::entity::{EntityDecl, WorthEntity};
 use crate::field::FieldType;
-use crate::{Error, ExpressionFilter, FieldId, FieldRef};
+use crate::{Error, FieldId, FieldRef};
 
 /// How a parameter compares with its field: the one comparison authz
 /// decides over disclosed values.
@@ -203,31 +200,15 @@ impl QueryDecl {
             query: self.name.to_owned(),
             reason,
         };
-        let mut schema = ExpressionSchema::builder();
-        let mut bindings = Vec::new();
-        for (index, field) in entity.field_decls().iter().enumerate() {
-            if let Some(ty) = operand_type(field.shape().kind()) {
-                schema = schema
-                    .operand(field.name(), ty)
-                    .map_err(|e| refuse(e.to_string()))?;
-                bindings.push((field.name(), index));
-            }
-        }
-        let schema = schema.build();
-        let profile = ExpressionProfile::interactive();
-        let catalog = ExpressionFunctionCatalog::builder(&schema, profile).build();
-        let admitted = ExpressionDraft::parse(source)
-            .and_then(|draft| draft.admit(&schema, &catalog, profile))
-            .map_err(|e| refuse(e.to_string()))?;
-        ExpressionFilter::new(&admitted, &schema, &bindings)
+        super::expression::admit_over(entity.field_decls(), source)
             .map(|filter| Some(filter.into()))
-            .map_err(|e| refuse(e.to_string()))
+            .map_err(refuse)
     }
 }
 
 /// The expression type a filter sees for a field of `kind`, if filters may
 /// read it at all.
-fn operand_type(kind: ValueKind) -> Option<ExpressionType> {
+pub(crate) fn operand_type(kind: ValueKind) -> Option<ExpressionType> {
     Some(match kind {
         ValueKind::Bool => ExpressionType::Bool,
         ValueKind::Int => ExpressionType::INT64,

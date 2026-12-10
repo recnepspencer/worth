@@ -196,7 +196,7 @@ fn no_undo_or_revert_passes_an_elevations_audit() {
     assert_eq!(audit.reason, "pager: incident 42");
     assert_eq!(audit.expires, elevation.grant.expires_at().unwrap());
 
-    let undone = home.undo(MAIN).unwrap_err();
+    let undone = home.undo(MAIN, None).unwrap_err();
     assert!(
         matches!(undone, Error::EffectAlreadySent { effect: e } if e == *effect),
         "{undone:?}"

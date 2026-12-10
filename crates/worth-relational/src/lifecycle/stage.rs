@@ -39,6 +39,26 @@ pub enum PrincipalPolicy {
     MergeGate,
     /// The principal must hold a capability declared on the branch.
     BranchCapability,
+    /// The approving principal must be active, hold approve on the target
+    /// and read every row the approved plan touches.
+    Approver,
+}
+
+/// Which part of the moved branch's policy decides an operation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PolicyCheck {
+    /// No policy applies: the operation moves no ref.
+    None,
+    /// Every gate of the target's policy, over the sealed commit's tracked
+    /// draft; a gate the mover may bypass is recorded on the commit.
+    GatesAtSeal,
+    /// Every gate at seal for a merge commit, or under the writer lock for
+    /// a fast-forward (which records no bypass); and the quorum of every
+    /// approval rule the merge triggers.
+    GatesAndQuorum,
+    /// Every gate over the head the ref moves to, under the writer lock,
+    /// with no bypass: the move makes no commit to record one on.
+    GatesUnderLock,
 }
 
 /// Whether replaying a change from another branch requires the right to
@@ -150,6 +170,7 @@ pub struct CommitStageSpec {
     pub branch: BranchPrecondition,
     pub publishes: Publication,
     pub conflict: ConflictSurface,
+    pub policy: PolicyCheck,
 }
 
 /// How one home-scoped operation passes through the lifecycle.

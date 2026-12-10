@@ -9,15 +9,18 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
 use super::deleted::Deletions;
+use super::merge_policy::{authors_of, resolving, MergeEvidence};
 use super::receipt::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
 use crate::constraints::{check_all, reclaim_merged};
 use crate::git::{
-    merge_rows, reconcile_holders, CommitKind, MergeConflict, MergeSides, Resolutions,
+    merge_rows, reconcile_holders, CommitKind, ManualMerge, MergeConflict, MergeSides, Resolutions,
 };
 use crate::lifecycle::{admit, GatePass, GatedOp, MergeBranchOp};
 use crate::rows::{ClusterSpec, Draft, MergePolicy, RowKey, RowSpace, RESERVED_CLUSTERS};
+use crate::schema::{GateLanding, RefMove};
+use crate::view::Reader;
 use crate::Error;
 
 /// How to merge: conflict choices, the plan the caller previewed, who
@@ -103,20 +106,22 @@ impl Home {
         target: BranchId,
         rows: (&[RowSpace], &RowSpace),
         keys: &BTreeSet<RowKey>,
-        resolutions: &Resolutions,
+        decided: (&Resolutions, ManualMerge<'_>),
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
         let tx = self.begin_tx(pass, target, None)?;
-        self.three_way_on(tx, rows, keys, resolutions)
+        self.three_way_on(tx, rows, keys, decided)
     }
 
     /// [`Home::three_way`] onto the already begun `tx`: a session of the
-    /// target branch, an actor's when one is bound.
+    /// target branch, an actor's when one is bound. Manual fields escalate
+    /// only as `manual` says: for a branch merge, never for a replay or an
+    /// adoption.
     pub(super) fn three_way_on(
         &self,
         mut tx: Tx,
         rows: (&[RowSpace], &RowSpace),
         keys: &BTreeSet<RowKey>,
-        resolutions: &Resolutions,
+        (resolutions, manual): (&Resolutions, ManualMerge<'_>),
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
         let schema = &self.shared.schema;
         let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output).collect();
@@ -138,8 +143,10 @@ impl Home {
             bases: rows.0,
             target: &head,
             source: rows.1,
+            manual,
         };
         let outcome = merge_rows(schema, &sides, &keys, resolutions)?;
+        tx.governed.resolved = outcome.resolved;
         for (key, after) in &outcome.writes {
             match after {
                 Some(fields) => tx.rows.put(*key, fields.clone())?,
@@ -223,7 +230,12 @@ impl Home {
         let inputs = merge_inputs(&root, (into, from), &bases)?;
         let (keys, source_rows) = (&inputs.source_keys, &inputs.source);
         if bases.contains(&from) {
-            self.admit_on_head(&root, (target, source), (source_rows, keys), options)?;
+            self.admit_on_head(
+                &root,
+                (target, source),
+                (source_rows, keys),
+                (options, None),
+            )?;
             return Ok(Receipt {
                 commit: Some(into),
                 branch: Some(target),
@@ -234,7 +246,13 @@ impl Home {
                 affected: 0,
             });
         }
-        if bases.contains(&into) {
+        let landing = GateLanding {
+            target,
+            movement: RefMove::FastForward,
+            source_head: Some(from),
+            bases: bases.clone(),
+        };
+        if bases.contains(&into) && !self.lands_by_commit(&root, target, &inputs, keys)? {
             let reconciled = match fenced {
                 // The rows checked are `from`'s own — the commit the target
                 // moves to — never the source's head, which may move on.
@@ -248,10 +266,16 @@ impl Home {
             let lanes = self.lanes(&[target, source])?;
             return self
                 .publish(&pass, &lanes, |now| {
-                    if now.reference(target)?.head != into {
+                    // What the target's policy demands is decided again on
+                    // the head published over: a merge that now needs a
+                    // commit to record its approvals on lands as one on retry.
+                    if now.reference(target)?.head != into
+                        || self.lands_by_commit(now, target, &inputs, keys)?
+                    {
                         return Err(Error::HeadMoved { branch: target });
                     }
-                    self.admit_on_head(now, (target, source), (source_rows, keys), options)?;
+                    let judged = (options, Some(&landing));
+                    self.admit_on_head(now, (target, source), (source_rows, keys), judged)?;
                     Ok(Some((
                         RootDelta::Move {
                             branch: target,
@@ -267,17 +291,42 @@ impl Home {
                 })
                 .into_result();
         }
+        // A manual condition is never evaluated on a row the actor may not
+        // read: the change escalates there unjudged.
+        let blind = match options.actor {
+            Some(actor) => {
+                let views = self.views_of(&root, (target, source), Reader::new(actor))?;
+                let head = &root.head(target)?.snapshot.rows;
+                self.blind_keys(&views, (head, source_rows), &inputs.keys)?
+            }
+            None => BTreeSet::new(),
+        };
+        let manual = ManualMerge::Escalate { blind: &blind };
         let (mut tx, conflicts) = self.three_way(
             &pass,
             target,
             (&inputs.bases, source_rows),
             &inputs.keys,
-            &options.resolutions,
+            (&options.resolutions, manual),
         )?;
         if tx.reference.head != into {
             return Err(Error::HeadMoved { branch: target });
         }
         if !conflicts.is_empty() {
+            // S8: whether conflicts remain, and how many, is told only to
+            // an actor admitted to merge every row they and the merge touch.
+            let mut judged = keys.clone();
+            judged.extend(tx.rows.written());
+            judged.extend(conflicts.iter().map(|conflict| conflict.key));
+            let source_ref = *tx.base.reference(source)?;
+            let reference = tx.reference;
+            self.admit_before_conflicts(
+                &mut tx,
+                (&reference, &source_ref),
+                source_rows,
+                &judged,
+                options.actor,
+            )?;
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),
             });
@@ -288,15 +337,24 @@ impl Home {
         // source's diff: deletions it settles and holders it reconciles too.
         let mut written = keys.clone();
         written.extend(tx.rows.written());
-        tx.with_facts(|facts| {
+        let evidence = MergeEvidence {
+            digest,
+            authors: authors_of(&root, from, &bases)?,
+            resolving: resolving(&tx, source_rows)?,
+        };
+        let admitted = tx.with_facts(|facts| {
             self.admit_merge(
                 (&reference, &source_ref),
                 (&head, source_rows),
                 &written,
-                options,
+                (options, Some(&evidence)),
                 facts,
             )
         })??;
+        tx.governed.mover = admitted.mover;
+        tx.governed.landing = Some((from, bases));
+        tx.governed.approvers = admitted.approvers;
+        tx.governed.bypassed = admitted.bypassed;
         tx.kind = CommitKind::Merge;
         tx.advancing = Advancing {
             advance: Advance::Merge,

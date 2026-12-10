@@ -305,7 +305,7 @@ fn a_firing_its_definer_may_no_longer_write_is_refused_terminally() {
 }
 
 #[test]
-fn the_commit_log_pages_past_a_run_of_unjournaled_firings() {
+fn every_schedule_firing_is_journaled_as_a_commit_of_its_definer() {
     let clock = clock();
     let (home, session, _) = ops(&clock);
     let id = ticket(&session);
@@ -322,20 +322,16 @@ fn the_commit_log_pages_past_a_run_of_unjournaled_firings() {
     home.tick_schedules(MAIN).unwrap();
     clock.advance(Duration::from_millis(300)).unwrap();
     assert_eq!(home.tick_schedules(MAIN).unwrap().len(), 300);
-    // 300 firings outrun one page's walk past unjournaled commits: the
-    // first page finds no record, yet still moves the cursor on.
-    let first = session.commit_log(None, 10).unwrap();
-    assert!(first.records().is_empty());
-    let mut cursor = first.next();
-    assert!(cursor.is_some(), "an empty page is not the end of the log");
-    let mut records = 0;
-    while let Some(after) = cursor {
-        let page = session.commit_log(Some(after), 10).unwrap();
-        records += page.records().len();
+    // A firing runs as its schedule's definer, so the spine records its
+    // account: every page is full while firings remain.
+    let mut cursor = None;
+    for _ in 0..30 {
+        let page = session.commit_log(cursor, 10).unwrap();
+        assert_eq!(page.records().len(), 10, "a page of journaled firings");
         cursor = page.next();
+        assert!(
+            cursor.is_some(),
+            "the ticket and the schedule's batch remain"
+        );
     }
-    assert!(
-        records >= 2,
-        "the ticket and the schedule's batch are reached"
-    );
 }

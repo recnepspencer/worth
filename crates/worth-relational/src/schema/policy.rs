@@ -1,0 +1,272 @@
+//! Branch policies: the quality gates and approval rules a program attaches
+//! to a branch through the policy its protection names. A gate is a
+//! predicate over one declared scope of the rows a movement leaves on its
+//! target; the spine decides every gate of the target's policy on every
+//! movement of the target's ref (a commit, a merge, a fast-forward, a pick,
+//! a revert, an undo, a redo, an adoption, a firing, a reconcile, a
+//! transition), reading the scope through the movement's tracked draft
+//! where it seals one and under the writer lock where it only moves the
+//! ref. An approval rule names what part of a merge's diff triggers it and
+//! the quorum it then demands.
+
+use std::sync::Arc;
+
+use worth_authz::{BranchPolicyId, Bypass, GateId, QuorumExpr, RuleId};
+use worth_id::{BranchId, CommitId, SchemaAspectId, ScopeKey, TableId};
+
+use super::invariant::{InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow};
+
+/// How a branch's ref moves.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum RefMove {
+    /// A commit sealed on the branch: an action, a pick, a revert, an
+    /// adoption, a firing, a reconcile or a program transition.
+    Commit,
+    /// A merge commit.
+    Merge,
+    /// The ref moves forward to the source head; no commit is made.
+    FastForward,
+    /// An undo or a redo: the ref moves to a commit it already has.
+    Rewind,
+}
+
+/// The movement a gate decides: the branch whose ref moves, how it moves
+/// and, for a merge, the source head and the bases it lands from — the
+/// immutable facts an external attestation is keyed to.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GateLanding {
+    pub target: BranchId,
+    pub movement: RefMove,
+    pub source_head: Option<CommitId>,
+    pub bases: Vec<CommitId>,
+}
+
+/// Chooses the one scope a gate reads for a movement.
+pub(crate) type GatePrepare =
+    Arc<dyn Fn(&GateLanding) -> Result<InvariantScope, InvariantRefusal> + Send + Sync>;
+
+/// Decides a gate over the rows of its scope, in id order.
+pub(crate) type GateCheck = Arc<
+    dyn Fn(&GateLanding, InvariantScope, &[ScopedRow]) -> Result<(), InvariantRefusal>
+        + Send
+        + Sync,
+>;
+
+/// One quality gate: a predicate over one scope of one table's rows.
+#[derive(Clone)]
+pub struct GateDecl {
+    pub(crate) id: GateId,
+    pub(crate) table: TableId,
+    pub(crate) reads: Vec<SchemaAspectId>,
+    pub(crate) owner: Option<OwnerEdge>,
+    pub(crate) bypass: Bypass,
+    pub(crate) prepare: GatePrepare,
+    pub(crate) check: GateCheck,
+}
+
+impl GateDecl {
+    /// Gate `id` over rows of `table`, reading `reads` of each row of the
+    /// one scope `prepare` chooses for a movement, decided by `check`.
+    /// It is unbypassable until [`bypassable_by`](Self::bypassable_by).
+    pub fn new(
+        (id, table): (GateId, TableId),
+        reads: &[SchemaAspectId],
+        prepare: impl Fn(&GateLanding) -> Result<InvariantScope, InvariantRefusal>
+            + Send
+            + Sync
+            + 'static,
+        check: impl Fn(&GateLanding, InvariantScope, &[ScopedRow]) -> Result<(), InvariantRefusal>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        Self {
+            id,
+            table,
+            reads: reads.to_vec(),
+            owner: None,
+            bypass: Bypass::Never,
+            prepare: Arc::new(prepare),
+            check: Arc::new(check),
+        }
+    }
+
+    /// The table's rows are owned over `owner`, so a children scope reads
+    /// a parent's owned rows.
+    #[must_use]
+    pub fn owned(mut self, owner: OwnerEdge) -> Self {
+        self.owner = Some(owner);
+        self
+    }
+
+    /// Who may land a movement this gate refuses.
+    #[must_use]
+    pub fn bypassable_by(mut self, bypass: Bypass) -> Self {
+        self.bypass = bypass;
+        self
+    }
+
+    pub fn id(&self) -> GateId {
+        self.id
+    }
+
+    pub fn bypass(&self) -> Bypass {
+        self.bypass
+    }
+}
+
+/// What part of a merge's diff triggers an approval rule.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum ApprovalTouch {
+    /// Every merge that lands anything.
+    Always,
+    /// A merge changing any row of the table.
+    Table(TableId),
+    /// A merge changing any row placed in the disclosure scope.
+    Scope(ScopeKey),
+    /// A merge changing field `field` of aspect `aspect` on any row.
+    Field { aspect: SchemaAspectId, field: u32 },
+}
+
+/// One approval rule: when it triggers, and the quorum it then demands.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ApprovalDecl {
+    pub(crate) id: RuleId,
+    pub(crate) touch: ApprovalTouch,
+    pub(crate) quorum: QuorumExpr,
+    pub(crate) bypass: Bypass,
+}
+
+impl ApprovalDecl {
+    pub fn new(id: RuleId, touch: ApprovalTouch, quorum: QuorumExpr) -> Self {
+        Self {
+            id,
+            touch,
+            quorum,
+            bypass: Bypass::Never,
+        }
+    }
+
+    /// Who may land a merge short of this rule's quorum.
+    #[must_use]
+    pub fn bypassable_by(mut self, bypass: Bypass) -> Self {
+        self.bypass = bypass;
+        self
+    }
+
+    pub fn id(&self) -> RuleId {
+        self.id
+    }
+
+    pub fn touch(&self) -> ApprovalTouch {
+        self.touch
+    }
+
+    pub fn quorum(&self) -> QuorumExpr {
+        self.quorum
+    }
+
+    pub fn bypass(&self) -> Bypass {
+        self.bypass
+    }
+}
+
+/// One branch policy: the gates every movement of a governed branch must
+/// pass and the approvals a merge into it must gather.
+#[derive(Clone)]
+pub struct BranchPolicyDecl {
+    pub(crate) id: BranchPolicyId,
+    pub(crate) gates: Vec<GateDecl>,
+    pub(crate) approvals: Vec<ApprovalDecl>,
+}
+
+impl BranchPolicyDecl {
+    pub fn new(id: BranchPolicyId) -> Self {
+        Self {
+            id,
+            gates: Vec::new(),
+            approvals: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn gate(mut self, gate: GateDecl) -> Self {
+        self.gates.push(gate);
+        self
+    }
+
+    #[must_use]
+    pub fn approval(mut self, approval: ApprovalDecl) -> Self {
+        self.approvals.push(approval);
+        self
+    }
+
+    pub fn id(&self) -> BranchPolicyId {
+        self.id
+    }
+
+    pub fn gates(&self) -> &[GateDecl] {
+        &self.gates
+    }
+
+    pub fn approvals(&self) -> &[ApprovalDecl] {
+        &self.approvals
+    }
+}
+
+/// Every gate reads aspects of its own table, an owned gate names an edge
+/// into it, and no policy declares one gate or approval rule twice.
+pub(super) fn validate_policies<'a>(
+    policies: impl Iterator<Item = &'a BranchPolicyDecl>,
+    aspect: &dyn Fn(&SchemaAspectId) -> Result<&'a super::AspectDecl, crate::Error>,
+    table_declared: impl Fn(TableId) -> bool,
+) -> Result<(), crate::Error> {
+    use crate::Error;
+    for policy in policies {
+        let mut gates = std::collections::BTreeSet::new();
+        for gate in &policy.gates {
+            if !gates.insert(gate.id) {
+                return Err(Error::Schema("a branch policy declares one gate twice"));
+            }
+            if !table_declared(gate.table) {
+                return Err(Error::UnknownTable(gate.table));
+            }
+            for read in &gate.reads {
+                if aspect(read)?.table() != gate.table {
+                    return Err(Error::Schema("a gate reads an aspect of another table"));
+                }
+            }
+            if let Some(owner) = gate.owner
+                && aspect(&owner.parent)?.table() != gate.table
+            {
+                return Err(Error::Schema(
+                    "an owned gate names a parent aspect of its own table",
+                ));
+            }
+        }
+        let mut rules = std::collections::BTreeSet::new();
+        for approval in &policy.approvals {
+            if !rules.insert(approval.id) {
+                return Err(Error::Schema(
+                    "a branch policy declares one approval rule twice",
+                ));
+            }
+            match approval.touch {
+                ApprovalTouch::Table(table) if !table_declared(table) => {
+                    return Err(Error::UnknownTable(table))
+                }
+                ApprovalTouch::Field { aspect: id, field } => {
+                    let width = aspect(&id)?.width();
+                    if usize::try_from(field).map_or(true, |field| field >= width) {
+                        return Err(Error::Schema(
+                            "an approval rule watches a field its aspect does not have",
+                        ));
+                    }
+                }
+                ApprovalTouch::Always | ApprovalTouch::Table(_) | ApprovalTouch::Scope(_) => {}
+            }
+        }
+    }
+    Ok(())
+}

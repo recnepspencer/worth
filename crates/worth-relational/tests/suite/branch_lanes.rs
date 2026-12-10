@@ -249,7 +249,7 @@ fn adopting_a_gesture_releases_its_lane() {
     for round in 0..4 {
         let gesture = home.begin_gesture(MAIN).unwrap();
         on(&home, gesture, &format!("stroke{round}"));
-        home.adopt_gesture(gesture, None).unwrap();
+        home.adopt_gesture(gesture, None, None).unwrap();
         assert_eq!(home.branch_lanes(), lanes, "round {round}");
     }
 }

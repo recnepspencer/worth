@@ -11,12 +11,14 @@ use worth_authz::{
 };
 use worth_id::BranchId;
 
+use super::merge_policy::{triggered, with_bypass, MergeAdmitted, MergeEvidence};
 use super::merging::MergeOptions;
 use super::Home;
-use crate::commit::DbRoot;
-use crate::constraints::Facts;
+use crate::commit::{DbRoot, Tx};
+use crate::constraints::{require_gates, Facts};
 use crate::git::{BranchRef, Sharing};
-use crate::rows::{directory_key, ClusterSpec, DirectoryRow, RowKey, RowRead, RowSpace};
+use crate::rows::{directory_key, ClusterSpec, DirectoryRow, Draft, RowKey, RowRead, RowSpace};
+use crate::schema::GateLanding;
 use crate::Error;
 
 /// Whether every merge into a branch must pass the merge gate.
@@ -71,22 +73,24 @@ pub(super) fn touched_rows(
 
 impl Home {
     /// Admits a merge into `target` through the merge gate, reading grants,
-    /// relations and both branches' protection through `facts`, and the
-    /// source's own relations and fields through `facts` read with the
-    /// source's rows. Every entity a key of `keys` belongs to — both ends
-    /// of an edge — is decided at its partition on the target head and at
-    /// its partition on the source, whichever exist.
+    /// relations, both branches' protection and the recorded approvals of
+    /// the plan through `facts`, and the source's own relations and fields
+    /// through `facts` read with the source's rows. Every entity a key of
+    /// `keys` belongs to — both ends of an edge — is decided at its
+    /// partition on the target head and at its partition on the source,
+    /// whichever exist. With `evidence`, the merge also meets the quorum of
+    /// every approval rule of the target's policy its changes trigger.
     pub(super) fn admit_merge<H: RowRead + ?Sized, B: RowRead + ?Sized>(
         &self,
         (target, source): (&BranchRef, &BranchRef),
         rows: (&RowSpace, &RowSpace),
         keys: &BTreeSet<RowKey>,
-        options: &MergeOptions,
+        judged: (&MergeOptions, Option<&MergeEvidence>),
         facts: &Facts<'_, H, B>,
-    ) -> Result<(), Error> {
+    ) -> Result<MergeAdmitted, Error> {
         let at_source = facts.with_branch(rows.1);
         let admitted =
-            self.admit_merge_on((target, source), rows, keys, options, (facts, &at_source));
+            self.admit_merge_on((target, source), rows, keys, judged, (facts, &at_source));
         at_source.settle()?;
         admitted
     }
@@ -96,9 +100,9 @@ impl Home {
         (target, source): (&BranchRef, &BranchRef),
         rows: (&RowSpace, &RowSpace),
         keys: &BTreeSet<RowKey>,
-        options: &MergeOptions,
+        (options, evidence): (&MergeOptions, Option<&MergeEvidence>),
         (facts, at_source): (&Facts<'_, H, B>, &dyn worth_authz::FactReader),
-    ) -> Result<(), Error> {
+    ) -> Result<MergeAdmitted, Error> {
         // The source's protection binds whatever the target admits, actor
         // or not, so a sandbox that forbids merging out never lands.
         let source_protection = facts.protection(source.id, source.sharing.protection());
@@ -109,12 +113,14 @@ impl Home {
             return Err(worth_authz::Error::MergeAsSourceForbidden { branch: source.id }.into());
         }
         let protection = facts.protection(target.id, target.sharing.protection());
+        let schema = &self.shared.schema;
+        let policy = schema.branch_policy(protection.policy())?;
         let actor = match (
             options.actor,
             MergeGovernance::of(protection, target.sharing),
         ) {
             (Some(actor), MergeGovernance::Ungoverned | MergeGovernance::Governed) => actor,
-            (None, MergeGovernance::Ungoverned) => return Ok(()),
+            (None, MergeGovernance::Ungoverned) => return Ok(MergeAdmitted::default()),
             (None, MergeGovernance::Governed) => {
                 return Err(Error::Schema(
                     "a shared or protected branch merges only with an actor",
@@ -122,44 +128,142 @@ impl Home {
             }
         };
         let touched = touched_rows(keys, [rows.0, rows.1])?;
-        let mut request = MergeRequest::new(
-            Audience::new(actor, target.id, self.now()?),
-            source.id,
-            &touched,
-        )
-        .protected_by(protection)
-        .source_protected_by(source_protection)
-        .source_facts(at_source);
+        let audience = Audience::new(actor, target.id, self.now()?);
+        let rules = match (policy, evidence) {
+            (Some(policy), Some(_)) => triggered(policy, keys, &touched, [rows.0, rows.1])?,
+            _ => Vec::new(),
+        };
+        // Recorded approvals are read only for a quorum to count them.
+        let approvers = match evidence {
+            Some(evidence) if !rules.is_empty() => {
+                facts.approvers((target.id, source.id), evidence.digest)?
+            }
+            _ => Vec::new(),
+        };
+        let resolving = evidence.map_or(&[][..], |evidence| &evidence.resolving[..]);
+        let mut request = MergeRequest::new(audience, source.id, &touched)
+            .protected_by(protection)
+            .source_protected_by(source_protection)
+            .source_facts(at_source)
+            .approved_by_all(&approvers)
+            .resolving(resolving);
+        if let Some(evidence) = evidence {
+            request = request.authored_by(&evidence.authors);
+        }
         if let Some(approver) = options.approver {
             request = request.approved_by(approver);
         }
-        BranchAuthorization::all_from(self.shared.schema.policy().clone())
-            .merge_gate()
-            .admit(facts, &request)?;
-        Ok(())
+        let authorization = BranchAuthorization::all_from(schema.policy().clone());
+        let gate = authorization.merge_gate();
+        let (admission, bypassed) =
+            with_bypass(&rules, (facts, schema.policy(), audience), |quorum| {
+                Ok(gate.admit(facts, &request.quorum(quorum))?)
+            })?;
+        // The named approver standing behind the merge is recorded with
+        // every approver a quorum counted.
+        let mut approvers = admission.approvers().to_vec();
+        if let Some(approver) = admission
+            .approver()
+            .filter(|named| !approvers.contains(named))
+        {
+            approvers.push(approver);
+        }
+        Ok(MergeAdmitted {
+            mover: Some(audience),
+            approvers,
+            bypassed,
+        })
+    }
+
+    /// Admits telling `actor` a merge into `target` has conflicts: an
+    /// actorless merge only into an ungoverned branch, and an actor only
+    /// when it may merge every row `keys` touch — enter and read at the
+    /// source, merge on the target and write there — so a conflict on a
+    /// row it may not read is refused as that, never counted (S8).
+    pub(super) fn admit_before_conflicts(
+        &self,
+        tx: &mut Tx,
+        (target, source): (&BranchRef, &BranchRef),
+        source_rows: &RowSpace,
+        keys: &BTreeSet<RowKey>,
+        actor: Option<worth_id::EntityId>,
+    ) -> Result<(), Error> {
+        let head = tx.rows.base().clone();
+        let touched = touched_rows(keys, [&head, source_rows])?;
+        let now = self.now()?;
+        let policy = self.shared.schema.policy().clone();
+        tx.with_facts(|facts| {
+            // Refused as the merge itself would be: the source's protection
+            // first, actor or not, then the gate in its own order.
+            let source_protection = facts.protection(source.id, source.sharing.protection());
+            if !source_protection
+                .decide(BranchOperation::MergeAsSource)
+                .is_allowed()
+            {
+                return Err(
+                    worth_authz::Error::MergeAsSourceForbidden { branch: source.id }.into(),
+                );
+            }
+            let protection = facts.protection(target.id, target.sharing.protection());
+            let Some(actor) = actor else {
+                return match MergeGovernance::of(protection, target.sharing) {
+                    MergeGovernance::Ungoverned => Ok(()),
+                    MergeGovernance::Governed => Err(Error::Schema(
+                        "a shared or protected branch merges only with an actor",
+                    )),
+                };
+            };
+            // No approver is asked of a merge that cannot land yet.
+            let merging = match protection.forbids_merge_into() {
+                true => BranchProtection::open().forbid_merge_into(),
+                false => BranchProtection::open(),
+            };
+            let at_source = facts.with_branch(source_rows);
+            let request =
+                MergeRequest::new(Audience::new(actor, target.id, now), source.id, &touched)
+                    .protected_by(merging)
+                    .source_protected_by(source_protection)
+                    .source_facts(&at_source);
+            let admitted = BranchAuthorization::all_from(policy)
+                .merge_gate()
+                .admit(facts, &request);
+            at_source.settle()?;
+            admitted.map(drop).map_err(Error::from)
+        })?
     }
 
     /// Admits a merge that lands no merge commit (up to date, or a
     /// fast-forward) against `root`'s head of `target`, reading the facts
     /// straight from `root`: under the writer lock when `root` is the root
-    /// being published over.
+    /// being published over. A fast-forward also passes every gate of the
+    /// target's policy over the head it moves to, with no bypass: it makes
+    /// no commit to record one on.
     pub(super) fn admit_on_head(
         &self,
         root: &DbRoot,
         (target, source): (BranchId, BranchId),
         (source_rows, keys): (&RowSpace, &BTreeSet<RowKey>),
-        options: &MergeOptions,
+        judged: (&MergeOptions, Option<&GateLanding>),
     ) -> Result<(), Error> {
         let head = &root.head(target)?.snapshot.rows;
         let facts = Facts::new(&root.home_rows, head);
+        let reference = root.reference(target)?;
         let admitted = self.admit_merge(
-            (root.reference(target)?, root.reference(source)?),
+            (reference, root.reference(source)?),
             (head, source_rows),
             keys,
-            options,
+            (judged.0, None),
             &facts,
         );
+        let protection = facts.protection(target, reference.sharing.protection());
         facts.settle()?;
-        admitted
+        admitted?;
+        if let (Some(landing), Some(policy)) = (
+            judged.1,
+            self.shared.schema.branch_policy(protection.policy())?,
+        ) {
+            require_gates(policy, landing, &mut Draft::new(source_rows.clone()))?;
+        }
+        Ok(())
     }
 }

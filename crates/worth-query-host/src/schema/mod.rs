@@ -5,6 +5,7 @@
 mod entity;
 mod ids;
 mod index;
+mod policy;
 mod record;
 mod rule;
 mod spatial;
@@ -81,6 +82,7 @@ impl Lowered {
             rules,
             abilities: _,
             branches: _,
+            policies,
         } = *program.parts();
         let mut layouts: BTreeMap<TableId, EntityLayout> = BTreeMap::new();
         let mut homes = BTreeMap::new();
@@ -123,6 +125,9 @@ impl Lowered {
                 "an invariant is declared over a branch entity's rows",
             ))?;
             builder = builder.invariant(rule::lower_rule(*rule, layout));
+        }
+        for declared in policies {
+            builder = builder.branch_policy(policy::lower_policy(declared, entities, &layouts)?);
         }
         let (mut builder, indexes) =
             index::lower_indexes(program.indexes(), &mut layouts, builder)?;

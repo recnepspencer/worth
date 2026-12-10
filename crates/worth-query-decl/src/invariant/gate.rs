@@ -1,0 +1,226 @@
+//! `WorthGate`: a branch quality gate, decided by the spine on every
+//! movement of a governed branch's ref — a commit, a merge, a
+//! fast-forward, an undo or a redo. Like a [`WorthInvariant`], it chooses
+//! one scope from the movement alone and reads that scope's rows once; a
+//! refusal names only the gate.
+//!
+//! [`WorthInvariant`]: crate::WorthInvariant
+
+use worth_id::{BranchId, CommitId};
+
+use super::rows::{ScopeRows, StoredRow};
+use super::rule::Violation;
+use super::scope::{Scope, ScopeSelect};
+use crate::decl::EntityDecl;
+use crate::filter::ExpressionFilter;
+use crate::{AbilityId, Error, WorthEntity};
+
+/// How a branch's ref moves.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum LandingMove {
+    /// A commit lands on the branch: an action, a replay, an adoption.
+    Commit,
+    /// A merge commit lands another branch's history.
+    Merge,
+    /// The ref fast-forwards to another branch's head.
+    FastForward,
+    /// An undo or a redo moves the ref along its own history.
+    Rewind,
+}
+
+/// The movement a gate decides.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Landing {
+    pub target: BranchId,
+    pub movement: LandingMove,
+    /// For a merge or fast-forward: the source head it lands.
+    pub source_head: Option<CommitId>,
+    /// For a merge or fast-forward: every merge base.
+    pub bases: Vec<CommitId>,
+}
+
+/// A branch quality gate over rows of [`WorthGate::Entity`].
+// v2-guard: law-trait
+pub trait WorthGate: 'static {
+    /// The persisted gate name.
+    const NAME: &'static str;
+    type Entity: WorthEntity;
+
+    fn prepare_scope(landing: &Landing) -> Scope<Self::Entity>;
+
+    fn check(
+        landing: &Landing,
+        scope: &Scope<Self::Entity>,
+        rows: ScopeRows<'_, Self::Entity>,
+    ) -> Result<(), Violation>;
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Prepare {
+    Typed(fn(&Landing) -> Result<ScopeSelect, Error>),
+    /// A scope chosen untyped, admitted as a scope of the gate's entity.
+    Untyped {
+        select: fn(&Landing) -> ScopeSelect,
+        admit: fn(ScopeSelect) -> Result<ScopeSelect, Error>,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Decide {
+    Typed(fn(&Landing, ScopeSelect, &[StoredRow]) -> Result<(), Error>),
+    /// Every row of the scope satisfies the boolean expression over the
+    /// entity's fields.
+    Expression(&'static str),
+}
+
+/// A declared gate with its steps behind plain function pointers, as a
+/// branch policy lists it.
+#[derive(Clone, Copy, Debug)]
+pub struct BranchGateDecl {
+    name: &'static str,
+    entity: &'static str,
+    table: worth_id::TableId,
+    prepare: Prepare,
+    decide: Decide,
+    bypass: Option<AbilityId>,
+}
+
+impl BranchGateDecl {
+    pub const fn of<G: WorthGate>() -> Self {
+        Self {
+            name: G::NAME,
+            entity: <G::Entity as crate::WorthRow>::NAME,
+            table: <G::Entity as WorthEntity>::ENTITY.table(),
+            prepare: Prepare::Typed(prepare::<G>),
+            decide: Decide::Typed(check::<G>),
+            bypass: None,
+        }
+    }
+
+    /// Gate `name` holds when every row of `E` in the scope `scope` chooses
+    /// for a movement (admitted as a scope of `E`) satisfies `expression`,
+    /// a boolean over `E`'s fields admitted when the program assembles.
+    pub const fn expression<E: WorthEntity>(
+        name: &'static str,
+        scope: fn(&Landing) -> ScopeSelect,
+        expression: &'static str,
+    ) -> Self {
+        Self {
+            name,
+            entity: <E as crate::WorthRow>::NAME,
+            table: E::ENTITY.table(),
+            prepare: Prepare::Untyped {
+                select: scope,
+                admit: admit_scope::<E>,
+            },
+            decide: Decide::Expression(expression),
+            bypass: None,
+        }
+    }
+
+    /// A movement this gate refuses lands anyway for a principal holding
+    /// the domain ability in slot `ability` on the branch; the bypass is
+    /// recorded on the commit it lands.
+    pub const fn bypassable_by(self, ability: AbilityId) -> Self {
+        Self {
+            bypass: Some(ability),
+            ..self
+        }
+    }
+
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub const fn entity(&self) -> &'static str {
+        self.entity
+    }
+
+    pub const fn table(&self) -> worth_id::TableId {
+        self.table
+    }
+
+    pub const fn bypass(&self) -> Option<AbilityId> {
+        self.bypass
+    }
+
+    /// The gate made decidable over `entity`'s rows: an expression gate's
+    /// expression admitted over its fields.
+    pub fn lower(&self, entity: &EntityDecl) -> Result<LoweredGate, Error> {
+        let filter = match self.decide {
+            Decide::Typed(_) => None,
+            Decide::Expression(source) => Some(entity.admit_expression(self.name, source)?),
+        };
+        Ok(LoweredGate {
+            decl: *self,
+            filter,
+        })
+    }
+}
+
+/// A gate ready to decide movements.
+#[derive(Clone, Debug)]
+pub struct LoweredGate {
+    decl: BranchGateDecl,
+    filter: Option<ExpressionFilter>,
+}
+
+impl LoweredGate {
+    /// The scope `landing` decides.
+    pub fn prepare(&self, landing: &Landing) -> Result<ScopeSelect, Error> {
+        match self.decl.prepare {
+            Prepare::Typed(prepare) => prepare(landing),
+            Prepare::Untyped { select, admit } => admit(select(landing)),
+        }
+    }
+
+    /// Decides the rows of one scope.
+    pub fn check(
+        &self,
+        landing: &Landing,
+        scope: ScopeSelect,
+        rows: &[StoredRow],
+    ) -> Result<(), Error> {
+        match (self.decl.decide, &self.filter) {
+            (Decide::Typed(check), _) => check(landing, scope, rows),
+            (Decide::Expression(_), Some(filter)) => {
+                for row in rows {
+                    if !filter.matches(row.values())? {
+                        return Err(Error::RuleViolated {
+                            rule: self.decl.name,
+                            message: "a row of the gate's scope fails its expression".into(),
+                        });
+                    }
+                }
+                Ok(())
+            }
+            (Decide::Expression(_), None) => Err(Error::invalid(
+                self.decl.name,
+                "an expression gate decides only once lowered",
+            )),
+        }
+    }
+}
+
+fn prepare<G: WorthGate>(landing: &Landing) -> Result<ScopeSelect, Error> {
+    let select = G::prepare_scope(landing).select();
+    Scope::<G::Entity>::admit(select).map(|scope| scope.select())
+}
+
+fn admit_scope<E: WorthEntity>(select: ScopeSelect) -> Result<ScopeSelect, Error> {
+    Scope::<E>::admit(select).map(|scope| scope.select())
+}
+
+fn check<G: WorthGate>(
+    landing: &Landing,
+    select: ScopeSelect,
+    rows: &[StoredRow],
+) -> Result<(), Error> {
+    let scope = Scope::admit(select)?;
+    let rows = ScopeRows::admit(rows)?;
+    G::check(landing, &scope, rows).map_err(|violation| Error::RuleViolated {
+        rule: G::NAME,
+        message: violation.message().to_owned(),
+    })
+}

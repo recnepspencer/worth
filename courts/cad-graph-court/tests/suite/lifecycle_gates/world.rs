@@ -278,7 +278,7 @@ impl World {
         let merge = merged.expect("merges").commit().expect("a merge commit");
         let line = self.home.fork(MAIN, DurabilityPolicy::MemoryOnly, no_note);
         let line = line.expect("forks the merged line");
-        self.home.undo(MAIN).expect("undoes the merge");
+        self.home.undo(MAIN, None).expect("undoes the merge");
         (merge, line)
     }
 

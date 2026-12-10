@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use cad_graph_court::READER;
+use worth_authz::BranchProtection;
 use worth_id::{BranchId, EntityId, HomeId, TableId};
 use worth_relational::{
     no_note, CommitKind, CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectDriver,
@@ -152,9 +153,9 @@ pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
             let by = replay_as(world, op);
             done(home.reapply_undone_merge(MAIN, world.undone_merge, Some(by), None))
         }
-        CommitLifecycle::Undo => done(home.undo(MAIN)),
-        CommitLifecycle::Redo => done(home.redo(MAIN)),
-        CommitLifecycle::AdoptGesture => done(home.adopt_gesture(world.gesture, None)),
+        CommitLifecycle::Undo => done(home.undo(MAIN, Some(world.who))),
+        CommitLifecycle::Redo => done(redo(world)),
+        CommitLifecycle::AdoptGesture => done(adopt(world)),
         CommitLifecycle::ProgramTransition => {
             done(home.with_program_transition(world.who, MAIN, |tx| write(tx, item, 4)))
         }
@@ -193,6 +194,45 @@ fn record(home: &Home, record: EntityId) -> Result<(), Error> {
         Ok::<_, Error>(())
     })
     .map(drop)
+}
+
+/// `world`'s principal adopting the gesture. Under a protection of `MAIN`
+/// the gesture is reopened over `MAIN` itself, which no branch may be
+/// shared while a gesture is open over it, so adopting lands under it.
+fn adopt(world: &mut World) -> Result<(), Error> {
+    if world.home.protection(MAIN)? != BranchProtection::open() {
+        world.home.cancel_gesture(world.gesture)?;
+        world.gesture = world.home.begin_gesture(MAIN)?;
+        let item = world.item;
+        world.home.act(world.gesture, |tx| write(tx, item, 9))?;
+    }
+    let adopted = world
+        .home
+        .adopt_gesture(world.gesture, Some(world.who), None);
+    adopted.map(drop)
+}
+
+/// `world`'s principal redoing a group a trusted undo of `MAIN` just
+/// undid; a refused redo is redone trusted, so a refusal leaves `MAIN` as
+/// it found it.
+fn redo(world: &World) -> Result<(), Error> {
+    world.home.undo(MAIN, None)?;
+    let redone = world.home.redo(MAIN, Some(world.who));
+    if redone.is_err() {
+        world.home.redo(MAIN, None)?;
+    }
+    redone.map(drop)
+}
+
+/// `world`'s principal approving the merge of the feature into `MAIN` by
+/// its current plan.
+fn approve(world: &World) -> Result<(), Error> {
+    let none = Resolutions::new();
+    let digest = world.home.preview_merge(MAIN, world.feature, &none)?.digest;
+    world
+        .home
+        .record_approval((MAIN, world.feature), world.who, (&none, digest))
+        .map(drop)
 }
 
 /// Drives the home-scoped `op` in `world`.
@@ -235,6 +275,7 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
         }
         HomeOperation::SetEffectPosture => done(home.set_effect_posture(EffectPosture::Live)),
         HomeOperation::EnvironmentFork => done(environment(world)),
+        HomeOperation::RecordApproval => done(approve(world)),
         HomeOperation::Checkpoint => done(home.checkpoint()),
         HomeOperation::Close => done(home.close()),
     }

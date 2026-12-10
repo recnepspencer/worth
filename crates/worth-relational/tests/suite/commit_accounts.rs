@@ -15,11 +15,7 @@ const AUTHOR: u64 = 30;
 const READER: u64 = 31;
 
 fn account(summary: &str) -> CommitMeta {
-    CommitMeta {
-        actor: principal(AUTHOR),
-        at: Timestamp::from_unix_micros(77),
-        summary: summary.into(),
-    }
+    CommitMeta::new(principal(AUTHOR), Timestamp::from_unix_micros(77), summary)
 }
 
 fn noted(home: &Home, summary: &str) {

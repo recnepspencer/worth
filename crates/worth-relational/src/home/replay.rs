@@ -18,7 +18,7 @@ use super::receipt::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Tx};
 use crate::effects::{effect_key, EffectRecord};
-use crate::git::{CommitKind, CommitNode, Resolutions};
+use crate::git::{CommitKind, CommitNode, ManualMerge, Resolutions};
 use crate::lifecycle::{
     admit, AdoptGestureOp, CherryPickOp, GatePass, GatedOp, ReapplyMergeOp, RevertCommitOp,
 };
@@ -158,13 +158,16 @@ impl Home {
             Replayed::Revert => (std::slice::from_ref(after), before),
             Replayed::Pick | Replayed::Reapply => (std::slice::from_ref(before), after),
         };
-        let (mut tx, conflicts) = self.three_way_on(tx, rows, &keys, &Resolutions::new())?;
+        let (mut tx, conflicts) =
+            self.three_way_on(tx, rows, &keys, (&Resolutions::new(), ManualMerge::Off))?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),
             });
         }
         (tx.kind, tx.advancing) = (kind, advancing);
+        // Whoever authored the replayed commit stands behind this one too.
+        tx.governed.replayed_from = Some(node.id);
         if let Some(note) = note {
             note(&mut tx)?;
         }
@@ -229,10 +232,12 @@ impl Home {
     /// Refused with `HeadMoved` on the gesture when it moved, closed or was
     /// replaced after its head was read, so no gesture commit is lost and
     /// no other gesture closes. `note`, when given, is written into the
-    /// adopting commit.
+    /// adopting commit. Bound to a principal by `by`, the adopting commit
+    /// is admitted as that principal's own direct write on the parent.
     pub fn adopt_gesture(
         &self,
         gesture: BranchId,
+        by: Option<EntityId>,
         note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<AdoptGestureOp>(&self.shared.admission)?;
@@ -243,18 +248,7 @@ impl Home {
             .ok_or(Error::NotAGesture(gesture))?;
         let (into, from) = (root.reference(parent)?.head, root.reference(gesture)?.head);
         let inputs = merge_inputs(&root, (into, from), &root.graph.merge_bases(into, from)?)?;
-        let (mut tx, conflicts) = self.three_way(
-            &pass,
-            parent,
-            (&inputs.bases, &inputs.source),
-            &inputs.keys,
-            &Resolutions::new(),
-        )?;
-        if !conflicts.is_empty() {
-            return Err(Error::MergeConflicts {
-                conflicts: conflicts.len(),
-            });
-        }
+        let mut tx = self.begin_tx(&pass, parent, by)?;
         (tx.kind, tx.advancing) = (
             CommitKind::GestureAdopt,
             Advancing {
@@ -263,6 +257,18 @@ impl Home {
                 adopts: Some((gesture, from)),
             },
         );
+        let rows = (&inputs.bases[..], &inputs.source);
+        let (mut tx, conflicts) = self.three_way_on(
+            tx,
+            rows,
+            &inputs.keys,
+            (&Resolutions::new(), ManualMerge::Off),
+        )?;
+        if !conflicts.is_empty() {
+            return Err(Error::MergeConflicts {
+                conflicts: conflicts.len(),
+            });
+        }
         if let Some(note) = note {
             note(&mut tx)?;
         }

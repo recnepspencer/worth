@@ -15,7 +15,7 @@
 
 mod lines;
 
-use worth_id::{BranchId, CommitId};
+use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Receipt};
 
 pub(crate) use lines::{bookmark, bookmarks, lines, remove_bookmark, truncated};
@@ -45,9 +45,9 @@ pub(crate) fn history_plan(durability: DurabilityPolicy) -> ForkPlan {
     }
 }
 
-/// Undoes `branch`'s newest undo group, first forking a line that keeps
-/// its head when no line keeps it yet.
-pub(crate) fn undo(core: &Core, branch: BranchId) -> Result<Receipt, Error> {
+/// Undoes `branch`'s newest undo group for `by`, first forking a line
+/// that keeps its head when no line keeps it yet.
+pub(crate) fn undo(core: &Core, branch: BranchId, by: EntityId) -> Result<Receipt, Error> {
     let reference = core.rel.branch(branch)?;
     let head = reference.head();
     let kept = reference.redo_tip().is_some() || keeps(core, branch, head)?;
@@ -59,7 +59,7 @@ pub(crate) fn undo(core: &Core, branch: BranchId) -> Result<Receipt, Error> {
             Some((line, to))
         }
     };
-    let receipt = match core.rel.undo(branch) {
+    let receipt = match core.rel.undo(branch, Some(by)) {
         Ok(receipt) => receipt,
         Err(refused) => {
             if let Some((line, _)) = keeper {

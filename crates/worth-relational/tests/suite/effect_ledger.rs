@@ -136,18 +136,18 @@ fn an_uncertain_effect_is_reconciled_by_its_key() {
 fn undo_cancels_pending_effects_and_refuses_once_one_was_sent() {
     let home = home();
     let pending = enqueue(&home, 1);
-    home.undo(MAIN).unwrap();
+    home.undo(MAIN, None).unwrap();
     assert_eq!(
         home.effect(pending).unwrap().state(),
         EffectState::Cancelled
     );
-    home.redo(MAIN).unwrap();
+    home.redo(MAIN, None).unwrap();
     let sent = enqueue(&home, 2);
     home.drive_effects(&provider(DriverOutcome::Accepted), 10)
         .unwrap();
     assert!(home.effect(sent).unwrap().state().was_sent());
     assert!(matches!(
-        home.undo(MAIN),
+        home.undo(MAIN, None),
         Err(Error::EffectAlreadySent { .. })
     ));
 }
@@ -156,11 +156,11 @@ fn undo_cancels_pending_effects_and_refuses_once_one_was_sent() {
 fn a_redo_reinstates_the_same_effect_so_a_second_undo_cancels_it_again() {
     let home = home();
     let effect = enqueue(&home, 1);
-    home.undo(MAIN).unwrap();
-    home.redo(MAIN).unwrap();
+    home.undo(MAIN, None).unwrap();
+    home.redo(MAIN, None).unwrap();
     assert_eq!(home.effect(effect).unwrap().state(), EffectState::Pending);
     assert_eq!(home.effects().unwrap().len(), 1);
-    home.undo(MAIN).unwrap();
+    home.undo(MAIN, None).unwrap();
     assert_eq!(home.effect(effect).unwrap().state(), EffectState::Cancelled);
     let driver = provider(DriverOutcome::Completed);
     assert_eq!(home.drive_effects(&driver, 10).unwrap().dispatched, 0);
@@ -216,7 +216,7 @@ fn an_effect_decided_from_a_row_deleted_meanwhile_is_refused() {
 fn an_effect_decided_from_a_row_undone_meanwhile_is_refused() {
     let home = home();
     let outcome = effect_decided_from(&home, |home, _| {
-        home.undo(MAIN).unwrap();
+        home.undo(MAIN, None).unwrap();
     });
     assert!(
         matches!(

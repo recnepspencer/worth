@@ -119,6 +119,17 @@ pub struct EntityDecl {
 }
 
 impl EntityDecl {
+    /// Admits `source` as a boolean over this entity's fields, for the
+    /// declaration `item`.
+    pub(crate) fn admit_expression(
+        &self,
+        item: &str,
+        source: &str,
+    ) -> Result<crate::ExpressionFilter, Error> {
+        super::expression::admit_over(self.field_decls(), source)
+            .map_err(|reason| Error::invalid(item, reason))
+    }
+
     /// An entity named `name` whose rows live in `table`, which program
     /// assembly checks is [`TableId::derive`] of the name.
     pub const fn new(name: &'static str, table: TableId, version: u16, scope: RowScope) -> Self {

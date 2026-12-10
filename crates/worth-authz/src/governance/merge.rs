@@ -6,24 +6,30 @@ use std::fmt;
 use worth_id::{BranchId, EntityId};
 
 use super::branch::{require_on_rows, require_unprotected};
+use super::quorum::{require_quorum, require_resolutions};
 use super::{
-    require_distinct_recorded_actor, BranchAuthorization, BranchOperation, BranchProtection,
+    require_distinct_recorded_actor, AuthorSet, BranchAuthorization, BranchOperation,
+    BranchProtection, QuorumExpr, RuleId,
 };
-use crate::facts::{Ability, FactReader, GrantTarget, Rights, RowRef};
+use crate::facts::{Ability, AbilityId, FactReader, GrantTarget, Rights, RowRef};
 use crate::rebac::{Access, Audience};
 use crate::Error;
 
 /// A merge of `source` into the actor audience's branch.
 #[derive(Clone, Copy)]
 pub struct MergeRequest<'a> {
-    actor: Audience,
-    source: BranchId,
-    source_facts: Option<&'a dyn FactReader>,
-    touched: &'a [RowRef],
+    pub(super) actor: Audience,
+    pub(super) source: BranchId,
+    pub(super) source_facts: Option<&'a dyn FactReader>,
+    pub(super) touched: &'a [RowRef],
     protection: BranchProtection,
     source_protection: BranchProtection,
     required: Rights,
     approver: Option<EntityId>,
+    pub(super) approvers: &'a [EntityId],
+    pub(super) authors: Option<&'a AuthorSet>,
+    pub(super) quorum: &'a [(RuleId, QuorumExpr)],
+    resolving: &'a [(RowRef, AbilityId)],
 }
 
 impl fmt::Debug for MergeRequest<'_> {
@@ -36,6 +42,10 @@ impl fmt::Debug for MergeRequest<'_> {
             .field("source_protection", &self.source_protection)
             .field("required", &self.required)
             .field("approver", &self.approver)
+            .field("approvers", &self.approvers)
+            .field("authors", &self.authors)
+            .field("quorum", &self.quorum)
+            .field("resolving", &self.resolving)
             .finish_non_exhaustive()
     }
 }
@@ -54,6 +64,10 @@ impl<'a> MergeRequest<'a> {
             source_protection: BranchProtection::open(),
             required: Rights::NONE,
             approver: None,
+            approvers: &[],
+            authors: None,
+            quorum: &[],
+            resolving: &[],
         }
     }
 
@@ -95,6 +109,40 @@ impl<'a> MergeRequest<'a> {
         self.approver = Some(approver);
         self
     }
+
+    /// The principals whose recorded approvals of this exact plan stand
+    /// behind the merge. Each counts toward a [quorum](Self::quorum) only
+    /// while it is active, is not the merging actor, reads every touched
+    /// row and holds the clause's ability on the target, decided now.
+    #[must_use]
+    pub fn approved_by_all(mut self, approvers: &'a [EntityId]) -> Self {
+        self.approvers = approvers;
+        self
+    }
+
+    /// Who authored what the merge carries; a clause separating approvers
+    /// from authors refuses without it, as it does for [`AuthorSet::Unknown`].
+    #[must_use]
+    pub fn authored_by(mut self, authors: &'a AuthorSet) -> Self {
+        self.authors = Some(authors);
+        self
+    }
+
+    /// The quorum each approval rule the merge triggers demands; with none
+    /// triggered, the merge needs no approval.
+    #[must_use]
+    pub fn quorum(mut self, rules: &'a [(RuleId, QuorumExpr)]) -> Self {
+        self.quorum = rules;
+        self
+    }
+
+    /// The rows whose escalated conflicts the merge resolves, each with the
+    /// domain ability its resolution needs on the row.
+    #[must_use]
+    pub fn resolving(mut self, resolutions: &'a [(RowRef, AbilityId)]) -> Self {
+        self.resolving = resolutions;
+        self
+    }
 }
 
 /// Admits merges under a [`BranchAuthorization`].
@@ -115,7 +163,8 @@ impl<'a> RebacMergeGate<'a> {
     /// the source and write at the target on every touched row (each row's
     /// own grants, never the branches'); and, when the target demands it or
     /// an approver is named, an active approver other than the actor holding
-    /// approve on the target.
+    /// approve on the target and reading every touched row at the target
+    /// and at the source.
     pub fn admit(
         &self,
         facts: &dyn FactReader,
@@ -139,10 +188,13 @@ impl<'a> RebacMergeGate<'a> {
             require_on_branch(&at_target, ability, target)?;
         }
         require_on_rows(&at_target, Ability::Write, request.touched)?;
+        require_resolutions(&at_target, request.resolving)?;
         let approver = self.approval(facts, request)?;
+        let approvers = require_quorum(self.authorization, facts, request)?;
         Ok(MergeAdmission {
             actor: request.actor.principal(),
             approver,
+            approvers,
             source: request.source,
             target,
             touched: request.touched.len(),
@@ -164,8 +216,11 @@ impl<'a> RebacMergeGate<'a> {
         };
         require_distinct_recorded_actor(approver, Some(request.actor.principal()))?;
         let audience = Audience::new(approver, target, request.actor.at());
-        let access = self.authorization.active_access(facts, audience)?;
-        require_on_branch(&access, Ability::Approve, target)?;
+        // Decided again as the merge lands: approve on the target and read
+        // of every touched row at the target and at the source.
+        let source = (request.source, request.source_facts.unwrap_or(facts));
+        self.authorization
+            .authorize_approval(facts, audience, source, request.touched)?;
         Ok(Some(approver))
     }
 }
@@ -187,10 +242,11 @@ pub(crate) fn require_on_branch(
 
 /// A merge the gate admitted. It records the decision; it carries no
 /// authority to move a branch.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MergeAdmission {
     actor: EntityId,
     approver: Option<EntityId>,
+    approvers: Vec<EntityId>,
     source: BranchId,
     target: BranchId,
     touched: usize,
@@ -203,6 +259,11 @@ impl MergeAdmission {
 
     pub fn approver(&self) -> Option<EntityId> {
         self.approver
+    }
+
+    /// Every recorded approver whose approval counted, in the order named.
+    pub fn approvers(&self) -> &[EntityId] {
+        &self.approvers
     }
 
     pub fn source(&self) -> BranchId {

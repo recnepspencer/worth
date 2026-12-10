@@ -1,0 +1,247 @@
+//! A declared branch policy governs its branches through the host: the
+//! rule naming it protects `main` at open, its gate decides every commit
+//! (a bypass holder's landing is recorded on the commit), its approval
+//! rule holds a merge until an approver who did not author it approved
+//! exactly the plan, and its manual field holds a price cut for an
+//! explicit resolution by a holder of the pricing ability. A session tries
+//! to land a merge and is told why it is not ready yet.
+
+use std::num::NonZeroU8;
+
+use worth_query_decl::{
+    worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
+    BranchGateDecl, BranchPolicyDecl, EntityRef, Landing, QuorumExpr, RebacPolicy, ScopeSelect,
+    WorthAbilities, WorthAction, WorthBranch, WorthBranchPolicy, WorthSchema,
+};
+use worth_query_host::{
+    Acted, ApprovalProgress, BranchId, CursorKey, DisclosedField, EntityId, Error, GateReadiness,
+    GrantTarget, Home, HomeConfig, LandingOutcome, LandingRequest, RamDisk, RamMedia, Resolutions,
+    Run, ScopeKey, Session, Side, Value, MAIN,
+};
+
+use super::fixture::{clock, grant, text, HOME};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
+#[worth(abilities = "shop.abilities")]
+#[repr(u8)]
+pub enum ShopAbility {
+    Pricing = 1,
+    Override = 2,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "shop.item")]
+pub struct Item {
+    pub name: BoundedString<32>,
+    #[worth(manual_when = "theirs < ours", resolved_by = ShopAbility::Pricing)]
+    pub price: i64,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "shop.edit", writes(Item))]
+pub struct Stock {}
+
+fn whole(_: &Landing) -> ScopeSelect {
+    ScopeSelect::Table
+}
+
+const PRICED: BranchGateDecl =
+    BranchGateDecl::expression::<Item>("shop.priced", whole, "price >= 0")
+        .bypassable_by(ShopAbility::Override.slot());
+const REVIEWED: ApprovalRule = ApprovalRule::new(
+    "shop.reviewed",
+    ApprovalTrigger::Always,
+    QuorumExpr::AtLeast {
+        count: NonZeroU8::MIN,
+        ability: Ability::Approve,
+        distinct_from_authors: true,
+    },
+);
+
+pub struct Release;
+
+impl WorthBranchPolicy for Release {
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("shop.release", &[PRICED], &[REVIEWED]);
+}
+
+#[derive(WorthBranch)]
+#[worth(branch = "main", policy = Release)]
+pub struct Main;
+
+worth_program! {
+    pub struct Shop;
+    name: "shop", entities: [Item], actions: [Stock], abilities: [ShopAbility],
+    branches: [Main], policies: [Release],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+const ROWS: GrantTarget = GrantTarget::Scope(ScopeKey::new(0));
+const STOCKER: &[Ability] = &[Ability::Read, Ability::Write, Ability::Merge];
+
+fn home() -> Home<Shop> {
+    let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
+    Home::<Shop>::open(RamMedia::new(&RamDisk::new()), config)
+        .expect("the shop home opens")
+        .0
+}
+
+/// Registers `name` holding `rows` on the items and `main` on the main
+/// branch, and opens its session.
+fn member(home: &Home<Shop>, name: &str, rows: &[Ability], main: &[Ability]) -> Session<Shop> {
+    let who = home
+        .governance()
+        .register_principal(name.as_bytes())
+        .unwrap();
+    grant(home, (name, who), rows, ROWS);
+    grant(
+        home,
+        (&format!("{name}@main"), who),
+        main,
+        GrantTarget::Branch(MAIN),
+    );
+    home.session(who).unwrap()
+}
+
+fn stock(session: &Session<Shop>, name: &str, price: i64) -> Result<EntityRef<Item>, Error> {
+    let item = Item {
+        name: text(name),
+        price,
+    };
+    let acted = session.act::<Stock, _>(Run::Fresh, session.principal(), None, |w| {
+        w.insert(item.clone_item())
+    });
+    acted.and_then(Acted::executed).map(|(item, _)| item)
+}
+
+impl Item {
+    fn clone_item(&self) -> Self {
+        Self {
+            name: self.name.clone(),
+            price: self.price,
+        }
+    }
+}
+
+fn reprice(session: &Session<Shop>, item: EntityRef<Item>, price: i64) {
+    session
+        .act::<Stock, _>(Run::Fresh, session.principal(), None, |w| {
+            w.set(item, Item::PRICE, price)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+}
+
+/// A feature branch `session` forks from main and writes with `write`;
+/// the session ends back on main.
+fn feature(session: &Session<Shop>, write: impl FnOnce(&Session<Shop>)) -> BranchId {
+    let feature = session.branches().create("feature").unwrap();
+    session.branches().switch(feature).unwrap();
+    write(session);
+    session.branches().switch(MAIN).unwrap();
+    feature
+}
+
+fn landing(source: BranchId, resolutions: Resolutions) -> LandingRequest {
+    LandingRequest {
+        source,
+        resolutions,
+    }
+}
+
+fn newest_approvers(session: &Session<Shop>) -> Vec<DisclosedField> {
+    let log = session.commit_log(None, 1).unwrap();
+    log.records()[0].approvers().to_vec()
+}
+
+fn shown(who: EntityId) -> DisclosedField {
+    DisclosedField::Value(Value::Entity(who))
+}
+
+#[test]
+fn a_merge_lands_once_its_approval_rule_and_gate_are_satisfied() {
+    let home = home();
+    let alice = member(&home, "alice", STOCKER, STOCKER);
+    let bob = member(
+        &home,
+        "bob",
+        &[Ability::Read],
+        &[Ability::Approve, Ability::Read],
+    );
+    let bolt = stock(&alice, "bolt", 5).unwrap();
+    // A raise is no cut: the manual price merges itself.
+    let source = feature(&alice, |alice| reprice(alice, bolt, 7));
+    let request = landing(source, Resolutions::new());
+    let LandingOutcome::NotReady(review) = alice.branches().try_land(&request).unwrap() else {
+        panic!("no approval was recorded yet");
+    };
+    let readiness = review.readiness();
+    // A gate over the whole table is judged only by the merge itself.
+    assert_eq!(readiness.gates, vec![(PRICED.id(), GateReadiness::Unknown)]);
+    let waiting = ApprovalProgress {
+        met: false,
+        approvers: Vec::new(),
+    };
+    assert_eq!(readiness.approvals, vec![(REVIEWED.id(), waiting)]);
+    bob.branches()
+        .approve(MAIN, source, review.digest())
+        .unwrap();
+    let outcome = alice.branches().try_land(&request).unwrap();
+    assert!(matches!(outcome, LandingOutcome::Landed(_)), "{outcome:?}");
+    // Approvers are disclosed as the actor is: a sensitive field.
+    assert_eq!(newest_approvers(&alice), vec![DisclosedField::Withheld]);
+    let auditing = [Ability::Read, Ability::ReadSensitive];
+    let auditor = member(&home, "auditor", &auditing, &auditing);
+    assert_eq!(newest_approvers(&auditor)[..], [shown(bob.principal())]);
+}
+
+#[test]
+fn a_gate_refuses_a_commit_unless_its_bypass_holder_lands_it_on_the_record() {
+    let home = home();
+    let alice = member(&home, "alice", STOCKER, STOCKER);
+    let refused = stock(&alice, "loss leader", -1);
+    assert!(
+        matches!(&refused, Err(Error::Relational(rel)) if matches!(**rel, worth_relational::Error::GateRefused { .. })),
+        "{refused:?}"
+    );
+    let overriding = [STOCKER, &[ShopAbility::Override.ability()]].concat();
+    let carol = member(&home, "carol", STOCKER, &overriding);
+    stock(&carol, "loss leader", -1).unwrap();
+    let log = carol.commit_log(None, 1).unwrap();
+    assert_eq!(log.records()[0].bypassed(), [PRICED.id()]);
+}
+
+#[test]
+fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
+    let home = home();
+    let alice = member(&home, "alice", STOCKER, STOCKER);
+    let bob = member(
+        &home,
+        "bob",
+        &[Ability::Read],
+        &[Ability::Approve, Ability::Read],
+    );
+    let pricing = [STOCKER, &[ShopAbility::Pricing.ability()]].concat();
+    let carol = member(&home, "carol", &pricing, STOCKER);
+    let bolt = stock(&alice, "bolt", 5).unwrap();
+    let source = feature(&alice, |alice| reprice(alice, bolt, 3));
+    let review = alice
+        .branches()
+        .preview_merge(source, &Resolutions::new())
+        .unwrap();
+    assert_eq!(review.conflicts().len(), 1, "the cut escalates");
+    let mut resolutions = Resolutions::new();
+    resolutions.choose(&review.conflicts()[0], Side::Source);
+    let resolved = alice
+        .branches()
+        .preview_merge(source, &resolutions)
+        .unwrap();
+    bob.branches()
+        .approve_plan((MAIN, source), &resolutions, resolved.digest())
+        .unwrap();
+    let request = landing(source, resolutions);
+    let refused = alice.branches().try_land(&request);
+    assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+    let outcome = carol.branches().try_land(&request).unwrap();
+    assert!(matches!(outcome, LandingOutcome::Landed(_)), "{outcome:?}");
+    assert_eq!(carol.pin().unwrap().get(bolt).unwrap().price, 3);
+}

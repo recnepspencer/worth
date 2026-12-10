@@ -5,6 +5,7 @@ mod assemble;
 mod assembled;
 mod governance;
 mod parts;
+mod policy;
 mod storage;
 mod uses;
 
