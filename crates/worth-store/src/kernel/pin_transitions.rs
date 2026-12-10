@@ -8,6 +8,7 @@ use super::pin_table::{PinLifecycleState, PinRecord, PinTableKernel, PinTransiti
 use vstd::prelude::*;
 
 verus_method! {
+    impl PinTableKernel;
     /// Acquire a fresh `Active` pin on `root_id`, optionally linked to an active parent pin.
     pub(crate) fn acquire_pin(
         &mut self,
@@ -115,6 +116,7 @@ verus_method! {
 }
 
 verus_method! {
+    impl PinTableKernel;
     /// Admit an in-process reader loan against an `Active` pin (`Expiring` fences new loans).
     pub(crate) fn acquire_reader_loan(&mut self, pin_id: u64) -> (result: Result<(), PinTransitionError>);
     requires {
@@ -173,6 +175,7 @@ verus_method! {
 }
 
 verus_method! {
+    impl PinTableKernel;
     /// Release one in-process reader loan from `pin_id`.
     pub(crate) fn release_reader_loan(&mut self, pin_id: u64) -> (result: Result<(), PinTransitionError>);
     requires {
@@ -237,6 +240,7 @@ verus_method! {
 }
 
 verus_method! {
+    impl PinTableKernel;
     /// Advance `pin_id` along `Active -> Expiring -> Expired`.
     ///
     /// Enforces `LeaseExpiryNoReaderLoss`: never reaches `Expired` while

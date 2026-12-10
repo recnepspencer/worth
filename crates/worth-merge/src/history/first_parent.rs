@@ -61,13 +61,13 @@ verus! {
     }
 }
 
-dag_loop_fn! {
+verus_loop_fn! {
     /// Walk `source`'s first parents until none as new as `target` is left.
     ///
     /// A target reached only through a merged parent is not fast-forwarded to.
     ///
     /// Complexity: O(first parents newer than `target`), at most `budget`.
-    pub fn check[<H: RetainedHistory>](history: &H, target: u64, source: u64, budget: usize)
+    pub fn check<H: RetainedHistory>(history: &H, target: u64, source: u64, budget: usize)
         -> (checked: Result<FirstParentFastForward, Error>);
     requires { topological(history), }
     ensures {

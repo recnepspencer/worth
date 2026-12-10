@@ -181,9 +181,9 @@ verus! {
     }
 }
 
-dag_loop_fn! {
+verus_loop_fn! {
     /// The number of listed commits older than `entry`.
-    fn older_than[](frontier: &Vec<FrontierCommit>, entry: FrontierCommit) -> (position: usize);
+    fn older_than(frontier: &Vec<FrontierCommit>, entry: FrontierCommit) -> (position: usize);
     requires { in_order(frontier@), }
     ensures {
         position <= frontier@.len(),
@@ -219,11 +219,11 @@ dag_loop_fn! {
     }
 }
 
-dag_fn! {
+verus_fn! {
     /// List `entry`, or join its marks to the commit already listed.
     ///
     /// Complexity: O(listed commits), in place.
-    pub fn note[](frontier: Vec<FrontierCommit>, entry: FrontierCommit)
+    pub fn note(frontier: Vec<FrontierCommit>, entry: FrontierCommit)
         -> (after: Vec<FrontierCommit>);
     requires {
         in_order(frontier@),
@@ -283,9 +283,9 @@ dag_fn! {
     }
 }
 
-dag_loop_fn! {
+verus_loop_fn! {
     /// Whether some listed commit could still be, or lead to, an answer.
-    pub fn open[](frontier: &Vec<FrontierCommit>) -> (open: bool);
+    pub fn open(frontier: &Vec<FrontierCommit>) -> (open: bool);
     ensures {
         !open ==> forall|i: int| #![trigger frontier@[i]]
             0 <= i < frontier@.len() ==> frontier@[i].below_common,

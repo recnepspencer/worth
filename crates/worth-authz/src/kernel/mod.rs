@@ -15,6 +15,7 @@
 use vstd::prelude::*;
 
 #[macro_use]
+#[path = "../../../../tools/verus/verus_macros.rs"]
 mod verus_macros;
 
 mod budget;

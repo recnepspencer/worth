@@ -3,7 +3,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-merge_loop_fn! {
+verus_loop_fn! {
     /// Whether two canonical encodings are the same bytes.
     pub fn same_bytes(left: &Vec<u8>, right: &Vec<u8>) -> (same: bool);
     ensures { same == (left@ == right@), }
@@ -28,7 +28,7 @@ merge_loop_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     /// Whether two field images are the same, absence included.
     pub fn same_image(left: &Option<Vec<u8>>, right: &Option<Vec<u8>>) -> (same: bool);
     ensures { same == image_eq(*left, *right), }

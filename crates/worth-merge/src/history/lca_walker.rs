@@ -45,9 +45,9 @@ verus! {
     }
 }
 
-dag_fn! {
+verus_fn! {
     /// List one parent with the marks of the commit it is a parent of.
-    fn note_parent[<H: RetainedHistory>](
+    fn note_parent<H: RetainedHistory>(
         history: &H, frontier: Vec<FrontierCommit>, newest: FrontierCommit, parent: Option<u64>,
     ) -> (noted_parent: Result<Vec<FrontierCommit>, Error>);
     requires {
@@ -96,9 +96,9 @@ dag_fn! {
     }
 }
 
-dag_fn! {
+verus_fn! {
     /// List both parents of `newest`, or name the one that is not retained.
-    pub(super) fn note_parents[<H: RetainedHistory>](
+    pub(super) fn note_parents<H: RetainedHistory>(
         history: &H, rest: Vec<FrontierCommit>, newest: FrontierCommit,
     ) -> (listed_parents: Result<Vec<FrontierCommit>, Error>);
     requires {
@@ -138,9 +138,9 @@ dag_fn! {
     }
 }
 
-dag_fn! {
+verus_fn! {
     /// List the two commits the walk starts from.
-    pub(super) fn begin[<H: RetainedHistory>](history: &H, target: u64, source: u64)
+    pub(super) fn begin<H: RetainedHistory>(history: &H, target: u64, source: u64)
         -> (begun: Result<Vec<FrontierCommit>, Error>);
     ensures {
         match begun {
@@ -243,9 +243,9 @@ verus! {
     }
 }
 
-dag_fn! {
+verus_fn! {
     /// Every answer, or the proof that there is none.
-    fn settle[<H: RetainedHistory>](
+    fn settle<H: RetainedHistory>(
         _history: &H, _target: u64, _source: u64, commits: Vec<u64>, visited: usize,
     ) -> (settled: Result<MergeBases, Error>);
     requires {
@@ -276,7 +276,7 @@ dag_fn! {
     }
 }
 
-dag_loop_fn! {
+verus_loop_fn! {
     /// Every maximal common ancestor of `target` and `source`:
     /// `{ a in Anc(t) ∩ Anc(s) | no b in Anc(t) ∩ Anc(s) with a < b }`.
     ///
@@ -285,7 +285,7 @@ dag_loop_fn! {
     /// read. A commit it needs that is not retained refuses the whole question.
     ///
     /// Complexity: O(commits newer than the oldest answer), at most `budget`.
-    pub fn maximal_common_ancestors[<H: RetainedHistory>](
+    pub fn maximal_common_ancestors<H: RetainedHistory>(
         history: &H, target: u64, source: u64, budget: usize,
     ) -> (walked: Result<MergeBases, Error>);
     requires { topological(history), }

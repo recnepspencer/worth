@@ -26,7 +26,7 @@ verus! {
     }
 }
 
-merge_loop_fn! {
+verus_loop_fn! {
     fn same_tags(left: &Vec<u64>, right: &Vec<u64>) -> (same: bool);
     ensures { same == (left@ == right@), }
     init {
@@ -50,13 +50,13 @@ merge_loop_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     fn same_count(left: SignedDelta, right: SignedDelta) -> (same: bool);
     ensures { same == (left.value() == right.value()), }
     body { at_most(left, right) && at_most(right, left) }
 }
 
-merge_fn! {
+verus_fn! {
     fn same_outcome(left: &FieldOutcome, right: &FieldOutcome) -> (same: bool);
     ensures { same == effectively_equal(*left, *right), }
     body {
@@ -94,7 +94,7 @@ verus! {
     }
 }
 
-merge_loop_fn! {
+verus_loop_fn! {
     /// Whether one subject has the same full result against every maximal base.
     ///
     /// No base agrees with nothing, so an empty list does not agree.

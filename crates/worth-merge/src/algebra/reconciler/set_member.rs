@@ -116,7 +116,7 @@ verus_items! {
     }
 }
 
-merge_loop_fn! {
+verus_loop_fn! {
     fn races(tags: &Vec<TagPresence>) -> (races: Races);
     ensures {
         races.target_adds == any(tags@, |p: TagPresence| p.added_by_target()),
@@ -186,7 +186,7 @@ verus! {
     }
 }
 
-merge_loop_fn! {
+verus_loop_fn! {
     fn survivors(tags: &Vec<TagPresence>, drop_target: bool, drop_source: bool)
         -> (live: Vec<u64>);
     ensures { live@ == surviving(tags@, drop_target, drop_source), }
@@ -226,7 +226,7 @@ merge_loop_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     /// Merge one member. A remove consumes only the adds it saw, so a causal
     /// re-add stands and an independent add keeps its own tag.
     ///
@@ -279,7 +279,7 @@ verus! {
     }
 }
 
-merge_loop_fn! {
+verus_loop_fn! {
     /// Admit a set that only grows, or name an add one side removed.
     pub fn admit_union_only(tags: &Vec<TagPresence>)
         -> (admitted: Result<Vec<u64>, Error>);

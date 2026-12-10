@@ -9,9 +9,11 @@ Usage:
 `check` runs `tools/verus/run_verus.py check <kernel> --crate-type lib` with
 `--min-verified` set to the kernel's recorded count and fails on any error.
 
-`mutants` copies a kernel's directory to a temporary directory, applies one
-mutation to a production body there, and requires `run_verus.py` to refuse the
-copy with Verus errors and no Rust compile error. The checkout is never edited.
+`mutants` copies a kernel's directory, with the shared `verus_macros.rs` shim it
+mounts, to the same repository-relative paths under a temporary directory,
+applies one mutation to a production body there, and requires `run_verus.py` to
+refuse the copy with Verus errors and no Rust compile error. The checkout is
+never edited.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "tools/verus/run_verus.py"
+SHIM = ROOT / "tools/verus/verus_macros.rs"
 RESULT_RE = re.compile(r"verification results::\s*(\d+)\s+verified,\s*(\d+)\s+errors")
 
 # name -> (kernel root file, exact verified count)
@@ -279,8 +282,11 @@ def check() -> bool:
 def kill(label: str, kernel: str, relative: str, production: str, mutant: str) -> bool:
     target = ROOT / KERNELS[kernel][0]
     with tempfile.TemporaryDirectory(prefix="verus-mutant-") as scratch:
-        copy = pathlib.Path(scratch) / target.parent.name
+        copy = pathlib.Path(scratch) / target.parent.relative_to(ROOT)
         shutil.copytree(target.parent, copy, ignore=shutil.ignore_patterns("target"))
+        shim = pathlib.Path(scratch) / SHIM.relative_to(ROOT)
+        shim.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(SHIM, shim)
         mutated = copy / relative
         source = mutated.read_text(encoding="utf-8")
         if source.count(production) != 1:
