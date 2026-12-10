@@ -8,9 +8,10 @@
 use std::ops::{Deref, RangeInclusive};
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, Stamped};
+use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore};
 
 use crate::graph::aspect::AspectMask;
+use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::node::NodeId;
 use crate::graph::obligation::Serving;
@@ -48,13 +49,7 @@ where
     failure: Option<N::Error>,
 }
 
-impl<'g, K, V, R, N> Reads<'g, K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g, K, V, R, N> {
     pub(crate) fn new(graph: &'g Graph<K, V, R, N>) -> Self {
         Self {
             graph,

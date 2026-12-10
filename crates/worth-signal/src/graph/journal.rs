@@ -11,8 +11,7 @@
 
 use std::sync::Arc;
 
-use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
-
+use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Scratch;
 use crate::graph::dependency::Dep;
 use crate::graph::obligation::ObligationTable;
@@ -73,13 +72,7 @@ impl<K, V> Scratch<K, V> {
     }
 }
 
-impl<K, V, R, N> Graph<K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// Starts journaling a settlement.
     pub(crate) fn savepoint(&mut self) -> Savepoint<V> {
         self.branch.scratch.journaling = true;

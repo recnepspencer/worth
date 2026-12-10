@@ -2,9 +2,9 @@
 //!
 //! A [`FreshNode`] is a pure function of its reads. A [`HistoryNode`] also
 //! sees its own previous output, so its output is a fact about its history,
-//! not its inputs. An [`AsyncNode`] computes a request from its
-//! reads; its output is the result the host reports for that request. The
-//! type of the builder enforces the split.
+//! not its inputs. An [`AsyncNode`] computes a request from its reads; its
+//! output is the result the host reports for that request. The type of the
+//! builder enforces the split.
 
 use std::fmt;
 use std::sync::Arc;

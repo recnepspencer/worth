@@ -3,20 +3,13 @@
 
 use std::collections::BTreeSet;
 
-use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
-
 use crate::graph::aspect::AspectMask;
+use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::edges::upstream_nodes;
 use crate::graph::Graph;
 
-impl<K, V, R, N> Graph<K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     pub(crate) fn assert_structure(&self) {
         if !cfg!(debug_assertions) {
             return;

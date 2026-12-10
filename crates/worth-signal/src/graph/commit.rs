@@ -6,10 +6,10 @@
 use std::collections::BTreeSet;
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::asynchronous::AsyncWrites;
 use crate::graph::batch::Batch;
+use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::flags::Flags;
 use crate::graph::marks::Marks;
 use crate::graph::node::NodeId;
@@ -60,13 +60,7 @@ impl<K, V> Marking<'_, K, V> {
     }
 }
 
-impl<K, V, R, N> Graph<K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// Applies `batch` atomically at `stamp` and marks everything it may
     /// have changed. Refuses, with no effect, a stamp not newer than the
     /// revision, a clock moving backwards, a write to anything but an input

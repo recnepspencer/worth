@@ -5,8 +5,7 @@
 //! outcome in order. Every row read happens here, so applying an outcome
 //! never touches a store.
 
-use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
-
+use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::{Dep, Holds};
 use crate::graph::node::{Compute, Condition, Derived};
 use crate::graph::reads::{Pending, Reads, Wait};
@@ -48,13 +47,7 @@ impl<E> From<Error<E>> for Interrupt<E> {
     }
 }
 
-impl<K, V, R, N> Graph<K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     pub(crate) fn evaluate(&self, node: usize) -> Result<Outcome<K, V>, Interrupt<N::Error>> {
         let slot = self
             .branch
