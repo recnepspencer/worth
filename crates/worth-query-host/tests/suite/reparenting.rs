@@ -3,13 +3,17 @@
 //! admits the write on the row and both parents. No row can become its own
 //! ancestor: `reparent` takes a parent of the owner type, and an ownership
 //! cycle among entity types does not compile (`ui/ownership_cycle.rs` in
-//! worth-query-decl) nor assemble.
+//! worth-query-decl) nor assemble. A merge preview lands a move made on a
+//! branch as the old owner edge removed and the new one added.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Acted, Error, Grant, GrantTarget, Rights, Run, ScopeKey, Session};
+use worth_query_host::{
+    Ability, Acted, Error, Grant, GrantTarget, Resolutions, Rights, Run, ScopeKey, Session,
+};
 use worth_value::GraphBreach;
 
-use super::fixture::{editor_home, part, principal, Cad, Edit, Hole, Part, EDITOR, SCOPE};
+use super::fixture::SCOPE;
+use super::fixture::{editor_home, grant, part, principal, Cad, Edit, Hole, Part, EDITOR, OWNER};
 
 /// Another partition the editor edits.
 const ELSEWHERE: ScopeKey = ScopeKey::new(1);
@@ -139,5 +143,44 @@ fn an_owned_row_stays_in_its_parents_partition() {
     assert!(
         matches!(&refused, Error::Relational(inner) if matches!(&**inner, worth_relational::Error::Law { law: GraphBreach::CrossContext, .. })),
         "{refused}"
+    );
+}
+
+#[test]
+fn a_merge_preview_lands_a_reparent_as_the_old_owner_edge_removed_and_the_new_one_added() {
+    let (home, _) = editor_home();
+    let owner = principal(&home, "owner", OWNER);
+    let main = home.session(owner).unwrap();
+    let (left, right) = (plate(&main, SCOPE, "left"), plate(&main, SCOPE, "right"));
+    let moved = hole(&main, left, 1, 10);
+    let feature = main.branches().create("move").unwrap();
+    grant(
+        &home,
+        ("owner@move", owner),
+        OWNER,
+        GrantTarget::Branch(feature),
+    );
+    let on_feature = home.session(owner).unwrap();
+    on_feature.branches().switch(feature).unwrap();
+    reparent(&on_feature, moved, right).unwrap();
+    let review = (main.branches())
+        .preview_merge(feature, &Resolutions::default())
+        .unwrap();
+    let edges = review.landed_edges().unwrap();
+    let mut ends: Vec<_> = (edges.iter())
+        .map(|edge| (edge.added, edge.from, edge.to))
+        .collect();
+    ends.sort();
+    assert_eq!(
+        ends,
+        [
+            (false, left.id(), moved.id()),
+            (true, right.id(), moved.id())
+        ],
+        "{edges:?}"
+    );
+    assert!(
+        edges.iter().all(|edge| edge.relation == edges[0].relation),
+        "both are the one owner edge"
     );
 }
