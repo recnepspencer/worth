@@ -9,8 +9,8 @@
 // definers on their own branches.
 //
 // One home in two programs: relation-bound (a Drive whose folder grants
-// cover the docs filed in them, so a posture binds the main head) and plain
-// (an Ops home whose grants cover one scope). Three principals: Alice, the
+// cover the docs filed in them, so a posture names the relation epoch) and
+// plain (an Ops home whose grants cover one scope). Three principals: Alice, the
 // reader whose observations every surface is checked for; Bob, another
 // principal with his own grants, his own branch and his own schedule; and
 // an editor with every right. Three row slots on main, Bob's commits on his
@@ -55,22 +55,31 @@
 //
 // Assumptions:
 //   A1 A posture folds only the authority that can decide its principal's
-//      reads: Alice's grant changes and her grant windows reached, never
-//      Bob's; `Authority::applied` and `Authority::posture`
-//      (crates/worth-query-host/src/home/posture/authority.rs), `Core::
-//      posture` (home/posture/mod.rs). Mutant `GlobalPostureEpochLeak`
-//      folds a home-wide authority counter; `WindowExpiryUntracked` drops
-//      the window boundaries.
-//   A2 Under a relation-bound policy the posture binds the main head, so a
-//      relation move re-decides the memo, the aggregate, a watch and a
-//      snapshot pinned before it: `Core::live_posture`, `Core::bound_to`
-//      (home/mod.rs), `Pinned::posture` (disclose/pinned.rs). Mutant
-//      `RelationMoveSkipsWatchOrPin` leaves the head out and keeps the
+//      reads: Alice's grant rows and the window boundaries her grants have
+//      reached, never Bob's; `ReadView::posture` and `posture_of`
+//      (crates/worth-relational/src/view/posture.rs) over the authority
+//      lanes carried through commits (constraints/authority_lanes.rs), the
+//      window flags from crates/worth-relational/src/kernel/posture.rs.
+//      Mutant `GlobalPostureEpochLeak` folds a home-wide authority counter;
+//      `WindowExpiryUntracked` drops the window boundaries.
+//   A2 Under a relation-bound policy the posture names the head's relation
+//      epoch, which only a commit moving a disclosure-deciding edge or an
+//      existing placement advances (`relation_epoch`, crates/worth-relational/
+//      src/commit/stage.rs; `ReadView::relation_epoch`, view/mod.rs); a
+//      data commit or a newly placed row leaves it. So a relation move
+//      re-decides the memo, the aggregate, a watch and a snapshot pinned
+//      before it, and an edit re-decides only what its row version keys:
+//      `Core::fenced_read` and `Core::posture` (crates/worth-query-host/
+//      src/home/fenced.rs), `Pinned::posture` (disclose/pinned.rs). Mutant
+//      `RelationMoveSkipsWatchOrPin` leaves the epoch out and keeps the
 //      pinned commit's edges.
-//   A3 An authority write whose commit outcome is unknown advances the
-//      lanes it touches anyway, since it may have landed:
-//      `PostureLedger::change` (home/posture/mod.rs). Mutant
-//      `IndeterminateSkipsPostureAdvance` advances only on `Committed`.
+//   A3 The posture is derived from the very rows the served view reads, with
+//      no host shadow record (`Core::fenced_read` returns both from one
+//      root), so an authority write whose commit outcome is unknown moves
+//      the posture exactly when the served view holds it, and a reopen
+//      settles both as the commit landed. Mutant
+//      `IndeterminateSkipsPostureAdvance` keeps the posture apart from the
+//      view, as a shadow ledger advancing only on `Committed` would.
 //   A4 A watch evaluates nothing before its first poll, and a poll after its
 //      principal's posture moved evaluates at once whatever the policy holds:
 //      `QueryWatch::poll` and `QueryWatch::now` (crates/worth-query-host/
@@ -102,12 +111,11 @@
 //      (a refusal stops the tick and leaves its occurrence due).
 //   A9 Environment: a disclosure fingerprint is a collision-resistant
 //      digest of the posture (SHA-256), so equal postures are equal
-//      fingerprints and unequal ones differ; an authority commit does not
-//      move the main head a relation-bound posture binds (governance writes
-//      its own records); Bob's commits land only on his branch, which Alice
-//      may not read. Hidden commits on a branch Alice may read are no twin
-//      difference: the commit log already discloses that they exist, and a
-//      relation-bound posture binds the head they move.
+//      fingerprints and unequal ones differ; an authority commit moves no
+//      relation epoch (grants are not relation edges); Bob's commits land
+//      only on his branch, which Alice may not read. Hidden commits on a
+//      branch Alice may read are no twin difference: the commit log already
+//      discloses that they exist.
 //   Reachability: normal commits, revocations, relation moves, an
 //      indeterminate revocation settled by reopen, a windowed key retired
 //      to `IdempotencyUnknown`, an unbounded key surviving retirement, and
@@ -116,8 +124,9 @@
 //
 // Modeled Rust paths:
 //   crates/worth-query-host/src/home/governance.rs: grant, revoke
-//   crates/worth-query-host/src/home/posture/{mod,authority,record}.rs
-//   crates/worth-query-host/src/home/mod.rs: Core::live_posture, bound_to
+//   crates/worth-query-host/src/home/fenced.rs: Core::fenced_read, posture
+//   crates/worth-relational/src/view/posture.rs: ReadView::posture
+//   crates/worth-relational/src/commit/stage.rs: relation_epoch
 //   crates/worth-query-host/src/disclose/pinned.rs: PinnedSnapshot reads
 //   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::memoized
 //   crates/worth-query-host/src/memo/store.rs: MemoStore hit and record
@@ -155,8 +164,8 @@
 module HostSessionLifecycle {
   const GLOBAL_EPOCH: bool
   const TRACK_WINDOWS: bool
-  const BIND_HEAD: bool
-  const ADVANCE_ON_UNKNOWN: bool
+  const BIND_EPOCH: bool
+  const POSTURE_OF_VIEW: bool
   const PREFETCH: bool
   const POSTURE_IMMEDIATE: bool
   const VIEW_FIRST: bool
@@ -190,8 +199,8 @@ module HostSessionLifecycle {
   pure val UNCERTAIN = 2
   pure val COMPLETED = 3
 
-  type Post = { changes: int, passed: int, head: int, global: int }
-  type Facts = { present: bool, expires: int, passed: int, head: int }
+  type Post = { changes: int, passed: int, edges: int, global: int }
+  type Facts = { present: bool, expires: int, passed: int, edges: int }
   type Row = { live: bool, value: int, folder: int, ver: int }
   type Grant = { present: bool, expires: int }
   type Watch = {
@@ -214,7 +223,7 @@ module HostSessionLifecycle {
   type Last = { op: str, outcome: str, v1: int, v2: int }
   type World = {
     rb: bool, now: int, crashed: bool,
-    rows: int -> Row, nextRow: int, head: int, side: bool, sideCommits: int,
+    rows: int -> Row, nextRow: int, head: int, edges: int, side: bool, sideCommits: int,
     alice: Grant, bob: Grant, aliceChanges: int, globalChanges: int,
     pendingRevoke: bool, durableLanded: bool, aliceBefore: Grant, changesBefore: int,
     memo: Set[{ post: Post, ver: int, value: int }],
@@ -241,15 +250,15 @@ module HostSessionLifecycle {
   pure def passed(w: World): int = if (w.alice.present and lapsed(w.alice, w.now)) 1 else 0
 
   // What decides Alice's reads: her grant, its window, and (relation-bound)
-  // the head whose edges decide what any commit discloses.
+  // the relation edges, which only a commit moving a placement changes.
   pure def facts(w: World): Facts =
-    { present: w.alice.present, expires: w.alice.expires, passed: passed(w), head: if (w.rb) w.head else -1 }
+    { present: w.alice.present, expires: w.alice.expires, passed: passed(w), edges: if (w.rb) w.edges else -1 }
 
   // Alice's posture as the host folds it (A1, A2, A3).
   pure def post(w: World): Post = {
     changes: w.aliceChanges,
     passed: if (TRACK_WINDOWS) passed(w) else 0,
-    head: if (w.rb and BIND_HEAD) w.head else -1,
+    edges: if (w.rb and BIND_EPOCH) w.edges else -1,
     global: if (GLOBAL_EPOCH) w.globalChanges else 0,
   }
 
@@ -261,8 +270,8 @@ module HostSessionLifecycle {
   // ---- one world ---------------------------------------------------------------
 
   pure val noRow: Row = { live: false, value: 0, folder: 1, ver: 0 }
-  pure val noPost: Post = { changes: 0, passed: 0, head: -1, global: 0 }
-  pure val noFacts: Facts = { present: false, expires: -1, passed: 0, head: -1 }
+  pure val noPost: Post = { changes: 0, passed: 0, edges: -1, global: 0 }
+  pure val noFacts: Facts = { present: false, expires: -1, passed: 0, edges: -1 }
   pure val closedWatch: Watch = {
     open: false, policy: IMM, fresh: true, has: false, delivered: Set(), ready: Set(),
     seen: noPost, trueSeen: noFacts, unseen: false,
@@ -284,7 +293,7 @@ module HostSessionLifecycle {
     val doc = if (rb) { live: true, value: 7, folder: 1, ver: 1 } else noRow
     val w0 = {
       rb: rb, now: START, crashed: false,
-      rows: Map(0 -> doc, 1 -> noRow, 2 -> noRow), nextRow: if (rb) 1 else 0, head: 1, side: false, sideCommits: 0,
+      rows: Map(0 -> doc, 1 -> noRow, 2 -> noRow), nextRow: if (rb) 1 else 0, head: 1, edges: 0, side: false, sideCommits: 0,
       alice: { present: true, expires: -1 }, bob: { present: false, expires: -1 }, aliceChanges: 0, globalChanges: 0,
       pendingRevoke: false, durableLanded: false, aliceBefore: { present: true, expires: -1 }, changesBefore: 0,
       memo: Set(), watch: closedWatch, agg: closedAgg, pin: closedPin, lastFp: noPost,
@@ -337,10 +346,16 @@ module HostSessionLifecycle {
     }
 
   // Moves a row between folders: only its edge changes, never its version.
+  // Moving an existing placement is the one commit that advances the
+  // relation epoch (A2); edits and new rows leave it where it was.
   pure def refile(w: World, r: int, folder: int): World =
     if (w.crashed) say(w, "refile", "crashed", 0, 0)
     else if (not(w.rows.get(r).live)) say(w, "refile", "missing", 0, 0)
-    else say(landMain(w, setRow(w, r, { ...w.rows.get(r), folder: folder }), Set(r)), "refile", "ok", 0, 0)
+    else {
+      val moved = { ...setRow(w, r, { ...w.rows.get(r), folder: folder }),
+                    edges: if (w.rows.get(r).folder != folder) w.edges + 1 else w.edges }
+      say(landMain(w, moved, Set(r)), "refile", "ok", 0, 0)
+    }
 
   pure def window(w: World, off: int): int = if (off < 0) -1 else w.now + off
 
@@ -367,14 +382,15 @@ module HostSessionLifecycle {
 
   // Revokes Alice's grant through a commit whose outcome is unknown: the
   // store crashed under it. The revocation is in memory when `mem`, durable
-  // when `durable`; the lanes advance either way (A3). The crashed home
+  // when `durable`. The posture is derived from the rows the served view
+  // reads, so it moves exactly when the view does (A3). The crashed home
   // still serves reads and refuses writes until it is reopened.
   pure def revokeUnknown(w: World, mem: bool, durable: bool): World =
     if (w.crashed or not(w.alice.present)) say(w, "revokeUnknown", "refused", 0, 0)
     else say({
       ...w,
       alice: if (mem) { present: false, expires: -1 } else w.alice,
-      aliceChanges: if (ADVANCE_ON_UNKNOWN) w.aliceChanges + 1 else w.aliceChanges,
+      aliceChanges: if (mem and POSTURE_OF_VIEW) w.aliceChanges + 1 else w.aliceChanges,
       globalChanges: w.globalChanges + 1,
       crashed: true, pendingRevoke: true, durableLanded: durable,
       aliceBefore: w.alice, changesBefore: w.aliceChanges,
@@ -416,11 +432,12 @@ module HostSessionLifecycle {
     say({ ...w, pin: { open: true, row: w.rows.get(0), post: post(w) } }, "pin", "ok", if (sees(w, 0)) 1 else 0, 0)
 
   // A pinned read is fenced by authority now and, relation-bound, by the
-  // head's edges, whatever the pinned commit's were.
+  // head's edges (its posture names the head's relation epoch), whatever
+  // the pinned commit's were.
   pure def pinCheck(w: World): World =
     if (not(w.pin.open)) say(w, "pinCheck", "closed", 0, 0)
     else {
-      val folder = if (BIND_HEAD) w.rows.get(0).folder else w.pin.row.folder
+      val folder = if (BIND_EPOCH) w.rows.get(0).folder else w.pin.row.folder
       val shown = w.pin.row.live and live(w.alice, w.now) and (not(w.rb) or folder == 1)
       val fresh = w.pin.row.live and live(w.alice, w.now) and (not(w.rb) or w.rows.get(0).folder == 1)
       flag(w, say(w, "pinCheck", "ok", if (shown) 1 else 0, if (post(w) == w.pin.post) 0 else 1), shown != fresh)

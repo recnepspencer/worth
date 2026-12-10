@@ -1,89 +1,98 @@
 /-!
 # Disclosure posture soundness (S8)
 
-Models the host's disclosure posture
-(`crates/worth-query-host/src/home/posture/`): the authority lanes the
-front door advances on every authority write (`Authority::applied`), the
-subjects a principal's posture folds (`Authority::reach`), the folded
-digest (`Authority::posture`, abstracted to its framed preimage), and its
-binding to the branch head under a policy that inherits or withholds
-through relation edges (`Core::bound_to`, `Core::live_posture`). The
-disclosure it must decide is the authorizer's
-(`crates/worth-authz/src/rebac/`): grants held by the principal or a group
-it belongs to transitively, live in their window, on a target covering the
-row (an entity, a scope, the branch, or, under `inherit_through`, an
-entity the row is related to), deny dominating, a delegated allow only
-behind a live, delegable allow chain on the same target, a conflict rule
-withholding through relation edges, plus the branch's protection and the
-authority the ledger cannot name.
+Models the authoritative disclosure posture worth-relational computes for
+the host (`crates/worth-relational/src/view/posture.rs`, read by
+`Core::fenced_read` in `crates/worth-query-host/src/home/fenced.rs`): the
+authority lanes every commit carries forward from the rows it writes
+(`AuthorityLanes::advanced`, `constraints/authority_lanes.rs`), the subjects
+a principal's posture folds (`reach`), the folded digest (`posture_of`,
+abstracted to its framed preimage), and, under a policy that inherits or
+withholds through relation edges, the head's relation epoch: the last commit
+that moved a relation edge or an existing placement (`relation_epoch`,
+`commit/stage.rs`). There is no host-side record of it. The disclosure it
+must decide is the authorizer's (`crates/worth-authz/src/rebac/`): grants
+held by the principal or a group it belongs to transitively, live in their
+window, on a target covering the row (an entity, a scope, the branch, or,
+under `inherit_through`, an entity the row is related to), deny dominating,
+a delegated allow only behind a live, delegable allow chain on the same
+target, a conflict rule withholding through relation edges, plus the
+branch's protection.
 
 `posture_completeness`: across ANY sequence of grants, revocations,
 memberships, status and protection changes, window openings and lapses,
-and commits that move relation edges, equal bound postures at two points
-of one history imply equal disclosure of every row; so a change of what a
-principal may see always moves its posture.
+and commits (data commits and relation moves alike), equal postures at two
+points of one history imply equal disclosure of every row; so a change of
+what a principal may see always moves its posture.
 `posture_noninterference`: an authority change unreachable from
 `(P, B)`, and time passing no boundary of a folded lane, leave the posture
-byte-identical.
+byte-identical. `data_commit_keeps_posture`: a commit that moves no relation
+edge leaves the posture byte-identical under every policy.
 -/
 
 /- Assumptions & Code-Path Map
 System guarantee: `posture_completeness`, `posture_complete_step`,
-`posture_noninterference`, `posture_noninterference_time` and
-`data_commit_keeps_posture`.
+`posture_noninterference`, `posture_noninterference_time`,
+`data_commit_keeps_posture` and `relation_move_moves_posture`.
 
 Assumptions:
-  A1 Every front-door authority write advances exactly the lanes it
-     touches in the same transaction as the write: `PostureLedger::change`
-     and `PostureLedger::around` (crates/worth-query-host/src/home/posture/mod.rs)
-     calling `Authority::applied` (home/posture/authority.rs). Modelled by
-     `moved` and `advance`; mutants drop the replaced holder's lane, move
-     nothing for an unknown revocation, or record no window boundary.
-  A2 A posture folds the global lane, the branch's protection lane and,
-     for every subject the ledger reaches (itself, its groups transitively,
-     the holders of the grants its holdings are delegated from), that
-     subject's lane and its lane on the branch: `Authority::reach` and
-     `Authority::posture`. Mutants drop the group or the delegation edge of
-     `Reach`, or the branch lane.
-  A3 A lane's epoch is a hash chain over a strictly increasing change
-     count (`Epoch::advanced`); the digest is SHA-256 over the framed
-     lanes. Environment: SHA-256 is collision resistant, so equal digests
-     mean equal framed preimages; `image` is that preimage.
-  A4 Window boundaries reached are counted at `now` (`Epoch::reached`).
-     The production epoch compacts reached boundaries into `passed`;
-     `compaction_preserves_reached` shows the count is the same under the
-     home clock's monotonicity (an environment assumption of `ManualClock`
-     and `SystemClock` as `Core::now` reads them).
-  A5 Under a policy with `inherit_through` or `conflict_rules`, the
-     posture a cache or fenced reader compares is bound to the branch head:
-     `Core::bound_to`, `Core::live_posture`, `relation_bound`
-     (home/mod.rs). Load-bearing: `unbound_relation_move_is_missed`;
-     mutant `relationBound` ignoring conflict rules.
+  A1 Every authority write advances exactly the lanes of the rows it
+     writes, in the commit that writes them, derived from the rows alone:
+     `AuthorityLanes::advanced` (crates/worth-relational/src/constraints/
+     authority_lanes.rs), so a replay or reopen reaches the same lanes.
+     Modelled by `moved` and `advance`; a revocation of a grant the home
+     never held writes no row and moves nothing. Mutants drop the replaced
+     holder's lane, or record no window boundary.
+  A2 A posture folds the branch's protection and, for every subject the
+     lanes reach (itself, its groups transitively, the holders of the
+     grants its holdings are delegated from), that subject's lane and its
+     lane on the branch: `reach` and `posture_of` (view/posture.rs).
+     Mutants drop the group or the delegation edge of `Reach`, or the
+     branch lane.
+  A3 A lane names its rows and their stamps, log positions that are unique
+     and never rewound, modelled as a strictly increasing change count; the
+     digest is SHA-256 over the framed lanes. Environment: SHA-256 is
+     collision resistant, so equal digests mean equal framed preimages;
+     `image` is that preimage.
+  A4 Window boundaries reached are decided at the view's instant (`window`,
+     crates/worth-relational/src/kernel/posture.rs, Verus-verified).
+     `compaction_preserves_reached` shows a count kept as `passed` plus the
+     boundaries still ahead is the same under the home clock's
+     monotonicity (an environment assumption of `ManualClock` and
+     `SystemClock`).
+  A5 Under a policy with `inherit_through` or `conflict_rules`
+     (`relation_bound`), the posture names the head's relation epoch,
+     which a commit keeps when it moves no relation edge and replaces with
+     itself when it does (`relationEpoch`); so the head always holds its
+     epoch commit's edges (`Bound`, `steps_bound`). Load-bearing:
+     `unbound_relation_move_is_missed`; mutants: `relationBound` ignoring
+     conflict rules, a relation move keeping the epoch.
   A6 A grant is live on `valid_from <= now < expires_at`
      (`Grant::is_live_at`, crates/worth-authz/src/facts/grant.rs); a
      delegated grant needs every ancestor a live, delegable allow on the
      same target, at most 8 deep (`Authorizer::delegated_rights`,
      rebac/delegation.rs). Mutant: expiry inclusive.
   Load-bearing hypotheses: `untracked_window_is_missed` (the `Tracked`
-  invariant), `unbound_relation_move_is_missed` (head binding).
+  invariant), `unbound_relation_move_is_missed` (epoch binding).
   Reachability: `revocation_moves_posture`, `bob_grant_keeps_alice_posture`.
 
 Modeled Rust paths:
-  crates/worth-query-host/src/home/posture/mod.rs: PostureLedger::change,
-    PostureLedger::around, PostureLedger::posture, DisclosureFingerprint
-  crates/worth-query-host/src/home/posture/authority.rs: Lane, lane_of,
-    Epoch::advanced, Epoch::reached, Authority::applied, Authority::reach,
-    Authority::posture
-  crates/worth-query-host/src/home/mod.rs: Core::posture, Core::bound_to,
-    Core::live_posture
+  crates/worth-relational/src/view/posture.rs: posture_of, reach,
+    fold_lane, relation_bound, ReadView::posture
+  crates/worth-relational/src/constraints/authority_lanes.rs: Lane,
+    AuthorityLanes::advanced
+  crates/worth-relational/src/commit/stage.rs: relation_epoch
+  crates/worth-query-host/src/home/fenced.rs: Core::fenced_read,
+    Core::posture
   crates/worth-authz/src/rebac/delegation.rs: delegated_rights, parent_link
   crates/worth-authz/src/facts/grant.rs: Grant::is_live_at
 
-Unmodeled Rust paths: the durable encoding of the authority record
-  (home/posture/record.rs, covered by its decode refusal), rights finer
-  than one read ability (`Rights::intersect`), ability-specific field
-  policies (FieldDisclosureNonInterference.lean in proofs/lean/authz), the
-  relational writer fence ordering an authority write against data
+Unmodeled Rust paths: the content of lane rows beyond their count and
+  window flags, rights finer than one read ability (`Rights::intersect`),
+  ability-specific field policies (FieldDisclosureNonInterference.lean in
+  proofs/lean/authz), which row clusters decide disclosure on a branch
+  (`DisclosureInput::DecidesOnBranch`, abstracted as `world` changing),
+  the relational writer fence ordering an authority write against data
   commits (crates/worth-relational/src/commit/), and the caches that key
   by the posture (CacheRefinement.lean, HostSessionLifecycle.qnt).
 -/
@@ -108,7 +117,6 @@ structure Holding where
   deriving DecidableEq, Repr
 
 inductive Lane where
-  | global
   | subject (s : Nat)
   | subjectOn (s b : Nat)
   | branch (b : Nat)
@@ -125,14 +133,13 @@ structure Epoch where
   changes : Nat
   bounds : List Nat
 
-/-- The home's authority: the ledger's lanes, and the rows they describe. -/
+/-- The home's authority: its lanes, and the rows they describe. -/
 structure Auth where
   lanes : Lane → Epoch
   groups : Nat → Nat → Bool
   grants : Nat → Target → Option Holding
   active : Nat → Bool
   prot : Nat → Nat
-  extra : Nat
 
 inductive Change where
   | principal (p : Nat) (active : Bool)
@@ -143,7 +150,7 @@ inductive Change where
 
 def windowOf (h : Holding) : List Nat := h.validFrom.toList ++ h.expiresAt.toList
 
-/-- The lanes one authority write advances (`Authority::applied`). -/
+/-- The lanes one authority write advances (`AuthorityLanes::advanced`). -/
 def moved (A : Auth) : Change → List Lane
   | .principal p _ => [.subject p]
   | .membership m _ _ => [.subject m]
@@ -154,7 +161,7 @@ def moved (A : Auth) : Change → List Lane
   | .revoke t id =>
     match A.grants id t with
     | some old => [laneOf old.subject t]
-    | none => [.global]
+    | none => []
   | .protection b _ => [.branch b]
 
 /-- The window boundaries a write installs in lane `ℓ`. -/
@@ -177,7 +184,7 @@ def write (A : Auth) : Change → Auth
   | .revoke t id =>
     match A.grants id t with
     | some _ => { A with grants := fun i u => if i = id ∧ u = t then none else A.grants i u }
-    | none => { A with extra := A.extra + 1 }
+    | none => A
   | .protection b l => { A with prot := fun x => if x = b then l else A.prot x }
 
 /-- One front-door authority write: the rows and their lanes, in one commit. -/
@@ -188,7 +195,7 @@ inductive Member (A : Auth) (P : Nat) : Nat → Prop where
   | self : Member A P P
   | group {m g : Nat} : Member A P m → A.groups m g = true → Member A P g
 
-/-- The subjects the ledger folds into `P`'s posture (`Authority::reach`). -/
+/-- The subjects `P`'s posture folds (`reach`). -/
 inductive Reach (A : Auth) (P : Nat) : Nat → Prop where
   | self : Reach A P P
   | group {m g : Nat} : Reach A P m → A.groups m g = true → Reach A P g
@@ -198,7 +205,6 @@ inductive Reach (A : Auth) (P : Nat) : Nat → Prop where
 
 /-- The lanes `P`'s posture on branch `B` folds. -/
 def Folded (A : Auth) (P B : Nat) : Lane → Prop
-  | .global => True
   | .branch b => b = B
   | .subject s => Reach A P s
   | .subjectOn s b => Reach A P s ∧ b = B
@@ -219,10 +225,12 @@ structure Policy where
 /-- `relation_bound`: the policy reads relation edges. -/
 def Policy.relationBound (pol : Policy) : Bool := pol.inherits || pol.withholds
 
-/-- The posture a cache or fenced reader compares (`Core::bound_to`). -/
-noncomputable def posture (pol : Policy) (A : Auth) (P B now head : Nat) :
+/-- The posture a cache or fenced reader compares (`ReadView::posture`):
+the folded lanes and, under a relation-reading policy, the head's relation
+epoch. -/
+noncomputable def posture (pol : Policy) (A : Auth) (P B now epoch : Nat) :
     (Lane → Option (Nat × Nat)) × Option Nat :=
-  (image A P B now, if pol.relationBound = true then some head else none)
+  (image A P B now, if pol.relationBound = true then some epoch else none)
 
 /-- What a branch head holds that disclosure reads: relation edges. -/
 structure Data where
@@ -273,26 +281,39 @@ noncomputable def decision (pol : Policy) (A : Auth) (d : Data) (P B : Nat) (r :
 structure Disclosure where
   decision : Decision
   protection : Nat
-  extra : Nat
 
 noncomputable def disclosure (pol : Policy) (A : Auth) (d : Data) (P B : Nat) (r : Row)
     (now : Nat) : Disclosure :=
-  ⟨decision pol A d P B r now, A.prot B, A.extra⟩
+  ⟨decision pol A d P B r now, A.prot B⟩
 
-/-- A point of one home's history: its authority, clock and branch head. -/
+/-- A point of one home's history: its authority, clock, branch head and
+the head's relation epoch (the last commit that moved a relation edge). -/
 structure State where
   auth : Auth
   now : Nat
   head : Nat
+  epoch : Nat
 
-inductive Step : State → State → Prop where
-  | change (s : State) (c : Change) : Step s { s with auth := apply s.auth c }
-  | tick (s : State) (t : Nat) : s.now ≤ t → Step s { s with now := t }
-  | commit (s : State) (h : Nat) : Step s { s with head := h }
+open Classical in
+/-- `relation_epoch` (crates/worth-relational/src/commit/stage.rs): a
+commit to head `h` keeps its parent's epoch when it moves no relation edge
+(its edges are the parent head's), and is its own epoch when it does. -/
+noncomputable def relationEpoch (world : Nat → Data) (s : State) (h : Nat) : Nat :=
+  if world h = world s.head then s.epoch else h
 
-inductive Steps : State → State → Prop where
-  | refl (s : State) : Steps s s
-  | tail {s m t : State} : Steps s m → Step m t → Steps s t
+/-- One step of history over `world`, each head's relation edges. -/
+inductive Step (world : Nat → Data) : State → State → Prop where
+  | change (s : State) (c : Change) : Step world s { s with auth := apply s.auth c }
+  | tick (s : State) (t : Nat) : s.now ≤ t → Step world s { s with now := t }
+  | commit (s : State) (h : Nat) :
+      Step world s { s with head := h, epoch := relationEpoch world s h }
+
+inductive Steps (world : Nat → Data) : State → State → Prop where
+  | refl (s : State) : Steps world s s
+  | tail {s m t : State} : Steps world s m → Step world m t → Steps world s t
+
+/-- The head holds the relation edges of its epoch's commit. -/
+def Bound (world : Nat → Data) (s : State) : Prop := world s.head = world s.epoch
 
 /-- Every grant's window boundaries are recorded in its holder's lane. -/
 def Tracked (A : Auth) : Prop :=
@@ -301,7 +322,6 @@ def Tracked (A : Auth) : Prop :=
 /-- Two authorities agree on everything lane `ℓ` describes. -/
 def SameLane (A A' : Auth) (ℓ : Lane) : Prop :=
   A.lanes ℓ = A'.lanes ℓ ∧
-  (ℓ = .global → A.extra = A'.extra) ∧
   (∀ b, ℓ = .branch b → A.prot b = A'.prot b) ∧
   (∀ s, ℓ = .subject s → A.active s = A'.active s ∧ ∀ g, A.groups s g = A'.groups s g) ∧
   (∀ i t h, laneOf h.subject t = ℓ → (A.grants i t = some h ↔ A'.grants i t = some h))
@@ -309,20 +329,20 @@ def SameLane (A A' : Auth) (ℓ : Lane) : Prop :=
 /-! ## Lane bookkeeping -/
 
 theorem sameLane_refl (A : Auth) (ℓ : Lane) : SameLane A A ℓ :=
-  ⟨rfl, fun _ => rfl, fun _ _ => rfl, fun _ _ => ⟨rfl, fun _ => rfl⟩, fun _ _ _ _ => Iff.rfl⟩
+  ⟨rfl, fun _ _ => rfl, fun _ _ => ⟨rfl, fun _ => rfl⟩, fun _ _ _ _ => Iff.rfl⟩
 
 theorem sameLane_symm {A A' : Auth} {ℓ : Lane} (h : SameLane A A' ℓ) : SameLane A' A ℓ := by
-  obtain ⟨h1, h2, h3, h4, h5⟩ := h
-  refine ⟨h1.symm, fun e => (h2 e).symm, fun b e => (h3 b e).symm, fun s e => ?_,
+  obtain ⟨h1, h3, h4, h5⟩ := h
+  refine ⟨h1.symm, fun b e => (h3 b e).symm, fun s e => ?_,
     fun i t g e => (h5 i t g e).symm⟩
   obtain ⟨a, g⟩ := h4 s e
   exact ⟨a.symm, fun x => (g x).symm⟩
 
 theorem sameLane_trans {A B C : Auth} {ℓ : Lane} (h : SameLane A B ℓ) (k : SameLane B C ℓ) :
     SameLane A C ℓ := by
-  obtain ⟨h1, h2, h3, h4, h5⟩ := h
-  obtain ⟨k1, k2, k3, k4, k5⟩ := k
-  refine ⟨h1.trans k1, fun e => (h2 e).trans (k2 e), fun b e => (h3 b e).trans (k3 b e),
+  obtain ⟨h1, h3, h4, h5⟩ := h
+  obtain ⟨k1, k3, k4, k5⟩ := k
+  refine ⟨h1.trans k1, fun b e => (h3 b e).trans (k3 b e),
     fun s e => ?_, fun i t g e => (h5 i t g e).trans (k5 i t g e)⟩
   obtain ⟨a, g⟩ := h4 s e
   obtain ⟨a', g'⟩ := k4 s e
@@ -356,15 +376,7 @@ theorem bounds_grow (A : Auth) (c : Change) (ℓ : Lane) :
 /-- A write changes no row of a lane it does not advance. -/
 theorem unmoved_same {A : Auth} {c : Change} {ℓ : Lane} (hm : ℓ ∉ moved A c) :
     SameLane A (apply A c) ℓ := by
-  refine ⟨(advance_unmoved hm).symm, ?_, ?_, ?_, ?_⟩
-  · intro hℓ
-    subst hℓ
-    cases c with
-    | revoke t id =>
-      cases hg : A.grants id t with
-      | none => simp [moved, hg] at hm
-      | some old => simp [apply, write, hg]
-    | _ => rfl
+  refine ⟨(advance_unmoved hm).symm, ?_, ?_, ?_⟩
   · intro b hℓ
     subst hℓ
     cases c with
@@ -453,7 +465,8 @@ theorem tracked_apply {A : Auth} (inv : Tracked A) (c : Change) : Tracked (apply
     rw [lanes_apply, advance_moved mem]
     exact List.mem_append_right _ (by simp [installed, hb])
 
-theorem steps_tracked {s s' : State} (steps : Steps s s') (inv : Tracked s.auth) :
+theorem steps_tracked {world : Nat → Data} {s s' : State} (steps : Steps world s s')
+    (inv : Tracked s.auth) :
     Tracked s'.auth := by
   induction steps with
   | refl => exact inv
@@ -463,7 +476,7 @@ theorem steps_tracked {s s' : State} (steps : Steps s s') (inv : Tracked s.auth)
     | tick => exact ih
     | commit => exact ih
 
-theorem steps_now {s s' : State} (steps : Steps s s') : s.now ≤ s'.now := by
+theorem steps_now {world : Nat → Data} {s s' : State} (steps : Steps world s s') : s.now ≤ s'.now := by
   induction steps with
   | refl => exact Nat.le_refl _
   | tail _ step ih =>
@@ -474,7 +487,7 @@ theorem steps_now {s s' : State} (steps : Steps s s') : s.now ≤ s'.now := by
 
 /-- Along one history a lane's change count never falls, and a lane whose
 count stands describes the same rows at both ends. -/
-theorem steps_lanes {s s' : State} (steps : Steps s s') (ℓ : Lane) :
+theorem steps_lanes {world : Nat → Data} {s s' : State} (steps : Steps world s s') (ℓ : Lane) :
     (s.auth.lanes ℓ).changes ≤ (s'.auth.lanes ℓ).changes ∧
     ((s.auth.lanes ℓ).changes = (s'.auth.lanes ℓ).changes → SameLane s.auth s'.auth ℓ) := by
   induction steps with
@@ -494,6 +507,22 @@ theorem steps_lanes {s s' : State} (steps : Steps s s') (ℓ : Lane) :
       simp at e2
     | tick => exact ⟨le, same⟩
     | commit => exact ⟨le, same⟩
+
+/-- Along one history the head keeps the edges of its epoch's commit. -/
+theorem steps_bound {world : Nat → Data} {s s' : State} (steps : Steps world s s')
+    (bound : Bound world s) : Bound world s' := by
+  induction steps with
+  | refl => exact bound
+  | @tail m _ _ step ih =>
+    cases step with
+    | change => exact ih
+    | tick => exact ih
+    | commit h =>
+      show world h = world (relationEpoch world m h)
+      unfold relationEpoch
+      by_cases same : world h = world m.head
+      · simp only [same, ite_true]; exact ih
+      · simp only [same, ite_false]
 
 /-! ## Window boundaries -/
 
@@ -550,9 +579,9 @@ theorem live_iff {h : Holding} {now now' : Nat} {bounds : List Nat}
   · rintro ⟨a, b⟩
     exact ⟨fun v e => (from_ v e).mpr (a v e), fun e k => (exp e k).mpr (b e k)⟩
 
-/-- The production epoch's compaction (`passed` plus the boundaries still
-`ahead`) counts what the cumulative list counts, once the clock is past
-the advance. -/
+/-- A count kept as `passed` plus the boundaries still `ahead` counts what
+the cumulative list counts, once the clock is past the split: the
+boundaries reached are a function of the instant alone. -/
 theorem compaction_preserves_reached (old : List Nat) {at_ now : Nat} (h : at_ ≤ now) :
     (old.filter (fun b => decide (b ≤ at_))).length +
       ((old.filter (fun b => decide (at_ < b))).filter (fun b => decide (b ≤ now))).length =
@@ -606,7 +635,7 @@ theorem member_transfer {A A' : Auth} {P B now now' s : Nat} (ag : Agree A A' P 
   induction h with
   | self => exact Member.self
   | @group m g hm hg ih =>
-    have := ((ag.same (.subject m) (member_reach hm)).2.2.2.1 m rfl).2 g
+    have := ((ag.same (.subject m) (member_reach hm)).2.2.1 m rfl).2 g
     exact Member.group ih (this ▸ hg)
 
 theorem live_transfer {A A' : Auth} {P B now now' i : Nat} {t : Target} {h : Holding}
@@ -626,7 +655,7 @@ theorem chain_transfer {A A' : Auth} {P B now now' : Nat} {t : Target}
     obtain ⟨l, hl, a, dl, lv, rest⟩ := c x hx
     have rl : Reach A P l.subject := Reach.parent hr hi rfl hx hl
     have fl := folded_laneOf rl hb
-    have hl' := ((ag.same _ fl).2.2.2.2 x t l rfl).mp hl
+    have hl' := ((ag.same _ fl).2.2.2 x t l rfl).mp hl
     exact ⟨l, hl', a, dl, (live_transfer ag hl fl).mp lv, ih l ⟨x, hl⟩ rl rest⟩
 
 theorem applies_transfer {pol : Policy} {A A' : Auth} {d d' : Data} {P B now now' : Nat}
@@ -638,10 +667,10 @@ theorem applies_transfer {pol : Policy} {A A' : Auth} {d d' : Data} {P B now now
   have hb := covers_onBranch hc
   have fl := folded_laneOf rm hb
   have sl := ag.same _ fl
-  refine ⟨i, t, g, (sl.2.2.2.2 i t g rfl).mp hg, ha, member_transfer ag hm, ?_,
+  refine ⟨i, t, g, (sl.2.2.2 i t g rfl).mp hg, ha, member_transfer ag hm, ?_,
     (live_transfer ag hg fl).mp hl, cov t hc, fun e => chain_transfer ag hb _ g ⟨i, hg⟩ rm (hch e)⟩
   have fs : Folded A P B (.subject g.subject) := rm
-  exact ((ag.same _ fs).2.2.2.1 g.subject rfl).1 ▸ hact
+  exact ((ag.same _ fs).2.2.1 g.subject rfl).1 ▸ hact
 
 theorem covers_congr {pol : Policy} {d d' : Data} {B : Nat} {r : Row}
     (h : pol.relationBound = false ∨ d = d') (t : Target) :
@@ -690,9 +719,8 @@ theorem disclosure_of_agree {pol : Policy} {A A' : Auth} {d d' : Data} {P B now 
     · have : pol.withholds = false := by simp [Policy.relationBound] at h; exact h.2
       simp [this]
     · exact Iff.rfl
-  have prot : A.prot B = A'.prot B := (ag.same (.branch B) rfl).2.2.1 B rfl
-  have extra : A.extra = A'.extra := (ag.same .global trivial).2.1 rfl
-  simp only [disclosure, decision, prot, extra]
+  have prot : A.prot B = A'.prot B := (ag.same (.branch B) rfl).2.1 B rfl
+  simp only [disclosure, decision, prot]
   rw [ite3_congr (ap false) bl (ap true)]
 
 /-- **Posture completeness.** Along any history of authority writes, clock
@@ -700,10 +728,10 @@ ticks and commits (which move relation edges), equal postures at its two
 ends mean every row is disclosed alike: a change that moves what `P` may
 see on `B` always moves its posture. -/
 theorem posture_completeness {pol : Policy} {world : Nat → Data} {s s' : State}
-    (inv : Tracked s.auth) (steps : Steps s s') (P B : Nat) (r : Row)
+    (inv : Tracked s.auth) (bound : Bound world s) (steps : Steps world s s') (P B : Nat) (r : Row)
     (moves : disclosure pol s.auth (world s.head) P B r s.now ≠
       disclosure pol s'.auth (world s'.head) P B r s'.now) :
-    posture pol s.auth P B s.now s.head ≠ posture pol s'.auth P B s'.now s'.head := by
+    posture pol s.auth P B s.now s.epoch ≠ posture pol s'.auth P B s'.now s'.epoch := by
   intro same
   apply moves
   have img := congrArg Prod.fst same
@@ -742,17 +770,18 @@ theorem posture_completeness {pol : Policy} {world : Nat → Data} {s s' : State
   have edges : pol.relationBound = false ∨ world s.head = world s'.head := by
     cases hb : pol.relationBound
     · exact Or.inl rfl
-    · simp [hb] at hd; exact Or.inr (congrArg world hd)
+    · simp [hb] at hd
+      exact Or.inr (bound.trans ((congrArg world hd).trans (steps_bound steps bound).symm))
   exact disclosure_of_agree ag ag' edges r
 
 /-- One step of history: a write, a tick or a commit that changes what `P`
 may see moves its posture. -/
 theorem posture_complete_step {pol : Policy} {world : Nat → Data} {s s' : State}
-    (inv : Tracked s.auth) (step : Step s s') (P B : Nat) (r : Row)
+    (inv : Tracked s.auth) (bound : Bound world s) (step : Step world s s') (P B : Nat) (r : Row)
     (moves : disclosure pol s.auth (world s.head) P B r s.now ≠
       disclosure pol s'.auth (world s'.head) P B r s'.now) :
-    posture pol s.auth P B s.now s.head ≠ posture pol s'.auth P B s'.now s'.head :=
-  posture_completeness inv (Steps.tail (Steps.refl s) step) P B r moves
+    posture pol s.auth P B s.now s.epoch ≠ posture pol s'.auth P B s'.now s'.epoch :=
+  posture_completeness inv bound (Steps.tail (Steps.refl s) step) P B r moves
 
 /-! ## Non-interference (S8) -/
 
@@ -922,7 +951,6 @@ theorem posture_noninterference (pol : Policy) {A : Auth} {P B : Nat} {c : Chang
   have fold : ∀ ℓ, Folded (apply A c) P B ℓ ↔ Folded A P B ℓ := by
     intro ℓ
     cases ℓ with
-    | global => exact Iff.rfl
     | branch => exact Iff.rfl
     | subject s => exact ⟨reach_back u, reach_fwd u⟩
     | subjectOn s b => exact ⟨fun ⟨r, e⟩ => ⟨reach_back u r, e⟩, fun ⟨r, e⟩ => ⟨reach_fwd u r, e⟩⟩
@@ -937,9 +965,9 @@ theorem posture_noninterference (pol : Policy) {A : Auth} {P B : Nat} {c : Chang
 
 /-- Time passing no window boundary of a folded lane, whoever else's
 grants open or lapse, leaves the posture byte-identical. -/
-theorem posture_noninterference_time (pol : Policy) (A : Auth) (P B head : Nat) {now now' : Nat}
+theorem posture_noninterference_time (pol : Policy) (A : Auth) (P B epoch : Nat) {now now' : Nat}
     (quiet : ∀ ℓ, Folded A P B ℓ → ∀ b ∈ (A.lanes ℓ).bounds, (b ≤ now ↔ b ≤ now')) :
-    posture pol A P B now head = posture pol A P B now' head := by
+    posture pol A P B now epoch = posture pol A P B now' epoch := by
   have img : image A P B now = image A P B now' := by
     funext ℓ
     unfold image
@@ -951,12 +979,25 @@ theorem posture_noninterference_time (pol : Policy) (A : Auth) (P B head : Nat) 
     · simp only [f, ite_false]
   simp only [posture, img]
 
-/-- Under a policy that reads no relation edge, a data commit never moves
-a posture. -/
-theorem data_commit_keeps_posture {pol : Policy} (hb : pol.relationBound = false)
-    (A : Auth) (P B now head head' : Nat) :
-    posture pol A P B now head = posture pol A P B now head' := by
-  simp [posture, hb]
+/-- A data commit (one that moves no relation edge) never moves a
+posture, under any policy: it keeps the head's relation epoch. -/
+theorem data_commit_keeps_posture (pol : Policy) {world : Nat → Data} (s : State) (h : Nat)
+    (data : world h = world s.head) (P B : Nat) :
+    posture pol s.auth P B s.now (relationEpoch world s h) = posture pol s.auth P B s.now s.epoch := by
+  simp [relationEpoch, data]
+
+/-- Under a relation-reading policy, a commit that moves a relation edge
+always moves the posture: its epoch is new. -/
+theorem relation_move_moves_posture {pol : Policy} (hb : pol.relationBound = true)
+    {world : Nat → Data} {s : State} (bound : Bound world s) (h : Nat)
+    (moves : world h ≠ world s.head) (P B : Nat) :
+    posture pol s.auth P B s.now (relationEpoch world s h) ≠ posture pol s.auth P B s.now s.epoch := by
+  unfold relationEpoch
+  simp only [moves, ite_false]
+  intro same
+  have hd := congrArg Prod.snd same
+  simp only [posture, hb, ite_true, Option.some.injEq] at hd
+  exact moves (hd ▸ bound.symm)
 
 /-! ## Reachability and load-bearing hypotheses -/
 
@@ -983,7 +1024,6 @@ def aliceHome : Auth where
   grants := fun i t => if i = 1 ∧ t = .scope 9 then some aliceReads else none
   active := fun _ => true
   prot := fun _ => 0
-  extra := 0
 
 def plain : Policy := ⟨false, false⟩
 def noEdges : Data := ⟨fun _ => [], fun _ => false⟩
@@ -1045,8 +1085,8 @@ theorem revocation_moves_posture (now head : Nat) :
     simp only [disclosure, alice_allowed, revoked_withheld] at this
     cases this
   refine ⟨moves, ?_⟩
-  exact posture_complete_step (world := fun _ => noEdges) (s := ⟨aliceHome, now, head⟩)
-    aliceHome_tracked (Step.change _ (.revoke (.scope 9) 1)) 0 0 row59 moves
+  exact posture_complete_step (world := fun _ => noEdges) (s := ⟨aliceHome, now, head, head⟩)
+    aliceHome_tracked rfl (Step.change _ (.revoke (.scope 9) 1)) 0 0 row59 moves
 
 /-- Bob (subject 7) is granted scope 9: Alice's posture does not move. -/
 theorem bob_grant_keeps_alice_posture (pol : Policy) (now head : Nat) :
@@ -1105,8 +1145,9 @@ theorem untracked_window_is_missed :
       decision_withheld (nodeny 6) rfl late] at this
     cases this
 
-/-- Without binding the posture to the head, moving a row's relation edge
-(a commit) changes what Alice sees while the lanes stand. -/
+/-- Without binding the posture to the relation epoch, moving a row's
+relation edge (a commit, which `relationEpoch` makes its own epoch) changes
+what Alice sees while the lanes stand. -/
 def folderReads : Holding := ⟨0, true, false, none, none, none⟩
 
 def folderHome : Auth := { aliceHome with
@@ -1115,12 +1156,25 @@ def folderHome : Auth := { aliceHome with
 def filed : Data := ⟨fun r => if r = 5 then [3] else [], fun _ => false⟩
 def inheriting : Policy := ⟨true, false⟩
 
+/-- Head 1 files row 5 in folder 3; head 2 does not. -/
+def refiled (h : Nat) : Data := if h = 1 then filed else noEdges
+
 theorem unbound_relation_move_is_missed :
-    Steps ⟨folderHome, 1, 1⟩ ⟨folderHome, 1, 2⟩ ∧
+    Steps refiled ⟨folderHome, 1, 1, 1⟩ ⟨folderHome, 1, 2, 2⟩ ∧
     image folderHome 0 0 1 = image folderHome 0 0 1 ∧
-    disclosure inheriting folderHome filed 0 0 row59 1 ≠
-      disclosure inheriting folderHome noEdges 0 0 row59 1 := by
-  refine ⟨Steps.tail (Steps.refl _) (Step.commit _ 2), rfl, fun e => ?_⟩
+    disclosure inheriting folderHome (refiled 1) 0 0 row59 1 ≠
+      disclosure inheriting folderHome (refiled 2) 0 0 row59 1 := by
+  have own : relationEpoch refiled ⟨folderHome, 1, 1, 1⟩ 2 = 2 := by
+    have moves : refiled 2 ≠ refiled 1 := by
+      intro e
+      have := congrFun (congrArg Data.filedIn e) 5
+      simp [refiled, filed, noEdges] at this
+    unfold relationEpoch
+    simp only [moves, ite_false]
+  have st := Step.commit (world := refiled) ⟨folderHome, 1, 1, 1⟩ 2
+  rw [own] at st
+  refine ⟨Steps.tail (Steps.refl _) st, rfl, fun e => ?_⟩
+  simp only [refiled, ite_true, show (2 : Nat) ≠ 1 by decide, ite_false] at e
   have := congrArg Disclosure.decision e
   have get : folderHome.grants 1 (.entity 3) = some folderReads := by simp [folderHome]
   have nodeny : ∀ d, ¬ Applies inheriting folderHome d 0 0 row59 1 false := by

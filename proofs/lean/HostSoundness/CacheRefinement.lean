@@ -7,8 +7,8 @@ Composes `PostureSoundness.posture_completeness` with footprint soundness
 and the incremental reduction of a live aggregate. The host caches two
 derived answers by the disclosure posture: the tier-two memo
 (`crates/worth-query-host/src/read/memo/mod.rs`, `memo/store.rs`), keyed by
-the recipe, the posture bound to the branch head under a relation-reading
-policy, and the footprint rows' versions (`memo/versions.rs`); and the live
+the recipe, the posture (naming the head's relation epoch under a
+relation-reading policy), and the footprint rows' versions (`memo/versions.rs`); and the live
 aggregate (`crates/worth-query-host/src/aggregate/mod.rs`), which keeps a
 `ReductionTree` and on refresh keeps it, re-reduces only the rows the branch
 changed since its last commit, or rebuilds it when the posture moved.
@@ -26,17 +26,18 @@ System guarantee: `cache_refinement`, `lookup_refines`, `refresh_refines`.
 
 Assumptions:
   A1 A disclosed read depends only on the posture, the relation edges the
-     policy reads (bound into the posture) and the rows' values:
-     `PostureSoundness.posture_completeness`.
+     policy reads (bound into the posture through the head's relation
+     epoch) and the rows' values: `PostureSoundness.posture_completeness`.
   A2 Footprint soundness: two equal row versions name equal disclosed
      content (`Versions::row`, crates/worth-query-host/src/memo/versions.rs,
      whose versions are commit ids of the last observed change). Hypothesis
      `FootprintSound`; mutant: the memo key drops the versions.
   A3 The memo key binds the recipe, the posture as `cache_posture` reads it
-     (`PinnedSnapshot::posture`, the live posture bound to the head:
-     crates/worth-query-host/src/disclose/pinned.rs) and the footprint's
-     versions at the pinned commit (`memo_key`, read/memo/mod.rs). Mutants:
-     the key drops the posture, or binds the unbound posture.
+     (`PinnedSnapshot::posture`, the principal's live posture on the branch,
+     which names the head's relation epoch: crates/worth-query-host/src/
+     disclose/pinned.rs) and the footprint's versions at the pinned commit
+     (`memo_key`, read/memo/mod.rs). Mutants: the key drops the posture, or
+     binds the posture without its relation epoch.
   A4 `remember` records only while the posture it keyed stands (the memo
      lock is held across the re-check); the model's lookup is that
      atomic step. The interleaving is HostSessionLifecycle.qnt's.
@@ -58,7 +59,8 @@ Modeled Rust paths:
   crates/worth-query-host/src/memo/store.rs: MemoStore::hit, MemoStore::record
   crates/worth-query-host/src/aggregate/mod.rs: LiveAggregate::refresh,
     apply, rebuild, changes
-  crates/worth-query-host/src/home/mod.rs: Core::bound_to, Core::live_posture
+  crates/worth-query-host/src/home/fenced.rs: Core::fenced_read, Core::posture
+  crates/worth-relational/src/view/posture.rs: ReadView::posture
 
 Unmodeled Rust paths: LRU eviction (`MemoStore::record` past the budget;
   losing an entry only reruns its producer), footprint restart counting,
@@ -93,7 +95,7 @@ def ChangesSound (e : Env) : Prop :=
 abbrev Post := (Lane → Option (Nat × Nat)) × Option Nat
 
 noncomputable def postureOf (e : Env) (s : State) : Post :=
-  posture e.pol s.auth e.P e.B s.now s.head
+  posture e.pol s.auth e.P e.B s.now s.epoch
 
 open Classical in
 /-- Row `r` of commit `c` as the principal sees it now: disclosed under live
@@ -149,7 +151,7 @@ noncomputable def refresh (e : Env) (h : Host) : Host :=
   | none => { h with agg := some (h.st.head, postureOf e h.st, seen e h.st h.st.head) }
 
 inductive HStep (e : Env) : Host → Host → Prop where
-  | env (h : Host) (s' : State) : Step h.st s' → HStep e h { h with st := s' }
+  | env (h : Host) (s' : State) : Step e.world h.st s' → HStep e h { h with st := s' }
   | memo (h : Host) (recipe c : Nat) (rows : List Nat) : HStep e h (lookup e recipe c rows h).1
   | refresh (h : Host) : HStep e h (refresh e h)
 
@@ -161,31 +163,35 @@ inductive HSteps (e : Env) : Host → Host → Prop where
 history, under the key it is filed by. -/
 structure Sound (e : Env) (h : Host) : Prop where
   tracked : Tracked h.st.auth
-  memo : ∀ k out, (k, out) ∈ h.memo → ∃ s0 recipe c rows, Tracked s0.auth ∧ Steps s0 h.st ∧
-    k = key e s0 recipe c rows ∧ out = fresh e s0 recipe c rows
-  agg : ∀ at_ q tree, h.agg = some (at_, q, tree) → ∃ s0, Tracked s0.auth ∧ Steps s0 h.st ∧
-    s0.head = at_ ∧ q = postureOf e s0 ∧ tree = seen e s0 at_
+  bound : Bound e.world h.st
+  memo : ∀ k out, (k, out) ∈ h.memo → ∃ s0 recipe c rows, Tracked s0.auth ∧ Bound e.world s0 ∧
+    Steps e.world s0 h.st ∧ k = key e s0 recipe c rows ∧ out = fresh e s0 recipe c rows
+  agg : ∀ at_ q tree, h.agg = some (at_, q, tree) → ∃ s0, Tracked s0.auth ∧ Bound e.world s0 ∧
+    Steps e.world s0 h.st ∧ s0.head = at_ ∧ q = postureOf e s0 ∧ tree = seen e s0 at_
 
-theorem steps_trans {s m t : State} (a : Steps s m) (b : Steps m t) : Steps s t := by
+theorem steps_trans {world : Nat → Data} {s m t : State} (a : Steps world s m)
+    (b : Steps world m t) : Steps world s t := by
   induction b with
   | refl => exact a
   | tail _ st ih => exact Steps.tail ih st
 
 /-- Equal postures along one history decide every row alike. -/
-theorem decision_stands {e : Env} {s0 s : State} (inv : Tracked s0.auth) (run : Steps s0 s)
+theorem decision_stands {e : Env} {s0 s : State} (inv : Tracked s0.auth)
+    (bound : Bound e.world s0) (run : Steps e.world s0 s)
     (same : postureOf e s0 = postureOf e s) (r : Nat) :
     decision e.pol s0.auth (e.world s0.head) e.P e.B ⟨r, e.scope r⟩ s0.now =
     decision e.pol s.auth (e.world s.head) e.P e.B ⟨r, e.scope r⟩ s.now := by
   have d : disclosure e.pol s0.auth (e.world s0.head) e.P e.B ⟨r, e.scope r⟩ s0.now =
       disclosure e.pol s.auth (e.world s.head) e.P e.B ⟨r, e.scope r⟩ s.now :=
-    Classical.byContradiction fun ne => posture_completeness inv run e.P e.B _ ne same
+    Classical.byContradiction fun ne => posture_completeness inv bound run e.P e.B _ ne same
   exact congrArg Disclosure.decision d
 
-theorem seen_stands {e : Env} {s0 s : State} (inv : Tracked s0.auth) (run : Steps s0 s)
+theorem seen_stands {e : Env} {s0 s : State} (inv : Tracked s0.auth)
+    (bound : Bound e.world s0) (run : Steps e.world s0 s)
     (same : postureOf e s0 = postureOf e s) {c c' r : Nat} (v : e.vals c r = e.vals c' r) :
     seen e s0 c r = seen e s c' r := by
   unfold seen
-  rw [decision_stands inv run same r, v]
+  rw [decision_stands inv bound run same r, v]
 
 theorem find_mem {k : Key} {out : Int} : ∀ {l : List (Key × Int)}, find k l = some out → (k, out) ∈ l
   | [], h => by cases h
@@ -218,7 +224,7 @@ theorem lookup_refines {e : Env} (fs : FootprintSound e) {h : Host} (sound : Sou
   | none => rfl
   | some out =>
     show out = _
-    obtain ⟨s0, recipe0, c0, rows0, inv, run, k, o⟩ := sound.memo _ out (find_mem hit)
+    obtain ⟨s0, recipe0, c0, rows0, inv, b0, run, k, o⟩ := sound.memo _ out (find_mem hit)
     unfold key at k
     simp only [Prod.mk.injEq] at k
     obtain ⟨rfl, same, vs⟩ := k
@@ -228,7 +234,7 @@ theorem lookup_refines {e : Env} (fs : FootprintSound e) {h : Host} (sound : Sou
     congr 1
     apply List.map_congr_left
     intro r hr
-    exact seen_stands inv run same.symm (fs _ _ r (vers r hr).symm)
+    exact seen_stands inv b0 run same.symm (fs _ _ r (vers r hr).symm)
 
 /-- **Aggregate refinement.** A refresh leaves the fresh disclosed reduction. -/
 theorem refresh_refines {e : Env} (cs : ChangesSound e) {h : Host} (sound : Sound e h) :
@@ -240,7 +246,7 @@ theorem refresh_refines {e : Env} (cs : ChangesSound e) {h : Host} (sound : Soun
   | none => simp [ha] at hr; obtain ⟨rfl, rfl, rfl⟩ := hr; exact ⟨rfl, rfl, rfl⟩
   | some agg =>
     obtain ⟨a0, q0, t0⟩ := agg
-    obtain ⟨s0, inv, run, hd, hq, ht⟩ := sound.agg a0 q0 t0 ha
+    obtain ⟨s0, inv, b0, run, hd, hq, ht⟩ := sound.agg a0 q0 t0 ha
     simp only [ha] at hr
     by_cases stand : q0 = postureOf e h.st ∧ a0 = h.st.head
     · simp only [stand, and_self, ite_true, ha, Option.some.injEq, Prod.mk.injEq] at hr
@@ -248,7 +254,7 @@ theorem refresh_refines {e : Env} (cs : ChangesSound e) {h : Host} (sound : Soun
       refine ⟨by first | rfl | exact stand.2, by first | rfl | exact stand.1, ?_⟩
       rw [ht]
       funext r
-      exact seen_stands inv run (hq ▸ stand.1) (by rw [stand.2])
+      exact seen_stands inv b0 run (hq ▸ stand.1) (by rw [stand.2])
     · simp only [stand, ite_false] at hr
       by_cases same : q0 = postureOf e h.st
       · simp only [same, ite_true] at hr
@@ -262,7 +268,7 @@ theorem refresh_refines {e : Env} (cs : ChangesSound e) {h : Host} (sound : Soun
           by_cases k : r ∈ rows
           · simp [k]
           · simp only [k, ite_false, ht]
-            exact seen_stands inv run (hq ▸ same) (cs _ _ rows hc r k)
+            exact seen_stands inv b0 run (hq ▸ same) (cs _ _ rows hc r k)
       · simp only [same, ite_false, Option.some.injEq, Prod.mk.injEq] at hr
         obtain ⟨rfl, rfl, rfl⟩ := hr
         exact ⟨rfl, rfl, rfl⟩
@@ -277,33 +283,36 @@ theorem sound_step {e : Env} (cs : ChangesSound e) {h h' : Host} (sound : Sound 
     (step : HStep e h h') : Sound e h' := by
   cases step with
   | env s' st =>
-    refine ⟨?_, fun k out m => ?_, fun at_ q tree ha => ?_⟩
+    refine ⟨?_, ?_, fun k out m => ?_, fun at_ q tree ha => ?_⟩
     · exact steps_tracked (Steps.tail (Steps.refl _) st) sound.tracked
-    · obtain ⟨s0, r0, c0, w0, inv, run, k0, o0⟩ := sound.memo k out m
-      exact ⟨s0, r0, c0, w0, inv, Steps.tail run st, k0, o0⟩
-    · obtain ⟨s0, inv, run, hd, hq, ht⟩ := sound.agg at_ q tree ha
-      exact ⟨s0, inv, Steps.tail run st, hd, hq, ht⟩
+    · exact steps_bound (Steps.tail (Steps.refl _) st) sound.bound
+    · obtain ⟨s0, r0, c0, w0, inv, b0, run, k0, o0⟩ := sound.memo k out m
+      exact ⟨s0, r0, c0, w0, inv, b0, Steps.tail run st, k0, o0⟩
+    · obtain ⟨s0, inv, b0, run, hd, hq, ht⟩ := sound.agg at_ q tree ha
+      exact ⟨s0, inv, b0, Steps.tail run st, hd, hq, ht⟩
   | memo recipe c rows =>
     unfold lookup
     cases hit : find (key e h.st recipe c rows) h.memo with
     | some out => exact sound
     | none =>
-      refine ⟨sound.tracked, fun k out m => ?_, sound.agg⟩
+      refine ⟨sound.tracked, sound.bound, fun k out m => ?_, sound.agg⟩
       cases m with
-      | head => exact ⟨h.st, recipe, c, rows, sound.tracked, Steps.refl _, rfl, rfl⟩
+      | head => exact ⟨h.st, recipe, c, rows, sound.tracked, sound.bound, Steps.refl _, rfl, rfl⟩
       | tail _ m => exact sound.memo k out m
   | refresh =>
-    refine ⟨by rw [refresh_st]; exact sound.tracked,
+    refine ⟨by rw [refresh_st]; exact sound.tracked, by rw [refresh_st]; exact sound.bound,
       by rw [refresh_memo, refresh_st]; exact sound.memo, fun at_ q tree ha => ?_⟩
     obtain ⟨rfl, rfl, rfl⟩ := refresh_refines cs sound at_ q tree ha
     rw [refresh_st]
-    exact ⟨h.st, sound.tracked, Steps.refl _, rfl, rfl, rfl⟩
+    exact ⟨h.st, sound.tracked, sound.bound, Steps.refl _, rfl, rfl, rfl⟩
 
-def Fresh (h : Host) : Prop := Tracked h.st.auth ∧ h.memo = [] ∧ h.agg = none
+/-- A host as it opens: tracked authority, its head its own relation epoch,
+an empty memo and no aggregate. -/
+def Fresh (h : Host) : Prop := Tracked h.st.auth ∧ h.st.epoch = h.st.head ∧ h.memo = [] ∧ h.agg = none
 
 theorem sound_init {e : Env} {h : Host} (f : Fresh h) : Sound e h := by
-  obtain ⟨t, m, a⟩ := f
-  refine ⟨t, fun k out hm => ?_, fun at_ q tree ha => ?_⟩
+  obtain ⟨t, ep, m, a⟩ := f
+  refine ⟨t, by unfold Bound; rw [ep], fun k out hm => ?_, fun at_ q tree ha => ?_⟩
   · rw [m] at hm; cases hm
   · rw [a] at ha; cases ha
 
@@ -323,14 +332,15 @@ theorem cache_refinement {e : Env} (fs : FootprintSound e) (cs : ChangesSound e)
 /-! ## Reachability -/
 
 /-- A relation move under an inheriting policy rotates the memo key: the
-posture is bound to the head. -/
-theorem refile_reruns_memo (e : Env) (hb : e.pol.relationBound = true) (s : State) (h' : Nat)
-    (moved : s.head ≠ h') (recipe c : Nat) (rows : List Nat) :
-    key e s recipe c rows ≠ key e { s with head := h' } recipe c rows := by
+commit is its own relation epoch, which the posture names. -/
+theorem refile_reruns_memo (e : Env) (hb : e.pol.relationBound = true) (s : State)
+    (bound : Bound e.world s) (h' : Nat) (moves : e.world h' ≠ e.world s.head)
+    (recipe c : Nat) (rows : List Nat) :
+    key e s recipe c rows ≠
+      key e { s with head := h', epoch := relationEpoch e.world s h' } recipe c rows := by
   intro k
-  have := congrArg (fun k : Key => k.2.1.2) k
-  simp [key, postureOf, posture, hb] at this
-  exact moved this
+  have := congrArg (fun k : Key => k.2.1) k
+  exact relation_move_moves_posture hb bound h' moves e.P e.B this.symm
 
 /-- After a revocation that moves the posture, a refresh takes the rebuild
 path, whatever the tree held. -/
