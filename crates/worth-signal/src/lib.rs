@@ -38,9 +38,9 @@ pub use delivery::{Delivery, DeliveryWindow, SubscriberId, Wakes};
 pub use error::Error;
 pub use graph::{
     AspectMask, AsyncNode, AsyncPolicy, AttemptId, Backoff, Batch, Cause, Command, Completion,
-    Condition, EvaluationMode, Explanation, FreshNode, Graph, HistoryNode, Invalidation,
-    InvalidationCost, NodeId, NodeSpec, ObligationParts, Pending, Phase, Reading, Reads, RecipeId,
-    RetryPolicy, RowChange, Serving, SettleReport, SettledNode, SettledParts, SettledRead,
-    SettledShape, Settlement, SourceId, Supersede, TierTwoCache,
+    Condition, EvaluationMode, Explanation, FreshNode, Graph, GraphKey, GraphRow, GraphStore,
+    GraphValue, HistoryNode, Invalidation, InvalidationCost, NodeId, NodeSpec, ObligationParts,
+    Pending, Phase, Reading, Reads, RetryPolicy, RowChange, Serving, SettleReport, SettledNode,
+    SettledParts, SettledRead, SettledShape, Settlement, SourceId, Supersede,
 };
 pub use time::{Decision, Gate, MissedTicks, Temporal, TemporalState, Tick, TickSpan};

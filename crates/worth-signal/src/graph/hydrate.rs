@@ -6,8 +6,9 @@
 use std::collections::BTreeMap;
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
+use worth_ptree::CountAndMaxStamp;
 
+use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::node::{Condition, EvaluationMode, NodeId};
 use crate::graph::settled::{SettledNode, SettledParts, SettledRead};
@@ -17,13 +18,7 @@ use crate::graph::source::SourceId;
 use crate::graph::Graph;
 use crate::Error;
 
-impl<K, V, R, N> Graph<K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// Starts the nodes `parts` names clean at `parts.revision`, which
     /// becomes the graph's revision: a following settlement evaluates none
     /// of them, and the first commit that writes a key, aspect or range one

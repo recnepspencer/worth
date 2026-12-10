@@ -1,9 +1,10 @@
 //! A recorded dependency, and whether it still holds.
 
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
-use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
+use worth_ptree::CountAndMaxStamp;
 
 use crate::graph::aspect::AspectMask;
+use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::source::{SourceId, SourceState};
 use crate::graph::Graph;
 use crate::kernel::{still_holds, Check};
@@ -110,13 +111,7 @@ fn pack_newest(stamp: Option<Stamp>) -> u128 {
     stamp.map_or(0, pack)
 }
 
-impl<K, V, R, N> Graph<K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// Whether `dep` still holds. A node dependency on a node that is not up
     /// to date answers only once that node settles. A row or range read
     /// that fails is the store's error, never a change or a missing row.
@@ -222,7 +217,7 @@ where
         Ok(Some(written))
     }
 
-    /// A copy of the row at `key`, for a memo entry to compare later.
+    /// A copy of the row at `key` in the committed snapshot.
     pub(crate) fn row_at(&self, source: usize, key: &K) -> Result<Option<R>, Error<N::Error>> {
         let rows = &self.source_state(source)?.rows;
         let row = rows.get(key).map_err(Error::SourceRead)?;

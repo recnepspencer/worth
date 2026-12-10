@@ -151,7 +151,7 @@ impl<'a> LeReader<'a> {
     }
 
     /// The unread input; empty once every field is read.
-    fn rest(&self) -> &'a [u8] {
+    pub(crate) fn rest(&self) -> &'a [u8] {
         self.bytes.get(self.at..).unwrap_or_default()
     }
 

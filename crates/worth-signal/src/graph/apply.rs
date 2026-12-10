@@ -4,13 +4,12 @@
 //! from its obligation instead. Applying reads no row, so it cannot fail.
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
+use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Scratch;
 use crate::graph::dependency::{pack, unpack};
 use crate::graph::edges::replace_reads;
 use crate::graph::evaluate::{Outcome, Verdict};
-use crate::graph::memo::Entry;
 use crate::graph::node::NodeId;
 use crate::graph::report::SettleReport;
 use crate::graph::slot::{ChangeStamps, Slot};
@@ -18,19 +17,13 @@ use crate::graph::Graph;
 use crate::kernel::{settle_stamps, Stamps};
 use crate::time::Tick;
 
-impl<K, V, R, N> Graph<K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// Settles `outcome` for `node`, which leaves the dirty cone. A node
     /// being settled is live, so each slot lookup below finds it.
     pub(crate) fn apply(
         &mut self,
         node: usize,
-        outcome: Outcome<K, V, R>,
+        outcome: Outcome<K, V>,
         report: &mut SettleReport<V>,
     ) {
         self.touch(node);
@@ -53,12 +46,7 @@ where
                 }
                 report.held += 1;
             }
-            Verdict::Computed {
-                value,
-                deps,
-                memo_hit,
-                memo,
-            } => {
+            Verdict::Computed { value, deps } => {
                 let output = match self.branch.obligations.get(node) {
                     Some(_) => {
                         request_changed = self.take_request(node, value);
@@ -66,12 +54,7 @@ where
                     }
                     None => Some(value),
                 };
-                if memo_hit {
-                    report.memo_hits += 1;
-                } else {
-                    self.remember(node, memo);
-                    report.evaluated += 1;
-                }
+                report.evaluated += 1;
                 self.reindex_reads(node, &deps);
                 let change = Change {
                     node,
@@ -93,14 +76,6 @@ where
         self.branch.eager_marked.remove(&node);
         self.settle_waits(node);
         self.settle_async(node, request_changed, report);
-    }
-
-    /// Records the Tier-2 entry a fresh, memoized evaluation of `node` made.
-    fn remember(&mut self, node: usize, memo: Option<Entry<K, V, R>>) {
-        let recipe = self.schema.derived(node).and_then(|derived| derived.recipe);
-        if let (Some(entry), Some(recipe), Some(cache)) = (memo, recipe, &mut self.branch.cache) {
-            cache.insert(entry, recipe);
-        }
     }
 
     /// Moves the node's pending wake to `wake`. Only live nodes are

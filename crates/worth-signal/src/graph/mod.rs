@@ -39,6 +39,7 @@ mod apply;
 mod aspect;
 mod asynchronous;
 mod batch;
+mod bounds;
 mod branch;
 mod commit;
 mod dependency;
@@ -54,7 +55,6 @@ mod journal;
 mod key_readers;
 mod lifecycle;
 mod marks;
-mod memo;
 mod narrow;
 mod node;
 mod obligation;
@@ -74,12 +74,12 @@ mod staging;
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree, Stamped};
+use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
 
 pub use aspect::AspectMask;
 pub use batch::{Batch, RowChange};
+pub use bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 pub use explain::{Cause, Explanation, Reading};
-pub use memo::{RecipeId, TierTwoCache};
 pub use node::{
     AsyncNode, Condition, EvaluationMode, FreshNode, HistoryNode, NodeId, NodeSpec, Settlement,
 };
@@ -130,39 +130,19 @@ where
     }
 }
 
-impl<K, V, R, N> Default for Graph<K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Default for Graph<K, V, R, N> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<K, V, R, N> Graph<K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// An empty graph at revision [`Stamp::ZERO`] and clock
     /// [`Tick::ZERO`](crate::Tick::ZERO).
     pub fn new() -> Self {
         Self {
             schema: Arc::new(GraphSchema::new()),
-            branch: Branch::new(None),
-        }
-    }
-
-    /// An empty graph whose memoized fresh nodes consult and fill `cache`.
-    pub fn with_cache(cache: TierTwoCache<K, V, R>) -> Self {
-        Self {
-            schema: Arc::new(GraphSchema::new()),
-            branch: Branch::new(Some(cache)),
+            branch: Branch::new(),
         }
     }
 

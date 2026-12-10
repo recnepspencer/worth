@@ -12,9 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::batch::Batch;
+use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::node::NodeId;
 use crate::graph::obligation::{
@@ -25,13 +25,7 @@ use crate::graph::slot::ChangeStamps;
 use crate::graph::Graph;
 use crate::Error;
 
-impl<K, V, R, N> Graph<K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// What `node` serves its readers as it last settled. A node that is
     /// not async serves its output, once it has one.
     pub fn serving(&self, node: NodeId) -> Result<Serving<'_, V>, Error<N::Error>> {

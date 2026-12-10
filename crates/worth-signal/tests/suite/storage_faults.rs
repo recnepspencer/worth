@@ -14,7 +14,7 @@ use worth_exec::ExecutionRequestPolicy;
 use worth_ptree::{CountAndMaxStamp, Edit, Node, NodeStore, PTree};
 use worth_signal::{
     AspectMask, AsyncNode, AsyncPolicy, Batch, Error, FreshNode, Graph, NodeId, Pending, Reads,
-    RecipeId, RowChange, SourceId, TierTwoCache,
+    RowChange, SourceId,
 };
 
 use crate::{policies, stamp, work, Cell};
@@ -132,7 +132,7 @@ pub fn value(reads: &mut FaultyReads<'_>, source: SourceId, key: u64) -> Result<
         .map_or(-1, |row| row.value))
 }
 
-/// Exact and memoized readers, band scans, a sum over them, an async node
+/// Exact and doubling readers, band scans, a sum over them, an async node
 /// whose request is a row, and a lazy pair of lazy row and band readers.
 struct World {
     graph: FaultyGraph,
@@ -146,8 +146,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let cache = TierTwoCache::new(std::num::NonZeroUsize::new(4).expect("nonzero"));
-        let mut graph = FaultyGraph::with_cache(cache);
+        let mut graph = FaultyGraph::new();
         let store = Faulty::new();
         let rows = PTree::new(store.clone());
         let source = graph.add_source(rows.clone()).expect("source");
@@ -160,12 +159,8 @@ impl World {
         for key in (0..ROWS).step_by(150) {
             let exact = fresh(move |reads| value(reads, source, key));
             nodes.push(graph.add(exact).expect("exact"));
-            let memo = fresh(move |reads| Ok(value(reads, source, key + 1)? * 2));
-            nodes.push(
-                graph
-                    .add(memo.memoized(RecipeId::new(key)))
-                    .expect("memoized"),
-            );
+            let doubling = fresh(move |reads| Ok(value(reads, source, key + 1)? * 2));
+            nodes.push(graph.add(doubling).expect("doubling"));
         }
         let bands: Vec<NodeId> = (0..ROWS / BAND)
             .map(|band| {
@@ -237,7 +232,7 @@ impl World {
         snapshot(self.source, &self.rows, writes)
     }
 
-    /// Writes touching exact, memoized and async readers and two bands.
+    /// Writes touching exact, doubling and async readers and two bands.
     fn edit(&mut self) {
         let batch = self.stage(&[(0, 40), (151, 41), (3, 42), (1_234, 43), (1_300, 44)]);
         self.graph.commit(stamp(self.seq), batch).expect("commit");
@@ -255,7 +250,6 @@ impl World {
                 graph.serving(*node),
             ));
         }
-        seen.push(format!("{:?}", graph.cache().map(TierTwoCache::len)));
         seen.push(format!("{:?}", graph.export_obligations()));
         seen
     }
@@ -314,10 +308,9 @@ fn scan(reads: &mut FaultyReads<'_>, source: SourceId, band: u64) -> Result<i64,
 }
 
 /// What a settlement reports, minus its timing-free counters' order.
-fn settled(report: worth_signal::SettleReport<i64>) -> (u64, u64, u64, Vec<NodeId>, String) {
+fn settled(report: worth_signal::SettleReport<i64>) -> (u64, u64, Vec<NodeId>, String) {
     (
         report.evaluated(),
-        report.memo_hits(),
         report.range_checks(),
         report.changed().to_vec(),
         format!("{:?}", report.commands()),

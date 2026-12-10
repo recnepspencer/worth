@@ -1,12 +1,10 @@
 //! Node identities and the specifications derived nodes are declared from.
 //!
-//! A [`FreshNode`] is a pure function of its reads; only it may name a
-//! [`RecipeId`] and so consult or fill a [`TierTwoCache`](crate::TierTwoCache).
-//! A [`HistoryNode`] also sees its own previous output, so its output is a
-//! fact about its history, not its inputs: it is materialized in its graph
-//! and never shared by content. An [`AsyncNode`] computes a request from its
-//! reads; its output is the result the host reports for that request. The
-//! type of the builder enforces the split.
+//! A [`FreshNode`] is a pure function of its reads. A [`HistoryNode`] also
+//! sees its own previous output, so its output is a fact about its history,
+//! not its inputs. An [`AsyncNode`] computes a request from its reads; its
+//! output is the result the host reports for that request. The type of the
+//! builder enforces the split.
 
 use std::fmt;
 use std::sync::Arc;
@@ -14,7 +12,6 @@ use std::sync::Arc;
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore};
 
-use crate::graph::memo::RecipeId;
 use crate::graph::narrow::low_u32;
 use crate::graph::obligation::AsyncPolicy;
 use crate::graph::reads::{Pending, Reads};
@@ -136,7 +133,6 @@ where
     pub(crate) settlement: Settlement,
     pub(crate) within: Option<fn(&V, &V) -> bool>,
     pub(crate) condition: Option<Condition<V>>,
-    pub(crate) recipe: Option<RecipeId>,
     /// The policy of an async node, whose computation makes its request.
     pub(crate) asynchronous: Option<AsyncPolicy>,
 }
@@ -148,7 +144,6 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Derived<K, V, R, N
             settlement: self.settlement,
             within: self.within,
             condition: self.condition,
-            recipe: self.recipe,
             asynchronous: self.asynchronous,
         }
     }
@@ -235,7 +230,6 @@ where
         settlement: Settlement::Eager,
         within: None,
         condition: None,
-        recipe: None,
         asynchronous: None,
     }
 }
@@ -246,13 +240,6 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> FreshNode<K, V, R, N> {
         F: Fn(&mut Reads<'_, K, V, R, N>) -> Result<V, Pending> + Send + Sync + 'static,
     {
         Self(derived(Compute::Fresh(Arc::new(compute))))
-    }
-
-    /// Share outputs with every node, in any graph holding the same cache,
-    /// that names `recipe` and reads equal values.
-    pub fn memoized(mut self, recipe: RecipeId) -> Self {
-        self.0.recipe = Some(recipe);
-        self
     }
 }
 

@@ -6,20 +6,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
-
+use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::node::NodeId;
 use crate::graph::settled::{SettledParts, SettledRead};
 use crate::graph::Graph;
 use crate::Error;
 
-impl<K, V, R, N> Graph<K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// [`Graph::hydrate_settled`] for parts exported under other ids:
     /// `binding` maps each exported id to the node of this graph declared
     /// for it, typically by a key the caller keeps stable across reopens.

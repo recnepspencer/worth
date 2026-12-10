@@ -1,7 +1,7 @@
 //! `worth-exec` + `worth-signal` differential simulation: random reactive
 //! DAGs with dynamic reads (pointer chases, branch switches, early
 //! cutoffs, row reads and scans over a cold, fault-injecting row store),
-//! memoized nodes, node removal and forks. Every settlement runs under
+//! node removal and forks. Every settlement runs under
 //! `Serial`, `Automatic(2)` and `Automatic(4)` and must agree bit-for-bit
 //! (results, errors, stops, ledgers, explanations); every live node must
 //! equal a cold from-scratch evaluation; a failed row load must commit
@@ -12,13 +12,12 @@ mod formula;
 mod settle;
 
 use std::collections::BTreeMap;
-use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_id::{CommitSeq, RecoveryEpoch, SchemaAspectId, Stamp};
 use worth_ptree::{CountAndMaxStamp, Edit, PTree};
-use worth_signal::{AspectMask, Batch, Graph, NodeId, RecipeId, RowChange, SourceId, TierTwoCache};
+use worth_signal::{AspectMask, Batch, Graph, NodeId, RowChange, SourceId};
 
 use super::matrix_run::run_matrix;
 use formula::{eval, Cell, Env, Formula, Store, KEYS};
@@ -34,7 +33,7 @@ pub type SignalGraph = Graph<u64, i64, Cell, Store>;
 #[derive(Clone, Debug)]
 pub enum Spec {
     Input(i64),
-    Derived(Formula, Option<RecipeId>),
+    Derived(Formula),
 }
 
 /// One fork: the real graph beside everything needed to recompute it cold.
@@ -97,7 +96,7 @@ impl Fork {
                     .1
                 {
                     Spec::Input(value) => *value,
-                    Spec::Derived(formula, _) => eval(formula, self)?,
+                    Spec::Derived(formula) => eval(formula, self)?,
                 };
                 self.memo.insert(index, value);
                 Ok(value)
@@ -144,8 +143,7 @@ fn cold_rows(rows: &Rows) -> Rows {
 
 fn genesis(rng: &mut Rng) -> Fork {
     let store = Store::new(rng.split(), 1 + rng.index(6));
-    let mut graph =
-        SignalGraph::with_cache(TierTwoCache::new(NonZeroUsize::new(8).expect("non-zero")));
+    let mut graph = SignalGraph::new();
     let mut nodes = Vec::new();
     for _ in 0..INPUTS {
         let value = rng.range(0, 40) as i64 - 20;
@@ -193,20 +191,10 @@ fn genesis(rng: &mut Rng) -> Fork {
 
 pub fn add_node(fork: &mut Fork, rng: &mut Rng) -> usize {
     let formula = Formula::random(rng, &fork.live());
-    let memo = rng.chance(1, 3).then(|| RecipeId::new(recipe_of(&formula)));
-    let spec = formula::node(formula.clone(), fork.ids(), fork.source, fork.aspect, memo);
+    let spec = formula::node(formula.clone(), fork.ids(), fork.source, fork.aspect);
     let id = fork.graph.add(spec).expect("declare node");
-    fork.nodes.push(Some((id, Spec::Derived(formula, memo))));
+    fork.nodes.push(Some((id, Spec::Derived(formula))));
     fork.nodes.len() - 1
-}
-
-/// Equal formulas share a recipe, so their memo entries may be shared.
-fn recipe_of(formula: &Formula) -> u64 {
-    format!("{formula:?}")
-        .bytes()
-        .fold(0xCBF2_9CE4_8422_2325, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3)
-        })
 }
 
 fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
@@ -315,7 +303,7 @@ fn remove_leaf(fork: &mut Fork, rng: &mut Rng, step: usize, trace: &mut Trace) {
         .iter()
         .flatten()
         .filter_map(|(_, s)| match s {
-            Spec::Derived(f, _) => Some(f.reads()),
+            Spec::Derived(f) => Some(f.reads()),
             _ => None,
         })
         .flatten()

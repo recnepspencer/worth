@@ -79,7 +79,6 @@ impl Invalidation {
 pub struct SettleReport<V> {
     pub(crate) verified: u64,
     pub(crate) evaluated: u64,
-    pub(crate) memo_hits: u64,
     pub(crate) cut_off: u64,
     pub(crate) held: u64,
     pub(crate) range_checks: u64,
@@ -92,7 +91,6 @@ impl<V> Default for SettleReport<V> {
         Self {
             verified: 0,
             evaluated: 0,
-            memo_hits: 0,
             cut_off: 0,
             held: 0,
             range_checks: 0,
@@ -111,11 +109,6 @@ impl<V> SettleReport<V> {
     /// Nodes whose computation ran.
     pub fn evaluated(&self) -> u64 {
         self.evaluated
-    }
-
-    /// Nodes whose output came from the Tier-2 memo instead.
-    pub fn memo_hits(&self) -> u64 {
-        self.memo_hits
     }
 
     /// Recomputed nodes whose output was unchanged, so nothing below reran.

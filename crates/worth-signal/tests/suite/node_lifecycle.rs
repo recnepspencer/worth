@@ -2,14 +2,10 @@
 //! read the removed one, ends its obligation and waits, refuses its id from
 //! then on even once its slot is reused, and never reaches a fork.
 
-use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_signal::{
-    AspectMask, AsyncPolicy, Batch, Command, Error, FreshNode, Graph, NodeId, RecipeId,
-    TierTwoCache,
-};
+use worth_signal::{AspectMask, AsyncPolicy, Batch, Command, Error, FreshNode, Graph, NodeId};
 
 use crate::{over_cells, serial, stamp, CellGraph, Fetch, Table};
 
@@ -267,25 +263,4 @@ fn a_removed_row_reader_leaves_no_index_behind() {
         .commit(&mut graph, 4)
         .expect("rows");
     assert_eq!(entered.entered(), [reborn]);
-}
-
-#[test]
-fn a_memo_entry_never_takes_a_reused_slot_for_the_removed_node_it_read() {
-    let cache = TierTwoCache::new(NonZeroUsize::new(4).expect("nonzero"));
-    let mut graph: Graph<u64, i64> = Graph::with_cache(cache);
-    let a = graph.add_input(5).expect("a");
-    let m = graph
-        .add(FreshNode::new(move |reads| Ok(reads.get(a)? * 2)).memoized(RecipeId::new(7)))
-        .expect("m");
-    graph.settle_eager(&serial()).expect("settle");
-    assert_eq!(graph.peek(m).expect("m"), Some(&10));
-    let mut batch = Batch::new();
-    batch.remove(a);
-    graph.commit(stamp(1), batch).expect("remove");
-    // Same slot, same value: only the generation tells them apart.
-    let b = graph.add_input(5).expect("b");
-    assert_eq!(b.to_string(), "node 0 (reuse 1)");
-    let refused = graph.settle_eager(&serial()).map(|_| ());
-    assert_eq!(refused, Err(Error::UnknownNode { node: a }));
-    assert_eq!(graph.is_current(m), Ok(false));
 }

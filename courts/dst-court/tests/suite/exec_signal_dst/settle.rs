@@ -7,7 +7,7 @@ use std::num::NonZeroUsize;
 
 use dst_court::{Fault, Rng, Trace};
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work, WorkLedger};
-use worth_signal::{Explanation, SettleReport, TierTwoCache};
+use worth_signal::{Explanation, SettleReport};
 
 use super::formula::{node, GraphError};
 use super::{Fork, SignalGraph, Spec};
@@ -93,10 +93,9 @@ pub fn unlimited(fork: &mut Fork, trace: &mut Trace) {
     });
     let report = result.expect("an unlimited settlement over healthy rows succeeds");
     trace.note(format_args!(
-        "evaluated={} cut_off={} memo_hits={}",
+        "evaluated={} cut_off={}",
         report.evaluated(),
         report.cut_off(),
-        report.memo_hits()
     ));
     check_cold(fork);
 }
@@ -217,8 +216,7 @@ pub fn hydrated(fork: &mut Fork, step: usize, trace: &mut Trace) {
     if !fork.pristine {
         return;
     }
-    let mut twin =
-        SignalGraph::with_cache(TierTwoCache::new(NonZeroUsize::new(8).expect("non-zero")));
+    let mut twin = SignalGraph::new();
     let inputs: Vec<i64> = fork
         .nodes
         .iter()
@@ -238,15 +236,9 @@ pub fn hydrated(fork: &mut Fork, step: usize, trace: &mut Trace) {
     twin.add_source(fork.rows.clone()).expect("source");
     let ids = fork.ids();
     for (id, spec) in fork.nodes.iter().flatten() {
-        if let Spec::Derived(formula, memo) = spec {
+        if let Spec::Derived(formula) = spec {
             let declared = twin
-                .add(node(
-                    formula.clone(),
-                    ids.clone(),
-                    fork.source,
-                    fork.aspect,
-                    *memo,
-                ))
+                .add(node(formula.clone(), ids.clone(), fork.source, fork.aspect))
                 .expect("declare");
             assert_eq!(declared, *id, "declaration order reproduces ids");
         }

@@ -223,7 +223,6 @@ fn parts_no_graph_could_have_settled_are_refused_with_nothing_changed() {
             Box::new(move |p| {
                 p.nodes[history].shape = SettledShape::Derived {
                     mode: EvaluationMode::Fresh,
-                    recipe: None,
                 }
             }),
             invalid(ledger.history),

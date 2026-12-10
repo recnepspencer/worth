@@ -7,8 +7,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
-
+use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::node::NodeId;
 use crate::graph::schema::Kind;
 use crate::graph::slot::Slot;
@@ -16,13 +15,7 @@ use crate::graph::Graph;
 use crate::kernel::MAX_NODES;
 use crate::Error;
 
-impl<K, V, R, N> Graph<K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// The id of the node now in slot `node`. Every slot index the graph
     /// holds has a slot; an index past the end would name generation 0,
     /// which [`check`](Self::check) refuses.

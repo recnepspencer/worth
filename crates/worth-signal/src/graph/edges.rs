@@ -7,8 +7,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_ptree::{CountAndMaxStamp, Interval, NodeStore, Stamped};
+use worth_ptree::Interval;
 
+use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Scratch;
 use crate::graph::dependency::Dep;
 use crate::graph::journal::Prior;
@@ -17,13 +18,7 @@ use crate::graph::slot::Slot;
 use crate::graph::source::ReaderStage;
 use crate::graph::Graph;
 
-impl<K, V, R, N> Graph<K, V, R, N>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-    R: Stamped + Clone + PartialEq + Send + Sync,
-    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
-{
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// Replaces the recorded reads of `node` with `deps`.
     pub(crate) fn relink(&mut self, node: usize, deps: Vec<Dep<K>>) {
         self.reindex_reads(node, &deps);
