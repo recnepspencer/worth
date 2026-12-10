@@ -62,7 +62,8 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     }
 
     /// The subject row `id`, or `None` when it does not exist. Its row
-    /// aspect and every counter and secret aspect are tracked reads.
+    /// aspect and every side aspect are tracked reads; no producer reading
+    /// a secret field is ever registered.
     pub fn get<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Unproduced> {
         let layout = self.layout(id)?;
         let Some(row) = self.reads.get(id.id(), layout.row)? else {

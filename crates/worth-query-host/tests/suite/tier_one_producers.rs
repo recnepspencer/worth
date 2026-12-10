@@ -5,7 +5,8 @@
 //! produced output is disclosed like the fields it reads.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthProducer, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField,
+    WorthProducer, WorthSchema,
 };
 use worth_query_host::{
     Ability, EntityId, Error, Grant, GrantTarget, Home, HomeBuilder, ProducerReads, RamDisk,
@@ -69,6 +70,28 @@ worth_program! {
     version: 1,
     entities: [Panel, RateCard],
     producers: [ListPrice],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// A locker whose code is secret.
+#[derive(WorthSchema)]
+#[worth(entity = "sheet.locker")]
+pub struct Locker {
+    pub size: i64,
+    pub code: Option<SecretField<BoundedString<16>>>,
+}
+
+/// Whether a locker is locked: it reads the secret code.
+#[derive(WorthProducer)]
+#[worth(producer = "sheet.locked", evaluation = fresh, output = i64, reads(Locker), required)]
+pub struct Locked;
+
+worth_program! {
+    pub struct Lockers;
+    name: "sheet.lockers",
+    version: 1,
+    entities: [Locker],
+    producers: [Locked],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -319,6 +342,33 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
         .unwrap();
     assert!(
         matches!(&refused, Error::ProducerRefused { reason } if reason.contains("other than its subject")),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_producer_reading_a_secret_field_never_registers() {
+    // Its output would be disclosed as merely sensitive, unsealing what
+    // the secret field keeps sealed.
+    let media = RamMedia::new(&RamDisk::new());
+    let refused = (Home::<Lockers>::builder(media, config()))
+        .produce::<Locked, Locker>(|reads, id| {
+            let locker = reads.get(id)?;
+            Ok(i64::from(
+                locker.is_some_and(|locker| locker.code.is_some()),
+            ))
+        })
+        .open()
+        .err()
+        .unwrap();
+    assert!(
+        matches!(
+            &refused,
+            Error::Unsupported {
+                item: "sheet.locked",
+                ..
+            }
+        ),
         "{refused}"
     );
 }

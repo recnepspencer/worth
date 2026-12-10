@@ -46,7 +46,7 @@ impl<P> PinnedSnapshot<P> {
         principal: EntityId,
     ) -> Result<Self, Error> {
         core.admit(FrontDoorOp::Read)?;
-        let posture = core.posture(principal, branch)?;
+        let posture = core.live_posture(principal, branch)?;
         let view = core.rel.view(branch, principal, None)?;
         Ok(Self::from_view(core, (posture, view), principal))
     }
@@ -59,7 +59,7 @@ impl<P> PinnedSnapshot<P> {
         commit: CommitId,
     ) -> Result<Self, Error> {
         core.admit(FrontDoorOp::Read)?;
-        let posture = core.posture(principal, branch)?;
+        let posture = core.live_posture(principal, branch)?;
         let view = core.rel.view(branch, principal, Some(commit))?;
         Ok(Self::from_view(core, (posture, view), principal))
     }
@@ -101,7 +101,7 @@ impl<P> PinnedSnapshot<P> {
     /// same principal on the same branch. Caches keyed by it (with what
     /// they read) never leak across audiences or across a revocation.
     pub fn disclosure_fingerprint(&self) -> Result<DisclosureFingerprint, Error> {
-        self.pinned.posture()
+        self.pinned.authority()
     }
 
     /// How many stored rows reads through this snapshot projected so far.

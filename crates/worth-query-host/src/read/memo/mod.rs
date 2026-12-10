@@ -96,11 +96,11 @@ fn remember(
     Ok(())
 }
 
-/// The posture a memo entry over `pinned` is keyed by: bound to the
-/// snapshot's commit when the policy reads relation edges.
+/// The posture a memo entry over `pinned` is keyed by: the one its view
+/// is disclosed under, bound to the branch's current head when the policy
+/// reads relation edges, since the head's edges fence the pinned commit.
 fn cache_posture(pinned: &Pinned) -> Result<DisclosureFingerprint, Error> {
-    let core = &pinned.core;
-    core.cache_posture(pinned.principal, pinned.branch(), pinned.commit())
+    pinned.posture()
 }
 
 /// The memo key of `reading` of `decl` over `pinned`, with the posture it

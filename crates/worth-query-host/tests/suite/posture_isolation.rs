@@ -3,18 +3,18 @@
 //! window or revocation leaves it byte-identical (and its debounced watch
 //! quiet), while its own grants, its groups' grants and the grant its own
 //! is delegated from move it. Under a policy that inherits through
-//! relations, moving a row between folders re-decides the memo and the
-//! live aggregate at once.
+//! relations, moving a row between folders re-decides the memo, the live
+//! aggregate, a watch and a snapshot pinned before the move at once.
 
 use std::time::Duration;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthProducer,
-    WorthRelation, WorthSchema,
+    WorthQuery, WorthRelation, WorthSchema,
 };
 use worth_query_host::{
-    Ability, DisclosureFingerprint, Grant, GrantTarget, Home, MemoTag, ReadAccess, Reading, Rights,
-    Session, Timestamp, WatchDelivery, WatchPolicy, MAIN,
+    Ability, DisclosureFingerprint, Grant, GrantTarget, Home, MemoTag, PinnedSnapshot, ReadAccess,
+    Reading, Rights, Session, Timestamp, WatchDelivery, WatchPolicy, MAIN,
 };
 
 use super::fixture::{
@@ -145,12 +145,18 @@ pub struct FiledIn;
 #[worth(producer = "drive.seen_size", evaluation = fresh, output = i64, reads(Doc))]
 pub struct SeenSize;
 
+/// Every doc its reader may see.
+#[derive(WorthQuery)]
+#[worth(query = "drive.docs", from = Doc, public, order_by(size))]
+pub struct Docs;
+
 worth_program! {
     pub struct Drive;
     name: "drive.core",
     version: 1,
     entities: [Folder, Doc],
     relations: [FiledIn],
+    queries: [Docs],
     producers: [SeenSize],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
@@ -215,9 +221,14 @@ fn refile(
 
 /// The doc's size as `reader`'s memo answers it, and whether it reran.
 fn seen(reader: &Session<Drive>, doc: EntityRef<Doc>) -> (i64, MemoTag) {
+    seen_through(&reader.pin().unwrap(), doc)
+}
+
+/// The doc's size as the memo answers it through `pinned`.
+fn seen_through(pinned: &PinnedSnapshot<Drive>, doc: EntityRef<Doc>) -> (i64, MemoTag) {
     let rows = [doc.id()];
     let reading = Reading::of(b"seen").rows(&rows);
-    (reader.pin().unwrap())
+    pinned
         .memoized::<SeenSize>(reading, |reads| {
             Ok(reads.get(doc).map_or(-1, |doc| doc.size))
         })
@@ -246,4 +257,49 @@ fn moving_a_row_out_of_a_granted_folder_re_decides_the_memo_and_the_aggregate() 
         "filing it back discloses it again"
     );
     assert_eq!(seen(&reader, doc).0, 7);
+}
+
+#[test]
+fn moving_a_row_out_of_a_granted_folder_wakes_the_watch_at_once() {
+    let (editor, reader, (first, second, doc)) = drive();
+    let mut watch = reader
+        .watch_query(Docs, WatchPolicy::debounce(span(60_000_000)))
+        .unwrap();
+    let rows = |delivery| match delivery {
+        WatchDelivery::Changed(page) => Some(page.rows().len()),
+        WatchDelivery::Pending { .. } | WatchDelivery::Quiet => None,
+    };
+    assert_eq!(rows(watch.poll().unwrap()), Some(1));
+    refile(&editor, doc, (first, second));
+    assert_eq!(
+        rows(watch.poll().unwrap()),
+        Some(0),
+        "the edge decided what the reader saw: the watch answers without waiting"
+    );
+}
+
+#[test]
+fn a_snapshot_pinned_before_the_move_is_fenced_by_the_edges_now() {
+    let (editor, reader, (first, second, doc)) = drive();
+    let pinned = reader.pin().unwrap();
+    assert!(pinned.exists(doc).unwrap());
+    refile(&editor, doc, (first, second));
+    assert!(
+        !pinned.exists(doc).unwrap(),
+        "the pinned commit is disclosed by the head's edges, which moved"
+    );
+}
+
+#[test]
+fn a_memo_through_a_snapshot_pinned_before_the_move_never_answers_from_before() {
+    let (editor, reader, (first, second, doc)) = drive();
+    let pinned = reader.pin().unwrap();
+    assert_eq!(seen_through(&pinned, doc), (7, MemoTag::Produced));
+    assert_eq!(seen_through(&pinned, doc), (7, MemoTag::Reused));
+    refile(&editor, doc, (first, second));
+    assert_eq!(
+        seen_through(&pinned, doc),
+        (-1, MemoTag::Produced),
+        "the head's edges moved: the memo reruns under them"
+    );
 }

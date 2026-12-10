@@ -56,7 +56,7 @@ impl Pacer {
         graph.add(served).map_err(signal)?;
         Ok(Self {
             subscription: Some(core.rel.subscribe(branch, principal)?),
-            posture: core.posture(principal, branch)?,
+            posture: core.live_posture(principal, branch)?,
             core: core.clone(),
             principal,
             branch,
@@ -83,7 +83,7 @@ impl Pacer {
         };
         self.core.admit(FrontDoorOp::WatchQuery)?;
         let (commits, lagged) = subscription.poll()?;
-        let posture = self.core.posture(self.principal, self.branch)?;
+        let posture = self.core.live_posture(self.principal, self.branch)?;
         let posture_moved = posture != self.posture;
         self.posture = posture;
         Ok((

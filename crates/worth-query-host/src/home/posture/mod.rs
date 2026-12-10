@@ -24,7 +24,7 @@ mod record;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use worth_id::{BranchId, EntityId, HomeId};
-use worth_relational::{Tx, MAIN};
+use worth_relational::{CommitOutcome, Tx, MAIN};
 use worth_value::Timestamp;
 
 use authority::Authority;
@@ -63,7 +63,10 @@ impl DisclosureFingerprint {
 }
 
 /// The home's authority lanes. Its lock serializes the front door's
-/// authority writes, so the lanes in memory are always the durable ones.
+/// authority writes. The lanes in memory move at least as often as the
+/// durable ones: they advance whenever a write might have landed, and
+/// stay only when it provably did not, so a posture never stands across
+/// authority that moved.
 pub(crate) struct PostureLedger {
     home: HomeId,
     authority: Mutex<Authority>,
@@ -83,8 +86,8 @@ impl PostureLedger {
     }
 
     /// The authority. Every critical section over it either replaces it
-    /// whole after a durable commit or only reads it, so a poisoned lock
-    /// still holds authority the home's records agree with.
+    /// whole or only reads it, so a poisoned lock still holds lanes that
+    /// moved at least as often as the home's records.
     fn authority(&self) -> MutexGuard<'_, Authority> {
         self.authority
             .lock()
@@ -103,8 +106,9 @@ impl PostureLedger {
     }
 
     /// Runs one authority write in its own home transaction with the lanes
-    /// `change` touches advanced; they move in memory only once the
-    /// transaction committed.
+    /// `change` touches advanced. They move in memory unless the commit
+    /// provably had no effect: one whose outcome is unknown may have
+    /// landed, and advancing only ever invalidates more.
     pub(crate) fn change(
         &self,
         core: &Core,
@@ -116,16 +120,26 @@ impl PostureLedger {
         let mut tx = core.rel.begin(MAIN, None)?;
         write(&mut tx)?;
         put_in(&mut tx, &record)?;
-        core.rel.commit(tx, None).into_result()?;
-        *authority = record.0;
-        Ok(())
+        match core.rel.commit(tx, None) {
+            CommitOutcome::Committed(_) => {
+                *authority = record.0;
+                Ok(())
+            }
+            CommitOutcome::Indeterminate(unknown) => {
+                *authority = record.0;
+                Err(unknown.into())
+            }
+            CommitOutcome::ProvenNoEffect(refused) => Err(refused.into()),
+        }
     }
 
     /// Runs `write`, an authority write the spine publishes on its own,
     /// between two advances of the lanes `change` touches: a reader that
     /// decided between them is moved again after it, and a crash between
     /// any two steps leaves lanes that moved at least as often as
-    /// authority did.
+    /// authority did. Each advance moves the lanes in memory even when
+    /// recording it failed, since it may have landed, and the second runs
+    /// even when `write` failed, since the spine may have published it.
     pub(crate) fn around<T>(
         &self,
         core: &Core,
@@ -133,14 +147,17 @@ impl PostureLedger {
         write: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
         let mut authority = self.authority();
-        let advance = |held: &Authority| -> Result<Authority, Error> {
+        let advance = |held: &mut Authority| -> Result<(), Error> {
             let record = AuthorityRecord(held.applied(change, core.now()?));
-            core.records().edit(|records| records.put(&record))?;
-            Ok(record.0)
+            let recorded = core.records().edit(|records| records.put(&record));
+            *held = record.0;
+            recorded
         };
-        *authority = advance(&authority)?;
-        let answer = write()?;
-        *authority = advance(&authority)?;
+        advance(&mut authority)?;
+        let answer = write();
+        let advanced = advance(&mut authority);
+        let answer = answer?;
+        advanced?;
         Ok(answer)
     }
 }

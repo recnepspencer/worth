@@ -73,14 +73,16 @@ impl<P> Session<P> {
 }
 
 impl<P, E: WorthEntity> LiveAggregate<P, E> {
-    /// The reduction as of the branch head now.
+    /// The reduction as of the branch head now. The posture is read before
+    /// the view, so a change between the two moves the next refresh rather
+    /// than never; it is bound to the head when the policy reads relation
+    /// edges, which row changes never name, so such a move rebuilds.
     pub fn refresh(&mut self) -> Result<Aggregate, Error> {
         let core = self.core.clone();
         core.admit(FrontDoorOp::Aggregate)?;
+        let posture = core.posture(self.principal, self.branch)?;
         let view = core.rel.view(self.branch, self.principal, None)?;
-        // Bound to the head when the policy reads relation edges, which
-        // the row changes below never name, so such a move rebuilds.
-        let posture = core.cache_posture(self.principal, self.branch, view.commit())?;
+        let posture = core.bound_to(posture, view.commit());
         let layout = core.lowered.layout(E::ENTITY.table())?;
         let work = Work::new(
             core.config.workers,

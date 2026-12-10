@@ -64,9 +64,27 @@ impl Pinned {
         self.commit
     }
 
-    /// The principal's posture on the snapshot's branch now.
-    pub(crate) fn posture(&self) -> Result<DisclosureFingerprint, Error> {
+    /// The principal's authority posture on the snapshot's branch now,
+    /// apart from any data.
+    pub(crate) fn authority(&self) -> Result<DisclosureFingerprint, Error> {
         self.core.posture(self.principal, self.branch)
+    }
+
+    /// The posture the pinned commit is disclosed under now: the
+    /// authority, bound to the branch's current head when the policy reads
+    /// relation edges, since the head's edges fence the pinned commit. A
+    /// deleted branch leaves nothing to fence it by.
+    pub(crate) fn posture(&self) -> Result<DisclosureFingerprint, Error> {
+        match self.core.live_posture(self.principal, self.branch) {
+            Err(Error::Relational(refused))
+                if matches!(*refused, worth_relational::Error::UnknownBranch(_)) =>
+            {
+                Err(Error::SnapshotStale {
+                    commit: self.commit,
+                })
+            }
+            other => other,
+        }
     }
 
     /// The view every read is answered through: the pinned commit under

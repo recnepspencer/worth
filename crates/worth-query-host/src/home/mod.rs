@@ -174,20 +174,34 @@ impl Core {
         Ok(self.posture.posture(principal, branch, self.now()?))
     }
 
-    /// `principal`'s posture on `branch` now, as a cache that reads at
-    /// `commit` must key what it reuses: under a policy that inherits or
-    /// withholds through relation edges, which data commits move, the
-    /// commit itself, so nothing is reused across a commit that might have
-    /// moved an edge.
-    pub(crate) fn cache_posture(
+    /// `posture` as a cache that reads at `commit` must key what it
+    /// reuses: under a policy that inherits or withholds through relation
+    /// edges, which data commits move, bound to the commit itself, so
+    /// nothing is reused across a commit that might have moved an edge.
+    pub(crate) fn bound_to(
+        &self,
+        posture: DisclosureFingerprint,
+        commit: worth_id::CommitId,
+    ) -> DisclosureFingerprint {
+        match self.relation_bound {
+            true => posture.at_commit(commit),
+            false => posture,
+        }
+    }
+
+    /// `principal`'s posture on `branch` now, as a reader fenced by the
+    /// head's rights must compare it: under a policy that reads relation
+    /// edges, bound to the branch's current head, whose edges decide what
+    /// any of its commits discloses. The posture is read before the head,
+    /// so a head that moves between the two moves the next comparison.
+    pub(crate) fn live_posture(
         &self,
         principal: EntityId,
         branch: BranchId,
-        commit: worth_id::CommitId,
     ) -> Result<DisclosureFingerprint, Error> {
         let posture = self.posture(principal, branch)?;
         Ok(match self.relation_bound {
-            true => posture.at_commit(commit),
+            true => posture.at_commit(self.rel.branch(branch)?.head()),
             false => posture,
         })
     }

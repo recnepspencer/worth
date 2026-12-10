@@ -66,7 +66,7 @@ pub(crate) fn holds(kind: ValueKind, value: &Value) -> bool {
 }
 
 /// The stricter of two disclosure policies.
-pub(super) fn stricter(left: FieldPolicy, right: FieldPolicy) -> FieldPolicy {
+pub(crate) fn stricter(left: FieldPolicy, right: FieldPolicy) -> FieldPolicy {
     let rank = |policy| match policy {
         FieldPolicy::Open => 0,
         FieldPolicy::Sensitive => 1,
