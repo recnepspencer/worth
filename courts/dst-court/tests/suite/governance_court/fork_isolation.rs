@@ -193,7 +193,6 @@ fn an_effect_enqueued_on_a_fork_never_replaces_an_inherited_one() {
 /// A merge proposal sealed on the fork (the previewed plan digest) is not
 /// one production honors: a plan is bound to the home that previewed it.
 #[test]
-#[ignore = "production gap: a merge plan digest names only commits and resolutions, so a fork-minted proposal matches production's plan"]
 fn a_merge_proposal_sealed_on_a_fork_is_refused_by_production() {
     let production = Home::open(RamMedia::new(&RamDisk::new()), schema(), config(PRODUCTION))
         .expect("opens")
