@@ -5,18 +5,19 @@
 //! and a branch named by a branch rule is protected from its creation.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{action_intent, Error, GrantTarget, ReadAccess, Reading, Session};
+use worth_query_host::{action_intent, Acted, Error, GrantTarget, Reading, Run, Session};
 
 use super::fixture::{
-    editor_home, guarded_home, issuer, part, principal, text, Cad, Invoice, Part, PartCount, Retag,
-    Supplier, EDITOR, VIEWER,
+    editor_home, guarded_home, issuer, part, principal, text, Cad, Edit, Invoice, Part, PartCount,
+    Retag, Stray, Supplier, EDITOR, VIEWER,
 };
 
 fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
     let (bolt, _) = session
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("bolt", 1, 1)))
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(part("bolt", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     bolt
 }
@@ -40,8 +41,12 @@ fn an_external_effect_never_runs_on_an_unadopted_gesture() {
     let bolt = bolt(&editor);
     let gesture = editor.begin_gesture().unwrap();
     let refused = gesture
-        .batch()
-        .action::<Invoice>(bolt.id(), Some(&proof(1, &editor, bolt)))
+        .act::<Invoice, _>(
+            Run::Fresh,
+            bolt.id(),
+            Some(&proof(1, &editor, bolt)),
+            |_| Ok(()),
+        )
         .map(|_| ());
     assert!(
         matches!(
@@ -53,10 +58,8 @@ fn an_external_effect_never_runs_on_an_unadopted_gesture() {
         "{refused:?}"
     );
     gesture
-        .batch()
-        .action::<Retag>(bolt.id(), None)
-        .unwrap()
-        .run(|_| Ok(()))
+        .act::<Retag, _>(Run::Fresh, bolt.id(), None, |_| Ok(()))
+        .and_then(Acted::executed)
         .unwrap();
     gesture.cancel().unwrap();
 }
@@ -67,9 +70,7 @@ fn a_protected_action_spends_its_proof_in_its_own_commit() {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let bolt = bolt(&editor);
     let missing = editor
-        .batch()
-        .unwrap()
-        .action::<Invoice>(bolt.id(), None)
+        .act::<Invoice, _>(Run::Fresh, bolt.id(), None, |_| Ok(()))
         .map(|_| ());
     assert!(
         matches!(missing, Err(Error::StepUpRequired(_))),
@@ -77,9 +78,11 @@ fn a_protected_action_spends_its_proof_in_its_own_commit() {
     );
     let once = proof(7, &editor, bolt);
     let invoice = |proof| {
-        (editor.batch().unwrap())
-            .action::<Invoice>(bolt.id(), Some(proof))?
-            .run(|w| w.set(bolt, Part::X, 2))
+        editor
+            .act::<Invoice, _>(Run::Fresh, bolt.id(), Some(proof), |w| {
+                w.set(bolt, Part::X, 2)
+            })
+            .and_then(Acted::executed)
             .map(|_| ())
     };
     invoice(&once).unwrap();
@@ -94,35 +97,32 @@ fn a_protected_action_spends_its_proof_in_its_own_commit() {
 fn an_action_writes_only_the_rows_it_declares() {
     let (_home, editor) = editor_home();
     let bolt = bolt(&editor);
-    let strayed = (editor.batch().unwrap())
-        .action::<Retag>(bolt.id(), None)
-        .unwrap()
-        .run(|w| w.set(bolt, Part::X, 5))
+    let strayed = editor
+        .act::<Stray, _>(Run::Fresh, bolt.id(), None, |w| w.set(bolt, Part::X, 5))
+        .and_then(Acted::executed)
         .map(|_| ());
     assert!(
         matches!(
             strayed,
             Err(Error::UndeclaredWrite {
-                action: "cad.retag",
+                action: "cad.stray",
                 wrote: "cad.part"
             })
         ),
         "{strayed:?}"
     );
-    assert_eq!(
-        editor.read(bolt).unwrap().value(Part::X).unwrap().present(),
-        Some(1)
-    );
-    let supplier = (editor.batch().unwrap())
-        .action::<Retag>(bolt.id(), None)
-        .unwrap()
-        .run(|w| w.insert_home(Supplier { name: text("acme") }))
+    assert_eq!(editor.pin().unwrap().row(bolt).unwrap().x, 1);
+    let supplier = editor
+        .act::<Stray, _>(Run::Fresh, bolt.id(), None, |w| {
+            w.insert_home(Supplier { name: text("acme") })
+        })
+        .and_then(Acted::executed)
         .map(|_| ());
     assert!(
         matches!(
             supplier,
             Err(Error::UndeclaredWrite {
-                action: "cad.retag",
+                action: "cad.stray",
                 wrote: "cad.supplier"
             })
         ),
@@ -138,7 +138,7 @@ fn a_producer_memo_is_reused_only_under_the_same_disclosure() {
         let snapshot = session.pin().unwrap();
         super::fixture::observed(&home, || {
             snapshot
-                .memoized::<PartCount>(Reading::of(b"all"), |_| Ok(1))
+                .produce::<PartCount>(Reading::of(b"all"), |_| Ok(1))
                 .unwrap()
         })
     };
@@ -157,8 +157,11 @@ fn a_branch_named_by_a_branch_rule_is_protected_from_its_creation() {
     let (_home, editor) = editor_home();
     let release = editor.branches().create("release/1.0").unwrap();
     editor.branches().switch(release).unwrap();
-    let direct = (editor.batch().unwrap())
-        .run(|w| w.insert(part("late", 1, 1)))
+    let direct = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("late", 1, 1))
+        })
+        .and_then(Acted::executed)
         .map(|_| ());
     assert!(matches!(direct, Err(Error::Authz(_))), "{direct:?}");
     editor.branches().switch(worth_query_host::MAIN).unwrap();
@@ -167,8 +170,9 @@ fn a_branch_named_by_a_branch_rule_is_protected_from_its_creation() {
     let scratch = editor.branches().create("scratch").unwrap();
     editor.branches().switch(scratch).unwrap();
     editor
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("free", 1, 1)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("free", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
 }

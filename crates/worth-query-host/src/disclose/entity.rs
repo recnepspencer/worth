@@ -4,13 +4,10 @@
 use std::marker::PhantomData;
 
 use worth_authz::{DisclosedField, DisclosedOptional, DisclosedRow};
-
-/// What a reader observes of one field of a row: present, absent, or
-/// withheld, and a withheld field never tells which of the first two it
-/// is. The verified kernel's own optional-field verdict.
-pub type Disclosed<T> = DisclosedOptional<T>;
 use worth_id::{EntityId, SchemaAspectId};
-use worth_query_decl::{EntityRef, FieldDecl, FieldRef, FieldType, WorthEntity, WorthRow};
+use worth_query_decl::{
+    Disclosed, EntityRef, FieldDecl, FieldRef, FieldType, WorthEntity, WorthRow,
+};
 use worth_relational::ReadView;
 use worth_value::Value;
 

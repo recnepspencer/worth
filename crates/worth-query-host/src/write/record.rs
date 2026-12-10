@@ -1,23 +1,26 @@
-//! Records and home entities written in a batch. An aspect record is
-//! attached to or detached from a visible row, exclusive with its `one_of`
-//! group. A home entity is written in the batch's own commit, so it lands
-//! exactly when the batch does, but it never forks or rewinds: a batch on a
+//! Aspect records, home entities and keyed records written by an action.
+//! An aspect record is attached to or detached from a visible row,
+//! exclusive with its `one_of` group. A home entity or a durable keyed
+//! record is written in the action's own commit, so it lands exactly when
+//! the commit does, but it never forks or rewinds: an action on a
 //! speculative branch never writes one, and writing one needs `Write` on
-//! the branch itself. A branch row whose field names a home entity keeps it
-//! alive: deleting a home entity a branch head references refuses.
+//! the branch itself. A branch row whose field names a home entity keeps
+//! it alive: deleting a home entity a branch head references refuses.
 
 use std::collections::BTreeSet;
 
 use worth_authz::Ability;
 use worth_id::{Derivation, Domain, EntityId};
-use worth_query_decl::{Declares, EntityRef, KeyChange, RowScope, WorthAspect, WorthEntity};
+use worth_query_decl::{
+    Declares, EntityRef, RowScope, WorthAspect, WorthEntity, WorthRecord, Writes,
+};
 use worth_value::Value;
 
-use super::Write;
+use super::Draft;
 use crate::schema::{digest_u64, HomeLayout};
 use crate::Error;
 
-impl<P> Write<'_, P> {
+impl<P, A> Draft<'_, P, A> {
     /// Attaches `record` to row `entity`, replacing the aspect it holds.
     pub fn attach<R: WorthAspect>(
         &mut self,
@@ -26,6 +29,7 @@ impl<P> Write<'_, P> {
     ) -> Result<(), Error>
     where
         P: Declares<R>,
+        A: Writes<R>,
     {
         let aspect = self.core.lowered.aspect(R::NAME)?;
         let fields = (aspect.fields.iter().zip(record.into_slots()?))
@@ -35,7 +39,8 @@ impl<P> Write<'_, P> {
             .collect();
         self.visible(entity.id())?;
         self.tx.put(entity.id(), aspect.aspect, fields)?;
-        self.note::<R::Of>(entity.id())
+        self.log.wrote(R::NAME);
+        Ok(())
     }
 
     /// Detaches aspect record `R` from row `entity`; detaching an absent
@@ -43,21 +48,58 @@ impl<P> Write<'_, P> {
     pub fn detach<R: WorthAspect>(&mut self, entity: EntityRef<R::Of>) -> Result<(), Error>
     where
         P: Declares<R>,
+        A: Writes<R>,
     {
         let aspect = self.core.lowered.aspect(R::NAME)?.aspect;
         self.visible(entity.id())?;
         if self.tx.get(entity.id(), aspect)?.is_some() {
             self.tx.remove(entity.id(), aspect)?;
-            self.note::<R::Of>(entity.id())?;
+            self.log.wrote(R::NAME);
         }
         Ok(())
     }
 
-    fn note<E: WorthEntity>(&mut self, entity: EntityId) -> Result<(), Error> {
-        let scope = self.scope_of(entity)?;
-        self.log
-            .changes
-            .push((E::NAME, KeyChange::new(entity, scope)));
+    /// Writes durable keyed record `record`, replacing the one under its
+    /// key. Every entity its key names must be visible to the writer.
+    pub fn put_record<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
+    where
+        P: Declares<R>,
+        A: Writes<R>,
+    {
+        let home = self.home(R::NAME)?;
+        let slots = record.into_slots()?;
+        let key = home.key_of(&slots)?;
+        self.keyed(&home, &key, Some(home.encode(slots)?))
+    }
+
+    /// Deletes the durable keyed record of `R` under `key`, one value per
+    /// key field in key order.
+    pub fn delete_record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
+    where
+        P: Declares<R>,
+        A: Writes<R>,
+    {
+        let home = self.home(R::NAME)?;
+        self.keyed(&home, key, None)
+    }
+
+    fn keyed(
+        &mut self,
+        home: &HomeLayout,
+        key: &[Value],
+        fields: Option<Vec<Value>>,
+    ) -> Result<(), Error> {
+        for value in key {
+            if let Value::Entity(entity) = value {
+                self.visible(*entity)?;
+            }
+        }
+        let (id, stored) = crate::home::program_record(home, &home.key_bytes(key)?, fields)?;
+        match stored {
+            Some(stored) => self.tx.put_record(id, stored)?,
+            None if self.tx.record(id)?.is_some() => self.tx.delete_record(id)?,
+            None => {}
+        }
         Ok(())
     }
 
@@ -65,20 +107,21 @@ impl<P> Write<'_, P> {
     pub fn insert_home<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
     where
         P: Declares<E>,
+        A: Writes<E>,
     {
-        let home = self.home::<E>()?;
+        let home = self.home(E::NAME)?;
         let digest = Derivation::new(Domain::HomeEntity)
             .fixed(&self.tx.base_head().to_bytes())
             .fixed(&self.view.audience().principal().to_le_bytes())
             .fixed(&self.core.now()?.unix_micros().to_le_bytes())
-            .u64(worth_id::usize_to_u64(self.log.homes.len()))
+            .u64(worth_id::usize_to_u64(self.log.homes))
             .finish();
         let slot = digest_u64(&digest);
         let id = EntityId::new(home.table, slot >> 1, 0);
         if self.tx.record(id)?.is_some() {
             return Err(Error::unsupported(
                 E::NAME,
-                "a minted home entity id is taken; retry the batch",
+                "a minted home entity id is taken; run the action again",
             ));
         }
         self.tx.put_record(id, home.encode(row.into_slots()?)?)?;
@@ -89,8 +132,9 @@ impl<P> Write<'_, P> {
     pub fn put_home<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error>
     where
         P: Declares<E>,
+        A: Writes<E>,
     {
-        let home = self.home::<E>()?;
+        let home = self.home(E::NAME)?;
         self.tx.record(id.id())?.ok_or(Error::NotFound(id.id()))?;
         Ok(self
             .tx
@@ -102,24 +146,25 @@ impl<P> Write<'_, P> {
     pub fn delete_home<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
     where
         P: Declares<E>,
+        A: Writes<E>,
     {
-        self.home::<E>()?;
+        self.home(E::NAME)?;
         self.tx.record(id.id())?.ok_or(Error::NotFound(id.id()))?;
         Ok(self.tx.delete_record(id.id())?)
     }
 
-    /// The layout of home entity `E`, once this batch may write it; the
-    /// write is logged so a declared action confines it.
-    fn home<E: WorthEntity>(&mut self) -> Result<HomeLayout, Error> {
-        let home = self.core.lowered.home(E::NAME)?.clone();
+    /// The layout of durable home row `name`, once this action may write
+    /// it; the write is logged so the action's declaration confines it.
+    fn home(&mut self, name: &'static str) -> Result<HomeLayout, Error> {
+        let home = self.core.lowered.home(name)?.clone();
         if home.scope != RowScope::Home {
             return Err(Error::unsupported(
-                E::NAME,
-                "a volatile entity is observed, not written in a batch",
+                name,
+                "a volatile row is observed through the session, never written by an action",
             ));
         }
         if self.core.speculative(self.view.branch())? {
-            return Err(Error::SpeculativeEffect { action: E::NAME });
+            return Err(Error::SpeculativeEffect { action: name });
         }
         if !self.view.allows_on_branch(Ability::Write)? {
             return Err(worth_authz::Error::MissingRight {
@@ -129,7 +174,8 @@ impl<P> Write<'_, P> {
             }
             .into());
         }
-        self.log.homes.push(E::NAME);
+        self.log.wrote(name);
+        self.log.homes += 1;
         Ok(home)
     }
 

@@ -8,8 +8,10 @@ use crate::field::{FieldShape, FieldType};
 use crate::Error;
 
 mod field_ref;
+mod view;
 
 pub use field_ref::{FieldId, FieldRef};
+pub use view::{Disclosed, Seal, Sealed, Shown, ViewSlots};
 
 /// One declared field: its name and its type's shape.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -10,7 +10,7 @@
 //! every hidden edit: a move of the filing relation grants inherit through,
 //! so of the branch's relation epoch. Every observation stays identical
 //! there too, the stream's deliveries and wakes included; only the memo's
-//! hit counts and the live aggregate's refresh work, which key on the
+//! hit counts and the live fold's work, which key on the
 //! relation epoch, may differ.
 
 mod transcript;
@@ -20,12 +20,12 @@ use std::sync::Arc;
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, BranchId, EntityId, GrantTarget, Home, RamDisk, Session, Write, MAIN,
+    Ability, Acted, BranchId, Draft, EntityId, GrantTarget, Home, RamDisk, Run, Session, MAIN,
 };
 
 use super::super::governed_home::{
-    self, administer, administrator, allow, FiledIn, Folder, Gov, Item, SetClock, LIFECYCLE, OPEN,
-    SEALED, START,
+    self, administer, administrator, allow, Edit, FiledIn, Folder, Gov, Item, SetClock, LIFECYCLE,
+    OPEN, SEALED, START,
 };
 use super::super::matrix_run::run_matrix;
 use transcript::Reader;
@@ -37,7 +37,7 @@ pub const RELATION_MATRIX: Matrix = Matrix::new(
     20,
 );
 /// The transcript lines that count cost keyed on the relation epoch.
-const EPOCH_COSTS: [&str; 2] = ["memo ", "live refresh work "];
+const EPOCH_COSTS: [&str; 2] = ["memo ", "live fold work "];
 /// More sealed rows than a disclosed diff's row cap.
 const LARGE: usize = 4_200;
 
@@ -91,7 +91,7 @@ fn twins(seed: u64, steps: usize, trace: &mut Trace, refile: bool) {
         let insert = step == 0 || step == large_at || rng.chance(1, 2);
         let drawn = match insert {
             // The large commit lands on main, where the stream, the live
-            // aggregate and the memo follow it.
+            // fold and the memo follow it.
             true => Step::Insert {
                 feature: step != large_at && rng.chance(1, 2),
                 amount: rng.range(1, 999) as i64,
@@ -186,8 +186,9 @@ impl Twin {
             } => {
                 let branch = if feature { self.feature } else { MAIN };
                 let hidden = if hiding { hidden } else { 0 };
-                let ((item, sealed), _) = (self.on(branch).batch().expect("a batch"))
-                    .run(|w| {
+                let session = self.on(branch);
+                let ((item, sealed), _) = session
+                    .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
                         let item = w.in_scope(OPEN).insert(Item { amount, cost: 1 })?;
                         let sealed = (0..hidden)
                             .map(|n| {
@@ -199,6 +200,7 @@ impl Twin {
                             .collect::<Result<Vec<_>, _>>()?;
                         Ok((item, sealed))
                     })
+                    .and_then(Acted::executed)
                     .expect("the step lands");
                 self.public.push((item, branch));
                 self.sealed
@@ -221,7 +223,7 @@ impl Twin {
                 let left = (self.filed.iter())
                     .find(|(row, _)| Some(*row) == refiled)
                     .map(|(_, folder)| *folder);
-                let hidden = |w: &mut Write<'_, Gov>| {
+                let hidden = |w: &mut Draft<'_, Gov, Edit>| {
                     w.set(item, Item::COST, at as i64 + 2)?;
                     for row in &sealed {
                         w.set(*row, Item::AMOUNT, at as i64)?;
@@ -236,14 +238,16 @@ impl Twin {
                     w.relate::<FiledIn>(row, folder)?;
                     Ok::<_, worth_query_host::Error>(Some((row, folder)))
                 };
-                let (moved, _) = (self.on(branch).batch().expect("a batch"))
-                    .run(|w| {
+                let session = self.on(branch);
+                let (moved, _) = session
+                    .act::<Edit, _>(Run::Fresh, item.id(), None, |w| {
                         w.set(item, Item::AMOUNT, amount)?;
                         match hiding {
                             true => hidden(w),
                             false => Ok(None),
                         }
                     })
+                    .and_then(Acted::executed)
                     .expect("the step lands");
                 if let Some((row, folder)) = moved {
                     self.filed.retain(|(filed, _)| *filed != row);

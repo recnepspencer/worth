@@ -38,7 +38,10 @@ mod suite {
     mod lean_vectors;
     mod lifecycle;
     mod live_changes;
+    mod live_frames;
     mod live_postures;
+    mod live_queries;
+    mod live_revocation;
     mod lowering_refusals;
     mod merge_preview_and_log;
     mod merged_invariants;
@@ -47,13 +50,14 @@ mod suite {
     mod principal_bound_replays;
     mod query_pages;
     mod records_and_home_rows;
+    mod reparenting;
+    mod same_branch_rebase;
     mod schedule_definers;
     mod secret_reveal;
     mod spatial_and_each_indexes;
     mod tier_one_producers;
     mod typed_batches;
     mod undeclared_rows;
-    mod watch_revocation;
-    mod watches_and_aggregates;
+    mod whole_reads;
     mod write_preconditions;
 }

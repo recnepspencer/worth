@@ -1,38 +1,22 @@
-//! Secret fields: sealed on write under the caller's key custody as the
-//! plaintext type the field declares, revealed as that same type only with
+//! Secret fields: sealed by an action under the caller's key custody as
+//! the plaintext type the field declares
+//! ([`Draft::seal`](crate::Draft::seal)), revealed as that same type only with
 //! a fresh step-up proof from the home's trusted issuer — the proof is
 //! spent, durably, before anything is decrypted, so a raced or replayed
 //! proof never opens a plaintext — and rotated to a new key version
 //! without exposing the plaintext to the host.
 
-use worth_authz::{Ability, FieldPolicy, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights};
+use worth_authz::{Ability, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights};
 use worth_id::{Derivation, Domain, EntityId};
 use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
 use worth_relational::{RevealRequest, StepUp, MAIN};
-use worth_value::{
-    rotate_secret, seal_secret, KeyProvider, KeyVersion, KmsScope, RevealedSecret, SecretBinding,
-    SecretField, SecretInput, Value, WorthBinaryValue,
-};
-use zeroize::Zeroize;
+use worth_value::{KeyProvider, KmsScope, RevealedSecret};
 
 use super::Session;
 use crate::lifecycle::FrontDoorOp;
-use crate::read::ReadAccess;
+
+use crate::write::secret_binding;
 use crate::Error;
-
-/// A declared secret field type and the plaintext it seals.
-// v2-guard: law-trait
-pub trait SecretSlot: FieldType {
-    type Plain: WorthBinaryValue + Zeroize;
-}
-
-impl<T: FieldType + WorthBinaryValue + Zeroize> SecretSlot for SecretField<T> {
-    type Plain = T;
-}
-
-impl<T: FieldType + WorthBinaryValue + Zeroize> SecretSlot for Option<SecretField<T>> {
-    type Plain = T;
-}
 
 /// The session's secret plane.
 pub struct SessionSecrets<'s, P> {
@@ -67,61 +51,11 @@ impl<'s, P> SessionSecrets<'s, P> {
         Self { session }
     }
 
-    fn binding<'a, E: WorthEntity>(
-        &self,
-        id: EntityRef<E>,
-        field: usize,
-        kms: &'a KmsScope,
-    ) -> Result<SecretBinding<'a>, Error> {
-        let Some(decl) = E::FIELDS.get(field) else {
-            return Err(Error::unsupported(
-                E::NAME,
-                "a secret is sealed, revealed or rotated in a declared field",
-            ));
-        };
-        if decl.shape().policy() != FieldPolicy::Secret {
-            return Err(Error::unsupported(
-                decl.name(),
-                "only a field declared secret is sealed, revealed or rotated",
-            ));
-        }
-        Ok(SecretBinding {
-            home: self.session.core.config.home,
-            entity: id.id(),
-            aspect: E::NAME,
-            field: decl.name(),
-            scope: kms,
-        })
-    }
-
-    /// Seals `value` into secret `field` of `id` under the caller's key
-    /// custody and commits it.
-    pub fn seal<E: WorthEntity, S: SecretSlot>(
-        &self,
-        id: EntityRef<E>,
-        field: FieldRef<E, S>,
-        value: &S::Plain,
-        keys: &dyn KeyProvider,
-        kms: &KmsScope,
-    ) -> Result<(), Error>
-    where
-        P: Declares<E>,
-    {
-        let index = field.index();
-        let input = SecretInput::new(value)?;
-        let envelope = seal_secret(keys, self.binding(id, index, kms)?, &input)?;
-        let sealed = Value::Secret(envelope);
-        self.session
-            .batch()?
-            .run(|write| write.put_slot::<E>(id.id(), index, sealed.clone()))?;
-        Ok(())
-    }
-
     /// Reveals secret `field` of `id` as its declared plaintext type, with
     /// a fresh `proof` issued for [`reveal_intent`]. A row the principal
     /// may not see, a field it may not reveal and a missing or spent proof
     /// refuse alike.
-    pub fn reveal<E: WorthEntity, S: SecretSlot>(
+    pub fn reveal<E: WorthEntity, S: crate::SecretSlot>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, S>,
@@ -132,7 +66,7 @@ impl<'s, P> SessionSecrets<'s, P> {
     where
         P: Declares<E>,
     {
-        self.binding(id, field.index(), kms)?;
+        secret_binding(&self.session.core, id, field.index(), kms)?;
         let cell = Cell {
             entity: id.id(),
             aspect_name: E::NAME,
@@ -197,34 +131,5 @@ impl<'s, P> SessionSecrets<'s, P> {
             field_name: cell.field_name,
             kms,
         })
-    }
-
-    /// Re-wraps secret `field` of `id` under key `version`; `false` when
-    /// it already was.
-    pub fn rotate<E: WorthEntity, S: SecretSlot>(
-        &self,
-        id: EntityRef<E>,
-        field: FieldRef<E, S>,
-        keys: &dyn KeyProvider,
-        kms: &KmsScope,
-        version: KeyVersion,
-    ) -> Result<bool, Error>
-    where
-        P: Declares<E>,
-    {
-        let binding = self.binding(id, field.index(), kms)?;
-        let index = field.index();
-        let (rotated, _) = self.session.batch()?.run(|write| {
-            let Some(Value::Secret(envelope)) = write.stored_slot::<E>(id.id(), index)? else {
-                return Err(Error::NotFound(id.id()));
-            };
-            match rotate_secret(keys, binding, &envelope, version)? {
-                Some(rotated) => write
-                    .put_slot::<E>(id.id(), index, Value::Secret(rotated))
-                    .map(|()| true),
-                None => Ok(false),
-            }
-        })?;
-        Ok(rotated)
     }
 }

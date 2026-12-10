@@ -9,11 +9,11 @@ use worth_devtools::{
     DevToolsDock, FieldCell, RowView, TapOutcome, TransactionTapConfig, REDACTED,
 };
 use worth_query_decl::EntityRef;
-use worth_query_host::{Home, ReadAccess, Session};
+use worth_query_host::{Acted, Home, Run, Session};
 
 use super::fixture::{
-    contractor, insert_in, owner, ram_home, seal_pin, tapped_insert, task, Desk, Task, HIDDEN, PIN,
-    PUBLIC,
+    contractor, insert_in, owner, ram_home, seal_pin, tapped_insert, task, Desk, Edit, Task,
+    HIDDEN, PIN, PUBLIC,
 };
 
 /// A dock whose wakes are counted.
@@ -38,12 +38,16 @@ fn counted(
 
 /// The task as `session` reads it, field by field.
 fn row_view(session: &Session<Desk>, task: EntityRef<Task>) -> RowView {
-    let row = session.read(task).expect("the row is visible");
+    let row = session
+        .pin()
+        .expect("pins")
+        .row(task)
+        .expect("the row is visible");
     RowView::new("desk.task", task.id())
-        .field("title", row.field(Task::TITLE))
-        .field("notes", row.field(Task::NOTES))
-        .field("budget", row.field(Task::BUDGET))
-        .field("pin", row.field(Task::PIN))
+        .field("title", FieldCell::open(&row.title))
+        .field("notes", FieldCell::open(&row.notes))
+        .field("budget", FieldCell::disclosed(&row.budget))
+        .field("pin", FieldCell::sealed(&row.pin))
 }
 
 fn disclosed(dock: &DevToolsDock<Desk>) -> String {
@@ -184,14 +188,14 @@ fn an_updated_row_turns_stale_and_a_deleted_row_leaves_the_dock() {
     dock.inspect(row_view(&owner, first));
     dock.inspect(row_view(&owner, second));
     owner
-        .batch()
-        .expect("a batch")
-        .run(|w| w.set(first, Task::BUDGET, 5))
+        .act::<Edit, _>(Run::Fresh, owner.principal(), None, |w| {
+            w.set(first, Task::BUDGET, 5)
+        })
+        .and_then(Acted::executed)
         .expect("updates");
     owner
-        .batch()
-        .expect("a batch")
-        .run(|w| w.delete(second))
+        .act::<Edit, _>(Run::Fresh, owner.principal(), None, |w| w.delete(second))
+        .and_then(Acted::executed)
         .expect("deletes");
     dock.refresh(&owner).expect("refreshes");
     let rows = &dock.model().view.as_ref().expect("refreshed").rows;
@@ -299,7 +303,9 @@ fn disclosed_text_is_escaped_in_json_and_html() {
     let label = "say \"hi\" \\ \u{0}\u{1f}\n\r\t é <b>&";
     let row = task("x", 1);
     let refused = dock.tap().run(&contractor, label, |s| {
-        s.batch()?.run(|w| w.insert(row.clone())).map(|_| ())
+        s.act::<Edit, _>(Run::Fresh, s.principal(), None, |w| w.insert(row.clone()))
+            .and_then(Acted::executed)
+            .map(|_| ())
     });
     refused.expect_err("read-only");
     dock.refresh(&contractor).expect("refreshes");

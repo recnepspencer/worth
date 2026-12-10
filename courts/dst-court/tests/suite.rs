@@ -12,6 +12,7 @@
 )]
 mod suite {
     mod authz_dst;
+    mod certify;
     mod clock_dst;
     mod cross_branch_dst;
     mod exec_signal_dst;

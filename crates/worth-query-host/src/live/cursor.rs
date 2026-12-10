@@ -1,5 +1,5 @@
-//! The one adapter every live front door (a change stream, a query watch,
-//! a live aggregate) follows its branch through: a spine subscription for
+//! The one adapter every live front door (a change stream, a live page,
+//! a live fold) follows its branch through: a spine subscription for
 //! one reader on one branch, refused at every poll once the reader may no
 //! longer enter it, before anything is told. The subscription itself
 //! follows the reader's authority, so a revocation, a grant reaching it
@@ -107,6 +107,6 @@ impl LiveCursor {
     }
 
     fn subscription(&self) -> Result<&Subscription, Error> {
-        self.subscription.as_ref().ok_or(Error::WatchClosed)
+        self.subscription.as_ref().ok_or(Error::LiveClosed)
     }
 }

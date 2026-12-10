@@ -6,10 +6,10 @@
 use std::sync::Arc;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, EntityId, GrantTarget, Home, RamDisk, ReadAccess, MAIN};
+use worth_query_host::{Ability, Acted, EntityId, GrantTarget, Home, RamDisk, Run, MAIN};
 
 use super::super::governed_home::{
-    self, administrator, allow, enter, Gov, Item, SetClock, OPEN, SEALED, START,
+    self, administrator, allow, enter, Edit, Gov, Item, SetClock, OPEN, SEALED, START,
 };
 
 pub struct World {
@@ -49,12 +49,13 @@ impl World {
             GrantTarget::Branch(MAIN),
         );
         let session = home.session(admin).expect("a session opens");
-        let ((sealed, open), _) = (session.batch().expect("a batch"))
-            .run(|w| {
+        let ((sealed, open), _) = session
+            .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
                 let sealed = w.in_scope(SEALED).insert(Item { amount: 7, cost: 1 })?;
                 let open = w.in_scope(OPEN).insert(Item { amount: 1, cost: 1 })?;
                 Ok((sealed, open))
             })
+            .and_then(Acted::executed)
             .expect("the items land");
         Self {
             disk,
@@ -80,7 +81,11 @@ impl World {
     /// Whether the reader sees the sealed item now.
     pub fn reader_sees(&self) -> bool {
         let session = self.home().session(self.reader).expect("a session opens");
-        session.exists(self.sealed).expect("reads")
+        session
+            .pin()
+            .expect("pins")
+            .exists(self.sealed)
+            .expect("reads")
     }
 
     /// Reopens the home on its disk.

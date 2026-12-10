@@ -50,7 +50,7 @@ fn commits_and_typed_refusals_fill_a_bounded_ring() {
         let work = view.work.expect("routed writes carry their work");
         match &view.outcome {
             TapOutcome::Committed { kind, .. } => {
-                assert_eq!(*kind, TransactionKind::Batch);
+                assert_eq!(*kind, TransactionKind::Action);
                 assert!(work.media.writes > 0, "a commit writes the WAL: {view:?}");
             }
             TapOutcome::Refused { message, .. } => {

@@ -12,11 +12,11 @@ use std::sync::Arc;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Error, GrantTarget, Home, RamDisk, ReadAccess, Resolutions, MAIN};
+use worth_query_host::{Ability, Acted, Error, GrantTarget, Home, RamDisk, Resolutions, Run, MAIN};
 
 use super::super::governed_home::{
-    self, administer, administrator, allow, enter, FiledIn, Folder, Gov, Item, SetClock, OPEN,
-    SEALED, START,
+    self, administer, administrator, allow, enter, Edit, FiledIn, Folder, Gov, Item, SetClock,
+    OPEN, SEALED, START,
 };
 use super::super::matrix_run::run_matrix;
 
@@ -81,8 +81,8 @@ fn file(seed: u64, trace: &mut Trace) {
     let home = governed_home::open(&RamDisk::new(), &Arc::new(SetClock::at(START)));
     let admin = administrator(&home, MAIN);
     let admin_session = home.session(admin).expect("a session opens");
-    let ((public, sealed_folder, item), _) = (admin_session.batch().expect("a batch"))
-        .run(|w| {
+    let ((public, sealed_folder, item), _) = admin_session
+        .act::<Edit, _>(Run::Fresh, admin_session.principal(), None, |w| {
             // Edges never cross scopes: the whole filing lives in one.
             let public = w.in_scope(SEALED).insert(Folder { label: 1 })?;
             let sealed_folder = w.in_scope(SEALED).insert(Folder { label: 2 })?;
@@ -92,6 +92,7 @@ fn file(seed: u64, trace: &mut Trace) {
             }
             Ok((public, sealed_folder, item))
         })
+        .and_then(Acted::executed)
         .expect("the world lands");
     let viewer = governed_home::register(&home, "viewer");
     enter(&home, viewer, MAIN);
@@ -108,17 +109,18 @@ fn file(seed: u64, trace: &mut Trace) {
     enter(&home, merger, feature);
     let on_feature = home.session(admin).expect("a session opens");
     on_feature.branches().switch(feature).expect("switches");
-    (on_feature.batch().expect("a batch"))
-        .run(|w| {
+    on_feature
+        .act::<Edit, _>(Run::Fresh, on_feature.principal(), None, |w| {
             if reparent {
                 w.unrelate::<FiledIn>(item, sealed_folder)?;
             }
             w.relate::<FiledIn>(item, public)
         })
+        .and_then(Acted::executed)
         .expect("the source files the item");
     let viewer = home.session(viewer).expect("a session opens");
     assert!(
-        !viewer.exists(item).expect("reads"),
+        !viewer.pin().expect("pins").exists(item).expect("reads"),
         "the viewer cannot see the sealed item yet"
     );
     let merger = home.session(merger).expect("a session opens");
@@ -138,7 +140,7 @@ fn file(seed: u64, trace: &mut Trace) {
     );
     if landed {
         assert!(
-            viewer.exists(item).expect("reads"),
+            viewer.pin().expect("pins").exists(item).expect("reads"),
             "the landed edge discloses the item"
         );
         return;
@@ -150,12 +152,15 @@ fn file(seed: u64, trace: &mut Trace) {
         "a refused merge lands nothing"
     );
     assert!(
-        !viewer.exists(item).expect("reads"),
+        !viewer.pin().expect("pins").exists(item).expect("reads"),
         "nothing of the refused edge discloses"
     );
     let admin_view = home.session(admin).expect("a session opens");
     admin_view.branches().switch(MAIN).expect("switches");
-    let filed = admin_view.walk::<FiledIn>(item.id(), worth_query_host::WalkDirection::Out);
+    let filed = admin_view
+        .pin()
+        .expect("pins")
+        .walk::<FiledIn>(item.id(), worth_query_host::WalkDirection::Out);
     let filed: Vec<_> = (filed.expect("walks").into_iter())
         .filter_map(|(depth, to)| (depth == 1).then_some(to))
         .collect();

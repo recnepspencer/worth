@@ -80,25 +80,26 @@
 //      settles both as the commit landed. Mutant
 //      `IndeterminateSkipsPostureAdvance` keeps the posture apart from the
 //      view, as a shadow ledger advancing only on `Committed` would.
-//   A4 A watch evaluates nothing before its first poll, and a poll after its
-//      principal's posture moved evaluates at once whatever the policy holds:
-//      `QueryWatch::poll` and `QueryWatch::now` (crates/worth-query-host/
-//      src/watch/mod.rs), `Pacer::moved` (watch/pacer.rs); the policy's gate
+//   A4 A live page evaluates nothing before its first poll, and a poll after
+//      its principal's posture moved evaluates at once whatever the pace holds:
+//      `Live::poll` and `Live::now` (crates/worth-query-host/src/live/
+//      page.rs), `Pacer::moved` (live/pacer.rs); the pace's gate
 //      is worth-signal's `Temporal::decide` (crates/worth-signal/src/time/
 //      temporal.rs). Mutants `WatchPreRevocationReadyCache` (the first page
 //      is evaluated when the watch opens) and `WatchHoldsPostureMove` (a
 //      posture move waits for the policy).
-//   A5 A live aggregate folds the view its posture was read with:
-//      `LiveAggregate::refresh` (aggregate/mod.rs) takes both from one root
-//      in one `Core::fenced_read` (home/fenced.rs). The model splits that
-//      read into `aggBegin` (the posture) and `aggEnd` (the view) with any
-//      step between them, which over-approximates the atomic read: every
-//      fenced read is an interleaving with nothing between. Mutant
+//   A5 A live fold folds the view its posture was read with: `evaluate`
+//      (live/page.rs) reads the posture with `Pinned::disclosed` and
+//      `FoldTree::update` (live/fold.rs) reads through the same pinned
+//      snapshot; an evaluation the posture moved under is discarded
+//      (`admit_page`) and its fold rebuilt. The model splits that read into
+//      `aggBegin` (the posture) and `aggEnd` (the view) with any step
+//      between them, as the evaluation may interleave. Mutant
 //      `AggregateViewBeforePosture` reads the view first.
 //   A6 A keyed run with no receipt whose key was issued behind the watermark
 //      is unknown, never run; an unbounded key is never behind it; a
 //      retirement deletes the receipts behind the new watermark with their
-//      effect ids: `Session::run_with_key` (write/keyed.rs), `HomeStorage::
+//      effect ids: a keyed `Session::act` (write/keyed.rs), `HomeStorage::
 //      retire_keyed_runs` (home/storage.rs), crates/worth-relational/src/
 //      home/keyed.rs. Mutants `RetiredWindowedKeyReexecutes`,
 //      `UnboundedKeyRetired`, `KeyedEffectsUnprunedResurrection`.
@@ -132,12 +133,12 @@
 //   crates/worth-relational/src/view/posture.rs: ReadView::posture
 //   crates/worth-relational/src/commit/stage.rs: relation_epoch
 //   crates/worth-query-host/src/disclose/pinned.rs: PinnedSnapshot reads
-//   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::memoized
+//   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce
 //   crates/worth-query-host/src/memo/store.rs: MemoStore hit and record
-//   crates/worth-query-host/src/aggregate/mod.rs: LiveAggregate::refresh
-//   crates/worth-query-host/src/watch/{mod,pacer}.rs: QueryWatch::poll
-//   crates/worth-query-host/src/write/keyed.rs: run_with_key,
-//     run_action_with_key
+//   crates/worth-query-host/src/live/fold.rs: FoldTree::update
+//   crates/worth-query-host/src/live/{page,pacer}.rs: Live::poll
+//   crates/worth-query-host/src/write/keyed.rs: run, the keyed
+//     `Session::act`
 //   crates/worth-query-host/src/home/storage.rs: retire_keyed_runs
 //   crates/worth-query-host/src/effects.rs: claim, settle, reconcile, due
 //   crates/worth-query-host/src/schedule.rs: tick_schedules
@@ -527,7 +528,7 @@ module HostSessionLifecycle {
     say({ ...w, watch: watch }, "watch", "ok", 0, 0)
   }
 
-  // One poll (`QueryWatch::poll`): the first, and the first after Alice's
+  // One poll (`Live::poll`): the first, and the first after Alice's
   // posture moved, evaluate at once; any other goes through the gate.
   pure def poll(w: World): World =
     if (not(w.watch.open)) say(w, "poll", "closed", 0, 0)

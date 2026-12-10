@@ -1,20 +1,20 @@
-//! Watched queries and live aggregates: a debounced watch coalesces a
-//! burst of commits into one evaluation on the home's clock, a watch and
-//! an aggregate each answer only what their principal observes and move
-//! when its authority does, a closed watch refuses, and an aggregate
-//! refresh re-reduces one tree path per changed row.
+//! Live queries: a debounced one coalesces a burst of commits into one
+//! evaluation on the home's clock, a page and a fold each answer only what
+//! their principal observes and move when its authority does, a closed
+//! one refuses, and a fold re-reduces one tree path per changed row.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, Error, Grant, GrantTarget, Home, ManualClock, QueryWatch, RamDisk, RamMedia, Rights,
-    Session, TickSpan, WatchDelivery, WatchPolicy,
+    Ability, Acted, Aggregate, Error, Folded, Frame, Grant, GrantTarget, Home, ManualClock, Pace,
+    RamDisk, RamMedia, Rights, Run, Session, TickSpan,
 };
 
 use super::fixture::{
-    clock, grant, open_on, part, principal, Cad, Part, PartsByName, EDITOR, SCOPE, VIEWER,
+    clock, grant, open_on, part, principal, Cad, Edit, Held, Part, PartsByName, Seen, EDITOR,
+    SCOPE, VIEWER,
 };
 
 fn clocked() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
@@ -27,19 +27,37 @@ fn clocked() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
 
 fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
     session
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part(name, x, 1)))
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(part(name, x, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap()
         .0
 }
 
-/// The rows a delivery carried; `None` when it carried no page.
-fn delivered(watch: &mut QueryWatch<Cad, PartsByName>) -> Option<usize> {
-    match watch.poll().unwrap() {
-        WatchDelivery::Changed(page) => Some(page.rows().len()),
-        WatchDelivery::Pending { .. } | WatchDelivery::Quiet => None,
-    }
+/// A live page of parts by name under `pace`.
+fn live(session: &Session<Cad>, pace: Pace) -> Held<Cad, PartsByName> {
+    Held::new(session.live(PartsByName, pace).unwrap())
+}
+
+/// A live fold of `field` over every part the session observes, as of its
+/// first poll.
+fn fold(
+    session: &Session<Cad>,
+    field: worth_query_decl::FieldRef<Part, i64>,
+) -> worth_query_host::Live<Cad, PartsByName, Folded> {
+    let mut live = session
+        .live(PartsByName, Pace::immediate())
+        .unwrap()
+        .fold(field);
+    live.poll().unwrap();
+    live
+}
+
+/// The fold as of a poll now.
+fn refresh(live: &mut worth_query_host::Live<Cad, PartsByName, Folded>) -> Aggregate {
+    live.poll().unwrap();
+    live.folded().unwrap()
 }
 
 fn span(micros: u64) -> TickSpan {
@@ -47,53 +65,51 @@ fn span(micros: u64) -> TickSpan {
 }
 
 #[test]
-fn a_debounced_watch_coalesces_a_burst_of_commits_into_one_evaluation() {
+fn a_debounced_live_query_coalesces_a_burst_of_commits_into_one_evaluation() {
     let (clock, _home, editor) = clocked();
     insert(&editor, "a", 1);
-    let mut watch = editor
-        .watch_query(PartsByName, WatchPolicy::debounce(span(1_000_000)))
-        .unwrap();
+    let mut page = live(&editor, Pace::debounce(span(1_000_000)));
     assert_eq!(
-        delivered(&mut watch),
+        page.delivered(),
         Some(1),
         "the first poll delivers the current page"
     );
     clock.advance(Duration::from_secs(2)).unwrap();
     assert_eq!(
-        delivered(&mut watch),
+        page.delivered(),
         None,
         "an unchanged result is never redelivered"
     );
-    let before = watch.evaluations();
+    let before = page.evaluations();
     for i in 0..5 {
         insert(&editor, &format!("b{i}"), 2);
         clock.advance(Duration::from_millis(100)).unwrap();
         assert!(
-            matches!(watch.poll().unwrap(), WatchDelivery::Pending { .. }),
+            page.poll() == Seen::Pending,
             "commit {i} restarts the quiet wait"
         );
     }
     assert_eq!(
-        watch.evaluations(),
+        page.evaluations(),
         before,
         "nothing evaluates inside the burst"
     );
     clock.advance(Duration::from_secs(1)).unwrap();
     assert_eq!(
-        delivered(&mut watch),
+        page.delivered(),
         Some(2),
         "the page holds the first two parts by name"
     );
     assert_eq!(
-        watch.evaluations(),
+        page.evaluations(),
         before + 1,
         "five commits, one evaluation"
     );
-    assert!(matches!(watch.poll().unwrap(), WatchDelivery::Quiet));
+    assert_eq!(page.poll(), Seen::Quiet);
 }
 
 #[test]
-fn an_immediate_watch_follows_only_what_its_principal_observes() {
+fn an_immediate_live_query_follows_only_what_its_principal_observes() {
     let (_clock, home, editor) = clocked();
     // The reader may read the rows of its scope, but is denied them.
     let governance = home.governance();
@@ -104,80 +120,73 @@ fn an_immediate_watch_follows_only_what_its_principal_observes() {
     };
     governance.grant(&deny()).unwrap();
     let reader = home.session(reader).unwrap();
-    let mut watch = reader
-        .watch_query(PartsByName, WatchPolicy::immediate())
-        .unwrap();
-    assert_eq!(delivered(&mut watch), Some(0));
-    let evaluations = watch.evaluations();
+    let mut page = live(&reader, Pace::immediate());
+    assert_eq!(page.delivered(), Some(0));
+    let evaluations = page.evaluations();
     insert(&editor, "hidden", 1);
-    assert!(
-        matches!(watch.poll().unwrap(), WatchDelivery::Quiet),
-        "a hidden insert is no change"
-    );
-    assert_eq!(watch.evaluations(), evaluations, "and costs no evaluation");
-    // Lifting the denial moves the reader's authority: the watch follows.
+    assert!(page.poll() == Seen::Quiet, "a hidden insert is no change");
+    assert_eq!(page.evaluations(), evaluations, "and costs no evaluation");
+    // Lifting the denial moves the reader's authority: the page follows.
     governance
         .revoke(
             GrantTarget::Scope(SCOPE),
             governance.grant_id(b"reader denied rows"),
         )
         .unwrap();
-    assert_eq!(delivered(&mut watch), Some(1));
+    assert_eq!(page.delivered(), Some(1));
     governance.grant(&deny()).unwrap();
     assert_eq!(
-        delivered(&mut watch),
+        page.delivered(),
         Some(0),
         "a denial withdraws the row at once"
     );
 }
 
 #[test]
-fn a_closed_watch_refuses_and_a_closing_home_stops_every_watch() {
+fn a_closed_live_query_refuses_and_a_closing_home_stops_every_one() {
     let (_clock, home, editor) = clocked();
-    let mut closed = editor
-        .watch_query(PartsByName, WatchPolicy::debounce(span(1_000)))
-        .unwrap();
+    let mut closed = live(&editor, Pace::debounce(span(1_000)));
     insert(&editor, "a", 1);
     closed.close();
-    let refusal = closed.poll().err().unwrap();
-    assert!(matches!(refusal, Error::WatchClosed), "{refusal}");
-    assert_eq!(refusal.spec().code, "HOST_WATCH_CLOSED");
-    let mut open = editor
-        .watch_query(PartsByName, WatchPolicy::immediate())
-        .unwrap();
+    let refusal = closed.try_poll().err().unwrap();
+    assert!(matches!(refusal, Error::LiveClosed), "{refusal}");
+    assert_eq!(refusal.spec().code, "HOST_LIVE_CLOSED");
+    let mut open = live(&editor, Pace::immediate());
     assert!(
         home.close().is_err(),
         "the live session holds the home open"
     );
-    let fenced = open.poll().err().unwrap();
+    let fenced = open.try_poll().err().unwrap();
     assert_eq!(fenced.spec().code, "REL_HOME_CLOSED");
 }
 
 #[test]
-fn an_aggregate_refresh_re_reduces_one_tree_path_per_changed_row() {
+fn a_fold_re_reduces_one_tree_path_per_changed_row() {
     let (_clock, _home, editor) = clocked();
-    let (ids, _) = (editor.batch().unwrap())
-        .run(|w| {
+    let (ids, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             (0..1024)
                 .map(|i| w.insert(part(&format!("p{i}"), i, 1)))
                 .collect::<Result<Vec<_>, _>>()
         })
+        .and_then(Acted::executed)
         .unwrap();
-    let mut live = editor.aggregate(Part::X).unwrap();
-    let value = live.value();
+    let mut live = fold(&editor, Part::X);
+    let value = live.folded().unwrap();
     assert_eq!(
         (value.count, value.sum, value.min, value.max),
         (1024, 1023 * 512, Some(0), Some(1023))
     );
-    let built = live.last_refresh_work();
+    let built = live.fold_work();
     editor
-        .batch()
-        .unwrap()
-        .run(|w| w.set(ids[7], Part::X, 5000))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(ids[7], Part::X, 5000)
+        })
+        .and_then(Acted::executed)
         .unwrap();
-    let value = live.refresh().unwrap();
+    let value = refresh(&mut live);
     assert_eq!((value.sum, value.max), (1023 * 512 - 7 + 5000, Some(5000)));
-    let edit = live.last_refresh_work();
+    let edit = live.fold_work();
     assert!(
         edit > 0 && edit <= 4 * 11,
         "one O(log N) path: {edit} units"
@@ -186,29 +195,33 @@ fn an_aggregate_refresh_re_reduces_one_tree_path_per_changed_row() {
         edit * 20 < built,
         "an edit costs a sliver of the build: {edit} of {built}"
     );
-    editor.batch().unwrap().run(|w| w.delete(ids[0])).unwrap();
-    assert_eq!(live.refresh().unwrap().count, 1023);
-    assert_eq!(
-        live.refresh().unwrap().count,
-        1023,
-        "an idle refresh changes nothing"
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(ids[0]))
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(refresh(&mut live).count, 1023);
+    let evaluations = live.evaluations();
+    assert!(
+        matches!(live.poll().unwrap(), Frame::Quiet),
+        "an idle poll changes nothing"
     );
-    assert_eq!(live.last_refresh_work(), 0);
+    assert_eq!(live.evaluations(), evaluations, "and folds nothing");
+    assert_eq!(live.folded().unwrap().count, 1023);
 }
 
 #[test]
-fn an_aggregate_reduces_only_the_fields_its_principal_observes() {
+fn a_fold_reduces_only_the_fields_its_principal_observes() {
     let (_clock, home, editor) = clocked();
     for i in 0..10 {
         insert(&editor, &format!("p{i}"), i);
     }
     // Cost is sensitive: a plain reader's rows contribute nothing to it.
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
-    assert_eq!(reader.aggregate(Part::COST).unwrap().value().count, 0);
-    assert_eq!(reader.aggregate(Part::X).unwrap().value().count, 10);
+    assert_eq!(fold(&reader, Part::COST).folded().unwrap().count, 0);
+    assert_eq!(fold(&reader, Part::X).folded().unwrap().count, 10);
     let stranger = home.session(principal(&home, "stranger", &[])).unwrap();
     assert_eq!(
-        stranger.aggregate(Part::X).unwrap().value().count,
+        fold(&stranger, Part::X).folded().unwrap().count,
         0,
         "hidden rows are absent"
     );
@@ -220,8 +233,8 @@ fn an_aggregate_reduces_only_the_fields_its_principal_observes() {
         GrantTarget::Scope(SCOPE),
     );
     let analyst = home.session(analyst).unwrap();
-    let mut costs = analyst.aggregate(Part::COST).unwrap();
-    assert_eq!(costs.value().sum, 450);
+    let mut costs = fold(&analyst, Part::COST);
+    assert_eq!(costs.folded().unwrap().sum, 450);
     let governance = home.governance();
     governance
         .revoke(
@@ -230,7 +243,7 @@ fn an_aggregate_reduces_only_the_fields_its_principal_observes() {
         )
         .unwrap();
     assert_eq!(
-        costs.refresh().unwrap().count,
+        refresh(&mut costs).count,
         0,
         "a revocation withdraws every withheld field at once"
     );

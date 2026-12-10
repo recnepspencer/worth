@@ -1,4 +1,4 @@
-//! The reduction a live aggregate keeps: count, sum, minimum and maximum
+//! The reduction a live fold keeps: count, sum, minimum and maximum
 //! of one integer field, combined left before right in row order.
 
 use worth_exec::{CanonicalBytes, Reduce};

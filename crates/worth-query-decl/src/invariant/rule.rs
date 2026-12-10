@@ -1,6 +1,5 @@
 //! `WorthInvariant`: one trait, two steps, one read per scope.
 
-use std::collections::BTreeSet;
 use std::fmt;
 
 use super::rows::{ScopeRows, StoredRow};
@@ -101,31 +100,6 @@ impl RuleDecl {
     /// Checks the rows of one scope.
     pub fn check(&self, scope: ScopeSelect, rows: &[StoredRow]) -> Result<(), Error> {
         (self.check)(scope, rows)
-    }
-
-    /// Checks a candidate's changed keys: each distinct scope is loaded by
-    /// `load` exactly once, in scope order, and checked. A refusal of
-    /// `load` is returned as it was raised, in the caller's error type.
-    pub fn check_changes<E: From<Error>>(
-        &self,
-        changes: &[KeyChange],
-        mut load: impl FnMut(ScopeSelect) -> Result<Vec<StoredRow>, E>,
-    ) -> Result<(), E> {
-        self.check_changes_with(changes, &mut load)
-    }
-
-    fn check_changes_with<E: From<Error>>(
-        &self,
-        changes: &[KeyChange],
-        load: &mut dyn FnMut(ScopeSelect) -> Result<Vec<StoredRow>, E>,
-    ) -> Result<(), E> {
-        let scopes = changes
-            .iter()
-            .map(|change| self.prepare(change))
-            .collect::<Result<BTreeSet<_>, _>>()?;
-        scopes
-            .into_iter()
-            .try_for_each(|scope| Ok(self.check(scope, &load(scope)?)?))
     }
 }
 

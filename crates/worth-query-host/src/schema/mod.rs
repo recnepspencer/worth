@@ -6,6 +6,7 @@ mod entity;
 mod ids;
 mod index;
 mod record;
+mod rule;
 mod spatial;
 
 use std::collections::BTreeMap;
@@ -13,8 +14,7 @@ use std::collections::BTreeMap;
 use worth_authz::{Ability, RebacPolicy};
 use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{
-    LineagePosture, NamedKind, NamingSchemeDecl, ProgramDecl, ProgramParts, QueryDecl,
-    RelationDecl as DeclRelation, RowScope,
+    ProgramDecl, ProgramParts, QueryDecl, RelationDecl as DeclRelation, RowScope,
 };
 use worth_relational::{AspectDecl, DerivedDecl, NamingScheme, RelationDecl, Schema};
 
@@ -72,13 +72,13 @@ impl Lowered {
             // Field indexes come with the entities and records, so the
             // index list is read through `ProgramDecl::indexes`.
             indexes: _,
-            // Checked at open (queries), enforced per commit (rules,
-            // actions) or per read (producers); ability sets and branch
-            // rules are the governed policy already in `policy`.
+            // Checked at open (queries), enforced per commit (actions) or
+            // per read (producers); ability sets and branch rules are the
+            // governed policy already in `policy`. Rules lower below.
             actions: _,
             queries: _,
             producers: _,
-            rules: _,
+            rules,
             abilities: _,
             branches: _,
         } = *program.parts();
@@ -86,7 +86,7 @@ impl Lowered {
         let mut homes = BTreeMap::new();
         for decl in entities {
             if decl.scope() != RowScope::Branch {
-                homes.insert(decl.name(), HomeLayout::entity(decl)?);
+                homes.insert(decl.name(), HomeLayout::entity(decl));
                 continue;
             }
             let (layout, aspects) = EntityLayout::lower(decl)?;
@@ -117,6 +117,13 @@ impl Lowered {
             kinds.insert(decl.name(), lowered.kind());
             builder = builder.relation(lowered);
         }
+        for rule in rules {
+            let layout = (layouts.get(&rule.table())).ok_or(Error::unsupported(
+                rule.name(),
+                "an invariant is declared over a branch entity's rows",
+            ))?;
+            builder = builder.invariant(rule::lower_rule(*rule, layout));
+        }
         let (mut builder, indexes) =
             index::lower_indexes(program.indexes(), &mut layouts, builder)?;
         let mut produced = BTreeMap::new();
@@ -125,9 +132,11 @@ impl Lowered {
             builder = builder.aspect(output.aspect).derived(output.derived);
         }
         let mut schemes = BTreeMap::new();
+        // Assembly admits only the entity schemes the spine enforces as
+        // declared: no split discriminator, the default lineage postures.
         for scheme in naming {
             let id = name_id("scheme", scheme.name());
-            builder = builder.naming(lower_scheme(scheme, id)?);
+            builder = builder.naming(NamingScheme::new(id));
             schemes.insert(scheme.name(), id);
         }
         Ok(Self {
@@ -220,29 +229,6 @@ impl Lowered {
             .copied()
             .ok_or(Error::Undeclared { name })
     }
-}
-
-/// A naming scheme the spine enforces as declared: one entity's rows (whose
-/// names continue with the row, so assembly refuses continuity rules on
-/// them) and the default lineage postures. Relation and group schemes,
-/// split discriminators and other postures are refused rather than
-/// silently weakened.
-fn lower_scheme(scheme: &NamingSchemeDecl, id: u32) -> Result<NamingScheme, Error> {
-    let refuse = |why| Err(Error::unsupported(scheme.name(), why));
-    if !matches!(scheme.kind(), NamedKind::Entity(_)) {
-        return refuse(
-            "only entity naming schemes are lowered yet; relation and group names are not",
-        );
-    }
-    if !scheme.split_rules().is_empty() {
-        return refuse("split discriminators are not lowered yet; drop `split(..)`");
-    }
-    if scheme.split_posture() != LineagePosture::default()
-        || scheme.merge_posture() != LineagePosture::default()
-    {
-        return refuse("lineage postures other than mint_new are not lowered yet");
-    }
-    Ok(NamingScheme::new(id))
 }
 
 fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<RelationDecl, Error> {

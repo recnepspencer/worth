@@ -1,7 +1,8 @@
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
+    WorthSchema,
 };
-use worth_query_host::{ReadAccess, Session, Write};
+use worth_query_host::{Draft, PinnedSnapshot};
 
 #[derive(WorthSchema)]
 #[worth(entity = "fence.listed")]
@@ -16,24 +17,43 @@ pub struct Shelf {
 }
 
 #[derive(WorthSchema)]
+#[worth(entity = "fence.bin")]
+pub struct Bin {
+    pub name: BoundedString<8>,
+}
+
+#[derive(WorthSchema)]
 #[worth(entity = "fence.unlisted")]
 pub struct Unlisted {
     pub name: BoundedString<8>,
 }
 
+#[derive(WorthAction)]
+#[worth(action = "fence.stock", writes(Listed, Shelf, Unlisted))]
+pub struct Stock {}
+
+#[derive(WorthAction)]
+#[worth(action = "fence.list", writes(Listed, Bin))]
+pub struct List {}
+
 worth_program! {
     pub struct Shop;
     name: "fence.shop",
-    entities: [Listed, Shelf],
+    entities: [Listed, Shelf, Bin],
+    actions: [Stock, List],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn insert(write: &mut Write<'_, Shop>, row: Unlisted) {
-    let _ = write.insert(row);
+fn insert(draft: &mut Draft<'_, Shop, Stock>, row: Unlisted) {
+    let _ = draft.insert(row);
 }
 
-fn read(session: &Session<Shop>, id: EntityRef<Unlisted>) {
-    let _ = session.read(id);
+fn shelve(draft: &mut Draft<'_, Shop, List>, row: Shelf) {
+    let _ = draft.insert(row);
+}
+
+fn read(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Unlisted>) {
+    let _ = snapshot.row(id);
 }
 
 fn main() {}

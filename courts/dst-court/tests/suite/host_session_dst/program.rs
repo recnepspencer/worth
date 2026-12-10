@@ -79,6 +79,11 @@ pub struct Book {
     pub ledger: EntityRef<Ledger>,
 }
 
+/// Edits any row of the vault.
+#[derive(WorthAction)]
+#[worth(action = "dst.edit", writes(Folder, Doc, Ledger, FiledIn, Flagged))]
+pub struct Edit {}
+
 /// Release branches take no fork.
 #[derive(WorthBranch)]
 #[worth(prefix = "release/", forbid_branch_from, forbid_delete)]
@@ -91,7 +96,7 @@ worth_program! {
     entities: [Folder, Doc, Ledger],
     relations: [FiledIn, Flagged],
     queries: [Docs],
-    actions: [Notify, Book],
+    actions: [Edit, Notify, Book],
     producers: [Weight, Seen],
     branches: [Release],
     authorization: BranchAuthorization::all_from(

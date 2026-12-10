@@ -1,20 +1,21 @@
-//! A regulated ledger: home-scoped customers with secret identifiers,
+//! A regulated ledger: home-scoped customers with sensitive identifiers,
 //! accounts with scoped and global uniqueness, an exclusive account state,
-//! owned postings balanced by an invariant, exact totals and BM25 search.
+//! owned postings balanced by an invariant, exact balances and BM25 search.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, CivilDate, Decimal, DeltaSum, EntityRef,
-    Evaluation, FieldPolicy, IndexKind, RebacPolicy, RecordPlacement, RowScope, Scope, ScopeRows,
-    SecretField, Timestamp, ValueKind, Violation, WorthAction, WorthBinaryValue, WorthEntity,
-    WorthIndex, WorthInvariant, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthProgram,
-    WorthQuery, WorthRecord, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, CivilDate, Decimal, EntityRef, Evaluation,
+    FieldPolicy, IndexKind, RebacPolicy, RecordPlacement, RowScope, Scope, ScopeRows, Timestamp,
+    ValueKind, Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthInvariant,
+    WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthProgram, WorthQuery, WorthRecord,
+    WorthSchema,
 };
 
 #[derive(WorthSchema)]
 #[worth(entity = "ledger.customer", scope = home)]
 pub struct Customer {
     pub legal_name: BoundedString<128>,
-    pub tax_id: SecretField<BoundedString<32>>,
+    #[worth(sensitive)]
+    pub tax_id: BoundedString<32>,
 }
 
 #[derive(WorthSchema)]
@@ -24,7 +25,7 @@ pub struct Account {
     pub code: BoundedString<16>,
     pub iban: BoundedString<34>,
     #[worth(sensitive)]
-    pub balance: DeltaSum<Decimal>,
+    pub balance: Decimal,
     pub opened: CivilDate,
 }
 
@@ -202,7 +203,7 @@ fn ledger_declarations_carry_scope_uniqueness_ownership_and_disclosure() {
     let customer = program
         .row_shape("ledger.customer")
         .expect("customer shape");
-    assert_eq!(customer.policy(1), Some(FieldPolicy::Secret));
+    assert_eq!(customer.policy(1), Some(FieldPolicy::Sensitive));
     let account = program.row_shape("ledger.account").expect("account shape");
     assert_eq!(account.policy(3), Some(FieldPolicy::Sensitive));
     assert_eq!(account.policy(0), Some(FieldPolicy::Open));

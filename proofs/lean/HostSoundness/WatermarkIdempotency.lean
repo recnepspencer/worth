@@ -56,7 +56,8 @@ Assumptions:
   tests/suite/keyed_idempotency.rs in the model.
 
 Modeled Rust paths:
-  crates/worth-query-host/src/write/keyed.rs: RunKey, run_with_key
+  crates/worth-query-host/src/write/keyed.rs: RunKey, run (a keyed
+    `Session::act`, `Run::Keyed`)
   crates/worth-query-host/src/home/storage.rs: HomeStorage::retire_keyed_runs
   crates/worth-query-host/src/effects.rs: HomeEffectLedger::claim_effect,
     settle_effect, reconcile_effect

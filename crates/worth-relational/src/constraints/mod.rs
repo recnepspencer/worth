@@ -1,5 +1,5 @@
 //! The integrity of a branch: the native graph laws, unique keys, exclusive
-//! groups, single-row invariants, the owned cascade, referential integrity
+//! groups, scoped invariants, the owned cascade, referential integrity
 //! and cross-branch reference counts. Checks run against the candidate at the end of every
 //! batch stage and read through the draft, so the writer fence re-proves
 //! every fact they relied on.
@@ -14,6 +14,7 @@ mod laws;
 mod membership;
 mod references;
 mod rules;
+mod scoped;
 mod unique;
 
 use std::collections::BTreeSet;
@@ -64,13 +65,13 @@ pub(crate) fn check_stage(
     for edge in removed {
         laws::check_removed_edge(schema, draft, edge)?;
     }
-    for entity in entities {
-        if let Some(placement) = locate(draft, entity)? {
-            rules::check_entity(schema, draft, entity, placement)?;
-            laws::check_reachability(schema, draft, entity)?;
+    for entity in &entities {
+        if let Some(placement) = locate(draft, *entity)? {
+            rules::check_entity(schema, draft, *entity, placement)?;
+            laws::check_reachability(schema, draft, *entity)?;
         }
     }
-    Ok(())
+    scoped::check_scoped(schema, draft, &entities)
 }
 
 /// Checks every law and row rule over the whole branch, as a program
@@ -101,5 +102,5 @@ pub(crate) fn check_all(schema: &Schema, draft: &mut Draft) -> Result<(), Error>
             laws::check_reachability(schema, draft, entity)?;
         }
     }
-    Ok(())
+    scoped::check_every_scope(schema, draft)
 }

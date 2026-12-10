@@ -5,10 +5,10 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, BranchId, CommitId, Error, ReadAccess, Resolutions, Session, MAIN,
+    Ability, Acted, BranchId, CommitId, Error, Resolutions, Run, Session, MAIN,
 };
 
-use super::fixture::{editor_home, part, principal, Cad, Hole, Part, EDITOR};
+use super::fixture::{editor_home, part, principal, Cad, Edit, Hole, Part, EDITOR};
 
 /// A merger on a home holding one plate on `main`, with a `feature`
 /// branch forked from it.
@@ -16,8 +16,11 @@ fn plate_and_feature() -> (Session<Cad>, EntityRef<Part>, BranchId) {
     let (home, _) = editor_home();
     let rights = [EDITOR, &[Ability::Merge]].concat();
     let merger = home.session(principal(&home, "merger", &rights)).unwrap();
-    let (plate, _) = (merger.batch().unwrap())
-        .run(|w| w.insert(part("plate", 0, 0)))
+    let (plate, _) = merger
+        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+            w.insert(part("plate", 0, 0))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let feature = merger.branches().create("feature").unwrap();
     (merger, plate, feature)
@@ -31,8 +34,11 @@ fn drill(
     slot: u16,
     depth: i64,
 ) -> (EntityRef<Hole>, CommitId) {
-    let (hole, committed) = (session.batch().unwrap())
-        .run(|w| w.insert_owned(plate, Hole { slot, depth }))
+    let (hole, committed) = session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert_owned(plate, Hole { slot, depth })
+        })
+        .and_then(Acted::executed)
         .unwrap();
     (hole, committed.commit().unwrap())
 }
@@ -90,8 +96,11 @@ fn a_cherry_pick_past_the_budget_refuses() {
 fn a_revert_past_the_budget_refuses() {
     let (merger, plate, _) = plate_and_feature();
     let (hole, _) = drill(&merger, plate, 1, 60);
-    let (_, shallower) = (merger.batch().unwrap())
-        .run(|w| w.set(hole, Hole::DEPTH, 30))
+    let (_, shallower) = merger
+        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+            w.set(hole, Hole::DEPTH, 30)
+        })
+        .and_then(Acted::executed)
         .unwrap();
     drill(&merger, plate, 2, 70);
     over_budget(

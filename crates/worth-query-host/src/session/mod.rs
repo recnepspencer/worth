@@ -1,6 +1,6 @@
 //! Sessions: one principal's `'static` handle on one home. A session reads
 //! its branch head with the principal's explicit authority (DX-040),
-//! commits flat batches, and reaches branches, blobs, secrets, live
+//! writes through declared actions, and reaches branches, blobs, secrets, live
 //! changes, history and gestures through borrowed sub-handles. It never
 //! hands out the home: governance and closing stay with the home's owner.
 
@@ -16,7 +16,7 @@ mod undo;
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 
-use worth_authz::PurposeId;
+use worth_authz::{FreshAuthProof, PurposeId};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{Declares, WorthAction};
 use worth_relational::{Reader, SessionHold, MAIN};
@@ -27,13 +27,13 @@ pub(crate) use changes::changes_between;
 pub use changes::{ChangeKind, RowChange};
 pub use log::{CommitLogPage, CommitRecord};
 pub use merges::{MergeApproval, MergeReview};
-pub use secrets::{reveal_intent, SecretSlot, SessionSecrets};
+pub use secrets::{reveal_intent, SessionSecrets};
 pub use undo::SessionUndo;
 
 use crate::home::{Core, Home, Standing};
 use crate::lifecycle::FrontDoorOp;
-use crate::read::{PinnedSnapshot, ReadAccess};
-use crate::write::{action_intent, ActionRun, Batch, KeyedCall, KeyedRunOutcome, RunKey, Write};
+use crate::read::PinnedSnapshot;
+use crate::write::{Acted, Draft, Run};
 use crate::Error;
 
 /// One principal's session on a home of program `P`.
@@ -112,59 +112,38 @@ impl<P> Session<P> {
         Ok(())
     }
 
-    /// A flat batch on the session's branch.
-    pub fn batch(&self) -> Result<Batch<'_, P>, Error> {
-        Ok(Batch::new(&self.core, self.branch()?, self.actor))
-    }
-
-    /// Runs `write` at most once per idempotency `key`: a retry of the same
-    /// request replays the first outcome, a reuse of the key for another
-    /// request or principal is a conflict, and a windowed key issued
-    /// before the retention watermark with no receipt is refused as
-    /// [`Error::IdempotencyUnknown`], never run twice.
-    pub fn run_with_key<R>(
+    /// The one write door: runs declared action `A` on `subject` on the
+    /// session's branch, writing through `write` only what `A` declares.
+    /// `A` is admitted first: refused on a speculative branch when it
+    /// sends an external effect, and with the fresh `proof` it demands
+    /// (issued for [`action_intent`](crate::action_intent)) spent in its
+    /// own commit. `run` says whether the call commits anew
+    /// ([`Run::Fresh`]) or at most once per idempotency key
+    /// ([`Run::Keyed`]); a commit another landed before reruns `write` on
+    /// the new head only when that commit moved a row `write` read.
+    pub fn act<A: WorthAction, R>(
         &self,
-        key: RunKey,
-        request: [u8; 32],
-        write: impl FnMut(&mut Write<'_, P>) -> Result<R, Error>,
-    ) -> Result<KeyedRunOutcome<R>, Error> {
-        let call = KeyedCall {
-            target: (self.branch()?, self.actor),
-            key,
-            request,
-            action: None,
-        };
-        crate::write::run_keyed(&self.core, call, write)
-    }
-
-    /// [`Session::run_with_key`] as declared action `A` on `subject`: the
-    /// run writes only what `A` declares and, when `A`'s posture is
-    /// external, sends its effects in its own commit; a replay reports
-    /// each one's live ledger state. An action demanding a step-up proof
-    /// runs through a batch instead.
-    pub fn run_action_with_key<A: WorthAction, R>(
-        &self,
-        (key, request): (RunKey, [u8; 32]),
+        run: Run,
         subject: EntityId,
-        write: impl FnMut(&mut Write<'_, P>) -> Result<R, Error>,
-    ) -> Result<KeyedRunOutcome<R>, Error>
+        proof: Option<&FreshAuthProof>,
+        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+    ) -> Result<Acted<R>, Error>
     where
         P: Declares<A>,
     {
-        let branch = self.branch()?;
-        let declared = (A::ACTION, subject, action_intent::<A>(subject));
-        let run = ActionRun::admit(&self.core, (branch, self.actor), declared, None)?;
-        let call = KeyedCall {
-            target: (branch, self.actor),
-            key,
-            request,
-            action: Some(run.decl()),
-        };
-        crate::write::run_keyed(&self.core, call, write)
+        let target = (self.branch()?, self.actor);
+        crate::write::act(&self.core, target, (subject, proof), run, write)
+    }
+
+    /// The one read door: pins the session's branch head as the principal
+    /// observes it. Every typed read is a [`PinnedSnapshot`]'s, answered
+    /// from the one commit it pinned.
+    pub fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
+        PinnedSnapshot::head(&self.core, self.branch()?, self.reader())
     }
 
     /// Pins `commit` of the session's branch history as the principal may
-    /// observe it now: what [`ReadAccess::pin`] would have pinned had it
+    /// observe it now: what [`Session::pin`] would have pinned had it
     /// been taken there, disclosed under the authority that stands today.
     /// A commit not in the branch's history refuses.
     pub fn pin_at(&self, commit: CommitId) -> Result<PinnedSnapshot<P>, Error> {
@@ -194,11 +173,5 @@ impl<P> Session<P> {
 
     pub fn secrets(&self) -> SessionSecrets<'_, P> {
         SessionSecrets::new(self)
-    }
-}
-
-impl<P> ReadAccess<P> for Session<P> {
-    fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
-        PinnedSnapshot::head(&self.core, self.branch()?, self.reader())
     }
 }

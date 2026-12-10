@@ -4,6 +4,7 @@
 mod aspect;
 mod derived;
 mod index;
+mod invariant;
 mod naming;
 mod producer_reads;
 mod relation;
@@ -19,12 +20,15 @@ use worth_id::{SchemaAspectId, TableId};
 pub use aspect::{AspectDecl, AspectMerge};
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
 pub use index::{ExtractInput, Extractor, IndexDecl};
+pub use invariant::{
+    ChangedRow, InvariantDecl, InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow,
+};
 pub use naming::NamingScheme;
 pub use producer_reads::{DerivedReads, Unproduced};
 pub(crate) use producer_reads::{Produced, RowStore};
 pub use relation::RelationDecl;
 pub use rollout::{InvariantSetDigest, RolloutPosture};
-pub use rules::{InvariantDecl, UniqueDecl};
+pub use rules::UniqueDecl;
 
 use crate::rows::PRESENCE;
 use crate::Error;
@@ -239,6 +243,28 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
             return Err(Error::Schema(
                 "a symmetric relation joins one table to itself",
             ));
+        }
+    }
+    for invariant in &catalog.invariants {
+        if !catalog.tables.contains(&invariant.table) {
+            return Err(Error::UnknownTable(invariant.table));
+        }
+        for read in &invariant.reads {
+            if aspect(read)?.table() != invariant.table {
+                return Err(Error::Schema(
+                    "an invariant reads an aspect of another table",
+                ));
+            }
+        }
+        if let Some(owner) = invariant.owner {
+            let edge = catalog.relations.get(&owner.relation);
+            if edge.is_none_or(|edge| edge.to != invariant.table)
+                || aspect(&owner.parent)?.table() != invariant.table
+            {
+                return Err(Error::Schema(
+                    "an owned invariant names an edge into its table and a parent aspect of it",
+                ));
+            }
         }
     }
     for unique in &catalog.unique {

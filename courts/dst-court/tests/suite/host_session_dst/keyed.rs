@@ -6,12 +6,12 @@
 
 use dst_court::Rng;
 use worth_query_host::{
-    Clock, EffectState, Error, Inbound, KeyedRunOutcome, ReconcileOutcome, RunKey, Timestamp,
+    Acted, Clock, EffectState, Error, Inbound, ReconcileOutcome, Run, RunKey, Timestamp,
 };
 
 use super::ops::Answer;
 use super::plan::Plan;
-use super::program::{Doc, FiledIn};
+use super::program::{Doc, Edit, FiledIn};
 use super::world::World;
 
 /// A key some run committed under.
@@ -69,19 +69,27 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
         None => RunKey::unbounded(key.raw),
     };
     let folder = world.ids.folders[0];
-    let outcome = world.editor.run_with_key(run_key, key.raw, |w| {
-        let doc = w.insert(Doc { size: 1, cost: 0 })?;
-        w.relate::<FiledIn>(doc, folder)?;
-        Ok(doc)
-    });
+    let outcome = world.editor.act::<Edit, _>(
+        Run::Keyed {
+            key: run_key,
+            request: key.raw,
+        },
+        world.editor.principal(),
+        None,
+        |w| {
+            let doc = w.insert(Doc { size: 1, cost: 0 })?;
+            w.relate::<FiledIn>(doc, folder)?;
+            Ok(doc)
+        },
+    );
     let retired = key
         .issued
         .is_some_and(|issued| plan.watermark.is_some_and(|mark| issued < mark));
     let retry = matches!(run, KeyRun::Retry(_));
     match (outcome, retired, retry) {
         (Err(Error::IdempotencyUnknown { .. }), true, _) => Answer::Refused("HOST_IDEMPOTENCY_UNKNOWN"),
-        (Ok(KeyedRunOutcome::Replayed { .. }), false, true) => Answer::Note("replayed".into()),
-        (Ok(KeyedRunOutcome::Executed(doc, _)), false, false) => Answer::Doc(doc),
+        (Ok(Acted::Replayed { .. }), false, true) => Answer::Note("replayed".into()),
+        (Ok(Acted::Executed(doc, _)), false, false) => Answer::Doc(doc),
         (other, retired, retry) => panic!(
             "watermark consistency: key {key:?} (retired {retired}, retry {retry}) under {:?} answered {}",
             plan.watermark,
@@ -90,13 +98,13 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
     }
 }
 
-fn describe<R>(outcome: &Result<KeyedRunOutcome<R>, Error>) -> String {
+fn describe<R>(outcome: &Result<Acted<R>, Error>) -> String {
     match outcome {
-        Ok(KeyedRunOutcome::Executed(..)) => "executed".into(),
-        Ok(KeyedRunOutcome::Replayed { .. }) => "replayed".into(),
-        Ok(KeyedRunOutcome::InFlight) => "in flight".into(),
-        Ok(KeyedRunOutcome::Conflict) => "conflict".into(),
-        Ok(KeyedRunOutcome::Indeterminate(error)) => format!("indeterminate: {error}"),
+        Ok(Acted::Executed(..)) => "executed".into(),
+        Ok(Acted::Replayed { .. }) => "replayed".into(),
+        Ok(Acted::InFlight) => "in flight".into(),
+        Ok(Acted::Conflict) => "conflict".into(),
+        Ok(Acted::Indeterminate(error)) => format!("indeterminate: {error}"),
         Err(error) => format!("refused: {error}"),
     }
 }

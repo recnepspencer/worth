@@ -14,10 +14,13 @@ mod scheme;
 
 pub(crate) use ability::check_ability_sets;
 pub use ability::{custom_slot, AbilitySetDecl, WorthAbilities};
-pub use action::{ActionDecl, EffectPosture, WorthAction};
+pub use action::{ActionDecl, EffectPosture, WorthAction, Writes};
 pub(crate) use branch::{check_branch_rules, protection_for};
 pub use branch::{BranchPattern, BranchRuleDecl, WorthBranch};
-pub use entity::{EntityDecl, OneOfDecl, OwnerDecl, RowScope, UniqueDecl, WorthEntity, WorthOwned};
+pub use entity::{
+    AllOpen, EntityDecl, OneOfDecl, Openness, OwnerDecl, RowScope, UniqueDecl, WorthEntity,
+    WorthOwned,
+};
 pub use extract::{ExtractFn, ExtractorDecl, RankOrder, WorthExtractor};
 pub use index::{IndexDecl, IndexKind, WorthIndex};
 pub use producer::{Evaluation, MemoFootprint, ProducerDecl, Reproducibility, WorthProducer};

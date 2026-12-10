@@ -1,17 +1,19 @@
 /-!
 # Tier-one produced outputs preserve the field-disclosure lattice
 
-Models the registration of a required (tier-one) producer in
+Models the registration of a required (tier-one) producer: the policy fold
+and its refusal when the program is assembled
+(`crates/worth-query-decl/src/program/storage.rs`, `fed`), its admission in
 `crates/worth-query-host/src/produce/mod.rs` (`Producers::output`,
-`Producers::admit`) and the reads it is confined to
+`Producers::admit`), and the reads it is confined to
 (`crates/worth-query-host/src/produce/reads.rs`, `ProducerReads::layout`).
 A produced output is an aspect of its subject row, disclosed with it under
 the policy folded from every field the producer may read with `stricter`
 (`FieldPolicy::fed` in `crates/worth-authz/src/disclosure/derived.rs`,
 folding with the Verus kernel `strictest` over `stricter` in
 `crates/worth-authz/src/kernel/policy_fold.rs`); a fold
-reaching `Secret` refuses the registration, and a read of any row but the subject refuses
-the commit.
+reaching `Secret` refuses the program's declaration (so no home registers
+it), and a read of any row but the subject refuses the commit.
 
 `tier1_exposure`: whoever observes a produced output observes every field
 it was computed from, so a tier-one producer never discloses more than
@@ -25,12 +27,13 @@ System guarantee: `tier1_exposure`, `output_observed_implies_inputs`.
 
 Assumptions:
   A1 The output's policy is the `stricter` fold of every field the
-     producer's read set may read, from `Open` (`Producers::output`,
-     produce/mod.rs; `FieldPolicy::fed`, worth-authz disclosure/derived.rs;
+     producer's read set may read, from `Open` (`fed`, worth-query-decl
+     program/storage.rs, read back by `Producers::output` through
+     `ProgramDecl::produced_policy`; `FieldPolicy::fed`, worth-authz disclosure/derived.rs;
      `strictest` and `stricter`, worth-authz kernel/policy_fold.rs). Mutant: the fold starts
      from the strictest-but-one policy it meets (keeps `left`).
-  A2 A fold reaching `Secret` refuses the registration
-     (`Producers::output`). Mutant: the refusal is dropped
+  A2 A fold reaching `Secret` refuses the registration: the program's
+     declaration refuses (`fed`, program/storage.rs). Mutant: the refusal is dropped
      (`secret_downgrade_leaks` shows the leak).
   A3 A producer reads only its subject row (`ProducerReads::layout`,
      produce/reads.rs, refusing "a row other than its subject"). Mutant:
@@ -42,6 +45,7 @@ Assumptions:
   Reachability: `exposure_vector` decides three registrations concretely.
 
 Modeled Rust paths:
+  crates/worth-query-decl/src/program/storage.rs: check_storage, fed
   crates/worth-query-host/src/produce/mod.rs: Producers::output, Producers::admit
   crates/worth-query-host/src/produce/reads.rs: ProducerReads::layout
   crates/worth-authz/src/disclosure/derived.rs: FieldPolicy::fed, FieldPolicy::strictest

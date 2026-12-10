@@ -127,7 +127,7 @@ _SIGNATURE = "named by a public signature the host calls; the host uses the valu
 DEAD_EXPORT_ALLOW: dict[str, str] = {
     **dict.fromkeys((
         "Arena", "DerivedReport", "DriveReport", "EffectDriver", "ExtractInput", "Incoming",
-        "InvariantDecl", "LiveChange", "Outgoing", "PageCodec", "PagedTreeStore", "Producer"), _H2B),
+        "LiveChange", "Outgoing", "PageCodec", "PagedTreeStore", "Producer"), _H2B),
     **dict.fromkeys((
         "BranchPrecondition", "CommitLifecycle", "CommitStage", "CommitStageSpec", "ConflictSurface",
         "EditConflict", "EntityLifecycle", "EntityStageSpec", "HomeLifecycle",

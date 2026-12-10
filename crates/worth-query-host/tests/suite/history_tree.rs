@@ -9,34 +9,32 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    BranchProtection, Error, HistoryStep, RamDisk, RamMedia, ReadAccess, Session, MAIN,
+    Acted, BranchProtection, Error, HistoryStep, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
-use super::fixture::{config, editor_home, open_on, part, principal, Cad, Part, EDITOR, VIEWER};
+use super::fixture::{
+    config, editor_home, open_on, part, principal, Cad, Edit, Part, EDITOR, VIEWER,
+};
 
 fn head_y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
-    session
-        .read(part)
-        .unwrap()
-        .value(Part::Y)
-        .unwrap()
-        .present()
-        .unwrap()
+    session.pin().unwrap().row(part).unwrap().y
 }
 
 fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) {
     session
-        .batch()
-        .unwrap()
-        .run(|w| w.set(part, Part::Y, y))
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.set(part, Part::Y, y)
+        })
+        .and_then(Acted::executed)
         .unwrap();
 }
 
 fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
     let (bolt, _) = session
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("bolt", 0, 0)))
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(part("bolt", 0, 0))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     bolt
 }

@@ -1,5 +1,5 @@
-//! Schedules: a definition lands with the batch that writes it
-//! ([`Write::schedule`](crate::Write::schedule)); each firing is one
+//! Schedules: a definition lands with the action that writes it
+//! ([`Draft::schedule`](crate::Draft::schedule)); each firing is one
 //! atomic commit of the handler the home was built with, run as the
 //! principal that defined the schedule, together with the frontier it
 //! advances and the effects it sends. Time is the home's clock, so a
@@ -15,7 +15,7 @@ use worth_signal::Tick;
 
 use crate::home::{Core, Home};
 use crate::lifecycle::FrontDoorOp;
-use crate::write::{action_id, confine, write_in, Write};
+use crate::write::{action_id, write_in, Draft};
 use crate::Error;
 
 /// A schedule handler, its program erased.
@@ -33,19 +33,14 @@ impl ScheduleRegistry {
     /// `A` declares, sending effects only when `A`'s posture is external.
     pub(crate) fn register<P: 'static, A: WorthAction>(
         &mut self,
-        handler: impl Fn(&mut Write<'_, P>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
+        handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
     ) {
         let decl = A::ACTION;
         let run: Handler = Arc::new(move |core, tx, occurrence| {
             // The spine binds the principal that defined this schedule on
             // this branch before the handler runs; the write door's view
             // discloses to it.
-            write_in::<P, ()>(core, tx, |w| {
-                w.admit_effects(Some(&decl));
-                handler(w, occurrence)?;
-                confine(&decl, w)
-            })
-            .map(|_| ())
+            write_in(core, tx, Some(&decl), |d| handler(d, occurrence)).map(|_| ())
         });
         self.handlers.insert(action_id(&decl), run);
     }

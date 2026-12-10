@@ -229,7 +229,32 @@ pub trait WorthEntity: WorthRow {
     /// The declaration; its table derives from the persisted name, so it is
     /// stable across Rust renames.
     const ENTITY: EntityDecl;
+
+    /// The row as one reader observes it: open fields as their values,
+    /// fields the reader may be refused as [`crate::Disclosed`] or
+    /// [`crate::Sealed`].
+    type View;
+
+    /// The view of one row's disclosed slots, one per declared field.
+    fn view(slots: &[Option<crate::DisclosedField>]) -> Result<Self::View, crate::Error>;
+
+    /// [`Openness<true>`] when no field is sensitive, gated by a capability
+    /// or secret, so the row is [`AllOpen`].
+    type Openness;
 }
+
+/// Whether every field of an entity is open, as the type the derive names.
+// v2-guard: plain-data
+pub struct Openness<const ALL_OPEN: bool>;
+
+/// An entity whose every field is open: a reader who may see the row sees
+/// all of it, so it may be read whole. An entity with a sensitive,
+/// capability or secret field is read as its [`WorthEntity::View`], which
+/// says per field what the reader may see.
+// v2-guard: law-trait
+pub trait AllOpen: WorthEntity {}
+
+impl<E: WorthEntity<Openness = Openness<true>>> AllOpen for E {}
 
 /// An entity owned by rows of [`WorthOwned::Parent`].
 // v2-guard: law-trait

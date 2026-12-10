@@ -43,12 +43,13 @@ impl Error {
             Self::Undeclared { .. } => row("HOST_UNDECLARED", FINAL, SAFE, 404, "Add the declaration to worth_program!."),
             Self::NotFound(_) => row("HOST_NOT_FOUND", FINAL, SAFE, 404, "Name an entity that exists and is visible on the branch."),
             Self::Cursor(_) => row("HOST_CURSOR", FINAL, SAFE, 400, "Restart the query from its first page."),
-            Self::Invariant { .. } => row("HOST_INVARIANT", FINAL, ORACLE, 409, "Change the batch so the declared invariant holds."),
-            Self::Contended { .. } => row("HOST_CONTENDED", RETRY, SAFE, 409, "Retry the batch later."),
+            Self::Invariant { .. } => row("HOST_INVARIANT", FINAL, ORACLE, 409, "Change the write so the declared invariant holds."),
+            Self::Contended { .. } => row("HOST_CONTENDED", RETRY, SAFE, 409, "Retry the write later."),
+            Self::NotExecuted { .. } => row("HOST_NOT_EXECUTED", FINAL, SAFE, 409, "Match on Acted: the keyed run was replayed, is in flight or conflicts."),
             Self::UnknownBookmark => row("HOST_UNKNOWN_BOOKMARK", FINAL, SAFE, 404, "List the bookmarks and name one of them."),
             Self::BranchName { .. } => row("HOST_BRANCH_NAME", FINAL, ORACLE, 409, "Pick another branch name, or list the branches."),
             Self::StepUpRequired(_) => row("HOST_STEP_UP_REQUIRED", FINAL, SAFE, 401, "Present a fresh step-up proof from the trusted issuer."),
-            Self::Withheld { .. } => row("HOST_WITHHELD", FINAL, SAFE, 403, "Read the row field by field with ReadAccess::read."),
+            Self::Withheld { .. } => row("HOST_WITHHELD", FINAL, SAFE, 403, "Read the row through its view with PinnedSnapshot::row."),
             Self::GestureOpen(_) => row("HOST_GESTURE_OPEN", FINAL, SAFE, 409, "Adopt or cancel the open gesture first."),
             Self::SpeculativeEffect { .. } => row("HOST_SPECULATIVE_EFFECT", FINAL, SAFE, 409, "Run the effectful action on a durable branch."),
             Self::UndeclaredWrite { .. } => row("HOST_UNDECLARED_WRITE", FINAL, SAFE, 422, "Declare the written row in the action's `writes`."),
@@ -58,7 +59,7 @@ impl Error {
             Self::ProducerRefused { .. } => row("HOST_PRODUCER_REFUSED", FINAL, ORACLE, 422, "Change the batch so every required producer accepts what it reads."),
             Self::OutsideFootprint { .. } => row("HOST_OUTSIDE_FOOTPRINT", FINAL, SAFE, 422, "Declare every row a memoized reading reads in its Footprint."),
             Self::UndeclaredEffect => row("HOST_UNDECLARED_EFFECT", FINAL, SAFE, 422, "Send external effects only from an action declaring `effect = external`."),
-            Self::WatchClosed => row("HOST_WATCH_CLOSED", FINAL, SAFE, 410, "Open a new watch with Session::watch_query."),
+            Self::LiveClosed => row("HOST_LIVE_CLOSED", FINAL, SAFE, 410, "Open a new live handle with Session::live or Session::changes."),
         }
     }
 }

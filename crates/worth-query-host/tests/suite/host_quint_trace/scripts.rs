@@ -3,8 +3,8 @@
 
 use super::{op, Op, ALICE, BOB, EDITOR};
 
-/// The relation-bound Drive: the memo, a pin, a live aggregate and a
-/// debounced watch held open across relation moves, grants, revocations,
+/// The relation-bound Drive: the memo, a pin, a live fold and a
+/// debounced live page held open across relation moves, grants, revocations,
 /// a lapsing grant window and a revocation the store crashes under.
 pub(super) fn drive() -> Vec<Op> {
     let e = |name, args| op(name, EDITOR, args);

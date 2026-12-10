@@ -6,7 +6,7 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, RebacPolicy, Scope, ScopeRows, Violation,
-    WorthInvariant, WorthProducer, WorthQuery, WorthRelation, WorthSchema,
+    WorthAction, WorthInvariant, WorthProducer, WorthQuery, WorthRelation, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -83,6 +83,14 @@ impl WorthInvariant for DebitCeiling {
     }
 }
 
+/// Edits any row of the court's program.
+#[derive(WorthAction)]
+#[worth(
+    action = "gov.edit",
+    writes(Item, Folder, Account, Debit, Linked, FiledIn)
+)]
+pub struct Edit {}
+
 worth_program! {
     pub struct Gov;
     name: "gov.court",
@@ -91,6 +99,7 @@ worth_program! {
     relations: [Linked, FiledIn],
     queries: [Items],
     rules: [DebitCeiling],
+    actions: [Edit],
     producers: [Seen],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())

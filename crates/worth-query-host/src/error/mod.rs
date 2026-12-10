@@ -48,14 +48,19 @@ pub enum Error {
     NotFound(EntityId),
     /// A pagination cursor was refused.
     Cursor(CursorRefusal),
-    /// A declared invariant refused the batch.
+    /// A declared invariant refused the write.
     Invariant {
         rule: &'static str,
         message: Box<str>,
     },
-    /// The batch kept losing the race for its branch head.
+    /// The write kept losing the race for its branch head.
     Contended {
         attempts: u8,
+    },
+    /// A keyed write ran nothing on this call: it was replayed, is in
+    /// flight elsewhere, or its key conflicts.
+    NotExecuted {
+        outcome: &'static str,
     },
     /// The operation needs a named bookmark that does not exist.
     UnknownBookmark,
@@ -113,8 +118,8 @@ pub enum Error {
     /// A batch sent an external effect without running an action whose
     /// declared effect posture is external.
     UndeclaredEffect,
-    /// The watch was closed; open a new one.
-    WatchClosed,
+    /// The live handle was closed; open a new one.
+    LiveClosed,
 }
 
 /// Why a keyed run's outcome cannot be told.
@@ -137,13 +142,14 @@ impl fmt::Display for Error {
             Self::Undeclared { name } => write!(f, "`{name}` is not declared by the program; add it to worth_program!"),
             Self::NotFound(entity) => write!(f, "{entity} does not exist on this branch or is not visible to this principal"),
             Self::Cursor(refusal) => write!(f, "pagination cursor refused ({refusal:?}); restart the query from its first page"),
-            Self::Invariant { rule, message } => write!(f, "invariant `{rule}` refused the batch: {message}"),
-            Self::Contended { attempts } => write!(f, "the branch head moved under the batch {attempts} times; retry later"),
+            Self::Invariant { rule, message } => write!(f, "invariant `{rule}` refused the write: {message}"),
+            Self::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
+            Self::NotExecuted { outcome } => write!(f, "the keyed write ran nothing on this call ({outcome}); match on Acted to read the outcome"),
             Self::UnknownBookmark => f.write_str("no bookmark has that name; list them with SessionUndo::bookmarks"),
             Self::BranchName { exists: true } => f.write_str("a branch already has that name; pick another"),
             Self::BranchName { exists: false } => f.write_str("no branch has that name; list them with SessionBranches::list"),
             Self::StepUpRequired(entity) => write!(f, "{entity} needs a fresh step-up proof from the home's trusted issuer"),
-            Self::Withheld { field } => write!(f, "field `{field}` is not disclosed to this reader; read the row with ReadAccess::read"),
+            Self::Withheld { field } => write!(f, "field `{field}` is not disclosed to this reader; read the row through its view with PinnedSnapshot::row"),
             Self::GestureOpen(branch) => write!(f, "branch {} is an open gesture; adopt or cancel it first", branch.get()),
             Self::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
             Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` wrote `{wrote}`, which its `writes` does not declare"),
@@ -152,8 +158,8 @@ impl fmt::Display for Error {
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
             Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
             Self::OutsideFootprint { reading, row } => write!(f, "reading `{reading}` read `{row}`, outside its declared footprint; declare it in the reading's Footprint"),
-            Self::UndeclaredEffect => f.write_str("a batch sent an external effect without an action declaring `effect = external`; run it with Batch::action"),
-            Self::WatchClosed => f.write_str("the watch is closed; open another with Session::watch_query"),
+            Self::UndeclaredEffect => f.write_str("a write sent an external effect from an action that does not declare `effect = external`"),
+            Self::LiveClosed => f.write_str("the live handle is closed; open another with Session::live or Session::changes"),
         }
     }
 }
@@ -175,6 +181,7 @@ impl Error {
             | Self::Cursor(_)
             | Self::Invariant { .. }
             | Self::Contended { .. }
+            | Self::NotExecuted { .. }
             | Self::UnknownBookmark
             | Self::BranchName { .. }
             | Self::StepUpRequired(_)
@@ -188,7 +195,7 @@ impl Error {
             | Self::IdempotencyUnknown { .. }
             | Self::OutsideFootprint { .. }
             | Self::UndeclaredEffect
-            | Self::WatchClosed => None,
+            | Self::LiveClosed => None,
         }
     }
 
@@ -208,6 +215,10 @@ impl From<worth_relational::Error> for Error {
             // One refusal shape for every authority decision, whichever
             // layer made it.
             Rel::Authz(refusal) => Self::Authz(Box::new(refusal)),
+            Rel::RuleViolated { rule, message } => Self::Invariant {
+                rule,
+                message: message.into(),
+            },
             other @ (Rel::Id(_)
             | Rel::Value(_)
             | Rel::Ptree(_)
@@ -275,6 +286,7 @@ impl From<worth_query_decl::Error> for Error {
                 rule,
                 message: message.into(),
             },
+            worth_query_decl::Error::Withheld { field } => Self::Withheld { field },
             other @ (worth_query_decl::Error::Value(_)
             | worth_query_decl::Error::InvalidName { .. }
             | worth_query_decl::Error::DuplicateName { .. }

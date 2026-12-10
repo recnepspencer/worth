@@ -9,13 +9,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use worth_devtools::TransactionTap;
 use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, ChangedKey, EntityRef,
-    RebacPolicy, Scope, ScopeRows, SecretField, Violation, WorthBinaryValue, WorthInvariant,
-    WorthManagedIndex, WorthSchema,
+    RebacPolicy, Scope, ScopeRows, SecretField, Violation, WorthAction, WorthBinaryValue,
+    WorthInvariant, WorthManagedIndex, WorthSchema,
 };
 use worth_query_host::{
-    Ability, EntityId, Error, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
-    LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia, Rights, ScopeKey, Session, Timestamp,
-    MAIN,
+    Ability, Acted, EntityId, Error, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId,
+    KmsScope, LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia, Rights, Run, ScopeKey,
+    Session, Timestamp, MAIN,
 };
 
 #[derive(Clone, WorthSchema)]
@@ -71,6 +71,11 @@ impl WorthInvariant for TitledTasks {
     }
 }
 
+/// Edits any row of the desk.
+#[derive(WorthAction)]
+#[worth(action = "desk.edit", writes(Task, Attachment, Blocks))]
+pub struct Edit {}
+
 worth_program! {
     pub struct Desk;
     name: "desk",
@@ -79,6 +84,7 @@ worth_program! {
     relations: [Blocks],
     indexes: [TasksByTitle],
     rules: [TitledTasks],
+    actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -200,9 +206,12 @@ pub fn insert_in(
     summary: &str,
     row: Task,
 ) -> EntityRef<Task> {
-    let batch = session.batch().expect("a batch").summary(summary);
-    batch
-        .run(|w| w.in_scope(scope).insert(row.clone()))
+    let inserted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+        w.summary(summary);
+        w.in_scope(scope).insert(row.clone())
+    });
+    inserted
+        .and_then(Acted::executed)
         .expect("the insert commits")
         .0
 }
@@ -216,10 +225,12 @@ pub fn tapped_insert(
 ) -> Result<(), Error> {
     let row = task(title, 1);
     tap.run(session, title, |s| {
-        s.batch()?
-            .summary(title)
-            .run(|w| w.insert(row.clone()))
-            .map(|_| ())
+        s.act::<Edit, _>(Run::Fresh, s.principal(), None, |w| {
+            w.summary(title);
+            w.insert(row.clone())
+        })
+        .and_then(Acted::executed)
+        .map(|_| ())
     })
 }
 
@@ -228,8 +239,10 @@ pub fn seal_pin(session: &Session<Desk>, task: EntityRef<Task>) {
     let keys = LocalKmsProvider::from_master_key([9; 32]);
     let scope = KmsScope::new("desk.task").expect("a kms scope");
     session
-        .secrets()
-        .seal(task, Task::PIN, &text(PIN), &keys, &scope)
+        .act::<Edit, _>(Run::Fresh, task.id(), None, |w| {
+            w.seal(task, Task::PIN, &text(PIN), (&keys, &scope))
+        })
+        .and_then(Acted::executed)
         .expect("seals");
 }
 
@@ -290,9 +303,10 @@ pub fn closed_directory_home(dir: &TempDir) -> u64 {
         file: Some(BlobField::new(blob)),
     };
     session
-        .batch()
-        .expect("a batch")
-        .run(|w| w.insert(attachment.clone()))
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(attachment.clone())
+        })
+        .and_then(Acted::executed)
         .expect("attaches");
     drop(session);
     home.close().expect("the home closes cleanly");

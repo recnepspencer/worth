@@ -84,7 +84,7 @@ impl<P> Session<P> {
         budget: ExecutionBudget,
     ) -> Result<ManagedComputeJob<P>, Error> {
         self.core.admit(FrontDoorOp::Compute)?;
-        let snapshot = crate::read::ReadAccess::pin(self)?;
+        let snapshot = self.pin()?;
         let key = job_key(&snapshot, name)?;
         Ok(ManagedComputeJob {
             core: self.core.clone(),

@@ -18,6 +18,9 @@ pub(crate) struct Field {
     pub(crate) ty: Type,
     pub(crate) vis: Visibility,
     pub(crate) attrs: Attrs,
+    /// Declared sensitive or gated by a capability: a reader may be
+    /// refused it.
+    pub(crate) gated: bool,
 }
 
 /// The named fields of a struct (none for a unit struct), refusing enums,
@@ -58,6 +61,7 @@ pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>
                 ty: field.ty.clone(),
                 vis: field.vis.clone(),
                 attrs: Attrs::parse(&field.attrs, field.span())?,
+                gated: false,
             })
         })
         .collect()
@@ -199,6 +203,7 @@ pub(crate) fn emit_row(
             }
             (false, None) => None,
         };
+        field.gated = disclosure.is_some();
         decls.push(quote_spanned! {field_ty.span()=>
             ::worth_query_decl::FieldDecl::of::<#field_ty>(#field_name) #disclosure
         });

@@ -12,9 +12,9 @@ use worth_query_decl::{
     WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    EffectIntent, EffectPayload, EffectState, EntityId, Error, Grant, GrantTarget, Home,
-    HomeBuilder, HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, ReadAccess, Session,
-    Temporal, TickSpan, MAIN,
+    Acted, EffectIntent, EffectPayload, EffectState, EntityId, Error, Grant, GrantTarget, Home,
+    HomeBuilder, HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, Run, Session, Temporal,
+    TickSpan, MAIN,
 };
 
 use super::fixture::{clock, rights_on, text, EDITOR, HOME, SCOPE};
@@ -31,6 +31,11 @@ pub struct Ticket {
 pub struct AllTickets;
 
 /// Notifies a ticket's watchers: an external effect.
+/// Edits a ticket as no other action declares.
+#[derive(WorthAction)]
+#[worth(action = "ops.edit", writes(Ticket))]
+pub struct Edit {}
+
 #[derive(WorthAction)]
 #[worth(action = "ops.notify", writes(Ticket), effect = external)]
 pub struct Notify {
@@ -50,7 +55,7 @@ worth_program! {
     version: 1,
     entities: [Ticket],
     queries: [AllTickets],
-    actions: [Notify, File],
+    actions: [Edit, Notify, File],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -110,11 +115,21 @@ pub(super) fn ticket(session: &Session<Ops>) -> EntityRef<Ticket> {
         title: text("disk full"),
         sent: 0,
     };
-    session.batch().unwrap().run(|w| w.insert(row())).unwrap().0
+    session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| w.insert(row()))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
 }
 
 pub(super) fn tickets(session: &Session<Ops>) -> usize {
-    session.query(AllTickets).unwrap().rows().len()
+    session
+        .pin()
+        .unwrap()
+        .query(AllTickets)
+        .unwrap()
+        .rows()
+        .len()
 }
 
 #[test]
@@ -124,30 +139,24 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
     let ledger = home.effects();
     assert!(ledger.due_effects(8).unwrap().is_empty());
     // A refused batch enqueues nothing: the effect is part of the commit.
-    let refused = (session
-        .batch()
-        .unwrap()
-        .action::<Notify>(id.id(), None)
-        .unwrap())
-    .run(|w| {
-        w.send_effect(intent(1))?;
-        w.set(id, Ticket::SENT, 1)?;
-        Err::<(), _>(Error::NotFound(id.id()))
-    })
-    .err();
+    let refused = session
+        .act::<Notify, _>(Run::Fresh, id.id(), None, |w| {
+            w.send_effect(intent(1))?;
+            w.set(id, Ticket::SENT, 1)?;
+            Err::<(), _>(Error::NotFound(id.id()))
+        })
+        .and_then(Acted::executed)
+        .err();
     assert!(matches!(refused, Some(Error::NotFound(_))));
     assert!(ledger.due_effects(8).unwrap().is_empty());
-    (session
-        .batch()
-        .unwrap()
-        .action::<Notify>(id.id(), None)
-        .unwrap())
-    .run(|w| {
-        w.send_effect(intent(1))?;
-        w.set(id, Ticket::SENT, 1)
-    })
-    .unwrap();
-    assert_eq!(session.get(id).unwrap().sent, 1);
+    session
+        .act::<Notify, _>(Run::Fresh, id.id(), None, |w| {
+            w.send_effect(intent(1))?;
+            w.set(id, Ticket::SENT, 1)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(session.pin().unwrap().get(id).unwrap().sent, 1);
     let due = ledger.due_effects(8).unwrap();
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].state(), EffectState::Pending);
@@ -170,21 +179,19 @@ fn a_batch_without_an_external_action_cannot_send_an_effect() {
     let id = ticket(&session);
     let head = session.pin().unwrap().commit();
     let bare = session
-        .batch()
-        .unwrap()
-        .run(|w| w.send_effect(intent(1)))
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.send_effect(intent(1))
+        })
+        .and_then(Acted::executed)
         .err()
         .unwrap();
     assert!(matches!(bare, Error::UndeclaredEffect), "{bare}");
     assert_eq!(bare.spec().code, "HOST_UNDECLARED_EFFECT");
-    let pure = (session
-        .batch()
-        .unwrap()
-        .action::<File>(id.id(), None)
-        .unwrap())
-    .run(|w| w.send_effect(intent(2)))
-    .err()
-    .unwrap();
+    let pure = session
+        .act::<File, _>(Run::Fresh, id.id(), None, |w| w.send_effect(intent(2)))
+        .and_then(Acted::executed)
+        .err()
+        .unwrap();
     assert!(matches!(pure, Error::UndeclaredEffect), "{pure}");
     assert_eq!(session.pin().unwrap().commit(), head);
     assert!(home.effects().due_effects(8).unwrap().is_empty());
@@ -200,13 +207,12 @@ fn schedules_fire_on_the_home_clock_one_commit_per_occurrence() {
         period: second,
         missed: MissedTicks::CatchUpAll,
     };
-    (session
-        .batch()
-        .unwrap()
-        .action::<File>(id.id(), None)
-        .unwrap())
-    .run(|w| w.schedule::<File>(b"filing", interval))
-    .unwrap();
+    session
+        .act::<File, _>(Run::Fresh, id.id(), None, |w| {
+            w.schedule::<File>(b"filing", interval)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
     assert!(
         home.tick_schedules(MAIN).unwrap().is_empty(),
         "nothing is due before its period"
@@ -237,13 +243,12 @@ fn a_firing_runs_as_its_definer_and_sends_effects_atomically() {
         period: TickSpan::new(1_000_000).unwrap(),
         missed: MissedTicks::CollapseToOne,
     };
-    (session
-        .batch()
-        .unwrap()
-        .action::<Notify>(id.id(), None)
-        .unwrap())
-    .run(|w| w.schedule::<Notify>(b"page", every))
-    .unwrap();
+    session
+        .act::<Notify, _>(Run::Fresh, id.id(), None, |w| {
+            w.schedule::<Notify>(b"page", every)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
     // The first tick activates the schedule; its first period ends 1s on.
     assert!(home.tick_schedules(MAIN).unwrap().is_empty());
     clock.advance(Duration::from_secs(1)).unwrap();
@@ -264,13 +269,12 @@ fn a_firing_its_definer_may_no_longer_write_is_refused_terminally() {
         period: second,
         missed: MissedTicks::CollapseToOne,
     };
-    (session
-        .batch()
-        .unwrap()
-        .action::<File>(id.id(), None)
-        .unwrap())
-    .run(|w| w.schedule::<File>(b"filing", interval))
-    .unwrap();
+    session
+        .act::<File, _>(Run::Fresh, id.id(), None, |w| {
+            w.schedule::<File>(b"filing", interval)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
     assert!(home.tick_schedules(MAIN).unwrap().is_empty());
     let governance = home.governance();
     for (label, target) in [
@@ -309,13 +313,12 @@ fn the_commit_log_pages_past_a_run_of_unjournaled_firings() {
         period: TickSpan::new(1_000).unwrap(),
         missed: MissedTicks::CatchUpAll,
     };
-    (session
-        .batch()
-        .unwrap()
-        .action::<File>(id.id(), None)
-        .unwrap())
-    .run(|w| w.schedule::<File>(b"filing", interval))
-    .unwrap();
+    session
+        .act::<File, _>(Run::Fresh, id.id(), None, |w| {
+            w.schedule::<File>(b"filing", interval)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
     home.tick_schedules(MAIN).unwrap();
     clock.advance(Duration::from_millis(300)).unwrap();
     assert_eq!(home.tick_schedules(MAIN).unwrap().len(), 300);

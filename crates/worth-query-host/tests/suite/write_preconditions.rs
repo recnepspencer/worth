@@ -4,9 +4,9 @@
 //! not see refuses exactly as on an absent row.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, EntityId, Error, GrantTarget, Home, ReadAccess, ScopeKey, MAIN};
+use worth_query_host::{Ability, Acted, EntityId, Error, GrantTarget, Home, Run, ScopeKey, MAIN};
 
-use super::fixture::{editor_home, grant, part, Attached, Cad, Part, SCOPE};
+use super::fixture::{editor_home, grant, part, Attached, Cad, Edit, Part, SCOPE};
 
 const OTHER: ScopeKey = ScopeKey::new(1);
 
@@ -27,9 +27,10 @@ fn scoped_writer(home: &Home<Cad>) -> EntityId {
 
 fn hidden_part(editor: &worth_query_host::Session<Cad>) -> EntityRef<Part> {
     let (hidden, _) = editor
-        .batch()
-        .unwrap()
-        .run(|w| w.in_scope(OTHER).insert(part("hidden", 5, 5)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.in_scope(OTHER).insert(part("hidden", 5, 5))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     hidden
 }
@@ -38,33 +39,41 @@ fn hidden_part(editor: &worth_query_host::Session<Cad>) -> EntityRef<Part> {
 fn a_guess_at_a_withheld_field_refuses_as_withheld_whether_right_or_wrong() {
     let (home, editor) = editor_home();
     let (bracket, _) = editor
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("bracket", 3, 4)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bracket", 3, 4))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let writer = home.session(scoped_writer(&home)).unwrap();
     for guess in [30, 31] {
-        let inline = (writer.batch().unwrap())
-            .run(|w| w.expect_field(bracket, Part::COST, Some(guess)).map(|_| ()))
+        let inline = writer
+            .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+                w.expect_field(bracket, Part::COST, Some(guess)).map(|_| ())
+            })
+            .and_then(Acted::executed)
             .map(|_| ());
         assert!(
             matches!(inline, Err(Error::Withheld { field: "cost" })),
             "{inline:?}"
         );
-        let stored = (writer.batch().unwrap())
-            .expect_field(bracket, Part::COST, Some(guess))
-            .unwrap()
-            .run(|w| w.set(bracket, Part::X, 9))
+        let stored = writer
+            .act::<Edit, _>(Run::Fresh, bracket.id(), None, |w| {
+                w.expect_field(bracket, Part::COST, Some(guess))?;
+                w.set(bracket, Part::X, 9)
+            })
+            .and_then(Acted::executed)
             .map(|_| ());
         assert!(
             matches!(stored, Err(Error::Withheld { field: "cost" })),
             "{stored:?}"
         );
     }
-    (editor.batch().unwrap())
-        .expect_field(bracket, Part::COST, Some(30))
-        .unwrap()
-        .run(|w| w.set(bracket, Part::X, 9))
+    editor
+        .act::<Edit, _>(Run::Fresh, bracket.id(), None, |w| {
+            w.expect_field(bracket, Part::COST, Some(30))?;
+            w.set(bracket, Part::X, 9)
+        })
+        .and_then(Acted::executed)
         .unwrap();
 }
 
@@ -72,17 +81,24 @@ fn a_guess_at_a_withheld_field_refuses_as_withheld_whether_right_or_wrong() {
 fn a_stamp_check_on_a_hidden_row_refuses_as_on_an_absent_one() {
     let (home, editor) = editor_home();
     let hidden = hidden_part(&editor);
-    let stamp = editor.stamp(hidden).unwrap();
+    let stamp = editor.pin().unwrap().stamp(hidden).unwrap();
     let (gone, _) = editor
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("gone", 1, 1)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("gone", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
-    editor.batch().unwrap().run(|w| w.delete(gone)).unwrap();
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(gone))
+        .and_then(Acted::executed)
+        .unwrap();
     let writer = home.session(scoped_writer(&home)).unwrap();
     for (row, stamp) in [(hidden, stamp), (gone, None)] {
-        let checked = (writer.batch().unwrap())
-            .run(|w| w.expect_stamp(row, stamp).map(|_| ()))
+        let checked = writer
+            .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+                w.expect_stamp(row, stamp).map(|_| ())
+            })
+            .and_then(Acted::executed)
             .map(|_| ());
         assert!(
             matches!(checked, Err(Error::NotFound(id)) if id == row.id()),
@@ -96,20 +112,28 @@ fn unrelating_from_a_hidden_row_refuses_as_from_an_absent_one() {
     let (home, editor) = editor_home();
     let hidden = hidden_part(&editor);
     let (gone, _) = editor
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("gone", 1, 1)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("gone", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
-    editor.batch().unwrap().run(|w| w.delete(gone)).unwrap();
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(gone))
+        .and_then(Acted::executed)
+        .unwrap();
     let writer = home.session(scoped_writer(&home)).unwrap();
     let (mine, _) = writer
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("mine", 1, 1)))
+        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+            w.insert(part("mine", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     for to in [hidden, gone] {
-        let unrelated = (writer.batch().unwrap())
-            .run(|w| w.unrelate::<Attached>(mine, to))
+        let unrelated = writer
+            .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+                w.unrelate::<Attached>(mine, to)
+            })
+            .and_then(Acted::executed)
             .map(|_| ());
         assert!(
             matches!(unrelated, Err(Error::NotFound(id)) if id == to.id()),

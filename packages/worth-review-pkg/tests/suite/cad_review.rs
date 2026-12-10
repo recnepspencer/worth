@@ -7,11 +7,11 @@
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema,
 };
 use worth_query_host::{
-    Ability, BranchProtection, ConflictKind, EntityId, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, ManualClock, RamDisk, RamMedia, ReadAccess, Rights, ScopeKey, Side, Timestamp, MAIN,
+    Ability, Acted, BranchProtection, ConflictKind, EntityId, Grant, GrantTarget, Home, HomeConfig,
+    HomeId, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Side, Timestamp, MAIN,
 };
 use worth_review_pkg::{Error, ReviewCandidate};
 
@@ -23,10 +23,16 @@ pub struct Part {
     pub y: i64,
 }
 
+/// Edits parts.
+#[derive(WorthAction)]
+#[worth(action = "cad.edit", writes(Part))]
+pub struct Edit {}
+
 worth_program! {
     pub struct Cad;
     name: "cad.review",
     entities: [Part],
+    actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -87,15 +93,14 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
 
     let main = home.session(designer).unwrap();
     let (a, b, c) = main
-        .batch()
-        .unwrap()
-        .run(|w| {
+        .act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
             Ok((
                 w.insert(part("a", 0, 0))?,
                 w.insert(part("b", 0, 0))?,
                 w.insert(part("c", 0, 0))?,
             ))
         })
+        .and_then(Acted::executed)
         .unwrap()
         .0;
     let drag = home.session(designer).unwrap();
@@ -105,7 +110,12 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     let gesture = drag.begin_gesture().unwrap();
     let before = home.media_counters();
     for x in 1..=60 {
-        gesture.batch().run(|w| w.set(a, Part::X, x)).unwrap();
+        gesture
+            .act::<Edit, _>(Run::Fresh, gesture.principal(), None, |w| {
+                w.set(a, Part::X, x)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
     }
     assert_eq!(
         home.media_counters().since(&before).syncs(),
@@ -119,21 +129,19 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
         1,
         "adopting the gesture syncs once"
     );
-    drag.batch()
-        .unwrap()
-        .run(|w| {
-            w.set(b, Part::Y, 2)?;
-            w.set(c, Part::Y, 3)
-        })
-        .unwrap();
-    main.batch()
-        .unwrap()
-        .run(|w| {
-            w.set(a, Part::Y, -1)?;
-            w.set(b, Part::Y, -2)?;
-            w.set(c, Part::Y, -3)
-        })
-        .unwrap();
+    drag.act::<Edit, _>(Run::Fresh, drag.principal(), None, |w| {
+        w.set(b, Part::Y, 2)?;
+        w.set(c, Part::Y, 3)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    main.act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
+        w.set(a, Part::Y, -1)?;
+        w.set(b, Part::Y, -2)?;
+        w.set(c, Part::Y, -3)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
 
     let mut candidate = ReviewCandidate::open(&main, &drag).unwrap();
     assert_eq!(candidate.author(), designer, "the author is the proposer");
@@ -155,7 +163,7 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     candidate.approve(&home.session(reviewer).unwrap()).unwrap();
     candidate.merge(&main).unwrap();
 
-    let landed = |id| main.get(id).unwrap();
+    let landed = |id| main.pin().unwrap().get(id).unwrap();
     assert_eq!(
         (landed(a).x, landed(a).y),
         (60, -1),
@@ -184,24 +192,31 @@ fn a_plan_that_moved_after_its_seal_does_not_land() {
     grant(&home, "reviewer", REVIEWING, GrantTarget::Branch(MAIN));
     let main = home.session(designer).unwrap();
     let (a, _) = main
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("a", 0, 0)))
+        .act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
+            w.insert(part("a", 0, 0))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let side = home.session(designer).unwrap();
     let review = side.branches().create("review/a").unwrap();
     side.branches().switch(review).unwrap();
-    side.batch().unwrap().run(|w| w.set(a, Part::X, 1)).unwrap();
-    main.batch().unwrap().run(|w| w.set(a, Part::X, 2)).unwrap();
+    side.act::<Edit, _>(Run::Fresh, side.principal(), None, |w| w.set(a, Part::X, 1))
+        .and_then(Acted::executed)
+        .unwrap();
+    main.act::<Edit, _>(Run::Fresh, main.principal(), None, |w| w.set(a, Part::X, 2))
+        .and_then(Acted::executed)
+        .unwrap();
     let mut candidate = ReviewCandidate::open(&main, &side).unwrap();
     assert_eq!(candidate.source(), review);
     candidate.resolve(a.id(), Side::Source).unwrap();
     candidate.seal(&main).unwrap();
     candidate.approve(&home.session(reviewer).unwrap()).unwrap();
-    side.batch().unwrap().run(|w| w.set(a, Part::Y, 9)).unwrap();
+    side.act::<Edit, _>(Run::Fresh, side.principal(), None, |w| w.set(a, Part::Y, 9))
+        .and_then(Acted::executed)
+        .unwrap();
     assert!(
         matches!(candidate.merge(&main), Err(Error::Host(_))),
         "the source moved after the seal"
     );
-    assert_eq!(main.get(a).unwrap().x, 2);
+    assert_eq!(main.pin().unwrap().get(a).unwrap().x, 2);
 }

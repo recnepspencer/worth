@@ -37,7 +37,7 @@ impl<P> PinnedSnapshot<P> {
     /// and records its output. Whether it reused an output is the home
     /// operator's to learn ([`Home::memo_stats`](crate::Home::memo_stats)),
     /// never the reader's: reuse is no side channel.
-    pub fn memoized<W: WorthProducer>(
+    pub fn produce<W: WorthProducer>(
         &self,
         reading: Reading<'_>,
         produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,

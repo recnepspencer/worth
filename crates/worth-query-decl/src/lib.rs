@@ -47,13 +47,13 @@ mod program;
 mod row;
 
 pub use decl::{
-    custom_slot, AbilitySetDecl, ActionDecl, BranchPattern, BranchRuleDecl, CompareOp,
+    custom_slot, AbilitySetDecl, ActionDecl, AllOpen, BranchPattern, BranchRuleDecl, CompareOp,
     EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, IndexDecl, IndexKind,
-    LineagePosture, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, OrderDecl, OwnerDecl,
-    ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, RankOrder, RecordDecl, RecordPlacement,
-    RelationDecl, Reproducibility, RowScope, SplitRule, UniqueDecl, WorthAbilities, WorthAction,
-    WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme,
-    WorthOwned, WorthProducer, WorthQuery, WorthRecord, WorthRelation,
+    LineagePosture, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, Openness, OrderDecl,
+    OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, RankOrder, RecordDecl,
+    RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, UniqueDecl,
+    WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
+    WorthNamingScheme, WorthOwned, WorthProducer, WorthQuery, WorthRecord, WorthRelation, Writes,
 };
 pub use error::Error;
 pub use field::{
@@ -68,12 +68,14 @@ pub use invariant::{
 };
 pub use naming::{NameKey, WorthNameDiscriminator, WorthNameRole};
 pub use program::{Declares, ProgramDecl, ProgramParts, WorthProgram};
-pub use row::{FieldDecl, FieldId, FieldRef, RowSlots, WorthRow};
+pub use row::{
+    Disclosed, FieldDecl, FieldId, FieldRef, RowSlots, Seal, Sealed, Shown, ViewSlots, WorthRow,
+};
 
 pub use worth_authz::{
     Ability, AbilityId, AuthChallengePolicy, BranchAuthorization, BranchProtection, Comparison,
-    FieldPolicy, Hop, HopPredicate, PathEffect, PathRule, PurposeId, RebacPolicy, RelationKind,
-    Rights, RowFilter, RowOrder, SortDirection,
+    DisclosedField, FieldPolicy, Hop, HopPredicate, PathEffect, PathRule, PurposeId, RebacPolicy,
+    RelationKind, Rights, RowFilter, RowOrder, SortDirection,
 };
 pub use worth_id::{EntityId, ScopeKey, TableId};
 pub use worth_macros::{

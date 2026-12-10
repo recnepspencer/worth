@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, ThreadId};
 
 use worth_query_host::{
-    Clock, Error, HistoryStep, Home, ManualClock, RamDisk, RamMedia, ReadAccess, Session, Timestamp,
+    Acted, Clock, Error, HistoryStep, Home, ManualClock, RamDisk, RamMedia, Run, Session, Timestamp,
 };
 use worth_value::MonotonicInstant;
 
-use super::fixture::{open_on, part, principal, Cad, Part, EDITOR};
+use super::fixture::{open_on, part, principal, Cad, Edit, EDITOR};
 
 type Race = Box<dyn FnOnce() + Send>;
 
@@ -80,18 +80,13 @@ fn race_clock() -> Arc<RaceClock> {
 }
 
 fn edit(session: &Session<Cad>, y: i64) {
-    let (bolt, _) = (session.batch().unwrap())
-        .run(|w| w.insert(part("bolt", 0, y)))
+    let (bolt, _) = session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(part("bolt", 0, y))
+        })
+        .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(
-        session
-            .read(bolt)
-            .unwrap()
-            .value(Part::Y)
-            .unwrap()
-            .present(),
-        Some(y)
-    );
+    assert_eq!(session.pin().unwrap().row(bolt).unwrap().y, y);
 }
 
 #[test]

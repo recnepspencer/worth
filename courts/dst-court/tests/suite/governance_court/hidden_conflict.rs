@@ -7,10 +7,10 @@
 
 use std::sync::Arc;
 
-use worth_query_host::{Ability, GrantTarget, RamDisk, ReadAccess, Resolutions, MAIN};
+use worth_query_host::{Ability, Acted, GrantTarget, RamDisk, Resolutions, Run, MAIN};
 
 use super::super::governed_home::{
-    self, administer, administrator, allow, Item, SetClock, LIFECYCLE, OPEN, SEALED, START,
+    self, administer, administrator, allow, Edit, Item, SetClock, LIFECYCLE, OPEN, SEALED, START,
 };
 
 #[test]
@@ -44,8 +44,8 @@ fn preview(hiding: bool) -> (usize, String) {
         GrantTarget::Branch(MAIN),
     );
     let author = home.session(admin).expect("a session opens");
-    let ((public, sealed), _) = (author.batch().expect("a batch"))
-        .run(|w| {
+    let ((public, sealed), _) = author
+        .act::<Edit, _>(Run::Fresh, author.principal(), None, |w| {
             let public = w.in_scope(OPEN).insert(Item { amount: 1, cost: 1 })?;
             let sealed = match hiding {
                 true => Some(w.in_scope(SEALED).insert(Item { amount: 1, cost: 1 })?),
@@ -53,6 +53,7 @@ fn preview(hiding: bool) -> (usize, String) {
             };
             Ok((public, sealed))
         })
+        .and_then(Acted::executed)
         .expect("the history lands");
     let review = author.branches().create("review").expect("forks");
     administer(&home, admin, review);
@@ -65,19 +66,21 @@ fn preview(hiding: bool) -> (usize, String) {
     );
     for (branch, amount) in [(MAIN, 2), (review, 3)] {
         author.branches().switch(branch).expect("switches");
-        let edit = author.batch().expect("a batch").run(|w| {
-            if branch == MAIN {
-                w.set(public, Item::AMOUNT, amount)?;
-            }
-            if let Some(sealed) = sealed {
-                w.set(sealed, Item::AMOUNT, amount)?;
-            }
-            Ok(())
-        });
+        let edit = author
+            .act::<Edit, _>(Run::Fresh, author.principal(), None, |w| {
+                if branch == MAIN {
+                    w.set(public, Item::AMOUNT, amount)?;
+                }
+                if let Some(sealed) = sealed {
+                    w.set(sealed, Item::AMOUNT, amount)?;
+                }
+                Ok(())
+            })
+            .and_then(Acted::executed);
         edit.expect("the edit lands");
     }
     let reader = home.session(reader).expect("a session opens");
-    assert!(reader.exists(public).expect("reads"));
+    assert!(reader.pin().expect("pins").exists(public).expect("reads"));
     let review = reader
         .branches()
         .preview_merge(review, &Resolutions::new())

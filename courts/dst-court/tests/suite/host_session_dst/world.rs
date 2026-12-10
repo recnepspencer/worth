@@ -1,6 +1,6 @@
 //! One world: a home on its own RAM disk, the principals that act in it,
 //! and the long-lived surfaces a reader keeps open across steps (four
-//! watches, a live aggregate, a pinned snapshot, a devtools dock and the
+//! live pages, a live fold, a pinned snapshot, a devtools dock and the
 //! governance posture watch). Twin worlds are built identically; only the
 //! hidden writes of the second set them apart.
 
@@ -10,14 +10,17 @@ use std::time::Duration;
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
 use worth_query_decl::{BoundedString, EntityRef};
 use worth_query_host::{
-    Ability, DurabilityPolicy, EntityId, ForkGrantCeiling, Grant, GrantTarget, Home, LiveAggregate,
-    ManualClock, MissedTicks, PinnedSnapshot, PostureWatch, QueryWatch, RamDisk, RamMedia,
-    ReadAccess, Rights, Session, Temporal, TickSpan, Timestamp, WatchPolicy, MAIN,
+    Ability, Acted, DurabilityPolicy, EntityId, ForkGrantCeiling, Grant, GrantTarget, Home,
+    ManualClock, MissedTicks, PinnedSnapshot, PostureWatch, RamDisk, RamMedia, Rights, Run,
+    Session, Temporal, TickSpan, Timestamp, MAIN,
 };
 use worth_store::{FaultPlan, MediaCounterSnapshot};
 
+use super::super::certify::Lens;
 use super::ops::{answer, Answer};
-use super::program::{builder, Book, Doc, Docs, Folder, Ledger, Vault, EDITOR, LIFECYCLE, SCOPE};
+use super::program::{
+    builder, Book, Doc, Docs, Edit, Folder, Ledger, Vault, EDITOR, LIFECYCLE, SCOPE,
+};
 
 /// The folders every world files into.
 pub const FOLDERS: usize = 3;
@@ -50,29 +53,12 @@ pub struct Ids {
 
 /// What alice keeps open across steps, and what each last delivered.
 pub struct Surfaces {
-    /// Immediate, debounced, leading-throttled and trailing-throttled.
-    pub watches: Vec<(QueryWatch<Vault, Docs>, Option<String>)>,
-    pub total: LiveAggregate<Vault, Doc>,
+    /// The docs page under every pace, and its sizes folded, held through
+    /// the certification kit's lens.
+    pub docs: Lens<Vault, Docs>,
     pub held: PinnedSnapshot<Vault>,
     pub dock: DevToolsDock<Vault>,
     pub postures: PostureWatch,
-}
-
-pub const POLICIES: [&str; 4] = [
-    "immediate",
-    "debounce",
-    "throttle-leading",
-    "throttle-trailing",
-];
-
-fn policy(index: usize) -> WatchPolicy {
-    let span = TickSpan::new(2_000_000).expect("a span");
-    match index {
-        0 => WatchPolicy::immediate(),
-        1 => WatchPolicy::debounce(span),
-        2 => WatchPolicy::throttle(span, true),
-        _ => WatchPolicy::throttle(span, false),
-    }
 }
 
 impl World {
@@ -173,22 +159,10 @@ impl World {
 
 impl Surfaces {
     fn open(home: &Home<Vault>, alice: &Session<Vault>) -> Self {
-        let watches = (0..POLICIES.len())
-            .map(|index| {
-                (
-                    alice
-                        .watch_query(Docs, policy(index))
-                        .expect("a watch opens"),
-                    None,
-                )
-            })
-            .collect();
+        let docs = Lens::open(alice, || Docs, Some(Doc::SIZE)).expect("the docs lens opens");
         let dock = DevToolsDock::attach(home, TransactionTapConfig::new(), || {}).expect("docks");
         Self {
-            watches,
-            total: alice
-                .aggregate::<Doc>(Doc::SIZE)
-                .expect("an aggregate opens"),
+            docs,
             held: alice.pin().expect("pins"),
             dock,
             postures: home
@@ -237,8 +211,8 @@ fn setup(home: &Home<Vault>) -> Ids {
         governance.grant(&grant).expect("grants");
     }
     let session = home.session(editor).expect("a session opens");
-    let (folders, ledger) = (session.batch().expect("a batch"))
-        .run(|w| {
+    let (folders, ledger) = session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
             let mut folders = Vec::new();
             for label in ["first", "second", "third"] {
                 let label = BoundedString::new(label).expect("a label");
@@ -246,6 +220,7 @@ fn setup(home: &Home<Vault>) -> Ids {
             }
             Ok((folders, w.insert(Ledger { amount: 0 })?))
         })
+        .and_then(Acted::executed)
         .expect("folders land")
         .0;
     let folders: [EntityRef<Folder>; FOLDERS] = folders.try_into().expect("three folders");
@@ -259,13 +234,12 @@ fn setup(home: &Home<Vault>) -> Ids {
         period: TickSpan::new(1_000_000).expect("a period"),
         missed: MissedTicks::CollapseToOne,
     };
-    (session
-        .batch()
-        .expect("a batch")
-        .action::<Book>(ledger.id(), None)
-        .expect("books"))
-    .run(|w| w.schedule::<Book>(b"book", every))
-    .expect("the schedule lands");
+    session
+        .act::<Book, _>(Run::Fresh, ledger.id(), None, |w| {
+            w.schedule::<Book>(b"book", every)
+        })
+        .and_then(Acted::executed)
+        .expect("the schedule lands");
     (session.branches().create("release/1")).expect("a release branch");
     Ids {
         editor,

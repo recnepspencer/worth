@@ -6,12 +6,13 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    reveal_intent, Ability, DisclosedField, Error, FreshAuthProof, GrantTarget, Home, KeyVersion,
-    KmsScope, LocalKmsProvider, ReadAccess, Session,
+    reveal_intent, Ability, Acted, Error, FreshAuthProof, GrantTarget, Home, KeyVersion, KmsScope,
+    LocalKmsProvider, Run, Seal, Session,
 };
 
 use super::fixture::{
-    editor_home, guarded_home as step_up_home, issuer, principal, text, Cad, Vault, EDITOR, VIEWER,
+    editor_home, guarded_home as step_up_home, issuer, principal, text, Cad, Edit, Vault, EDITOR,
+    VIEWER,
 };
 
 fn guarded_home() -> (Home<Cad>, Session<Cad>) {
@@ -25,15 +26,14 @@ fn guarded_home() -> (Home<Cad>, Session<Cad>) {
 
 fn vault(session: &Session<Cad>) -> EntityRef<Vault> {
     let (vault, _) = session
-        .batch()
-        .unwrap()
-        .run(|w| {
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
             w.insert(Vault {
                 label: text("v"),
                 pin: None,
                 drawing: None,
             })
         })
+        .and_then(Acted::executed)
         .unwrap();
     vault
 }
@@ -56,12 +56,15 @@ fn secret_reveal_needs_a_fresh_single_use_proof_and_survives_rotation() {
     let keys = LocalKmsProvider::from_master_key([9; 32]);
     let vault = vault(&owner);
     let secrets = owner.secrets();
-    secrets
-        .seal(vault, Vault::PIN, &text("1234"), &keys, &kms())
+    owner
+        .act::<Edit, _>(Run::Fresh, vault.id(), None, |w| {
+            w.seal(vault, Vault::PIN, &text("1234"), (&keys, &kms()))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     assert!(matches!(
-        owner.read(vault).unwrap().field(Vault::PIN),
-        Some(DisclosedField::Revealable(_))
+        owner.pin().unwrap().row(vault).unwrap().pin.seal(),
+        Seal::Revealable(_)
     ));
     let first = proof(1, &owner, vault);
     let revealed = secrets
@@ -81,9 +84,18 @@ fn secret_reveal_needs_a_fresh_single_use_proof_and_survives_rotation() {
         .is_err());
 
     keys.activate_version(KeyVersion::new(2), [8; 32]).unwrap();
-    assert!(secrets
-        .rotate(vault, Vault::PIN, &keys, &kms(), KeyVersion::new(2))
-        .unwrap());
+    assert!(
+        owner
+            .act::<Edit, _>(Run::Fresh, vault.id(), None, |w| w.rotate(
+                vault,
+                Vault::PIN,
+                (&keys, &kms()),
+                KeyVersion::new(2)
+            ))
+            .and_then(Acted::executed)
+            .unwrap()
+            .0
+    );
     let fresh = proof(3, &owner, vault);
     let rotated = secrets
         .reveal(vault, Vault::PIN, &fresh, &keys, &kms())
@@ -97,8 +109,11 @@ fn a_proof_is_spent_before_decryption_so_a_failed_reveal_still_consumes_it() {
     let keys = LocalKmsProvider::from_master_key([9; 32]);
     let vault = vault(&owner);
     let secrets = owner.secrets();
-    secrets
-        .seal(vault, Vault::PIN, &text("1234"), &keys, &kms())
+    owner
+        .act::<Edit, _>(Run::Fresh, vault.id(), None, |w| {
+            w.seal(vault, Vault::PIN, &text("1234"), (&keys, &kms()))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let once = proof(11, &owner, vault);
     let wrong_keys = LocalKmsProvider::from_master_key([1; 32]);
@@ -118,13 +133,18 @@ fn a_reader_who_may_not_reveal_cannot_tell_a_sealed_secret_from_none() {
     let keys = LocalKmsProvider::from_master_key([9; 32]);
     let (sealed, empty) = (vault(&owner), vault(&owner));
     owner
-        .secrets()
-        .seal(sealed, Vault::PIN, &text("1234"), &keys, &kms())
+        .act::<Edit, _>(Run::Fresh, sealed.id(), None, |w| {
+            w.seal(sealed, Vault::PIN, &text("1234"), (&keys, &kms()))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    let (sealed, empty) = (viewer.read(sealed).unwrap(), viewer.read(empty).unwrap());
-    assert_eq!(sealed.field(Vault::PIN), empty.field(Vault::PIN));
-    assert_eq!(sealed.field(Vault::PIN), Some(&DisclosedField::Withheld));
+    let (sealed, empty) = (
+        viewer.pin().unwrap().row(sealed).unwrap(),
+        viewer.pin().unwrap().row(empty).unwrap(),
+    );
+    assert_eq!(sealed.pin, empty.pin);
+    assert_eq!(sealed.pin.seal(), &Seal::Withheld);
 }
 
 #[test]
@@ -133,8 +153,10 @@ fn a_home_without_a_step_up_policy_refuses_every_reveal() {
     let keys = LocalKmsProvider::from_master_key([9; 32]);
     let vault = vault(&owner);
     owner
-        .secrets()
-        .seal(vault, Vault::PIN, &text("1234"), &keys, &kms())
+        .act::<Edit, _>(Run::Fresh, vault.id(), None, |w| {
+            w.seal(vault, Vault::PIN, &text("1234"), (&keys, &kms()))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let proof = proof(9, &owner, vault);
     assert!(matches!(

@@ -13,10 +13,9 @@ mod reads;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_authz::FieldPolicy;
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    encode_atomic, EntityRef, Evaluation, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
+    encode_atomic, EntityRef, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
 };
 use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Unproduced};
 use worth_value::Value;
@@ -106,16 +105,12 @@ impl ProducerRegistry {
             ));
         }
         // The output discloses as strictly as the strictest field it may
-        // read; a secret one, or fields gated differently, never feed a
-        // produced output.
-        let policies = (read.values().flat_map(|layout| layout.fields.iter()))
-            .map(|field| field.shape().policy());
-        let Some(policy) = FieldPolicy::fed(policies) else {
-            return Err(Error::unsupported(
-                name,
-                "a secret field, or fields gated differently (sensitive and a capability, or two capabilities), never feed a produced output",
-            ));
-        };
+        // read, folded when the program was assembled; the registration
+        // above admitted a required producer only.
+        let policy = (program.produced_policy(name)).ok_or(Error::unsupported(
+            name,
+            "only a required producer settles in the commit",
+        ))?;
         let aspect = aspect_id(name, "produced", 0);
         let (read, run) = (Arc::new(read), run.clone());
         let derived = DerivedDecl::tracked(aspect, move |reads, entity| {
@@ -136,10 +131,7 @@ impl ProducerRegistry {
     fn admit(&self, decl: &ProducerDecl, subject: (&'static str, TableId)) -> Result<(), Error> {
         let name = decl.name();
         if !decl.is_required() {
-            return Err(Error::unsupported(name, "only a required producer settles in the commit; memoize a fresh one with PinnedSnapshot::memoized"));
-        }
-        if decl.evaluation() != Evaluation::Fresh {
-            return Err(Error::unsupported(name, "a required producer is a pure function of what it reads; a history-dependent one is not lowered yet"));
+            return Err(Error::unsupported(name, "only a required producer settles in the commit; memoize a fresh one with PinnedSnapshot::produce"));
         }
         if !decl.read_set().contains(&subject.0) {
             return Err(Error::unsupported(

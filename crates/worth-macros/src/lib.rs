@@ -56,6 +56,7 @@ mod query;
 mod record;
 mod schema;
 mod scheme;
+mod view;
 
 use proc_macro::TokenStream;
 use syn::{parse_macro_input, DeriveInput};

@@ -58,6 +58,7 @@ every_variant! {
     Error::Law { .. } => Error::Law { law: GraphBreach::Acyclicity, entity: entity() },
     Error::OneOf { .. } => Error::OneOf { entity: entity() },
     Error::Invariant { .. } => Error::Invariant { name: "positive", entity: entity() },
+    Error::RuleViolated { .. } => Error::RuleViolated { rule: "positive", message: "a negative total".into() },
     Error::StillReferencedByBranches { .. } => Error::StillReferencedByBranches { record: entity(), branches: 2 },
     Error::Conflict(ConflictReason::ReadSetChanged) => Error::Conflict(ConflictReason::ReadSetChanged),
     Error::Conflict(ConflictReason::WriteWrite) => Error::Conflict(ConflictReason::WriteWrite),

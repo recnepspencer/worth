@@ -112,3 +112,15 @@ impl ActionDecl {
 pub trait WorthAction: 'static {
     const ACTION: ActionDecl;
 }
+
+/// The action may write rows of `T` (an entity, an aspect or keyed record,
+/// or a relation): `#[derive(WorthAction)]` implements it for every type
+/// its `writes(..)` names, so a draft of the action writing anything else
+/// does not compile.
+#[diagnostic::on_unimplemented(
+    message = "action `{Self}` does not declare that it writes `{T}`",
+    label = "this write is outside the action's declaration",
+    note = "add `{T}` to the action's `#[worth(writes(..))]`, or run the write as an action that declares it"
+)]
+// v2-guard: law-trait
+pub trait Writes<T: ?Sized>: 'static {}

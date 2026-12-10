@@ -9,8 +9,8 @@ use worth_authz::{
 use worth_id::{BranchId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
     no_note, AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, Home, HomeConfig,
-    IndexDecl, InvariantDecl, MergeOptions, NamingScheme, RelationDecl, Schema, Sharing, Tx,
-    UniqueDecl, MAIN,
+    IndexDecl, InvariantDecl, InvariantRefusal, InvariantScope, MergeOptions, NamingScheme,
+    RelationDecl, Schema, Sharing, Tx, UniqueDecl, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{DeleteRule, GraphLaw};
@@ -112,9 +112,15 @@ fn suite_schema(
         .unique(UniqueDecl::new(LABEL, 0))
         .one_of(&[ROUND, SQUARE])
         .invariant(InvariantDecl::new(
-            "rank is non-negative",
-            LABEL,
-            |fields| !matches!(fields.get(1), Some(Value::Int(rank)) if *rank < 0),
+            ("rank is non-negative", NODE),
+            &[LABEL],
+            |changed| Ok(InvariantScope::Row(changed.entity)),
+            |_, rows| match rows.iter().any(|row| {
+                matches!(row.aspects[0].as_deref().and_then(|f| f.get(1)), Some(Value::Int(rank)) if *rank < 0)
+            }) {
+                true => Err(InvariantRefusal("a rank below zero".into())),
+                false => Ok(()),
+            },
         ))
         .derived(DerivedDecl::new(LENGTH, &[LABEL], move |entity, inputs| {
             producer_seen(entity, inputs.len());

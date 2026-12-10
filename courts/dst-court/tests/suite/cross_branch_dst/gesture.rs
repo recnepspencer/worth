@@ -15,7 +15,7 @@
 //! keeps its head and every fact.
 
 use dst_court::Trace;
-use worth_query_host::{BranchId, CommitId, Error, ReadAccess, Receipt, Resolutions, Session};
+use worth_query_host::{BranchId, CommitId, Error, Receipt, Resolutions, Session};
 
 use super::super::governed_home::Gov;
 use super::facts::Facts;

@@ -9,8 +9,8 @@ derived answers by the disclosure posture: the tier-two memo
 (`crates/worth-query-host/src/read/memo/mod.rs`, `memo/store.rs`), keyed by
 the recipe, the posture (naming the head's relation epoch under a
 relation-reading policy), and the footprint rows' versions (`memo/versions.rs`); and the live
-aggregate (`crates/worth-query-host/src/aggregate/mod.rs`), which keeps a
-`ReductionTree` and on refresh keeps it, re-reduces only the rows the branch
+fold (`crates/worth-query-host/src/live/fold.rs`), which keeps a
+`ReductionTree` and on each evaluation keeps it, re-reduces only the rows the branch
 changed since its last commit, or rebuilds it when the posture moved.
 
 `cache_refinement`: from an empty memo and no aggregate, after ANY sequence
@@ -44,7 +44,7 @@ Assumptions:
   A5 `changes_between` reports every row whose value differs between two
      commits of the branch, or none when too many changed or the earlier
      commit left the branch (crates/worth-query-host/src/session/changes.rs,
-     `LiveAggregate::changes`). Hypothesis `ChangesSound`.
+     `FoldTree::changes`). Hypothesis `ChangesSound`.
   A6 `ReductionTree::insert`/`remove` keep the reduction equal to the
      reduction of its entries (crates/worth-exec, its Verus kernel); the
      model keeps the entries. Mutants: the refresh takes the delta path
@@ -54,11 +54,11 @@ Assumptions:
   rebuild path.
 
 Modeled Rust paths:
-  crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::memoized,
+  crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce,
     lookup, remember, memo_key, footprint
   crates/worth-query-host/src/memo/store.rs: MemoStore::hit, MemoStore::record
-  crates/worth-query-host/src/aggregate/mod.rs: LiveAggregate::refresh,
-    apply, rebuild, changes
+  crates/worth-query-host/src/live/fold.rs: FoldTree::update, apply,
+    rebuild, changes
   crates/worth-query-host/src/home/fenced.rs: Core::fenced_read, Core::posture
   crates/worth-relational/src/view/posture.rs: ReadView::posture
 
@@ -128,7 +128,7 @@ noncomputable def find (k : Key) : List (Key × Int) → Option Int
   | [] => none
   | (k', v) :: rest => if k' = k then some v else find k rest
 
-/-- `PinnedSnapshot::memoized` over commit `c`. -/
+/-- `PinnedSnapshot::produce` over commit `c`. -/
 noncomputable def lookup (e : Env) (recipe c : Nat) (rows : List Nat) (h : Host) : Host × Int :=
   match find (key e h.st recipe c rows) h.memo with
   | some out => (h, out)
@@ -137,7 +137,7 @@ noncomputable def lookup (e : Env) (recipe c : Nat) (rows : List Nat) (h : Host)
       fresh e h.st recipe c rows)
 
 open Classical in
-/-- `LiveAggregate::refresh` at the branch head. -/
+/-- `FoldTree::update` at the branch head. -/
 noncomputable def refresh (e : Env) (h : Host) : Host :=
   match h.agg with
   | some (at_, q, tree) =>

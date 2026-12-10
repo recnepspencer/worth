@@ -1,5 +1,5 @@
 //! The plain Ops script: keyed runs, retirement and the effect ledger,
-//! Alice's watch under every policy, and schedules on two branches, one
+//! Alice's live page under every pace, and schedules on two branches, one
 //! of them Bob's.
 
 use std::collections::BTreeMap;
@@ -8,14 +8,15 @@ use std::time::Duration;
 
 use worth_query_decl::{EntityRef, WorthAction};
 use worth_query_host::{
-    Ability, BranchId, DriverOutcome, EffectClaim, EffectState, EntityId, Error, Grant,
-    GrantTarget, Home, HomeConfig, Inbound, KeyedRunOutcome, ManualClock, MissedTicks, QueryWatch,
-    RamDisk, RamMedia, ReconcileOutcome, Rights, RunKey, Session, Temporal, TickSpan, Timestamp,
-    MAIN,
+    Ability, Acted, BranchId, DriverOutcome, EffectClaim, EffectState, EntityId, Error, Grant,
+    GrantTarget, Home, HomeConfig, Inbound, ManualClock, MissedTicks, RamDisk, RamMedia,
+    ReconcileOutcome, Rights, Run, RunKey, Session, Temporal, TickSpan, Timestamp, MAIN,
 };
 
-use super::super::effects_and_schedules::{enroll, intent, AllTickets, File, Notify, Ops, Ticket};
-use super::super::fixture::{clock, rights_on, text, EDITOR as EDIT, HOME, SCOPE};
+use super::super::effects_and_schedules::{
+    enroll, intent, AllTickets, Edit, File, Notify, Ops, Ticket,
+};
+use super::super::fixture::{clock, rights_on, text, Held, EDITOR as EDIT, HOME, SCOPE};
 use super::{flag, same_as_committed, Answer, Op, Trace, ALICE, TICK_MICROS};
 
 const OPS_SESSION: &str = include_str!("../../../../../proofs/quint/host/ops_session.itf.json");
@@ -28,7 +29,7 @@ struct Script {
     rows: Vec<EntityRef<Ticket>>,
     target: Arc<OnceLock<EntityRef<Ticket>>>,
     grants: [u32; 2],
-    watch: Option<QueryWatch<Ops, AllTickets>>,
+    watch: Option<Held<Ops, AllTickets>>,
     effects: Vec<u64>,
     claims: BTreeMap<i64, EffectClaim>,
     side: Option<BranchId>,
@@ -117,13 +118,14 @@ impl Script {
             "insert" => {
                 let title = format!("t{}", self.rows.len());
                 let sent = u32::try_from(b).unwrap();
-                let row = (editor.batch().unwrap())
-                    .run(|w| {
+                let row = editor
+                    .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
                         w.insert(Ticket {
                             title: text(&title),
                             sent,
                         })
                     })
+                    .and_then(Acted::executed)
                     .unwrap()
                     .0;
                 let _ = self.target.set(row);
@@ -135,8 +137,11 @@ impl Script {
                     self.rows[usize::try_from(a).unwrap()],
                     u32::try_from(b).unwrap(),
                 );
-                (editor.batch().unwrap())
-                    .run(|w| w.set(row, Ticket::SENT, sent))
+                editor
+                    .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                        w.set(row, Ticket::SENT, sent)
+                    })
+                    .and_then(Acted::executed)
                     .unwrap();
                 ("ok", 0, 0)
             }
@@ -175,8 +180,8 @@ impl Script {
                 ("ok", 0, 0)
             }
             "watch" => {
-                let watch = self.sessions[0].watch_query(AllTickets, super::policy(a));
-                self.watch = Some(watch.unwrap());
+                let live = self.sessions[0].live(AllTickets, super::pace(a));
+                self.watch = Some(Held::new(live.unwrap()));
                 ("ok", 0, 0)
             }
             "poll" => super::poll(self.watch.as_mut().unwrap()),
@@ -252,21 +257,25 @@ impl Script {
             _ => RunKey::windowed(Timestamp::from_unix_micros(1_000_000), raw),
         };
         let subject = self.rows[0].id();
-        let sent =
-            self.session(who)
-                .run_action_with_key::<Notify, _>((key, [9; 32]), subject, |w| {
-                    (0..n).try_for_each(|k| w.send_effect(intent(100 + u64::try_from(k).unwrap())))
-                });
+        let sent = self.session(who).act::<Notify, _>(
+            Run::Keyed {
+                key,
+                request: [9; 32],
+            },
+            subject,
+            None,
+            |w| (0..n).try_for_each(|k| w.send_effect(intent(100 + u64::try_from(k).unwrap()))),
+        );
         match sent {
-            Ok(KeyedRunOutcome::Executed((), receipt)) => {
+            Ok(Acted::Executed((), receipt)) => {
                 self.effects.extend(receipt.effects());
                 ("executed", n, 0)
             }
-            Ok(KeyedRunOutcome::Replayed { effects, .. }) => {
+            Ok(Acted::Replayed { effects, .. }) => {
                 let first = effects.first().map_or(-1, |effect| state(effect.state()));
                 ("replayed", i64::try_from(effects.len()).unwrap(), first)
             }
-            Ok(KeyedRunOutcome::Conflict) => ("conflict", 0, 0),
+            Ok(Acted::Conflict) => ("conflict", 0, 0),
             Err(Error::IdempotencyUnknown { .. }) => ("unknown", 0, 0),
             other => panic!("an unexpected keyed outcome: {other:?}"),
         }
@@ -295,10 +304,10 @@ impl Script {
     /// 2: Bob's `daily` on his branch.
     fn define(&mut self, who: i64, slot: i64) -> Answer {
         let subject = self.rows[0].id();
-        let batch = self.session(who).batch().unwrap();
+        let session = self.session(who);
         match slot {
-            1 => schedule::<Notify>(batch, subject, b"page"),
-            _ => schedule::<File>(batch, subject, b"daily"),
+            1 => schedule::<Notify>(session, subject, b"page"),
+            _ => schedule::<File>(session, subject, b"daily"),
         }
         ("ok", 0, 0)
     }
@@ -324,12 +333,15 @@ impl Script {
     }
 }
 
-fn schedule<A: WorthAction>(batch: worth_query_host::Batch<'_, Ops>, subject: EntityId, name: &[u8])
+fn schedule<A: WorthAction>(session: &Session<Ops>, subject: EntityId, name: &[u8])
 where
     Ops: worth_query_decl::Declares<A>,
 {
-    (batch.action::<A>(subject, None).unwrap())
-        .run(|w| w.schedule::<A>(name, every_second()))
+    session
+        .act::<A, _>(Run::Fresh, subject, None, |w| {
+            w.schedule::<A>(name, every_second())
+        })
+        .and_then(Acted::executed)
         .unwrap();
 }
 

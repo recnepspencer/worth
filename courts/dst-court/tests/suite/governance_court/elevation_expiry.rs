@@ -2,7 +2,7 @@
 //! discloses the open items' sensitive cost lapses on the home clock with
 //! zero data commits, and every surface the reader holds drops the field
 //! at once: a snapshot pinned before the elevation, a memoized reading on
-//! it, a live aggregate over the cost, an immediate query watch, and a
+//! it, a live fold over the cost, an immediate live page, and a
 //! change stream. Stepping the wall clock back into the window restores
 //! none of them.
 
@@ -12,13 +12,13 @@ use std::time::Duration;
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, BreakGlassReason, BreakGlassRequest, ChangeDelivery, EntityId, Error, GrantTarget,
-    Home, LiveAggregate, PinnedSnapshot, QueryWatch, RamDisk, ReadAccess, Reading, Rights,
-    WatchDelivery, WatchPolicy, MAIN,
+    Ability, Acted, BreakGlassReason, BreakGlassRequest, DisclosedEntity, EntityId, Error, Folded,
+    Frame, GrantTarget, Home, Live, Pace, PinnedSnapshot, RamDisk, Reading, Rights, Run, Session,
+    MAIN,
 };
 
 use super::super::governed_home::{
-    self, administrator, allow, enter, Gov, Item, Items, Seen, SetClock, OPEN, START,
+    self, administrator, allow, enter, Edit, Gov, Item, Items, Seen, SetClock, OPEN, START,
 };
 use super::super::matrix_run::run_matrix;
 
@@ -74,22 +74,20 @@ impl Elevated {
         let costs: Vec<i64> = (0..rng.range(1, 5))
             .map(|_| rng.range(1, 500) as i64)
             .collect();
-        let (items, _) = (home
-            .session(admin)
-            .expect("a session")
-            .batch()
-            .expect("a batch"))
-        .run(|w| {
-            (costs.iter().enumerate())
-                .map(|(at, cost)| {
-                    w.in_scope(OPEN).insert(Item {
-                        amount: at as i64,
-                        cost: *cost,
+        let session = home.session(admin).expect("a session");
+        let (items, _) = session
+            .act::<Edit, _>(Run::Fresh, admin, None, |w| {
+                (costs.iter().enumerate())
+                    .map(|(at, cost)| {
+                        w.in_scope(OPEN).insert(Item {
+                            amount: at as i64,
+                            cost: *cost,
+                        })
                     })
-                })
-                .collect::<Result<Vec<_>, Error>>()
-        })
-        .expect("the items land");
+                    .collect::<Result<Vec<_>, Error>>()
+            })
+            .and_then(Acted::executed)
+            .expect("the items land");
         let ttl = Duration::from_secs(rng.range(5, 60));
         Self {
             clock,
@@ -125,13 +123,7 @@ impl Elevated {
 /// The costs `pin`'s reader is disclosed, item by item.
 fn costs(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> Result<Vec<Option<i64>>, Error> {
     (items.iter())
-        .map(|item| {
-            Ok(pin
-                .read(*item)?
-                .value(Item::COST)
-                .ok()
-                .and_then(|cost| cost.present()))
-        })
+        .map(|item| Ok(pin.row(*item)?.cost.present()))
         .collect()
 }
 
@@ -140,16 +132,10 @@ fn costs(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> Result<Vec<Opt
 fn memo(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> (i64, i64) {
     let rows: Vec<EntityId> = items.iter().map(|item| item.id()).collect();
     let sum = pin
-        .memoized::<Seen>(Reading::of(b"costs").rows(&rows), |reads| {
+        .produce::<Seen>(Reading::of(b"costs").rows(&rows), |reads| {
             let mut sum = 0;
             for item in items {
-                sum += 1_000_000
-                    + reads
-                        .read(*item)?
-                        .value(Item::COST)
-                        .ok()
-                        .and_then(|cost| cost.present())
-                        .unwrap_or(0);
+                sum += 1_000_000 + reads.row(*item)?.cost.present().unwrap_or(0);
             }
             Ok(sum)
         })
@@ -157,9 +143,25 @@ fn memo(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> (i64, i64) {
     (sum / 1_000_000, sum % 1_000_000)
 }
 
-fn page(watch: &mut QueryWatch<Gov, Items>, last: &mut Option<String>) -> Option<String> {
-    if let WatchDelivery::Changed(page) = watch.poll().expect("polls") {
-        let rows = page.rows().iter().map(|row| {
+/// The costs of the page the live page's frames built, as of its last
+/// frame.
+fn page(
+    watch: &mut Live<Gov, Items>,
+    (held, last): (&mut Vec<DisclosedEntity<Item>>, &mut Option<String>),
+) -> Option<String> {
+    let framed = match watch.poll().expect("polls") {
+        Frame::Reset(page) => {
+            *held = page.into_rows();
+            true
+        }
+        Frame::Delta(deltas) => {
+            deltas.into_iter().for_each(|delta| delta.apply(held));
+            true
+        }
+        Frame::Pending { .. } | Frame::Quiet => false,
+    };
+    if framed {
+        let rows = held.iter().map(|row| {
             format!(
                 "{:?}",
                 row.value(Item::COST).ok().and_then(|cost| cost.present())
@@ -168,6 +170,18 @@ fn page(watch: &mut QueryWatch<Gov, Items>, last: &mut Option<String>) -> Option
         *last = Some(rows.collect::<Vec<_>>().join(","));
     }
     last.clone()
+}
+
+/// A live fold of the costs `session` observes.
+fn fold(session: &Session<Gov>) -> Live<Gov, Items, Folded> {
+    let live = session.live(Items, Pace::immediate()).expect("opens");
+    live.fold(Item::COST)
+}
+
+/// The fold's count and sum as of a poll now.
+fn folded(live: &mut Live<Gov, Items, Folded>) -> worth_query_host::Aggregate {
+    live.poll().expect("polls");
+    live.folded().expect("a polled fold holds a value")
 }
 
 /// What the reader's surfaces show, each checked against a fresh read.
@@ -183,9 +197,9 @@ fn shown(
     elevated: &Elevated,
     (pinned, total, watch, last): (
         &PinnedSnapshot<Gov>,
-        &mut LiveAggregate<Gov, Item>,
-        &mut QueryWatch<Gov, Items>,
-        &mut Option<String>,
+        &mut Live<Gov, Items, Folded>,
+        &mut Live<Gov, Items>,
+        (&mut Vec<DisclosedEntity<Item>>, &mut Option<String>),
     ),
 ) -> Shown {
     let fresh = elevated
@@ -197,15 +211,14 @@ fn shown(
     let costs = costs(pinned, &elevated.items).expect("reads");
     let fresh_costs = self::costs(&fresh, &elevated.items).expect("reads");
     assert_eq!(costs, fresh_costs, "the pinned snapshot is refenced");
-    let live = total.refresh().expect("refreshes");
-    let cold = (elevated.home.session(elevated.reader).expect("a session"))
-        .aggregate::<Item>(Item::COST)
-        .expect("aggregates")
-        .value();
+    let live = folded(total);
+    let cold = folded(&mut fold(
+        &elevated.home.session(elevated.reader).expect("a session"),
+    ));
     assert_eq!(
         (live.count, live.sum),
         (cold.count, cold.sum),
-        "the live aggregate is current"
+        "the live fold is current"
     );
     let memo = memo(pinned, &elevated.items);
     assert_eq!(
@@ -235,12 +248,13 @@ fn surfaces(seed: u64, trace: &mut Trace) {
     );
     let session = elevated.home.session(elevated.reader).expect("a session");
     let pinned = session.pin().expect("pins");
-    let mut total = session.aggregate::<Item>(Item::COST).expect("aggregates");
-    let mut watch = session
-        .watch_query(Items, WatchPolicy::immediate())
-        .expect("watches");
-    let mut last = None;
-    let mut look = || shown(&elevated, (&pinned, &mut total, &mut watch, &mut last));
+    let mut total = fold(&session);
+    let mut watch = session.live(Items, Pace::immediate()).expect("opens");
+    let (mut held, mut last) = (Vec::new(), None);
+    let mut look = || {
+        let page = (&mut held, &mut last);
+        shown(&elevated, (&pinned, &mut total, &mut watch, page))
+    };
     let before = look();
     assert!(
         before.costs.iter().all(Option::is_none),
@@ -275,14 +289,14 @@ fn stream(seed: u64, trace: &mut Trace) {
     let mut rng = Rng::new(seed);
     let elevated = Elevated::create(&mut rng);
     let session = elevated.home.session(elevated.reader).expect("a session");
-    let mut changes = session.subscribe_changes().expect("subscribes");
+    let mut changes = session.changes().expect("subscribes");
     elevated.elevate();
     let granted = changes.poll().expect("polls");
     elevated.lapse();
     let lapsed = changes.poll().expect("polls");
     trace.op(0, format!("elevated {granted:?}, lapsed {lapsed:?}"));
     assert!(
-        matches!(lapsed, ChangeDelivery::Lagged { .. }),
+        matches!(lapsed, Frame::Reset(_)),
         "a lapse with no commit must resync the stream, it delivered {lapsed:?}"
     );
 }

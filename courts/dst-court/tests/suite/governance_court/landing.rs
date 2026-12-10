@@ -11,12 +11,12 @@
 use std::sync::Arc;
 
 use worth_query_host::{
-    Ability, DisclosedField, DisclosedRow, EntityId, GrantTarget, LandedEdge, LandedRow, RamDisk,
-    Resolutions, Value, MAIN,
+    Ability, Acted, DisclosedField, DisclosedRow, EntityId, GrantTarget, LandedEdge, LandedRow,
+    RamDisk, Resolutions, Run, Value, MAIN,
 };
 
 use super::super::governed_home::{
-    self, administer, administrator, allow, Account, Debit, FiledIn, Folder, Item, Linked,
+    self, administer, administrator, allow, Account, Debit, Edit, FiledIn, Folder, Item, Linked,
     SetClock, LIFECYCLE, OPEN, SEALED, START,
 };
 
@@ -108,8 +108,8 @@ fn preview(hiding: bool) -> Landed {
         GrantTarget::Branch(MAIN),
     );
     let author = home.session(admin).expect("a session opens");
-    let (history, _) = (author.batch().expect("a batch"))
-        .run(|w| {
+    let (history, _) = author
+        .act::<Edit, _>(Run::Fresh, admin, None, |w| {
             let public = w.in_scope(OPEN);
             let edited = public.insert(Item { amount: 1, cost: 1 })?;
             let linked = public.insert(Item { amount: 1, cost: 1 })?;
@@ -121,6 +121,7 @@ fn preview(hiding: bool) -> Landed {
             };
             Ok((edited, linked, account, shown, sealed))
         })
+        .and_then(Acted::executed)
         .expect("the history lands");
     let (edited, linked, account, shown, sealed) = history;
     let granted = GrantTarget::Entity(shown.id());
@@ -130,8 +131,8 @@ fn preview(hiding: bool) -> Landed {
     let enter = GrantTarget::Branch(review);
     allow(&home, "reader review", reader, &[Ability::Enter], enter);
     author.branches().switch(review).expect("switches");
-    let (debit, _) = (author.batch().expect("a batch"))
-        .run(|w| {
+    let (debit, _) = author
+        .act::<Edit, _>(Run::Fresh, admin, None, |w| {
             w.set(edited, Item::AMOUNT, 5)?;
             w.relate::<Linked>(edited, linked)?;
             let debit = w
@@ -145,6 +146,7 @@ fn preview(hiding: bool) -> Landed {
             }
             Ok(debit)
         })
+        .and_then(Acted::executed)
         .expect("the review edits land");
     let session = home.session(reader).expect("a session opens");
     let review = (session.branches())

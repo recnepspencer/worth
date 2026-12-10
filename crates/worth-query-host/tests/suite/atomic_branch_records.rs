@@ -4,10 +4,10 @@
 //! and a branch that forbids branching from it still keeps its own
 //! history.
 
-use worth_query_host::{BranchId, BranchProtection, RamDisk, RamMedia, MAIN};
+use worth_query_host::{Acted, BranchId, BranchProtection, RamDisk, RamMedia, Run, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
-use super::fixture::{config, editor_home, open_on, part, principal, OWNER};
+use super::fixture::{config, editor_home, open_on, part, principal, Edit, OWNER};
 
 /// Runs `crashing` on a home whose second sync from now crashes, then
 /// answers the reopened home's editor session.
@@ -99,9 +99,10 @@ fn a_crash_while_deleting_a_named_branch_never_leaves_its_name_behind() {
 fn a_branch_forbidding_branching_from_it_still_keeps_its_undo_history() {
     let (home, editor) = editor_home();
     editor
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("bolt", 1, 1)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bolt", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     home.governance()
         .protect(MAIN, BranchProtection::open().forbid_branch_from())

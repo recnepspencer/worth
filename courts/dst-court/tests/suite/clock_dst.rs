@@ -23,6 +23,9 @@ mod ops;
 mod world;
 
 use dst_court::{Matrix, Rng, Trace};
+use worth_query_host::{Acted, Run};
+
+use super::governed_home::Edit;
 
 use super::matrix_run::run_matrix;
 use ops::{Applied, Op};
@@ -125,8 +128,11 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
 fn rewrite_refused(world: &World) -> bool {
     let session = world.home().session(world.writer).expect("a session opens");
     let open = world.open;
-    let written = (session.batch())
-        .and_then(|b| b.run(|w| w.set(open, super::governed_home::Item::AMOUNT, 4)));
+    let written = session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.set(open, super::governed_home::Item::AMOUNT, 4)
+        })
+        .and_then(Acted::executed);
     match &written {
         Ok(_) => false,
         Err(worth_query_host::Error::Authz(refused)) => {

@@ -95,7 +95,7 @@ pub struct Slack {
 pub struct LogicLevels;
 
 #[derive(WorthProducer)]
-#[worth(producer = "netlist.slack", evaluation = history_dependent, output = Slack, reads(Cell, Drives), required, coupled(LogicLevels))]
+#[worth(producer = "netlist.slack", evaluation = fresh, output = Slack, reads(Cell, Drives), required, coupled(LogicLevels))]
 pub struct TimingSlack;
 
 #[derive(WorthProducer)]
@@ -167,10 +167,7 @@ fn netlist_producers_declare_evaluation_memo_and_coupled_required_outputs() {
         levels.memo_footprint().map(|memo| memo.fields().len()),
         Some(1)
     );
-    assert_eq!(
-        TimingSlack::PRODUCER.evaluation(),
-        Evaluation::HistoryDependent
-    );
+    assert_eq!(TimingSlack::PRODUCER.evaluation(), Evaluation::Fresh);
     assert_eq!(TimingSlack::PRODUCER.coupled_with(), ["netlist.levels"]);
     assert_eq!(MergeReport::PRODUCER.evaluation(), Evaluation::MergeOnly);
     assert_ne!(

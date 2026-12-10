@@ -8,7 +8,7 @@ use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, ChangedKey, Counter, EntityRef,
     RebacPolicy, Scope, ScopeRows, ScopeSelect, SecretField, SpatialBox, Violation, WorthAction,
     WorthBinaryValue, WorthBranch, WorthInvariant, WorthManagedIndex, WorthMultikeyIndex,
-    WorthProducer, WorthQuery, WorthRecord, WorthSchema,
+    WorthProducer, WorthQuery, WorthRecord, WorthSchema, Writes,
 };
 use worth_query_host::{
     AuthChallengePolicy, AuthenticatedEvent, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
@@ -16,10 +16,14 @@ use worth_query_host::{
     Session, Timestamp,
 };
 
+mod drive;
 mod grants;
+mod live;
 mod memo;
 
+pub use drive::{Doc, Docs, Drive, DriveEdit, FiledIn, Folder, SeenSize};
 pub use grants::{entrant, grant, principal, rights_on, EDITED_ELSEWHERE, EDITOR, OWNER, VIEWER};
+pub use live::{Held, Seen};
 pub use memo::{observed, Memo};
 
 #[derive(WorthSchema)]
@@ -252,6 +256,27 @@ pub struct Invoice {
     pub part: EntityRef<Part>,
 }
 
+/// Edits any row of the program: what a session runs when the test is
+/// about the rows it writes rather than the action writing them.
+#[derive(WorthAction)]
+#[worth(
+    action = "cad.edit",
+    writes(
+        Part, Hole, Vault, Region, Mount, Supplier, Order, Drafted, Released, Unit, Attached, Holds
+    )
+)]
+pub struct Edit {}
+
+/// Retags a region, with a hand-written bound past its declaration: a
+/// write the derive would never have admitted compiles, and the run-time
+/// confinement behind the bound refuses it.
+#[derive(WorthAction)]
+#[worth(action = "cad.stray", writes(Region))]
+pub struct Stray {}
+
+impl Writes<Part> for Stray {}
+impl Writes<Supplier> for Stray {}
+
 /// How many parts the reader sees.
 #[derive(WorthProducer)]
 #[worth(producer = "cad.part_count", evaluation = fresh, output = u64, reads(Part))]
@@ -272,7 +297,7 @@ worth_program! {
     queries: [PartsAtX, PartsByName, Costly],
     indexes: [ByX, PartNotes, RegionsByArea, RegionsByTag],
     rules: [DrillBudget, TwoVaultsPerScope, VaultCeiling],
-    actions: [Retag, Invoice],
+    actions: [Edit, Retag, Stray, Invoice],
     producers: [PartCount],
     branches: [Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),

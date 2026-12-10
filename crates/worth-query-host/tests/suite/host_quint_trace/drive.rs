@@ -1,6 +1,6 @@
 //! The relation-bound Drive script: one doc filed in the folder Alice is
 //! granted, moved between folders; Alice's and Bob's grants, a window
-//! lapsing, the memo, a live aggregate, a pin and a watch; and a
+//! lapsing, the memo, a live fold, a pin and a live page; and a
 //! revocation whose commit outcome is unknown (the store crashes after
 //! syncing it), settled by reopen.
 
@@ -9,14 +9,16 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, DisclosureFingerprint, EntityId, Grant, GrantTarget, Home, HomeConfig, LiveAggregate,
-    ManualClock, PinnedSnapshot, QueryWatch, RamDisk, RamMedia, ReadAccess, Reading, Rights,
+    Ability, Acted, Aggregate, DisclosureFingerprint, EntityId, Folded, Grant, GrantTarget, Home,
+    HomeConfig, Live, ManualClock, Pace, PinnedSnapshot, RamDisk, RamMedia, Reading, Rights, Run,
     Session, Timestamp, MAIN,
 };
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
-use super::super::fixture::{clock, observed, rights_on, text, Memo, EDITOR as EDIT, HOME, SCOPE};
-use super::super::posture_isolation::{Doc, Docs, Drive, FiledIn, Folder, SeenSize};
+use super::super::fixture::{
+    clock, observed, rights_on, text, Doc, Docs, Drive, DriveEdit, FiledIn, Folder, Held, Memo,
+    SeenSize, EDITOR as EDIT, HOME, SCOPE,
+};
 use super::{flag, same_as_committed, Answer, Op, Trace, ALICE, BOB, TICK_MICROS};
 
 const DRIVE_SESSION: &str = include_str!("../../../../../proofs/quint/host/drive_session.itf.json");
@@ -36,8 +38,8 @@ struct Open {
     home: Home<Drive>,
     alice: Session<Drive>,
     editor: Session<Drive>,
-    aggregate: Option<LiveAggregate<Drive, Doc>>,
-    watch: Option<QueryWatch<Drive, Docs>>,
+    aggregate: Option<Live<Drive, Docs, Folded>>,
+    watch: Option<Held<Drive, Docs>>,
     pin: Option<(PinnedSnapshot<Drive>, DisclosureFingerprint)>,
 }
 
@@ -91,8 +93,8 @@ fn start() -> Script {
         EDIT,
         GrantTarget::Branch(MAIN),
     );
-    let filed = (home.session(editor).unwrap().batch().unwrap())
-        .run(|w| {
+    let filed = (home.session(editor).unwrap())
+        .act::<DriveEdit, _>(Run::Fresh, editor, None, |w| {
             let first = w.insert(Folder {
                 label: text("first"),
             })?;
@@ -103,6 +105,7 @@ fn start() -> Script {
             w.relate::<FiledIn>(doc, first)?;
             Ok((first, second, doc))
         })
+        .and_then(Acted::executed)
         .unwrap()
         .0;
     let (first, second, doc) = filed;
@@ -150,6 +153,13 @@ fn held(home: Home<Drive>, cast: &Cast) -> Open {
     }
 }
 
+/// The fold as of a poll now: its count and sum.
+fn folded(live: &mut Live<Drive, Docs, Folded>) -> Answer {
+    live.poll().unwrap();
+    let Aggregate { count, sum, .. } = live.folded().unwrap();
+    ("ok", i64::try_from(count).unwrap(), sum)
+}
+
 fn fingerprint(session: &Session<Drive>) -> DisclosureFingerprint {
     session.pin().unwrap().disclosure_fingerprint().unwrap()
 }
@@ -169,8 +179,9 @@ impl Script {
                 ("ok", 0, 0)
             }
             "edit" => {
-                (self.open().editor.batch().unwrap())
-                    .run(|w| w.set(doc, Doc::SIZE, b))
+                (self.open().editor)
+                    .act::<DriveEdit, _>(Run::Fresh, doc.id(), None, |w| w.set(doc, Doc::SIZE, b))
+                    .and_then(Acted::executed)
                     .unwrap();
                 ("ok", 0, 0)
             }
@@ -178,11 +189,12 @@ impl Script {
                 let folders = [self.cast.first, self.cast.second];
                 let folder = |n: i64| folders[usize::try_from(n - 1).unwrap()];
                 let (from, to) = (folder(self.filed), folder(b));
-                (self.open().editor.batch().unwrap())
-                    .run(|w| {
+                (self.open().editor)
+                    .act::<DriveEdit, _>(Run::Fresh, doc.id(), None, |w| {
                         w.unrelate::<FiledIn>(doc, from)?;
                         w.relate::<FiledIn>(doc, to)
                     })
+                    .and_then(Acted::executed)
                     .unwrap();
                 self.filed = b;
                 ("ok", 0, 0)
@@ -229,22 +241,14 @@ impl Script {
                 ("ok", flag(pinned.exists(doc).unwrap()), flag(moved))
             }
             "aggOpen" => {
-                let live = self.open().alice.aggregate::<Doc>(Doc::SIZE).unwrap();
-                let value = live.value();
-                self.open().aggregate = Some(live);
-                ("ok", i64::try_from(value.count).unwrap(), value.sum)
+                let live = self.open().alice.live(Docs, Pace::immediate()).unwrap();
+                self.open().aggregate = Some(live.fold(Doc::SIZE));
+                folded(self.open().aggregate.as_mut().unwrap())
             }
-            "aggRefresh" => {
-                let value = self.open().aggregate.as_mut().unwrap().refresh().unwrap();
-                ("ok", i64::try_from(value.count).unwrap(), value.sum)
-            }
+            "aggRefresh" => folded(self.open().aggregate.as_mut().unwrap()),
             "watch" => {
-                let watch = self
-                    .open()
-                    .alice
-                    .watch_query(Docs, super::policy(a))
-                    .unwrap();
-                self.open().watch = Some(watch);
+                let live = self.open().alice.live(Docs, super::pace(a)).unwrap();
+                self.open().watch = Some(Held::new(live));
                 ("ok", 0, 0)
             }
             "poll" => super::poll(self.open().watch.as_mut().unwrap()),
@@ -288,7 +292,7 @@ impl Script {
         let pinned = open.alice.pin().unwrap();
         let (size, memo) = observed(&open.home, || {
             pinned
-                .memoized::<SeenSize>(Reading::of(b"seen").rows(&rows), |reads| {
+                .produce::<SeenSize>(Reading::of(b"seen").rows(&rows), |reads| {
                     Ok(reads.get(doc).map_or(-1, |doc| doc.size))
                 })
                 .unwrap()

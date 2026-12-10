@@ -6,9 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_query_host::{EntityId, Error, PinnedSnapshot, ReadAccess, WalkDirection};
+use worth_query_host::{EntityId, Error, PinnedSnapshot, WalkDirection};
 
-use super::super::governed_home::{Gov, Item, Linked};
+use super::super::governed_home::{Gov, Linked};
 use super::world::World;
 
 /// One reader's view of every known item from one snapshot.
@@ -28,7 +28,7 @@ impl Facts {
             if !pin.exists(*item)? {
                 continue;
             }
-            let amount = pin.read(*item)?.value(Item::AMOUNT)?.present();
+            let amount = Some(pin.row(*item)?.amount);
             facts.rows.insert(item.id(), amount);
             for (depth, to) in pin.walk::<Linked>(item.id(), WalkDirection::Out)? {
                 if depth == 1 {

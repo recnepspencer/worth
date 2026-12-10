@@ -132,6 +132,11 @@ impl FieldShape {
         self.policy
     }
 
+    /// Whether the field is a sealed secret, whatever its disclosure.
+    pub const fn is_secret(self) -> bool {
+        matches!(self.policy, FieldPolicy::Secret)
+    }
+
     /// The entity a reference field points at.
     pub const fn target(self) -> Option<&'static str> {
         self.target

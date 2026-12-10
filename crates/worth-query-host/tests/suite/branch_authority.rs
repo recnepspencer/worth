@@ -7,12 +7,12 @@
 //! home that began closing admits no further mutation.
 
 use worth_query_host::{
-    Ability, BranchProtection, Error, ExecutionBudget, GrantTarget, ReadAccess, Resolutions,
+    Ability, Acted, BranchProtection, Error, ExecutionBudget, GrantTarget, Resolutions, Run,
     Session, MAIN,
 };
 
 use super::fixture::{
-    editor_home, entrant, grant, part, principal, Cad, Costly, Part, PartsAtX, EDITOR, SCOPE,
+    editor_home, entrant, grant, part, principal, Cad, Costly, Edit, Part, PartsAtX, EDITOR, SCOPE,
     VIEWER,
 };
 
@@ -26,9 +26,10 @@ fn feature(session: &Session<Cad>) -> worth_query_host::BranchId {
     let feature = session.branches().create("feature").unwrap();
     session.branches().switch(feature).unwrap();
     session
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("feature part", 1, 1)))
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(part("feature part", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     session.branches().switch(MAIN).unwrap();
     feature
@@ -54,9 +55,10 @@ fn deleting_needs_merge_and_cherry_picking_and_reverting_need_commit() {
     let branch = feature(&editor);
     refused(viewer.branches().delete("feature"));
     editor
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("main part", 2, 2)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("main part", 2, 2))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let commit = editor.pin().unwrap().commit();
     refused(viewer.branches().revert_commit(commit));
@@ -127,9 +129,10 @@ fn merging_needs_merge_on_the_target_and_an_approval_the_approver_mints() {
 fn a_declared_query_needs_its_ability_on_the_branch_itself() {
     let (home, editor) = editor_home();
     editor
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("bracket", 3, 4)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bracket", 3, 4))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let who = home.governance().register_principal(b"auditor").unwrap();
     let rows = [Ability::Read, Ability::ReadSensitive];
@@ -141,8 +144,21 @@ fn a_declared_query_needs_its_ability_on_the_branch_itself() {
         GrantTarget::Branch(MAIN),
     );
     let auditor = home.session(who).unwrap();
-    assert_eq!(auditor.query(PartsAtX { x: 3 }).unwrap().rows().len(), 1);
-    let costly = auditor.query(Costly { at_least: 0 }).map(|_| ());
+    assert_eq!(
+        auditor
+            .pin()
+            .unwrap()
+            .query(PartsAtX { x: 3 })
+            .unwrap()
+            .rows()
+            .len(),
+        1
+    );
+    let costly = auditor
+        .pin()
+        .unwrap()
+        .query(Costly { at_least: 0 })
+        .map(|_| ());
     assert!(
         matches!(&costly, Err(Error::Authz(refusal)) if matches!(
             **refusal,
@@ -175,9 +191,10 @@ fn a_compute_checkpoint_is_resumed_only_by_its_own_principal() {
 fn a_home_that_began_closing_admits_no_further_mutation() {
     let (home, editor) = editor_home();
     let (bolt, _) = editor
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("bolt", 1, 1)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bolt", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     assert_eq!(home.close().unwrap_err().spec().code, "REL_HOLDERS_REMAIN");
     let closed = |result: Result<(), Error>| {
@@ -185,8 +202,7 @@ fn a_home_that_began_closing_admits_no_further_mutation() {
     };
     closed(
         editor
-            .batch()
-            .and_then(|b| b.run(|w| w.set(bolt, Part::X, 2)))
+            .act::<Edit, _>(Run::Fresh, bolt.id(), None, |w| w.set(bolt, Part::X, 2))
             .map(|_| ()),
     );
     closed(editor.history().undo().map(|_| ()));
@@ -208,9 +224,10 @@ fn unreadable_commit(
     let b = editor.branches().create("b").unwrap();
     editor.branches().switch(b).unwrap();
     editor
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("b part", 5, 5)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("b part", 5, 5))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let commit = editor.pin().unwrap().commit();
     editor.branches().switch(MAIN).unwrap();

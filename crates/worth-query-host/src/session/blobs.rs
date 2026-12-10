@@ -17,7 +17,7 @@ use worth_value::{BlobRef, Value, WorthBinaryValue};
 use super::Session;
 use crate::home::{corrupt, Core, HostRecord};
 use crate::lifecycle::FrontDoorOp;
-use crate::read::ReadAccess;
+
 use crate::Error;
 
 /// Which principal holds each staging lease.
@@ -139,7 +139,7 @@ impl<'s, P> SessionBlobs<'s, P> {
     where
         P: Declares<E>,
     {
-        let row = self.session.read(id)?;
+        let row = self.session.pin()?.disclosed(id)?;
         let Some(value) = row.field(field) else {
             return Ok(None);
         };

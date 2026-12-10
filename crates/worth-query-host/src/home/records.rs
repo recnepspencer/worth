@@ -16,7 +16,7 @@ use worth_relational::RecordEdit;
 use worth_value::{InlineBytes, Value};
 
 use super::Core;
-use crate::schema::{digest_u32_after_u64, digest_u64, name_id};
+use crate::schema::{digest_u32_after_u64, digest_u64, name_id, HomeLayout};
 use crate::Error;
 
 /// A typed host record: the space its keys live in and the one codec of
@@ -52,6 +52,23 @@ fn record_id(space: &str, key: &[u8]) -> EntityId {
 /// only past the longest byte string a value holds.
 fn key_bytes(key: &[u8]) -> Result<InlineBytes, Error> {
     Ok(InlineBytes::try_new(key.to_vec())?)
+}
+
+/// The space program keyed records of `home` live in.
+pub(crate) fn program_space(home: &HomeLayout) -> String {
+    format!("worth.record.{}", home.name)
+}
+
+/// The global record a program keyed record of `home` under `key` is, and
+/// the row it stores for `fields` (`None` stores none).
+pub(crate) fn program_record(
+    home: &HomeLayout,
+    key: &[u8],
+    fields: Option<Vec<Value>>,
+) -> Result<(EntityId, Option<Vec<Value>>), Error> {
+    let id = record_id(&program_space(home), key);
+    let stored = fields.map(|fields| key_bytes(key).map(|bytes| stored(bytes, fields)));
+    Ok((id, stored.transpose()?))
 }
 
 /// The key of a space's index record.
@@ -151,7 +168,7 @@ impl<'e, 'r> RecordTxn<'e, 'r> {
 
     /// Writes (or with `None` deletes) the untyped, unindexed record `key`
     /// of `space`: a program's keyed record, whose layout is its codec.
-    pub(crate) fn put_fields(
+    fn put_fields(
         &mut self,
         space: &str,
         key: &[u8],

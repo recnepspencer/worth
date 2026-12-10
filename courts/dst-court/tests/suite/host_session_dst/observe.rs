@@ -1,10 +1,11 @@
 //! What alice observes after a step, checked by two oracles as it is read.
 //!
-//! Fresh-View Equivalence: every surface alice keeps open (four watches, a
-//! live aggregate, a memo) answers exactly what a fresh read of the head
+//! Fresh-View Equivalence: every surface alice keeps open (the docs page
+//! under four paces and its sizes folded, judged by the certification
+//! kit's `Lens`, and a memo) answers exactly what a fresh read of the head
 //! answers, and a snapshot she pinned earlier answers every read exactly as
 //! a snapshot of its commit pinned now; a posture move is evaluated at once, never
-//! held back by a watch's policy; the required producer equals its recomputation; and a
+//! held back by a live page's pace; the required producer equals its recomputation; and a
 //! moved posture outside a clock step is told to the posture watch.
 //!
 //! Zero-Write Read-Only Law: all of it, with the commit log, a merge
@@ -13,13 +14,12 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Disclosed, DisclosureFingerprint, Error, QueryPage, ReadAccess, Reading, Resolutions,
-    WatchDelivery,
+    Disclosed, DisclosedEntity, DisclosureFingerprint, Error, Reading, Resolutions,
 };
 
 use super::plan::Plan;
-use super::program::{weight, Doc, Seen, Vault, Weight};
-use super::world::{World, POLICIES};
+use super::program::{weight, Doc, Docs, Seen, Vault, Weight};
+use super::world::World;
 
 /// What alice observes: equal across twins, whatever the hidden writes.
 #[derive(Debug, Eq, PartialEq)]
@@ -29,13 +29,13 @@ pub struct Observed {
     pub total: (u64, i64),
     /// Per known doc: whether it exists for her, and its memoized size.
     pub docs: Vec<(bool, i64)>,
-    /// Whether the immediate watch delivered this step.
+    /// Whether the immediate live page delivered this step.
     pub immediate: bool,
     pub posture_moved: bool,
 }
 
-pub fn digest(page: &QueryPage<Doc>) -> String {
-    let rows: Vec<String> = (page.rows().iter())
+pub fn digest(rows: &[DisclosedEntity<Doc>]) -> String {
+    let rows: Vec<String> = (rows.iter())
         .map(|row| {
             let code = |error: Error| error.spec().code;
             let size = row.value(Doc::SIZE).map(Disclosed::present).map_err(code);
@@ -88,42 +88,9 @@ fn read(
     if posture_moved && !clock_step && changes.is_empty() && missed == 0 {
         return Err("fresh view: alice's posture moved and the posture watch was not told".into());
     }
-    let fresh_page = world.alice.query(super::program::Docs).map_err(e)?;
-    let fresh = digest(&fresh_page);
-    let mut immediate = false;
-    for (index, (watch, delivered)) in world.surfaces.watches.iter_mut().enumerate() {
-        let policy = POLICIES[index];
-        match watch.poll().map_err(e)? {
-            WatchDelivery::Changed(page) => {
-                let page = digest(&page);
-                if page != fresh {
-                    return Err(format!(
-                        "fresh view: the {policy} watch delivered {page}, head is {fresh}"
-                    ));
-                }
-                immediate |= index == 0;
-                *delivered = Some(page);
-            }
-            WatchDelivery::Pending { .. } | WatchDelivery::Quiet => {
-                // A watch that delivered nothing new is current when it is
-                // immediate, or when the posture moved: a posture move is
-                // evaluated at once, whatever the policy still holds.
-                let current = delivered.as_deref() == Some(fresh.as_str());
-                if (index == 0 || posture_moved) && !current {
-                    return Err(format!(
-                        "fresh view: the {policy} watch serves a stale page"
-                    ));
-                }
-            }
-        }
-    }
-    let live = world.surfaces.total.refresh().map_err(e)?;
-    let cold = world.alice.aggregate::<Doc>(Doc::SIZE).map_err(e)?.value();
-    if (live.count, live.sum) != (cold.count, cold.sum) {
-        return Err(format!(
-            "fresh view: the live aggregate is {live:?}, a fresh one {cold:?}"
-        ));
-    }
+    let seen = world.surfaces.docs.judge(&world.alice, posture_moved)?;
+    let cold = seen.fold.ok_or("fresh view: the docs lens folds sizes")?;
+    let fresh_page = (world.alice.pin().map_err(e)?).query(Docs).map_err(e)?;
     held(world, (plan, twin))?;
     let docs = (plan.docs.iter())
         .map(|doc| memo(&pin, doc[twin]))
@@ -154,7 +121,7 @@ fn read(
         page,
         total: (cold.count, cold.sum),
         docs,
-        immediate,
+        immediate: seen.immediate(),
         posture_moved,
     })
 }
@@ -167,20 +134,16 @@ fn memo(
 ) -> Result<(bool, i64), String> {
     let rows = [doc.id()];
     let memoized = pin
-        .memoized::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
+        .produce::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
             Ok(match reads.exists(doc)? {
-                true => reads.read(doc)?.value(Doc::SIZE)?.present().unwrap_or(-1),
+                true => reads.row(doc)?.size,
                 false => -1,
             })
         })
         .map_err(e)?;
     let exists = pin.exists(doc).map_err(e)?;
     let direct = match exists {
-        true => pin
-            .read(doc)
-            .and_then(|row| row.value(Doc::SIZE).map(Disclosed::present))
-            .map_err(e)?
-            .unwrap_or(-1),
+        true => pin.row(doc).map_err(e)?.size,
         false => -1,
     };
     if memoized != direct {
@@ -221,20 +184,17 @@ fn answers(
     plan: &Plan,
     twin: usize,
 ) -> Result<Vec<String>, String> {
-    let page = pin.query(super::program::Docs).map_err(e)?;
-    let mut answers = vec![digest(&page)];
+    let page = pin.query(Docs).map_err(e)?;
+    let mut answers = vec![digest(page.rows())];
     for doc in plan.docs.iter().map(|doc| doc[twin]) {
         let code = |error: Error| error.spec().code;
         let exists = pin.exists(doc).map_err(code);
-        let size = pin
-            .read(doc)
-            .and_then(|row| row.value(Doc::SIZE).map(Disclosed::present))
-            .map_err(code);
+        let size = pin.row(doc).map(|row| Some(row.size)).map_err(code);
         let rows = [doc.id()];
         let memoized = pin
-            .memoized::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
+            .produce::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
                 Ok(match reads.exists(doc)? {
-                    true => reads.read(doc)?.value(Doc::SIZE)?.present().unwrap_or(-1),
+                    true => reads.row(doc)?.size,
                     false => -1,
                 })
             })
@@ -246,16 +206,19 @@ fn answers(
 
 /// The required producer's output for `doc` equals its recomputation.
 fn settled(world: &World, doc: EntityRef<Doc>) -> Result<(), String> {
-    if !world.editor.exists(doc).map_err(e)? {
+    let snapshot = world.editor.pin().map_err(e)?;
+    if !snapshot.exists(doc).map_err(e)? {
         return Ok(());
     }
-    let row = world.editor.get(doc).map_err(e)?;
-    let produced = world.editor.produced::<Weight, Doc>(doc).map_err(e)?;
-    match produced == Some(weight(row.size, row.cost)) {
+    let row = snapshot.row(doc).map_err(e)?;
+    let cost = (row.cost.present())
+        .ok_or_else(|| format!("{doc:?} withholds its cost from the editor"))?;
+    let produced = snapshot.produced::<Weight, Doc>(doc).map_err(e)?;
+    match produced == Some(weight(row.size, cost)) {
         true => Ok(()),
         false => Err(format!(
             "fresh view: {doc:?} weighs {produced:?} for a row {}/{}",
-            row.size, row.cost
+            row.size, cost
         )),
     }
 }

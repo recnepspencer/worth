@@ -3,12 +3,15 @@
 
 use std::collections::BTreeMap;
 
-use worth_authz::{BranchAuthorization, BranchProtection, Rights, RowFilter, RowShape};
+use worth_authz::{
+    BranchAuthorization, BranchProtection, FieldPolicy, Rights, RowFilter, RowShape,
+};
 use worth_value::SchemaDescriptor;
 
 use super::assemble::{check_rows, Catalog};
 use super::governance::check_governance;
 use super::parts::ProgramParts;
+use super::storage::check_storage;
 use super::uses::check_uses;
 use crate::decl::protection_for;
 use crate::names::check_name;
@@ -26,6 +29,7 @@ pub struct ProgramDecl {
     filters: BTreeMap<&'static str, RowFilter>,
     indexes: Vec<IndexDecl>,
     abilities: Rights,
+    produced: BTreeMap<&'static str, FieldPolicy>,
 }
 
 impl ProgramDecl {
@@ -35,7 +39,10 @@ impl ProgramDecl {
         let catalog = Catalog::new(parts)?;
         check_rows(&catalog)?;
         let filters = check_uses(&catalog)?;
+        // Governance names its refusal first: a scheme declared wrongly is
+        // refused as such before it is refused as not lowered yet.
         let abilities = check_governance(&catalog)?;
+        let produced = check_storage(&catalog, &filters)?;
         // Every list is named here, so a new one states whether it lowers
         // to a schema.
         let ProgramParts {
@@ -78,7 +85,14 @@ impl ProgramDecl {
                 .copied()
                 .collect(),
             abilities,
+            produced,
         })
+    }
+
+    /// The policy required producer `name`'s output discloses under: the
+    /// strictest field it may read.
+    pub fn produced_policy(&self, name: &str) -> Option<FieldPolicy> {
+        self.produced.get(name).copied()
     }
 
     pub fn name(&self) -> &'static str {

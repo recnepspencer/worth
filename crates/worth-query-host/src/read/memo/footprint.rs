@@ -5,11 +5,10 @@
 //! is reused precisely while what it may read is unchanged.
 
 use worth_id::EntityId;
-use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthQuery};
+use worth_query_decl::{AllOpen, Declares, EntityRef, WorthEntity, WorthQuery};
 
-use crate::disclose::DisclosedEntity;
 use crate::query::QueryPage;
-use crate::read::{PinnedSnapshot, ReadAccess};
+use crate::read::PinnedSnapshot;
 use crate::Error;
 
 /// One memoized reading: the caller's inputs, the seed of a seeded
@@ -76,8 +75,8 @@ impl<P> Confined<'_, P> {
         }
     }
 
-    /// Row `id` in full, as [`ReadAccess::get`] reads it.
-    pub fn get<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E, Error>
+    /// Row `id` in full, as [`PinnedSnapshot::get`] reads it.
+    pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
     where
         P: Declares<E>,
     {
@@ -85,13 +84,13 @@ impl<P> Confined<'_, P> {
         self.snapshot.get(id)
     }
 
-    /// Row `id` field by field, as [`ReadAccess::read`] reads it.
-    pub fn read<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error>
+    /// Row `id` through its view, as [`PinnedSnapshot::row`] reads it.
+    pub fn row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
         P: Declares<E>,
     {
         self.admit(E::NAME, Some(id.id()))?;
-        self.snapshot.read(id)
+        self.snapshot.row(id)
     }
 
     pub fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>

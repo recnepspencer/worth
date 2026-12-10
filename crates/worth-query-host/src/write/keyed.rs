@@ -4,15 +4,14 @@
 //! retry after its receipt was retired is answered as unknown rather than
 //! run twice; an unbounded key is never retired. A replay reports the live
 //! state of every effect the first run sent, never a settled-looking
-//! stand-in. An executed run carries its account like a batch.
+//! stand-in. An executed run carries its account like a fresh one.
 
-use worth_id::{BranchId, Stamp};
-use worth_query_decl::ActionDecl;
-use worth_relational::{EffectRecord, KeyedOutcome, KeyedRun, Reader, Receipt, Tx};
+use worth_id::BranchId;
+use worth_relational::{EffectRecord, KeyedOutcome, KeyedRun, Reader, Tx};
 use worth_value::Timestamp;
 
-use super::Write;
-use crate::diagnostics::TransactionKind;
+use super::action::ActionRun;
+use super::{Acted, Draft};
 use crate::error::IdempotencyUnknownReason;
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
@@ -69,82 +68,44 @@ impl RunKey {
     }
 }
 
-/// What became of a keyed run.
-#[derive(Debug)]
-pub enum KeyedRunOutcome<R> {
-    /// This call ran the write and committed it with the receipt.
-    Executed(R, Receipt),
-    /// An earlier run of the same principal and request committed; its
-    /// receipt row carries `stamp`. `effects` are the effects that run
-    /// sent, each in its live ledger state, as the receipt itself records
-    /// them.
-    Replayed {
-        stamp: Stamp,
-        issued: Timestamp,
-        effects: Vec<EffectRecord>,
-    },
-    /// A run of the same key is executing now in this home.
-    InFlight,
-    /// The key was used by another principal or for another request.
-    Conflict,
-    /// The commit reached the WAL but its outcome is left to recovery.
-    Indeterminate(Error),
-}
-
-/// One keyed request at the front door.
-pub(crate) struct KeyedCall<'a> {
-    pub(crate) target: (BranchId, Reader),
-    pub(crate) key: RunKey,
-    pub(crate) request: [u8; 32],
-    pub(crate) action: Option<&'a ActionDecl>,
-}
-
-/// Runs `write` under `call`'s key, with the program's invariants and,
-/// for a declared action, its write confinement and effects.
-pub(crate) fn run_with_key<P, R>(
+/// Runs `write` as admitted `action` under idempotency `key` for
+/// `request`: the spine runs it again on a moved head itself, counting
+/// here how many times it ran.
+pub(super) fn run<P, A, R>(
     core: &Core,
-    call: KeyedCall<'_>,
-    mut write: impl FnMut(&mut Write<'_, P>) -> Result<R, Error>,
-) -> Result<KeyedRunOutcome<R>, Error> {
+    (branch, actor): (BranchId, Reader),
+    (key, request): (RunKey, [u8; 32]),
+    action: &ActionRun,
+    mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+) -> Result<Acted<R>, Error> {
     core.admit(FrontDoorOp::KeyedRun)?;
-    let KeyedCall {
-        target: (branch, actor),
-        key,
-        request,
-        action,
-    } = call;
     let principal = actor.principal();
     let run = KeyedRun::new(branch, principal, key.raw, request, key.issued());
-    let actor = (TransactionKind::Batch, principal);
+    let mut attempts = 0_u8;
     let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
-        let (answer, summary) = super::write_in(core, tx, |w: &mut Write<'_, P>| {
-            w.admit_effects(action);
-            let answer = write(w)?;
-            if let Some(decl) = action {
-                super::confine(decl, w)?;
-            }
-            Ok(answer)
-        })?;
+        attempts = attempts.saturating_add(1);
+        let (answer, summary) = super::write_in(core, tx, Some(action.decl()), &mut write)?;
+        action.spend(tx, principal)?;
         super::note(core, tx, principal, summary)?;
         Ok::<_, Error>(answer)
     })?;
     Ok(match outcome {
         KeyedOutcome::Executed(answer, receipt) => {
-            core.announce(actor, branch, &receipt)?;
-            KeyedRunOutcome::Executed(answer, receipt)
+            let committed = super::act::landed(core, (branch, actor), receipt, attempts)?;
+            Acted::Executed(answer, committed)
         }
         KeyedOutcome::Replayed {
             stamp,
             issued,
             effects,
-        } => KeyedRunOutcome::Replayed {
+        } => Acted::Replayed {
             stamp,
             issued,
             effects: replayed_effects(core, &effects)?,
         },
-        KeyedOutcome::InFlight => KeyedRunOutcome::InFlight,
-        KeyedOutcome::Conflict => KeyedRunOutcome::Conflict,
-        KeyedOutcome::Indeterminate(error) => KeyedRunOutcome::Indeterminate(error.into()),
+        KeyedOutcome::InFlight => Acted::InFlight,
+        KeyedOutcome::Conflict => Acted::Conflict,
+        KeyedOutcome::Indeterminate(error) => Acted::Indeterminate(error.into()),
         KeyedOutcome::IdempotencyUnknown => {
             return Err(Error::IdempotencyUnknown {
                 reason: IdempotencyUnknownReason::RetentionExpired,

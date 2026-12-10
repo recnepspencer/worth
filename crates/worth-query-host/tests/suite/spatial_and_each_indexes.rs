@@ -7,10 +7,10 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::SpatialBox;
-use worth_query_host::{Probe, ReadAccess, Session, Value};
+use worth_query_host::{Acted, Probe, Run, Session, Value};
 
 use super::fixture::{
-    editor_home, principal, text, Cad, Region, RegionsByArea, RegionsByTag, VIEWER,
+    editor_home, principal, text, Cad, Edit, Region, RegionsByArea, RegionsByTag, VIEWER,
 };
 
 fn region(session: &Session<Cad>, name: &str, (min, max): ([f64; 2], [f64; 2]), tags: &[&str]) {
@@ -19,7 +19,10 @@ fn region(session: &Session<Cad>, name: &str, (min, max): ([f64; 2], [f64; 2]), 
         area: SpatialBox::new(min, max).unwrap(),
         tags: tags.iter().map(|tag| text(tag)).collect::<BTreeSet<_>>(),
     };
-    session.batch().unwrap().run(|w| w.insert(row())).unwrap();
+    session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| w.insert(row()))
+        .and_then(Acted::executed)
+        .unwrap();
 }
 
 fn names(rows: Vec<worth_query_host::DisclosedEntity<Region>>) -> Vec<String> {
@@ -55,7 +58,11 @@ fn a_spatial_probe_answers_exactly_the_boxes_that_meet_the_area() {
     let (_home, editor) = placed();
     let area = SpatialBox::new([0.0, 0.0], [10.2, 10.2]).unwrap();
     let probe = Probe::overlapping(area).unwrap();
-    let found = editor.probe::<RegionsByArea>(&probe).unwrap();
+    let found = editor
+        .pin()
+        .unwrap()
+        .probe::<RegionsByArea>(&probe)
+        .unwrap();
     assert_eq!(
         names(found),
         ["pin", "plate"],
@@ -68,7 +75,7 @@ fn an_each_probe_answers_the_rows_holding_an_element() {
     let (_home, editor) = placed();
     let steel = Probe::Exact(Value::Text("steel".into()));
     assert_eq!(
-        names(editor.probe::<RegionsByTag>(&steel).unwrap()),
+        names(editor.pin().unwrap().probe::<RegionsByTag>(&steel).unwrap()),
         ["far", "plate"]
     );
     let either = Probe::Any(vec![
@@ -76,7 +83,13 @@ fn an_each_probe_answers_the_rows_holding_an_element() {
         Value::Text("brass".into()),
     ]);
     assert_eq!(
-        names(editor.probe::<RegionsByTag>(&either).unwrap()),
+        names(
+            editor
+                .pin()
+                .unwrap()
+                .probe::<RegionsByTag>(&either)
+                .unwrap()
+        ),
         ["edge", "pin", "plate"]
     );
 }
@@ -87,10 +100,15 @@ fn a_spatial_probe_never_matches_a_box_its_reader_may_not_see() {
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let area = SpatialBox::new([0.0, 0.0], [100.0, 100.0]).unwrap();
     let probe = Probe::overlapping(area).unwrap();
-    assert!(viewer.probe::<RegionsByArea>(&probe).unwrap().is_empty());
+    assert!(viewer
+        .pin()
+        .unwrap()
+        .probe::<RegionsByArea>(&probe)
+        .unwrap()
+        .is_empty());
     let steel = Probe::Exact(Value::Text("steel".into()));
     assert_eq!(
-        names(viewer.probe::<RegionsByTag>(&steel).unwrap()),
+        names(viewer.pin().unwrap().probe::<RegionsByTag>(&steel).unwrap()),
         ["far", "plate"]
     );
 }

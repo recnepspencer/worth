@@ -1,15 +1,15 @@
-//! Preconditions and naming inside a batch: optimistic checks on a row's
-//! stamp or one field, judged only once the writer is known to observe
-//! them, and persistent names given to the batch's rows.
+//! Preconditions and naming inside an action: optimistic checks on a
+//! row's stamp or one field, judged only once the writer is known to
+//! observe them, and persistent names given to the action's rows.
 
 use worth_id::{EntityId, Stamp};
-use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity, Writes};
 use worth_relational::{Birth, EntityName, NameSpec, NamingBatch, OfEntity};
 
-use super::Write;
+use super::Draft;
 use crate::Error;
 
-impl<P> Write<'_, P> {
+impl<P, A> Draft<'_, P, A> {
     /// Commits only if row `id`'s newest stamp is still `stamp`. The row
     /// must be visible: a precondition on a row the writer may not see
     /// refuses exactly as one on an absent row ([`Error::NotFound`]).
@@ -42,17 +42,13 @@ impl<P> Write<'_, P> {
         Ok(self)
     }
 
-    pub(crate) fn expect_stamp_of(
-        &mut self,
-        entity: EntityId,
-        stamp: Option<Stamp>,
-    ) -> Result<(), Error> {
+    fn expect_stamp_of(&mut self, entity: EntityId, stamp: Option<Stamp>) -> Result<(), Error> {
         self.visible(entity)?;
         self.tx.expect_stamp(entity, stamp);
         Ok(())
     }
 
-    pub(crate) fn expect_cell(
+    fn expect_cell(
         &mut self,
         entity: EntityId,
         field: usize,
@@ -75,6 +71,7 @@ impl<P> Write<'_, P> {
     ) -> Result<(EntityName, Birth), Error>
     where
         P: Declares<E>,
+        A: Writes<E>,
     {
         self.visible(id.id())?;
         let spec = NameSpec::new(self.core.lowered.scheme(scheme)?, occurrence);

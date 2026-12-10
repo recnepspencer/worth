@@ -34,6 +34,8 @@ pub enum Error {
     },
     /// A required field has no value.
     MissingField { field: String },
+    /// A field the reader may not observe was read as a plain value.
+    Withheld { field: &'static str },
     /// An identity from one table was offered as a reference to another.
     WrongTable {
         entity: &'static str,
@@ -107,6 +109,10 @@ impl fmt::Display for Error {
             Self::MissingField { field } => write!(
                 f,
                 "required field `{field}` has no value; declare it `Option<T>` if it may be absent"
+            ),
+            Self::Withheld { field } => write!(
+                f,
+                "field `{field}` is not disclosed to this reader; read the row through its view, where a field that may be withheld is `Disclosed<T>` or `Sealed<T>`"
             ),
             Self::WrongTable {
                 entity,

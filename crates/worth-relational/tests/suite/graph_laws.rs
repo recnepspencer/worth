@@ -125,8 +125,8 @@ fn a_declared_invariant_refuses_a_violating_row() {
     assert!(
         matches!(
             refused,
-            Error::Invariant {
-                name: "rank is non-negative",
+            Error::RuleViolated {
+                rule: "rank is non-negative",
                 ..
             }
         ),

@@ -10,24 +10,25 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, DisclosedField, Error, Grant, GrantTarget, Home, ManualClock, ReadAccess, Rights,
-    Session, Timestamp,
+    Ability, Acted, Disclosed, Error, Grant, GrantTarget, Home, ManualClock, Rights, Run, Session,
+    Timestamp,
 };
 
 use super::fixture::{
-    editor_home, grant, open_on, part, principal, Cad, Part, EDITOR, SCOPE, VIEWER,
+    editor_home, grant, open_on, part, principal, Cad, Edit, Part, EDITOR, SCOPE, VIEWER,
 };
 
 /// An editor's parts and an analyst who reads them, sensitive cost
 /// included, through a separate sensitive grant.
 fn analyst_world(parts: usize) -> (Home<Cad>, Session<Cad>, Session<Cad>, Vec<EntityRef<Part>>) {
     let (home, editor) = editor_home();
-    let (ids, _) = (editor.batch().unwrap())
-        .run(|w| {
+    let (ids, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             (0..parts)
                 .map(|i| w.insert(part(&format!("p{i}"), i as i64, 1)))
                 .collect::<Result<Vec<_>, _>>()
         })
+        .and_then(Acted::executed)
         .unwrap();
     let analyst = principal(&home, "analyst", VIEWER);
     let sensitive = &[Ability::ReadSensitive];
@@ -58,8 +59,8 @@ fn a_snapshot_pinned_before_a_revocation_withholds_every_revoked_sensitive_field
     let visible = |ids: &[EntityRef<Part>]| {
         ids.iter()
             .filter(|id| {
-                let row = pinned.read(**id).unwrap();
-                matches!(row.field(Part::COST), Some(DisclosedField::Value(_)))
+                let row = pinned.row(**id).unwrap();
+                matches!(row.cost, Disclosed::Present(_))
             })
             .count()
     };
@@ -72,31 +73,29 @@ fn a_snapshot_pinned_before_a_revocation_withholds_every_revoked_sensitive_field
     );
     // The open fields stay readable: the revocation narrowed, it did not
     // close the snapshot.
-    assert_eq!(
-        pinned
-            .read(ids[0])
-            .unwrap()
-            .value(Part::X)
-            .unwrap()
-            .present(),
-        Some(0)
-    );
+    assert_eq!(pinned.row(ids[0]).unwrap().x, 0);
 }
 
 #[test]
 fn a_snapshot_pinned_before_a_revocation_answers_a_revoked_row_exactly_as_an_absent_one() {
     let (home, editor, analyst, ids) = analyst_world(1);
-    let (ghost, _) = (editor.batch().unwrap())
-        .run(|w| w.insert(part("ghost", 9, 9)))
+    let (ghost, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("ghost", 9, 9))
+        })
+        .and_then(Acted::executed)
         .unwrap();
-    (editor.batch().unwrap()).run(|w| w.delete(ghost)).unwrap();
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(ghost))
+        .and_then(Acted::executed)
+        .unwrap();
     let pinned = analyst.pin().unwrap();
     assert!(pinned.exists(ids[0]).unwrap());
     // The analyst's row grant goes; its branch grant, which discloses no
     // row, still lets it enter, so the snapshot keeps answering.
     revoke(&home, "analyst");
-    let revoked = pinned.get(ids[0]).map(|_| ());
-    let absent = pinned.get(ghost).map(|_| ());
+    let revoked = pinned.row(ids[0]).map(|_| ());
+    let absent = pinned.row(ghost).map(|_| ());
     assert!(matches!(revoked, Err(Error::NotFound(_))), "{revoked:?}");
     assert_eq!(
         format!("{:?}", revoked.unwrap_err().spec()),
@@ -117,8 +116,11 @@ fn unrelated_commits_leave_the_disclosure_fingerprint_byte_identical() {
     let pinned = analyst.pin().unwrap();
     let before = pinned.disclosure_fingerprint().unwrap();
     for i in 0..5 {
-        (editor.batch().unwrap())
-            .run(|w| w.insert(part(&format!("late{i}"), i, i)))
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.insert(part(&format!("late{i}"), i, i))
+            })
+            .and_then(Acted::executed)
             .unwrap();
     }
     let later = analyst.pin().unwrap();
@@ -172,8 +174,11 @@ fn a_lapsing_grant_window_moves_the_fingerprint_and_reaches_a_pinned_snapshot() 
         config,
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let (bolt, _) = (editor.batch().unwrap())
-        .run(|w| w.insert(part("bolt", 1, 1)))
+    let (bolt, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bolt", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let temp = home.governance().register_principal(b"temp").unwrap();
     let lapse = Timestamp::from_unix_micros(11_000_000);
@@ -209,7 +214,7 @@ fn a_lapsing_grant_window_moves_the_fingerprint_and_reaches_a_pinned_snapshot() 
 fn revoking_enter_closes_snapshots_and_change_streams_already_open() {
     let (home, editor, analyst, ids) = analyst_world(1);
     let pinned = analyst.pin().unwrap();
-    let mut stream = analyst.subscribe_changes().unwrap();
+    let mut stream = analyst.changes().unwrap();
     assert!(pinned.exists(ids[0]).unwrap());
     // Its row grant stays; only entering main goes.
     revoke_on(
@@ -217,10 +222,13 @@ fn revoking_enter_closes_snapshots_and_change_streams_already_open() {
         "analyst@main",
         GrantTarget::Branch(worth_query_host::MAIN),
     );
-    (editor.batch().unwrap())
-        .run(|w| w.insert(part("late", 1, 1)))
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("late", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
-    assert!(barred(pinned.get(ids[0]).map(drop)));
+    assert!(barred(pinned.row(ids[0]).map(drop)));
     assert!(barred(stream.poll().map(drop)));
 }
 
@@ -232,7 +240,7 @@ fn barred(refused: Result<(), Error>) -> bool {
 #[test]
 fn revoking_enter_refuses_a_poll_with_nothing_new_to_deliver() {
     let (home, _editor, analyst, _ids) = analyst_world(1);
-    let mut stream = analyst.subscribe_changes().unwrap();
+    let mut stream = analyst.changes().unwrap();
     // The revocation is the only commit, and it discloses nothing to the
     // analyst: the stream has no commit to deliver.
     revoke_on(
@@ -253,10 +261,13 @@ fn revoking_enter_refuses_a_poll_of_a_stream_that_lagged() {
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let analyst = home.session(principal(&home, "analyst", VIEWER)).unwrap();
-    let mut stream = analyst.subscribe_changes().unwrap();
+    let mut stream = analyst.changes().unwrap();
     for name in ["bolt", "nut"] {
-        (editor.batch().unwrap())
-            .run(|w| w.insert(part(name, 1, 1)))
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.insert(part(name, 1, 1))
+            })
+            .and_then(Acted::executed)
             .unwrap();
     }
     revoke_on(
