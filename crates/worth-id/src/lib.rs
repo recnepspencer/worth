@@ -32,6 +32,7 @@
 
 mod band;
 mod collections;
+mod derive;
 mod entity;
 mod error;
 mod error_spec;
@@ -42,6 +43,7 @@ mod width;
 
 pub use band::package_in_band;
 pub use collections::{CanonicalUniqueVec, NonEmpty, NonEmptyIter};
+pub use derive::{derive, Derivation, Domain};
 pub use entity::{EntityId, TableId};
 pub use error::Error;
 pub use error_spec::ErrorSpec;

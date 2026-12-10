@@ -3,12 +3,12 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use chacha20poly1305::{aead::AeadInPlace, KeyInit, Tag, XChaCha20Poly1305};
 use worth_id::{EntityId, HomeId};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-use super::envelope::SecretDigest;
-use super::{DataKey, KeyProvider, KeyVersion, KmsScope, SecretEnvelope};
+use super::cipher_suite::TAG_BYTES;
+use super::envelope::{Sealed, SecretDigest};
+use super::{CipherSuite, DataKey, KeyProvider, KeyVersion, KmsScope, SecretEnvelope};
 use crate::codec::{decode_column, encode_column, WorthBinaryValue};
 use crate::Error;
 
@@ -24,10 +24,12 @@ pub struct SecretBinding<'a> {
 }
 
 impl SecretBinding<'_> {
-    /// The AEAD associated data: every coordinate is fixed-width or
-    /// length-prefixed, so distinct bindings never share bytes.
-    pub fn associated_data(self, version: KeyVersion) -> Vec<u8> {
-        let mut data = b"worth.secret.envelope.v1\0".to_vec();
+    /// The AEAD associated data of a payload sealed with `suite` under key
+    /// `version`: every coordinate is fixed-width or length-prefixed, so
+    /// distinct bindings, suites or versions never share bytes.
+    pub fn associated_data(self, suite: CipherSuite, version: KeyVersion) -> Vec<u8> {
+        let mut data = b"worth.secret.envelope.v2\0".to_vec();
+        data.push(suite.tag());
         data.extend_from_slice(&self.home.to_bytes());
         data.extend_from_slice(&self.entity.table().get().to_le_bytes());
         data.extend_from_slice(&self.entity.slot().to_le_bytes());
@@ -83,6 +85,12 @@ impl<T: Zeroize> fmt::Debug for RevealedSecret<T> {
 /// calls finish before the caller enters its commit.
 pub struct PreparedSeal {
     scope: KmsScope,
+    sealing: Sealing,
+}
+
+/// The suite, key version and data key (plain and wrapped) a seal uses.
+struct Sealing {
+    suite: CipherSuite,
     version: KeyVersion,
     key: DataKey,
     wrapped: Vec<u8>,
@@ -91,15 +99,19 @@ pub struct PreparedSeal {
 impl PreparedSeal {
     pub fn prepare(provider: &dyn KeyProvider, scope: &KmsScope) -> Result<Self, Error> {
         let version = provider.active_version(scope)?;
+        let suite = provider.payload_suite(scope)?;
         let mut key = Zeroizing::new([0; 32]);
         provider.fill_random(key.as_mut())?;
         let key = DataKey::from_bytes(*key);
         let wrapped = provider.wrap_key(scope, version, &key)?;
         Ok(Self {
             scope: scope.clone(),
-            version,
-            key,
-            wrapped,
+            sealing: Sealing {
+                suite,
+                version,
+                key,
+                wrapped,
+            },
         })
     }
 
@@ -117,14 +129,7 @@ impl PreparedSeal {
         provider.fill_random(salt.as_mut())?;
         let digest = SecretDigest::commit(&salt, &input.plaintext);
         let mut payload = Zeroizing::new([salt.as_slice(), &input.plaintext].concat());
-        encrypt(
-            provider,
-            binding,
-            self.version,
-            (&self.key, &self.wrapped),
-            digest,
-            &mut payload,
-        )
+        encrypt(provider, binding, &self.sealing, digest, &mut payload)
     }
 }
 
@@ -151,9 +156,9 @@ pub fn reveal_secret<T: WorthBinaryValue + Zeroize>(
     Ok(RevealedSecret(Zeroizing::new(value)))
 }
 
-/// Rewraps the data key at `version` and reseals with a fresh nonce. The
-/// salt, and therefore the commitment, is unchanged. Returns `None` when the
-/// envelope is already at `version`.
+/// Rewraps the data key at `version` and reseals with a fresh nonce under
+/// the envelope's own suite. The salt, and therefore the commitment, is
+/// unchanged. Returns `None` when the envelope is already at `version`.
 pub fn rotate_secret(
     provider: &dyn KeyProvider,
     binding: SecretBinding<'_>,
@@ -165,16 +170,14 @@ pub fn rotate_secret(
         return Ok(None);
     }
     let wrapped = provider.wrap_key(binding.scope, version, &key)?;
-    let digest = envelope.summary().digest();
-    encrypt(
-        provider,
-        binding,
+    let sealing = Sealing {
+        suite: envelope.suite(),
         version,
-        (&key, &wrapped),
-        digest,
-        &mut payload,
-    )
-    .map(Some)
+        key,
+        wrapped,
+    };
+    let digest = envelope.summary().digest();
+    encrypt(provider, binding, &sealing, digest, &mut payload).map(Some)
 }
 
 fn open(
@@ -189,17 +192,12 @@ fn open(
     let key = provider.unwrap_key(binding.scope, summary.key_version(), envelope.wrapped_key())?;
     let (ciphertext, tag) = envelope
         .ciphertext()
-        .split_last_chunk::<16>()
+        .split_last_chunk::<TAG_BYTES>()
         .ok_or(Error::SecretTampered)?;
     let mut payload = Zeroizing::new(ciphertext.to_vec());
-    XChaCha20Poly1305::new(key.expose().into())
-        .decrypt_in_place_detached(
-            envelope.nonce().into(),
-            &binding.associated_data(summary.key_version()),
-            payload.as_mut_slice(),
-            Tag::from_slice(tag),
-        )
-        .map_err(|_| Error::SecretTampered)?;
+    let suite = envelope.suite();
+    let associated = binding.associated_data(suite, summary.key_version());
+    suite.open(&key, envelope.nonce(), &associated, &mut payload, tag)?;
     let (salt, plaintext) = payload
         .split_first_chunk::<32>()
         .ok_or(Error::SecretTampered)?;
@@ -212,20 +210,22 @@ fn open(
 fn encrypt(
     provider: &dyn KeyProvider,
     binding: SecretBinding<'_>,
-    version: KeyVersion,
-    (key, wrapped): (&DataKey, &[u8]),
+    sealing: &Sealing,
     digest: SecretDigest,
     payload: &mut [u8],
 ) -> Result<SecretEnvelope, Error> {
-    let mut nonce = [0; 24];
+    let mut nonce = vec![0; sealing.suite.nonce_len()];
     provider.fill_random(&mut nonce)?;
-    let tag = XChaCha20Poly1305::new(key.expose().into())
-        .encrypt_in_place_detached((&nonce).into(), &binding.associated_data(version), payload)
-        .map_err(|_| Error::TooLarge {
-            length: payload.len(),
-            maximum: crate::InlineBytes::MAXIMUM_LENGTH,
-        })?;
-    let ciphertext = [&*payload, tag.as_slice()].concat();
-    let summary = SecretEnvelope::summary_parts(digest, version, binding.scope.clone());
-    SecretEnvelope::new(summary, wrapped.to_vec(), nonce, ciphertext)
+    let associated = binding.associated_data(sealing.suite, sealing.version);
+    let tag = sealing
+        .suite
+        .seal(&sealing.key, &nonce, &associated, payload)?;
+    let summary = SecretEnvelope::summary_parts(digest, sealing.version, binding.scope.clone());
+    let sealed = Sealed {
+        suite: sealing.suite,
+        wrapped_key: sealing.wrapped.clone(),
+        nonce,
+        ciphertext: [&*payload, tag.as_slice()].concat(),
+    };
+    SecretEnvelope::new(summary, sealed)
 }

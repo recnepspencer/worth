@@ -12,9 +12,11 @@ test = false
 
 [dependencies]
 worth-id.workspace = true
+aes-gcm.workspace = true
 chacha20poly1305.workspace = true
 getrandom.workspace = true
 sha2.workspace = true
+x-wing.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]

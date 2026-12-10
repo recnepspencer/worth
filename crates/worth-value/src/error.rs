@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-/// Why a value, codec, secret, clock or calendar operation refused.
+/// Why a value, codec, secret or clock operation refused.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Error {
     /// The input ended `needed` bytes before the value did.
@@ -31,6 +31,8 @@ pub enum Error {
     InvalidText { what: &'static str },
     /// A row or value does not match its schema descriptor.
     SchemaMismatch { field: String, reason: &'static str },
+    /// Key material that does not decode as the named key.
+    InvalidKey { what: &'static str },
     /// The key provider could not serve the request.
     KeyUnavailable,
     /// The key provider refused the scope or version.
@@ -41,10 +43,6 @@ pub enum Error {
     SecretTampered,
     /// The operating system could not supply randomness.
     RandomnessUnavailable,
-    /// TZif bytes or a POSIX `TZ` rule is malformed.
-    MalformedZone,
-    /// The operating system's zone could not be read.
-    ZoneUnreadable(std::io::ErrorKind),
 }
 
 impl fmt::Display for Error {
@@ -88,6 +86,7 @@ impl fmt::Display for Error {
             Self::SchemaMismatch { field, reason } => {
                 write!(f, "field `{field}` does not match the schema: {reason}")
             }
+            Self::InvalidKey { what } => write!(f, "the key material is not a valid {what}; supply the key its owner exported"),
             Self::KeyUnavailable => f.write_str("the key provider is unavailable; retry once it is reachable"),
             Self::KeyScopeDenied => f.write_str("the key provider refused this key scope or version"),
             Self::KeyVersionRetired => f.write_str(
@@ -97,8 +96,6 @@ impl fmt::Display for Error {
                 "the sealed secret failed authentication; it was altered or belongs to another field",
             ),
             Self::RandomnessUnavailable => f.write_str("operating system randomness is unavailable"),
-            Self::MalformedZone => f.write_str("time zone rules are malformed; supply RFC 8536 TZif bytes or a POSIX TZ rule"),
-            Self::ZoneUnreadable(kind) => write!(f, "the system time zone could not be read: {kind}"),
         }
     }
 }

@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::{derive, Domain};
+
 /// The table an entity row lives in.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct TableId(u32);
@@ -13,6 +15,13 @@ impl TableId {
 
     pub const fn get(self) -> u32 {
         self.0
+    }
+
+    /// The table id a declared table `name` derives. Zero is never derived;
+    /// it stays free for a reserved table.
+    pub fn derive(name: &str) -> Self {
+        let [b0, b1, b2, b3, ..] = derive(Domain::Table, &[name.as_bytes()]);
+        Self(u32::from_le_bytes([b0, b1, b2, b3]).max(1))
     }
 }
 
