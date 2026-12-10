@@ -94,20 +94,29 @@ a gap to close, not a style nit.
 
 - CI (`.github/workflows/v2-proofs.yml`) fails if any directory under
   `proofs/lean` with a `lakefile.toml` lacks `theorems.json` or `mutants.py`,
-  builds every project with its manifest, and runs every `mutants.py`.
+  and builds every selected project with its manifest and runs its
+  `mutants.py`.
 - Quint suites (`proofs/quint/store/check_models.py`,
   `proofs/quint/relational/check_models.py` and the workflow steps) run
   `check`, `witness`, `refute` and `trace` for every model and report, per
   row, the mode, module, property, result, checker, sample count and step
   bound. Report exact numbers; never call a simulation an exhaustive check.
-- Proof CI scope is derived by `tools/proof_scope.py`: a pull request runs
-  Lean, the Verus kernels and the Quint tracks its diff touches (by the
-  `crates/worth-<name>` paths each proof names, or the proof and tool files
-  themselves); master pushes, the nightly schedule and manual dispatch run
-  everything, and `Proof gate` is the one required check. A new `.qnt` model
-  or `.itf.json` trace joins exactly one track in `QUINT_TRACKS` there, or the
-  selector's self-check fails. Each Quint track is its own matrix job; its
-  independent `run_quint.py` calls run concurrently through
+- Proof CI scope is derived by `tools/proof_scope.py` from each proof's real
+  inputs. A Lean project (a `lakefile.toml` directory) runs when its own
+  directory or `tools/lean/` changes, and a Quint track when its
+  `QUINT_TRACKS` files or `tools/quint/` change: neither reads Rust, so a
+  Rust-only change runs neither. Rust conformance to them (ITF trace and
+  vector replay) is Tier-1 `nextest` tests, which run on every change. A
+  Verus kernel runs when its root's directory, a file in `run_verus.py`'s
+  module closure of that root, or `tools/verus/` changes. A change to the
+  selector or `v2-proofs.yml` runs everything. Pull requests and master pushes
+  run their diff's selection; the nightly schedule and manual dispatch run
+  everything, and `Proof gate` is the one required check. The selector's
+  self-check (`--check`) fails unless every `.qnt` model and `.itf.json`
+  trace joins exactly one track in `QUINT_TRACKS`, every `.lean` source sits
+  in exactly one Lean project, and every kernel's `mod` declarations
+  resolve. Each Quint track is its own matrix job; its independent
+  `run_quint.py` calls run concurrently through
   `tools/quint/run_batch.py` (every `run_quint.py` call isolates its scratch
   directory and Apalache server port). Verus kernels and mutants run
   concurrently (`kernel_suite.py --jobs`), and `--kernels` narrows a run.
