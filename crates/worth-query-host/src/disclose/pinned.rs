@@ -14,7 +14,7 @@ use worth_id::{BranchId, CommitId};
 use worth_relational::{ReadView, Reader};
 
 use crate::home::{Core, DisclosureFingerprint, Fenced};
-use crate::Error;
+use crate::{Error, Unknown};
 
 /// A pinned snapshot's state: the home, the reader, the commit it
 /// shows and the view current for the posture it was disclosed under.
@@ -64,16 +64,10 @@ impl Pinned {
     /// when the policy reads relation edges, since the head's edges fence
     /// the pinned commit. A deleted branch leaves nothing to fence it by.
     pub(crate) fn posture(&self) -> Result<DisclosureFingerprint, Error> {
-        match self.core.posture(self.reader, self.branch) {
-            Err(Error::Relational(refused))
-                if matches!(*refused, worth_relational::Error::UnknownBranch(_)) =>
-            {
-                Err(Error::SnapshotStale {
-                    commit: self.commit,
-                })
-            }
-            other => other,
-        }
+        let posture = Unknown::Branch.absent(self.core.posture(self.reader, self.branch))?;
+        posture.ok_or(Error::SnapshotStale {
+            commit: self.commit,
+        })
     }
 
     /// The view every read is answered through: the pinned commit under
@@ -101,21 +95,10 @@ impl Pinned {
     /// The pinned commit disclosed afresh, fenced by the head's rights now:
     /// refused once the reader may no longer enter the branch.
     fn refenced(&self) -> Result<Fenced, Error> {
-        use worth_relational::Error as Rel;
-        match self
-            .core
-            .entered_read(self.branch, self.reader, Some(self.commit))
-        {
-            Ok(fenced) => Ok(fenced),
-            Err(Error::Relational(refused))
-                if matches!(*refused, Rel::UnknownCommit(_) | Rel::UnknownBranch(_)) =>
-            {
-                Err(Error::SnapshotStale {
-                    commit: self.commit,
-                })
-            }
-            Err(other) => Err(other),
-        }
+        let opened = (self.core).open_view(self.branch, self.reader, Some(self.commit));
+        Unknown::Commit.absent(opened)?.ok_or(Error::SnapshotStale {
+            commit: self.commit,
+        })
     }
 
     /// How many stored rows reads through this snapshot projected. The

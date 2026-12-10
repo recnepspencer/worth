@@ -99,15 +99,15 @@ impl<'s, P> SessionBranches<'s, P> {
 
     /// Refuses unless the session holds `ability` on `branch`: entering it
     /// as the session reads, for its purpose; acting on it (fork, merge,
-    /// protect) as its principal, which writes bind to no purpose.
+    /// protect) as its [`writer`](crate::write::writer). A branch that
+    /// does not exist refuses alike.
     pub(super) fn require(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
         self.core().admit(FrontDoorOp::Branches)?;
-        if ability == Ability::Enter {
-            self.core().require(branch, self.session.reader(), ability)
-        } else {
-            self.core()
-                .require(branch, self.session.principal(), ability)
-        }
+        let actor = match ability == Ability::Enter {
+            true => self.session.reader(),
+            false => crate::write::writer(self.session.reader()),
+        };
+        self.core().require(branch, actor, ability)
     }
 
     /// Forks the session's branch as `name`, durable, inheriting every

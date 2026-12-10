@@ -15,7 +15,7 @@ use crate::diagnostics::TransactionKind;
 use crate::history::{self, Bookmark, HistoryLine, HistoryStep};
 use crate::home::RecordTxn;
 use crate::lifecycle::FrontDoorOp;
-use crate::Error;
+use crate::{Error, Unknown};
 
 /// The session's history-tree operations.
 pub struct SessionUndo<'s, P> {
@@ -39,7 +39,11 @@ impl<'s, P> SessionUndo<'s, P> {
     fn may_move(&self, line: BranchId) -> Result<(), Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::History)?;
-        core.require(line, self.session.principal(), Ability::Commit)?;
+        core.require(
+            line,
+            crate::write::writer(self.session.reader()),
+            Ability::Commit,
+        )?;
         core.permits(line, BranchOperation::DirectWrite)
     }
 
@@ -72,16 +76,16 @@ impl<'s, P> SessionUndo<'s, P> {
     fn reachable(&self, line: BranchId) -> Result<Option<HistoryStep>, Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::History)?;
-        match core.rel.branch(line) {
-            Ok(_) => self.may_read(line).map(|()| None),
-            Err(worth_relational::Error::UnknownBranch(_)) => {
-                self.may_read(self.session.branch()?)?;
-                match history::truncated(core, line)? {
-                    true => Ok(Some(HistoryStep::TruncatedBoundary)),
-                    false => Err(worth_relational::Error::UnknownBranch(line).into()),
-                }
-            }
-            Err(other) => Err(other.into()),
+        if Unknown::Branch
+            .absent(core.rel.branch(line).map_err(Error::from))?
+            .is_some()
+        {
+            return self.may_read(line).map(|()| None);
+        }
+        self.may_read(self.session.branch()?)?;
+        match history::truncated(core, line)? {
+            true => Ok(Some(HistoryStep::TruncatedBoundary)),
+            false => self.may_read(line).map(|()| None),
         }
     }
 

@@ -27,7 +27,7 @@ use crate::home::{Core, DisclosureFingerprint, Fenced};
 use crate::lifecycle::FrontDoorOp;
 use crate::schema::EntityLayout;
 use crate::session::{changes_between, Session};
-use crate::Error;
+use crate::{Error, Unknown};
 
 /// How many changed rows a refresh applies one by one before rebuilding.
 const REBUILD_PAST: usize = 4096;
@@ -80,7 +80,7 @@ impl<P, E: WorthEntity> LiveAggregate<P, E> {
     pub fn refresh(&mut self) -> Result<Aggregate, Error> {
         let core = self.core.clone();
         core.admit(FrontDoorOp::Aggregate)?;
-        let Fenced { posture, view } = core.entered_read(self.branch, self.reader, None)?;
+        let Fenced { posture, view } = core.open_view(self.branch, self.reader, None)?;
         let layout = core.lowered.layout(E::ENTITY.table())?;
         let work = Work::new(
             core.config.workers,
@@ -126,20 +126,14 @@ impl<P, E: WorthEntity> LiveAggregate<P, E> {
     /// `at` left the branch's history, so the reduction is rebuilt.
     fn changes(&self, view: &ReadView, at: CommitId) -> Result<Option<Vec<EntityId>>, Error> {
         let table = E::ENTITY.table();
-        match changes_between(&self.core, view, at, REBUILD_PAST) {
-            Ok(changes) => Ok(changes.map(|changes| {
-                (changes.into_iter())
-                    .map(|change| change.entity)
-                    .filter(|entity| entity.table() == table)
-                    .collect()
-            })),
-            Err(Error::Relational(error))
-                if matches!(*error, worth_relational::Error::UnknownCommit(_)) =>
-            {
-                Ok(None)
-            }
-            Err(other) => Err(other),
-        }
+        let changes =
+            Unknown::Commit.absent(changes_between(&self.core, view, at, REBUILD_PAST))?;
+        Ok(changes.flatten().map(|changes| {
+            (changes.into_iter())
+                .map(|change| change.entity)
+                .filter(|entity| entity.table() == table)
+                .collect()
+        }))
     }
 
     fn apply(

@@ -12,10 +12,10 @@ use std::sync::Arc;
 use worth_id::{BranchId, CommitId};
 use worth_relational::{Reader, Subscription};
 
-use crate::home::Core;
+use crate::home::{Core, Fenced};
 use crate::lifecycle::FrontDoorOp;
 use crate::session::{changes_between, RowChange, Session};
-use crate::Error;
+use crate::{Error, Unknown};
 
 /// What one poll of a change stream delivered.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -41,7 +41,7 @@ impl<P> Session<P> {
     pub fn subscribe_changes(&self) -> Result<ChangeStream, Error> {
         let (branch, reader) = (self.branch()?, self.reader());
         self.core.admit(FrontDoorOp::Subscribe)?;
-        self.core.entered_read(branch, reader, None)?;
+        self.core.open_view(branch, reader, None)?;
         let subscription = self.core.rel.subscribe(branch, reader)?;
         let seen = self.core.rel.branch(branch)?.head();
         Ok(ChangeStream {
@@ -64,7 +64,7 @@ impl ChangeStream {
     pub fn poll(&mut self) -> Result<ChangeDelivery, Error> {
         // Refused once the reader may no longer enter the branch, before
         // anything is told: not a lag, not even that nothing changed.
-        self.core.entered_read(self.branch, self.reader, None)?;
+        self.core.open_view(self.branch, self.reader, None)?;
         let (commits, lagged) = self.subscription.poll()?;
         let head = self.core.rel.branch(self.branch)?.head();
         if lagged > 0 {
@@ -75,26 +75,15 @@ impl ChangeStream {
             return Ok(ChangeDelivery::Changes(Vec::new()));
         }
         // Refused once the reader may no longer enter the branch.
-        let view = match self.core.entered_read(self.branch, self.reader, Some(head)) {
-            Ok(fenced) => fenced.view,
-            Err(Error::Relational(refused))
-                if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
-            {
-                return self.resync(head, commits.len())
-            }
-            Err(other) => return Err(other),
+        let opened = self.core.open_view(self.branch, self.reader, Some(head));
+        let Some(Fenced { view, .. }) = Unknown::Commit.absent(opened)? else {
+            return self.resync(head, commits.len());
         };
         let limit = usize::try_from(self.core.config.change_bytes).unwrap_or(usize::MAX)
             / std::mem::size_of::<RowChange>();
-        let changes = match changes_between(&self.core, &view, self.seen, limit) {
-            Ok(Some(changes)) => changes,
-            Ok(None) => return self.resync(head, commits.len()),
-            Err(Error::Relational(error))
-                if matches!(*error, worth_relational::Error::UnknownCommit(_)) =>
-            {
-                return self.resync(head, commits.len())
-            }
-            Err(other) => return Err(other),
+        let changed = changes_between(&self.core, &view, self.seen, limit);
+        let Some(changes) = Unknown::Commit.absent(changed)?.flatten() else {
+            return self.resync(head, commits.len());
         };
         self.seen = head;
         Ok(ChangeDelivery::Changes(changes))

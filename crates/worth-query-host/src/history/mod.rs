@@ -22,7 +22,7 @@ pub(crate) use lines::{bookmark, bookmarks, lines, remove_bookmark, truncated};
 pub use lines::{Bookmark, HistoryLine};
 
 use crate::home::{Core, RecordTxn};
-use crate::Error;
+use crate::{Error, Unknown};
 
 /// Where one history move left the session.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -141,10 +141,10 @@ fn forget(core: &Core, line: BranchId, truncating: bool) -> Result<bool, Error> 
     let deleted = core
         .rel
         .delete_branch(line, |edit| forgotten(&mut RecordTxn::new(edit)));
-    use worth_relational::Error::{StillReferencedByBranches, UnknownBranch};
+    use worth_relational::Error::StillReferencedByBranches;
     match deleted {
         Ok(_) => Ok(true),
-        Err(Error::Relational(refused)) if matches!(*refused, UnknownBranch(_)) => {
+        Err(refused) if Unknown::Branch.says(&refused) => {
             core.records().edit(forgotten)?;
             Ok(true)
         }

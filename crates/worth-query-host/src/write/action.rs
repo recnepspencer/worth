@@ -8,7 +8,7 @@ use worth_authz::{
 };
 use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::{ActionDecl, EffectPosture, WorthAction};
-use worth_relational::{StepUp, Tx};
+use worth_relational::{Reader, StepUp, Tx};
 
 use super::Write;
 use crate::home::Core;
@@ -33,11 +33,11 @@ pub(crate) struct ActionRun {
 }
 
 impl ActionRun {
-    /// Admits `decl` on `branch` for `principal`: its effect posture, then
+    /// Admits `decl` on `branch` for `actor`: its effect posture, then
     /// its step-up with `proof` for `intent` on `subject`.
     pub(crate) fn admit(
         core: &Core,
-        (branch, principal): (BranchId, EntityId),
+        (branch, actor): (BranchId, Reader),
         (decl, subject, intent): (ActionDecl, EntityId, IntentDigest),
         proof: Option<&FreshAuthProof>,
     ) -> Result<Self, Error> {
@@ -58,7 +58,7 @@ impl ActionRun {
                     intent,
                     needed,
                 };
-                let view = core.fenced_read(branch, principal, None)?.view;
+                let view = core.open_view(branch, super::writer(actor), None)?.view;
                 match view.step_up(subject, step, proof)? {
                     FreshAuthDecision::Allowed(admission) => Some(admission),
                     FreshAuthDecision::Denied(_) => return Err(Error::StepUpRequired(subject)),

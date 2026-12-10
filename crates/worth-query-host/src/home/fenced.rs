@@ -9,7 +9,17 @@ use worth_id::{BranchId, CommitId};
 use worth_relational::{AuthorityPosture, ReadView, Reader};
 
 use super::Core;
-use crate::Error;
+use crate::{Error, Unknown};
+
+/// Whether `error` is the refusal [`Core::open_view`] and
+/// [`Core::require`] give for `ability` on `branch`.
+fn refuses(error: &Error, branch: BranchId, ability: Ability) -> bool {
+    matches!(error, Error::Authz(refused) if matches!(**refused, worth_authz::Error::MissingRight {
+        ability: needed,
+        target: GrantTarget::Branch(on),
+        ..
+    } if needed == ability && on == branch))
+}
 
 /// A digest of one principal's disclosure posture on one branch: equal
 /// for two reads exactly when the same authority decides them, whatever
@@ -43,41 +53,86 @@ pub(crate) struct Fenced {
     pub(crate) view: ReadView,
 }
 
+impl Fenced {
+    /// Refuses unless the view's audience holds `ability` on its branch
+    /// itself, decided on the root the view already reads.
+    pub(crate) fn require(&self, ability: Ability) -> Result<(), Error> {
+        refuse_unless(&self.view, ability)
+    }
+}
+
+fn refuse_unless(view: &ReadView, ability: Ability) -> Result<(), Error> {
+    match view.allows_on_branch(ability)? {
+        true => Ok(()),
+        false => Err(missing(view.audience().principal(), ability, view.branch())),
+    }
+}
+
+fn missing(principal: worth_id::EntityId, ability: Ability, branch: BranchId) -> Error {
+    worth_authz::Error::MissingRight {
+        principal,
+        ability,
+        target: GrantTarget::Branch(branch),
+    }
+    .into()
+}
+
 impl Core {
-    /// `principal`'s view of `branch`, at its head or at `commit` fenced by
-    /// the head's rights, with the posture that view was disclosed under.
-    pub(crate) fn fenced_read(
+    /// The one read door: `actor`'s view of `branch`, at its head or at
+    /// `at` fenced by the head's rights, with the posture it was disclosed
+    /// under, refused unless `actor` may enter the branch. Entering
+    /// discloses no row; which rows the view shows its row grants alone
+    /// decide. A branch the home does not hold refuses exactly as one the
+    /// actor may not enter, so the refusal never tells which.
+    pub(crate) fn open_view(
         &self,
         branch: BranchId,
-        reader: impl Into<Reader>,
-        commit: Option<CommitId>,
+        actor: Reader,
+        at: Option<CommitId>,
     ) -> Result<Fenced, Error> {
-        let view = self.rel.view(branch, reader, commit)?;
-        let posture = view.posture()?.into();
-        Ok(Fenced { posture, view })
+        self.decide(branch, actor, at, Ability::Enter)
     }
 
-    /// `reader`'s view as [`Self::fenced_read`] answers it, refused unless
-    /// the reader may enter `branch`: what every read handle opens with.
-    /// Entering discloses no row; which rows the view shows its row grants
-    /// alone decide.
-    pub(crate) fn entered_read(
+    /// Refuses unless `actor` holds `ability` on `branch` itself, through
+    /// a grant on the branch rather than on one of its rows; decided on
+    /// one root, and a branch that does not exist refuses alike.
+    pub(crate) fn require(
         &self,
         branch: BranchId,
-        reader: impl Into<Reader>,
-        commit: Option<CommitId>,
-    ) -> Result<Fenced, Error> {
-        let reader = reader.into();
-        let fenced = self.fenced_read(branch, reader, commit)?;
-        match fenced.view.allows_on_branch(Ability::Enter)? {
-            true => Ok(fenced),
-            false => Err(worth_authz::Error::MissingRight {
-                principal: reader.principal(),
-                ability: Ability::Enter,
-                target: GrantTarget::Branch(branch),
-            }
-            .into()),
+        actor: Reader,
+        ability: Ability,
+    ) -> Result<(), Error> {
+        self.decide(branch, actor, None, ability).map(drop)
+    }
+
+    /// [`Self::open_view`], or `None` when it refuses only because
+    /// `actor` may not enter `branch`, the home holds no such branch, or
+    /// `at` is outside its history: the three answer alike.
+    pub(crate) fn try_open_view(
+        &self,
+        branch: BranchId,
+        actor: Reader,
+        at: Option<CommitId>,
+    ) -> Result<Option<Fenced>, Error> {
+        match Unknown::Commit.absent(self.open_view(branch, actor, at)) {
+            Err(refused) if refuses(&refused, branch, Ability::Enter) => Ok(None),
+            answer => answer,
         }
+    }
+
+    fn decide(
+        &self,
+        branch: BranchId,
+        actor: Reader,
+        at: Option<CommitId>,
+        ability: Ability,
+    ) -> Result<Fenced, Error> {
+        let opened =
+            Unknown::Branch.absent(self.rel.view(branch, actor, at).map_err(Error::from))?;
+        let view = opened.ok_or_else(|| missing(actor.principal(), ability, branch))?;
+        refuse_unless(&view, ability)?;
+        let posture = view.posture()?.into();
+        Ok(Fenced { posture, view })
     }
 
     /// `principal`'s disclosure posture on `branch` now, without a view:

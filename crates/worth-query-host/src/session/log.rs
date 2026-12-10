@@ -13,6 +13,7 @@ use worth_value::Timestamp;
 
 use super::Session;
 use crate::diagnostics::TransactionKind;
+use crate::home::Fenced;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
@@ -114,10 +115,14 @@ impl<P> Session<P> {
         limit: usize,
     ) -> Result<CommitLogPage, Error> {
         self.core.admit(FrontDoorOp::CommitLog)?;
-        let view = self
-            .core
-            .fenced_read(self.branch()?, self.reader(), None)?
-            .view;
+        let Some(Fenced { view, .. }) =
+            (self.core).try_open_view(self.branch()?, self.reader(), None)?
+        else {
+            return Ok(CommitLogPage {
+                records: Vec::new(),
+                next: None,
+            });
+        };
         let log = view.commit_log(after, limit, UNACCOUNTED_PER_PAGE)?;
         Ok(CommitLogPage {
             records: log.commits.into_iter().map(CommitRecord::of).collect(),
@@ -131,17 +136,10 @@ impl<P> Session<P> {
     /// did not land it.
     pub fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
         self.core.admit(FrontDoorOp::CommitInfo)?;
-        let view = match self
-            .core
-            .fenced_read(self.branch()?, self.reader(), Some(commit))
-        {
-            Ok(fenced) => fenced.view,
-            Err(Error::Relational(refused))
-                if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
-            {
-                return Ok(None)
-            }
-            Err(other) => return Err(other),
+        let Some(Fenced { view, .. }) =
+            (self.core).try_open_view(self.branch()?, self.reader(), Some(commit))?
+        else {
+            return Ok(None);
         };
         Ok(view.commit_meta()?.map(CommitRecord::of))
     }

@@ -148,7 +148,7 @@ impl<P> SessionBranches<'_, P> {
         let target = self.session.branch()?;
         self.require(target, Ability::Merge)?;
         self.require(source, Ability::Enter)?;
-        let actor = self.session.principal();
+        let actor = self.session.reader();
         land(
             self.core(),
             actor,
@@ -181,7 +181,8 @@ impl<P> SessionBranches<'_, P> {
             true => target,
             false => self.source_of(target, commit)?,
         };
-        let (core, principal) = (self.core(), self.session.principal());
+        let (core, actor) = (self.core(), self.session.reader());
+        let principal = actor.principal();
         let by = Some(ReplayAs {
             actor: principal,
             source,
@@ -207,19 +208,10 @@ impl<P> SessionBranches<'_, P> {
     /// read it; otherwise `UnknownCommit`, whether the commit is
     /// absent, elsewhere or unreadable.
     fn holder(&self, branch: BranchId, commit: CommitId) -> Result<BranchId, Error> {
-        let principal = self.session.principal();
-        let held = match self.core().fenced_read(branch, principal, Some(commit)) {
-            Ok(fenced) => fenced.view.allows_on_branch(Ability::Enter)?,
-            Err(Error::Relational(refused))
-                if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
-            {
-                false
-            }
-            Err(other) => return Err(other),
-        };
-        match held {
-            true => Ok(branch),
-            false => Err(worth_relational::Error::UnknownCommit(commit).into()),
+        let opened = (self.core()).try_open_view(branch, self.session.reader(), Some(commit))?;
+        match opened {
+            Some(_) => Ok(branch),
+            None => Err(worth_relational::Error::UnknownCommit(commit).into()),
         }
     }
 
@@ -286,8 +278,8 @@ fn review(
         .preview_landing(target, source, resolutions, reader)?;
     let preview = landing.preview;
     let (into, from) = (
-        core.fenced_read(target, reader, None)?.view,
-        core.fenced_read(source, reader, None)?.view,
+        core.open_view(target, reader, None)?.view,
+        core.open_view(source, reader, None)?.view,
     );
     let mut conflicts = Vec::new();
     let mut withheld = 0;
@@ -319,7 +311,7 @@ fn review(
 /// exactly this target, source and plan.
 fn land(
     core: &Core,
-    actor: EntityId,
+    actor: Reader,
     (target, source): (BranchId, BranchId),
     (resolutions, expected, approval): Plan<'_>,
 ) -> Result<Receipt, Error> {
@@ -337,7 +329,7 @@ fn land(
     let options = MergeOptions {
         resolutions: resolutions.clone(),
         expected,
-        actor: Some(actor),
+        actor: Some(actor.principal()),
         approver,
     };
     let mut refusal = None;
@@ -347,10 +339,12 @@ fn land(
             target,
             source,
             &options,
-            Some(&mut |tx| crate::write::settle_movement(core, tx, actor, &mut refusal)),
+            Some(&mut |tx| {
+                crate::write::settle_movement(core, tx, actor.principal(), &mut refusal)
+            }),
         )
         .map_err(|refused| refusal.take().unwrap_or(refused.into()))?;
-    let actor = (TransactionKind::Merge, actor);
+    let actor = (TransactionKind::Merge, actor.principal());
     core.announce(actor, target, &receipt)?;
     Ok(receipt)
 }

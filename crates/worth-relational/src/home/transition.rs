@@ -55,7 +55,10 @@ impl Home {
                 .map(|access| access.check_branch(ability, branch))
         })??;
         match decided {
-            Decision::Allowed => Ok(()),
+            Decision::Allowed => {
+                tx.observer = Some(audience);
+                Ok(())
+            }
             Decision::Denied(_) => Err(Error::Authz(worth_authz::Error::MissingRight {
                 principal,
                 ability,

@@ -6,7 +6,9 @@ use worth_id::SchemaAspectId;
 use worth_relational::{no_note, CommitOutcome, ConflictReason, DurabilityPolicy, Error, MAIN};
 use worth_value::Value;
 
-use super::fixture::{admit, home, label, labelled, principal, text, LABEL, LENGTH, SCOPE};
+use super::fixture::{
+    admit, home, label, labelled, lifecycle, principal, text, LABEL, LENGTH, SCOPE,
+};
 
 fn conflict(outcome: CommitOutcome) -> ConflictReason {
     match outcome {
@@ -183,4 +185,24 @@ fn identical_histories_derive_identical_commit_ids() {
         })
         .collect();
     assert_eq!(heads[0], heads[1]);
+}
+
+#[test]
+fn a_transaction_judges_visibility_on_the_root_it_began_on() {
+    let home = home();
+    let writer = principal(7);
+    admit(&home, writer, SCOPE, &[Ability::Read, Ability::Write]);
+    home.act(MAIN, |tx| lifecycle(tx, writer, MAIN)).unwrap();
+    let before = labelled(&home, "before", 1);
+    let tx = home.begin(MAIN, Some(writer)).unwrap();
+    let after = labelled(&home, "after", 2);
+    let view = tx.view().unwrap();
+    assert_eq!(view.commit(), tx.base_head());
+    assert!(view.exists(before).unwrap());
+    assert!(
+        !view.exists(after).unwrap(),
+        "a commit landing meanwhile is not read"
+    );
+    let unauthenticated = home.begin(MAIN, None).unwrap();
+    assert!(matches!(unauthenticated.view(), Err(Error::Schema(_))));
 }

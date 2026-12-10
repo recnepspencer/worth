@@ -39,7 +39,7 @@ impl Pacer {
         (branch, reader): (BranchId, Reader),
         temporal: Option<Temporal>,
     ) -> Result<Self, Error> {
-        core.entered_read(branch, reader, None)?;
+        core.open_view(branch, reader, None)?;
         let mut graph: Graph<u64, u64> = Graph::new();
         let changes = graph.add_input(0).map_err(signal)?;
         let gate = FreshNode::new(move |reads| Ok(*reads.get(changes)?));

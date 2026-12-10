@@ -10,7 +10,7 @@ use worth_id::{BranchId, CommitId};
 use worth_value::{InlineBytes, Value};
 
 use crate::home::{corrupt, Core, HostRecord, RecordTxn};
-use crate::Error;
+use crate::{Error, Unknown};
 
 /// One history line.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -220,14 +220,10 @@ pub(crate) fn remove_bookmark(core: &Core, mark: &Bookmark) -> Result<(), Error>
         Ok(_) => Ok(()),
         // The pin is gone: a racing removal took it, and this one may only
         // clear a record still naming it.
-        Err(Error::Relational(refused))
-            if matches!(*refused, worth_relational::Error::UnknownBranch(_)) =>
-        {
-            match core.records().edit(removed)? {
-                true => Ok(()),
-                false => Err(Error::UnknownBookmark),
-            }
-        }
+        Err(refused) if Unknown::Branch.says(&refused) => match core.records().edit(removed)? {
+            true => Ok(()),
+            false => Err(Error::UnknownBookmark),
+        },
         Err(other) => Err(other),
     }
 }

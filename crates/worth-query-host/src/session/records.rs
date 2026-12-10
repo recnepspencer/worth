@@ -18,6 +18,7 @@ use super::Session;
 use crate::disclose::{DisclosedEntity, Slots};
 use crate::lifecycle::FrontDoorOp;
 use crate::schema::{digest_u64, HomeLayout};
+use crate::write::writer;
 use crate::Error;
 
 fn space(home: &HomeLayout) -> String {
@@ -143,13 +144,14 @@ impl<P> Session<P> {
         if durable && self.core.speculative(branch)? {
             return Err(Error::SpeculativeEffect { action: home.name });
         }
-        let view = self.core.entered_read(branch, self.reader(), None)?.view;
-        // Reading is for the session's purpose; writing binds to none.
-        if ability == Ability::Write {
-            self.core.require(branch, self.principal(), ability)?;
-        } else {
-            self.core.require(branch, self.reader(), ability)?;
+        let opened = self.core.open_view(branch, self.reader(), None)?;
+        // Reading is for the session's purpose, on the root the rows are
+        // read from; writing is for its writer.
+        match ability == Ability::Write {
+            true => (self.core).require(branch, writer(self.reader()), ability)?,
+            false => opened.require(ability)?,
         }
+        let view = opened.view;
         for entity in key.iter().filter_map(|value| match value {
             Value::Entity(entity) => Some(*entity),
             Value::Bool(_)
@@ -196,7 +198,7 @@ impl<P> Session<P> {
     fn disclose_home(&self, home: &HomeLayout, row: &[Value]) -> Result<Slots, Error> {
         let view = self
             .core
-            .entered_read(self.branch()?, self.reader(), None)?
+            .open_view(self.branch()?, self.reader(), None)?
             .view;
         let sensitive = view.allows_on_branch(Ability::ReadSensitive)?;
         let mut slots = Vec::with_capacity(home.fields.len());

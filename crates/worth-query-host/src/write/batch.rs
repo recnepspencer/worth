@@ -11,7 +11,7 @@ use std::sync::Arc;
 use worth_authz::FreshAuthProof;
 use worth_id::{BranchId, CommitId, EntityId, Stamp};
 use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthAction, WorthEntity};
-use worth_relational::{CommitKind, CommitOutcome, ConflictReason, Receipt};
+use worth_relational::{CommitKind, CommitOutcome, ConflictReason, Reader, Receipt};
 use worth_value::Value;
 
 use super::action::ActionRun;
@@ -58,7 +58,7 @@ impl Committed {
 pub struct Batch<'s, P> {
     core: &'s Arc<Core>,
     branch: BranchId,
-    principal: EntityId,
+    actor: Reader,
     summary: Option<String>,
     stamps: Vec<(EntityId, Option<Stamp>)>,
     fields: Vec<(EntityId, usize, Option<Value>)>,
@@ -68,11 +68,11 @@ pub struct Batch<'s, P> {
 }
 
 impl<'s, P> Batch<'s, P> {
-    pub(crate) fn new(core: &'s Arc<Core>, branch: BranchId, principal: EntityId) -> Self {
+    pub(crate) fn new(core: &'s Arc<Core>, branch: BranchId, actor: Reader) -> Self {
         Self {
             core,
             branch,
-            principal,
+            actor,
             summary: None,
             stamps: Vec::new(),
             fields: Vec::new(),
@@ -133,7 +133,7 @@ impl<'s, P> Batch<'s, P> {
         P: Declares<A>,
     {
         let declared = (A::ACTION, subject, super::action_intent::<A>(subject));
-        let run = ActionRun::admit(self.core, (self.branch, self.principal), declared, proof)?;
+        let run = ActionRun::admit(self.core, (self.branch, self.actor), declared, proof)?;
         self.action = Some(run);
         Ok(self)
     }
@@ -152,7 +152,6 @@ impl<'s, P> Batch<'s, P> {
         self,
         mut write: impl FnMut(&mut Write<'_, P>) -> Result<R, Error>,
     ) -> Result<(R, Committed), Error> {
-        self.core.admit(FrontDoorOp::Batch)?;
         for attempts in 1..=ATTEMPTS {
             if let Some((answer, receipt)) = self.attempt(&mut write)? {
                 return Ok((answer, self.committed(&receipt, attempts)?));
@@ -167,12 +166,13 @@ impl<'s, P> Batch<'s, P> {
     ) -> Result<Option<(R, Receipt)>, Error> {
         let rel = &self.core.rel;
         let token = rel.expected_head(self.branch)?;
-        let mut tx = rel.begin(self.branch, Some(self.principal))?;
+        let mut tx = self
+            .core
+            .open_tx(self.branch, self.actor, FrontDoorOp::Batch)?;
         if let Some(group) = self.undo_group {
             tx.set_undo_group(group);
         }
-        let target = (self.branch, self.principal, token.head());
-        let (answer, summary) = super::write_in(self.core, &mut tx, target, |w| {
+        let (answer, summary) = super::write_in(self.core, &mut tx, |w| {
             w.admit_effects(self.action.as_ref().map(ActionRun::decl));
             for (entity, stamp) in &self.stamps {
                 w.expect_stamp_of(*entity, *stamp)?;
@@ -187,10 +187,10 @@ impl<'s, P> Batch<'s, P> {
             Ok(answer)
         })?;
         if let Some(action) = &self.action {
-            action.spend(&mut tx, self.principal)?;
+            action.spend(&mut tx, self.actor.principal())?;
         }
         let summary = summary.or_else(|| self.summary.clone());
-        super::note(self.core, &mut tx, self.principal, summary)?;
+        super::note(self.core, &mut tx, self.actor.principal(), summary)?;
         match rel.commit(tx, Some((token, CommitKind::User))) {
             CommitOutcome::Committed(receipt) => Ok(Some((answer, receipt))),
             CommitOutcome::ProvenNoEffect(error) if lost_race(&error) => Ok(None),
@@ -201,7 +201,7 @@ impl<'s, P> Batch<'s, P> {
     }
 
     fn committed(&self, receipt: &Receipt, attempts: u8) -> Result<Committed, Error> {
-        let actor = (TransactionKind::Batch, self.principal);
+        let actor = (TransactionKind::Batch, self.actor.principal());
         self.core.announce(actor, self.branch, receipt)?;
         Ok(Committed {
             commit: receipt.commit(),

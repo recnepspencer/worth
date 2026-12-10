@@ -1,0 +1,74 @@
+//! A branch the home does not hold and a branch the principal may not
+//! enter refuse alike, through every front door that names a branch: the
+//! refusal names the branch asked about and the ability that was missing,
+//! and nothing else, so it never tells which of the two the branch is.
+
+use worth_query_host::{Ability, BranchId, Error, GrantTarget, Resolutions, Session, MAIN};
+
+use super::fixture::{editor_home, entrant, grant, Cad};
+
+/// The ability a refusal says `who` lacked on `branch`, after checking it
+/// names that principal and that branch and nothing else.
+fn missing<T: std::fmt::Debug>(
+    result: Result<T, Error>,
+    who: worth_query_host::EntityId,
+    branch: BranchId,
+) -> Ability {
+    let Err(Error::Authz(refused)) = &result else {
+        panic!("not an existence-blind refusal: {result:?}");
+    };
+    let worth_authz::Error::MissingRight {
+        principal,
+        ability,
+        target,
+    } = **refused
+    else {
+        panic!("not an existence-blind refusal: {refused:?}");
+    };
+    assert_eq!((principal, target), (who, GrantTarget::Branch(branch)));
+    ability
+}
+
+/// What each branch-naming front door answers `stranger` about `branch`.
+fn probes(
+    stranger: &Session<Cad>,
+    branch: BranchId,
+    digest: worth_query_host::MergePlanDigest,
+) -> Vec<Ability> {
+    let who = stranger.principal();
+    let branches = stranger.branches();
+    vec![
+        missing(branches.switch(branch), who, branch),
+        missing(branches.protection(branch), who, branch),
+        missing(
+            branches.preview_merge(branch, &Resolutions::new()),
+            who,
+            branch,
+        ),
+        missing(branches.approve(branch, MAIN, digest), who, branch),
+    ]
+}
+
+#[test]
+fn an_unknown_branch_refuses_exactly_as_one_the_principal_may_not_enter() {
+    let (home, editor) = editor_home();
+    // Forked before the stranger is registered, so it carries none of the
+    // stranger's grants on main.
+    let hidden = editor.branches().create("hidden").unwrap();
+    let unknown = BranchId::new(hidden.get() + 1_000);
+    let stranger = entrant(&home, "stranger");
+    // It may merge into main, so previewing a merge from a branch asks
+    // only about that branch.
+    let merges = ("stranger merges", stranger);
+    grant(&home, merges, &[Ability::Merge], GrantTarget::Branch(MAIN));
+    let stranger = home.session(stranger).unwrap();
+    let digest = (stranger.branches())
+        .preview_merge(MAIN, &Resolutions::new())
+        .unwrap()
+        .digest();
+    let through_hidden = probes(&stranger, hidden, digest);
+    let through_unknown = probes(&stranger, unknown, digest);
+    assert_eq!(through_hidden, through_unknown);
+    assert_eq!(through_hidden[0], Ability::Enter);
+    assert!(stranger.branches().lookup("hidden").is_err());
+}

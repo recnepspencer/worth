@@ -39,6 +39,9 @@ pub struct Tx {
     pub(crate) branch: BranchId,
     pub(crate) reference: BranchRef,
     pub(crate) actor: Option<Audience>,
+    /// Whom [`Tx::view`] discloses to without an actor: the principal an
+    /// unauthenticated program transition was authorized for.
+    pub(crate) observer: Option<Audience>,
     pub(crate) rows: Draft,
     pub(crate) home: Draft,
     pub(crate) indexes: IndexSet,
@@ -91,6 +94,7 @@ impl Tx {
             branch,
             reference,
             actor,
+            observer: None,
             rows,
             home,
             indexes,

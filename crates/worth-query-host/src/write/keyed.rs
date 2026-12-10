@@ -6,9 +6,9 @@
 //! state of every effect the first run sent, never a settled-looking
 //! stand-in. An executed run carries its account like a batch.
 
-use worth_id::{BranchId, EntityId, Stamp};
+use worth_id::{BranchId, Stamp};
 use worth_query_decl::ActionDecl;
-use worth_relational::{EffectRecord, KeyedOutcome, KeyedRun, Receipt, Tx};
+use worth_relational::{EffectRecord, KeyedOutcome, KeyedRun, Reader, Receipt, Tx};
 use worth_value::Timestamp;
 
 use super::Write;
@@ -93,7 +93,7 @@ pub enum KeyedRunOutcome<R> {
 
 /// One keyed request at the front door.
 pub(crate) struct KeyedCall<'a> {
-    pub(crate) target: (BranchId, EntityId),
+    pub(crate) target: (BranchId, Reader),
     pub(crate) key: RunKey,
     pub(crate) request: [u8; 32],
     pub(crate) action: Option<&'a ActionDecl>,
@@ -108,16 +108,16 @@ pub(crate) fn run_with_key<P, R>(
 ) -> Result<KeyedRunOutcome<R>, Error> {
     core.admit(FrontDoorOp::KeyedRun)?;
     let KeyedCall {
-        target: (branch, principal),
+        target: (branch, actor),
         key,
         request,
         action,
     } = call;
-    let actor = (TransactionKind::Batch, principal);
+    let principal = actor.principal();
     let run = KeyedRun::new(branch, principal, key.raw, request, key.issued());
+    let actor = (TransactionKind::Batch, principal);
     let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
-        let at = (branch, principal, tx.base_head());
-        let (answer, summary) = super::write_in(core, tx, at, |w: &mut Write<'_, P>| {
+        let (answer, summary) = super::write_in(core, tx, |w: &mut Write<'_, P>| {
             w.admit_effects(action);
             let answer = write(w)?;
             if let Some(decl) = action {

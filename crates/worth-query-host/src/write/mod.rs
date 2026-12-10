@@ -15,12 +15,12 @@ mod transition;
 use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
-use worth_id::{BranchId, CommitId, EntityId, ScopeKey};
+use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::{
     Counter, Declares, EntityRef, FieldRef, FieldType, KeyChange, WorthEntity, WorthOwned,
     WorthRelation,
 };
-use worth_relational::{ReadView, Tx};
+use worth_relational::{ReadView, Reader, Tx};
 
 pub(crate) use account::{note, settle_movement};
 pub use action::action_intent;
@@ -30,6 +30,14 @@ pub(crate) use effect::action_id;
 pub(crate) use keyed::{run_with_key as run_keyed, KeyedCall};
 pub use keyed::{KeyedRunOutcome, RunKey};
 pub(crate) use rules::check_moved;
+
+/// Whom a write by `actor` is authorized for: its principal, bound to no
+/// purpose. A purpose narrows what a session reads, never what it may
+/// write: an allow grant bound to a purpose opens no write, and a deny
+/// binds every write alike.
+pub(crate) fn writer(actor: Reader) -> Reader {
+    Reader::new(actor.principal())
+}
 
 use crate::home::Core;
 use crate::schema::EntityLayout;
@@ -49,19 +57,19 @@ pub(crate) struct WriteLog {
     effects: u64,
 }
 
-/// Runs `write` in `tx` as `actor` on `branch` at `parent` (the head `tx`
-/// began on), then the program's invariants: every front-door commit's
-/// body. Answers the summary the writes gave their commit.
+/// Runs `write` in `tx`, then the program's invariants: every front-door
+/// commit's body. Answers the summary the writes gave their commit.
 pub(crate) fn write_in<P, R>(
     core: &Core,
     tx: &mut Tx,
-    (branch, actor, parent): (BranchId, EntityId, CommitId),
     write: impl FnOnce(&mut Write<'_, P>) -> Result<R, Error>,
 ) -> Result<(R, Option<String>), Error> {
     let mut log = WriteLog::default();
     let answer = {
-        // Visibility is judged at the head the transaction writes onto.
-        let view = core.fenced_read(branch, actor, Some(parent))?.view;
+        // Visibility is judged at the head the transaction writes onto,
+        // on the very root it began on: the write door opens no second
+        // snapshot a commit landing in between could move.
+        let view = tx.view()?;
         write(&mut Write::new(tx, core, &view, &mut log))?
     };
     rules::check(core, tx, &log)?;

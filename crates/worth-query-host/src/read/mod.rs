@@ -50,7 +50,7 @@ impl<P> PinnedSnapshot<P> {
     ) -> Result<Self, Error> {
         core.admit(FrontDoorOp::Read)?;
         let reader = reader.into();
-        let fenced = core.entered_read(branch, reader, None)?;
+        let fenced = core.open_view(branch, reader, None)?;
         Ok(Self::from_view(core, fenced, reader))
     }
 
@@ -63,7 +63,7 @@ impl<P> PinnedSnapshot<P> {
     ) -> Result<Self, Error> {
         core.admit(FrontDoorOp::Read)?;
         let reader = reader.into();
-        let fenced = core.entered_read(branch, reader, Some(commit))?;
+        let fenced = core.open_view(branch, reader, Some(commit))?;
         Ok(Self::from_view(core, fenced, reader))
     }
 

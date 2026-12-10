@@ -256,7 +256,7 @@ fn walk<P>(session: &Session<P>, head: CommitId) -> Result<Vec<CommitView>, Erro
             kind: record.kind(),
             parents: record.parents().to_vec(),
             at: record.timestamp(),
-            summary: FieldCell::of(Some(record.summary())),
+            summary: FieldCell::summary(record.summary()),
             actor: FieldCell::of(Some(record.actor())),
         });
     }
