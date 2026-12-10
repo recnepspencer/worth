@@ -49,6 +49,11 @@ impl LeWriter {
         self
     }
 
+    /// The fields so far.
+    pub(crate) fn finish(self) -> Vec<u8> {
+        self.bytes
+    }
+
     /// The fields so far, followed by their CRC32C.
     pub(crate) fn finish_with_crc(mut self) -> Vec<u8> {
         let crc = crate::crc32c::checksum(&[&self.bytes]);

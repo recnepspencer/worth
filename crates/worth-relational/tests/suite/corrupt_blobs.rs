@@ -58,10 +58,23 @@ fn stored(home: &Home, bytes: &[u8]) -> BlobRef {
     BlobRef::new(content, id.to_bytes(), u64::try_from(bytes.len()).unwrap())
 }
 
-/// The file on disk holding the single chunk of `bytes`.
-fn chunk_file(dir: &Path, bytes: &[u8]) -> PathBuf {
-    let name = hex(&Sha256::digest(bytes));
-    dir.join("blobs/chunks").join(&name[..3]).join(&name)
+/// The segment file holding the one stored copy of `bytes`, and where.
+fn stored_at(dir: &Path, bytes: &[u8]) -> (PathBuf, usize) {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir.join("blobs/segments")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|extension| extension != "seg") {
+            continue;
+        }
+        let stored = std::fs::read(&path).unwrap();
+        let hits = (0..=stored.len().saturating_sub(bytes.len()))
+            .filter(|&at| stored[at..].starts_with(bytes));
+        found.extend(hits.map(|at| (path.clone(), at)));
+    }
+    let [one] = found.as_slice() else {
+        panic!("one stored copy, found {found:?}");
+    };
+    one.clone()
 }
 
 fn attach(home: &Home, blob: BlobRef) -> Result<(), Error> {
@@ -81,9 +94,9 @@ fn a_blob_flipped_on_disk_is_refused_as_corrupt_naming_its_chunk() {
     let (healthy, rotted) = (vec![7u8; 4096], vec![9u8; 4096]);
     attach(&home, stored(&home, &healthy)).unwrap();
     let blob = stored(&home, &rotted);
-    let file = chunk_file(&dir, &rotted);
+    let (file, at) = stored_at(&dir, &rotted);
     let mut bytes = std::fs::read(&file).unwrap();
-    bytes[100] ^= 0x01;
+    bytes[at + 100] ^= 0x01;
     std::fs::write(&file, bytes).unwrap();
     let refused = attach(&home, blob).unwrap_err();
     let chunk = hex(&Sha256::digest(&rotted));

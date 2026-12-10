@@ -1,6 +1,8 @@
 //! Gate 4: a 5,000-operation burst, a close and a reclaim publish the
 //! manifest a fixed number of times, and each reclaim pass deletes at most
-//! its budget.
+//! its budget with media work that does not grow with what it deletes: a
+//! pass drops index entries and persists the segment indexes it changed,
+//! and removes files only when a whole segment died.
 
 use store_perf_court::{MediaTally, TalliedMedia};
 use worth_store::{BlobId, Durability, RamDisk, RamMedia, ReclaimLimits, Store};
@@ -66,15 +68,18 @@ fn burst(ops: usize) -> Burst {
             removed <= PASS_ARTIFACTS,
             "a pass deleted {removed} artifacts"
         );
-        assert_eq!(spent.total("remove"), removed);
+        // Every small blob shares the one active segment: a pass rewrites
+        // its index, after syncing it at most once, and unlinks nothing.
         assert_eq!(
             (
+                spent.total("remove"),
                 spent.total("write"),
-                spent.total("replace"),
-                spent.total("sync")
+                spent.total("replace")
             ),
-            (0, 0, 0)
+            (2 * report.segments_removed, 0, 1),
+            "{report:?}"
         );
+        assert!(spent.total("sync") <= 1, "{report:?}");
         first_pass.get_or_insert(spent);
         passes += 1;
         deleted += removed;
@@ -108,7 +113,11 @@ fn a_burst_close_and_reclaim_publish_flat_manifests_within_the_reclaim_budget() 
     // Half of 500 blobs is garbage: 250 objects and their 250 chunks.
     assert_eq!(large.deleted, 500);
     assert_eq!(large.passes, 500usize.div_ceil(PASS_ARTIFACTS as usize));
-    assert_eq!(large.first_pass.total("remove"), PASS_ARTIFACTS);
+    assert_eq!(
+        large.first_pass.total("replace"),
+        small.first_pass.total("replace"),
+        "a pass of 64 deletions costs what a pass of 50 does"
+    );
     assert_eq!(small.deleted, 50);
     assert_eq!(small.passes, 1);
 }

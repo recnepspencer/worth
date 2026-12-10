@@ -12,6 +12,7 @@ use worth_store::{
     ReclaimLimits, Store,
 };
 
+use crate::suite::blob_disk::sha256;
 use crate::suite::recovery_oracle::crash_config;
 use crate::{config, open_ram, Landing, ScriptedMedia};
 
@@ -221,6 +222,12 @@ fn chunk(id: u64) -> Vec<u8> {
     vec![id as u8; CHUNK]
 }
 
+/// The model stores each staged chunk durably as it is pushed: production
+/// with one-chunk upload batches.
+fn per_chunk(tag: u8) -> worth_store::StoreConfig {
+    config(tag).with_blob_batch_bytes(CHUNK)
+}
+
 /// The blob-trace store: two writer slots, their leases, the committed ids
 /// of model blobs 1 and 2, and the caller's live set.
 struct Blobs {
@@ -237,20 +244,14 @@ impl Blobs {
         self.store.as_ref().expect("an open store")
     }
 
-    /// The model chunks stored, read back from each chunk file's content.
+    /// The model chunks stored: each digest the store lists, matched to
+    /// the model chunk whose bytes hash to it.
     fn present(&self) -> Vec<u64> {
-        let media = RamMedia::new(&self.disk);
-        let mut found = Vec::new();
-        for bucket in media.list("blobs/chunks").unwrap() {
-            for file in media.list(&format!("blobs/chunks/{bucket}")).unwrap() {
-                let bytes = self
-                    .disk
-                    .contents(&format!("blobs/chunks/{bucket}/{file}"))
-                    .unwrap();
-                found.push(u64::from(bytes[0]));
-            }
-        }
-        found.sort_unstable();
+        let stored = self.store().blobs().chunk_digests();
+        let found: Vec<u64> = (1..=3)
+            .filter(|&id| stored.contains(&sha256(&chunk(id))))
+            .collect();
+        assert_eq!(found.len(), stored.len(), "every chunk is a model chunk");
         found
     }
 
@@ -259,17 +260,11 @@ impl Blobs {
         let stored: Vec<u64> = (1..=2)
             .filter(|&b| self.ids[b as usize - 1].is_some_and(|id| blobs.contains(id).unwrap()))
             .collect();
-        let buckets = RamMedia::new(&self.disk).list("blobs/objects").unwrap();
-        let files: usize = buckets
-            .iter()
-            .map(|b| {
-                RamMedia::new(&self.disk)
-                    .list(&format!("blobs/objects/{b}"))
-                    .unwrap()
-                    .len()
-            })
-            .sum();
-        assert_eq!(files, stored.len(), "every object record is a model blob");
+        assert_eq!(
+            blobs.blob_ids().len(),
+            stored.len(),
+            "every object record is a model blob"
+        );
         stored
     }
 
@@ -294,7 +289,7 @@ impl Blobs {
         self.writers = [None, None];
         drop(self.store.take());
         self.disk.crash();
-        let (store, _) = open_ram(&self.disk, config(1));
+        let (store, _) = open_ram(&self.disk, per_chunk(1));
         for (slot, lease) in self.leases.iter().enumerate() {
             if let Some(lease) = lease {
                 self.writers[slot] = Some(store.blobs().resume(*lease).expect("the lease resumes"));
@@ -362,7 +357,7 @@ impl Blobs {
 #[test]
 fn blob_gc_trace_matches_the_committed_model_trace() {
     let disk = RamDisk::new();
-    let (store, _) = open_ram(&disk, config(1));
+    let (store, _) = open_ram(&disk, per_chunk(1));
     let mut run = Blobs {
         disk,
         store: Some(store),

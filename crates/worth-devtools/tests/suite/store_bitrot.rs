@@ -1,43 +1,63 @@
 //! One flipped byte in a persisted blob chunk is found by `scrub` and by
 //! `verify`, which name the exact chunk and exit non-zero; one in a blob's
-//! object file fails `verify` the same way. Neither repairs or otherwise
-//! touches the directory.
+//! object record fails `verify` the same way. Neither repairs or otherwise
+//! touches the directory. The test finds the bytes it rots by content, in
+//! whichever segment file holds them.
 
 use std::path::{Path, PathBuf};
 
+use sha2::{Digest, Sha256};
 use worth_devtools::{CheckStatus, StoreDirectory};
 
 use super::fixture::{cli, closed_directory_home, snapshot, TempDir};
 
-/// Every persisted file under `blobs/<kind>/abc/abc…`, in name order.
-fn blob_files(root: &Path, kind: &str) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = snapshot(&root.join("blobs").join(kind))
-        .into_iter()
-        .map(|(path, _)| path)
-        .collect();
-    files.sort();
-    files
+/// The blob `closed_directory_home` uploads.
+fn uploaded() -> Vec<u8> {
+    (0..100_000u32)
+        .map(|at| u8::try_from(at % 251).expect("a byte"))
+        .collect()
 }
 
-/// Flips the low bit of byte `at` of `file`; returns the file's hex name.
-fn rot(file: &Path, at: impl FnOnce(usize) -> usize) -> String {
+fn hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The one segment file holding `needle`, and where.
+fn locate(root: &Path, needle: &[u8]) -> (PathBuf, usize) {
+    let mut found = Vec::new();
+    for (path, _) in snapshot(&root.join("blobs").join("segments")) {
+        if path.extension().is_none_or(|extension| extension != "seg") {
+            continue;
+        }
+        let bytes = std::fs::read(&path).expect("reads the segment");
+        let hits = (0..bytes.len().saturating_sub(needle.len() - 1))
+            .filter(|&at| bytes.get(at..).is_some_and(|rest| rest.starts_with(needle)));
+        found.extend(hits.map(|at| (path.clone(), at)));
+    }
+    assert_eq!(found.len(), 1, "one stored copy, found {found:?}");
+    found.remove(0)
+}
+
+/// Flips the low bit of byte `at` of `file`.
+fn rot(file: &Path, at: usize) {
     let mut bytes = std::fs::read(file).expect("reads the file");
-    let at = at(bytes.len());
     let byte = bytes.get_mut(at).expect("the byte is in the file");
     *byte ^= 0x01;
     std::fs::write(file, &bytes).expect("rots one bit");
-    (file.file_name().and_then(|name| name.to_str()))
-        .expect("a hex name")
-        .to_owned()
 }
 
 #[test]
 fn one_flipped_chunk_byte_fails_scrub_and_verify_naming_that_chunk() {
     let dir = TempDir::new("bitrot");
     closed_directory_home(&dir);
-    let chunks = blob_files(&dir.0, "chunks");
-    assert_eq!(chunks.len(), 2);
-    let name = rot(chunks.first().expect("a chunk"), |_| 100);
+    let mut first = uploaded();
+    first.truncate(64 * 1024);
+    let (segment, at) = locate(&dir.0, &first);
+    rot(&segment, at + 100);
+    let name = hex(&first);
     let before = snapshot(&dir.0);
 
     let scrub = StoreDirectory::new(&dir.0)
@@ -83,9 +103,11 @@ fn one_flipped_chunk_byte_fails_scrub_and_verify_naming_that_chunk() {
 fn one_flipped_object_byte_fails_verify_naming_that_blob() {
     let dir = TempDir::new("object-rot");
     closed_directory_home(&dir);
-    let objects = blob_files(&dir.0, "objects");
-    assert_eq!(objects.len(), 1);
-    let name = rot(objects.first().expect("an object"), |len| len / 2);
+    let blob: [u8; 32] = Sha256::digest(uploaded()).into();
+    let (segment, at) = locate(&dir.0, &blob);
+    // Past the blob id and the committing lease: the record's length.
+    rot(&segment, at + 40);
+    let name = hex(&uploaded());
     let before = snapshot(&dir.0);
 
     let (code, json) = cli(&["store", "verify", dir.0.to_str().expect("UTF-8"), "--json"]);

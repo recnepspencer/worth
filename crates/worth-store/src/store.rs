@@ -90,7 +90,12 @@ impl Store {
         };
         let wal = WalLog::open(media.clone(), settings, tip);
         let pages = PagedNodeStore::open(media.clone(), config.home, config.cache_pool(), table);
-        let blobs = BlobStore::open(media.clone(), manifest.epoch, config.lease_ttl_epochs)?;
+        let blobs = BlobStore::open(
+            media.clone(),
+            manifest.epoch,
+            config.lease_ttl_epochs,
+            config.blob,
+        )?;
         let store = Self {
             media,
             home: config.home,

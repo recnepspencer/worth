@@ -10,8 +10,14 @@
               and discard commit receipts whose content the scenario does not inspect"
 )]
 mod suite {
+    mod blob_compaction_crashes;
+    mod blob_disk;
+    mod blob_lease_log_bounds;
+    mod blob_segment_compaction;
     mod blob_staging;
     mod blob_store;
+    mod blob_upload_crashes;
+    mod blob_upload_scaling;
     mod checkpoint_publication;
     mod checksums;
     mod cold_paging;
@@ -90,12 +96,14 @@ pub enum Landing {
 
 type MutationHook = Box<dyn Fn(MediaOp, &str, Landing) -> Result<(), Error> + Send + Sync>;
 
-/// Where a [`ScriptedMedia`] stops: at its `n`-th operation of any kind, or
-/// at its `n`-th operation of one kind.
+/// Where a [`ScriptedMedia`] stops: at its `n`-th operation of any kind,
+/// at its `n`-th operation of one kind, or at its `n`-th operation of one
+/// kind on a name the matcher accepts.
 #[derive(Clone, Copy)]
 enum Stop {
     Step(u64),
     Op(MediaOp, u64),
+    Named(MediaOp, fn(&str) -> bool, u64),
 }
 
 /// Wraps a media and scripts how it misbehaves: it stops at one operation
@@ -146,6 +154,20 @@ impl<M: Media> ScriptedMedia<M> {
         self
     }
 
+    /// Stops at the `nth` operation of kind `op` on a name `matches`
+    /// accepts (as [`Self::stopping_at`]).
+    pub fn stopping_at_named(
+        mut self,
+        op: MediaOp,
+        matches: fn(&str) -> bool,
+        nth: u64,
+        torn_keep: Option<usize>,
+    ) -> Self {
+        self.stop = Some(Stop::Named(op, matches, nth));
+        self.torn_keep = torn_keep;
+        self
+    }
+
     pub fn with_sync_delay(mut self, delay: Duration) -> Self {
         self.sync_delay = delay;
         self
@@ -187,7 +209,7 @@ impl<M: Media> ScriptedMedia<M> {
     }
 
     /// `Ok(None)`: run the operation; `Ok(Some(keep))`: land `keep` bytes, then stop.
-    fn step(&self, op: MediaOp) -> Result<Option<usize>, Error> {
+    fn step(&self, op: MediaOp, name: &str) -> Result<Option<usize>, Error> {
         let mut stopped = self.stopped.lock().unwrap();
         if *stopped {
             return Err(Error::Crashed);
@@ -196,6 +218,9 @@ impl<M: Media> ScriptedMedia<M> {
         let stop = match self.stop {
             Some(Stop::Step(at)) => step == at,
             Some(Stop::Op(kind, nth)) if kind == op => {
+                self.matching.fetch_add(1, Ordering::SeqCst) + 1 == nth
+            }
+            Some(Stop::Named(kind, matches, nth)) if kind == op && matches(name) => {
                 self.matching.fetch_add(1, Ordering::SeqCst) + 1 == nth
             }
             _ => false,
@@ -225,8 +250,8 @@ impl<M: Media> ScriptedMedia<M> {
         }
     }
 
-    fn plain(&self, op: MediaOp) -> Result<(), Error> {
-        match self.step(op)? {
+    fn plain(&self, op: MediaOp, name: &str) -> Result<(), Error> {
+        match self.step(op, name)? {
             None => Ok(()),
             Some(_) => Err(Error::Crashed),
         }
@@ -235,17 +260,17 @@ impl<M: Media> ScriptedMedia<M> {
 
 impl<M: Media> Media for ScriptedMedia<M> {
     fn lock(&self) -> Result<(), Error> {
-        self.plain(MediaOp::Lock)?;
+        self.plain(MediaOp::Lock, "")?;
         self.inner.lock()
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
-        self.plain(MediaOp::Read)?;
+        self.plain(MediaOp::Read, name)?;
         self.inner.read_range(name, offset, len)
     }
 
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
-        let torn = self.step(MediaOp::Write)?;
+        let torn = self.step(MediaOp::Write, name)?;
         self.hooked(MediaOp::Write, name, || {
             self.landed(torn, bytes, |bytes| {
                 self.inner.write_at(name, offset, bytes)
@@ -254,7 +279,7 @@ impl<M: Media> Media for ScriptedMedia<M> {
     }
 
     fn append(&self, name: &str, bytes: &[u8]) -> Result<u64, Error> {
-        let torn = self.step(MediaOp::Append)?;
+        let torn = self.step(MediaOp::Append, name)?;
         let mut at = 0;
         self.hooked(MediaOp::Append, name, || {
             self.landed(torn, bytes, |bytes| {
@@ -265,7 +290,7 @@ impl<M: Media> Media for ScriptedMedia<M> {
     }
 
     fn sync(&self, name: &str, strength: SyncStrength) -> Result<AchievedDurability, Error> {
-        self.plain(MediaOp::Sync)?;
+        self.plain(MediaOp::Sync, name)?;
         std::thread::sleep(self.sync_delay);
         let achieved = self.inner.sync(name, strength)?;
         Ok(if self.weak_syncs.load(Ordering::SeqCst) {
@@ -276,34 +301,34 @@ impl<M: Media> Media for ScriptedMedia<M> {
     }
 
     fn sync_namespace(&self, dir: &str) -> Result<(), Error> {
-        self.plain(MediaOp::SyncNamespace)?;
+        self.plain(MediaOp::SyncNamespace, dir)?;
         self.inner.sync_namespace(dir)
     }
 
     fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
-        self.plain(MediaOp::AtomicReplace)?;
+        self.plain(MediaOp::AtomicReplace, name)?;
         self.hooked(MediaOp::AtomicReplace, name, || {
             self.inner.atomic_replace(name, bytes)
         })
     }
 
     fn truncate(&self, name: &str, len: u64) -> Result<(), Error> {
-        self.plain(MediaOp::Truncate)?;
+        self.plain(MediaOp::Truncate, name)?;
         self.inner.truncate(name, len)
     }
 
     fn remove(&self, name: &str) -> Result<(), Error> {
-        self.plain(MediaOp::Remove)?;
+        self.plain(MediaOp::Remove, name)?;
         self.hooked(MediaOp::Remove, name, || self.inner.remove(name))
     }
 
     fn list(&self, dir: &str) -> Result<Vec<String>, Error> {
-        self.plain(MediaOp::List)?;
+        self.plain(MediaOp::List, dir)?;
         self.inner.list(dir)
     }
 
     fn stat(&self, name: &str) -> Result<Option<u64>, Error> {
-        self.plain(MediaOp::Stat)?;
+        self.plain(MediaOp::Stat, name)?;
         self.inner.stat(name)
     }
 

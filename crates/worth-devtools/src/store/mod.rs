@@ -23,13 +23,10 @@ pub use reports::{
 use crate::error::Error;
 use overlay::{fingerprint, OverlayMedia};
 
-/// The store's documented layout: its manifest, WAL segments and the
-/// fan-out directories of blob objects and chunks.
+/// The store's documented layout: its manifest and WAL segments. Blobs are
+/// inspected only through the blob store's own census and listings.
 const MANIFEST: &str = "manifest";
 const WAL: &str = "wal";
-const OBJECTS: &str = "blobs/objects";
-const CHUNKS: &str = "blobs/chunks";
-const QUARANTINE: &str = "blobs/quarantine";
 /// The bytes of every blob chunk but a blob's last.
 const CHUNK_BYTES: u64 = 64 * 1024;
 
@@ -141,14 +138,9 @@ impl StoreDirectory {
         let mut corrupt: Vec<String> = (scrub.corrupt_chunks.iter())
             .map(|chunk| format!("chunk {chunk}"))
             .collect();
-        // By name, not through `objects`: a rotten object file is a failure
-        // to report, not an error that ends the check.
-        let named = fanout(opened.media.as_ref(), OBJECTS)?;
-        for blob in named
-            .iter()
-            .filter_map(|(name, _)| parse_id(name))
-            .map(BlobId::from_bytes)
-        {
+        // A rotten object record is a failure to report, not an error that
+        // ends the check.
+        for blob in opened.store.blobs().blob_ids() {
             if !opened.store.blobs().verify(blob).unwrap_or(false) {
                 corrupt.push(format!("blob {blob}"));
             }
@@ -292,49 +284,23 @@ fn walk_pages(opened: &Opened) -> (usize, usize, u64, Vec<String>) {
     (roots.len(), seen.len(), bytes, broken)
 }
 
-/// Every file under a fan-out directory (`dir/abc/abc…`) and its size.
-fn fanout(media: &dyn Media, dir: &str) -> Result<Vec<(String, u64)>, Error> {
-    let mut files = Vec::new();
-    for bucket in media.list(dir)? {
-        for file in media.list(&format!("{dir}/{bucket}"))? {
-            let bytes = media.stat(&format!("{dir}/{bucket}/{file}"))?.unwrap_or(0);
-            files.push((file, bytes));
-        }
-    }
-    Ok(files)
-}
-
-fn parse_id(hex: &str) -> Option<[u8; 32]> {
-    let mut id = [0u8; 32];
-    if hex.len() != 64 {
-        return None;
-    }
-    for (at, byte) in id.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(hex.get(2 * at..2 * at + 2)?, 16).ok()?;
-    }
-    Some(id)
-}
-
 /// Every committed blob and its length.
 fn objects(opened: &Opened) -> Result<Vec<(BlobId, u64)>, Error> {
-    let mut blobs = Vec::new();
-    for (name, _) in fanout(opened.media.as_ref(), OBJECTS)? {
-        let Some(id) = parse_id(&name) else { continue };
-        let blob = BlobId::from_bytes(id);
-        blobs.push((blob, opened.store.blobs().reader(blob)?.len()));
+    let blobs = opened.store.blobs();
+    let mut found = Vec::new();
+    for blob in blobs.blob_ids() {
+        found.push((blob, blobs.reader(blob)?.len()));
     }
-    Ok(blobs)
+    Ok(found)
 }
 
 fn blob_census(opened: &Opened) -> Result<BlobCensus, Error> {
     let blobs = objects(opened)?;
-    let chunks = fanout(opened.media.as_ref(), CHUNKS)?;
+    let inventory = opened.store.blobs().inventory()?;
     let logical_bytes = blobs.iter().map(|(_, bytes)| bytes).sum::<u64>();
-    let chunk_bytes = chunks.iter().map(|(_, bytes)| bytes).sum::<u64>();
     let staged_leases = (opened.store.blobs().staged_leases().into_iter())
         .map(|lease| lease.get())
         .collect();
-    let quarantined = opened.media.list(QUARANTINE)?;
     // Collect on the overlay with every committed blob live: what it
     // removes is exactly what nothing references.
     let live: Vec<BlobId> = blobs.iter().map(|(blob, _)| *blob).collect();
@@ -350,13 +316,16 @@ fn blob_census(opened: &Opened) -> Result<BlobCensus, Error> {
             })
             .collect(),
         logical_bytes,
-        chunks: chunks.len(),
-        chunk_bytes,
-        dedup_saved_bytes: logical_bytes.saturating_sub(chunk_bytes),
+        chunks: inventory.chunks,
+        chunk_bytes: inventory.chunk_bytes,
+        dedup_saved_bytes: logical_bytes.saturating_sub(inventory.chunk_bytes),
+        segments: inventory.segments,
+        segment_bytes: inventory.segment_bytes,
+        dead_bytes: inventory.dead_bytes,
         orphan_chunks: orphans.chunks_removed,
         orphan_bytes: orphans.bytes_removed,
         staged_leases,
-        quarantined,
+        quarantined: inventory.quarantined,
     })
 }
 
@@ -368,8 +337,9 @@ fn scrub_pass(opened: &Opened, max_chunks: usize) -> Result<ScrubRun, Error> {
     };
     // Each step advances past at least one chunk, so a pass ends within
     // one step per chunk.
-    let bound = fanout(opened.media.as_ref(), CHUNKS)?
-        .len()
+    let chunks = opened.store.blobs().inventory()?.chunks;
+    let bound = usize::try_from(chunks)
+        .unwrap_or(usize::MAX)
         .saturating_add(1);
     for _ in 0..bound {
         let step = opened.store.blobs().scrub_step(max_chunks)?;

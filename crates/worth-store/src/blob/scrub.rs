@@ -1,8 +1,10 @@
-//! Incremental scrubbing: re-hash a bounded slice of chunks per step.
+//! Incremental scrubbing: re-verify a bounded slice of chunks per step.
 
-use crate::blob::gc::chunk_ids;
-use crate::blob::{fanout_name, hex, sha256, BlobStore, CHUNKS_DIR};
-use crate::media::read_all;
+use std::ops::Bound;
+
+use crate::blob::read::Confirmed;
+use crate::blob::segment::chunk_bytes;
+use crate::blob::{hex, BlobStore};
 use crate::{BlobId, Error};
 
 /// What one scrub step checked and found.
@@ -10,45 +12,58 @@ use crate::{BlobId, Error};
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ScrubReport {
     pub chunks_checked: u64,
-    /// Chunks whose bytes no longer hash to their names; each was quarantined.
+    /// Chunks whose frames no longer verify (CRC32C and SHA-256); each was
+    /// quarantined.
     pub corrupt_chunks: Vec<String>,
     /// Whether this step reached the last chunk; the next starts over.
     pub completed_pass: bool,
 }
 
 impl BlobStore {
-    /// Re-hashes up to `max_chunks` chunks after where the last step
-    /// stopped, quarantining any that bit rot has changed. A step of no
-    /// chunks keeps its place.
+    /// Re-verifies up to `max_chunks` chunks, in id order, after where the
+    /// last step stopped: each chunk's frame must pass its CRC32C and its
+    /// bytes must still hash to the chunk's id. A chunk that fails is
+    /// quarantined. A step of no chunks keeps its place.
     pub fn scrub_step(&self, max_chunks: usize) -> Result<ScrubReport, Error> {
         if max_chunks == 0 {
             return Ok(ScrubReport::default());
         }
-        let media = self.inner.media.as_ref();
-        let cursor = self.inner.state().scrub_cursor.clone();
-        let ids = chunk_ids(media)?;
-        let start = cursor.map_or(0, |last| ids.partition_point(|id| hex(id) <= last));
-        let mut report = ScrubReport::default();
-        let mut last = None;
-        for id in ids.iter().skip(start).take(max_chunks) {
-            last = Some(hex(id));
-            let bytes = match read_all(media, &fanout_name(CHUNKS_DIR, id)) {
-                Ok(bytes) => bytes,
-                Err(Error::NotFound { .. }) => continue,
-                Err(error) => return Err(error),
-            };
+        let mut slice: Vec<_> = {
+            let state = self.inner.state();
+            let from = state.scrub_cursor.map_or(Bound::Unbounded, Bound::Excluded);
+            state
+                .index
+                .chunks
+                .range((from, Bound::Unbounded))
+                .take(max_chunks.saturating_add(1))
+                .map(|(id, at)| (*id, *at))
+                .collect()
+        };
+        let mut report = ScrubReport {
+            completed_pass: slice.len() <= max_chunks,
+            ..ScrubReport::default()
+        };
+        slice.truncate(max_chunks);
+        for (id, at) in &slice {
             report.chunks_checked += 1;
-            if sha256(&bytes) != *id {
-                self.quarantine(id, &bytes)?;
+            let sound = self
+                .frame(*at)
+                .ok()
+                .and_then(|frame| chunk_bytes(&frame, id))
+                .is_some();
+            if !sound && matches!(self.confirm_corrupt(id)?, Confirmed::Quarantined) {
                 report.corrupt_chunks.push(hex(id));
             }
         }
-        report.completed_pass = start.saturating_add(max_chunks) >= ids.len();
-        self.inner.state().scrub_cursor = if report.completed_pass { None } else { last };
+        self.inner.state().scrub_cursor = if report.completed_pass {
+            None
+        } else {
+            slice.last().map(|(id, _)| *id)
+        };
         Ok(report)
     }
 
-    /// Whether every chunk of `blob` is present and hashes to its name.
+    /// Whether every chunk of `blob` is present and verifies.
     pub fn verify(&self, blob: BlobId) -> Result<bool, Error> {
         let record = self.object(blob)?;
         for chunk in &record.chunks {

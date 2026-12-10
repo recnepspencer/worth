@@ -55,16 +55,22 @@ pub struct BlobCensus {
     /// Each committed blob: its id and its length.
     pub blobs: Vec<Artifact>,
     pub logical_bytes: u64,
-    pub chunks: usize,
+    pub chunks: u64,
     pub chunk_bytes: u64,
     /// Logical bytes deduplication kept off the media.
     pub dedup_saved_bytes: u64,
+    /// The segment files holding the chunks and object records, their
+    /// bytes on the media, and how many of those collection freed but
+    /// compaction has not reclaimed yet.
+    pub segments: u64,
+    pub segment_bytes: u64,
+    pub dead_bytes: u64,
     /// Chunks no committed blob or staging lease references.
     pub orphan_chunks: u64,
     pub orphan_bytes: u64,
     pub staged_leases: Vec<u64>,
-    /// Chunks an earlier scrub moved aside.
-    pub quarantined: Vec<String>,
+    /// Chunks an earlier scrub or read set aside as corrupt.
+    pub quarantined: u64,
 }
 
 /// One verification check.
@@ -183,16 +189,19 @@ impl BlobCensus {
         Json::Obj(vec![
             ("blobs", artifacts(&self.blobs)),
             ("logical_bytes", Json::UInt(self.logical_bytes)),
-            ("chunks", Json::usize(self.chunks)),
+            ("chunks", Json::UInt(self.chunks)),
             ("chunk_bytes", Json::UInt(self.chunk_bytes)),
             ("dedup_saved_bytes", Json::UInt(self.dedup_saved_bytes)),
+            ("segments", Json::UInt(self.segments)),
+            ("segment_bytes", Json::UInt(self.segment_bytes)),
+            ("dead_bytes", Json::UInt(self.dead_bytes)),
             ("orphan_chunks", Json::UInt(self.orphan_chunks)),
             ("orphan_bytes", Json::UInt(self.orphan_bytes)),
             (
                 "staged_leases",
                 Json::arr(&self.staged_leases, |lease| Json::UInt(*lease)),
             ),
-            ("quarantined", strings(&self.quarantined)),
+            ("quarantined", Json::UInt(self.quarantined)),
         ])
     }
 }

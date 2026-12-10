@@ -43,7 +43,7 @@ fn inspect_reports_recovery_wal_pages_and_blobs_of_a_closed_home() {
         (
             blobs.orphan_chunks,
             blobs.staged_leases.len(),
-            blobs.quarantined.len()
+            blobs.quarantined
         ),
         (0, 0, 0)
     );
