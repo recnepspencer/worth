@@ -105,7 +105,19 @@ impl Home {
         keys: &BTreeSet<RowKey>,
         resolutions: &Resolutions,
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
-        let mut tx = self.begin_tx(pass, target, None)?;
+        let tx = self.begin_tx(pass, target, None)?;
+        self.three_way_on(tx, rows, keys, resolutions)
+    }
+
+    /// [`Home::three_way`] onto the already begun `tx`: a session of the
+    /// target branch, an actor's when one is bound.
+    pub(super) fn three_way_on(
+        &self,
+        mut tx: Tx,
+        rows: (&[RowSpace], &RowSpace),
+        keys: &BTreeSet<RowKey>,
+        resolutions: &Resolutions,
+    ) -> Result<(Tx, Vec<MergeConflict>), Error> {
         let schema = &self.shared.schema;
         let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output).collect();
         let mut merged = BTreeSet::new();

@@ -47,8 +47,10 @@ pub enum PrincipalPolicy {
 pub enum SourceRead {
     /// The operation reads no other branch.
     NotApplicable,
-    /// Read on the source branch is required whenever a principal is bound;
-    /// the merge gate enforces it for the merging actor.
+    /// Read on the source branch is required whenever a principal is bound:
+    /// the merge gate decides it for a merging actor, and a principal-bound
+    /// replay's admission (`GatePass::clear_source_read`) for its actor,
+    /// from facts read in the replay's own transaction.
     WhenPrincipalBound,
 }
 

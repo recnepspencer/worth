@@ -1,13 +1,17 @@
 //! The decisions the lifecycle tables drive: which states each fence
 //! admits (the two-dimensional fence table), which protection flags each
-//! check reads, and the protection refusal a gate pass clears itself of.
+//! check reads, and the protection and source-read refusals a gate pass
+//! clears itself of.
 
-use worth_authz::{BranchOperation, BranchProtection};
+use worth_authz::{
+    Ability, Audience, Authorizer, BranchOperation, BranchProtection, Decision, DenialReason,
+    FactReader, GrantTarget, RebacPolicy,
+};
 use worth_id::BranchId;
 
 use super::commit_table::CommitLifecycle;
 use super::home_table::HomeOperation;
-use super::stage::{Fence, ProtectionCheck};
+use super::stage::{Fence, ProtectionCheck, SourceRead};
 use super::state::HomeLifecycle;
 use crate::Error;
 
@@ -85,6 +89,52 @@ impl ProtectionCheck {
     }
 }
 
+impl SourceRead {
+    /// Refuses unless `reader` — a bound principal on the source branch it
+    /// replays from — may read that branch, when this requirement applies.
+    /// It is the branch-read decision the merge gate makes for a merging
+    /// actor: an inactive principal holds nothing, and read must be granted
+    /// on the source branch itself. `facts` are read where the operation is
+    /// decided, so a revocation racing it refuses it at the fence.
+    pub(crate) fn clear(
+        self,
+        facts: &dyn FactReader,
+        policy: &RebacPolicy,
+        reader: Audience,
+    ) -> Result<(), Error> {
+        match self {
+            Self::NotApplicable => Ok(()),
+            Self::WhenPrincipalBound => {
+                let (principal, source) = (reader.principal(), reader.branch());
+                let access = Authorizer::new(facts, policy).access(reader)?;
+                let refused = match access.check_branch(Ability::Read, source) {
+                    Decision::Allowed => return Ok(()),
+                    Decision::Denied(DenialReason::PrincipalInactive) => {
+                        worth_authz::Error::PrincipalInactive { principal }
+                    }
+                    Decision::Denied(
+                        DenialReason::ExplicitDeny
+                        | DenialReason::NotGranted
+                        | DenialReason::ConflictOfInterest
+                        | DenialReason::ScopeMismatch
+                        | DenialReason::FreshAuthRequired
+                        | DenialReason::DirectWriteForbidden
+                        | DenialReason::DeleteForbidden
+                        | DenialReason::MergeAsSourceForbidden
+                        | DenialReason::MergeIntoForbidden
+                        | DenialReason::BranchFromForbidden,
+                    ) => worth_authz::Error::MissingRight {
+                        principal,
+                        ability: Ability::Read,
+                        target: GrantTarget::Branch(source),
+                    },
+                };
+                Err(refused.into())
+            }
+        }
+    }
+}
+
 /// The table row of an operation a gate pass is minted for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Gated {
@@ -104,6 +154,14 @@ impl Gated {
         match self {
             Self::Commit(op) => op.spec().protection,
             Self::Home(op) => op.spec().protection,
+        }
+    }
+
+    /// Home-scoped operations read no other branch.
+    pub(crate) const fn source_read(self) -> SourceRead {
+        match self {
+            Self::Commit(op) => op.spec().source_read,
+            Self::Home(_) => SourceRead::NotApplicable,
         }
     }
 }

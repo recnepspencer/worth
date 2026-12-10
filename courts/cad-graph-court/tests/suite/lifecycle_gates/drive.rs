@@ -10,7 +10,7 @@ use worth_relational::{
     CommitKind, CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent,
     Error, ForkGrantCeiling, ForkPlan, ForkProtection, Home, HomeConfig, HomeLifecycle,
     HomeOperation, IdempotencyKey, KeyedOutcome, KeyedRun, MemoRequest, MergeOptions, ReadView,
-    ReconcileOutcome, RecordWrites, Reproducibility, Resolutions, Sharing, Tx, MAIN,
+    ReconcileOutcome, RecordWrites, ReplayAs, Reproducibility, Resolutions, Sharing, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Timestamp, Value};
@@ -90,6 +90,36 @@ fn fire(home: &Home) -> Result<(), Error> {
         .map_or(Ok(()), Err)
 }
 
+/// The branch whose history holds what `op` reads from another line: the
+/// merged feature, the picked feature commit, `MAIN`'s own reverted
+/// commit, or the line that kept the merge `MAIN` undid. `None` for an
+/// operation that reads no source branch.
+pub(super) fn source_of(world: &World, op: CommitLifecycle) -> Option<BranchId> {
+    match op {
+        CommitLifecycle::MergeBranch | CommitLifecycle::CherryPick => Some(world.feature),
+        CommitLifecycle::RevertCommit => Some(MAIN),
+        CommitLifecycle::ReapplyMerge => Some(world.merged_line),
+        CommitLifecycle::Act
+        | CommitLifecycle::ActAsPrincipal
+        | CommitLifecycle::CommitExpected
+        | CommitLifecycle::PreviewMerge
+        | CommitLifecycle::Undo
+        | CommitLifecycle::Redo
+        | CommitLifecycle::AdoptGesture
+        | CommitLifecycle::ProgramTransition
+        | CommitLifecycle::KeyedRun
+        | CommitLifecycle::FireSchedule => None,
+    }
+}
+
+/// `world.who` replaying from `op`'s source branch.
+fn replay_as(world: &World, op: CommitLifecycle) -> ReplayAs {
+    ReplayAs {
+        actor: world.who,
+        source: source_of(world, op).unwrap_or(MAIN),
+    }
+}
+
 /// Drives `op` in `world` as `world.who` where it binds a principal.
 pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
     let (home, item) = (world.home.clone(), world.item);
@@ -109,9 +139,18 @@ pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
         CommitLifecycle::PreviewMerge => {
             done(home.preview_merge(MAIN, world.feature, &Resolutions::new()))
         }
-        CommitLifecycle::CherryPick => done(home.cherry_pick(MAIN, world.feature_commit)),
-        CommitLifecycle::RevertCommit => done(home.revert_commit(MAIN, world.main_commit)),
-        CommitLifecycle::ReapplyMerge => done(home.reapply_undone_merge(MAIN, world.main_commit)),
+        CommitLifecycle::CherryPick => {
+            let by = replay_as(world, op);
+            done(home.cherry_pick_as(MAIN, world.feature_commit, by))
+        }
+        CommitLifecycle::RevertCommit => {
+            let by = replay_as(world, op);
+            done(home.revert_commit_as(MAIN, world.main_commit, by))
+        }
+        CommitLifecycle::ReapplyMerge => {
+            let by = replay_as(world, op);
+            done(home.reapply_undone_merge_as(MAIN, world.undone_merge, by))
+        }
         CommitLifecycle::Undo => done(home.undo(MAIN)),
         CommitLifecycle::Redo => done(home.redo(MAIN)),
         CommitLifecycle::AdoptGesture => done(home.adopt_gesture(world.gesture)),

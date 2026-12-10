@@ -13,8 +13,8 @@ use worth_id::usize_to_u64;
 
 use crate::media::append_handles::{AppendHandle, ArtifactAppendHandleCache};
 use crate::media::counters::MediaCounters;
+use crate::media::os_synchronization::{flush_directory, flush_file};
 use crate::media::seam::{parent_of, validate_name};
-use crate::os_synchronization::{flush_directory, flush_file};
 use crate::{AchievedDurability, Error, Media, MediaCounterObserver, MediaOp, SyncStrength};
 
 /// The artifact that carries the exclusive mutation lock.

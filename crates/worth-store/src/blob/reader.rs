@@ -60,7 +60,17 @@ impl Read for BlobReader {
         };
         // The remainder modulo `CHUNK_BYTES` always fits `usize`.
         let within = usize::try_from(self.position % chunk_bytes).unwrap_or(usize::MAX);
-        let source = chunk.get(within..).unwrap_or_default();
+        // The position is short of the object's length, so its chunk holds
+        // at least one byte past `within`; a shorter chunk is a corrupt
+        // object, never the end of the blob.
+        let Some(source) = chunk.get(within..).filter(|rest| !rest.is_empty()) else {
+            return Err(Error::corrupt(
+                "blob object",
+                self.position,
+                "a chunk ends before the object's length",
+            )
+            .into());
+        };
         let count = source.len().min(out.len());
         // `count` is at most either length, so both ranges exist.
         if let (Some(target), Some(source)) = (out.get_mut(..count), source.get(..count)) {

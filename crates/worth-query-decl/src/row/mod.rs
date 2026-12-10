@@ -7,6 +7,10 @@ use worth_value::{FieldDescriptor, SchemaDescriptor, TypeFingerprint, Value};
 use crate::field::{FieldShape, FieldType};
 use crate::Error;
 
+mod field_ref;
+
+pub use field_ref::{FieldId, FieldRef};
+
 /// One declared field: its name and its type's shape.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FieldDecl {

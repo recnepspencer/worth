@@ -9,6 +9,7 @@ mod append_handles;
 mod counters;
 mod faults;
 mod fs_media;
+mod os_synchronization;
 mod ram_disk;
 mod ram_media;
 mod seam;

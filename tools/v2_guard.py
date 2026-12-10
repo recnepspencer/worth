@@ -27,15 +27,19 @@ in the entry or in the inherited workspace entry), so an alias such as
 Rules over every crates/*/src/** file, beside the per-package ones:
   - hash collections (HashMap, HashSet, hash_map, hash_set, hashbrown,
     RandomState) are banned in every package, not only in packages 1-13;
-  - OS time and sleep (`SystemTime::now`, `Instant::now`, `thread::sleep`)
-    appear only in the OS clock adapter, inside its SystemClock impl, at the
-    count pinned in OS_CLOCK_ADAPTER;
+  - OS time and sleep (`SystemTime::now`, `Instant::now`, `thread::sleep`,
+    and `.elapsed()` on a time value, by the heuristic at TIME_TOKEN) appear
+    only in the OS clock adapter, inside its SystemClock impl, at the count
+    pinned in OS_CLOCK_ADAPTER;
   - no global mutable state: a `static` (or `thread_local!` static) holding a
     lock, cell, once-cell or `AtomicPtr`, `static mut` and `lazy_static!` are
     banned; Atomic integer id counters and `LazyLock` of plain data are not;
   - each package's top-level modules form a DAG: `crate::m` and `super::`
-    paths that reach another top-level module are edges, and every cycle is
-    reported with one source location per edge;
+    paths that reach another top-level module are edges, and so is
+    `crate::Name` for a name the crate root binds with a `use` from module m
+    (`pub use m::Name`, grouped, renamed or glob), save the one documented
+    `Error` exception at ERROR_EDGE_EXEMPT; every cycle is reported with one
+    source location per edge;
   - no `allow`/`expect`/`warn` attribute names a workspace-denied clippy lint
     (or a group holding one), except the no-op
     `cfg_attr(verus_keep_ghost, allow(clippy::as_conversions))`;
@@ -96,7 +100,7 @@ MAX_PUB_ARGS = 6
 INLINE_ALWAYS_BODY = 15
 INLINE_PUB_BODY = 25
 DOCTEST_LINES = (10, 20)
-UNSAFE_EXEMPT_FILE = ("worth-store", "src/os_synchronization.rs")
+UNSAFE_EXEMPT_FILE = ("worth-store", "src/media/os_synchronization.rs")
 FORBID_FORMS = (
     "#![forbid(unsafe_code)]",
     "#![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]",
@@ -399,7 +403,7 @@ class Guard:
         local = str(path.relative_to(crate))
         unsafe_exempt = (name, local) == UNSAFE_EXEMPT_FILE
         if not unsafe_exempt:
-            each(r"\bunsafe\b|allow\s*\(\s*unsafe_code", "unsafe code is forbidden outside worth-store os_synchronization.rs")
+            each(r"\bunsafe\b|allow\s*\(\s*unsafe_code", "unsafe code is forbidden outside worth-store media/os_synchronization.rs")
         each(r"\bdyn\s+(?:::)?(?:\w+\s*::\s*)*Any\b", "`dyn Any` is banned")
         each(r"\b(?:std|core)\s*::\s*any\s*::\s*(?:\{[^}]*\bAny\b[^}]*\}|Any\b)", "`Any` erasure is banned")
         each(r"serde_json", "serde_json is banned in the core")
@@ -816,13 +820,33 @@ def check_rows_and_capabilities(guard: Guard) -> None:
 # 19): the workspace denies the lints below, every package inherits them, and
 # no source attribute re-opens one.
 
-OS_TIME = re.compile(r"\b(?:SystemTime|Instant)\s*::\s*now\b")
+OS_TIME = re.compile(r"\b(?:SystemTime|Instant)\s*::\s*(?:now|elapsed)\b")
+# `elapsed()` reads the OS clock too (`Instant::now() - self`, `SystemTime::now()
+# .duration_since(self)`), so a method call `.elapsed()` is OS time when its
+# receiver is a time value. Without types, the heuristic is lexical and
+# deliberately narrow, so an unrelated `fn elapsed(&self)` on any other type
+# is never reported. The receiver is the postfix expression right before
+# `.elapsed(` (identifiers, `::`, `.`, `?` and balanced `(..)`/`[..]`), and it
+# is a time value when either
+#   - its text names `SystemTime`, `Instant` or `UNIX_EPOCH`
+#     (`Instant::now().elapsed()`, `SystemTime::UNIX_EPOCH.elapsed()`,
+#     `(UNIX_EPOCH + d).elapsed()`), or
+#   - it is a plain name or `self.name` that the same file binds to a time
+#     value: annotated `name: Instant`/`SystemTime` (a field, parameter or
+#     `let`, optionally `&`/`std::time::`-qualified) or `let name = ..` whose
+#     initializer names one of the three.
+# Its documented blind spots: a time value that reaches the call through a
+# closure parameter, a function's return value or another file's binding.
+TIME_TOKEN = re.compile(r"\b(?:SystemTime|Instant|UNIX_EPOCH)\b")
+ELAPSED_CALL = re.compile(r"\.\s*(elapsed)\s*\(")
+TIME_TYPE = r"&?\s*(?:mut\s+)?(?:(?:std|core)\s*::\s*time\s*::\s*)?(?:SystemTime|Instant)\b"
 OS_SLEEP = re.compile(r"\bthread\s*::\s*(?:sleep\b|\{[^}]*\bsleep\b)")
 BARE_SLEEP = re.compile(r"(?<![\w:.])sleep\s*\(")
 # The OS clock adapter, each pinned to its count of OS time and sleep calls:
-# `Instant::now` and `SystemTime::now`, both inside `impl .. SystemClock`.
+# `Instant::now` (the monotonic origin), `origin.elapsed()` (each monotonic
+# read) and `SystemTime::now`, all inside `impl .. SystemClock`.
 OS_CLOCK_ADAPTER = {
-    "crates/worth-value/src/clock.rs": 2,
+    "crates/worth-value/src/clock.rs": 3,
 }
 STATIC_ITEM = re.compile(r"(?<!')\bstatic\s+(mut\s+)?(\w+)\s*:")
 # Interior mutability a `static` may not hold. `OnceLock` and `OnceCell` are
@@ -844,11 +868,62 @@ CLIPPY_DENY_GROUPS = ("all", "style", "restriction")
 LINT_NOOP = "cfg_attr(verus_keep_ghost,allow(clippy::as_conversions))"
 
 
+def receiver(code: str, dot: int) -> str:
+    """The postfix expression a method call at `dot` (its `.`) applies to,
+    across a method chain split over lines."""
+    k = dot
+    while k > 0:
+        c = code[k - 1]
+        if c in ")]":
+            opener = "(" if c == ")" else "["
+            depth, j = 0, k - 1
+            while j > 0 and not (code[j] == opener and depth == 1):
+                depth += (code[j] == c) - (code[j] == opener)
+                j -= 1
+            k = j
+        elif c.isalnum() or c in "_.?:":
+            k -= 1
+        elif c.isspace():
+            gap = k - 1
+            while gap > 0 and code[gap - 1].isspace():
+                gap -= 1
+            if code[k:k + 1] not in (".", ":") and code[gap - 1:gap] not in (".", ":"):
+                break
+            k = gap
+        else:
+            break
+    return code[k:dot].strip()
+
+
+def time_bindings(code: str) -> set[str]:
+    """Names the file binds to an `Instant`/`SystemTime` value."""
+    names = {m.group(1) for m in re.finditer(r"\b(\w+)\s*:\s*" + TIME_TYPE, code)}
+    for m in re.finditer(r"\blet\s+(?:mut\s+)?(\w+)\s*(?::[^=;]*)?=([^;]*);", code):
+        if TIME_TOKEN.search(m.group(2)):
+            names.add(m.group(1))
+    return names
+
+
+def os_elapsed(code: str) -> list[int]:
+    """Each `.elapsed()` call whose receiver is a time value (see TIME_TOKEN)."""
+    found, bound = [], None
+    for m in ELAPSED_CALL.finditer(code):
+        recv = receiver(code, m.start())
+        name = re.fullmatch(r"(?:self\s*\.\s*)?(\w+)", recv.strip())
+        if TIME_TOKEN.search(recv):
+            found.append(m.start(1))
+        elif name:
+            bound = time_bindings(code) if bound is None else bound
+            if name.group(1) in bound:
+                found.append(m.start(1))
+    return found
+
+
 def check_os_time(guard: Guard, rel: str, code: str) -> None:
     sleeps = [m.start() for m in OS_SLEEP.finditer(code)]
     if sleeps:
         sleeps += [m.start() for m in BARE_SLEEP.finditer(code)]
-    times = [m.start() for m in OS_TIME.finditer(code)]
+    times = [m.start() for m in OS_TIME.finditer(code)] + os_elapsed(code)
     calls = sorted(set(sleeps + times))
     pin = OS_CLOCK_ADAPTER.get(rel)
     clock = guard.impl_ranges(code, "SystemClock")
@@ -961,8 +1036,143 @@ def path_heads(code: str, k: int) -> list[tuple[str, int]]:
     return [(word.group(), k)] if word else []
 
 
-def module_edges(src: pathlib.Path, tops: set[str], path: pathlib.Path, code: str):
-    """Each (target top-level module, offset) a file under one top-level module names."""
+USE_TOKEN = re.compile(r"\w+|::|[{},*]")
+TOP_ITEM = re.compile(
+    r"\bpub\b(?:\s*\([^)]*\))?\s+(?:(?:const|async|unsafe|extern)\s+)*"
+    r"(?:struct|enum|union|trait|fn|type|const|static|mod)\s+(\w+)")
+# The single exception to re-export resolution: the crate's `Error`, in the
+# packages listed. Every module returns the crate error, and the error enum
+# names its payload types (an id, a census, a refusal detail) owned by the
+# modules that refuse with them, so `crate::Error` from such a module back to
+# `error` would close a cycle that is no layering fault: the enum is the
+# crate's one failure vocabulary, not a layer. It is documented and single,
+# not a pattern: it covers the name `Error` alone (not `crate::error::..` or
+# any other name `error` exports), only here, and only where the payloads
+# cannot honestly move into `error`. A package whose `error` module imports no
+# sibling top-level module is a leaf and needs no entry; a listed one that is
+# a leaf is reported as a stale entry.
+ERROR_EDGE_EXEMPT = frozenset({"worth-authz", "worth-id", "worth-relational", "worth-signal"})
+
+
+def use_trees(code: str) -> list[str]:
+    """The tree of each `use` item at the top level of a module's code."""
+    trees, depth = [], 0
+    k = 0
+    for m in re.finditer(r"[{}]|\buse\s+", code):
+        if m.start() < k:
+            continue
+        if m.group() == "{":
+            depth += 1
+        elif m.group() == "}":
+            depth -= 1
+        elif depth == 0:
+            end = code.find(";", m.end())
+            end = len(code) if end < 0 else end
+            trees.append(code[m.end():end])
+            k = end
+    return trees
+
+
+def flatten_use(tree: str) -> list[tuple[list[str], str]]:
+    """Each (path, bound name) a use tree imports; a glob binds `*`."""
+    tokens = USE_TOKEN.findall(tree)
+    out: list[tuple[list[str], str]] = []
+
+    def parse(i: int, prefix: list[str]) -> int:
+        segments = list(prefix)
+        while i < len(tokens):
+            tok = tokens[i]
+            if tok == "{":
+                i += 1
+                while i < len(tokens) and tokens[i] != "}":
+                    if tokens[i] == ",":
+                        i += 1
+                        continue
+                    i = parse(i, segments)
+                return i + 1
+            if tok == "*":
+                out.append((segments, "*"))
+                return i + 1
+            if tok in ("}", ","):
+                return i
+            if tok == "::":
+                i += 1
+                continue
+            if tok == "self" and segments:  # `m::{self, ..}` binds `m` itself
+                out.append((segments, segments[-1]))
+                return i + 1
+            segments.append(tok)
+            i += 1
+            if i < len(tokens) and tokens[i] == "as" and i + 1 < len(tokens):
+                out.append((segments, tokens[i + 1]))
+                return i + 2
+            if i >= len(tokens) or tokens[i] != "::":
+                out.append((segments, tok))
+                return i
+        return i
+
+    parse(0, [])
+    return out
+
+
+def module_file(src: pathlib.Path, segments: list[str]) -> pathlib.Path | None:
+    for candidate in (src.joinpath(*segments).with_suffix(".rs"), src.joinpath(*segments, "mod.rs")):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def public_names(code: str) -> set[str]:
+    """Names a module file exposes to a glob import: its top-level `pub`
+    items and the names its top-level `pub use` items bind."""
+    depth, names = 0, set()
+    level = [0] * (len(code) + 1)
+    for k, c in enumerate(code):
+        level[k] = depth
+        depth += c == "{"
+        depth -= c == "}"
+    for m in TOP_ITEM.finditer(code):
+        if level[m.start()] == 0:
+            names.add(m.group(1))
+    for m in re.finditer(r"\bpub\b(?:\s*\([^)]*\))?\s+use\s+([^;]*);", code):
+        if level[m.start()] == 0:
+            names |= {name for _, name in flatten_use(m.group(1)) if name != "*"}
+    return names
+
+
+def lib_reexports(src: pathlib.Path, tops: set[str], package: str) -> dict[str, str]:
+    """Each name the crate root binds with a `use` (any visibility: a child
+    module reaches a private root import too) to the top-level module that
+    owns it, so `crate::Name` is an edge to that module. A glob binds every
+    name the module path exposes."""
+    root = next((src / f for f in ("lib.rs", "main.rs") if (src / f).is_file()), None)
+    if root is None:
+        return {}
+    owners: dict[str, str] = {}
+    for tree in use_trees(sanitize(root.read_text())):
+        for segments, name in flatten_use(tree):
+            while segments and segments[0] in ("crate", "self"):
+                segments = segments[1:]
+            if not segments or segments[0] not in tops:
+                continue
+            if name == "*":
+                target = module_file(src, segments)
+                files = [target] if target else sorted(src.joinpath(segments[0]).rglob("*.rs"))
+                for path in files:
+                    for exposed in public_names(sanitize(path.read_text())):
+                        owners.setdefault(exposed, segments[0])
+            elif name != "_" and name != segments[0]:
+                owners[name] = segments[0]
+    if package in ERROR_EDGE_EXEMPT:
+        owners.pop("Error", None)
+    return owners
+
+
+def module_edges(src: pathlib.Path, tops: set[str], path: pathlib.Path, code: str,
+                 reexports: dict[str, str] | None = None):
+    """Each (target top-level module, offset) a file under one top-level module
+    names, directly or through a name the crate root re-exports."""
+    reexports = reexports or {}
     file_path = module_path(src, path)
     inline = [(m.group(1), m.end() - 1, matching(code, m.end() - 1)) for m in INLINE_MOD.finditer(code)]
     for m in MODULE_PATH.finditer(code):
@@ -979,6 +1189,8 @@ def module_edges(src: pathlib.Path, tops: set[str], path: pathlib.Path, code: st
         for head, offset in heads:
             if head in tops:
                 yield head, offset
+            elif head in reexports:
+                yield reexports[head], offset
 
 
 def strongly_connected(nodes: list[str], edges: dict[str, set[str]]) -> list[list[str]]:
@@ -1019,6 +1231,7 @@ def check_module_dag(guard: Guard, crate: pathlib.Path) -> None:
     src = crate / "src"
     tops = {p.stem for p in src.glob("*.rs") if p.stem not in ("lib", "main")}
     tops |= {p.name for p in src.iterdir() if p.is_dir() and any(p.rglob("*.rs"))}
+    reexports = lib_reexports(src, tops, crate.name)
     # (from, to) -> the first place the edge appears, as `file:line` under src/.
     seen: dict[tuple[str, str], str] = {}
     for path in sorted(src.rglob("*.rs")):
@@ -1026,9 +1239,11 @@ def check_module_dag(guard: Guard, crate: pathlib.Path) -> None:
         if not own:
             continue
         code = sanitize(path.read_text())
-        for target, offset in module_edges(src, tops, path, code):
+        for target, offset in module_edges(src, tops, path, code, reexports):
             if target != own[0]:
                 seen.setdefault((own[0], target), f"{path.relative_to(src)}:{line_of(code, offset)}")
+    if crate.name in ERROR_EDGE_EXEMPT and not any(a == "error" for a, _ in seen):
+        guard.error(guard.rel(src), "`error` is a leaf module; drop the package from ERROR_EDGE_EXEMPT")
     edges: dict[str, set[str]] = {}
     for a, b in seen:
         edges.setdefault(a, set()).add(b)

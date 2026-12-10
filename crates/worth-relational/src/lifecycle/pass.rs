@@ -5,7 +5,7 @@
 
 use std::marker::PhantomData;
 
-use worth_authz::BranchProtection;
+use worth_authz::{Audience, BranchProtection, FactReader, RebacPolicy};
 use worth_id::BranchId;
 
 use super::checks::Gated;
@@ -106,6 +106,19 @@ impl<Op: GatedOp> GatePass<Op> {
         protection: BranchProtection,
     ) -> Result<(), Error> {
         Op::LIFECYCLE.protection().clear(branch, protection)
+    }
+
+    /// Refuses when the operation's table row requires the bound principal
+    /// `reader` to read the source branch it names, and `reader`, decided
+    /// under `policy` from `facts` read where the operation is decided,
+    /// may not.
+    pub(crate) fn clear_source_read(
+        &self,
+        facts: &dyn FactReader,
+        policy: &RebacPolicy,
+        reader: Audience,
+    ) -> Result<(), Error> {
+        Op::LIFECYCLE.source_read().clear(facts, policy, reader)
     }
 }
 

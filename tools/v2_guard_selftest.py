@@ -131,7 +131,7 @@ cases += [
  ("clock impl elsewhere", 'crates/worth-exec/src/budget.rs', '\nuse ',
   '\nstruct SystemClock;\nimpl SystemClock { fn now() { let _ = std::time::SystemTime::now(); } }\nuse ', 'OS time is read only'),
  ("clock past pin", 'crates/worth-value/src/clock.rs', 'origin: Instant::now(),',
-  'origin: { let _ = Instant::now(); Instant::now() },', "exceed the clock adapter's pin of 2"),
+  'origin: { let _ = Instant::now(); Instant::now() },', "exceed the clock adapter's pin of 3"),
  ("global cache", 'crates/worth-exec/src/budget.rs', '\nuse ',
   '\nstatic CACHE: OnceLock<Mutex<BTreeMap<u64, u64>>> = OnceLock::new();\nuse ', GLOBAL),
  ("global registry", 'crates/worth-exec/src/budget.rs', '\nuse ',
@@ -142,21 +142,59 @@ cases += [
  ("lazy_static", 'crates/worth-exec/src/budget.rs', '\nuse ',
   '\nlazy_static! { static ref SEEN: Vec<u8> = Vec::new(); }\nuse ', GLOBAL),
 ]
+# `.elapsed()` on a time value reads OS time as surely as `now` does.
+OS_TIME = 'OS time is read only'
+cases += [
+ ("epoch elapsed", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nfn age() { let _ = std::time::UNIX_EPOCH.elapsed(); }\nuse ', OS_TIME),
+ ("system epoch elapsed", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nfn age() { let _ = std::time::SystemTime::UNIX_EPOCH.elapsed(); }\nuse ', OS_TIME),
+ ("shifted epoch elapsed", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nfn age(d: core::time::Duration) { let _ = (UNIX_EPOCH + d).elapsed(); }\nuse ', OS_TIME),
+ ("stored instant elapsed", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nstruct Since { start: std::time::Instant }\nimpl Since {\n    fn age(&self) -> core::time::Duration {\n'
+  '        self.start\n            .elapsed()\n    }\n}\nuse ', OS_TIME),
+ ("instant elapsed path call", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nfn age(at: &Instant) -> core::time::Duration { Instant::elapsed(at) }\nuse ', OS_TIME),
+ ("elapsed past pin", 'crates/worth-value/src/clock.rs', 'let elapsed = self.origin.elapsed().as_nanos();',
+  'let elapsed = self.origin.elapsed().as_nanos().max(self.origin.elapsed().as_nanos());',
+  "exceed the clock adapter's pin of 3"),
+]
 # Intra-package module DAG: worth-id and worth-store are acyclic.
 CYCLE = 'module cycle'
 cases += [
  ("module 2-cycle", [('crates/worth-id/src/entity.rs', '\nuse std::fmt;', '\nuse std::fmt;\nuse crate::names::PackageName;'),
                      ('crates/worth-id/src/names.rs', '\nuse std::fmt;', '\nuse std::fmt;\nuse crate::entity::TableId;')],
   None, None, 'crates/worth-id/src: module cycle entity -> names -> entity (entity.rs:'),
- ("module 3-cycle", [('crates/worth-id/src/band.rs', '\n\n', '\n\nuse crate::{error, stamp::{RecoveryEpoch, Stamp}};\n'),
-                     ('crates/worth-id/src/stamp.rs', '\nuse crate::{Error, HomeId};',
-                      '\nuse crate::{Error, HomeId};\nfn wide(n: usize) -> u64 { crate::width::widen(n) }'),
+ ("module 3-cycle", [('crates/worth-id/src/band.rs', '\n\n', '\n\nuse crate::{names::{BranchId, HomeId}, Error};\n'),
                      ('crates/worth-id/src/width.rs', '\n\n', '\n\nuse crate::band::package_in_band;\n')],
-  None, None, 'crates/worth-id/src: module cycle band -> stamp -> width -> band'),
+  None, None, 'crates/worth-id/src: module cycle band -> names -> width -> band'),
  ("module super back edge", [('crates/worth-store/src/wal/frame.rs', '\nuse crate::Error;', '\nuse crate::Error;\nuse crate::blob::BlobId;'),
                              ('crates/worth-store/src/blob/gc.rs', '\nuse std::collections::BTreeSet;',
                               '\nuse std::collections::BTreeSet;\nuse super::super::wal::Frame;')],
   None, None, 'crates/worth-store/src: module cycle blob -> wal -> blob (blob/gc.rs:'),
+]
+# A path through a crate-root re-export is an edge to the module that owns
+# the name: ledger -> kernel is real, so kernel naming a ledger item through
+# the root closes a cycle whichever form the root binds it in.
+EXEC_LIB, EXEC_KERNEL = 'crates/worth-exec/src/lib.rs', 'crates/worth-exec/src/kernel/mod.rs'
+LEDGER_EXPORT = 'pub use ledger::{ChargedBytes, WorkLedger};'
+KERNEL_CYCLE = 'crates/worth-exec/src: module cycle kernel -> ledger -> kernel (kernel/mod.rs:'
+cases += [
+ ("re-export cycle", [(EXEC_LIB, LEDGER_EXPORT, LEDGER_EXPORT + '\npub(crate) use ledger::Spend;'),
+                      (EXEC_KERNEL, '\nmod cartesian;', '\nmod cartesian;\nuse crate::Spend;')],
+  None, None, KERNEL_CYCLE),
+ ("renamed grouped re-export cycle", [(EXEC_LIB, LEDGER_EXPORT, 'pub use ledger::{ChargedBytes, WorkLedger as Ledger, spend::Span};'),
+                                      (EXEC_KERNEL, '\nmod cartesian;', '\nmod cartesian;\nfn span() -> crate::Span { todo!() }')],
+  None, None, KERNEL_CYCLE),
+ ("glob re-export cycle", [(EXEC_LIB, LEDGER_EXPORT, 'use ledger::*;'),
+                           (EXEC_KERNEL, '\nmod cartesian;', '\nmod cartesian;\nuse crate::{Error, WorkLedger};')],
+  None, None, KERNEL_CYCLE),
+ ("super re-export cycle", EXEC_KERNEL, '\nmod cartesian;', '\nmod cartesian;\nuse super::ChargedBytes;', KERNEL_CYCLE),
+ ("error module path not exempt", 'crates/worth-id/src/names.rs', '\nuse std::fmt;',
+  '\nuse std::fmt;\nuse crate::error::Error;', 'crates/worth-id/src: module cycle'),
+ ("stale error exemption", 'crates/worth-id/src/error.rs', 'use crate::{HomeId, HomeIncarnation};', '',
+  'crates/worth-id/src: `error` is a leaf module; drop the package from ERROR_EDGE_EXEMPT'),
 ]
 # Manifests by real package name; lint configuration that checks itself.
 REOPEN = 're-opens a workspace-denied lint'
@@ -209,6 +247,14 @@ controls = [
                               ('crates/worth-store/src/blob/gc.rs', '\nuse std::collections::BTreeSet;',
                                '\nuse std::collections::BTreeSet;\nuse super::wal::Frame;\nuse crate::Error as E;\nfn e() { crate::Error::x(); }')],
   None, None, CYCLE),
+ ("crate::Error from every module", [(f'crates/worth-id/src/{m}.rs', '\n', '\nuse crate::Error;\n')
+                                     for m in ('band', 'collections', 'entity', 'error_spec', 'linear', 'names',
+                                               'stamp', 'width')],
+  None, None, CYCLE),
+ ("unrelated elapsed method", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nstruct Ticks(u64);\nimpl Ticks { fn elapsed(&self) -> u64 { self.0 } }\n'
+  'fn spent(t: &Ticks, at: &[Ticks], b: &ExecutionBudget) -> u64 { t.elapsed() + at[0].elapsed() + b.elapsed() }\n'
+  'fn since(started: Ticks) -> u64 { started\n    .elapsed() }\nuse ', OS_TIME),
  ("stage spec named in full", SPEC_FILE, '\nuse ',
   '\n#[derive(Clone, Debug, PartialEq)]\npub(crate) struct HomeStageSpec { home: u8 }\nimpl HomeStageSpec { fn new() -> Self { HomeStageSpec { home: 1 } } }\n'
   'impl From<u8> for HomeStageSpec { fn from(home: u8) -> HomeStageSpec { let HomeStageSpec { home } = Self { home }; HomeStageSpec { home } } }\nuse ', SEALED),

@@ -38,7 +38,9 @@ pub enum HomeOperation {
     MemoPut,
     /// `Home::write_records`.
     WriteRecords,
-    /// The entry `Home::memoized` records when it runs its producer.
+    /// The entry `Home::memoized` records on a miss, admitted before its
+    /// producer runs; an answer from a recorded entry publishes nothing
+    /// and is not gated.
     Memoize,
     /// `Home::claim_effect`.
     ClaimEffect,

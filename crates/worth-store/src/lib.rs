@@ -45,7 +45,6 @@ mod kernel;
 mod little_endian;
 mod manifest;
 mod media;
-mod os_synchronization;
 mod pages;
 mod recovery;
 mod store;

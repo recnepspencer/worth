@@ -2,7 +2,9 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
-use worth_store::{BlobId, BlobStore, Error, Media, RamDisk, RamMedia, ReclaimLimits, Store};
+use worth_store::{
+    crc32c, BlobId, BlobStore, Error, Media, RamDisk, RamMedia, ReclaimLimits, Store,
+};
 
 use crate::{config, open_ram, Seed};
 
@@ -66,6 +68,45 @@ fn blob_readers_seek_and_read_across_chunk_boundaries() {
     assert!(
         reader.seek(SeekFrom::Current(-200_000)).is_err(),
         "seeking before the start is refused"
+    );
+}
+
+/// Rewrites the object record's recorded length to `len`, resealing its
+/// checksum, so the record is well-formed but claims bytes its chunks lack.
+fn overstate_length(disk: &RamDisk, object: &str, len: u64) {
+    let bytes = disk.contents(object).expect("the object record exists");
+    let mut body = bytes[..bytes.len() - 4].to_vec();
+    body[8..16].copy_from_slice(&len.to_le_bytes());
+    assert!(disk.corrupt(object, 8, &len.to_le_bytes()));
+    assert!(disk.corrupt(object, body.len(), &crc32c(&body).to_le_bytes()));
+}
+
+#[test]
+fn reading_into_a_chunk_shorter_than_the_object_length_is_corruption_not_the_end() {
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1));
+    let bytes = Seed::new(3).bytes((64 << 10) + 10);
+    let blob = put(store.blobs(), &bytes);
+    let objects = files_under(&disk, "blobs/objects");
+    let [object] = objects.as_slice() else {
+        panic!("one object record: {objects:?}");
+    };
+    overstate_length(&disk, object, 2 * (64 << 10));
+    let mut reader = store.blobs().reader(blob).unwrap();
+    reader.seek(SeekFrom::Start((64 << 10) + 10)).unwrap();
+    let error = reader.read(&mut [0; 8]).expect_err("the chunk ended early");
+    let inner = error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<Error>());
+    assert!(
+        matches!(inner, Some(Error::Corrupt { offset, .. }) if *offset == (64 << 10) + 10),
+        "{error:?}"
+    );
+    let mut all = Vec::new();
+    reader.seek(SeekFrom::Start(0)).unwrap();
+    assert!(
+        reader.read_to_end(&mut all).is_err(),
+        "a truncated blob never reads as a shorter one"
     );
 }
 

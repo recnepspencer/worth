@@ -121,11 +121,13 @@ impl Home {
         {
             return Ok((row.cell().to_vec(), MemoTag::Reused));
         }
+        // An answer from an entry already recorded publishes nothing, so a
+        // closing home still gives it; the `Memoize` row covers recording
+        // a new entry, and is admitted before the producer runs, so a
+        // closing home refuses a miss without doing its work.
+        let pass = admit::<MemoizeOp>(&self.shared.admission)?;
         let output = produce(view)?;
         let written = cell(output.clone());
-        // Admitted where it writes: an answer from an entry already
-        // recorded publishes nothing, so a closing home still gives it.
-        let pass = admit::<MemoizeOp>(&self.shared.admission)?;
         self.moved(&pass, |_| {
             Ok(RootDelta::Home {
                 writes: vec![LoggedWrite::authored(key, Some(written))],

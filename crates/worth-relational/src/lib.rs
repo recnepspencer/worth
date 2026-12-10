@@ -61,7 +61,7 @@ pub use git::{
 pub use home::{
     CommitNote, CommitOutcome, DriveReport, Fired, ForkPlan, ForkProtection, Home, HomeConfig,
     KeyedOutcome, KeyedRun, LiveChange, MemoRequest, MemoTag, MergeOptions, MergePreview,
-    OpenReport, Receipt, RecordWrites, Reproducibility, Subscription,
+    OpenReport, Receipt, RecordWrites, ReplayAs, Reproducibility, Subscription,
 };
 pub use indexes::Arena;
 pub use lifecycle::{

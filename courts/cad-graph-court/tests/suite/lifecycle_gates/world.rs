@@ -12,7 +12,7 @@ use worth_authz::{Ability, AbilityId, BranchProtection, FieldPolicy, Grant, Gran
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
     AspectDecl, DurabilityPolicy, EffectClaim, EffectIntent, EffectPayload, Error, Home,
-    HomeLifecycle, ReadView, ScheduleSpec, Schema, Sharing, Tx, MAIN,
+    HomeLifecycle, MergeOptions, ReadView, ScheduleSpec, Schema, Sharing, Tx, MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_store::{
@@ -27,6 +27,8 @@ pub(super) const VALUE: SchemaAspectId = SchemaAspectId::new(80);
 pub(super) const GRANTED: EntityId = EntityId::new(TableId::new(81), 1, 0);
 /// Active, and holds no right at all.
 pub(super) const STRANGER: EntityId = EntityId::new(TableId::new(81), 2, 0);
+/// Holds write and merge on `SCOPE` and on `MAIN`, and read nowhere.
+pub(super) const UNREAD: EntityId = EntityId::new(TableId::new(81), 3, 0);
 /// The ability a program transition needs.
 pub(super) const TRANSITION: Ability = match AbilityId::new(1) {
     Some(id) => Ability::Custom(id),
@@ -108,6 +110,11 @@ pub(super) struct World {
     pub(super) spare: BranchId,
     pub(super) feature_commit: CommitId,
     pub(super) main_commit: CommitId,
+    /// A merge of `feature` into `MAIN`, undone on `MAIN`.
+    pub(super) undone_merge: CommitId,
+    /// A fork of `MAIN` taken while the undone merge was its head, so its
+    /// history holds the merge whatever later commits do to `MAIN`.
+    pub(super) merged_line: BranchId,
     pub(super) gesture: BranchId,
     pub(super) pending: u64,
     pub(super) claimed: u64,
@@ -161,8 +168,12 @@ impl World {
                 reader(tx)?;
                 tx.set_principal(GRANTED, true)?;
                 tx.set_principal(STRANGER, true)?;
+                tx.set_principal(UNREAD, true)?;
                 grant(tx, 1, GRANTED, &rights, GrantTarget::Scope(SCOPE));
                 grant(tx, 2, GRANTED, &rights, GrantTarget::Branch(MAIN));
+                let unread = [Ability::Write, Ability::Merge];
+                grant(tx, 3, UNREAD, &unread, GrantTarget::Scope(SCOPE));
+                grant(tx, 4, UNREAD, &unread, GrantTarget::Branch(MAIN));
                 let (item, other) = (tx.create(ITEM, 1, SCOPE)?, tx.create(ITEM, 1, SCOPE)?);
                 write(tx, item, 0)?;
                 write(tx, other, 0)?;
@@ -190,6 +201,8 @@ impl World {
             spare,
             feature_commit: on_feature.commit().expect("a commit"),
             main_commit: on_feature.commit().expect("a commit"),
+            undone_merge: on_feature.commit().expect("a commit"),
+            merged_line: spare,
             gesture: feature,
             pending,
             claimed,
@@ -203,6 +216,7 @@ impl World {
             .act(MAIN, |tx| write(tx, item, 1))
             .expect("commits");
         world.main_commit = on_main.commit().expect("a commit");
+        (world.undone_merge, world.merged_line) = world.merge_and_undo();
         let workspace = world.home.fork(MAIN, DurabilityPolicy::MemoryOnly);
         let workspace = workspace.expect("forks");
         world.gesture = world
@@ -239,6 +253,18 @@ impl World {
         self.clock
             .advance(Duration::from_secs(1))
             .expect("advances");
+    }
+
+    /// Merges `feature` into `MAIN`, forks the merged line, and undoes the
+    /// merge on `MAIN`; answers the merge and the line.
+    fn merge_and_undo(&self) -> (CommitId, BranchId) {
+        let options = MergeOptions::default();
+        let merged = self.home.merge_branch(MAIN, self.feature, &options);
+        let merge = merged.expect("merges").commit().expect("a merge commit");
+        let line = self.home.fork(MAIN, DurabilityPolicy::MemoryOnly);
+        let line = line.expect("forks the merged line");
+        self.home.undo(MAIN).expect("undoes the merge");
+        (merge, line)
     }
 
     fn bring_to(&mut self, state: HomeLifecycle, armed: &AtomicBool) {

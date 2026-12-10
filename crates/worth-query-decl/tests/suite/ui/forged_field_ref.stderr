@@ -9,7 +9,7 @@ note: inside `FieldRef::<Asset, BlobField<Scan>>::new`
    |
    = note: the failure occurred here
    |
-  ::: src/handles.rs
+  ::: src/row/field_ref.rs
    |
    | /         assert!(
    | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
@@ -28,7 +28,7 @@ note: inside `FieldRef::<Asset, SecretEnvelope>::new`
    |
    = note: the failure occurred here
    |
-  ::: src/handles.rs
+  ::: src/row/field_ref.rs
    |
    | /         assert!(
    | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
@@ -47,7 +47,7 @@ note: inside `FieldRef::<Asset, EntityRef<Vendor>>::new`
    |
    = note: the failure occurred here
    |
-  ::: src/handles.rs
+  ::: src/row/field_ref.rs
    |
    | /         assert!(
    | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
@@ -66,7 +66,7 @@ note: inside `FieldRef::<Asset, BoundedString<64>>::new`
    |
    = note: the failure occurred here
    |
-  ::: src/handles.rs
+  ::: src/row/field_ref.rs
    |
    | /         assert!(
    | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
@@ -85,7 +85,7 @@ note: inside `FieldRef::<Asset, InlineBytes<64>>::new`
    |
    = note: the failure occurred here
    |
-  ::: src/handles.rs
+  ::: src/row/field_ref.rs
    |
    | /         assert!(
    | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
@@ -104,7 +104,7 @@ note: inside `FieldRef::<Asset, u64>::new`
    |
    = note: the failure occurred here
    |
-  ::: src/handles.rs
+  ::: src/row/field_ref.rs
    |
    | /         assert!(
    | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
@@ -123,7 +123,7 @@ note: inside `FieldRef::<Asset, BTreeSet<BoundedString<64>>>::new`
    |
    = note: the failure occurred here
    |
-  ::: src/handles.rs
+  ::: src/row/field_ref.rs
    |
    | /         assert!(
    | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),

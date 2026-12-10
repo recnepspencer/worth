@@ -221,10 +221,12 @@ impl Home {
         run: KeyedRun,
         action: &mut dyn FnMut(&mut Tx) -> Result<(), Error>,
     ) -> Result<KeyedOutcome<()>, Error> {
+        // Admitted before the key is claimed: a closing home answers
+        // `HomeClosed`, never `InFlight`, and claims nothing.
+        let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
         let Some(_claim) = self.shared.keyed.claim((run.branch, run.key))? else {
             return Ok(KeyedOutcome::InFlight);
         };
-        let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
         let key = run_key(run.branch, run.key);
         for _ in 0..ATTEMPTS {
             let mut tx = self.begin_tx(&pass, run.branch, Some(run.principal))?;

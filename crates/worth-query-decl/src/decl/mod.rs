@@ -20,7 +20,9 @@ pub use branch::{BranchPattern, BranchRuleDecl, WorthBranch};
 pub use entity::{EntityDecl, OneOfDecl, OwnerDecl, RowScope, UniqueDecl, WorthEntity, WorthOwned};
 pub use extract::{ExtractFn, ExtractorDecl, RankOrder, WorthExtractor};
 pub use index::{IndexDecl, IndexKind, WorthIndex};
-pub use producer::{Evaluation, MemoFootprint, ProducerDecl, Reproducibility, WorthProducer};
+pub use producer::{
+    Evaluation, MemoFootprint, ProducerDecl, Reproducibility, SignalRef, WorthProducer,
+};
 pub use query::{CompareOp, OrderDecl, ParamDecl, QueryAuthority, QueryDecl, WorthQuery};
 pub use record::{RecordDecl, RecordPlacement, WorthAspect, WorthRecord};
 pub use relation::{DeleteRule, GraphLaw, RelationDecl, WorthRelation};

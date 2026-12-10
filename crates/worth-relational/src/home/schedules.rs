@@ -56,6 +56,12 @@ impl Home {
     /// so it decides from one snapshot and a racing firing of the same
     /// occurrence conflicts with it.
     pub fn fire_due(&self, branch: BranchId) -> Result<Vec<Fired>, Error> {
+        // The fence comes before the schedules are even listed, so a
+        // closing or closed home refuses every call with `HomeClosed`,
+        // whether or not the branch has anything to fire. Listing publishes
+        // nothing, so this pass is spent here; each firing below is
+        // admitted again on its own.
+        admit::<FireScheduleOp>(&self.shared.admission)?;
         let now = tick_of(self.now()?);
         let mut fired = Vec::new();
         for listed in self.definitions(branch)? {

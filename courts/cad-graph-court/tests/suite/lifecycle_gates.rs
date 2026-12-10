@@ -4,10 +4,14 @@
 //! refuses that state; every operation that consults a principal refuses
 //! an ungranted stranger and writes nothing; and every protection flag an
 //! operation's table row names refuses it alone, where the same operation
-//! is admitted without it.
+//! is admitted without it. `source_read` holds the source-read column to
+//! the same standard, and `close_fence` proves a refused operation is
+//! refused before it does any work.
 
+mod close_fence;
 mod drive;
 mod entity;
+mod source_read;
 mod world;
 
 use worth_authz::{BranchOperation, BranchProtection, Error as Denied};
