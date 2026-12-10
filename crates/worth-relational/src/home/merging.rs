@@ -272,7 +272,8 @@ impl Home {
                     check_all(&self.shared.schema, &mut Draft::new(source_rows.clone()))?;
                     rules
                 }
-                false => root.commit(from)?.reconciled,
+                // An unfenced source already carries the rule set on its head.
+                false => root.reference(source)?.reconciled,
             };
             let lanes = self.lanes(&[target, source])?;
             return self

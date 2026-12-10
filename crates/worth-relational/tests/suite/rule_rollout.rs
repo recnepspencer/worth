@@ -200,6 +200,30 @@ fn a_merge_from_a_clean_pending_source_lands_and_leaves_the_target_reconciled() 
 }
 
 #[test]
+fn fast_forwarding_from_a_reconciled_branch_keeps_the_target_reconciled() {
+    let fleet = Fleet::before_the_rule(&[&[1]]);
+    let home = fleet.open(RolloutPosture::Strict, None);
+    let (fast, options) = (fleet.branches[0], MergeOptions::default());
+    let target = home.schema().invariant_digest();
+    let staging = home
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .unwrap();
+    // MAIN moves to a commit stamped before the rule: its branch carries
+    // the rule's stamp, the commit it points at does not.
+    home.merge_branch(MAIN, fast, &options, None).unwrap();
+    home.merge_branch(staging, MAIN, &options, None).unwrap();
+    assert_eq!(
+        home.branch(staging).unwrap().head(),
+        home.branch(fast).unwrap().head()
+    );
+    assert_eq!(
+        home.branch(staging).unwrap().reconciled_invariants(),
+        target
+    );
+    write(&home, staging, 2).unwrap();
+}
+
+#[test]
 fn undoing_a_reconcile_takes_the_stamp_back_and_redo_restores_it() {
     let fleet = Fleet::before_the_rule(&[&[1]]);
     let home = fleet.open(RolloutPosture::Ratchet, None);
