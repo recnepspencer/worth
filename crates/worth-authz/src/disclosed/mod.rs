@@ -11,5 +11,5 @@ mod page;
 pub use aggregate::{Aggregate, AggregateValue};
 pub use fence::{ReleaseFence, RowChange};
 pub use filter::RowFilter;
-pub use order::{RowOrder, SortDirection};
+pub use order::{RowOrder, SortDirection, SortKey};
 pub use page::{Page, PageCursor};

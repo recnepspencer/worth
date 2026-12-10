@@ -35,6 +35,25 @@ pub enum Comparison {
     Ge,
 }
 
+impl Comparison {
+    /// Whether `stored` compares with `operand` as this comparison asks.
+    /// Values of different kinds, and sealed secrets, never do.
+    pub fn holds(self, stored: &Value, operand: &Value) -> bool {
+        if stored.kind() != operand.kind() || matches!(stored, Value::Secret(_)) {
+            return false;
+        }
+        let ordering = compare_values(stored, operand);
+        match self {
+            Self::Eq => ordering == Ordering::Equal,
+            Self::Ne => ordering != Ordering::Equal,
+            Self::Lt => ordering == Ordering::Less,
+            Self::Le => ordering != Ordering::Greater,
+            Self::Gt => ordering == Ordering::Greater,
+            Self::Ge => ordering != Ordering::Less,
+        }
+    }
+}
+
 /// A condition on the entity one hop reaches: its `field`, compared with
 /// `operand`. An absent field, or one of another kind than the operand, does
 /// not satisfy it.
@@ -60,21 +79,7 @@ impl HopPredicate {
 
     /// Whether `stored` satisfies the predicate.
     pub(crate) fn admits(&self, stored: Option<&Value>) -> bool {
-        let Some(stored) = stored else {
-            return false;
-        };
-        if stored.kind() != self.operand.kind() || matches!(stored, Value::Secret(_)) {
-            return false;
-        }
-        let ordering = compare_values(stored, &self.operand);
-        match self.comparison {
-            Comparison::Eq => ordering == Ordering::Equal,
-            Comparison::Ne => ordering != Ordering::Equal,
-            Comparison::Lt => ordering == Ordering::Less,
-            Comparison::Le => ordering != Ordering::Greater,
-            Comparison::Gt => ordering == Ordering::Greater,
-            Comparison::Ge => ordering != Ordering::Less,
-        }
+        stored.is_some_and(|stored| self.comparison.holds(stored, &self.operand))
     }
 }
 

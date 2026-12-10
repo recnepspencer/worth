@@ -64,7 +64,7 @@ mod rebac;
 pub use closure::{ClosureDelta, ClosureIndex, ClosureUpdate, DEFAULT_REDERIVE_BUDGET};
 pub use disclosed::{
     Aggregate, AggregateValue, Page, PageCursor, ReleaseFence, RowChange, RowFilter, RowOrder,
-    SortDirection,
+    SortDirection, SortKey,
 };
 pub use disclosure::{
     DisclosedField, DisclosedOptional, DisclosedRow, Disclosure, FieldAccess, FieldMask,

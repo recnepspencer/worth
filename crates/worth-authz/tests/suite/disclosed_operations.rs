@@ -5,8 +5,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_authz::{
-    Ability, Aggregate, AggregateValue, Audience, Authorizer, DisclosedRow, Disclosure, Error,
-    FieldPolicy, GrantTarget, RebacPolicy, RowFilter, RowOrder, RowShape, SortDirection,
+    Ability, Aggregate, AggregateValue, Audience, Authorizer, Comparison, DisclosedRow, Disclosure,
+    Error, FieldPolicy, GrantTarget, PageCursor, RebacPolicy, RowFilter, RowOrder, RowShape,
+    SortDirection,
 };
 use worth_id::ScopeKey;
 use worth_value::Value;
@@ -78,10 +79,12 @@ fn keyset_pages_visit_every_row_once_despite_ties() {
         let page = order.page(rows.clone(), 2, cursor.as_ref()).expect("pages");
         assert!(page.rows().len() <= 2);
         seen.extend(page.rows().iter().cloned());
-        match page.next() {
-            Some(next) => cursor = Some(next.clone()),
-            None => break,
-        }
+        let Some(next) = page.next() else { break };
+        // Every cursor crosses the wire as bytes and comes back the same.
+        let bytes = next.to_bytes().expect("encodes");
+        let back = PageCursor::from_bytes(&order, &bytes).expect("decodes");
+        assert_eq!(&back, next);
+        cursor = Some(back);
     }
     assert_eq!(seen, expected);
     let foreign = RowOrder::new().then_by(0, SortDirection::Ascending);
@@ -188,4 +191,34 @@ fn aggregates_fold_only_disclosed_values() {
         Aggregate::Sum(1).over(&huge),
         Ok(AggregateValue::Sum(2 * i128::from(i64::MAX)))
     );
+}
+
+#[test]
+fn a_cursor_decodes_only_for_its_own_width_and_whole() {
+    let rows = disclosed(&[(1, 5), (2, 6), (3, 7)]);
+    let order = RowOrder::new().then_by(2, SortDirection::Ascending);
+    let first = order.page(rows, 1, None).expect("pages");
+    let bytes = first.next().expect("more").to_bytes().expect("encodes");
+    let wider = order.clone().then_by(0, SortDirection::Ascending);
+    assert_eq!(PageCursor::from_bytes(&wider, &bytes), None);
+    assert_eq!(
+        PageCursor::from_bytes(&order, &bytes[..bytes.len() - 1]),
+        None
+    );
+    let mut longer = bytes.clone();
+    longer.push(0);
+    assert_eq!(PageCursor::from_bytes(&order, &longer), None);
+}
+
+#[test]
+fn a_comparison_admits_only_a_disclosed_value_of_its_kind() {
+    let rows = disclosed(&[(1, 50)]);
+    let row = rows.first().expect("one row");
+    assert!(Comparison::Gt.admits(row.field(1), &Value::Int(10)));
+    assert!(!Comparison::Gt.admits(row.field(1), &Value::UInt(10)));
+    assert!(
+        !Comparison::Gt.admits(row.field(2), &Value::Int(10)),
+        "a withheld field cannot be probed"
+    );
+    assert!(!Comparison::Eq.admits(None, &Value::Int(50)));
 }

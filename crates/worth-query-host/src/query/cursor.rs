@@ -7,13 +7,12 @@
 //! every page is disclosed afresh, so a revocation between pages applies
 //! to the next page.
 
-use worth_id::{derive, Derivation, Domain, EntityId};
-use worth_value::{decode_column, encode_column, Value};
+use worth_authz::{PageCursor, RowOrder};
+use worth_id::{derive, Derivation, Domain};
 
-use super::order::{KeySlot, Position};
 use crate::{CursorRefusal, Error};
 
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const TAG: usize = 32;
 
 /// An opaque continuation token for the next page of a query.
@@ -66,25 +65,11 @@ fn same_tag(left: &[u8; 32], right: &[u8; 32]) -> bool {
 pub(crate) fn issue(
     key: &[u8; 32],
     binding: &Binding,
-    position: &Position,
+    position: &PageCursor,
 ) -> Result<Cursor, Error> {
     let mut bytes = vec![VERSION];
     bytes.extend_from_slice(&binding.0);
-    bytes.push(
-        u8::try_from(position.0.len())
-            .map_err(|_| Error::unsupported("order", "a query orders by at most 255 fields"))?,
-    );
-    for slot in &position.0 {
-        bytes.push(slot.rank());
-        if let KeySlot::Value(value) = slot {
-            let encoded = encode_column(value)?;
-            let length = u32::try_from(encoded.as_bytes().len())
-                .map_err(|_| Error::unsupported("order", "a cursor key value is under 4 GiB"))?;
-            bytes.extend_from_slice(&length.to_le_bytes());
-            bytes.extend_from_slice(encoded.as_bytes());
-        }
-    }
-    bytes.extend_from_slice(&position.1.to_le_bytes());
+    bytes.extend_from_slice(&position.to_bytes()?);
     let tag = tag(key, &bytes);
     bytes.extend_from_slice(&tag);
     Ok(Cursor(bytes.into()))
@@ -93,11 +78,12 @@ pub(crate) fn issue(
 pub(crate) fn verify(
     key: &[u8; 32],
     binding: &Binding,
+    order: &RowOrder,
     cursor: &Cursor,
-) -> Result<Position, Error> {
+) -> Result<PageCursor, Error> {
     let refuse = |refusal| Error::Cursor(refusal);
     let bytes = &cursor.0;
-    let framed = (bytes.len() >= 1 + 32 + 1 + EntityId::WIRE_BYTES + TAG)
+    let framed = (bytes.len() > 1 + 32 + TAG)
         .then(|| bytes.split_last_chunk::<TAG>())
         .flatten();
     let Some((payload, tag)) = framed else {
@@ -115,29 +101,5 @@ pub(crate) fn verify(
     if *bound != binding.0 {
         return Err(refuse(CursorRefusal::Foreign));
     }
-    parse(rest).ok_or(refuse(CursorRefusal::Malformed))
-}
-
-fn parse(mut rest: &[u8]) -> Option<Position> {
-    let mut take = |n: usize| -> Option<&[u8]> {
-        let (head, tail) = (rest.get(..n)?, rest.get(n..)?);
-        rest = tail;
-        Some(head)
-    };
-    let count = take(1)?.first().copied()?;
-    let mut key = Vec::with_capacity(usize::from(count));
-    for _ in 0..count {
-        key.push(match take(1)?.first().copied()? {
-            0 => {
-                let len = usize::try_from(u32::from_le_bytes(take(4)?.try_into().ok()?)).ok()?;
-                KeySlot::Value(decode_column::<Value>(take(len)?).ok()?)
-            }
-            1 => KeySlot::Redacted,
-            2 => KeySlot::Withheld,
-            3 => KeySlot::Absent,
-            _ => return None,
-        });
-    }
-    let entity = EntityId::from_le_bytes(take(EntityId::WIRE_BYTES)?.try_into().ok()?);
-    rest.is_empty().then_some((key, entity))
+    PageCursor::from_bytes(order, rest).ok_or(refuse(CursorRefusal::Malformed))
 }
