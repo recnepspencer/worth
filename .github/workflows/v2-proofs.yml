@@ -193,6 +193,39 @@ jobs:
       - name: Replay the authz ITF conformance trace
         run: |
           python3 tools/quint/run_quint.py trace proofs/quint/Rebac.qnt proofs/quint/conformance/rebac_closure.itf.json --module RebacTrace
+      - name: Whole-system cross-crate lifecycle
+        # Mac Studio timings (Quint 0.35.0, Apalache 0.62.4). Safety is
+        # verified to 4 steps here (about 10 s); 5 steps also pass locally
+        # (23 s), 6 took 41 s. Each mutant dies at its shortest
+        # counterexample, 2 to 6 steps: 6-13 s each, 22 s for the 6-step
+        # approval mutant. Witnesses run by simulation: the close witness
+        # needs 5 steps and the hidden-commit witness 7, so it and the
+        # gated-merge witness use 48-step runs (first reached after at most
+        # about 10k and 2.3k samples; 16- or 24-step runs needed up to 400k
+        # and 38k). The 3- and 4-step witnesses (gesture adopt and crash
+        # drop, fence-refused replay, memo wipe) also pass `--verify 3` or
+        # `--verify 4` locally, and the close witness `--verify 5`, in about
+        # 10 s each. The whole step took 123 s.
+        run: |
+          spec=proofs/quint/WholeSystemLifecycle.qnt
+          python3 tools/quint/run_quint.py check "$spec" Production safety --samples 20000 --steps 24 --verify 4
+          python3 tools/quint/run_quint.py witness "$spec" Production witnessCloseRefusedThenClosed --samples 20000 --steps 24
+          python3 tools/quint/run_quint.py witness "$spec" Production witnessGestureAdopted --samples 20000 --steps 24
+          python3 tools/quint/run_quint.py witness "$spec" Production witnessGestureCrashDropped --samples 20000 --steps 24
+          python3 tools/quint/run_quint.py witness "$spec" Production witnessHiddenCommitQuiet --samples 1000000 --steps 48
+          python3 tools/quint/run_quint.py witness "$spec" Production witnessReplayRefusedAtFence --samples 20000 --steps 24
+          python3 tools/quint/run_quint.py witness "$spec" Production witnessMemoWipeKeepsAnswer --samples 20000 --steps 24
+          python3 tools/quint/run_quint.py witness "$spec" Production witnessGatedMergeLanded --samples 1000000 --steps 48
+          python3 tools/quint/run_quint.py witness "$spec" Production witnessApprovedProtectedMerge --samples 20000 --steps 24
+          python3 tools/quint/run_quint.py refute "$spec" CloseFenceBypass closedHasNoHolder --verify 4
+          python3 tools/quint/run_quint.py refute "$spec" ClosingAdmitsPublications noLateAdmission --verify 2
+          python3 tools/quint/run_quint.py refute "$spec" HiddenCommitWakes noHiddenWake --verify 4
+          python3 tools/quint/run_quint.py refute "$spec" NonceDoubleSpend singleUseNonce --verify 4
+          python3 tools/quint/run_quint.py refute "$spec" SpendNotDurable singleUseNonce --verify 5
+          python3 tools/quint/run_quint.py refute "$spec" ForkProtectionLags protectionHonored --verify 3
+          python3 tools/quint/run_quint.py refute "$spec" MergeGateSkipsUnprotected noUnauthorizedLanding --verify 5
+          python3 tools/quint/run_quint.py refute "$spec" MergeSkipsApproval protectionHonored --verify 6
+          python3 tools/quint/run_quint.py refute "$spec" MemoIgnoresDisclosure answersFaithful --verify 3
       - name: Store models, witnesses, mutants and trace replays
         run: python3 proofs/quint/store/check_models.py
       - name: Relational models, witnesses, mutants and trace replays
