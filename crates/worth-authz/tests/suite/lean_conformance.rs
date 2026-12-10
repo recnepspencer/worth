@@ -3,9 +3,9 @@
 //! with the vector Lean proves by `decide`.
 
 use worth_authz::{
-    Ability, Aggregate, AggregateValue, Audience, Authorizer, ClosureDelta, ClosureIndex,
-    DisclosedOptional, DisclosedRow, Disclosure, FieldPolicy, GrantTarget, RebacPolicy, RowFilter,
-    RowOrder, RowShape, SortDirection,
+    Ability, AbilityId, Aggregate, AggregateValue, Audience, Authorizer, ClosureDelta,
+    ClosureIndex, DisclosedOptional, DisclosedRow, Disclosure, FieldPolicy, GrantTarget,
+    RebacPolicy, RowFilter, RowOrder, RowShape, SortDirection,
 };
 use worth_id::EntityId;
 use worth_value::Value;
@@ -16,6 +16,7 @@ const REACHABILITY: &str = include_str!("../../../../proofs/lean/authz/RebacReac
 const EARLY_EXIT: &str = include_str!("../../../../proofs/lean/authz/RebacEarlyExit.lean");
 const DISCLOSURE: &str =
     include_str!("../../../../proofs/lean/authz/FieldDisclosureNonInterference.lean");
+const SEPARATION: &str = include_str!("../../../../proofs/lean/authz/BranchDataSeparation.lean");
 
 /// The body of the Lean definition `name`: the rest of its line and the
 /// indented lines continuing it.
@@ -38,6 +39,25 @@ fn numbers(text: &str) -> Vec<u64> {
     text.split(|c: char| !c.is_ascii_digit())
         .filter(|digits| !digits.is_empty())
         .map(|digits| digits.parse().expect("a number"))
+        .collect()
+}
+
+/// The abilities of every `[..]` list in a Lean list of lists.
+fn ability_lists(text: &str) -> Vec<Vec<Ability>> {
+    let lists = text
+        .trim()
+        .strip_prefix('[')
+        .and_then(|l| l.strip_suffix(']'));
+    lists
+        .expect("a list of lists")
+        .split(']')
+        .filter(|list| list.contains('['))
+        .map(|list| {
+            numbers(list)
+                .iter()
+                .map(|&at| Ability::ALL[at as usize])
+                .collect()
+        })
         .collect()
 }
 
@@ -177,7 +197,6 @@ fn production_aggregates_match_the_lean_aggregate_vector() {
     assert_eq!(produced, numbers(definition(DISCLOSURE, "aggregateVector")));
 }
 
-/// The `⟨subject, target, allow, [abilities]⟩` grants written in `text`.
 /// `encodeOptional` of production's projection of one `optionalCases` row:
 /// `0` withheld, `1` absent, `2 + v` present `v`.
 fn production_optional(case: &[u64]) -> u64 {
@@ -192,31 +211,97 @@ fn production_optional(case: &[u64]) -> u64 {
     .into_iter()
     .filter_map(|(held, ability)| (held == 1).then_some(ability))
     .collect();
-    let mut world = FactWorld::new();
-    if !abilities.is_empty() {
-        world.allow(
-            principal(1),
-            &abilities,
-            GrantTarget::Entity(row(1, 0).entity()),
-        );
-    }
     let policy_of = match policy {
         2 => FieldPolicy::Secret,
         1 => FieldPolicy::Sensitive,
         _ => FieldPolicy::Open,
     };
+    disclosed_optional(&abilities, policy_of, *set == 1, *value)
+}
+
+/// What production discloses of an optional field of `policy` to an audience
+/// holding `abilities` on the row, encoded as `encodeOptional`.
+fn disclosed_optional(abilities: &[Ability], policy: FieldPolicy, set: bool, value: u64) -> u64 {
+    let mut world = FactWorld::new();
+    if !abilities.is_empty() {
+        world.allow(
+            principal(1),
+            abilities,
+            GrantTarget::Entity(row(1, 0).entity()),
+        );
+    }
     let rules = RebacPolicy::new();
     let access = Authorizer::new(&world, &rules)
         .access(Audience::new(principal(1), MAIN, at(0)))
         .expect("access");
     let disclosure = Disclosure::at_head(access)
-        .row(row(1, 0), &RowShape::new([policy_of]))
+        .row(row(1, 0), &RowShape::new([policy]))
         .expect("disclosure");
-    match disclosure.optional(0, || (*set == 1).then_some(*value)) {
+    match disclosure.optional(0, || set.then_some(value)) {
         DisclosedOptional::Withheld => 0,
         DisclosedOptional::Absent => 1,
         DisclosedOptional::Present(value) => 2 + value,
     }
+}
+
+#[test]
+fn production_capability_fields_match_the_lean_capability_vector() {
+    let gate = AbilityId::new(0).expect("slot 0");
+    let produced: Vec<u64> = numbers(definition(DISCLOSURE, "capabilityCases"))
+        .chunks(5)
+        .map(|case| {
+            let [read, sensitive, held, set, value] = case else {
+                panic!("a five-number case");
+            };
+            let abilities: Vec<Ability> = [
+                (*read, Ability::Read),
+                (*sensitive, Ability::ReadSensitive),
+                (*held, Ability::Custom(gate)),
+            ]
+            .into_iter()
+            .filter_map(|(held, ability)| (held == 1).then_some(ability))
+            .collect();
+            disclosed_optional(&abilities, FieldPolicy::Capability(gate), *set == 1, *value)
+        })
+        .collect();
+    assert_eq!(
+        produced,
+        numbers(definition(DISCLOSURE, "capabilityVector"))
+    );
+}
+
+#[test]
+fn production_row_decisions_match_the_lean_separation_vector() {
+    let mut world = FactWorld::new();
+    for (subject, target, allow, abilities) in
+        rights_grants(definition(SEPARATION, "fixtureGrants"))
+    {
+        let granted: Vec<Ability> = abilities
+            .iter()
+            .map(|&at| Ability::ALL[at as usize])
+            .collect();
+        let target = match target {
+            0 => GrantTarget::Branch(MAIN),
+            _ => GrantTarget::Entity(row(1, 0).entity()),
+        };
+        match allow {
+            true => world.allow(principal(subject), &granted, target),
+            false => world.deny(principal(subject), &granted, target),
+        };
+    }
+    let policy = RebacPolicy::new();
+    let access = Authorizer::new(&world, &policy)
+        .access(Audience::new(principal(1), MAIN, at(0)))
+        .expect("access");
+    let decided: Vec<bool> = ability_lists(definition(SEPARATION, "fixtureNeeds"))
+        .iter()
+        .map(|needed| {
+            access
+                .allows(row(1, 0), worth_authz::Rights::of(needed))
+                .expect("decision")
+        })
+        .collect();
+    assert_eq!(decided, proved_bools(SEPARATION, "separation_vector"));
 }
 
 #[test]
@@ -228,6 +313,7 @@ fn production_optional_fields_match_the_lean_optional_vector() {
     assert_eq!(produced, numbers(definition(DISCLOSURE, "optionalVector")));
 }
 
+/// The `⟨subject, target, allow, [abilities]⟩` grants written in `text`.
 fn rights_grants(text: &str) -> Vec<(u64, u64, bool, Vec<u64>)> {
     text.split('⟨')
         .skip(1)
@@ -269,27 +355,16 @@ fn early_exit_decisions(grants: &[(u64, u64, bool, Vec<u64>)]) -> Vec<bool> {
             false => world.deny(principal(*subject), &granted, target),
         };
     }
-    let needs = definition(EARLY_EXIT, "exitNeeds");
-    let needs = needs
-        .trim()
-        .strip_prefix('[')
-        .and_then(|list| list.strip_suffix(']'));
-    let needs = needs.expect("a list of needs");
     let facts = CountingFacts::new(&world, Voucher::Honest);
     let policy = RebacPolicy::new().inherit_through(super::world::PARENT);
     let access = Authorizer::new(&facts, &policy)
         .access(Audience::new(principal(1), MAIN, at(0)))
         .expect("access");
-    needs
-        .split(']')
-        .filter(|need| need.contains('['))
-        .map(|need| {
-            let needed = numbers(need)
-                .iter()
-                .map(|&at| Ability::ALL[at as usize])
-                .collect::<Vec<_>>();
+    ability_lists(definition(EARLY_EXIT, "exitNeeds"))
+        .iter()
+        .map(|needed| {
             access
-                .allows(row(1, 0), worth_authz::Rights::of(&needed))
+                .allows(row(1, 0), worth_authz::Rights::of(needed))
                 .expect("decision")
         })
         .collect()

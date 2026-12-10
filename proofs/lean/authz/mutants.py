@@ -23,6 +23,7 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 R = "RebacReachability.lean"
 E = "RebacEarlyExit.lean"
 F = "FieldDisclosureNonInterference.lean"
+B = "BranchDataSeparation.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
     ("early exit drops the no-active-deny guard", E,
      "    (guard : NoActiveDenyFor holds grants) (needed reached : List Nat) :\n"
@@ -71,6 +72,30 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("the early-exit vector is wrong", E,
      "theorem early_exit_vector : earlyExitVector = [true, true, true, false, true] := by decide",
      "theorem early_exit_vector : earlyExitVector = [true, true, true, true, true] := by decide"),
+    ("a capability field shows with readSensitive", F,
+     "  | .capability c, v => if r.caps.contains c then .value v else .withheld",
+     "  | .capability c, v => if r.readSensitive then .value v else .withheld"),
+    ("a capability field shows without its ability", F,
+     "  | .capability c, v => if r.caps.contains c then .value v else .withheld",
+     "  | .capability c, v => .value v"),
+    ("the branch share keeps its allows", B,
+     "def branchRowShare (branch : Tally) : Tally := ⟨[], branch.deny, branch.conflict⟩",
+     "def branchRowShare (branch : Tally) : Tally := ⟨branch.allow, branch.deny, branch.conflict⟩"),
+    ("the branch share drops its denies", B,
+     "def branchRowShare (branch : Tally) : Tally := ⟨[], branch.deny, branch.conflict⟩",
+     "def branchRowShare (branch : Tally) : Tally := ⟨[], [], branch.conflict⟩"),
+    ("a path hop ignores its predicate", B,
+     "    (hop.edges.filter fun e => e.1 == n && hop.admits e.2).map (·.2)",
+     "    (hop.edges.filter fun e => e.1 == n).map (·.2)"),
+    ("a path walk skips a hop", B,
+     "  | hop :: hops, frontier => walk hops (step hop frontier)",
+     "  | _ :: hops, frontier => walk hops frontier"),
+    ("a path deny folds as an allow", B,
+     "      else ⟨t.allow, rule.rights ++ t.deny, t.conflict⟩",
+     "      else ⟨rule.rights ++ t.allow, t.deny, t.conflict⟩"),
+    ("the separation vector is wrong", B,
+     "theorem separation_vector : separationDecisions = [true, false, false, false, false, false] := by decide",
+     "theorem separation_vector : separationDecisions = [true, true, false, false, false, false] := by decide"),
 ]
 
 
