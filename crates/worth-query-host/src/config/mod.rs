@@ -13,6 +13,7 @@ use worth_query_decl::WorthAction;
 use worth_store::{SharedCachePool, StorageBudgetEnvelope};
 use worth_value::{Clock, KeyProvider, SystemClock};
 
+use crate::memo::MemoBudget;
 use crate::Error;
 
 /// The configuration a [`Home`](crate::Home) opens with.
@@ -30,6 +31,7 @@ pub struct HomeConfig {
     pub(crate) actions: Vec<(&'static str, AuthChallengePolicy)>,
     pub(crate) cursor_key: Option<[u8; 32]>,
     pub(crate) transitions: Option<Ability>,
+    pub(crate) memo_budget: MemoBudget,
 }
 
 const MIB: u64 = 1 << 20;
@@ -57,6 +59,7 @@ impl HomeConfig {
             actions: Vec::new(),
             cursor_key: None,
             transitions: None,
+            memo_budget: MemoBudget::default(),
         }
     }
 
@@ -181,6 +184,13 @@ impl HomeConfig {
     #[must_use]
     pub fn program_transitions(mut self, ability: Ability) -> Self {
         self.transitions = Some(ability);
+        self
+    }
+
+    /// How many memoized outputs the home keeps resident.
+    #[must_use]
+    pub fn memo_budget(mut self, budget: MemoBudget) -> Self {
+        self.memo_budget = budget;
         self
     }
 

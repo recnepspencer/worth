@@ -1,0 +1,157 @@
+//! A merge preview names the rows the merge would land, disclosed to the
+//! previewing principal and without landing anything; the commit log
+//! pages a branch's history newest first and shows nothing to a principal
+//! who may not read the branch.
+
+use worth_query_host::{
+    Ability, ChangeKind, Grant, GrantTarget, Home, ReadAccess, Resolutions, Rights, Session, MAIN,
+};
+
+use super::fixture::{editor_home, grant, part, principal, Cad, Part, SCOPE};
+
+const MERGER: &[Ability] = &[
+    Ability::Read,
+    Ability::ReadSensitive,
+    Ability::Write,
+    Ability::Merge,
+];
+
+/// A merger's session on `MAIN` with one part, and a feature branch the
+/// merger changed: one part updated, one inserted.
+fn feature() -> (Home<Cad>, Session<Cad>, Session<Cad>) {
+    let (home, _) = editor_home();
+    let merger = principal(&home, "merger", MERGER);
+    let main = home.session(merger).unwrap();
+    let (kept, _) = main
+        .batch()
+        .unwrap()
+        .run(|w| w.insert(part("kept", 1, 1)))
+        .unwrap();
+    let feature = main.branches().create("feature").unwrap();
+    grant(
+        &home,
+        ("merger@feature", merger),
+        MERGER,
+        GrantTarget::Branch(feature),
+    );
+    let on_feature = home.session(merger).unwrap();
+    on_feature.branches().switch(feature).unwrap();
+    on_feature
+        .batch()
+        .unwrap()
+        .run(|w| {
+            w.set(kept, Part::X, 9)?;
+            w.insert(part("added", 2, 2))
+        })
+        .unwrap();
+    (home, main, on_feature)
+}
+
+#[test]
+fn a_merge_preview_names_the_rows_it_would_land_without_landing_them() {
+    let (home, main, on_feature) = feature();
+    let feature = on_feature.branch().unwrap();
+    let head = main.pin().unwrap().commit();
+    let branches = main.branches().list("").unwrap().len();
+    let review = main
+        .branches()
+        .preview_merge(feature, &Resolutions::default())
+        .unwrap();
+    assert!(review.fast_forward());
+    let landed = review.landed_of::<Part>().unwrap();
+    let kinds: Vec<_> = landed.iter().map(|change| change.kind).collect();
+    assert_eq!(kinds.len(), 2, "{landed:?}");
+    assert!(kinds.contains(&ChangeKind::Inserted));
+    assert!(kinds
+        .iter()
+        .any(|kind| matches!(kind, ChangeKind::Updated { aspect_mask: 1 })));
+    assert_eq!(
+        main.pin().unwrap().commit(),
+        head,
+        "the preview landed nothing"
+    );
+    assert_eq!(
+        main.branches().list("").unwrap().len(),
+        branches,
+        "its scratch fork is gone"
+    );
+    // A principal who may merge but is denied the rows previews no row.
+    let governance = home.governance();
+    let blind = governance.register_principal(b"blind").unwrap();
+    let merge = &[Ability::Read, Ability::Merge];
+    grant(
+        &home,
+        ("blind@main", blind),
+        merge,
+        GrantTarget::Branch(MAIN),
+    );
+    grant(
+        &home,
+        ("blind@feature", blind),
+        merge,
+        GrantTarget::Branch(feature),
+    );
+    let rows = governance.grant_id(b"blind denied rows");
+    let denied = Grant::deny(
+        rows,
+        blind,
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Scope(SCOPE),
+    );
+    governance.grant(&denied).unwrap();
+    let blind = home.session(blind).unwrap();
+    let review = blind
+        .branches()
+        .preview_merge(feature, &Resolutions::default())
+        .unwrap();
+    assert_eq!(
+        review.landed(),
+        Some(&[][..]),
+        "hidden rows neither appear nor count"
+    );
+}
+
+#[test]
+fn an_up_to_date_preview_lands_no_rows() {
+    let (_home, main, _) = feature();
+    let review = main
+        .branches()
+        .preview_merge(MAIN, &Resolutions::default())
+        .unwrap();
+    assert!(review.up_to_date());
+    assert_eq!(review.landed(), Some(&[][..]));
+}
+
+#[test]
+fn the_commit_log_pages_newest_first_and_hides_an_unreadable_history() {
+    let (home, editor) = editor_home();
+    for i in 0..5 {
+        (editor.batch().unwrap().summary(format!("step {i}")))
+            .run(|w| w.insert(part(&format!("p{i}"), i, 1)))
+            .unwrap();
+    }
+    let mut summaries = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = editor.commit_log(cursor, 2).unwrap();
+        assert!(page.records().len() <= 2);
+        summaries.extend(
+            page.records()
+                .iter()
+                .map(|record| format!("{:?}", record.summary())),
+        );
+        match page.next() {
+            Some(next) => cursor = Some(next),
+            None => break,
+        }
+    }
+    let steps: Vec<_> = summaries.iter().filter(|s| s.contains("step")).collect();
+    assert_eq!(steps.len(), 5);
+    assert!(
+        steps[0].contains("step 4") && steps[4].contains("step 0"),
+        "{steps:?}"
+    );
+    let stranger = home.session(principal(&home, "stranger", &[])).unwrap();
+    let page = stranger.commit_log(None, 10).unwrap();
+    assert!(page.records().is_empty() && page.next().is_none());
+}

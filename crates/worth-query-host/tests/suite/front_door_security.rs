@@ -5,15 +5,18 @@
 //! absent. The driver matches every operation, so a new one does not
 //! compile until it is driven here.
 
+use std::time::Duration;
+
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     reveal_intent, Ability, CommitId, Disclosure, Error, ExecutionBudget, Fence, FrontDoorOp,
-    Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, PrincipalPolicy, ReadAccess, Rights,
-    Session, MAIN,
+    Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, PrincipalPolicy, ReadAccess, Resolutions,
+    Rights, RunKey, Session, WatchDelivery, WatchPolicy, MAIN,
 };
 
 use super::fixture::{
-    grant, guarded_home, issuer, part, principal, text, Cad, Part, Unit, Vault, EDITOR, SCOPE,
+    grant, guarded_home, issuer, part, principal, text, Cad, Part, PartsByName, Unit, Vault,
+    EDITOR, SCOPE,
 };
 
 /// A home with one part and one vault, written by an editor. A twin world
@@ -68,13 +71,18 @@ enum Outcome {
     Done,
     Found,
     Missing,
-    Refused { code: &'static str, payload: String },
+    /// How many rows a disclosed answer held.
+    Rows(u64),
+    Refused {
+        code: &'static str,
+        payload: String,
+    },
 }
 
 impl Outcome {
     fn code(&self) -> &'static str {
         match self {
-            Self::Done | Self::Found | Self::Missing => "ok",
+            Self::Done | Self::Found | Self::Missing | Self::Rows(_) => "ok",
             Self::Refused { code, .. } => code,
         }
     }
@@ -124,9 +132,11 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             MAIN,
             |w| w.set(part, Part::X, 9),
         )),
-        FrontDoorOp::KeyedRun => {
-            outcome(session.run_with_key([1; 32], [2; 32], |w| w.set(part, Part::X, 9)))
-        }
+        FrontDoorOp::KeyedRun => outcome(session.run_with_key(
+            RunKey::unbounded([1; 32]),
+            [2; 32],
+            |w| w.set(part, Part::X, 9),
+        )),
         FrontDoorOp::HomeRows => outcome(session.put_record(Unit {
             code: text("mm"),
             per_metre: 1_000,
@@ -155,6 +165,39 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             )
         }
         FrontDoorOp::CommitInfo => found(session.commit_info(*commit)),
+        FrontDoorOp::CommitLog => found(session.commit_log(None, 64).map(|page| {
+            (page.records().iter())
+                .find(|record| record.commit() == *commit)
+                .cloned()
+        })),
+        FrontDoorOp::WatchQuery => {
+            let watched = session.watch_query(PartsByName, WatchPolicy::immediate());
+            match watched.and_then(|mut watch| watch.poll()) {
+                Ok(WatchDelivery::Changed(page)) => Outcome::Rows(page.rows().len() as u64),
+                Ok(WatchDelivery::Pending { .. } | WatchDelivery::Quiet) => Outcome::Missing,
+                Err(refusal) => refused(refusal),
+            }
+        }
+        FrontDoorOp::Aggregate => match session.aggregate(Part::X) {
+            Ok(live) => Outcome::Rows(live.value().count),
+            Err(refusal) => refused(refusal),
+        },
+        FrontDoorOp::PreviewMerge => {
+            let review = session
+                .branches()
+                .preview_merge(MAIN, &Resolutions::default());
+            match review {
+                Ok(review) => {
+                    Outcome::Rows(review.landed().map_or(u64::MAX, |rows| rows.len() as u64))
+                }
+                Err(refusal) => refused(refusal),
+            }
+        }
+        FrontDoorOp::Effects => outcome(home.effects().due_effects(8)),
+        FrontDoorOp::Schedules => outcome(home.tick_schedules(MAIN)),
+        FrontDoorOp::RetireKeyedRuns => {
+            outcome(home.storage().retire_keyed_runs(Duration::from_secs(60)))
+        }
     }
 }
 

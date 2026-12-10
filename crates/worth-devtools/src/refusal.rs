@@ -24,6 +24,13 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::GestureOpen(_) => "worth.gesture_open",
         HostError::SpeculativeEffect { .. } => "worth.speculative_effect",
         HostError::UndeclaredWrite { .. } => "worth.undeclared_write",
+        HostError::SnapshotStale { .. } => "worth.snapshot_stale",
+        HostError::ProducerUnregistered { .. } => "worth.producer_unregistered",
+        HostError::ProducerRefused { .. } => "worth.producer_refused",
+        HostError::IdempotencyUnknown { .. } => "worth.idempotency_unknown",
+        HostError::OutsideFootprint { .. } => "worth.outside_footprint",
+        HostError::UndeclaredEffect => "worth.undeclared_effect",
+        HostError::WatchClosed => "worth.watch_closed",
     }
 }
 

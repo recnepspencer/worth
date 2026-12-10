@@ -174,6 +174,7 @@ impl<'s, P> Batch<'s, P> {
         }
         let target = (self.branch, self.principal, token.head());
         let (answer, summary) = super::write_in(self.core, &mut tx, target, |w| {
+            w.admit_effects(self.action.as_ref().map(ActionRun::decl));
             for (entity, stamp) in &self.stamps {
                 w.expect_stamp_of(*entity, *stamp)?;
             }
@@ -182,7 +183,7 @@ impl<'s, P> Batch<'s, P> {
             }
             let answer = write(w)?;
             if let Some(action) = &self.action {
-                action.confine(w)?;
+                super::confine(action.decl(), w)?;
             }
             Ok(answer)
         })?;

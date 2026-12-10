@@ -1,0 +1,155 @@
+//! The tier-two memo is keyed by footprint, not by head: editing one of
+//! 200 independent entities moves only the one reading whose footprint
+//! holds it (199 of 200 reused), an edit outside a producer's read set
+//! moves no table reading, the memo never holds more than its budget, and
+//! a reading that reads outside its footprint refuses.
+
+use std::num::NonZeroUsize;
+
+use worth_query_decl::EntityRef;
+use worth_query_host::{Error, MemoBudget, MemoTag, PinnedSnapshot, ReadAccess, Reading};
+
+use super::fixture::{
+    config, editor_home, open_on, part, principal, text, Cad, Part, PartCount, Vault, EDITOR,
+};
+
+fn parts(session: &worth_query_host::Session<Cad>, count: usize) -> Vec<EntityRef<Part>> {
+    (session.batch().unwrap())
+        .run(|w| {
+            (0..count)
+                .map(|i| w.insert(part(&format!("p{i}"), i as i64, 0)))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .unwrap()
+        .0
+}
+
+fn vault() -> Vault {
+    Vault {
+        label: text("v"),
+        pin: None,
+        drawing: None,
+    }
+}
+
+/// One reading per part, each declaring only its own row.
+fn readings(snapshot: &PinnedSnapshot<Cad>, ids: &[EntityRef<Part>]) -> Vec<(u64, MemoTag)> {
+    ids.iter()
+        .map(|id| {
+            let key = id.id().to_le_bytes();
+            let rows = [id.id()];
+            let reading = Reading::of(&key).rows(&rows);
+            snapshot
+                .memoized::<PartCount>(reading, |reads| Ok(reads.get(*id)?.x as u64))
+                .unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_readings() {
+    let (home, editor) = editor_home();
+    let ids = parts(&editor, 200);
+    let first = readings(&editor.pin().unwrap(), &ids);
+    assert!(first.iter().all(|(_, tag)| *tag == MemoTag::Produced));
+    (editor.batch().unwrap())
+        .run(|w| w.set(ids[17], Part::X, 999))
+        .unwrap();
+    let before = home.memo_stats().unwrap();
+    let second = readings(&editor.pin().unwrap(), &ids);
+    let produced: Vec<usize> = (second.iter().enumerate())
+        .filter(|(_, (_, tag))| *tag == MemoTag::Produced)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(produced, [17], "only the edited entity's reading reruns");
+    assert_eq!(second[17].0, 999);
+    assert_eq!(second[16].0, 16);
+    let after = home.memo_stats().unwrap();
+    assert_eq!(after.hits - before.hits, 199);
+    assert_eq!(
+        after.restarts, 0,
+        "the edit advanced the versions, it did not restart them"
+    );
+}
+
+#[test]
+fn an_edit_outside_a_producers_read_set_reuses_its_table_reading() {
+    let (_home, editor) = editor_home();
+    let ids = parts(&editor, 3);
+    let count = |snapshot: &PinnedSnapshot<Cad>| {
+        snapshot
+            .memoized::<PartCount>(Reading::of(b"all"), |reads| {
+                let page = reads.query(super::fixture::PartsByName)?;
+                Ok(page.rows().len() as u64)
+            })
+            .unwrap()
+    };
+    assert_eq!(count(&editor.pin().unwrap()).1, MemoTag::Produced);
+    (editor.batch().unwrap())
+        .run(|w| w.insert(vault()))
+        .unwrap();
+    assert_eq!(count(&editor.pin().unwrap()).1, MemoTag::Reused);
+    (editor.batch().unwrap())
+        .run(|w| w.set(ids[0], Part::Y, 4))
+        .unwrap();
+    assert_eq!(count(&editor.pin().unwrap()).1, MemoTag::Produced);
+}
+
+#[test]
+fn the_memo_budget_bounds_resident_outputs_by_evicting_the_least_recently_used() {
+    let budget = MemoBudget::entries(NonZeroUsize::new(50).unwrap());
+    let home = open_on(
+        worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
+        config().memo_budget(budget),
+    );
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let ids = parts(&editor, 200);
+    let snapshot = editor.pin().unwrap();
+    readings(&snapshot, &ids);
+    let stats = home.memo_stats().unwrap();
+    assert_eq!(stats.resident, 50);
+    assert_eq!(stats.evictions, 150);
+    let recent = readings(&snapshot, &ids[150..]);
+    assert!(
+        recent.iter().all(|(_, tag)| *tag == MemoTag::Reused),
+        "the 50 newest stay resident"
+    );
+    assert_eq!(home.memo_stats().unwrap().resident, 50);
+}
+
+#[test]
+fn a_reading_that_reads_outside_its_footprint_refuses() {
+    let (_home, editor) = editor_home();
+    let ids = parts(&editor, 2);
+    let (vault, _) = (editor.batch().unwrap())
+        .run(|w| w.insert(vault()))
+        .unwrap();
+    let snapshot = editor.pin().unwrap();
+    let rows = [ids[0].id()];
+    let other_row = snapshot.memoized::<PartCount>(Reading::of(b"a").rows(&rows), |reads| {
+        Ok(reads.get(ids[1])?.x as u64)
+    });
+    assert!(
+        matches!(
+            other_row,
+            Err(Error::OutsideFootprint {
+                reading: "cad.part_count",
+                row: "cad.part"
+            })
+        ),
+        "{other_row:?}"
+    );
+    let other_entity = snapshot.memoized::<PartCount>(Reading::of(b"b"), |reads| {
+        Ok(u64::from(reads.exists(vault)?))
+    });
+    assert!(
+        matches!(
+            other_entity,
+            Err(Error::OutsideFootprint {
+                row: "cad.vault",
+                ..
+            })
+        ),
+        "{other_entity:?}"
+    );
+}

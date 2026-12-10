@@ -1,11 +1,13 @@
 //! The home-wide governance plane. Principals, group memberships, grants
 //! (time-bounded, attenuating, delegable) and branch protection are home
 //! rows keyed by principal or branch: an undo, a checkout or a fork never
-//! rewinds or resurrects them.
+//! rewinds or resurrects them. Each change advances the home's authority
+//! epoch in its own transaction, so every disclosure posture moves with it.
 
 use worth_authz::{BranchProtection, Grant, GrantTarget};
 use worth_id::{BranchId, Domain, EntityId, TableId};
-use worth_relational::{Sharing, Tx, MAIN};
+use worth_relational::{Sharing, Tx};
+use worth_value::Timestamp;
 
 use super::Core;
 use crate::lifecycle::FrontDoorOp;
@@ -25,16 +27,22 @@ impl<'h> Governance<'h> {
         Self { core }
     }
 
-    /// One home-row change, published without moving any branch.
+    /// One home-row change, published without moving any branch, with
+    /// the window `boundaries` of any grant it installs.
+    fn change_within(
+        &self,
+        boundaries: &[Timestamp],
+        change: impl FnOnce(&mut Tx) -> Result<(), worth_relational::Error>,
+    ) -> Result<(), Error> {
+        self.core.admit(FrontDoorOp::Governance)?;
+        self.core.posture.change(self.core, boundaries, change)
+    }
+
     fn change(
         &self,
         change: impl FnOnce(&mut Tx) -> Result<(), worth_relational::Error>,
     ) -> Result<(), Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
-        let mut tx = self.core.rel.begin(MAIN, None)?;
-        change(&mut tx)?;
-        self.core.rel.commit(tx, None).into_result()?;
-        Ok(())
+        self.change_within(&[], change)
     }
 
     /// The principal named `key` (a login, a service account), registered
@@ -74,7 +82,11 @@ impl<'h> Governance<'h> {
     /// Installs `grant`; its validity window, parent grant and delegability
     /// are decided against the home clock at every read and write.
     pub fn grant(&self, grant: &Grant) -> Result<(), Error> {
-        self.change(|tx| tx.grant(grant))
+        let window: Vec<Timestamp> = [grant.valid_from(), grant.expires_at()]
+            .into_iter()
+            .flatten()
+            .collect();
+        self.change_within(&window, |tx| tx.grant(grant))
     }
 
     /// Revokes grant `grant` on `target`; reads after it no longer see what
@@ -87,10 +99,10 @@ impl<'h> Governance<'h> {
     /// branching isolation flags).
     pub fn protect(&self, branch: BranchId, protection: BranchProtection) -> Result<(), Error> {
         self.core.admit(FrontDoorOp::Governance)?;
-        self.core
-            .rel
-            .set_sharing(branch, Sharing::Shared(protection))?;
-        Ok(())
+        self.core.posture.around(self.core, || {
+            let shared = Sharing::Shared(protection);
+            Ok(self.core.rel.set_sharing(branch, shared).map(|_| ())?)
+        })
     }
 
     /// `branch`'s protection as its home row holds it.

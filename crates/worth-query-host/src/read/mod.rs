@@ -10,18 +10,20 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{DisclosureFingerprint, ReadView};
 
 pub use access::ReadAccess;
+pub use memo::{Confined, Reading};
 
 use crate::disclose::Pinned;
-use crate::home::Core;
+use crate::home::{Core, DisclosureFingerprint};
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// One branch commit as one principal observes it. It never moves: commits
 /// after it are invisible to it, and it keeps the commit's pages alive
-/// until the last clone drops. `Send + Sync + Clone`, for parallel readers.
+/// until the last clone drops. Its rows are disclosed by the principal's
+/// authority as it stands at each read, so a revocation reaches a
+/// snapshot taken before it. `Send + Sync + Clone`, for parallel readers.
 pub struct PinnedSnapshot<P> {
     pinned: Arc<Pinned>,
     program: PhantomData<fn() -> P>,
@@ -44,8 +46,9 @@ impl<P> PinnedSnapshot<P> {
         principal: EntityId,
     ) -> Result<Self, Error> {
         core.admit(FrontDoorOp::Read)?;
+        let posture = core.posture(principal, branch)?;
         let view = core.rel.view(branch, principal, None)?;
-        Ok(Self::from_view(core, view, principal))
+        Ok(Self::from_view(core, (posture, view), principal))
     }
 
     /// Pins `commit` of `branch`'s history.
@@ -56,18 +59,18 @@ impl<P> PinnedSnapshot<P> {
         commit: CommitId,
     ) -> Result<Self, Error> {
         core.admit(FrontDoorOp::Read)?;
+        let posture = core.posture(principal, branch)?;
         let view = core.rel.view(branch, principal, Some(commit))?;
-        Ok(Self::from_view(core, view, principal))
+        Ok(Self::from_view(core, (posture, view), principal))
     }
 
-    fn from_view(core: &Arc<Core>, view: ReadView, principal: EntityId) -> Self {
-        let pinned = Pinned {
-            core: core.clone(),
-            view,
-            principal,
-        };
+    fn from_view(
+        core: &Arc<Core>,
+        disclosed: (DisclosureFingerprint, worth_relational::ReadView),
+        principal: EntityId,
+    ) -> Self {
         Self {
-            pinned: Arc::new(pinned),
+            pinned: Arc::new(Pinned::new(core.clone(), disclosed, principal)),
             program: PhantomData,
         }
     }
@@ -77,12 +80,12 @@ impl<P> PinnedSnapshot<P> {
     }
 
     pub fn branch(&self) -> BranchId {
-        self.pinned.view.branch()
+        self.pinned.branch()
     }
 
     /// The commit this snapshot shows.
     pub fn commit(&self) -> CommitId {
-        self.pinned.view.commit()
+        self.pinned.commit()
     }
 
     /// The principal this snapshot discloses to.
@@ -90,17 +93,20 @@ impl<P> PinnedSnapshot<P> {
         self.pinned.principal
     }
 
-    /// A digest of exactly what this snapshot discloses to its principal:
-    /// equal for two principals with the same view of the same commit,
-    /// different as soon as one would see a row, field or name the other
-    /// would not. Caches keyed by it never leak across audiences.
+    /// The principal's disclosure posture on this snapshot's branch now:
+    /// only the authority deciding what it may see, never the data it
+    /// reads. Unrelated commits leave it byte-identical; a grant, a
+    /// revocation or a window opening or lapsing moves it at once. Two
+    /// principals with the same authority share it only when they are the
+    /// same principal on the same branch. Caches keyed by it (with what
+    /// they read) never leak across audiences or across a revocation.
     pub fn disclosure_fingerprint(&self) -> Result<DisclosureFingerprint, Error> {
-        Ok(self.pinned.view.disclosure_fingerprint()?)
+        self.pinned.posture()
     }
 
     /// How many stored rows reads through this snapshot projected so far.
     pub fn rows_projected(&self) -> u64 {
-        self.pinned.view.rows_projected()
+        self.pinned.rows_projected()
     }
 }
 

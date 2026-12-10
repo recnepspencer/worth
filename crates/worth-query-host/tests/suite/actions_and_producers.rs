@@ -5,7 +5,7 @@
 //! and a branch named by a branch rule is protected from its creation.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{action_intent, Error, GrantTarget, MemoTag, ReadAccess, Session};
+use worth_query_host::{action_intent, Error, GrantTarget, MemoTag, ReadAccess, Reading, Session};
 
 use super::fixture::{
     editor_home, guarded_home, issuer, part, principal, text, Cad, Invoice, Part, PartCount, Retag,
@@ -134,7 +134,7 @@ fn a_producer_memo_is_reused_only_under_the_same_disclosure() {
     let count = |session: &Session<Cad>| {
         let snapshot = session.pin().unwrap();
         snapshot
-            .memoized::<PartCount>((b"all", 0), |_| Ok(1))
+            .memoized::<PartCount>(Reading::of(b"all"), |_| Ok(1))
             .unwrap()
     };
     assert_eq!(count(&editor), (1, MemoTag::Produced));

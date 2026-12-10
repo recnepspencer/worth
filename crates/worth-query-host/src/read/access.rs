@@ -2,9 +2,11 @@
 //! of typed reads, each pinned to one immutable commit and disclosed to
 //! one principal.
 
+use worth_authz::DisclosedField;
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{
-    Declares, EntityRef, WorthAspect, WorthEntity, WorthIndex, WorthQuery, WorthRelation,
+    decode_atomic, Declares, EntityRef, WorthAspect, WorthEntity, WorthIndex, WorthProducer,
+    WorthQuery, WorthRelation,
 };
 use worth_relational::{EntityName, NameSelection, ResolvedName, WalkDirection};
 
@@ -39,7 +41,7 @@ pub trait ReadAccess<P> {
         let snapshot = self.pin()?;
         let pinned = snapshot.pinned();
         let layout = pinned.core.lowered.layout(E::ENTITY.table())?;
-        match disclose_row(&pinned.view, layout, id.id())? {
+        match disclose_row(&*pinned.view()?, layout, id.id())? {
             Some((_, slots)) => Ok(DisclosedEntity::new(id.id(), slots)),
             None => Err(Error::NotFound(id.id())),
         }
@@ -50,7 +52,7 @@ pub trait ReadAccess<P> {
     where
         P: Declares<E>,
     {
-        Ok(self.pin()?.pinned().view.exists(id.id())?)
+        Ok(self.pin()?.pinned().view()?.exists(id.id())?)
     }
 
     /// The newest stamp of row `id`, for a batch's `expect_stamp`; `None`
@@ -59,7 +61,7 @@ pub trait ReadAccess<P> {
     where
         P: Declares<E>,
     {
-        Ok(self.pin()?.pinned().view.stamp(id.id())?)
+        Ok(self.pin()?.pinned().view()?.stamp(id.id())?)
     }
 
     /// Aspect record `R` of row `entity` as the reader observes it; `None`
@@ -74,14 +76,49 @@ pub trait ReadAccess<P> {
     {
         let snapshot = self.pin()?;
         let pinned = snapshot.pinned();
-        if !pinned.view.exists(entity.id())? {
+        if !pinned.view()?.exists(entity.id())? {
             return Err(Error::NotFound(entity.id()));
         }
         let aspect = pinned.core.lowered.aspect(R::NAME)?;
         Ok(pinned
-            .view
+            .view()?
             .get(entity.id(), aspect.aspect)?
             .map(|row| DisclosedEntity::new(entity.id(), record_slots(aspect.fields, &row))))
+    }
+
+    /// Required producer `W`'s output on row `entity`, settled in the
+    /// commit the snapshot pinned; `None` before it first settles there.
+    /// [`Error::NotFound`] when the row does not exist or is invisible to
+    /// the reader, [`Error::Withheld`] when the output reads a field the
+    /// reader may not observe.
+    fn produced<W: WorthProducer, E: WorthEntity>(
+        &self,
+        entity: EntityRef<E>,
+    ) -> Result<Option<W::Output>, Error>
+    where
+        P: Declares<W> + Declares<E>,
+    {
+        let snapshot = self.pin()?;
+        let pinned = snapshot.pinned();
+        let (table, aspect) = pinned.core.lowered.produced(W::NAME)?;
+        if table != E::ENTITY.table() {
+            return Err(Error::unsupported(
+                W::NAME,
+                "the producer settles over the rows of another entity",
+            ));
+        }
+        let view = pinned.view()?;
+        if !view.exists(entity.id())? {
+            return Err(Error::NotFound(entity.id()));
+        }
+        let Some(row) = view.get(entity.id(), aspect)? else {
+            return Ok(None);
+        };
+        match row.field(0) {
+            Some(DisclosedField::Value(value)) => Ok(Some(decode_atomic(value)?)),
+            Some(_) => Err(Error::Withheld { field: W::NAME }),
+            None => Ok(None),
+        }
     }
 
     /// The first page of declared query `Q`.
@@ -151,7 +188,7 @@ pub trait ReadAccess<P> {
             .core
             .lowered
             .relation(R::RELATION.name())?;
-        Ok(snapshot.pinned().view.walk(relation, direction, from)?)
+        Ok(snapshot.pinned().view()?.walk(relation, direction, from)?)
     }
 
     /// The visible closure of `roots` over relation `R`.
@@ -169,7 +206,10 @@ pub trait ReadAccess<P> {
             .core
             .lowered
             .relation(R::RELATION.name())?;
-        Ok(snapshot.pinned().view.closure(relation, direction, roots)?)
+        Ok(snapshot
+            .pinned()
+            .view()?
+            .closure(relation, direction, roots)?)
     }
 
     /// Whether `to` is reachable from `from` over relation `R` through
@@ -184,12 +224,12 @@ pub trait ReadAccess<P> {
             .core
             .lowered
             .relation(R::RELATION.name())?;
-        Ok(snapshot.pinned().view.reaches(relation, from, to)?)
+        Ok(snapshot.pinned().view()?.reaches(relation, from, to)?)
     }
 
     /// The persistent name `entity` holds, if it is visible and named.
     fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
-        Ok(self.pin()?.pinned().view.name_of(entity)?)
+        Ok(self.pin()?.pinned().view()?.name_of(entity)?)
     }
 
     /// What `name` names now, through splits, merges and retirement.
@@ -198,11 +238,11 @@ pub trait ReadAccess<P> {
         name: EntityName,
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<EntityId>, Error> {
-        Ok(self.pin()?.pinned().view.resolve(name, selection)?)
+        Ok(self.pin()?.pinned().view()?.resolve(name, selection)?)
     }
 
     /// The entity name `bytes` encode, if the reader may see it.
     fn verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
-        Ok(self.pin()?.pinned().view.verify_name(bytes)?)
+        Ok(self.pin()?.pinned().view()?.verify_name(bytes)?)
     }
 }

@@ -64,11 +64,13 @@ impl HostRecord for Checkpoint {
 }
 
 /// The checkpoint key of job `name` over `snapshot`: its principal, its
-/// branch, what its view discloses and the name.
+/// branch, the commit it reads, the authority deciding what it may see,
+/// and the name.
 fn job_key<P>(snapshot: &PinnedSnapshot<P>, name: &str) -> Result<[u8; 32], Error> {
     Ok(Derivation::new(Domain::ComputeJob)
         .fixed(&snapshot.principal().to_le_bytes())
         .u64(snapshot.branch().get())
+        .fixed(&snapshot.commit().to_bytes())
         .fixed(&snapshot.disclosure_fingerprint()?.bytes())
         .framed(name.as_bytes())
         .finish())

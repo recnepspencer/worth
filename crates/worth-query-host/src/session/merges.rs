@@ -8,12 +8,16 @@
 use worth_authz::{Ability, BranchOperation, GrantTarget};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
+use worth_query_decl::WorthEntity;
 use worth_relational::{MergeConflict, MergeOptions, Receipt, ReplayAs, Resolutions};
 
 use super::branches::SessionBranches;
+use super::changes::RowChange;
+use super::landed::landed_rows;
 use crate::diagnostics::TransactionKind;
 use crate::home::Core;
 use crate::journal;
+use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// What merging a source into the session's branch would do now, as the
@@ -25,6 +29,7 @@ pub struct MergeReview {
     withheld: usize,
     fast_forward: bool,
     up_to_date: bool,
+    landed: Option<Vec<RowChange>>,
 }
 
 impl MergeReview {
@@ -51,6 +56,24 @@ impl MergeReview {
 
     pub fn up_to_date(&self) -> bool {
         self.up_to_date
+    }
+
+    /// Every row the merge would insert, update or remove on the target,
+    /// as the principal may observe it, in entity order; `None` while a
+    /// conflict is unresolved, so the merge would not land.
+    pub fn landed(&self) -> Option<&[RowChange]> {
+        self.landed.as_deref()
+    }
+
+    /// The rows of `E` the merge would land, as [`Self::landed`] shows them.
+    pub fn landed_of<E: WorthEntity>(&self) -> Option<Vec<RowChange>> {
+        let rows = self.landed.as_ref()?;
+        Some(
+            rows.iter()
+                .filter(|change| change.row == E::NAME)
+                .copied()
+                .collect(),
+        )
     }
 }
 
@@ -85,6 +108,7 @@ impl<P> SessionBranches<'_, P> {
         let target = self.session.branch()?;
         self.require(target, Ability::Merge)?;
         self.require(source, Ability::Read)?;
+        self.core().admit(FrontDoorOp::PreviewMerge)?;
         review(
             self.core(),
             self.session.principal(),
@@ -268,12 +292,17 @@ fn review(
             false => withheld += 1,
         }
     }
+    let landed = match preview.up_to_date {
+        true => Some(Vec::new()),
+        false => landed_rows(core, principal, (target, source), resolutions)?,
+    };
     Ok(MergeReview {
         digest: preview.digest,
         conflicts,
         withheld,
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,
+        landed,
     })
 }
 

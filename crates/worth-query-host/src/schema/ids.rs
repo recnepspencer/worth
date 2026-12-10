@@ -8,7 +8,7 @@ use worth_value::{Value, ValueKind};
 
 /// The aspect `role` of row `name`: derived from names only, so renaming a
 /// Rust type never moves stored rows. Zero is reserved for presence.
-pub(super) fn aspect_id(name: &str, role: &str, index: usize) -> SchemaAspectId {
+pub(crate) fn aspect_id(name: &str, role: &str, index: usize) -> SchemaAspectId {
     let index = usize_to_u64(index).to_le_bytes();
     let digest = derive(Domain::Aspect, &[name.as_bytes(), role.as_bytes(), &index]);
     SchemaAspectId::new(digest_u32(&digest).max(1))

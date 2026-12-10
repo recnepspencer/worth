@@ -21,21 +21,28 @@ mod suite {
     mod commit_journal;
     mod crash_recovery;
     mod disclosure_twins;
+    mod effects_and_schedules;
     mod error_and_firewall;
     mod field_merge;
+    mod footprint_memo;
     mod front_door_security;
     mod gestures_and_media;
     mod graph_and_names;
     mod history_tree;
+    mod keyed_idempotency;
     mod lifecycle;
     mod live_changes;
     mod lowering_refusals;
+    mod merge_preview_and_log;
+    mod pinned_revocation;
     mod principal_bound_replays;
     mod query_pages;
     mod records_and_home_rows;
     mod secret_reveal;
     mod spatial_and_each_indexes;
+    mod tier_one_producers;
     mod typed_batches;
     mod undeclared_rows;
+    mod watches_and_aggregates;
     mod write_preconditions;
 }

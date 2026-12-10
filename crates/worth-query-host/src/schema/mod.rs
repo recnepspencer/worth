@@ -11,20 +11,33 @@ mod spatial;
 use std::collections::BTreeMap;
 
 use worth_authz::{Ability, RebacPolicy};
-use worth_id::TableId;
+use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{
     LineagePosture, NamedKind, NamingSchemeDecl, ProgramDecl, ProgramParts, QueryDecl,
     RelationDecl as DeclRelation, RowScope,
 };
-use worth_relational::{NamingScheme, RelationDecl, Schema};
+use worth_relational::{AspectDecl, DerivedDecl, NamingScheme, RelationDecl, Schema};
 
 pub(crate) use entity::EntityLayout;
-pub(crate) use ids::{digest_u32_after_u64, digest_u64, empty_slot, holds, name_id};
+pub(crate) use ids::{aspect_id, digest_u32_after_u64, digest_u64, empty_slot, holds, name_id};
 pub(crate) use index::{IndexPlan, LoweredIndex};
 pub(crate) use record::{AspectLayout, HomeLayout};
 pub(crate) use spatial::{bounds, grid, overlaps};
 
 use crate::Error;
+
+/// One tier-one output: the aspect it settles into on `table`'s rows and
+/// the derived declaration the spine settles it by.
+pub(crate) struct ProducedOutput {
+    pub(crate) producer: &'static str,
+    pub(crate) table: TableId,
+    pub(crate) aspect: AspectDecl,
+    pub(crate) derived: DerivedDecl,
+}
+
+/// The tier-one outputs a program settles, given its entity layouts.
+pub(crate) type Outputs<'o> =
+    &'o dyn Fn(&BTreeMap<TableId, EntityLayout>) -> Result<Vec<ProducedOutput>, Error>;
 
 /// A program lowered onto the relational spine.
 pub(crate) struct Lowered {
@@ -35,15 +48,17 @@ pub(crate) struct Lowered {
     relations: BTreeMap<&'static str, u32>,
     indexes: BTreeMap<&'static str, LoweredIndex>,
     schemes: BTreeMap<&'static str, u32>,
+    produced: BTreeMap<&'static str, (TableId, SchemaAspectId)>,
 }
 
 impl Lowered {
     /// Lowers `program` under `policy`, the program's authorization with
-    /// every declared conflict-of-interest rule (`ProgramDecl::governed`).
+    /// every declared conflict-of-interest rule (`ProgramDecl::governed`),
+    /// with the tier-one `outputs` its registered producers settle.
     pub(crate) fn lower(
         program: &ProgramDecl,
         policy: RebacPolicy,
-        transitions: Option<Ability>,
+        (transitions, outputs): (Option<Ability>, Outputs<'_>),
     ) -> Result<Self, Error> {
         let mut builder = Schema::builder().policy(policy);
         if let Some(ability) = transitions {
@@ -104,6 +119,11 @@ impl Lowered {
         }
         let (mut builder, indexes) =
             index::lower_indexes(program.indexes(), &mut layouts, builder)?;
+        let mut produced = BTreeMap::new();
+        for output in outputs(&layouts)? {
+            produced.insert(output.producer, (output.table, output.aspect.id()));
+            builder = builder.aspect(output.aspect).derived(output.derived);
+        }
         let mut schemes = BTreeMap::new();
         for scheme in naming {
             let id = name_id("scheme", scheme.name());
@@ -118,7 +138,16 @@ impl Lowered {
             relations: kinds,
             indexes,
             schemes,
+            produced,
         })
+    }
+
+    /// The table and aspect producer `name`'s tier-one output settles in.
+    pub(crate) fn produced(&self, name: &'static str) -> Result<(TableId, SchemaAspectId), Error> {
+        self.produced
+            .get(name)
+            .copied()
+            .ok_or(Error::ProducerUnregistered { producer: name })
     }
 
     /// The layout of the entity `query` reads.

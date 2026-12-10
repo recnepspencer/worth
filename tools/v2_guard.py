@@ -119,17 +119,16 @@ BAD_TEST_NAME = re.compile(
     r"|issue_?\d+|pr_?\d+|ticket_?\d+|bug_?\d+|regression_?\d+)($|_)|^test_|_\d+$")
 MIRROR = "proof" + "-mirror:"
 EXPORTER, EXPORT_CONSUMER = "worth-relational", "worth-query-host"
-_H2B = "H2-B: effects, schedules, derived producers, pages and async signals are not yet driven by the host"
+_H2B = "H2-B: effect drivers, arenas, pages, history-dependent producers and inbound live changes are not yet driven by the host"
+_HOST_MEMO = "the host keys its tier-two memo by footprint and disclosure posture itself, so the spine's own memo request stays for spine callers"
 _LIFECYCLE = "lifecycle registry: the tables the lifecycle-gates court certifies exhaustively"
 _SIGNATURE = "named by a public signature the host calls; the host uses the value without naming the type"
 _H2B2 = "wired by H2-B2"
 DEAD_EXPORT_ALLOW: dict[str, str] = {
     **dict.fromkeys((
-        "Arena", "DerivedDecl", "DerivedOutput", "DerivedReads", "DerivedReport", "DriveReport",
-        "DriverOutcome", "EffectClaim", "EffectDriver", "EffectIntent", "EffectPayload", "EffectPin",
-        "EffectRecord", "EffectState", "ExtractInput", "Fired", "IdempotencyKey", "Inbound",
-        "Incoming", "InvariantDecl", "LiveChange", "Occurrence", "Outgoing", "PageCodec",
-        "PagedTreeStore", "Producer", "ReconcileOutcome", "ScheduleSpec", "Unproduced", "tick_of"), _H2B),
+        "Arena", "DerivedReport", "DriveReport", "EffectDriver", "ExtractInput", "Incoming",
+        "InvariantDecl", "LiveChange", "Outgoing", "PageCodec", "PagedTreeStore", "Producer"), _H2B),
+    "MemoRequest": _HOST_MEMO,
     **dict.fromkeys((
         "BranchPrecondition", "CommitLifecycle", "CommitStage", "CommitStageSpec", "ConflictSurface",
         "EditConflict", "EntityLifecycle", "EntityStageSpec", "HomeLifecycle",

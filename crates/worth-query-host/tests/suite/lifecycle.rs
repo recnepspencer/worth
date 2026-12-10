@@ -3,8 +3,8 @@
 //! once; commit diffs name the rows that changed.
 
 use worth_query_host::{
-    Ability, ChangeKind, Error, ExecutionBudget, Grant, GrantTarget, KeyedOutcome, ReadAccess,
-    Rights, MAIN,
+    Ability, ChangeKind, Error, ExecutionBudget, Grant, GrantTarget, KeyedRunOutcome, ReadAccess,
+    Rights, RunKey, MAIN,
 };
 
 use super::fixture::{config, editor_home, part, principal, ram_home, Part, EDITOR, SCOPE};
@@ -101,19 +101,25 @@ fn compute_job_checkpoints_and_resumes_and_stops_when_cancelled() {
 fn keyed_run_commits_once_and_replays_the_retry() {
     let (_home, session) = editor_home();
     let first = session
-        .run_with_key([1; 32], [2; 32], |w| w.insert(part("bolt", 1, 1)))
+        .run_with_key(RunKey::unbounded([1; 32]), [2; 32], |w| {
+            w.insert(part("bolt", 1, 1))
+        })
         .unwrap();
-    let KeyedOutcome::Executed(bolt, _) = first else {
+    let KeyedRunOutcome::Executed(bolt, _) = first else {
         panic!("the first run executes")
     };
     let retry = session
-        .run_with_key([1; 32], [2; 32], |w| w.insert(part("bolt", 1, 1)))
+        .run_with_key(RunKey::unbounded([1; 32]), [2; 32], |w| {
+            w.insert(part("bolt", 1, 1))
+        })
         .unwrap();
-    assert!(matches!(retry, KeyedOutcome::Replayed { .. }));
+    assert!(matches!(retry, KeyedRunOutcome::Replayed { .. }));
     let reused = session
-        .run_with_key([1; 32], [3; 32], |w| w.insert(part("other", 1, 1)))
+        .run_with_key(RunKey::unbounded([1; 32]), [3; 32], |w| {
+            w.insert(part("other", 1, 1))
+        })
         .unwrap();
-    assert!(matches!(reused, KeyedOutcome::Conflict));
+    assert!(matches!(reused, KeyedRunOutcome::Conflict));
     assert!(session.exists(bolt).unwrap());
 }
 

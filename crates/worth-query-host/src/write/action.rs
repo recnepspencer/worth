@@ -72,18 +72,8 @@ impl ActionRun {
         })
     }
 
-    /// Refuses a write the action does not declare.
-    pub(crate) fn confine<P>(&self, write: &Write<'_, P>) -> Result<(), Error> {
-        let declared = self.decl.written();
-        let mut wrote = (write.log.changes.iter().map(|(entity, _)| *entity))
-            .chain(write.log.homes.iter().copied());
-        match wrote.find(|entity| !declared.contains(entity)) {
-            Some(wrote) => Err(Error::UndeclaredWrite {
-                action: self.decl.name(),
-                wrote,
-            }),
-            None => Ok(()),
-        }
+    pub(crate) fn decl(&self) -> &ActionDecl {
+        &self.decl
     }
 
     /// Spends the admitted proof in `tx`, so it is spent exactly when the
@@ -99,5 +89,19 @@ impl ActionRun {
             })) => Err(Error::StepUpRequired(self.subject)),
             Err(other) => Err(other.into()),
         }
+    }
+}
+
+/// Refuses a write action `decl` does not declare.
+pub(crate) fn confine<P>(decl: &ActionDecl, write: &Write<'_, P>) -> Result<(), Error> {
+    let declared = decl.written();
+    let mut wrote = (write.log.changes.iter().map(|(entity, _)| *entity))
+        .chain(write.log.homes.iter().copied());
+    match wrote.find(|entity| !declared.contains(entity)) {
+        Some(wrote) => Err(Error::UndeclaredWrite {
+            action: decl.name(),
+            wrote,
+        }),
+        None => Ok(()),
     }
 }

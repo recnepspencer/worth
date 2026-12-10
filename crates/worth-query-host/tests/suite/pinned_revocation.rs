@@ -1,0 +1,199 @@
+//! A revocation reaches snapshots pinned before it, and the disclosure
+//! fingerprint names only authority: a pinned snapshot drops revoked rows
+//! and sensitive fields at its next read, unrelated commits leave every
+//! fingerprint byte-identical, and a grant, a revocation or a lapsing
+//! window moves it.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use worth_query_decl::EntityRef;
+use worth_query_host::{
+    Ability, DisclosedField, Error, Grant, GrantTarget, Home, HomeConfig, ManualClock, ReadAccess,
+    Rights, Session, Timestamp,
+};
+
+use super::fixture::{
+    editor_home, grant, open_on, part, principal, Cad, Part, EDITOR, HOME, SCOPE, VIEWER,
+};
+
+/// An editor's parts and an analyst who reads them, sensitive cost
+/// included, through a separate sensitive grant.
+fn analyst_world(parts: usize) -> (Home<Cad>, Session<Cad>, Session<Cad>, Vec<EntityRef<Part>>) {
+    let (home, editor) = editor_home();
+    let (ids, _) = (editor.batch().unwrap())
+        .run(|w| {
+            (0..parts)
+                .map(|i| w.insert(part(&format!("p{i}"), i as i64, 1)))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .unwrap();
+    let analyst = principal(&home, "analyst", VIEWER);
+    let sensitive = &[Ability::ReadSensitive];
+    grant(
+        &home,
+        ("analyst-sensitive", analyst),
+        sensitive,
+        GrantTarget::Scope(SCOPE),
+    );
+    let analyst = home.session(analyst).unwrap();
+    (home, editor, analyst, ids)
+}
+
+fn revoke(home: &Home<Cad>, label: &str) {
+    revoke_on(home, label, GrantTarget::Scope(SCOPE));
+}
+
+fn revoke_on(home: &Home<Cad>, label: &str, target: GrantTarget) {
+    let governance = home.governance();
+    let id = governance.grant_id(label.as_bytes());
+    governance.revoke(target, id).unwrap();
+}
+
+#[test]
+fn a_snapshot_pinned_before_a_revocation_withholds_every_revoked_sensitive_field_at_once() {
+    let (home, _editor, analyst, ids) = analyst_world(180);
+    let pinned = analyst.pin().unwrap();
+    let visible = |ids: &[EntityRef<Part>]| {
+        ids.iter()
+            .filter(|id| {
+                let row = pinned.read(**id).unwrap();
+                matches!(row.field(Part::COST), Some(DisclosedField::Value(_)))
+            })
+            .count()
+    };
+    assert_eq!(visible(&ids), 180);
+    revoke(&home, "analyst-sensitive");
+    assert_eq!(
+        visible(&ids),
+        0,
+        "the pinned snapshot still disclosed revoked fields"
+    );
+    // The open fields stay readable: the revocation narrowed, it did not
+    // close the snapshot.
+    assert_eq!(
+        pinned.read(ids[0]).unwrap().value(Part::X).unwrap(),
+        Some(0)
+    );
+}
+
+#[test]
+fn a_snapshot_pinned_before_a_revocation_answers_a_revoked_row_exactly_as_an_absent_one() {
+    let (home, editor, analyst, ids) = analyst_world(1);
+    let (ghost, _) = (editor.batch().unwrap())
+        .run(|w| w.insert(part("ghost", 9, 9)))
+        .unwrap();
+    (editor.batch().unwrap()).run(|w| w.delete(ghost)).unwrap();
+    let pinned = analyst.pin().unwrap();
+    assert!(pinned.exists(ids[0]).unwrap());
+    // Both of the analyst's row grants go: its scope grant and its
+    // branch grant, which discloses the branch's rows too.
+    revoke(&home, "analyst");
+    revoke_on(
+        &home,
+        "analyst@main",
+        GrantTarget::Branch(worth_query_host::MAIN),
+    );
+    let revoked = pinned.get(ids[0]).map(|_| ());
+    let absent = pinned.get(ghost).map(|_| ());
+    assert!(matches!(revoked, Err(Error::NotFound(_))), "{revoked:?}");
+    assert_eq!(
+        format!("{:?}", revoked.unwrap_err().spec()),
+        format!("{:?}", absent.unwrap_err().spec()),
+        "a revoked row refuses exactly as an absent one"
+    );
+    assert!(!pinned.exists(ids[0]).unwrap());
+    assert!(pinned
+        .query(super::fixture::PartsByName)
+        .unwrap()
+        .rows()
+        .is_empty());
+}
+
+#[test]
+fn unrelated_commits_leave_the_disclosure_fingerprint_byte_identical() {
+    let (_home, editor, analyst, _ids) = analyst_world(3);
+    let pinned = analyst.pin().unwrap();
+    let before = pinned.disclosure_fingerprint().unwrap();
+    for i in 0..5 {
+        (editor.batch().unwrap())
+            .run(|w| w.insert(part(&format!("late{i}"), i, i)))
+            .unwrap();
+    }
+    let later = analyst.pin().unwrap();
+    assert_ne!(later.commit(), pinned.commit());
+    assert_eq!(
+        later.disclosure_fingerprint().unwrap().bytes(),
+        before.bytes()
+    );
+    assert_eq!(
+        pinned.disclosure_fingerprint().unwrap().bytes(),
+        before.bytes()
+    );
+    assert_ne!(
+        editor.pin().unwrap().disclosure_fingerprint().unwrap(),
+        before,
+        "another principal's posture is its own"
+    );
+}
+
+#[test]
+fn a_grant_or_a_revocation_moves_the_disclosure_fingerprint_at_once() {
+    let (home, _editor, analyst, _ids) = analyst_world(1);
+    let pinned = analyst.pin().unwrap();
+    let initial = pinned.disclosure_fingerprint().unwrap();
+    revoke(&home, "analyst-sensitive");
+    let revoked = pinned.disclosure_fingerprint().unwrap();
+    assert_ne!(
+        revoked, initial,
+        "a revocation moves even a pinned snapshot's posture"
+    );
+    grant(
+        &home,
+        ("analyst-sensitive", analyst.principal()),
+        &[Ability::ReadSensitive],
+        GrantTarget::Scope(SCOPE),
+    );
+    let regranted = analyst.pin().unwrap().disclosure_fingerprint().unwrap();
+    assert_ne!(regranted, revoked);
+    assert_ne!(
+        regranted, initial,
+        "an epoch never repeats, even for equal authority"
+    );
+}
+
+#[test]
+fn a_lapsing_grant_window_moves_the_fingerprint_and_reaches_a_pinned_snapshot() {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
+    let config = HomeConfig::new(HOME, clock.clone()).cursor_key([7; 32]);
+    let home = open_on(
+        worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
+        config,
+    );
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let (bolt, _) = (editor.batch().unwrap())
+        .run(|w| w.insert(part("bolt", 1, 1)))
+        .unwrap();
+    let temp = home.governance().register_principal(b"temp").unwrap();
+    let lapse = Timestamp::from_unix_micros(11_000_000);
+    let id = home.governance().grant_id(b"temp");
+    let rights = Rights::of(&[Ability::Read]);
+    let window = Grant::allow(id, temp, rights, GrantTarget::Scope(SCOPE)).expiring_at(lapse);
+    home.governance().grant(&window).unwrap();
+    let temp = home.session(temp).unwrap();
+    let pinned = temp.pin().unwrap();
+    let before = pinned.disclosure_fingerprint().unwrap();
+    assert!(pinned.exists(bolt).unwrap());
+    clock.advance(Duration::from_secs(5)).unwrap();
+    assert_eq!(
+        pinned.disclosure_fingerprint().unwrap(),
+        before,
+        "the window is still open"
+    );
+    clock.advance(Duration::from_secs(6)).unwrap();
+    assert_ne!(pinned.disclosure_fingerprint().unwrap(), before);
+    assert!(
+        !pinned.exists(bolt).unwrap(),
+        "a lapsed window still disclosed a pinned row"
+    );
+}

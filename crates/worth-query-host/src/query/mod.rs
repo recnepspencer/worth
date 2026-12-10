@@ -161,12 +161,12 @@ fn authorize(pinned: &Pinned, authority: Option<QueryAuthority>) -> Result<(), E
     let Some(QueryAuthority::Requires(ability)) = authority else {
         return Ok(());
     };
-    match pinned.view.allows_on_branch(ability)? {
+    match pinned.view()?.allows_on_branch(ability)? {
         true => Ok(()),
         false => Err(worth_authz::Error::MissingRight {
             principal: pinned.principal,
             ability,
-            target: GrantTarget::Branch(pinned.view.branch()),
+            target: GrantTarget::Branch(pinned.view()?.branch()),
         }
         .into()),
     }
@@ -186,7 +186,7 @@ fn candidates(
     layout: &EntityLayout,
     conditions: &[Condition],
 ) -> Result<(Vec<(DisclosedRow, Slots)>, QueryPlan), Error> {
-    let view = &pinned.view;
+    let view = &*pinned.view()?;
     for (name, index) in pinned.core.lowered.indexes_on(layout.table) {
         let IndexPlan::Ordered { fields } = index.plan else {
             continue;
@@ -248,7 +248,7 @@ fn binding(
         })
         .collect();
     let home = pinned.core.config.home.to_bytes();
-    let branch = pinned.view.branch().get().to_le_bytes();
+    let branch = pinned.view()?.branch().get().to_le_bytes();
     let filter = decl.filter_source().unwrap_or("").as_bytes();
     Ok(Binding::new(&[
         &home,
@@ -267,7 +267,7 @@ pub(crate) fn entities<E>(
 ) -> Result<Vec<DisclosedEntity<E>>, Error> {
     let mut rows = Vec::with_capacity(ids.len());
     for entity in ids {
-        if let Some((_, slots)) = disclose_row(&pinned.view, layout, entity)? {
+        if let Some((_, slots)) = disclose_row(&*pinned.view()?, layout, entity)? {
             rows.push(DisclosedEntity::new(entity, slots));
         }
     }

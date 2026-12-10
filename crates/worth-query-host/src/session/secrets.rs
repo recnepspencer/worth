@@ -145,7 +145,7 @@ impl<'s, P> SessionSecrets<'s, P> {
             .session
             .pin()?
             .pinned()
-            .view
+            .view()?
             .reveal_field(&request, keys)?)
     }
 
@@ -169,7 +169,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         };
         let decided = snapshot
             .pinned()
-            .view
+            .view()?
             .step_up(cell.entity, step, Some(proof))?;
         let FreshAuthDecision::Allowed(admission) = decided else {
             return Err(Error::StepUpRequired(cell.entity));

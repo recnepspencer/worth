@@ -1,0 +1,90 @@
+//! The home effect ledger at the front door: effects a batch sent land as
+//! pending rows in that batch's own commit, and a driver claims each due
+//! one, sends it under its stable idempotency key, and records how it
+//! ended. The ledger is the home's own state, for the trusted driver of
+//! the home rather than a principal.
+
+use worth_relational::{
+    DriverOutcome, EffectClaim, EffectRecord, EffectState, Inbound, Receipt, ReconcileOutcome,
+};
+
+use crate::home::{Core, Home};
+use crate::lifecycle::FrontDoorOp;
+use crate::Error;
+
+/// The home effect ledger.
+pub struct HomeEffectLedger<'h> {
+    core: &'h Core,
+}
+
+impl<P> Home<P> {
+    /// The home effect ledger, for the home's trusted effect driver.
+    pub fn effects(&self) -> HomeEffectLedger<'_> {
+        HomeEffectLedger { core: &self.core }
+    }
+}
+
+impl HomeEffectLedger<'_> {
+    /// Up to `limit` pending effects this home may dispatch, oldest first.
+    pub fn due_effects(&self, limit: usize) -> Result<Vec<EffectRecord>, Error> {
+        self.core.admit(FrontDoorOp::Effects)?;
+        let effects = self.core.rel.effects()?;
+        Ok((effects.into_iter())
+            .filter(|effect| effect.is_dispatchable() && effect.state() == EffectState::Pending)
+            .take(limit)
+            .collect())
+    }
+
+    /// Effect `id` as the ledger records it.
+    pub fn effect(&self, id: u64) -> Result<EffectRecord, Error> {
+        self.core.admit(FrontDoorOp::Effects)?;
+        Ok(self.core.rel.effect(id)?)
+    }
+
+    /// Claims effect `id` for this process; returns once the claim is
+    /// durable, so sending it may begin.
+    pub fn claim_effect(&self, id: u64) -> Result<EffectClaim, Error> {
+        self.core.admit(FrontDoorOp::Effects)?;
+        Ok(self.core.rel.claim_effect(id)?)
+    }
+
+    /// Records that the effect `claim` sent completed.
+    pub fn complete_effect(&self, claim: EffectClaim) -> Result<Receipt, Error> {
+        self.settle(claim, DriverOutcome::Completed)
+    }
+
+    /// Records that the effect `claim` sent failed.
+    pub fn fail_effect(&self, claim: EffectClaim) -> Result<Receipt, Error> {
+        self.settle(claim, DriverOutcome::Failed)
+    }
+
+    /// Records the provider's `outcome` for the effect `claim` sent.
+    pub fn settle_effect(
+        &self,
+        claim: EffectClaim,
+        outcome: DriverOutcome,
+    ) -> Result<Receipt, Error> {
+        self.settle(claim, outcome)
+    }
+
+    /// Records what the provider answered when asked, by the effect's
+    /// stable idempotency key, what became of effect `id`: `Confirmed`
+    /// completes it, `ProvenNotExecuted` returns it to pending so it may be
+    /// sent again, and `StillUncertain` keeps (or puts) it in `Uncertain`,
+    /// so an ambiguous answer never resends it. A report contradicting a
+    /// settled state is answered, never written.
+    pub fn reconcile_effect(
+        &self,
+        id: u64,
+        outcome: ReconcileOutcome,
+    ) -> Result<Inbound<Receipt>, Error> {
+        self.core.admit(FrontDoorOp::Effects)?;
+        let pin = self.core.rel.effect_pin(id)?;
+        Ok(self.core.rel.complete_effect(pin, outcome)?)
+    }
+
+    fn settle(&self, claim: EffectClaim, outcome: DriverOutcome) -> Result<Receipt, Error> {
+        self.core.admit(FrontDoorOp::Effects)?;
+        Ok(self.core.rel.settle_effect(claim, outcome)?)
+    }
+}

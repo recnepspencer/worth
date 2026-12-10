@@ -1,11 +1,14 @@
 //! The home's storage handle: what the page cache holds, the budget it
 //! fills lazily up to, blob reclamation within limits, and incremental
-//! blob scrubbing.
+//! blob scrubbing, and the bounded retirement of keyed-run receipts.
+
+use std::time::Duration;
 
 use worth_store::{CacheStats, ReclaimLimits, ReclaimReport, ScrubReport, StorageBudgetEnvelope};
-use worth_value::BlobRef;
+use worth_value::{BlobRef, Timestamp};
 
 use super::Core;
+use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// Storage maintenance of one home.
@@ -16,6 +19,17 @@ pub struct HomeStorage<'h> {
 impl<'h> HomeStorage<'h> {
     pub(super) fn new(core: &'h Core) -> Self {
         Self { core }
+    }
+
+    /// Retires every keyed-run receipt older than `older_than` by the
+    /// home's clock, so a replay of one of those keys runs afresh; answers
+    /// how many were retired. The retention watermark never falls.
+    pub fn retire_keyed_runs(&self, older_than: Duration) -> Result<usize, Error> {
+        self.core.admit(FrontDoorOp::RetireKeyedRuns)?;
+        let now = self.core.now()?.unix_micros();
+        let age = i64::try_from(older_than.as_micros()).unwrap_or(i64::MAX);
+        let cutoff = Timestamp::from_unix_micros(now.saturating_sub(age));
+        Ok(self.core.rel.retire_keyed_runs(cutoff)?)
     }
 
     /// Frames, bytes, hits, misses and evictions of the page cache.

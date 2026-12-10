@@ -5,7 +5,7 @@ mod spec;
 
 use std::fmt;
 
-use worth_id::{BranchId, EntityId};
+use worth_id::{BranchId, CommitId, EntityId};
 
 /// Why a cursor handed back to the home was refused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -80,6 +80,46 @@ pub enum Error {
         action: &'static str,
         wrote: &'static str,
     },
+    /// The principal's authority changed since the snapshot was pinned,
+    /// and its commit can no longer be disclosed under the authority now
+    /// standing (rewound out of its branch, or its branch deleted).
+    SnapshotStale {
+        commit: CommitId,
+    },
+    /// The program declares a required producer the home was not given an
+    /// implementation of; register it with `HomeBuilder::produce`.
+    ProducerUnregistered {
+        producer: &'static str,
+    },
+    /// A required producer refused the inputs a commit gave it, so the
+    /// whole commit, with every output coupled to it, was refused.
+    ProducerRefused {
+        reason: Box<str>,
+    },
+    /// No receipt answers a keyed run's key, and the key was issued before
+    /// the retention watermark: a retired receipt may have, so the run is
+    /// neither replayed nor run again.
+    IdempotencyUnknown {
+        reason: IdempotencyUnknownReason,
+    },
+    /// A memoized reading read `row`, outside the footprint it declared.
+    OutsideFootprint {
+        reading: &'static str,
+        row: &'static str,
+    },
+    /// A batch sent an external effect without running an action whose
+    /// declared effect posture is external.
+    UndeclaredEffect,
+    /// The watch was closed; open a new one.
+    WatchClosed,
+}
+
+/// Why a keyed run's outcome cannot be told.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IdempotencyUnknownReason {
+    /// The key was issued before the retention watermark, and no receipt
+    /// answers it: a retired one may have.
+    RetentionExpired,
 }
 
 impl fmt::Display for Error {
@@ -104,6 +144,13 @@ impl fmt::Display for Error {
             Self::GestureOpen(branch) => write!(f, "branch {} is an open gesture; adopt or cancel it first", branch.get()),
             Self::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
             Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` wrote `{wrote}`, which its `writes` does not declare"),
+            Self::SnapshotStale { commit } => write!(f, "authority changed since commit {commit} was pinned, and it can no longer be disclosed; pin the branch again"),
+            Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),
+            Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
+            Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
+            Self::OutsideFootprint { reading, row } => write!(f, "reading `{reading}` read `{row}`, outside its declared footprint; declare it in the reading's Footprint"),
+            Self::UndeclaredEffect => f.write_str("a batch sent an external effect without an action declaring `effect = external`; run it with Batch::action"),
+            Self::WatchClosed => f.write_str("the watch is closed; open another with Session::watch_query"),
         }
     }
 }
@@ -131,7 +178,14 @@ impl Error {
             | Self::Withheld { .. }
             | Self::GestureOpen(_)
             | Self::SpeculativeEffect { .. }
-            | Self::UndeclaredWrite { .. } => None,
+            | Self::UndeclaredWrite { .. }
+            | Self::SnapshotStale { .. }
+            | Self::ProducerUnregistered { .. }
+            | Self::ProducerRefused { .. }
+            | Self::IdempotencyUnknown { .. }
+            | Self::OutsideFootprint { .. }
+            | Self::UndeclaredEffect
+            | Self::WatchClosed => None,
         }
     }
 
@@ -145,6 +199,9 @@ impl From<worth_relational::Error> for Error {
         use worth_relational::Error as Rel;
         match error {
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
+            Rel::Producer(reason) => Self::ProducerRefused {
+                reason: reason.into(),
+            },
             // One refusal shape for every authority decision, whichever
             // layer made it.
             Rel::Authz(refusal) => Self::Authz(Box::new(refusal)),
@@ -193,7 +250,6 @@ impl From<worth_relational::Error> for Error {
             | Rel::UnknownName(_)
             | Rel::DanglingReference { .. }
             | Rel::Corrupt(_)
-            | Rel::Producer(_)
             | Rel::ExpectationFailed { .. }
             | Rel::EffectPosture { .. }
             | Rel::HomeClosed

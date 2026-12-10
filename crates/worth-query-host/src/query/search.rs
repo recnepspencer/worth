@@ -71,9 +71,9 @@ pub(crate) fn search<E>(
     let terms: Vec<String> = terms.iter().map(|term| term.to_lowercase()).collect();
     let terms: Vec<&str> = terms.iter().map(String::as_str).collect();
     let mut hits = Vec::new();
-    for hit in pinned.view.rank(aspect, &terms, limit)? {
+    for hit in pinned.view()?.rank(aspect, &terms, limit)? {
         let entity = hit.row().entity();
-        if let Some((_, slots)) = disclose_row(&pinned.view, layout, entity)? {
+        if let Some((_, slots)) = disclose_row(&*pinned.view()?, layout, entity)? {
             hits.push(Ranked {
                 row: DisclosedEntity::new(entity, slots),
                 score: hit.score(),
@@ -110,7 +110,7 @@ pub(crate) fn probe<E>(
 ) -> Result<Vec<DisclosedEntity<E>>, Error> {
     let lowered = pinned.core.lowered.index(index)?;
     let layout = pinned.core.lowered.layout(lowered.table)?;
-    let view = &pinned.view;
+    let view = &*pinned.view()?;
     let ids = match (lowered.plan, probe) {
         (IndexPlan::Postings { aspect }, Probe::Exact(key)) => view.probe_exact(aspect, key)?,
         (IndexPlan::Postings { aspect }, Probe::All(keys)) => view.probe_and(aspect, keys)?,
@@ -150,7 +150,7 @@ fn overlapping<E>(
     let Some(cells) = grid(area) else {
         return Ok(Vec::new());
     };
-    let rows = entities(pinned, layout, pinned.view.spatial(aspect, &cells)?)?;
+    let rows = entities(pinned, layout, pinned.view()?.spatial(aspect, &cells)?)?;
     Ok(rows
         .into_iter()
         .filter(|row| match row.slots().get(field) {
