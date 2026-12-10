@@ -71,7 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # `all`, or the projects (relative to proofs/lean) the pull request touches.
+      # `all`, or the projects (relative to proofs/lean) the diff touches.
       LEAN_PROJECTS: ${{ needs.changes.outputs.lean }}
       ELAN_VERSION: v4.4.0
       ELAN_SHA256: 0e8250aa2be86c7af929ade68db617af9edc8b9ccf6eaf5ece228250d0d032e2
@@ -172,7 +172,7 @@ jobs:
       VERUS_VERSION: 0.2026.11.22.1ce6a59
       VERUS_SHA256: c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db
       VERUS_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
-      # `all`, or the kernels whose verified Rust files the pull request touches.
+      # `all`, or the kernels whose verified Rust files the diff touches.
       KERNELS: ${{ needs.changes.outputs.verus }}
     steps:
       - uses: actions/checkout@v4

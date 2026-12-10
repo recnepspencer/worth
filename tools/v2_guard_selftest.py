@@ -280,6 +280,11 @@ if ANCHORS_ONLY:  # every case's anchors, and those of the fixed plants after th
     for e in edits:
         try: edited(*e)
         except (AssertionError, OSError) as err: missing.append(f'{e[0]}: {err.args[-1]!r}')
+    # Text a plant requires absent (worth-exec declares no dependency), and paths it creates.
+    missing += [f'{rel}: already holds {text!r}' for rel, text in [('crates/worth-exec/Cargo.toml', '[dependencies]'),
+                ('crates/worth-exec/Cargo.toml', 'worth-id')] if P(rel).is_file() and text in P(rel).read_text()]
+    missing += [f'{path}: a planted path already exists' for _, rel, old, new, _ in cases + controls
+                if rel is None for path in [*old, *([new] if new else [])] if P(path).exists()]
     print('\n'.join(f'ANCHOR MISSING {m}' for m in missing) or f'{len(edits)} selftest anchors present')
     sys.exit(1 if missing else 0)
 
