@@ -28,7 +28,7 @@ jobs:
         run: python tools/v2_guard.py --table
 
   rust:
-    name: Format, lint and test
+    name: Format, clippy and Tier-1 tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,16 +44,34 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-v2-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: ${{ runner.os }}-v2-debug-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          # A Cargo.lock edit starts from the newest debug cache instead of a
+          # cold dependency build.
+          restore-keys: ${{ runner.os }}-v2-debug-
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tier-1 suites
-        # The DST court runs once, optimized, in its own step below.
+        # The DST court runs once, optimized, in the release courts job.
         run: cargo nextest run --workspace --exclude dst-court
       - name: Doc-tests
         run: cargo test --workspace --doc
+
+  release-courts:
+    name: Release courts (perf and DST)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-v2-release-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-v2-release-
       - name: Signal performance court (release allocation and byte gates)
         run: cargo test --release -p signal-perf-court
       - name: Deterministic simulation court (seeded crash, merge and authority matrix)
