@@ -1,9 +1,0 @@
-error[E0451]: fields `record_kinds` and `adjacency_kinds` of struct `worth_relational_storage::internal_port::storage::residency::chunked::chunk_summary::ChunkKindAdjacencySummary` are private
- --> tests/real_ui/fail_f4_chunk_summary_private_fields.rs:6:9
-  |
-5 |     let _summary = ChunkKindAdjacencySummary {
-  |                    ------------------------- in this type
-6 |         record_kinds: Vec::new(),
-  |         ^^^^^^^^^^^^ private field
-7 |         adjacency_kinds: Vec::new(),
-  |         ^^^^^^^^^^^^^^^ private field

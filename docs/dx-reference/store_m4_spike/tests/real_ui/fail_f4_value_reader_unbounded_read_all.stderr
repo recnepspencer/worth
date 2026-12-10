@@ -1,5 +1,0 @@
-error[E0599]: no method named `read_all_to_vec` found for struct `ValueReader<'loan>` in the current scope
- --> tests/real_ui/fail_f4_value_reader_unbounded_read_all.rs:5:12
-  |
-5 |     reader.read_all_to_vec()
-  |            ^^^^^^^^^^^^^^^ method not found in `ValueReader<'_>`

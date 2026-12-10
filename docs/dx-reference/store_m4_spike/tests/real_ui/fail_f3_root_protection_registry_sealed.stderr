@@ -1,7 +1,0 @@
-error[E0432]: unresolved import `worth_store::physical_runtime::RootProtectionRegistry`
- --> tests/real_ui/fail_f3_root_protection_registry_sealed.rs:2:5
-  |
-2 | use worth_store::physical_runtime::RootProtectionRegistry;
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^----------------------
-  |                                    |
-  |                                    no `RootProtectionRegistry` in `physical_runtime`

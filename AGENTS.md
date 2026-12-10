@@ -1,172 +1,170 @@
 # AGENTS.md
 
+These are the instructions for anyone, human or agent, who changes code in
+this repository. For what WORTH is, read [README.md](README.md) and
+[docs/architecture.md](docs/architecture.md). For how applications use it,
+read [docs/build-an-application.md](docs/build-an-application.md).
+
 ## Review and verification policy
 
-Before reviewing, read [REVIEW.md](REVIEW.md). Apply the repository skills
-[qa-loop](skills/qa-loop/SKILL.md), [qa-tests](skills/qa-tests/SKILL.md) and
-[code-quality-qa](skills/code-quality-qa/SKILL.md) to each final platform slice.
-Work from the assigned phase or goal, break it into slices as useful, and verify
-work after each slice. Continue until the assigned phase is complete.
-The implementation-batch, plan-implementation, optimize-code and
-feature-doc-writer skills are retired; older plans do not require invoking them.
-CAD kernel work uses cad-qa-loop and cad-qa-tests instead of the generic pair.
-Review briefs must name the files; a skill label alone is not application.
+Before reviewing, read [REVIEW.md](REVIEW.md). Apply these repository skills
+to each final platform slice:
 
-Compile time is sacred. Routine edits, reviews and slice landings use cheap
-source checks and focused affected evidence. Expensive gates belong at
-milestone completion, release verification or nightly jobs. Do not automatically
-expand to all reverse dependencies or workspace CI. Reuse valid evidence and
-report deferred checks; never describe a focused pass as a full gate pass.
+- [qa-loop](skills/qa-loop/SKILL.md)
+- [qa-tests](skills/qa-tests/SKILL.md)
+- [code-quality-qa](skills/code-quality-qa/SKILL.md)
 
-## Consumers And Contributors
+Work from the assigned phase or goal. Break it into slices where useful,
+verify each slice, and continue until the phase is complete. Review briefs
+must name the files under review; naming a skill alone does not apply it.
 
-If you are consuming WORTH (building an application), start with
-[Features & Capabilities](features.md), then use [Build an Application](docs/build-an-application.md)
-and the [Capability Index](docs/capability-index.md). An application
-imports only `worth-query-decl` and `worth-query-host`. Before concluding that a
-capability is missing, follow the capability index's procedure; never build a
-second way to do something the platform already does. The coding guidelines
-below bind platform contributors.
+**Compile time is sacred.** Routine edits, reviews and slice landings use
+cheap source checks and focused evidence for what the change affects.
+Expensive gates belong to milestone completion, release verification and
+nightly jobs. Do not automatically expand to every reverse dependency or to
+full workspace CI. Reuse valid evidence, report any checks you deferred, and
+never describe a focused pass as a full gate pass.
 
-**The kernel does not reestablish trust: see
-[the governing rule](docs/coding-guidelines/arch_laws.md#the-kernel-does-not-reestablish-trust).**
-Public WORTH owns currentness, invalidation, publication and recovery; a gap
-there is fixed in public WORTH, never rebuilt in a consumer.
+## Consumers and contributors
 
-Platform contributors adding a capability first check the capability index and
-its known gaps, so the platform never gains a second way to do the same thing.
-Add each new consumer capability to the index and [Features & Capabilities](features.md)
-in the same change.
+- **Applications** import only `worth-query-decl` and `worth-query-host`.
+  `packages/` exists to prove that this boundary is enough: the guard refuses
+  any other import there.
+- **The platform owns its guarantees.** Snapshot consistency, invalidation,
+  disclosure, currentness, publication and recovery belong to public WORTH.
+  A gap there is fixed in the owning crate, never rebuilt in a consumer.
+  Before adding a capability, check that the facades and
+  [docs/architecture.md](docs/architecture.md) do not already provide it.
+  The platform never gains a second way to do the same thing.
+- **Contributors** read every document under
+  [`docs/coding-guidelines/`](docs/coding-guidelines) before editing code:
+  `MENTALITY.md`, `arch_laws.md`, `composition_laws.md`,
+  `domain_structure_laws.md`, `perf_laws.md`, `testing_laws.md`,
+  `dx_laws.md` and `iteration_laws.md`. When a law blocks the cheapest local
+  move, the law is right and the move is wrong. If the honest path is truly
+  impossible, stop and raise the conflict. Do not invent a wrapper, alias,
+  compatibility shim or parallel authority lane.
 
-## Engineering Constitution
+## The crate DAG
 
-This repository builds the WORTH platform under a strict,
-mechanically-enforced constitution. These laws bind all code implementation
-and review work.
-
-Before editing code, read every document under `docs/coding-guidelines/` in
-full.
-
-### Governing Laws
-
-- `MENTALITY.md` — foundation-first build order under adversarial pressure.
-- `arch_laws.md` — typed phase progression, contractual facades, and
-  compiler-visible authority boundaries.
-- `composition_laws.md` — one named semantic responsibility per file; no
-  catch-all bags such as `helpers.rs`, `common.rs`, `util.rs`, or `shared.rs`.
-- `domain_structure_laws.md` — physical boundaries preserve meaning,
-  authority, and truth source.
-- `perf_laws.md` — hot-path honesty, carried proof, and separation of ordinary
-  from reconstructive cost.
-- `testing_laws.md` — fixture honesty, independent evidence, real boundaries,
-  and compile-cost discipline.
-- `dx_laws.md` — design the developer experience as a real code target.
-- `iteration_laws.md` — iteration speed is architecture: court crates,
-  generated build roles, derived scope, self-checking configuration.
-
-When a law blocks the cheapest local move, the law is right and the move is
-wrong. Take the honest path. If that is genuinely impossible, stop and surface
-the conflict instead of inventing a wrapper, alias, compatibility surface, or
-parallel authority lane.
-
-## Hard Invariants
-
-Every workspace and package root has one build except the named other-team
-roots `workspaces/worth-store` and `crates/worth-proof`.
-No Cargo features are declared beyond Signal's retained product profiles/default
-(including WASM forwarding) and Signal-only `test-peak-allocation`. Empty feature
-tables and feature arrays on governed dependencies are refused. Unit-test-only
-hooks use `cfg(test)`; other controls and observers compile and use owned handles.
-The rule is enforced by `tools/boundary-check/src/graph_rules.rs` and
-`tools/boundary-check/src/text_rules.rs`.
-
-Law 1, reach: `tools/boundary-check/src/seal_rules.rs` checks test-door names
-matching `*_for_test` and `*ForTest`, without visibility or cfg exemptions.
-References belong to their owner or the exact callers in `control-callers.txt`. Law 2, scope: a
-control's arm lives on its receiver. Pre-runtime placement and read-only
-recorders may use thread-local guards that clear their state during unwinding.
-
-The four Bridge source factories and Installation's `certification_query` are
-compiled public doors with a named source boundary. Only the owners and the
-closed caller list in
-`tools/boundary-check/config/certification-construction-callers.txt` may reference
-them. Consumer-facing declaration and host production facades do not re-export
-them. A new caller requires an explicit boundary ruling.
-
-- Pure meaning stays Query-agnostic: `worth-schema-*` crates must never import
-  a Query crate. Query is consumed only through audience facades
-  (`worth-query-decl`, `worth-query-host`) from `entry`-band crates, and
-  `worth-query-cert-replay` only from `cert`-band crates.
-- Replay and reconstruction are cert-only. Ordinary lanes must not import
-  replay surfaces.
-- Tier direction is one-way: `worth-*` must never depend on `worthy-*`.
-- Authority is proof-carrying. Governed public surfaces demand concrete
-  platform authority types from `worth-proof`, never generic
-  `AuthorityMarker` bounds. Forged authority must open no doors.
-- Place a new authority, phase, proof, binding, or lifecycle type before
-  designing it. Three questions, first `yes` wins: does it decide whether an
-  operation is **legal** — `worth-proof`; would it mean the same thing crossing
-  a boundary in another runtime — `worth-foundational`; does it need a clock, a
-  counter, a live table, or `Drop` to exist — the owning runtime, never a
-  substrate crate. A substrate a crate cannot see from its own manifest will be
-  hand-rolled instead; verify the dependency exists before concluding the
-  vocabulary does not.
-- A constitutional failure caused by or present in the complete scoped dirty
-  set blocks completion. Do not route around enforcement. A pre-existing
-  failure in an untouched file is reported as repository debt but does not
-  expand a scoped task or block its completion.
-
-## File And Module Discipline
-
-- Code and test files must stay at 400 lines or fewer by default.
-- This applies to production code, tests, support code, fixtures, and helper
-  modules.
-- Exceeding 400 lines requires an explicit exemption in the relevant
-  specification, plan, or workspace rule.
-- The CI-enforced Rust allowlist is
-  `scripts/ci/workspace_rust_line_cap_allowlist.txt`.
-- The guard is `scripts/ci/check_workspace_rust_line_caps.sh`.
-- Scoped implementation and review work runs the guard with `dirty`; that
-  scope includes staged, unstaged, renamed, and untracked Rust files. The
-  repository-wide mode remains the CI and dedicated debt-remediation check.
-- Specifications and roadmap documents are not subject to this cap unless a
-  specification explicitly says otherwise.
-- If a touched code or test file already exceeds the limit, splitting or
-  restructuring it is part of the work unless an explicit exemption exists.
-- Never infer authority to restructure untouched files merely because the
-  repository-wide guard reports pre-existing debt.
-
-## Search And Repository Navigation
-
-Use search tools with the prudence required for a codebase with millions of
-lines.
-
-Scope searches to the narrowest relevant directory, file family, or semantic
-owner. Treat truncated or overbroad search output as incomplete evidence.
-
-## Verification Requirements
-
-Before claiming a boundary-relevant change is complete, run:
+The workspace has one Cargo DAG of 14 core packages. `tools/v2_guard.py`
+pins every edge:
 
 ```text
-cargo run --manifest-path tools/boundary-check/Cargo.toml -- --root .
-cargo run --manifest-path tools/agent-context/Cargo.toml -- check
+ 1 worth-id          ← (none)
+ 2 worth-value       ← id
+ 3 worth-expr        ← value
+ 4 worth-ptree       ← id
+ 5 worth-exec        ← id
+ 6 worth-merge       ← id
+ 7 worth-signal      ← id, ptree, exec
+ 8 worth-store       ← id, exec
+ 9 worth-authz       ← id, value, ptree
+10 worth-relational  ← id, value, ptree, exec, merge, signal, store, authz
+11 worth-macros      ← id                      (the only proc-macro crate)
+12 worth-query-decl  ← id, value, expr, authz, macros
+13 worth-query-host  ← id, value, decl, relational, signal, store, exec, authz, merge
+16 worth-devtools    ← host, store
 ```
 
-Run cheap source checks, focused owner tests and affected integration or UI
-evidence. Formatting and line-cap checks remain source checks. The review
-policy above governs scheduling: broad expensive lanes are milestone, release
-or nightly work. A concrete defect may require an expensive focused reproducer;
-name the uncertainty and why cheaper evidence is insufficient.
+- `packages/*` are userland and may import only `worth-query-decl`,
+  `worth-query-host` and `worth-macros`.
+- `courts/*` are tier-2 test crates. No core package may depend on one.
+- Numbers 14 and 15 are reserved for the planned `worth-http` and
+  `worth-net`.
+- Each package has a production-LOC ceiling. The guard prints the current
+  table and each package's blast radius.
 
-## Generated Files
+Before adding a type, place it at the lowest crate that owns its meaning.
+Before deciding that some vocabulary does not exist, check that the crate
+can actually see the dependency in its manifest.
 
-Per-crate `AGENT_CONTEXT.md` files are generated by enforcement tooling. Never
-hand-edit them.
+## Hard laws (guard-enforced)
 
-## Destructive-Action Safety
+`python3 -B tools/v2_guard.py` fails the build on each of these:
+
+| Law | Rule |
+|---|---|
+| File size | Every `.rs` file in a core package, tests included, is at most **400 lines**. New `.py` tooling follows the same cap (`tools/v2_guard.py` is the recorded exception). |
+| Tests outside `src/` | No `#[test]` and no `cfg(test)` in `src/`. Tier-1 tests live in `tests/suite.rs` and `tests/suite/`. Test modules and functions are named for a behaviour, never `_r2`, `fix_468`, `misc` or `smoke`. |
+| No test doors | No `*_for_test`, `*_for_tests` or `*_for_testing` items anywhere in non-test code. |
+| No erasure | No `dyn Any` and no `std::any::Any` erasure. `dyn Trait` is allowed only for the sanctioned seams (`Media`, `NodeStore`, `Index`, `Producer`, `FactReader`, `ReadView`, `EffectDriver`, `KeyProvider`, `Clock`, `FreshAuthenticator`) and std's `Fn*`, `Error`, `Display`, `Debug`, `Read`, `Write` and `Iterator`. |
+| No serde | No `serde`, `Serialize` or `Deserialize` in packages 1–13. No `serde_json` anywhere in the core or behind the consumer facade. |
+| Determinism | No hash collections in any package. OS time (`SystemTime::now`, `Instant::now`, `thread::sleep`) appears only in the OS clock adapter, and OS randomness only in `LocalKmsProvider`. No global mutable state: no `static mut`, no lock or cell statics, no `lazy_static!`. |
+| Curated public surface | No `pub mod` and no glob `pub use`. Each crate root re-exports a deliberate list. Every `pub trait` is a sanctioned seam or is marked `// v2-guard: law-trait`. Every relational re-export has a host caller or a recorded reason. |
+| Small signatures | A `pub fn` takes at most **6** generic parameters and at most **6** positional arguments. `#[inline(always)]` bodies stay short. |
+| One error per crate | Each core crate has exactly one public `Error` enum. |
+| Safety | Every crate root has `#![forbid(unsafe_code)]`. The one exemption is the store's OS synchronization file. |
+| Lints | The root `Cargo.toml` denies `unwrap_used`, `expect_used`, `panic`, `as_conversions`, `indexing_slicing`, `wildcard_enum_match_arm` and the rest. Each crate inherits them with `[lints] workspace = true`, and no `allow` may silence one. |
+| Module DAG | A crate's top-level modules may not form a cycle. |
+| Doc-tests | Each `lib.rs` carries a caller doc-test of 10–20 lines. |
+| Proofs | `proof-mirror:` line pins are banned. A proof is either inline (Verus) or checked by executable conformance vectors and traces (Lean, Quint). |
+| Front doors | The host reads the spine only through `Core::open_view` and opens authenticated transactions only through `Core::open_tx`. Only `worth-authz` constructs a `DisclosedField`. |
+
+`tools/v2_guard_selftest.py` plants a violation of each rule and requires the
+guard to report it.
+
+## Verification commands
+
+Run the cheap source checks on every change:
+
+```bash
+python3 -B tools/v2_guard.py --blast-radius --table   # DAG, ceilings, token laws, blast radius
+python3 -B tools/v2_guard_selftest.py --check-anchors # every self-test anchor still exists
+python3 -B tools/proof_scope.py --check               # proof tracks match the tree
+python3 -B tools/proof_scope.py --diff origin/master  # proof tracks this change must run
+cargo fmt --all --check
+```
+
+Then run focused tests for the crates you touched. Widen only as the change
+requires:
+
+```bash
+cargo nextest run -p <crate>                      # Tier-1 suite of one crate
+cargo test --doc -p <crate>
+cargo clippy -p <crate> --all-targets -- -D warnings
+```
+
+For formal changes, run the tracks `proof_scope.py` selects, and follow
+[skills/formal-verification](skills/formal-verification/SKILL.md):
+
+```bash
+python3 -B tools/verus/kernel_suite.py check --kernels <k>      # needs VERUS_BIN
+python3 -B tools/verus/kernel_suite.py mutants --kernels <k>
+python3 -B tools/lean/run_lean.py build proofs/lean/<p> --manifest proofs/lean/<p>/theorems.json
+python3 -B proofs/lean/<p>/mutants.py
+python3 -B proofs/quint/<track>/check_models.py                 # host, store, relational
+```
+
+These are milestone, release and nightly gates (CI runs them on `master`):
+`cargo nextest run --workspace --exclude dst-court`,
+`cargo test --workspace --doc`, and
+`cargo test --release -p signal-perf-court -p dst-court`.
+
+Always run Python with `python3 -B`. When working in a parallel checkout,
+use an isolated `CARGO_TARGET_DIR`.
+
+## Repository skills
+
+| Skill | Use |
+|---|---|
+| [qa-loop](skills/qa-loop/SKILL.md) | Review and correct platform work against its governing spec |
+| [qa-tests](skills/qa-tests/SKILL.md) | Test failures and test quality during production changes |
+| [code-quality-qa](skills/code-quality-qa/SKILL.md) | Ownership, placement, naming and size; applied after behaviour and test QA |
+| [test-suite-simplify](skills/test-suite-simplify/SKILL.md) | Reduce the cost or fragility of an existing suite |
+| [spec-designer](skills/spec-designer/SKILL.md) | Design or revise phase-based specifications |
+| [formal-verification](skills/formal-verification/SKILL.md) | Lean, Quint and Verus models, their conformance and CI |
+| `cad-*` | CAD kernel work: use cad-qa-loop and cad-qa-tests in place of the generic pair |
+
+## Search and navigation
+
+Scope searches to the narrowest relevant crate, directory or owner. Treat
+truncated or overbroad search output as incomplete evidence.
+
+## Destructive-action safety
 
 - Do not exfiltrate private data.
-- Do not perform destructive operations outside the user-authorized scope.
-- Resolve and verify exact targets before deletion or replacement.
+- Do not perform destructive operations outside the scope the user
+  authorized.
+- Resolve and verify exact targets before deleting or replacing anything.
 - Prefer recoverable deletion when practical.

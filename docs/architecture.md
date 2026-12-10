@@ -1,0 +1,317 @@
+# WORTH v2 architecture
+
+This document is for reviewers and new engineers. It covers what WORTH v2 is
+made of, how the pieces depend on each other, how the front door fails
+closed, and how correctness is checked. To build an application, read
+[Build an application](build-an-application.md). For contributor rules, read
+[AGENTS.md](../AGENTS.md).
+
+## 0. The design in one paragraph
+
+Applications usually spread their rules over separate systems: a database, a
+permission service, a cache, a pub/sub layer, a job queue, an audit log, and
+custom code for undo and merge. Each gap between those systems is a place
+where a rule gets forgotten. WORTH puts all of them in one engine instead:
+
+- one persistent copy-on-write tree (`worth-ptree`) holds every row, index,
+  grant, schedule, effect record and derived output;
+- one commit fence (`worth-relational`) moves every branch head;
+- one disclosure authority (`worth-authz`) decides what each reader sees;
+- one reactive graph (`worth-signal`) keeps derived state current;
+- one declarative program (`worth_program!`) states every rule.
+
+Because the substrate is shared, each new primitive gets the guarantees of
+the others for free. Branching, undo, merge, live delivery and disclosure
+work the same way for every table, including the engine's own system rows.
+
+## 1. The ten primitives
+
+| # | Primitive | Owner | What it covers |
+|---:|---|---|---|
+| 1 | **One root, one CoW tree** | `worth-ptree`, `worth-store` | One parameterized B+tree, `PTree<K, V, S>`, with a monoidal summary `S`. It is used for tables, ordered/spatial/BM25 indexes, postings and inverse predicates. Cloning takes `O(1)` time, and the length and summary are also `O(1)`. Nodes are `Resident` (built by an edit) or `Cold` (a `NodeStore` handle), so a home can be larger than RAM, and one checkpoint covers everything. |
+| 2 | **Refs** | `worth-relational` | Branches are named pointers moved by one compare-and-swap. The same mechanism gives tags, gestures, undo/redo lines, bookmarks, review branches and environment forks. Each ref carries a `DurabilityPolicy` (`MemoryOnly` or `PowerLossDurable`) and a `BranchProtection`. |
+| 3 | **Rows in three scopes** | `worth-relational`, `worth-query-decl` | `RowScope::Branch` rows fork and rewind with undo. `Home` rows (principals, grants, the effect ledger, global records) never rewind. `Volatile` rows (presence, cursors) last only for the process. All three share one row space, so all three get logging, disclosure, watches and indexes. |
+| 4 | **Constraints** | `worth-relational`, `worth-query-decl` | Pure validators run against the candidate root. They cover graph laws (cardinality, acyclicity, `no_self_edge`, uniqueness, block/cascade delete, `min_reachability`), `one_of` aspect groups, owned-row cascade, scoped `WorthInvariant`s and write authorization. |
+| 5 | **Derived nodes** | `worth-signal` | Each branch head's derived outputs form one reactive graph over that head's row tree. Producers (`fresh`, `history_dependent`), memoized readings (`MemoFootprint`), live queries and folds settle glitch-free with early cutoff. Async nodes are part of the same graph. `why_changed` explains any value. Forking the head forks the graph in `O(1)` time. |
+| 6 | **Time as an input** | `worth-signal`, `worth-relational` | Time enters the engine as data. There are six combinators (`After`, `AtOrAfter`, `Debounce`, `Throttle`, `StaleAfter`, `Interval`) and a durable fire frontier for schedules, all driven by an injected `Clock`. The core uses no OS timer. |
+| 7 | **Effects** | `worth-relational`, `worth-query-host` | External effects are home rows with a state machine: `Pending` → `InFlight` → `Accepted` / `Completed` / `Uncertain` / `Failed`. An `EffectDriver` dispatches them outside the writer lock, and `HomeEffectLedger` claims, settles and reconciles them. |
+| 8 | **Read lens** | `worth-relational` + `worth-authz` | A `ReadView` is the only way rows leave the spine. It is one pinned root projected for one audience. The S8 disclosure rules apply per row and per field: secrets are redacted, a revocation is fenced at head time, and every filter, ordering, page and aggregate runs after disclosure. |
+| 9 | **One commit pipeline** | `worth-relational` | Every change is a typed root delta, validated against the current root under one writer fence. This covers ordinary writes, three-way `merge_branch`, `cherry_pick`, `revert_commit`, gesture adoption and program transitions. |
+| 10 | **Commit journal + cursor** | `worth-store`, `worth-relational` | One WAL with `(RecoveryEpoch, CommitSeq)` stamps and a bounded change window. It feeds live queries, exact change streams (a lagging stream resets), `on_dirty` wakes (which stay silent on edits the reader cannot see) and crash recovery. |
+
+## 2. The Cargo DAG
+
+`tools/v2_guard.py` pins the dependency edges, the size ceilings and the token
+rules on every PR. The order below is the package number the guard uses.
+
+```text
+            worth-id (1)
+   ┌──────────┬──┴───────┬───────────┐
+worth-value  worth-ptree worth-exec  worth-merge   worth-macros (11) ← worth-id
+   │  (2)       (4)  │     (5)  │       (6)
+worth-expr (3)       │          │
+   │            worth-signal (7) ← id, ptree, exec
+   │            worth-store  (8) ← id, exec
+   │            worth-authz  (9) ← id, value, ptree
+   │                 │
+   │            worth-relational (10) ← id, value, ptree, exec, merge, signal, store, authz
+   │                 │
+worth-query-decl (12) ← id, value, expr, authz, macros
+   └────────┬────────┘
+     worth-query-host (13) ← decl, relational, signal, store, exec, authz, merge, id, value
+            │
+     worth-devtools (16) ← host, store
+     packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
+     courts/*                    ← tier-2 test crates; no core package may depend on one
+```
+
+Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
+
+| Package | Prod LOC | Ceiling | Blast LOC |
+|---|---:|---:|---:|
+| `worth-id` | 999 | 1,500 | 96,914 |
+| `worth-value` | 3,750 | 12,000 | 70,407 |
+| `worth-expr` | 12,098 | 16,000 | 31,733 |
+| `worth-ptree` | 2,411 | 8,000 | 65,498 |
+| `worth-exec` | 2,959 | 7,000 | 53,004 |
+| `worth-merge` | 3,848 | 8,500 | 45,365 |
+| `worth-signal` | 8,528 | 20,000 | 50,045 |
+| `worth-store` | 7,947 | 42,000 | 49,464 |
+| `worth-authz` | 7,239 | 10,000 | 54,559 |
+| `worth-relational` | 27,685 | 58,000 | 41,517 |
+| `worth-macros` | 2,774 | 10,000 | 22,409 |
+| `worth-query-decl` | 5,803 | 8,000 | 19,635 |
+| `worth-query-host` | 10,860 | 24,000 | 13,832 |
+| `worth-devtools` | 2,972 | 7,000 | 2,972 |
+| **total** | **99,873** | 244,000 | |
+
+"Blast LOC" is the code an edit can force to rebuild: the package's own LOC
+plus that of everything that depends on it, transitively. This is why the
+leaves stay small:
+
+- `worth-id` sits under twelve packages, so it holds only opaque handles and
+  fences.
+- `worth-exec` and `worth-merge` hold pure kernels with no I/O.
+- `worth-expr` depends on nothing but `worth-value`, and only the declaration
+  facade imports it.
+
+Rules the guard enforces across the core:
+
+- **Determinism (packages 1–13):** no `serde` and no `serde_json`. There are
+  no hash collections in any package. `SystemTime::now`, `Instant::now` and
+  `thread::sleep` may appear only inside the one OS clock adapter. Global
+  mutable statics are banned.
+- **No dynamic escape hatches:** `dyn Any` is banned. The only seams an
+  environment implements are named and listed (`Media`, `NodeStore`, `Index`,
+  `Producer`, `FactReader`, `ReadView`, `EffectDriver`, `KeyProvider`,
+  `Clock`, `FreshAuthenticator`).
+- **Honest tests:** no `cfg(test)` in `src/` and no `*_for_test` items. Tests
+  live in each crate's `tests/` suite and reach the real public boundary.
+- **Small, curated surface:** files are at most 400 lines. Public items take
+  at most 6 generics and 6 arguments. Crate roots re-export a deliberate
+  `pub use` list. Every relational export must have a host caller or a
+  recorded reason to stay public.
+- **Module DAG inside each crate:** a crate's top-level modules may not form
+  a cycle.
+
+## 3. The fail-closed front door
+
+### Principle #0
+
+> The host keeps no authoritative copy of spine truth and does no
+> enforcement the spine does not perform.
+
+Scoped invariants (`Scope::row`, `children_of`, `partition`, `table`) are
+lowered into the `worth-relational` commit and merge fence. Every movement
+of a head enforces every declared invariant: a write, merge, cherry-pick,
+revert or gesture adoption. Because the spine owns the check, it can rebase
+same-branch writers safely:
+
+- A commit whose reads (row visibility and every invariant's scope) were not
+  touched by a concurrent commit lands on the first attempt.
+- A commit whose reads were moved runs its write closure again on the new
+  head.
+
+The host owns only the typed projection of the program, approved application
+metadata, and caches that can be dropped (memos and live controllers).
+
+### One write door: `Session::act`
+
+```rust
+session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
+```
+
+- **Declared actions only.** `A: WorthAction`, and the program must declare
+  it (`P: Declares<A>`). Every `Draft` method (`insert`, `insert_owned`,
+  `reparent`, `put`, `set`, `clear`, `add`, `delete`, `relate`, `unrelate`) is
+  bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
+  impls, so an undeclared write does not compile.
+- **Idempotency.** `Run::Fresh` commits anew on every call.
+  `Run::Keyed { key: RunKey, request }` commits at most once per principal
+  and request. A retry replays the receipt (`Acted::Replayed`). Reusing a key
+  for another request is a conflict.
+- **Effects on speculative branches.** An action declared with
+  `effect = external` is refused on a speculative branch (a memory-only fork
+  or an unadopted gesture). Environment forks start with an inert effect
+  posture.
+- **Step-up authentication.** `fresh_auth(..)` actions spend a single-use
+  `FreshAuthProof` in their own commit.
+- **One code path.** The guard (rule F) requires every authenticated
+  transaction to open through one function, `Core::open_tx`.
+
+### One read door: `Session::pin`
+
+- `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one
+  principal, immutable and shareable. `pin_at(commit)` and
+  `diff_commits(from, to)` read history under the authority that holds today.
+- `pin.get::<E>(id)` compiles only for `E: AllOpen`, meaning every field is
+  open.
+- `pin.row::<E>(id)` returns the generated `<Entity>View`. Open fields appear
+  as values, `sensitive`/`capability` fields as `Disclosed<T>` (`Present`,
+  `Absent` or `Withheld`), and `SecretField<T>` as `Sealed<T>`. Making a
+  field's policy stricter makes every whole read of that entity fail to
+  compile.
+- **A hidden row answers exactly like an absent one.** This holds for `get`,
+  `exists`, `query`, `walk`, `closure`, branch `lookup` and merge previews.
+- **One code path.** The guard (rule F) requires every view to come from
+  `Core::open_view`. Rule G requires that only `worth-authz` creates a
+  `DisclosedField`.
+
+### One live primitive: `Session::live`
+
+- `session.live(query, pace)` returns a `Live` handle. Each `poll()` yields a
+  `Frame`: `Reset`, `Delta`, `Pending { until }` or `Quiet`.
+- `Pace` is `immediate`, `debounce` or `throttle`, all on the home's clock.
+- `.fold(field)` keeps a `count`/`sum`/`min`/`max` `Aggregate` current. Each
+  changed row costs `O(log N)` to re-reduce.
+- `session.changes()` is the exact change stream. `on_dirty(cb)` wakes a host
+  without polling.
+- Revoking a reader's access moves their live views on the next poll. Edits
+  the reader cannot see wake nothing.
+
+### Static validation: `ProgramDecl::assemble`
+
+`P::declaration()` assembles the program and is the one place each lowering
+law is checked. `assemble` refuses the following before a home can open:
+
+- undeclared or duplicate names;
+- references that cross row scopes the wrong way;
+- unauthorized queries, undeclared abilities and ability slot collisions;
+- indexes and filters that cannot be evaluated;
+- keys or indexes over fields with different disclosure policies;
+- queries that order or filter by a secret field, or by a field kept aside;
+- actions and producers without their row sets;
+- governance windows that are invalid or undeclared;
+- repeated branch rules.
+
+Compile-fail fences in `crates/worth-query-decl/tests/suite/ui` and
+`crates/worth-query-host/tests/suite/ui` refuse even earlier, at compile
+time. They cover raw floats, raw byte vectors, unbounded text, forged
+`FieldRef`s, undeclared writes, ownership cycles, producers without
+`evaluation`, programs without `authorization`, and whole reads of gated
+rows.
+
+## 4. Four-layer verification
+
+| Layer | Mechanism | Scope on `master` |
+|---|---|---|
+| **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 9 kernels: `value_codec`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
+| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming), `store` (reclamation, sealed WAL receipts, budget envelope), `signal_equiv`, `secret_custody`, `HostSoundness`, `composition/*` |
+| **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, whole-system lifecycle |
+| **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, host session, governance |
+
+`certify` judges three properties after every step:
+
+1. **Fresh-view equivalence.** A live page rebuilt from its frames, and a
+   live fold, both equal a fresh read.
+2. **The zero-write read-only law.** Judging the reads moves no durable byte
+   and no head.
+3. **Twin-world S8 non-interference.** The reader sees identical frames, row
+   counts, folds and observations in both twins.
+
+`tools/proof_scope.py` decides which proof tracks a diff must rerun. Lean and
+Quint never read Rust. A Verus kernel reads its module closure. Rust
+conformance runs on every change. `proof-mirror:` line pins are banned:
+proofs are either inline or checked by executable vectors and traces.
+
+## 5. Structural three-way merge and S8 non-interference
+
+**Merge is structural, not textual, and uses no JSON.**
+
+- Each field has a `MergeLaw`: `ThreeWay` by default, or `DeltaSum` for
+  `Counter` fields, where concurrent increments add.
+- The Verus-proved kernels in `worth-merge` decide every field against the
+  common ancestor.
+- Graph laws (`Cardinality`, `Acyclic`, `NoSelfEdge`, `UniqueEdge`,
+  `OnDelete`, `Symmetric` and more) and declared invariants run again over
+  the merged result. A
+  merge that breaks a budget each side kept on its own is refused, and
+  nothing lands.
+- `preview_merge` computes the whole merge in memory over one root. It
+  returns the conflicts and the landed rows and edges, and seals the plan as
+  a `MergePlanDigest`.
+- `merge_branch` lands by compare-and-swap on that digest. It also checks
+  `BranchProtection`: `forbid_merge_into`, and `require_distinct_approver`
+  backed by a `MergeApproval` the approver's own session mints.
+- A reparent shows up in a merge as one owner edge removed and one added.
+
+**S8 non-interference.** Nothing a reader may not observe can change what
+that reader observes. This covers row values, row counts, ordering, page
+cursors, folds, diffs, merge previews and conflict reports, live frames and
+wakes. `worth-authz` computes a per-field influence bit. Disclosure happens
+before filtering, ordering and aggregation. A merge refuses, closed, whenever
+an undisclosed row conflicts. The property is tested three ways: twin-world
+suites in `worth-authz` and `worth-query-host` (`disclosure_twins`), the Lean
+proof `FieldDisclosureNonInterference`, and `certify` in the DST court.
+
+## 6. Built for AI agents
+
+The same properties that make WORTH safe for human teams make it safe for AI
+agents, both when they write the code and when they act inside a running
+application.
+
+**One legible declaration.** A `WorthProgram` lists every entity, field
+policy, ownership edge, `Writes<E>` set, invariant, query ability and branch
+rule. An agent or an auditor inspects one typed declaration, not middleware
+scattered across a codebase.
+
+**Mechanical guardrails.** All of these are enforced by the compiler or the
+spine, not by convention:
+
+- `<Entity>View` + `AllOpen` turn a stricter field policy into compile errors
+  at every whole read.
+- `Writes<E>` turns an undeclared write into a compile error.
+- `ProgramDecl::assemble` refuses invalid storage and governance
+  declarations.
+- The spine runs every invariant on every head movement.
+
+Generated code can be produced quickly because forgetting a check is not a
+possible failure mode.
+
+**Traceable by construction.**
+
+- Every commit carries `CommitMeta`, readable through `commit_log` and
+  `commit_info`.
+- Derived values answer `why_changed`.
+- Keyed runs replay their receipts.
+- `certify` checks non-interference mechanically.
+
+**Cheap, inert exploration.** An agent, or many agents in parallel, can
+fork live state at `O(1)` cost. Speculative branches refuse effectful
+actions and environment forks start inert, so exploring cannot send an
+email or start a payment. Dead ends are discarded for free. A winning
+branch lands through the same governed fence as a human change:
+`preview_merge`, invariants, branch protection and distinct-approver
+`MergeApproval`.
+
+## 7. Outside the core, by design
+
+- **`packages/`** holds userland. A package may import only
+  `worth-query-decl`, `worth-query-host` and `worth-macros`.
+  `worth-review-pkg` exists to prove that a real feature (change review with
+  approvals) needs nothing else.
+- **`courts/`** holds tier-2 test crates: allocation-counting performance
+  gates and the DST court. They install their own global allocator, so the
+  core stays `#![forbid(unsafe_code)]`.
+- **Planned edge shells** are reserved in the guard's DAG but not yet in the
+  tree: `worth-http` and `worth-net`. `worth-signal-wasm` is deferred.

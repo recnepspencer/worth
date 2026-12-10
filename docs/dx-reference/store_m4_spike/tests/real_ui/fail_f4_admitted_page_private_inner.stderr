@@ -1,5 +1,0 @@
-error[E0616]: field `inner` of struct `AdmittedQueryWindowPage` is private
- --> tests/real_ui/fail_f4_admitted_page_private_inner.rs:5:23
-  |
-5 |     let _inner = page.inner;
-  |                       ^^^^^ private field
