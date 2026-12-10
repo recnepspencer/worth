@@ -21,8 +21,6 @@ use crate::{Error, Unknown};
 pub(crate) struct Pinned {
     pub(crate) core: Arc<Core>,
     pub(crate) reader: Reader,
-    branch: BranchId,
-    commit: CommitId,
     current: Mutex<Disclosed>,
     /// Rows projected by views this snapshot let go of.
     projected_before: AtomicU64,
@@ -41,8 +39,6 @@ impl Pinned {
         Self {
             core,
             reader,
-            branch: view.branch(),
-            commit: view.commit(),
             current: Mutex::new(Disclosed {
                 posture,
                 view: Arc::new(view),
@@ -51,12 +47,20 @@ impl Pinned {
         }
     }
 
+    /// The held view, read even through a poisoned lock: every critical
+    /// section replaces the view whole, and every view this snapshot holds
+    /// shows the same commit of the same branch.
+    fn held(&self) -> Arc<ReadView> {
+        let current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        current.view.clone()
+    }
+
     pub(crate) fn branch(&self) -> BranchId {
-        self.branch
+        self.held().branch()
     }
 
     pub(crate) fn commit(&self) -> CommitId {
-        self.commit
+        self.held().commit()
     }
 
     /// The posture the pinned commit is disclosed under now: the
@@ -64,9 +68,9 @@ impl Pinned {
     /// when the policy reads relation edges, since the head's edges fence
     /// the pinned commit. A deleted branch leaves nothing to fence it by.
     pub(crate) fn posture(&self) -> Result<DisclosureFingerprint, Error> {
-        let posture = Unknown::Branch.absent(self.core.posture(self.reader, self.branch))?;
+        let posture = Unknown::Branch.absent(self.core.posture(self.reader, self.branch()))?;
         posture.ok_or(Error::SnapshotStale {
-            commit: self.commit,
+            commit: self.commit(),
         })
     }
 
@@ -83,7 +87,7 @@ impl Pinned {
         let posture = self.posture()?;
         let mut current = self.current.lock()?;
         if current.posture != posture {
-            let Fenced { posture, view } = self.refenced()?;
+            let Fenced { posture, view } = self.refenced(&current.view)?;
             let retired = std::mem::replace(&mut current.view, Arc::new(view));
             self.projected_before
                 .fetch_add(retired.rows_projected(), Ordering::Relaxed);
@@ -94,19 +98,18 @@ impl Pinned {
 
     /// The pinned commit disclosed afresh, fenced by the head's rights now:
     /// refused once the reader may no longer enter the branch.
-    fn refenced(&self) -> Result<Fenced, Error> {
-        let opened = (self.core).open_view(self.branch, self.reader, Some(self.commit));
-        Unknown::Commit.absent(opened)?.ok_or(Error::SnapshotStale {
-            commit: self.commit,
-        })
+    fn refenced(&self, held: &ReadView) -> Result<Fenced, Error> {
+        let commit = held.commit();
+        let opened = (self.core).open_view(held.branch(), self.reader, Some(commit));
+        Unknown::Commit
+            .absent(opened)?
+            .ok_or(Error::SnapshotStale { commit })
     }
 
     /// How many stored rows reads through this snapshot projected. The
     /// count is read even through a poisoned lock: every critical section
     /// replaces the view whole, so the one it holds is consistent.
     pub(crate) fn rows_projected(&self) -> u64 {
-        let current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
-        let held = current.view.rows_projected();
-        self.projected_before.load(Ordering::Relaxed) + held
+        self.projected_before.load(Ordering::Relaxed) + self.held().rows_projected()
     }
 }
