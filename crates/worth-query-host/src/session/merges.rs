@@ -2,14 +2,17 @@
 //! minted only by the approving principal's own session, and the merge
 //! itself; plus cherry-pick and revert. Previewing or landing a merge
 //! needs `Merge` on the target branch itself and `Read` on the source;
-//! approving needs `Approve` on the target. A preview names only the
-//! conflicts the principal may see on either side.
+//! approving needs `Approve` on the target. A preview is a function of
+//! what the principal may see alone (S8): it names only the conflicts on
+//! rows it may see on either side, and says nothing of the others, not
+//! even how many there are. A merge meeting one of those refuses when it
+//! is attempted, failing closed.
 
 use worth_authz::{Ability, BranchOperation, GrantTarget};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 use worth_query_decl::WorthEntity;
-use worth_relational::{MergeConflict, MergeOptions, Reader, Receipt, ReplayAs, Resolutions};
+use worth_relational::{MergeConflict, MergeOptions, Reader, Receipt, ReplayAs, Resolutions, Side};
 
 use super::branches::SessionBranches;
 use super::changes::{RowChange, RowChanges};
@@ -24,7 +27,6 @@ use crate::Error;
 pub struct MergeReview {
     digest: MergePlanDigest,
     conflicts: Vec<MergeConflict>,
-    withheld: usize,
     fast_forward: bool,
     up_to_date: bool,
     landed: Option<Vec<RowChange>>,
@@ -42,12 +44,6 @@ impl MergeReview {
         &self.conflicts
     }
 
-    /// How many conflicts lie on rows the principal may not see; the
-    /// merge lands only once someone who may see them resolves them.
-    pub fn withheld(&self) -> usize {
-        self.withheld
-    }
-
     pub fn fast_forward(&self) -> bool {
         self.fast_forward
     }
@@ -58,7 +54,9 @@ impl MergeReview {
 
     /// Every row the merge would insert, update or remove on the target,
     /// as the principal may observe it, in entity order; `None` while a
-    /// conflict is unresolved, so the merge would not land.
+    /// conflict it may see is unresolved. A conflict on rows it may not
+    /// see is taken as kept on the target for this answer only, so the
+    /// answer never tells whether there is one.
     pub fn landed(&self) -> Option<&[RowChange]> {
         self.landed.as_deref()
     }
@@ -281,16 +279,26 @@ fn review(
         core.open_view(target, reader, None)?.view,
         core.open_view(source, reader, None)?.view,
     );
-    let mut conflicts = Vec::new();
-    let mut withheld = 0;
+    let (mut conflicts, mut hidden) = (Vec::new(), Resolutions::new());
     for conflict in preview.conflicts {
         let entity = conflict.entity();
         match into.exists(entity)? || from.exists(entity)? {
             true => conflicts.push(conflict),
-            false => withheld += 1,
+            false => {
+                hidden.choose(&conflict, Side::Target);
+            }
         }
     }
-    let landed = landing.landed.map(|diffs| {
+    let landed = match landing.landed {
+        None if conflicts.is_empty() && hidden != Resolutions::new() => {
+            let assumed = resolutions.clone().merged_with(&hidden);
+            (core.rel)
+                .preview_landing(target, source, &assumed, reader)?
+                .landed
+        }
+        landed => landed,
+    };
+    let landed = landed.map(|diffs| {
         let mut rows = RowChanges::default();
         for diff in &diffs {
             rows.note(core, diff);
@@ -300,7 +308,6 @@ fn review(
     Ok(MergeReview {
         digest: preview.digest,
         conflicts,
-        withheld,
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,
         landed,

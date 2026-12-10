@@ -180,7 +180,7 @@ impl ReviewCandidate {
         let preview = reviewer
             .branches()
             .preview_merge(self.source, &self.resolutions()?)?;
-        let remaining = preview.conflicts().len() + preview.withheld();
+        let remaining = preview.conflicts().len();
         if remaining > 0 {
             return Err(Error::Unresolved { remaining });
         }

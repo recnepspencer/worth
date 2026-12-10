@@ -90,6 +90,16 @@ impl Resolutions {
         self
     }
 
+    /// These resolutions, with `more`'s for every conflict these leave
+    /// unresolved.
+    #[must_use]
+    pub fn merged_with(mut self, more: &Self) -> Self {
+        for (subject, side) in &more.0 {
+            self.0.entry(subject.clone()).or_insert(*side);
+        }
+        self
+    }
+
     /// The worth-merge plan these resolutions make for one merge.
     pub(crate) fn plan(
         &self,

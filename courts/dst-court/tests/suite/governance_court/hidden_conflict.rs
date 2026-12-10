@@ -2,8 +2,8 @@
 //! branch from the same public history; in the second twin a sealed row
 //! (created beside a public one) is edited on both branches, alongside the
 //! public edits both twins make. A public reader previewing the merge must
-//! see the same conflicts and the same withheld count in both twins, the
-//! merge refusing fail-closed in the second only when it is attempted.
+//! see the same conflicts and the same landing in both twins, the merge
+//! refusing fail-closed in the second only when it is attempted.
 
 use std::sync::Arc;
 
@@ -14,18 +14,17 @@ use super::super::governed_home::{
 };
 
 #[test]
-#[ignore = "production gap: MergeReview::withheld counts conflicts on rows the reader may not see, so a hidden conflict moves the public preview"]
 fn a_hidden_conflict_never_moves_the_public_preview() {
-    let previews: Vec<(usize, usize)> = [false, true].into_iter().map(preview).collect();
+    let previews: Vec<(usize, String)> = [false, true].into_iter().map(preview).collect();
     assert_eq!(
         previews[0], previews[1],
-        "twin non-interference: (conflicts, withheld) differ"
+        "twin non-interference: (conflicts, landed) differ"
     );
 }
 
-/// The reader's (conflicts, withheld) previewing the review branch, in the
+/// The reader's (conflicts, landed) previewing the review branch, in the
 /// plain twin or the hiding one.
-fn preview(hiding: bool) -> (usize, usize) {
+fn preview(hiding: bool) -> (usize, String) {
     let clock = Arc::new(SetClock::at(START));
     let home = governed_home::open(&RamDisk::new(), &clock);
     let admin = administrator(&home, MAIN);
@@ -83,5 +82,5 @@ fn preview(hiding: bool) -> (usize, usize) {
         .branches()
         .preview_merge(review, &Resolutions::new())
         .expect("previews");
-    (review.conflicts().len(), review.withheld())
+    (review.conflicts().len(), format!("{:?}", review.landed()))
 }

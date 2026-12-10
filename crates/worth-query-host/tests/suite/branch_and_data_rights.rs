@@ -297,10 +297,13 @@ fn a_merge_preview_shows_what_the_sessions_purpose_discloses() {
         .branches()
         .preview_merge(conflicts, &Resolutions::new()))
     .unwrap();
-    assert_eq!((plain.conflicts().len(), plain.withheld()), (0, 1));
+    assert!(
+        plain.conflicts().is_empty(),
+        "a conflict it may not see is not even counted"
+    );
     let auditing = (auditing
         .branches()
         .preview_merge(conflicts, &Resolutions::new()))
     .unwrap();
-    assert_eq!((auditing.conflicts().len(), auditing.withheld()), (1, 0));
+    assert_eq!(auditing.conflicts().len(), 1);
 }

@@ -93,10 +93,7 @@ impl Reader {
             ),
             format!("live refresh work {}", self.total.last_refresh_work()),
             format!("diff {diff:?}"),
-            format!(
-                "preview conflicts {conflicts:?} withheld {}",
-                review.withheld()
-            ),
+            format!("preview conflicts {conflicts:?}"),
             format!(
                 "preview ff {} up to date {}",
                 review.fast_forward(),
