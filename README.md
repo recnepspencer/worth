@@ -252,7 +252,6 @@ The toolchain is pinned to Rust 1.99.1 in `rust-toolchain.toml`.
 | [docs/architecture.md](docs/architecture.md) | The ten primitives, the crate DAG, the fail-closed front door, the verification story |
 | [docs/build-an-application.md](docs/build-an-application.md) | Declaring a program and running it through the real host API |
 | [AGENTS.md](AGENTS.md) | Hard laws, verification commands and review routing for contributors and agents |
-| [docs/coding-guidelines/](docs/coding-guidelines) | The engineering laws the guard and reviews enforce |
 | [REVIEW.md](REVIEW.md) · [CONTRIBUTING.md](CONTRIBUTING.md) | Review policy and contribution process |
 
 ## Status

@@ -12,7 +12,7 @@ and mode: review, planning, implementation, or inline drafting.
 
 Resolve document paths relative to the repository whose CAD behavior is being
 worked on, not relative to this installed skill. Locate and read its CAD laws
-and the relevant general coding guidelines.
+and the platform's repository laws.
 
 For worth-proprietary, use:
 - `docs/house/cad-laws.md` for the CAD engineering requirements.
@@ -20,8 +20,8 @@ For worth-proprietary, use:
 - `docs/house/rust-ui-architecture.md` for the destination ownership tree.
 - The specification governing the affected modeling or authoring family.
 
-General WORTH coding guidelines live in the governing platform checkout's
-`docs/coding-guidelines/`. In the current multi-repository workspace, the platform
+General WORTH repository laws live in the governing platform checkout's
+`AGENTS.md` (its guard-enforced hard laws) and `REVIEW.md`. In the current multi-repository workspace, the platform
 checkout is `forge` and the CAD checkout is `worth-proprietary`. Use the checkout
 governing the task; do not silently substitute a different worktree's specification.
 
