@@ -168,7 +168,7 @@ type Filed = (EntityRef<Folder>, EntityRef<Folder>, EntityRef<Doc>);
 
 /// An editor's drive with two folders and one doc filed in the first, and
 /// a reader granted the first folder alone.
-fn drive() -> (Session<Drive>, Session<Drive>, Filed) {
+pub(super) fn drive() -> (Session<Drive>, Session<Drive>, Filed) {
     let (_, editor, reader, filed) = drive_home();
     (editor, reader, filed)
 }
@@ -214,7 +214,7 @@ fn drive_home() -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
     (home, editor, reader, filed)
 }
 
-fn refile(
+pub(super) fn refile(
     editor: &Session<Drive>,
     doc: EntityRef<Doc>,
     (from, to): (EntityRef<Folder>, EntityRef<Folder>),
@@ -228,12 +228,12 @@ fn refile(
 }
 
 /// The doc's size as `reader`'s memo answers it, and whether it reran.
-fn seen(reader: &Session<Drive>, doc: EntityRef<Doc>) -> (i64, MemoTag) {
+pub(super) fn seen(reader: &Session<Drive>, doc: EntityRef<Doc>) -> (i64, MemoTag) {
     seen_through(&reader.pin().unwrap(), doc)
 }
 
 /// The doc's size as the memo answers it through `pinned`.
-fn seen_through(pinned: &PinnedSnapshot<Drive>, doc: EntityRef<Doc>) -> (i64, MemoTag) {
+pub(super) fn seen_through(pinned: &PinnedSnapshot<Drive>, doc: EntityRef<Doc>) -> (i64, MemoTag) {
     let rows = [doc.id()];
     let reading = Reading::of(b"seen").rows(&rows);
     pinned

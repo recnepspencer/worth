@@ -105,7 +105,7 @@ fn memo_key(
     reading: &Reading<'_>,
 ) -> Result<([u8; 32], DisclosureFingerprint), Error> {
     let (posture, view) = pinned.disclosed()?;
-    let audience = (posture.bytes(), pinned.branch());
+    let audience = (posture.bytes(), pinned.branch(), view.relation_epoch());
     let versions = pinned
         .core
         .footprints

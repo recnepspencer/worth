@@ -12,14 +12,15 @@ use crate::Error;
 
 /// A digest of one principal's disclosure posture on one branch: equal
 /// for two reads exactly when the same authority decides them, whatever
-/// data either reads. Data commits never move it, nor does authority about
-/// other principals; a grant, revocation, membership, status or protection
-/// change that reaches this principal on this branch, or one of its grant
-/// windows opening or lapsing, always does. Under a policy that inherits
-/// or withholds through relation edges, it also names the commit that last
-/// moved such an edge on the branch, so moving an edge rotates it and an
-/// ordinary data commit does not. Caches keyed by it never leak across
-/// audiences or across a revocation.
+/// data either reads. Authority about other principals never moves it; a
+/// grant, revocation, membership, status or protection change that reaches
+/// this principal on this branch, or one of its grant windows opening or
+/// lapsing, always does. Under a policy that inherits or withholds through
+/// relation edges, it also names the commit that last added, removed or
+/// changed such an edge, or moved an existing entity to another place, on
+/// the branch. Any other commit leaves it, including one that creates,
+/// rewrites or deletes entities, which touches no edge. Caches keyed by it
+/// never leak across audiences or across a revocation.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct DisclosureFingerprint([u8; 32]);
 

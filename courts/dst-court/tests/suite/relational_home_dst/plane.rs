@@ -171,9 +171,9 @@ pub(super) fn disclosed(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result
     );
     let again = must(sim.home().view(branch, principal, None), "view")?;
     assert_eq!(
-        must(view.disclosure_fingerprint(), "fingerprint")?,
-        must(again.disclosure_fingerprint(), "fingerprint")?,
-        "an unchanged audience discloses under one fingerprint"
+        must(view.posture(), "posture")?,
+        must(again.posture(), "posture")?,
+        "an unchanged audience discloses under one posture"
     );
     Ok(branch)
 }

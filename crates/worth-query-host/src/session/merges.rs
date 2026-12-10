@@ -275,7 +275,11 @@ fn noted(
 }
 
 /// The disclosed review of merging `source` into `target`: worked out in
-/// memory over one root, landing nothing and forking nothing.
+/// memory, landing nothing and forking nothing. The preview and the two
+/// fenced reads are separate reads of the branches, not one root: a
+/// conflict is listed only when the principal may read its entity in one
+/// of the fenced reads, which come last, so a commit landing in between
+/// can leave the review out of date but never over-disclose it.
 fn review(
     core: &Core,
     principal: EntityId,

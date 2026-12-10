@@ -273,16 +273,21 @@ fn stage_commit(
 
 /// The relation epoch of commit `id`, whose rows differ from its mainline
 /// parent's by `changes`: itself when it moves a row authorization reads
-/// from the branch, else its parent's `epoch`. A placement written for an
-/// entity that had none decides nothing an existing row inherits, so it
-/// moves no epoch; moving or removing one does.
+/// from the branch, else its parent's `epoch`. A placement decides only
+/// its own entity's rows, so placing a new entity or deleting one moves no
+/// epoch (the entity's edges, which can decide other rows, are rows of
+/// their own and move it when they go); moving an existing entity does.
 fn relation_epoch(changes: &[RowChange], id: CommitId, epoch: CommitId) -> CommitId {
     let moves = |change: &RowChange| {
         let decides = ClusterSpec::of(&change.key)
             .is_ok_and(|spec| spec.disclosure == DisclosureInput::DecidesOnBranch);
-        let placed_anew =
-            change.before.is_none() && change.key.cluster() == SystemCluster::Directory.id();
-        decides && !placed_anew
+        match change.key.cluster() == SystemCluster::Directory.id() {
+            true => match (&change.before, &change.after) {
+                (Some(before), Some(after)) => decides && before.cell() != after,
+                (None, _) | (_, None) => false,
+            },
+            false => decides,
+        }
     };
     match changes.iter().any(moves) {
         true => id,

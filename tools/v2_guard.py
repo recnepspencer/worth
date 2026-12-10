@@ -1347,7 +1347,10 @@ def check_dead_exports(guard: Guard) -> None:
 # and the posture it was disclosed under come from one root.
 
 HOST_SRC = ROOT / "crates/worth-query-host/src"
-HOST_RECORD_SPACE = re.compile(r"\bconst\s+SPACE\s*:\s*&\s*'static\s+str\s*=\s*\"([^\"]*)\"")
+# Every `SPACE` item, whatever its type spelling; its initializer must be one
+# plain string literal, so no macro or constant can hide the space it names.
+HOST_RECORD_SPACE = re.compile(r"\b(?:const|static)\s+SPACE\b\s*:[^=;]*=\s*([^;]*);")
+PLAIN_LITERAL = re.compile(r'"([^"\\]*)"')
 HOST_METADATA: dict[str, str] = {
     "worth.host.commit": "the commit journal: who committed what, and why",
     "worth.host.compute-checkpoint": "a managed compute job's own resumable progress",
@@ -1368,9 +1371,15 @@ def check_host_shadow_state(guard: Guard) -> None:
         raw = path.read_text()
         code = sanitize(raw)
         for m in HOST_RECORD_SPACE.finditer(raw):
-            if not code.startswith("const", m.start()):
+            if not code.startswith(("const", "static"), m.start()):
                 continue
-            space, where = m.group(1), f"{guard.rel(path)}:{line_of(code, m.start())}"
+            where = f"{guard.rel(path)}:{line_of(code, m.start())}"
+            literal = PLAIN_LITERAL.fullmatch(m.group(1).strip())
+            if literal is None:
+                guard.error(where, "a host record's `SPACE` must be one plain string literal, never a macro "
+                            "or another constant, so the shadow-state check sees the space it names")
+                continue
+            space = literal.group(1)
             if SHADOWED_TRUTH.search(space):
                 guard.error(where, f"host record `{space}` is durable host shadow state of what the spine owns "
                             "(authority, posture, receipts, schedule owners, effects); read it from worth-relational")

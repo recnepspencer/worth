@@ -1,8 +1,9 @@
 //! What alice observes after a step, checked by two oracles as it is read.
 //!
 //! Fresh-View Equivalence: every surface alice keeps open (four watches, a
-//! live aggregate, a memo, a pinned snapshot) answers exactly what a fresh
-//! read of the head answers; a posture move is evaluated at once, never
+//! live aggregate, a memo) answers exactly what a fresh read of the head
+//! answers, and a snapshot she pinned earlier answers every read exactly as
+//! a snapshot of its commit pinned now; a posture move is evaluated at once, never
 //! held back by a watch's policy; the required producer equals its recomputation; and a
 //! moved posture outside a clock step is told to the posture watch.
 //!
@@ -122,10 +123,7 @@ fn read(
             "fresh view: the live aggregate is {live:?}, a fresh one {cold:?}"
         ));
     }
-    let held = world.surfaces.held.disclosure_fingerprint().map_err(e)?;
-    if held != posture {
-        return Err("fresh view: the held snapshot is disclosed under a stale posture".into());
-    }
+    held(world, (plan, twin))?;
     let docs = (plan.docs.iter())
         .map(|doc| memo(&pin, doc[twin]))
         .collect::<Result<Vec<_>, String>>()?;
@@ -186,6 +184,60 @@ fn memo(
         ));
     }
     Ok((exists, direct))
+}
+
+/// The snapshot alice holds answers every read exactly as one of its
+/// commit pinned now: under her authority as it stands, never as it stood
+/// when she pinned it. It is pinned afresh every few steps, so it reads
+/// docs, and a refusal on both sides (its commit rewound away) re-pins it.
+fn held(world: &mut World, (plan, twin): (&Plan, usize)) -> Result<(), String> {
+    if !plan.docs.is_empty() && plan.ops % 5 == 0 {
+        world.surfaces.held = world.alice.pin().map_err(e)?;
+    }
+    let held = &world.surfaces.held;
+    let fresh = (world.alice.pin_at(held.commit()).map_err(e))
+        .and_then(|fresh| answers(&fresh, plan, twin));
+    match (answers(held, plan, twin), fresh) {
+        (Ok(kept), Ok(fresh)) if kept == fresh => Ok(()),
+        (Err(_), Err(_)) => {
+            world.surfaces.held = world.alice.pin().map_err(e)?;
+            Ok(())
+        }
+        (kept, fresh) => Err(format!(
+            "fresh view: the held snapshot answered {kept:?}, a fresh pin of its commit {fresh:?}"
+        )),
+    }
+}
+
+/// What `pin` answers alice: the docs page, and per known doc whether it
+/// exists, its size and its memoized size, each read's refusal by code.
+fn answers(
+    pin: &worth_query_host::PinnedSnapshot<Vault>,
+    plan: &Plan,
+    twin: usize,
+) -> Result<Vec<String>, String> {
+    let page = pin.query(super::program::Docs).map_err(e)?;
+    let mut answers = vec![digest(&page)];
+    for doc in plan.docs.iter().map(|doc| doc[twin]) {
+        let code = |error: Error| error.spec().code;
+        let exists = pin.exists(doc).map_err(code);
+        let size = pin
+            .read(doc)
+            .and_then(|row| row.value(Doc::SIZE))
+            .map_err(code);
+        let rows = [doc.id()];
+        let memoized = pin
+            .memoized::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
+                Ok(match reads.exists(doc)? {
+                    true => reads.read(doc)?.value(Doc::SIZE)?.unwrap_or(-1),
+                    false => -1,
+                })
+            })
+            .map(|(value, _)| value)
+            .map_err(code);
+        answers.push(format!("{doc:?}: {exists:?} {size:?} {memoized:?}"));
+    }
+    Ok(answers)
 }
 
 /// The required producer's output for `doc` equals its recomputation.

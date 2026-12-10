@@ -1,5 +1,6 @@
 //! Hidden writes: what the second twin alone runs, none of which alice may
-//! observe. Bob books ledger lines (a table alice holds no grant on),
+//! observe. Bob books ledger lines (a table alice holds no grant on) and
+//! deletes them again (a placement leaving the directory),
 //! edits the sensitive cost of docs alice may see but not its cost,
 //! gains and loses grants of his own, joins and leaves his own group, and
 //! runs keyed runs of his own.
@@ -14,6 +15,7 @@ use super::world::{World, FOLDERS};
 #[derive(Clone, Copy, Debug)]
 pub enum Hidden {
     Book { amount: i64 },
+    Unbook { amount: i64 },
     Cost { doc: usize, cost: i64 },
     Grant { folder: usize },
     Revoke { folder: usize },
@@ -26,8 +28,11 @@ pub enum Hidden {
 impl Hidden {
     pub fn draw(rng: &mut Rng, plan: &Plan) -> Self {
         let folder = rng.index(FOLDERS);
-        match rng.below(8) {
+        match rng.below(9) {
             0 => Self::Book {
+                amount: rng.range(1, 100) as i64,
+            },
+            8 => Self::Unbook {
                 amount: rng.range(1, 100) as i64,
             },
             1 if !plan.docs.is_empty() => Self::Cost {
@@ -56,6 +61,10 @@ impl Hidden {
             Self::Book { amount } => (bob.batch())
                 .and_then(|b| b.run(|w| w.insert(Ledger { amount })))
                 .map(|_| ()),
+            Self::Unbook { amount } => {
+                let (line, _) = bob.batch()?.run(|w| w.insert(Ledger { amount }))?;
+                (bob.batch()?.run(|w| w.delete(line))).map(|_| ())
+            }
             Self::Cost { doc, cost } => (bob.batch())
                 .and_then(|b| b.run(|w| w.set(plan.doc(doc, 1), Doc::COST, cost)))
                 .map(|_| ()),

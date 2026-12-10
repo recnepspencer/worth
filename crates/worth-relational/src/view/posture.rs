@@ -8,13 +8,15 @@
 //! protection, and, under a policy that inherits or withholds through
 //! relations, the branch head's relation epoch. A home row's stamp is its
 //! log position, unique and never rewound, so a lane's rows and stamps name
-//! its content exactly; a relation epoch is the commit that last moved an
-//! edge. Data commits never move a posture, nor does authority about other
-//! principals; everything that can change what the principal sees does.
+//! its content exactly; a relation epoch is the commit that last added,
+//! removed or changed an edge, or moved an existing entity's placement.
+//! Authority about other principals never moves a posture, nor does a
+//! commit that only creates, rewrites or deletes entities without touching
+//! an edge; everything that can change what the principal sees does.
 //! Every input is the root's own, so a view's posture is the posture it was
 //! disclosed under, and a replay or reopen reaches the same one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sha2::{Digest, Sha256};
 use worth_authz::{Audience, RebacPolicy};
@@ -25,6 +27,7 @@ use super::ReadView;
 use crate::commit::DbRoot;
 use crate::constraints::{Lane, Lanes, Reach};
 use crate::git::CommitNode;
+use crate::kernel::{reach_step, window, Window};
 use crate::rows::{BranchSharingRow, RowKey};
 use crate::Error;
 
@@ -70,25 +73,43 @@ pub(crate) fn posture_of(
     Ok(AuthorityPosture(hash.finalize().into()))
 }
 
-/// Every lane that can decide what `principal` sees on `branch`, in order.
+/// Every lane that can decide what `principal` sees on `branch`, in order:
+/// those of every subject the principal reaches, by the verified fixed
+/// point of [`reach_step`] over the edges out of each subject's rows (a
+/// membership to its group, a delegated grant to its parent's holders).
 fn reach(lanes: &Lanes, principal: EntityId, branch: BranchId) -> BTreeSet<Lane> {
-    let mut subjects = BTreeSet::new();
-    let mut queue = vec![principal];
-    while let Some(subject) = queue.pop() {
-        if !subjects.insert(subject) {
-            continue;
-        }
-        for lane in [Lane::Subject(subject), Lane::SubjectOn(subject, branch)] {
-            for (_, row) in lanes.lane(lane) {
-                match row.reach {
-                    Reach::Nothing => {}
-                    Reach::Group(group) => queue.push(group),
-                    Reach::Parent(grant) => queue.extend(lanes.holders_of(grant)),
+    let mut subjects = vec![principal];
+    let mut index = BTreeMap::from([(principal, 0)]);
+    let (mut reached, mut edges, mut expanded) = (vec![true], Vec::new(), 0);
+    loop {
+        while let Some(&subject) = subjects.get(expanded) {
+            for lane in [Lane::Subject(subject), Lane::SubjectOn(subject, branch)] {
+                for (_, row) in lanes.lane(lane) {
+                    let targets: Vec<EntityId> = match row.reach {
+                        Reach::Nothing => Vec::new(),
+                        Reach::Group(group) => vec![group],
+                        Reach::Parent(grant) => lanes.holders_of(grant).collect(),
+                    };
+                    for target in targets {
+                        let to = *index.entry(target).or_insert_with(|| {
+                            subjects.push(target);
+                            reached.push(false);
+                            subjects.len() - 1
+                        });
+                        edges.push((expanded, to));
+                    }
                 }
             }
+            expanded += 1;
+        }
+        let (next, grew) = reach_step(&reached, &edges);
+        reached = next;
+        if !grew {
+            break;
         }
     }
-    (subjects.into_iter())
+    (subjects.into_iter().zip(reached))
+        .filter_map(|(subject, reached)| reached.then_some(subject))
         .flat_map(|subject| [Lane::Subject(subject), Lane::SubjectOn(subject, branch)])
         .collect()
 }
@@ -103,13 +124,16 @@ fn fold_lane(hash: &mut Sha256, lanes: &Lanes, lane: Lane, at: Timestamp) {
     hash.update([tag]);
     hash.update(subject.to_le_bytes());
     hash.update(branch.to_le_bytes());
-    let reached = |bound: Option<_>| u8::from(bound.is_some_and(|bound| at >= bound));
+    let micros = |bound: Option<Timestamp>| bound.map(Timestamp::unix_micros);
     for (key, row) in lanes.lane(lane) {
         hash.update([1]);
         fold_key(hash, key);
         hash.update(row.stamp.epoch().get().to_le_bytes());
         hash.update(row.stamp.seq().get().to_le_bytes());
-        hash.update([reached(row.window[0]), reached(row.window[1])]);
+        let [valid_from, expires_at] = row.window;
+        let Window { started, lapsed } =
+            window(at.unix_micros(), micros(valid_from), micros(expires_at));
+        hash.update([u8::from(started), u8::from(lapsed)]);
     }
     hash.update([0]);
 }

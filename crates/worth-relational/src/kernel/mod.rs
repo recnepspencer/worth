@@ -1,8 +1,9 @@
 //! The verified decisions of the relational spine: whether a deletion set is
 //! closed under the owned-cascade and delete rules, whether a prepared delta
 //! is admitted under the writer fence, whether two deltas are disjoint, the
-//! O(V + E) mint order of a naming batch, and the idempotency of keyed runs
-//! and effect reconciliation.
+//! O(V + E) mint order of a naming batch, the idempotency of keyed runs
+//! and effect reconciliation, and the grant windows and reach an authority
+//! posture rests on.
 //!
 //! `python3 tools/verus/run_verus.py check crates/worth-relational/src/kernel/mod.rs
 //! --crate-type lib` proves these exact bodies; `cargo` compiles them with the
@@ -22,6 +23,7 @@ mod admission;
 mod cascade;
 mod idempotency;
 mod mint_order;
+mod posture;
 
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
@@ -30,6 +32,7 @@ pub(crate) use idempotency::{
     admit_key, raised, reconcile, retires, KeyAdmission, Reconciled, Standing, UNBOUNDED,
 };
 pub(crate) use mint_order::{check_order, kahn, MAX_BATCH};
+pub(crate) use posture::{reach_step, window, Window};
 
 #[cfg(verus_keep_ghost)]
 verus! {

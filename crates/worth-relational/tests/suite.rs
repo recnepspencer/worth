@@ -22,7 +22,6 @@ mod suite {
     mod corrupt_blobs;
     mod criss_cross_merges;
     mod disclosed_reads;
-    mod disclosure_fingerprint;
     mod effect_ledger;
     mod environment_forks;
     mod field_merges;

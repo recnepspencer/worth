@@ -156,6 +156,14 @@ impl<P> Session<P> {
         journal::read(&self.core, self.branch()?, self.principal, commit)
     }
 
+    /// Pins `commit` of the session's branch history as the principal may
+    /// observe it now: what [`ReadAccess::pin`] would have pinned had it
+    /// been taken there, disclosed under the authority that stands today.
+    /// A commit not in the branch's history refuses.
+    pub fn pin_at(&self, commit: CommitId) -> Result<PinnedSnapshot<P>, Error> {
+        PinnedSnapshot::at(&self.core, self.branch()?, self.principal, commit)
+    }
+
     /// The program rows that differ between `from` and `to` of the
     /// session's history, as the principal may observe them.
     pub fn diff_commits(&self, from: CommitId, to: CommitId) -> Result<Vec<RowChange>, Error> {

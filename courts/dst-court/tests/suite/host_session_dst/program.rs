@@ -1,6 +1,8 @@
 //! The declared program every world runs: open, sensitive and secret
 //! fields; a filing relation grants inherit through and a flagging
-//! relation a conflict-of-interest rule withholds writes through; a
+//! relation a conflict-of-interest rule reads (it points docs at folders,
+//! never at a principal, so the rule withholds nothing: it is here so the
+//! policy reads relations and its edges move the relation epoch); a
 //! required Tier-1 producer and a memoized one; an external action that
 //! sends a durable effect and a pure one a schedule fires; release
 //! branches nothing may fork from.
@@ -43,7 +45,8 @@ pub struct Ledger {
 #[worth(relation = "dst.filed_in", from = Doc, to = Folder)]
 pub struct FiledIn;
 
-/// A doc flagged against a folder: the conflict rule's relation.
+/// A doc flagged against a folder: the conflict rule's relation, whose
+/// target is never a principal, so the rule is consulted but never denies.
 #[derive(WorthSchema)]
 #[worth(relation = "dst.flagged", from = Doc, to = Folder)]
 pub struct Flagged;

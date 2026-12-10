@@ -10,7 +10,7 @@ mod suite {
     mod derived_fork_scaling;
     mod derived_replays;
     mod derived_settlement;
-    mod disclosure_fingerprints;
+    mod disclosure_postures;
     mod effect_reports;
     mod excel_derived;
     mod excel_moves;

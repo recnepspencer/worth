@@ -1,8 +1,9 @@
 //! The tier-two memo is keyed by footprint, not by head: editing one of
 //! 200 independent entities moves only the one reading whose footprint
 //! holds it (199 of 200 reused), an edit outside a producer's read set
-//! moves no table reading, the memo never holds more than its budget, and
-//! a reading that reads outside its footprint refuses.
+//! moves no table reading, the memo never holds more than its budget, a
+//! reading that reads outside its footprint refuses, and a reading through
+//! a commit whose edges differ from the head's is never served at the head.
 
 use std::num::NonZeroUsize;
 
@@ -152,4 +153,22 @@ fn a_reading_that_reads_outside_its_footprint_refuses() {
         ),
         "{other_entity:?}"
     );
+}
+
+#[test]
+fn a_reading_through_an_older_commits_edges_is_never_reused_at_the_head() {
+    use super::posture_isolation::{drive, refile, seen, seen_through};
+    let (editor, reader, (first, second, doc)) = drive();
+    refile(&editor, doc, (first, second));
+    let older = reader.pin().unwrap();
+    refile(&editor, doc, (second, first));
+    // Under the posture that stands now, the older commit still files the
+    // doc where the reader may not see it; the head files it back.
+    assert_eq!(seen_through(&older, doc), (-1, MemoTag::Produced));
+    assert_eq!(
+        seen(&reader, doc),
+        (7, MemoTag::Produced),
+        "the head's edges disclose the doc: the older commit's reading is not its answer"
+    );
+    assert_eq!(seen_through(&older, doc), (-1, MemoTag::Reused));
 }
