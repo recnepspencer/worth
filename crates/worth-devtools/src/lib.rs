@@ -25,7 +25,7 @@
 //! # let (governance, rights) = (home.governance(), Rights::of(&[Ability::Read, Ability::Write]));
 //! # let ada = governance.register_principal(b"ada")?;
 //! # governance.grant(&Grant::allow(governance.grant_id(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::new(0))))?;
-//! # let on_main = Rights::of(&[Ability::Enter, Ability::Commit]);
+//! # let on_main = Rights::of(&[Ability::Enter, Ability::Commit, Ability::Read]);
 //! # governance.grant(&Grant::allow(governance.grant_id(b"ada@main"), ada, on_main, GrantTarget::Branch(MAIN)))?;
 //! let session = home.session(ada)?;
 //! let mut dock = DevToolsDock::attach(&home, TransactionTapConfig::new().with_refusals(), || {})?;

@@ -131,9 +131,11 @@ impl GrantRow {
             };
             Some(ceiling)
         })?;
-        let emergency = absent_or(emergency, |value| match *value {
-            Value::UInt(branch) => Some(branch),
-            _ => None,
+        let emergency = absent_or(emergency, |value| {
+            let Value::UInt(branch) = *value else {
+                return None;
+            };
+            Some(branch)
         })?;
         Ok(Self {
             id: *id,
