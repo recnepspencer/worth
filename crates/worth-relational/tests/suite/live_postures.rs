@@ -2,19 +2,26 @@
 //! rows: a revocation that writes no row of the branch still wakes it and
 //! leaves it lagged, a grant to someone else leaves it be, and a grant
 //! window lapsing with no commit at all is found at the instant
-//! `next_posture_boundary` named.
+//! `next_posture_boundary` named. A relation move through entities the
+//! audience cannot read still wakes it when it decides the rights of one
+//! it can: through inheritance, a path rule's hops or a hop predicate.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_authz::{Ability, Grant, GrantTarget, Rights};
+use worth_authz::{
+    Ability, Comparison, FieldRef, Grant, GrantTarget, Hop, HopPredicate, PathRule, RebacPolicy,
+    RelationKind, Rights,
+};
 use worth_id::{EntityId, TableId};
-use worth_relational::{Subscription, MAIN};
+use worth_relational::{Home, Subscription, MAIN};
 use worth_store::RamDisk;
-use worth_value::Timestamp;
+use worth_value::{Timestamp, Value};
 
-use super::fixture::{admit, clock, home, open, principal, schema, SCOPE};
+use super::fixture::{
+    admit, clock, home, labelled, open, principal, schema, schema_under, LABEL, LINK, OWNS, SCOPE,
+};
 
 fn woken(subscription: &Subscription) -> Arc<AtomicUsize> {
     let count = Arc::new(AtomicUsize::new(0));
@@ -86,4 +93,103 @@ fn a_grant_lapsing_with_no_commit_is_found_at_its_boundary() {
     assert_eq!(missed, 1, "the lapse moved the posture with no commit");
     assert_eq!(subscription.next_posture_boundary().unwrap(), None);
     assert_eq!(subscription.poll().unwrap(), (Vec::new(), 0));
+}
+
+/// Grants (or, when `deny`, denies) `reader` reading `entity` alone.
+fn on_entity(home: &Home, (slot, deny): (u64, bool), reader: EntityId, entity: EntityId) {
+    let (id, read) = (
+        EntityId::new(TableId::new(93), slot, 0),
+        Rights::of(&[Ability::Read]),
+    );
+    let grant = match deny {
+        true => Grant::deny(id, reader, read, GrantTarget::Entity(entity)),
+        false => Grant::allow(id, reader, read, GrantTarget::Entity(entity)),
+    };
+    home.act(MAIN, |tx| tx.grant(&grant)).unwrap();
+}
+
+/// Runs `change`, which moves only relations through entities `reader`
+/// cannot read, and asserts it revoked `watched` and woke `reader`'s
+/// subscription lagged.
+fn revokes_awake(home: &Home, reader: EntityId, watched: EntityId, change: impl FnOnce(&Home)) {
+    let visible = || {
+        let view = home.view(MAIN, reader, None).unwrap();
+        view.get(watched, LABEL).unwrap().is_some()
+    };
+    assert!(visible(), "readable before the move");
+    let subscription = home.subscribe(MAIN, reader).unwrap();
+    let wakes = woken(&subscription);
+    change(home);
+    assert!(!visible(), "the hidden move revoked it");
+    assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken by the hidden move");
+    let (changes, missed) = subscription.poll().unwrap();
+    assert!(changes.is_empty());
+    assert_eq!(missed, 1, "resynchronizes under the new authority");
+}
+
+#[test]
+fn a_hidden_inheriting_edge_that_brings_a_deny_wakes_the_subscription() {
+    let home = home();
+    let reader = principal(3);
+    admit(&home, reader, SCOPE, &[]);
+    let (item, middle, root) = (
+        labelled(&home, "item", 1),
+        labelled(&home, "middle", 1),
+        labelled(&home, "root", 1),
+    );
+    home.act(MAIN, |tx| tx.relate(OWNS, item, middle)).unwrap();
+    on_entity(&home, (1, false), reader, item);
+    on_entity(&home, (2, true), reader, root);
+    revokes_awake(&home, reader, item, |home| {
+        home.act(MAIN, |tx| tx.relate(OWNS, middle, root)).unwrap();
+    });
+}
+
+/// A row linked to something linked to its reader is withheld from it,
+/// when `when` admits the middle hop.
+fn linked_twice(when: Option<HopPredicate>) -> Home {
+    let first = Hop::out(RelationKind::new(LINK));
+    let first = match when {
+        Some(predicate) => first.when(predicate),
+        None => first,
+    };
+    let rule = PathRule::deny(Rights::of(&[Ability::Read]))
+        .hop(first)
+        .hop(Hop::out(RelationKind::new(LINK)));
+    let policy = RebacPolicy::new().path(rule);
+    open(&RamDisk::new(), schema_under(policy), &clock())
+}
+
+#[test]
+fn a_hidden_hop_completing_a_path_rule_wakes_the_subscription() {
+    let home = linked_twice(None);
+    let (payment, clerk) = (labelled(&home, "payment", 1), labelled(&home, "clerk", 1));
+    let reader = labelled(&home, "reader", 1);
+    admit(&home, reader, SCOPE, &[]);
+    home.act(MAIN, |tx| tx.relate(LINK, payment, clerk))
+        .unwrap();
+    on_entity(&home, (1, false), reader, payment);
+    revokes_awake(&home, reader, payment, |home| {
+        home.act(MAIN, |tx| tx.relate(LINK, clerk, reader)).unwrap();
+    });
+}
+
+#[test]
+fn a_hidden_field_a_hop_predicate_compares_wakes_the_subscription() {
+    let escalated = HopPredicate::new(FieldRef::new(LABEL, 1), Comparison::Ge, Value::Int(5));
+    let home = linked_twice(Some(escalated));
+    let (ticket, incident) = (labelled(&home, "ticket", 1), labelled(&home, "incident", 1));
+    let reader = labelled(&home, "reader", 1);
+    admit(&home, reader, SCOPE, &[]);
+    home.act(MAIN, |tx| {
+        tx.relate(LINK, ticket, incident)?;
+        tx.relate(LINK, incident, reader)
+    })
+    .unwrap();
+    on_entity(&home, (1, false), reader, ticket);
+    revokes_awake(&home, reader, ticket, |home| {
+        let fields = vec![Value::Text("incident".into()), Value::Int(9)];
+        home.act(MAIN, |tx| tx.put(incident, LABEL, fields))
+            .unwrap();
+    });
 }

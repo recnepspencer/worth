@@ -6,14 +6,18 @@
 //! the subscription lagged and wakes it, so it resynchronizes under the new
 //! authority instead of delivering rows decided under the old.
 //!
-//! A commit that moves only its branch's relation epoch, through entities
-//! the audience sees neither before nor after it, changes nothing the
-//! audience observes: the subscription adopts the new posture silently, so
-//! a hidden relation move wakes it no more than its absence would.
+//! A commit that moves only its branch's relation epoch changes nothing the
+//! audience observes when it sees no entity whose rights the move may
+//! decide, before or after it: neither a touched entity nor any entity
+//! that inherits from one or reaches one through a path rule's relation.
+//! The subscription then adopts the new posture silently, so a hidden
+//! relation move wakes it no more than its absence would. A closure past
+//! the policy's traversal budget counts as seen.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_authz::{Ability, Audience, Authorizer, Disclosure, RowRef};
+use worth_authz::{Ability, Audience, Authorizer, Disclosure, FactReader, RebacPolicy, RowRef};
 use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
@@ -119,8 +123,8 @@ impl Home {
         }
     }
 
-    /// Whether `audience` may read any entity `touched` names, before or
-    /// after the delta.
+    /// Whether `audience` may read, before or after the delta, any entity
+    /// whose rights `touched` may decide; `true` past the traversal budget.
     fn sees_any(
         &self,
         audience: Audience,
@@ -138,7 +142,10 @@ impl Home {
             let seen = (|| -> Result<bool, Error> {
                 let access = Authorizer::new(&facts, policy).access(audience)?;
                 let disclosure = Disclosure::at_head(access);
-                for &entity in &touched.entities {
+                let Some(affected) = affected(&facts, policy, &touched.entities) else {
+                    return Ok(true);
+                };
+                for entity in affected {
                     let Some(scope) = scope_of(&head.snapshot.rows, entity)? else {
                         continue;
                     };
@@ -156,6 +163,44 @@ impl Home {
         }
         Ok(false)
     }
+}
+
+/// Every entity whose rights `touched` may decide under `policy`: the
+/// touched ones, each entity that inherits from one through an inheriting
+/// relation, transitively, and each linked to one either way through a
+/// path rule's relation, transitively; `None` once it would pass the
+/// policy's traversal budget.
+fn affected(
+    facts: &impl FactReader,
+    policy: &RebacPolicy,
+    touched: &[EntityId],
+) -> Option<BTreeSet<EntityId>> {
+    let mut pathing: Vec<_> = (policy.path_rules().iter())
+        .flat_map(|rule| rule.hops().iter().map(|hop| hop.relation()))
+        .collect();
+    pathing.sort_unstable();
+    pathing.dedup();
+    let mut affected: BTreeSet<EntityId> = touched.iter().copied().collect();
+    let (mut work, mut found) = (touched.to_vec(), Vec::new());
+    while let Some(entity) = work.pop() {
+        found.clear();
+        for &relation in policy.inheriting() {
+            facts.relating(entity, relation, &mut found);
+        }
+        for &relation in &pathing {
+            facts.relating(entity, relation, &mut found);
+            facts.related(entity, relation, &mut found);
+        }
+        for &next in &found {
+            if affected.insert(next) {
+                work.push(next);
+            }
+        }
+        if affected.len() > policy.traversal_budget() {
+            return None;
+        }
+    }
+    Some(affected)
 }
 
 impl Subscription {
