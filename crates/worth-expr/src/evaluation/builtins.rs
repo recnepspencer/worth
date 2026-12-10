@@ -1,7 +1,7 @@
 //! Builtin calls. Option and collection builtins record exactly the part of
 //! an operand they inspect, such as its presence, length, one element, or one
-//! key. Every other builtin consumes its arguments whole, then computes
-//! directly or starts a job whose work depends on their contents.
+//! key. Every other builtin consumes its arguments whole, then computes,
+//! charging work that depends on their contents as it goes.
 
 use super::decimal::{self, Rounding};
 use super::text::ByteComparison;
@@ -13,20 +13,23 @@ use crate::width::usize_to_u64;
 
 use super::apply::take;
 use super::buses::bus;
+use super::folds;
 use super::invariant::Established;
-use super::jobs::{Clamp, Fold, Job};
 use super::machine::{Applied, Held, Machine};
-use super::maps::{Entries, Lookup};
+use super::maps;
+use super::meter::EvaluationMeter;
 use super::numbers::{self, decimal_of, integer_of, magnitude_of};
 use super::paths::{ExpressionReadKind, Origin};
-use super::scan::TextJob;
+use super::scan;
 use super::value::{ExpressionValue, Repr};
 
+/// The declared `Rounding` mode of a variant value. An index no mode has is
+/// an invariant denial, never a silent fallback to another mode.
 fn rounding(value: &ExpressionValue) -> ExpressionResult<Rounding> {
     let variant = value
         .as_variant()
         .established("admission typed this as Rounding")?;
-    Ok(Rounding::from_variant(variant))
+    Rounding::from_variant(variant).established("Rounding values name a declared mode")
 }
 
 impl Machine {
@@ -39,7 +42,7 @@ impl Machine {
     ) -> ExpressionResult<Applied> {
         let over_map = matches!(types.first(), Some(ExpressionType::Map(..)));
         let over_list = matches!(types.first(), Some(ExpressionType::List(_)));
-        let job = match builtin {
+        let value = match builtin {
             Builtin::Some => return self.wrap(arguments),
             Builtin::IsSome | Builtin::Unwrap => {
                 return self.presence(arguments, builtin == Builtin::Unwrap);
@@ -48,92 +51,103 @@ impl Machine {
             Builtin::Get | Builtin::Contains if over_map => {
                 let [map, key] = take(arguments)?;
                 self.runtime.consume(&key)?;
-                Lookup::job(map, key.value, builtin == Builtin::Get)
+                let get = builtin == Builtin::Get;
+                return maps::lookup(&map, &key.value, get, &mut self.runtime).map(Applied::Ready);
             }
             Builtin::Get => return self.element(arguments),
             Builtin::Entries => {
                 let [map] = take(arguments)?;
                 self.runtime.read(&map, ExpressionReadKind::Length)?;
-                Entries::job(map)
+                return maps::entries(&map, &mut self.runtime).map(Applied::Ready);
             }
             Builtin::Contains => {
                 let [collection, probe] = self.strict(arguments)?;
                 if over_list {
-                    Fold::member(&collection, probe)
+                    folds::member(&collection, &probe, &mut self.runtime.meter)?
                 } else {
-                    let meter = &mut self.runtime.meter;
-                    TextJob::contains(collection, probe, ByteComparison::Exact, meter)?
+                    scan::contains(
+                        &collection,
+                        &probe,
+                        ByteComparison::Exact,
+                        &mut self.runtime.meter,
+                    )?
                 }
             }
-            Builtin::Min | Builtin::Max => {
-                let [a, b] = self.strict(arguments)?;
-                Job::pick(builtin == Builtin::Max, a, b)
-            }
+            Builtin::Min | Builtin::Max => folds::pick(
+                builtin == Builtin::Max,
+                self.strict(arguments)?,
+                &mut self.runtime.meter,
+            )?,
             Builtin::MinOf | Builtin::MaxOf => {
                 let [list] = self.strict(arguments)?;
-                Fold::extreme(builtin == Builtin::MaxOf, &list)
+                folds::extreme(builtin == Builtin::MaxOf, &list, &mut self.runtime.meter)?
             }
             Builtin::Sum => {
                 let [list] = self.strict(arguments)?;
-                Fold::sum(ty, &list)?
+                folds::sum(ty, &list, &mut self.runtime.meter)?
             }
-            Builtin::Clamp => Clamp::job(self.strict(arguments)?),
+            Builtin::Clamp => folds::clamp(self.strict(arguments)?, &mut self.runtime.meter)?,
             Builtin::ContainsIgnoreAsciiCase => {
                 let [text, needle] = self.strict(arguments)?;
-                let meter = &mut self.runtime.meter;
-                TextJob::contains(text, needle, ByteComparison::IgnoreAsciiCase, meter)?
+                let comparison = ByteComparison::IgnoreAsciiCase;
+                scan::contains(&text, &needle, comparison, &mut self.runtime.meter)?
             }
             Builtin::StartsWith | Builtin::EndsWith => {
                 let [text, affix] = self.strict(arguments)?;
                 let suffix = builtin == Builtin::EndsWith;
-                TextJob::affix(text, affix, suffix, ByteComparison::Exact)
+                scan::affix(
+                    &text,
+                    &affix,
+                    suffix,
+                    ByteComparison::Exact,
+                    &mut self.runtime.meter,
+                )?
             }
             Builtin::StartsWithIgnoreAsciiCase | Builtin::EndsWithIgnoreAsciiCase => {
                 let [text, affix] = self.strict(arguments)?;
                 let suffix = builtin == Builtin::EndsWithIgnoreAsciiCase;
-                TextJob::affix(text, affix, suffix, ByteComparison::IgnoreAsciiCase)
+                let comparison = ByteComparison::IgnoreAsciiCase;
+                scan::affix(&text, &affix, suffix, comparison, &mut self.runtime.meter)?
             }
             Builtin::Substring => {
                 let [text, low, high] = self.strict(arguments)?;
-                match substring(text, integer_of(&low)?, integer_of(&high)?) {
-                    Some(job) => job,
-                    None => return ready(ExpressionValue::none()),
-                }
+                let (low, high) = (integer_of(&low)?, integer_of(&high)?);
+                substring(text, low, high, &mut self.runtime.meter)?
             }
             Builtin::Abs => {
                 let [value] = self.strict(arguments)?;
-                return ready(numbers::abs(ty, &value)?);
+                numbers::abs(ty, &value)?
             }
             Builtin::Sqrt => {
                 let [value] = self.strict(arguments)?;
-                return ready(numbers::sqrt(ty, &value)?);
+                numbers::sqrt(ty, &value)?
             }
-            Builtin::Near => return ready(near(self.strict(arguments)?)?),
+            Builtin::Near => near(self.strict(arguments)?)?,
             Builtin::DecimalDiv => {
                 let [a, b, scale, mode] = self.strict(arguments)?;
                 let (a, b, scale) = (decimal_of(&a)?, decimal_of(&b)?, integer_of(&scale)?);
                 let quotient = decimal::divide(a, b, scale, rounding(&mode)?)?;
-                return ready(numbers::decimal_value(quotient));
+                numbers::decimal_value(quotient)
             }
             Builtin::Quantize => {
                 let [value, scale, mode] = self.strict(arguments)?;
                 let (value, scale) = (decimal_of(&value)?, integer_of(&scale)?);
                 let quantized = decimal::quantize(value, scale, rounding(&mode)?)?;
-                return ready(numbers::decimal_value(quantized));
+                numbers::decimal_value(quantized)
             }
             Builtin::Quantity(unit) => {
                 let [value] = self.strict(arguments)?;
                 let canonical = quantity::to_canonical(magnitude_of(&value)?, unit)?;
-                return ready(numbers::quantity(canonical));
+                numbers::quantity(canonical)
             }
             Builtin::Magnitude(unit) => {
                 let [value] = self.strict(arguments)?;
                 let magnitude = quantity::in_unit(magnitude_of(&value)?, unit)?;
-                return ready(numbers::float64(magnitude));
+                numbers::float64(magnitude)
             }
             Builtin::ExactCast | Builtin::RoundedCast => {
                 let [value] = self.strict(arguments)?;
-                return ready(numbers::cast(builtin, ty, &value)?);
+                numbers::cast(builtin, ty, &value)?
             }
             Builtin::Truncate
             | Builtin::Extend
@@ -152,10 +166,10 @@ impl Machine {
             | Builtin::CaseEqual
             | Builtin::Mux => {
                 let values = self.consume_all(arguments)?;
-                return ready(bus(builtin, ty, &values, &mut self.runtime.meter)?);
+                bus(builtin, ty, &values, &mut self.runtime.meter)?
             }
         };
-        Ok(Applied::Job(job))
+        ready(value)
     }
 
     /// Consumes every argument whole: the strict builtins' operand use.
@@ -211,7 +225,7 @@ impl Machine {
         let length = match &value.value.0 {
             Repr::String(_) => {
                 self.runtime.consume(&value)?;
-                return Ok(Applied::Job(TextJob::count(value.value)));
+                return ready(scan::count(&value.value, &mut self.runtime.meter)?);
             }
             Repr::Bits { width, .. } | Repr::Logic4 { width, .. } => {
                 return ready(ExpressionValue::integer(i128::from(*width)));
@@ -223,7 +237,7 @@ impl Machine {
             | Repr::Integer(_)
             | Repr::Float32(_)
             | Repr::Float64(_)
-            | Repr::Decimal { .. }
+            | Repr::Decimal(_)
             | Repr::Id(_)
             | Repr::Enum(_)
             | Repr::Quantity(_)
@@ -281,13 +295,20 @@ impl Machine {
 
 /// `substring(text, low, high)`: a scalar-range scan over a String, or a
 /// bounds-checked copy of Bytes; `None` when no slice can be selected.
-fn substring(text: ExpressionValue, low: i128, high: i128) -> Option<Job> {
+fn substring(
+    text: ExpressionValue,
+    low: i128,
+    high: i128,
+    meter: &mut EvaluationMeter,
+) -> ExpressionResult<ExpressionValue> {
     if matches!(text.0, Repr::String(_)) {
-        return TextJob::range(text, low, high);
+        return scan::range(text, low, high, meter);
     }
     let length = text.as_bytes().map_or(0, <[u8]>::len);
-    let (low, high) = (usize::try_from(low).ok()?, usize::try_from(high).ok()?);
-    (low <= high && high <= length).then(|| TextJob::copy(text, low, high))
+    match (usize::try_from(low), usize::try_from(high)) {
+        (Ok(low), Ok(high)) if low <= high && high <= length => scan::copy(&text, low, high, meter),
+        _ => Ok(ExpressionValue::none()),
+    }
 }
 
 /// `near(a, b, absolute, relative)`.

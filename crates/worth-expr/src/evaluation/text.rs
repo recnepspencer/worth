@@ -1,12 +1,11 @@
-//! Resumable String and Bytes scans.
+//! Word-at-a-time String and Bytes scans.
 //!
 //! String order and equality are ordinal over Unicode scalars, which is
 //! bytewise order over UTF-8, so containment and affixes compare bytes. Each
 //! scanner advances one 8-byte word per call, so the evaluator charges one
-//! work unit per word and can suspend between any two words. Early exits
-//! stop at a word boundary of the scan stream, so the cost never depends on
-//! where a slice ended. ASCII case-insensitive matching folds bytes as it
-//! compares them, so it scans the same words at the same cost.
+//! work unit per word before the scanner inspects it. Early exits stop at a
+//! word boundary of the scan stream. ASCII case-insensitive matching folds
+//! bytes as it compares them, so it scans the same words at the same cost.
 
 use crate::error::ExpressionResult;
 use crate::width::usize_to_u64;

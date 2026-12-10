@@ -2,9 +2,12 @@
 //! exact over folded text, String-only, and metered like exact matching.
 
 use proptest::prelude::*;
-use worth_expr::{ExpressionInputs, ExpressionSchema, ExpressionType, ExpressionValue, Resource};
+use worth_expr::{
+    ExpressionInputs, ExpressionProfile, ExpressionSchema, ExpressionType, ExpressionValue,
+    Resource,
+};
 
-use super::fixtures::{admit_in, int, stepped, text, value};
+use super::fixtures::{admit_in, int, text, value};
 
 fn schema() -> ExpressionSchema {
     ExpressionSchema::builder()
@@ -24,14 +27,16 @@ fn inputs(text: &str, probe: &str) -> ExpressionInputs {
         .build()
 }
 
-/// `(result, semantic work, suspensions)` of a run sliced at `quantum`.
-fn matched(source: &str, text: &str, probe: &str, quantum: u64) -> (bool, u64, u64) {
+/// `(result, semantic work)` of one evaluation.
+fn matched(source: &str, text: &str, probe: &str) -> (bool, u64) {
     let admitted =
         admit_in(&schema(), source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
-    let (evaluation, suspensions) = stepped(&admitted, &inputs(text, probe), quantum);
+    let evaluation = admitted
+        .compile()
+        .evaluate(&inputs(text, probe), &ExpressionProfile::interactive());
     let work = evaluation.cost().used(Resource::SemanticWork);
     let value = evaluation.into_result().expect("evaluates");
-    (value.as_bool().expect("Bool result"), work, suspensions)
+    (value.as_bool().expect("Bool result"), work)
 }
 
 const OPERATIONS: [(&str, &str); 3] = [
@@ -94,7 +99,7 @@ fn folding_is_ascii_only_and_string_only() {
     for (text, probe, expected) in cases {
         for ((folded, _), expected) in OPERATIONS.iter().zip(expected) {
             assert_eq!(
-                matched(folded, text, probe, u64::MAX).0,
+                matched(folded, text, probe).0,
                 expected,
                 "{folded} {text:?} {probe:?}"
             );
@@ -113,24 +118,22 @@ fn folding_is_ascii_only_and_string_only() {
 }
 
 #[test]
-fn a_long_match_suspends_and_resumes_mid_scan_without_changing_its_bill() {
+fn a_long_folded_match_bills_like_the_exact_match_over_lowered_text() {
     let haystack = format!("{}NEEDLE-in-HAYSTACK", "x".repeat(200));
-    for (folded, exact) in OPERATIONS {
-        let whole = matched(folded, &haystack, "needle-IN-haystack", u64::MAX);
-        let sliced = matched(folded, &haystack, "needle-IN-haystack", 1);
-        assert_eq!((sliced.0, sliced.1), (whole.0, whole.1), "{folded}");
-        assert!(sliced.2 > 0, "{folded} suspended at least once");
+    let probe = "needle-IN-haystack";
+    for (operation, (folded, exact)) in OPERATIONS.iter().enumerate() {
+        let whole = matched(folded, &haystack, probe);
         let lowered = matched(
             exact,
             &haystack.to_ascii_lowercase(),
-            "needle-in-haystack",
-            u64::MAX,
+            &probe.to_ascii_lowercase(),
         );
         assert_eq!(
-            (whole.0, whole.1),
-            (lowered.0, lowered.1),
-            "{folded} bills like {exact}"
+            whole.0,
+            folded_oracle(operation, &haystack, probe),
+            "{folded}"
         );
+        assert_eq!(whole, lowered, "{folded} bills like {exact}");
     }
 }
 
@@ -145,16 +148,13 @@ proptest! {
     fn folded_matching_equals_exact_matching_over_folded_text_at_equal_cost(
         text in mixed_case_text(),
         probe in mixed_case_text().prop_map(|probe| probe.chars().take(12).collect::<String>()),
-        quantum in 0_u64..6,
     ) {
         let (lower_text, lower_probe) = (text.to_ascii_lowercase(), probe.to_ascii_lowercase());
         for (operation, (folded, exact)) in OPERATIONS.iter().enumerate() {
-            let whole = matched(folded, &text, &probe, u64::MAX);
-            let sliced = matched(folded, &text, &probe, quantum);
-            let lowered = matched(exact, &lower_text, &lower_probe, u64::MAX);
+            let whole = matched(folded, &text, &probe);
+            let lowered = matched(exact, &lower_text, &lower_probe);
             prop_assert_eq!(whole.0, folded_oracle(operation, &text, &probe));
-            prop_assert_eq!((sliced.0, sliced.1), (whole.0, whole.1));
-            prop_assert_eq!((whole.0, whole.1), (lowered.0, lowered.1));
+            prop_assert_eq!(whole, lowered);
         }
     }
 }

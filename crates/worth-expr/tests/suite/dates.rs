@@ -2,10 +2,12 @@
 //! calendar ordering, and no arithmetic.
 
 use proptest::prelude::*;
-use worth_expr::{Error, ExpressionInputs, ExpressionSchema, ExpressionType, ExpressionValue};
+use worth_expr::{
+    Error, ExpressionInputs, ExpressionProfile, ExpressionSchema, ExpressionType, ExpressionValue,
+};
 use worth_value::{CivilDate, Value, ValueKind};
 
-use super::fixtures::{admit_in, date, refusal, stepped, value};
+use super::fixtures::{admit_in, date, refusal, value};
 
 fn schema() -> ExpressionSchema {
     ExpressionSchema::builder()
@@ -29,12 +31,13 @@ fn inputs(due: i32, start: i32, closed: Option<i32>) -> ExpressionInputs {
         .build()
 }
 
-fn evaluated(source: &str, inputs: &ExpressionInputs, quantum: u64) -> (ExpressionValue, u64) {
+fn evaluated(source: &str, inputs: &ExpressionInputs) -> ExpressionValue {
     let admitted =
         admit_in(&schema(), source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
-    let (evaluation, _) = stepped(&admitted, inputs, quantum);
-    let work = evaluation.cost().used(worth_expr::Resource::SemanticWork);
-    (evaluation.into_result().expect("evaluates"), work)
+    let evaluation = admitted
+        .compile()
+        .evaluate(inputs, &ExpressionProfile::interactive());
+    evaluation.into_result().expect("evaluates")
 }
 
 #[test]
@@ -55,15 +58,15 @@ fn stored_dates_correspond_losslessly_with_the_date_type() {
 fn dates_order_by_calendar_day_and_pick_through_min_and_max() {
     let bound = inputs(9, -3, None);
     assert_eq!(
-        evaluated("min(due, start)", &bound, u64::MAX).0.as_date(),
+        evaluated("min(due, start)", &bound).as_date(),
         Some(CivilDate::from_days_since_unix_epoch(-3))
     );
     assert_eq!(
-        evaluated("max(due, start)", &bound, u64::MAX).0.as_date(),
+        evaluated("max(due, start)", &bound).as_date(),
         Some(CivilDate::from_days_since_unix_epoch(9))
     );
     assert_eq!(
-        evaluated("[due, start].map(d, d > start)", &bound, u64::MAX).0,
+        evaluated("[due, start].map(d, d > start)", &bound),
         ExpressionValue::list(vec![
             ExpressionValue::bool(true),
             ExpressionValue::bool(false)
@@ -102,19 +105,15 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
     #[test]
-    fn date_comparisons_follow_calendar_order_under_any_quantum(
+    fn date_comparisons_follow_calendar_order(
         due in any::<i32>(),
         start in any::<i32>(),
-        quantum in 0_u64..4,
     ) {
         let expected = [due == start, due != start, due < start, due <= start, due > start, due >= start];
         let bound = inputs(due, start, None);
         for (source, expected) in COMPARISONS.iter().zip(expected) {
-            let (whole, work) = evaluated(source, &bound, u64::MAX);
-            let (sliced, sliced_work) = evaluated(source, &bound, quantum);
+            let whole = evaluated(source, &bound);
             prop_assert_eq!(whole.as_bool(), Some(expected), "{}", source);
-            prop_assert_eq!(sliced, whole);
-            prop_assert_eq!(sliced_work, work);
         }
     }
 
@@ -125,7 +124,7 @@ proptest! {
         closed in proptest::option::of(any::<i32>()),
     ) {
         let source = "(closed ?? start) < due && (closed == none<Date>) == !is_some(closed)";
-        let (value, _) = evaluated(source, &inputs(due, start, closed), u64::MAX);
+        let value = evaluated(source, &inputs(due, start, closed));
         prop_assert_eq!(value.as_bool(), Some(closed.unwrap_or(start) < due));
     }
 }

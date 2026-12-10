@@ -2,8 +2,7 @@
 //!
 //! Inputs bind values to a schema's declared operands before evaluation
 //! starts. Evaluation reads only what was bound: there is no callback that
-//! could do arbitrary work or I/O, and a retained continuation keeps the
-//! shared snapshot alive without copying it.
+//! could do arbitrary work or I/O.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -79,7 +78,7 @@ fn shape(value: &ExpressionValue) -> &'static str {
         Repr::Integer(_) => "integer",
         Repr::Float32(_) => "Float32",
         Repr::Float64(_) => "Float64",
-        Repr::Decimal { .. } => "Decimal",
+        Repr::Decimal(_) => "Decimal",
         Repr::String(_) => "String",
         Repr::Bytes(_) => "Bytes",
         Repr::Id(_) => "ID",
@@ -109,7 +108,7 @@ fn conform(
             (Repr::Bool(_), ExpressionType::Bool)
             | (Repr::Float32(_), ExpressionType::Float32)
             | (Repr::Float64(_), ExpressionType::Float64)
-            | (Repr::Decimal { .. }, ExpressionType::Decimal)
+            | (Repr::Decimal(_), ExpressionType::Decimal)
             | (Repr::String(_), ExpressionType::String)
             | (Repr::Bytes(_), ExpressionType::Bytes)
             | (Repr::Id(_), ExpressionType::Id(_))
@@ -126,12 +125,9 @@ fn conform(
             }
             (Repr::Bits { width, .. }, ExpressionType::Bits(declared))
             | (Repr::Logic4 { width, .. }, ExpressionType::Logic4(declared)) => width == declared,
-            (Repr::Enum(index), ExpressionType::Enum(name)) => {
-                schema.enumeration(name.name()).is_some_and(|declaration| {
-                    declaration.name() == name
-                        && u32_to_usize(*index) < declaration.variants().len()
-                })
-            }
+            (Repr::Enum(index), ExpressionType::Enum(name)) => schema
+                .variant_count(name)
+                .is_some_and(|count| u32_to_usize(*index) < count),
             (Repr::Some(inner), ExpressionType::Option(inner_ty)) => {
                 pending.push((inner, &**inner_ty));
                 true

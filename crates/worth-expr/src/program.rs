@@ -1,6 +1,8 @@
 //! The admitted typed program: canonical post-order nodes with resolved slots,
 //! binders, functions, and literal values.
 
+use worth_value::Decimal;
+
 use crate::builtins::Builtin;
 use crate::error::{Error, ExpressionResult};
 use crate::source_map::SourceOrigin;
@@ -14,11 +16,7 @@ pub(crate) enum Literal {
     Integer(i128),
     Float32(u32),
     Float64(u64),
-    /// `coefficient * 10^-scale`, normalized: no redundant trailing zeros.
-    Decimal {
-        coefficient: i128,
-        scale: u8,
-    },
+    Decimal(Decimal),
     String(Box<str>),
     Bytes(Box<[u8]>),
     Enum(u32),

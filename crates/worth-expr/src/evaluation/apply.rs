@@ -10,10 +10,10 @@ use crate::program::Op;
 use crate::syntax::{BinaryOp, UnaryOp};
 use crate::width::{u32_to_usize, usize_to_u64};
 
+use super::folds::relation;
 use super::invariant::Established;
-use super::jobs::Job;
 use super::machine::{Applied, Held, Machine};
-use super::maps::MapSort;
+use super::maps;
 use super::numbers;
 use super::paths::Origin;
 use super::value::ExpressionValue;
@@ -55,9 +55,10 @@ impl Machine {
                         | BinaryOp::Equal
                         | BinaryOp::NotEqual
                 ) {
-                    return Ok(Applied::Job(Job::compare(*op, left.value, right.value)));
+                    relation(*op, left.value, right.value, &mut self.runtime.meter)?
+                } else {
+                    numbers::arithmetic(*op, ty, &left.value, &right.value)?
                 }
-                numbers::arithmetic(*op, ty, &left.value, &right.value)?
             }
             Op::Field(field) => return self.field(arguments, *field).map(Applied::Ready),
             Op::List | Op::Record => {
@@ -80,7 +81,7 @@ impl Machine {
                 for key in arguments.iter().step_by(2) {
                     self.runtime.consume(key)?;
                 }
-                return Ok(Applied::Job(Job::Sort(Box::new(MapSort::new(arguments)))));
+                return maps::sort(arguments, &mut self.runtime).map(Applied::Ready);
             }
             Op::Call(callee) => {
                 return Ok(Applied::Call {

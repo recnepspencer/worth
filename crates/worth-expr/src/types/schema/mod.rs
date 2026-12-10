@@ -207,6 +207,15 @@ impl ExpressionSchema {
         declarations.records.len() + declarations.enums.len() + declarations.ids.len()
     }
 
+    /// How many variants the enum named exactly `name` has: a declared enum,
+    /// or the built-in `Rounding`. `None` for any other name or version.
+    pub(crate) fn variant_count(&self, name: &ExpressionTypeName) -> Option<usize> {
+        if let Some(declaration) = self.declarations.enums.get(name.name()) {
+            return (declaration.name() == name).then(|| declaration.variants().len());
+        }
+        (ExpressionType::Enum(name.clone()) == rounding_type()).then_some(ROUNDING_VARIANTS.len())
+    }
+
     /// The nominal kind declared under `name`, or the built-in `Rounding` enum.
     pub(crate) fn nominal(&self, name: &str) -> Option<ExpressionType> {
         if let Some(record) = self.declarations.records.get(name) {

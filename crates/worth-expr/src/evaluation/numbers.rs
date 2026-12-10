@@ -2,6 +2,8 @@
 //! operand type, so each operation dispatches on its node's type alone.
 
 use super::conversion::{bits_to_integer, exact_cast, rounded_cast, Number, Target};
+use worth_value::Decimal;
+
 use super::{decimal, float, integer};
 use crate::builtins::Builtin;
 use crate::error::{Error, ExpressionResult};
@@ -57,8 +59,8 @@ pub(super) fn quantity(value: f64) -> ExpressionValue {
     ExpressionValue(Repr::Quantity(value.to_bits()))
 }
 
-pub(super) fn decimal_value((coefficient, scale): decimal::Decimal) -> ExpressionValue {
-    ExpressionValue(Repr::Decimal { coefficient, scale })
+pub(super) fn decimal_value(value: Decimal) -> ExpressionValue {
+    ExpressionValue(Repr::Decimal(value))
 }
 
 pub(super) fn integer_of(value: &ExpressionValue) -> ExpressionResult<i128> {
@@ -67,13 +69,13 @@ pub(super) fn integer_of(value: &ExpressionValue) -> ExpressionResult<i128> {
         .established("admission typed this operand as an integer")
 }
 
-pub(super) fn decimal_of(value: &ExpressionValue) -> ExpressionResult<decimal::Decimal> {
-    let Repr::Decimal { coefficient, scale } = value.0 else {
+pub(super) fn decimal_of(value: &ExpressionValue) -> ExpressionResult<Decimal> {
+    let Repr::Decimal(decimal) = value.0 else {
         return Err(Error::invariant(
             "admission typed this operand as a decimal",
         ));
     };
-    Ok((coefficient, scale))
+    Ok(decimal)
 }
 
 fn float32_of(value: &ExpressionValue) -> ExpressionResult<f32> {
@@ -96,7 +98,7 @@ pub(super) fn zero(ty: &ExpressionType) -> ExpressionResult<ExpressionValue> {
         Numeric::Integer(_) => ExpressionValue::integer(0),
         Numeric::Float32 => float32(0.0),
         Numeric::Float64 => float64(0.0),
-        Numeric::Decimal => decimal_value((0, 0)),
+        Numeric::Decimal => decimal_value(Decimal::ZERO),
         Numeric::Quantity => quantity(0.0),
     })
 }
@@ -126,11 +128,7 @@ pub(super) fn arithmetic(
     )
 }
 
-fn decimal_arithmetic(
-    op: BinaryOp,
-    a: decimal::Decimal,
-    b: decimal::Decimal,
-) -> ExpressionResult<decimal::Decimal> {
+fn decimal_arithmetic(op: BinaryOp, a: Decimal, b: Decimal) -> ExpressionResult<Decimal> {
     match op {
         BinaryOp::Add => decimal::add(a, b),
         BinaryOp::Subtract => decimal::subtract(a, b),
@@ -163,7 +161,7 @@ pub(super) fn negate(
             Numeric::Float32 => float32(float::negate(float32_of(value)?)),
             Numeric::Float64 => float64(float::negate(magnitude_of(value)?)),
             Numeric::Quantity => quantity(float::negate(magnitude_of(value)?)),
-            Numeric::Decimal => decimal_value(decimal::negate(decimal_of(value)?)),
+            Numeric::Decimal => decimal_value(decimal::negate(decimal_of(value)?)?),
         },
     )
 }
@@ -180,7 +178,7 @@ pub(super) fn abs(
             Numeric::Float32 => float32(float::abs(float32_of(value)?)),
             Numeric::Float64 => float64(float::abs(magnitude_of(value)?)),
             Numeric::Quantity => quantity(float::abs(magnitude_of(value)?)),
-            Numeric::Decimal => decimal_value(decimal::abs(decimal_of(value)?)),
+            Numeric::Decimal => decimal_value(decimal::abs(decimal_of(value)?)?),
         },
     )
 }

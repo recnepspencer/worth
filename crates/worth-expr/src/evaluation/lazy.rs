@@ -2,8 +2,6 @@
 //! evaluate the right one only when it decides the result; `??` reads only
 //! its left operand's presence.
 
-use std::task::Poll;
-
 use crate::error::{Error, ExpressionResult};
 use crate::program::Op;
 use crate::syntax::BinaryOp;
@@ -14,7 +12,7 @@ use super::paths::{ExpressionReadKind, Origin};
 impl Machine {
     /// `&&` and `||` decide on a consumed left operand; `??` reads only its
     /// left operand's presence. A deciding right operand is the result.
-    pub(super) fn lazy(&mut self, node: u32) -> ExpressionResult<Poll<()>> {
+    pub(super) fn lazy(&mut self, node: u32) -> ExpressionResult<()> {
         let left = self.pop()?;
         let program_node = self.node(node)?;
         let &[left_node, right] = &*program_node.children else {
@@ -40,7 +38,7 @@ impl Machine {
                 Some(Some(_)) => self.values.push(left),
                 Some(None) | None => self.frames.push(Frame::Eval(right)),
             }
-            return Ok(Poll::Ready(()));
+            return Ok(());
         }
         self.runtime.consume(&left)?;
         let decided = left.value.as_bool() == Some(op == BinaryOp::Or);
@@ -49,6 +47,6 @@ impl Machine {
         } else {
             self.frames.push(Frame::Eval(right));
         }
-        Ok(Poll::Ready(()))
+        Ok(())
     }
 }

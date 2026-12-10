@@ -208,9 +208,10 @@ fn literal_bytes(out: &mut Canon, literal: &Literal) {
         Literal::Float64(bits) | Literal::Quantity(bits) => {
             out.0.extend_from_slice(&bits.to_le_bytes());
         }
-        Literal::Decimal { coefficient, scale } => {
-            out.0.extend_from_slice(&coefficient.to_le_bytes());
-            out.0.push(*scale);
+        Literal::Decimal(decimal) => {
+            out.0
+                .extend_from_slice(&decimal.coefficient().to_le_bytes());
+            out.0.push(decimal.scale());
         }
         Literal::String(value) => out.text(value),
         Literal::Bytes(bytes) => out.bytes(bytes),

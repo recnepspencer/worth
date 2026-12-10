@@ -3,6 +3,8 @@
 //! Constructors take literals only and fold at admission; nonliteral values
 //! convert through the explicit cast contracts instead.
 
+use worth_value::Decimal;
+
 use crate::builtins::Builtin;
 use crate::error::{Detail, Error, ExpressionResult, Resource};
 use crate::numeric::scaled_decimal;
@@ -15,10 +17,6 @@ use crate::types::{ExpressionType, IntegerType};
 use crate::width::{u32_to_usize, usize_to_u64};
 
 use super::Checker;
-
-/// Decimal values carry at most 38 significant digits and scale 0..=18.
-const DECIMAL_DIGITS: usize = 38;
-const DECIMAL_SCALE: usize = 18;
 
 /// Integer constructor names, in `IntegerType::ALL` order. Names are
 /// case-sensitive like every other name.
@@ -251,11 +249,12 @@ impl Checker<'_> {
 }
 
 /// `-?digits[.digits]`, normalized: redundant zeros stripped, one zero.
+/// The value model bounds it to 38 significant digits and scale 0..=18.
 fn decimal_literal(text: &str) -> Result<(Literal, ExpressionType), &'static str> {
     const MALFORMED: &str = "decimal literal is malformed";
-    let (negative, unsigned) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text),
+    let (sign, unsigned) = match text.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", text),
     };
     let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
     let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
@@ -266,28 +265,14 @@ fn decimal_literal(text: &str) -> Result<(Literal, ExpressionType), &'static str
     {
         return Err(MALFORMED);
     }
+    // Trailing fraction zeros are redundant, so they never count toward the
+    // scale bound.
     let fraction = fraction.trim_end_matches('0');
-    let significant = format!("{whole}{fraction}");
-    let significant = significant.trim_start_matches('0');
-    if significant.len() > DECIMAL_DIGITS || fraction.len() > DECIMAL_SCALE {
-        return Err("decimal literal exceeds 38 digits or scale 18");
-    }
-    let magnitude: i128 = if significant.is_empty() {
-        0
-    } else {
-        significant.parse().map_err(|_| MALFORMED)?
-    };
-    let coefficient = if negative { -magnitude } else { magnitude };
-    let scale = if coefficient == 0 {
-        0
-    } else {
-        // At most `DECIMAL_SCALE`, checked above.
-        u8::try_from(fraction.len()).map_err(|_| MALFORMED)?
-    };
-    Ok((
-        Literal::Decimal { coefficient, scale },
-        ExpressionType::Decimal,
-    ))
+    let point = if fraction.is_empty() { "" } else { "." };
+    let decimal = format!("{sign}{whole}{point}{fraction}")
+        .parse::<Decimal>()
+        .map_err(|_| "decimal literal exceeds 38 digits or scale 18")?;
+    Ok((Literal::Decimal(decimal), ExpressionType::Decimal))
 }
 
 fn bytes_literal(text: &str) -> Result<(Literal, ExpressionType), &'static str> {

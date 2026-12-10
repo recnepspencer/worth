@@ -1,11 +1,9 @@
 //! Pure, budgeted evaluation of admitted expressions.
 //!
 //! An admitted expression compiles once into an immutable plan. Each
-//! evaluation binds a sealed input snapshot, runs in slices of at most
-//! [`MAX_SLICE_QUANTUM`] semantic work units, and ends with a value or a typed
-//! denial, the reads it consumed, and its cost. A suspended evaluation is a
-//! plain machine value: resuming it continues the same meter, and where
-//! slices end never changes the result, the reads, or the charged cost.
+//! evaluation binds a sealed input snapshot, runs to completion under the
+//! effective work and memory ceilings, and ends with a value or a typed
+//! denial, the reads it consumed, and its cost.
 
 mod apply;
 mod builtins;
@@ -18,10 +16,10 @@ mod cost;
 mod decimal;
 mod digital;
 mod float;
+mod folds;
 mod inputs;
 mod integer;
 mod invariant;
-mod jobs;
 mod lazy;
 mod machine;
 mod maps;
@@ -35,7 +33,6 @@ mod text;
 mod value;
 
 use std::sync::Arc;
-use std::task::Poll;
 
 use super::admitted::AdmittedExpression;
 use super::error::{Detail, Error, ExpressionResult};
@@ -48,7 +45,7 @@ use machine::Machine;
 use meter::{EvaluationMeter, COST_CONTRACT};
 
 pub use inputs::{ExpressionInputs, ExpressionInputsBuilder};
-pub use meter::{ExpressionCost, MAX_SLICE_QUANTUM};
+pub use meter::ExpressionCost;
 pub use paths::{ExpressionConsumption, ExpressionPathStep, ExpressionRead, ExpressionReadKind};
 pub use value::ExpressionValue;
 
@@ -77,17 +74,47 @@ impl CompiledExpression {
         self.0.slots.iter().map(|(name, ty)| (&**name, ty))
     }
 
-    /// Binds `inputs` and returns an evaluation that has done no work yet.
+    /// Evaluates to completion over `inputs`.
     ///
     /// The effective limits are the tighter of the admitted profile and
     /// `profile`. Inputs over other type declarations, or an operand whose
-    /// declared type differs from its slot, deny; an operand left unbound
-    /// denies only if evaluation reads it.
-    pub fn start(
+    /// declared type differs from its slot, deny before any work; an operand
+    /// left unbound denies only if evaluation reads it.
+    pub fn evaluate(
         &self,
         inputs: &ExpressionInputs,
         profile: &ExpressionProfile,
-    ) -> ExpressionResult<ExpressionContinuation> {
+    ) -> ExpressionEvaluation {
+        let mut machine = match self.bind(inputs, profile) {
+            Ok(machine) => machine,
+            Err(denial) => {
+                return ExpressionEvaluation {
+                    result: Err(denial),
+                    consumption: ExpressionConsumption::default(),
+                    cost: ExpressionCost::default(),
+                    identity: self.0.identity,
+                };
+            }
+        };
+        let result = machine.run();
+        let (result, consumption) = match machine.runtime.recorder.finish(&self.0.slots) {
+            Ok(consumption) => (result, consumption),
+            Err(denial) => (Err(denial), ExpressionConsumption::default()),
+        };
+        ExpressionEvaluation {
+            result,
+            consumption,
+            cost: machine.runtime.meter.cost(),
+            identity: self.0.identity,
+        }
+    }
+
+    /// A machine over `inputs` that has done no work yet.
+    fn bind(
+        &self,
+        inputs: &ExpressionInputs,
+        profile: &ExpressionProfile,
+    ) -> ExpressionResult<Machine> {
         let compiled = &self.0;
         let schema = inputs.schema();
         if !compiled.declarations.same_declarations(schema) {
@@ -109,79 +136,7 @@ impl CompiledExpression {
             }
         }
         let meter = EvaluationMeter::new(&compiled.profile.meet(profile));
-        let machine = Machine::new(compiled.clone(), operands.into(), meter)?;
-        Ok(ExpressionContinuation {
-            machine: Box::new(machine),
-        })
-    }
-
-    /// Evaluates to completion in slices of [`MAX_SLICE_QUANTUM`] units. A
-    /// binding denial is a denied evaluation that did no work.
-    pub fn evaluate(
-        &self,
-        inputs: &ExpressionInputs,
-        profile: &ExpressionProfile,
-    ) -> ExpressionEvaluation {
-        let mut continuation = match self.start(inputs, profile) {
-            Ok(continuation) => continuation,
-            Err(denial) => {
-                return ExpressionEvaluation {
-                    result: Err(denial),
-                    consumption: ExpressionConsumption::default(),
-                    cost: ExpressionCost::default(),
-                    identity: self.0.identity,
-                };
-            }
-        };
-        loop {
-            match continuation.step(MAX_SLICE_QUANTUM) {
-                ExpressionStep::Complete(evaluation) => return evaluation,
-                ExpressionStep::Suspended(next) => continuation = next,
-            }
-        }
-    }
-}
-
-/// A suspended evaluation: sealed pure machine state and its cumulative
-/// meter. It carries no authority; owners decide whether to resume it.
-#[derive(Debug)]
-pub struct ExpressionContinuation {
-    machine: Box<Machine>,
-}
-
-/// The outcome of one slice.
-#[derive(Debug)]
-pub enum ExpressionStep {
-    Complete(ExpressionEvaluation),
-    Suspended(ExpressionContinuation),
-}
-
-impl ExpressionContinuation {
-    /// Runs one slice of at most `quantum` semantic work units, clamped to
-    /// `1..=MAX_SLICE_QUANTUM`.
-    pub fn step(mut self, quantum: u64) -> ExpressionStep {
-        match self.machine.run(quantum) {
-            Poll::Pending => ExpressionStep::Suspended(self),
-            Poll::Ready(result) => {
-                let machine = &self.machine;
-                let (result, consumption) =
-                    match machine.runtime.recorder.finish(&machine.compiled.slots) {
-                        Ok(consumption) => (result, consumption),
-                        Err(denial) => (Err(denial), ExpressionConsumption::default()),
-                    };
-                ExpressionStep::Complete(ExpressionEvaluation {
-                    result,
-                    consumption,
-                    cost: machine.runtime.meter.cost(),
-                    identity: machine.compiled.identity,
-                })
-            }
-        }
-    }
-
-    /// Cost so far, across every slice run.
-    pub fn cost(&self) -> ExpressionCost {
-        self.machine.runtime.meter.cost()
+        Machine::new(compiled.clone(), operands.into(), meter)
     }
 }
 

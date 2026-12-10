@@ -2,11 +2,9 @@
 //!
 //! Frames, values, binders, and call activations live on heap stacks, so
 //! evaluation depth never becomes native recursion. Each frame runs one
-//! charged step: a step that cannot pay pushes its frame back, which leaves
-//! the machine a complete, resumable value at every suspension point.
+//! step, charged before it runs.
 
 use std::sync::Arc;
-use std::task::Poll;
 
 use crate::error::{Detail, Error, ExpressionResult, Occurrence};
 use crate::program::{Op, ProgramNode};
@@ -17,7 +15,6 @@ use crate::width::u32_to_usize;
 use super::compile::{Compiled, Routine};
 use super::comprehension::Iteration;
 use super::invariant::Established;
-use super::jobs::Job;
 use super::meter::EvaluationMeter;
 use super::paths::{ExpressionReadKind, Origin, Recorder};
 use super::value::ExpressionValue;
@@ -74,7 +71,6 @@ pub(super) enum Frame {
     Unbind,
     /// A comprehension after its base, then between iterations.
     Loop(u32, Option<Box<Iteration>>),
-    Job(u32, Box<Job>),
     Return,
 }
 
@@ -86,8 +82,7 @@ impl Frame {
             | Self::Lazy(node)
             | Self::Choose(node)
             | Self::Bind(node)
-            | Self::Loop(node, _)
-            | Self::Job(node, _) => Some(*node),
+            | Self::Loop(node, _) => Some(*node),
             Self::Unbind | Self::Return => None,
         }
     }
@@ -105,7 +100,6 @@ pub(super) struct Activation {
 /// What applying a node produced.
 pub(super) enum Applied {
     Ready(Held),
-    Job(Job),
     Call {
         routine: usize,
         arguments: Box<[Held]>,
@@ -144,25 +138,20 @@ impl Machine {
         })
     }
 
-    /// Runs one slice of at most `quantum` units: the result when evaluation
-    /// completes, or `Pending` with the machine ready to resume.
-    pub(super) fn run(&mut self, quantum: u64) -> Poll<ExpressionResult<ExpressionValue>> {
-        self.runtime.meter.open_slice(quantum);
+    /// Runs to completion: the value, or the first denial at the node that
+    /// raised it.
+    pub(super) fn run(&mut self) -> ExpressionResult<ExpressionValue> {
         while let Some(frame) = self.frames.pop() {
             let node = frame.node();
-            match self.execute(frame) {
-                Ok(step) if step.is_pending() => return Poll::Pending,
-                Ok(_) => {}
-                Err(denial) => {
-                    let occurrence = node.and_then(|node| self.occurrence(node));
-                    return Poll::Ready(Err(match occurrence {
-                        Some(occurrence) => denial.with_occurrence(occurrence),
-                        None => denial,
-                    }));
-                }
+            if let Err(denial) = self.execute(frame) {
+                let occurrence = node.and_then(|node| self.occurrence(node));
+                return Err(match occurrence {
+                    Some(occurrence) => denial.with_occurrence(occurrence),
+                    None => denial,
+                });
             }
         }
-        Poll::Ready(self.finish())
+        self.finish()
     }
 
     fn finish(&mut self) -> ExpressionResult<ExpressionValue> {
@@ -195,7 +184,7 @@ impl Machine {
         self.routine()?.node(node)
     }
 
-    fn execute(&mut self, frame: Frame) -> ExpressionResult<Poll<()>> {
+    fn execute(&mut self, frame: Frame) -> ExpressionResult<()> {
         match frame {
             Frame::Eval(node) => self.eval(node),
             Frame::Apply(node) => self.apply_node(node),
@@ -212,7 +201,7 @@ impl Machine {
                     when_false
                 };
                 self.frames.push(Frame::Eval(branch));
-                Ok(Poll::Ready(()))
+                Ok(())
             }
             Frame::Bind(node) => {
                 let value = self.pop()?;
@@ -221,26 +210,16 @@ impl Machine {
                     return Err(Error::invariant("let has a value and a body"));
                 };
                 self.frames.extend([Frame::Unbind, Frame::Eval(body)]);
-                Ok(Poll::Ready(()))
+                Ok(())
             }
             Frame::Unbind => {
                 self.locals.pop();
-                Ok(Poll::Ready(()))
+                Ok(())
             }
             Frame::Loop(node, iteration) => self.iterate(node, iteration),
-            Frame::Job(node, mut job) => match job.step(&mut self.runtime)? {
-                Poll::Ready(held) => {
-                    self.values.push(held);
-                    Ok(Poll::Ready(()))
-                }
-                Poll::Pending => {
-                    self.frames.push(Frame::Job(node, job));
-                    Ok(Poll::Pending)
-                }
-            },
             Frame::Return => {
                 self.activations.pop();
-                Ok(Poll::Ready(()))
+                Ok(())
             }
         }
     }
@@ -251,11 +230,8 @@ impl Machine {
             .established("evaluated operands precede their use")
     }
 
-    fn eval(&mut self, node: u32) -> ExpressionResult<Poll<()>> {
-        if self.runtime.meter.work(1)?.is_pending() {
-            self.frames.push(Frame::Eval(node));
-            return Ok(Poll::Pending);
-        }
+    fn eval(&mut self, node: u32) -> ExpressionResult<()> {
+        self.runtime.meter.work(1)?;
         let compiled = self.compiled.clone();
         let index = self.activations.last().map_or(0, |call| call.routine);
         let routine = compiled.routine(index)?;
@@ -310,7 +286,7 @@ impl Machine {
                     .extend(children.iter().rev().map(|child| Frame::Eval(*child)));
             }
         }
-        Ok(Poll::Ready(()))
+        Ok(())
     }
 
     /// Operand `slot`: a root operand path, or a function argument.
@@ -339,19 +315,15 @@ impl Machine {
         })
     }
 
-    fn apply_node(&mut self, node: u32) -> ExpressionResult<Poll<()>> {
+    fn apply_node(&mut self, node: u32) -> ExpressionResult<()> {
         let extra = self.routine()?.cost(node)?;
-        if extra > 0 && self.runtime.meter.work(extra)?.is_pending() {
-            self.frames.push(Frame::Apply(node));
-            return Ok(Poll::Pending);
-        }
+        self.runtime.meter.work(extra)?;
         let arity = self.node(node)?.children.len();
         let start = self.values.len().checked_sub(arity);
         let start = start.established("a node's children are evaluated before it")?;
         let arguments = self.values.split_off(start);
         match self.apply(node, arguments)? {
             Applied::Ready(held) => self.values.push(held),
-            Applied::Job(job) => self.frames.push(Frame::Job(node, Box::new(job))),
             Applied::Call { routine, arguments } => {
                 self.runtime.meter.call();
                 let root = self.compiled.routine(routine)?.root()?;
@@ -363,6 +335,6 @@ impl Machine {
                 self.frames.extend([Frame::Return, Frame::Eval(root)]);
             }
         }
-        Ok(Poll::Ready(()))
+        Ok(())
     }
 }
