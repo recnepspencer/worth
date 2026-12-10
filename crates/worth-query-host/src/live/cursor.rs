@@ -88,9 +88,13 @@ impl LiveCursor {
     /// The first instant after now at which the reader's posture moves
     /// with no commit at all; `None` when none lies ahead. A poll at or
     /// after it finds the cursor lagged, so a caller holding the handle
-    /// idle wakes then.
+    /// idle wakes then. Refused, like a poll, once the reader may no
+    /// longer enter the branch, so no grant window is told after that, nor
+    /// whether the branch still exists.
     pub(crate) fn next_posture_boundary(&self) -> Result<Option<Timestamp>, Error> {
-        Ok(self.subscription()?.next_posture_boundary()?)
+        let subscription = self.subscription()?;
+        self.core.open_view(self.branch, self.reader, None)?;
+        Ok(subscription.next_posture_boundary()?)
     }
 
     /// Releases the subscription; every later call refuses.

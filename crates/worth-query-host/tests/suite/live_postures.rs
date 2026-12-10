@@ -10,13 +10,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_host::{
-    ChangeDelivery, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Rights, Session,
-    Timestamp, WatchDelivery, WatchPolicy,
+    Ability, BranchId, ChangeDelivery, EntityId, Error, Grant, GrantTarget, Home, ManualClock,
+    RamDisk, RamMedia, Rights, Session, Timestamp, WatchDelivery, WatchPolicy,
 };
 
 use super::fixture::{
-    clock, entrant, open_on, part, principal, rights_on, Cad, Part, PartsByName, EDITOR, SCOPE,
-    VIEWER,
+    clock, editor_home, entrant, grant, open_on, part, principal, rights_on, Cad, Part,
+    PartsByName, EDITOR, SCOPE, VIEWER,
 };
 
 /// An editor with one part and a reader of the shared scope, on a manual
@@ -107,4 +107,62 @@ fn a_lapse_with_no_commit_reaches_every_live_handle_at_its_boundary() {
         "the lapsed row leaves at once"
     );
     assert_eq!(stream.next_posture_boundary().unwrap(), None);
+}
+
+/// The branch a refusal names, after checking it is the existence-blind
+/// `MissingRight { Enter }` for `who`.
+fn refused_entry<T: std::fmt::Debug>(result: Result<T, Error>, who: EntityId) -> BranchId {
+    let Err(Error::Authz(refused)) = &result else {
+        panic!("not an existence-blind refusal: {result:?}");
+    };
+    let worth_authz::Error::MissingRight {
+        principal,
+        ability: Ability::Enter,
+        target: GrantTarget::Branch(branch),
+    } = **refused
+    else {
+        panic!("not an existence-blind refusal: {refused:?}");
+    };
+    assert_eq!(principal, who);
+    branch
+}
+
+#[test]
+fn a_live_handle_tells_no_boundary_once_its_branch_is_closed_to_it() {
+    let (home, editor) = editor_home();
+    let (revoked, deleted) = ("revoked", "deleted");
+    let branches = [revoked, deleted].map(|name| editor.branches().create(name).unwrap());
+    let reader = entrant(&home, "reader");
+    let mut streams = Vec::new();
+    for branch in branches {
+        grant(
+            &home,
+            (&format!("reader@{}", branch.get()), reader),
+            &[],
+            GrantTarget::Branch(branch),
+        );
+        grant(
+            &home,
+            (&format!("editor@{}", branch.get()), editor.principal()),
+            &[Ability::Merge],
+            GrantTarget::Branch(branch),
+        );
+        let session = home.session(reader).unwrap();
+        session.branches().switch(branch).unwrap();
+        let stream = session.subscribe_changes().unwrap();
+        assert_eq!(stream.next_posture_boundary().unwrap(), None);
+        streams.push(stream);
+    }
+    let governance = home.governance();
+    let id = governance.grant_id(format!("reader@{}", branches[0].get()).as_bytes());
+    governance
+        .revoke(GrantTarget::Branch(branches[0]), id)
+        .unwrap();
+    editor.branches().delete(deleted).unwrap();
+    for (stream, branch) in streams.iter().zip(branches) {
+        assert_eq!(
+            refused_entry(stream.next_posture_boundary(), reader),
+            branch
+        );
+    }
 }
