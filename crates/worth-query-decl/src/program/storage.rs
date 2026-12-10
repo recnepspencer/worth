@@ -108,7 +108,17 @@ fn check_follows(catalog: &Catalog<'_>, rule: &RuleDecl) -> Result<(), Error> {
                 ),
             ));
         }
-        if catalog.entity(rule.name(), follow.neighbor())?.scope() != RowScope::Branch {
+        let neighbor = catalog.entity(rule.name(), follow.neighbor())?;
+        if neighbor.table() != follow.neighbor_table() {
+            return Err(Error::invalid(
+                rule.name(),
+                format!(
+                    "the rule reaches `{}` rows in another table than the program declares",
+                    follow.neighbor()
+                ),
+            ));
+        }
+        if neighbor.scope() != RowScope::Branch {
             return Err(Error::invalid(
                 rule.name(),
                 "an invariant follows relations into branch rows only; home and volatile rows never rewind with the branch it decides",

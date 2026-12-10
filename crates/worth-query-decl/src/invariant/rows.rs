@@ -79,7 +79,9 @@ impl<'a, E: WorthEntity> Row<'a, E> {
     }
 
     /// The neighbours the rule follows `relation` to in `direction`, as
-    /// rows of `N`; refused, closed, when the rule does not follow it so.
+    /// rows of `N`; refused, closed, unless the rule follows it so into
+    /// `N` itself: a relation of the same name reaching another entity
+    /// never reads the rows the rule's follow admitted.
     pub(super) fn followed<N: WorthEntity>(
         &self,
         relation: &'static str,
@@ -87,7 +89,11 @@ impl<'a, E: WorthEntity> Row<'a, E> {
     ) -> Result<ScopeRows<'a, N>, Error> {
         let at = (self.follows.iter()).position(|follow| {
             let decl = follow.decl();
-            decl.relation() == relation && decl.direction() == direction
+            decl.relation() == relation
+                && decl.direction() == direction
+                && decl.neighbor() == N::NAME
+                && decl.neighbor_table() == N::ENTITY.table()
+                && decl.neighbor_fields() == N::FIELDS.len()
         });
         let rows = at.and_then(|at| self.row.neighbors.get(at)).ok_or_else(|| {
             Error::invalid(

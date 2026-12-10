@@ -1,12 +1,12 @@
 //! Assembly refuses a rule that follows a relation the program does not
 //! declare, one that does not join the rule's entity to the neighbours'
-//! the way it is followed, one reaching into home rows, and one followed
-//! the same way twice.
+//! the way it is followed, one reaching into home rows or into a table
+//! other than the program declares, and one followed the same way twice.
 
 use worth_query_decl::{
-    ChangedKey, Error, FieldDecl, Follow, GraphLaw, ProgramDecl, ProgramParts, RelationDecl,
-    RuleDecl, Scope, ScopeRows, Value, Violation, WorthEntity, WorthInvariant, WorthRelation,
-    WorthRow, WorthSchema,
+    ChangedKey, DisclosedField, EntityDecl, Error, FieldDecl, Follow, GraphLaw, Openness,
+    ProgramDecl, ProgramParts, RelationDecl, RowScope, RuleDecl, Scope, ScopeRows, TableId, Value,
+    Violation, WorthEntity, WorthInvariant, WorthRelation, WorthRow, WorthSchema,
 };
 
 use super::relation_rules::{BlockedBy, Milestone, PartOf, Task, TaskIntegrity};
@@ -46,6 +46,57 @@ impl WorthRelation for Forged {
         RelationDecl::new("plan.forged", 1, "plan.milestone", "plan.task");
 }
 
+/// A task entity named like the program's but placed in another table.
+pub struct MisplacedTask;
+
+impl WorthRow for MisplacedTask {
+    const NAME: &'static str = "plan.task";
+    const VERSION: u16 = 1;
+    const FIELDS: &'static [FieldDecl] = Task::FIELDS;
+
+    fn into_slots(self) -> Result<Vec<Option<Value>>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn from_slots(_: &[Option<Value>]) -> Result<Self, Error> {
+        Ok(Self)
+    }
+}
+
+impl WorthEntity for MisplacedTask {
+    const ENTITY: EntityDecl =
+        EntityDecl::new("plan.task", TableId::new(9_999), 1, RowScope::Branch);
+    type View = ();
+    type Openness = Openness<true>;
+
+    fn view(_: &[Option<DisclosedField>]) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+/// Tasks pointing at the misplaced task table.
+pub struct Misplaced;
+
+impl WorthRow for Misplaced {
+    const NAME: &'static str = "plan.misplaced";
+    const VERSION: u16 = 1;
+    const FIELDS: &'static [FieldDecl] = &[];
+
+    fn into_slots(self) -> Result<Vec<Option<Value>>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn from_slots(_: &[Option<Value>]) -> Result<Self, Error> {
+        Ok(Self)
+    }
+}
+
+impl WorthRelation for Misplaced {
+    type From = Task;
+    type To = MisplacedTask;
+    const RELATION: RelationDecl = RelationDecl::new("plan.misplaced", 1, "plan.task", "plan.task");
+}
+
 /// A rule over tasks following `FOLLOWS`, deciding nothing.
 pub struct Following<const N: usize>;
 
@@ -77,6 +128,7 @@ following!(
     ]
 );
 following!(3, "plan.forged_rule", [Follow::targets::<Forged>()]);
+following!(5, "plan.misplaced_rule", [Follow::targets::<Misplaced>()]);
 following!(
     4,
     "plan.both_ways",
@@ -152,4 +204,17 @@ fn a_rule_following_into_home_rows_twice_or_across_other_endpoints_is_refused() 
         "does not join `plan.task` to `plan.task`",
     );
     assert!(BilledTo::RELATION.has(GraphLaw::CrossContext));
+}
+
+#[test]
+fn a_rule_reaching_a_table_other_than_the_program_declares_is_refused() {
+    const MISPLACED: ProgramParts = ProgramParts::new()
+        .entities(ENTITIES)
+        .relations(&[Misplaced::RELATION])
+        .rules(&[RuleDecl::of::<Following<5>>()]);
+    refused_as(
+        &MISPLACED,
+        "plan.misplaced_rule",
+        "another table than the program declares",
+    );
 }

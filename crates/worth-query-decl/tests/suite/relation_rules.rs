@@ -5,9 +5,9 @@
 //! handed are admitted against what it follows.
 
 use worth_query_decl::{
-    BoundedString, ChangedKey, EntityId, Error, Follow, FollowDirection, KeyChange, RuleDecl,
-    Scope, ScopeKey, ScopeRows, StoredRow, Value, Violation, WorthEntity, WorthInvariant,
-    WorthSchema,
+    BoundedString, ChangedKey, EntityId, Error, FieldDecl, Follow, FollowDirection, KeyChange,
+    RelationDecl, RuleDecl, Scope, ScopeKey, ScopeRows, StoredRow, Value, Violation, WorthEntity,
+    WorthInvariant, WorthRelation, WorthRow, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -101,6 +101,51 @@ impl WorthInvariant for ReadsUnfollowed {
     fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
         for task in tasks.iter() {
             task.sources::<BlockedBy>()?;
+        }
+        Ok(())
+    }
+}
+
+/// A relation outside the program that borrows `BlockedBy`'s persisted
+/// name but points tasks at milestones.
+pub struct SpoofedBlockedBy;
+
+impl WorthRow for SpoofedBlockedBy {
+    const NAME: &'static str = "plan.blocked_by";
+    const VERSION: u16 = 1;
+    const FIELDS: &'static [FieldDecl] = &[];
+
+    fn into_slots(self) -> Result<Vec<Option<Value>>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn from_slots(_: &[Option<Value>]) -> Result<Self, Error> {
+        Ok(Self)
+    }
+}
+
+impl WorthRelation for SpoofedBlockedBy {
+    type From = Task;
+    type To = Milestone;
+    const RELATION: RelationDecl =
+        RelationDecl::new("plan.blocked_by", 1, "plan.task", "plan.milestone");
+}
+
+/// Follows `BlockedBy`, then reads its neighbours through the spoof.
+pub struct ReadsSpoofed;
+
+impl WorthInvariant for ReadsSpoofed {
+    const NAME: &'static str = "plan.reads_spoofed";
+    type Entity = Task;
+    const FOLLOWS: &'static [Follow<Task>] = &[Follow::targets::<BlockedBy>()];
+
+    fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
+        Scope::row(changed.entity())
+    }
+
+    fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
+        for task in tasks.iter() {
+            task.targets::<SpoofedBlockedBy>()?;
         }
         Ok(())
     }
@@ -229,4 +274,14 @@ fn rows_are_admitted_against_the_relations_the_rule_follows() {
         rule,
         task(1, true).with_neighbors(vec![vec![short]]),
     ));
+}
+
+#[test]
+fn a_same_named_relation_reaching_another_entity_is_refused_closed() {
+    let blocked = task(1, true).with_neighbors(vec![vec![task(2, true)]]);
+    refused(
+        decide(RuleDecl::of::<ReadsSpoofed>(), blocked),
+        "plan.reads_spoofed",
+        "`plan.blocked_by` Targets without following it",
+    );
 }

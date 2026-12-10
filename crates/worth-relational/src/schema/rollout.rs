@@ -68,17 +68,19 @@ impl InvariantSetDigest {
                 })
                 .flat_map(u32::to_le_bytes)
                 .collect();
-            rules.insert(derive(
-                Domain::InvariantSet,
-                &[
-                    b"invariant",
-                    invariant.name.as_bytes(),
-                    &invariant.table.get().to_le_bytes(),
-                    &reads,
-                    &owner,
-                    &follows,
-                ],
-            ));
+            let table = invariant.table.get().to_le_bytes();
+            let mut parts: Vec<&[u8]> = vec![
+                b"invariant",
+                invariant.name.as_bytes(),
+                &table,
+                &reads,
+                &owner,
+            ];
+            // A rule that follows nothing names the set it always named.
+            if !follows.is_empty() {
+                parts.push(&follows);
+            }
+            rules.insert(derive(Domain::InvariantSet, &parts));
         }
         for unique in unique {
             rules.insert(derive(
