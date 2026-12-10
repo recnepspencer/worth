@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_id::{CommitId, EntityId, SchemaAspectId};
+use worth_id::{CommitId, EntityId, HomeId, SchemaAspectId};
 use worth_merge::{
     check_all_bases_agree, reconcile_counter, CounterEvent, FieldOutcome, MergePlan, SignedDelta,
 };
@@ -68,6 +68,10 @@ impl MergeConflict {
     }
 }
 
+/// The plan subject naming the home a plan was made in: plain text, where
+/// every row subject is an encoded row key led by its codec's wire tag.
+const PLAN_HOME: &[u8] = b"worth.relational.merge_plan.home";
+
 /// Which side's row a resolved conflict keeps.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Side {
@@ -90,14 +94,29 @@ impl Resolutions {
         self
     }
 
-    /// The worth-merge plan these resolutions make for one merge.
+    /// These resolutions, with `more`'s for every conflict these leave
+    /// unresolved.
+    #[must_use]
+    pub fn merged_with(mut self, more: &Self) -> Self {
+        for (subject, side) in &more.0 {
+            self.0.entry(subject.clone()).or_insert(*side);
+        }
+        self
+    }
+
+    /// The worth-merge plan these resolutions make for one merge in
+    /// `home`. The plan names the home it was made in under a subject no
+    /// row's can be, so a plan sealed in one home (an environment fork of
+    /// another included) is never one another home honors.
     pub(crate) fn plan(
         &self,
+        home: HomeId,
         target: CommitId,
         source: CommitId,
         bases: &[CommitId],
     ) -> Result<MergePlan, Error> {
         let mut plan = MergePlan::new(target, source, bases);
+        plan.resolve(PLAN_HOME, &home.to_bytes())?;
         for (subject, side) in &self.0 {
             plan.resolve(
                 subject,

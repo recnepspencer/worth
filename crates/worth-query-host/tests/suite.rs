@@ -19,7 +19,9 @@ mod suite {
     mod bookmark_races;
     mod branch_and_data_rights;
     mod branch_authority;
-    mod commit_journal;
+    mod branch_existence;
+    mod commit_accounts;
+    mod config_refusals;
     mod crash_recovery;
     mod disclosure_twins;
     mod effects_and_schedules;
@@ -36,8 +38,10 @@ mod suite {
     mod lean_vectors;
     mod lifecycle;
     mod live_changes;
+    mod live_postures;
     mod lowering_refusals;
     mod merge_preview_and_log;
+    mod merged_invariants;
     mod pinned_revocation;
     mod posture_isolation;
     mod principal_bound_replays;

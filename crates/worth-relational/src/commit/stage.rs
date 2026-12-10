@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_id::{BranchId, CommitId, HomeIncarnation};
+use worth_id::{BranchId, CommitId, HomeIncarnation, SchemaAspectId};
 
 use super::apply::changes_of;
 use super::feed::feed_indexes;
@@ -246,6 +246,7 @@ fn stage_commit(
             snapshot,
             reconciled: commit.reconciled,
             relation_epoch: relation_epoch(schema, &changes, (id, head.relation_epoch)),
+            meta: commit.meta.clone(),
         }))));
     let movement = match commit.advance {
         Advance::UserCommit => Movement::UserCommit { head: id, clock },
@@ -285,24 +286,31 @@ fn relation_epoch(
     (id, epoch): (CommitId, CommitId),
 ) -> CommitId {
     let compared = schema.policy().deciding_aspects();
-    let moves = |change: &RowChange| {
-        let decides = ClusterSpec::of(&change.key)
-            .is_ok_and(|spec| spec.disclosure == DisclosureInput::DecidesOnBranch);
-        match change.key.cluster() == SystemCluster::Directory.id() {
-            true => match (&change.before, &change.after) {
-                (Some(before), Some(after)) => decides && before.cell() != after,
-                (None, _) | (_, None) => false,
-            },
-            false => {
-                decides
-                    || (SystemCluster::of(change.key.cluster()).is_none()
-                        && compared.binary_search(&change.key.aspect()).is_ok())
-            }
-        }
-    };
-    match changes.iter().any(moves) {
+    match changes
+        .iter()
+        .any(|change| moves_relation(&compared, change))
+    {
         true => id,
         false => epoch,
+    }
+}
+
+/// Whether `change` moves a row authorization reads from the branch: an
+/// existing entity's placement, a relation edge, or a field a path rule's
+/// hop predicate compares (one of `compared`, ascending).
+pub(crate) fn moves_relation(compared: &[SchemaAspectId], change: &RowChange) -> bool {
+    let decides = ClusterSpec::of(&change.key)
+        .is_ok_and(|spec| spec.disclosure == DisclosureInput::DecidesOnBranch);
+    match change.key.cluster() == SystemCluster::Directory.id() {
+        true => match (&change.before, &change.after) {
+            (Some(before), Some(after)) => decides && before.cell() != after,
+            (None, _) | (_, None) => false,
+        },
+        false => {
+            decides
+                || (SystemCluster::of(change.key.cluster()).is_none()
+                    && compared.binary_search(&change.key.aspect()).is_ok())
+        }
     }
 }
 

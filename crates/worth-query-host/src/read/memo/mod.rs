@@ -25,7 +25,7 @@ pub use footprint::{Confined, Reading};
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
-use crate::memo::{MemoTag, Versions};
+use crate::memo::Versions;
 use crate::Error;
 
 /// How many written rows a footprint advance diffs before restarting.
@@ -34,19 +34,21 @@ const DIFF_LIMIT: usize = 4096;
 impl<P> PinnedSnapshot<P> {
     /// Answers producer `W` for `reading` from the home's memo, or runs
     /// `produce` over this snapshot, confined to the reading's footprint,
-    /// and records its output.
+    /// and records its output. Whether it reused an output is the home
+    /// operator's to learn ([`Home::memo_stats`](crate::Home::memo_stats)),
+    /// never the reader's: reuse is no side channel.
     pub fn memoized<W: WorthProducer>(
         &self,
         reading: Reading<'_>,
         produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
-    ) -> Result<(W::Output, MemoTag), Error>
+    ) -> Result<W::Output, Error>
     where
         P: Declares<W>,
     {
         let decl = W::PRODUCER;
         let (key, found) = lookup(self.pinned(), decl, &reading)?;
         if let Some(output) = found {
-            return Ok((decode_atomic(&output)?, MemoTag::Reused));
+            return Ok(decode_atomic(&output)?);
         }
         let confined = Confined {
             snapshot: self,
@@ -56,7 +58,7 @@ impl<P> PinnedSnapshot<P> {
         };
         let output = produce(&confined)?;
         remember(self.pinned(), key, encode_atomic(&output)?)?;
-        Ok((output, MemoTag::Produced))
+        Ok(output)
     }
 }
 

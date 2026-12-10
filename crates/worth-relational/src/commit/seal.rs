@@ -118,6 +118,7 @@ pub(crate) fn seal(
             home,
             effects,
             reconciled,
+            meta: tx.meta.take(),
         }))
     } else if !home.is_empty() || !effects.is_empty() {
         Some(RootDelta::Home {

@@ -1,7 +1,8 @@
 //! The verified decisions of authorization: how rights and tallies fold,
 //! what composing an inherited tally from memoized parent closures is
-//! charged against the traversal budget, and what a visible row discloses
-//! of each field.
+//! charged against the traversal budget, what a visible row discloses of
+//! each field, and how field policies fold into what a derived output
+//! discloses.
 //!
 //! `python3 tools/verus/run_verus.py check crates/worth-authz/src/kernel/mod.rs
 //! --crate-type lib` proves these exact bodies; `cargo` compiles them with the
@@ -10,6 +11,7 @@
 //! crate's suite.
 
 #![allow(unexpected_cfgs)]
+#![allow(clippy::ptr_arg, reason = "the verifier reasons about `Vec` views")]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -20,12 +22,14 @@ mod verus_macros;
 
 mod budget;
 mod field;
+mod policy_fold;
 mod rights;
 mod tally;
 
 pub(crate) use budget::{charge, charge_root};
 pub(crate) use field::{field_access, field_bits, field_view, FieldBits, FieldView};
 pub use field::{FieldAccess, FieldPolicy};
+pub(crate) use policy_fold::{feed, strictest, Feed, PolicyFold};
 pub(crate) use rights::{rights_none, rights_union, READ_BIT, READ_SENSITIVE_BIT, REVEAL_BIT};
 pub use rights::{AbilityId, Rights};
 pub(crate) use tally::{branch_row_share, tally_union, Tally};

@@ -18,6 +18,31 @@ use worth_value::{Clock, KeyProvider, SystemClock};
 use crate::memo::MemoBudget;
 use crate::Error;
 
+/// The secret that authenticates every pagination cursor a home issues:
+/// one the installation keeps, so cursors survive a reopen, or one drawn
+/// at random, so they die with the configuration.
+#[derive(Clone)]
+pub struct CursorKey([u8; 32]);
+
+impl CursorKey {
+    pub const fn new(secret: [u8; 32]) -> Self {
+        Self(secret)
+    }
+
+    /// A key drawn from `keys`' randomness.
+    pub fn random(keys: &dyn KeyProvider) -> Result<Self, Error> {
+        let mut key = [0; 32];
+        keys.fill_random(&mut key)?;
+        Ok(Self(key))
+    }
+}
+
+impl std::fmt::Debug for CursorKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CursorKey(..)")
+    }
+}
+
 /// The configuration a [`Home`](crate::Home) opens with.
 #[derive(Clone)]
 pub struct HomeConfig {
@@ -31,7 +56,7 @@ pub struct HomeConfig {
     pub(crate) recent_steps: usize,
     pub(crate) fresh_auth: Option<AuthChallengePolicy>,
     pub(crate) actions: Vec<(&'static str, AuthChallengePolicy)>,
-    pub(crate) cursor_key: Option<[u8; 32]>,
+    pub(crate) cursor_key: CursorKey,
     pub(crate) transitions: Option<Ability>,
     pub(crate) memo_budget: MemoBudget,
     pub(crate) rollout: RolloutPosture,
@@ -44,11 +69,10 @@ const SERVER_WORKERS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(7);
 const SERVER_LIVE_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1023);
 
 impl HomeConfig {
-    /// A home reading time only from `clock`: serial work and the default
-    /// page-cache envelope. It issues no pagination cursor until it is
-    /// given a secret key: [`HomeConfig::cursor_key`], or one drawn from a
-    /// key provider with [`HomeConfig::random_cursor_key`].
-    pub fn new(home: HomeId, clock: Arc<dyn Clock>) -> Self {
+    /// A home reading time only from `clock`, authenticating every
+    /// pagination cursor it issues with `cursor`: serial work and the
+    /// default page-cache envelope.
+    pub fn new(home: HomeId, clock: Arc<dyn Clock>, cursor: CursorKey) -> Self {
         Self {
             home,
             clock,
@@ -60,7 +84,7 @@ impl HomeConfig {
             recent_steps: 256,
             fresh_auth: None,
             actions: Vec::new(),
-            cursor_key: None,
+            cursor_key: cursor,
             transitions: None,
             memo_budget: MemoBudget::default(),
             rollout: RolloutPosture::default(),
@@ -69,32 +93,57 @@ impl HomeConfig {
 
     /// One user's desktop document home: the OS clock, two workers and a
     /// 64 MiB page cache that fills lazily up to its ceiling.
-    pub fn desktop_default(home: HomeId) -> Self {
-        Self::new(home, Arc::new(SystemClock::new()))
+    pub fn desktop_default(home: HomeId, cursor: CursorKey) -> Self {
+        Self::new(home, Arc::new(SystemClock::new()), cursor)
             .workers(ExecutionRequestPolicy::Automatic(DESKTOP_WORKERS))
     }
 
     /// A multi-tenant server home: the OS clock, eight workers, a 512 MiB
-    /// page cache that fills lazily up to its ceiling, and `cursor_secret`
+    /// page cache that fills lazily up to its ceiling, and `cursor`
     /// authenticating every pagination cursor the home issues.
-    pub fn server_default(home: HomeId, cursor_secret: [u8; 32]) -> Self {
+    pub fn server_default(home: HomeId, cursor: CursorKey) -> Self {
         // The envelope is consistent (the cache holds a page per shard, and
         // pinned plus dirty fit in it), so the default is never taken.
         let budget = StorageBudgetEnvelope::new(512 * MIB, 64 * MIB, 128 * MIB, 32 * MIB)
             .unwrap_or_default();
-        Self::new(home, Arc::new(SystemClock::new()))
+        Self::new(home, Arc::new(SystemClock::new()), cursor)
             .workers(ExecutionRequestPolicy::Automatic(SERVER_WORKERS))
             .storage_budget(budget)
             .live_capacity(SERVER_LIVE_CAPACITY)
-            .cursor_key(cursor_secret)
     }
 
-    /// The cursor secret, refused when the home was given none.
-    pub(crate) fn cursor_secret(&self) -> Result<&[u8; 32], Error> {
-        self.cursor_key.as_ref().ok_or(Error::Unsupported {
-            item: "cursor",
-            why: "the home has no cursor key; configure HomeConfig::cursor_key",
-        })
+    /// The secret every pagination cursor is authenticated with.
+    pub(crate) fn cursor_secret(&self) -> &[u8; 32] {
+        &self.cursor_key.0
+    }
+
+    /// Refuses a configuration that would leave a declared protection
+    /// open or silently refusing: a step-up policy for secret reveals that
+    /// trusts no issuer, or a step-up action of `program` no issuer is
+    /// bound to. Checked when the home opens, never at first use.
+    pub(crate) fn check(&self, program: &worth_query_decl::ProgramDecl) -> Result<(), Error> {
+        if self
+            .fresh_auth
+            .as_ref()
+            .is_some_and(|policy| !policy.is_bound())
+        {
+            return Err(Error::Unsupported {
+                item: "fresh_auth",
+                why: "the reveal step-up policy trusts no issuer; bind it with AuthChallengePolicy::trusting",
+            });
+        }
+        for action in program.parts().actions {
+            let bound = self
+                .action_policy(action.name())
+                .is_some_and(AuthChallengePolicy::is_bound);
+            if action.fresh_auth_policy().is_some() && !bound {
+                return Err(Error::Unsupported {
+                    item: action.name(),
+                    why: "this action demands a step-up no issuer is bound to; configure HomeConfig::action_issuer",
+                });
+            }
+        }
+        Ok(())
     }
 
     #[must_use]
@@ -165,23 +214,6 @@ impl HomeConfig {
     /// The step-up policy `action` demands, bound to the home's issuer.
     pub(crate) fn action_policy(&self, action: &str) -> Option<&AuthChallengePolicy> {
         (self.actions.iter()).find_map(|(name, policy)| (*name == action).then_some(policy))
-    }
-
-    /// The secret that authenticates pagination cursors; keep it to have
-    /// cursors survive a reopen.
-    #[must_use]
-    pub fn cursor_key(mut self, key: [u8; 32]) -> Self {
-        self.cursor_key = Some(key);
-        self
-    }
-
-    /// A cursor secret drawn from `keys`' randomness: cursors die with this
-    /// configuration.
-    pub fn random_cursor_key(mut self, keys: &dyn KeyProvider) -> Result<Self, Error> {
-        let mut key = [0; 32];
-        keys.fill_random(&mut key)?;
-        self.cursor_key = Some(key);
-        Ok(self)
     }
 
     /// Declares the capability a program transition demands on its branch.

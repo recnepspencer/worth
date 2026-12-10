@@ -184,7 +184,7 @@ impl Home {
     ) -> Result<(CommitId, CommitId, Vec<CommitId>, MergePlanDigest), Error> {
         let (into, from) = (root.reference(target)?.head, root.reference(source)?.head);
         let bases = root.graph.merge_bases(into, from)?;
-        let digest = resolutions.plan(into, from, &bases)?.digest();
+        let digest = resolutions.plan(root.home, into, from, &bases)?.digest();
         Ok((into, from, bases, digest))
     }
 

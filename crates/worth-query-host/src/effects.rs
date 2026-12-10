@@ -51,12 +51,7 @@ impl HomeEffectLedger<'_> {
 
     /// Records that the effect `claim` sent completed.
     pub fn complete_effect(&self, claim: EffectClaim) -> Result<Receipt, Error> {
-        self.settle(claim, DriverOutcome::Completed)
-    }
-
-    /// Records that the effect `claim` sent failed.
-    pub fn fail_effect(&self, claim: EffectClaim) -> Result<Receipt, Error> {
-        self.settle(claim, DriverOutcome::Failed)
+        self.settle_effect(claim, DriverOutcome::Completed)
     }
 
     /// Records the provider's `outcome` for the effect `claim` sent.
@@ -65,7 +60,8 @@ impl HomeEffectLedger<'_> {
         claim: EffectClaim,
         outcome: DriverOutcome,
     ) -> Result<Receipt, Error> {
-        self.settle(claim, outcome)
+        self.core.admit(FrontDoorOp::Effects)?;
+        Ok(self.core.rel.settle_effect(claim, outcome)?)
     }
 
     /// Records what the provider answered when asked, by the effect's
@@ -97,10 +93,5 @@ impl HomeEffectLedger<'_> {
     pub fn set_effect_posture(&self, posture: EffectPosture) -> Result<Receipt, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
         Ok(self.core.rel.set_effect_posture(posture)?)
-    }
-
-    fn settle(&self, claim: EffectClaim, outcome: DriverOutcome) -> Result<Receipt, Error> {
-        self.core.admit(FrontDoorOp::Effects)?;
-        Ok(self.core.rel.settle_effect(claim, outcome)?)
     }
 }

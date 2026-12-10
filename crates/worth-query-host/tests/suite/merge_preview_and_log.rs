@@ -3,12 +3,13 @@
 //! pages a branch's history newest first and shows nothing to a principal
 //! who may not read the branch.
 
+use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, BranchProtection, ChangeKind, Grant, GrantTarget, Home, ReadAccess, Resolutions,
-    Rights, Session, MAIN,
+    Ability, BranchProtection, ChangeKind, DisclosedRow, Grant, GrantTarget, Home, ReadAccess,
+    Resolutions, Rights, Session, Value, MAIN,
 };
 
-use super::fixture::{editor_home, grant, part, principal, Cad, Part, SCOPE};
+use super::fixture::{editor_home, grant, part, principal, Cad, Part, PartsAtX, SCOPE};
 
 const MERGER: &[Ability] = &[
     Ability::Read,
@@ -135,6 +136,36 @@ fn a_three_way_preview_of_a_target_that_forbids_branching_writes_nothing() {
     let spent = home.media_counters().since(&media);
     assert_eq!((spent.writes, spent.syncs()), (0, 0), "{spent:?}");
     assert_eq!(insert("after"), lsn + 1, "the preview took no LSN");
+}
+
+#[test]
+fn a_preview_shows_each_landed_field_before_at_the_source_and_merged() {
+    let (_home, main, on_feature) = feature();
+    let feature = on_feature.branch().unwrap();
+    let kept = main.query(PartsAtX { x: 1 }).unwrap().rows()[0].entity();
+    let kept = EntityRef::<Part>::new(kept).unwrap();
+    main.batch()
+        .unwrap()
+        .run(|w| w.set(kept, Part::Y, 4))
+        .unwrap();
+    let review = main
+        .branches()
+        .preview_merge(feature, &Resolutions::default())
+        .unwrap();
+    let values = review.landed_values().unwrap();
+    let row = values.iter().find(|row| row.entity == kept.id()).unwrap();
+    let xy = |row: &Option<DisclosedRow>| {
+        let field = |index| row.as_ref()?.field(index)?.value().cloned();
+        (field(1), field(2))
+    };
+    let int = |x, y| (Some(Value::Int(x)), Some(Value::Int(y)));
+    assert_eq!(xy(&row.before), int(1, 4), "the target's own edit");
+    assert_eq!(xy(&row.source), int(9, 1), "the source head");
+    assert_eq!(xy(&row.after), int(9, 4), "both, merged");
+    let mut entities: Vec<_> = values.iter().map(|row| row.entity).collect();
+    entities.dedup();
+    assert_eq!(entities.len(), 2, "the update and the insert: {values:?}");
+    assert_eq!(review.landed_edges(), Some(&[][..]), "no edge moved");
 }
 
 #[test]

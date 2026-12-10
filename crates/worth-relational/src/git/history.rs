@@ -10,6 +10,7 @@ use worth_id::{usize_to_u64, BranchId, CommitId};
 use worth_merge::{exclusive_commits, maximal_common_ancestors, RetainedCommit, RetainedHistory};
 use worth_ptree::{Count, Edit, PTree};
 
+use super::CommitMeta;
 use crate::derived::DerivedState;
 use crate::indexes::IndexSet;
 use crate::pages::{PagedTreeStore, Pages, Spilled};
@@ -98,6 +99,8 @@ pub(crate) struct CommitNode {
     /// ([`DisclosureInput::DecidesOnBranch`](crate::rows::DisclosureInput)):
     /// two commits with one epoch hold the same such rows.
     pub(crate) relation_epoch: CommitId,
+    /// The front door's account of the commit, when it gave one.
+    pub(crate) meta: Option<CommitMeta>,
 }
 
 /// A commit's identity: its parents and the digest of everything it

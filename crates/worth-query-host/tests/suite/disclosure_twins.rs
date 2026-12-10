@@ -1,9 +1,9 @@
 //! S8: a row the reader may not see answers exactly as a row that does
 //! not exist, and fields the reader may not see are withheld.
 
-use worth_query_host::{DisclosedField, Error, ReadAccess};
+use worth_query_host::{Disclosed, DisclosedField, Error, ReadAccess};
 
-use super::fixture::{editor_home, entrant, part, principal, Part, VIEWER};
+use super::fixture::{editor_home, entrant, part, principal, text, Part, Vault, VIEWER};
 
 #[test]
 fn sensitive_fields_are_withheld_from_a_plain_reader() {
@@ -15,14 +15,20 @@ fn sensitive_fields_are_withheld_from_a_plain_reader() {
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let seen = viewer.read(bracket).unwrap();
-    assert_eq!(seen.value(Part::X).unwrap(), Some(3));
+    assert_eq!(seen.value(Part::X).unwrap(), Disclosed::Present(3));
     assert_eq!(seen.field(Part::COST), Some(&DisclosedField::Withheld));
+    assert_eq!(seen.value(Part::COST).unwrap(), Disclosed::Withheld);
     assert!(matches!(
         viewer.get(bracket),
         Err(Error::Withheld { field: "cost" })
     ));
     assert_eq!(
-        editor.read(bracket).unwrap().value(Part::COST).unwrap(),
+        editor
+            .read(bracket)
+            .unwrap()
+            .value(Part::COST)
+            .unwrap()
+            .present(),
         Some(30)
     );
 }
@@ -55,4 +61,30 @@ fn an_ungranted_reader_cannot_tell_a_hidden_row_from_an_absent_one() {
         .map(|_| ())
         .unwrap_err();
     assert!(matches!(write, Error::NotFound(_)));
+}
+
+#[test]
+fn an_absent_field_and_a_withheld_one_answer_apart() {
+    let (home, editor) = editor_home();
+    let vault = |drawing| Vault {
+        label: text("v"),
+        pin: None,
+        drawing,
+    };
+    let (empty, _) = editor
+        .batch()
+        .unwrap()
+        .run(|w| w.insert(vault(None)))
+        .unwrap();
+    let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
+    // The editor reads sensitive fields: an unset one is absent.
+    let seen = editor.read(empty).unwrap();
+    assert_eq!(seen.value(Vault::DRAWING).unwrap(), Disclosed::Absent);
+    // The viewer may not: unset or not, it is withheld.
+    let seen = viewer.read(empty).unwrap();
+    assert_eq!(seen.value(Vault::DRAWING).unwrap(), Disclosed::Withheld);
+    assert_eq!(
+        seen.value(Vault::LABEL).unwrap(),
+        Disclosed::Present(text("v"))
+    );
 }

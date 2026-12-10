@@ -5,7 +5,7 @@
 //! [`ForkGrantCeiling`] and every deny copied whole, and copies the
 //! source's protection, all in the fork's own root delta.
 
-use worth_authz::{BranchProtection, Grant, GrantEffect, GrantTarget, Rights};
+use worth_authz::{BranchProtection, Grant, GrantEffect, GrantParts, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 
 use super::grant_rows::{decode_grant, grant_cell, grant_key};
@@ -48,48 +48,54 @@ impl ForkGrantCeiling {
         Self(Ceiling::Clamped(rights))
     }
 
-    /// `grant` as a fork whose source held it receives it, if at all: with
-    /// its window, purpose, ceiling and delegation intact. An emergency
-    /// elevation stays on the branch the glass was broken on.
-    fn clamp(self, grant: &Grant, fork: BranchId) -> Option<Grant> {
-        if grant.emergency_branch().is_some() {
+    /// `grant` as fork `fork` of the branch that held it receives it, if
+    /// at all: on the fork, with its window, purpose, ceiling and
+    /// delegation intact. A deny is copied whole and an allow keeps only
+    /// what the ceiling holds; one left with nothing is not copied. An
+    /// emergency elevation stays on the branch the glass was broken on.
+    ///
+    /// The grant is taken apart field by field with no rest pattern, so a
+    /// field added to [`Grant`] stops this compiling until the fork copy
+    /// decides it.
+    pub fn clamp(self, grant: &Grant, fork: BranchId) -> Option<Grant> {
+        let GrantParts {
+            id,
+            subject,
+            rights,
+            target: _,
+            effect,
+            valid_from,
+            expires_at,
+            parent_grant,
+            delegable,
+            purpose,
+            ceiling,
+            emergency,
+        } = grant.parts();
+        if emergency.is_some() {
             return None;
         }
-        let target = GrantTarget::Branch(fork);
-        let rights = match grant.effect() {
-            GrantEffect::Deny => grant.rights(),
-            GrantEffect::Allow => match self.0 {
-                Ceiling::Unclamped => grant.rights(),
-                Ceiling::Clamped(ceiling) => grant.rights().intersect(ceiling),
-            },
+        let rights = match (effect, self.0) {
+            (GrantEffect::Deny, _) | (GrantEffect::Allow, Ceiling::Unclamped) => rights,
+            (GrantEffect::Allow, Ceiling::Clamped(at_most)) => rights.intersect(at_most),
         };
         if rights.is_empty() {
             return None;
         }
-        let mut copied = match grant.effect() {
-            GrantEffect::Allow => Grant::allow(grant.id(), grant.subject(), rights, target),
-            GrantEffect::Deny => Grant::deny(grant.id(), grant.subject(), rights, target),
-        };
-        if let Some(at) = grant.valid_from() {
-            copied = copied.starting_at(at);
-        }
-        if let Some(at) = grant.expires_at() {
-            copied = copied.expiring_at(at);
-        }
-        if let Some(parent) = grant.parent_grant() {
-            copied = copied.delegated_from(parent);
-        }
-        if let Some(purpose) = grant.purpose() {
-            copied = copied.for_purpose(purpose);
-        }
-        if let Some(ceiling) = grant.ceiling() {
-            copied = copied.with_ceiling(ceiling);
-        }
-        Some(if grant.is_delegable() {
-            copied.delegable()
-        } else {
-            copied
-        })
+        Some(Grant::from_parts(GrantParts {
+            id,
+            subject,
+            rights,
+            target: GrantTarget::Branch(fork),
+            effect,
+            valid_from,
+            expires_at,
+            parent_grant,
+            delegable,
+            purpose,
+            ceiling,
+            emergency: None,
+        }))
     }
 }
 

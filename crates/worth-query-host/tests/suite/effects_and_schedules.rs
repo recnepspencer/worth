@@ -64,7 +64,11 @@ pub(super) fn intent(operation: u64) -> EffectIntent {
 }
 
 pub(super) fn builder(clock: &Arc<ManualClock>) -> HomeBuilder<Ops> {
-    let config = HomeConfig::new(HOME, clock.clone()).cursor_key([7; 32]);
+    let config = HomeConfig::new(
+        HOME,
+        clock.clone(),
+        worth_query_host::CursorKey::new([7; 32]),
+    );
     Home::<Ops>::builder(RamMedia::new(&RamDisk::new()), config)
         .on_schedule::<File>(|w, occurrence| {
             let title = format!("filed #{}", occurrence.ordinal());

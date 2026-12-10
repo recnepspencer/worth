@@ -9,11 +9,3 @@ mod versions;
 pub(crate) use store::MemoStore;
 pub use store::{MemoBudget, MemoStats};
 pub(crate) use versions::{FootprintClock, Versions};
-
-/// Whether a memoized reading ran its producer or reused a recorded
-/// output.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum MemoTag {
-    Produced,
-    Reused,
-}

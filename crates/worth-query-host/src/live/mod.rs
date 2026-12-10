@@ -1,21 +1,25 @@
 //! Live change streams. A stream follows one branch as one principal sees
-//! it: `on_dirty` wakes the caller when a commit lands, and `poll`
+//! it through a [`LiveCursor`]: `on_dirty` wakes the caller when a commit
+//! it may observe lands or its authority moves, and `poll`
 //! classifies every program row that changed since the last poll as
 //! inserted, updated (with an aspect mask) or removed, disclosed to the
 //! principal (S8). Undelivered deltas are bounded in bytes before any is
 //! buffered (each written row counts as one change); a stream that falls
-//! further behind (or whose branch was rewound under it) reports
-//! itself lagged and resumes from the head.
+//! further behind (or whose branch was rewound under it, or whose
+//! principal's authority moved) reports itself lagged and resumes from the
+//! head.
 
-use std::sync::Arc;
+mod cursor;
 
-use worth_id::{BranchId, CommitId};
-use worth_relational::{Reader, Subscription};
+use worth_id::CommitId;
+use worth_value::Timestamp;
 
-use crate::home::Core;
+pub(crate) use cursor::LiveCursor;
+
+use crate::home::Fenced;
 use crate::lifecycle::FrontDoorOp;
 use crate::session::{changes_between, RowChange, Session};
-use crate::Error;
+use crate::{Error, Unknown};
 
 /// What one poll of a change stream delivered.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -29,10 +33,7 @@ pub enum ChangeDelivery {
 
 /// One principal's change stream over one branch.
 pub struct ChangeStream {
-    core: Arc<Core>,
-    subscription: Subscription,
-    branch: BranchId,
-    reader: Reader,
+    cursor: LiveCursor,
     seen: CommitId,
 }
 
@@ -41,60 +42,50 @@ impl<P> Session<P> {
     pub fn subscribe_changes(&self) -> Result<ChangeStream, Error> {
         let (branch, reader) = (self.branch()?, self.reader());
         self.core.admit(FrontDoorOp::Subscribe)?;
-        self.core.entered_read(branch, reader, None)?;
-        let subscription = self.core.rel.subscribe(branch, reader)?;
+        let cursor = LiveCursor::open(&self.core, branch, reader)?;
         let seen = self.core.rel.branch(branch)?.head();
-        Ok(ChangeStream {
-            core: self.core.clone(),
-            subscription,
-            branch,
-            reader,
-            seen,
-        })
+        Ok(ChangeStream { cursor, seen })
     }
 }
 
 impl ChangeStream {
-    /// Calls `wake` whenever a commit lands on the branch; `wake` should
-    /// only schedule a poll.
+    /// Calls `wake` whenever a commit the principal may observe lands on
+    /// the branch, or its authority there moves; `wake` should only
+    /// schedule a poll.
     pub fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
-        Ok(self.subscription.on_dirty(wake)?)
+        self.cursor.on_dirty(wake)
+    }
+
+    /// When the principal's authority on the branch next moves with no
+    /// commit at all (a grant window opening or lapsing): a stream held
+    /// idle polls then, and finds itself lagged.
+    pub fn next_posture_boundary(&self) -> Result<Option<Timestamp>, Error> {
+        self.cursor.next_posture_boundary()
     }
 
     pub fn poll(&mut self) -> Result<ChangeDelivery, Error> {
-        // Refused once the reader may no longer enter the branch, before
-        // anything is told: not a lag, not even that nothing changed.
-        self.core.entered_read(self.branch, self.reader, None)?;
-        let (commits, lagged) = self.subscription.poll()?;
-        let head = self.core.rel.branch(self.branch)?.head();
-        if lagged > 0 {
+        let moved = self.cursor.poll()?;
+        let (core, branch) = (self.cursor.core().clone(), self.cursor.branch());
+        let head = core.rel.branch(branch)?.head();
+        if moved.lagged > 0 {
             self.seen = head;
-            return Ok(ChangeDelivery::Lagged { missed: lagged });
+            return Ok(ChangeDelivery::Lagged {
+                missed: moved.lagged,
+            });
         }
-        if commits.is_empty() || head == self.seen {
+        if moved.commits == 0 || head == self.seen {
             return Ok(ChangeDelivery::Changes(Vec::new()));
         }
         // Refused once the reader may no longer enter the branch.
-        let view = match self.core.entered_read(self.branch, self.reader, Some(head)) {
-            Ok(fenced) => fenced.view,
-            Err(Error::Relational(refused))
-                if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
-            {
-                return self.resync(head, commits.len())
-            }
-            Err(other) => return Err(other),
+        let opened = core.open_view(branch, self.cursor.reader(), Some(head));
+        let Some(Fenced { view, .. }) = Unknown::Commit.absent(opened)? else {
+            return self.resync(head, moved.commits);
         };
-        let limit = usize::try_from(self.core.config.change_bytes).unwrap_or(usize::MAX)
+        let limit = usize::try_from(core.config.change_bytes).unwrap_or(usize::MAX)
             / std::mem::size_of::<RowChange>();
-        let changes = match changes_between(&self.core, &view, self.seen, limit) {
-            Ok(Some(changes)) => changes,
-            Ok(None) => return self.resync(head, commits.len()),
-            Err(Error::Relational(error))
-                if matches!(*error, worth_relational::Error::UnknownCommit(_)) =>
-            {
-                return self.resync(head, commits.len())
-            }
-            Err(other) => return Err(other),
+        let changed = changes_between(&core, &view, self.seen, limit);
+        let Some(changes) = Unknown::Commit.absent(changed)?.flatten() else {
+            return self.resync(head, moved.commits);
         };
         self.seen = head;
         Ok(ChangeDelivery::Changes(changes))

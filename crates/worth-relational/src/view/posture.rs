@@ -80,6 +80,22 @@ pub(crate) fn posture_of(
     Ok(AuthorityPosture(hash.finalize().into()))
 }
 
+/// The first instant after `audience`'s that one of the grant windows
+/// deciding its posture on its branch opens or lapses: when, with no commit
+/// at all, [`posture_of`] next answers differently. `None` when no window
+/// that decides it has a boundary still ahead.
+pub(crate) fn next_boundary(root: &DbRoot, audience: Audience) -> Result<Option<Timestamp>, Error> {
+    let lanes = root.authority.of(&root.home_rows)?;
+    let at = audience.at();
+    Ok(reach(lanes, audience.principal(), audience.branch())
+        .into_iter()
+        .flat_map(|lane| lanes.lane(lane))
+        .flat_map(|(_, row)| row.window)
+        .flatten()
+        .filter(|bound| *bound > at)
+        .min())
+}
+
 /// Every lane that can decide what `principal` sees on `branch`, in order:
 /// those of every subject the principal reaches, by the verified fixed
 /// point of [`reach_step`] over the edges out of each subject's rows (a

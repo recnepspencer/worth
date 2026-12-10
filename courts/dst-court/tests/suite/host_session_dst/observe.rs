@@ -13,7 +13,8 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    DisclosureFingerprint, Error, QueryPage, ReadAccess, Reading, Resolutions, WatchDelivery,
+    Disclosed, DisclosureFingerprint, Error, QueryPage, ReadAccess, Reading, Resolutions,
+    WatchDelivery,
 };
 
 use super::plan::Plan;
@@ -37,8 +38,8 @@ pub fn digest(page: &QueryPage<Doc>) -> String {
     let rows: Vec<String> = (page.rows().iter())
         .map(|row| {
             let code = |error: Error| error.spec().code;
-            let size = row.value(Doc::SIZE).map_err(code);
-            let cost = row.value(Doc::COST).map_err(code);
+            let size = row.value(Doc::SIZE).map(Disclosed::present).map_err(code);
+            let cost = row.value(Doc::COST).map(Disclosed::present).map_err(code);
             format!("{:?}{size:?}{cost:?}", row.entity())
         })
         .collect();
@@ -135,8 +136,12 @@ fn read(
     let mut page: Vec<(Option<i64>, Option<usize>, Option<i64>)> = (fresh_page.rows().iter())
         .map(|row| {
             let index = row.id().ok().and_then(|doc| plan.index(doc, twin));
-            let cost = row.value(Doc::COST).ok().flatten();
-            (row.value(Doc::SIZE).ok().flatten(), index, cost)
+            let cost = row.value(Doc::COST).ok().and_then(Disclosed::present);
+            (
+                row.value(Doc::SIZE).ok().and_then(Disclosed::present),
+                index,
+                cost,
+            )
         })
         .collect();
     if !page.windows(2).all(|pair| pair[0].0 <= pair[1].0) {
@@ -161,10 +166,10 @@ fn memo(
     doc: EntityRef<Doc>,
 ) -> Result<(bool, i64), String> {
     let rows = [doc.id()];
-    let (memoized, _) = pin
+    let memoized = pin
         .memoized::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
             Ok(match reads.exists(doc)? {
-                true => reads.read(doc)?.value(Doc::SIZE)?.unwrap_or(-1),
+                true => reads.read(doc)?.value(Doc::SIZE)?.present().unwrap_or(-1),
                 false => -1,
             })
         })
@@ -173,7 +178,7 @@ fn memo(
     let direct = match exists {
         true => pin
             .read(doc)
-            .and_then(|row| row.value(Doc::SIZE))
+            .and_then(|row| row.value(Doc::SIZE).map(Disclosed::present))
             .map_err(e)?
             .unwrap_or(-1),
         false => -1,
@@ -223,17 +228,16 @@ fn answers(
         let exists = pin.exists(doc).map_err(code);
         let size = pin
             .read(doc)
-            .and_then(|row| row.value(Doc::SIZE))
+            .and_then(|row| row.value(Doc::SIZE).map(Disclosed::present))
             .map_err(code);
         let rows = [doc.id()];
         let memoized = pin
             .memoized::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
                 Ok(match reads.exists(doc)? {
-                    true => reads.read(doc)?.value(Doc::SIZE)?.unwrap_or(-1),
+                    true => reads.read(doc)?.value(Doc::SIZE)?.present().unwrap_or(-1),
                     false => -1,
                 })
             })
-            .map(|(value, _)| value)
             .map_err(code);
         answers.push(format!("{doc:?}: {exists:?} {size:?} {memoized:?}"));
     }

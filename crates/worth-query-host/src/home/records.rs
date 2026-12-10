@@ -1,5 +1,5 @@
 //! Home records: the host's own (branch names, history lines, bookmarks,
-//! commit journal, compute checkpoints and blob custody) and the program's
+//! compute checkpoints and blob custody) and the program's
 //! keyed records and home entities. Each is a home row of the spine's
 //! records cluster — authoritative, durable, never rewound by undo or
 //! checkout and never evicted like a tier-two memo. A volatile record is
@@ -12,7 +12,7 @@
 //! without any lock of the host's own.
 
 use worth_id::{derive, Domain, EntityId, SchemaAspectId, TableId};
-use worth_relational::{RecordEdit, Tx, MAIN};
+use worth_relational::RecordEdit;
 use worth_value::{InlineBytes, Value};
 
 use super::Core;
@@ -163,17 +163,6 @@ impl<'e, 'r> RecordTxn<'e, 'r> {
     }
 }
 
-/// Writes `record` in `tx`, so it lands with whatever `tx` commits. Its
-/// space must be unindexed: `tx` cannot read-modify-write the index
-/// atomically, so an indexed record is refused at compile time.
-pub(crate) fn put_in<R: HostRecord>(tx: &mut Tx, record: &R) -> Result<(), Error> {
-    const { assert!(!R::INDEXED) };
-    let key = record.key();
-    let fields = stored(key_bytes(&key)?, record.fields());
-    tx.put_record(record_id(R::SPACE, &key), fields)?;
-    Ok(())
-}
-
 /// The home tier's records: never rewound with a branch, never evicted.
 pub(crate) struct HomeRecords<'c> {
     core: &'c Core,
@@ -188,7 +177,7 @@ impl Core {
 impl HomeRecords<'_> {
     /// The record `id` as of the home's latest commit.
     fn row(&self, id: EntityId) -> Result<Option<Vec<Value>>, Error> {
-        Ok(self.core.rel.begin(MAIN, None)?.record(id)?)
+        Ok(self.core.rel.home_records()?.get(id)?)
     }
 
     pub(crate) fn get<R: HostRecord>(&self, key: &[u8]) -> Result<Option<R>, Error> {
@@ -200,12 +189,12 @@ impl HomeRecords<'_> {
     /// commit, so a concurrent edit never tears the listing.
     pub(crate) fn list<R: HostRecord>(&self) -> Result<Vec<R>, Error> {
         const { assert!(R::INDEXED) };
-        let mut snapshot = self.core.rel.begin(MAIN, None)?;
-        let index = snapshot.record(record_id(R::SPACE, INDEX))?;
+        let snapshot = self.core.rel.home_records()?;
+        let index = snapshot.get(record_id(R::SPACE, INDEX))?;
         indexed(index)
             .iter()
             .map(|key| {
-                let row = snapshot.record(record_id(R::SPACE, key.as_bytes()))?;
+                let row = snapshot.get(record_id(R::SPACE, key.as_bytes()))?;
                 decoded::<R>(row, key.as_bytes())?.ok_or_else(|| corrupt("record index"))
             })
             .collect()

@@ -1,9 +1,12 @@
 //! Whether a row is visible, and which of its fields it discloses.
 
 use super::{FieldMask, RowShape};
+use worth_id::BranchId;
+
 use crate::facts::{Ability, Rights};
 pub use crate::kernel::FieldAccess;
 use crate::kernel::{field_access, field_bits, FieldBits};
+use crate::rebac::Access;
 
 /// The disclosure of one row to one audience: its visibility, the fields that
 /// may influence the audience's observations, the secret fields released
@@ -44,6 +47,16 @@ impl RowDisclosure {
             revealable,
             sealed,
         }
+    }
+
+    /// The disclosure of a record that belongs to `branch` as a whole (a
+    /// home record, a commit's account) to the audience of `access`: no
+    /// row grant reaches it, so the rights the audience holds on the branch
+    /// itself decide its visibility (read) and each field as its policy
+    /// asks, exactly as a row's rights decide a row's. The one way a branch
+    /// record is disclosed.
+    pub fn for_branch(access: &Access<'_>, branch: BranchId, shape: &RowShape) -> Self {
+        Self::from_rights(access.rights_on_branch(branch), shape)
     }
 
     pub fn is_visible(&self) -> bool {

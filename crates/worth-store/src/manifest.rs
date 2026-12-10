@@ -6,7 +6,7 @@
 //! LSN, generation, page index and roots), and the first WAL segment that
 //! checkpoint still needs.
 
-use worth_id::HomeId;
+use worth_id::{HomeId, Stamp};
 
 use crate::little_endian::{LeReader, LeWriter};
 use crate::{Error, PageRef};
@@ -40,6 +40,20 @@ impl Manifest {
             wal_first_segment: 1,
             page_index: 0,
             roots: Vec::new(),
+        }
+    }
+
+    /// A fresh manifest whose log resumes strictly above `floor`: its
+    /// checkpoint covers the floor's LSN and its next recovery reserves an
+    /// epoch past the floor's, so no `(epoch, LSN)` stamp, nor any id
+    /// derived from an LSN, repeats one issued at or below the floor.
+    pub(crate) fn above(home: HomeId, floor: Stamp) -> Self {
+        let lsn = floor.seq().get();
+        Self {
+            epoch: floor.epoch().get(),
+            recovery_cut: lsn,
+            checkpoint_lsn: lsn,
+            ..Self::fresh(home)
         }
     }
 

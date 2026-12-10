@@ -13,6 +13,7 @@ mod deleted;
 mod driving;
 mod effects;
 mod git;
+mod home_records;
 mod keyed;
 mod lanes;
 mod live;
@@ -58,6 +59,7 @@ pub use break_glass::{
 pub use close::SessionHold;
 pub use config::HomeConfig;
 pub use driving::DriveReport;
+pub use home_records::HomeRecords;
 pub use keyed::{KeyedOutcome, KeyedRun};
 pub use live::{LiveChange, Subscription};
 pub use merge_preview::MergeLanding;

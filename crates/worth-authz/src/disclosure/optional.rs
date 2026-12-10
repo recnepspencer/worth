@@ -1,7 +1,9 @@
 //! Optional fields under disclosure: present, absent, or withheld, and a
 //! withheld field never tells which of the first two it is.
 
-use super::RowDisclosure;
+use worth_value::Value;
+
+use super::{DisclosedField, RowDisclosure};
 use crate::kernel::FieldAccess;
 
 /// What the audience observes of an optional field. `Withheld` covers both
@@ -15,6 +17,20 @@ pub enum DisclosedOptional<T> {
     Absent,
     /// The audience may not observe the field, set or not.
     Withheld,
+}
+
+impl DisclosedOptional<Value> {
+    /// The field this verdict discloses, `None` when it holds nothing: a
+    /// present secret is one the audience may reveal (it reads a secret
+    /// only when it may), so it is revealable.
+    pub fn into_field(self) -> Option<DisclosedField> {
+        match self {
+            Self::Present(Value::Secret(envelope)) => Some(DisclosedField::Revealable(envelope)),
+            Self::Present(value) => Some(DisclosedField::Value(value)),
+            Self::Absent => None,
+            Self::Withheld => Some(DisclosedField::Withheld),
+        }
+    }
 }
 
 impl<T> DisclosedOptional<T> {

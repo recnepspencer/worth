@@ -2,10 +2,13 @@
 //! boxed, so a `Result<_, Error>` stays small on every hot path.
 
 mod spec;
+mod unknown;
 
 use std::fmt;
 
 use worth_id::{BranchId, CommitId, EntityId};
+
+pub(crate) use unknown::Unknown;
 
 /// Why a cursor handed back to the home was refused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

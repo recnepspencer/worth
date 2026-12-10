@@ -1,8 +1,7 @@
 //! Zero-cost nominal handles to declarations: an entity reference, an index
 //! or a relation is typed by the declaration it names, so handles of
 //! different tables, indexes or relations never mix. Field handles live with
-//! the row shapes they address ([`crate::FieldRef`]), and a derived node's
-//! output handle with its producer ([`crate::SignalRef`]).
+//! the row shapes they address ([`crate::FieldRef`]).
 
 use std::cmp::Ordering;
 use std::fmt;

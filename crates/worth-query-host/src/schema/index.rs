@@ -13,7 +13,7 @@ use worth_relational::{AspectDecl, Extractor, IndexDecl, SchemaBuilder};
 use worth_value::Value;
 
 use super::entity::{Derived, DerivedAspect, EntityLayout};
-use super::ids::{aspect_id, fed};
+use super::ids::aspect_id;
 use crate::Error;
 
 /// How the host answers through one declared index.
@@ -188,7 +188,7 @@ fn derived_policy(
     let policies = (fields.iter())
         .filter_map(|field| layout.fields.get(*field))
         .map(|field| field.shape().policy());
-    fed(policies).ok_or_else(|| {
+    FieldPolicy::fed(policies).ok_or_else(|| {
         Error::unsupported(
             index.name(),
             "a secret field, or fields gated differently, never feed an index",

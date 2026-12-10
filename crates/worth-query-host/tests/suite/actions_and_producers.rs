@@ -5,7 +5,7 @@
 //! and a branch named by a branch rule is protected from its creation.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{action_intent, Error, GrantTarget, MemoTag, ReadAccess, Reading, Session};
+use worth_query_host::{action_intent, Error, GrantTarget, ReadAccess, Reading, Session};
 
 use super::fixture::{
     editor_home, guarded_home, issuer, part, principal, text, Cad, Invoice, Part, PartCount, Retag,
@@ -109,7 +109,10 @@ fn an_action_writes_only_the_rows_it_declares() {
         ),
         "{strayed:?}"
     );
-    assert_eq!(editor.read(bolt).unwrap().value(Part::X).unwrap(), Some(1));
+    assert_eq!(
+        editor.read(bolt).unwrap().value(Part::X).unwrap().present(),
+        Some(1)
+    );
     let supplier = (editor.batch().unwrap())
         .action::<Retag>(bolt.id(), None)
         .unwrap()
@@ -133,16 +136,18 @@ fn a_producer_memo_is_reused_only_under_the_same_disclosure() {
     bolt(&editor);
     let count = |session: &Session<Cad>| {
         let snapshot = session.pin().unwrap();
-        snapshot
-            .memoized::<PartCount>(Reading::of(b"all"), |_| Ok(1))
-            .unwrap()
+        super::fixture::observed(&home, || {
+            snapshot
+                .memoized::<PartCount>(Reading::of(b"all"), |_| Ok(1))
+                .unwrap()
+        })
     };
-    assert_eq!(count(&editor), (1, MemoTag::Produced));
-    assert_eq!(count(&editor), (1, MemoTag::Reused));
+    assert_eq!(count(&editor), (1, super::fixture::Memo::Produced));
+    assert_eq!(count(&editor), (1, super::fixture::Memo::Reused));
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     assert_eq!(
         count(&viewer).1,
-        MemoTag::Produced,
+        super::fixture::Memo::Produced,
         "a narrower view never reuses"
     );
 }

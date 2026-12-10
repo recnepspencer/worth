@@ -56,6 +56,8 @@ pub enum Error {
     },
     /// The media belongs to another home.
     ForeignHome { expected: HomeId, found: HomeId },
+    /// A seeded open found media that already holds a store.
+    SeedOverHistory,
     /// A configuration value is outside its legal range.
     InvalidConfig { reason: &'static str },
     /// A request would overrun one budget of the storage envelope.
@@ -148,6 +150,10 @@ impl fmt::Display for Error {
             Self::ForeignHome { expected, found } => write!(
                 f,
                 "the media holds home {found} but home {expected} was requested; open the media that belongs to this home"
+            ),
+            Self::SeedOverHistory => write!(
+                f,
+                "the media already holds a store; seed a store only onto empty media"
             ),
             Self::InvalidConfig { reason } => write!(f, "invalid store configuration: {reason}"),
             Self::BudgetExceeded { resource, requested, limit } => write!(
@@ -242,6 +248,7 @@ impl Error {
             Self::Crashed => row("STORE_CRASHED", FINAL, 503, "Reopen the store to run recovery."),
             Self::Corrupt { .. } => row("STORE_CORRUPT", FINAL, 500, "Restore the artifact from a replica or run scrub."),
             Self::ForeignHome { .. } => row("STORE_FOREIGN_HOME", FINAL, 409, "Open the media that belongs to this home."),
+            Self::SeedOverHistory => row("STORE_SEED_OVER_HISTORY", FINAL, 409, "Seed a store only onto empty media."),
             Self::InvalidConfig { .. } => row("STORE_INVALID_CONFIG", FINAL, 422, "Correct the configuration value the message names."),
             Self::BudgetExceeded { .. } => row("STORE_BUDGET_EXCEEDED", RETRY, 503, "Retry after pins are released or a checkpoint runs, or raise the budget."),
             Self::CacheSaturated { .. } => row("STORE_CACHE_SATURATED", RETRY, 503, "Retry after pinned pages are released or dirty ones are checkpointed."),
@@ -280,6 +287,7 @@ impl From<Error> for io::Error {
             | Error::Crashed
             | Error::Corrupt { .. }
             | Error::ForeignHome { .. }
+            | Error::SeedOverHistory
             | Error::InvalidConfig { .. }
             | Error::BudgetExceeded { .. }
             | Error::CacheSaturated { .. }

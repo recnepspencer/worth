@@ -9,10 +9,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use worth_id::BranchId;
 use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
 
+use super::live::Touched;
 use super::Home;
 use crate::commit::{DbRoot, Staged, Step};
 use crate::rows::{ClusterSpec, DisclosureInput};
-use crate::view::{posture_of, relation_bound, AuthorityPosture, Reader};
+use worth_value::Timestamp;
+
+use crate::view::{next_boundary, posture_of, relation_bound, AuthorityPosture, Reader};
 use crate::Error;
 
 /// What one shown delta may have moved.
@@ -105,6 +108,20 @@ impl Home {
         posture_of(&root, self.shared.schema.policy(), audience, &head)
     }
 
+    /// The first instant after now at which `reader`'s posture on `branch`
+    /// moves with no commit at all, a grant window deciding it opening or
+    /// lapsing; `None` when none lies ahead. A front door holding a live
+    /// handle wakes then to learn its posture afresh.
+    pub fn next_posture_boundary(
+        &self,
+        branch: BranchId,
+        reader: impl Into<Reader>,
+    ) -> Result<Option<Timestamp>, Error> {
+        let root = self.root()?;
+        root.head(branch)?;
+        next_boundary(&root, reader.into().on(branch, self.now()?))
+    }
+
     /// Watches every posture of this home: each shown delta that may have
     /// moved one is delivered. A grant window opening or lapsing moves
     /// postures with no delta at all; a reader compares postures for that.
@@ -118,19 +135,16 @@ impl Home {
         }
     }
 
-    /// After delta `staged` at `lsn` moved `before` to `after`: delivers
-    /// what it may have moved to watchers, if anyone watches and it moved
-    /// anything.
+    /// After delta `staged` at `lsn` moved `before` to `after`: re-decides
+    /// the posture of every live subscription it may have moved, then
+    /// delivers what it may have moved to watchers, if anyone watches and
+    /// it moved anything.
     pub(super) fn posture_moved(
         &self,
         lsn: u64,
         staged: &Staged,
         (before, after): (&DbRoot, &DbRoot),
     ) {
-        let mut state = self.shared.posture.state();
-        if state.watching == 0 {
-            return;
-        }
         let change = PostureChange {
             lsn,
             authority: moves_authority(staged, before),
@@ -139,11 +153,18 @@ impl Home {
                 false => Vec::new(),
             },
         };
-        if change.authority || !change.branches.is_empty() {
-            let wakes = state.window.publish(change);
-            drop(state);
-            wakes.notify();
+        if !change.authority && change.branches.is_empty() {
+            return;
         }
+        let touched = Touched::of(&self.shared.schema, staged);
+        self.live_postures_moved(&change, (before, after), &touched);
+        let mut state = self.shared.posture.state();
+        if state.watching == 0 {
+            return;
+        }
+        let wakes = state.window.publish(change);
+        drop(state);
+        wakes.notify();
     }
 }
 

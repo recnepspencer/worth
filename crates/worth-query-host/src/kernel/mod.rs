@@ -1,7 +1,6 @@
 //! The verified decisions of the host: when a watch evaluates at once
-//! rather than as its policy paces it, whether an evaluated page may be
-//! delivered, and how field policies fold into what a derived output
-//! discloses.
+//! rather than as its policy paces it, and whether an evaluated page may be
+//! delivered.
 //!
 //! `python3 tools/verus/run_verus.py check crates/worth-query-host/src/kernel/mod.rs
 //! --crate-type lib` proves these exact bodies; `cargo` compiles them with the
@@ -10,7 +9,6 @@
 //! by the crate's suite.
 
 #![allow(unexpected_cfgs)]
-#![allow(clippy::ptr_arg, reason = "the verifier reasons about `Vec` views")]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -20,10 +18,8 @@ use vstd::prelude::*;
 mod verus_macros;
 
 mod pacer_kernel;
-mod producer_policy_kernel;
 
 pub(crate) use pacer_kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
-pub(crate) use producer_policy_kernel::{feed, strictest, Disclosure, Feed};
 
 #[cfg(verus_keep_ghost)]
 verus! {

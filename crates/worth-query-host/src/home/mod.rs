@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
-use worth_authz::{Ability, BranchOperation, GrantTarget};
+use worth_authz::BranchOperation;
 use worth_id::BranchId;
 use worth_query_decl::{ProgramDecl, WorthProgram};
 use worth_relational::{HolderCensus, OpenReport, Reader, Sharing, MAIN};
@@ -22,7 +22,7 @@ use worth_value::Timestamp;
 pub use fenced::DisclosureFingerprint;
 pub(crate) use fenced::Fenced;
 pub use governance::{Governance, PrincipalId};
-pub(crate) use records::{corrupt, put_in, HostRecord, RecordTxn};
+pub(crate) use records::{corrupt, HostRecord, RecordTxn};
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
 
@@ -66,29 +66,19 @@ impl Core {
         }
     }
 
-    /// Refuses unless `reader` holds `ability` on `branch` itself, through
-    /// a grant on the branch rather than on one of its rows.
-    pub(crate) fn require(
+    /// The one write door: admits `op`, then opens a transaction on
+    /// `branch`'s head for `actor`'s [`writer`](crate::write::writer),
+    /// whose writes the branch's policy admits at commit. What the writer
+    /// may see it judges through [`Tx::view`](worth_relational::Tx::view),
+    /// on the root the transaction began on.
+    pub(crate) fn open_tx(
         &self,
         branch: BranchId,
-        reader: impl Into<Reader>,
-        ability: Ability,
-    ) -> Result<(), Error> {
-        let reader = reader.into();
-        let principal = reader.principal();
-        match self
-            .fenced_read(branch, reader, None)?
-            .view
-            .allows_on_branch(ability)?
-        {
-            true => Ok(()),
-            false => Err(worth_authz::Error::MissingRight {
-                principal,
-                ability,
-                target: GrantTarget::Branch(branch),
-            }
-            .into()),
-        }
+        actor: Reader,
+        op: FrontDoorOp,
+    ) -> Result<worth_relational::Tx, Error> {
+        self.admit(op)?;
+        Ok(self.rel.begin(branch, Some(actor.principal()))?)
     }
 
     /// Whether `branch` is speculative: memory-only, or a gesture not yet
@@ -207,6 +197,7 @@ impl Core {
         config: HomeConfig,
         producers: &ProducerRegistry,
     ) -> Result<(Arc<Self>, OpenReport), Error> {
+        config.check(&program)?;
         let governed = program.governed(&authorization);
         let outputs = |layouts: &_| producers.outputs(&program, layouts);
         let lowered = Lowered::lower(

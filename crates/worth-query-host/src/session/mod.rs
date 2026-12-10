@@ -25,13 +25,12 @@ pub use blobs::{BlobSlot, BlobUpload, SessionBlobs};
 pub use branches::SessionBranches;
 pub(crate) use changes::changes_between;
 pub use changes::{ChangeKind, RowChange};
-pub use log::CommitLogPage;
+pub use log::{CommitLogPage, CommitRecord};
 pub use merges::{MergeApproval, MergeReview};
 pub use secrets::{reveal_intent, SecretSlot, SessionSecrets};
 pub use undo::SessionUndo;
 
 use crate::home::{Core, Home, Standing};
-use crate::journal::{self, CommitRecord};
 use crate::lifecycle::FrontDoorOp;
 use crate::read::{PinnedSnapshot, ReadAccess};
 use crate::write::{action_intent, ActionRun, Batch, KeyedCall, KeyedRunOutcome, RunKey, Write};
@@ -41,8 +40,7 @@ use crate::Error;
 pub struct Session<P> {
     pub(crate) core: Arc<Core>,
     _hold: SessionHold,
-    principal: EntityId,
-    purpose: Option<PurposeId>,
+    actor: Reader,
     standing: Mutex<Standing>,
     program: PhantomData<fn() -> P>,
 }
@@ -57,8 +55,7 @@ impl<P> Home<P> {
             standing: Mutex::new(Standing::on(&self.core, MAIN)),
             core: self.core.clone(),
             _hold: hold,
-            principal,
-            purpose: None,
+            actor: Reader::new(principal),
             program: PhantomData,
         })
     }
@@ -67,29 +64,31 @@ impl<P> Home<P> {
 impl<P> Session<P> {
     /// The principal this session reads and acts as.
     pub fn principal(&self) -> EntityId {
-        self.principal
+        self.actor.principal()
     }
 
-    /// The same session reading for `purpose`: allow grants and path rules
-    /// bound to a purpose open their rights only while the session reads
-    /// for it (a deny binds whatever the purpose), and every
-    /// snapshot, aggregate, stream and watch it opens from now on is
-    /// disclosed, and fenced, under the posture of that purpose. Handles
-    /// opened before stay bound to the purpose they were disclosed for.
+    /// The same session acting for `purpose`: allow grants and path rules
+    /// bound to a purpose open their rights only while the session acts
+    /// for it (a deny binds whatever the purpose), for its writes as for
+    /// its reads, and every snapshot, aggregate, stream and watch it opens
+    /// from now on is disclosed, and fenced, under the posture of that
+    /// purpose. Handles opened before stay bound to the purpose they were
+    /// disclosed for.
     #[must_use]
     pub fn with_purpose(mut self, purpose: Option<PurposeId>) -> Self {
-        self.purpose = purpose;
+        self.actor = self.actor.for_purpose(purpose);
         self
     }
 
-    /// The purpose this session reads for, if any.
+    /// The purpose this session acts for, if any.
     pub fn purpose(&self) -> Option<PurposeId> {
-        self.purpose
+        self.actor.purpose()
     }
 
-    /// The principal reading for the session's purpose.
+    /// The principal acting for the session's purpose: who every read and
+    /// write of the session is authorized for.
     pub(crate) fn reader(&self) -> Reader {
-        Reader::new(self.principal).for_purpose(self.purpose)
+        self.actor
     }
 
     /// The program the home serves: its declarations, never its rows.
@@ -105,15 +104,7 @@ impl<P> Session<P> {
     /// Whether the principal may enter `branch`; a branch that does not
     /// exist is as unreadable as one it may not enter.
     pub(crate) fn readable(&self, branch: BranchId) -> Result<bool, Error> {
-        match self.core.fenced_read(branch, self.reader(), None) {
-            Ok(fenced) => Ok(fenced.view.allows_on_branch(worth_authz::Ability::Enter)?),
-            Err(Error::Relational(refused))
-                if matches!(*refused, worth_relational::Error::UnknownBranch(_)) =>
-            {
-                Ok(false)
-            }
-            Err(other) => Err(other),
-        }
+        Ok(self.core.try_open_view(branch, self.actor, None)?.is_some())
     }
 
     pub(crate) fn move_to(&self, branch: BranchId) -> Result<(), Error> {
@@ -123,7 +114,7 @@ impl<P> Session<P> {
 
     /// A flat batch on the session's branch.
     pub fn batch(&self) -> Result<Batch<'_, P>, Error> {
-        Ok(Batch::new(&self.core, self.branch()?, self.principal))
+        Ok(Batch::new(&self.core, self.branch()?, self.actor))
     }
 
     /// Runs `write` at most once per idempotency `key`: a retry of the same
@@ -138,7 +129,7 @@ impl<P> Session<P> {
         write: impl FnMut(&mut Write<'_, P>) -> Result<R, Error>,
     ) -> Result<KeyedRunOutcome<R>, Error> {
         let call = KeyedCall {
-            target: (self.branch()?, self.principal),
+            target: (self.branch()?, self.actor),
             key,
             request,
             action: None,
@@ -162,23 +153,14 @@ impl<P> Session<P> {
     {
         let branch = self.branch()?;
         let declared = (A::ACTION, subject, action_intent::<A>(subject));
-        let run = ActionRun::admit(&self.core, (branch, self.principal), declared, None)?;
+        let run = ActionRun::admit(&self.core, (branch, self.actor), declared, None)?;
         let call = KeyedCall {
-            target: (branch, self.principal),
+            target: (branch, self.actor),
             key,
             request,
             action: Some(run.decl()),
         };
         crate::write::run_keyed(&self.core, call, write)
-    }
-
-    /// The journal entry of `commit` on the session's branch as the
-    /// principal may observe it: `None` when the commit is not in the
-    /// branch's history, the principal may not read the branch, or the
-    /// front door did not land it.
-    pub fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
-        self.core.admit(FrontDoorOp::CommitInfo)?;
-        journal::read(&self.core, self.branch()?, self.reader(), commit)
     }
 
     /// Pins `commit` of the session's branch history as the principal may

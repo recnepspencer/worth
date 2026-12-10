@@ -91,6 +91,7 @@ pub fn config() -> HomeConfig {
     HomeConfig::new(
         HOME,
         Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000))),
+        worth_query_host::CursorKey::new([7; 32]),
     )
 }
 

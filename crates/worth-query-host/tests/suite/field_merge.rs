@@ -48,8 +48,8 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
         .merge_branch(feature, &Resolutions::new(), Some(review.digest()), None)
         .unwrap();
     let merged = merger.read(bolt).unwrap();
-    assert_eq!(merged.value(Part::X).unwrap(), Some(5));
-    assert_eq!(merged.value(Part::Y).unwrap(), Some(6));
+    assert_eq!(merged.value(Part::X).unwrap().present(), Some(5));
+    assert_eq!(merged.value(Part::Y).unwrap().present(), Some(6));
 }
 
 #[test]

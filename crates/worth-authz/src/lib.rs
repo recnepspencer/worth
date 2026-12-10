@@ -64,7 +64,7 @@ mod rebac;
 pub use closure::{ClosureDelta, ClosureIndex, ClosureUpdate, DEFAULT_REDERIVE_BUDGET};
 pub use disclosed::{
     Aggregate, AggregateValue, Page, PageCursor, ReleaseFence, RowChange, RowFilter, RowOrder,
-    SortDirection,
+    SortDirection, SortKey,
 };
 pub use disclosure::{
     DisclosedField, DisclosedOptional, DisclosedRow, Disclosure, FieldAccess, FieldMask,
@@ -72,8 +72,8 @@ pub use disclosure::{
 };
 pub use error::Error;
 pub use facts::{
-    effective_rights, Ability, AbilityId, FactReader, FieldRef, Grant, GrantEffect, GrantTarget,
-    PrincipalStatus, PurposeId, RelationKind, Rights, RowRef,
+    effective_rights, Ability, AbilityId, FactReader, FieldRef, Grant, GrantEffect, GrantParts,
+    GrantTarget, PrincipalStatus, PurposeId, RelationKind, Rights, RowRef,
 };
 pub use governance::{
     require_distinct_recorded_actor, BranchAdmission, BranchAuthorization, BranchOperation,

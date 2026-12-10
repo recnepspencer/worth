@@ -140,3 +140,45 @@ fn a_range_on_a_withheld_field_never_wakes_its_subscriber() {
         "a reader of the field wakes when it enters the range"
     );
 }
+
+/// Answers `diff_from_within` of `READER` with `limit` after one visible
+/// write and `hidden` writes to rows in a scope the reader may not see.
+fn bounded_diff(hidden: usize, limit: usize) -> (bool, Vec<RowDiff>) {
+    let (home, node, from) = twin();
+    home.act(MAIN, |tx| {
+        tx.put(node, GUARDED, guarded(50, 7))?;
+        for _ in 0..hidden {
+            let unseen = tx.create(NODE, 0, worth_id::ScopeKey::new(SCOPE.get() + 1))?;
+            tx.put(unseen, GUARDED, guarded(1, 1))?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut seen = Vec::new();
+    let within = home
+        .view(MAIN, principal(READER), None)
+        .unwrap()
+        .diff_from_within(from, limit, &mut |diff| {
+            seen.push(diff);
+            Ok(())
+        })
+        .unwrap();
+    (within, seen)
+}
+
+#[test]
+fn hidden_write_volume_never_crosses_a_diff_bound() {
+    let quiet = bounded_diff(0, 1);
+    assert!(quiet.0, "one disclosed diff fits a bound of one");
+    assert_eq!(quiet.1.len(), 1);
+    assert_eq!(
+        bounded_diff(64, 1),
+        quiet,
+        "rows the reader may not see never count toward the bound"
+    );
+    assert_eq!(
+        bounded_diff(64, 0),
+        (false, Vec::new()),
+        "a disclosed diff past the bound refuses before visiting"
+    );
+}

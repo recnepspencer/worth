@@ -12,16 +12,9 @@ use super::entity::{EntityDecl, WorthEntity};
 use crate::field::FieldType;
 use crate::{Error, ExpressionFilter, FieldId, FieldRef};
 
-/// How a parameter compares with its field.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum CompareOp {
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-}
+/// How a parameter compares with its field: the one comparison authz
+/// decides over disclosed values.
+pub use worth_authz::Comparison as CompareOp;
 
 /// One query parameter bound to the field it compares with. The parameter
 /// and the field have the same type by construction.

@@ -7,31 +7,39 @@
 //! merge itself would meet, and a clean preview is a merge the laws admit.
 //! The rows a clean merge would land are disclosed to one principal as
 //! the target would show them once they landed.
-
-use std::collections::BTreeSet;
+//!
+//! A landing for one principal is a function of what it may see alone
+//! (S8): it lists only the conflicts on entities it may read on either
+//! side, takes every other conflict as kept on the target for its answer
+//! only, and works all of it out on the one root it began on.
 
 use worth_id::BranchId;
 
 use super::merging::{merge_inputs, written, MergeInputs, MergePreview};
 use super::Home;
-use crate::commit::Tx;
-use crate::git::{ConflictKind, MergeConflict, Resolutions};
-use crate::lifecycle::{admit, PreviewMergeOp};
-use crate::rows::{directory_key, RowKey, RowSpace};
-use crate::view::{ReadView, Reader, RowDiff};
+use crate::commit::{DbRoot, Tx};
+use crate::git::{ConflictKind, MergeConflict, Resolutions, Side};
+use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
+use crate::rows::{directory_key, RowSpace};
+use crate::view::{Landing, ReadView, Reader};
 use crate::Error;
 
-/// What merging would do now and, when it would land, the rows it would
-/// land as one principal may observe them.
+/// What merging would do now and, when it would land, what it would land
+/// as one principal may observe it.
 // v2-guard: plain-data
 #[derive(Clone, Debug)]
 pub struct MergeLanding {
+    /// The plan as asked: its digest seals the resolutions given. Its
+    /// conflicts are only those on entities the principal may read on the
+    /// target or the source.
     pub preview: MergePreview,
-    /// Every aspect row the merge would change on the target, disclosed
-    /// as the target would show it to the principal once landed; `None`
-    /// while a conflict blocks the merge. Derived outputs are recomputed
-    /// by the merge commit's own seal, so none is listed.
-    pub landed: Option<Vec<RowDiff>>,
+    /// Every aspect row and relation edge the merge would change on the
+    /// target, disclosed as the target would show them to the principal
+    /// once landed, with every conflict it may not see kept on the target;
+    /// `None` while a conflict it may see (or the laws) blocks the merge.
+    /// Derived outputs are recomputed by the merge commit's own seal, so
+    /// none is listed.
+    pub landed: Option<Landing>,
 }
 
 impl Home {
@@ -74,38 +82,43 @@ impl Home {
         let (into, from, bases, digest) = self.plan(&root, target, source, resolutions)?;
         let up_to_date = bases.contains(&from);
         let fast_forward = !up_to_date && bases.contains(&into);
-        let view = match reader {
-            Some(reader) => Some(ReadView::at(
-                self.shared.schema.clone(),
-                root.clone(),
-                reader.on(target, self.now()?),
-                None,
-            )?),
+        let views = match reader {
+            Some(reader) => {
+                let now = self.now()?;
+                let view = |branch| {
+                    let audience = reader.on(branch, now);
+                    ReadView::at(self.shared.schema.clone(), root.clone(), audience, None)
+                };
+                Some((view(target)?, view(source)?))
+            }
             None => None,
         };
-        let (conflicts, landed) = if up_to_date {
-            (Vec::new(), Some(Vec::new()))
-        } else if fast_forward {
-            let landed = match view {
-                Some(view) => Some(landed(
-                    &view,
-                    &root.commit(from)?.snapshot.rows,
-                    written(&root, from, into)?,
-                )?),
-                None => None,
-            };
-            (Vec::new(), landed)
-        } else {
-            let inputs = merge_inputs(&root, (into, from), &bases)?;
-            let tx = self.begin_on(&pass, root.clone(), target, None)?;
-            match (self.merged(tx, &inputs, resolutions)?, view) {
-                (Ok(tx), Some(view)) => {
-                    let rows = tx.candidate(tx.reference.clock + 1)?.rows;
-                    let keys = tx.rows.changes()?.iter().map(|change| change.key).collect();
-                    (Vec::new(), Some(landed(&view, &rows, keys)?))
+        let source_rows = &root.commit(from)?.snapshot.rows;
+        let (conflicts, landed) = match (up_to_date, fast_forward, &views) {
+            (true, _, _) => (Vec::new(), views.as_ref().map(|_| Landing::default())),
+            (false, true, None) => (Vec::new(), None),
+            (false, true, Some((view, _))) => {
+                let keys = written(&root, from, into)?;
+                let landing = view.landing_onto(source_rows, source_rows, keys)?;
+                (Vec::new(), Some(landing))
+            }
+            (false, false, _) => {
+                let inputs = merge_inputs(&root, (into, from), &bases)?;
+                let merge = Merge {
+                    pass: &pass,
+                    root: &root,
+                    target,
+                    inputs: &inputs,
+                    source: source_rows,
+                };
+                match (self.merged_on(&merge, resolutions)?, &views) {
+                    (Ok(tx), Some((view, _))) => (Vec::new(), Some(landing(view, &tx, &merge)?)),
+                    (Ok(_), None) => (Vec::new(), None),
+                    (Err(conflicts), None) => (conflicts, None),
+                    (Err(conflicts), Some(views)) => {
+                        self.unseen_kept(&merge, resolutions, conflicts, views)?
+                    }
                 }
-                (Ok(_), None) => (Vec::new(), None),
-                (Err(conflicts), _) => (conflicts, None),
             }
         };
         Ok(MergeLanding {
@@ -117,6 +130,47 @@ impl Home {
             },
             landed,
         })
+    }
+
+    /// The conflicts of `conflicts` the principal may see (on an entity it
+    /// may read on the target or the source), and what the merge would land
+    /// when every other one is kept on the target and none it sees is left.
+    fn unseen_kept(
+        &self,
+        merge: &Merge<'_>,
+        resolutions: &Resolutions,
+        conflicts: Vec<MergeConflict>,
+        (into, from): &(ReadView, ReadView),
+    ) -> Result<(Vec<MergeConflict>, Option<Landing>), Error> {
+        let (mut seen, mut unseen) = (Vec::new(), Resolutions::new());
+        for conflict in conflicts {
+            let entity = conflict.entity();
+            match into.exists(entity)? || from.exists(entity)? {
+                true => seen.push(conflict),
+                false => {
+                    unseen.choose(&conflict, Side::Target);
+                }
+            }
+        }
+        if !seen.is_empty() || unseen == Resolutions::new() {
+            return Ok((seen, None));
+        }
+        let assumed = resolutions.clone().merged_with(&unseen);
+        let landed = match self.merged_on(merge, &assumed)? {
+            Ok(tx) => Some(landing(into, &tx, merge)?),
+            Err(_) => None,
+        };
+        Ok((seen, landed))
+    }
+
+    /// [`Home::merged`] on a transaction begun on `merge`'s root.
+    fn merged_on(
+        &self,
+        merge: &Merge<'_>,
+        resolutions: &Resolutions,
+    ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
+        let tx = self.begin_on(merge.pass, merge.root.clone(), merge.target, None)?;
+        self.merged(tx, merge.inputs, resolutions)
     }
 
     /// The transaction holding the three-way merge of `inputs` onto the
@@ -146,19 +200,22 @@ impl Home {
     }
 }
 
-/// The rows of `keys` that `merged` would change on `view`'s head, as its
-/// audience would see them there.
-fn landed(
-    view: &ReadView,
-    merged: &RowSpace,
-    keys: BTreeSet<RowKey>,
-) -> Result<Vec<RowDiff>, Error> {
-    let mut diffs = Vec::new();
-    view.diff_onto(merged, keys, &mut |diff| {
-        diffs.push(diff);
-        Ok(())
-    })?;
-    Ok(diffs)
+/// One three-way merge to work out on one root.
+struct Merge<'m> {
+    pass: &'m GatePass<PreviewMergeOp>,
+    root: &'m std::sync::Arc<DbRoot>,
+    target: BranchId,
+    inputs: &'m MergeInputs,
+    /// The source head's rows.
+    source: &'m RowSpace,
+}
+
+/// What the merge `tx` holds would land on `view`'s head, as its audience
+/// would see it there.
+fn landing(view: &ReadView, tx: &Tx, merge: &Merge<'_>) -> Result<Landing, Error> {
+    let rows = tx.candidate(tx.reference.clock + 1)?.rows;
+    let keys = tx.rows.changes()?.iter().map(|change| change.key).collect();
+    view.landing_onto(&rows, merge.source, keys)
 }
 
 /// A law or row-rule refusal of the merged rows as the one conflict it

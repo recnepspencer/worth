@@ -6,12 +6,9 @@
 //! declared order, one keyset page at a time.
 
 mod cursor;
-mod order;
 mod search;
 
-use std::cmp::Ordering;
-
-use worth_authz::{DisclosedField, DisclosedRow, GrantTarget, SortDirection};
+use worth_authz::{DisclosedField, DisclosedRow, GrantTarget, RowOrder, SortDirection};
 use worth_id::EntityId;
 use worth_query_decl::{CompareOp, QueryAuthority, QueryDecl};
 use worth_relational::Select;
@@ -22,7 +19,6 @@ pub(crate) use search::{probe, search};
 pub use search::{Probe, Ranked};
 
 use self::cursor::Binding;
-use self::order::{compare_positions, satisfies, KeySlot, Position};
 use crate::disclose::{disclose_row, slots_of, DisclosedEntity, Pinned, Slots};
 use crate::schema::{EntityLayout, IndexPlan};
 use crate::Error;
@@ -90,22 +86,26 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
                 .map(|value| (param.field().index(), param.op(), value))
         })
         .collect();
-    let order: Vec<(usize, SortDirection)> = decl
+    let keys: Vec<(usize, SortDirection)> = decl
         .order_decls()
         .iter()
         .map(|key| (key.field().index(), key.direction()))
         .collect();
-    let binding = binding(pinned, decl, &call.params, &order)?;
+    let order = (keys.iter()).fold(RowOrder::new(), |order, &(field, direction)| {
+        order.then_by(field, direction)
+    });
+    let binding = binding(pinned, decl, &call.params, &keys)?;
+    let secret = core.config.cursor_secret();
     let after = (call.after)
-        .map(|presented| cursor::verify(core.config.cursor_secret()?, &binding, presented))
+        .map(|presented| cursor::verify(secret, &binding, &order, presented))
         .transpose()?;
     let (rows, plan) = candidates(pinned, layout, &conditions)?;
     let filter = core.program.query_filter(decl.name());
-    let mut found: Vec<(Position, Slots)> = Vec::new();
+    let mut found = Vec::new();
     for (row, slots) in rows {
         let matched = conditions
             .iter()
-            .all(|(field, op, value)| satisfies(slot(&slots, *field), *op, value))
+            .all(|(field, op, value)| op.admits(slot(&slots, *field), value))
             && match filter {
                 Some(filter) => {
                     filter
@@ -116,40 +116,21 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
                 }
                 None => true,
             };
-        let position = (
-            order
-                .iter()
-                .map(|(field, _)| KeySlot::of(slot(&slots, *field)))
-                .collect(),
-            row.row().entity(),
-        );
-        let fresh = after
-            .as_ref()
-            .is_none_or(|after| compare_positions(&order, &position, after) == Ordering::Greater);
-        if matched && fresh {
-            found.push((position, slots));
+        if matched {
+            let key = order.key(row.row(), |field| slot(&slots, field));
+            found.push((key, (row.row().entity(), slots)));
         }
     }
-    found.sort_by(|left, right| compare_positions(&order, &left.0, &right.0));
     let limit = decl
         .row_limit()
         .map_or(DEFAULT_LIMIT, worth_id::u32_to_usize)
         .max(1);
-    let last = (found.len() > limit)
-        .then(|| found.get(limit - 1))
-        .flatten();
-    let next = match last {
-        Some((position, _)) => Some(cursor::issue(
-            core.config.cursor_secret()?,
-            &binding,
-            position,
-        )?),
-        None => None,
-    };
-    found.truncate(limit);
-    let rows = found
-        .into_iter()
-        .map(|((_, entity), slots)| DisclosedEntity::new(entity, slots))
+    let page = order.page_keyed(found, limit, after.as_ref())?;
+    let next = (page.next())
+        .map(|next| cursor::issue(secret, &binding, next))
+        .transpose()?;
+    let rows = (page.into_rows().into_iter())
+        .map(|(entity, slots)| DisclosedEntity::new(entity, slots))
         .collect();
     Ok(QueryPage { rows, next, plan })
 }
@@ -242,9 +223,11 @@ fn binding(
     }
     let ordering: Vec<u8> = (order.iter())
         .flat_map(|(field, direction)| {
-            // The binding keeps the field index's low byte.
-            let [low, ..] = field.to_le_bytes();
-            [low, u8::from(*direction == SortDirection::Descending)]
+            // The whole field index, so no two orders share a binding.
+            let index = u64::try_from(*field).unwrap_or(u64::MAX).to_le_bytes();
+            index
+                .into_iter()
+                .chain([u8::from(*direction == SortDirection::Descending)])
         })
         .collect();
     let home = pinned.core.config.home.to_bytes();

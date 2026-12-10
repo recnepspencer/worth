@@ -8,7 +8,7 @@ use worth_id::{u32_to_usize, BranchId, CommitId};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
 use crate::effects::{EffectIntent, EffectPayload};
-use crate::git::{kind_of, kind_tag, CommitKind, DurabilityPolicy, Sharing};
+use crate::git::{kind_of, kind_tag, CommitKind, CommitMeta, DurabilityPolicy, Sharing};
 use crate::rows::{BranchSharingRow, LoggedWrite};
 use crate::schema::InvariantSetDigest;
 
@@ -33,6 +33,7 @@ pub(crate) struct CommitRecord {
     /// The rule set the commit's rows are known to keep, decided when it
     /// was sealed, so replay under a newer program stamps what was checked.
     pub(crate) reconciled: InvariantSetDigest,
+    pub(crate) meta: Option<CommitMeta>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -174,7 +175,7 @@ fn get_effects(input: &mut ColumnReader<'_>) -> Result<Vec<EffectIntent>, Error>
 }
 
 impl WorthBinaryValue for CommitRecord {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_record", 2);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_record", 3);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -186,7 +187,8 @@ impl WorthBinaryValue for CommitRecord {
         out.write(&self.writes)?;
         out.write(&self.home)?;
         put_effects(out, &self.effects)?;
-        out.write(&self.reconciled.to_bytes())
+        out.write(&self.reconciled.to_bytes())?;
+        out.write(&self.meta)
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
@@ -208,6 +210,7 @@ impl WorthBinaryValue for CommitRecord {
             home: input.read()?,
             effects: get_effects(input)?,
             reconciled: InvariantSetDigest::from_bytes(input.read()?),
+            meta: input.read()?,
         })
     }
 }
@@ -239,7 +242,7 @@ impl WorthBinaryValue for LoggedDelta {
 }
 
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 5);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 6);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

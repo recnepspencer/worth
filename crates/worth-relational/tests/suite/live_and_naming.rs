@@ -111,10 +111,16 @@ fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken to resynchronize");
     let (changes, missed) = subscription.poll().unwrap();
     assert!(changes.is_empty(), "the expired reader is told nothing");
-    assert_eq!(missed, 1, "the undecided commit is reported missed");
+    assert_eq!(
+        missed, 2,
+        "the undecided commit and the undecidable posture are both missed"
+    );
     clock.failing.store(false, Ordering::SeqCst);
     labelled(&home, "still expired", 1);
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    let (changes, missed) = subscription.poll().unwrap();
+    assert!(changes.is_empty());
+    assert_eq!(missed, 1, "the lapsed posture, decided at last, moved");
     let (changes, missed) = subscription.poll().unwrap();
     assert!(changes.is_empty() && missed == 0);
 }
@@ -199,4 +205,26 @@ fn volatile_observations_are_shared_but_not_durable() {
     drop(home);
     let reopened = super::fixture::open(&disk, super::fixture::schema(), &clock);
     assert_eq!(reopened.observed(channel, LABEL).unwrap(), None);
+}
+
+#[test]
+fn a_home_records_snapshot_reads_one_root_without_a_transaction() {
+    let home = home();
+    let record = EntityId::new(TableId::new(70), 3, 0);
+    home.act(MAIN, |tx| tx.put_record(record, vec![text("first")]))
+        .unwrap();
+    let before = home.home_records().unwrap();
+    home.act(MAIN, |tx| tx.put_record(record, vec![text("second")]))
+        .unwrap();
+    assert_eq!(
+        before.get(record).unwrap(),
+        Some(vec![text("first")]),
+        "a snapshot keeps the root it was taken on"
+    );
+    assert_eq!(
+        home.home_records().unwrap().get(record).unwrap(),
+        Some(vec![text("second")])
+    );
+    let absent = EntityId::new(TableId::new(70), 4, 0);
+    assert_eq!(home.home_records().unwrap().get(absent).unwrap(), None);
 }

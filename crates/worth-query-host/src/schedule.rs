@@ -13,7 +13,6 @@ use worth_query_decl::WorthAction;
 use worth_relational::{Fired, Occurrence, Tx};
 use worth_signal::Tick;
 
-use crate::home::corrupt;
 use crate::home::{Core, Home};
 use crate::lifecycle::FrontDoorOp;
 use crate::write::{action_id, confine, write_in, Write};
@@ -38,15 +37,10 @@ impl ScheduleRegistry {
     ) {
         let decl = A::ACTION;
         let run: Handler = Arc::new(move |core, tx, occurrence| {
-            let branch = tx.branch();
             // The spine binds the principal that defined this schedule on
-            // this branch before the handler runs.
-            let definer = tx
-                .actor()
-                .ok_or_else(|| corrupt("schedule without a definer"))?;
-            let parent = tx.base_head();
-            let at = (branch, definer, parent);
-            write_in::<P, ()>(core, tx, at, |w| {
+            // this branch before the handler runs; the write door's view
+            // discloses to it.
+            write_in::<P, ()>(core, tx, |w| {
                 w.admit_effects(Some(&decl));
                 handler(w, occurrence)?;
                 confine(&decl, w)

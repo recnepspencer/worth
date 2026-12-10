@@ -1,6 +1,6 @@
 //! BM25 search and index probes through declared indexes.
 
-use worth_authz::DisclosedField;
+use worth_authz::{DisclosedField, RowOrder, SortDirection};
 use worth_value::{CanonicalF64, Value};
 
 use super::entities;
@@ -70,34 +70,34 @@ pub(crate) fn search<E>(
     let layout = pinned.core.lowered.layout(lowered.table)?;
     let terms: Vec<String> = terms.iter().map(|term| term.to_lowercase()).collect();
     let terms: Vec<&str> = terms.iter().map(String::as_str).collect();
+    // Equal scores break by the declared field, then by row.
+    let (order, resort) = match rank {
+        worth_query_decl::RankOrder::RelevanceThen { field } => (
+            RowOrder::new().then_by(usize::from(field), SortDirection::Ascending),
+            true,
+        ),
+        worth_query_decl::RankOrder::Relevance => (RowOrder::new(), false),
+    };
     let mut hits = Vec::new();
     for hit in pinned.view()?.rank(aspect, &terms, limit)? {
         let entity = hit.row().entity();
         if let Some((_, slots)) = disclose_row(&*pinned.view()?, layout, entity)? {
-            hits.push(Ranked {
-                row: DisclosedEntity::new(entity, slots),
-                score: hit.score(),
-            });
+            let key = order.key(hit.row(), |field| slots.get(field).and_then(Option::as_ref));
+            hits.push((
+                key,
+                Ranked {
+                    row: DisclosedEntity::new(entity, slots),
+                    score: hit.score(),
+                },
+            ));
         }
     }
-    if let worth_query_decl::RankOrder::RelevanceThen { field } = rank {
-        let field = usize::from(field);
-        hits.sort_by(|left, right| {
-            // A field past the row's slots reads as absent; the rank field
-            // is declared on the row, so that branch is dead.
-            let key = |hit: &Ranked<E>| {
-                super::order::KeySlot::of(hit.row.slots().get(field).and_then(Option::as_ref))
-            };
-            right.score.cmp(&left.score).then_with(|| {
-                let (l, r) = (key(left), key(right));
-                super::order::compare_positions(
-                    &[(0, worth_authz::SortDirection::Ascending)],
-                    &(vec![l], left.row.entity()),
-                    &(vec![r], right.row.entity()),
-                )
-            })
+    if resort {
+        hits.sort_by(|(left_key, left), (right_key, right)| {
+            (right.score.cmp(&left.score)).then_with(|| order.compare_keys(left_key, right_key))
         });
     }
+    let hits = hits.into_iter().map(|(_, hit)| hit).collect();
     Ok(hits)
 }
 

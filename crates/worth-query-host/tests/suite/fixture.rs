@@ -17,8 +17,10 @@ use worth_query_host::{
 };
 
 mod grants;
+mod memo;
 
 pub use grants::{entrant, grant, principal, rights_on, EDITED_ELSEWHERE, EDITOR, OWNER, VIEWER};
+pub use memo::{observed, Memo};
 
 #[derive(WorthSchema)]
 #[worth(entity = "cad.part", one_of(stage = [Drafted, Released]))]
@@ -283,8 +285,16 @@ pub fn clock() -> Arc<ManualClock> {
     Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)))
 }
 
+/// The cad home's configuration: its declared step-up action bound to
+/// [`issuer`], as a home must be to open.
 pub fn config() -> HomeConfig {
-    HomeConfig::new(HOME, clock()).cursor_key([7; 32])
+    config_at(clock())
+}
+
+/// [`config`] reading time from `clock`.
+pub fn config_at(clock: Arc<dyn worth_query_host::Clock>) -> HomeConfig {
+    HomeConfig::new(HOME, clock, worth_query_host::CursorKey::new([7; 32]))
+        .action_issuer::<Invoice, _>(issuer())
 }
 
 pub fn open_on(media: impl Media + 'static, config: HomeConfig) -> Home<Cad> {
@@ -349,7 +359,5 @@ pub fn guarded_home() -> Home<Cad> {
     let policy = AuthChallengePolicy::new(60_000_000)
         .trusting(issuer())
         .single_use();
-    let config = config().fresh_auth(policy);
-    let config = config.action_issuer::<Invoice, _>(issuer());
-    open_on(RamMedia::new(&RamDisk::new()), config)
+    open_on(RamMedia::new(&RamDisk::new()), config().fresh_auth(policy))
 }

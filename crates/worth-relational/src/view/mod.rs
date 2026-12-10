@@ -6,8 +6,10 @@
 
 mod branch_rights;
 mod commit_facts;
+mod commit_meta;
 mod fresh_auth;
 mod history;
+mod landing;
 mod lookup;
 mod naming;
 mod optional;
@@ -16,6 +18,7 @@ mod probe;
 mod query;
 mod reader;
 mod reveal;
+mod tx_view;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -32,11 +35,13 @@ use crate::schema::Schema;
 use crate::Error;
 
 pub use commit_facts::CommitFacts;
+pub use commit_meta::{CommitLog, DisclosedCommit};
 pub use fresh_auth::StepUp;
 pub use history::RowDiff;
+pub use landing::{LandedEdge, LandedRow, Landing};
 pub(crate) use lookup::DisclosedLookup;
 pub use posture::AuthorityPosture;
-pub(crate) use posture::{posture_of, relation_bound};
+pub(crate) use posture::{next_boundary, posture_of, relation_bound};
 
 type ViewFacts<'a> = Facts<'a, RowSpace, RowSpace>;
 pub use query::Select;

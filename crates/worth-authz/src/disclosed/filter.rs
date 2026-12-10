@@ -7,6 +7,7 @@ use std::sync::Arc;
 use worth_value::Value;
 
 use crate::disclosure::{DisclosedField, DisclosedRow};
+use crate::rebac::Comparison;
 use crate::Error;
 
 /// A filter's predicate: the values of the fields it reads, in read order.
@@ -76,5 +77,17 @@ impl fmt::Debug for RowFilter {
         f.debug_struct("RowFilter")
             .field("reads", &self.reads)
             .finish_non_exhaustive()
+    }
+}
+
+impl Comparison {
+    /// Whether a disclosed `field` compares with `operand` as asked. A field
+    /// the audience does not see as a plain value never does, so a
+    /// comparison cannot probe a hidden value.
+    pub fn admits(self, field: Option<&DisclosedField>, operand: &Value) -> bool {
+        let Some(DisclosedField::Value(stored)) = field else {
+            return false;
+        };
+        self.holds(stored, operand)
     }
 }

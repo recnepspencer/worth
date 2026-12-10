@@ -1,0 +1,137 @@
+//! A branch the home does not hold and a branch the principal may not
+//! enter refuse alike, through every front door that names a branch: the
+//! refusal names the branch asked about and the ability that was missing,
+//! and nothing else, so it never tells which of the two the branch is.
+
+use worth_query_host::{
+    Ability, BranchId, Error, GrantTarget, RamDisk, RamMedia, Resolutions, Session, MAIN,
+};
+
+use super::fixture::{config, editor_home, entrant, grant, open_on, part, principal, Cad, EDITOR};
+
+/// The ability a refusal says `who` lacked on `branch`, after checking it
+/// names that principal and that branch and nothing else.
+fn missing<T: std::fmt::Debug>(
+    result: Result<T, Error>,
+    who: worth_query_host::EntityId,
+    branch: BranchId,
+) -> Ability {
+    let Err(Error::Authz(refused)) = &result else {
+        panic!("not an existence-blind refusal: {result:?}");
+    };
+    let worth_authz::Error::MissingRight {
+        principal,
+        ability,
+        target,
+    } = **refused
+    else {
+        panic!("not an existence-blind refusal: {refused:?}");
+    };
+    assert_eq!((principal, target), (who, GrantTarget::Branch(branch)));
+    ability
+}
+
+/// What each branch-naming front door answers `stranger` about `branch`.
+fn probes(
+    stranger: &Session<Cad>,
+    branch: BranchId,
+    digest: worth_query_host::MergePlanDigest,
+) -> Vec<Ability> {
+    let who = stranger.principal();
+    let branches = stranger.branches();
+    vec![
+        missing(branches.switch(branch), who, branch),
+        missing(branches.protection(branch), who, branch),
+        missing(
+            branches.preview_merge(branch, &Resolutions::new()),
+            who,
+            branch,
+        ),
+        missing(branches.approve(branch, MAIN, digest), who, branch),
+    ]
+}
+
+#[test]
+fn an_unknown_branch_refuses_exactly_as_one_the_principal_may_not_enter() {
+    let (home, editor) = editor_home();
+    // Forked before the stranger is registered, so it carries none of the
+    // stranger's grants on main.
+    let hidden = editor.branches().create("hidden").unwrap();
+    let unknown = BranchId::new(hidden.get() + 1_000);
+    let stranger = entrant(&home, "stranger");
+    // It may merge into main, so previewing a merge from a branch asks
+    // only about that branch.
+    let merges = ("stranger merges", stranger);
+    grant(&home, merges, &[Ability::Merge], GrantTarget::Branch(MAIN));
+    let stranger = home.session(stranger).unwrap();
+    let digest = (stranger.branches())
+        .preview_merge(MAIN, &Resolutions::new())
+        .unwrap()
+        .digest();
+    let through_hidden = probes(&stranger, hidden, digest);
+    let through_unknown = probes(&stranger, unknown, digest);
+    assert_eq!(through_hidden, through_unknown);
+    assert_eq!(through_hidden[0], Ability::Enter);
+    assert!(stranger.branches().lookup("hidden").is_err());
+}
+
+#[test]
+fn a_session_shut_out_of_its_own_line_learns_nothing_of_another() {
+    let (home, editor) = editor_home();
+    let hidden = editor.branches().create("hidden").unwrap();
+    let unknown = BranchId::new(hidden.get() + 1_000);
+    let stranger = entrant(&home, "stranger");
+    let session = home.session(stranger).unwrap();
+    // The stranger loses Enter on main, the line its session stands on.
+    let governance = home.governance();
+    let id = governance.grant_id(b"stranger@main");
+    governance.revoke(GrantTarget::Branch(MAIN), id).unwrap();
+    let undo = session.history();
+    for line in [hidden, unknown] {
+        assert_eq!(
+            missing(undo.checkout_history(line), stranger, line),
+            Ability::Enter
+        );
+        assert_eq!(missing(undo.redo_to(line), stranger, line), Ability::Enter);
+    }
+}
+
+#[test]
+fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
+    let home = open_on(RamMedia::new(&RamDisk::new()), config().recent_steps(1));
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let set = |y: i64| {
+        let name = format!("bolt {y}");
+        editor
+            .batch()
+            .unwrap()
+            .run(|w| w.insert(part(&name, 0, y)))
+            .unwrap();
+    };
+    set(0);
+    editor.history().undo().unwrap();
+    let truncated = editor.history().lines().unwrap()[0].line();
+    for y in 1..4 {
+        set(y);
+        editor.history().undo().unwrap();
+    }
+    let lines = editor.history().lines().unwrap();
+    assert!(
+        lines.iter().all(|line| line.line() != truncated),
+        "{lines:?}"
+    );
+    let stranger = entrant(&home, "stranger");
+    let session = home.session(stranger).unwrap();
+    let governance = home.governance();
+    let id = governance.grant_id(b"stranger@main");
+    governance.revoke(GrantTarget::Branch(MAIN), id).unwrap();
+    let unknown = BranchId::new(truncated.get() + 1_000);
+    let undo = session.history();
+    for line in [truncated, unknown] {
+        assert_eq!(
+            missing(undo.checkout_history(line), stranger, line),
+            Ability::Enter
+        );
+        assert_eq!(missing(undo.redo_to(line), stranger, line), Ability::Enter);
+    }
+}

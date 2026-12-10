@@ -72,6 +72,36 @@ pub struct Grant {
     emergency: Option<BranchId>,
 }
 
+/// Every field of one [`Grant`], all public: what a site that must decide
+/// each field (copying a grant to a fork, checking a delegation) takes
+/// apart exhaustively, so a field added to a grant breaks every such site
+/// until it decides the new field. [`Grant::from_parts`] puts one back.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GrantParts {
+    /// The grant row's own id.
+    pub id: EntityId,
+    /// The principal or group allowed or denied.
+    pub subject: EntityId,
+    pub rights: Rights,
+    pub target: GrantTarget,
+    pub effect: GrantEffect,
+    /// Live from this instant on, when set.
+    pub valid_from: Option<Timestamp>,
+    /// Live strictly before this instant, when set.
+    pub expires_at: Option<Timestamp>,
+    /// The grant row this one is delegated from, if any.
+    pub parent_grant: Option<EntityId>,
+    /// Whether grants may be delegated from this one.
+    pub delegable: bool,
+    /// The purpose an allow opens its rights to, if any.
+    pub purpose: Option<PurposeId>,
+    /// The domain ceiling the grant carries, if any.
+    pub ceiling: Option<i64>,
+    /// The branch an audited emergency elevation is confined to, if any.
+    pub emergency: Option<BranchId>,
+}
+
 impl Grant {
     /// A grant row `id` allowing `subject` the `rights` on `target`.
     pub fn allow(id: EntityId, subject: EntityId, rights: Rights, target: GrantTarget) -> Self {
@@ -161,6 +191,71 @@ impl Grant {
     pub fn emergency(mut self, branch: BranchId) -> Self {
         self.emergency = Some(branch);
         self
+    }
+
+    /// The grant put back together from every one of its `parts`: exactly
+    /// the grant the builders would make from the same fields.
+    pub fn from_parts(parts: GrantParts) -> Self {
+        let GrantParts {
+            id,
+            subject,
+            rights,
+            target,
+            effect,
+            valid_from,
+            expires_at,
+            parent_grant,
+            delegable,
+            purpose,
+            ceiling,
+            emergency,
+        } = parts;
+        Self {
+            id,
+            subject,
+            rights,
+            target,
+            effect,
+            valid_from,
+            expires_at,
+            parent_grant,
+            delegable,
+            purpose,
+            ceiling,
+            emergency,
+        }
+    }
+
+    /// Every field of the grant, for a site that must decide each one.
+    pub fn parts(&self) -> GrantParts {
+        let Self {
+            id,
+            subject,
+            rights,
+            target,
+            effect,
+            valid_from,
+            expires_at,
+            parent_grant,
+            delegable,
+            purpose,
+            ceiling,
+            emergency,
+        } = *self;
+        GrantParts {
+            id,
+            subject,
+            rights,
+            target,
+            effect,
+            valid_from,
+            expires_at,
+            parent_grant,
+            delegable,
+            purpose,
+            ceiling,
+            emergency,
+        }
     }
 
     pub fn id(&self) -> EntityId {

@@ -13,7 +13,7 @@ use worth_query_decl::{EntityDecl, FieldDecl, MergeLaw};
 use worth_relational::{AspectDecl, RelationDecl, SchemaBuilder, UniqueDecl};
 use worth_value::{encode_column, GraphLaw, InlineBytes, Value, ValueKind};
 
-use super::ids::{aspect_id, empty_slot, holds, name_id, strictest};
+use super::ids::{aspect_id, empty_slot, holds, name_id};
 use crate::Error;
 
 /// A composite uniqueness constraint: the digest of its fields (and, for
@@ -264,7 +264,7 @@ fn key_policy(
     fields: &[FieldDecl],
     keys: &[usize],
 ) -> Result<FieldPolicy, Error> {
-    strictest(
+    FieldPolicy::strictest(
         (keys.iter())
             .filter_map(|key| fields.get(*key))
             .map(|field| field.shape().policy()),

@@ -14,9 +14,8 @@ use super::Session;
 use crate::diagnostics::TransactionKind;
 use crate::history::{self, Bookmark, HistoryLine, HistoryStep};
 use crate::home::RecordTxn;
-use crate::journal;
 use crate::lifecycle::FrontDoorOp;
-use crate::Error;
+use crate::{Error, Unknown};
 
 /// The session's history-tree operations.
 pub struct SessionUndo<'s, P> {
@@ -40,7 +39,11 @@ impl<'s, P> SessionUndo<'s, P> {
     fn may_move(&self, line: BranchId) -> Result<(), Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::History)?;
-        core.require(line, self.session.principal(), Ability::Commit)?;
+        core.require(
+            line,
+            crate::write::writer(self.session.reader()),
+            Ability::Commit,
+        )?;
         core.permits(line, BranchOperation::DirectWrite)
     }
 
@@ -64,26 +67,24 @@ impl<'s, P> SessionUndo<'s, P> {
 
     fn moved(&self, kind: TransactionKind, line: BranchId, receipt: &Receipt) -> Result<(), Error> {
         let actor = (kind, self.session.principal());
-        journal::announce(&self.session.core, actor, line, receipt)
+        self.session.core.announce(actor, line, receipt)
     }
 
     /// Refuses unless the session may switch to `line`. A line that is
     /// gone answers [`HistoryStep::TruncatedBoundary`] when it was truncated
-    /// and the session may read the line it stands on.
+    /// and the session may read the line it stands on. Any other line, held
+    /// or not, and any line at all when the session may not read its own,
+    /// is judged by `line` alone, so an unknown line, a truncated one and
+    /// one the session may not enter refuse alike, naming `line`.
     fn reachable(&self, line: BranchId) -> Result<Option<HistoryStep>, Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::History)?;
-        match core.rel.branch(line) {
-            Ok(_) => self.may_read(line).map(|()| None),
-            Err(worth_relational::Error::UnknownBranch(_)) => {
-                self.may_read(self.session.branch()?)?;
-                match history::truncated(core, line)? {
-                    true => Ok(Some(HistoryStep::TruncatedBoundary)),
-                    false => Err(worth_relational::Error::UnknownBranch(line).into()),
-                }
-            }
-            Err(other) => Err(other.into()),
+        let held = Unknown::Branch.absent(core.rel.branch(line).map_err(Error::from))?;
+        let shut_out = !self.session.readable(self.session.branch()?)?;
+        if held.is_some() || shut_out || !history::truncated(core, line)? {
+            return self.may_read(line).map(|()| None);
         }
+        Ok(Some(HistoryStep::TruncatedBoundary))
     }
 
     /// Undoes the newest undo group on the session's line. Its future is

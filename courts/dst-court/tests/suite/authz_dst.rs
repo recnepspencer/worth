@@ -4,10 +4,16 @@
 //! allow/deny, validity windows, delegation chains and cascading revokes,
 //! conflict-of-interest rules, clock advances, tight traversal budgets),
 //! then checks every decision path in a random call order: the complete
-//! path, the early-exit path, and closure-backed authorizers.
+//! path, the early-exit path, and closure-backed authorizers. Each step
+//! also checks that no declared purpose lifts a deny, and that a fork copy,
+//! a delegation and an emergency elevation keep every restriction of the
+//! grant they come from.
 
+mod delegation_chain;
 mod facts;
 mod oracle;
+mod purpose_deny;
+mod restriction;
 mod twins;
 
 use dst_court::{Matrix, Rng, Trace};
@@ -103,13 +109,22 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
             .status
             .insert(principal(p), PrincipalStatus::Active);
     }
+    let mut restrictions = rng.split();
+    let mut deny_witnesses = 0;
     for step in 0..steps {
         mutate(&mut sim, &mut rng, step, trace);
         check_decisions(&sim, &mut rng);
         if rng.chance(1, 3) {
             twins::check(&sim, &mut rng, trace);
         }
+        deny_witnesses += purpose_deny::check(&sim, &mut restrictions);
+        restriction::check(&mut restrictions);
+        delegation_chain::check(&mut restrictions);
     }
+    assert!(
+        steps < 60 || deny_witnesses > 0,
+        "seed {seed}: no purpose-bound deny settled a decision, so deny invariance went unexercised"
+    );
 }
 
 fn mutate(sim: &mut Sim, rng: &mut Rng, step: usize, trace: &mut Trace) {

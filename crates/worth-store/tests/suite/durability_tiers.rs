@@ -318,3 +318,30 @@ fn opening_another_homes_media_is_refused() {
     let refused = Store::open(worth_store::RamMedia::new(&disk), config(2));
     assert!(matches!(refused, Err(Error::ForeignHome { .. })));
 }
+
+#[test]
+fn a_store_seeded_above_a_floor_never_reissues_a_stamp_at_or_below_it() {
+    use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
+    let floor = Stamp::new(RecoveryEpoch::new(4), CommitSeq::new(70_000));
+    let disk = RamDisk::new();
+    let seeded =
+        |disk: &RamDisk| Store::open_above(Arc::new(RamMedia::new(disk)), config(1), floor);
+    let (store, recovery) = seeded(&disk).unwrap();
+    assert!(recovery.records().is_empty());
+    assert_eq!(store.last_lsn().get(), 70_000);
+    assert!(store.epoch() > floor.epoch());
+    let Commit::Durable(first) = store
+        .commit(b"first", Durability::StrictFullSync, ())
+        .unwrap()
+    else {
+        panic!("a strict commit is durable");
+    };
+    assert_eq!(first.lsn().get(), 70_001);
+    assert!(first.stamp() > floor);
+    drop(store);
+    let (store, recovery) = open_ram(&disk, config(1));
+    assert_eq!(recovery.records().len(), 1);
+    assert_eq!(store.last_lsn().get(), 70_001);
+    drop(store);
+    assert!(matches!(seeded(&disk), Err(Error::SeedOverHistory)));
+}

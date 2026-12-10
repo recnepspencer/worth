@@ -41,6 +41,15 @@ impl FieldCell {
         }
     }
 
+    /// The cell of a commit's summary, which every reader of the commit
+    /// observes: an empty one holds nothing.
+    pub fn summary(summary: &str) -> Self {
+        match summary.is_empty() {
+            true => Self::Absent,
+            false => Self::Present(summary.to_owned()),
+        }
+    }
+
     /// What a panel shows for the cell.
     pub fn display(&self) -> &str {
         match self {

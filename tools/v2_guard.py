@@ -64,6 +64,8 @@ import re
 import sys
 import tomllib
 
+import v2_guard_doors
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 # Ordered: the position is the package number. Packages 1-13 carry the
@@ -136,6 +138,7 @@ DEAD_EXPORT_ALLOW: dict[str, str] = {
         "GroupPart", "Lineage", "LineageOp", "MergeLanding", "MergePreview", "Movement",
         "NameHolder", "NameKind", "OfGroup", "OfRelation", "PersistentName", "RelationEdge",
         "RelationName", "no_note"), _SIGNATURE),
+    "MAX_COMMIT_SUMMARY": "the bound Tx::note refuses past; an embedder sizes summaries by it",
 }
 
 
@@ -705,7 +708,7 @@ def main() -> int:
     guard = Guard()
     check_rows_and_capabilities(guard)
     check_host_shadow_state(guard)
-    check_fenced_reads(guard)
+    v2_guard_doors.check_doors(guard, ROOT, sanitize, line_of)
     status = guard.run()
     if "--table" in sys.argv[1:]:
         guard.table()
@@ -1342,9 +1345,8 @@ def check_dead_exports(guard: Guard) -> None:
 # space) is listed application-level host metadata; none may shadow what the
 # spine owns (authority, postures, keyed-run receipts, schedule owners,
 # effects, reconciliation), which the spine keeps atomically with the rows
-# it decides. Rule F: the front door reads the spine through one door,
-# `Core::fenced_read` (and `Core::posture`) in `home/fenced.rs`, so every view
-# and the posture it was disclosed under come from one root.
+# it decides. Rules F and G (one read door, one write door, one disclosure
+# authority) live in tools/v2_guard_doors.py.
 
 HOST_SRC = ROOT / "crates/worth-query-host/src"
 # Every `SPACE` item, whatever its type spelling; its initializer must be one
@@ -1352,7 +1354,6 @@ HOST_SRC = ROOT / "crates/worth-query-host/src"
 HOST_RECORD_SPACE = re.compile(r"\b(?:const|static)\s+SPACE\b\s*:[^=;]*=\s*([^;]*);")
 PLAIN_LITERAL = re.compile(r'"([^"\\]*)"')
 HOST_METADATA: dict[str, str] = {
-    "worth.host.commit": "the commit journal: who committed what, and why",
     "worth.host.compute-checkpoint": "a managed compute job's own resumable progress",
     "worth.host.history-line": "the history tree's named lines",
     "worth.host.bookmark": "bookmarks a user placed on history",
@@ -1362,8 +1363,6 @@ HOST_METADATA: dict[str, str] = {
 }
 SHADOWED_TRUTH = re.compile(
     r"posture|authority|grant|principal|member|protect|receipt|keyed|schedul|owner|effect|reconcil")
-FENCED_READ_FILE = "home/fenced.rs"
-DIRECT_SPINE_READ = re.compile(r"\brel\s*\.\s*(?:view|posture)\s*\(")
 
 
 def check_host_shadow_state(guard: Guard) -> None:
@@ -1390,16 +1389,6 @@ def check_host_shadow_state(guard: Guard) -> None:
         if SHADOWED_TRUTH.search(space):
             guard.error("tools/v2_guard.py", f"HOST_METADATA lists `{space}`, which names spine-owned truth")
 
-
-def check_fenced_reads(guard: Guard) -> None:
-    for path in sorted(HOST_SRC.rglob("*.rs")):
-        if path.relative_to(HOST_SRC).as_posix() == FENCED_READ_FILE:
-            continue
-        code = sanitize(path.read_text())
-        for m in DIRECT_SPINE_READ.finditer(code):
-            guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
-                        "reads a spine view or posture outside `Core::fenced_read`; take the view and the "
-                        "posture it was disclosed under from the one choke point in home/fenced.rs")
 
 if __name__ == "__main__":
     sys.exit(main())

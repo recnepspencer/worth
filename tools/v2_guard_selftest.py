@@ -240,7 +240,7 @@ controls = [
 cases += [
  ("dead export", 'crates/worth-relational/src/lib.rs', 'pub use worth_ptree::Aabb;',
   'pub use worth_ptree::Aabb;\npub use rows::RESERVED_CLUSTERS;', 'never names it'),
- ("stale export allowance", 'crates/worth-query-host/src/journal/mod.rs', '\nuse ',
+ ("stale export allowance", 'crates/worth-query-host/src/history/lines.rs', '\nuse ',
   '\nfn noted(_: &worth_relational::CommitNote<\'_>) {}\nuse ', 'now names'),
 ]
 

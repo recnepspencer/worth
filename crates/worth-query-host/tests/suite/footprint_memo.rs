@@ -8,10 +8,11 @@
 use std::num::NonZeroUsize;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Error, MemoBudget, MemoTag, PinnedSnapshot, ReadAccess, Reading};
+use worth_query_host::{Error, Home, MemoBudget, PinnedSnapshot, ReadAccess, Reading};
 
 use super::fixture::{
-    config, editor_home, open_on, part, principal, text, Cad, Part, PartCount, Vault, EDITOR,
+    config, editor_home, observed, open_on, part, principal, text, Cad, Memo, Part, PartCount,
+    Vault, EDITOR,
 };
 
 fn parts(session: &worth_query_host::Session<Cad>, count: usize) -> Vec<EntityRef<Part>> {
@@ -34,15 +35,21 @@ fn vault() -> Vault {
 }
 
 /// One reading per part, each declaring only its own row.
-fn readings(snapshot: &PinnedSnapshot<Cad>, ids: &[EntityRef<Part>]) -> Vec<(u64, MemoTag)> {
+fn readings(
+    home: &Home<Cad>,
+    snapshot: &PinnedSnapshot<Cad>,
+    ids: &[EntityRef<Part>],
+) -> Vec<(u64, Memo)> {
     ids.iter()
         .map(|id| {
             let key = id.id().to_le_bytes();
             let rows = [id.id()];
             let reading = Reading::of(&key).rows(&rows);
-            snapshot
-                .memoized::<PartCount>(reading, |reads| Ok(reads.get(*id)?.x as u64))
-                .unwrap()
+            observed(home, || {
+                snapshot
+                    .memoized::<PartCount>(reading, |reads| Ok(reads.get(*id)?.x as u64))
+                    .unwrap()
+            })
         })
         .collect()
 }
@@ -51,15 +58,15 @@ fn readings(snapshot: &PinnedSnapshot<Cad>, ids: &[EntityRef<Part>]) -> Vec<(u64
 fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_readings() {
     let (home, editor) = editor_home();
     let ids = parts(&editor, 200);
-    let first = readings(&editor.pin().unwrap(), &ids);
-    assert!(first.iter().all(|(_, tag)| *tag == MemoTag::Produced));
+    let first = readings(&home, &editor.pin().unwrap(), &ids);
+    assert!(first.iter().all(|(_, tag)| *tag == Memo::Produced));
     (editor.batch().unwrap())
         .run(|w| w.set(ids[17], Part::X, 999))
         .unwrap();
     let before = home.memo_stats().unwrap();
-    let second = readings(&editor.pin().unwrap(), &ids);
+    let second = readings(&home, &editor.pin().unwrap(), &ids);
     let produced: Vec<usize> = (second.iter().enumerate())
-        .filter(|(_, (_, tag))| *tag == MemoTag::Produced)
+        .filter(|(_, (_, tag))| *tag == Memo::Produced)
         .map(|(i, _)| i)
         .collect();
     assert_eq!(produced, [17], "only the edited entity's reading reruns");
@@ -75,25 +82,27 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
 
 #[test]
 fn an_edit_outside_a_producers_read_set_reuses_its_table_reading() {
-    let (_home, editor) = editor_home();
+    let (home, editor) = editor_home();
     let ids = parts(&editor, 3);
     let count = |snapshot: &PinnedSnapshot<Cad>| {
-        snapshot
-            .memoized::<PartCount>(Reading::of(b"all"), |reads| {
-                let page = reads.query(super::fixture::PartsByName)?;
-                Ok(page.rows().len() as u64)
-            })
-            .unwrap()
+        observed(&home, || {
+            snapshot
+                .memoized::<PartCount>(Reading::of(b"all"), |reads| {
+                    let page = reads.query(super::fixture::PartsByName)?;
+                    Ok(page.rows().len() as u64)
+                })
+                .unwrap()
+        })
     };
-    assert_eq!(count(&editor.pin().unwrap()).1, MemoTag::Produced);
+    assert_eq!(count(&editor.pin().unwrap()).1, Memo::Produced);
     (editor.batch().unwrap())
         .run(|w| w.insert(vault()))
         .unwrap();
-    assert_eq!(count(&editor.pin().unwrap()).1, MemoTag::Reused);
+    assert_eq!(count(&editor.pin().unwrap()).1, Memo::Reused);
     (editor.batch().unwrap())
         .run(|w| w.set(ids[0], Part::Y, 4))
         .unwrap();
-    assert_eq!(count(&editor.pin().unwrap()).1, MemoTag::Produced);
+    assert_eq!(count(&editor.pin().unwrap()).1, Memo::Produced);
 }
 
 #[test]
@@ -106,13 +115,13 @@ fn the_memo_budget_bounds_resident_outputs_by_evicting_the_least_recently_used()
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let ids = parts(&editor, 200);
     let snapshot = editor.pin().unwrap();
-    readings(&snapshot, &ids);
+    readings(&home, &snapshot, &ids);
     let stats = home.memo_stats().unwrap();
     assert_eq!(stats.resident, 50);
     assert_eq!(stats.evictions, 150);
-    let recent = readings(&snapshot, &ids[150..]);
+    let recent = readings(&home, &snapshot, &ids[150..]);
     assert!(
-        recent.iter().all(|(_, tag)| *tag == MemoTag::Reused),
+        recent.iter().all(|(_, tag)| *tag == Memo::Reused),
         "the 50 newest stay resident"
     );
     assert_eq!(home.memo_stats().unwrap().resident, 50);
@@ -158,17 +167,17 @@ fn a_reading_that_reads_outside_its_footprint_refuses() {
 #[test]
 fn a_reading_through_an_older_commits_edges_is_never_reused_at_the_head() {
     use super::posture_isolation::{drive, refile, seen, seen_through};
-    let (editor, reader, (first, second, doc)) = drive();
+    let (home, editor, reader, (first, second, doc)) = drive();
     refile(&editor, doc, (first, second));
     let older = reader.pin().unwrap();
     refile(&editor, doc, (second, first));
     // Under the posture that stands now, the older commit still files the
     // doc where the reader may not see it; the head files it back.
-    assert_eq!(seen_through(&older, doc), (-1, MemoTag::Produced));
+    assert_eq!(seen_through(&home, &older, doc), (-1, Memo::Produced));
     assert_eq!(
-        seen(&reader, doc),
-        (7, MemoTag::Produced),
+        seen(&home, &reader, doc),
+        (7, Memo::Produced),
         "the head's edges disclose the doc: the older commit's reading is not its answer"
     );
-    assert_eq!(seen_through(&older, doc), (-1, MemoTag::Reused));
+    assert_eq!(seen_through(&home, &older, doc), (-1, Memo::Reused));
 }

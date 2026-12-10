@@ -343,7 +343,7 @@ fn disclose<P>(
                     commit,
                 },
                 at: Some(record.timestamp()),
-                summary: FieldCell::of(Some(record.summary())),
+                summary: FieldCell::summary(record.summary()),
                 actor: FieldCell::of(Some(record.actor())),
                 work,
             })

@@ -13,6 +13,7 @@ mod reads;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use worth_authz::FieldPolicy;
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
     encode_atomic, EntityRef, Evaluation, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
@@ -22,7 +23,7 @@ use worth_value::Value;
 
 pub use reads::ProducerReads;
 
-use crate::schema::{aspect_id, fed, EntityLayout, ProducedOutput};
+use crate::schema::{aspect_id, EntityLayout, ProducedOutput};
 use crate::Error;
 
 /// One producer's implementation, its output type and subject erased.
@@ -109,7 +110,7 @@ impl ProducerRegistry {
         // produced output.
         let policies = (read.values().flat_map(|layout| layout.fields.iter()))
             .map(|field| field.shape().policy());
-        let Some(policy) = fed(policies) else {
+        let Some(policy) = FieldPolicy::fed(policies) else {
             return Err(Error::unsupported(
                 name,
                 "a secret field, or fields gated differently (sensitive and a capability, or two capabilities), never feed a produced output",

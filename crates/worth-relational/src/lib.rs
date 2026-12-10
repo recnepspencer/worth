@@ -46,7 +46,7 @@ mod time;
 mod view;
 mod walks;
 
-pub use commit::{CommitStage, Tx, MAIN};
+pub use commit::{CommitStage, MovedEntity, Tx, MAIN};
 pub use constraints::ForkGrantCeiling;
 pub use derived::DerivedReport;
 pub use effects::{
@@ -56,15 +56,15 @@ pub use effects::{
 };
 pub use error::{ConflictReason, Error};
 pub use git::{
-    transition, BranchRef, CommitKind, ConflictKind, DurabilityPolicy, ExpectedHeadToken,
-    MergeConflict, Movement, Resolutions, Sharing, Side,
+    transition, BranchRef, CommitKind, CommitMeta, ConflictKind, DurabilityPolicy,
+    ExpectedHeadToken, MergeConflict, Movement, Resolutions, Sharing, Side, MAX_COMMIT_SUMMARY,
 };
 pub use home::{
     no_note, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, CommitNote, CommitOutcome,
-    DriveReport, Elevation, Fired, ForkPlan, ForkProtection, Home, HomeConfig, KeyedOutcome,
-    KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview, OpenReport, PostureChange,
-    PostureWatch, Receipt, ReconciliationStatus, ReconciliationWatch, RecordEdit, ReplayAs,
-    SessionHold, Subscription, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    DriveReport, Elevation, Fired, ForkPlan, ForkProtection, Home, HomeConfig, HomeRecords,
+    KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview, OpenReport,
+    PostureChange, PostureWatch, Receipt, ReconciliationStatus, ReconciliationWatch, RecordEdit,
+    ReplayAs, SessionHold, Subscription, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::Arena;
 pub use lifecycle::{
@@ -86,7 +86,8 @@ pub use schema::{
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
-    AuthorityPosture, CommitFacts, ReadView, Reader, RevealRequest, RowDiff, Select, StepUp,
+    AuthorityPosture, CommitFacts, CommitLog, DisclosedCommit, LandedEdge, LandedRow, ReadView,
+    Reader, RevealRequest, RowDiff, Select, StepUp,
 };
 pub use walks::WalkDirection;
 pub use worth_ptree::Aabb;

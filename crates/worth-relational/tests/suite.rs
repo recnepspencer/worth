@@ -20,6 +20,7 @@ mod suite {
     mod branch_history;
     mod branch_lanes;
     mod branch_scoped_history;
+    mod commit_accounts;
     mod commit_fence;
     mod corrupt_blobs;
     mod criss_cross_merges;
@@ -35,6 +36,7 @@ mod suite {
     mod graph_laws;
     mod inherited_rights;
     mod live_and_naming;
+    mod live_postures;
     mod merge_admission;
     mod merge_authority;
     mod merged_uniqueness;

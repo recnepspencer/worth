@@ -8,7 +8,7 @@ mod rows;
 mod value_order;
 
 pub use ability::{effective_rights, Ability, AbilityId, Rights};
-pub use grant::{Grant, GrantEffect, GrantTarget};
+pub use grant::{Grant, GrantEffect, GrantParts, GrantTarget};
 pub use purpose::PurposeId;
 pub use reader::{FactReader, PrincipalStatus};
 pub use rows::{FieldRef, RelationKind, RowRef};

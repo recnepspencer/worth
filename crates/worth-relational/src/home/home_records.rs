@@ -1,0 +1,44 @@
+//! The home's global records read from one root without a transaction: a
+//! read of home records needs no actor and moves nothing, so it takes the
+//! pinned-snapshot door, not the write door.
+
+use std::sync::Arc;
+
+use worth_id::EntityId;
+use worth_value::Value;
+
+use super::Home;
+use crate::commit::{record_key, DbRoot};
+use crate::lifecycle::{admit, Holder, PinSnapshotOp, Role};
+use crate::Error;
+
+/// Every global record as of one published root.
+pub struct HomeRecords {
+    root: Arc<DbRoot>,
+    _held: Holder,
+}
+
+impl HomeRecords {
+    /// The fields of global record `record`, if this root holds it.
+    pub fn get(&self, record: EntityId) -> Result<Option<Vec<Value>>, Error> {
+        Ok(self
+            .root
+            .home_rows
+            .get(&record_key(record))?
+            .map(|row| row.cell().to_vec()))
+    }
+}
+
+impl Home {
+    /// The home's global records as of its latest root; every read through
+    /// one snapshot comes from that root, so an index and the entries it
+    /// lists never tear.
+    pub fn home_records(&self) -> Result<HomeRecords, Error> {
+        let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
+        let held = self.hold(&pass, Role::PinnedSnapshot)?;
+        Ok(HomeRecords {
+            root: self.root()?,
+            _held: held,
+        })
+    }
+}

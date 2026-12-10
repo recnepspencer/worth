@@ -2,6 +2,7 @@
 //! between two commits — both only as far as the audience may see.
 
 use std::collections::BTreeSet;
+use std::ops::ControlFlow;
 
 use worth_authz::{DisclosedRow, Disclosure, RowRef};
 use worth_id::{CommitId, EntityId, SchemaAspectId};
@@ -86,10 +87,12 @@ impl ReadView {
         Ok(diffs)
     }
 
-    /// Hands each row [`Self::diff_from`] answers to `visit` without
-    /// buffering them, unless more than `limit` aspect rows were written
-    /// between the two commits: then it visits nothing and answers
-    /// `false` once the bound is crossed, before projecting any row.
+    /// Hands each row [`Self::diff_from`] answers to `visit`, unless more
+    /// than `limit` rows differ as the audience sees them: then it visits
+    /// nothing and answers `false`. The bound counts disclosed diffs only,
+    /// so how much was written to rows the audience may not see never
+    /// decides whether it is crossed (S8): two worlds differing only in
+    /// hidden writes answer alike. At most `limit` diffs are buffered.
     pub fn diff_from_within(
         &self,
         from: CommitId,
@@ -106,45 +109,36 @@ impl ReadView {
                     let key = write.key;
                     if key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE {
                         keys.insert(key);
-                        if keys.len() > limit {
-                            return Ok(false);
-                        }
                     }
                 }
             }
         }
-        self.disclose(|disclosure| self.visit_diffs(disclosure, (old, new), keys, visit))?;
+        let mut disclosed = Vec::new();
+        let flow = self.disclose(|disclosure| {
+            self.visit_diffs(disclosure, (old, new), keys, &mut |diff| {
+                if disclosed.len() == limit {
+                    return Ok(ControlFlow::Break(()));
+                }
+                disclosed.push(diff);
+                Ok(ControlFlow::Continue(()))
+            })
+        })?;
+        if flow.is_break() {
+            return Ok(false);
+        }
+        disclosed.into_iter().try_for_each(visit)?;
         Ok(true)
     }
 
-    /// Hands `visit` each aspect row of `keys` whose disclosed projection
-    /// differs from this view's commit to `merged`, rows no commit holds
-    /// yet, disclosed as `merged` would disclose them at the branch head.
-    pub(crate) fn diff_onto(
-        &self,
-        merged: &RowSpace,
-        keys: BTreeSet<RowKey>,
-        visit: &mut dyn FnMut(RowDiff) -> Result<(), Error>,
-    ) -> Result<(), Error> {
-        let keys = keys
-            .into_iter()
-            .filter(|key| key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE)
-            .collect();
-        let old = self.rows();
-        self.disclose_over(merged, |disclosure| {
-            self.visit_diffs(disclosure, (old, merged), keys, visit)
-        })
-    }
-
     /// Hands `visit` each aspect row of `keys` whose projection through
-    /// `disclosure` differs from `rows.0` to `rows.1`.
+    /// `disclosure` differs from `rows.0` to `rows.1`, until it breaks.
     fn visit_diffs(
         &self,
         disclosure: &Disclosure<'_>,
         (old, new): (&RowSpace, &RowSpace),
         keys: BTreeSet<RowKey>,
-        visit: &mut dyn FnMut(RowDiff) -> Result<(), Error>,
-    ) -> Result<(), Error> {
+        visit: &mut dyn FnMut(RowDiff) -> Result<ControlFlow<()>, Error>,
+    ) -> Result<ControlFlow<()>, Error> {
         let placement = |rows: &RowSpace, entity| {
             rows.get(&directory_key(entity))?
                 .map(|row| DirectoryRow::decode(row.cell()))
@@ -173,14 +167,17 @@ impl ReadView {
                 .transpose()?
                 .flatten();
             if before != after {
-                visit(RowDiff {
+                let diff = RowDiff {
                     entity,
                     aspect: key.aspect(),
                     before,
                     after,
-                })?;
+                };
+                if visit(diff)?.is_break() {
+                    return Ok(ControlFlow::Break(()));
+                }
             }
         }
-        Ok(())
+        Ok(ControlFlow::Continue(()))
     }
 }

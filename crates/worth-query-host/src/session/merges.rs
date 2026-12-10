@@ -2,20 +2,24 @@
 //! minted only by the approving principal's own session, and the merge
 //! itself; plus cherry-pick and revert. Previewing or landing a merge
 //! needs `Merge` on the target branch itself and `Read` on the source;
-//! approving needs `Approve` on the target. A preview names only the
-//! conflicts the principal may see on either side.
+//! approving needs `Approve` on the target. A preview is a function of
+//! what the principal may see alone (S8): it names only the conflicts on
+//! rows it may see on either side, and says nothing of the others, not
+//! even how many there are. A merge meeting one of those refuses when it
+//! is attempted, failing closed.
 
 use worth_authz::{Ability, BranchOperation, GrantTarget};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 use worth_query_decl::WorthEntity;
-use worth_relational::{MergeConflict, MergeOptions, Reader, Receipt, ReplayAs, Resolutions};
+use worth_relational::{
+    LandedEdge, LandedRow, MergeConflict, MergeOptions, Reader, Receipt, ReplayAs, Resolutions,
+};
 
 use super::branches::SessionBranches;
 use super::changes::{RowChange, RowChanges};
 use crate::diagnostics::TransactionKind;
 use crate::home::Core;
-use crate::journal;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
@@ -25,10 +29,17 @@ use crate::Error;
 pub struct MergeReview {
     digest: MergePlanDigest,
     conflicts: Vec<MergeConflict>,
-    withheld: usize,
     fast_forward: bool,
     up_to_date: bool,
-    landed: Option<Vec<RowChange>>,
+    landed: Option<Landed>,
+}
+
+/// What a merge would land, as the principal may observe it.
+#[derive(Clone, Debug)]
+struct Landed {
+    changes: Vec<RowChange>,
+    rows: Vec<LandedRow>,
+    edges: Vec<LandedEdge>,
 }
 
 impl MergeReview {
@@ -43,12 +54,6 @@ impl MergeReview {
         &self.conflicts
     }
 
-    /// How many conflicts lie on rows the principal may not see; the
-    /// merge lands only once someone who may see them resolves them.
-    pub fn withheld(&self) -> usize {
-        self.withheld
-    }
-
     pub fn fast_forward(&self) -> bool {
         self.fast_forward
     }
@@ -59,20 +64,36 @@ impl MergeReview {
 
     /// Every row the merge would insert, update or remove on the target,
     /// as the principal may observe it, in entity order; `None` while a
-    /// conflict is unresolved, so the merge would not land.
+    /// conflict it may see is unresolved. A conflict on rows it may not
+    /// see is taken as kept on the target for this answer only, so the
+    /// answer never tells whether there is one.
     pub fn landed(&self) -> Option<&[RowChange]> {
-        self.landed.as_deref()
+        self.landed.as_ref().map(|landed| &landed.changes[..])
     }
 
     /// The rows of `E` the merge would land, as [`Self::landed`] shows them.
     pub fn landed_of<E: WorthEntity>(&self) -> Option<Vec<RowChange>> {
-        let rows = self.landed.as_ref()?;
+        let landed = self.landed.as_ref()?;
         Some(
-            rows.iter()
+            (landed.changes.iter())
                 .filter(|change| change.row == E::NAME)
                 .copied()
                 .collect(),
         )
+    }
+
+    /// Each aspect row the merge would change, with its disclosed value on
+    /// the target before, at the source head and merged, in entity order;
+    /// `None` exactly when [`Self::landed`] is.
+    pub fn landed_values(&self) -> Option<&[LandedRow]> {
+        self.landed.as_ref().map(|landed| &landed.rows[..])
+    }
+
+    /// Each relation edge (an owner's included) the merge would add or
+    /// remove, listed only when the principal may read both of its ends;
+    /// `None` exactly when [`Self::landed`] is.
+    pub fn landed_edges(&self) -> Option<&[LandedEdge]> {
+        self.landed.as_ref().map(|landed| &landed.edges[..])
     }
 }
 
@@ -149,7 +170,7 @@ impl<P> SessionBranches<'_, P> {
         let target = self.session.branch()?;
         self.require(target, Ability::Merge)?;
         self.require(source, Ability::Enter)?;
-        let actor = self.session.principal();
+        let actor = self.session.reader();
         land(
             self.core(),
             actor,
@@ -182,20 +203,26 @@ impl<P> SessionBranches<'_, P> {
             true => target,
             false => self.source_of(target, commit)?,
         };
-        let (core, principal) = (self.core(), self.session.principal());
+        let (core, actor) = (self.core(), self.session.reader());
+        let principal = actor.principal();
         let by = Some(ReplayAs {
             actor: principal,
             source,
         });
         let actor = (kind, principal);
-        let mut note = |tx: &mut worth_relational::Tx| noted(core, tx, actor);
+        let mut refusal = None;
+        let mut note = |tx: &mut worth_relational::Tx| {
+            crate::write::settle_movement(core, tx, principal, &mut refusal)
+        };
         let replayed = match reverting {
             true => core.rel.revert_commit(target, commit, by, Some(&mut note)),
             false => core.rel.cherry_pick(target, commit, by, Some(&mut note)),
         };
-        let receipt =
-            replayed.map_err(|refused| unknown_or(refused, commit, (principal, source)))?;
-        journal::announce(core, actor, target, &receipt)?;
+        let receipt = replayed.map_err(|refused| match refusal.take() {
+            Some(refusal) => refusal,
+            None => unknown_or(refused, commit, (principal, source)),
+        })?;
+        core.announce(actor, target, &receipt)?;
         Ok(receipt)
     }
 
@@ -203,19 +230,10 @@ impl<P> SessionBranches<'_, P> {
     /// read it; otherwise `UnknownCommit`, whether the commit is
     /// absent, elsewhere or unreadable.
     fn holder(&self, branch: BranchId, commit: CommitId) -> Result<BranchId, Error> {
-        let principal = self.session.principal();
-        let held = match self.core().fenced_read(branch, principal, Some(commit)) {
-            Ok(fenced) => fenced.view.allows_on_branch(Ability::Enter)?,
-            Err(Error::Relational(refused))
-                if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
-            {
-                false
-            }
-            Err(other) => return Err(other),
-        };
-        match held {
-            true => Ok(branch),
-            false => Err(worth_relational::Error::UnknownCommit(commit).into()),
+        let opened = (self.core()).try_open_view(branch, self.session.reader(), Some(commit))?;
+        match opened {
+            Some(_) => Ok(branch),
+            None => Err(worth_relational::Error::UnknownCommit(commit).into()),
         }
     }
 
@@ -265,22 +283,10 @@ fn unknown_or(
     }
 }
 
-/// Journals the commit a spine operation makes, inside it.
-fn noted(
-    core: &Core,
-    tx: &mut worth_relational::Tx,
-    actor: (TransactionKind, EntityId),
-) -> Result<(), worth_relational::Error> {
-    journal::note(core, tx, actor, None)
-        .map_err(|_| worth_relational::Error::Schema("the commit journal refused"))
-}
-
 /// The disclosed review of merging `source` into `target`: worked out in
-/// memory, landing nothing and forking nothing. The preview and the two
-/// fenced reads are separate reads of the branches, not one root: a
-/// conflict is listed only when the principal may read its entity in one
-/// of the fenced reads, which come last, so a commit landing in between
-/// can leave the review out of date but never over-disclose it.
+/// memory on one root, landing nothing and forking nothing. The conflicts
+/// it names are those on entities the principal may read on either side;
+/// every other one is taken as kept on the target for its landing only.
 fn review(
     core: &Core,
     reader: Reader,
@@ -291,30 +297,21 @@ fn review(
         .rel
         .preview_landing(target, source, resolutions, reader)?;
     let preview = landing.preview;
-    let (into, from) = (
-        core.fenced_read(target, reader, None)?.view,
-        core.fenced_read(source, reader, None)?.view,
-    );
-    let mut conflicts = Vec::new();
-    let mut withheld = 0;
-    for conflict in preview.conflicts {
-        let entity = conflict.entity();
-        match into.exists(entity)? || from.exists(entity)? {
-            true => conflicts.push(conflict),
-            false => withheld += 1,
+    let landed = landing.landed.map(|landing| {
+        let mut changes = RowChanges::default();
+        for row in &landing.rows {
+            let shown = (row.before.is_some(), row.after.is_some());
+            changes.note_row(core, (row.entity, row.aspect), shown);
         }
-    }
-    let landed = landing.landed.map(|diffs| {
-        let mut rows = RowChanges::default();
-        for diff in &diffs {
-            rows.note(core, diff);
+        Landed {
+            changes: changes.into_changes(),
+            rows: landing.rows,
+            edges: landing.edges,
         }
-        rows.into_changes()
     });
     Ok(MergeReview {
         digest: preview.digest,
-        conflicts,
-        withheld,
+        conflicts: preview.conflicts,
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,
         landed,
@@ -325,7 +322,7 @@ fn review(
 /// exactly this target, source and plan.
 fn land(
     core: &Core,
-    actor: EntityId,
+    actor: Reader,
     (target, source): (BranchId, BranchId),
     (resolutions, expected, approval): Plan<'_>,
 ) -> Result<Receipt, Error> {
@@ -343,17 +340,23 @@ fn land(
     let options = MergeOptions {
         resolutions: resolutions.clone(),
         expected,
-        actor: Some(actor),
+        actor: Some(actor.principal()),
         approver,
     };
-    let actor = (TransactionKind::Merge, actor);
-    let receipt = core.rel.merge_branch(
-        target,
-        source,
-        &options,
-        Some(&mut |tx| noted(core, tx, actor)),
-    )?;
-    journal::announce(core, actor, target, &receipt)?;
+    let mut refusal = None;
+    let receipt = core
+        .rel
+        .merge_branch(
+            target,
+            source,
+            &options,
+            Some(&mut |tx| {
+                crate::write::settle_movement(core, tx, actor.principal(), &mut refusal)
+            }),
+        )
+        .map_err(|refused| refusal.take().unwrap_or(refused.into()))?;
+    let actor = (TransactionKind::Merge, actor.principal());
+    core.announce(actor, target, &receipt)?;
     Ok(receipt)
 }
 

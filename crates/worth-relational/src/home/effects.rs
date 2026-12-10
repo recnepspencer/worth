@@ -207,33 +207,52 @@ impl Home {
         let clock = self.now()?.unix_micros();
         self.with_pages_kept(|kept| {
             let mut root = kept.clone();
-            Self::forked(&media, &config, &mut root, clock)
+            // Read after the root was taken, so it covers every stamp, LSN
+            // and effect id the root holds.
+            let store = &self.shared.store;
+            let floor = worth_id::Stamp::new(
+                store.epoch(),
+                worth_id::CommitSeq::new(store.last_lsn().get()),
+            );
+            Self::forked(&media, &config, &mut root, (clock, floor))
         })?;
         Home::open_shared(media, self.shared.schema.clone(), config)
     }
 
     /// Seeds `media` with `root`, its effect ledger inherited, its effect
-    /// posture inert and its authority clock at `clock`.
+    /// posture inert, its authority clock at `clock` and its log resuming
+    /// above `floor`, so no effect it enqueues takes an inherited id.
     fn forked(
         media: &Arc<dyn Media>,
         config: &HomeConfig,
         root: &mut DbRoot,
-        clock: i64,
+        (clock, floor): (i64, worth_id::Stamp),
     ) -> Result<(), Error> {
         let mut changes = Vec::new();
         let mut undecodable = Ok(());
+        let mut newest = 0;
         root.home_rows.scan(&ledger_range(), |key, row| {
             match EffectRecord::decode(row.cell()) {
-                Ok(record) => changes.push(crate::rows::RowChange {
-                    key: *key,
-                    before: Some(row.clone()),
-                    after: Some(inherit(record).cell()),
-                    phase: crate::rows::AUTHORED,
-                }),
+                Ok(record) => {
+                    newest = newest.max(record.id() >> 16);
+                    changes.push(crate::rows::RowChange {
+                        key: *key,
+                        before: Some(row.clone()),
+                        after: Some(inherit(record).cell()),
+                        phase: crate::rows::AUTHORED,
+                    });
+                }
                 Err(error) => undecodable = Err(error),
             }
         })?;
         undecodable?;
+        // The fork's first commit takes the LSN after the floor; every id
+        // it numbers lies above every inherited one.
+        if newest > floor.seq().get() {
+            return Err(Error::Schema(
+                "an inherited effect is newer than the fork's log floor",
+            ));
+        }
         changes.push(crate::rows::RowChange {
             key: posture_key(),
             before: root.home_rows.get(&posture_key())?,
@@ -248,6 +267,6 @@ impl Home {
             .unwrap_or(worth_id::Stamp::ZERO);
         root.home_rows.apply(&changes, stamp)?;
         root.home = config.home;
-        seed(Arc::clone(media), config, (root, clock))
+        seed(Arc::clone(media), config, (root, clock), floor)
     }
 }

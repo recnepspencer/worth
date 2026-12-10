@@ -1,8 +1,5 @@
 //! Producers: derived nodes whose outputs the platform settles.
 
-use std::fmt;
-use std::marker::PhantomData;
-
 use worth_value::{TypeFingerprint, WorthBinaryValue};
 
 use crate::FieldId;
@@ -209,39 +206,4 @@ pub trait WorthProducer: 'static {
     const NAME: &'static str;
     type Output: WorthBinaryValue;
     const PRODUCER: ProducerDecl;
-    /// The settled output.
-    const SIGNAL: SignalRef<Self::Output> = SignalRef::new(Self::NAME);
-}
-
-/// The settled output of a derived node, typed by its value.
-pub struct SignalRef<T> {
-    name: &'static str,
-    output: PhantomData<fn() -> T>,
-}
-
-impl<T: WorthBinaryValue> SignalRef<T> {
-    pub const fn new(name: &'static str) -> Self {
-        Self {
-            name,
-            output: PhantomData,
-        }
-    }
-
-    pub const fn name(self) -> &'static str {
-        self.name
-    }
-}
-
-impl<T> Clone for SignalRef<T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T> Copy for SignalRef<T> {}
-
-impl<T> fmt::Debug for SignalRef<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "SignalRef({})", self.name)
-    }
 }

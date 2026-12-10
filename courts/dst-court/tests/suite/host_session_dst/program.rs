@@ -132,7 +132,11 @@ pub fn builder(
     media: impl worth_query_host::Media + 'static,
     clock: &Arc<ManualClock>,
 ) -> HomeBuilder<Vault> {
-    let config = HomeConfig::new(HOME, clock.clone()).cursor_key([9; 32]);
+    let config = HomeConfig::new(
+        HOME,
+        clock.clone(),
+        worth_query_host::CursorKey::new([9; 32]),
+    );
     Home::<Vault>::builder(media, config)
         .produce::<Weight, Doc>(|reads, id| {
             let doc = reads

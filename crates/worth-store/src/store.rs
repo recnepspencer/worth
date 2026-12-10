@@ -52,13 +52,35 @@ impl Store {
         media: Arc<dyn Media>,
         config: StoreConfig,
     ) -> Result<(Self, Recovery), Error> {
+        Self::recovered(media, config, None)
+    }
+
+    /// Starts a store on empty `media` whose log resumes strictly above
+    /// `floor`: every LSN it issues exceeds the floor's, and every stamp
+    /// carries a later epoch, so a store seeded with another store's state
+    /// as of `floor` never reissues a stamp, or an id derived from an LSN,
+    /// that the state already holds. Media that already hold a store refuse
+    /// with [`Error::SeedOverHistory`].
+    pub fn open_above(
+        media: Arc<dyn Media>,
+        config: StoreConfig,
+        floor: Stamp,
+    ) -> Result<(Self, Recovery), Error> {
+        Self::recovered(media, config, Some(floor))
+    }
+
+    fn recovered(
+        media: Arc<dyn Media>,
+        config: StoreConfig,
+        floor: Option<Stamp>,
+    ) -> Result<(Self, Recovery), Error> {
         config.validate()?;
         let Recovered {
             manifest,
             tip,
             table,
             recovery,
-        } = recover(media.as_ref(), config.home)?;
+        } = recover(media.as_ref(), config.home, floor)?;
         let settings = WalSettings {
             home: config.home,
             epoch: manifest.epoch,

@@ -17,7 +17,7 @@
 //! #[worth(entity = "notes.note")]
 //! pub struct Note { pub title: BoundedString<64> }
 //! worth_program! { pub struct Notes; name: "notes", entities: [Note], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
-//! let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))));
+//! let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))), worth_query_host::CursorKey::new([7; 32]));
 //! let (home, _) = Home::<Notes>::open(RamMedia::new(&RamDisk::new()), config)?;
 //! let ada = home.governance().register_principal(b"ada")?;
 //! let rights = Rights::of(&[Ability::Read, Ability::Write]);
@@ -41,7 +41,6 @@ mod error;
 mod gesture;
 mod history;
 mod home;
-mod journal;
 mod kernel;
 mod lifecycle;
 mod live;
@@ -59,32 +58,33 @@ mod write;
 pub use aggregate::{Aggregate, LiveAggregate};
 pub use builder::HomeBuilder;
 pub use compute::{JobContext, ManagedComputeJob};
-pub use config::HomeConfig;
+pub use config::{CursorKey, HomeConfig};
 pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
-pub use disclose::DisclosedEntity;
+pub use disclose::{Disclosed, DisclosedEntity};
 pub use effects::HomeEffectLedger;
+pub(crate) use error::Unknown;
 pub use error::{CursorRefusal, Error, IdempotencyUnknownReason};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{DisclosureFingerprint, Governance, Home, HomeStorage, PrincipalId};
-pub use journal::CommitRecord;
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{ChangeDelivery, ChangeStream};
-pub use memo::{MemoBudget, MemoStats, MemoTag};
+pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;
 pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
 pub use read::{Confined, PinnedSnapshot, ReadAccess, Reading};
 pub use session::{
-    reveal_intent, BlobSlot, BlobUpload, ChangeKind, CommitLogPage, MergeApproval, MergeReview,
-    RowChange, SecretSlot, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
+    reveal_intent, BlobSlot, BlobUpload, ChangeKind, CommitLogPage, CommitRecord, MergeApproval,
+    MergeReview, RowChange, SecretSlot, Session, SessionBlobs, SessionBranches, SessionSecrets,
+    SessionUndo,
 };
 pub use watch::{QueryWatch, WatchDelivery, WatchPolicy};
 pub use write::{action_intent, Batch, Committed, KeyedRunOutcome, RunKey, Write};
 
 pub use worth_authz::{
     Ability, AuthChallengePolicy, AuthenticatedEvent, BranchProtection, DisclosedField,
-    FieldAccess, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest, FreshAuthenticator, Grant,
-    GrantTarget, IntentDigest, PurposeId, Rights,
+    DisclosedRow, FieldAccess, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest,
+    FreshAuthenticator, Grant, GrantTarget, IntentDigest, PurposeId, Rights,
 };
 pub use worth_exec::{
     CancellationSource, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy, ExecutionStop, Work,
@@ -95,10 +95,10 @@ pub use worth_merge::MergePlanDigest;
 pub use worth_query_decl::ProgramDecl;
 pub use worth_relational::{
     Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, DurabilityPolicy,
-    Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, MergeConflict, MergePosture,
-    NameInput, NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy, Receipt,
-    Resolutions, ResolvedName, Side, SplitPosture, Unproduced, WalkDirection, AUDIT_DESTINATION,
-    MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, LandedEdge, LandedRow,
+    MergeConflict, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, OpenReport,
+    PrincipalPolicy, Receipt, Resolutions, ResolvedName, Side, SplitPosture, Unproduced,
+    WalkDirection, AUDIT_DESTINATION, MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_relational::{
     DriverOutcome, EffectClaim, EffectIntent, EffectPayload, EffectPin, EffectPosture,

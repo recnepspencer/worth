@@ -10,12 +10,12 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, DisclosedField, Error, Grant, GrantTarget, Home, HomeConfig, ManualClock, ReadAccess,
-    Rights, Session, Timestamp,
+    Ability, DisclosedField, Error, Grant, GrantTarget, Home, ManualClock, ReadAccess, Rights,
+    Session, Timestamp,
 };
 
 use super::fixture::{
-    editor_home, grant, open_on, part, principal, Cad, Part, EDITOR, HOME, SCOPE, VIEWER,
+    editor_home, grant, open_on, part, principal, Cad, Part, EDITOR, SCOPE, VIEWER,
 };
 
 /// An editor's parts and an analyst who reads them, sensitive cost
@@ -73,7 +73,12 @@ fn a_snapshot_pinned_before_a_revocation_withholds_every_revoked_sensitive_field
     // The open fields stay readable: the revocation narrowed, it did not
     // close the snapshot.
     assert_eq!(
-        pinned.read(ids[0]).unwrap().value(Part::X).unwrap(),
+        pinned
+            .read(ids[0])
+            .unwrap()
+            .value(Part::X)
+            .unwrap()
+            .present(),
         Some(0)
     );
 }
@@ -161,7 +166,7 @@ fn a_grant_or_a_revocation_moves_the_disclosure_fingerprint_at_once() {
 #[test]
 fn a_lapsing_grant_window_moves_the_fingerprint_and_reaches_a_pinned_snapshot() {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
-    let config = HomeConfig::new(HOME, clock.clone()).cursor_key([7; 32]);
+    let config = super::fixture::config_at(clock.clone());
     let home = open_on(
         worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
         config,

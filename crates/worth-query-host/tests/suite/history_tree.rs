@@ -15,7 +15,13 @@ use worth_query_host::{
 use super::fixture::{config, editor_home, open_on, part, principal, Cad, Part, EDITOR, VIEWER};
 
 fn head_y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
-    session.read(part).unwrap().value(Part::Y).unwrap().unwrap()
+    session
+        .read(part)
+        .unwrap()
+        .value(Part::Y)
+        .unwrap()
+        .present()
+        .unwrap()
 }
 
 fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) {

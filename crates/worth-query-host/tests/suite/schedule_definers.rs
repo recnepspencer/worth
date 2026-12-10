@@ -103,7 +103,11 @@ fn touching(
 ) -> (Home<Ops>, Arc<OnceLock<EntityRef<Ticket>>>) {
     let target = Arc::new(OnceLock::<EntityRef<Ticket>>::new());
     let touched = target.clone();
-    let config = HomeConfig::new(HOME, clock.clone()).cursor_key([7; 32]);
+    let config = HomeConfig::new(
+        HOME,
+        clock.clone(),
+        worth_query_host::CursorKey::new([7; 32]),
+    );
     let (home, _) = Home::<Ops>::builder(RamMedia::new(&RamDisk::new()), config)
         .on_schedule::<File>(move |w, occurrence| {
             let row = *touched.get().expect("the target is set before any firing");
