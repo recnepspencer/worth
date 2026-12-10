@@ -125,12 +125,9 @@ fn conform(
             }
             (Repr::Bits { width, .. }, ExpressionType::Bits(declared))
             | (Repr::Logic4 { width, .. }, ExpressionType::Logic4(declared)) => width == declared,
-            (Repr::Enum(index), ExpressionType::Enum(name)) => {
-                schema.enumeration(name.name()).is_some_and(|declaration| {
-                    declaration.name() == name
-                        && u32_to_usize(*index) < declaration.variants().len()
-                })
-            }
+            (Repr::Enum(index), ExpressionType::Enum(name)) => schema
+                .variant_count(name)
+                .is_some_and(|count| u32_to_usize(*index) < count),
             (Repr::Some(inner), ExpressionType::Option(inner_ty)) => {
                 pending.push((inner, &**inner_ty));
                 true

@@ -190,7 +190,8 @@ fn float_to_decimal(value: f64) -> ExpressionResult<Decimal> {
         (u128::from(mantissa) << exponent, 0)
     } else {
         let scale = exponent.unsigned_abs();
-        let Some(places) = u8::try_from(scale).ok().filter(|places| *places <= 18) else {
+        let places = u8::try_from(scale).ok();
+        let Some(places) = places.filter(|places| *places <= Decimal::MAX_SCALE) else {
             return Err(domain("the float needs more than 18 decimal places"));
         };
         // An odd mantissa times a power of five is odd: already normalized.
