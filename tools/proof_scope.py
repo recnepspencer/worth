@@ -85,7 +85,8 @@ def track_files(claims: tuple[str, ...]) -> list[pathlib.Path]:
     files: list[pathlib.Path] = []
     for claim in claims:
         target = ROOT / claim
-        files += sorted(p for p in target.rglob("*") if p.is_file()) if claim.endswith("/") else [target]
+        files += (sorted(p for p in target.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+                  if claim.endswith("/") else [target])
     return files
 
 
