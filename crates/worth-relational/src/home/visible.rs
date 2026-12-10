@@ -1,0 +1,109 @@
+//! Advancing the root readers see, under the home lane, and waiting for a
+//! delta to be shown (see [`super::shown`]).
+
+use std::sync::Arc;
+
+use worth_id::BranchId;
+
+use super::lanes::LaneSet;
+use super::shown::Shown;
+use super::{Home, Writer};
+use crate::commit::DbRoot;
+use crate::Error;
+
+/// The roots one step of [`Shown`] reads: what readers see now, and the
+/// writer's newest.
+type Roots<'a> = (&'a Arc<DbRoot>, &'a Arc<DbRoot>);
+
+impl Home {
+    /// Runs one step of the shown queue under the home lane `writer` and
+    /// publishes the root it answers, waking every waiter.
+    pub(super) fn show(
+        &self,
+        writer: &mut Writer,
+        step: impl FnOnce(&mut Shown, Roots<'_>) -> Result<Option<Arc<DbRoot>>, Error>,
+    ) -> Result<(), Error> {
+        let published = self.root()?;
+        let Writer { shown, root, .. } = writer;
+        if let Some(next) = step(shown, (&published, root))? {
+            *self.shared.published.write().map_err(|_| Error::Poisoned)? = next;
+            self.shared.shown.notify_all();
+        }
+        Ok(())
+    }
+
+    /// Shows what a sync through `lsn` made durable.
+    pub(super) fn synced_through(&self, lsn: u64) -> Result<(), Error> {
+        let mut writer = self.writer()?;
+        let shown = self.show(&mut writer, |shown, roots| shown.synced(lsn, roots));
+        drop(writer);
+        shown.map_err(|failed| self.poisoned_by(failed))
+    }
+
+    /// Waits until the delta at `lsn` is shown, or the home is poisoned.
+    pub(super) fn await_shown(&self, lsn: u64) -> Result<(), Error> {
+        let mut writer = self.shared.writer.lock().map_err(|_| Error::Poisoned)?;
+        loop {
+            if writer.shown.shows(lsn) {
+                return Ok(());
+            }
+            if writer.poisoned {
+                return Err(Error::Poisoned);
+            }
+            writer = self
+                .shared
+                .shown
+                .wait(writer)
+                .map_err(|_| Error::Poisoned)?;
+        }
+    }
+
+    /// Poisons the writer after `failed` left a delta's fate to recovery,
+    /// waking everyone waiting to be shown.
+    pub(super) fn poisoned_by(&self, failed: Error) -> Error {
+        if let Ok(mut writer) = self.shared.writer.lock() {
+            writer.poisoned = true;
+        }
+        self.shared.shown.notify_all();
+        failed
+    }
+
+    /// Takes the lanes of `branches` (see [`super::lanes`]), each of which
+    /// readers must see: a branch whose fork is not shown yet has no lane.
+    pub(super) fn lanes(&self, branches: &[BranchId]) -> Result<LaneSet, Error> {
+        let lanes = self.shared.lanes.acquire(&*self.root()?, branches);
+        // A branch deleted while its lane was awaited keeps no lane.
+        let now = self.root()?;
+        for branch in lanes.branches() {
+            if !now.branches.contains_key(&branch) {
+                self.shared.lanes.retire(branch);
+            }
+        }
+        Ok(lanes)
+    }
+
+    /// Releases `lanes` once their delta is shown, forgetting the lanes of
+    /// branches it removed. A poisoned root keeps them: nothing commits on
+    /// a poisoned home.
+    pub(super) fn release_lanes(&self, lanes: LaneSet) {
+        let held: Vec<BranchId> = lanes.branches().collect();
+        drop(lanes);
+        let Ok(now) = self.root() else { return };
+        for branch in held {
+            if !now.branches.contains_key(&branch) {
+                self.shared.lanes.retire(branch);
+            }
+        }
+    }
+
+    /// Branch lanes the home keeps now, idle or held.
+    pub fn branch_lanes(&self) -> usize {
+        self.shared.lanes.len()
+    }
+
+    /// Deltas appended to the WAL that readers cannot see yet: each waits
+    /// for its own branch's sync, or behind an earlier home-row write.
+    pub fn unshown_deltas(&self) -> Result<usize, Error> {
+        Ok(self.writer()?.shown.len())
+    }
+}

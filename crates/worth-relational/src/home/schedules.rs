@@ -10,7 +10,7 @@ use worth_authz::Audience;
 use worth_id::BranchId;
 use worth_signal::Tick;
 
-use super::publish::{CommitOutcome, Receipt};
+use super::receipt::{CommitOutcome, Receipt};
 use super::Home;
 use crate::lifecycle::{admit, FireScheduleOp, GatePass};
 use crate::rows::Cell;

@@ -130,9 +130,9 @@ impl Home {
         let pass = admit::<MemoizeOp>(&self.shared.admission)?;
         let output = produce(view)?;
         let written = cell(output.clone());
-        self.moved(&pass, |_| {
+        self.moved(&pass, &[], |_| {
             Ok(RootDelta::Home {
-                writes: vec![LoggedWrite::authored(key, Some(written))],
+                writes: vec![LoggedWrite::authored(key, Some(written.clone()))],
                 effects: Vec::new(),
             })
         })?;

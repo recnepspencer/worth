@@ -31,7 +31,9 @@ impl AdmittedDriver<'_> {
     fn dispatch(&self, id: u64, intent: &EffectIntent) -> Result<DriverOutcome, Error> {
         self.pass.recheck(&self.home.shared.admission)?;
         let granted = self.home.claim_effect(id)?;
-        let outcome = self.driver.dispatch(&intent.key(), intent);
+        let outcome = self
+            .driver
+            .dispatch(&intent.key(self.home.root()?.home), intent);
         self.home.settle_effect(granted, outcome)?;
         Ok(outcome)
     }
@@ -40,14 +42,15 @@ impl AdmittedDriver<'_> {
     /// home began closing, before the provider is asked.
     fn reconcile(&self, id: u64, intent: &EffectIntent) -> Result<(), Error> {
         self.pass.recheck(&self.home.shared.admission)?;
-        let outcome = self.driver.reconcile(&intent.key());
+        let outcome = self.driver.reconcile(&intent.key(self.home.root()?.home));
         self.home.reconcile_effect(id, outcome).map(drop)
     }
 }
 
 impl Home {
-    /// Dispatches every pending effect through `driver` and reconciles
-    /// every uncertain one, and every claim a dead incarnation left in
+    /// Dispatches every pending effect the home's effect posture admits
+    /// through `driver` (the rest stay pending) and reconciles every
+    /// uncertain one it admits, and every claim a dead incarnation left in
     /// flight, at most `limit` of each. A home that began closing refuses
     /// before the next claim or provider question.
     pub fn drive_effects(
@@ -63,9 +66,11 @@ impl Home {
         };
         let mut report = DriveReport::default();
         let ledger = self.effects()?;
+        let posture = self.effect_posture()?;
         for pending in ledger
             .iter()
             .filter(|record| record.dispatchable && record.state == EffectState::Pending)
+            .filter(|record| posture.admits(record.intent.destination))
             .take(limit)
         {
             let outcome = admitted.dispatch(pending.id, &pending.intent)?;
@@ -73,15 +78,15 @@ impl Home {
             report.uncertain += usize::from(outcome == DriverOutcome::Uncertain);
         }
         // A claim held by a dead incarnation may or may not have been sent:
-        // it is reconciled by key, never dispatched again.
+        // it is reconciled by key, never dispatched again. A provider is
+        // asked only about effects this home may send: never one an
+        // environment fork inherited, nor one its posture holds back.
         let live = self.root()?.incarnation;
         let orphaned = |state: EffectState| matches!(state, EffectState::InFlight { incarnation, .. } if incarnation != live);
         for uncertain in ledger
             .iter()
-            .filter(|record| {
-                record.state == EffectState::Uncertain
-                    || (record.dispatchable && orphaned(record.state))
-            })
+            .filter(|record| record.dispatchable && posture.admits(record.intent.destination))
+            .filter(|record| record.state == EffectState::Uncertain || orphaned(record.state))
             .take(limit)
         {
             admitted.reconcile(uncertain.id, &uncertain.intent)?;

@@ -1,99 +1,37 @@
-//! Publication: the one path by which a root delta becomes visible. Under
-//! the writer lock the delta is decided against the newest root, applied,
-//! and appended to the WAL in memory; outside the lock the record is made
-//! durable when its branch (or an earlier record) asks for it, and only
-//! then is the new root shown to readers. Readers never see a change that a
-//! power loss could take back from a durable branch.
+//! Publication: the one path by which a root delta becomes visible.
+//!
+//! Under the lanes of the branches it moves, the delta is decided against
+//! the newest root, staged (its head, indexes and derived graph built) and
+//! encoded; no other branch waits on any of it. The home lane is then held
+//! only to take the next log position, splice the staged delta onto the
+//! newest root and append its record to the WAL in memory. Outside the home
+//! lane the record is synced when its own branch asks for it — the store's
+//! group commit lets syncs of several branches share one flush — and the
+//! delta is shown to readers (see [`super::shown`]). Readers never see a
+//! change a power loss could take back from a durable branch, and no branch
+//! waits for another branch's sync to show its own memory-only work.
+//!
+//! A delta decided before another delta wrote home rows, or changed the set
+//! of branches, is decided again under the home lane against the newest
+//! root before it is spliced: the newest home rows may refuse it. Branch
+//! state cannot have moved: the lanes held it.
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitId, CommitSeq, Stamp};
+use worth_id::{BranchId, CommitSeq, Stamp};
 use worth_store::{Commit, Durability, Error as StoreError};
 use worth_value::encode_column;
 
+use super::close::WriterGuard;
+use super::lanes::LaneSet;
+use super::receipt::{CommitOutcome, Receipt};
+use super::shown::Showing;
 use super::Home;
-use crate::commit::{apply, CommitStage, DbRoot, LogPosition, RootDelta};
-use crate::derived::DerivedReport;
+use crate::commit::{splice, stage, DbRoot, LogPosition, RootDelta, Staged};
 use crate::git::{DurabilityPolicy, Snapshot};
 use crate::lifecycle::{GatePass, GatedOp};
 use crate::Error;
-
-/// What a committed delta did.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Receipt {
-    pub(crate) commit: Option<CommitId>,
-    pub(crate) branch: Option<BranchId>,
-    pub(crate) lsn: u64,
-    pub(crate) effects: Vec<u64>,
-    pub(crate) derived: DerivedReport,
-    pub(crate) stages: Vec<CommitStage>,
-    pub(crate) affected: usize,
-}
-
-impl Receipt {
-    /// The commit published, or the branch head moved to.
-    pub fn commit(&self) -> Option<CommitId> {
-        self.commit
-    }
-
-    pub fn branch(&self) -> Option<BranchId> {
-        self.branch
-    }
-
-    /// The WAL position of the record; `0` when nothing was written.
-    pub fn lsn(&self) -> u64 {
-        self.lsn
-    }
-
-    /// The ids of the effects the delta enqueued.
-    pub fn effects(&self) -> &[u64] {
-        &self.effects
-    }
-
-    /// Whether anything was published.
-    pub fn changed(&self) -> bool {
-        self.lsn != 0
-    }
-
-    /// What settling the commit's derived outputs did.
-    pub fn derived(&self) -> DerivedReport {
-        self.derived
-    }
-
-    /// The commit pipeline's stages this commit ran, in order.
-    pub fn stages(&self) -> &[CommitStage] {
-        &self.stages
-    }
-
-    /// How many partitions the commit's writes reach through relations
-    /// without the action having opened them.
-    pub fn affected_scopes(&self) -> usize {
-        self.affected
-    }
-}
-
-/// What became of a commit. A refusal before the WAL append proves the
-/// home unchanged; a failure after it leaves the outcome to recovery.
-#[derive(Debug)]
-pub enum CommitOutcome {
-    Committed(Receipt),
-    ProvenNoEffect(Error),
-    Indeterminate(Error),
-}
-
-impl CommitOutcome {
-    pub fn into_result(self) -> Result<Receipt, Error> {
-        match self {
-            Self::Committed(receipt) => Ok(receipt),
-            Self::ProvenNoEffect(error) | Self::Indeterminate(error) => Err(error),
-        }
-    }
-
-    pub fn is_committed(&self) -> bool {
-        matches!(self, Self::Committed(_))
-    }
-}
 
 /// Whether `delta` must survive a power loss before it is shown.
 fn needs_sync(root: &DbRoot, delta: &RootDelta) -> bool {
@@ -118,19 +56,68 @@ fn needs_sync(root: &DbRoot, delta: &RootDelta) -> bool {
     }
 }
 
+/// A delta decided, staged and encoded, waiting for the home lane.
+struct Prepared {
+    bytes: Vec<u8>,
+    staged: Staged,
+    sync: bool,
+}
+
+/// What deciding a delta came to.
+enum Decided<E> {
+    Nothing,
+    Refused(E),
+    NoEffect(Error),
+    Ready(Prepared),
+}
+
+/// The decider of a publication: `None` when there is nothing to do. It may
+/// run twice — again under the home lane when home rows moved first.
+pub(crate) type Decision = Option<(RootDelta, Option<Snapshot>)>;
+
 impl Home {
-    /// Decides a delta against the newest root under the writer lock and
-    /// publishes it, behind the fence of the operation `pass` admitted: a
-    /// drain (a report settling an effect already in flight, a gesture's
-    /// cancellation) is still admitted while the home closes, until it is
-    /// sealed. `decide` answers `None` when there is nothing to do.
+    /// Decides a delta under `lanes` and publishes it, behind the fence of
+    /// the operation `pass` admitted: a drain (a report settling an effect
+    /// already in flight, a gesture's cancellation) is still admitted while
+    /// the home closes, until it is sealed.
     pub(crate) fn publish<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
-        decide: impl FnOnce(&DbRoot) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error>,
+        lanes: &LaneSet,
+        decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
     ) -> CommitOutcome {
-        self.publish_decided(pass, decide)
+        self.publish_decided(pass, lanes, decide)
             .unwrap_or_else(CommitOutcome::ProvenNoEffect)
+    }
+
+    fn prepare<E: From<Error>>(
+        &self,
+        base: &DbRoot,
+        lanes: &LaneSet,
+        decide: &mut impl FnMut(&DbRoot) -> Result<Decision, E>,
+    ) -> Decided<E> {
+        let (delta, sealed) = match decide(base) {
+            Ok(Some(decided)) => decided,
+            Ok(None) => return Decided::Nothing,
+            Err(refused) => return Decided::Refused(refused),
+        };
+        let staged = match stage(base, &self.shared.schema, &delta, sealed) {
+            Ok(staged) => staged,
+            Err(refused) => return Decided::NoEffect(refused),
+        };
+        if !lanes.covers(&staged.footprint) {
+            return Decided::NoEffect(Error::Corrupt(
+                "a delta moves a branch whose lane its operation does not hold",
+            ));
+        }
+        match encode_column(&delta) {
+            Ok(bytes) => Decided::Ready(Prepared {
+                bytes: bytes.into_vec(),
+                staged,
+                sync: needs_sync(base, &delta),
+            }),
+            Err(refused) => Decided::NoEffect(refused.into()),
+        }
     }
 
     /// [`Home::publish`], returning a refusal of `decide` as it was
@@ -138,44 +125,80 @@ impl Home {
     pub(crate) fn publish_decided<Op: GatedOp, E: From<Error>>(
         &self,
         pass: &GatePass<Op>,
-        decide: impl FnOnce(&DbRoot) -> Result<Option<(RootDelta, Option<Snapshot>)>, E>,
+        lanes: &LaneSet,
+        mut decide: impl FnMut(&DbRoot) -> Result<Decision, E>,
     ) -> Result<CommitOutcome, E> {
-        let shared = &self.shared;
-        let mut writer = match self.enter_writer(pass) {
+        let (base, version) = match self.enter_writer(pass) {
+            Ok(writer) => (writer.root.clone(), writer.home_version),
+            Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
+        };
+        let decided = self.prepare(&base, lanes, &mut decide);
+        let writer = match self.enter_writer(pass) {
+            Ok(writer) => writer,
+            Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
+        };
+        if matches!(decided, Decided::Ready(_)) && writer.home_version != version {
+            let base = writer.root.clone();
+            let decided = self.prepare(&base, lanes, &mut decide);
+            return self.publish_prepared(writer, base, decided);
+        }
+        self.publish_prepared(writer, base, decided)
+    }
+
+    /// Decides a delta once, under the home lane, and publishes it: for
+    /// home-wide metadata — records, branch creation and deletion, the
+    /// effect ledger — whose decider may run only once.
+    pub(crate) fn publish_home<Op: GatedOp, E: From<Error>>(
+        &self,
+        pass: &GatePass<Op>,
+        lanes: &LaneSet,
+        decide: impl FnOnce(&DbRoot) -> Result<Decision, E>,
+    ) -> Result<CommitOutcome, E> {
+        let writer = match self.enter_writer(pass) {
             Ok(writer) => writer,
             Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
         let base = writer.root.clone();
-        let (delta, sealed) = match decide(&base) {
-            Ok(Some(decided)) => decided,
-            Ok(None) => {
-                return Ok(CommitOutcome::Committed(Receipt {
-                    commit: None,
-                    branch: None,
-                    lsn: 0,
-                    effects: Vec::new(),
-                    derived: DerivedReport::default(),
-                    stages: Vec::new(),
-                    affected: 0,
-                }))
-            }
-            Err(refused) => return Err(refused),
+        let mut once = Some(decide);
+        let decided = self.prepare(&base, lanes, &mut |root: &DbRoot| match once.take() {
+            Some(decide) => decide(root),
+            None => Err(Error::Poisoned.into()),
+        });
+        self.publish_prepared(writer, base, decided)
+    }
+
+    /// Splices and appends a decided delta under the home lane `writer`,
+    /// then syncs and shows it outside the home lane.
+    fn publish_prepared<E>(
+        &self,
+        mut writer: WriterGuard<'_>,
+        base: Arc<DbRoot>,
+        decided: Decided<E>,
+    ) -> Result<CommitOutcome, E> {
+        let shared = &self.shared;
+        let mut prepared = match decided {
+            Decided::Ready(prepared) => prepared,
+            Decided::Nothing => return Ok(CommitOutcome::Committed(Receipt::unchanged())),
+            Decided::Refused(refused) => return Err(refused),
+            Decided::NoEffect(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
+        // What readers saw before this delta: a live watch is told only
+        // what shown roots disclose, never through an unshown grant.
+        let seen = self.root();
         let lsn = shared.store.last_lsn().get() + 1;
         let at = LogPosition {
             lsn,
             stamp: Stamp::new(shared.store.epoch(), CommitSeq::new(lsn)),
         };
-        let applied = match apply(&base, &shared.schema, &delta, at, sealed) {
-            Ok(applied) => applied,
+        let mut next = (*writer.root).clone();
+        let effects = match splice(&mut next, &mut prepared.staged, at) {
+            Ok(effects) => effects,
             Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
-        let bytes = match encode_column(&delta) {
-            Ok(bytes) => bytes.into_vec(),
-            Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused.into())),
-        };
-        let sync = needs_sync(&base, &delta);
-        let appended = match shared.store.commit(&bytes, Durability::MemoryOnly, ()) {
+        let appended = match shared
+            .store
+            .commit(&prepared.bytes, Durability::MemoryOnly, ())
+        {
             Ok(appended) if appended.lsn().get() == lsn => appended,
             Ok(_) => {
                 writer.poisoned = true;
@@ -191,40 +214,58 @@ impl Home {
                 return Ok(CommitOutcome::Indeterminate(failed.into()));
             }
         };
-        let root = Arc::new(applied.root);
-        writer.root = root.clone();
-        if sync {
-            writer.need_sync = lsn;
+        let staged = Arc::new(prepared.staged);
+        let root = Arc::new(next);
+        if staged.touches_home() || staged.moves_branch_set() {
+            writer.home_version += 1;
         }
-        let must_sync = writer.need_sync > shared.synced.load(Ordering::Acquire);
+        if let Some(log) = writer.since_checkpoint.as_mut() {
+            log.push((Arc::clone(&staged), at));
+        }
+        writer.root = Arc::clone(&root);
+        let showing = Showing {
+            ready: !prepared.sync,
+            ordered: staged.touches_home() || staged.moves_branch_set(),
+        };
+        let shown = self.show(&mut writer, |shown, roots| {
+            shown.admit(roots, Arc::clone(&staged), at, showing)
+        });
         drop(writer);
-        if must_sync {
+        if let Err(failed) = shown {
+            return Ok(CommitOutcome::Indeterminate(self.poisoned_by(failed)));
+        }
+        if prepared.sync {
             if let Commit::Pending(pending) = appended
                 && let Err(failed) = shared.store.make_durable(pending)
             {
-                if let Ok(mut writer) = self.writer() {
-                    writer.poisoned = true;
-                }
-                return Ok(CommitOutcome::Indeterminate(failed.into()));
+                return Ok(CommitOutcome::Indeterminate(
+                    self.poisoned_by(failed.into()),
+                ));
             }
             shared.synced.fetch_max(lsn, Ordering::AcqRel);
+            if let Err(failed) = self.synced_through(lsn) {
+                return Ok(CommitOutcome::Indeterminate(failed));
+            }
         }
-        if let Ok(mut published) = shared.published.write()
-            && published.1 < lsn
+        if let Err(failed) = self.await_shown(lsn) {
+            return Ok(CommitOutcome::Indeterminate(failed));
+        }
+        if let (Some(branch), false, Ok(seen), Ok(shown)) =
+            (staged.branch, staged.changes.is_empty(), seen, self.root())
         {
-            *published = (root.clone(), lsn);
+            // The branch's lane, held until now, keeps its head between
+            // the two shown roots this delta's own.
+            self.notify_live(branch, &seen, &shown, &staged.changes);
         }
-        if let (Some(branch), false) = (applied.branch, applied.changes.is_empty()) {
-            self.notify_live(branch, &base, &root, &applied.changes);
+        if staged.moves_reconciliation(&base) {
+            self.reconciliation_moved();
         }
         Ok(CommitOutcome::Committed(Receipt {
-            commit: applied.commit,
-            branch: applied.branch,
+            commit: staged.commit,
+            branch: staged.branch,
             lsn,
-            effects: applied.effects,
-            derived: DerivedReport::default(),
-            stages: Vec::new(),
-            affected: 0,
+            effects,
+            ..Receipt::unchanged()
         }))
     }
 }

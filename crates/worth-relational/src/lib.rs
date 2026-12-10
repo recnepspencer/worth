@@ -50,8 +50,8 @@ pub use commit::{CommitStage, Tx, MAIN};
 pub use constraints::ForkGrantCeiling;
 pub use derived::DerivedReport;
 pub use effects::{
-    DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectPin, EffectRecord,
-    EffectState, IdempotencyKey, Inbound, ReconcileOutcome,
+    DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectPin,
+    EffectPosture, EffectRecord, EffectState, IdempotencyKey, Inbound, ReconcileOutcome,
 };
 pub use error::{ConflictReason, Error};
 pub use git::{
@@ -61,8 +61,8 @@ pub use git::{
 pub use home::{
     no_note, CommitNote, CommitOutcome, DriveReport, Fired, ForkPlan, ForkProtection, Home,
     HomeConfig, KeyedOutcome, KeyedRun, LiveChange, MemoRequest, MemoTag, MergeOptions,
-    MergePreview, OpenReport, Receipt, RecordEdit, ReplayAs, Reproducibility, SessionHold,
-    Subscription,
+    MergePreview, OpenReport, Receipt, ReconciliationStatus, ReconciliationWatch, RecordEdit,
+    ReplayAs, Reproducibility, SessionHold, Subscription,
 };
 pub use indexes::Arena;
 pub use lifecycle::{
@@ -79,8 +79,8 @@ pub use naming::{
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use schema::{
     AspectDecl, AspectMerge, DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor,
-    IndexDecl, InvariantDecl, NamingScheme, Producer, RelationDecl, Schema, SchemaBuilder,
-    UniqueDecl, Unproduced,
+    IndexDecl, InvariantDecl, InvariantSetDigest, NamingScheme, Producer, RelationDecl,
+    RolloutPosture, Schema, SchemaBuilder, UniqueDecl, Unproduced,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{

@@ -1,0 +1,225 @@
+//! Deterministic barriers for the concurrency courts: a [`Gate`] parks the
+//! first thread that reaches it once armed until the test releases it, and
+//! [`GatedMedia`] puts a gate in front of one kind of media operation. No
+//! test sleeps or polls: each waits on a condition variable for the exact
+//! state it needs, and a wait that a deadlock would make endless is bounded
+//! by a channel deadline that only ever fails the test.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use worth_store::{
+    AchievedDurability, Error, Media, MediaCounterObserver, RamDisk, RamMedia, SyncStrength,
+};
+
+/// How long a test waits for work that must finish before it calls a
+/// deadlock: far beyond any honest run, so it never fires on a slow host.
+pub(crate) const DEADLOCK: Duration = Duration::from_secs(120);
+
+#[derive(Default)]
+struct GateState {
+    armed: bool,
+    parked: bool,
+    released: bool,
+}
+
+/// Parks the first thread to [`Gate::pass`] after [`Gate::arm`] until
+/// [`Gate::release`]; every other passer goes straight through.
+#[derive(Default)]
+pub(crate) struct Gate {
+    state: Mutex<GateState>,
+    changed: Condvar,
+}
+
+impl Gate {
+    pub(crate) fn arm(&self) {
+        let mut state = self.state.lock().unwrap();
+        *state = GateState {
+            armed: true,
+            ..GateState::default()
+        };
+    }
+
+    /// Called at the gated point.
+    pub(crate) fn pass(&self) {
+        let mut state = self.state.lock().unwrap();
+        if !std::mem::take(&mut state.armed) {
+            return;
+        }
+        state.parked = true;
+        self.changed.notify_all();
+        while !state.released {
+            state = self.changed.wait(state).unwrap();
+        }
+    }
+
+    /// Waits until a thread is parked at the gate.
+    pub(crate) fn await_parked(&self) {
+        let mut state = self.state.lock().unwrap();
+        while !state.parked {
+            state = self.changed.wait(state).unwrap();
+        }
+    }
+
+    pub(crate) fn release(&self) {
+        self.state.lock().unwrap().released = true;
+        self.changed.notify_all();
+    }
+}
+
+/// Which media operation a [`GatedMedia`] gates.
+#[derive(Clone, Copy)]
+pub(crate) enum Gated {
+    /// A sync of the write-ahead log.
+    WalSync,
+    /// A write to the page file: what a checkpoint's flush does first.
+    PageWrite,
+}
+
+/// A [`RamMedia`] with a [`Gate`] in front of one kind of operation, whose
+/// process can lose power: from then on every operation is refused.
+pub(crate) struct GatedMedia {
+    inner: RamMedia,
+    gated: Gated,
+    gate: Arc<Gate>,
+    dead: AtomicBool,
+}
+
+impl GatedMedia {
+    pub(crate) fn new(disk: &RamDisk, gated: Gated, gate: &Arc<Gate>) -> Arc<Self> {
+        Arc::new(Self {
+            inner: RamMedia::new(disk),
+            gated,
+            gate: Arc::clone(gate),
+            dead: AtomicBool::new(false),
+        })
+    }
+
+    /// The power fails: `disk` loses every unsynced byte, and this handle
+    /// writes nothing more, as the process that held it is gone.
+    pub(crate) fn power_loss(&self, disk: &RamDisk) {
+        self.dead.store(true, Ordering::SeqCst);
+        disk.crash();
+    }
+
+    fn alive(&self) -> Result<(), Error> {
+        match self.dead.load(Ordering::SeqCst) {
+            true => Err(Error::Crashed),
+            false => Ok(()),
+        }
+    }
+
+    fn page_write(&self, name: &str) -> Result<(), Error> {
+        if matches!(self.gated, Gated::PageWrite) && name.starts_with("pages/") {
+            self.gate.pass();
+        }
+        self.alive()
+    }
+}
+
+impl Media for GatedMedia {
+    fn lock(&self) -> Result<(), Error> {
+        self.inner.lock()
+    }
+
+    fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
+        self.inner.read_range(name, offset, len)
+    }
+
+    fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
+        self.page_write(name)?;
+        self.inner.write_at(name, offset, bytes)
+    }
+
+    fn append(&self, name: &str, bytes: &[u8]) -> Result<u64, Error> {
+        self.page_write(name)?;
+        self.inner.append(name, bytes)
+    }
+
+    fn sync(&self, name: &str, strength: SyncStrength) -> Result<AchievedDurability, Error> {
+        if matches!(self.gated, Gated::WalSync) && name.starts_with("wal") {
+            self.gate.pass();
+        }
+        self.alive()?;
+        self.inner.sync(name, strength)
+    }
+
+    fn sync_namespace(&self, dir: &str) -> Result<(), Error> {
+        self.alive()?;
+        self.inner.sync_namespace(dir)
+    }
+
+    fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        self.page_write(name)?;
+        self.inner.atomic_replace(name, bytes)
+    }
+
+    fn truncate(&self, name: &str, len: u64) -> Result<(), Error> {
+        self.alive()?;
+        self.inner.truncate(name, len)
+    }
+
+    fn remove(&self, name: &str) -> Result<(), Error> {
+        self.alive()?;
+        self.inner.remove(name)
+    }
+
+    fn list(&self, dir: &str) -> Result<Vec<String>, Error> {
+        self.inner.list(dir)
+    }
+
+    fn stat(&self, name: &str) -> Result<Option<u64>, Error> {
+        self.inner.stat(name)
+    }
+
+    fn observer(&self) -> MediaCounterObserver {
+        self.inner.observer()
+    }
+}
+
+/// Work running on its own thread, whose result the test collects — or
+/// calls a deadlock once [`DEADLOCK`] passes without it.
+pub(crate) struct Running<T> {
+    done: Receiver<T>,
+    thread: JoinHandle<()>,
+    result: Option<T>,
+}
+
+pub(crate) fn spawn<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Running<T> {
+    let (sender, done) = channel();
+    let thread = std::thread::spawn(move || {
+        // A test that already failed may have stopped listening.
+        drop(sender.send(work()));
+    });
+    Running {
+        done,
+        thread,
+        result: None,
+    }
+}
+
+impl<T> Running<T> {
+    /// The work's result; a deadlock fails the test.
+    pub(crate) fn finish(mut self, what: &str) -> T {
+        let result = match self.result.take() {
+            Some(result) => result,
+            None => self
+                .done
+                .recv_timeout(DEADLOCK)
+                .unwrap_or_else(|_| panic!("{what} never finished: a deadlock")),
+        };
+        self.thread.join().unwrap();
+        result
+    }
+
+    /// Whether the work finished already, without waiting.
+    pub(crate) fn finished(&mut self) -> bool {
+        if self.result.is_none() {
+            self.result = self.done.try_recv().ok();
+        }
+        self.result.is_some()
+    }
+}

@@ -6,12 +6,13 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 
 use worth_store::{Media, Store};
 use worth_value::decode_column;
 
 use super::checkpoint::load;
+use super::lanes::LaneSet;
 use super::{Home, HomeConfig, Shared, Writer};
 use crate::commit::{apply, DbRoot, LogPosition, RootDelta};
 use crate::lifecycle::{admit, OpenOp};
@@ -67,7 +68,7 @@ impl Home {
                 lsn: record.lsn().get(),
                 stamp: record.stamp(),
             };
-            root = apply(&root, &schema, &delta, at, None)?.root;
+            root = apply(&root, &schema, &delta, at, None)?;
         }
         let last = records.last().map_or(0, |record| record.lsn().get());
         let incarnation = root.incarnation.get() + 1;
@@ -76,11 +77,17 @@ impl Home {
             config,
             writer: Mutex::new(Writer {
                 root: Arc::new(root.clone()),
-                need_sync: 0,
+                home_version: 0,
+                shown: Default::default(),
                 poisoned: false,
+                since_checkpoint: None,
             }),
-            published: RwLock::new((Arc::new(root), last)),
+            shown: Condvar::new(),
+            published: RwLock::new(Arc::new(root)),
             synced: AtomicU64::new(last),
+            lanes: Default::default(),
+            checkpointing: Mutex::new(()),
+            reconciliation: Default::default(),
             begun: AtomicU64::new(0),
             actions: RwLock::new(BTreeMap::new()),
             live: Mutex::new(super::live::Live::default()),
@@ -93,9 +100,9 @@ impl Home {
             shared: Arc::new(shared),
         };
         let pass = admit::<OpenOp>(&home.shared.admission)?;
-        home.publish(&pass, |_| {
-            Ok(Some((RootDelta::Incarnation(incarnation), None)))
-        })
+        home.publish_home(&pass, &LaneSet::none(), |_| {
+            Ok::<_, Error>(Some((RootDelta::Incarnation(incarnation), None)))
+        })?
         .into_result()?;
         let report = OpenReport {
             from_checkpoint,

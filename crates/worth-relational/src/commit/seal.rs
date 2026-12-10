@@ -89,8 +89,16 @@ pub(crate) fn seal(
     };
     let effects = std::mem::take(&mut tx.effects);
     let commits = !writes.is_empty()
+        || tx.reconciles
         || tx.advancing.merge_source.is_some()
         || tx.advancing.advance == Advance::GestureAdopt;
+    // Sealing checked every edited row against the program's rules; a
+    // branch whose other rows were known to keep them still does.
+    let target = tx.schema.invariant_digest();
+    let reconciled = match tx.reconciles || tx.reference.reconciled.covers(target) {
+        true => target,
+        false => tx.reference.reconciled,
+    };
     let snapshot = if commits {
         let mut snapshot = tx.candidate(tx.reference.clock + 1)?;
         snapshot.derived = state;
@@ -108,6 +116,7 @@ pub(crate) fn seal(
             writes,
             home,
             effects,
+            reconciled,
         }))
     } else if !home.is_empty() || !effects.is_empty() {
         Some(RootDelta::Home {

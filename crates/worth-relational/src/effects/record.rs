@@ -2,7 +2,7 @@
 //! idempotency key, and how far sending it has got.
 
 use sha2::{Digest, Sha256};
-use worth_id::{BranchId, EntityId, HomeIncarnation, SchemaAspectId, TableId};
+use worth_id::{BranchId, EntityId, HomeId, HomeIncarnation, SchemaAspectId, TableId};
 use worth_value::{BlobRef, InlineBytes, Value};
 
 use crate::rows::{Cell, EffectRow, PayloadCell, RowKey, SystemCluster};
@@ -75,10 +75,13 @@ impl EffectState {
 }
 
 /// The provider idempotency key: equal for every attempt of one effect,
-/// whichever worker or incarnation sends it.
+/// whichever worker or incarnation sends it, and distinct across homes —
+/// an environment fork and its parent sending the same intent to one
+/// provider account never share a key.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct IdempotencyKey {
+    pub home: HomeId,
     pub destination: u64,
     pub operation: u64,
     pub payload_digest: [u8; 32],
@@ -117,7 +120,8 @@ pub struct EffectIntent {
 }
 
 impl EffectIntent {
-    pub fn key(&self) -> IdempotencyKey {
+    /// The key this intent is sent under from `home`.
+    pub fn key(&self, home: HomeId) -> IdempotencyKey {
         let mut hash = Sha256::new();
         match &self.payload {
             EffectPayload::Inline(bytes) => {
@@ -130,6 +134,7 @@ impl EffectIntent {
             }
         }
         IdempotencyKey {
+            home,
             destination: self.destination,
             operation: self.operation,
             payload_digest: hash.finalize().into(),

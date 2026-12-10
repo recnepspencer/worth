@@ -122,6 +122,7 @@ EXPORTER, EXPORT_CONSUMER = "worth-relational", "worth-query-host"
 _H2B = "H2-B: effects, schedules, derived producers, pages and async signals are not yet driven by the host"
 _LIFECYCLE = "lifecycle registry: the tables the lifecycle-gates court certifies exhaustively"
 _SIGNATURE = "named by a public signature the host calls; the host uses the value without naming the type"
+_H2B2 = "wired by H2-B2"
 DEAD_EXPORT_ALLOW: dict[str, str] = {
     **dict.fromkeys((
         "Arena", "DerivedDecl", "DerivedOutput", "DerivedReads", "DerivedReport", "DriveReport",
@@ -139,6 +140,8 @@ DEAD_EXPORT_ALLOW: dict[str, str] = {
         "GroupPart", "Lineage", "LineageOp", "MergePreview", "Movement", "NameHolder", "NameKind",
         "OfGroup", "OfRelation", "PersistentName", "RelationEdge", "RelationName",
         "RowDiff", "no_note"), _SIGNATURE),
+    **dict.fromkeys((
+        "InvariantSetDigest", "ReconciliationStatus", "ReconciliationWatch", "RolloutPosture"), _H2B2),
 }
 
 

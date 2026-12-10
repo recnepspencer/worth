@@ -142,14 +142,21 @@ impl DerivedHeads {
         Ok(())
     }
 
-    /// A fork shares its parent's state, forked in O(1).
-    pub(crate) fn fork(&mut self, from: BranchId, branch: BranchId) {
-        if let Some(entry) = self.branches.get(&from).cloned() {
-            self.branches.insert(branch, entry);
-        }
-    }
-
     pub(crate) fn forget(&mut self, branch: BranchId) {
         self.branches.remove(&branch);
+    }
+
+    /// Sets `branch`'s entry to one staged elsewhere, or removes it.
+    pub(crate) fn put(&mut self, branch: BranchId, entry: Option<BranchDerived>) {
+        match entry {
+            Some(entry) => self.branches.insert(branch, entry),
+            None => self.branches.remove(&branch),
+        };
+    }
+
+    /// The heads holding only `branch`'s entry: a scratch a stage moves
+    /// one branch on without cloning every other branch's.
+    pub(crate) fn only(&self, branch: BranchId) -> Self {
+        Self::from_entries(self.entry(branch).cloned().map(|entry| (branch, entry)))
     }
 }

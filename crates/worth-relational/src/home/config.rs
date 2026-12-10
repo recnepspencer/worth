@@ -9,6 +9,8 @@ use worth_id::HomeId;
 use worth_store::{SharedCachePool, StoreConfig};
 use worth_value::Clock;
 
+use crate::schema::RolloutPosture;
+
 #[derive(Clone)]
 pub struct HomeConfig {
     pub(crate) home: HomeId,
@@ -17,6 +19,7 @@ pub struct HomeConfig {
     pub(crate) cache: Option<SharedCachePool>,
     pub(crate) live_capacity: NonZeroUsize,
     pub(crate) effect_lease_micros: u64,
+    pub(crate) rollout: RolloutPosture,
 }
 
 /// The default bound of each live subscription's queue: 64 entries.
@@ -32,6 +35,7 @@ impl HomeConfig {
             cache: None,
             live_capacity: DEFAULT_LIVE_CAPACITY,
             effect_lease_micros: 30_000_000,
+            rollout: RolloutPosture::Ratchet,
         }
     }
 
@@ -60,6 +64,14 @@ impl HomeConfig {
     #[must_use]
     pub fn effect_lease_micros(mut self, micros: u64) -> Self {
         self.effect_lease_micros = micros;
+        self
+    }
+
+    /// How writes to a branch not yet reconciled to the program's rule set
+    /// are treated (see [`RolloutPosture`]); `Ratchet` by default.
+    #[must_use]
+    pub fn rollout(mut self, posture: RolloutPosture) -> Self {
+        self.rollout = posture;
         self
     }
 

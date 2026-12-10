@@ -56,6 +56,8 @@ pub enum HomeOperation {
     DriveEffects,
     /// `Home::retire_keyed_runs`.
     RetireKeyedRuns,
+    /// `Home::set_effect_posture`.
+    SetEffectPosture,
     /// `Home::environment_fork`.
     EnvironmentFork,
     /// `Home::checkpoint`.
@@ -87,6 +89,7 @@ impl HomeOperation {
         Self::CompleteEffect,
         Self::DriveEffects,
         Self::RetireKeyedRuns,
+        Self::SetEffectPosture,
         Self::EnvironmentFork,
         Self::Checkpoint,
         Self::Close,
@@ -168,16 +171,18 @@ impl HomeOperation {
                 publishes: U::BranchDelete,
                 conflict: C::NewestRoot,
             },
-            Self::TagFrontier | Self::WriteRecords | Self::ClaimEffect | Self::RetireKeyedRuns => {
-                HomeStageSpec {
-                    fence: F::Publication,
-                    principal: P::Trusted,
-                    protection: X::None,
-                    branch: B::None,
-                    publishes: U::HomeRows,
-                    conflict: C::NewestRoot,
-                }
-            }
+            Self::TagFrontier
+            | Self::WriteRecords
+            | Self::ClaimEffect
+            | Self::RetireKeyedRuns
+            | Self::SetEffectPosture => HomeStageSpec {
+                fence: F::Publication,
+                principal: P::Trusted,
+                protection: X::None,
+                branch: B::None,
+                publishes: U::HomeRows,
+                conflict: C::NewestRoot,
+            },
             Self::MemoPut | Self::Memoize => HomeStageSpec {
                 fence: F::Publication,
                 principal: P::Trusted,

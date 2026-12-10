@@ -1,0 +1,100 @@
+//! A blob whose stored bytes rotted on disk is refused with the typed
+//! `CorruptBlob`, naming the chunk, wherever the home reads it — here an
+//! index extractor feeding on the blob's bytes — never with an untyped
+//! storage error or a silently wrong value.
+
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+use worth_authz::FieldPolicy;
+use worth_id::SchemaAspectId;
+use worth_relational::{AspectDecl, Error, Extractor, Home, IndexDecl, Schema, MAIN};
+use worth_store::FsMedia;
+use worth_value::{BlobRef, Value};
+
+use super::fixture::{clock, config, NODE, SCOPE};
+
+/// `[document: Blob]`, multikey-indexed by its byte length.
+const DOC: SchemaAspectId = SchemaAspectId::new(20);
+
+fn schema() -> Schema {
+    Schema::builder()
+        .table(NODE)
+        .aspect(AspectDecl::fields(DOC, NODE, &[FieldPolicy::Open]))
+        .index(IndexDecl::Multikey { aspect: DOC })
+        .extract(
+            DOC,
+            Extractor::new(|input| match input.fields().first() {
+                Some(Value::Blob(blob)) => {
+                    let bytes = input.blob(blob)?;
+                    Ok(vec![Value::Int(i64::try_from(bytes.len()).unwrap())])
+                }
+                _ => Ok(Vec::new()),
+            }),
+        )
+        .build()
+        .unwrap()
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("worth-relational")
+        .join(name);
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Stores `bytes` (one chunk) and answers the reference a row holds.
+fn stored(home: &Home, bytes: &[u8]) -> BlobRef {
+    let id = home.store().blobs().put(bytes).unwrap();
+    let content: [u8; 32] = Sha256::digest(bytes).into();
+    BlobRef::new(content, id.to_bytes(), u64::try_from(bytes.len()).unwrap())
+}
+
+/// The file on disk holding the single chunk of `bytes`.
+fn chunk_file(dir: &Path, bytes: &[u8]) -> PathBuf {
+    let name = hex(&Sha256::digest(bytes));
+    dir.join("blobs/chunks").join(&name[..3]).join(&name)
+}
+
+fn attach(home: &Home, blob: BlobRef) -> Result<(), Error> {
+    home.act(MAIN, |tx| {
+        let node = tx.create(NODE, 0, SCOPE)?;
+        tx.put(node, DOC, vec![Value::Blob(blob)])
+    })
+    .map(drop)
+}
+
+#[test]
+fn a_blob_flipped_on_disk_is_refused_as_corrupt_naming_its_chunk() {
+    let dir = scratch("corrupt-blob");
+    let home = Home::open(FsMedia::open(&dir).unwrap(), schema(), config(&clock()))
+        .unwrap()
+        .0;
+    let (healthy, rotted) = (vec![7u8; 4096], vec![9u8; 4096]);
+    attach(&home, stored(&home, &healthy)).unwrap();
+    let blob = stored(&home, &rotted);
+    let file = chunk_file(&dir, &rotted);
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes[100] ^= 0x01;
+    std::fs::write(&file, bytes).unwrap();
+    let refused = attach(&home, blob).unwrap_err();
+    let chunk = hex(&Sha256::digest(&rotted));
+    assert!(
+        matches!(&refused, Error::CorruptBlob { chunk: named } if *named == chunk),
+        "{refused:?}"
+    );
+    assert_eq!(refused.spec().code, "REL_CORRUPT_BLOB");
+    // The rotted chunk was moved aside; reading it again stays corrupt.
+    assert!(matches!(
+        attach(&home, blob),
+        Err(Error::CorruptBlob { .. })
+    ));
+}

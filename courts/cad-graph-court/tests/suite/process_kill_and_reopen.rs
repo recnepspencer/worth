@@ -250,6 +250,9 @@ fn a_claim_left_in_flight_by_a_killed_process_is_reconciled_not_resent() {
     let drive = home.drive_effects(&provider, 8).unwrap();
     assert_eq!((drive.dispatched, drive.reconciled), (0, 1));
     assert!(provider.sent.lock().unwrap().is_empty());
-    assert_eq!(*provider.reconciled.lock().unwrap(), [intent().key()]);
+    assert_eq!(
+        *provider.reconciled.lock().unwrap(),
+        [intent().key(home.store().home())]
+    );
     assert_eq!(home.effect(effect).unwrap().state(), EffectState::Completed);
 }

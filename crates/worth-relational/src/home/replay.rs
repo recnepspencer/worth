@@ -10,11 +10,13 @@ use std::sync::Arc;
 
 use worth_authz::Audience;
 use worth_id::{BranchId, CommitId, EntityId};
+use worth_merge::{check_effect_rewind, CustodyVerdict};
 
 use super::merging::merge_inputs;
-use super::publish::Receipt;
+use super::receipt::Receipt;
 use super::Home;
-use crate::commit::{Advance, Advancing, Tx};
+use crate::commit::{Advance, Advancing, DbRoot, Tx};
+use crate::effects::{effect_key, EffectRecord};
 use crate::git::{CommitKind, CommitNode, Resolutions};
 use crate::lifecycle::{
     admit, AdoptGestureOp, CherryPickOp, GatePass, GatedOp, ReapplyMergeOp, RevertCommitOp,
@@ -38,6 +40,28 @@ pub type CommitNote<'a> = &'a mut dyn FnMut(&mut Tx) -> Result<(), Error>;
 pub struct ReplayAs {
     pub actor: EntityId,
     pub source: BranchId,
+}
+
+/// Refuses replaying `node` when the custody gate refuses one of its
+/// effects: a revert never takes back an effect that may have been sent;
+/// replaying a commit forward is always admitted.
+fn custody_admits(root: &DbRoot, node: &CommitNode, reverting: bool) -> Result<(), Error> {
+    for effect in &node.effects {
+        let Some(row) = root.home_rows.get(&effect_key(*effect))? else {
+            continue;
+        };
+        let record = EffectRecord::decode(row.cell())?;
+        match check_effect_rewind(reverting, record.state.was_sent()) {
+            CustodyVerdict::Admitted => {}
+            CustodyVerdict::ExternalEffectCannotRewind => {
+                return Err(Error::ExternalEffectCannotRewind {
+                    commit: node.id,
+                    effect: record.id,
+                })
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Which replay a commit undergoes.
@@ -105,6 +129,8 @@ impl Home {
                 root.branch_commit(by.source, commit)?
             }
         };
+        let reverting = replayed == Replayed::Revert;
+        custody_admits(&root, &node, reverting)?;
         let (advancing, kind) = replayed.advancing(&node)?;
         let parent = *node
             .parents
@@ -127,7 +153,10 @@ impl Home {
         if let Some(note) = note {
             note(&mut tx)?;
         }
-        self.commit_checked(pass, tx, |_| Ok(())).into_result()
+        // Custody again on the root the commit lands on: an effect claimed
+        // since the replay began is sent, and its commit no longer rewinds.
+        self.commit_checked(pass, tx, |now| custody_admits(now, &node, reverting))
+            .into_result()
     }
 
     /// Applies what `commit` changed relative to its first parent onto
@@ -150,7 +179,9 @@ impl Home {
     /// Undoes what `commit` changed relative to its first parent, as a new
     /// commit on `branch`'s head, with `note`, when given, written into the
     /// reverting commit; bound to a principal by `by` exactly as
-    /// [`Home::cherry_pick`] is.
+    /// [`Home::cherry_pick`] is. Refused with
+    /// [`Error::ExternalEffectCannotRewind`] when `commit` emitted an effect
+    /// that may have been sent: what was sent is answered forward.
     pub fn revert_commit(
         &self,
         branch: BranchId,

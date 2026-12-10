@@ -8,7 +8,7 @@
 use worth_authz::BranchProtection;
 use worth_id::{BranchId, CommitId};
 
-use super::publish::Receipt;
+use super::receipt::Receipt;
 use super::record_edit::RecordEdit;
 use super::Home;
 use crate::commit::{DbRoot, RootDelta};
@@ -130,7 +130,7 @@ impl Home {
         note: impl FnOnce(&mut RecordEdit<'_>, BranchId, CommitId) -> Result<(), E>,
     ) -> Result<BranchId, E> {
         let mut forked = None;
-        self.moved_with(pass, |root| {
+        self.moved_with(pass, &[from], |root| {
             pass.clear(from, root.protection(from)?)?;
             let branch = BranchId::new(root.next_branch);
             let ceiling = match plan.protection {
@@ -170,7 +170,9 @@ impl Home {
         note: impl FnOnce(&mut RecordEdit<'_>) -> Result<(), E>,
     ) -> Result<Receipt, E> {
         let pass = admit::<DeleteBranchOp>(&self.shared.admission)?;
-        self.moved_with(&pass, |root| {
+        let mut branches = vec![branch];
+        branches.extend(self.root()?.reference(branch)?.gesture_of);
+        let receipt = self.moved_with(&pass, &branches, |root| {
             deletable(root, branch)?;
             pass.clear(branch, root.protection(branch)?)?;
             let mut records = RecordEdit::over(&root.home_rows);
@@ -179,7 +181,9 @@ impl Home {
                 branch,
                 home: records.settled(Vec::new())?,
             })
-        })
+        })?;
+        self.shared.lanes.retire(branch);
+        Ok(receipt)
     }
 
     /// The commit an undo of `branch` would rewind it to.

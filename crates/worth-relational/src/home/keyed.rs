@@ -288,7 +288,7 @@ impl Home {
     pub fn retire_keyed_runs(&self, before: Timestamp) -> Result<usize, Error> {
         let pass = admit::<RetireKeyedRunsOp>(&self.shared.admission)?;
         let mut retired = 0;
-        self.moved(&pass, |root| {
+        self.moved(&pass, &[], |root| {
             let mark = watermark_of(
                 root.home_rows
                     .get(&watermark_key())?

@@ -52,6 +52,7 @@ gated_ops! {
     ProgramTransitionOp => Gated::Commit(CommitLifecycle::ProgramTransition);
     KeyedRunOp => Gated::Commit(CommitLifecycle::KeyedRun);
     FireScheduleOp => Gated::Commit(CommitLifecycle::FireSchedule);
+    ReconcileBranchOp => Gated::Commit(CommitLifecycle::ReconcileBranch);
     OpenOp => Gated::Home(HomeOperation::Open);
     HoldSessionOp => Gated::Home(HomeOperation::HoldSession);
     PinSnapshotOp => Gated::Home(HomeOperation::PinSnapshot);
@@ -73,6 +74,7 @@ gated_ops! {
     CompleteEffectOp => Gated::Home(HomeOperation::CompleteEffect);
     DriveEffectsOp => Gated::Home(HomeOperation::DriveEffects);
     RetireKeyedRunsOp => Gated::Home(HomeOperation::RetireKeyedRuns);
+    SetEffectPostureOp => Gated::Home(HomeOperation::SetEffectPosture);
     EnvironmentForkOp => Gated::Home(HomeOperation::EnvironmentFork);
     CheckpointOp => Gated::Home(HomeOperation::Checkpoint);
     CloseOp => Gated::Home(HomeOperation::Close);

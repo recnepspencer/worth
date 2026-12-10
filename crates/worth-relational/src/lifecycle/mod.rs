@@ -27,8 +27,8 @@ pub(crate) use pass::{
     CherryPickOp, ClaimEffectOp, CloseOp, CommitExpectedOp, CompleteEffectOp, DeleteBranchOp,
     DriveEffectsOp, EnvironmentForkOp, FireScheduleOp, ForkHistoryLineOp, ForkOp, GatePass,
     GatedOp, HoldSessionOp, KeyedRunOp, MemoPutOp, MemoizeOp, MergeBranchOp, OpenOp, PinSnapshotOp,
-    PreviewMergeOp, ProgramTransitionOp, ReapplyMergeOp, ReconcileEffectOp, RedoOp,
-    RetireKeyedRunsOp, RevertCommitOp, SetSharingOp, SettleEffectOp, StageBlobOp, SubscribeOp,
-    TagFrontierOp, UndoOp, WriteRecordsOp,
+    PreviewMergeOp, ProgramTransitionOp, ReapplyMergeOp, ReconcileBranchOp, ReconcileEffectOp,
+    RedoOp, RetireKeyedRunsOp, RevertCommitOp, SetEffectPostureOp, SetSharingOp, SettleEffectOp,
+    StageBlobOp, SubscribeOp, TagFrontierOp, UndoOp, WriteRecordsOp,
 };
 pub(crate) use state::{Admission, Holder, Role};

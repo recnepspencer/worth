@@ -2,7 +2,10 @@
 //! branch has not moved publishes its sealed head as is, and one whose
 //! branch moved is admitted only if the verified kernel proves every read it
 //! made still holds, in which case the same delta is rebased onto the new
-//! head. Anything else is refused with a typed conflict and no effect.
+//! head. Anything else is refused with a typed conflict and no effect. The
+//! fence may be asked twice of one prepared commit — again under the home
+//! lane when home rows moved after its first answer — so it reads the
+//! prepared commit and never consumes it.
 
 use sha2::{Digest, Sha256};
 use worth_id::{BranchId, CommitId, Stamp};
@@ -19,7 +22,7 @@ use crate::derived::{rebase_holds, Target};
 use crate::git::{BranchRef, Snapshot};
 use crate::kernel::{admit_commit, disjoint_deltas, Dependency, Verdict};
 use crate::rows::{RangeStamp, ReadCheck, ReadSet, RowKey, RowSpace};
-use crate::schema::Schema;
+use crate::schema::{InvariantSetDigest, Schema};
 use crate::{ConflictReason, Error};
 
 fn word(stamp: Option<Stamp>) -> u128 {
@@ -119,9 +122,9 @@ fn branch_reads_hold(
 /// valid (`None`: the apply rebuilds the head from the delta).
 pub(crate) fn admit_prepared(
     now: &DbRoot,
-    prepared: Prepared,
+    prepared: &Prepared,
 ) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error> {
-    let Some(delta) = prepared.delta else {
+    let Some(delta) = prepared.delta.clone() else {
         return Ok(None);
     };
     validate(&prepared.home_reads, &now.home_rows, false)?;
@@ -155,7 +158,7 @@ pub(crate) fn admit_prepared(
         .get(&prepared.branch)
         .ok_or(Error::Conflict(ConflictReason::BranchGone))?;
     if current.movement_generation == prepared.seen.movement_generation {
-        return Ok(Some((delta, prepared.snapshot)));
+        return Ok(Some((delta, prepared.snapshot.clone())));
     }
     // A merge was planned against one target head; it never rebases.
     if record.advance == Advance::Merge {
@@ -188,8 +191,34 @@ pub(crate) fn admit_prepared(
                 current,
                 &head.snapshot.rows,
             )?;
+            let target = prepared.probes.1.invariant_digest();
+            let reconciled = restamped(record.reconciled, (&prepared.seen, current), target)?;
+            let mut delta = delta;
+            if let RootDelta::Commit(rebased) = &mut delta {
+                rebased.reconciled = reconciled;
+            }
             Ok(Some((delta, None)))
         }
+    }
+}
+
+/// The rule set a commit sealed with `stamp` on `seen` carries once
+/// rebased onto `current`. A commit lands reconciled on a reconciled head;
+/// one that reconciled the branch itself (every row it read still holds)
+/// stays reconciled; one that only inherited the stamp of a head since
+/// rewound past its reconciliation is refused, as what it relied on
+/// changed; any other lands with the head's own set.
+fn restamped(
+    stamp: InvariantSetDigest,
+    (seen, current): (&BranchRef, &BranchRef),
+    target: InvariantSetDigest,
+) -> Result<InvariantSetDigest, Error> {
+    let reconciling = stamp == target && !seen.reconciled.covers(target);
+    match (current.reconciled.covers(target), stamp == target) {
+        (true, _) => Ok(target),
+        (false, true) if reconciling => Ok(target),
+        (false, true) => Err(Error::Conflict(ConflictReason::ReadSetChanged)),
+        (false, false) => Ok(current.reconciled),
     }
 }
 

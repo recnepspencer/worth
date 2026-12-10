@@ -8,7 +8,7 @@
 use worth_authz::{Audience, Authorizer, Decision, GrantTarget};
 use worth_id::{BranchId, EntityId};
 
-use super::publish::Receipt;
+use super::receipt::Receipt;
 use super::Home;
 use crate::commit::Tx;
 use crate::constraints::check_all;
@@ -37,6 +37,7 @@ impl Home {
         let expected = tx.reference.token(tx.base.home);
         let answer = migrate(&mut tx)?;
         check_all(&tx.schema.clone(), &mut tx.rows)?;
+        tx.reconciles = true;
         let outcome = self.commit_at(&pass, tx, expected, CommitKind::ProgramTransition);
         Ok((answer, outcome.into_result()?))
     }

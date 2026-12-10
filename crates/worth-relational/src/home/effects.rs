@@ -8,16 +8,18 @@ use std::sync::Arc;
 use worth_store::Media;
 
 use super::checkpoint::seed;
+use super::lanes::LaneSet;
 use super::open::OpenReport;
-use super::publish::Receipt;
+use super::receipt::Receipt;
 use super::{Home, HomeConfig};
 use crate::commit::{DbRoot, RootDelta};
 use crate::effects::{
-    check_pin, claim, effect_key, inherit, ledger_range, reconcile, report, settle, DriverOutcome,
-    EffectClaim, EffectPin, EffectRecord, Inbound, ReconcileOutcome,
+    check_pin, claim, effect_key, inherit, ledger_range, posture_key, reconcile, report, settle,
+    DriverOutcome, EffectClaim, EffectPin, EffectPosture, EffectRecord, Inbound, ReconcileOutcome,
 };
 use crate::lifecycle::{
-    admit, ClaimEffectOp, CompleteEffectOp, EnvironmentForkOp, ReconcileEffectOp, SettleEffectOp,
+    admit, ClaimEffectOp, CompleteEffectOp, EnvironmentForkOp, ReconcileEffectOp,
+    SetEffectPostureOp, SettleEffectOp,
 };
 use crate::rows::LoggedWrite;
 use crate::Error;
@@ -63,18 +65,23 @@ impl Home {
     }
 
     /// Claims effect `id` for this process. Returns only once the claim is
-    /// power-loss durable.
+    /// power-loss durable. Refused with [`Error::EffectDispatchHeld`] while
+    /// the home's effect posture holds the effect back.
     pub fn claim_effect(&self, id: u64) -> Result<EffectClaim, Error> {
         let pass = admit::<ClaimEffectOp>(&self.shared.admission)?;
         // A clock reading before the epoch claims at time zero.
         let now = u64::try_from(self.now()?.unix_micros()).unwrap_or(0);
         let lease = now.saturating_add(self.shared.config.effect_lease_micros);
         let mut claimed = None;
-        self.publish(&pass, |root| {
-            let (next, granted) = claim(record(root, id)?, root.incarnation, now, lease)?;
+        self.publish_home(&pass, &LaneSet::none(), |root| {
+            let found = record(root, id)?;
+            if !EffectPosture::of(&root.home_rows)?.admits(found.intent.destination) {
+                return Err(Error::EffectDispatchHeld { effect: id });
+            }
+            let (next, granted) = claim(found, root.incarnation, now, lease)?;
             claimed = Some(granted);
-            Ok(Some((rewrite(&next), None)))
-        })
+            Ok::<_, Error>(Some((rewrite(&next), None)))
+        })?
         .into_result()?;
         claimed.ok_or(Error::Poisoned)
     }
@@ -86,8 +93,8 @@ impl Home {
         outcome: DriverOutcome,
     ) -> Result<Receipt, Error> {
         let pass = admit::<SettleEffectOp>(&self.shared.admission)?;
-        self.publish(&pass, |root| {
-            Ok(Some((
+        self.publish_home(&pass, &LaneSet::none(), |root| {
+            Ok::<_, Error>(Some((
                 rewrite(&settle(
                     record(root, claim.effect)?,
                     claim,
@@ -96,18 +103,41 @@ impl Home {
                 )?),
                 None,
             )))
-        })
+        })?
         .into_result()
     }
 
     pub fn reconcile_effect(&self, id: u64, outcome: DriverOutcome) -> Result<Receipt, Error> {
         let pass = admit::<ReconcileEffectOp>(&self.shared.admission)?;
-        self.publish(&pass, |root| {
-            Ok(Some((
+        self.publish_home(&pass, &LaneSet::none(), |root| {
+            Ok::<_, Error>(Some((
                 rewrite(&reconcile(record(root, id)?, outcome)?),
                 None,
             )))
-        })
+        })?
+        .into_result()
+    }
+
+    /// Which effects this home may dispatch: live unless set otherwise; an
+    /// environment fork starts inert.
+    pub fn effect_posture(&self) -> Result<EffectPosture, Error> {
+        EffectPosture::of(&self.root()?.home_rows)
+    }
+
+    /// Sets which effects this home may dispatch, durably: opting an
+    /// environment fork in to dispatch, or holding a home's effects back.
+    pub fn set_effect_posture(&self, posture: EffectPosture) -> Result<Receipt, Error> {
+        let pass = admit::<SetEffectPostureOp>(&self.shared.admission)?;
+        let row = posture.cell();
+        self.publish_home(&pass, &LaneSet::none(), |_| {
+            Ok::<_, Error>(Some((
+                RootDelta::Home {
+                    writes: vec![LoggedWrite::authored(posture_key(), Some(row))],
+                    effects: Vec::new(),
+                },
+                None,
+            )))
+        })?
         .into_result()
     }
 
@@ -134,10 +164,10 @@ impl Home {
         let pass = admit::<CompleteEffectOp>(&self.shared.admission)?;
         let mut answer = None;
         let receipt = self
-            .publish(&pass, |root| {
+            .publish_home(&pass, &LaneSet::none(), |root| {
                 let found = record(root, pin.effect)?;
                 check_pin(&found, root.home, &pin)?;
-                Ok(match report(found, outcome)? {
+                Ok::<_, Error>(match report(found, outcome)? {
                     Inbound::Recorded(next) => Some((rewrite(&next), None)),
                     other @ (Inbound::AlreadyRecorded
                     | Inbound::RetryBeforeAcceptance
@@ -146,7 +176,7 @@ impl Home {
                         None
                     }
                 })
-            })
+            })?
             .into_result()?;
         Ok(match answer {
             Some(Inbound::AlreadyRecorded) => Inbound::AlreadyRecorded,
@@ -158,19 +188,32 @@ impl Home {
         })
     }
 
-    /// A new environment seeded with this home's current root, in which
+    /// A new environment seeded with the root readers see now, in which
     /// every unfinished inherited effect is kept for inspection but can
-    /// never be dispatched.
+    /// never be dispatched, and whose effect posture starts inert: nothing
+    /// it enqueues later is dispatched until it is opted in. The copy runs
+    /// on no lane: every branch keeps committing meanwhile.
     pub fn environment_fork(
         &self,
         media: Arc<dyn Media>,
         config: HomeConfig,
     ) -> Result<(Home, OpenReport), Error> {
         admit::<EnvironmentForkOp>(&self.shared.admission)?;
-        // The writer lock keeps a checkpoint from reclaiming pages while
-        // the fork copies them.
-        let writer = self.writer()?;
-        let mut root = (*writer.root).clone();
+        if config.home == self.shared.config.home {
+            return Err(Error::EnvironmentForkSharesHome { home: config.home });
+        }
+        // No checkpoint reclaims a page while the fork copies it: the root
+        // it copies is the published one, pinned by its handle.
+        self.with_pages_kept(|kept| {
+            let mut root = kept.clone();
+            Self::forked(&media, &config, &mut root)
+        })?;
+        Home::open_shared(media, self.shared.schema.clone(), config)
+    }
+
+    /// Seeds `media` with `root`, its effect ledger inherited and its
+    /// effect posture inert.
+    fn forked(media: &Arc<dyn Media>, config: &HomeConfig, root: &mut DbRoot) -> Result<(), Error> {
         let mut changes = Vec::new();
         let mut undecodable = Ok(());
         root.home_rows.scan(&ledger_range(), |key, row| {
@@ -185,6 +228,12 @@ impl Home {
             }
         })?;
         undecodable?;
+        changes.push(crate::rows::RowChange {
+            key: posture_key(),
+            before: root.home_rows.get(&posture_key())?,
+            after: Some(EffectPosture::Inert.cell()),
+            phase: crate::rows::AUTHORED,
+        });
         let stamp = root
             .home_rows
             .tree()
@@ -193,8 +242,6 @@ impl Home {
             .unwrap_or(worth_id::Stamp::ZERO);
         root.home_rows.apply(&changes, stamp)?;
         root.home = config.home;
-        seed(media.clone(), &config, &root)?;
-        drop(writer);
-        Home::open_shared(media, self.shared.schema.clone(), config)
+        seed(Arc::clone(media), config, root)
     }
 }

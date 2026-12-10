@@ -12,14 +12,18 @@
 
 mod suite {
     mod fixture;
+    mod gates;
 
     mod branch_history;
+    mod branch_lanes;
     mod branch_scoped_history;
     mod commit_fence;
+    mod corrupt_blobs;
     mod criss_cross_merges;
     mod disclosed_reads;
     mod disclosure_fingerprint;
     mod effect_ledger;
+    mod environment_forks;
     mod field_merges;
     mod formal_vectors;
     mod gesture_adoption;
@@ -34,6 +38,7 @@ mod suite {
     mod refusal_specs;
     mod reopen_recovery;
     mod replay_fencing;
+    mod rule_rollout;
     mod schedule_firing;
     mod withheld_changes;
 }
