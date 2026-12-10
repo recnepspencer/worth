@@ -56,7 +56,7 @@ impl Pacer {
         });
         graph.add(served).map_err(signal)?;
         Ok(Self {
-            subscription: Some(core.rel.subscribe(branch, reader.principal())?),
+            subscription: Some(core.rel.subscribe(branch, reader)?),
             posture: core.posture(reader, branch)?,
             core: core.clone(),
             reader,

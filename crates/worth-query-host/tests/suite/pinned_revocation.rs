@@ -4,6 +4,7 @@
 //! fingerprint byte-identical, and a grant, a revocation or a lapsing
 //! window moves it.
 
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -214,10 +215,51 @@ fn revoking_enter_closes_snapshots_and_change_streams_already_open() {
     (editor.batch().unwrap())
         .run(|w| w.insert(part("late", 1, 1)))
         .unwrap();
-    let barred = |refused: Result<(), Error>| {
-        matches!(&refused, Err(Error::Authz(denied))
-            if matches!(**denied, worth_authz::Error::MissingRight { ability: Ability::Enter, .. }))
-    };
     assert!(barred(pinned.get(ids[0]).map(drop)));
     assert!(barred(stream.poll().map(drop)));
+}
+
+fn barred(refused: Result<(), Error>) -> bool {
+    matches!(&refused, Err(Error::Authz(denied))
+        if matches!(**denied, worth_authz::Error::MissingRight { ability: Ability::Enter, .. }))
+}
+
+#[test]
+fn revoking_enter_refuses_a_poll_with_nothing_new_to_deliver() {
+    let (home, _editor, analyst, _ids) = analyst_world(1);
+    let mut stream = analyst.subscribe_changes().unwrap();
+    // The revocation is the only commit, and it discloses nothing to the
+    // analyst: the stream has no commit to deliver.
+    revoke_on(
+        &home,
+        "analyst@main",
+        GrantTarget::Branch(worth_query_host::MAIN),
+    );
+    let polled = stream.poll();
+    let shown = format!("{polled:?}");
+    assert!(barred(polled.map(drop)), "{shown}");
+}
+
+#[test]
+fn revoking_enter_refuses_a_poll_of_a_stream_that_lagged() {
+    let home = open_on(
+        worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
+        super::fixture::config().live_capacity(NonZeroUsize::MIN),
+    );
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let analyst = home.session(principal(&home, "analyst", VIEWER)).unwrap();
+    let mut stream = analyst.subscribe_changes().unwrap();
+    for name in ["bolt", "nut"] {
+        (editor.batch().unwrap())
+            .run(|w| w.insert(part(name, 1, 1)))
+            .unwrap();
+    }
+    revoke_on(
+        &home,
+        "analyst@main",
+        GrantTarget::Branch(worth_query_host::MAIN),
+    );
+    let polled = stream.poll();
+    let shown = format!("{polled:?}");
+    assert!(barred(polled.map(drop)), "{shown}");
 }

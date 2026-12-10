@@ -144,7 +144,12 @@ impl<P> Session<P> {
             return Err(Error::SpeculativeEffect { action: home.name });
         }
         let view = self.core.entered_read(branch, self.reader(), None)?.view;
-        self.core.require(branch, self.reader(), ability)?;
+        // Reading is for the session's purpose; writing binds to none.
+        if ability == Ability::Write {
+            self.core.require(branch, self.principal(), ability)?;
+        } else {
+            self.core.require(branch, self.reader(), ability)?;
+        }
         for entity in key.iter().filter_map(|value| match value {
             Value::Entity(entity) => Some(*entity),
             Value::Bool(_)

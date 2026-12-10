@@ -42,7 +42,7 @@ impl<P> Session<P> {
         let (branch, reader) = (self.branch()?, self.reader());
         self.core.admit(FrontDoorOp::Subscribe)?;
         self.core.entered_read(branch, reader, None)?;
-        let subscription = self.core.rel.subscribe(branch, reader.principal())?;
+        let subscription = self.core.rel.subscribe(branch, reader)?;
         let seen = self.core.rel.branch(branch)?.head();
         Ok(ChangeStream {
             core: self.core.clone(),
@@ -62,6 +62,9 @@ impl ChangeStream {
     }
 
     pub fn poll(&mut self) -> Result<ChangeDelivery, Error> {
+        // Refused once the reader may no longer enter the branch, before
+        // anything is told: not a lag, not even that nothing changed.
+        self.core.entered_read(self.branch, self.reader, None)?;
         let (commits, lagged) = self.subscription.poll()?;
         let head = self.core.rel.branch(self.branch)?.head();
         if lagged > 0 {

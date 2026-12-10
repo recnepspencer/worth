@@ -1,7 +1,8 @@
 //! Opening a home: open the store, open its checkpoint's manifest page on
 //! cold tree roots, replay only the WAL records after it through the same
-//! apply the writer used, then move to a new incarnation so claims of the
-//! previous process are fenced off. Replay runs no producer and no action:
+//! apply the writer used, resume the authority clock from the latest
+//! reading the checkpoint or a replayed record carries, then move to a new
+//! incarnation so claims of the previous process are fenced off. Replay runs no producer and no action:
 //! derived outputs are rows.
 
 use std::collections::BTreeMap;
@@ -14,7 +15,7 @@ use worth_value::decode_column;
 use super::checkpoint::load;
 use super::lanes::LaneSet;
 use super::{Home, HomeConfig, Shared, Writer};
-use crate::commit::{apply, DbRoot, LogPosition, RootDelta};
+use crate::commit::{apply, DbRoot, LogPosition, LoggedDelta, RootDelta};
 use crate::lifecycle::{admit, OpenOp};
 use crate::pages::Pages;
 use crate::rows::RowSpace;
@@ -57,18 +58,19 @@ impl Home {
         let checkpointed = load(&store, &pages, config.home, recovery.roots())?;
         let checkpoint_loads = pages.loads();
         let from_checkpoint = checkpointed.is_some();
-        let (mut root, clock) = match checkpointed {
+        let (mut root, mut clock) = match checkpointed {
             Some((root, clock)) => (root, clock),
             None => (DbRoot::genesis(&schema, config.home, &pages)?, i64::MIN),
         };
         let records = recovery.into_records();
         for record in &records {
-            let delta: RootDelta = decode_column(record.payload())?;
+            let logged: LoggedDelta = decode_column(record.payload())?;
+            clock = clock.max(logged.clock);
             let at = LogPosition {
                 lsn: record.lsn().get(),
                 stamp: record.stamp(),
             };
-            root = apply(&root, &schema, &delta, at, None)?;
+            root = apply(&root, &schema, &logged.delta, at, None)?;
         }
         let last = records.last().map_or(0, |record| record.lsn().get());
         let incarnation = root.incarnation.get() + 1;

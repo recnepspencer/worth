@@ -9,7 +9,7 @@ use worth_authz::{Ability, BranchOperation, GrantTarget};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 use worth_query_decl::WorthEntity;
-use worth_relational::{MergeConflict, MergeOptions, Receipt, ReplayAs, Resolutions};
+use worth_relational::{MergeConflict, MergeOptions, Reader, Receipt, ReplayAs, Resolutions};
 
 use super::branches::SessionBranches;
 use super::changes::{RowChange, RowChanges};
@@ -111,7 +111,7 @@ impl<P> SessionBranches<'_, P> {
         self.core().admit(FrontDoorOp::PreviewMerge)?;
         review(
             self.core(),
-            self.session.principal(),
+            self.session.reader(),
             (target, source),
             resolutions,
         )
@@ -283,17 +283,17 @@ fn noted(
 /// can leave the review out of date but never over-disclose it.
 fn review(
     core: &Core,
-    principal: EntityId,
+    reader: Reader,
     (target, source): (BranchId, BranchId),
     resolutions: &Resolutions,
 ) -> Result<MergeReview, Error> {
     let landing = core
         .rel
-        .preview_landing(target, source, resolutions, principal)?;
+        .preview_landing(target, source, resolutions, reader)?;
     let preview = landing.preview;
     let (into, from) = (
-        core.fenced_read(target, principal, None)?.view,
-        core.fenced_read(source, principal, None)?.view,
+        core.fenced_read(target, reader, None)?.view,
+        core.fenced_read(source, reader, None)?.view,
     );
     let mut conflicts = Vec::new();
     let mut withheld = 0;

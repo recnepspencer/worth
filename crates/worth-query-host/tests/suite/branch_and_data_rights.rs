@@ -3,13 +3,19 @@
 //! admits writing none of its rows, a reader that may enter `MAIN` but
 //! holds no row grant reads it empty, a merge lands only rows its actor
 //! could write on the target, and a session reading for a purpose sees
-//! what grants bound to that purpose disclose.
+//! what grants bound to that purpose disclose: in reads, history, change
+//! streams, query watches and merge previews alike.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 use worth_query_host::{
-    Ability, Error, Grant, GrantTarget, PurposeId, ReadAccess, Resolutions, Rights, ScopeKey, MAIN,
+    Ability, ChangeDelivery, EntityId, Error, Grant, GrantTarget, Home, PurposeId, ReadAccess,
+    Resolutions, Rights, ScopeKey, WatchDelivery, WatchPolicy, MAIN,
 };
 
-use super::fixture::{editor_home, entrant, part, principal, Part, PartsByName, SCOPE, VIEWER};
+use super::fixture::{editor_home, entrant, grant, part, principal, Cad, Part, PartsByName};
+use super::fixture::{SCOPE, VIEWER};
 
 /// The confidential partition: the editor of `editor_home` edits it, no
 /// other principal is granted it.
@@ -181,4 +187,110 @@ fn history_reads_follow_the_sessions_purpose() {
     let plain = home.session(auditor).unwrap();
     assert!(plain.commit_log(None, 8).unwrap().records().is_empty());
     assert!(plain.commit_info(head).unwrap().is_none());
+}
+
+/// Grants `auditor` reading the confidential partition while auditing.
+fn reads_confidential_for(home: &Home<Cad>, auditor: EntityId, audit: PurposeId) {
+    let governance = home.governance();
+    let id = governance.grant_id(b"auditor reads for audit");
+    let rights = Rights::of(&[Ability::Read]);
+    let bound =
+        Grant::allow(id, auditor, rights, GrantTarget::Scope(CONFIDENTIAL)).for_purpose(audit);
+    governance.grant(&bound).unwrap();
+}
+
+#[test]
+fn change_streams_and_query_watches_deliver_what_the_sessions_purpose_discloses() {
+    let (home, editor) = editor_home();
+    let audit = PurposeId::new(5);
+    let auditor = entrant(&home, "auditor");
+    reads_confidential_for(&home, auditor, audit);
+    let auditing = home.session(auditor).unwrap().with_purpose(Some(audit));
+    let mut stream = auditing.subscribe_changes().unwrap();
+    let woken = Arc::new(AtomicUsize::new(0));
+    let counter = woken.clone();
+    let wake = move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    };
+    stream.on_dirty(wake).unwrap();
+    let mut watch = (auditing.watch_query(PartsByName, WatchPolicy::immediate())).unwrap();
+    assert!(
+        matches!(watch.poll().unwrap(), WatchDelivery::Changed(page) if page.rows().is_empty())
+    );
+    (editor.batch().unwrap())
+        .run(|w| w.in_scope(CONFIDENTIAL).insert(part("ledger", 1, 1)))
+        .unwrap();
+    assert!(
+        woken.load(Ordering::SeqCst) >= 1,
+        "the commit woke the stream"
+    );
+    let delivered = stream.poll().unwrap();
+    assert!(
+        matches!(&delivered, ChangeDelivery::Changes(rows) if rows.len() == 1),
+        "{delivered:?}"
+    );
+    assert!(
+        matches!(watch.poll().unwrap(), WatchDelivery::Changed(page) if page.rows().len() == 1)
+    );
+}
+
+#[test]
+fn a_merge_preview_shows_what_the_sessions_purpose_discloses() {
+    let (home, editor) = editor_home();
+    let ((ledger, journal), _) = (editor.batch().unwrap())
+        .run(|w| {
+            let ledger = w.in_scope(CONFIDENTIAL).insert(part("ledger", 1, 1))?;
+            Ok((
+                ledger,
+                w.in_scope(CONFIDENTIAL).insert(part("journal", 1, 1))?,
+            ))
+        })
+        .unwrap();
+    // Merging into main, entering its forks, reading rows only while
+    // auditing; granted before the forks, so each carries it.
+    let audit = PurposeId::new(6);
+    let auditor = home.governance().register_principal(b"auditor").unwrap();
+    grant(
+        &home,
+        ("auditor@main", auditor),
+        &[Ability::Merge],
+        GrantTarget::Branch(MAIN),
+    );
+    reads_confidential_for(&home, auditor, audit);
+    let edit_on_fork = |name: &str, row, x| {
+        let fork = editor.branches().create(name).unwrap();
+        editor.branches().switch(fork).unwrap();
+        (editor.batch().unwrap())
+            .run(|w| w.set(row, Part::X, x))
+            .unwrap();
+        editor.branches().switch(MAIN).unwrap();
+        fork
+    };
+    let lands = edit_on_fork("journal edit", journal, 5);
+    let conflicts = edit_on_fork("ledger edit", ledger, 7);
+    (editor.batch().unwrap())
+        .run(|w| w.set(ledger, Part::X, 8))
+        .unwrap();
+    let plain = home.session(auditor).unwrap();
+    let auditing = home.session(auditor).unwrap().with_purpose(Some(audit));
+    let landed = |session: &worth_query_host::Session<Cad>| {
+        let review = (session.branches().preview_merge(lands, &Resolutions::new())).unwrap();
+        review.landed().map_or(0, <[_]>::len)
+    };
+    assert_eq!(landed(&plain), 0);
+    assert_eq!(
+        landed(&auditing),
+        1,
+        "the auditor sees the row it would land"
+    );
+    let plain = (plain
+        .branches()
+        .preview_merge(conflicts, &Resolutions::new()))
+    .unwrap();
+    assert_eq!((plain.conflicts().len(), plain.withheld()), (0, 1));
+    let auditing = (auditing
+        .branches()
+        .preview_merge(conflicts, &Resolutions::new()))
+    .unwrap();
+    assert_eq!((auditing.conflicts().len(), auditing.withheld()), (1, 0));
 }

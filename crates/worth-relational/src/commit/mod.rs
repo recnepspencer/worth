@@ -25,7 +25,7 @@ mod tx_scope;
 pub(crate) use apply::{apply, LogPosition};
 pub(crate) use expect::{expectation_digest, Expectation};
 pub(crate) use fence::admit_prepared;
-pub(crate) use record::{sharing_fields, sharing_of, Advance, Move, RootDelta};
+pub(crate) use record::{sharing_fields, sharing_of, Advance, LoggedDelta, Move, RootDelta};
 pub(crate) use root::DbRoot;
 pub use root::MAIN;
 pub(crate) use seal::{seal, Advancing};

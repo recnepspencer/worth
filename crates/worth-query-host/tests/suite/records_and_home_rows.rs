@@ -5,7 +5,7 @@
 //! alive.
 
 use worth_query_host::{
-    Ability, DisclosedField, Error, Grant, GrantTarget, ReadAccess, Rights, Value, MAIN,
+    Ability, DisclosedField, Error, Grant, GrantTarget, PurposeId, ReadAccess, Rights, Value, MAIN,
 };
 
 use super::fixture::{
@@ -173,5 +173,35 @@ fn a_home_record_is_read_only_by_a_principal_that_may_enter_the_branch() {
         matches!(&refused, Err(Error::Authz(denied))
             if matches!(**denied, worth_authz::Error::MissingRight { ability: Ability::Enter, .. })),
         "{refused:?}"
+    );
+}
+
+#[test]
+fn a_write_allowed_only_for_a_purpose_puts_no_home_record() {
+    let (home, editor) = editor_home();
+    let audit = PurposeId::new(4);
+    let clerk = entrant(&home, "clerk");
+    let governance = home.governance();
+    let id = governance.grant_id(b"clerk writes for audit");
+    let write = Rights::of(&[Ability::Write]);
+    let bound = Grant::allow(id, clerk, write, GrantTarget::Branch(MAIN)).for_purpose(audit);
+    governance.grant(&bound).unwrap();
+    let auditing = home.session(clerk).unwrap().with_purpose(Some(audit));
+    let refused = auditing
+        .put_record(Unit {
+            code: text("mm"),
+            per_metre: 1000,
+            supplier: None,
+        })
+        .map(drop);
+    assert!(
+        matches!(&refused, Err(Error::Authz(denied))
+            if matches!(**denied, worth_authz::Error::MissingRight { ability: Ability::Write, .. })),
+        "a purpose narrows reading only: {refused:?}"
+    );
+    let key = [Value::Text("mm".into())];
+    assert!(
+        editor.record::<Unit>(&key).unwrap().is_none(),
+        "nothing was put"
     );
 }
