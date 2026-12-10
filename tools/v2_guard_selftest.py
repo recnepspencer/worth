@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Plant one violation per v2_guard rule in a scratch copy and require each to be reported.
 
-Usage: python3 tools/v2_guard_selftest.py
+Usage: python3 tools/v2_guard_selftest.py [--check-anchors]
+
+`--check-anchors` only checks, in the checkout and without running the guard,
+that every file a case edits exists and still holds the text the case plants at.
 
 The guard runs once on the unchanged scratch copy first: the base output. The
 tree need not be clean, since other work may be in flight. A mutant is KILLED
@@ -16,11 +19,13 @@ the full gate requires.
 import pathlib, re, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SCRATCH = tempfile.TemporaryDirectory(prefix="v2-guard-")
-S = pathlib.Path(SCRATCH.name)
-for part in ("crates", "packages", "tools", "proofs"):
-    shutil.copytree(ROOT / part, S / part, ignore=shutil.ignore_patterns("target", ".lake"))
-shutil.copy(ROOT / "Cargo.toml", S / "Cargo.toml")
+ANCHORS_ONLY = sys.argv[1:] == ['--check-anchors']
+SCRATCH = None if ANCHORS_ONLY else tempfile.TemporaryDirectory(prefix="v2-guard-")
+S = ROOT if ANCHORS_ONLY else pathlib.Path(SCRATCH.name)
+if not ANCHORS_ONLY:
+    for part in ("crates", "packages", "tools", "proofs"):
+        shutil.copytree(ROOT / part, S / part, ignore=shutil.ignore_patterns("target", ".lake"))
+    shutil.copy(ROOT / "Cargo.toml", S / "Cargo.toml")
 
 
 NET_MANIFEST = '[package]\nname = "worth-net"\nversion = "0.1.0"\nedition = "2024"\n'
@@ -34,8 +39,6 @@ def hits(out, expect):
     return sum(expect in line for line in out.splitlines())
 
 
-base = run()
-print('base:', base.strip().splitlines()[-1])
 P = lambda r: S/r
 cases = [
  ("dag", 'crates/worth-ptree/Cargo.toml', '[dependencies]\n', '[dependencies]\nworth-value.workspace = true\n', 'not an allowed dependency'),
@@ -163,46 +166,10 @@ cases += [
   'let elapsed = self.origin.elapsed().as_nanos().max(self.origin.elapsed().as_nanos());',
   "exceed the clock adapter's pin of 3"),
 ]
-# Intra-package module DAG: worth-id and worth-store are acyclic.
-CYCLE = 'module cycle'
-cases += [
- ("module 2-cycle", [('crates/worth-id/src/entity.rs', '\nuse std::fmt;', '\nuse std::fmt;\nuse crate::names::PackageName;'),
-                     ('crates/worth-id/src/names.rs', '\nuse std::fmt;', '\nuse std::fmt;\nuse crate::entity::TableId;')],
-  None, None, 'crates/worth-id/src: module cycle entity -> names -> entity (entity.rs:'),
- ("module 3-cycle", [('crates/worth-id/src/band.rs', '\n\n', '\n\nuse crate::{names::{BranchId, HomeId}, Error};\n'),
-                     ('crates/worth-id/src/width.rs', '\n\n', '\n\nuse crate::band::package_in_band;\n')],
-  None, None, 'crates/worth-id/src: module cycle band -> names -> width -> band'),
- ("module super back edge", [('crates/worth-store/src/wal/frame.rs', '\nuse crate::Error;', '\nuse crate::Error;\nuse crate::blob::BlobId;'),
-                             ('crates/worth-store/src/blob/gc.rs', '\nuse std::collections::BTreeSet;',
-                              '\nuse std::collections::BTreeSet;\nuse super::super::wal::Frame;')],
-  None, None, 'crates/worth-store/src: module cycle blob -> wal -> blob (blob/gc.rs:'),
-]
-# A path through a crate-root re-export is an edge to the module that owns
-# the name: ledger -> kernel is real, so kernel naming a ledger item through
-# the root closes a cycle whichever form the root binds it in.
-EXEC_LIB, EXEC_KERNEL = 'crates/worth-exec/src/lib.rs', 'crates/worth-exec/src/kernel/mod.rs'
-LEDGER_EXPORT = 'pub use ledger::{ChargedBytes, WorkLedger};'
-KERNEL_CYCLE = 'crates/worth-exec/src: module cycle kernel -> ledger -> kernel (kernel/mod.rs:'
-cases += [
- ("re-export cycle", [(EXEC_LIB, LEDGER_EXPORT, LEDGER_EXPORT + '\npub(crate) use ledger::Spend;'),
-                      (EXEC_KERNEL, '\nmod cartesian;', '\nmod cartesian;\nuse crate::Spend;')],
-  None, None, KERNEL_CYCLE),
- ("renamed grouped re-export cycle", [(EXEC_LIB, LEDGER_EXPORT, 'pub use ledger::{ChargedBytes, WorkLedger as Ledger, spend::Span};'),
-                                      (EXEC_KERNEL, '\nmod cartesian;', '\nmod cartesian;\nfn span() -> crate::Span { todo!() }')],
-  None, None, KERNEL_CYCLE),
- ("glob re-export cycle", [(EXEC_LIB, LEDGER_EXPORT, 'use ledger::*;'),
-                           (EXEC_KERNEL, '\nmod cartesian;', '\nmod cartesian;\nuse crate::{Error, WorkLedger};')],
-  None, None, KERNEL_CYCLE),
- ("super re-export cycle", EXEC_KERNEL, '\nmod cartesian;', '\nmod cartesian;\nuse super::ChargedBytes;', KERNEL_CYCLE),
- ("error module path not exempt", 'crates/worth-id/src/names.rs', '\nuse std::fmt;',
-  '\nuse std::fmt;\nuse crate::error::Error;', 'crates/worth-id/src: module cycle'),
- ("error re-exported from another module not exempt",
-  [('crates/worth-id/src/lib.rs', 'pub use error::Error;', 'pub use stamp::Error;'),
-   ('crates/worth-id/src/names.rs', '\nuse std::fmt;', '\nuse std::fmt;\nuse crate::Error;')],
-  None, None, 'crates/worth-id/src: module cycle names -> stamp -> names (names.rs:'),
- ("stale error exemption", 'crates/worth-id/src/error.rs', 'use crate::{HomeId, HomeIncarnation};', '',
-  'crates/worth-id/src: `error` is a leaf module; drop the package from ERROR_EDGE_EXEMPT'),
-]
+# Intra-package module DAG (v2_guard_cycle_cases.py).
+from v2_guard_cycle_cases import CYCLE, CYCLE_CASES  # noqa: E402
+cases += CYCLE_CASES
+
 # Manifests by real package name; lint configuration that checks itself.
 REOPEN = 're-opens a workspace-denied lint'
 cases += [
@@ -283,17 +250,41 @@ from v2_guard_host_cases import HOST_CASES, HOST_CONTROLS  # noqa: E402
 cases += HOST_CASES
 controls += HOST_CONTROLS
 
+def edited(rel, old, new):
+    """(text, text with one edit applied); a missing file or anchor raises."""
+    text = P(rel).read_text()
+    changed = old(text) if callable(old) else text.replace(old, new, 1)
+    assert changed != text, (rel, 'anchor missing: the mutant changed nothing', old)
+    return text, changed
+
+
 def edit(rel, old, new):
     """Apply one edit; return the restore action."""
-    path = P(rel); text = path.read_text()
-    if callable(old):
-        changed = old(text)
-        assert changed != text, (rel, 'mutant changed nothing')
-    else:
-        assert old in text, (rel, old)
-        changed = text.replace(old, new, 1)
-    path.write_text(changed)
-    return lambda: path.write_text(text)
+    text, changed = edited(rel, old, new)
+    P(rel).write_text(changed)
+    return lambda: P(rel).write_text(text)
+
+
+def plants(rel, old, new):
+    """The edits one case makes to existing files: planted files edit only the workspace members."""
+    if rel is None:
+        return [('Cargo.toml', 'members = [', '')] if new else []
+    return rel if isinstance(rel, list) else [(rel, old, new)]
+
+
+if ANCHORS_ONLY:  # every case's anchors, and those of the fixed plants after the case loop
+    edits = [e for _, *case, _ in cases + controls for e in plants(*case)] + [
+        (rel, old, '\0') for rel, old in [('Cargo.toml', '\nindexing_slicing = '), ('crates/worth-exec/Cargo.toml', '[dev-dependencies]\n'),
+                                         ('crates/worth-relational/src/rows/codec/grant.rs', '\nuse '), ('crates/worth-id/Cargo.toml', '[lints]')]]
+    missing = []
+    for e in edits:
+        try: edited(*e)
+        except (AssertionError, OSError) as err: missing.append(f'{e[0]}: {err.args[-1]!r}')
+    print('\n'.join(f'ANCHOR MISSING {m}' for m in missing) or f'{len(edits)} selftest anchors present')
+    sys.exit(1 if missing else 0)
+
+base = run()
+print('base:', base.strip().splitlines()[-1])
 
 
 def mutate(rel, old, new):
@@ -312,7 +303,7 @@ def mutate(rel, old, new):
             shutil.rmtree(P(new))
         P('Cargo.toml').write_text(manifest)
         return out
-    restores = [edit(*e) for e in (rel if isinstance(rel, list) else [(rel, old, new)])]
+    restores = [edit(*e) for e in plants(rel, old, new)]
     out = run()
     for restore in reversed(restores):
         restore()

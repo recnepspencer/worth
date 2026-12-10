@@ -4,10 +4,12 @@ name: WORTH v2 proofs
 # by `tools/proof_scope.py`: a Lean project or Quint track when its own model
 # files or tool change (Lean and Quint never read Rust; Rust conformance to
 # them is Rust tests), a Verus kernel when a Rust file it verifies or its tool
-# changes, and everything when this workflow or the selector changes. Pushes
-# to master, the nightly schedule and manual dispatch always run every Lean
-# project, every Verus kernel and mutant, and every Quint track. `Proof gate`
-# is the single required check, and passes when the scope selects nothing.
+# changes, and everything when this workflow or the selector changes. A push
+# to master runs the same selection over what it pushed, or everything when
+# the previous head cannot be fetched. The nightly schedule and manual
+# dispatch always run every Lean project, every Verus kernel and mutant, and
+# every Quint track. `Proof gate` is the single required check, and passes
+# when the scope selects nothing.
 on:
   push:
     branches: [ master ]
@@ -20,12 +22,12 @@ on:
 permissions:
   contents: read
 
-# A newer push supersedes an older run of the same pull request or of master:
-# every master run is a full sweep, so the newest one covers every commit it
-# cancels. The schedule and manual runs have their own groups and never cancel.
+# A newer push supersedes an older run of the same pull request. A master
+# push proves only what it pushed, so each one has its own group and is never
+# cancelled or displaced. The schedule and manual runs have their own groups.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.sha) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -50,12 +52,16 @@ jobs:
         id: scope
         env:
           EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          if [ "$EVENT" = pull_request ]; then
-            python3 tools/proof_scope.py --diff HEAD^1 HEAD --summary "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
-          else
-            python3 tools/proof_scope.py --all --summary "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
-          fi
+          # A push diffs against the head it replaced; a new branch (all-zero
+          # `before`) or an unfetchable head runs everything.
+          case "$EVENT" in
+            pull_request) scope=(--diff HEAD^1 HEAD) ;;
+            push) git fetch --quiet --depth=1 origin "$BEFORE" && scope=(--diff "$BEFORE" HEAD) || scope=(--all) ;;
+            *) scope=(--all) ;;
+          esac
+          python3 tools/proof_scope.py "${scope[@]}" --summary "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
   lean:

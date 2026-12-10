@@ -13,9 +13,10 @@ permissions:
   contents: read
 
 # The schedule and manual runs have their own groups, so a push to master
-# never displaces a queued nightly run.
+# never displaces a queued nightly run. A master push decides the guard
+# self-test from what it pushed, so each one has its own group too.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.sha) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -33,6 +34,10 @@ jobs:
           python-version: '3.12'
       - name: Enforce the core DAG, ceilings and token rules
         run: python3 -B tools/v2_guard.py --blast-radius --table
+      - name: Every self-test case still finds its anchor
+        # Under a second: the files and text the self-test plants at, so a
+        # change that moves one fails here rather than at the next full run.
+        run: python3 -B tools/v2_guard_selftest.py --check-anchors
       - name: Did the guard or this workflow change?
         # The self-test plants a violation per guard rule and requires the
         # guard to report it: it tests `tools/v2_guard*.py`, so it runs when
