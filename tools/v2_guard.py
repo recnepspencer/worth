@@ -64,6 +64,8 @@ import re
 import sys
 import tomllib
 
+import v2_guard_doors
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 # Ordered: the position is the package number. Packages 1-13 carry the
@@ -706,8 +708,7 @@ def main() -> int:
     guard = Guard()
     check_rows_and_capabilities(guard)
     check_host_shadow_state(guard)
-    check_fenced_reads(guard)
-    check_disclosed_fields(guard)
+    v2_guard_doors.check_doors(guard, ROOT, sanitize, line_of)
     status = guard.run()
     if "--table" in sys.argv[1:]:
         guard.table()
@@ -1344,12 +1345,8 @@ def check_dead_exports(guard: Guard) -> None:
 # space) is listed application-level host metadata; none may shadow what the
 # spine owns (authority, postures, keyed-run receipts, schedule owners,
 # effects, reconciliation), which the spine keeps atomically with the rows
-# it decides. Rule F: the front door reads the spine through one door,
-# `Core::open_view` (and `Core::posture`) in `home/fenced.rs`, so every view
-# and the posture it was disclosed under come from one root, and opens an
-# authenticated transaction through one door, `Core::open_tx` in
-# `home/mod.rs`. Rule G: a `DisclosedField` is made only by worth-authz's
-# disclosure; every other crate matches on one, never builds one.
+# it decides. Rules F and G (one read door, one write door, one disclosure
+# authority) live in tools/v2_guard_doors.py.
 
 HOST_SRC = ROOT / "crates/worth-query-host/src"
 # Every `SPACE` item, whatever its type spelling; its initializer must be one
@@ -1366,12 +1363,6 @@ HOST_METADATA: dict[str, str] = {
 }
 SHADOWED_TRUTH = re.compile(
     r"posture|authority|grant|principal|member|protect|receipt|keyed|schedul|owner|effect|reconcil")
-FENCED_READ_FILE = "home/fenced.rs"
-DIRECT_SPINE_READ = re.compile(r"\brel\s*\.\s*(?:view|posture)\s*\(")
-WRITE_DOOR_FILE = "home/mod.rs"
-AUTHENTICATED_BEGIN = re.compile(r"\brel\s*\.\s*begin\s*\([^;]*?\bSome\s*\(")
-DISCLOSED_VARIANT = re.compile(r"\bDisclosedField\s*::\s*(?:Value|Withheld|Redacted|Revealable)\b")
-DISCLOSURE_OWNER = "worth-authz"
 
 
 def check_host_shadow_state(guard: Guard) -> None:
@@ -1398,56 +1389,6 @@ def check_host_shadow_state(guard: Guard) -> None:
         if SHADOWED_TRUTH.search(space):
             guard.error("tools/v2_guard.py", f"HOST_METADATA lists `{space}`, which names spine-owned truth")
 
-
-def check_fenced_reads(guard: Guard) -> None:
-    for path in sorted(HOST_SRC.rglob("*.rs")):
-        if path.relative_to(HOST_SRC).as_posix() == FENCED_READ_FILE:
-            continue
-        code = sanitize(path.read_text())
-        for m in DIRECT_SPINE_READ.finditer(code):
-            guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
-                        "reads a spine view or posture outside `Core::open_view`; take the view and the "
-                        "posture it was disclosed under from the one choke point in home/fenced.rs")
-        if path.relative_to(HOST_SRC).as_posix() == WRITE_DOOR_FILE:
-            continue
-        for m in AUTHENTICATED_BEGIN.finditer(code):
-            guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
-                        "opens an authenticated spine transaction outside `Core::open_tx`; writes take the "
-                        "one write door in home/mod.rs")
-
-
-def matched_not_built(code: str, end: int) -> bool:
-    """Whether the `DisclosedField` variant ending at `end` is a pattern: it
-    is followed (past its own fields and closing brackets) by a match arm,
-    an alternative, a guard or a `let` binding, or preceded on its line by a
-    `let` or `matches!`."""
-    start = code.rfind("\n", 0, end) + 1
-    if re.search(r"\blet\b|\bmatches!\s*\(", code[start:end]):
-        return True
-    i, n = end, len(code)
-    if i < n and code[i] == "(":
-        depth = 0
-        while i < n:
-            depth += {"(": 1, ")": -1}.get(code[i], 0)
-            i += 1
-            if depth == 0:
-                break
-    while i < n and code[i] in " \t\n),":
-        i += 1
-    rest = code[i:i + 3]
-    return rest.startswith(("=>", "|", "if ")) or (rest.startswith("=") and not rest.startswith("=="))
-
-
-def check_disclosed_fields(guard: Guard) -> None:
-    for path in sorted((ROOT / "crates").glob("*/src/**/*.rs")):
-        if path.relative_to(ROOT / "crates").parts[0] == DISCLOSURE_OWNER:
-            continue
-        code = sanitize(path.read_text())
-        for m in DISCLOSED_VARIANT.finditer(code):
-            if not matched_not_built(code, m.end()):
-                guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
-                            "builds a `DisclosedField` outside worth-authz; take it from the one disclosure "
-                            "(`RowDisclosure`, `DisclosedOptional::into_field`), never decide a field here")
 
 if __name__ == "__main__":
     sys.exit(main())
