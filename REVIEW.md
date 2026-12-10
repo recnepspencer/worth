@@ -68,7 +68,7 @@ or complex code is not itself a defect; explain what is unnecessary and why.
   2. Architectural ownership violations (`GAP`, wrong owner crate, forbidden tokens/paths, a parallel mechanism duplicating one that already exists in a sibling module or dependency, or an unrequested backwards-compat shim, `#[deprecated]` alias, legacy format decoder, or additive dual wrapper surface kept instead of deleting the old path cleanly in the same PR).
   3. Tests that genuinely cannot fail if the defect returns (tautological or mocked-out oracle, missing red→green verification against the real production boundary), a claimed production subsystem (persisted, cached, pruned, indexed, compacted, or recovered) that has no live production caller and is only exercised by tests, or a test that fails flakily under ordinary repo/CI runs.
   4. Test files, modules, or test functions named after review rounds, ticket numbers, or process artifacts (`_r2`, `_r15`, `round_3`, `hardening_r4`, `fix_468`, `misc`) instead of the property or behavior tested (applies on every round, including Round 3+).
-  5. Unpinned, disconnected, or tautological formal models: a Lean 4 / Verus / Quint proof lacking passing `proof-mirror:` SHA-256 pins to its modeled production Rust lines (or not inline on the compiled Rust file), lacking mechanical Rust ↔ model conformance, or abstracting away the actual production failure axis instead of modeling the real defect and killing a concrete mutant.
+  5. Disconnected or tautological formal models: a Verus kernel that is not the compiled production body, a Lean 4 or Quint model without mechanical Rust ↔ model conformance (Rust tests replaying its vectors or ITF traces), or a model that abstracts away the actual production failure axis instead of modelling the real defect and killing a concrete mutant. `proof-mirror:` line pins are banned by `tools/v2_guard.py`.
   Toolchain limitations (`rustdoc` ignoring `compile_fail,EXXXX` when a positive control and `compile_fail` share a fixture), synthetic test-env nits (e.g., punctuation in `CARGO_TARGET_DIR`, hand-mutated `.rlib` mtimes), and requests requiring custom compiler drivers, parsers, allocator models, or >50-line bespoke test harnesses belong in non-blocking `Notes / Advisories`.
 - **Round 3+ production-freeze rule:** Rounds 1–2 perform full adversarial review. Round 3+ re-checks verify prior production blockers and production regression safety only — do not introduce new test-harness or coverage-expansion blockers.
 
@@ -92,9 +92,11 @@ laws in docs/coding-guidelines/.
 
 Flag changes that weaken these contracts or require consumers to reconstruct
 their guarantees. Missing capabilities are implemented at their public owner,
-through supported consumer interfaces. Check docs/capability-index.md before
+through supported consumer interfaces. Check the consumer facades
+(`worth-query-decl`, `worth-query-host`) and docs/architecture.md before
 accepting a second implementation of an existing responsibility. New consumer
-capabilities need a clear contract, appropriate facade and index entry.
+capabilities need a clear contract, a curated facade export and a line in
+docs/build-an-application.md.
 
 ## Authority and lifecycle
 
@@ -128,13 +130,14 @@ Formal verification (**Verus**, **Lean 4**, and **Quint + DST**) is required
 when relevant: whenever the governing spec names a formal contract, or when the
 diff implements or alters pure graph/database state transitions, storage/codec
 invariants, managed indexes, authorization rule IR, invalidation soundness, or
-unbounded history/merge/naming invariants. Verify `tools/verus/run_verus.py`
-(zero `admit()` or unjustified `#[verifier::external_body]`),
-`tools/lean/run_lean.py` (zero `sorry` or unreviewed custom `axiom`, with
-passing `specs/proof_mirror_check.py` SHA-256 pins and executable conformance),
-and **Quint (`.qnt`) + ITF trace validation** for all new protocol state-machine
-specs (existing `specs/tla/` models remain grandfathered until migrated to
-Quint). Keep formal targets isolated from normal `./loop edit` compile closure.
+unbounded history/merge/naming invariants. Verify `tools/verus/kernel_suite.py`
+(zero `admit()` or unjustified `#[verifier::external_body]`, every body mutant
+refused), `tools/lean/run_lean.py` (zero `sorry` or unreviewed custom `axiom`,
+each project's `mutants.py` killed, executable Rust conformance vectors), and
+**Quint (`.qnt`) + ITF trace replay** for protocol state machines under
+`proofs/quint/`. `tools/proof_scope.py` selects the tracks a diff must run;
+keep formal targets out of the ordinary Rust compile closure. Follow
+[formal-verification](skills/formal-verification/SKILL.md).
 
 For Public storage, cold residency, lineage/naming, indexes, branching/forking,
 undo/checkout, and graph traversal, verify the 3-layer complexity stack:

@@ -1,5 +1,0 @@
-error[E0599]: no method named `read_all_to_vec` found for struct `HistoricalCursor<'a, Row>` in the current scope
- --> tests/real_ui/fail_f4_cursor_unbounded_read_all.rs:8:12
-  |
-8 |     cursor.read_all_to_vec()
-  |            ^^^^^^^^^^^^^^^ method not found in `HistoricalCursor<'_>`

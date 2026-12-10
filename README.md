@@ -1,332 +1,271 @@
 # WORTH
 
-WORTH is a Rust platform for applications where state, authority, derived work,
-durability, and user-visible consequences need to remain explicit and
-inspectable as the system grows.
+WORTH is an application engine written in Rust. Storage, access control,
+reactive computation, branching and merging, time, and external effects all
+run in **one engine**: one persistent copy-on-write tree, one commit fence, and
+one declarative program that describes every rule.
 
-The project is built around a simple premise: important facts should not be
-reconstructed from strings, booleans, logs, or convention. Meaning is declared,
-authority is admitted by its owner, phase progression is visible in types, and
-the evidence needed by a later phase is carried forward instead of rediscovered.
+## The problem: infrastructure that stops at the row
 
-WORTH is domain-neutral infrastructure. It does not know what your application
-is about: orders, ledgers, documents, designs, or anything else. What it knows
-is what may change, who may change it, what a change was based on, and what
-exactly happened.
+In most complex applications, the infrastructure stops at the database row.
+The storage layer does not know about permissions. Permissions do not know
+about caches. Caches do not know about live subscriptions. Live subscriptions
+do not know about undo, branching or external side effects.
 
-WORTH is under active construction. This repository is a platform development
-tree, not yet a single-command application framework with numbered versions. The
-major runtimes have their own workspaces, documentation, tests, and lifecycle.
+So every product team builds the same scaffolding again: access checks, cache
+invalidation, idempotency tables, audit logs, tree reparenting, and
+merge-and-approval flows. Each gap between those layers is somewhere bugs and
+data leaks get in. A check written in a controller is not repeated in the
+cache. An undo does not cancel the webhook. A live feed shows a row that a
+fresh read would hide.
 
-## Start here
+## The WORTH approach: one substrate, compounding primitives
 
-| If you want to... | Read |
-|---|---|
-| **See what WORTH can do in plain language** | [**Features & Capabilities**](features.md) |
-| Understand why WORTH exists and why it is shaped this way | [Philosophy](docs/philosophy.md) |
-| Understand how the platform works, from the substrate up to one request | [How WORTH Works](docs/how-it-works.md) |
-| Look up an exact term | [Glossary](docs/glossary.md) |
-| **Build an application: declare features and a program, install the application graph, author workflows, adopt a new program** | [**Build an Application**](docs/build-an-application.md) |
-| **Check whether a capability exists, and the one way to use it** | [**Capability Index**](docs/capability-index.md) |
-| **Keep application data on disk: open, close, retry and recover a Home** | [**Use an Application Home**](docs/application-home.md) |
-| Explain an original query result, changed output, or source operation | [Inspect original evidence](docs/build-an-application.md#inspect-original-source-and-query-evidence) |
-| Find which crate to import for any job | [API Map](docs/api.md) |
-| Contribute to the platform itself | [Coding Guidelines](docs/coding-guidelines/) and [AGENTS.md](AGENTS.md) |
-| Browse every public document | [Documentation index](docs/README.md) |
+WORTH moves the whole application substrate into a single engine. Every
+table, index, relation, grant, schedule, effect record and derived value lives
+in one structural copy-on-write tree (`worth-ptree`). Every change passes
+through one commit fence. Because these primitives share one core, each one
+strengthens the others instead of working against them:
 
-**AI agents:** read [Philosophy](docs/philosophy.md), then
-[How WORTH Works](docs/how-it-works.md), before you write application code.
-Scan [Features & Capabilities](features.md) for the platform overview and the
-[Capability Index](docs/capability-index.md) for exact entry points.
-Then write it from [Build an Application](docs/build-an-application.md): the
-exact calls to declare features and a program, install the application graph,
-run it, author and run workflows, and adopt a new program on a branch.
-A Query application imports only `worth-query-decl` and `worth-query-host`.
-For a new feature, start with the [complete feature definition](docs/build-an-application.md#complete-feature-definitions):
-one typed declaration supplies schema members, actions, required producer roles,
-configuration and output roots. Use [managed computation](docs/build-an-application.md#36-declare-and-install-a-partitioned-managed-computation)
-for numerical work and the [owning action lifecycle](docs/build-an-application.md#53-execute-through-the-program)
-for delivery and recovery. Store data through an [application Home](docs/application-home.md):
-open, write with idempotency keys, close and reopen. Every application build also supplies its immutable
-[build identity](docs/build-an-application.md#application-build-identity).
-Before you conclude that the platform lacks something, look it up in the
-[Capability Index](docs/capability-index.md) and follow its procedure. Never
-build a second way to do something the platform already does.
-Servers, UIs, and standalone runtimes have their own entry points; see
-[API Map §6](docs/api.md#6-standalone-runtimes-and-hosts). Everything else is
-how the platform keeps its promises.
+- **Declare it once, and every path enforces it.** You put field policies
+  (`#[worth(sensitive)]`, `#[worth(capability = ..)]`, `SecretField<T>`),
+  ownership edges, invariants and action write-sets on your Rust types. Reads,
+  writes, diffs, live streams, folds, undo and three-way merges all enforce
+  them. Tightening a field policy causes a compile error at every place that
+  read the field whole.
+- **Branches are cheap, so you can use them everywhere.** A branch is a
+  pointer to an immutable root, so forking takes `O(1)` time and copies no
+  data. The same mechanism gives you previews, undo and redo, workspace
+  gestures, review branches, structural three-way merges and sandboxed
+  environment forks, for any domain.
+- **Derived state stays correct.** Each branch head's derived outputs live
+  in one reactive graph (`worth-signal`) over that head's row tree.
+  Producers, live queries and folds re-evaluate only what a commit touched,
+  so a live view always agrees with what a fresh read at the same commit
+  would return. Forking a branch forks this graph in `O(1)` time too.
 
-## The platform at a glance
+### A concrete example: moving a row to a new parent
 
-WORTH is a set of cooperating owners. Each one holds exactly one kind of
-authority, and no other crate may mint it.
+Moving a task to another project, a folder into another folder, or a line item
+to another invoice usually takes hundreds of lines of hand-written code per
+team. That code has to check that the user can see all three rows and write
+both parents. It has to refuse cycles, keep unique keys unique under the new
+parent, invalidate caches, update live views and the access-control closures,
+and appear correctly in merge previews. Teams often miss one of these steps.
 
-```text
-                ┌───────────────────────────────────────────────────┐
-  Application   │  your schema, operations, handlers, workflows     │
-                └───────────────────────────────────────────────────┘
-                     │ worth-query-decl        │ worth-query-host
-                ┌───────────────────────────────────────────────────┐
-  Query         │  declare → install → admit → execute → commit →   │
-                │  publish; workflows; aftermath and recovery        │
-                └───────────────────────────────────────────────────┘
-                ┌───────────────────────────────────────────────────┐
-  Composition   │  Runtime World: product branches over exact        │
-                │  component bases; coordinated publication          │
-                └───────────────────────────────────────────────────┘
-                ┌────────────┐   ┌────────────────┐   ┌─────────────┐
-  Runtimes      │ Relational │──▶│ Runtime Bridge │──▶│   Signal    │
-                │ truth      │   │ correspondence │   │ derived     │
-                └────────────┘   └────────────────┘   │ computation │
-                                                      └─────────────┘
-                ┌───────────────────────────────────────────────────┐
-  Substrate     │  worth-foundational   shared meaning              │
-                │  worth-proof          legality as types           │
-                └───────────────────────────────────────────────────┘
+In WORTH, moving a row is one primitive, `draft.reparent(row, new_parent)`:
 
-  Beside the stack:  Store (durable physical survival) · UI (authored
-  applications and hosts) · Server (transport) · Contracts (pure schema)
+- **Authority:** the spine authorizes the write on the row, on the old parent
+  and on the new parent. If the writer is refused any of the three, the move
+  is refused. If the writer cannot see the old parent, the error is the same
+  as for a missing row, so nothing about that parent leaks.
+- **No cycles by construction:** an ownership cycle between entity types does
+  not compile, so no row can become its own ancestor.
+- **Invariants are checked on the new parent:** a move that breaks the new
+  parent's invariant is refused as a whole.
+- **Everything downstream updates in the same commit:** the owned key and the
+  cascade follow the row, and live views and folds update.
+- **Merges see the move as one change:** a move made on a branch appears in
+  `preview_merge` as the old owner edge removed and the new one added.
+
+```rust
+use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, Counter, Disclosed};
+use worth_query_decl::{EntityRef, RebacPolicy, WorthAction, WorthQuery, WorthSchema};
+use worth_query_host::{Error, Pace, Run, Session};
+
+#[derive(WorthSchema)]
+#[worth(entity = "pm.project")]
+pub struct Project { pub name: BoundedString<64> }
+
+#[derive(WorthSchema)]
+#[worth(entity = "pm.task", owned_by = Project, key = number)]
+pub struct Task {
+    pub number: u32,
+    pub title: BoundedString<128>,
+    #[worth(sensitive)]
+    pub cost: i64,          // readers without ReadSensitive see `Withheld`
+    pub edits: Counter,     // concurrent increments merge by summing
+}
+
+#[derive(WorthAction)]
+#[worth(action = "pm.plan", writes(Project, Task))]   // the action's whole write-set
+pub struct Plan {}
+
+#[derive(WorthQuery)]
+#[worth(query = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
+pub struct Tasks;
+
+worth_program! {
+    pub struct Planner;
+    name: "pm.planner",
+    entities: [Project, Task], actions: [Plan], queries: [Tasks],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>) -> Result<(), Error> {
+    // The one write door: authorized on the task and both parents, checked
+    // against every invariant, committed through the one fence.
+    s.act::<Plan, _>(Run::Fresh, s.principal(), None, |draft| draft.reparent(task, to))?
+        .executed()?;
+
+    // The one read door: a pinned, disclosed snapshot.
+    let pin = s.pin()?;
+    let project: Project = pin.get(to)?;   // all fields open: read whole
+    let task = pin.row(task)?;             // `TaskView`: `cost` is `Disclosed<i64>`
+    if let Disclosed::Present(cost) = task.cost { /* this reader may see it */ }
+    // `pin.get(task)` would not compile: Task has a sensitive field.
+
+    // The one live primitive: a query kept current, folded in O(k log N).
+    let mut live = s.live(Tasks, Pace::immediate())?.fold(Task::COST);
+    live.poll()?;
+    let _total = live.folded();            // sum/count/min/max of what this reader sees
+    Ok(())
+}
 ```
 
-The arrows between the runtimes show how a committed change *flows* at run
-time: from Relational truth, through the Bridge, into Signal. The compile-time
-dependency order is different. See [Dependency order](#dependency-order).
+Every symbol above is real and exported by the two consumer facades. This
+exact program has been compiled and run against `master`. For an end-to-end
+walkthrough that opens a home, registers principals, grants rights, branches
+and merges, see [Build an application](docs/build-an-application.md).
 
-These are cooperating owners, not interchangeable layers:
+## Built for AI agents and auditors
 
-- **Relational** owns authoritative graph-shaped truth.
-- **Signal** owns incremental computation.
-- **Runtime Bridge** owns the causal link between truth changes and computation.
-- **Runtime World** owns product branches across both.
-- **Query** owns application-facing composition and admission.
-- **Store** owns durable physical survival.
-- **UI** owns authored and mounted application presentation.
+In a typical application, the business rules are spread across controllers,
+ORM hooks, middleware, cache-invalidation code and ad-hoc permission checks.
+That is fragile for humans, and dangerous for code an AI writes: one missed
+check can leak data without any error. WORTH is built so that an agent can
+both write the application and operate inside it.
 
-No diagnostic, serialized record, or equivalent-looking identifier is allowed
-to impersonate another subsystem's authority.
+**When an agent writes the code:**
 
-## Crate map
+- **One readable source of truth.** A single typed `worth_program!`
+  declaration lists every entity, field policy (open, `sensitive`,
+  `capability`, `SecretField`), ownership edge, action write-set, invariant,
+  query ability and branch rule. An agent or a human auditor reads one place,
+  not twenty.
+- **The compiler and the spine are the guardrails.**
+  - A whole-row read of a gated entity does not compile. Gated rows are read
+    through `<Entity>View`, and only `AllOpen` entities can be read whole.
+  - A write the action does not declare does not compile (`Writes<E>`).
+  - An ownership cycle does not compile.
+  - An invalid storage, governance or index declaration is refused by
+    `ProgramDecl::assemble` before a home opens.
+  - Invariants run inside the commit fence, not in application code, so
+    generated code cannot forget to run them.
+- **You can trace every change.** Every commit goes through one linearized
+  fence and carries a structured `CommitMeta` record (actor, time, summary).
+  Sessions read this history, disclosed, through `commit_log` and
+  `commit_info`. Derived values can explain themselves with `why_changed`
+  (in `worth-signal` and the relational history view). Keyed runs (`Run::Keyed` with a `RunKey`) commit at most once and replay
+  their receipt on retry. A twin-world certification kit (`certify` in
+  `courts/dst-court`) checks mechanically that nothing a reader may not see
+  changes what that reader observes.
 
-Status legend:
+**When an agent works inside a running application:**
 
-- **Stable**: the public export list is snapshotted, and boundary enforcement
-  fails on drift.
-- **Active**: maintained and in use; the API may still change.
-- **Dormant**: present, but nothing active depends on it.
+- **Exploring is free and has no side effects.** Forking takes `O(1)` time and
+  copies no data. Speculative branches (memory-only forks and unadopted
+  gestures) refuse effectful actions outright, and environment forks start
+  with an inert effect posture. One agent, or dozens in parallel, can fork
+  live state, try multi-step plans, inspect the derived consequences, and
+  throw away dead ends. None of this can send an email or start a payment.
+- **Autonomy, with production still governed.** A winning branch lands
+  through the same merge fence as any human change. It goes through
+  `preview_merge` with its digest-sealed plan, every declared invariant,
+  branch protection (`forbid_direct_writes`, `require_distinct_approver`) and
+  `MergeApproval`s minted by the approver's own session. Agents get real
+  autonomy, but no unchecked write access to production state.
 
-Audience legend:
+## Verification
 
-- **Consumer**: application code may import it. The two Query consumer crates
-  are the *audience facades* for applications.
-- **Internal**: a platform owner; applications reach it only through a facade.
-- **Certification**: tests and evidence.
-- **Tooling**: build and enforcement tools.
+Correctness is checked at four independent layers. See
+[architecture § Verification](docs/architecture.md#4-four-layer-verification):
 
-### Substrate and runtimes (`crates/`)
-
-| Crate | What it does | Audience | Status | Start with |
-|---|---|---|---|---|
-| `worth-proof` | Legality as types: authority witnesses, phase-typed artifacts, checked transitions, freshness and readmission, performed evidence, linear lifecycles. It has zero dependencies and no clock or counter. | Internal | Active | [README](crates/worth-proof/README.md) |
-| `worth-foundational` | The shared dictionary: canonical values, aspect contracts, canonical basis and SHA-256 digests, identity categories, branch-reference nouns, provenance, lineage, receipts, diagnostics, profiles. | Internal | Active | [README](crates/worth-foundational/README.md) |
-| `worth-relational` | Authoritative truth for graph-shaped state: entities, relations, aspects, branch-local MVCC over immutable roots, compare-and-publish, settlement, history, replay. | Internal (standalone use possible) | Active | [README](crates/worth-relational/README.md) |
-| `worth-signal` | Deterministic incremental derived computation: dependency tracking, scoped invalidation, recompute, rollback, condition decisions, performed execution receipts. It is never truth. | Consumer (standalone) and internal | Active | [README](crates/worth-signal/README.md) |
-| `worth-signal-wasm` | A worker-first WebAssembly and TypeScript browser package for Signal, published to npm as `worth-signals-wasm`. | Consumer (npm) | Active | [README](crates/worth-signal-wasm/README.md) |
-| `worth-runtime-bridge` | The causal protocol between Relational and Signal: installed correspondence, exact routing of committed changes, lowering of conditional meaning. | Internal | Active | [README](crates/worth-runtime-bridge/README.md) |
-| `worth-runtime-world` | Product branches over exact Relational and Signal bases, immutable composite history, and coordinated publication across component owners. | Internal | Active | [README](crates/worth-runtime-world/README.md) |
-| `worth-harness` | Scenario, capture, replay, comparison, and workload infrastructure for certification. It is not a product API. | Certification | Active | [README](crates/worth-harness/README.md) |
-
-### Query (`workspaces/worth-query/`)
-
-Query turns application meaning into governed, bounded work. It is not a
-database, identity provider, or policy truth store: it composes those owners.
-
-| Crate | What it does | Audience | Status |
-|---|---|---|---|
-| [`worth-query-decl`](workspaces/worth-query/crates/worth-query-decl/README.md) | Declaration facade: schema, operations, queries, capabilities, workflows, and programs, as types and macros. It adds no behavior. | **Consumer** | **Stable** |
-| [`worth-query-host`](workspaces/worth-query/crates/worth-query-host/README.md) | Host facade: installation, requests, admission, execution, commit outcomes, publication, branches, programs, workflows, and aftermath. | **Consumer** | **Stable** |
-| [`worth-query-cert-replay`](workspaces/worth-query/crates/worth-query-cert-replay/README.md) | Certification cost evidence, for certification code only. | Certification | Stable |
-| `worth-query-certification` | Reusable certification support, and runnable examples of complete applications. | Certification | Stable |
-| `worth-query-declaration` | Owns canonical declarations, validation, and binding grammar. | Internal | Active |
-| `worth-query-installation` | Owns portable packages, installed contracts, graph obligations, and touch contracts. | Internal | Active |
-| `worth-query-admission` | Owns basis, policy, resource, and access-planning decisions. | Internal | Active |
-| `worth-query-execution` | Owns execution over admitted plans, the primary graph, product branches, and program runtimes. | Internal | Active |
-| `worth-query-publication` | Owns the request API, disclosure, and publication. | Internal | Active |
-| `worth-query-package-archive` | The deterministic archive format for publishing portable Query packages. | Internal (package publishing) | Active |
-
-Workspace guide: [workspaces/worth-query/README.md](workspaces/worth-query/README.md).
-
-### Contracts (`workspaces/worth-contracts/`)
-
-| Crate | What it does | Audience | Status |
-|---|---|---|---|
-| `worth-schema-core` | Pure schema vocabulary: stable identities and validated names, plus the first measurement types (a tolerance, and length and angle units). | Consumer (schema) | Stable |
-| `worth-schema-graph` | Pure graph meaning: how a part inside a larger published record keeps a stable identity when it is promoted to a record of its own. Runtime authority stays with the adopting owners. | Consumer (schema) | Stable |
-
-Schema crates never import Query. Guide:
-[workspaces/worth-contracts/README.md](workspaces/worth-contracts/README.md).
-
-### Store (`workspaces/worth-store/`)
-
-Store is the durable physical foundation. It makes accepted physical records
-survive process failure, reopens persisted roots in a fresh process, and
-reports corruption or indeterminate outcomes without inventing semantic truth.
-Store does not decide whether a Query operation is legal, does not redefine
-Relational truth, and does not treat a checksum as proof of authenticity.
-Applications reach it only through `worth-query-host`, which opens the
-application Home owned by `worth-store-application`; see
-[Use an Application Home](docs/application-home.md).
-
-| Group | Crates | Status |
+| Layer | What runs | Where |
 |---|---|---|
-| Public facade and physical runtime lifecycle | `worth-store` | Active |
-| Application Home, opened through Query Host | `-application`, `-relational` | Active |
-| Shared vocabulary and boundary claims | `worth-store-readiness` | Active |
-| Physical format and media | `-physical-format` (also contracts, aspect-native boundary, authority witnesses and WAL framing), `-physical-backend`, `-buffer-pool`, `-blob-chunks`, `-lsm-authority`, `-layout-indexes` | Active |
-| Durability and recovery | `-modes`, `-recovery-physics`, `-recovery-runtime` | Active |
-| Integrity, isolation, security | `-physical-integrity`, `-physical-isolation`, `-security`, `-reclaim-policy` | Active |
-| Data lifecycle and operations | `-retention`, `-tiering`, `-replication`, `-operations`, `-budgets`, `-maintenance`, `-compatibility` | Active |
-| Semantic durable programs | `-snapshots`, `-branch-deltas`, `-schema-lineage`, `-live-query`, `-subscription-support`, `-bulk`, `-extensions`, `-analysis`, `-claim-boundaries` | Dormant |
-| Independent evidence | `-offline-verifier`, `-offline-integrity-observer`, `-formal-models`, `-physical-certification`, `-certification`, `-test-support` | Active (certification) |
+| Inline Verus kernels + mutants | 9 production kernels proved in place (codec, ptree plan, exec, merge, signal, store, authz, relational, host); every body mutant must be refused | `tools/verus/kernel_suite.py` |
+| Lean 4 theorems + mutants + Rust conformance vectors | authz, relational, store, signal, secret custody, host soundness, cross-crate composition; `sorry` and custom axioms refused | `proofs/lean/`, `tools/lean/run_lean.py` |
+| Quint models + mutants + Rust ITF traces | session lifecycle, store recovery, ReBAC, async/temporal, semantic git, workspace undo, whole-system lifecycle | `proofs/quint/`, `tools/quint/` |
+| Deterministic simulation + twin worlds | seeded, fault-injected matrices over the core's public APIs; `certify` judges fresh-view equivalence, zero-write reads and S8 non-interference | `courts/dst-court` |
 
-Guides: [workspace README](workspaces/worth-store/README.md) and
-[facade README](workspaces/worth-store/crates/worth-store/README.md).
-Engineering sequence: [Database Foundation Roadmap](plans/database-foundation/roadmap.md).
+## Workspace layout
 
-### UI
+The workspace is a single strictly acyclic Cargo DAG of 14 core packages.
+`tools/v2_guard.py` enforces the dependency edges, the LOC ceilings and the
+banned tokens on every PR.
 
-Worth UI now lives at [recnepspencer/worth-ui](https://github.com/recnepspencer/worth-ui).
+| Path | Package | Role | Prod LOC |
+|---|---|---|---:|
+| `crates/` | `worth-id` | Opaque handles: `EntityId`, `BranchId`, `CommitId`, `Stamp`, incarnation fences | 1.0k |
+| | `worth-value` | One value model, schema descriptors, canonical codecs, secret custody, clocks | 3.8k |
+| | `worth-expr` | Typed, metered, bitwise-deterministic expression language | 12.1k |
+| | `worth-ptree` | The one persistent CoW B+tree: `O(1)` clone, summaries, paged `Resident`/`Cold` nodes | 2.4k |
+| | `worth-exec` | Budgeted, cancellable work whose answer does not depend on the thread count | 3.0k |
+| | `worth-merge` | Verus-proved three-way merge decisions and ancestry walks | 3.8k |
+| | `worth-signal` | Pure, zero-I/O reactive graph: glitch-free settle, early cutoff, async nodes, `why_changed` | 8.5k |
+| | `worth-store` | WAL with group commit, recovery epochs, unified checkpoint, paged cache, blobs, `Media` | 7.9k |
+| | `worth-authz` | ReBAC authorization and S8 disclosure over a borrowed `FactReader` | 7.2k |
+| | `worth-relational` | The MVCC spine: rows under branches, laws, indexes, naming, effects, history, read views | 27.7k |
+| | `worth-macros` | Declaration derives and `worth_program!` | 2.8k |
+| | `worth-query-decl` | **Consumer facade:** declarations as types | 5.8k |
+| | `worth-query-host` | **Consumer facade:** `Home`, `Session`, the write/read/live doors | 10.9k |
+| | `worth-devtools` | Governed inspector dock, transaction tap, offline store inspection CLI | 3.0k |
+| `packages/` | `worth-review-pkg` | Userland change review built on the two facades alone (the firewall proof) | — |
+| `courts/` | `dst-court`, `store-perf-court`, `signal-perf-court`, `cad-graph-court` | Deterministic simulation and allocation/perf gates, outside the core | — |
+| `proofs/` | — | Lean 4 projects and Quint models with recorded ITF traces | — |
+| `tools/` | — | `v2_guard*.py`, `proof_scope.py`, Verus/Lean/Quint runners | — |
+| `skills/` | — | Repository review and QA skills for agents | — |
 
-> **Parked (2026-11-20).** Worth UI does not build: its Query binding still depends on the retired `worth-query` engine. Migration is tracked in [#262](https://github.com/recnepspencer/worth/issues/262).
+**An application depends on `worth-query-decl` and `worth-query-host` only.**
 
-The product-facing UI platform. It owns authored UI meaning, compilation,
-active application state, planning, mounting, interaction and intent
-admission, runtime services, host exchange, native lifecycle, Query-backed
-views, and read-only inspection. Native input is not automatically user
-intent, UI admission is not domain admission, and inspection receipts do not
-grant mutation authority.
+## Quick start
 
-| Crate | What it does | Audience |
-|---|---|---|
-| `worth-ui` | The public UI facade | Consumer |
-| `worth-ui-native-platform` | The sole native-display entry point | Consumer |
-| `worth-ui-runtime` | Active application, planning, mounting, intent admission, publication, runtime services | Internal |
-| `worth-ui-dsl` | Authored syntax, diagnostics, normalization, sealed semantic packages | Internal |
-| `worth-ui-query-binding` | The only crate that turns Query products into UI registrations and observations | Internal |
-| `worth-ui-host-contract`, `-host-native`, `-host-headless` | Host protocol and the native and headless hosts | Internal |
-| `worth-ui-inspection`, `-text`, `-retained-order` | Inspection, text qualification and layout, bounded sequences | Internal |
-| `worth-ui-certification`, `-test-support` | Lifecycle and anti-bypass proofs | Certification |
-| `apps/platform-pulse` | The permanent reference native application | Reference app |
+```bash
+# Tier-1 tests and doc-tests (CI: .github/workflows/v2.yml)
+cargo nextest run --workspace --exclude dst-court
+cargo test --workspace --doc
 
-### Reference applications
+# Release courts: allocation gates and deterministic simulation
+cargo test --release -p signal-perf-court
+cargo test --release -p dst-court                       # replay: WORTH_DST_SEED=<u64>
 
-| Path | What it is |
+# Core shape guard: DAG, ceilings, banned tokens, blast radius
+python3 -B tools/v2_guard.py --blast-radius --table
+python3 -B tools/v2_guard_selftest.py --check-anchors   # full self-test: drop the flag
+python3 -B tools/proof_scope.py --check                 # proof tracks match the tree
+
+# Formal verification (CI: .github/workflows/v2-proofs.yml)
+python3 -B tools/verus/kernel_suite.py check            # needs VERUS_BIN
+python3 -B tools/verus/kernel_suite.py mutants
+python3 -B tools/lean/run_lean.py build proofs/lean/authz --manifest proofs/lean/authz/theorems.json
+python3 -B proofs/lean/authz/mutants.py
+python3 -B proofs/quint/host/check_models.py            # also: store/, relational/
+python3 -B tools/proof_scope.py --diff origin/master    # which proof tracks a change needs
+```
+
+The toolchain is pinned to Rust 1.99.1 in `rust-toolchain.toml`.
+
+## Documentation
+
+| Read | For |
 |---|---|
-| [`workspaces/worth-query-bank-world`](workspaces/worth-query-bank-world/docs/public-consumer-contract.md) | A complete banking domain, server, HTTP adapter, user node, and fault-injecting external service. It consumes Query **only** through `worth-query-decl` and `worth-query-host`. This is the best end-to-end example of the consumer boundary. |
-| [`apps/WORTH-signal-demo`](apps/WORTH-signal-demo/README.md) | A browser demo of `worth-signals-wasm` |
+| [docs/architecture.md](docs/architecture.md) | The ten primitives, the crate DAG, the fail-closed front door, the verification story |
+| [docs/build-an-application.md](docs/build-an-application.md) | Declaring a program and running it through the real host API |
+| [AGENTS.md](AGENTS.md) | Hard laws, verification commands and review routing for contributors and agents |
+| [docs/coding-guidelines/](docs/coding-guidelines) | The engineering laws the guard and reviews enforce |
+| [REVIEW.md](REVIEW.md) · [CONTRIBUTING.md](CONTRIBUTING.md) | Review policy and contribution process |
 
-## Dependency order
+## Status
 
-This is the compile-time order, from the bottom up. It differs from the
-run-time flow in the diagram above.
+WORTH v2 is under active construction on `master`. The crates are not yet
+published to crates.io; depend on them by git or path. The facade APIs shown
+here are current and covered by their crates' test suites.
 
-```text
-worth-proof
-  └─ worth-foundational
-       ├─ worth-relational
-       └─ worth-signal
-            └─ worth-runtime-bridge      (depends on Relational and Signal)
-                 └─ worth-runtime-world
-                      └─ Query authority crates
-                           └─ worth-query-host
-                                └─ worth-ui, reference apps
-```
+## License
 
-`worth-query-decl` depends only on `worth-query-declaration`.
-`worth-query-host` sits on the five Query authority crates. Neither consumer
-facade depends directly on
-`worth-proof`. Applications receive authority from its owners; they never
-construct it.
-
-Relational and Signal know nothing of each other or of the Bridge. The Bridge
-depends on both. It defines the truth-source traits (`CommittedPatchSource`,
-`SnapshotReadSource`, `TruthBranchHeadSource`) and owns the Relational adapter
-that implements them over Relational's public `change_source` API.
-
-## Repository map
-
-| Path | Contents |
-|---|---|
-| [`crates`](crates) | Substrate, runtimes, server, and harness |
-| [`workspaces/worth-query`](workspaces/worth-query) | Query: declarations, installation, admission, execution, publication, facades, replay, certification |
-| [`workspaces/worth-contracts`](workspaces/worth-contracts) | Pure public schema contracts |
-| [`workspaces/worth-store`](workspaces/worth-store) | Durable physical store, recovery, integrity, operations, certification |
-| [`workspaces/worth-query-bank-world`](workspaces/worth-query-bank-world) | End-to-end reference domain for the Query consumer boundary |
-| [`apps`](apps) | Demonstrations |
-| [`docs`](docs) | Public documentation: philosophy, how it works, glossary, API map, coding guidelines |
-| [`plans`](plans) | Internal milestone plans, visions, and roadmaps: intent, not documentation |
-| [`tools`](tools) | Boundary enforcement (`boundary-check`), generated agent context (`agent-context`), package publishing and qualification tools |
-| [`scripts`](scripts) | CI guards, WebAssembly packaging, quality and migration scripts |
-| [`automation`](automation) | Local orchestration for long implementation runs |
-| [`skills`](skills) | Agent skill definitions |
-
-The root `Cargo.toml` is a thin orchestrator. Each workspace has its own
-manifest. Use `--manifest-path` and `-p` for focused commands, for example:
-
-```bash
-cargo test --manifest-path workspaces/worth-query/Cargo.toml -p worth-query-host
-```
-
-## Engineering model
-
-The repository is governed by [AGENTS.md](AGENTS.md) and the documents under
-[`docs/coding-guidelines`](docs/coding-guidelines). The important themes are:
-
-- one authoritative owner for each decision and truth source;
-- compiler-visible phase and authority progression;
-- public facades rather than deep imports;
-- reconstructible derived state;
-- bounded ordinary paths and explicit recovery paths;
-- tests that reach the real boundary claimed; and
-- physical module structure that preserves semantic ownership.
-
-These laws are enforced mechanically. `tools/boundary-check` rejects illegal
-dependencies, band violations, and drift in the public facade exports.
-`tools/agent-context` generates each crate's `AGENT_CONTEXT.md` from the same
-model. Both are required local gates (see [AGENTS.md](AGENTS.md)):
-
-```bash
-cargo run --manifest-path tools/boundary-check/Cargo.toml -- --root .
-```
-
-```bash
-cargo run --manifest-path tools/agent-context/Cargo.toml -- check
-```
-
-Subsystem READMEs contain their focused development and verification commands.
-
-## License and commercial use
-
-WORTH is **source available** under the
-[Business Source License 1.1](LICENSE). It is not presently OSI open source.
-
-- Reading, evaluation, development, testing, modification, forking, and
-  redistribution are permitted by the license.
-- Production use is free while the combined annual revenue of the user and its
-  affiliates is below **US $10 million**. After crossing the threshold, the
-  grant continues for 90 days after the end of that fiscal year.
-- Organizations at or above that threshold need a commercial license for
-  production use.
-- Each version converts to the Apache License 2.0 no later than four years after
-  its first public distribution.
-
-See [Commercial Licensing](COMMERCIAL-LICENSING.md) or contact
-**goldenspencerh@gmail.com**.
-
-Third-party assets and dependencies remain governed by their own license files
-and notices.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Contributors retain ownership of their
-work while granting the project the rights needed to maintain the public,
-commercial, and eventual Apache-2.0 licensing model.
+WORTH is **source available** under the [Business Source License 1.1](LICENSE).
+Production use is free below US $10 million in combined annual revenue. Above
+that, production use needs a commercial license. Each version converts to
+Apache 2.0 no later than four years after its first public distribution. See
+[COMMERCIAL-LICENSING.md](COMMERCIAL-LICENSING.md). Contributions require the
+[Contributor License Agreement](CONTRIBUTOR-LICENSE-AGREEMENT.md).

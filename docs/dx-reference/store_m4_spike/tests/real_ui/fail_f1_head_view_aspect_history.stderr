@@ -1,5 +1,0 @@
-error[E0599]: no method named `entity_aspect_history` found for reference `&VisibilityProjectionView` in the current scope
- --> tests/real_ui/fail_f1_head_view_aspect_history.rs:6:18
-  |
-6 |     let _ = view.entity_aspect_history(entity);
-  |                  ^^^^^^^^^^^^^^^^^^^^^ method not found in `&VisibilityProjectionView`

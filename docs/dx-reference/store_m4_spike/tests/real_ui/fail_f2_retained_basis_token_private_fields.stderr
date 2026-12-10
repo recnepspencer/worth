@@ -1,7 +1,0 @@
-error: cannot construct `RetainedBasisToken` with struct literal syntax due to private fields
- --> tests/real_ui/fail_f2_retained_basis_token_private_fields.rs:5:16
-  |
-5 |     let _tok = RetainedBasisToken { format_version: 1 };
-  |                ^^^^^^^^^^^^^^^^^^   ----------------- private field
-  |
-  = note: ...and other private fields that were not provided
