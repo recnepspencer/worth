@@ -176,6 +176,8 @@ LIVE_PLANTS = {
                               'fn bypass() -> [u8; 32] { sha2::Sha256::digest(b"x").into() }'),
     "host-batch-disclosure": ("crates/worth-query-host/src/query/mod.rs",
                               "fn bypass(v: &ReadView) { let _ = v.fields_many(ids, aspects); }"),
+    "host-probe-disclosure": ("crates/worth-query-host/src/query/mod.rs",
+                              "fn bypass(v: &ReadView) { let _ = v.probe_fields(key, probe, aspects); }"),
     "host-spine-read-door": ("crates/worth-query-host/src/home/fenced.rs",
                              "impl Core { fn sneak(&self) { let _ = self.rel.posture(b, r); } }"),
     "host-spine-write-doors": ("crates/worth-query-host/src/session/secrets.rs",

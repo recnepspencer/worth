@@ -10,8 +10,8 @@ use worth_query_decl::{
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
 use super::PinnedSnapshot;
-use crate::disclose::{disclose_rows, record_slots, DisclosedEntity};
-use crate::query::{self, Cursor, Probe, QueryCall, QueryPage, Ranked};
+use crate::disclose::{self, disclose_rows, record_slots, DisclosedEntity, Probe};
+use crate::query::{self, Cursor, QueryCall, QueryPage, Ranked};
 use crate::Error;
 
 impl<P> PinnedSnapshot<P> {
@@ -170,7 +170,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<I>,
     {
-        query::probe(self.pinned(), I::INDEX.name(), probe)
+        disclose::probe(self.pinned(), I::INDEX.name(), probe)
     }
 
     /// The persistent name `entity` holds, if it is visible and named.

@@ -11,7 +11,7 @@ use worth_query_decl::{
 use worth_relational::cluster_of;
 
 use super::PinnedSnapshot;
-use crate::disclose::{disclose_rows, projected, DisclosedEntity};
+use crate::disclose::{disclose_scan, projected, DisclosedEntity};
 use crate::schema::FieldSlot;
 use crate::Error;
 
@@ -121,8 +121,8 @@ impl<P> PinnedSnapshot<P> {
         let mut rows = Vec::new();
         // A class's rows sit in their owners' clusters, not the scope's.
         let cluster = layout.class.is_none().then(|| cluster_of(scope));
-        let ids = view.entities(layout.table, cluster)?;
-        for (row, slots) in disclose_rows(&view, layout, &ids)? {
+        let every: Vec<_> = (0..layout.slots.len()).collect();
+        for (row, slots) in disclose_scan(&view, (layout, &every), cluster)? {
             if row.scope() == scope {
                 rows.push(DisclosedEntity::new(row.entity(), slots));
             }

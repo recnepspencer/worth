@@ -40,6 +40,15 @@ pub(crate) fn disclose_fields(
     decode(selection, rows)
 }
 
+pub(crate) fn disclose_scan(
+    view: &ReadView,
+    selection: (&EntityLayout, &[usize]),
+    cluster: Option<u64>,
+) -> Result<Vec<(RowRef, Slots)>, Error> {
+    let rows = view.scan_fields(selection.0.table, cluster, &aspects(selection)?)?;
+    decode(selection, rows)
+}
+
 pub(crate) fn disclose_ordered(
     view: &ReadView,
     selection: (&EntityLayout, &[usize]),
@@ -56,7 +65,7 @@ fn aspects((layout, reads): (&EntityLayout, &[usize])) -> Result<Vec<SchemaAspec
     reads.iter().map(|field| layout.aspect_of(*field)).collect()
 }
 
-fn decode(
+pub(super) fn decode(
     (layout, reads): (&EntityLayout, &[usize]),
     rows: Vec<DisclosedFields>,
 ) -> Result<Vec<(RowRef, Slots)>, Error> {

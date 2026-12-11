@@ -68,7 +68,7 @@ pub use home::{
     ReconciliationWatch, RecordEdit, ReplayAs, SessionHold, Subscription, MAX_BREAK_GLASS_REASON,
     MAX_BREAK_GLASS_TTL,
 };
-pub use indexes::Arena;
+pub use indexes::{Arena, KeyProbe};
 pub use lifecycle::{
     BranchPrecondition, CommitLifecycle, CommitStageSpec, ConflictSurface, EditConflict,
     EntityLifecycle, EntityStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,

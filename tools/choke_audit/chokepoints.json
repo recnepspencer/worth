@@ -91,12 +91,22 @@
     },
     {
       "id": "host-batch-disclosure",
-      "match": {"kind": "ident", "names": ["fields_many", "ordered_fields"]},
+      "match": {"kind": "ident", "names": ["fields_many", "ordered_fields", "scan_fields"]},
       "allow": [
         {"file": "crates/worth-relational/src/view/fields.rs"},
         {"file": "crates/worth-query-host/src/disclose/entity.rs"}
       ],
       "why": "batch disclosure belongs to the pinned read path in disclose"
+    },
+    {
+      "id": "host-probe-disclosure",
+      "match": {"kind": "ident", "names": ["probe_fields", "stab_fields", "spatial_fields"]},
+      "allow": [
+        {"file": "crates/worth-relational/src/view/probe.rs"},
+        {"file": "crates/worth-relational/src/view/query.rs"},
+        {"file": "crates/worth-query-host/src/disclose/probe.rs"}
+      ],
+      "why": "projected probes belong to the pinned read path in disclose"
     },
     {
       "id": "host-spine-read-door",

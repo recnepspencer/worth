@@ -14,8 +14,8 @@ use worth_value::encode_column;
 
 pub use cursor::Cursor;
 pub(crate) use matcher::{footprint, Matcher, Serves};
-pub(crate) use search::{probe, search};
-pub use search::{Probe, Ranked};
+pub(crate) use search::search;
+pub use search::Ranked;
 
 use self::cursor::Binding;
 use crate::disclose::{disclose_rows, DisclosedEntity, Pinned, Slots};

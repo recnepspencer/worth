@@ -19,7 +19,7 @@ use worth_relational::{ReadView, WatchFootprint};
 use worth_value::Value;
 
 use super::{slot, QueryPlan};
-use crate::disclose::{disclose_fields, disclose_ordered, Pinned, Slots};
+use crate::disclose::{disclose_fields, disclose_ordered, disclose_scan, Pinned, Slots};
 use crate::home::Core;
 use crate::schema::{EntityLayout, IndexPlan};
 use crate::Error;
@@ -273,11 +273,7 @@ impl<'p> Matcher<'p> {
             }
             .into());
         }
-        let ids = view.entities(layout.table, None)?;
-        Ok((
-            disclose_fields(view, (layout, reads), &ids)?,
-            QueryPlan::Scan,
-        ))
+        Ok((disclose_scan(view, (layout, reads), None)?, QueryPlan::Scan))
     }
 }
 
