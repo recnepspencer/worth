@@ -290,12 +290,13 @@ impl ReadView {
         names
     }
 
-    fn check_readers<F>(
+    // A disclosed reader can feed projected fields even if it has no
+    // facade field of its own.
+    fn check_readers(
         &self,
         state: &DerivedState,
         key: RowKey,
         disclosure: &Disclosure<'_>,
-        project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
     ) -> Result<(), Error> {
         for ((decl, entity), fault) in state.deferred_readers(key) {
             let output = self
@@ -304,9 +305,7 @@ impl ReadView {
                 .get(worth_id::u32_to_usize(decl))
                 .ok_or(Error::Schema("a deferred reader names no declaration"))?
                 .output();
-            if self.disclosed_key((entity, output), disclosure)?.is_some()
-                && project(entity.table(), output).is_some()
-            {
+            if self.disclosed_key((entity, output), disclosure)?.is_some() {
                 return Err(Error::Store(fault.clone()));
             }
         }
@@ -321,12 +320,12 @@ impl ReadView {
         project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
     ) -> Result<(Downstream<F>, bool), Error> {
         let state = self.causal_state()?;
-        self.check_readers(&state, key, disclosure, project)?;
+        self.check_readers(&state, key, disclosure)?;
         // A graph has at most u32::MAX slots. No smaller raw
         // cut can preserve the visible prefix under hidden fanout.
         // One further layer witnesses a visible depth cutoff.
         let fuel = CausalBudget {
-            max_depth: budget.max_depth.min(budget.max_nodes).saturating_add(1),
+            max_depth: budget.max_depth.saturating_add(1),
             max_nodes: worth_id::u32_to_usize(u32::MAX),
         };
         let cone = state
@@ -341,7 +340,7 @@ impl ReadView {
             };
             // The intermediate can be hidden while its reader is visible.
             if depth <= budget.max_depth {
-                self.check_readers(&state, output, disclosure, project)?;
+                self.check_readers(&state, output, disclosure)?;
             }
             let cell = (output.entity(), output.aspect());
             if self.disclosed_key(cell, disclosure)? == Some(output)
