@@ -336,7 +336,7 @@ impl World {
     /// Shares `branch` under `protection`.
     pub(super) fn protect(&self, branch: BranchId, protection: BranchProtection) {
         let shared = Sharing::Shared(protection);
-        self.home.set_sharing(branch, shared).expect("shares");
+        self.home.set_sharing(branch, shared, None).expect("shares");
     }
 
     /// The item's value on `MAIN`.

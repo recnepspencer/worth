@@ -1,12 +1,14 @@
 //! Graph laws and row rules are enforced at each stage of a transaction,
 //! and a refused stage leaves nothing behind.
 
-use worth_relational::{Error, MAIN};
-use worth_value::GraphBreach;
+use worth_relational::{Error, RelationDecl, Schema, MAIN};
+use worth_store::RamDisk;
 use worth_value::Value;
+use worth_value::{GraphBreach, GraphLaw};
 
 use super::fixture::{
-    home, label, labelled, text, GUARDS, LABEL, LINK, NODE, OTHER, OWNS, ROUND, SCOPE, SQUARE,
+    clock, home, label, labelled, open, text, GUARDS, LABEL, LINK, NODE, OTHER, OWNS, ROUND, SCOPE,
+    SQUARE,
 };
 
 fn law(error: Error) -> GraphBreach {
@@ -44,6 +46,43 @@ fn a_cycle_through_an_acyclic_relation_is_refused() {
         law(tx.stage(|tx| tx.relate(OWNS, c, a)).unwrap_err()),
         GraphBreach::Acyclicity
     );
+}
+
+#[test]
+fn a_self_edge_is_a_cycle_an_acyclic_relation_refuses_though_it_admits_self_edges() {
+    const PRECEDES: u32 = 9;
+    let schema = Schema::builder()
+        .table(NODE)
+        .relation(RelationDecl::new(PRECEDES, NODE, NODE).laws(&[GraphLaw::Acyclic]))
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    let mut tx = home.begin(MAIN, None).unwrap();
+    let a = tx.create(NODE, 0, SCOPE).unwrap();
+    assert_eq!(
+        law(tx.stage(|tx| tx.relate(PRECEDES, a, a)).unwrap_err()),
+        GraphBreach::Acyclicity
+    );
+}
+
+#[test]
+fn a_row_of_a_reachable_from_relation_hangs_from_a_live_root_by_one_edge() {
+    const HOLDS: u32 = 9;
+    let schema = Schema::builder()
+        .table(NODE)
+        .table(OTHER)
+        .relation(RelationDecl::new(HOLDS, OTHER, NODE).laws(&[GraphLaw::ReachableFrom(OTHER)]))
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    let mut tx = home.begin(MAIN, None).unwrap();
+    tx.stage(|tx| {
+        let (root, held) = (tx.create(OTHER, 0, SCOPE)?, tx.create(NODE, 0, SCOPE)?);
+        tx.relate(HOLDS, root, held)
+    })
+    .unwrap();
+    let loose = tx.stage(|tx| tx.create(NODE, 0, SCOPE).map(drop));
+    assert_eq!(law(loose.unwrap_err()), GraphBreach::MinReachability);
 }
 
 #[test]

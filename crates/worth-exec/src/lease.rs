@@ -4,6 +4,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use crate::kernel;
+
 /// The spare workers of one request: its policy's workers less the thread
 /// that made the request. Operations take helpers without ever waiting, and
 /// run inline on their own thread with whatever they got, so nesting can
@@ -34,16 +36,12 @@ impl WorkerLease {
         };
         let mut spare = lease.load(Ordering::Acquire);
         loop {
-            let held = spare.min(wanted);
+            let (remaining, held) = kernel::reserve(spare, wanted);
             if held == 0 {
                 return Helpers { lease: None, held };
             }
-            match lease.compare_exchange_weak(
-                spare,
-                spare - held,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
+            match lease.compare_exchange_weak(spare, remaining, Ordering::AcqRel, Ordering::Acquire)
+            {
                 Ok(_) => {
                     return Helpers {
                         lease: Some(lease),

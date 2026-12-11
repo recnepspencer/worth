@@ -3,6 +3,7 @@
 //! writes. Each is one root delta decided under the lanes of the branches
 //! it moves; tags and memo writes move none.
 
+use worth_authz::Ability;
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_value::Value;
 
@@ -165,10 +166,19 @@ impl Home {
         self.root()?.protection(branch)
     }
 
-    pub fn set_sharing(&self, branch: BranchId, sharing: Sharing) -> Result<Receipt, Error> {
+    /// Shares `branch` as `sharing` says. Bound to a principal by `by`, it
+    /// is refused unless that principal holds protect on the branch as the
+    /// root the change publishes onto holds it.
+    pub fn set_sharing(
+        &self,
+        branch: BranchId,
+        sharing: Sharing,
+        by: Option<EntityId>,
+    ) -> Result<Receipt, Error> {
         let pass = admit::<SetSharingOp>(&self.shared.admission)?;
         self.moved(&pass, &[branch], |root| {
             root.reference(branch)?;
+            self.require_right(root, (branch, by), Ability::Protect)?;
             let protection = match sharing {
                 Sharing::Private => None,
                 Sharing::Shared(protection) => Some(BranchSharingRow::of(protection).cell()),

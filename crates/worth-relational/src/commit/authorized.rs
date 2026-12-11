@@ -39,6 +39,7 @@ impl CheckedDraft {
     /// answers them with its home changes. The gate reads through the
     /// tracked draft, so the fence re-proves what it relied on.
     fn check(tx: &mut Tx) -> Result<Self, Error> {
+        tx.consume_blobs()?;
         let changes = tx.rows.changes()?;
         check_referential_integrity(&mut tx.rows, &changes)?;
         Ok(Self {
@@ -69,18 +70,20 @@ impl AuthorizedDraft<'_> {
         let tx = self.tx;
         let mut settled = settled;
         if tx.rows.changes()? != edited {
-            settled = settle_derived(tx, work, blobs)?.or(settled);
+            settled = settle_derived(tx, work, Some(blobs))?.or(settled);
             tx.check()?;
         }
         Ok((settled, CheckedDraft::check(tx)?))
     }
 }
 
-/// Admits the actor's direct write to every entity row it changed, and
-/// every link it made or removed to a row of a relation naming a target
-/// ability. The facts are read through the tracked drafts, so a concurrent
+/// Admits every ability the draft [required](Tx::require) of its audience,
+/// the actor's direct write to every entity row it changed, and every link
+/// it made or removed to a row of a relation naming a target ability. The
+/// facts are read through the tracked drafts, so a concurrent
 /// revocation of what admitted the write refuses it at the fence.
 pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
+    tx.decide_required()?;
     let Some(actor) = tx.actor else {
         return Ok(AuthorizedDraft { tx });
     };

@@ -224,6 +224,7 @@ impl From<worth_relational::Error> for Error {
     fn from(error: worth_relational::Error) -> Self {
         use worth_relational::Error as Rel;
         match error {
+            Rel::Store(error @ worth_store::Error::LeaseMissing { .. }) => Self::from(error),
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
             Rel::Producer(reason) => Self::ProducerRefused {
                 reason: reason.into(),

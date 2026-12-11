@@ -171,12 +171,13 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
         if self.fresh {
             self.watch()?;
         }
-        let (moved, posture_moved) = self.pacer.moved()?;
+        let moved = self.pacer.moved()?;
+        self.admitted.adopt(&moved);
         let (first, retry) = (
             std::mem::take(&mut self.fresh),
             std::mem::take(&mut self.retry),
         );
-        let found = match plan_poll(first, retry, moved, posture_moved) {
+        let found = match plan_poll(first, retry, moved.observed, moved.posture) {
             PollPlan::Now => self.now(evaluate)?,
             PollPlan::Paced { changed } => self.step(changed, evaluate)?,
         };

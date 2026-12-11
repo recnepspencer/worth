@@ -138,6 +138,10 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             out.write_tag_u8(2);
             out.write(reason)
         }
+        Ok(DerivedOutput::Absent) => {
+            out.write_tag_u8(3);
+            Ok(())
+        }
     }
 }
 
@@ -153,6 +157,7 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
         }
         1 => Ok(DerivedOutput::Blob(input.read()?)),
         2 => Err(input.read()?),
+        3 => Ok(DerivedOutput::Absent),
         _ => {
             return Err(ValueError::OutOfRange {
                 what: "derived output tag",

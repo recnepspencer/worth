@@ -149,6 +149,9 @@ system_clusters! {
     /// Recorded merge approvals, never rewound with a branch.
     Approvals = 21 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// Expiring, principal-owned uploads in deadline order.
+    BlobCustody = 22 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
 }
 
 impl SystemCluster {

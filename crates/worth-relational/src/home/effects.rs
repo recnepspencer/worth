@@ -214,7 +214,7 @@ impl Home {
                 store.epoch(),
                 worth_id::CommitSeq::new(store.last_lsn().get()),
             );
-            Self::forked(&media, &config, &mut root, (clock, floor))
+            self.forked(&media, &config, &mut root, (clock, floor))
         })?;
         Home::open_shared(media, self.shared.schema.clone(), config)
     }
@@ -223,12 +223,25 @@ impl Home {
     /// posture inert, its authority clock at `clock` and its log resuming
     /// above `floor`, so no effect it enqueues takes an inherited id.
     fn forked(
+        &self,
         media: &Arc<dyn Media>,
         config: &HomeConfig,
         root: &mut DbRoot,
         (clock, floor): (i64, worth_id::Stamp),
     ) -> Result<(), Error> {
         let mut changes = Vec::new();
+        let custody = crate::rows::RowKey::cluster_range(
+            crate::rows::Scope::Home,
+            crate::rows::SystemCluster::BlobCustody.id(),
+        );
+        root.home_rows.scan(&custody, |key, row| {
+            changes.push(crate::rows::RowChange {
+                key: *key,
+                before: Some(row.clone()),
+                after: None,
+                phase: crate::rows::AUTHORED,
+            });
+        })?;
         let mut undecodable = Ok(());
         let mut newest = 0;
         root.home_rows.scan(&ledger_range(), |key, row| {
@@ -267,6 +280,12 @@ impl Home {
             .unwrap_or(worth_id::Stamp::ZERO);
         root.home_rows.apply(&changes, stamp)?;
         root.home = config.home;
-        seed(Arc::clone(media), config, (root, clock), floor)
+        seed(
+            Arc::clone(media),
+            config,
+            (root, clock),
+            floor,
+            self.store().blobs(),
+        )
     }
 }

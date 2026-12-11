@@ -4,9 +4,14 @@
 //! under four paces and its sizes folded, judged by the certification
 //! kit's `Lens`, and a memo) answers exactly what a fresh read of the head
 //! answers, and a snapshot she pinned earlier answers every read exactly as
-//! a snapshot of its commit pinned now; a posture move is evaluated at once, never
-//! held back by a live page's pace; the required producer equals its recomputation; and a
-//! moved posture outside a clock step is told to the posture watch.
+//! a snapshot of its commit pinned now; a posture move is evaluated at
+//! once, never held back by a live page's pace, unless the driver knows it
+//! a hidden relation move: a step writing only the vault's rows and
+//! relations (no authority, no instant) that leaves everything she reads,
+//! the page and every doc she may see, as it was. That one keeps every pace, as a
+//! commit she cannot see does, so no pace tells of it; the
+//! required producer equals its recomputation; and a moved posture outside
+//! a clock step is told to the posture watch.
 //!
 //! Zero-Write Read-Only Law: all of it, with the commit log, a merge
 //! preview, the devtools dock, the reconciliation status and the effect
@@ -17,9 +22,13 @@ use worth_query_host::{
     Disclosed, DisclosedEntity, DisclosureFingerprint, Error, Reading, Resolutions,
 };
 
+use super::ops::Op;
 use super::plan::Plan;
 use super::program::{weight, Doc, Docs, Seen, Vault, Weight};
 use super::world::World;
+
+/// Alice's posture and everything she read under it, at the last step.
+pub type Last = (DisclosureFingerprint, String);
 
 /// What alice observes: equal across twins, whatever the hidden writes.
 #[derive(Debug, Eq, PartialEq)]
@@ -50,10 +59,10 @@ pub fn digest(rows: &[DisclosedEntity<Doc>]) -> String {
 pub fn observe(
     world: &mut World,
     (plan, twin): (&Plan, usize),
-    (clock_step, last): (bool, &mut Option<DisclosureFingerprint>),
+    (op, last): (&Op, &mut Option<Last>),
 ) -> Result<Observed, String> {
     let (writes, head) = (world.writes(), world.editor.pin().map_err(e)?.commit());
-    let observed = read(world, (plan, twin), clock_step, last)?;
+    let observed = read(world, (plan, twin), op, last)?;
     read_only_surfaces(world, plan.feature(twin))?;
     let after = (world.writes(), world.editor.pin().map_err(e)?.commit());
     if after != (writes, head) {
@@ -73,13 +82,23 @@ fn e(error: Error) -> String {
 fn read(
     world: &mut World,
     (plan, twin): (&Plan, usize),
-    clock_step: bool,
-    last: &mut Option<DisclosureFingerprint>,
+    op: &Op,
+    last: &mut Option<Last>,
 ) -> Result<Observed, String> {
     let pin = world.alice.pin().map_err(e)?;
     let posture = pin.disclosure_fingerprint().map_err(e)?;
-    let posture_moved = last.is_some_and(|last| last != posture);
-    *last = Some(posture);
+    let docs = (plan.docs.iter())
+        .map(|doc| memo(&pin, doc[twin]))
+        .collect::<Result<Vec<_>, String>>()?;
+    let seen_docs: Vec<_> = (docs.iter().enumerate())
+        .filter(|(_, (exists, _))| *exists)
+        .collect();
+    let read = format!(
+        "{} {seen_docs:?}",
+        digest((pin.query(Docs).map_err(e)?).rows())
+    );
+    let posture_moved = last.as_ref().is_some_and(|(last, _)| *last != posture);
+    let clock_step = op.moves_clock();
     let (changes, missed) = world
         .surfaces
         .postures
@@ -88,13 +107,17 @@ fn read(
     if posture_moved && !clock_step && changes.is_empty() && missed == 0 {
         return Err("fresh view: alice's posture moved and the posture watch was not told".into());
     }
-    let seen = world.surfaces.docs.judge(&world.alice, posture_moved)?;
+    // A hidden relation move, known from the step alone: the hidden
+    // writes move only bob's authority, so a step writing only the vault
+    // moved her relation epoch, and through nothing she reads. Any move
+    // of authority or of the instant is judged fresh, whatever she reads.
+    let unchanged = last.as_ref().is_some_and(|(_, before)| *before == read);
+    let hidden_relation_move = op.writes_vault_only() && unchanged;
+    *last = Some((posture, read));
+    let seen = (world.surfaces.docs).judge(&world.alice, posture_moved && !hidden_relation_move)?;
     let cold = seen.fold.ok_or("fresh view: the docs lens folds sizes")?;
     let fresh_page = (world.alice.pin().map_err(e)?).query(Docs).map_err(e)?;
     held(world, (plan, twin))?;
-    let docs = (plan.docs.iter())
-        .map(|doc| memo(&pin, doc[twin]))
-        .collect::<Result<Vec<_>, String>>()?;
     for doc in &plan.docs {
         settled(world, doc[twin])?;
     }

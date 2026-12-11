@@ -19,9 +19,10 @@ use std::sync::Arc;
 
 use worth_authz::{Ability, Audience, Authorizer, Disclosure, FactReader, RebacPolicy, RowRef};
 use worth_id::{BranchId, EntityId};
+use worth_signal::Delivery;
 use worth_value::Timestamp;
 
-use super::{scope_of, Subscription, Watch};
+use super::{scope_of, LiveChange, Subscription, Watch};
 use crate::commit::{moves_relation, DbRoot, Staged};
 use crate::constraints::Facts;
 use crate::home::{Home, PostureChange};
@@ -75,7 +76,7 @@ impl Watch {
     /// differs from the held one only by what the audience cannot observe.
     fn adopt(&mut self, posture: AuthorityPosture) {
         self.posture = posture;
-        self.readopted += 1;
+        self.readopted = Some(posture);
     }
 }
 
@@ -203,6 +204,27 @@ fn affected(
     Some(affected)
 }
 
+/// What a subscription's poll drained, at one instant: the observable
+/// changes since the last poll, how many it missed, and the posture it
+/// adopted silently.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Polled {
+    /// Changes it may observe; none once it missed any.
+    pub changes: Vec<Arc<LiveChange>>,
+    /// What it missed: changes evicted before it read them, commits it
+    /// could not be told about, or moves of its audience's posture (a
+    /// grant window opening or lapsing with no commit included). Having
+    /// missed any, it must resynchronize.
+    pub lagged: u64,
+    /// The posture it last adopted, with no lag after it, through
+    /// entities its audience sees neither before nor after the move: its
+    /// fingerprint moved, yet nothing the audience observes did. A
+    /// consumer keyed by the posture it read under may take this one as
+    /// that posture rather than read afresh.
+    pub readopted: Option<AuthorityPosture>,
+}
+
 impl Subscription {
     /// The first instant after now at which the audience's posture on the
     /// branch moves with no commit at all; `None` when none lies ahead. A
@@ -211,12 +233,30 @@ impl Subscription {
         self.home.next_posture_boundary(self.branch, self.reader)
     }
 
-    /// How many posture moves it adopted since the last call without a
-    /// lag or a wake, each through entities its audience sees neither
-    /// before nor after. Its posture's fingerprint still moved, so a
-    /// consumer that evaluates at once on a posture move does so at its
-    /// next poll.
-    pub fn readopted(&self) -> Result<u64, Error> {
-        self.with(|watch| Ok(std::mem::take(&mut watch.readopted)))
+    /// What moved since the last poll, drained under the one lock every
+    /// delivery, lag and adoption takes, so an adoption is never told
+    /// apart from a lag that came after it.
+    pub fn poll(&self) -> Result<Polled, Error> {
+        let posture = self.home.posture(self.branch, self.reader);
+        self.with(|watch| {
+            watch.repost(posture.ok());
+            let lagged = std::mem::take(&mut watch.lagged);
+            let readopted = std::mem::take(&mut watch.readopted);
+            Ok(match watch.window.poll(watch.subscriber)? {
+                Delivery::Items(changes) if lagged == 0 => Polled {
+                    changes,
+                    lagged,
+                    readopted,
+                },
+                Delivery::Items(_) => Polled {
+                    lagged,
+                    ..Polled::default()
+                },
+                Delivery::Lagged { missed } => Polled {
+                    lagged: missed + lagged,
+                    ..Polled::default()
+                },
+            })
+        })
     }
 }

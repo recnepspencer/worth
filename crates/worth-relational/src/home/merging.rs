@@ -197,7 +197,7 @@ impl Home {
         // Claims are decided for a complete merge only; until every conflict
         // is resolved there is none to commit, only conflicts to report.
         if conflicts.is_empty() {
-            reclaim_merged(&tx.schema, &mut tx.rows, &writes)?;
+            reclaim_merged(&tx.schema, &mut tx.rows, &writes, tx.previewer.as_ref())?;
         }
         Ok((tx, conflicts))
     }

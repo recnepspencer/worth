@@ -65,7 +65,7 @@ pub struct File {
     #[worth(index(interval = last_line))]
     pub first_line: u32,
     pub last_line: u32,
-    #[worth(index(spatial, levels = 8))]
+    #[worth(index(spatial))]
     pub region: SpatialBox<2>,
 }
 
@@ -143,10 +143,7 @@ fn field_indexes_lower_to_named_index_declarations_of_their_row() {
             (
                 "grep.file.region.spatial",
                 "grep.file",
-                IndexKind::Spatial {
-                    field: 7,
-                    levels: 8
-                }
+                IndexKind::Spatial { field: 7 }
             ),
             (
                 "grep.snippet.text.multikey",

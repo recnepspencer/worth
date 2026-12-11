@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use worth_store::{CacheStats, ReclaimLimits, ReclaimReport, ScrubReport, StorageBudgetEnvelope};
-use worth_value::{BlobRef, Timestamp};
+use worth_value::Timestamp;
 
 use super::Core;
 use crate::lifecycle::FrontDoorOp;
@@ -42,24 +42,10 @@ impl<'h> HomeStorage<'h> {
         self.core.rel.store().pages().cache_pool().envelope()
     }
 
-    /// Deletes blobs outside `live` and chunks nothing references, within
-    /// `limits`. A blob committed since the last checkpoint, or named by an
-    /// open or resumable upload, is never collected.
-    pub fn reclaim_within_budget(
-        &self,
-        live: &[BlobRef],
-        limits: ReclaimLimits,
-    ) -> Result<ReclaimReport, Error> {
-        let live: Vec<_> = live
-            .iter()
-            .map(|blob| worth_store::BlobId::from_bytes(blob.chunk_root()))
-            .collect();
-        Ok(self
-            .core
-            .rel
-            .store()
-            .blobs()
-            .reclaim_within_budget(&live, limits)?)
+    /// Collects objects outside retained history, snapshots, home records,
+    /// staging and active readers. Limits apply to object and chunk deletion.
+    pub fn reclaim_within_budget(&self, limits: ReclaimLimits) -> Result<ReclaimReport, Error> {
+        Ok(self.core.rel.reclaim_blobs(limits)?)
     }
 
     /// Verifies up to `max_chunks` blob chunks, resuming where the last

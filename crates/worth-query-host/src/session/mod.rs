@@ -29,7 +29,7 @@ use worth_relational::{Reader, SessionHold, MAIN};
 
 pub use approval::MergeApproval;
 pub use attributed::{ChooseField, FieldConflict, LandedEdge, LandedRow};
-pub use blobs::{BlobSlot, BlobUpload, SessionBlobs};
+pub use blobs::SessionBlobs;
 pub use branches::SessionBranches;
 pub(crate) use changes::changes_between;
 pub use changes::{ChangeKind, RowChange};

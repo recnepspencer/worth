@@ -486,6 +486,34 @@ it instead of matching the error's text or nested variants. For a `Gate`
 refusal, `Error::gate()` names the gate: compare it with `MyGate::DECL.id()`. A
 row withheld from the reader and a row that never existed are both `NotFound`.
 
+### Attach a blob
+
+For a row with an optional `drawing: Option<BlobField<Drawing>>`, insert
+it with `drawing: None` and attach in the same action, or attach to an
+existing row. Give the action write access to that field.
+
+```rust
+let mut upload = session.blobs().writer()?;
+upload.push(bytes)?;
+upload.flush()?;
+let durable = upload.durable_len();
+let staged = upload.commit()?;
+let outcome = session.act::<Edit, _>(run, vault.id(), None, |draft| {
+    draft.attach_blob(vault, Vault::DRAWING, staged)
+})?;
+```
+
+For a resumable transfer, save `upload.lease()` with `encode_column`
+before dropping the writer. Acknowledge only `durable_len()` after a
+successful flush. Resume with `session.blobs().resume(id)?` and send
+from the returned writer's durable offset, including any short tail.
+Completion leaves the ticket available to its principal until attachment,
+`session.blobs().abort_staged(id)?` or expiry. Retry a keyed action with
+the same key and request digest. Open the attached content with
+`session.blobs().open(vault, Vault::DRAWING)?` and drop the reader
+when done. For maintenance, pass only the deletion limits to
+`home.storage().reclaim_within_budget(limits)?`.
+
 ## 6. Read through `Session::pin`
 
 ```rust

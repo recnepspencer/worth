@@ -59,6 +59,7 @@ mod suite {
     mod live_groups;
     mod live_history_moves;
     mod live_postures;
+    mod live_presence_wakes;
     mod live_queries;
     mod live_revocation;
     mod live_switch_disclosure;
@@ -73,10 +74,12 @@ mod suite {
     mod prefix_and_open_ranges;
     mod principal_bound_replays;
     mod query_pages;
+    mod ranked_ties;
     mod readiness_disclosure;
     mod records_and_home_rows;
     mod refusal_kinds;
     mod relation_invariants;
+    mod relation_posture_twins;
     mod relation_target_abilities;
     mod renamed_views;
     mod reparenting;
@@ -86,6 +89,7 @@ mod suite {
     mod secret_reveal;
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;
+    mod spine_projections;
     mod tier_one_producers;
     mod transition_gates;
     mod typed_batches;

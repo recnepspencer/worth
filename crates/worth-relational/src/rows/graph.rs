@@ -7,7 +7,7 @@
 
 use std::ops::RangeInclusive;
 
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use worth_value::Value;
 
@@ -19,6 +19,13 @@ pub(crate) const RECORD_REFERENCE: u32 = u32::MAX;
 
 pub(crate) fn directory_key(entity: EntityId) -> RowKey {
     RowKey::system(SystemCluster::Directory, entity, PRESENCE)
+}
+
+/// The directory rows of every entity of `table`, in entity order: the one
+/// range that places all of them, whichever cluster holds each.
+pub(crate) fn directory_range(table: TableId) -> RangeInclusive<RowKey> {
+    directory_key(EntityId::new(table, 0, 0))
+        ..=directory_key(EntityId::new(table, u64::MAX, u32::MAX))
 }
 
 pub(crate) fn presence_key(placement: DirectoryRow, entity: EntityId) -> RowKey {

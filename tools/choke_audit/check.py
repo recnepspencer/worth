@@ -31,7 +31,7 @@ import pathlib
 
 from lexer import angle_end, matching
 from patterns import in_pattern, pattern_context
-from rust_ast import split_args
+from rust_ast import flatten_use, split_args
 from workspace import Unit, Workspace
 
 VIS_RANK = {"private": 0, "restricted": 1, "pub(crate)": 2, "pub": 3}
@@ -91,6 +91,15 @@ def catch_all_at(tokens, i: int) -> bool:
     return pattern_context(tokens, i, i + 1) == "arm"
 
 
+def imports(src):
+    """Flatten grouped and renamed paths, including block-local imports."""
+    tokens = src.tokens
+    for i, (_, token, _) in enumerate(tokens):
+        if token == "use" and src.live(i):
+            end = next((j for j in range(i + 1, len(tokens)) if tokens[j][1] == ";"), len(tokens))
+            yield i, flatten_use([text for _, text, _ in tokens[i + 1:end]])
+
+
 def hits(unit: Unit, m: dict) -> list[int]:
     """The token indexes (or, for imports and impls, lines) where `m` matches."""
     t, src, kind = unit.src.tokens, unit.src, m["kind"]
@@ -98,11 +107,15 @@ def hits(unit: Unit, m: dict) -> list[int]:
     if kind == "catch_all":
         return [i for i in range(len(t)) if src.live(i) and catch_all_at(t, i)]
     if kind == "use":
-        want = m["path"]
-        return [u.line for u in src.uses
-                if any(list(u.path[k:k + len(want)]) == want for k in range(len(u.path)))]
+        want = tuple(m["path"])
+        return [t[i][2] for i, paths in imports(src)
+                if any(p[k:k + len(want)] == want for p in paths for k in range(len(p)))]
     if kind == "trait_impl":
         return [i.line for i in src.impls if i.trait == m["trait"]]
+    roots = m.get("crate_paths", ())
+    if roots:
+        # Longer paths already match the leading `name::` below.
+        out.extend(i for i, paths in imports(src) if any(len(p) == 1 and p[0] in roots for p in paths))
     for i, (tk, text, line) in enumerate(t):
         if tk != "id" or not src.live(i):
             continue
@@ -120,6 +133,10 @@ def hits(unit: Unit, m: dict) -> list[int]:
             out.append(i)
         elif kind == "path":
             if i > 0 and t[i - 1][1] in (".", "fn"):
+                continue
+            if text in roots and ((i + 1 < len(t) and t[i + 1][1] == "::")
+                                  or (i >= 2 and t[i - 2][1] == "extern" and t[i - 1][1] == "crate")):
+                out.append(i)
                 continue
             for segs in m["paths"]:
                 if len(segs) == 1 and qualified_by_type(t, i):

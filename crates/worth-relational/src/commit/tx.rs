@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::mem;
 use std::sync::Arc;
 
-use worth_authz::Audience;
+use worth_authz::{Ability, Audience};
 use worth_exec::ExecutionBudget;
 use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_ptree::Aabb;
@@ -19,7 +19,7 @@ use super::probes::{spatial_answer, SpatialProbe};
 use super::record::Advance;
 use super::root::DbRoot;
 use super::seal::Advancing;
-use crate::constraints::{check_shape, check_stage, reclaim, Facts};
+use crate::constraints::{check_shape, check_stage, reclaim, Facts, Observes};
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY};
 use crate::indexes::IndexSet;
@@ -58,17 +58,15 @@ pub struct Tx {
     pub(crate) budget: ExecutionBudget,
     /// Lineage postures its naming operations declared, checked at seal.
     pub(crate) postures: Vec<PostureCheck>,
-    /// The session this transaction counts as until its commit is decided.
-    pub(crate) held: Option<Holder>,
-    /// The transition this transaction makes, fixed by the operation that
-    /// began it: every spine law it obeys is read from its registry row.
+    /// The session and snapshot retained through publication.
+    pub(crate) held: (Holder, Arc<super::SnapshotPin>),
+    /// The opening operation fixes which transition laws apply.
     pub(super) transition: Transition,
     /// Every row rule of the program was checked over the whole branch:
     /// the commit stamps the program's rule set even with no writes.
     pub(super) reconciles: bool,
     /// It records an audit: it commits on its branch even with no row
-    /// writes, so the audit is in the branch's history and no rewind passes
-    /// it.
+    /// writes, so the audit is in its history and no rewind passes it.
     pub(crate) audits: bool,
     /// An identified relation's endpoints were written since its half
     /// edges were last settled.
@@ -81,37 +79,38 @@ pub struct Tx {
     pub(crate) governed: Governed,
     /// The governance changes made on the actor's own authority.
     pub(crate) delegated: Vec<super::DelegatedChange>,
+    /// Abilities the actor must hold on visible rows when the commit seals.
+    pub(crate) required: Vec<(Ability, EntityId)>,
+    /// A merge preview's reader: only what it observes refuses (S8).
+    pub(crate) previewer: Option<Observes>,
+    pub(super) blobs: super::blobs::Attachments,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
 }
 
 impl Tx {
-    /// A transaction on `branch`'s head for the operation `pass` admitted,
-    /// which fixes the transition it makes.
+    /// Starts the operation admitted by `pass` on the branch head.
     pub(crate) fn new<Op: CommitOp>(
         schema: Schema,
         base: Arc<DbRoot>,
         branch: BranchId,
         actor: Option<Audience>,
         (pass, nonce): (&GatePass<Op>, u64),
+        (session, pins): (Holder, &Arc<super::SnapshotPins>),
     ) -> Result<Self, Error> {
         let reference = *base.reference(branch)?;
+        let pin = pins.retain(Some(reference.head), Some(base.clone()))?;
         let head = base.graph.get(reference.head)?;
-        let (rows, indexes) = (
-            Draft::new(head.snapshot.rows.clone()),
-            head.snapshot.indexes.clone(),
-        );
-        let home = Draft::new(base.home_rows.clone());
         Ok(Self {
             schema,
             branch,
             reference,
             actor,
             observer: None,
-            rows,
-            home,
-            indexes,
+            rows: Draft::new(head.snapshot.rows.clone()),
+            home: Draft::new(base.home_rows.clone()),
+            indexes: head.snapshot.indexes.clone(),
             effects: Vec::new(),
             kind: CommitKind::User,
             undo_group: reference.undo_group,
@@ -125,7 +124,7 @@ impl Tx {
             probes: RefCell::default(),
             budget: ExecutionBudget::new(None, None),
             postures: Vec::new(),
-            held: None,
+            held: (session, pin),
             transition: pass.transition(),
             reconciles: false,
             audits: false,
@@ -134,6 +133,9 @@ impl Tx {
             meta: None,
             governed: Governed::default(),
             delegated: Vec::new(),
+            required: Vec::new(),
+            previewer: None,
+            blobs: Default::default(),
             nonce,
             created: 0,
             base,
@@ -258,7 +260,7 @@ impl Tx {
     }
 
     /// Writes `aspect` of `entity`.
-    pub fn put(
+    pub(super) fn put_cell(
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,

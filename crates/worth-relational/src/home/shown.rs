@@ -49,6 +49,12 @@ impl Shown {
         !self.waiting.contains_key(&lsn)
     }
 
+    /// Together with the published root, these deltas cover the writer's
+    /// cut even while durability acknowledgements are outstanding.
+    pub(super) fn pending(&self) -> impl Iterator<Item = &Arc<Staged>> {
+        self.waiting.values().map(|waiting| &waiting.staged)
+    }
+
     /// Deltas appended but not shown.
     pub(crate) fn len(&self) -> usize {
         self.waiting.len()

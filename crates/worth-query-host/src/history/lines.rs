@@ -97,7 +97,7 @@ pub(crate) fn remove_bookmark(core: &Core, mark: &Bookmark) -> Result<(), Error>
         }
         Ok::<_, Error>(ours)
     };
-    let deleted = (core.rel).delete_branch(mark.pin, |edit| {
+    let deleted = (core.rel).delete_branch(mark.pin, None, |edit| {
         removed(&mut RecordTxn::new(edit)).map(drop)
     });
     match deleted {

@@ -26,7 +26,7 @@ pub(crate) use claim::UniqueClaimRow;
 pub(crate) use directory::DirectoryRow;
 pub(crate) use effect::{EffectRow, PayloadCell};
 pub(crate) use grant::GrantRow;
-pub(crate) use home::{ReferenceMarkerRow, TagRow};
+pub(crate) use home::{CustodyRow, ReferenceMarkerRow, TagRow};
 pub(crate) use keyed::{KeyedReceiptRow, RetentionRow};
 pub(crate) use name::NameHolderRow;
 pub(crate) use principal::PrincipalRow;

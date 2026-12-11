@@ -133,7 +133,7 @@ fn row_cells(
 }
 
 /// The value `slot` holds on `row`: one tracked read.
-fn value(
+pub(super) fn value(
     reads: &mut DerivedReads<'_, '_>,
     row: EntityId,
     slot: Option<&FieldSlot>,
@@ -214,7 +214,7 @@ fn written(
     })
 }
 
-fn refused(error: impl std::fmt::Display) -> Unproduced {
+pub(super) fn refused(error: impl std::fmt::Display) -> Unproduced {
     Unproduced::refused(error.to_string())
 }
 
@@ -225,6 +225,7 @@ fn refused(error: impl std::fmt::Display) -> Unproduced {
 pub(crate) enum Written {
     None,
     One(usize),
+    Attachment(usize, worth_relational::StagedBlobId),
     All,
 }
 
@@ -232,7 +233,7 @@ impl Written {
     pub(crate) fn contains(self, field: usize) -> bool {
         match self {
             Self::None => false,
-            Self::One(named) => named == field,
+            Self::One(named) | Self::Attachment(named, _) => named == field,
             Self::All => true,
         }
     }

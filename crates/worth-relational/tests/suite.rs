@@ -21,6 +21,9 @@ mod suite {
     mod approval_evidence;
     mod authority_clock;
     mod authority_posture;
+    mod blob_reachability;
+    mod blob_retention;
+    mod branch_admin_rights;
     mod branch_and_data_rights;
     mod branch_history;
     mod branch_lanes;
@@ -36,12 +39,14 @@ mod suite {
     mod commit_fence;
     mod conflict_refusals;
     mod corrupt_blobs;
+    mod criss_cross_laws;
     mod criss_cross_merges;
     mod delegated_governance;
     mod derived_chains;
     mod derived_moves;
     mod derived_necessity;
     mod derived_rollups;
+    mod disclosed_counts;
     mod disclosed_reads;
     mod effect_ledger;
     mod elevation_confinement;
@@ -71,6 +76,7 @@ mod suite {
     mod merge_authority;
     mod merged_uniqueness;
     mod moved_uniqueness;
+    mod ordered_key_parity;
     mod page_frames;
     mod page_security_headers;
     mod partition_isolation;

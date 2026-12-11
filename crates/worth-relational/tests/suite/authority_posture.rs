@@ -104,7 +104,7 @@ fn a_posture_moves_with_what_decides_its_disclosure_and_nothing_else() {
             true,
             Box::new(|home| {
                 let protection = Sharing::Shared(BranchProtection::open().forbid_delete());
-                home.set_sharing(MAIN, protection).unwrap();
+                home.set_sharing(MAIN, protection, None).unwrap();
             }),
         ),
         (

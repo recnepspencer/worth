@@ -210,7 +210,8 @@ fn a_grant_naming_a_cell_leaves_even_a_branch_of_no_commit_pending_until_revoked
                 GrantTarget::Entity(cell),
             ))
         });
-        home.delete_branch(gone, |_| Ok::<_, Error>(())).unwrap();
+        home.delete_branch(gone, None, |_| Ok::<_, Error>(()))
+            .unwrap();
     });
     let home = with_the_class(&written, RolloutPosture::Strict);
     let watch = home.watch_reconciliation().unwrap();

@@ -6,7 +6,6 @@ use worth_value::Value;
 
 use super::{DisclosedRow, RowDisclosure, RowShape};
 use crate::facts::{effective_rights, Rights, RowRef};
-use crate::kernel::FieldAccess;
 use crate::rebac::{Access, Audience, PartitionAccess};
 use crate::Error;
 
@@ -100,17 +99,8 @@ impl<'a> Disclosure<'a> {
         shape: &RowShape,
         values: &[Value],
     ) -> Result<Option<DisclosedRow>, Error> {
-        let decided = self.row(row, shape)?;
-        let observed = (0..shape.len()).any(|field| {
-            matches!(
-                decided.field_access(field),
-                FieldAccess::Observed | FieldAccess::Revealable
-            )
-        });
-        if !shape.is_empty() && !observed {
-            return Ok(None);
-        }
-        DisclosedRow::project(row, shape, &decided, values)
+        let projected = DisclosedRow::project(row, shape, &self.row(row, shape)?, values)?;
+        Ok(projected.filter(DisclosedRow::observed))
     }
 
     /// How the rows of `scope` look when each needs `needs`, at both the

@@ -94,7 +94,9 @@ impl Attachment {
 
 impl Drop for Attachment {
     fn drop(&mut self) {
-        if let Some(open) = self.inner.state_unchecked().leases.get_mut(&self.lease) {
+        let mut state = self.inner.state_unchecked();
+        state.writers -= 1;
+        if let Some(open) = state.leases.get_mut(&self.lease) {
             open.attached = false;
         }
     }
@@ -102,6 +104,8 @@ impl Drop for Attachment {
 
 pub(crate) struct BlobsState {
     next_lease: u64,
+    writers: usize,
+    pub(crate) pins: BTreeMap<BlobId, usize>,
     pub(crate) leases: BTreeMap<LeaseId, OpenLease>,
     /// Blobs committed since the last checkpoint: no caller's live set
     /// covers them yet, so collection keeps them.
@@ -111,9 +115,22 @@ pub(crate) struct BlobsState {
 }
 
 impl BlobsState {
+    pub(super) fn issue_lease(&mut self, epoch: u32) -> Result<LeaseId, Error> {
+        if self.next_lease == u64::from(u32::MAX) {
+            return Err(Error::TooLarge {
+                bytes: self.next_lease + 1,
+                limit: self.next_lease,
+            });
+        }
+        self.next_lease += 1;
+        Ok(LeaseId::new((u64::from(epoch) << 32) | self.next_lease))
+    }
+
     pub(crate) fn new(leases: BTreeMap<LeaseId, OpenLease>, index: BlobIndex) -> Self {
         Self {
             next_lease: 0,
+            writers: 0,
+            pins: BTreeMap::new(),
             leases,
             young: BTreeSet::new(),
             scrub_cursor: None,
@@ -145,8 +162,8 @@ impl BlobStore {
     /// reaches the media until the first batch flushes.
     pub fn writer(&self) -> Result<BlobWriter, Error> {
         let mut state = self.inner.state()?;
-        state.next_lease += 1;
-        let lease = LeaseId::new((u64::from(self.inner.epoch) << 32) | state.next_lease);
+        let lease = state.issue_lease(self.inner.epoch)?;
+        state.writers += 1;
         let record = LeaseRecord::new(lease, self.inner.epoch);
         state
             .leases
@@ -157,7 +174,7 @@ impl BlobStore {
 
     /// Resumes an upload from its last durably flushed chunk.
     pub fn resume(&self, lease: LeaseId) -> Result<BlobWriter, Error> {
-        let record = {
+        let count = {
             let mut state = self.inner.state()?;
             let open = state
                 .leases
@@ -167,20 +184,20 @@ impl BlobStore {
                 return Err(Error::LeaseMissing { lease: lease.get() });
             }
             open.attached = true;
-            open.record.clone()
+            let count = open.record.chunks.len();
+            state.writers += 1;
+            count
         };
         // A failed read below drops it: the lease stays resumable.
         let attachment = Attachment::new(&self.inner, lease);
-        let mut chunks = Vec::with_capacity(record.chunks.len());
-        for chunk in &record.chunks {
-            chunks.push(self.read_chunk(chunk)?);
-        }
-        Ok(BlobWriter::resume(
-            self.clone(),
-            attachment,
-            record.len(),
-            chunks,
-        ))
+        BlobWriter::resume(self.clone(), attachment, count)
+    }
+
+    /// Active holders, including writers finishing a sync after their lease
+    /// left the map. A parked log has no in-process holder.
+    pub fn active_holders(&self) -> usize {
+        let state = self.inner.state_unchecked();
+        state.writers + state.pins.values().sum::<usize>()
     }
 
     /// Stores `bytes` as one blob.

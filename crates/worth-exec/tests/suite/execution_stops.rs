@@ -10,6 +10,10 @@ use crate::{policies, Failure};
 fn every_refusal_names_the_execution_stop_it_is() {
     let nested = NestedBudgetStop::WorkCeilingReached { ceiling: 3 };
     let table = [
+        (
+            Error::WorkerPanicked { index: 2 },
+            ExecutionStop::WorkerPanicked,
+        ),
         (Error::Cancelled, ExecutionStop::Cancelled),
         (Error::TimedOut, ExecutionStop::TimedOut),
         (

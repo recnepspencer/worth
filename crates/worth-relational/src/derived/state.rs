@@ -313,11 +313,13 @@ fn reads_touch(settled: &Settled, key: &RowKey) -> bool {
 }
 
 /// The row an output's producer shows its readers: what its output aspect
-/// holds once materialized, or nothing while the producer refuses.
+/// holds once materialized, or nothing while the producer refuses or
+/// produces no row.
 fn output_row(produced: &Produced, stamp: Stamp) -> Option<RowVersion> {
     let fields = match produced.as_ref().ok()? {
         DerivedOutput::Inline(fields) => fields.clone(),
         DerivedOutput::Blob(bytes) => vec![Value::blob(blob_ref(bytes))],
+        DerivedOutput::Absent => return None,
     };
     Some(RowVersion::Cell {
         stamp,
@@ -356,7 +358,7 @@ fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>, Error> {
 /// The reference the commit's blob store answers for `bytes` once it
 /// stores them, without storing them: a blob's id is the SHA-256 of its
 /// bytes.
-fn blob_ref(bytes: &[u8]) -> BlobRef {
+pub(crate) fn blob_ref(bytes: &[u8]) -> BlobRef {
     let content: [u8; 32] = Sha256::digest(bytes).into();
     BlobRef::new(content, content, usize_to_u64(bytes.len()))
 }

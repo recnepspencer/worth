@@ -8,7 +8,7 @@ Each model as built is simulated (`quint run`) and then verified by Apalache
 up to its step bound; each mutant must be refuted (Apalache finds the
 invariant violated) within the same bound. The bound covers every
 counterexample the mutants need (the longest, a reused epoch, takes 9 steps;
-the blob mutants take at most 5). Each model's witness scenario must be
+the blob mutants take at most 6). Each model's witness scenario must be
 reached on the unmutated model by simulation and by Apalache within the same
 bound, so no invariant holds vacuously. Then the ITF traces the worth-store
 suite records from the real store are replayed: `recovery.itf.json`
@@ -49,6 +49,7 @@ RUNS: list[tuple[str, str, bool, str]] = [
     ("PublishesUnsealed", "Recoverable", False, CHECKPOINT),
     ("Collects", "Safe", True, BLOBS),
     ("AbortDeletesChunks", "StagedChunksPresent", False, BLOBS),
+    ("IgnoresReaders", "ReadersResolve", False, BLOBS),
     ("IgnoresLeases", "StagedChunksPresent", False, BLOBS),
     ("CollectsYoungBlobs", "ReferencesResolve", False, BLOBS),
 ]
@@ -57,6 +58,7 @@ RUNS: list[tuple[str, str, bool, str]] = [
 WITNESSES: list[tuple[str, str, str]] = [
     ("Recovers", "witnessDoubleCrashReplay", RECOVERY),
     ("Checkpoints", "witnessPublishedAndRetired", CHECKPOINT),
+    ("Collects", "witnessReaderAlone", BLOBS),
     ("Collects", "witnessLeaseSurvivesSweep", BLOBS),
 ]
 

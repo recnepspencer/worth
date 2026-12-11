@@ -2,14 +2,15 @@
 //! A write touches only the aspects whose value changed: a set field puts
 //! its cell, a cleared field puts the empty clear tombstone (so a merge
 //! tells a deliberate clear from a field never written), and an untouched
-//! field is not written at all. Unique keys, the owner aspect and derived
-//! index aspects are recomputed only when one of their inputs moved.
+//! field is not written at all, and a reparent writes the owner aspect.
+//! Unique keys and composite index aspects are never written here: the
+//! spine settles them from the fields each commit leaves.
 
 use worth_authz::{DisclosedField, DisclosedOptional, DisclosedRow};
-use worth_id::{Derivation, Domain, EntityId, SchemaAspectId};
-use worth_value::{encode_column, InlineBytes, Value};
+use worth_id::{EntityId, SchemaAspectId};
+use worth_value::{encode_column, Value};
 
-use super::entity::{Derived, EntityLayout, FieldSlot, UniqueKey};
+use super::entity::{EntityLayout, FieldSlot};
 use crate::Error;
 
 /// One aspect write: `Some` puts the cell (empty: the clear tombstone),
@@ -98,7 +99,6 @@ impl EntityLayout {
                 "a row has one slot per declared field",
             ));
         }
-        let moved = |field: &usize| before.0.get(*field) != after.0.get(*field);
         let mut writes = Vec::new();
         let slots = self
             .slots
@@ -114,26 +114,8 @@ impl EntityLayout {
             }
         }
         let reparented = before.1 != after.1;
-        for key in &self.uniques {
-            if key.fields.iter().any(moved) || (key.with_parent && reparented) {
-                let old = unique_digest(key, before)?;
-                let new = unique_digest(key, after)?;
-                if old != new {
-                    writes.push((key.aspect, new.map(|digest| vec![digest])));
-                }
-            }
-        }
         if let (Some(owner), Some(parent), true) = (self.owner, after.1, reparented) {
             writes.push((owner.aspect, Some(vec![Value::Entity(parent)])));
-        }
-        for derived in &self.derived {
-            if derived.source.inputs().iter().any(moved) {
-                let old = derived_value(&derived.source, before.0);
-                let new = derived_value(&derived.source, after.0);
-                if old != new {
-                    writes.push((derived.aspect, new));
-                }
-            }
         }
         Ok(writes)
     }
@@ -149,43 +131,5 @@ impl EntityLayout {
             slots.push(slot.value(&cell(slot.aspect)?.unwrap_or_default())?);
         }
         Ok(slots)
-    }
-}
-
-fn unique_digest(key: &UniqueKey, (slots, parent): RowState<'_>) -> Result<Option<Value>, Error> {
-    let mut hash = Derivation::new(Domain::Unique);
-    if key.with_parent {
-        let Some(parent) = parent else {
-            return Ok(None);
-        };
-        hash = hash.framed(encode_column(&Value::Entity(parent))?.as_bytes());
-    }
-    for field in &key.fields {
-        let Some(Some(value)) = slots.get(*field) else {
-            return Ok(None);
-        };
-        hash = hash.framed(encode_column(value)?.as_bytes());
-    }
-    let digest = InlineBytes::from_array(&hash.finish());
-    Ok(Some(Value::Bytes(digest)))
-}
-
-fn derived_value(source: &Derived, slots: &[Option<Value>]) -> Option<Vec<Value>> {
-    let value = |field: &usize| slots.get(*field).and_then(Option::as_ref);
-    match source {
-        Derived::Interval { start, end } => Some(vec![value(start)?.clone(), value(end)?.clone()]),
-        Derived::Corners { field, axes } => {
-            value(field).and_then(|value| super::spatial::corners(value, *axes))
-        }
-        Derived::Joined(fields) => {
-            let texts: Vec<&str> = fields
-                .iter()
-                .filter_map(|field| match value(field) {
-                    Some(Value::Text(text)) => Some(&**text),
-                    _ => None,
-                })
-                .collect();
-            (!texts.is_empty()).then(|| vec![Value::text(texts.join("\n"))])
-        }
     }
 }

@@ -10,7 +10,7 @@ mod formula;
 mod scalars;
 mod spatial;
 
-pub use blob::BlobField;
+pub use blob::{BlobField, BlobSlot};
 pub use bounded::{BoundedString, InlineBytes};
 pub use collections::{ElementKeys, MultikeyField, SetField, SetMembers};
 pub use delta::{Counter, DeltaSum, Summand};

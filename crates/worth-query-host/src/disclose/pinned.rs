@@ -26,8 +26,8 @@ pub(crate) struct Pinned {
     /// began with and is fenced by the transaction instead.
     follows_head: bool,
     current: Mutex<Disclosed>,
-    /// Rows projected by views this snapshot let go of.
-    projected_before: AtomicU64,
+    /// Rows disclosed by views this snapshot let go of.
+    disclosed_before: AtomicU64,
 }
 
 /// The view a posture discloses the pinned commit through.
@@ -60,7 +60,7 @@ impl Pinned {
                 posture,
                 view: Arc::new(view),
             }),
-            projected_before: AtomicU64::new(0),
+            disclosed_before: AtomicU64::new(0),
         }
     }
 
@@ -110,8 +110,8 @@ impl Pinned {
         if current.posture != posture {
             let Fenced { posture, view } = self.refenced(&current.view)?;
             let retired = std::mem::replace(&mut current.view, Arc::new(view));
-            self.projected_before
-                .fetch_add(retired.rows_projected(), Ordering::Relaxed);
+            self.disclosed_before
+                .fetch_add(retired.rows_disclosed(), Ordering::Relaxed);
             current.posture = posture;
         }
         Ok((current.posture, current.view.clone()))
@@ -127,10 +127,12 @@ impl Pinned {
             .ok_or(Error::SnapshotStale { commit })
     }
 
-    /// How many stored rows reads through this snapshot projected. The
-    /// count is read even through a poisoned lock: every critical section
-    /// replaces the view whole, so the one it holds is consistent.
-    pub(crate) fn rows_projected(&self) -> u64 {
-        self.projected_before.load(Ordering::Relaxed) + self.held().rows_projected()
+    /// How many rows reads through this snapshot disclosed to its reader:
+    /// never a hidden row or index candidate, so it is the same however
+    /// many rows the reader may not see. The count is read even through a
+    /// poisoned lock: every critical section replaces the view whole, so
+    /// the one it holds is consistent.
+    pub(crate) fn rows_disclosed(&self) -> u64 {
+        self.disclosed_before.load(Ordering::Relaxed) + self.held().rows_disclosed()
     }
 }

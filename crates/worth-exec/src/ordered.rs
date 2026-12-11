@@ -1,7 +1,5 @@
 //! Ordered map and reduce: speculative in parallel, settled serially.
 
-use crate::allowance::Allowance;
-use crate::ledger::WorkLedger;
 use crate::speculate::speculate;
 use crate::work::{Attempt, Work};
 use crate::Error;
@@ -15,6 +13,7 @@ impl Work {
     /// left, so the ledger holds exactly the charges of the items a serial
     /// run would have run. The items add their work and their longest span.
     ///
+    /// An evaluator that unwinds returns [`Error::WorkerPanicked`] at its index.
     /// Under a parallel policy the calling thread runs items too, with as
     /// many helpers as the request's workers have spare. An item may nest
     /// operations of its own: they draw helpers from the same lease and run
@@ -27,22 +26,144 @@ impl Work {
         E: From<Error> + Send,
         F: Fn(&Work, &T) -> Result<R, E> + Sync,
     {
-        let mut speculated = self.speculate_map(items, &map);
-        let (spawner, policy) = (self.spawner(), self.policy());
-        let (mut results, mut failure) = (Vec::with_capacity(items.len()), None);
-        self.settle_in_order(items, &mut |index, item, allowance| {
-            let attempt = match speculated.get_mut(index).and_then(Option::take) {
-                Some(attempt) if attempt.holds_under(allowance) => attempt,
-                _ => spawner.attempt(policy, allowance, |work| map(work, item)),
-            };
-            let (result, spent) = self.adopt(attempt);
-            match result {
-                Ok(result) => results.push(result),
-                Err(error) => failure = Some(error),
+        self.ordered_batch(
+            0,
+            items,
+            &mut (),
+            |work, (), item| map(work, item),
+            |_, _| false,
+            |(), value| value,
+        )
+    }
+
+    /// Applies deltas in input order to a clone of `base`, returning the new
+    /// state. Each wave is the longest contiguous prefix ready on its base.
+    /// If the first item is not ready for speculation, it runs alone on the
+    /// current state, where the evaluator can report a missing prerequisite.
+    ///
+    /// Evaluation must be deterministic and side-effect free apart from
+    /// charges on the supplied child. A false conflict answer must guarantee
+    /// the same delta, footprint and charges after the settled writes. Report
+    /// conflicts conservatively when unsure. An error has no footprint, so
+    /// after any earlier write it too is checked again on the current state.
+    ///
+    /// Only the serial prefix counts, including the first failing evaluation.
+    /// Each piece settles before `apply` and before checking for cancellation
+    /// at the next index. An evaluator panic is an indexed
+    /// [`Error::WorkerPanicked`] and retains its accepted charges. As with
+    /// [`map_ordered`](Self::map_ordered), a wave adds its longest span.
+    ///
+    /// A child is shared. Its evaluator cannot replace it to erase charges
+    /// or discard the request's cancellation token and worker lease.
+    /// ```compile_fail,E0594
+    /// use worth_exec::{CancellationToken, Error, ExecutionBudget, ExecutionRequestPolicy, Work};
+    /// let fresh = || Work::new(ExecutionRequestPolicy::Serial, ExecutionBudget::UNLIMITED, CancellationToken::never());
+    /// let _answer = fresh().speculate_ordered_waves(&(), &[()], |_, _| true, |child, _, _| {
+    ///     *child = fresh();
+    ///     Ok::<_, Error>(((), ()))
+    /// }, |_, _| false, |_, _| {});
+    /// ```
+    ///
+    /// The conflict check is a pure predicate used only for speculative
+    /// reuse. Its `Sync` bound prevents capturing the parent work to spend
+    /// from the balance used to validate the candidate.
+    /// ```compile_fail,E0277
+    /// use worth_exec::{CancellationToken, ChargedBytes, Error, ExecutionBudget, ExecutionRequestPolicy, Work};
+    /// let work = Work::new(ExecutionRequestPolicy::Serial, ExecutionBudget::UNLIMITED, CancellationToken::never());
+    /// let _answer = work.speculate_ordered_waves(&(), &[(), ()], |_, _| true,
+    ///     |_, _, _| Ok::<_, Error>(((), ())),
+    ///     |_, _| work.charge(1, ChargedBytes::ZERO).is_err(), |_, _| {});
+    /// ```
+    pub fn speculate_ordered_waves<S, T, D, P, E>(
+        &self,
+        base: &S,
+        items: &[T],
+        is_ready: impl Fn(&S, &T) -> bool,
+        evaluate: impl Fn(&Work, &S, &T) -> Result<(D, P), E> + Sync,
+        conflicts: impl Fn(&[P], &P) -> bool + Sync,
+        apply: impl Fn(&mut S, D),
+    ) -> Result<S, E>
+    where
+        S: Clone + Sync,
+        T: Sync,
+        D: Send,
+        P: Send,
+        E: From<Error> + Send,
+    {
+        self.checkpoint()?;
+        let (mut state, mut pending) = (base.clone(), items);
+        while !pending.is_empty() {
+            let ready = pending.iter().take_while(|i| is_ready(&state, i)).count();
+            let (wave, rest) = pending.split_at(ready.max(1));
+            self.ordered_batch(
+                items.len() - pending.len(),
+                wave,
+                &mut state,
+                &evaluate,
+                |settled, result| match result {
+                    Ok((_, footprint)) => conflicts(settled, footprint),
+                    Err(_) => true,
+                },
+                |state, (delta, footprint)| {
+                    apply(state, delta);
+                    footprint
+                },
+            )?;
+            self.checkpoint()?;
+            pending = rest;
+        }
+        Ok(state)
+    }
+
+    /// Only evaluation sees the shared base. Once all workers have joined,
+    /// settlement can borrow it exclusively and validate against the actual
+    /// prefix (including replacement footprints from retries).
+    fn ordered_batch<S, T, R, A, E>(
+        &self,
+        offset: usize,
+        items: &[T],
+        state: &mut S,
+        evaluate: impl Fn(&Work, &S, &T) -> Result<R, E> + Sync,
+        conflicts: impl Fn(&[A], &Result<R, E>) -> bool,
+        apply: impl Fn(&mut S, R) -> A,
+    ) -> Result<Vec<A>, E>
+    where
+        S: Sync,
+        T: Sync,
+        R: Send,
+        E: From<Error> + Send,
+    {
+        if !items.is_empty() {
+            self.checkpoint()?;
+        }
+        let mut speculated = self.speculate_map(items, &|work, item| evaluate(work, state, item));
+        let spawner = self.spawner();
+        let mut settled = Vec::with_capacity(items.len());
+        let mut longest = 0;
+        for (index, item) in items.iter().enumerate() {
+            // Entry admitted item zero on this exact base and allowance.
+            // Even its refusal is final. Sample cancellation only at the
+            // next serial boundary, never between evaluation and adoption.
+            if index != 0 {
+                self.checkpoint()?;
             }
-            (spent, failure.is_none())
-        })?;
-        failure.map_or(Ok(results), Err)
+            let attempt = speculated
+                .get_mut(index)
+                .and_then(Option::take)
+                .filter(|a| {
+                    index == 0
+                        || (a.result.as_ref().is_ok_and(|r| !conflicts(&settled, r))
+                            && a.holds_under(self.remaining()))
+                })
+                .unwrap_or_else(|| {
+                    spawner.attempt(self.policy(), self.remaining(), |work| {
+                        evaluate(work, state, item)
+                    })
+                });
+            let result = self.adopt(attempt, &mut longest, Some(offset + index))?;
+            settled.push(apply(state, result));
+        }
+        Ok(settled)
     }
 
     /// Speculative attempts of `items` on the helpers the lease can spare
@@ -68,32 +189,6 @@ impl Work {
             &spawner,
             self.policy(),
         )
-    }
-
-    /// Settles one piece per item in order, each under what the earlier ones
-    /// left, until one reports failure or the request is stopped; the ledger
-    /// then holds exactly what the settled pieces spent, side by side.
-    /// `piece` answers what it spent and whether to go on.
-    fn settle_in_order<T>(
-        &self,
-        items: &[T],
-        piece: &mut dyn FnMut(usize, &T, Allowance) -> (WorkLedger, bool),
-    ) -> Result<(), Error> {
-        let (mut spent, mut taken) = (WorkLedger::default(), WorkLedger::default());
-        for (index, item) in items.iter().enumerate() {
-            if let Err(stopped) = self.checkpoint() {
-                self.absorb(spent);
-                return Err(stopped);
-            }
-            let (cost, go_on) = piece(index, item, self.remaining().after(taken));
-            spent = spent.alongside(cost);
-            taken = taken.then(cost);
-            if !go_on {
-                break;
-            }
-        }
-        self.absorb(spent);
-        Ok(())
     }
 
     /// Combines the items pairwise, level by level, in a tree whose shape

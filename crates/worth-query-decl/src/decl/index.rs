@@ -20,8 +20,9 @@ pub enum IndexKind {
     /// same ordered type.
     Interval { start: u16, end: u16 },
     /// Many keys per row: the hierarchical-grid cells a box field covers,
-    /// `levels` resolutions deep, so huge and tiny boxes both stay precise.
-    Spatial { field: u16, levels: u8 },
+    /// at every resolution of the spine's grid, so huge and tiny boxes both
+    /// stay precise.
+    Spatial { field: u16 },
     /// Many keys per row: the terms of text fields (or, with an
     /// extractor, the terms it yields from one text, bytes or blob field),
     /// ranked by BM25 within each disclosure scope so statistics never
@@ -112,17 +113,11 @@ impl IndexDecl {
                 }
                 Ok(())
             }
-            IndexKind::Spatial { field: key, levels } => {
+            IndexKind::Spatial { field: key } => {
                 if field(key)?.shape().spatial_dimensions().is_none() {
                     return Err(Error::invalid(
                         self.name,
                         "a spatial index keys a SpatialBox<D> field",
-                    ));
-                }
-                if !(1..=32).contains(&levels) {
-                    return Err(Error::invalid(
-                        self.name,
-                        "a spatial grid has 1 to 32 levels",
                     ));
                 }
                 Ok(())
@@ -219,6 +214,7 @@ impl IndexDecl {
     fn orderable(&self, field: &FieldDecl) -> Result<(), Error> {
         let shape = field.shape();
         if !shape.is_key()
+            || !shape.kind().is_ordered()
             || shape.merge() == MergeLaw::DeltaSum
             || shape.policy() == FieldPolicy::Secret
         {

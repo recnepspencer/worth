@@ -7,6 +7,10 @@
 //! records follow structural naming precedence; everything else is a
 //! conflict unless a plan resolves it.
 //!
+//! A key's declared law decides before any equality does: a counter's
+//! two equal deltas add, and a last-writer-wins rewrite of the base's
+//! value at a newer stamp is a write the law weighs.
+//!
 //! A side whose atom for a key keeps the base's stamp has not changed it:
 //! the Lamport merge clock makes every commit's clock exceed every
 //! ancestor's, so along one history a rewrite always moves the stamp; a
@@ -26,14 +30,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::AbilityId;
 use worth_id::{CommitId, EntityId, HomeId, SchemaAspectId};
-use worth_merge::{check_all_bases_agree, FieldOutcome, MergePlan, SignedDelta};
+use worth_merge::{check_all_bases_agree, FieldOutcome, MergePlan};
 use worth_value::encode_column;
 
-use super::laws::{by_law, count, Resolution, Sides};
+use super::laws::{agree, by_law, kept, law_of, Decision, Sides};
 use super::manual::{manual_escalation, ManualMerge};
 use crate::naming::{is_lineage_row, resolve_lineage, NameResolution};
-use crate::rows::{Atom, Cell, RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
-use crate::schema::Schema;
+use crate::rows::{Atom, Cell, RowKey, RowSpace, Scope};
+use crate::schema::{AspectMerge, Schema};
 use crate::Error;
 
 /// Why one key could not merge on its own.
@@ -210,19 +214,6 @@ pub(crate) struct MergeSides<'a> {
     pub(crate) target_descends: bool,
 }
 
-/// Whether `side` kept `base`'s version of a key: when they are one history
-/// (`lineage`), one stamp is one write and decides in O(1); otherwise, or
-/// on differing stamps, the cells decide.
-fn kept(base: &Option<Atom>, side: &Option<Atom>, lineage: bool) -> bool {
-    match (base, side) {
-        (Some(base), Some(side)) => {
-            (lineage && base.stamp() == side.stamp()) || base.cell() == side.cell()
-        }
-        (None, None) => true,
-        (Some(_), None) | (None, Some(_)) => false,
-    }
-}
-
 /// Whether the merge may leave the target's atom unwritten: the two sides
 /// hold one atom, or the source still holds every base's stamped atom
 /// (`FieldMerge.keepTarget`). A base and a source that both lack the key
@@ -267,7 +258,8 @@ pub(crate) fn merge_rows(
                 outcome.writes.push((*key, Some(cell)));
             }
         };
-        if cell_of(&target) == cell_of(&source) {
+        let law = law_of(schema, key);
+        if agree(law, &bases, (&target, &source)) {
             keep(&mut outcome);
             continue;
         }
@@ -293,28 +285,19 @@ pub(crate) fn merge_rows(
             }
         }
         let mut decided = Vec::with_capacity(bases.len());
+        let mut outcomes = Vec::with_capacity(bases.len());
         for base in &bases {
             let lineage = sides.target_descends;
-            decided.push(decide(
-                schema,
-                key,
-                (base, &target, &source),
-                (resolutions, lineage),
-            )?);
+            let sides = (base, &target, &source);
+            let (resolution, kernel) = decide((law, key), sides, (resolutions, lineage))?;
+            decided.push(resolution);
+            outcomes.push(kernel);
         }
         let source = cell_of(&source);
-        let outcomes: Vec<FieldOutcome> = decided
-            .iter()
-            .map(|decision| field_outcome(decision, &source))
-            .collect();
-        // A law may write a value neither side holds (a counter's sum, a
-        // set's union) that differs by base under one normalized outcome,
-        // so the bases must then agree on the written row itself.
-        let same = decided.iter().all(Result::is_err)
-            || decided
-                .windows(2)
-                .all(|pair| matches!(pair, [first, second] if first == second));
-        let resolved = if check_all_bases_agree(&outcomes) && same {
+        // Each base's own outcome, a law's as its kernel decided it (a
+        // counter's sum, a set's entries), so agreeing outcomes write one
+        // row.
+        let resolved = if check_all_bases_agree(&outcomes) {
             decided.swap_remove(0)
         } else {
             match resolutions.choice(key) {
@@ -334,66 +317,62 @@ pub(crate) fn merge_rows(
 
 /// One key against one base: unchanged on the source keeps the target's,
 /// unchanged on the target takes the source's, and both changed is the
-/// caller's choice, the aspect's law, or a conflict.
+/// caller's choice, the aspect's law, or a conflict; with the outcome the
+/// bases must agree on.
 fn decide(
-    schema: &Schema,
-    key: &RowKey,
+    (law, key): (Option<AspectMerge>, &RowKey),
     sides: Sides<'_>,
     (resolutions, target_lineage): (&Resolutions, bool),
-) -> Result<Resolution, Error> {
+) -> Result<Decision, Error> {
     let (base, target, source) = sides;
+    let (kept_target, took_source) = (
+        (Ok(None), FieldOutcome::Target),
+        (Ok(Some(cell_of(source))), FieldOutcome::Source),
+    );
+    // Sides agreeing against this base keep the target's: against a base
+    // lacking a counter, equal counts are two equal creations.
+    if agree(law, std::slice::from_ref(base), (target, source)) {
+        return Ok(kept_target);
+    }
     // The source is always one history with the base: a merge's or an
     // adoption's descends from it, a pick's commit is its child, and a
     // revert's parent is its parent.
-    if kept(base, source, true) {
-        return Ok(Ok(None));
+    if kept(law, base, source, true) {
+        return Ok(kept_target);
     }
-    if kept(base, target, target_lineage) {
-        return Ok(Ok(Some(cell_of(source))));
+    if kept(law, base, target, target_lineage) {
+        return Ok(took_source);
     }
     Ok(match resolutions.choice(key) {
-        Some(Side::Target) => Ok(None),
-        Some(Side::Source) => Ok(Some(cell_of(source))),
-        None => auto_resolve(schema, key, sides)?,
+        Some(Side::Target) => kept_target,
+        Some(Side::Source) => took_source,
+        None => auto_resolve(law, key, sides)?,
     })
 }
 
-/// A decision as worth-merge's normalized outcome, which is what bases must
-/// agree on.
-fn field_outcome(decision: &Resolution, source: &Option<Cell>) -> FieldOutcome {
-    match decision {
-        Ok(None) => FieldOutcome::Target,
-        Ok(Some(written)) if written == source => FieldOutcome::Source,
-        Ok(Some(written)) => match count(written.as_ref()) {
-            Some(value) => FieldOutcome::Count(SignedDelta::from_i64(value)),
-            None => FieldOutcome::BothModified,
-        },
-        Err(ConflictKind::CounterOutOfRange) => FieldOutcome::CounterOutOfRange,
-        Err(_) => FieldOutcome::BothModified,
-    }
-}
-
-fn auto_resolve(schema: &Schema, key: &RowKey, sides: Sides<'_>) -> Result<Resolution, Error> {
+fn auto_resolve(
+    law: Option<AspectMerge>,
+    key: &RowKey,
+    sides: Sides<'_>,
+) -> Result<Decision, Error> {
     let (base, target, source) = sides;
+    let conflict = |kind| (Err(kind), FieldOutcome::BothModified);
     if is_lineage_row(key) {
         let (base, target, source) = (cell_of(base), cell_of(target), cell_of(source));
         return Ok(
             match resolve_lineage(base.as_ref(), target.as_ref(), source.as_ref())? {
-                NameResolution::Target => Ok(None),
-                NameResolution::Source => Ok(Some(source)),
-                NameResolution::Conflict => Err(ConflictKind::Naming),
-                NameResolution::OccurrenceCollision => Err(ConflictKind::OccurrenceCollision),
+                NameResolution::Target => (Ok(None), FieldOutcome::Target),
+                NameResolution::Source => (Ok(Some(source)), FieldOutcome::Source),
+                NameResolution::Conflict => conflict(ConflictKind::Naming),
+                NameResolution::OccurrenceCollision => conflict(ConflictKind::OccurrenceCollision),
             },
         );
     }
     if target.is_none() || source.is_none() {
-        return Ok(Err(ConflictKind::ModifyDelete));
+        return Ok(conflict(ConflictKind::ModifyDelete));
     }
-    if key.scope() == Scope::Branch
-        && key.cluster() < RESERVED_CLUSTERS
-        && let Ok(decl) = schema.aspect(key.aspect())
-    {
-        return Ok(by_law(decl.merge(), sides));
-    }
-    Ok(Err(ConflictKind::BothModified))
+    Ok(match law {
+        Some(law) => by_law(law, sides),
+        None => conflict(ConflictKind::BothModified),
+    })
 }

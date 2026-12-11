@@ -10,7 +10,7 @@ use worth_id::{CommitId, EntityId};
 use worth_relational::{Home, RowDiff, MAIN};
 use worth_value::Value;
 
-use super::fixture::{admit, home, label, principal, GUARDED, NODE, SCOPE};
+use super::fixture::{admit, home, label, principal, told, GUARDED, NODE, SCOPE};
 
 /// Reads the open field of `GUARDED` but not its sensitive one.
 const READER: u64 = 20;
@@ -120,7 +120,7 @@ fn range_wakes(reader: u64, sensitive: i64) -> usize {
         .unwrap();
     home.act(MAIN, |tx| tx.put(node, GUARDED, guarded(sensitive, 2)))
         .unwrap();
-    let (delivered, _) = subscription.poll().unwrap();
+    let (delivered, _) = told(&subscription);
     assert_eq!(delivered.len(), wakes.load(Ordering::SeqCst));
     delivered.len()
 }

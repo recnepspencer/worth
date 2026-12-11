@@ -11,7 +11,7 @@ use worth_value::Value;
 
 use super::query::disclosed;
 use super::ReadView;
-use crate::indexes::{ordered_bytes, IndexSet, KeyProbe};
+use crate::indexes::{IndexSet, KeyProbe};
 use crate::schema::IndexDecl;
 use crate::Error;
 
@@ -35,7 +35,7 @@ impl ReadView {
             return Ok(Vec::new());
         };
         let candidates = || self.indexes().stab(&self.schema, aspect, point);
-        let Some(point) = ordered_bytes(point) else {
+        let Some(point) = Value::ordered_key(point) else {
             return Ok(Vec::new());
         };
         let first = low.min(high);
@@ -48,7 +48,7 @@ impl ReadView {
                     .get(at - first)
                     .copied()
                     .flatten()
-                    .and_then(ordered_bytes)
+                    .and_then(Value::ordered_key)
             };
             Ok(match (bound(low), bound(high)) {
                 (Some(lower), Some(upper)) => {
@@ -88,7 +88,7 @@ impl ReadView {
         low: &Value,
         high: &Value,
     ) -> Result<Vec<EntityId>, Error> {
-        match (ordered_bytes(low), ordered_bytes(high)) {
+        match (Value::ordered_key(low), Value::ordered_key(high)) {
             (Some(low), Some(high)) if low <= high => {}
             _ => return Ok(Vec::new()),
         }
@@ -128,7 +128,7 @@ impl ReadView {
                     .map(|&value| value.clone())
                     .collect(),
             };
-            let keys: BTreeSet<Vec<u8>> = keys.iter().filter_map(ordered_bytes).collect();
+            let keys: BTreeSet<Vec<u8>> = keys.iter().filter_map(Value::ordered_key).collect();
             Ok(wanted.matches(&keys).then_some(()))
         })
     }
@@ -144,15 +144,20 @@ enum Wanted {
 
 impl Wanted {
     fn of(probe: KeyProbe<'_>) -> Self {
-        let bytes = |keys: &[Value]| keys.iter().map(ordered_bytes).collect::<Option<Vec<_>>>();
+        let bytes = |keys: &[Value]| {
+            keys.iter()
+                .map(Value::ordered_key)
+                .collect::<Option<Vec<_>>>()
+        };
         match probe {
             KeyProbe::Exact(key) => {
-                ordered_bytes(key).map_or(Self::Nothing, |key| Self::All(vec![key]))
+                Value::ordered_key(key).map_or(Self::Nothing, |key| Self::All(vec![key]))
             }
             KeyProbe::All(keys) if !keys.is_empty() => bytes(keys).map_or(Self::Nothing, Self::All),
             KeyProbe::All(_) => Self::Nothing,
-            KeyProbe::Any(keys) => Self::Any(keys.iter().filter_map(ordered_bytes).collect()),
-            KeyProbe::Range(low, high) => match (ordered_bytes(low), ordered_bytes(high)) {
+            KeyProbe::Any(keys) => Self::Any(keys.iter().filter_map(Value::ordered_key).collect()),
+            KeyProbe::Range(low, high) => match (Value::ordered_key(low), Value::ordered_key(high))
+            {
                 (Some(low), Some(high)) if low <= high => Self::Range(low, high),
                 _ => Self::Nothing,
             },

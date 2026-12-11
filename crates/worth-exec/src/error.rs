@@ -6,6 +6,8 @@ use std::fmt;
 /// stop, never a domain refusal: [`stop`](Self::stop) names which.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
+    /// The ordered evaluator unwound at this zero-based input position.
+    WorkerPanicked { index: usize },
     /// The request's cancellation source was cancelled.
     Cancelled,
     /// The request's deadline passed and its source timed it out.
@@ -24,6 +26,7 @@ pub enum Error {
 /// caller's own error type carries.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ExecutionStop {
+    WorkerPanicked,
     Cancelled,
     BudgetExceeded,
     TimedOut,
@@ -40,6 +43,7 @@ pub enum NestedBudgetStop {
 impl Error {
     pub const fn stop(self) -> ExecutionStop {
         match self {
+            Self::WorkerPanicked { .. } => ExecutionStop::WorkerPanicked,
             Self::Cancelled => ExecutionStop::Cancelled,
             Self::TimedOut => ExecutionStop::TimedOut,
             Self::WorkCeilingReached { .. } | Self::ByteCeilingReached { .. } => {
@@ -53,6 +57,7 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::WorkerPanicked { index } => write!(formatter, "the worker evaluating item {index} panicked"),
             Self::Cancelled => formatter.write_str("the work was cancelled by its requester"),
             Self::TimedOut => formatter.write_str(
                 "the work passed its requester's deadline; raise the deadline or narrow the request",

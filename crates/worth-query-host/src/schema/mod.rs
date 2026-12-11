@@ -9,6 +9,7 @@ mod formula;
 mod ids;
 mod index;
 mod policy;
+mod projection;
 mod record;
 mod rule;
 mod spatial;
@@ -143,8 +144,7 @@ impl Lowered {
         for declared in policies {
             builder = builder.branch_policy(policy::lower_policy(declared, entities, &layouts)?);
         }
-        let (mut builder, indexes) =
-            index::lower_indexes(program.indexes(), &mut layouts, builder)?;
+        let (mut builder, indexes) = index::lower_indexes(program.indexes(), &layouts, builder)?;
         let mut produced = BTreeMap::new();
         for output in outputs(&layouts)? {
             produced.insert(output.producer, (output.table, output.aspect.id()));
@@ -270,6 +270,12 @@ fn lower_relation(
         return Err(Error::unsupported(
             decl.name(),
             "the policy inherits grants through this relation, so a link would hand the target's audience rights on the source; a relation linking by target_ability carries no inheritance",
+        ));
+    }
+    if decl.validity_fields() != (None, None) {
+        return Err(Error::unsupported(
+            decl.name(),
+            "the spine does not yet decide an edge by its validity window, so the window would be silently ignored; declare the relation without valid_from or expires_at",
         ));
     }
     if !decl.field_decls().is_empty() && !decl.is_identifiable() {

@@ -256,7 +256,7 @@ fn an_actorless_merge_into_a_governed_branch_is_refused() {
     // Shared yet open, and private yet carrying the protection its fork
     // source had: each is governed, so a merge into it names an actor.
     let home = gate_home(&RamDisk::new());
-    home.set_sharing(MAIN, Sharing::Shared(BranchProtection::open()))
+    home.set_sharing(MAIN, Sharing::Shared(BranchProtection::open()), None)
         .unwrap();
     let fork = fork_for(&home, Path::ThreeWay);
     let before = head(&home);
@@ -268,7 +268,7 @@ fn an_actorless_merge_into_a_governed_branch_is_refused() {
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
         .unwrap();
     let protection = BranchProtection::open().forbid_delete();
-    home.set_sharing(guarded, Sharing::Shared(protection))
+    home.set_sharing(guarded, Sharing::Shared(protection), None)
         .unwrap();
     let inheritor = home
         .fork(guarded, DurabilityPolicy::PowerLossDurable, no_note)

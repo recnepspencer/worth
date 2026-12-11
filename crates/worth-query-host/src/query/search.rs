@@ -78,8 +78,21 @@ pub(crate) fn search<E>(
         ),
         worth_query_decl::RankOrder::Relevance => (RowOrder::new(), false),
     };
+    // A tie-break decides which of the rows tied at the cut make it, so
+    // every row tied with the last one kept is ranked before it decides;
+    // a zero limit is refused alike either way.
+    let window = if resort && limit > 0 {
+        usize::MAX
+    } else {
+        limit
+    };
+    let mut ranked = pinned.view()?.rank(aspect, &terms, window)?;
+    if let Some(cut) = limit.checked_sub(1).and_then(|last| ranked.get(last)) {
+        let cut = cut.score();
+        ranked.retain(|hit| hit.score() >= cut);
+    }
     let mut hits = Vec::new();
-    for hit in pinned.view()?.rank(aspect, &terms, limit)? {
+    for hit in ranked {
         let entity = hit.row().entity();
         if let Some((_, slots)) = disclose_row(&*pinned.view()?, layout, entity)? {
             let key = order.key(hit.row(), |field| slots.get(field).and_then(Option::as_ref));
@@ -97,7 +110,7 @@ pub(crate) fn search<E>(
             (right.score.cmp(&left.score)).then_with(|| order.compare_keys(left_key, right_key))
         });
     }
-    let hits = hits.into_iter().map(|(_, hit)| hit).collect();
+    let hits = hits.into_iter().take(limit).map(|(_, hit)| hit).collect();
     Ok(hits)
 }
 

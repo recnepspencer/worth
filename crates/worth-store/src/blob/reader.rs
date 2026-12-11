@@ -4,12 +4,47 @@ use std::io::{self, Read, Seek, SeekFrom};
 
 use worth_id::usize_to_u64;
 
-use crate::blob::{BlobStore, ChunkId, CHUNK_BYTES};
+use crate::blob::{BlobId, BlobStore, ChunkId, CHUNK_BYTES};
 use crate::Error;
+
+/// A hold on a stored object and all its chunks. The index and pins
+/// change under one mutex, including when a writer first publishes it.
+pub struct BlobPin {
+    store: BlobStore,
+    blob: BlobId,
+}
+
+impl BlobPin {
+    pub fn id(&self) -> BlobId {
+        self.blob
+    }
+}
+
+impl BlobStore {
+    pub(super) fn pin(&self, state: &mut super::store::BlobsState, blob: BlobId) -> BlobPin {
+        *state.pins.entry(blob).or_default() += 1;
+        BlobPin {
+            store: self.clone(),
+            blob,
+        }
+    }
+}
+
+impl Drop for BlobPin {
+    fn drop(&mut self) {
+        let mut state = self.store.inner.state_unchecked();
+        if let Some(count) = state.pins.get_mut(&self.blob) {
+            *count -= 1;
+            if *count == 0 {
+                state.pins.remove(&self.blob);
+            }
+        }
+    }
+}
 
 /// Reads a blob chunk by chunk, verifying each chunk's hash as it loads.
 pub struct BlobReader {
-    store: BlobStore,
+    pin: BlobPin,
     len: u64,
     chunks: Vec<ChunkId>,
     position: u64,
@@ -17,14 +52,19 @@ pub struct BlobReader {
 }
 
 impl BlobReader {
-    pub(crate) fn new(store: BlobStore, len: u64, chunks: Vec<ChunkId>) -> Self {
+    pub(crate) fn new(pin: BlobPin, len: u64, chunks: Vec<ChunkId>) -> Self {
         Self {
-            store,
+            pin,
             len,
             chunks,
             position: 0,
             loaded: None,
         }
+    }
+
+    /// Retain the object through publication without retaining the chunk list.
+    pub fn into_pin(self) -> BlobPin {
+        self.pin
     }
 
     /// The blob's length in bytes.
@@ -56,7 +96,7 @@ impl Read for BlobReader {
         };
         let chunk: &[u8] = match &mut self.loaded {
             Some((loaded, bytes)) if *loaded == index => bytes,
-            slot => &slot.insert((index, self.store.read_chunk(id)?)).1,
+            slot => &slot.insert((index, self.pin.store.read_chunk(id)?)).1,
         };
         // The remainder modulo `CHUNK_BYTES` always fits `usize`.
         let within = usize::try_from(self.position % chunk_bytes).unwrap_or(usize::MAX);

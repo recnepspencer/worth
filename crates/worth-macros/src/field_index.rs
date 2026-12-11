@@ -1,6 +1,6 @@
 //! Indexes and uniqueness declared on a field:
 //! `#[worth(index(ordered, unique))]`, `index(unique_global)`,
-//! `index(interval = end)`, `index(spatial, levels = 8)`,
+//! `index(interval = end)`, `index(spatial)`,
 //! `index(multikey)` (set elements), `index(multikey = Extractor)` (computed
 //! postings over text, bytes or a blob), and `index(bm25)` /
 //! `index(bm25 = Extractor, ties = field)` (ranked text).
@@ -9,10 +9,10 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{Error, Result};
 
-use crate::attr::{Entry, Value};
+use crate::attr::Value;
 use crate::fields::{declared_index, persisted, position, Field};
 
-const FORMS: &str = "ordered, unique, unique_global, interval = end, spatial (levels = N), multikey, multikey = Extractor, bm25, bm25 = Extractor (ties = field)";
+const FORMS: &str = "ordered, unique, unique_global, interval = end, spatial, multikey, multikey = Extractor, bm25, bm25 = Extractor (ties = field)";
 
 /// The field-declared indexes and unique constraints of one row.
 #[derive(Default)]
@@ -73,7 +73,7 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
                 ));
             }
             seen.push(key.clone());
-            if matches!(key.as_str(), "levels" | "ties") {
+            if key == "ties" {
                 continue;
             }
             let kind = match (key.as_str(), &form.value) {
@@ -100,10 +100,7 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
                     let end = position(fields, end)?;
                     quote!(Interval { start: #at, end: #end })
                 }
-                ("spatial", Value::Flag) => {
-                    let levels: u8 = modifier("levels").map_or(Ok(16), Entry::int)?;
-                    quote!(Spatial { field: #at, levels: #levels })
-                }
+                ("spatial", Value::Flag) => quote!(Spatial { field: #at }),
                 ("multikey", Value::Flag) => {
                     quote!(Each { field: #at, keys: ::worth_query_decl::ElementKeys::of::<#ty>() })
                 }
@@ -142,14 +139,13 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
                 ::worth_query_decl::IndexDecl::new(#name, #row, ::worth_query_decl::IndexKind::#kind)
             });
         }
-        for (modifier, owner) in [("levels", "spatial"), ("ties", "bm25")] {
-            if let Some(entry) = forms.iter().find(|entry| entry.key() == modifier)
-                && !seen.iter().any(|key| key == owner)
-            {
-                {
-                    return Err(Error::new(entry.span(), format!("`{modifier}` qualifies `{owner}`; declare `index({owner}, {modifier} = ..)`")));
-                }
-            }
+        if let Some(entry) = modifier("ties")
+            && !seen.iter().any(|key| key == "bm25")
+        {
+            return Err(Error::new(
+                entry.span(),
+                "`ties` qualifies `bm25`; declare `index(bm25, ties = ..)`",
+            ));
         }
         if seen.iter().any(|key| key == "unique") && seen.iter().any(|key| key == "unique_global") {
             return Err(Error::new(

@@ -88,16 +88,16 @@ type Step = (
     Vec<(Option<i64>, bool, Explanation<u64>)>,
 );
 
-/// Settles the wide graph after 60 random commits under `policy`.
-fn run(policy: ExecutionRequestPolicy) -> Vec<Step> {
+/// Settles a seeded graph after each random commit under `policy`.
+fn run(policy: ExecutionRequestPolicy, graph_seed: u64, commits: u64) -> Vec<Step> {
     let Wide {
         mut graph,
         inputs,
         nodes,
-    } = wide(0x5EED);
+    } = wide(graph_seed);
     let mut seed = Seed(0xC0FFEE);
     let mut steps = Vec::new();
-    for seq in 0..=60u64 {
+    for seq in 0..=commits {
         if seq > 0 {
             let writes: Vec<(NodeId, i64)> = (0..1 + seed.below(4))
                 .map(|_| {
@@ -117,18 +117,20 @@ fn run(policy: ExecutionRequestPolicy) -> Vec<Step> {
 }
 
 #[test]
-fn wide_dag_settles_bit_identically_under_every_policy_for_60_commits() {
-    let serial = run(ExecutionRequestPolicy::Serial);
-    let cut_off: u64 = serial
-        .iter()
-        .map(|(report, _, _)| report.as_ref().expect("settled").cut_off())
-        .sum();
-    assert!(cut_off > 0, "the workload must exercise early cut-off");
-    for policy in &policies()[1..] {
-        assert!(
-            run(*policy) == serial,
-            "{policy:?} diverged from serial settlement"
-        );
+fn randomized_layered_graphs_settle_identically_at_every_width() {
+    for (seed, commits) in [(0x5EED, 60), (0xC0DE, 8), (0xF00D, 8)] {
+        let serial = run(ExecutionRequestPolicy::Serial, seed, commits);
+        let cut_off: u64 = serial
+            .iter()
+            .map(|(report, _, _)| report.as_ref().expect("settled").cut_off())
+            .sum();
+        assert!(cut_off > 0, "the workload must exercise early cut-off");
+        for policy in &policies()[1..] {
+            assert!(
+                run(*policy, seed, commits) == serial,
+                "{policy:?} diverged from serial settlement for seed {seed}"
+            );
+        }
     }
 }
 
