@@ -58,6 +58,7 @@ mod suite {
     mod posture_isolation;
     mod principal_bound_replays;
     mod query_pages;
+    mod readiness_disclosure;
     mod records_and_home_rows;
     mod refusal_kinds;
     mod relation_invariants;
@@ -66,6 +67,7 @@ mod suite {
     mod schedule_definers;
     mod secret_reveal;
     mod spatial_and_each_indexes;
+    mod speculative_branches_at_close;
     mod tier_one_producers;
     mod typed_batches;
     mod undeclared_rows;

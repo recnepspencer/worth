@@ -108,14 +108,48 @@ pub(super) fn require_quorum(
     let target = request.actor.branch();
     let (counted, _) = counted(authorization, facts, request)?;
     for &(rule, quorum) in request.quorum {
-        if !satisfied(quorum, &counted, request)? {
-            return Err(Error::QuorumUnmet {
-                branch: target,
-                rule,
-            });
+        match satisfied(quorum, &counted, request) {
+            Some(true) => {}
+            Some(false) => {
+                return Err(Error::QuorumUnmet {
+                    branch: target,
+                    rule,
+                })
+            }
+            None => return Err(Error::AuthorsUnknown { branch: target }),
         }
     }
-    Ok(answered(&counted, request)?.0)
+    Ok(answered(&counted, request).0)
+}
+
+/// Whether a clause holds: `None` when it turns on authors that are
+/// unknown, so it neither holds nor fails.
+type Verdict = Option<bool>;
+
+/// `Some(true)` when any verdict holds, else unknown when any is.
+fn any_of(verdicts: impl Iterator<Item = Verdict>) -> Verdict {
+    let mut unknown = false;
+    for verdict in verdicts {
+        match verdict {
+            Some(true) => return Some(true),
+            Some(false) => {}
+            None => unknown = true,
+        }
+    }
+    (!unknown).then_some(false)
+}
+
+/// `Some(false)` when any verdict fails, else unknown when any is.
+fn all_of(verdicts: impl Iterator<Item = Verdict>) -> Verdict {
+    let mut unknown = false;
+    for verdict in verdicts {
+        match verdict {
+            Some(true) => {}
+            Some(false) => return Some(false),
+            None => unknown = true,
+        }
+    }
+    (!unknown).then_some(true)
 }
 
 /// Approvers paired with their access on the target.
@@ -150,18 +184,12 @@ fn counted<'a>(
 fn answered(
     counted: &[(EntityId, Access<'_>)],
     request: &MergeRequest<'_>,
-) -> Result<(Vec<EntityId>, Discarded), Error> {
+) -> (Vec<EntityId>, Discarded) {
     let (mut answered, mut unheld) = (Vec::with_capacity(counted.len()), Vec::new());
     for (approver, access) in counted {
-        let mut holds_any = false;
-        for &(_, quorum) in request.quorum {
-            holds_any = holds_any
-                || match holds(quorum, (*approver, access), request) {
-                    Ok(holds) => holds,
-                    Err(Error::AuthorsUnknown { .. }) => false,
-                    Err(other) => return Err(other),
-                };
-        }
+        let mut quorums = request.quorum.iter();
+        let holds_any =
+            quorums.any(|&(_, quorum)| holds(quorum, (*approver, access), request) == Some(true));
         match holds_any {
             true => answered.push(*approver),
             false => {
@@ -174,7 +202,7 @@ fn answered(
             }
         }
     }
-    Ok((answered, unheld))
+    (answered, unheld)
 }
 
 /// Why `approver`, who holds no clause of `quorum`, was left out of a
@@ -246,74 +274,73 @@ fn counting<'a>(
     }
 }
 
+/// Whether `quorum` is met by the `counted` approvers.
 fn satisfied(
     quorum: QuorumExpr,
     counted: &[(EntityId, Access<'_>)],
     request: &MergeRequest<'_>,
-) -> Result<bool, Error> {
+) -> Verdict {
     match quorum {
-        QuorumExpr::All(clauses) => {
-            for clause in clauses {
-                if !satisfied(*clause, counted, request)? {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        }
-        QuorumExpr::Any(clauses) => {
-            for clause in clauses {
-                if satisfied(*clause, counted, request)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
+        QuorumExpr::All(clauses) => all_of(
+            clauses
+                .iter()
+                .map(|clause| satisfied(*clause, counted, request)),
+        ),
+        QuorumExpr::Any(clauses) => any_of(
+            clauses
+                .iter()
+                .map(|clause| satisfied(*clause, counted, request)),
+        ),
         QuorumExpr::AtLeast { count, .. } => {
-            let mut holding = 0usize;
+            let (mut holding, mut unknown) = (0usize, false);
             for (approver, access) in counted {
-                if holds(quorum, (*approver, access), request)? {
-                    holding += 1;
+                match holds(quorum, (*approver, access), request) {
+                    Some(true) => holding += 1,
+                    Some(false) => {}
+                    None => unknown = true,
                 }
             }
-            Ok(holding >= usize::from(count.get()))
+            match holding >= usize::from(count.get()) {
+                true => Some(true),
+                false => (!unknown).then_some(false),
+            }
         }
     }
 }
 
 /// Whether one counted approver satisfies some `AtLeast` clause of
 /// `quorum`: holding its ability on the target and, when it separates
-/// approvers from authors, known not to be one.
+/// approvers from authors, known not to be one. A clause whose ability it
+/// lacks fails whatever the authors; one turning on unknown authors leaves
+/// every other clause to decide.
 fn holds(
     quorum: QuorumExpr,
     (approver, access): (EntityId, &Access<'_>),
     request: &MergeRequest<'_>,
-) -> Result<bool, Error> {
+) -> Verdict {
     match quorum {
-        QuorumExpr::All(clauses) | QuorumExpr::Any(clauses) => {
-            for clause in clauses {
-                if holds(*clause, (approver, access), request)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
+        QuorumExpr::All(clauses) | QuorumExpr::Any(clauses) => any_of(
+            clauses
+                .iter()
+                .map(|clause| holds(*clause, (approver, access), request)),
+        ),
         QuorumExpr::AtLeast {
             ability,
             distinct_from_authors,
             ..
         } => {
-            let target = request.actor.branch();
-            if distinct_from_authors {
-                match request
-                    .authors
-                    .and_then(|authors| authors.excludes(approver))
-                {
-                    Some(true) => {}
-                    Some(false) => return Ok(false),
-                    None => return Err(Error::AuthorsUnknown { branch: target }),
-                }
+            if !access
+                .check_branch(ability, request.actor.branch())
+                .is_allowed()
+            {
+                return Some(false);
             }
-            Ok(access.check_branch(ability, target).is_allowed())
+            if !distinct_from_authors {
+                return Some(true);
+            }
+            request
+                .authors
+                .and_then(|authors| authors.excludes(approver))
         }
     }
 }
@@ -350,16 +377,9 @@ impl BranchAuthorization {
         request: &MergeRequest<'_>,
     ) -> Result<QuorumProgress, Error> {
         let (counted, mut discarded) = counted(self, facts, request)?;
-        let mut met = true;
-        for &(_, quorum) in request.quorum {
-            met = met
-                && match satisfied(quorum, &counted, request) {
-                    Ok(satisfied) => satisfied,
-                    Err(Error::AuthorsUnknown { .. }) => false,
-                    Err(other) => return Err(other),
-                };
-        }
-        let (counted, unheld) = answered(&counted, request)?;
+        let mut quorums = request.quorum.iter();
+        let met = quorums.all(|&(_, quorum)| satisfied(quorum, &counted, request) == Some(true));
+        let (counted, unheld) = answered(&counted, request);
         discarded.extend(unheld);
         Ok(QuorumProgress {
             met,

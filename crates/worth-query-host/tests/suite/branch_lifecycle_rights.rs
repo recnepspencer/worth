@@ -1,9 +1,8 @@
 //! A branch's lifecycle answers to rights named for it: one protection
 //! rule is lifted without rebuilding the rest, a fork is deleted by a
-//! holder of `Delete` with no merge right, a clean close discards every
-//! memory-only fork and frees its name, and the open report says whether
-//! the home was created. A write may refuse with the application's own
-//! error, landing nothing.
+//! holder of `Delete` with no merge right, and the open report says
+//! whether the home was created. A write may refuse with the application's
+//! own error, landing nothing.
 
 use worth_query_host::{
     Ability, Acted, BranchOperation, BranchProtection, DurabilityPolicy, Error, ForkGrantCeiling,
@@ -17,7 +16,7 @@ fn part_named(name: &str) -> Part {
     part(name, 1, 1)
 }
 
-fn insert(session: &Session<Cad>, label: &str) -> Result<(), Error> {
+pub(super) fn insert(session: &Session<Cad>, label: &str) -> Result<(), Error> {
     let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
         w.insert(part_named(label))
     });
@@ -88,39 +87,6 @@ fn a_fork_is_deleted_by_a_delete_holder_who_holds_no_merge_right() {
         .unwrap();
     let pinned = ada.branches().delete("ada/pinned");
     assert_eq!(pinned.unwrap_err().kind(), RefusalKind::Authz);
-}
-
-#[test]
-fn a_clean_close_discards_memory_only_forks_and_frees_their_names() {
-    let disk = RamDisk::new();
-    let (home, opened) = Home::<Cad>::open(RamMedia::new(&disk), config()).unwrap();
-    assert!(opened.created);
-    let owner = principal(&home, "owner", OWNER);
-    {
-        let session = home.session(owner).unwrap();
-        let ceiling = ForkGrantCeiling::inherit_all();
-        let speculative = DurabilityPolicy::MemoryOnly;
-        let scratch = session
-            .branches()
-            .fork("scratch", speculative, ceiling)
-            .unwrap();
-        session.branches().create("kept").unwrap();
-        session.branches().switch(scratch).unwrap();
-        insert(&session, "draft").unwrap();
-        session.branches().switch(MAIN).unwrap();
-        insert(&session, "durable").unwrap();
-    }
-    home.close().unwrap();
-    drop(home);
-    let (home, reopened) = Home::<Cad>::open(RamMedia::new(&disk), config()).unwrap();
-    assert!(!reopened.created);
-    let session = home.session(owner).unwrap();
-    let gone = session.branches().lookup("scratch").unwrap_err();
-    assert_eq!(gone.kind(), RefusalKind::NotFound);
-    session.branches().lookup("kept").unwrap();
-    session.branches().create("scratch").unwrap();
-    drop(session);
-    home.close().unwrap();
 }
 
 #[test]

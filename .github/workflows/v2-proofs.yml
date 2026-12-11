@@ -333,6 +333,8 @@ jobs:
           witness proofs/quint/WholeSystemLifecycle.qnt Production witnessMemoWipeKeepsAnswer --samples 20000 --steps 24
           witness proofs/quint/WholeSystemLifecycle.qnt Production witnessGatedMergeLanded --samples 1000000 --steps 48
           witness proofs/quint/WholeSystemLifecycle.qnt Production witnessApprovedProtectedMerge --samples 20000 --steps 24
+          witness proofs/quint/WholeSystemLifecycle.qnt Production witnessSpeculativeDiscarded --samples 20000 --steps 24
+          witness proofs/quint/WholeSystemLifecycle.qnt Production witnessProtectedSpeculativeKept --samples 20000 --steps 24
           refute proofs/quint/WholeSystemLifecycle.qnt CloseFenceBypass closedHasNoHolder --verify 4
           refute proofs/quint/WholeSystemLifecycle.qnt ClosingAdmitsPublications noLateAdmission --verify 2
           refute proofs/quint/WholeSystemLifecycle.qnt HiddenCommitWakes noHiddenWake --verify 4
@@ -342,6 +344,8 @@ jobs:
           refute proofs/quint/WholeSystemLifecycle.qnt MergeGateSkipsUnprotected noUnauthorizedLanding --verify 5
           refute proofs/quint/WholeSystemLifecycle.qnt MergeSkipsApproval protectionHonored --verify 6
           refute proofs/quint/WholeSystemLifecycle.qnt MemoIgnoresDisclosure answersFaithful --verify 3
+          refute proofs/quint/WholeSystemLifecycle.qnt CloseKeepsSpeculative closedKeepsNoSpeculative --verify 3
+          refute proofs/quint/WholeSystemLifecycle.qnt CloseDiscardsProtected protectionHonored --verify 4
           EOF
       - name: Store models, witnesses, mutants and trace replays
         if: matrix.track == 'store'

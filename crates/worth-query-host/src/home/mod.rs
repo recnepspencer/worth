@@ -2,7 +2,7 @@
 //! census and close fence are the spine's own, and the handles every other
 //! subsystem reaches the spine through.
 
-mod branch_names;
+mod branch_records;
 mod fenced;
 mod governance;
 mod records;
@@ -20,7 +20,8 @@ use worth_relational::{HolderCensus, OpenReport, Reader, Sharing, MAIN};
 use worth_store::{Media, MediaCounterSnapshot};
 use worth_value::Timestamp;
 
-pub(crate) use branch_names::{forget_name, BranchName};
+pub(crate) use branch_records::{line_key, BranchName};
+pub use branch_records::{Bookmark, HistoryLine};
 pub use fenced::DisclosureFingerprint;
 pub(crate) use fenced::{discloses_alike, Fenced, Mark};
 pub use governance::{Governance, PrincipalId};
@@ -287,9 +288,11 @@ impl<P> Home<P> {
     /// so no session, snapshot, gesture, upload or commit is admitted from
     /// then on; it refuses with the census while any holder is live (never
     /// abandoning one), and once none is, discards every memory-only branch
-    /// with its name, then seals, checkpoints and closes the home.
+    /// whose protection does not forbid deleting it, with its name and any
+    /// history line or bookmark it is, then seals, checkpoints and closes
+    /// the home.
     pub fn close(&self) -> Result<(), Error> {
-        self.core.rel.close(forget_name)
+        self.core.rel.close(branch_records::forget_discarded)
     }
 
     /// Writes a checkpoint, so a reopen replays only what follows it.

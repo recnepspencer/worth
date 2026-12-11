@@ -102,9 +102,9 @@ impl Home {
     /// or publication of any kind is admitted, except a report settling an
     /// effect already in flight, so claims can drain. While any holder is
     /// live it refuses with the census rather than abandon them. Once the
-    /// census is empty, every memory-only branch is discarded, each in a
-    /// delta of its own whose records `note` edits (the name a front door
-    /// gave it); then — decided under the home lane, so nothing can
+    /// census is empty, every memory-only branch whose protection does not
+    /// forbid deleting it is discarded, each in a delta of its own whose
+    /// records `note` edits (the name a front door gave it); then — decided under the home lane, so nothing can
     /// publish in between — the home is sealed against every publication,
     /// checkpointed, and closed. A crash before the checkpoint may leave a
     /// memory-only branch, speculative still.
@@ -151,15 +151,17 @@ impl Home {
         Ok(false)
     }
 
-    /// Discards every memory-only branch of a drained home, each decided
-    /// on the newest root: one another close discarded first, or any once
-    /// the home is sealed, is left alone.
+    /// Discards every memory-only branch of a drained home whose
+    /// protection does not forbid deleting it, each decided on the newest
+    /// root: one another close discarded first, or any once the home is
+    /// sealed, is left alone. The branches are read from the root the last
+    /// publication installed, which the published root may still trail.
     fn discard_speculative<E: From<Error>>(
         &self,
         pass: &GatePass<CloseOp>,
         note: &mut impl FnMut(&mut RecordEdit<'_>, BranchId) -> Result<(), E>,
     ) -> Result<(), E> {
-        let speculative: Vec<BranchId> = (self.root()?.branches.values())
+        let speculative: Vec<BranchId> = (self.writer()?.root.branches.values())
             .filter(|reference| reference.durability == DurabilityPolicy::MemoryOnly)
             .map(|reference| reference.id)
             .collect();
@@ -169,6 +171,7 @@ impl Home {
             let discarded = self.publish_home(pass, &lanes, |root| {
                 if admission.state() >= HomeLifecycle::Sealed
                     || !root.branches.contains_key(&branch)
+                    || root.protection(branch)?.forbids_delete()
                 {
                     return Ok(None);
                 }

@@ -70,15 +70,15 @@ const AUDITOR: &[Ability] = &[Ability::Read, Ability::ReadSensitive, Ability::Ap
 /// The desk's principals, registered before any fork so every fork
 /// carries their grants: Alice files and lands, Bob only approves, Carol
 /// only reads, and the auditor approves and reads who approved.
-struct Desks {
-    home: Home<Desk>,
-    alice: Session<Desk>,
-    bob: Session<Desk>,
+pub(super) struct Desks {
+    pub(super) home: Home<Desk>,
+    pub(super) alice: Session<Desk>,
+    pub(super) bob: Session<Desk>,
     carol: Session<Desk>,
-    auditor: Session<Desk>,
+    pub(super) auditor: Session<Desk>,
 }
 
-fn desks() -> Desks {
+pub(super) fn desks() -> Desks {
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
     let home = Home::<Desk>::open(RamMedia::new(&RamDisk::new()), config)
         .unwrap()
@@ -115,7 +115,7 @@ fn desks() -> Desks {
     }
 }
 
-fn file(session: &Session<Desk>, scope: ScopeKey, title: &str) -> EntityRef<Ticket> {
+pub(super) fn file(session: &Session<Desk>, scope: ScopeKey, title: &str) -> EntityRef<Ticket> {
     let ticket = || Ticket { title: text(title) };
     let acted = session.act::<File, _>(Run::Fresh, session.principal(), None, |w| {
         w.in_scope(scope).insert(ticket())
@@ -125,7 +125,7 @@ fn file(session: &Session<Desk>, scope: ScopeKey, title: &str) -> EntityRef<Tick
 
 /// A branch `session` forks from main and files `titles` on, one commit
 /// each; the session ends back on main.
-fn feature(session: &Session<Desk>, name: &str, titles: &[&str]) -> BranchId {
+pub(super) fn feature(session: &Session<Desk>, name: &str, titles: &[&str]) -> BranchId {
     let feature = session.branches().create(name).unwrap();
     session.branches().switch(feature).unwrap();
     for title in titles {
@@ -189,12 +189,11 @@ fn readiness_names_each_discarded_approval_with_its_reason() {
     desks.alice.branches().switch(source).unwrap();
     file(&desks.alice, ScopeKey::new(0), "toner low");
     desks.alice.branches().switch(MAIN).unwrap();
-    let mut moved = reasons(&desks.alice, source);
-    moved.sort();
-    assert_eq!(
-        moved,
-        [ApprovalDiscard::PlanChanged, ApprovalDiscard::PlanChanged]
-    );
+    // Alice is told of her own approval only: Bob's is hidden from her.
+    let moved = [ApprovalDiscard::PlanChanged];
+    assert_eq!(reasons(&desks.alice, source), moved);
+    let both = [ApprovalDiscard::PlanChanged, ApprovalDiscard::PlanChanged];
+    assert_eq!(reasons(&desks.auditor, source), both);
 }
 
 #[test]

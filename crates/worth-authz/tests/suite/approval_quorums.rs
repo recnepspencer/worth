@@ -219,6 +219,21 @@ fn all_needs_every_clause_and_any_needs_one() {
 }
 
 #[test]
+fn unknown_authors_leave_every_other_clause_of_a_composite_to_decide() {
+    use ApprovalDiscard::AuthorsUnknown;
+    static BOTH: [QuorumExpr; 2] = [TWO_DISTINCT, PROTECTOR];
+    let unknown = AuthorSet::Unknown;
+    // 6 holds the protector clause; the separating clause before it
+    // neither holds nor fails, so it decides nothing for 6.
+    let any = QuorumExpr::Any(&BOTH);
+    assert_eq!(progress(any, &[2, 3, 6], &unknown), met(&[6]));
+    let all = QuorumExpr::All(&BOTH);
+    assert_eq!(progress(all, &[2, 3, 6], &unknown), unmet(&[6]));
+    let left_out = [(2, AuthorsUnknown), (3, AuthorsUnknown)];
+    assert_eq!(discarded(all, &[2, 3, 6], &unknown), left_out);
+}
+
+#[test]
 fn an_approver_the_source_withholds_never_counts() {
     // Bob reads the row on the target, but the source denies him read.
     let mut denying = world();

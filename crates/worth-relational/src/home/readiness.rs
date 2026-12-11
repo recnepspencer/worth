@@ -58,7 +58,9 @@ pub struct ApprovalProgress {
     /// disclosed as an account's actor is (a sensitive field).
     pub approvers: Vec<DisclosedField>,
     /// Every other recorded approver of this merge, of this plan or an
-    /// earlier one, disclosed alike, with why the rule does not count it.
+    /// earlier one, with why the rule does not count it: only the
+    /// requester's own approval and those of approvers it may see (with
+    /// `ReadSensitive`), so a discard tells nothing of anyone it may not.
     pub discarded: Vec<(DisclosedField, ApprovalDiscard)>,
 }
 
@@ -162,9 +164,7 @@ impl Home {
             let progress = authorization.quorum_progress(&facts, &request)?;
             let stale = stale.iter().map(|who| (*who, ApprovalDiscard::PlanChanged));
             let discards: Vec<_> = stale.chain(progress.discarded).collect();
-            let who: Vec<_> = discards.iter().map(|(who, _)| *who).collect();
-            let shown = view.disclosed_principals(&who)?.into_iter();
-            let discarded = shown.zip(discards.iter().map(|(_, why)| *why)).collect();
+            let discarded = disclosed_discards(view, reader.principal(), &discards)?;
             approvals.push((
                 rule.id(),
                 ApprovalProgress {
@@ -244,4 +244,21 @@ impl Home {
             InvariantScope::ChildrenOf(_) | InvariantScope::Table => Ok(false),
         }
     }
+}
+
+/// The discarded approvals `view`'s reader may be told of: each approver
+/// it may see, and its own. Why an approver it may not see was discarded
+/// (an older plan, a deactivation, a missing right, an authorship) would
+/// tell it about that approver, so such an approval is left out whole.
+fn disclosed_discards(
+    view: &ReadView,
+    reader: EntityId,
+    discards: &[(EntityId, ApprovalDiscard)],
+) -> Result<Vec<(DisclosedField, ApprovalDiscard)>, Error> {
+    let who: Vec<_> = discards.iter().map(|(who, _)| *who).collect();
+    let shown = view.disclosed_principals(&who)?;
+    let paired = shown.into_iter().zip(discards);
+    let told = paired
+        .filter(|(shown, (who, _))| *who == reader || matches!(shown, DisclosedField::Value(_)));
+    Ok(told.map(|(shown, (_, why))| (shown, *why)).collect())
 }

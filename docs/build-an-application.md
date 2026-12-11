@@ -367,10 +367,12 @@ closure refusing with its own error lands nothing, and the error reaches the
 caller unchanged; a keyed run is not recorded, so a retry runs again.
 
 **Refusals.** `Error::kind()` returns a `RefusalKind`: `Authz`, `Protection`,
-`Approval`, `Gate(GateId)` (compare with `MyGate::DECL.id()`), `Conflict`,
-`Stale`, `GraphLaw`, `NotFound`, `Validation`, `Unavailable` or `Internal`.
-Branch on it instead of matching the error's text or nested variants. A row
-withheld from the reader and a row that never existed are both `NotFound`.
+`Approval`, `Gate`, `Conflict`, `Stale`, `GraphLaw`, `NotFound`, `Validation`,
+`Unavailable` or `Internal`. It is the `kind` of the refusal's `Error::spec()`
+row, beside its code and HTTP status, set where the refusal is owned. Branch on
+it instead of matching the error's text or nested variants. For a `Gate`
+refusal, `Error::gate()` names the gate: compare it with `MyGate::DECL.id()`. A
+row withheld from the reader and a row that never existed are both `NotFound`.
 
 ## 6. Read through `Session::pin`
 
@@ -461,8 +463,9 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Forks.** `branches().fork(name, DurabilityPolicy::MemoryOnly,
   ForkGrantCeiling::..)` makes a speculative fork. Effectful actions are
   refused there (`Error::SpeculativeEffect`), so exploring cannot reach the
-  outside world. A clean `Home::close` discards every memory-only fork and
-  frees its name.
+  outside world. A clean `Home::close` discards every memory-only branch whose
+  protection does not forbid deleting it, with its name and any history line
+  or bookmark it is, so each name is free again; a protected one is kept.
 - **Divergence.** `branches().divergence(other)` returns the merge bases and
   how many commits the current branch is `ahead` of `other` and `behind` it.
 - **Gestures.** `session.begin_gesture()?` gives a `WorkspaceGesture`: an
@@ -488,7 +491,9 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Readiness.** `review.readiness()` lists, for each approval rule, the
   approvers it counts and each approval it discards, with an
   `ApprovalDiscard` reason: `PlanChanged`, `Lander`, `Inactive`, `OutOfReach`,
-  `LacksAbility`, `Author` or `AuthorsUnknown`.
+  `LacksAbility`, `Author` or `AuthorsUnknown`. Approvers are shown as a
+  sensitive field is: a requester without `Read` and `ReadSensitive` on the
+  target sees only its own discarded approval, never another's.
   `branches().readiness_for(source, resolutions, lander)` asks the same for
   another lander. It needs `ReadSensitive` to see that lander.
 - **Landing.** `branches().try_land(&request)` merges when the plan is ready.

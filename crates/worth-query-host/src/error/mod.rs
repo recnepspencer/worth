@@ -9,8 +9,8 @@ use std::fmt;
 
 use worth_id::{BranchId, CommitId, EntityId};
 
-pub use kind::RefusalKind;
 pub(crate) use unknown::Unknown;
+pub use worth_id::RefusalKind;
 
 /// Why a cursor handed back to the home was refused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

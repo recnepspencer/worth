@@ -225,8 +225,9 @@ fn a_gate_refuses_a_commit_unless_its_bypass_holder_lands_it_on_the_record() {
         matches!(&refused, Err(Error::Relational(rel)) if matches!(**rel, worth_relational::Error::GateRefused { .. })),
         "{refused:?}"
     );
-    let kind = refused.map(drop).unwrap_err().kind();
-    assert_eq!(kind, RefusalKind::Gate(PRICED.id()));
+    let refusal = refused.map(drop).unwrap_err();
+    assert_eq!(refusal.kind(), RefusalKind::Gate);
+    assert_eq!(refusal.gate(), Some(PRICED.id()));
     let overriding = [STOCKER, &[ShopAbility::Override.ability()]].concat();
     let carol = member(&home, "carol", STOCKER, &overriding);
     stock(&carol, "loss leader", -1).unwrap();
