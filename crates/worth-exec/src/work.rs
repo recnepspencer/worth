@@ -106,6 +106,12 @@ impl Work {
     pub fn charge(&self, units: u64, bytes: ChargedBytes) -> Result<(), Error> {
         self.checkpoint()?;
         let held = self.ledger.get();
+        self.admit(held, units, bytes)?;
+        self.ledger.set(held.plus(units, bytes));
+        Ok(())
+    }
+
+    fn admit(&self, held: WorkLedger, units: u64, bytes: ChargedBytes) -> Result<(), Error> {
         let refusal = match self.nested_refusal(held, units, bytes) {
             Some(stop) => Some(Error::NestedBudgetExceeded(stop)),
             None => self.request_refusal(held, units, bytes),
@@ -114,7 +120,6 @@ impl Work {
             self.refused.set(true);
             return Err(refusal);
         }
-        self.ledger.set(held.plus(units, bytes));
         Ok(())
     }
 
@@ -166,8 +171,14 @@ impl Work {
         longest: &mut u64,
         index: Option<usize>,
     ) -> Result<R, E> {
-        self.ledger
-            .set(self.ledger.get().add_piece(attempt.spent, longest));
+        // A nested callback may have spent directly on this work since the
+        // child opened. Admit its entire debit against the current balance.
+        let held = self.ledger.get();
+        let spent = attempt.spent;
+        let admission = self.admit(held, spent.work_units(), spent.charged_bytes());
+        if admission.is_ok() {
+            self.ledger.set(held.add_piece(spent, longest));
+        }
         if attempt.refused {
             self.refused.set(true);
         }
@@ -177,7 +188,7 @@ impl Work {
             return Err(E::from(stop));
         }
         match attempt.result {
-            Ok(result) => result,
+            Ok(result) => admission.map_err(E::from).and(result),
             Err(payload) => match index {
                 Some(index) => Err(Error::WorkerPanicked { index }.into()),
                 None => std::panic::resume_unwind(payload),

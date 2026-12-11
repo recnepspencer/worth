@@ -3,7 +3,7 @@ use std::cell::Cell;
 use worth_exec::{
     CancellationSource, CancellationToken, ChargedBytes, Error, ExecutionBudget,
     ExecutionRequestPolicy::{self, Automatic, Serial},
-    Work,
+    NestedBudgetStop, Work,
 };
 
 use crate::Failure;
@@ -228,5 +228,63 @@ fn a_charge_by_apply_reduces_the_next_items_allowance() {
         assert_eq!(ledger.work_units(), 2);
         assert_eq!(ledger.span_units(), 2);
         assert_eq!(ledger.charged_bytes().get(), 2);
+    }
+}
+
+#[test]
+fn a_nested_wave_and_its_reentrant_apply_share_the_request_ceiling() {
+    for policy in widths() {
+        for (units, bytes, expected) in [
+            (1, 1, Err(Error::WorkCeilingReached { ceiling: 1 })),
+            (2, 1, Err(Error::ByteCeilingReached { ceiling: 1 })),
+            (2, 2, Ok(())),
+        ] {
+            let budget = ExecutionBudget::new(Some(units), Some(ChargedBytes::new(bytes)));
+            let request = Work::new(policy, budget, CancellationToken::never());
+            let answer = request.nested(ExecutionBudget::UNLIMITED, |scope| {
+                scope.speculate_ordered_waves(
+                    &(),
+                    &[1, 0],
+                    |_, _| true,
+                    |child, _, &cost| {
+                        child.charge(cost, ChargedBytes::new(cost))?;
+                        Ok::<_, Error>((cost, ()))
+                    },
+                    |_, _| false,
+                    |_, cost| {
+                        if cost == 1 {
+                            request.charge(1, BYTE).unwrap();
+                        }
+                    },
+                )
+            });
+            assert_eq!(answer, expected, "{policy:?}, {budget:?}");
+            let ledger = request.ledger();
+            let spent = 1 + u64::from(expected.is_ok());
+            assert_eq!(ledger.work_units(), spent);
+            assert_eq!(ledger.charged_bytes().get(), spent);
+            assert_eq!(ledger.span_units(), spent);
+        }
+    }
+}
+
+#[test]
+fn a_reentered_outer_scope_keeps_its_own_charge_and_refuses_the_whole_inner_debit() {
+    for policy in widths() {
+        let request = Work::new(
+            policy,
+            ExecutionBudget::UNLIMITED,
+            CancellationToken::never(),
+        );
+        let answer = request.nested(ExecutionBudget::new(Some(2), None), |outer| {
+            outer.nested(ExecutionBudget::UNLIMITED, |inner| {
+                outer.charge(2, ChargedBytes::ZERO)?;
+                inner.charge(1, BYTE)
+            })
+        });
+        let stop = NestedBudgetStop::WorkCeilingReached { ceiling: 2 };
+        assert_eq!(answer, Err(Error::NestedBudgetExceeded(stop)), "{policy:?}");
+        assert_eq!(request.ledger().work_units(), 2);
+        assert_eq!(request.ledger().charged_bytes(), ChargedBytes::ZERO);
     }
 }
