@@ -8,13 +8,15 @@ use worth_id::{derive, usize_to_u64, Derivation, Domain};
 
 use super::invariant::InvariantDecl;
 use super::rules::UniqueDecl;
+use super::CoDisclosure;
 use worth_id::SchemaAspectId;
 
 /// The canonical SHA-256 digest of a program's declared row rules: every
 /// invariant (name, table, the aspects it reads, its owner edge and the
 /// relations it follows with what it reads there), unique
-/// constraint and exclusive group, each framed and sorted, so the same
-/// rules declared in any order name the same set.
+/// constraint, exclusive group, isolated aspect and co-disclosure class,
+/// each framed and sorted, so the same rules declared in any order name
+/// the same set.
 ///
 /// A commit carries the set its rows were checked against; a branch is
 /// reconciled to the home's program when its head carries the program's
@@ -41,13 +43,15 @@ impl InvariantSetDigest {
         self == target || self == Self::VACUOUS
     }
 
-    /// The digest of `invariants`, `unique`, `one_of` and the `isolated`
-    /// aspects, independent of declaration order.
+    /// The digest of `invariants`, `unique`, `one_of`, the `isolated`
+    /// aspects and the co-disclosure `classes`, independent of declaration
+    /// order.
     pub(crate) fn of(
         invariants: &[InvariantDecl],
         unique: &[UniqueDecl],
         one_of: &[Vec<SchemaAspectId>],
         isolated: &[SchemaAspectId],
+        classes: &CoDisclosure,
     ) -> Self {
         let mut rules = BTreeSet::new();
         for invariant in invariants {
@@ -105,6 +109,16 @@ impl InvariantSetDigest {
             rules.insert(derive(
                 Domain::InvariantSet,
                 &[b"isolated", &aspect.get().to_le_bytes()],
+            ));
+        }
+        // A class is a row rule too: rows placed before it was declared, and
+        // grants made on its children, are checked when their branch
+        // reconciles. A schema of no class names the set it always named.
+        for (child, class) in classes.children() {
+            let fields = [child.get(), class.owner.get(), class.via].map(u32::to_le_bytes);
+            rules.insert(derive(
+                Domain::InvariantSet,
+                &[b"co-disclosed", &fields[0], &fields[1], &fields[2]],
             ));
         }
         let set = rules

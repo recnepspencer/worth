@@ -70,6 +70,11 @@ impl CoDisclosure {
             .map(|child| child.via)
     }
 
+    /// Every child table, with how it is disclosed with its owner.
+    pub(crate) fn children(&self) -> impl Iterator<Item = (TableId, CoDisclosed)> + '_ {
+        self.children.iter().map(|(child, class)| (*child, *class))
+    }
+
     /// Every owner table.
     pub(crate) fn owners(&self) -> impl Iterator<Item = TableId> + '_ {
         self.owners.iter().copied()

@@ -145,8 +145,10 @@
      "why": "a branch-policy gate's verdict is decided only by the gate checks of gates.rs"},
     {"id": "derived-reads-subject", "file": "crates/worth-relational/src/schema/producer_reads/mod.rs", "item": "DerivedReads.subject", "max": "private",
      "why": "the subject a producer's co-disclosure guard compares against is fixed when its reads are built"},
-    {"id": "derived-reads-classes", "file": "crates/worth-relational/src/schema/producer_reads/mod.rs", "item": "DerivedReads.classes", "max": "private",
-     "why": "the co-disclosure registry a producer's guard reads is the schema's own"},
+    {"id": "derived-reads-schema", "file": "crates/worth-relational/src/schema/producer_reads/mod.rs", "item": "DerivedReads.schema", "max": "private",
+     "why": "the co-disclosure registry and field policies a producer's guards read are the schema's own"},
+    {"id": "derived-reads-output", "file": "crates/worth-relational/src/schema/producer_reads/mod.rs", "item": "DerivedReads.output", "max": "private",
+     "why": "the output aspect whose field policies bound a producer's reads is fixed when its reads are built"},
     {"id": "commit-admit", "file": "crates/worth-relational/src/commit/fence.rs", "item": "admit_prepared", "max": "pub(crate)",
      "why": "fence admission is the spine's own pipeline stage"}
   ]

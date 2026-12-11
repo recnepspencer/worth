@@ -11,7 +11,7 @@ use worth_id::{BranchId, EntityId};
 use super::receipt::Receipt;
 use super::Home;
 use crate::commit::Tx;
-use crate::constraints::check_all;
+use crate::constraints::{check_all, check_class_grants};
 use crate::git::CommitKind;
 use crate::lifecycle::{admit, ProgramTransitionOp};
 use crate::Error;
@@ -37,6 +37,7 @@ impl Home {
         let expected = tx.reference.token(tx.base.home);
         let answer = migrate(&mut tx)?;
         check_all(&tx.schema.clone(), &mut tx.rows)?;
+        check_class_grants(&tx.schema.clone(), &mut tx.home)?;
         tx.reconciles = true;
         let outcome = self.commit_at(&pass, tx, expected, CommitKind::ProgramTransition);
         Ok((answer, outcome.into_result()?))

@@ -17,10 +17,17 @@ pub(crate) struct Class {
 }
 
 impl Class {
-    /// Declares the class on `schema`, with its `via` relation: at most one
-    /// owner per child, in the child's cluster, deleting the children with
-    /// their owner. The owner table is declared by the caller.
+    /// Declares the class on `schema`, with its `via` relation. The owner
+    /// table is declared by the caller.
     pub(crate) fn declare(self, schema: SchemaBuilder) -> SchemaBuilder {
+        schema
+            .relation(self.relation())
+            .disclosed_with(self.child, self.owner, self.via)
+    }
+
+    /// The `via` relation: at most one owner per child, in the child's
+    /// cluster, deleting the children with their owner.
+    pub(crate) fn relation(self) -> RelationDecl {
         let laws = [
             GraphLaw::Cardinality {
                 max_out: Some(1),
@@ -29,10 +36,7 @@ impl Class {
             GraphLaw::SamePartition,
             GraphLaw::OnDelete(DeleteRule::Cascade),
         ];
-        let relation = RelationDecl::new(self.via, self.child, self.owner).laws(&laws);
-        schema
-            .relation(relation)
-            .disclosed_with(self.child, self.owner, self.via)
+        RelationDecl::new(self.via, self.child, self.owner).laws(&laws)
     }
 
     /// `policy`, inheriting the owner's rights through `via`.

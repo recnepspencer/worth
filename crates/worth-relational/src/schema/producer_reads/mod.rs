@@ -12,7 +12,8 @@
 //! it scans.
 //!
 //! A producer reads its subject entity and the entities disclosed with it
-//! alone; see [`disclosure`] for the classes it may read across.
+//! alone, and of them only the aspects whose fields its output may carry;
+//! see [`disclosure`].
 //!
 //! A derived output is a key its producer produces: reading it, by point
 //! or by scan, reads the producer's settled output, never the row an
@@ -29,7 +30,7 @@ use worth_value::Value;
 
 use worth_ptree::CountAndMaxStamp;
 
-use super::{CoDisclosure, DerivedOutput};
+use super::{DerivedOutput, Schema};
 use crate::pages::PagedTreeStore;
 use crate::rows::{
     aspect_key, aspect_of, directory_key, Cell, DirectoryRow, EntityBundle, RowKey, RowVersion,
@@ -101,12 +102,16 @@ fn part_stamp(row: &RowVersion, key: &RowKey) -> Option<Stamp> {
 /// class with the same owner entity (see
 /// [`SchemaBuilder::disclosed_with`](crate::SchemaBuilder::disclosed_with)):
 /// any other entity reads exactly as one that does not exist, and a
-/// cluster scan reads only the subject's own cluster.
+/// cluster scan reads only the subject's own cluster. It reads an aspect
+/// only when the output's field policies disclose no more than that
+/// aspect's fields would: a read of any other aspect refuses the commit.
 pub struct DerivedReads<'r, 'g> {
     reads: &'r mut GraphReads<'g>,
     source: SourceId,
     subject: EntityId,
-    classes: &'r CoDisclosure,
+    /// The aspect the output is written to.
+    output: SchemaAspectId,
+    schema: &'r Schema,
     /// The owner entity the subject is disclosed with, once read.
     discloser_of_subject: Option<Option<EntityId>>,
 }
@@ -115,14 +120,15 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     pub(crate) fn new(
         reads: &'r mut GraphReads<'g>,
         source: SourceId,
-        subject: EntityId,
-        classes: &'r CoDisclosure,
+        (subject, output): (EntityId, SchemaAspectId),
+        schema: &'r Schema,
     ) -> Self {
         Self {
             reads,
             source,
             subject,
-            classes,
+            output,
+            schema,
             discloser_of_subject: None,
         }
     }
@@ -149,6 +155,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Result<Option<Arc<[Value]>>, Unproduced> {
+        self.admit_fields(aspect)?;
         if !self.disclosed_with_subject(entity)? {
             return Ok(None);
         }
@@ -234,6 +241,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
                 "relational's own clusters are not scanned",
             ));
         }
+        self.admit_fields(aspect)?;
         if !self.admit_cluster(cluster)? {
             return Ok(0);
         }

@@ -16,7 +16,7 @@ use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
 use super::receipt::Receipt;
 use super::Home;
 use crate::commit::DbRoot;
-use crate::constraints::check_all;
+use crate::constraints::{check_all, check_class_grants};
 use crate::git::{BranchRef, CommitKind};
 use crate::lifecycle::{admit, ReconcileBranchOp};
 use crate::schema::InvariantSetDigest;
@@ -178,6 +178,7 @@ impl Home {
             return Ok(Receipt::unchanged());
         }
         check_all(&tx.schema.clone(), &mut tx.rows)?;
+        check_class_grants(&tx.schema.clone(), &mut tx.home)?;
         tx.kind = CommitKind::Reconcile;
         tx.reconciles = true;
         self.commit_checked(&pass, tx, |_| Ok(())).into_result()

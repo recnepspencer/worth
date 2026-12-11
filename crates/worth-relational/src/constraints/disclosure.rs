@@ -8,14 +8,17 @@
 //! Each law is checked for the entities a stage places or moves and the
 //! children whose `via` edges it adds or removes, with O(log N) range
 //! counts per entity, and a moved owner's children once each; a program
-//! transition checks every entity.
+//! transition or a reconcile checks every entity, and every grant row.
 
 use std::collections::BTreeSet;
 
 use worth_id::EntityId;
 use worth_value::GraphBreach;
 
-use crate::rows::{locate, out_range, require, sources, DirectoryRow, Draft, RowKey, Scope};
+use crate::rows::{
+    locate, out_range, require, sources, DirectoryRow, Draft, RowKey, Scope, SystemCluster,
+    PRESENCE,
+};
 use crate::schema::{CoDisclosure, Schema};
 use crate::Error;
 
@@ -169,4 +172,27 @@ fn other_owners(
     }
     let own = draft.count(&RowKey::entity_range(Scope::Branch, cluster, owner))?;
     Ok(rows.saturating_sub(own))
+}
+
+/// Refuses while any grant or deny names an entity of a child table, as
+/// one made before its table was disclosed with an owner may: a child
+/// holds exactly its owner's rights. One O(log N) count per child table,
+/// over the home's grant rows.
+pub(crate) fn check_class_grants(schema: &Schema, home: &mut Draft) -> Result<(), Error> {
+    for (child, _) in schema.classes().children() {
+        let any = RowKey::system(
+            SystemCluster::HomeGrants,
+            EntityId::new(child, 0, 0),
+            PRESENCE,
+        );
+        let range = RowKey::tables_range(any.scope(), any.cluster(), [child; 2]);
+        if home.count(&range)? == 0 {
+            continue;
+        }
+        let mut named = None;
+        home.scan(&range, |key, _| named = named.or(Some(key.entity())))?;
+        let entity = named.unwrap_or(any.entity());
+        return Err(Error::CoDisclosedGrant { entity });
+    }
+    Ok(())
 }

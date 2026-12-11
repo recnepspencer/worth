@@ -230,8 +230,7 @@ impl SchemaBuilder {
         self
     }
 
-    /// Discloses each `child` row with the `owner` row it points at via
-    /// `via`; a derived output reads only rows of its own class.
+    /// Discloses each `child` row with the `owner` row it points at via `via`.
     pub fn disclosed_with(mut self, child: TableId, owner: TableId, via: u32) -> Self {
         Arc::make_mut(&mut self.0.classes).declare(child, owner, via);
         self
@@ -267,6 +266,7 @@ impl SchemaBuilder {
             &catalog.unique,
             &catalog.one_of,
             &isolated,
+            &catalog.classes,
         ));
         Ok(Schema(Arc::new(catalog)))
     }

@@ -143,6 +143,11 @@ impl AspectDecl {
         self.fields.get(usize::try_from(index).ok()?).copied()
     }
 
+    /// The disclosure policy of each field, in field order.
+    pub(crate) fn policies(&self) -> &[FieldPolicy] {
+        &self.fields
+    }
+
     pub(crate) fn shape(&self) -> RowShape {
         RowShape::new(self.fields.iter().copied())
     }
