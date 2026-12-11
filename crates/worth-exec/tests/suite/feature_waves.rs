@@ -156,7 +156,10 @@ fn pipeline(deep: bool) {
                     ))
                 },
                 Footprint::conflicts,
-                Vec::push,
+                |state, cut, footprint| {
+                    state.push(cut);
+                    Ok(footprint)
+                },
             )
             .unwrap();
         ((state, work.ledger()), arrivals.0.into_inner().unwrap())

@@ -132,16 +132,21 @@ Rust supplies the atomic updates and returns each grant on guard drop.
 and one settlement loop. A wave evaluates a contiguous ready prefix against
 an immutable base. If the first item is unready, its evaluator runs alone
 and can report a missing dependency. The caller supplies a pure evaluator
-that returns a delta and its observed footprint. A negative conflict check
-must guarantee that applying the preceding deltas would leave that result
-and its charges unchanged.
+that returns a proposal and its observations, including empty probes.
+The conflict predicate compares those observations with the actual writes
+of earlier successful stages in this wave. A negative answer guarantees
+that the proposal, observations and charges are still valid.
 
 Settlement visits input indices in order. A conflicting item, a speculative
-error after prior writes, or an attempt whose charges may change under the
-remaining budget runs again against the current state. Later items see the
-replacement footprint. Each child has shared access to its work. Settlement
-debits its accepted charges before applying the delta and counts only the
-longest span per wave. A speculative unwind cannot preempt an earlier error
+error after the first item, or an attempt whose charges may change under the
+remaining budget runs again against the current state. Settlement debits the
+chosen child's charges and passes its proposal and observations to serial
+`apply`. A successful stage returns its actual write footprint, which can
+be empty or include additional writes. Only this footprint enters the prefix,
+including after a retry. A stage refusal keeps the accepted charges, drops
+the candidate and returns the original error without staging later items.
+
+Each wave counts its longest span. A speculative unwind cannot preempt an earlier error
 or refusal. A reached evaluator unwind preserves its charges and reports
 `WorkerPanicked` with its original input index. Settlement checks cancellation
 before admitting the next item. A stop observed inside a child still latches
