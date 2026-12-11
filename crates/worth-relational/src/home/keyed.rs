@@ -159,7 +159,8 @@ impl Drop for Claim<'_> {
 impl InFlight {
     fn claim(&self, key: (BranchId, [u8; 32])) -> Result<Option<Claim<'_>>, Error> {
         let fresh = self.0.lock().map_err(|_| Error::Poisoned)?.insert(key);
-        Ok(fresh.then_some(Claim { set: self, key }))
+        // Only the inserter may construct a guard: dropping it removes the key.
+        Ok(fresh.then(|| Claim { set: self, key }))
     }
 }
 
