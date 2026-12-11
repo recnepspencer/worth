@@ -81,11 +81,19 @@ pub struct SubAccount {
     pub interest: Decimal,
 }
 
+/// A regulator every branch shares.
+#[derive(WorthSchema)]
+#[worth(entity = "bank.regulator", scope = home)]
+pub struct Regulator {
+    pub code: i64,
+}
+
 /// A risk assessment staff write as formulas over a sensitive score, each
 /// formula as sensitive as the score it may read.
 #[derive(WorthSchema)]
 #[worth(entity = "bank.assessment")]
 pub struct Assessment {
+    pub regulator: Option<EntityRef<Regulator>>,
     pub base: i64,
     #[worth(sensitive)]
     pub score: i64,
@@ -148,7 +156,15 @@ pub struct AccountSummary {
 #[derive(WorthAction)]
 #[worth(
     action = "bank.teller",
-    writes(Customer, ClearingHub, Account, SubAccount, Assessment, Guarantees)
+    writes(
+        Customer,
+        ClearingHub,
+        Account,
+        SubAccount,
+        Regulator,
+        Assessment,
+        Guarantees
+    )
 )]
 pub struct Teller {}
 
@@ -174,7 +190,7 @@ worth_program! {
     pub struct Bank;
     name: "bank",
     version: 1,
-    entities: [Customer, ClearingHub, Account, SubAccount, Assessment],
+    entities: [Customer, ClearingHub, Account, SubAccount, Regulator, Assessment],
     relations: [Guarantees],
     indexes: [ByCreditLimit],
     rules: [CreditFloor],

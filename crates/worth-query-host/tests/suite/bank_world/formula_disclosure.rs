@@ -15,7 +15,7 @@ type World = (
     EntityRef<Assessment>,
 );
 
-use super::program::{act, home, member, Assessment, Bank, Teller, NORTH, TELLER};
+use super::program::{act, home, member, Assessment, Bank, Regulator, Teller, NORTH, TELLER};
 
 /// A scribe writes assessments but never reads their sensitive fields.
 const SCRIBE: &[Ability] = &[Ability::Read, Ability::Write];
@@ -29,6 +29,7 @@ fn world((probe, hidden): (&str, &str), score: i64) -> World {
     let row = act::<Teller, _>(&teller, |w| {
         w.in_scope(NORTH);
         w.insert(Assessment {
+            regulator: None,
             base: 10,
             score,
             probe: FormulaField::new(probe),
@@ -82,6 +83,7 @@ fn a_whole_row_written_names_every_formula_it_holds() {
         let (_home, _teller, scribe, row) = world(("=0", hidden), 1);
         let written = act::<Teller, _>(&scribe, |w| {
             let whole = Assessment {
+                regulator: None,
                 base: 10,
                 score: 1,
                 probe: FormulaField::new("=hidden + 1"),
@@ -106,6 +108,34 @@ fn a_formula_reads_one_its_writer_wrote_in_the_attempt() {
         w.set_formula(row, Assessment::PROBE, "=hidden + 1")
     });
     assert_eq!(format!("{written:?}"), "Ok(())");
+}
+
+/// A write that fails names nothing: a whole row refused for naming a
+/// regulator since deleted leaves the formulas it held withheld, so a
+/// formula then reading one is refused alike whatever it holds.
+#[test]
+fn a_failed_write_makes_no_withheld_formula_its_writers() {
+    let written = |hidden: &str| {
+        let (_home, teller, scribe, row) = world(("=0", hidden), 1);
+        let gone = act::<Teller, _>(&teller, |w| w.insert_home(Regulator { code: 7 })).unwrap();
+        act::<Teller, _>(&teller, |w| w.delete_home(gone)).unwrap();
+        let written = act::<Teller, _>(&scribe, |w| {
+            let whole = Assessment {
+                regulator: Some(gone),
+                base: 10,
+                score: 1,
+                probe: FormulaField::new("=0"),
+                hidden: FormulaField::new("=base"),
+            };
+            let refused = w.put(row, whole);
+            assert!(refused.is_err(), "{refused:?}");
+            w.set_formula(row, Assessment::PROBE, "=hidden + 1")
+        });
+        format!("{written:?}")
+    };
+    let closing = written("=probe + 1");
+    assert_eq!(closing, written("=base"));
+    assert!(closing.contains("withheld from its writer"), "{closing}");
 }
 
 #[test]

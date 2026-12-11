@@ -114,14 +114,6 @@ impl<'a, P, A> Draft<'a, P, A> {
             (after.0, written),
             &mut disclosed,
         )?;
-        let formula = |field: &usize| {
-            layout
-                .fields
-                .get(*field)
-                .is_some_and(|f| f.formula().is_some())
-        };
-        let named = (0..layout.fields.len()).filter(|f| written.contains(*f) && formula(f));
-        self.log.formulas.extend(named.map(|field| (entity, field)));
         let values = |slots: &[Option<Value>]| slots.iter().flatten().cloned().collect::<Vec<_>>();
         self.reference_homes(entity, &values(before.0), &values(after.0))?;
         for (aspect, cell) in layout.writes(before, after)? {
@@ -131,6 +123,15 @@ impl<'a, P, A> Draft<'a, P, A> {
                 None => {}
             }
         }
+        // Only a write that landed makes its formulas the writer's own.
+        let formula = |field: &usize| {
+            layout
+                .fields
+                .get(*field)
+                .is_some_and(|f| f.formula().is_some())
+        };
+        let named = (0..layout.fields.len()).filter(|f| written.contains(*f) && formula(f));
+        self.log.formulas.extend(named.map(|field| (entity, field)));
         self.log.wrote(layout.name);
         Ok(())
     }
