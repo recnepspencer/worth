@@ -166,7 +166,7 @@ fn drive<P: WorthProgram>(
     output: &mut impl Write,
     scratch: &mut [u8],
 ) -> Result<Progress, Error> {
-    conn.prepare(now, server.draining(), server.limits);
+    conn.prepare(now, server);
     let mut consumed = 0;
     if !conn.finished() {
         let mut deferred = std::mem::take(&mut conn.deferred);
@@ -183,7 +183,7 @@ fn drive<P: WorthProgram>(
         let original = plain.len();
         loop {
             conn.consume(server, &mut plain, now, waker);
-            conn.flush(output, scratch, now, server.limits)?;
+            conn.flush(output, scratch, now, server)?;
             if plain.is_empty() || conn.wants_write() || conn.finished() {
                 break;
             }

@@ -6,7 +6,8 @@ use std::sync::{Arc, MutexGuard};
 use worth_id::BranchId;
 
 use super::lanes::LaneSet;
-use super::shown::Shown;
+use super::posture::PostureWakes;
+use super::shown::{Publication, Shown};
 use super::{Home, Writer};
 use crate::commit::DbRoot;
 use crate::Error;
@@ -21,15 +22,16 @@ impl Home {
     pub(super) fn show(
         &self,
         writer: &mut Writer,
-        step: impl FnOnce(&mut Shown, Roots<'_>) -> Result<Option<Arc<DbRoot>>, Error>,
-    ) -> Result<(), Error> {
+        step: impl FnOnce(&mut Shown, Roots<'_>) -> Result<Option<Publication>, Error>,
+    ) -> Result<PostureWakes, Error> {
         let published = self.root()?;
         let Writer { shown, root, .. } = writer;
         if let Some(next) = step(shown, (&published, root))? {
-            *self.shared.published.write().map_err(|_| Error::Poisoned)? = next;
+            let wakes = self.install(next)?;
             self.shared.shown.notify_all();
+            return Ok(wakes);
         }
-        Ok(())
+        Ok(PostureWakes::default())
     }
 
     /// Shows what a sync through `lsn` made durable.
@@ -37,7 +39,9 @@ impl Home {
         let mut writer = self.writer()?;
         let shown = self.show(&mut writer, |shown, roots| shown.synced(lsn, roots));
         drop(writer);
-        shown.map_err(|failed| self.poisoned_by(failed))
+        shown
+            .map(PostureWakes::notify)
+            .map_err(|failed| self.poisoned_by(failed))
     }
 
     /// Waits until the delta at `lsn` is shown, or the home is poisoned.

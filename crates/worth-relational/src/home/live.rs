@@ -133,11 +133,11 @@ impl Home {
         reader: Reader,
         range: Option<FieldRange>,
     ) -> Result<Subscription, Error> {
-        let posture = self.posture(branch, reader)?;
         // Checked under the lock the close's census reads, so a watch is
         // either counted or refused.
         let mut live = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
         admit::<SubscribeOp>(&self.shared.admission)?;
+        let posture = self.posture(branch, reader)?;
         let first = Interest::new(self.shared.config.live_capacity, range);
         let id = live.next;
         if let Some(narrow) = range {

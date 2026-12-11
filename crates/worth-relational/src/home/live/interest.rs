@@ -113,8 +113,8 @@ impl Subscription {
     /// Return just this query's observable changes and missed deliveries.
     /// A lag discards its window so the consumer resynchronizes.
     pub fn poll(&self) -> Result<Polled, Error> {
-        let posture = self.home.posture(self.branch, self.reader);
         self.with(|watch| {
+            let posture = self.home.posture(self.branch, self.reader);
             watch.repost(posture.ok());
             watch.interest(self.interest)?.drain()
         })

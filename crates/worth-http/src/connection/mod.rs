@@ -14,14 +14,31 @@ use crate::{
 use bytes::Bytes;
 use mio::Waker;
 use outbound::{after, Outbound};
-use std::{io::Write, sync::Arc};
+use std::sync::Arc;
 use worth_query_decl::WorthProgram;
 
 enum Mode {
     Http,
     Events,
     Socket(Caller),
-    Closing,
+    Closing(Option<Caller>),
+}
+
+impl Mode {
+    fn authorized<P: WorthProgram>(
+        &self,
+        server: &WorthHttpServer<P>,
+        peer: Option<&Peer>,
+        now: i64,
+    ) -> bool {
+        let active = match self {
+            Self::Socket(caller) | Self::Closing(Some(caller)) => {
+                server.check_standing(caller).is_ok()
+            }
+            Self::Http | Self::Events | Self::Closing(None) => true,
+        };
+        active && peer.is_none_or(|p| p.authorized(now))
+    }
 }
 
 pub(crate) struct ParkedConn {
@@ -69,7 +86,7 @@ impl ParkedConn {
     }
 
     pub fn finished(&self) -> bool {
-        self.abort || matches!(self.mode, Mode::Closing) && !self.wants_write()
+        self.abort || matches!(self.mode, Mode::Closing(_)) && !self.wants_write()
     }
 
     pub fn deadline(&self) -> Option<i64> {
@@ -78,38 +95,51 @@ impl ParkedConn {
             self.out.deadline,
             self.out.live_boundary(),
             self.keepalive,
-            self.peer.as_ref().and_then(Peer::until),
+            self.peer.as_ref().and_then(|peer| match self.mode {
+                Mode::Closing(_) => peer.boundary(),
+                Mode::Http | Mode::Events | Mode::Socket(_) => peer.until(),
+            }),
         ]
         .into_iter()
         .flatten()
         .min()
     }
 
-    pub fn prepare(&mut self, now: i64, draining: bool, limits: HttpLimits) {
+    pub fn prepare<P: WorthProgram>(&mut self, now: i64, server: &WorthHttpServer<P>) {
+        let limits = server.limits;
         if self.out.deadline.is_some_and(|at| now >= at) {
             self.abort = true;
             self.peer = None;
             return;
         }
-        if matches!(self.mode, Mode::Closing) {
+        if matches!(self.mode, Mode::Closing(_)) {
             return;
         }
-        if draining && self.request.is_none() {
+        if server.draining() && self.request.is_none() {
+            if !self.mode.authorized(server, self.peer.as_ref(), now) {
+                self.abort = true;
+                return;
+            }
             self.finish(1001, limits);
         } else if self.read_deadline.is_some_and(|at| now >= at) {
             self.abort = true;
         } else if self.peer.is_some() {
             self.deliver(now, None, limits);
         }
-        if self.keepalive.is_some_and(|at| now >= at) && !matches!(self.mode, Mode::Closing) {
-            let bytes = if matches!(self.mode, Mode::Events) {
-                Bytes::from_static(b": keepalive\n\n")
-            } else {
-                crate::wire::frame(9, &[])
-            };
-            if self.out.push(bytes, None, limits).is_err() {
-                self.finish(1013, limits);
-            }
+        if self.keepalive.is_some_and(|at| now >= at) {
+            self.heartbeat(now, limits);
+        }
+    }
+
+    fn heartbeat(&mut self, now: i64, limits: HttpLimits) {
+        let bytes = if matches!(self.mode, Mode::Events) {
+            Bytes::from_static(b": keepalive\n\n")
+        } else {
+            crate::wire::frame(9, &[])
+        };
+        if self.out.push(bytes, None, limits).is_err() {
+            self.finish(1013, limits);
+        } else {
             self.keepalive = Some(after(now, std::time::Duration::from_secs(30)));
         }
     }
@@ -143,7 +173,6 @@ impl ParkedConn {
     }
 
     fn finish(&mut self, code: u16, limits: HttpLimits) {
-        self.peer = None;
         self.read_deadline = None;
         self.keepalive = None;
         if code == 4003 {
@@ -165,7 +194,14 @@ impl ParkedConn {
         {
             self.abort = true;
         }
-        self.mode = Mode::Closing;
+        // A graceful close keeps the same audience until its last byte.
+        if code == 4003 {
+            self.peer = None;
+            self.mode = Mode::Closing(None);
+        } else if let Mode::Socket(caller) = std::mem::replace(&mut self.mode, Mode::Closing(None))
+        {
+            self.mode = Mode::Closing(Some(caller));
+        }
     }
 
     pub(crate) fn consume<P: WorthProgram>(
@@ -177,7 +213,7 @@ impl ParkedConn {
     ) {
         while !input.is_empty() && !self.abort {
             match &self.mode {
-                Mode::Closing => break,
+                Mode::Closing(_) => break,
                 Mode::Events => {
                     self.abort = true;
                     break;
@@ -188,7 +224,7 @@ impl ParkedConn {
                     }
                     if let Err(e) = self.http(server, input, waker) {
                         self.out.control(framing::problem(&e));
-                        self.mode = Mode::Closing;
+                        self.mode = Mode::Closing(None);
                         self.request = None;
                         break;
                     }
@@ -333,35 +369,5 @@ impl ParkedConn {
         self.text = text;
         self.deliver(now, cursor.as_deref(), server.limits);
         Ok(None)
-    }
-
-    pub(crate) fn flush(
-        &mut self,
-        writer: &mut impl Write,
-        scratch: &mut [u8],
-        now: i64,
-        limits: HttpLimits,
-    ) -> Result<(), Error> {
-        if self.abort {
-            return Ok(());
-        }
-        let result = self.out.flush(
-            writer,
-            &mut self.tls,
-            scratch,
-            now,
-            limits,
-            self.peer.as_ref(),
-        );
-        if matches!(result, Err(Error::Unauthorized)) {
-            self.finish(4003, limits);
-            if self.abort {
-                return Ok(());
-            }
-            return self
-                .out
-                .flush(writer, &mut self.tls, scratch, now, limits, None);
-        }
-        result
     }
 }

@@ -71,22 +71,22 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,227 | 1,500 | 118,113 |
-| `worth-value` | 4,016 | 12,000 | 87,166 |
-| `worth-expr` | 12,098 | 16,000 | 40,861 |
-| `worth-ptree` | 2,681 | 8,000 | 83,001 |
-| `worth-exec` | 3,009 | 7,000 | 67,209 |
-| `worth-merge` | 4,973 | 8,500 | 59,905 |
-| `worth-signal` | 9,268 | 20,000 | 64,200 |
-| `worth-store` | 9,678 | 42,000 | 64,610 |
-| `worth-authz` | 8,053 | 10,000 | 71,052 |
-| `worth-relational` | 34,236 | 58,000 | 54,932 |
-| `worth-macros` | 3,120 | 10,000 | 31,883 |
-| `worth-query-decl` | 8,067 | 10,000 | 28,763 |
-| `worth-query-host` | 14,749 | 24,000 | 20,696 |
-| `worth-http` | 2,995 | 8,000 | 2,995 |
+| `worth-id` | 1,227 | 1,500 | 118,208 |
+| `worth-value` | 4,016 | 12,000 | 87,261 |
+| `worth-expr` | 12,098 | 16,000 | 40,893 |
+| `worth-ptree` | 2,681 | 8,000 | 83,096 |
+| `worth-exec` | 3,009 | 7,000 | 67,304 |
+| `worth-merge` | 4,973 | 8,500 | 60,000 |
+| `worth-signal` | 9,268 | 20,000 | 64,295 |
+| `worth-store` | 9,678 | 42,000 | 64,705 |
+| `worth-authz` | 8,053 | 10,000 | 71,147 |
+| `worth-relational` | 34,299 | 58,000 | 55,027 |
+| `worth-macros` | 3,120 | 10,000 | 31,915 |
+| `worth-query-decl` | 8,067 | 10,000 | 28,795 |
+| `worth-query-host` | 14,738 | 24,000 | 20,728 |
+| `worth-http` | 3,038 | 8,000 | 3,038 |
 | `worth-devtools` | 2,952 | 7,000 | 2,952 |
-| **total** | **121,122** | 246,000 | |
+| **total** | **121,217** | 246,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -674,7 +674,12 @@ server's admission limits. Dirty callbacks wake the poller, which also
 waits for the earliest posture, pacing, read, write or keepalive deadline.
 A slow peer resynchronizes from a reset or disconnects. Each live write checks
 `LiveDelivery` against the watch's adopted posture and the authority clock.
-Unsubscribing or draining preserves started frames and action answers.
+The engine publishes each authority change and the affected watches' new
+postures under the same lock. It runs wake callbacks after releasing the
+locks. Hidden relation edits leave delivery deadlines unchanged.
+Unsubscribing or draining preserves started frames and action answers
+while authorized. During drain, loss of standing or authority aborts
+the socket before another write.
 Terminal frames share the queue's byte and frame limits. Revocation purges
 unsent frames. If a partial frame or encrypted record prevents a clean
 close, the reactor drops the connection immediately. Call `shutdown` from

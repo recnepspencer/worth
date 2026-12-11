@@ -252,3 +252,47 @@ fn a_commit_between_each_delivery_and_flush_cannot_starve_answers_or_pongs() -> 
     assert!(r.step(id, &[], &mut Stalled)?.closed);
     Ok(())
 }
+
+#[test]
+fn revocation_before_or_during_drain_discards_stalled_answers() -> Test {
+    for subscribed in [false, true] {
+        for during in [false, true] {
+            for suspend in [false, true] {
+                if !subscribed && !suspend {
+                    continue;
+                }
+                let w = open()?;
+                let mut r = w.server.reactor()?;
+                let id = r.connect(None)?;
+                step(&mut r, id, &upgrade())?;
+                if subscribed {
+                    step(&mut r, id, &binary(&subscribe())?)?;
+                }
+                let p = r.step(id, &deposit("queued")?, &mut Stalled)?;
+                assert_eq!(p.queued_bytes, answer(51)?.len());
+                if during {
+                    w.server.begin_drain();
+                    let p = r.step(id, &[], &mut Stalled)?;
+                    assert!(p.wants_write && !p.closed);
+                }
+                let g = w.home.governance();
+                if suspend {
+                    g.deactivate_principal(w.clerk)?;
+                } else {
+                    g.revoke(GrantTarget::Scope(MAIN_SCOPE), g.grant_id(b"scope"))?;
+                }
+                if !during {
+                    w.server.begin_drain();
+                }
+                let mut out = Vec::new();
+                let p = r.step(id, &[], &mut out)?;
+                assert!(
+                    p.closed && out.is_empty(),
+                    "subscribed={subscribed} during={during} suspend={suspend} {out:?}"
+                );
+                assert_eq!(w.home.census()?.total(), 0);
+            }
+        }
+    }
+    Ok(())
+}

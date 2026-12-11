@@ -713,7 +713,8 @@ match live.poll()? {
   evaluation rebuilt, each counting only what this reader observes.
   If you buffer a live response, capture `live.delivery()?` before polling.
   Check `delivery.posture()?` before each write. A hidden relation edit can
-  silently update the fingerprint. On `None` or refusal, discard buffered
+  silently update the fingerprint without triggering an evaluation or
+  changing a pacing deadline. On `None` or refusal, discard buffered
   output and reopen the stream under current authority.
 - **Groups.** `session.live(Accounts, pace)?.group_by(Account::REGION)
   .fold(Account::BALANCE)` keeps an `Aggregate` per region: `Reset` holds

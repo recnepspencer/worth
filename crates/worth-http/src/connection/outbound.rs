@@ -1,11 +1,13 @@
 //! Control replies are never coalesced. A lagging peer replaces only
 //! *whole*, not yet started, live frames with the current shared reset.
-use crate::{live::Peer, tls::Tls, BackpressurePolicy, Error, HttpLimits};
+use super::{Mode, ParkedConn};
+use crate::{live::Peer, tls::Tls, BackpressurePolicy, Error, HttpLimits, WorthHttpServer};
 use bytes::{Buf, Bytes};
 use std::{
     collections::VecDeque,
     io::{self, Write},
 };
+use worth_query_decl::WorthProgram;
 
 // The one fixed HTTP preamble is independent of the stream's frame budget.
 enum Packet {
@@ -108,24 +110,24 @@ impl Outbound {
         Ok(())
     }
 
-    pub(super) fn flush(
+    fn flush(
         &mut self,
         writer: &mut impl Write,
         tls: &mut Option<Box<Tls>>,
         scratch: &mut [u8],
         now: i64,
         limits: HttpLimits,
-        peer: Option<&Peer>,
+        authorized: &dyn Fn(Option<&Peer>) -> bool,
     ) -> Result<(), Error> {
         loop {
             // A data wake schedules another evaluation. Only loss of
             // authority fences output, including pending ciphertext.
             if let Some((_, kind)) = self.packets.front() {
-                let fence = match kind {
+                let owner = match kind {
                     Packet::Live(owner) => Some(owner),
-                    Packet::Control | Packet::Head => peer,
+                    Packet::Control | Packet::Head => None,
                 };
-                if fence.is_some_and(|p| !p.authorized(now)) {
+                if !authorized(owner) {
                     return Err(Error::Unauthorized);
                 }
             }
@@ -180,5 +182,40 @@ fn write(writer: &mut impl Write, bytes: &[u8]) -> Result<usize, Error> {
         Ok(n) => Ok(n),
         Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(0),
         Err(_) => Err(Error::Transport),
+    }
+}
+
+impl ParkedConn {
+    pub(crate) fn flush<P: WorthProgram>(
+        &mut self,
+        writer: &mut impl Write,
+        scratch: &mut [u8],
+        now: i64,
+        server: &WorthHttpServer<P>,
+    ) -> Result<(), Error> {
+        while !self.abort {
+            let result = self.out.flush(
+                writer,
+                &mut self.tls,
+                scratch,
+                now,
+                server.limits,
+                &|owner| {
+                    self.mode
+                        .authorized(server, owner.or(self.peer.as_ref()), now)
+                },
+            );
+            if !matches!(result, Err(Error::Unauthorized)) {
+                return result;
+            }
+            // A closing transport can only abort. Never resume a queued
+            // answer or append a second close after losing authority.
+            if matches!(self.mode, Mode::Closing(_)) {
+                self.abort = true;
+            } else {
+                self.finish(4003, server.limits);
+            }
+        }
+        Ok(())
     }
 }

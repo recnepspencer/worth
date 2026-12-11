@@ -183,3 +183,24 @@ fn revocation_during_a_short_write_aborts_without_finishing_the_frame() -> Test 
     assert_eq!(w.home.census()?.total(), 0);
     Ok(())
 }
+
+#[test]
+fn a_draining_answer_rechecks_standing_between_short_writes_without_a_subscription() -> Test {
+    let w = open()?;
+    let mut r = w.server.reactor()?;
+    let id = r.connect(None)?;
+    step(&mut r, id, &upgrade())?;
+    let action = binary(&WorthFrame::Action {
+        path: "/deposit".into(),
+        input: json!(1),
+        key: "drain".into(),
+        expected: None,
+    })?;
+    assert!(r.step(id, &action, &mut Stalled)?.wants_write);
+    w.server.begin_drain();
+    let mut writer = RevokeAfterByte(&w, 0);
+    assert!(r.step(id, &[], &mut writer)?.closed);
+    assert_eq!(writer.1, 1);
+    assert_eq!(w.home.census()?.total(), 0);
+    Ok(())
+}

@@ -119,7 +119,7 @@ impl ParkedConn {
             close,
         ));
         if close {
-            self.mode = Mode::Closing;
+            self.mode = Mode::Closing(None);
         }
         Ok(())
     }

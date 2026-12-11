@@ -212,7 +212,8 @@ impl Matches {
             if roots.0.reference(branch)?.rewinds != roots.1.reference(branch)?.rewinds {
                 return Ok(None);
             }
-            if posture != posture_of(roots.1, policy, audience, new)? {
+            let published = posture_of(roots.1, policy, audience, new)?;
+            if posture != published {
                 // A hidden edge beside an unrelated visible edit must not
                 // turn that edit into a wake. Hold the epoch fixed to rule
                 // out a simultaneous authority change, then apply the same
@@ -245,7 +246,9 @@ impl Matches {
                         .extend_from_slice(positions),
                 }
             }
-            Ok(Some(posture))
+            // Publication already reconciled the watch under the live lock.
+            // A silently adopted epoch therefore matches the new head.
+            Ok(Some(published))
         });
         if let Ok(Some(posture)) = result {
             self.stable.insert(key, posture);

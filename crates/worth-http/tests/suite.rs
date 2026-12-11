@@ -6,6 +6,7 @@ mod suite {
     mod delivery;
     mod fences;
     mod mounts;
+    mod publication;
     mod requests;
     mod transport;
 }
