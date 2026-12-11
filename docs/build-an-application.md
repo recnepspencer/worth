@@ -615,6 +615,8 @@ match live.poll()? {
   rows and fields at their next read.
 - **Change streams.** `session.changes()?` is the exact commit change stream
   (`Frame<u64, Vec<RowChange>>`). A stream that falls behind gets `Reset`.
+  That poll resumes at the head and rearms `on_dirty` for the next
+  observable edit. No extra poll is needed to drain older items.
 - **History moves.** Live pages, folds and change streams follow the
   session: after `history().undo()`, `redo()` or `branches().switch(b)`, the
   next poll delivers a `Delta` of what differs, not a `Reset`. A switch to

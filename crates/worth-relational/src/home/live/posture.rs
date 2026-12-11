@@ -257,10 +257,16 @@ impl Subscription {
                     lagged,
                     ..Polled::default()
                 },
-                Delivery::Lagged { missed } => Polled {
-                    lagged: missed + lagged,
-                    ..Polled::default()
-                },
+                Delivery::Lagged { missed } => {
+                    // The window resumes at its oldest retained item. Live
+                    // resynchronizes at the head, so drain the retained tail
+                    // and rearm now, while no publisher can interleave.
+                    watch.window.poll(watch.subscriber)?;
+                    Polled {
+                        lagged: missed + lagged,
+                        ..Polled::default()
+                    }
+                }
             })
         })
     }

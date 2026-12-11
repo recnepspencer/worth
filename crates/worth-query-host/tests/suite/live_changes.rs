@@ -5,9 +5,11 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_query_host::{Acted, ChangeKind, Frame, Run};
+use worth_query_host::{Acted, ChangeKind, Frame, Pace, Run};
 
-use super::fixture::{editor_home, entrant, part, principal, Edit, Part, VIEWER};
+use super::fixture::{
+    editor_home, entrant, part, principal, Edit, Held, Part, PartsAtX, Seen, VIEWER,
+};
 
 #[test]
 fn change_stream_reports_inserts_updates_and_removals() {
@@ -139,4 +141,58 @@ fn a_stream_whose_changes_overflow_its_byte_window_reports_lag() {
         .and_then(Acted::executed)
         .unwrap();
     assert!(matches!(stream.poll().unwrap(), Frame::Reset(_)));
+}
+
+#[test]
+fn a_stream_resuming_from_lag_wakes_on_the_very_next_commit() {
+    let home = super::fixture::open_on(
+        worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
+        super::fixture::config().live_capacity(std::num::NonZeroUsize::MIN),
+    );
+    let editor = home
+        .session(principal(&home, "editor", super::fixture::EDITOR))
+        .unwrap();
+    let mut page = Held::new(editor.live(PartsAtX { x: 1 }, Pace::immediate()).unwrap());
+    page.on_dirty(|| {}).unwrap();
+    assert_eq!(page.poll(), Seen::Rows(0));
+    let mut stream = editor.changes().unwrap();
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let count = wakes.clone();
+    stream
+        .on_dirty(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap();
+    let insert = |name: &str| {
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.insert(part(name, 1, 1))
+            })
+            .and_then(Acted::executed)
+            .unwrap()
+            .0
+    };
+    let next = insert("bolt");
+    insert("nut");
+    assert_eq!(wakes.swap(0, Ordering::SeqCst), 1);
+    assert_eq!(stream.poll().unwrap(), Frame::Reset(1));
+    assert_eq!(page.poll(), Seen::Rows(2));
+    assert_eq!(
+        (page.stats().wakes_delivered, page.stats().evaluations),
+        (1, 2)
+    );
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(next, Part::Y, 9)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    assert_eq!(page.stats().wakes_delivered, 2);
+    assert_eq!(page.poll(), Seen::Rows(2));
+    assert_eq!(page.stats().evaluations, 3);
+    assert_eq!(page.rows()[1].entity(), next.id());
+    assert!(matches!(stream.poll().unwrap(), Frame::Delta(rows)
+        if rows.len() == 1 && rows[0].entity == next.id()));
+    assert_eq!(stream.poll().unwrap(), Frame::Quiet);
 }
