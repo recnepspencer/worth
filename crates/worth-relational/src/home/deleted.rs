@@ -80,7 +80,7 @@ impl Deletions<'_> {
                 continue;
             }
             if let Some(keeper) = self.kept_by(entity, keys)? {
-                removed.extend(restore(rows, keeper, entity)?);
+                removed.extend(restore(rows, (keeper, self.derived), entity)?);
                 continue;
             }
             for side in self
@@ -257,11 +257,13 @@ fn endpoints(key: &RowKey) -> [Option<EntityId>; 2] {
 }
 
 /// Puts `entity` back as `keeper` holds it: its placement, every row of
-/// its entity range and each edge whose other endpoint the merge keeps.
-/// Answers every row written.
+/// its entity range but its derived outputs, and each edge whose other
+/// endpoint the merge keeps. Answers every row written. Outputs stay as
+/// the target holds them, never merged: the seal settles them from the
+/// rows restored, moving their unique claims with every other output's.
 fn restore(
     rows: &mut Draft,
-    keeper: &RowSpace,
+    (keeper, derived): (&RowSpace, &BTreeSet<SchemaAspectId>),
     entity: EntityId,
 ) -> Result<Vec<(RowKey, Option<Cell>)>, Error> {
     let mut kept: Vec<(RowKey, Cell)> = Vec::new();
@@ -273,7 +275,9 @@ fn restore(
     keeper.scan(
         &RowKey::entity_range(Scope::Branch, cluster, entity),
         |key, atom| {
-            kept.push((*key, atom.cell().clone()));
+            if !derived.contains(&key.aspect()) {
+                kept.push((*key, atom.cell().clone()));
+            }
         },
     )?;
     // An edge comes back as the keeper holds it: an identified edge still

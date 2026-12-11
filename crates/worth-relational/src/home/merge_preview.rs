@@ -19,9 +19,11 @@ use std::sync::Arc;
 use worth_id::{BranchId, CommitId};
 use worth_merge::{MergeAdvance, MergePlanDigest};
 
+use super::blind::observing;
 use super::merging::{merge_advancing, merge_inputs, written, MergeInputs, MergePreview};
 use super::Home;
 use crate::commit::{follow_identified_edges, settle_unsealed, DbRoot, Tx};
+use crate::constraints::Observes;
 use crate::git::{ConflictKind, MergeConflict, Resolutions, Side};
 use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
 use crate::rows::{directory_key, Draft, RowKey, RowSpace, OUTPUTS};
@@ -129,6 +131,7 @@ impl Home {
                     inputs: &inputs,
                     source: source_rows,
                     blind: &blind,
+                    observes: (views.as_ref()).map(|views| observing(views, (head, source_rows))),
                 };
                 let (conflicts, merged) = match (self.merged_on(&merge, resolutions)?, &views) {
                     (Ok(tx), _) => (Vec::new(), Some(tx)),
@@ -214,6 +217,7 @@ impl Home {
         let (target, from) = merge.target;
         let mut tx = self.begin_on(merge.pass, merge.root.clone(), target, None)?;
         tx.advancing = merge_advancing(from);
+        tx.previewer = merge.observes.clone();
         self.merged(tx, merge.inputs, (resolutions, merge.blind))
     }
 
@@ -273,6 +277,9 @@ pub(super) struct Merge<'m> {
     /// The keys whose manual conditions the merge may not judge: rows its
     /// reader may not read.
     pub(super) blind: &'m BTreeSet<RowKey>,
+    /// What its reader observes, when it has one: only those claim
+    /// collisions and producer refusals decide its answer.
+    pub(super) observes: Option<Observes>,
 }
 
 /// A preview worked out on one root, with what readiness reads of it.

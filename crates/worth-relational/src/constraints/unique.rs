@@ -4,6 +4,7 @@
 //! writer fence (the MVCC phantom guard).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_value::{encode_column, Value};
@@ -36,6 +37,13 @@ fn claim_scope(decl: &UniqueDecl, placement: DirectoryRow) -> u64 {
     }
 }
 
+/// What a previewing reader observes: whether it may observe `aspect` of
+/// `entity` everywhere the entity stands. A claim collision or a producer
+/// refusal the reader may not observe never decides its preview (S8); a
+/// commit has no reader to spare, and refuses every one.
+pub(crate) type Observes =
+    Arc<dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error> + Send + Sync>;
+
 /// Moves `entity`'s claims on `aspect` from the `before` fields to the
 /// `after` fields, refusing a value another entity already claims.
 pub(crate) fn reclaim(
@@ -46,7 +54,18 @@ pub(crate) fn reclaim(
     aspect: SchemaAspectId,
     fields: (Option<&Cell>, Option<&Cell>),
 ) -> Result<(), Error> {
-    let (before, after) = fields;
+    claim(schema, draft, (entity, placement, aspect), fields, None)
+}
+
+/// [`reclaim`], a collision refusing only where `observes` (a previewing
+/// reader's) observes the key on both entities.
+fn claim(
+    schema: &Schema,
+    draft: &mut Draft,
+    (entity, placement, aspect): (EntityId, DirectoryRow, SchemaAspectId),
+    (before, after): (Option<&Cell>, Option<&Cell>),
+    observes: Option<&Observes>,
+) -> Result<(), Error> {
     for (rule, decl) in schema
         .unique()
         .iter()
@@ -64,12 +83,22 @@ pub(crate) fn reclaim(
         }
         if let Some(value) = new {
             let key = claim_key(rule, decl, scope, value)?;
-            let mut taken = false;
+            let mut holder = None;
             draft.scan(&key.items_range(), |claim, held| {
-                taken |= claim.item() != entity
-                    && UniqueClaimRow::decode(held) == Some(UniqueClaimRow { scope, value });
+                if claim.item() != entity
+                    && UniqueClaimRow::decode(held) == Some(UniqueClaimRow { scope, value })
+                {
+                    holder.get_or_insert(claim.item());
+                }
             })?;
-            if taken {
+            let told = match (holder, observes) {
+                (None, _) => false,
+                (Some(_), None) => true,
+                (Some(holder), Some(observes)) => {
+                    observes(entity, aspect)? && observes(holder, aspect)?
+                }
+            };
+            if told {
                 return Err(Error::Law {
                     law: GraphBreach::Uniqueness,
                     entity,
@@ -90,20 +119,33 @@ pub(crate) type Held = (EntityId, DirectoryRow, SchemaAspectId, Option<Cell>);
 
 /// Releases every claim of `released`, then takes every claim of `taken`,
 /// so values swapped between entities, within or across partitions, never
-/// collide; a value another entity still claims refuses.
+/// collide; a value another entity still claims refuses, in a preview only
+/// where its reader `observes` the key on both entities.
 pub(crate) fn move_claims(
     schema: &Schema,
     draft: &mut Draft,
-    released: &[Held],
-    taken: &[Held],
+    (released, taken): (&[Held], &[Held]),
+    observes: Option<&Observes>,
 ) -> Result<(), Error> {
     for (entity, placement, aspect, before) in released {
         let fields = (before.as_ref(), None);
-        reclaim(schema, draft, *entity, *placement, *aspect, fields)?;
+        claim(
+            schema,
+            draft,
+            (*entity, *placement, *aspect),
+            fields,
+            observes,
+        )?;
     }
     for (entity, placement, aspect, after) in taken {
         let fields = (None, after.as_ref());
-        reclaim(schema, draft, *entity, *placement, *aspect, fields)?;
+        claim(
+            schema,
+            draft,
+            (*entity, *placement, *aspect),
+            fields,
+            observes,
+        )?;
     }
     Ok(())
 }
@@ -122,6 +164,7 @@ pub(crate) fn reclaim_merged(
     schema: &Schema,
     draft: &mut Draft,
     writes: &[(RowKey, Option<Cell>)],
+    observes: Option<&Observes>,
 ) -> Result<(), Error> {
     let mut written: BTreeMap<EntityId, BTreeSet<RowKey>> = BTreeMap::new();
     for (key, _) in writes {
@@ -166,5 +209,5 @@ pub(crate) fn reclaim_merged(
             })?;
         }
     }
-    move_claims(schema, draft, &released, &taken)
+    move_claims(schema, draft, (&released, &taken), observes)
 }

@@ -205,7 +205,8 @@ fn fence_reads(tx: &mut Tx, state: &DerivedState, touched: &[NodeId]) -> Result<
 /// row of an output that produces none; answers whether any changed. The
 /// unique claims the outputs move are moved together, every release before
 /// any claim ([`move_claims`]), so outputs exchanging values in one commit
-/// never collide. A producer refusal refuses the commit. `blobs` is `None`
+/// never collide. A producer refusal refuses the commit (a preview, only
+/// where its reader observes the output). `blobs` is `None`
 /// for a preview, which stores nothing: a blob output names the reference
 /// the store would answer.
 fn materialize(
@@ -226,16 +227,22 @@ fn materialize(
             .map_err(signal)?
             .cloned()
             .ok_or(Error::Producer("a settled output is missing".into()))?;
-        let output = produced.map_err(Error::Producer)?;
-        let Some(placement) = locate(&mut tx.rows, entity)? else {
-            continue;
-        };
         let aspect = tx
             .schema
             .derived()
             .get(u32_to_usize(decl))
             .ok_or(Error::Schema("a derived target names no declaration"))?
             .output;
+        let output = match (produced, &tx.previewer) {
+            (Ok(output), _) => output,
+            // A refusal a previewing reader may not observe never decides
+            // its preview: the output is left as it stands.
+            (Err(_), Some(observes)) if !observes(entity, aspect)? => continue,
+            (Err(reason), _) => return Err(Error::Producer(reason)),
+        };
+        let Some(placement) = locate(&mut tx.rows, entity)? else {
+            continue;
+        };
         let key = aspect_key(placement, entity, aspect);
         let current = tx.rows.get(&key)?;
         let fields = match output {
@@ -255,7 +262,8 @@ fn materialize(
         taken.push((entity, placement, aspect, after.clone()));
         rows.push((key, after));
     }
-    move_claims(&tx.schema, &mut tx.rows, &released, &taken)?;
+    let observes = tx.previewer.as_ref();
+    move_claims(&tx.schema, &mut tx.rows, (&released, &taken), observes)?;
     for (key, after) in &rows {
         match after {
             Some(after) => tx.rows.put(*key, after.clone())?,

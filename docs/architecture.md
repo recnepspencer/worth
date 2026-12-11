@@ -375,7 +375,12 @@ proofs are either inline or checked by executable vectors and traces.
   editing an interval's two bounds, or two joined texts, on two branches
   merges without a conflict on the projection. A merge preview settles
   them the same way, storing nothing, so it reports a key the merge
-  would duplicate as a law conflict.
+  would duplicate as a law conflict. A preview answers its reader
+  only from what that reader observes (S8): a key collision or producer
+  refusal it reports needs the reader to see the key on both rows, or
+  the output's row, and otherwise the merge alone refuses. A row restored
+  by resolving a modify/delete conflict restores its fields, never its
+  outputs, which the merge settles with every other key it moves.
 - An isolated aspect (a `partition_isolated` entity's references,
   sets of references included) names only entities placed in its row's
   partition, re-checked when a referenced entity moves partition and over

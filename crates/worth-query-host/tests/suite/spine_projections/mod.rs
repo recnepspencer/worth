@@ -7,6 +7,7 @@ mod composite_unique_merge;
 mod interval_and_text_merge;
 mod reopened_projections;
 mod replay_parity;
+mod restored_rows;
 mod undisclosed_projections;
 
 use worth_query_decl::{
@@ -33,7 +34,8 @@ pub struct Slot {
     pub body: BoundedString<64>,
 }
 
-/// A badge: a key whose second part only some readers see.
+/// A badge: a key whose second part only some readers see, and a share
+/// computed from both parts (refused where they are equal).
 #[derive(WorthSchema)]
 #[worth(entity = "slate.badge", unique(holder, code))]
 pub struct Badge {
@@ -41,6 +43,8 @@ pub struct Badge {
     #[worth(sensitive)]
     pub code: i64,
     pub label: BoundedString<32>,
+    #[worth(sensitive, derived = "100 / (code - holder)")]
+    pub share: i64,
 }
 
 #[derive(worth_query_decl::WorthManagedIndex)]
