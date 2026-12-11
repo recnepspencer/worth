@@ -16,7 +16,7 @@ use crate::naming::{
     NameKind, NameSpec, NameState, Naming, NamingBatch, OfEntity, PersistentName, Record,
     RelationEdge,
 };
-use crate::rows::{incident, RowChange};
+use crate::rows::{incident, RowChange, RowKey};
 use crate::Error;
 
 impl Tx {
@@ -48,7 +48,11 @@ impl Tx {
 
     /// Refreshes the recorded scopes without changing the name or lineage.
     /// A merge can bring a placement and its name from different parents.
-    pub(super) fn refresh_scopes(&mut self, changes: &[RowChange]) -> Result<(), Error> {
+    /// For an actor, return the lineage keys written for the first time here.
+    pub(super) fn refresh_scopes(
+        &mut self,
+        changes: &[RowChange],
+    ) -> Result<BTreeSet<RowKey>, Error> {
         let mut names = BTreeSet::new();
         for change in changes {
             if is_lineage_row(&change.key)
@@ -72,12 +76,21 @@ impl Tx {
                 }
             }
         }
+        // An attempted preserve can leave the record unchanged. It still
+        // needs holder authority, so exclude every attempted write.
+        let mut refreshed = BTreeSet::new();
+        if self.actor.is_some() && !names.is_empty() {
+            refreshed.extend(names.iter().copied().map(crate::naming::lineage_key));
+            for key in self.rows.written() {
+                refreshed.remove(&key);
+            }
+        }
         self.with_naming(|naming| {
             for name in names {
                 let record = naming.record(name)?;
                 naming.write(&record)?;
             }
-            Ok(())
+            Ok(refreshed)
         })
     }
 

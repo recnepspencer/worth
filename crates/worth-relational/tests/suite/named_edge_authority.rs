@@ -50,6 +50,79 @@ fn named_link() -> (Home, EntityId, EntityId, RelationName) {
 }
 
 #[test]
+fn moving_a_link_target_with_or_without_a_name_needs_no_access_to_the_source() {
+    for named in [false, true] {
+        let (home, from, to, name) = named_link();
+        let dest = ScopeKey::new(3);
+        let curator = principal(2);
+        admit(&home, curator, dest, &[Ability::Read, Ability::Write]);
+        admit(&home, principal(1), dest, &[Ability::Read]);
+        if !named {
+            let mut batch = NamingBatch::<OfRelation>::new();
+            batch.retire(NameInput::Existing(name));
+            home.act(MAIN, |tx| tx.name(&batch)).unwrap();
+        }
+        let mut tx = home.begin(MAIN, Some(curator)).unwrap();
+        tx.move_scope(to, dest).unwrap();
+        home.commit(tx, None).into_result().unwrap();
+        let mut landed = home.begin(MAIN, None).unwrap();
+        assert_eq!(landed.scope_of(to).unwrap(), Some(dest));
+        assert_eq!(landed.targets(LINK, from).unwrap(), [to]);
+        let view = home.view(MAIN, principal(1), None).unwrap();
+        assert_eq!(
+            view.relation_name_of(RelationEdge::new(LINK, from, to))
+                .unwrap(),
+            named.then_some(name)
+        );
+        home.undo(MAIN, Some(curator)).unwrap();
+        home.redo(MAIN, Some(curator)).unwrap();
+    }
+}
+
+#[test]
+fn a_repeated_preserve_before_a_move_still_requires_holder_disclosure() {
+    let (home, from, to, name) = named_link();
+    let writer = principal(1);
+    let dest = ScopeKey::new(3);
+    admit(&home, writer, dest, &[Ability::Write]);
+    let mut batch = NamingBatch::<OfRelation>::new();
+    batch.preserve(NameInput::Existing(name), RelationEdge::new(LINK, from, to));
+    home.act(MAIN, |tx| tx.name(&batch)).unwrap();
+    let head = home.branch(MAIN).unwrap().head();
+    let mut tx = home.begin(MAIN, Some(writer)).unwrap();
+    tx.name(&batch).unwrap();
+    tx.move_scope(from, dest).unwrap();
+    assert!(matches!(
+        home.commit(tx, None).into_result(),
+        Err(worth_relational::Error::Authz(_))
+    ));
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+}
+
+#[test]
+fn grouped_moves_of_a_named_target_require_write_at_the_intermediate_scope() {
+    let (home, _, to, _) = named_link();
+    let curator = principal(2);
+    let middle = ScopeKey::new(3);
+    let dest = ScopeKey::new(4);
+    admit(&home, curator, dest, &[Ability::Write]);
+    for scope in [middle, dest] {
+        home.act(MAIN, |tx| {
+            tx.set_undo_group(7);
+            tx.move_scope(to, scope)
+        })
+        .unwrap();
+    }
+    assert!(matches!(
+        home.undo(MAIN, Some(curator)),
+        Err(worth_relational::Error::Authz(_))
+    ));
+    admit(&home, curator, middle, &[Ability::Write]);
+    home.undo(MAIN, Some(curator)).unwrap();
+    home.redo(MAIN, Some(curator)).unwrap();
+}
+
+#[test]
 fn explicit_edits_of_a_named_edge_are_not_detach_cleanup() {
     let (home, from, to, name) = named_link();
     let curator = principal(2);

@@ -22,4 +22,5 @@ pub(crate) use holders::{reconcile_holders, settle_dead_name};
 pub(crate) use manual::ManualMerge;
 pub(crate) use merge::{merge_rows, MergeSides};
 pub use merge::{ConflictKind, MergeConflict, Resolutions, Side};
+pub(crate) use placement::only_holder_scopes;
 pub use transition::{transition, Movement};

@@ -109,7 +109,10 @@ impl AuthorizedDraft<'_> {
 /// it made or removed to a row of a relation naming a target ability. The
 /// facts are read through the tracked drafts, so a concurrent
 /// revocation of what admitted the write refuses it at the fence.
-pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
+pub(super) fn authorize<'t>(
+    tx: &'t mut Tx,
+    refreshed: &BTreeSet<RowKey>,
+) -> Result<AuthorizedDraft<'t>, Error> {
     tx.decide_required()?;
     if let Some(quorum) = tx.governed.action.take() {
         tx.require_action_subject(quorum.row)?;
@@ -129,7 +132,11 @@ pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
     let (mut written, mut linked) = (BTreeSet::new(), BTreeSet::new());
     for key in tx.rows.written() {
         if crate::naming::is_lineage_row(&key) {
-            authorize_holders(tx, &key, &mut written, &mut linked)?;
+            // A scope refresh follows the directory write checked below.
+            // It edits neither the name nor a relation's other endpoint.
+            if !refreshed.contains(&key) {
+                authorize_holders(tx, &key, &mut written, &mut linked)?;
+            }
             continue;
         }
         let needed = row_needs(tx, &key)?;

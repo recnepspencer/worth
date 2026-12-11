@@ -31,6 +31,56 @@ fn refused<T: std::fmt::Debug>(result: Result<T, Error>) {
 }
 
 #[test]
+fn named_and_unnamed_moves_need_write_but_not_read_at_the_destination() {
+    let home = open(&RamDisk::new());
+    let (s, parent, [root, plain, other]) = setup(&home);
+    let before = s.pin().unwrap().commit();
+    refused(edit(&s, |w| w.move_scope(root, SECRET)));
+    assert_eq!(s.pin().unwrap().commit(), before);
+    assert_eq!(s.pin().unwrap().name_of(root.id()).unwrap(), Some(parent));
+
+    grant(
+        &home,
+        ("move", s.principal()),
+        &[Ability::Write],
+        GrantTarget::Scope(SECRET),
+    );
+    // An explicit split must still disclose its new holders at seal.
+    refused(edit(&s, |w| {
+        let parts = [(ordinal(1), plain), (ordinal(2), other)];
+        w.split_entity::<Names, _>(parent, Role::Side, &parts)?;
+        w.move_scope(plain, SECRET)
+    }));
+    assert_eq!(s.pin().unwrap().commit(), before);
+    let reader = home.session(principal(&home, "reader", EDITOR)).unwrap();
+    grant(
+        &home,
+        ("see", reader.principal()),
+        super::VIEWER,
+        GrantTarget::Scope(SECRET),
+    );
+    for row in [plain, root] {
+        edit(&s, |w| w.move_scope(row, SECRET)).unwrap();
+        assert!(!s.pin().unwrap().exists(row).unwrap());
+        assert!(reader.pin().unwrap().exists(row).unwrap());
+    }
+    assert_eq!(
+        reader.pin().unwrap().name_of(root.id()).unwrap(),
+        Some(parent)
+    );
+    refused(reader.history().undo());
+    s.history().undo().unwrap();
+    assert_eq!(s.pin().unwrap().name_of(root.id()).unwrap(), Some(parent));
+    refused(reader.history().redo());
+    s.history().redo().unwrap();
+    assert!(!s.pin().unwrap().exists(root).unwrap());
+    assert_eq!(
+        reader.pin().unwrap().name_of(root.id()).unwrap(),
+        Some(parent)
+    );
+}
+
+#[test]
 fn split_only_undo_and_redo_need_write_on_the_hidden_child() {
     let home = open(&RamDisk::new());
     let (s, parent, [root, a, _]) = setup(&home);

@@ -134,7 +134,7 @@ fn edited(
 
 /// Scopes on an otherwise identical live name follow the directory
 /// decision. A retired holder keeps its own historical scopes.
-pub(super) fn only_holder_scopes(
+pub(crate) fn only_holder_scopes(
     target: Option<&Atom>,
     source: Option<&Atom>,
 ) -> Result<bool, Error> {

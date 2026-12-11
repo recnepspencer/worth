@@ -54,7 +54,7 @@ pub(super) fn touched_rows(
     keys: &BTreeSet<RowKey>,
     sides: [&RowSpace; 2],
 ) -> Result<Vec<RowRef>, Error> {
-    Ok(touches(keys, sides, BTreeSet::new())?.0)
+    Ok(touches(keys, sides)?.0)
 }
 
 /// Naming changes also need read on the target, just as a direct split
@@ -62,9 +62,9 @@ pub(super) fn touched_rows(
 pub(super) fn touches(
     keys: &BTreeSet<RowKey>,
     sides: [&RowSpace; 2],
-    mut holders: BTreeSet<RowRef>,
 ) -> Result<(Vec<RowRef>, BTreeSet<RowRef>), Error> {
     let mut touched = BTreeSet::new();
+    let mut holders = BTreeSet::new();
     for key in keys {
         if crate::naming::is_lineage_row(key) {
             for side in sides {
@@ -169,7 +169,7 @@ impl Home {
                 ))
             }
         };
-        let (touched, holders) = touches(keys, [rows.0, rows.1], BTreeSet::new())?;
+        let (touched, holders) = touches(keys, [rows.0, rows.1])?;
         let audience = Audience::new(actor, target.id, self.now()?);
         self.read_holders(facts, audience, &holders)?;
         let rules = match (policy, evidence) {
@@ -232,7 +232,7 @@ impl Home {
         actor: Option<worth_id::EntityId>,
     ) -> Result<(), Error> {
         let head = tx.rows.base().clone();
-        let (touched, holders) = touches(keys, [&head, source_rows], BTreeSet::new())?;
+        let (touched, holders) = touches(keys, [&head, source_rows])?;
         let now = self.now()?;
         let policy = self.shared.schema.policy().clone();
         tx.with_facts(|facts| {
