@@ -6,7 +6,6 @@ use std::fmt;
 use worth_id::{BranchId, EntityId};
 
 use super::branch::require_on_rows;
-use super::quorum::{require_quorum, require_resolutions};
 use super::{
     require_distinct_recorded_actor, AuthorSet, BranchAuthorization, BranchOperation,
     BranchProtection, QuorumExpr, RuleId,
@@ -186,7 +185,7 @@ impl<'a> RebacMergeGate<'a> {
         require_on_rows(&at_target, Ability::Write, request.touched)?;
         require_resolutions(&at_target, request.resolving)?;
         let approver = self.approval(facts, request)?;
-        let approvers = require_quorum(self.authorization, facts, request)?;
+        let approvers = self.authorization.require_quorum(facts, request)?;
         Ok(MergeAdmission {
             actor: request.actor.principal(),
             approver,
@@ -273,4 +272,20 @@ impl MergeAdmission {
     pub fn touched(&self) -> usize {
         self.touched
     }
+}
+
+/// Refuses unless the actor holds each resolution's domain ability on the
+/// row it resolves, from the row's own grants.
+fn require_resolutions(actor: &Access<'_>, resolving: &[(RowRef, AbilityId)]) -> Result<(), Error> {
+    for &(row, ability) in resolving {
+        let needed = Rights::NONE.with(Ability::Custom(ability));
+        if !actor.allows(row, needed)? {
+            return Err(Error::RowsOutOfReach {
+                ability: Ability::Custom(ability),
+                branch: actor.audience().branch(),
+                unreachable: 1,
+            });
+        }
+    }
+    Ok(())
 }

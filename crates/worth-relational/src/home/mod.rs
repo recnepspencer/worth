@@ -5,6 +5,7 @@
 //! own lane ([`lanes`]); the home lane is held only to splice a staged
 //! delta onto the newest root and append it to the WAL.
 
+mod action_plan;
 mod approval;
 mod authority_rows;
 mod blind;
@@ -61,6 +62,7 @@ use crate::time::Occurrence;
 use crate::view::{ReadView, Reader};
 use crate::Error;
 
+pub use action_plan::{ActionPlan, ActionReadiness};
 pub use break_glass::{
     BreakGlassAudit, BreakGlassReason, BreakGlassRequest, Elevation, MAX_BREAK_GLASS_REASON,
     MAX_BREAK_GLASS_TTL,

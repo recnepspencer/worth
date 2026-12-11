@@ -119,9 +119,11 @@ that owner; a second implementation is a review blocker. Paths are under
 | Plan digests | `worth-merge/src/plan.rs::MergePlan` | Names a merge's decisions, independent of build order. |
 | Naming precedence | `worth-merge/src/algebra/naming.rs::decide_naming` | How concurrent persistent names resolve. |
 | Effect custody | `worth-merge/src/algebra/custody_gate.rs::check_effect_rewind` | Refuses rewinding a commit that sent an external effect. |
-| Approval quorums | `worth-authz/src/governance/quorum.rs::quorum_progress` | Whether a merge's approvals meet its quorum. |
+| Approval quorums | `worth-authz/src/governance/quorum.rs::quorum_progress` | One tally for `MergeRequest` and `ActionApprovalRequest` via `ApprovalSubject`. Both `quorum_progress` and `require_quorum` use it. |
 | Branch protection | `worth-authz/src/governance/protection.rs::BranchProtection` | Every protection flag and governing policy; `require` is the one refusal for a forbidden operation. |
-| Approval rows | `worth-relational/src/constraints/approvals.rs::approvers` | The approvals recorded for one merge plan. |
+| Approval rows | `worth-relational/src/constraints/approvals.rs::approvals_at` | Current and stale approvals for a merge or action in the home-tier `Approvals` cluster. |
+| Action plan digest | `worth-relational/src/home/action_plan.rs::ActionPlan` | Binds the typed input and stored subject fields to the home, branch and versioned action. |
+| Single-use nonces | `worth-relational/src/commit/tx_home.rs::Tx::spend_nonce` | Checks and records fresh authentication and action plan spends in distinct `SpentNonces` keys under the publish fence. |
 
 ## 8. Execution authority, budgets and concurrency
 
@@ -165,7 +167,8 @@ that owner; a second implementation is a review blocker. Paths are under
 | Live queries | `worth-query-host/src/live/page.rs::Session::live` | `WatchFootprint`, `changed_rows_within`, `DensityAdaptive`. |
 | Merges | `worth-query-host/src/session/merges.rs::SessionBranches::merge_branch` | `Home::merge_branch`: `CommitGraph::advance`, `by_law`. |
 | Merge previews | `worth-query-host/src/session/merges.rs::SessionBranches::preview_merge` | `Home::review_merge` through `Home::reviewed`, disclosed per reader (S8). |
-| Approvals | `worth-query-host/src/session/approval.rs::MergeApproval` | `BranchAuthorization`, `quorum_progress`, approval rows. |
+| Action approvals | `worth-query-host/src/session/action_approval.rs::Session::act_approved` | `preview_action`, `approve_action` and `action_readiness_for` share one plan. Only `ActionRun::seal` spends it. |
+| Merge approvals | `worth-query-host/src/session/approval.rs::MergeApproval` | `BranchAuthorization`, `quorum_progress`, approval rows. |
 | Self-service governance | `worth-query-host/src/session/governance.rs::DelegatedGovernance` | `Tx::govern` on `MAIN`: `Authorizer::admits_delegation`, `Authorizer::grantor`, `Tx::allows_on_branch`, `Tx::permits`. |
 | Principal placement | `worth-query-host/src/write/rows.rs::Draft::place_principal` | `Tx::insert` under the registered id, `Tx::principal_registered`, `Tx::visible`. |
 | Graph reads | `worth-query-host/src/read/graph.rs::Walk` | `walks::breadth_first` through `ReadView`. |

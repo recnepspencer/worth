@@ -11,10 +11,10 @@ use worth_authz::{
 };
 use worth_id::BranchId;
 
-use super::merge_policy::{triggered, with_bypass, MergeAdmitted, MergeEvidence};
+use super::merge_policy::{triggered, MergeAdmitted, MergeEvidence};
 use super::merging::MergeOptions;
 use super::Home;
-use crate::commit::{DbRoot, Tx};
+use crate::commit::{with_bypass, DbRoot, Tx};
 use crate::constraints::{require_gates, Facts};
 use crate::git::{BranchRef, Sharing};
 use crate::rows::{directory_key, ClusterSpec, DirectoryRow, RowKey, RowRead, RowSpace};

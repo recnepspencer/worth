@@ -438,6 +438,51 @@ session.act::<Plan, _>(Run::Fresh, ada, None, |draft| draft.reparent(task, beta)
 - `subject`: the entity the action is about.
 - `proof`: the `FreshAuthProof` that `fresh_auth` actions require.
 
+**Pre-execution approvals.** Declare the quorum on the action and include
+the action and its ability set in the program. Here two of three principals
+with the `Role::Qa` branch ability must approve the same stored `Eco` revision.
+Each also needs `Read` on that row. Repeating an approval replaces that
+principal's earlier one for the same action, branch and subject.
+
+```rust
+const TWO: QuorumExpr = QuorumExpr::AtLeast {
+    count: std::num::NonZeroU8::new(2).unwrap(),
+    ability: Role::Qa.ability(),
+    distinct_from_authors: true,
+};
+
+#[derive(WorthAction, Clone, Copy)]
+#[worth(action(name = "qms.release", version = 2, writes(Eco), quorum = TWO))]
+pub struct ReleaseEco {
+    pub revision: i64,
+}
+
+let input = ReleaseEco { revision: 7 };
+let plan = session.preview_action(eco.id(), input)?;
+qa_one.approve_action(eco.id(), input, plan)?;
+qa_two.approve_action(eco.id(), input, plan)?;
+let readiness = session.action_readiness_for(eco.id(), input, plan)?;
+if readiness.verdict == GateReadiness::Pass {
+    session.act_approved(Run::Fresh, eco.id(), input, plan, None, |draft, approved| {
+        draft.set(eco, Eco::RELEASED, approved.revision)
+    })?.executed()?;
+}
+```
+
+Use the approved input in the closure. A different input or a change to
+any stored subject field returns `RefusalKind::StalePlan`. Preview again
+and collect approvals for the new digest. A keyed retry of a committed
+request returns its original receipt. A fresh attempt cannot spend the
+same plan twice, even after undo.
+
+Only a reader who can observe the complete subject can preview its digest.
+Readiness is advisory. It reports `Unknown` for an undisclosed subject or
+when branch accounts withhold other principals. Execution checks current
+grants again. With `distinct_from_authors`, a subject author can record an
+approval but the tally discards it as `AuthorCannotApprove`. To allow an
+audited bypass, add `bypassable_by = Role::Override` to the declaration.
+Every execution of a quorum action goes through `act_approved`.
+
 **`Draft` methods.**
 
 - rows: `insert`, `insert_owned`, `reparent`, `put`, `set`, `clear`, `add`
@@ -470,7 +515,7 @@ closure refusing with its own error lands nothing, and the error reaches the
 caller unchanged; a keyed run is not recorded, so a retry runs again.
 
 **Refusals.** `Error::kind()` returns a `RefusalKind`: `Authz`, `Protection`,
-`Approval`, `Gate`, `Conflict`, `Stale`, `GraphLaw`, `NotFound`, `Validation`,
+`Approval`, `Gate`, `Conflict`, `Stale`, `StalePlan`, `GraphLaw`, `NotFound`, `Validation`,
 `Unavailable` or `Internal`. It is the `kind` of the refusal's `Error::spec()`
 row, beside its code and HTTP status, set where the refusal is owned. Branch on
 it instead of matching the error's text or nested variants. For a `Gate`
@@ -680,7 +725,7 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Readiness.** `review.readiness()` lists, for each approval rule, the
   approvers it counts and each approval it discards, with an
   `ApprovalDiscard` reason: `PlanChanged`, `Lander`, `Inactive`, `OutOfReach`,
-  `LacksAbility`, `Author` or `AuthorsUnknown`. Approvers are shown as a
+  `LacksAbility`, `AuthorCannotApprove` or `AuthorsUnknown`. Approvers are shown as a
   sensitive field is: a requester without `Read` and `ReadSensitive` on the
   target sees only its own discarded approval, never another's.
   `branches().readiness_for(source, resolutions, lander)` asks the same for

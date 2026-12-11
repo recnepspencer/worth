@@ -96,6 +96,18 @@ impl WorthInvariant for DebitCeiling {
 )]
 pub struct Edit {}
 
+const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
+    count: std::num::NonZeroU8::MIN,
+    ability: worth_query_decl::Ability::Approve,
+    distinct_from_authors: false,
+};
+
+#[derive(WorthAction)]
+#[worth(action = "gov.revise", writes(Folder), quorum = REVIEW)]
+pub struct Revise {
+    pub label: i64,
+}
+
 worth_program! {
     pub struct Gov;
     name: "gov.court",
@@ -104,7 +116,7 @@ worth_program! {
     relations: [Linked, FiledIn],
     queries: [Items, ItemPages],
     rules: [DebitCeiling],
-    actions: [Edit],
+    actions: [Edit, Revise],
     producers: [Seen],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())

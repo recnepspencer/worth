@@ -159,8 +159,7 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
             ),
             Self::AuthorsUnknown { branch } => write!(
                 f,
-                "a merge into branch {} needs approvers distinct from its authors, and a carried \
-                 commit records no author; land it through a merge whose commits record actors",
+                "the quorum on branch {} requires distinct authors and a commit has no recorded actor",
                 branch.get()
             ),
             Self::ApproverRepeated { approver } => write!(

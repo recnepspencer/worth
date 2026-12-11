@@ -138,14 +138,12 @@ pub enum Error<E = Infallible> {
     BranchFromForbidden {
         branch: BranchId,
     },
-    /// An approval rule the merge triggers is short of its quorum among
-    /// the approvers who still count.
+    /// A required quorum has too few eligible approvers.
     QuorumUnmet {
         branch: BranchId,
         rule: RuleId,
     },
-    /// A quorum separates approvers from the authors of what the merge
-    /// carries, and some carried commit records no author.
+    /// A quorum requires distinct authors and some authors are unknown.
     AuthorsUnknown {
         branch: BranchId,
     },

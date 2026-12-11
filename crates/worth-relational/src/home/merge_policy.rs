@@ -6,10 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::{
-    Ability, AbilityId, Audience, AuthorSet, Authorizer, Bypass, FactReader, GateId, QuorumExpr,
-    RowRef, RuleId,
-};
+use worth_authz::{AbilityId, Audience, AuthorSet, GateId, RowRef};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
@@ -21,7 +18,6 @@ use crate::constraints::Facts;
 use crate::rows::{RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::schema::{ApprovalDecl, ApprovalTouch, BranchPolicyDecl};
 use crate::Error;
-use worth_authz::RebacPolicy;
 
 /// What a merge commit lands with, beyond the gate's admission.
 #[derive(Clone, Debug, Default)]
@@ -64,6 +60,13 @@ pub(crate) fn authors_of(
                 .map(|node| node.id),
         );
     }
+    commit_authors(root, pending)
+}
+
+pub(super) fn commit_authors(
+    root: &DbRoot,
+    mut pending: Vec<CommitId>,
+) -> Result<AuthorSet, Error> {
     let (mut seen, mut authors) = (BTreeSet::new(), BTreeSet::new());
     while let Some(commit) = pending.pop() {
         if !seen.insert(commit) {
@@ -141,53 +144,6 @@ fn triggers(
             changed
         }
     })
-}
-
-/// Decides `rules`' quorums through `admit`, which judges a merge demanding
-/// exactly the quorums it is given; each rule whose quorum is unmet and
-/// which `actor` holds its bypass ability for on the target is dropped and
-/// recorded, and the merge judged again without it.
-pub(super) fn with_bypass<A>(
-    rules: &[&ApprovalDecl],
-    (facts, policy, actor): (&dyn FactReader, &RebacPolicy, Audience),
-    mut admit: impl FnMut(&[(RuleId, QuorumExpr)]) -> Result<A, Error>,
-) -> Result<(A, Vec<GateId>), Error> {
-    let mut demanded: Vec<_> = rules
-        .iter()
-        .map(|rule| (rule.id(), rule.quorum()))
-        .collect();
-    let mut bypassed = Vec::new();
-    loop {
-        let unmet = match admit(&demanded) {
-            Ok(admitted) => return Ok((admitted, bypassed)),
-            Err(Error::Authz(worth_authz::Error::QuorumUnmet { rule, .. })) => rule,
-            Err(error) => return Err(error),
-        };
-        let bypass = rules
-            .iter()
-            .find(|decl| decl.id() == unmet)
-            .map_or(Bypass::Never, |decl| decl.bypass());
-        let Bypass::By(ability) = bypass else {
-            return Err(worth_authz::Error::QuorumUnmet {
-                branch: actor.branch(),
-                rule: unmet,
-            }
-            .into());
-        };
-        let access = Authorizer::new(facts, policy).access(actor)?;
-        if !access
-            .check_branch(Ability::Custom(ability), actor.branch())
-            .is_allowed()
-        {
-            return Err(worth_authz::Error::QuorumUnmet {
-                branch: actor.branch(),
-                rule: unmet,
-            }
-            .into());
-        }
-        demanded.retain(|(rule, _)| *rule != unmet);
-        bypassed.push(GateId::new(unmet.get()));
-    }
 }
 
 impl Home {

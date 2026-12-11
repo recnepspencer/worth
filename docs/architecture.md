@@ -241,6 +241,23 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   branch keeps only its row and edges. Edges between placed principals move the branch's relation epoch
   like any other edge, so a path rule over them decides, and wakes live
   reads, on that branch alone.
+- **Action approvals.** A declared `quorum` uses the same `QuorumExpr`,
+  tally and bypass rules as a merge. The `ActionPlanDigest` binds the home,
+  branch, action name and version, subject id, canonical input and ordered
+  stored subject fields. A preview requires disclosure of the complete
+  subject. Readiness returns `Unknown` when the subject is withheld or the
+  reader cannot see other principals. Hidden approvals never affect that
+  reader's counts or discards.
+- **Approval lifetime.** Home-tier `Approvals` holds one replaceable row per
+  branch, action, subject and approver in a separate key range from merges.
+  Before each write attempt, `ActionRun::seal` checks the digest and counts
+  active principals with current subject read access and clause abilities.
+  The commit repeats the tally at seal time to catch grants that expired
+  during execution. A separating clause excludes creators and editors across
+  both parents, including replayed authors. The publish fence covers these
+  reads and the single-use digest in `SpentNonces`. Rollback spends nothing.
+  Rewind leaves the spend intact. The commit records counted approvers or
+  the rule bypassed by an authorized executor.
 - **Step-up authentication.** `fresh_auth(..)` actions spend a single-use
   `FreshAuthProof` in their own commit.
 - **One code path.** The guard (rule F) requires every authenticated

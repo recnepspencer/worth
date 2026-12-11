@@ -98,6 +98,8 @@ pub(crate) fn seal(
     let commits = !writes.is_empty()
         || tx.reconciles
         || tx.audits
+        || !tx.governed.approvers.is_empty()
+        || !tx.governed.bypassed.is_empty()
         || tx.advancing.merge_source.is_some()
         || tx.advancing.advance == Advance::GestureAdopt;
     let governs = !writes.is_empty()

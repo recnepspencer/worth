@@ -163,6 +163,8 @@ def ast_cases(report: Report) -> None:
 LIVE_PLANTS = {
     "exec-worker-creation": ("crates/worth-signal/src/lib.rs", "fn bypass() { std::thread::spawn(|| ()); }"),
     "exec-thread-import": ("crates/worth-store/src/store.rs", "use std::thread;"),
+    "action-approval-spend": ("crates/worth-query-host/src/write/action.rs",
+                              "fn bypass(tx: &mut Tx) { let _ = tx.spend_action_approval(plan, digest); }"),
     "store-raw-media-mutation": ("crates/worth-store/src/store.rs", 'fn bypass(s: &S) { let _ = s.inner.remove("x"); }'),
     "store-fuse-at-birth": ("crates/worth-store/src/store.rs", "fn bypass(m: M) { let _ = FusedMedia::new(m); }"),
     "store-subsystem-media-handles": ("crates/worth-store/src/blob/writer.rs",

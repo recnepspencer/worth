@@ -133,6 +133,10 @@ pub enum Error {
     },
     /// The merge plan presented is not the one previewed.
     MergePlanChanged,
+    /// The approved action input or subject has changed.
+    StalePlan,
+    /// The action digest has already committed.
+    ActionPlanSpent,
     /// The stage at `stage` of an ordered batch refused.
     Stage {
         stage: usize,
@@ -286,6 +290,8 @@ impl fmt::Display for Error {
             Self::NotAGesture(b) => write!(f, "branch {} is not a gesture branch", b.get()),
             Self::MainBranch => f.write_str("`main` cannot be deleted or re-created"),
             Self::MergeConflicts { conflicts } => write!(f, "{conflicts} merge conflicts remain; preview the merge and resolve them with a plan"),
+            Self::StalePlan => f.write_str("the action plan changed"),
+            Self::ActionPlanSpent => f.write_str("the action plan already committed"),
             Self::MergePlanChanged => f.write_str("the merge plan no longer matches the previewed digest; preview again"),
             Self::Stage { stage, cause } => write!(f, "batch stage {stage} refused: {cause}"),
             Self::Naming(why) => write!(f, "naming: {why}"),

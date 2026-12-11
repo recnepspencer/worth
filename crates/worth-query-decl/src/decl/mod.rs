@@ -2,6 +2,7 @@
 
 mod ability;
 mod action;
+mod approval;
 mod branch;
 mod entity;
 mod expression;
@@ -18,7 +19,10 @@ mod written;
 
 pub(crate) use ability::check_ability_sets;
 pub use ability::{custom_slot, AbilitySetDecl, WorthAbilities};
-pub use action::{ActionDecl, EffectPosture, WorthAction, WritableField, Writes, WritesField};
+pub use action::{
+    ActionDecl, ActionPlanDigest, EffectPosture, WorthAction, WritableField, Writes, WritesField,
+};
+pub use approval::{ApprovalRule, ApprovalTrigger};
 pub(crate) use branch::{check_branch_rules, protection_for};
 pub use branch::{BranchPattern, BranchRuleDecl, WorthBranch};
 pub use entity::{

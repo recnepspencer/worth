@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_authz::{Ability, Bypass, FieldPolicy, QuorumExpr, Rights};
+use worth_authz::{Ability, Bypass, FieldPolicy, Rights};
 use worth_id::TableId;
 use worth_value::MergeLaw;
 
@@ -27,6 +27,11 @@ pub(super) fn check_policies(catalog: &Catalog<'_>, declared: Rights) -> Result<
     let parts = catalog.parts;
     let mut names = BTreeSet::new();
     let mut ids = BTreeMap::new();
+    for action in parts.actions {
+        if let Some(rule) = action.approval_rule() {
+            check_approval(catalog, declared, &rule)?;
+        }
+    }
     for policy in parts.policies {
         check_name(policy.name())?;
         if !names.insert(policy.name()) {
@@ -114,7 +119,7 @@ fn check_approval(
         Bypass::By(ability) => Some(Ability::Custom(ability)),
     };
     require_declared(rule.name(), declared, rights(bypass))?;
-    require_declared(rule.name(), declared, quorum_rights(rule.quorum()))?;
+    require_declared(rule.name(), declared, rule.quorum().abilities())?;
     match rule.trigger() {
         ApprovalTrigger::Always | ApprovalTrigger::TouchedScope(_) => Ok(()),
         ApprovalTrigger::TouchedEntity(table) => entity_of(catalog, rule.name(), table).map(drop),
@@ -146,18 +151,6 @@ fn entity_of<'a>(catalog: &Catalog<'a>, by: &str, table: TableId) -> Result<&'a 
             list: "entities",
         })?;
     catalog.entity(by, name)
-}
-
-/// Every domain ability `quorum` requires of an approver.
-fn quorum_rights(quorum: QuorumExpr) -> Rights {
-    match quorum {
-        QuorumExpr::All(clauses) | QuorumExpr::Any(clauses) => {
-            clauses.iter().fold(Rights::NONE, |rights, clause| {
-                rights.union(quorum_rights(*clause))
-            })
-        }
-        QuorumExpr::AtLeast { ability, .. } => rights(Some(ability)),
-    }
 }
 
 /// The domain ability `ability` names, if it is one.

@@ -1,6 +1,7 @@
 //! Actions: the named, typed writes a program accepts.
 
-use worth_authz::{Ability, AuthChallengePolicy};
+use crate::{ApprovalRule, ApprovalTrigger};
+use worth_authz::{Ability, AbilityId, AuthChallengePolicy, QuorumExpr};
 use worth_value::SchemaDescriptor;
 
 use crate::row::{lower, FieldDecl};
@@ -39,6 +40,7 @@ pub struct ActionDecl {
     effect: EffectPosture,
     fresh_auth: Option<AuthChallengePolicy>,
     requires: Option<Ability>,
+    approval: Option<ApprovalRule>,
 }
 
 impl ActionDecl {
@@ -51,6 +53,7 @@ impl ActionDecl {
             effect: EffectPosture::Pure,
             fresh_auth: None,
             requires: None,
+            approval: None,
         }
     }
 
@@ -90,6 +93,35 @@ impl ActionDecl {
             requires: Some(ability),
             ..self
         }
+    }
+
+    /// Require approvals for this action's exact input and subject state.
+    pub const fn quorum(self, quorum: QuorumExpr) -> Self {
+        Self {
+            approval: Some(ApprovalRule::new(
+                self.name,
+                ApprovalTrigger::Always,
+                quorum,
+            )),
+            ..self
+        }
+    }
+
+    /// Allow an audited bypass of the declared quorum.
+    pub const fn bypassable_by(self, ability: AbilityId) -> Self {
+        let approval = match self.approval {
+            Some(rule) => Some(rule.bypassable_by(ability)),
+            None => None,
+        };
+        Self { approval, ..self }
+    }
+
+    pub const fn approval_rule(&self) -> Option<ApprovalRule> {
+        self.approval
+    }
+
+    pub const fn version(&self) -> u16 {
+        self.version
     }
 
     /// The ability every run needs on its subject, if any.
@@ -166,3 +198,51 @@ pub trait WritesField<E: ?Sized, const F: u16>: 'static {}
 )]
 // v2-guard: law-trait
 pub trait WritableField<const F: u16> {}
+
+/// The SHA-256 name of a declared action input and stored subject.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct ActionPlanDigest([u8; 32]);
+
+impl ActionPlanDigest {
+    /// The digest whose bytes are `bytes`, as [`Self::to_bytes`] gave them.
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    pub const fn to_bytes(self) -> [u8; 32] {
+        self.0
+    }
+
+    pub const fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+/// Parses the 64 lowercase or uppercase hexadecimal digits [`std::fmt::Display`]
+/// writes, so a digest round-trips through text.
+impl std::str::FromStr for ActionPlanDigest {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self, Error> {
+        worth_id::parse_digest(text)
+            .map(Self)
+            .ok_or(Error::InvalidPlanDigest)
+    }
+}
+
+impl std::fmt::Display for ActionPlanDigest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        worth_id::fmt_digest(&self.0, formatter)
+    }
+}
+
+impl TryFrom<&[u8]> for ActionPlanDigest {
+    type Error = Error;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Error> {
+        bytes
+            .try_into()
+            .map(Self)
+            .map_err(|_| Error::InvalidPlanDigest)
+    }
+}

@@ -3,7 +3,7 @@
 use worth_id::{BranchId, EntityId};
 
 use super::merge::require_on_branch;
-use super::{BranchOperation, BranchProtection, RebacMergeGate};
+use super::{BranchOperation, BranchProtection, QuorumExpr, RebacMergeGate, RuleId};
 use crate::facts::{Ability, FactReader, Rights, RowRef};
 use crate::rebac::{Access, Audience, Authorizer, RebacPolicy};
 use crate::Error;
@@ -66,9 +66,40 @@ impl BranchAuthorization {
         reader: Audience,
         rows: &[RowRef],
     ) -> Result<(), Error> {
+        self.read_access(facts, reader, rows).map(drop)
+    }
+
+    fn read_access<'a>(
+        &'a self,
+        facts: &'a dyn FactReader,
+        reader: Audience,
+        rows: &[RowRef],
+    ) -> Result<Access<'a>, Error> {
         let access = self.active_access(facts, reader)?;
         require_on_branch(&access, Ability::Enter, reader.branch())?;
-        require_on_rows(&access, Ability::Read, rows)
+        require_on_rows(&access, Ability::Read, rows)?;
+        Ok(access)
+    }
+
+    /// Recording requires subject access and one clause's branch ability.
+    /// Author separation is evaluated when the approval is counted.
+    pub fn authorize_action_approval(
+        &self,
+        facts: &dyn FactReader,
+        actor: Audience,
+        row: RowRef,
+        (rule, quorum): (RuleId, QuorumExpr),
+    ) -> Result<(), Error> {
+        let access = self.read_access(facts, actor, &[row])?;
+        let branch = actor.branch();
+        if access
+            .rights_on_branch(branch)
+            .intersect(quorum.abilities())
+            .is_empty()
+        {
+            return Err(Error::QuorumUnmet { branch, rule });
+        }
+        Ok(())
     }
 
     /// Admits `approver` recording an approval of a merge from `source`

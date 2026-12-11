@@ -41,12 +41,20 @@ impl Tx {
     /// at the fence instead of letting it rebase onto a head where the
     /// writer could not see what it wrote.
     pub fn visible(&mut self, entity: EntityId) -> Result<bool, Error> {
+        Ok(self.visible_placement(entity)?.is_some())
+    }
+
+    pub(crate) fn visible_placement(
+        &mut self,
+        entity: EntityId,
+    ) -> Result<Option<DirectoryRow>, Error> {
         let Some(placement) = self.rows.get_committed(&directory_key(entity))? else {
-            return Ok(false);
+            return Ok(None);
         };
-        let row = RowRef::new(entity, DirectoryRow::decode(&placement)?.scope);
-        self.decide_rows(&[row])
-            .map(|visible| visible.first().copied().unwrap_or(false))
+        let placement = DirectoryRow::decode(&placement)?;
+        let row = RowRef::new(entity, placement.scope);
+        let visible = self.decide_rows(&[row])?;
+        Ok(matches!(visible.as_slice(), [true]).then_some(placement))
     }
 
     /// Whether the audience may exercise `ability` on `entity` at the head

@@ -34,6 +34,7 @@ pub(crate) use blobs::unavailable;
 pub use blobs::StagedBlobId;
 pub(crate) use expect::{expectation_digest, Expectation};
 pub(crate) use fence::admit_prepared;
+pub(crate) use governed::{with_bypass, ActionQuorum};
 pub(crate) use identified::follow_identified_edges;
 pub(crate) use pins::{SnapshotPin, SnapshotPins};
 pub(crate) use record::{sharing_fields, sharing_of, Advance, LoggedDelta, Move, RootDelta};

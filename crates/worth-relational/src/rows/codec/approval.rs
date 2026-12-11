@@ -1,14 +1,12 @@
-//! A recorded merge approval: the plan digest it approves and when it was
-//! given. Its key names the target, the source and the approver, so one
-//! approver holds one approval per merge, and a fresh approval of a new
-//! plan replaces an old one.
+//! A recorded approval. Each approver replaces its previous digest
+//! for the same merge or action subject.
 
 use worth_value::{InlineBytes, Timestamp, Value};
 
 use super::super::cell::{cell, Cell};
 use crate::Error;
 
-/// One approver's approval of one merge plan.
+/// One approver's approval of one plan.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ApprovalRow {
     /// The approved plan's digest bytes.

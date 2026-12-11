@@ -114,6 +114,7 @@ pub(super) fn run<P, A, R, E: From<Error>>(
     let mut attempts = 0_u8;
     let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
         attempts = attempts.saturating_add(1);
+        action.seal(tx)?;
         let written = super::write_in(core, tx, Some(action.decl()), &mut write);
         let (answer, summary) = written.map_err(Refused::Caller)?;
         action.fence(tx, principal)?;

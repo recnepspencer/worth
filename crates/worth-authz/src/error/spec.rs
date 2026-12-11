@@ -42,8 +42,8 @@ impl Error {
             Self::ApproverRequired { .. } => ErrorSpec::new("AUTHZ_APPROVER_REQUIRED", Approval, false, false, 403, "Have a distinct approver approve the merge plan first."),
             Self::ActorNotDistinct { .. } => ErrorSpec::new("AUTHZ_ACTOR_NOT_DISTINCT", Approval, false, false, 403, "Have a principal other than the recorded actor approve."),
             Self::RecordedActorMissing { .. } => ErrorSpec::new("AUTHZ_RECORDED_ACTOR_MISSING", Approval, false, false, 403, "Record the actor of what is approved before approving it."),
-            Self::QuorumUnmet { .. } => ErrorSpec::new("AUTHZ_QUORUM_UNMET", Approval, false, false, 403, "Gather the approvals the rule's quorum demands, then merge again."),
-            Self::AuthorsUnknown { .. } => ErrorSpec::new("AUTHZ_AUTHORS_UNKNOWN", Approval, false, false, 403, "Merge commits that record their authors, or a quorum that needs none."),
+            Self::QuorumUnmet { .. } => ErrorSpec::new("AUTHZ_QUORUM_UNMET", Approval, false, false, 403, "Collect the required approvals for the current plan."),
+            Self::AuthorsUnknown { .. } => ErrorSpec::new("AUTHZ_AUTHORS_UNKNOWN", Approval, false, false, 403, "Use commits with recorded authors for rules requiring distinct authors."),
             Self::ApproverRepeated { .. } => ErrorSpec::new("AUTHZ_APPROVER_REPEATED", Approval, false, false, 422, "Name each approver once."),
             Self::CorpusStore(never) => match *never {},
         }

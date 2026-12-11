@@ -11,6 +11,8 @@ use worth_value::ValueKind;
 pub enum Error {
     /// A value failed its codec or schema check.
     Value(worth_value::Error),
+    /// The action plan digest has invalid length or hexadecimal digits.
+    InvalidPlanDigest,
     /// A declaration name is not a lowercase dotted identifier.
     InvalidName { name: String },
     /// Two declarations of one program share a name.
@@ -80,6 +82,7 @@ impl From<worth_value::Error> for Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidPlanDigest => f.write_str("expected a 32-byte action plan digest or 64 hexadecimal digits"),
             Self::Value(error) => error.fmt(f),
             Self::InvalidName { name } => write!(
                 f,

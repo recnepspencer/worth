@@ -84,6 +84,9 @@ impl AuthorizedDraft<'_> {
 /// revocation of what admitted the write refuses it at the fence.
 pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
     tx.decide_required()?;
+    if let Some(quorum) = tx.governed.action.take() {
+        tx.decide_action_quorum(&quorum)?;
+    }
     let Some(actor) = tx.actor else {
         return Ok(AuthorizedDraft { tx });
     };

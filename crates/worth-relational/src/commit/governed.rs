@@ -7,7 +7,10 @@
 //! replay replays. A commit bound to a principal always records an
 //! account: the caller's, else one the spine writes.
 
-use worth_authz::{Ability, AbilityId, Audience, Authorizer, Bypass, GateId};
+use worth_authz::{
+    Ability, AbilityId, ActionApprovalRequest, Audience, AuthorSet, Authorizer,
+    BranchAuthorization, Bypass, FactReader, GateId, QuorumExpr, RebacPolicy, RowRef, RuleId,
+};
 use worth_id::{CommitId, EntityId};
 
 use super::tx::Tx;
@@ -15,8 +18,18 @@ use crate::constraints::{refused_gates, Moved};
 use crate::git::CommitMeta;
 use crate::lifecycle::Transition;
 use crate::rows::RowKey;
-use crate::schema::{GateLanding, RefMove};
+use crate::schema::{ApprovalDecl, GateLanding, RefMove};
 use crate::Error;
+
+/// The immutable evidence from the action's tracked snapshot. The
+/// principal grants that count are decided again at the seal instant.
+#[derive(Clone, Debug)]
+pub(crate) struct ActionQuorum {
+    pub(crate) row: RowRef,
+    pub(crate) rule: ApprovalDecl,
+    pub(crate) candidates: Vec<EntityId>,
+    pub(crate) authors: AuthorSet,
+}
 
 /// The governance a commit carries beyond its rows.
 #[derive(Clone, Debug, Default)]
@@ -28,7 +41,8 @@ pub(crate) struct Governed {
     pub(crate) landing: Option<(CommitId, Vec<CommitId>)>,
     /// The commit a pick or revert replays.
     pub(crate) replayed_from: Option<CommitId>,
-    /// The approvers whose recorded approvals counted for a merge.
+    pub(crate) action: Option<Box<ActionQuorum>>,
+    /// The approvers counted for the action or merge.
     pub(crate) approvers: Vec<EntityId>,
     /// The gates and approval rules the mover bypassed.
     pub(crate) bypassed: Vec<GateId>,
@@ -117,5 +131,73 @@ impl Tx {
         meta.approvers = governed.approvers;
         meta.bypassed = governed.bypassed;
         Some(meta)
+    }
+    /// The same tally before user writes and when the commit seals.
+    /// An expired grant can change the tally even without a row change.
+    pub(crate) fn decide_action_quorum(&mut self, quorum: &ActionQuorum) -> Result<(), Error> {
+        let actor = self
+            .actor
+            .ok_or(Error::Schema("an action needs an actor"))?;
+        let auth = BranchAuthorization::all_from(self.schema.policy().clone());
+        let (approvers, bypassed) = self.with_facts(|facts| {
+            with_bypass(&[&quorum.rule], (facts, auth.policy(), actor), |rules| {
+                let request = ActionApprovalRequest::new(
+                    actor,
+                    quorum.row,
+                    &quorum.candidates,
+                    &quorum.authors,
+                    rules,
+                );
+                Ok(auth.require_quorum(facts, &request)?)
+            })
+        })??;
+        self.governed.approvers = approvers;
+        self.governed.bypassed = bypassed;
+        Ok(())
+    }
+}
+
+/// Retry admission without an unmet rule only when the actor holds
+/// its branch bypass ability. Every skipped rule goes on the commit.
+pub(crate) fn with_bypass<A>(
+    rules: &[&ApprovalDecl],
+    (facts, policy, actor): (&dyn FactReader, &RebacPolicy, Audience),
+    mut admit: impl FnMut(&[(RuleId, QuorumExpr)]) -> Result<A, Error>,
+) -> Result<(A, Vec<GateId>), Error> {
+    let mut demanded: Vec<_> = rules
+        .iter()
+        .map(|rule| (rule.id(), rule.quorum()))
+        .collect();
+    let mut bypassed = Vec::new();
+    loop {
+        let unmet = match admit(&demanded) {
+            Ok(admitted) => return Ok((admitted, bypassed)),
+            Err(Error::Authz(worth_authz::Error::QuorumUnmet { rule, .. })) => rule,
+            Err(error) => return Err(error),
+        };
+        let bypass = rules
+            .iter()
+            .find(|decl| decl.id() == unmet)
+            .map_or(Bypass::Never, |decl| decl.bypass());
+        let Bypass::By(ability) = bypass else {
+            return Err(worth_authz::Error::QuorumUnmet {
+                branch: actor.branch(),
+                rule: unmet,
+            }
+            .into());
+        };
+        let access = Authorizer::new(facts, policy).access(actor)?;
+        if !access
+            .check_branch(Ability::Custom(ability), actor.branch())
+            .is_allowed()
+        {
+            return Err(worth_authz::Error::QuorumUnmet {
+                branch: actor.branch(),
+                rule: unmet,
+            }
+            .into());
+        }
+        demanded.retain(|(rule, _)| *rule != unmet);
+        bypassed.push(GateId::new(unmet.get()));
     }
 }

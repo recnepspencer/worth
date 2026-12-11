@@ -10,7 +10,7 @@ use worth_authz::{
 };
 use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::{ActionDecl, EffectPosture, WorthAction};
-use worth_relational::{Reader, StepUp, Tx};
+use worth_relational::{ActionPlan, Reader, StepUp, Tx};
 
 use super::WriteLog;
 use crate::home::Core;
@@ -32,6 +32,7 @@ pub(crate) struct ActionRun {
     decl: ActionDecl,
     subject: EntityId,
     admission: Option<FreshAuthAdmission>,
+    approved: Option<(ActionPlan, [u8; 32])>,
 }
 
 impl ActionRun {
@@ -44,8 +45,18 @@ impl ActionRun {
         (branch, actor): (BranchId, Reader),
         (decl, subject, intent): (ActionDecl, EntityId, IntentDigest),
         proof: Option<&FreshAuthProof>,
+        approved: Option<(ActionPlan, [u8; 32])>,
     ) -> Result<Self, Error> {
         core.admit(FrontDoorOp::Act)?;
+        if let Some(rule) = decl.approval_rule()
+            && approved.is_none()
+        {
+            return Err(worth_authz::Error::QuorumUnmet {
+                branch,
+                rule: rule.id(),
+            }
+            .into());
+        }
         if sends_effects(&decl) && core.speculative(branch)? {
             return Err(Error::SpeculativeEffect {
                 action: decl.name(),
@@ -55,6 +66,7 @@ impl ActionRun {
             decl,
             subject,
             admission: None,
+            approved,
         };
         if decl.required_ability().is_none() && decl.fresh_auth_policy().is_none() {
             return Ok(run);
@@ -86,6 +98,14 @@ impl ActionRun {
 
     pub(crate) fn decl(&self) -> &ActionDecl {
         &self.decl
+    }
+
+    /// Seal approvals against the committed subject before any caller writes.
+    pub(super) fn seal(&self, tx: &mut Tx) -> Result<(), Error> {
+        if let Some((plan, expected)) = &self.approved {
+            tx.spend_action_approval(plan, *expected)?;
+        }
+        Ok(())
     }
 
     /// Fences the admitted action into `tx`: decides its required ability

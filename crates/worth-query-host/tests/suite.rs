@@ -13,6 +13,7 @@
 mod suite {
     mod fixture;
 
+    mod action_approvals;
     mod action_required_abilities;
     mod actions_and_producers;
     mod atomic_branch_records;

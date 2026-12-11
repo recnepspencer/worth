@@ -138,6 +138,24 @@ impl Attrs {
         Ok(Self { entries, span })
     }
 
+    /// Accept a grouped declaration such as `action(name = "...", quorum = Q)`.
+    pub(crate) fn expand_named(&mut self, key: &str) -> Result<()> {
+        let Some(entry) = self.take(key)? else {
+            return Ok(());
+        };
+        let Value::List(entries) = entry.value else {
+            self.entries.push(entry);
+            return Ok(());
+        };
+        for mut inner in entries {
+            if inner.path.is_ident("name") {
+                inner.path = entry.path.clone();
+            }
+            self.entries.push(inner);
+        }
+        Ok(())
+    }
+
     pub(crate) fn empty(span: Span) -> Self {
         Self {
             entries: Vec::new(),
