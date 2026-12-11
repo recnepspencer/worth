@@ -13,7 +13,7 @@ use worth_query_decl::{Declares, WorthAction, WorthProgram, WorthQuery};
 use worth_query_host::{Acted, Derivation, Domain, Draft, Pace, Run, RunKey, Session};
 
 type Read<P> = dyn Fn(&Session<P>, &Value) -> Result<Value, Error> + Send + Sync;
-type Subscribe<P> = dyn Fn(&worth_query_host::LiveStreamController<P>, &Value, Arc<Signal>) -> Result<Source, Error>
+type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Signal>) -> Result<Source, Error>
     + Send
     + Sync;
 type Write<P> = dyn Fn(&Session<P>, Action) -> Result<Value, Error> + Send + Sync;
@@ -77,7 +77,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, signal| {
             let live = controller.live(C::decode(params)?, pace)?;
             let mut held = Vec::new();
-            Source::new(live, signal, move |live| {
+            Source::new(controller, live, signal, move |live| {
                 codec::rows::<Q, C>(&mut held, live.poll()?)
             })
         });
@@ -104,7 +104,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, signal| {
             let live = C::group(controller.live(C::decode(params)?, pace)?);
             let mut held = BTreeMap::new();
-            Source::new(live, signal, move |live| {
+            Source::new(controller, live, signal, move |live| {
                 codec::groups::<Q, C>(&mut held, live.poll()?)
             })
         });

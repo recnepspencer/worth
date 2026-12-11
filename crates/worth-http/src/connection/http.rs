@@ -26,7 +26,9 @@ impl ParkedConn {
         input: &mut &[u8],
         waker: &Arc<Waker>,
     ) -> Result<(), Error> {
-        if self.request.is_none() {
+        if let Some(req) = &self.request {
+            server.check_standing(&req.caller)?;
+        } else {
             let Some(head) = framing::head(&mut self.header, input, server.limits)? else {
                 return Ok(());
             };

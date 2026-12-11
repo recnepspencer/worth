@@ -234,6 +234,12 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
         self.pacer.cursor().next_posture_boundary()
     }
 
+    /// Fence queued output across writes, including a silent readoption
+    /// of a posture change through entities the audience cannot observe.
+    pub fn delivery(&self) -> Result<super::LiveDelivery, Error> {
+        self.pacer.cursor().delivery()
+    }
+
     /// What the live query has cost: every figure counts only what the
     /// principal observes.
     pub fn stats(&self) -> LiveStats {

@@ -118,8 +118,15 @@ impl<P: WorthProgram> WorthHttpServer<P> {
         )?))
     }
 
+    pub(crate) fn check_standing(
+        &self,
+        caller: &Caller,
+    ) -> Result<worth_query_host::PrincipalId, Error> {
+        crate::admission::active(&self.home, &caller.0)
+    }
+
     pub(crate) fn open_session(&self, caller: &Caller) -> Result<Session<P>, Error> {
-        let principal = crate::admission::active(&self.home, &caller.0)?;
+        let principal = self.check_standing(caller)?;
         Ok(self.home.session(principal)?)
     }
 

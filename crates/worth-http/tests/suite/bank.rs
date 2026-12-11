@@ -6,7 +6,7 @@ use std::{
 use worth_http::*;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthQuery,
-    WorthSchema,
+    WorthRelation, WorthSchema,
 };
 use worth_query_host::{
     Ability, CursorKey, Grant, GrantTarget, Grouped, Home, HomeConfig, HomeId, Live, ManualClock,
@@ -32,8 +32,12 @@ pub struct Account {
     pub tax: i64,
 }
 
+#[derive(WorthSchema)]
+#[worth(relation = "bank.backed_by", from = Account, to = Account)]
+pub struct BackedBy;
+
 #[derive(WorthAction)]
-#[worth(action = "bank.update", writes(Customer, Account))]
+#[worth(action = "bank.update", writes(Customer, Account, BackedBy))]
 pub struct Update {}
 
 #[derive(WorthQuery)]
@@ -44,9 +48,10 @@ worth_program! {
     pub struct Bank;
     name: "bank",
     entities: [Customer, Account],
+    relations: [BackedBy],
     actions: [Update],
     queries: [Board],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new())
+    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(BackedBy::RELATION.kind()))
 }
 
 pub struct Json;

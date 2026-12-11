@@ -18,7 +18,11 @@ impl<P: WorthProgram> Reactor<'_, P> {
     /// Own a TLS listener until the server's drain fence is raised and the
     /// final admitted connection has flushed or timed out.
     pub fn serve(mut self, mut listener: TcpListener, tls: &TlsConfig) -> Result<(), Error> {
-        if !self.connections.is_empty() {
+        if self
+            .connections
+            .iter()
+            .any(|(_, entry)| entry.socket.is_none())
+        {
             return Err(Error::Configuration);
         }
         self.poll
@@ -39,6 +43,7 @@ impl<P: WorthProgram> Reactor<'_, P> {
                     .deregister(&mut listener)
                     .map_err(|_| Error::Transport)?;
                 listening = false;
+                self.accept_after = None;
             }
             if !listening && self.connections.is_empty() {
                 return Ok(());
@@ -66,13 +71,10 @@ impl<P: WorthProgram> Reactor<'_, P> {
         buffer: &mut [u8],
     ) -> Result<(), Error> {
         let mut ready = BTreeSet::new();
+        let mut accepting = false;
         for event in events {
             match event.token() {
-                LISTENER => {
-                    if let Some(listener) = listener {
-                        self.accept(listener, tls)?;
-                    }
-                }
+                LISTENER => accepting = true,
                 WAKE => ready.extend(self.connections.iter().map(|(i, _)| i)),
                 token => {
                     ready.insert(token.0);
@@ -80,6 +82,11 @@ impl<P: WorthProgram> Reactor<'_, P> {
             }
         }
         let now = self.now()?;
+        if let Some(listener) = listener
+            && self.accept_after.map_or(accepting, |at| at <= now)
+        {
+            self.accept_ready(tls, || listener.accept().map(|(io, _)| io))?;
+        }
         ready.extend(self.connections.iter().filter_map(|(i, entry)| {
             entry
                 .conn
@@ -109,29 +116,55 @@ impl<P: WorthProgram> Reactor<'_, P> {
         Ok(())
     }
 
-    fn accept(&mut self, listener: &TcpListener, tls: &TlsConfig) -> Result<(), Error> {
-        loop {
-            let mut io = match listener.accept() {
-                Ok((io, _)) => io,
+    /// Drain a nonblocking source of accepted sockets into this reactor.
+    /// This also permits a listener handoff before entering serve.
+    pub fn accept_ready(
+        &mut self,
+        tls: &TlsConfig,
+        mut next: impl FnMut() -> io::Result<TcpStream>,
+    ) -> Result<(), Error> {
+        self.accept_after = None;
+        // Bound even a burst of resets so the ready cohort still runs.
+        for _ in 0..64 {
+            match next() {
+                Ok(io) => self.register_socket(tls, io)?,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(()),
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(_) => return Err(Error::Transport),
-            };
-            let id = match self.connect(Some(tls)) {
-                Ok(id) => id,
-                Err(Error::Busy) => continue,
-                Err(Error::Draining) => return Ok(()),
-                Err(e) => return Err(e),
-            };
-            self.poll
-                .registry()
-                .register(&mut io, Token(id.index), Interest::READABLE)
-                .map_err(|_| Error::Transport)?;
+                Err(e) if retry_accept(e.kind()) => continue,
+                Err(_) => {
+                    // Resource pressure can leave the accept queue readable
+                    // without another edge. Retry on the poller's timer.
+                    self.accept_after = Some(self.now()?.saturating_add(50_000));
+                    return Ok(());
+                }
+            }
+            if self.server.draining() {
+                return Ok(());
+            }
+        }
+        self.accept_after = Some(self.now()?);
+        Ok(())
+    }
+
+    fn register_socket(&mut self, tls: &TlsConfig, mut io: TcpStream) -> Result<(), Error> {
+        let id = match self.connect(Some(tls)) {
+            Ok(id) => id,
+            Err(Error::Busy | Error::Draining) => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        if self
+            .poll
+            .registry()
+            .register(&mut io, Token(id.index), Interest::READABLE)
+            .is_err()
+        {
+            self.disconnect(id);
+        } else {
             self.connections
                 .get_mut(id.index)
                 .ok_or(Error::Transport)?
                 .socket = Some(io);
         }
+        Ok(())
     }
 
     fn service(&mut self, socket: &mut Socket, buffer: &mut [u8]) -> Result<bool, Error> {
@@ -165,4 +198,13 @@ impl<P: WorthProgram> Reactor<'_, P> {
             .map_err(|_| Error::Transport)?;
         Ok(true)
     }
+}
+
+fn retry_accept(kind: io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        io::ErrorKind::Interrupted
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+    )
 }

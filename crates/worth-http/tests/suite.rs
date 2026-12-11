@@ -2,6 +2,7 @@
 
 mod suite {
     mod bank;
+    mod continuations;
     mod delivery;
     mod fences;
     mod mounts;

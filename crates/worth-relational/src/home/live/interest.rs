@@ -15,6 +15,7 @@ impl Interest {
             subscriber,
             lagged: 0,
             readopted: None,
+            interrupted: false,
             dirty: None,
         }
     }

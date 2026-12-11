@@ -53,6 +53,9 @@ struct Interest {
     subscriber: SubscriberId,
     lagged: u64,
     readopted: Option<AuthorityPosture>,
+    /// A real authority change permanently invalidates queued output from
+    /// this interest, even if a later grant restores the original digest.
+    interrupted: bool,
     dirty: Option<Wake>,
 }
 

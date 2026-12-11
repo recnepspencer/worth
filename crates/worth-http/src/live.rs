@@ -14,13 +14,14 @@ use std::sync::{
 };
 use worth_query_decl::WorthQuery;
 use worth_query_host::{
-    BranchId, DisclosureFingerprint, EntityId, Live, LiveStreamController, Session,
+    BranchId, DisclosureFingerprint, EntityId, Live, LiveDelivery, LiveStreamController, Session,
 };
 
 type Audience = (BranchId, EntityId);
 // A route can add a different codec, group or pace to a declared query.
 type Projection = (&'static str, &'static str);
-type Key = (Audience, DisclosureFingerprint, Projection, Vec<u8>);
+// The final key component is the slot's current adopted posture.
+type Key = (Audience, Projection, Vec<u8>);
 
 pub(crate) struct Streams<P> {
     audiences: BTreeMap<Audience, Weak<LiveStreamController<P>>>,
@@ -43,14 +44,19 @@ impl<P: 'static> Streams<P> {
         projection: Projection,
         params: &Value,
         waker: &Arc<Waker>,
-        open: impl FnOnce(&LiveStreamController<P>, Arc<Signal>) -> Result<Source, Error>,
+        open: impl FnOnce(Arc<LiveStreamController<P>>, Arc<Signal>) -> Result<Source, Error>,
     ) -> Result<Peer, Error> {
         let audience = (session.branch()?, session.principal());
         let posture = session.pin()?.disclosure_fingerprint()?;
-        let key = (audience, posture, projection, wire::canonical(params)?);
+        let key = (audience, projection, wire::canonical(params)?);
         self.slots.retain(|_, s| s.strong_count() > 0);
         self.audiences.retain(|_, s| s.strong_count() > 0);
-        let slot = if let Some(slot) = self.slots.get(&key).and_then(Weak::upgrade) {
+        let slot = if let Some(slot) = self
+            .slots
+            .get(&key)
+            .and_then(Weak::upgrade)
+            .filter(|slot| slot.posture() == Some(posture))
+        {
             slot
         } else {
             let controller = match self.audiences.get(&audience).and_then(Weak::upgrade) {
@@ -62,27 +68,19 @@ impl<P: 'static> Streams<P> {
                 }
             };
             let signal = Arc::new(Signal::default());
-            let mut source = open(&controller, signal.clone())?;
-            let check = move || {
-                let _keep = &controller;
-                if session.pin()?.disclosure_fingerprint()? != posture {
-                    return Err(Error::Unauthorized);
-                }
-                Ok(())
-            };
-            let (first, boundary) = (source.0)()?;
-            check()?;
+            let mut source = open(controller, signal.clone())?;
+            let (first, boundary) = source.evaluate()?;
             let Change::Page(page, _) = first else {
                 return Err(Error::Busy);
             };
             let state = State {
-                check: Box::new(check),
                 source,
                 rev: 1,
                 until: boundary,
                 latest: Latest::new(page, None)?,
             };
             let slot = Arc::new(Slot {
+                boundary,
                 signal,
                 state: Mutex::new(Some(state)),
             });
@@ -125,7 +123,10 @@ impl Signal {
 }
 
 type Evaluation = Result<(Change, Option<i64>), Error>;
-pub(crate) struct Source(Box<dyn FnMut() -> Evaluation + Send>);
+pub(crate) struct Source {
+    poll: Box<dyn FnMut() -> Evaluation + Send>,
+    fence: LiveDelivery,
+}
 
 struct Handle<P, Q: WorthQuery, F>(Live<P, Q, F>);
 
@@ -137,6 +138,7 @@ impl<P, Q: WorthQuery, F> Drop for Handle<P, Q, F> {
 
 impl Source {
     pub fn new<P: 'static, Q: WorthQuery, F: 'static>(
+        controller: Arc<LiveStreamController<P>>,
         live: Live<P, Q, F>,
         signal: Arc<Signal>,
         mut evaluate: impl FnMut(&mut Live<P, Q, F>) -> Result<Change, Error> + Send + 'static,
@@ -145,23 +147,45 @@ impl Source {
         Live<P, Q, F>: Send,
     {
         live.on_dirty(move || signal.wake())?;
+        let fence = live.delivery()?;
         let mut handle = Handle(live);
-        Ok(Self(Box::new(move || {
-            let live = &mut handle.0;
-            let change = evaluate(live)?;
-            let boundary = live.next_posture_boundary()?.map(|t| t.unix_micros());
-            Ok((change, boundary))
-        })))
+        Ok(Self {
+            fence,
+            poll: Box::new(move || {
+                // Keep the audience available for other projections.
+                let _keep = &controller;
+                let live = &mut handle.0;
+                let change = evaluate(live)?;
+                let boundary = live.next_posture_boundary()?.map(|t| t.unix_micros());
+                Ok((change, boundary))
+            }),
+        })
+    }
+
+    fn evaluate(&mut self) -> Evaluation {
+        self.fence.posture()?.ok_or(Error::Unauthorized)?;
+        let update = (self.poll)()?;
+        self.fence.posture()?.ok_or(Error::Unauthorized)?;
+        Ok(update)
     }
 }
 
 struct Slot {
+    // This authority window outlives a peer while a started packet drains.
+    // It is independent of the next debounce or evaluation deadline.
+    boundary: Option<i64>,
     signal: Arc<Signal>,
     state: Mutex<Option<State>>,
 }
 
+impl Slot {
+    fn posture(&self) -> Option<DisclosureFingerprint> {
+        let held = self.state.lock().ok()?;
+        held.as_ref()?.source.fence.posture().ok()?
+    }
+}
+
 struct State {
-    check: Box<dyn Fn() -> Result<(), Error> + Send>,
     source: Source,
     rev: u64,
     until: Option<i64>,
@@ -199,9 +223,7 @@ impl Latest {
 
 impl State {
     fn refresh(&mut self) -> Result<(), Error> {
-        (self.check)()?;
-        let (change, boundary) = (self.source.0)()?;
-        (self.check)()?;
+        let (change, boundary) = self.source.evaluate()?;
         self.until = boundary;
         match change {
             Change::Quiet => {}
@@ -220,6 +242,7 @@ impl State {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Peer {
     slot: Arc<Slot>,
     seen: u64,
@@ -235,10 +258,12 @@ impl Peer {
         self.slot.state.lock().ok()?.as_ref()?.until
     }
 
-    pub fn dirty(&self) -> bool {
-        self.slot.state.lock().map_or(true, |state| {
-            state.is_none() || self.slot.signal.dirty.load(Ordering::Acquire)
-        })
+    pub fn boundary(&self) -> Option<i64> {
+        self.slot.boundary
+    }
+
+    pub fn authorized(&self, now: i64) -> bool {
+        self.boundary().is_none_or(|at| now < at) && self.slot.posture().is_some()
     }
 
     pub fn poll(&mut self, now: i64, resume: Option<&str>) -> Result<Option<Delivery>, Error> {

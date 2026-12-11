@@ -43,7 +43,11 @@ fn exchange(r: &mut Reactor<'_, Bank>, id: ConnectionId, client: &mut ClientConn
     Err("TLS exchange failed to quiesce".into())
 }
 
-fn park(r: &mut Reactor<'_, Bank>, tls: &TlsConfig, config: &Arc<ClientConfig>) -> Test {
+fn park(
+    r: &mut Reactor<'_, Bank>,
+    tls: &TlsConfig,
+    config: &Arc<ClientConfig>,
+) -> Test<ConnectionId> {
     let id = r.connect(Some(tls))?;
     let mut client = ClientConnection::new(config.clone(), "localhost".try_into()?)?;
     exchange(r, id, &mut client)?;
@@ -70,7 +74,12 @@ fn park(r: &mut Reactor<'_, Bank>, tls: &TlsConfig, config: &Arc<ClientConfig>) 
         WorthBin::decode(payload(data)?)?,
         WorthFrame::Reset { .. }
     ));
-    Ok(())
+    Ok(id)
+}
+
+pub(super) fn tls_subscriber(r: &mut Reactor<'_, Bank>) -> Test<ConnectionId> {
+    let (tls, config) = configs()?;
+    park(r, &tls, &config)
 }
 
 #[test]
@@ -89,7 +98,7 @@ fn parked_hybrid_tls_subscribers_retain_at_most_three_kib_each() -> Test {
     const COUNT: usize = 16;
     let mut outcome = Ok(());
     let stats = allocation_counter::measure(|| {
-        outcome = (0..COUNT).try_for_each(|_| park(&mut r, &tls, &config));
+        outcome = (0..COUNT).try_for_each(|_| park(&mut r, &tls, &config).map(drop));
     });
     outcome?;
     let heap = usize::try_from(stats.bytes_current)?.div_ceil(COUNT);
@@ -130,5 +139,81 @@ fn frame_limit_counts_the_version_and_tag_and_rejects_trailing_data() -> Test {
     assert_eq!(WorthBin::decode(&bytes)?, frame);
     assert!(WorthBin::encode(&WorthFrame::BlobChunk(vec![0; MAX_FRAME_BYTES - 1].into())).is_err());
     assert!(WorthBin::decode(&[1, 9, 0]).is_err());
+    Ok(())
+}
+
+#[test]
+fn failed_accepts_leave_existing_streams_and_admission_intact() -> Test {
+    use std::io::ErrorKind;
+    let w = open()?;
+    let mut r = w.server.reactor()?;
+    let (tls, _) = configs()?;
+    let (id, _) = ws(&mut r)?;
+    let mut attempts = [
+        ErrorKind::Interrupted,
+        ErrorKind::ConnectionReset,
+        ErrorKind::ConnectionAborted,
+        ErrorKind::WouldBlock,
+    ]
+    .into_iter();
+    r.accept_ready(&tls, || {
+        Err(attempts
+            .next()
+            .ok_or("read past WouldBlock")
+            .map_err(std::io::Error::other)?
+            .into())
+    })?;
+    assert_eq!(attempts.len(), 0);
+    let mut pressure = 0;
+    r.accept_ready(&tls, || {
+        pressure += 1;
+        assert_eq!(pressure, 1, "busy loop on resource pressure");
+        Err(std::io::Error::other("resource pressure"))
+    })?;
+    assert_eq!(
+        r.next_timeout()?,
+        Some(std::time::Duration::from_millis(50))
+    );
+    w.balance(81)?;
+    let output = step(&mut r, id, &[])?;
+    assert!(matches!(
+        WorthBin::decode(payload(&output)?)?,
+        WorthFrame::Delta { .. }
+    ));
+    Ok(())
+}
+
+// mio debug builds reject a stream still registered with another poller.
+#[cfg(debug_assertions)]
+#[test]
+fn failed_socket_registration_returns_its_permit_and_keeps_the_board_live() -> Test {
+    use mio::{net::TcpStream, Interest, Poll, Token};
+    let w = world(
+        HttpLimits {
+            max_connections: 2,
+            ..HttpLimits::default()
+        },
+        worth_query_host::Pace::immediate(),
+        || {},
+    )?;
+    let mut r = w.server.reactor()?;
+    let (tls, _) = configs()?;
+    let (id, _) = ws(&mut r)?;
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    let _client = std::net::TcpStream::connect(listener.local_addr()?)?;
+    let (io, _) = listener.accept()?;
+    io.set_nonblocking(true)?;
+    let mut socket = TcpStream::from_std(io);
+    let owner = Poll::new()?;
+    owner
+        .registry()
+        .register(&mut socket, Token(0), Interest::READABLE)?;
+    let mut offered = Some(socket);
+    r.accept_ready(&tls, || {
+        offered.take().ok_or(std::io::ErrorKind::WouldBlock.into())
+    })?;
+    let replacement = r.connect(None)?;
+    r.disconnect(replacement);
+    assert_eq!(step(&mut r, id, &masked(0x89, b"ok")?)?, b"\x8a\x02ok");
     Ok(())
 }

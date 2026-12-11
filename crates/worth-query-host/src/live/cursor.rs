@@ -52,6 +52,21 @@ impl Moved {
 /// What a cursor's caller asked to be woken by.
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
+/// A non-owning check on a live query's original delivery authority.
+/// It expires when that subscription closes or the query follows a switch.
+pub struct LiveDelivery(Weak<Subscription>);
+
+impl LiveDelivery {
+    /// The adopted fingerprint, or None once a posture change makes
+    /// previously queued bytes unsafe. This does not drain the query.
+    pub fn posture(&self) -> Result<Option<crate::DisclosureFingerprint>, Error> {
+        let Some(subscription) = self.0.upgrade() else {
+            return Ok(None);
+        };
+        Ok(subscription.continuous_posture()?.map(Into::into))
+    }
+}
+
 /// One reader's live position on the branch its session stands on.
 pub(crate) struct LiveCursor {
     core: Arc<Core>,
@@ -205,6 +220,12 @@ impl LiveCursor {
         let subscription = self.subscription()?;
         self.core.open_view(self.branch, self.reader, None)?;
         Ok(subscription.next_posture_boundary()?)
+    }
+
+    pub(super) fn delivery(&self) -> Result<LiveDelivery, Error> {
+        Ok(LiveDelivery(Arc::downgrade(
+            self.subscription.as_ref().ok_or(Error::LiveClosed)?,
+        )))
     }
 
     /// Releases the subscription; every later call refuses.

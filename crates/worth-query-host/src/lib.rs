@@ -74,7 +74,8 @@ pub use home::{DisclosureFingerprint, Governance, Home, HomeStorage, PrincipalId
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
     Aggregate, Changes, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame,
-    Grouped, Live, LiveStats, LiveStreamController, Pace, PageFrame, Paged, RowDelta, Unfolded,
+    Grouped, Live, LiveDelivery, LiveStats, LiveStreamController, Pace, PageFrame, Paged, RowDelta,
+    Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;

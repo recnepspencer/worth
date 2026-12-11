@@ -65,7 +65,7 @@ fn a_connection_slot_is_generation_scoped_and_body_admission_is_bounded() -> Tes
     let first = r.connect(None)?;
     let second = r.connect(None)?;
     assert!(matches!(r.connect(None), Err(Error::Busy)));
-    let head = format!("POST /deposit HTTP/1.1\r\nHost: bank\r\n{AUTH}Content-Length: 1\r\n\r\n");
+    let head = format!("POST /deposit HTTP/1.1\r\nHost: bank\r\n{AUTH}Content-Length: 3\r\n\r\n");
     assert!(step(&mut r, first, head.as_bytes())?.is_empty());
     let mut out = Vec::new();
     let p = r.step(second, format!("{head}5").as_bytes(), &mut out)?;
@@ -79,8 +79,12 @@ fn a_connection_slot_is_generation_scoped_and_body_admission_is_bounded() -> Tes
     let p = r.step(replacement, &extra, &mut out)?;
     assert!(p.closed && out.starts_with(b"HTTP/1.1 431 "));
     assert_eq!(p.consumed + 1, extra.len());
+    assert!(step(&mut r, first, b"1")?.is_empty());
     w.home.governance().deactivate_principal(w.clerk)?;
-    assert!(step(&mut r, first, b"5")?.starts_with(b"HTTP/1.1 401 "));
+    let mut refused = Vec::new();
+    let p = r.step(first, b"5", &mut refused)?;
+    assert_eq!(p.consumed, 0);
+    assert!(p.closed && refused.starts_with(b"HTTP/1.1 401 "));
     assert_eq!(w.home.census()?.total(), 0);
     Ok(())
 }
@@ -174,11 +178,8 @@ fn revocation_during_a_short_write_aborts_without_finishing_the_frame() -> Test 
     let (id, _) = ws(&mut r)?;
     w.balance(51)?;
     let mut writer = RevokeAfterByte(&w, 0);
-    assert!(r.step(id, &[], &mut writer)?.wants_write);
+    assert!(r.step(id, &[], &mut writer)?.closed);
     assert_eq!(writer.1, 1);
-    let mut out = Vec::new();
-    assert!(r.step(id, &[], &mut out)?.closed);
-    assert!(out.is_empty());
     assert_eq!(w.home.census()?.total(), 0);
     Ok(())
 }

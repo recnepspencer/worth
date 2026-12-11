@@ -71,22 +71,22 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,227 | 1,500 | 117,960 |
-| `worth-value` | 4,016 | 12,000 | 87,013 |
-| `worth-expr` | 12,098 | 16,000 | 40,724 |
-| `worth-ptree` | 2,681 | 8,000 | 82,848 |
-| `worth-exec` | 3,009 | 7,000 | 67,056 |
-| `worth-merge` | 4,973 | 8,500 | 59,752 |
-| `worth-signal` | 9,268 | 20,000 | 64,047 |
-| `worth-store` | 9,678 | 42,000 | 64,457 |
-| `worth-authz` | 8,053 | 10,000 | 70,899 |
-| `worth-relational` | 34,220 | 58,000 | 54,779 |
-| `worth-macros` | 3,120 | 10,000 | 31,746 |
-| `worth-query-decl` | 8,067 | 10,000 | 28,626 |
-| `worth-query-host` | 14,720 | 24,000 | 20,559 |
-| `worth-http` | 2,887 | 8,000 | 2,887 |
+| `worth-id` | 1,227 | 1,500 | 118,113 |
+| `worth-value` | 4,016 | 12,000 | 87,166 |
+| `worth-expr` | 12,098 | 16,000 | 40,861 |
+| `worth-ptree` | 2,681 | 8,000 | 83,001 |
+| `worth-exec` | 3,009 | 7,000 | 67,209 |
+| `worth-merge` | 4,973 | 8,500 | 59,905 |
+| `worth-signal` | 9,268 | 20,000 | 64,200 |
+| `worth-store` | 9,678 | 42,000 | 64,610 |
+| `worth-authz` | 8,053 | 10,000 | 71,052 |
+| `worth-relational` | 34,236 | 58,000 | 54,932 |
+| `worth-macros` | 3,120 | 10,000 | 31,883 |
+| `worth-query-decl` | 8,067 | 10,000 | 28,763 |
+| `worth-query-host` | 14,749 | 24,000 | 20,696 |
+| `worth-http` | 2,995 | 8,000 | 2,995 |
 | `worth-devtools` | 2,952 | 7,000 | 2,952 |
-| **total** | **120,969** | 246,000 | |
+| **total** | **121,122** | 246,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -644,7 +644,7 @@ branch lands through the same governed fence as a human change:
 `WorthHttpRouter<P>` requires `P: Declares<Q>` or `P: Declares<A>` at each
 mount. The embedding service checks credentials and origin in
 `HttpAuthenticator`. It returns a stable registration key of at most 256
-bytes. The server requires an active principal before accepting body bytes
+bytes. The server requires an active principal before each body chunk
 and again before opening a session. The authenticator never registers users.
 
 GET reads the disclosed page. The optional `?params=` value is base64url
@@ -666,11 +666,16 @@ encoded resets and sparse changes across equivalent subscribers. A resumed
 cursor matching the disclosed page receives `UpToDate`.
 
 `Reactor::serve` feeds `Reactor::step` from a mio listener with unbuffered
-TLS 1.3 and AWS-LC. One reactor owns its slab and 16 KiB scratch buffers.
+TLS 1.3 and AWS-LC. Its bounded accept loop, also available for socket
+handoff through `Reactor::accept_ready`, isolates failed accepts and
+registrations. One reactor owns its slab and 16 KiB scratch buffers.
 Handlers run synchronously on its thread. Multiple reactors can share the
 server's admission limits. Dirty callbacks wake the poller, which also
 waits for the earliest posture, pacing, read, write or keepalive deadline.
-A slow peer resynchronizes from a reset or disconnects. Revocation purges
+A slow peer resynchronizes from a reset or disconnects. Each live write checks
+`LiveDelivery` against the watch's adopted posture and the authority clock.
+Unsubscribing or draining preserves started frames and action answers.
+Terminal frames share the queue's byte and frame limits. Revocation purges
 unsent frames. If a partial frame or encrypted record prevents a clean
 close, the reactor drops the connection immediately. Call `shutdown` from
 the owner while reactors continue driving admitted requests. A timeout

@@ -41,6 +41,7 @@ pub struct Reactor<'a, P> {
     poll: Poll,
     waker: Arc<Waker>,
     connections: Slab<Entry>,
+    accept_after: Option<i64>,
     generation: u64,
     scratch: Box<[u8; SCRATCH]>,
 }
@@ -55,6 +56,7 @@ impl<P: WorthProgram> WorthHttpServer<P> {
             poll,
             waker,
             connections: Slab::new(),
+            accept_after: None,
             generation: 0,
             scratch: Box::new([0; SCRATCH]),
         })
@@ -105,6 +107,7 @@ impl<P: WorthProgram> Reactor<'_, P> {
             .connections
             .iter()
             .filter_map(|(_, entry)| entry.conn.deadline())
+            .chain(self.accept_after)
             .min();
         Ok(
             next.map(|at| {

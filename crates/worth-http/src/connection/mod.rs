@@ -76,6 +76,7 @@ impl ParkedConn {
         [
             self.read_deadline,
             self.out.deadline,
+            self.out.live_boundary(),
             self.keepalive,
             self.peer.as_ref().and_then(Peer::until),
         ]
@@ -94,7 +95,7 @@ impl ParkedConn {
             return;
         }
         if draining && self.request.is_none() {
-            self.finish(1001);
+            self.finish(1001, limits);
         } else if self.read_deadline.is_some_and(|at| now >= at) {
             self.abort = true;
         } else if self.peer.is_some() {
@@ -107,7 +108,7 @@ impl ParkedConn {
                 crate::wire::frame(9, &[])
             };
             if self.out.push(bytes, None, limits).is_err() {
-                self.finish(1013);
+                self.finish(1013, limits);
             }
             self.keepalive = Some(after(now, std::time::Duration::from_secs(30)));
         }
@@ -119,14 +120,15 @@ impl ParkedConn {
         };
         match peer.poll(now, resume) {
             Ok(Some(update)) => {
+                let owner = peer.clone();
                 let frame = self.format(&update.frame);
                 let reset = self.format(&update.reset);
-                if self.out.push(frame, Some(reset), limits).is_err() {
-                    self.finish(1013);
+                if self.out.push(frame, Some((reset, owner)), limits).is_err() {
+                    self.finish(1013, limits);
                 }
             }
             Ok(None) => {}
-            Err(_) => self.finish(4003),
+            Err(_) => self.finish(4003, limits),
         }
     }
 
@@ -140,23 +142,28 @@ impl ParkedConn {
         }
     }
 
-    fn finish(&mut self, code: u16) {
+    fn finish(&mut self, code: u16, limits: HttpLimits) {
         self.peer = None;
         self.read_deadline = None;
         self.keepalive = None;
-        if !matches!(self.mode, Mode::Http) {
+        if code == 4003 {
             if !self.out.purge(&self.tls) {
                 self.abort = true;
                 return;
             }
-            if code == 4003
-                && let Ok(revoked) = Encoded::new(&WorthFrame::Revoked)
-            {
-                self.out.control(self.format(&revoked));
+            if let Ok(revoked) = Encoded::new(&WorthFrame::Revoked) {
+                self.abort = self.out.push(self.format(&revoked), None, limits).is_err();
             }
-            if matches!(self.mode, Mode::Socket(_)) {
-                self.out.control(socket::close(code));
-            }
+        } else {
+            self.out.discard_unstarted();
+        }
+        // On a full queue, close the transport after admitted answers.
+        // A revoked stream has no such replies left to drain.
+        if matches!(self.mode, Mode::Socket(_))
+            && self.out.push(socket::close(code), None, limits).is_err()
+            && code == 4003
+        {
+            self.abort = true;
         }
         self.mode = Mode::Closing;
     }
@@ -194,8 +201,8 @@ impl ParkedConn {
                     }
                 }
                 Mode::Socket(_) => match self.decoder.read(input) {
-                    Err(Error::TooLarge) => self.finish(1009),
-                    Err(_) => self.finish(1002),
+                    Err(Error::TooLarge) => self.finish(1009, server.limits),
+                    Err(_) => self.finish(1002, server.limits),
                     Ok(None) => break,
                     Ok(Some((op, bytes))) => self.message(server, op, bytes, now, waker),
                 },
@@ -221,7 +228,7 @@ impl ParkedConn {
     ) {
         match op {
             8 => {
-                self.finish(1000);
+                self.finish(1000, server.limits);
                 return;
             }
             9 => {
@@ -230,7 +237,7 @@ impl ParkedConn {
                     .push(crate::wire::frame(10, &data), None, server.limits)
                     .is_err()
                 {
-                    self.finish(1013);
+                    self.finish(1013, server.limits);
                 }
                 return;
             }
@@ -243,7 +250,7 @@ impl ParkedConn {
             WorthBin::decode(&data)
         };
         let Ok(frame) = incoming else {
-            self.finish(1007);
+            self.finish(1007, server.limits);
             return;
         };
         let result = self.command(server, frame, op == 1, now, waker);
@@ -259,10 +266,10 @@ impl ParkedConn {
                 encoded.binary
             };
             if self.out.push(bytes, None, server.limits).is_err() {
-                self.finish(1013);
+                self.finish(1013, server.limits);
             }
         } else {
-            self.finish(1009);
+            self.finish(1009, server.limits);
         }
     }
 
@@ -287,9 +294,7 @@ impl ParkedConn {
             } => (path, params, Some(cursor)),
             WorthFrame::Unsubscribe => {
                 self.peer = None;
-                if !self.out.purge(&self.tls) {
-                    self.abort = true;
-                }
+                self.out.discard_unstarted();
                 return Ok(None);
             }
             WorthFrame::KeepAlive => return Ok(Some(WorthFrame::KeepAlive)),
@@ -340,13 +345,23 @@ impl ParkedConn {
         if self.abort {
             return Ok(());
         }
-        self.out.flush(
+        let result = self.out.flush(
             writer,
             &mut self.tls,
             scratch,
             now,
             limits,
             self.peer.as_ref(),
-        )
+        );
+        if matches!(result, Err(Error::Unauthorized)) {
+            self.finish(4003, limits);
+            if self.abort {
+                return Ok(());
+            }
+            return self
+                .out
+                .flush(writer, &mut self.tls, scratch, now, limits, None);
+        }
+        result
     }
 }

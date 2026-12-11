@@ -1,6 +1,6 @@
 //! Control replies are never coalesced. A lagging peer replaces only
 //! *whole*, not yet started, live frames with the current shared reset.
-use crate::{tls::Tls, BackpressurePolicy, Error, HttpLimits};
+use crate::{live::Peer, tls::Tls, BackpressurePolicy, Error, HttpLimits};
 use bytes::{Buf, Bytes};
 use std::{
     collections::VecDeque,
@@ -10,7 +10,7 @@ use std::{
 // The one fixed HTTP preamble is independent of the stream's frame budget.
 enum Packet {
     Head,
-    Live,
+    Live(Peer),
     Control,
 }
 
@@ -34,6 +34,13 @@ impl Outbound {
             .fold((0, 0), |(n, len), (data, _)| (n + 1, len + data.len()))
     }
 
+    pub fn live_boundary(&self) -> Option<i64> {
+        match self.packets.front()? {
+            (_, Packet::Live(owner)) => owner.boundary(),
+            _ => None,
+        }
+    }
+
     pub fn empty(&self) -> bool {
         self.packets.is_empty()
     }
@@ -49,7 +56,7 @@ impl Outbound {
     pub fn push(
         &mut self,
         bytes: Bytes,
-        reset: Option<Bytes>,
+        reset: Option<(Bytes, Peer)>,
         limits: HttpLimits,
     ) -> Result<(), Error> {
         let fits = |q: &Self, data: &Bytes| {
@@ -58,28 +65,28 @@ impl Outbound {
                 && data.len() <= limits.max_queued_bytes.saturating_sub(len)
         };
         if fits(self, &bytes) {
-            self.packets.push_back((
-                bytes,
-                if reset.is_some() {
-                    Packet::Live
-                } else {
-                    Packet::Control
-                },
-            ));
+            let kind = reset.map_or(Packet::Control, |(_, peer)| Packet::Live(peer));
+            self.packets.push_back((bytes, kind));
             return Ok(());
         }
         if limits.backpressure == BackpressurePolicy::CoalesceOrReset
-            && let Some(reset) = reset
+            && let Some((reset, peer)) = reset
         {
-            let mut first = self.partial || self.encrypted != 0;
-            self.packets
-                .retain(|(_, live)| std::mem::take(&mut first) || !matches!(live, Packet::Live));
+            self.discard_unstarted();
             if fits(self, &reset) {
-                self.packets.push_back((reset, Packet::Live));
+                self.packets.push_back((reset, Packet::Live(peer)));
                 return Ok(());
             }
         }
         Err(Error::Busy)
+    }
+
+    /// The first packet retains its own delivery fence until its last
+    /// byte leaves, even if the peer unsubscribes or switches queries.
+    pub fn discard_unstarted(&mut self) {
+        let mut first = self.partial || self.encrypted != 0;
+        self.packets
+            .retain(|(_, kind)| std::mem::take(&mut first) || !matches!(kind, Packet::Live(_)));
     }
 
     /// An incomplete frame or an already encrypted record cannot be
@@ -108,12 +115,19 @@ impl Outbound {
         scratch: &mut [u8],
         now: i64,
         limits: HttpLimits,
-        peer: Option<&super::Peer>,
+        peer: Option<&Peer>,
     ) -> Result<(), Error> {
         loop {
-            // A wake during a short write fences the very next write.
-            if peer.is_some_and(super::Peer::dirty) {
-                return Ok(());
+            // A data wake schedules another evaluation. Only loss of
+            // authority fences output, including pending ciphertext.
+            if let Some((_, kind)) = self.packets.front() {
+                let fence = match kind {
+                    Packet::Live(owner) => Some(owner),
+                    Packet::Control | Packet::Head => peer,
+                };
+                if fence.is_some_and(|p| !p.authorized(now)) {
+                    return Err(Error::Unauthorized);
+                }
             }
             if let Some(tls) = tls.as_mut()
                 && !tls.pending.is_empty()

@@ -72,6 +72,7 @@ impl Watch {
         }
         if moved {
             for listener in self.interests.values_mut() {
+                listener.interrupted = true;
                 listener.lagged += 1;
             }
         }
@@ -234,6 +235,17 @@ pub struct Polled {
 }
 
 impl Subscription {
+    /// The current posture if this interest has had continuous authority
+    /// since it opened. A silent adoption keeps continuity. Polling never
+    /// consumes this fence, and a grant boundary needs no commit to trip it.
+    pub fn continuous_posture(&self) -> Result<Option<AuthorityPosture>, Error> {
+        let current = self.home.posture(self.branch, self.reader)?;
+        self.with(|watch| {
+            let interrupted = watch.interest(self.interest)?.interrupted;
+            Ok((!interrupted && current == watch.posture).then_some(current))
+        })
+    }
+
     /// The first instant after now at which the audience's posture on the
     /// branch moves with no commit at all; `None` when none lies ahead. A
     /// poll at or after it finds the subscription lagged.
