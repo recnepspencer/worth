@@ -1,13 +1,14 @@
-//! Walks inside a write: the graph laws a relation opts into read the
-//! candidate through the draft, so every adjacency range they walk is in
-//! the batch's read set and re-proved at the writer fence. Every entity
-//! is admitted: a law judges the whole graph, whoever writes.
+//! Walks inside a write: the graph laws a relation opts into, and the
+//! paths a scoped invariant follows, read the candidate through the draft,
+//! so every adjacency range they walk is in the batch's read set and
+//! re-proved at the writer fence. Every entity is admitted: a law judges
+//! the whole graph, whoever writes.
 
 use std::ops::RangeInclusive;
 
 use worth_id::EntityId;
 
-use super::{breadth_first, Adjacency, WalkDirection, WalkLimit};
+use super::{breadth_first, Adjacency, Route, WalkDirection, WalkLimit, Walked};
 use crate::rows::{Draft, RowKey};
 use crate::Error;
 
@@ -27,6 +28,18 @@ impl Adjacency for Candidate<'_> {
     fn admits(&mut self, _: EntityId) -> Result<bool, Error> {
         Ok(true)
     }
+}
+
+/// The walk from `roots` along `hops` over the candidate, every range
+/// tracked, at most `rows` entities in all.
+pub(crate) fn draft_path(
+    draft: &mut Draft,
+    hops: &[(u32, WalkDirection)],
+    roots: &[EntityId],
+    rows: usize,
+) -> Result<Walked, Error> {
+    let bound = (WalkLimit::new(hops.len(), rows), None);
+    breadth_first(&mut Candidate(draft), Route::Path(hops), roots, bound)
 }
 
 /// Whether `to` is reachable from `from` along `relation`'s edges in the

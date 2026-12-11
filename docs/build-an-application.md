@@ -211,8 +211,16 @@ worth_program! {
   Following a relation the wrong way, or reading a neighbour as another
   entity, does not compile; reading a relation the rule does not list is
   refused at run time.
-- The spine decides such a row again when the row changes, when one of
-  its followed edges is added or removed, and when a neighbour it reaches
+- A rule may read along a path of up to four relations (`MAX_FOLLOW_HOPS`).
+  Build it with `FollowPath::targets::<R>()` or `sources::<R>()`, extend it
+  with `.then_targets::<S>()` or `.then_sources::<S>()`, each hop leaving
+  the entity the last one reached, list `PATH.follow()` in `FOLLOWS`, and
+  read the rows at its end with `row.reached(PATH)?`. A hop that does not
+  join does not compile; a longer path is refused when the program
+  assembles. A path entering more than `worth_query_host::MAX_FOLLOW_NODES` (256) rows
+  refuses the commit with `FollowBudget`; it is never cut short.
+- The spine decides such a row again when the row changes, when an edge on
+  any hop of its path is added or removed, and when a row it reaches
   changes. Commits that touch nothing the rule follows do not run it.
 - A refusal's message reaches the writer whatever they may read. Name the
   rule's condition, never a neighbour's field values.
@@ -258,6 +266,16 @@ impl WorthInvariant for TaskIntegrity {
 Reopening a blocker while a task it blocks is done is refused by the same
 rule, on a commit, a same-branch rebase or a merge whose sides each kept
 it.
+
+```rust
+/// From a task to its milestone's project, two hops.
+const TO_PROJECT: FollowPath<Task, Project> =
+    FollowPath::targets::<PartOf>().then_targets::<InProject>();
+
+// In a rule over tasks:
+//     const FOLLOWS: &'static [Follow<Task>] = &[TO_PROJECT.follow()];
+//     task.reached(TO_PROJECT)?.any(|p| p.get(Project::ARCHIVED))?
+```
 
 **Actions.**
 
@@ -644,6 +662,22 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   the plan it landed, or `NotReady(review)` with a fresh review.
 - **Other moves.** `cherry_pick(commit)` and `revert_commit(commit)` run
   through the same fence and the same invariants.
+- **Gates.** A policy's `WorthGate`s decide every movement of the branch's
+  ref, undo and redo included. `prepare_scope(&landing)` may return
+  `Scope::changed()`: only the rows the movement changes, each readable as
+  it stood before with `row.before()?` (`None` for a row it creates).
+  A row the movement deletes is there too: `row.exists()` is `false`, and
+  `row.get` refuses it, so a gate that never asks refuses deletions. Over
+  `Scope::partition(p)`, a row brought into `p` from another partition
+  reads as created: a partition gate judges only its partition.
+  `landing.movement` is a `LandingMove`: `Commit`, `Merge`, `FastForward`,
+  `Rewind` (undo or redo) or `Revert`, so a gate may let a revert take back
+  what it refuses a commit. `landing.actor` is the `Principal` moving the
+  ref; compare it with a `Principal` field of the row (`submitted_by:
+  Principal`, set from `Principal::new(session.principal())`) to say "the
+  submitter does not approve". A refusal names only the gate: never put a
+  row's values or the actor in the `Violation`. An invariant's rows carry
+  no before; `row.before()` refuses there.
 
 ## 9. Effects and schedules
 

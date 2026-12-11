@@ -29,7 +29,7 @@ use super::merge_policy::{authors_of, triggered};
 use super::merge_preview::{MergeLanding, Reviewed};
 use super::Home;
 use crate::commit::DbRoot;
-use crate::constraints::{approvals_of, gate_scope, Facts};
+use crate::constraints::{approvals_of, gate_scope, Facts, Moved};
 use crate::git::Resolutions;
 use crate::lifecycle::{admit, PreviewMergeOp};
 use crate::rows::{Draft, RowSpace};
@@ -129,17 +129,22 @@ impl Home {
         let landing = GateLanding {
             target,
             movement,
+            actor: Some(lander),
             source_head: Some(from),
             bases: bases.clone(),
         };
+        let moved = match &reviewed.draft {
+            Some((_, draft)) => Some(Moved::between(head, &landed(draft)?)?),
+            None => None,
+        };
         let mut gates = Vec::with_capacity(policy.gates().len());
         for gate in policy.gates() {
-            let verdict = match &mut reviewed.draft {
-                None => GateReadiness::Unknown,
-                Some((_, draft)) => {
+            let verdict = match (&mut reviewed.draft, &moved) {
+                (Some((_, draft)), Some(moved)) => {
                     let sides = (view, from_view, &reviewed.inputs.source);
-                    self.gate_readiness(gate, &landing, draft, sides)?
+                    self.gate_readiness(gate, &landing, (draft, moved), sides)?
                 }
+                (None, _) | (_, None) => GateReadiness::Unknown,
             };
             gates.push((gate.id(), verdict));
         }
@@ -185,12 +190,12 @@ impl Home {
         &self,
         gate: &GateDecl,
         landing: &GateLanding,
-        draft: &mut Draft,
+        (draft, moved): (&mut Draft, &Moved),
         sides: (&ReadView, &ReadView, &RowSpace),
     ) -> Result<GateReadiness, Error> {
         // A gate refusing to choose a scope decides on the movement alone,
         // which the requester knows.
-        let Some((scope, rows)) = gate_scope(gate, landing, draft)? else {
+        let Some((scope, rows)) = gate_scope(gate, landing, (draft, moved))? else {
             return Ok(GateReadiness::Fail);
         };
         if !self.reads_whole(gate, scope, sides, draft)? {
@@ -226,8 +231,7 @@ impl Home {
         if open.contains(&false) {
             return Ok(false);
         }
-        let mut merged = draft.base().clone();
-        merged.apply_phased(&draft.changes()?, 0)?;
+        let merged = landed(draft)?;
         match scope {
             InvariantScope::Row(entity) => Ok(view.exists(entity)?
                 && readable(from, source, entity)?
@@ -241,9 +245,19 @@ impl Home {
                     && from.disclose(whole)?
                     && view.disclose_over(&merged, whole)?)
             }
-            InvariantScope::ChildrenOf(_) | InvariantScope::Table => Ok(false),
+            // Which rows a merge changes may itself be hidden.
+            InvariantScope::ChildrenOf(_) | InvariantScope::Table | InvariantScope::Changed => {
+                Ok(false)
+            }
         }
     }
+}
+
+/// The rows `draft` would land: its base with its changes applied.
+fn landed(draft: &Draft) -> Result<RowSpace, Error> {
+    let mut merged = draft.base().clone();
+    merged.apply_phased(&draft.changes()?, 0)?;
+    Ok(merged)
 }
 
 /// The discarded approvals `view`'s reader may be told of: each approver

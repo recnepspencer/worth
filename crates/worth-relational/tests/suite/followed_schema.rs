@@ -2,10 +2,10 @@
 //! digest a branch is reconciled to names what each rule follows.
 
 use worth_authz::FieldPolicy;
-use worth_id::SchemaAspectId;
+use worth_id::{SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, Error, InvariantDecl, InvariantFollow, InvariantScope, RelationDecl, Schema,
-    WalkDirection,
+    AspectDecl, Error, FollowHop, InvariantDecl, InvariantFollow, InvariantScope, RelationDecl,
+    Schema, WalkDirection, MAX_FOLLOW_HOPS,
 };
 
 use super::followed_invariants::{
@@ -14,7 +14,7 @@ use super::followed_invariants::{
 
 /// The tables, aspects and relations of the followed-invariant suite, and
 /// one rule over tasks following `follow`.
-fn with_follow(follow: InvariantFollow) -> Result<Schema, Error> {
+fn with_follow(followed: InvariantFollow) -> Result<Schema, Error> {
     let open = FieldPolicy::Open;
     Schema::builder()
         .table(TASK)
@@ -32,13 +32,8 @@ fn with_follow(follow: InvariantFollow) -> Result<Schema, Error> {
                 |changed| Ok(InvariantScope::Row(changed.entity)),
                 |_, _| Ok(()),
             )
-            .follows(follow.clone())
-            .follows(InvariantFollow {
-                relation: BLOCKED_BY,
-                direction: WalkDirection::In,
-                table: TASK,
-                reads: vec![STATE],
-            }),
+            .follows(followed)
+            .follows(follow(BLOCKED_BY, WalkDirection::In)),
         )
         .build()
 }
@@ -49,9 +44,11 @@ fn follow(relation: u32, direction: WalkDirection) -> InvariantFollow {
         _ => (TASK, STATE),
     };
     InvariantFollow {
-        relation,
-        direction,
-        table,
+        hops: vec![FollowHop {
+            relation,
+            direction,
+            table,
+        }],
         reads: vec![read],
     }
 }
@@ -69,9 +66,12 @@ fn a_follow_the_spine_could_not_decide_is_refused() {
         Err(Error::UnknownRelation(99))
     ));
     let refusals = [
-        (follow(AFFECTS, WalkDirection::Out), "from its own table"),
+        (
+            follow(AFFECTS, WalkDirection::Out),
+            "from the table the path stands on",
+        ),
         (follow(BLOCKED_BY, WalkDirection::Both), "one way"),
-        (follow(BLOCKED_BY, WalkDirection::In), "the same way twice"),
+        (follow(BLOCKED_BY, WalkDirection::In), "one path twice"),
         (
             InvariantFollow {
                 reads: vec![OPEN],
@@ -81,11 +81,14 @@ fn a_follow_the_spine_could_not_decide_is_refused() {
         ),
         (
             InvariantFollow {
-                table: NOTE,
+                hops: vec![FollowHop {
+                    relation: AFFECTS,
+                    direction: WalkDirection::In,
+                    table: NOTE,
+                }],
                 reads: vec![MEMO],
-                ..follow(AFFECTS, WalkDirection::In)
             },
-            "from its own table",
+            "from the table the path stands on",
         ),
     ];
     for (follow, why) in refusals {
@@ -110,4 +113,60 @@ fn the_rule_digest_names_what_each_rule_follows() {
     assert_ne!(followed, out.invariant_digest());
     let again = with_follow(follow(BLOCKED_BY, WalkDirection::Out)).unwrap();
     assert_eq!(out.invariant_digest(), again.invariant_digest());
+}
+
+/// A path of `hops` relations, each followed out, reading the task state.
+fn path(hops: &[(u32, TableId)]) -> InvariantFollow {
+    let hops = (hops.iter())
+        .map(|(relation, table)| FollowHop {
+            relation: *relation,
+            direction: WalkDirection::Out,
+            table: *table,
+        })
+        .collect();
+    InvariantFollow {
+        hops,
+        reads: vec![STATE],
+    }
+}
+
+#[test]
+fn a_path_of_one_to_four_joined_hops_builds_and_any_other_is_refused() {
+    let blocked = (BLOCKED_BY, TASK);
+    with_follow(path(&[blocked; MAX_FOLLOW_HOPS])).unwrap();
+    let refusals = [
+        (path(&[]), "1 to 4 hops"),
+        (path(&[blocked; MAX_FOLLOW_HOPS + 1]), "1 to 4 hops"),
+        // A change hop from a task, whose path stands on tasks.
+        (
+            path(&[blocked, (AFFECTS, TASK)]),
+            "from the table the path stands on",
+        ),
+        (
+            path(&[blocked, (BLOCKED_BY, CHANGE)]),
+            "from the table the path stands on",
+        ),
+    ];
+    for (follow, why) in refusals {
+        match with_follow(follow) {
+            Err(Error::Schema(reason)) => assert!(reason.contains(why), "{reason}"),
+            other => panic!("expected a refusal naming `{why}`, got {:?}", other.err()),
+        }
+    }
+}
+
+#[test]
+fn the_rule_digest_names_every_hop_of_a_path() {
+    let once = with_follow(path(&[(BLOCKED_BY, TASK)])).unwrap();
+    let twice = with_follow(path(&[(BLOCKED_BY, TASK); 2])).unwrap();
+    let thrice = with_follow(path(&[(BLOCKED_BY, TASK); 3])).unwrap();
+    assert_ne!(once.invariant_digest(), twice.invariant_digest());
+    assert_ne!(twice.invariant_digest(), thrice.invariant_digest());
+    // A one-hop rule names what it named before paths existed, so a
+    // branch reconciled to it stays reconciled.
+    let before_paths = [
+        210, 140, 241, 30, 170, 190, 39, 246, 39, 205, 93, 26, 241, 150, 170, 4, 62, 214, 156, 191,
+        120, 115, 156, 233, 255, 130, 166, 213, 16, 252, 80, 228,
+    ];
+    assert_eq!(once.invariant_digest().to_bytes(), before_paths);
 }

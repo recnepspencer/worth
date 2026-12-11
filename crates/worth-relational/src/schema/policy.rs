@@ -12,15 +12,15 @@
 use std::sync::Arc;
 
 use worth_authz::{BranchPolicyId, Bypass, GateId, QuorumExpr, RuleId};
-use worth_id::{BranchId, CommitId, SchemaAspectId, ScopeKey, TableId};
+use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, ScopeKey, TableId};
 
 use super::invariant::{InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow};
 
 /// How a branch's ref moves.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum RefMove {
-    /// A commit sealed on the branch: an action, a pick, a revert, an
-    /// adoption, a firing, a reconcile or a program transition.
+    /// A commit sealed on the branch: an action, a pick, a reapplied
+    /// merge, an adoption, a firing, a reconcile or a program transition.
     Commit,
     /// A merge commit.
     Merge,
@@ -28,9 +28,12 @@ pub enum RefMove {
     FastForward,
     /// An undo or a redo: the ref moves to a commit it already has.
     Rewind,
+    /// A commit sealed on the branch that reverts an earlier one.
+    Revert,
 }
 
-/// The movement a gate decides: the branch whose ref moves, how it moves
+/// The movement a gate decides: the branch whose ref moves, how it moves,
+/// the principal moving it (none for a movement bound to no principal)
 /// and, for a merge, the source head and the bases it lands from — the
 /// immutable facts an external attestation is keyed to.
 // v2-guard: plain-data
@@ -38,6 +41,7 @@ pub enum RefMove {
 pub struct GateLanding {
     pub target: BranchId,
     pub movement: RefMove,
+    pub actor: Option<EntityId>,
     pub source_head: Option<CommitId>,
     pub bases: Vec<CommitId>,
 }

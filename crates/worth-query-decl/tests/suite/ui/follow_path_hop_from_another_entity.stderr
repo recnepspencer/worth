@@ -1,0 +1,16 @@
+error[E0271]: type mismatch resolving `<BlockedBy as WorthRelation>::From == Milestone`
+  --> tests/suite/ui/follow_path_hop_from_another_entity.rs:25:52
+   |
+25 |     FollowPath::targets::<PartOf>().then_targets::<BlockedBy>();
+   |                                                    ^^^^^^^^^ type mismatch resolving `<BlockedBy as WorthRelation>::From == Milestone`
+   |
+note: expected this to be `Milestone`
+  --> tests/suite/ui/follow_path_hop_from_another_entity.rs:20:46
+   |
+20 | #[worth(relation = "plan.blocked_by", from = Task, to = Task)]
+   |                                              ^^^^
+note: required by a bound in `FollowPath::<E, N>::then_targets`
+  --> src/invariant/follow.rs
+   |
+   |     pub const fn then_targets<R: WorthRelation<From = N>>(self) -> FollowPath<E, R::To> {
+   |                                                ^^^^^^^^ required by this bound in `FollowPath::<E, N>::then_targets`

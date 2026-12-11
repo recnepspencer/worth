@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use worth_id::{derive, usize_to_u64, Derivation, Domain};
 
-use super::invariant::InvariantDecl;
+use super::invariant::{FollowHop, InvariantDecl, InvariantFollow};
 use super::rules::UniqueDecl;
 use super::CoDisclosure;
 use worth_id::SchemaAspectId;
@@ -63,14 +63,7 @@ impl InvariantSetDigest {
                 .flat_map(u32::to_le_bytes)
                 .collect();
             let follows: Vec<u8> = (invariant.follows.iter())
-                .flat_map(|follow| {
-                    let direction = u32::from(follow.direction == crate::WalkDirection::Out);
-                    let reads = follow.reads.iter().map(|aspect| aspect.get());
-                    [follow.relation, direction, follow.table.get()]
-                        .into_iter()
-                        .chain([u32::try_from(follow.reads.len()).unwrap_or(u32::MAX)])
-                        .chain(reads)
-                })
+                .flat_map(follow_words)
                 .flat_map(u32::to_le_bytes)
                 .collect();
             let table = invariant.table.get().to_le_bytes();
@@ -130,6 +123,27 @@ impl InvariantSetDigest {
             .finish();
         Self(set)
     }
+}
+
+/// The words naming one followed path, self-delimiting: the first hop's
+/// relation, a word holding its direction in bit 0 and the hops after it
+/// above, the first hop's table, then each later hop's relation, direction
+/// and table, then the reads. A one-hop path names what a one-hop follow
+/// always named.
+fn follow_words(follow: &InvariantFollow) -> Vec<u32> {
+    let out = |hop: &FollowHop| u32::from(hop.direction == crate::WalkDirection::Out);
+    let mut words = Vec::new();
+    let later = u32::try_from(follow.hops.len().saturating_sub(1)).unwrap_or(u32::MAX);
+    for (at, hop) in follow.hops.iter().enumerate() {
+        let direction = match at {
+            0 => out(hop) | later.saturating_mul(2),
+            _ => out(hop),
+        };
+        words.extend([hop.relation, direction, hop.table.get()]);
+    }
+    words.push(u32::try_from(follow.reads.len()).unwrap_or(u32::MAX));
+    words.extend(follow.reads.iter().map(|aspect| aspect.get()));
+    words
 }
 
 /// How a home treats a branch not yet reconciled to its program's rules.

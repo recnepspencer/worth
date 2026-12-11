@@ -1,5 +1,5 @@
-//! Relations an invariant reads along: one typed hop from each row of its
-//! scope to the neighbours a declared relation joins it to.
+//! Paths an invariant reads along: from each row of its scope, hop by hop
+//! along declared relations, to the rows the hops compose to at the end.
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -8,6 +8,9 @@ use worth_id::TableId;
 
 use super::rows::{Row, ScopeRows};
 use crate::{Error, WorthEntity, WorthRelation};
+
+/// The most hops a followed path takes; assembly refuses a longer one.
+pub const MAX_FOLLOW_HOPS: usize = 4;
 
 /// Which way an invariant follows a relation from its own rows.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -18,18 +21,17 @@ pub enum FollowDirection {
     Sources,
 }
 
-/// A followed relation as a program lists it, without its types: the
-/// relation's persisted name, the direction, and the neighbours' entity.
+/// One hop of a followed path as a program lists it: the relation's
+/// persisted name, the direction, and the entity it reaches.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct FollowDecl {
+pub struct FollowHop {
     relation: &'static str,
     direction: FollowDirection,
     neighbor: &'static str,
     neighbor_table: TableId,
-    neighbor_fields: usize,
 }
 
-impl FollowDecl {
+impl FollowHop {
     pub const fn relation(&self) -> &'static str {
         self.relation
     }
@@ -48,18 +50,166 @@ impl FollowDecl {
         self.neighbor_table
     }
 
-    pub(super) const fn neighbor_fields(&self) -> usize {
-        self.neighbor_fields
+    const fn targets<R: WorthRelation>() -> Self {
+        Self::reaching::<R::To>(R::RELATION.name(), FollowDirection::Targets)
+    }
+
+    const fn sources<R: WorthRelation>() -> Self {
+        Self::reaching::<R::From>(R::RELATION.name(), FollowDirection::Sources)
+    }
+
+    const fn reaching<N: WorthEntity>(relation: &'static str, direction: FollowDirection) -> Self {
+        Self {
+            relation,
+            direction,
+            neighbor: N::NAME,
+            neighbor_table: N::ENTITY.table(),
+        }
     }
 }
 
-/// A relation an invariant over rows of `E` reads along, listed in
+/// A followed path as a program lists it, without its types: its hops in
+/// order and the arity of the rows it reaches.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FollowDecl {
+    first: FollowHop,
+    then: [Option<FollowHop>; MAX_FOLLOW_HOPS - 1],
+    /// A hop was added past [`MAX_FOLLOW_HOPS`].
+    overlong: bool,
+    neighbor_fields: usize,
+}
+
+impl FollowDecl {
+    /// The hops in order.
+    pub fn hops(&self) -> impl Iterator<Item = FollowHop> + '_ {
+        std::iter::once(self.first).chain(self.then.iter().flatten().copied())
+    }
+
+    /// How many hops the path keeps, plus one when it was declared with
+    /// more than [`MAX_FOLLOW_HOPS`]: past the bound, only that it overran.
+    pub fn depth(&self) -> usize {
+        self.hops().count() + usize::from(self.overlong)
+    }
+
+    /// The entity whose rows the path reaches.
+    pub fn neighbor(&self) -> &'static str {
+        self.end().neighbor
+    }
+
+    /// The table of the rows the path reaches.
+    pub fn neighbor_table(&self) -> TableId {
+        self.end().neighbor_table
+    }
+
+    pub(super) const fn neighbor_fields(&self) -> usize {
+        self.neighbor_fields
+    }
+
+    fn end(&self) -> FollowHop {
+        self.hops().last().unwrap_or(self.first)
+    }
+
+    const fn start<N: WorthEntity>(first: FollowHop) -> Self {
+        Self {
+            first,
+            then: [None; MAX_FOLLOW_HOPS - 1],
+            overlong: false,
+            neighbor_fields: N::FIELDS.len(),
+        }
+    }
+
+    const fn then<N: WorthEntity>(self, hop: FollowHop) -> Self {
+        let then = match self.then {
+            [None, ..] => [Some(hop), None, None],
+            [a @ Some(_), None, _] => [a, Some(hop), None],
+            [a @ Some(_), b @ Some(_), None] => [a, b, Some(hop)],
+            [Some(_), Some(_), Some(_)] => {
+                return Self {
+                    overlong: true,
+                    ..self
+                }
+            }
+        };
+        Self {
+            then,
+            neighbor_fields: N::FIELDS.len(),
+            ..self
+        }
+    }
+}
+
+/// A typed path from rows of `E` to the rows of `N` it reaches, one hop
+/// per declared relation. Each hop joins the entity the path stands on to
+/// the next, so a hop from the wrong entity does not compile; assembly
+/// refuses a path past [`MAX_FOLLOW_HOPS`] hops. List it in
+/// [`WorthInvariant::FOLLOWS`](crate::WorthInvariant::FOLLOWS) as
+/// [`FollowPath::follow`] and read it with [`Row::reached`].
+pub struct FollowPath<E, N> {
+    decl: FollowDecl,
+    ends: PhantomData<fn() -> (E, N)>,
+}
+
+impl<E: WorthEntity> FollowPath<E, E> {
+    /// Out of each row of `E` to the targets of its `R` edges.
+    pub const fn targets<R: WorthRelation<From = E>>() -> FollowPath<E, R::To> {
+        FollowPath::new(FollowDecl::start::<R::To>(FollowHop::targets::<R>()))
+    }
+
+    /// Back from each row of `E` to the sources of its incoming `R` edges.
+    pub const fn sources<R: WorthRelation<To = E>>() -> FollowPath<E, R::From> {
+        FollowPath::new(FollowDecl::start::<R::From>(FollowHop::sources::<R>()))
+    }
+}
+
+impl<E: WorthEntity, N: WorthEntity> FollowPath<E, N> {
+    /// The path, then out of each row it reaches along `R`.
+    pub const fn then_targets<R: WorthRelation<From = N>>(self) -> FollowPath<E, R::To> {
+        FollowPath::new(self.decl.then::<R::To>(FollowHop::targets::<R>()))
+    }
+
+    /// The path, then back from each row it reaches along `R`.
+    pub const fn then_sources<R: WorthRelation<To = N>>(self) -> FollowPath<E, R::From> {
+        FollowPath::new(self.decl.then::<R::From>(FollowHop::sources::<R>()))
+    }
+
+    /// The path as a rule lists it.
+    pub const fn follow(self) -> Follow<E> {
+        Follow {
+            decl: self.decl,
+            subject: PhantomData,
+        }
+    }
+
+    const fn new(decl: FollowDecl) -> Self {
+        Self {
+            decl,
+            ends: PhantomData,
+        }
+    }
+}
+
+impl<E, N> Clone for FollowPath<E, N> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<E, N> Copy for FollowPath<E, N> {}
+
+impl<E, N> fmt::Debug for FollowPath<E, N> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.decl.fmt(f)
+    }
+}
+
+/// A path an invariant over rows of `E` reads along, listed in
 /// [`WorthInvariant::FOLLOWS`](crate::WorthInvariant::FOLLOWS).
 ///
 /// [`Follow::targets`] admits only a relation whose `From` is `E`, and
 /// [`Follow::sources`] only one whose `To` is `E`, so a rule cannot follow
-/// a relation from a table it does not join. A self-relation such as
-/// `BlockedBy: Task -> Task` may be followed both ways.
+/// a relation from a table it does not join; a longer path is a
+/// [`FollowPath`]. A self-relation such as `BlockedBy: Task -> Task` may
+/// be followed both ways.
 pub struct Follow<E> {
     decl: FollowDecl,
     subject: PhantomData<fn() -> E>,
@@ -68,29 +218,16 @@ pub struct Follow<E> {
 impl<E: WorthEntity> Follow<E> {
     /// Follow `R` out of each row to the targets of its edges.
     pub const fn targets<R: WorthRelation<From = E>>() -> Self {
-        Self::reaching::<R::To>(R::RELATION.name(), FollowDirection::Targets)
+        FollowPath::targets::<R>().follow()
     }
 
     /// Follow `R` back from each row to the sources of its incoming edges.
     pub const fn sources<R: WorthRelation<To = E>>() -> Self {
-        Self::reaching::<R::From>(R::RELATION.name(), FollowDirection::Sources)
+        FollowPath::sources::<R>().follow()
     }
 
     pub const fn decl(&self) -> FollowDecl {
         self.decl
-    }
-
-    const fn reaching<N: WorthEntity>(relation: &'static str, direction: FollowDirection) -> Self {
-        Self {
-            decl: FollowDecl {
-                relation,
-                direction,
-                neighbor: N::NAME,
-                neighbor_table: N::ENTITY.table(),
-                neighbor_fields: N::FIELDS.len(),
-            },
-            subject: PhantomData,
-        }
     }
 }
 
@@ -113,13 +250,23 @@ impl<'a, E: WorthEntity> Row<'a, E> {
     /// fields, their count and whether there is any. Refused unless the
     /// invariant lists [`Follow::targets::<R>()`](Follow::targets).
     pub fn targets<R: WorthRelation<From = E>>(&self) -> Result<ScopeRows<'a, R::To>, Error> {
-        self.followed(R::RELATION.name(), FollowDirection::Targets)
+        self.reached(FollowPath::targets::<R>())
     }
 
     /// The rows whose `R` edges point at this row, as rows of `R::From`.
     /// Refused unless the invariant lists
     /// [`Follow::sources::<R>()`](Follow::sources).
     pub fn sources<R: WorthRelation<To = E>>(&self) -> Result<ScopeRows<'a, R::From>, Error> {
-        self.followed(R::RELATION.name(), FollowDirection::Sources)
+        self.reached(FollowPath::sources::<R>())
+    }
+
+    /// The rows this row reaches at the end of `path`, as rows of `N`, in
+    /// id order: those its hops compose to, each once. Refused unless the
+    /// invariant lists [`path.follow()`](FollowPath::follow).
+    pub fn reached<N: WorthEntity>(
+        &self,
+        path: FollowPath<E, N>,
+    ) -> Result<ScopeRows<'a, N>, Error> {
+        self.followed(path.decl)
     }
 }

@@ -193,6 +193,65 @@ impl<E: WorthEntity> FieldType for EntityRef<E> {
     }
 }
 
+/// A principal's id held in a field: who submitted, reviewed or owns a
+/// row, as the row's own data, disclosed by the field's policy like any
+/// other. A [`WorthGate`](crate::WorthGate) compares it with the
+/// [`Landing::actor`](crate::Landing::actor) moving the ref, so a rule
+/// such as "an approver is not the submitter" never reads a commit log.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct Principal(EntityId);
+
+impl Principal {
+    /// The principal with id `id`, as a session's `principal()` gives it.
+    pub const fn new(id: EntityId) -> Self {
+        Self(id)
+    }
+
+    pub const fn id(self) -> EntityId {
+        self.0
+    }
+}
+
+impl WorthBinaryValue for Principal {
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::new("worth.principal", 1).field("id", EntityId::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = EntityId::MIN_WIRE_BYTES;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
+        out.write(&self.0)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, worth_value::Error> {
+        Ok(Self(input.read()?))
+    }
+}
+
+impl OrderedKey for Principal {
+    fn encode_key(&self, out: &mut KeyWriter) {
+        out.write(&self.0);
+    }
+
+    fn decode_key(input: &mut KeyReader<'_>) -> Result<Self, worth_value::Error> {
+        Ok(Self(input.read()?))
+    }
+}
+
+impl FieldType for Principal {
+    const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity).keyed();
+    const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
+
+    fn to_value(self) -> Result<Value, Error> {
+        Ok(Value::Entity(self.0))
+    }
+
+    fn from_value(value: &Value) -> Result<Self, Error> {
+        let Value::Entity(id) = value else {
+            return Err(kind_mismatch(ValueKind::Entity, value));
+        };
+        Ok(Self(*id))
+    }
+}
+
 /// Generates the zero-sized handle types, which name a declaration by type.
 macro_rules! zero_sized_handle {
     ($($(#[$doc:meta])* $name:ident<$param:ident: $bound:ident> => $const:ident;)*) => {$(

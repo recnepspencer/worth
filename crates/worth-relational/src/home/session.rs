@@ -124,11 +124,16 @@ impl Home {
         if let Err(refused) = self.rollout_admits(&mut tx) {
             return CommitOutcome::ProvenNoEffect(refused);
         }
-        // The actor is judged at the instant the commit seals, not when it
-        // began: a grant or elevation that lapsed meanwhile admits nothing.
-        if let Some(actor) = tx.actor {
+        // The actor, and the principal a program transition was authorized
+        // for, are judged at the instant the commit seals, not when it
+        // began: a grant or elevation that lapsed meanwhile admits nothing,
+        // a gate bypass included.
+        if tx.actor.is_some() || tx.observer.is_some() {
             match self.now() {
-                Ok(now) => tx.actor = Some(actor.as_of(now)),
+                Ok(now) => {
+                    tx.actor = tx.actor.map(|actor| actor.as_of(now));
+                    tx.observer = tx.observer.map(|observer| observer.as_of(now));
+                }
                 Err(error) => return CommitOutcome::ProvenNoEffect(error),
             }
         }

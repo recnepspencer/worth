@@ -4,8 +4,8 @@
 //! head the transaction began on and where it stands now — to the scope
 //! it reaches, and checks each distinct scope once. Every scope is read
 //! through the tracked draft (its placements, its owner edges, its
-//! partition or table range, its followed edges and neighbours), so the
-//! writer fence re-proves
+//! partition or table range, every hop of its followed paths and the rows
+//! they reach), so the writer fence re-proves
 //! each row a rule relied on: a commit rebased onto a moved head kept
 //! every rule exactly when no row it read moved, and is otherwise refused
 //! to run again on the new head.
@@ -17,9 +17,7 @@ use worth_value::Value;
 
 use super::followed::{self, Touched};
 use crate::rows::{aspect_key, directory_key, locate, targets, DirectoryRow, Draft, RowKey};
-use crate::schema::{
-    ChangedRow, InvariantDecl, InvariantFollow, InvariantScope, OwnerEdge, Schema, ScopedRow,
-};
+use crate::schema::{ChangedRow, InvariantDecl, InvariantScope, OwnerEdge, Schema, ScopedRow};
 use crate::Error;
 
 /// Decides every scoped invariant over the scopes `touched` reaches: the
@@ -63,10 +61,19 @@ pub(super) fn check_every_scope(schema: &Schema, draft: &mut Draft) -> Result<()
 }
 
 fn prepare(invariant: &InvariantDecl, changed: ChangedRow) -> Result<InvariantScope, Error> {
-    (invariant.prepare)(changed).map_err(|refusal| Error::RuleViolated {
+    let violated = |message: String| Error::RuleViolated {
         rule: invariant.name,
-        message: refusal.0,
-    })
+        message,
+    };
+    match (invariant.prepare)(changed).map_err(|refusal| violated(refusal.0))? {
+        InvariantScope::Changed => Err(violated(
+            "an invariant chooses the scope each changed key reaches; the changed-rows scope is a gate's".into(),
+        )),
+        scope @ (InvariantScope::Row(_)
+        | InvariantScope::ChildrenOf(_)
+        | InvariantScope::Partition(_)
+        | InvariantScope::Table) => Ok(scope),
+    }
 }
 
 fn decide(
@@ -79,9 +86,12 @@ fn decide(
             table: invariant.table,
             reads: &invariant.reads,
             owner: invariant.owner,
-            follows: &invariant.follows,
+            changed: None,
         };
-        let rows = load_scope(&reading, draft, scope)?;
+        let mut rows = load_scope(&reading, draft, scope)?;
+        for row in &mut rows {
+            row.neighbors = followed::neighbors(invariant, draft, row.entity)?;
+        }
         (invariant.check)(scope, &rows).map_err(|refusal| Error::RuleViolated {
             rule: invariant.name,
             message: refusal.0,
@@ -150,17 +160,17 @@ fn parent_of(cell: Option<Vec<Value>>) -> Option<EntityId> {
 }
 
 /// What a scope check reads: the rows of one table, the aspects it reads of
-/// each, the owner edge a children scope follows, and the relations along
-/// which each row's neighbours are read (none for a gate).
+/// each, the owner edge a children scope follows and, for a gate, the
+/// entities its movement changed, which a changed-rows scope reads.
 pub(super) struct ScopeReading<'r> {
     pub(crate) table: TableId,
     pub(crate) reads: &'r [worth_id::SchemaAspectId],
     pub(crate) owner: Option<OwnerEdge>,
-    pub(crate) follows: &'r [InvariantFollow],
+    pub(crate) changed: Option<&'r BTreeSet<EntityId>>,
 }
 
-/// The rows of `scope`, in id order, each with the aspects `invariant`
-/// reads and its followed neighbours; every read is tracked.
+/// The rows of `scope` standing on the draft, in id order, each with the
+/// aspects `invariant` reads; every read is tracked.
 pub(super) fn load_scope(
     invariant: &ScopeReading<'_>,
     draft: &mut Draft,
@@ -181,17 +191,19 @@ pub(super) fn load_scope(
         InvariantScope::Table => (table_rows(draft, invariant.table)?.into_iter())
             .map(|(entity, _)| entity)
             .collect(),
+        InvariantScope::Changed => {
+            let changed = invariant.changed.ok_or(Error::Schema(
+                "a changed-rows scope reads the rows a gated movement changed",
+            ))?;
+            changed.iter().copied().collect()
+        }
     };
     let mut rows = Vec::with_capacity(entities.len());
     for entity in entities {
         if entity.table() != invariant.table {
             continue;
         }
-        let Some(mut row) = followed::read_row(draft, entity, invariant.reads)? else {
-            continue;
-        };
-        row.neighbors = followed::neighbors(invariant.follows, draft, entity)?;
-        rows.push(row);
+        rows.extend(followed::read_row(draft, entity, invariant.reads)?);
     }
     Ok(rows)
 }

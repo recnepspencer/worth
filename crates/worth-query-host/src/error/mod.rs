@@ -256,6 +256,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::Law { .. }
             | Rel::OneOf { .. }
             | Rel::Invariant { .. }
+            | Rel::FollowBudget { .. }
             | Rel::StillReferencedByBranches { .. }
             | Rel::Conflict(_)
             | Rel::HeadMoved { .. }

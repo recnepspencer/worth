@@ -9,11 +9,12 @@ that owner; a second implementation is a review blocker. Paths are under
 
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|
-| Bounded breadth-first walk | `worth-relational/src/walks/mod.rs::breadth_first` | Every relation walk: depth and row limits, truncation, visit order. |
+| Bounded breadth-first walk | `worth-relational/src/walks/mod.rs::breadth_first` | Every relation walk, along one relation or a `Route::Path` of them (each level a set): depth and row limits, truncation, visit order. |
 | Adjacency seam | `worth-relational/src/walks/mod.rs::Adjacency` | What one walk step reads; each reader (view, derived, draft) implements it. |
 | Walk limits | `worth-relational/src/walks/mod.rs::WalkLimit` | The depth and row bound every walk takes. |
 | Disclosed walks | `worth-relational/src/view/walks.rs::ReadView::walk` | Walks, adjacency and reachability as one audience sees them. |
 | Law walks over a candidate | `worth-relational/src/walks/draft.rs::draft_reaches` | Reachability and bounded orbits the graph laws judge on a draft. |
+| Followed paths over a candidate | `worth-relational/src/walks/draft.rs::draft_path` | An invariant's path walked forward or back over a draft, every range tracked, for `constraints/followed.rs`. |
 | Identified edge rows | `worth-relational/src/commit/identified.rs::follow_identified_edges` | Keeps each graph edge equal to its `RelationId` row before a seal. |
 | Typed graph reads | `worth-query-host/src/read/graph.rs::Walk` | The consumer's `walk`, `neighbors`, `edge` and `reaches`. |
 | Table-scoped scans | `worth-relational/src/rows/key.rs::RowKey::tables_range` | The key range of one table, so a scan never reads another's rows. |
