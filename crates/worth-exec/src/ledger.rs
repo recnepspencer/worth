@@ -55,12 +55,15 @@ impl WorkLedger {
         }
     }
 
-    /// This ledger beside `independent`, which depended on none of it.
-    pub(crate) fn alongside(self, independent: Self) -> Self {
+    /// Debit a parallel piece immediately, adding only the part of its
+    /// span beyond the longest sibling settled so far.
+    pub(crate) fn add_piece(self, piece: Self, longest: &mut u64) -> Self {
+        let extra = piece.span_units.saturating_sub(*longest);
+        *longest = (*longest).max(piece.span_units);
         Self {
-            work_units: accrue(self.work_units, independent.work_units),
-            span_units: self.span_units.max(independent.span_units),
-            charged_bytes: accrue(self.charged_bytes, independent.charged_bytes),
+            work_units: accrue(self.work_units, piece.work_units),
+            span_units: accrue(self.span_units, extra),
+            charged_bytes: accrue(self.charged_bytes, piece.charged_bytes),
         }
     }
 }

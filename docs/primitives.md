@@ -122,7 +122,9 @@ that owner; a second implementation is a review blocker. Paths are under
 |---|---|---|
 | Execution budgets | `worth-exec/src/budget.rs::ExecutionBudget` | Work units and bytes one request may spend. |
 | Work ledger | `worth-exec/src/ledger.rs::WorkLedger` | What a request has spent. |
-| Ordered parallelism | `worth-exec/src/ordered.rs::map_ordered` | Deterministic parallel map and reduce. |
+| Ordered parallelism | `worth-exec/src/ordered.rs::Work::map_ordered` | Parallel evaluation with serial prefix admission, indexed failures and ordered results. |
+| Speculative waves | `worth-exec/src/ordered.rs::Work::speculate_ordered_waves` | Evaluates a ready prefix on one base, validates discovered footprints at settlement and retries stale pieces on the updated state. |
+| Worker permits | `worth-exec/src/lease.rs::WorkerLease` | Bounds scoped helpers across the request, including nested maps, waves and fork-join reductions. |
 | Cancellation | `worth-exec/src/cancellation.rs::CancellationToken` | Cooperative stop and timeout. |
 | Home admission | `worth-relational/src/lifecycle/state.rs::Admission` | Which operations a home admits while open or closing. |
 | Host admission | `worth-query-host/src/lifecycle/mod.rs::FrontDoorOp` | Every front-door operation's lifecycle gate. |

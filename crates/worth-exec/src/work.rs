@@ -13,7 +13,8 @@ use crate::Error;
 /// Work a request runs: its thread policy, what it may still spend, what it
 /// spent, and whether its requester stopped it.
 ///
-/// [`map_ordered`](Self::map_ordered), [`reduce`](Self::reduce) and
+/// [`map_ordered`](Self::map_ordered), [`speculate_ordered_waves`](Self::speculate_ordered_waves),
+/// [`reduce`](Self::reduce) and
 /// [`fork_join`](Self::fork_join) answer exactly what a serial run answers,
 /// with the same ledger, under every [`ExecutionRequestPolicy`]. Parallel runs
 /// are speculative: each result is settled in serial order, and a piece whose
@@ -105,6 +106,12 @@ impl Work {
     pub fn charge(&self, units: u64, bytes: ChargedBytes) -> Result<(), Error> {
         self.checkpoint()?;
         let held = self.ledger.get();
+        self.admit(held, units, bytes)?;
+        self.ledger.set(held.plus(units, bytes));
+        Ok(())
+    }
+
+    fn admit(&self, held: WorkLedger, units: u64, bytes: ChargedBytes) -> Result<(), Error> {
         let refusal = match self.nested_refusal(held, units, bytes) {
             Some(stop) => Some(Error::NestedBudgetExceeded(stop)),
             None => self.request_refusal(held, units, bytes),
@@ -113,7 +120,6 @@ impl Work {
             self.refused.set(true);
             return Err(refusal);
         }
-        self.ledger.set(held.plus(units, bytes));
         Ok(())
     }
 
@@ -156,30 +162,38 @@ impl Work {
         }
     }
 
-    /// Adds what settled pieces spent, after everything this work spent.
-    /// They were admitted against [`remaining`](Self::remaining), so the sum
-    /// stays within the budget.
-    pub(crate) fn absorb(&self, spent: WorkLedger) {
-        self.ledger.set(self.ledger.get().then(spent));
-    }
-
-    /// Settles one piece's answer and what it spent: a refusal it met marks
-    /// this work as answering differently under a smaller allowance too, and
-    /// a request stop it observed is latched here and replaces its answer.
+    /// Commit the serial piece before exposing its result to any caller.
+    /// A reached unwind carries its charges through forks and nested scopes
+    /// until the enclosing ordered operation can name its input index.
     pub(crate) fn adopt<R, E: From<Error>>(
         &self,
         attempt: Attempt<R, E>,
-    ) -> (Result<R, E>, WorkLedger) {
+        longest: &mut u64,
+        index: Option<usize>,
+    ) -> Result<R, E> {
+        // A nested callback may have spent directly on this work since the
+        // child opened. Admit its entire debit against the current balance.
+        let held = self.ledger.get();
+        let spent = attempt.spent;
+        let admission = self.admit(held, spent.work_units(), spent.charged_bytes());
+        if admission.is_ok() {
+            self.ledger.set(held.add_piece(spent, longest));
+        }
         if attempt.refused {
             self.refused.set(true);
         }
         let (latched, answered) = kernel::settle_stop(self.stopped.get(), attempt.stopped);
         self.stopped.set(latched);
-        let result = match answered {
-            Some(stop) => Err(E::from(stop)),
-            None => attempt.result,
-        };
-        (result, attempt.spent)
+        if let Some(stop) = answered {
+            return Err(E::from(stop));
+        }
+        match attempt.result {
+            Ok(result) => admission.map_err(E::from).and(result),
+            Err(payload) => match index {
+                Some(index) => Err(Error::WorkerPanicked { index }.into()),
+                None => std::panic::resume_unwind(payload),
+            },
+        }
     }
 
     /// Latches `stop` unless an earlier stop is latched, and answers the
@@ -193,7 +207,7 @@ impl Work {
 
 /// One piece run under its own child work.
 pub(crate) struct Attempt<R, E> {
-    pub(crate) result: Result<R, E>,
+    pub(crate) result: std::thread::Result<Result<R, E>>,
     pub(crate) spent: WorkLedger,
     pub(crate) refused: bool,
     pub(crate) stopped: Option<Error>,
@@ -203,7 +217,7 @@ impl<R, E> Attempt<R, E> {
     /// Whether a serial run with `allowance` would have answered every charge
     /// of this attempt the same way.
     pub(crate) fn holds_under(&self, allowance: Allowance) -> bool {
-        !self.refused && allowance.admits(self.spent)
+        self.result.is_ok() && !self.refused && allowance.admits(self.spent)
     }
 }
 
@@ -236,7 +250,9 @@ impl Spawner {
         piece: impl FnOnce(&Work) -> Result<R, E>,
     ) -> Attempt<R, E> {
         let child = self.clone().child(policy, allowance);
-        let result = piece(&child);
+        // Capture inside the child lifetime. An unwound speculative piece
+        // cannot be reused, and a reached one still has a ledger to settle.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| piece(&child)));
         Attempt {
             result,
             spent: child.ledger.get(),

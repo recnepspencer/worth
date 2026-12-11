@@ -2,6 +2,19 @@
   "about": "Settled WORTH v2 choke points, enforced by `python3 -B tools/choke_audit.py --check`. `confine` rules keep a protected primitive inside the code allowed to write it; every allow entry must still match. `seals` keep a choke point's own visibility at most `max`, so rustc proves no bypass outside that scope.",
   "confine": [
     {
+      "id": "exec-worker-creation",
+      "match": {"kind": "path", "paths": [["thread", "spawn"], ["thread", "scope"], ["thread", "Builder"]],
+                "crate_paths": ["rayon"]},
+      "allow": [{"crate": "worth-exec"}],
+      "why": "starts or imports parallel work outside worth-exec; use Work so nested calls share the request's worker lease"
+    },
+    {
+      "id": "exec-thread-import",
+      "match": {"kind": "use", "path": ["thread"]},
+      "allow": [{"crate": "worth-exec"}],
+      "why": "imports the thread module outside worth-exec; use the ordered operations on Work"
+    },
+    {
       "id": "store-raw-media-mutation",
       "crates": ["worth-store"],
       "match": {"kind": "method", "receivers": ["inner"],

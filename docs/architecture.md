@@ -118,6 +118,36 @@ Rules the guard enforces across the core:
 - **Module DAG inside each crate:** a crate's top-level modules may not form
   a cycle.
 
+### Deterministic parallel compute
+
+Only `worth-exec` creates worker threads in core production code.
+`tools/choke_audit.py --check` confines thread creation, imports of
+`std::thread` and Rayon to that crate. Scoped workers borrow inputs and
+callbacks. A request shares one `WorkerLease` across maps, reductions,
+forks and waves. Nested work runs inline when the lease is full.
+Verus checks the reservation and return arithmetic in `kernel/lease.rs`.
+Rust supplies the atomic updates and returns each grant on guard drop.
+
+`Work::map_ordered` and `Work::speculate_ordered_waves` share one evaluator
+and one settlement loop. A wave evaluates a contiguous ready prefix against
+an immutable base. If the first item is unready, its evaluator runs alone
+and can report a missing dependency. The caller supplies a pure evaluator
+that returns a delta and its observed footprint. A negative conflict check
+must guarantee that applying the preceding deltas would leave that result
+and its charges unchanged.
+
+Settlement visits input indices in order. A conflicting item, a speculative
+error after prior writes, or an attempt whose charges may change under the
+remaining budget runs again against the current state. Later items see the
+replacement footprint. Each child has shared access to its work. Settlement
+debits its accepted charges before applying the delta and counts only the
+longest span per wave. A speculative unwind cannot preempt an earlier error
+or refusal. A reached evaluator unwind preserves its charges and reports
+`WorkerPanicked` with its original input index. Settlement checks cancellation
+before admitting the next item. A stop observed inside a child still latches
+immediately there. The caller receives a new state only after the last wave
+succeeds.
+
 ## 3. The fail-closed front door
 
 ### Principle #0
@@ -329,7 +359,7 @@ rows.
 | Layer | Mechanism | Scope on `master` |
 |---|---|---|
 | **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 9 kernels: `value_codec`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
-| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `signal_equiv`, `secret_custody`, `HostSoundness`, `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
+| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
 | **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, whole-system lifecycle |
 | **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, host session, governance |
 
