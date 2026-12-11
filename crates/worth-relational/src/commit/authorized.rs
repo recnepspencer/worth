@@ -7,7 +7,9 @@
 //! every attempted write was judged, so it can never hide a refused write
 //! as a silent success that would confirm a guessed value.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::mem;
 
 use worth_authz::{Ability, BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::Work;
@@ -18,9 +20,32 @@ use worth_value::DeleteRule;
 use super::settle::{settle_derived, Settlement};
 use super::tx::Tx;
 use super::tx_graph::EdgeOrigin;
-use crate::constraints::check_referential_integrity;
-use crate::rows::{directory_key, DirectoryRow, Edge, LoggedWrite, RowChange, RowKey};
+use crate::constraints::{check_referential_integrity, Facts};
+use crate::rows::{
+    directory_key, Committed, DirectoryRow, Draft, Edge, LoggedWrite, RowChange, RowKey,
+};
 use crate::Error;
+
+/// Decide on tracked, committed facts even when an operation already
+/// borrows the branch draft (a naming batch may discover a duplicate).
+pub(super) fn committed_facts<R>(
+    home_draft: &mut Draft,
+    rows: &mut Draft,
+    decide: impl FnOnce(&Facts<'_, Committed<'_>, Committed<'_>>) -> R,
+) -> Result<R, Error> {
+    let base = rows.base().clone();
+    let (home, branch) = (
+        RefCell::new(mem::replace(home_draft, Draft::new(base.clone()))),
+        RefCell::new(mem::replace(rows, Draft::new(base))),
+    );
+    let (home_rows, branch_rows) = (Committed(&home), Committed(&branch));
+    let facts = Facts::new(&home_rows, &branch_rows);
+    let decided = decide(&facts);
+    let loaded = facts.settle();
+    drop(facts);
+    (*home_draft, *rows) = (home.into_inner(), branch.into_inner());
+    loaded.map(|()| decided)
+}
 
 /// A draft whose every attempted entity write the actor was admitted for.
 pub(super) struct AuthorizedDraft<'t> {
@@ -94,6 +119,10 @@ pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
     // would, or its silent success would confirm a guessed value.
     let (mut written, mut linked) = (BTreeSet::new(), BTreeSet::new());
     for key in tx.rows.written() {
+        if crate::naming::is_lineage_row(&key) {
+            authorize_holders(&mut tx.rows, &key, &mut written, &mut linked)?;
+            continue;
+        }
         let needed = match Edge::from_row(&key) {
             Some(edge) => edge_needs(tx, &key, edge)?,
             None => Some(Ability::Write),
@@ -126,6 +155,28 @@ pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
             .map(|_| ())
     })??;
     Ok(AuthorizedDraft { tx })
+}
+
+/// A name is keyed by its digest. Check both holders, including the
+/// prior holder of a removal. A new placement has no committed audience.
+fn authorize_holders(
+    rows: &mut Draft,
+    key: &RowKey,
+    written: &mut BTreeSet<RowRef>,
+    linked: &mut BTreeSet<(RowRef, Ability)>,
+) -> Result<(), Error> {
+    for cell in [rows.get_committed(key)?, rows.peek(key)?]
+        .into_iter()
+        .flatten()
+    {
+        for row in crate::naming::Record::decode(&cell)?.holder_rows() {
+            written.insert(row);
+            if rows.get_committed(&directory_key(row.entity()))?.is_some() {
+                linked.insert((row, Ability::Read));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// What a written half of `edge` needs on the row it is keyed by: write,

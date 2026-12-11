@@ -101,7 +101,7 @@ impl Home {
         // a manual field needs one to decide it — as far as the reader sees.
         let fast_forward = advance == MergeAdvance::FastForward
             && !self.lands_by_commit(root, target, &inputs, &visible)?;
-        let (conflicts, landed, draft) = match (up_to_date, fast_forward) {
+        let (mut conflicts, landed, draft) = match (up_to_date, fast_forward) {
             (true, _) => {
                 let shown = views.as_ref().map(|_| Landing::default());
                 (
@@ -144,6 +144,9 @@ impl Home {
                 (conflicts, shown, merged.map(|tx| (RefMove::Merge, tx.rows)))
             }
         };
+        for conflict in &mut conflicts {
+            conflict.identify([head, source_rows])?;
+        }
         Ok(Reviewed {
             landing: MergeLanding {
                 preview: MergePreview {
@@ -190,8 +193,12 @@ impl Home {
     ) -> Result<(Vec<MergeConflict>, Option<Tx>), Error> {
         let (mut seen, mut unseen) = (Vec::new(), Resolutions::new());
         for conflict in conflicts {
-            let entity = conflict.entity();
-            match into.exists(entity)? || from.exists(entity)? {
+            let visible = if crate::naming::is_lineage_row(&conflict.key) {
+                super::blind::lineage_visible(&conflict.key, [into, from], true)?
+            } else {
+                into.exists(conflict.entity())? || from.exists(conflict.entity())?
+            };
+            match visible {
                 true => seen.push(conflict),
                 false => {
                     unseen.choose(&conflict, Side::Target);
@@ -307,8 +314,8 @@ fn law_conflicts(checked: Result<(), Error>) -> Result<Vec<MergeConflict>, Error
         ) => entity,
         Err(other) => return Err(other),
     };
-    Ok(vec![MergeConflict {
-        key: directory_key(entity),
-        kind: ConflictKind::Law,
-    }])
+    Ok(vec![MergeConflict::new(
+        directory_key(entity),
+        ConflictKind::Law,
+    )])
 }

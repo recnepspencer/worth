@@ -9,10 +9,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_authz::{Audience, BranchAuthorization, WriteRequest};
+use worth_authz::{Ability, Audience, BranchAuthorization, WriteRequest};
 use worth_id::{BranchId, CommitId, EntityId};
 
-use super::merge_gate::touched_rows;
+use super::merge_gate::touches;
 use super::Home;
 use crate::commit::DbRoot;
 use crate::constraints::{require_gates, Facts};
@@ -38,13 +38,31 @@ impl Home {
             None => Ok(()),
             Some(actor) => {
                 let mut keys = BTreeSet::new();
+                let mut intermediate = BTreeSet::new();
                 for node in passed {
-                    keys.extend(node.writes.load()?.iter().map(|write| write.key));
+                    for write in node.writes.load()?.iter() {
+                        keys.insert(write.key);
+                        // A group may introduce and remove a name in
+                        // between its two heads.
+                        if passed.len() > 1
+                            && crate::naming::is_lineage_row(&write.key)
+                            && let Some(cell) = &write.after
+                        {
+                            intermediate.extend(crate::naming::Record::decode(cell)?.holder_rows());
+                        }
+                    }
                 }
-                let rows = touched_rows(&keys, [head, destination])?;
+                let (rows, holders) = touches(&keys, [head, destination], intermediate)?;
+                let reads: Vec<_> = holders
+                    .into_iter()
+                    .map(|row| (row, Ability::Read))
+                    .collect();
                 let audience = Audience::new(actor, branch, self.now()?);
                 BranchAuthorization::all_from(self.shared.schema.policy().clone())
-                    .authorize_write(&facts, &WriteRequest::new(audience, protection, &rows))
+                    .authorize_write(
+                        &facts,
+                        &WriteRequest::new(audience, protection, &rows).linking(&reads),
+                    )
                     .map(|_| ())
             }
         };

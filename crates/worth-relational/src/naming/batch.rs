@@ -277,7 +277,7 @@ fn run(
             if naming.schema.scheme(spec.scheme)?.entity_table().is_some() {
                 return Err(Error::Naming("use the declared entity naming operations"));
             }
-            vec![birth(naming, kind, spec, *holder)?]
+            vec![birth(naming, kind, spec, *holder)?.0]
         }
         Step::Preserve { name, holder } => {
             let name = check_kind(naming, resolve(name)?)?;
@@ -325,7 +325,7 @@ pub(crate) fn birth(
     kind: u8,
     spec: &NameSpec,
     holder: NameHolder,
-) -> Result<PersistentNameId, Error> {
+) -> Result<(PersistentNameId, super::Birth), Error> {
     if !spec.authored {
         return Err(Error::Naming("an authored occurrence key is mandatory"));
     }
@@ -338,8 +338,7 @@ pub(crate) fn birth(
     }
     let record = Naming::born(&grammar_of(kind, spec), holder);
     let name = record.name;
-    naming.birth(record)?;
-    Ok(name)
+    Ok((name, naming.birth(record)?))
 }
 
 /// The grammar a birth of `kind` by `spec` mints from.

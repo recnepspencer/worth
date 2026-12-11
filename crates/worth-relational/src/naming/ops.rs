@@ -3,6 +3,7 @@
 //! explicit posture, and retirement. Each keeps the holder index in step
 //! with the records and leaves a posture check the commit settles.
 
+use worth_authz::RowRef;
 use worth_id::ScopeKey;
 use worth_value::PersistentNameId;
 
@@ -32,6 +33,7 @@ pub(crate) struct Naming<'a> {
     pub(crate) rows: &'a mut Draft,
     /// The branch clock the commit lands at.
     pub(crate) clock: u64,
+    pub(crate) visible: &'a mut dyn FnMut(&mut Draft, RowRef) -> Result<bool, Error>,
     pub(crate) checks: &'a mut Vec<PostureCheck>,
 }
 
@@ -147,6 +149,47 @@ impl Naming<'_> {
         Ok(birth)
     }
 
+    /// A guessed occurrence grants no authority to see a prior holder.
+    /// Retired names retain their last placement. A group is disclosed
+    /// through any visible live member, as in the public read view.
+    pub(crate) fn require_disclosed(&mut self, old: &Record) -> Result<(), Error> {
+        if old.state.holder() == NameHolder::Group {
+            for name in &old.members {
+                if let Some(member) = self.read(*name)?
+                    && member.state.is_live()
+                    && self.holder_visible(&member)?
+                {
+                    return Ok(());
+                }
+            }
+        } else if self.holder_visible(old)? {
+            return Ok(());
+        }
+        Err(Error::UnknownName(old.name))
+    }
+
+    fn holder_visible(&mut self, record: &Record) -> Result<bool, Error> {
+        let holder = record.state.holder();
+        let scopes = if record.state.is_live() {
+            let Some(scopes) = self.placed(holder)? else {
+                return Ok(false);
+            };
+            scopes
+        } else {
+            record.scopes.clone()
+        };
+        let entities = holder.entities();
+        if entities.len() != scopes.len() {
+            return Ok(false);
+        }
+        for (entity, scope) in entities.into_iter().zip(scopes) {
+            if !(self.visible)(self.rows, RowRef::new(entity, scope))? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// All reads, including both destination keys, precede publication.
     /// A typed split prepares every child before installing any of them.
     pub(super) fn prepare_birth(&mut self, new: &mut Record) -> Result<Birth, Error> {
@@ -156,6 +199,7 @@ impl Naming<'_> {
         let Some(old) = self.read(new.name)? else {
             return Ok(Birth::Fresh);
         };
+        self.require_disclosed(&old)?;
         if self.schema.scheme(new.scheme)?.entity_table().is_some()
             && (matches!(new.discriminator, Discriminator::Typed(_)) || !old.successors.is_empty())
         {

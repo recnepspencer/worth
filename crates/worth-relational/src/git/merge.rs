@@ -36,57 +36,7 @@ use crate::rows::{Atom, Cell, RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::schema::Schema;
 use crate::Error;
 
-/// Why one key could not merge on its own.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ConflictKind {
-    /// Both sides changed the row to different values.
-    BothModified,
-    /// One side changed the row, the other deleted it.
-    ModifyDelete,
-    /// The counter's merged value leaves its declared range.
-    CounterOutOfRange,
-    /// Two incompatible lineage changes of one persistent name.
-    Naming,
-    /// Both sides birthed one persistent name on different holders.
-    OccurrenceCollision,
-    /// Two live names claim one holder; resolving by side keeps the name
-    /// that side gave it and retires the other.
-    HolderCollision,
-    /// The merged rows break a graph law or row rule.
-    Law,
-    /// The merge bases disagree on the row's outcome (a criss-cross
-    /// history), so no single base decides it.
-    BasesDisagree,
-    /// The source changed a manual field: only an explicit resolution
-    /// merges it.
-    Manual,
-}
-
-/// One unresolved merge conflict.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct MergeConflict {
-    pub(crate) key: RowKey,
-    pub(crate) kind: ConflictKind,
-}
-
-impl MergeConflict {
-    pub fn entity(&self) -> EntityId {
-        self.key.entity()
-    }
-
-    pub fn aspect(&self) -> SchemaAspectId {
-        self.key.aspect()
-    }
-
-    pub fn kind(&self) -> ConflictKind {
-        self.kind
-    }
-
-    /// The subject a merge plan resolves this conflict by.
-    pub fn subject(&self) -> Vec<u8> {
-        subject(&self.key)
-    }
-}
+pub use super::conflict::{ConflictKind, MergeConflict};
 
 /// The plan subject naming the home a plan was made in: plain text, where
 /// every row subject is an encoded row key led by its codec's wire tag.
@@ -163,6 +113,9 @@ impl Resolutions {
     }
 
     pub(crate) fn choice(&self, key: &RowKey) -> Option<Side> {
+        if self.0.is_empty() {
+            return None;
+        }
         self.0.get(&subject(key)).copied()
     }
 }
@@ -284,13 +237,22 @@ pub(crate) fn merge_rows(
                             Side::Target => keep(&mut outcome),
                         }
                     }
-                    None => outcome.conflicts.push(MergeConflict {
-                        key: *key,
-                        kind: ConflictKind::Manual,
-                    }),
+                    None => outcome
+                        .conflicts
+                        .push(MergeConflict::new(*key, ConflictKind::Manual)),
                 }
                 continue;
             }
+        }
+        // Resolve disputed typed records together, after discovering all
+        // conflicts. Separate choices could mix children from two splits.
+        let mut choice = resolutions.choice(key);
+        if choice.is_some()
+            && is_lineage_row(key)
+            && let Some(row) = target.as_ref().or(source.as_ref())
+            && super::splits::typed(schema, row.cell())?
+        {
+            choice = None;
         }
         let mut decided = Vec::with_capacity(bases.len());
         for base in &bases {
@@ -299,7 +261,7 @@ pub(crate) fn merge_rows(
                 schema,
                 key,
                 (base, &target, &source),
-                (resolutions, lineage),
+                (choice, lineage),
             )?);
         }
         let source = cell_of(&source);
@@ -317,7 +279,7 @@ pub(crate) fn merge_rows(
         let resolved = if check_all_bases_agree(&outcomes) && same {
             decided.swap_remove(0)
         } else {
-            match resolutions.choice(key) {
+            match choice {
                 Some(Side::Target) => Ok(None),
                 Some(Side::Source) => Ok(Some(source)),
                 None => Err(ConflictKind::BasesDisagree),
@@ -326,9 +288,10 @@ pub(crate) fn merge_rows(
         match resolved {
             Ok(Some(written)) => outcome.writes.push((*key, written)),
             Ok(None) => keep(&mut outcome),
-            Err(kind) => outcome.conflicts.push(MergeConflict { key: *key, kind }),
+            Err(kind) => outcome.conflicts.push(MergeConflict::new(*key, kind)),
         }
     }
+    super::splits::settle_splits(schema, sides, keys, resolutions, &mut outcome)?;
     Ok(outcome)
 }
 
@@ -339,7 +302,7 @@ fn decide(
     schema: &Schema,
     key: &RowKey,
     sides: Sides<'_>,
-    (resolutions, target_lineage): (&Resolutions, bool),
+    (choice, target_lineage): (Option<Side>, bool),
 ) -> Result<Resolution, Error> {
     let (base, target, source) = sides;
     // The source is always one history with the base: a merge's or an
@@ -351,7 +314,7 @@ fn decide(
     if kept(base, target, target_lineage) {
         return Ok(Ok(Some(cell_of(source))));
     }
-    Ok(match resolutions.choice(key) {
+    Ok(match choice {
         Some(Side::Target) => Ok(None),
         Some(Side::Source) => Ok(Some(cell_of(source))),
         None => auto_resolve(schema, key, sides)?,

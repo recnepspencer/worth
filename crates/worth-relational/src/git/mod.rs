@@ -4,11 +4,13 @@
 mod branch_ref;
 mod commit_meta;
 mod commit_page;
+mod conflict;
 mod history;
 mod holders;
 mod laws;
 mod manual;
 mod merge;
+mod splits;
 mod transition;
 
 pub use branch_ref::{BranchRef, DurabilityPolicy, ExpectedHeadToken, Sharing};

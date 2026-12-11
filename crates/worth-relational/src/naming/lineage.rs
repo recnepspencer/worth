@@ -5,6 +5,19 @@ use std::marker::PhantomData;
 use super::name::{Discriminator, EntityName, NameKind, PersistentName};
 use super::record::{LineageOp, Record};
 
+impl Record {
+    /// The holder's last placements survive retirement, even if neither
+    /// head has a directory or index row for it anymore.
+    pub(crate) fn holder_rows(&self) -> impl Iterator<Item = worth_authz::RowRef> + '_ {
+        self.state
+            .holder()
+            .entities()
+            .into_iter()
+            .zip(&self.scopes)
+            .map(|(entity, scope)| worth_authz::RowRef::new(entity, *scope))
+    }
+}
+
 /// One name's lineage as a branch records it.
 pub struct Lineage<K> {
     pub(crate) record: Record,

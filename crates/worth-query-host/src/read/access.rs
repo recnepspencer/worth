@@ -187,7 +187,9 @@ impl<P> PinnedSnapshot<P> {
         Ok(self.pinned().view()?.resolve(name, selection)?)
     }
 
-    /// Select a live descendant by its declared role and complete typed label.
+    /// Select a direct child by its role and complete typed label, then
+    /// resolve only that child's lineage. Reusing a label on another
+    /// branch of the split cannot change this selection.
     pub fn resolve_side<S, D>(
         &self,
         name: EntityName,

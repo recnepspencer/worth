@@ -13,6 +13,7 @@ use worth_id::{BranchId, EntityId};
 
 use super::Home;
 use crate::commit::DbRoot;
+use crate::naming::{is_lineage_row, LineageSource, Record};
 use crate::rows::{
     directory_key, ClusterSpec, DirectoryRow, RowKey, RowMergeMode, RowSpace, Scope,
     RESERVED_CLUSTERS,
@@ -56,6 +57,12 @@ impl Home {
             if spec.merge != RowMergeMode::Raw
                 || before.as_ref().map(|row| row.cell()) == after.as_ref().map(|row| row.cell())
             {
+                continue;
+            }
+            if is_lineage_row(key) {
+                if lineage_visible(key, [into, from], false)? {
+                    visible.insert(*key);
+                }
                 continue;
             }
             let entities: Vec<EntityId> = spec.endpoints.of(key).into_iter().flatten().collect();
@@ -127,4 +134,43 @@ pub(super) fn readable_over(
     view.disclose_over(rows, |disclosure| {
         Ok(disclosure.row(placed, &RowShape::new([]))?.is_visible())
     })
+}
+
+/// A lineage key encodes a digest. Only the holders of the records
+/// themselves and the split choices they disclose can reveal the conflict.
+pub(super) fn lineage_visible(
+    key: &RowKey,
+    views: [&ReadView; 2],
+    subtree: bool,
+) -> Result<bool, Error> {
+    let mut found = false;
+    for mut view in views {
+        let Some(row) = view.rows().get(key)? else {
+            continue;
+        };
+        let record = Record::decode(row.cell())?;
+        if !view.visible(&record)? {
+            return Ok(false);
+        }
+        // A conflict chooses an entire subtree. For the ordinary list
+        // of changed keys each row is already visited independently.
+        let mut seen = BTreeSet::new();
+        let mut pending = record.successors;
+        while let Some(name) = pending.pop() {
+            if !seen.insert(name) {
+                continue;
+            }
+            let Some(child) = view.record(name)? else {
+                return Ok(false);
+            };
+            if !view.visible(&child)? {
+                return Ok(false);
+            }
+            if subtree {
+                pending.extend(child.successors);
+            }
+        }
+        found = true;
+    }
+    Ok(found)
 }

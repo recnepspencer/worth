@@ -10,6 +10,7 @@ use worth_query_host::{
 };
 
 mod identity;
+mod movements;
 
 use super::fixture::{config, grant, principal, EDITOR, OWNER, VIEWER};
 
@@ -223,7 +224,7 @@ fn nested_splits_and_retirement_rewind_with_their_holders() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .resolve_side::<Names, _>(parent, Role::End, &ordinal(1))
+            .resolve_side::<Names, _>(children[0], Role::End, &ordinal(1))
             .unwrap(),
         ResolvedName::Exact(c.id())
     );
@@ -376,10 +377,20 @@ fn hidden_and_missing_parents_and_holders_refuse_alike() {
     hidden_reader.branches().switch(fork).unwrap();
     split(&s, parent, a, row, false);
     let pin = hidden_reader.pin().unwrap();
+    let singleton = ResolvedName::Ambiguous {
+        candidates: vec![a.id()],
+    };
     assert_eq!(
         pin.resolve_name(parent, NameSelection::Exact).unwrap(),
-        ResolvedName::Exact(a.id())
+        singleton
     );
+    for n in [HIGH, 55] {
+        assert_eq!(
+            pin.resolve_side::<Names, _>(parent, Role::Side, &ordinal(n))
+                .unwrap(),
+            singleton
+        );
+    }
     assert_eq!(pin.name_of(row.id()).unwrap(), None);
 }
 

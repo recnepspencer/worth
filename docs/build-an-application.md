@@ -517,15 +517,33 @@ complete `encode_column` result, including its wire tag, must fit in 4096
 bytes. The returned names follow the input order. Reordering the pairs
 preserves the identity of each side.
 
-On a pinned snapshot, `pin.resolve_name(parent, NameSelection::Exact)?`
-reports `Ambiguous` when multiple live descendants are visible.
-`NameSelection::AllDescendants` follows nested splits. To select by the
-live descendant's role and label, call
-`pin.resolve_side::<Names, _>(parent, Role::Side, &Ordinal { index: 2 })?`.
-A side without a unique match reports the visible candidates as ambiguous.
-Deleting a holder retires its name. Undo, redo, merge and recovery carry
-the lineage and holder index with the branch. Raw naming batches cannot
-change names under a typed split scheme.
+On a pinned snapshot,
+`pin.resolve_side::<Names, _>(parent, Role::Side, &Ordinal { index: 2 })?`
+selects a direct child of `parent`, then follows only that child's lineage.
+Suppose P splits into A (17) and B (91), and B splits into C (17) and D (42).
+Side 17 of P selects A. Side 17 of B selects C. Deleting A leaves side 17
+of P retired, even while C is live. Finite `KeepSide` still searches live
+descendants by their finite discriminator.
+
+`NameSelection::AllDescendants` follows nested splits. An exact lookup
+reports `Ambiguous` when multiple live descendants remain, even if only
+one is visible. A missing or withheld side cannot select a sibling. Only
+disclosed candidates appear in the answer. A duplicate occurrence reports
+`DuplicateBirth` only when its existing holder is visible. A withheld name
+returns `UnknownName`. Moving between disclosure scopes does not change
+the identity minted from a scheme and occurrence.
+
+Undo, redo, merge and replay check the affected holders even when only
+names changed. A merge preview identifies a disputed split by its parent's
+holder and shows it only to readers of both competing lineages. Choosing
+`Side::Source` or `Side::Target` selects that lineage as a unit. The losing
+names leave the holder index, while the entities follow their own merge
+rules. A conflict that remains unresolved prevents publication.
+
+Deleting a holder retires its name. `Retired { at_commit }` reports the
+branch clock of the retirement. If an intervening commit moves that clock,
+the host retries the action. Raw naming batches cannot change names under
+a typed split scheme.
 
 ## 6. Read through `Session::pin`
 

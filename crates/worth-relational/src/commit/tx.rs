@@ -3,7 +3,6 @@
 //! lock. Dropping it is the rollback.
 
 use std::cell::RefCell;
-use std::mem;
 use std::sync::Arc;
 
 use worth_authz::Audience;
@@ -374,18 +373,7 @@ impl Tx {
         &mut self,
         decide: impl FnOnce(&Facts<'_, Committed<'_>, Committed<'_>>) -> R,
     ) -> Result<R, Error> {
-        let base = self.rows.base().clone();
-        let (home, branch) = (
-            RefCell::new(mem::replace(&mut self.home, Draft::new(base.clone()))),
-            RefCell::new(mem::replace(&mut self.rows, Draft::new(base))),
-        );
-        let (home_rows, branch_rows) = (Committed(&home), Committed(&branch));
-        let facts = Facts::new(&home_rows, &branch_rows);
-        let decided = decide(&facts);
-        let loaded = facts.settle();
-        drop(facts);
-        (self.home, self.rows) = (home.into_inner(), branch.into_inner());
-        loaded.map(|()| decided)
+        super::authorized::committed_facts(&mut self.home, &mut self.rows, decide)
     }
 
     /// Checks every law the writes so far can affect.

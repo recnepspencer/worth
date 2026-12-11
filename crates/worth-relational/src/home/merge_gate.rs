@@ -7,7 +7,8 @@
 use std::collections::BTreeSet;
 
 use worth_authz::{
-    Audience, BranchAuthorization, BranchOperation, BranchProtection, MergeRequest, RowRef,
+    Ability, Audience, Authorizer, BranchAuthorization, BranchOperation, BranchProtection,
+    MergeRequest, RowRef,
 };
 use worth_id::BranchId;
 
@@ -53,8 +54,26 @@ pub(super) fn touched_rows(
     keys: &BTreeSet<RowKey>,
     sides: [&RowSpace; 2],
 ) -> Result<Vec<RowRef>, Error> {
+    Ok(touches(keys, sides, BTreeSet::new())?.0)
+}
+
+/// Naming changes also need read on the target, just as a direct split
+/// does. Include last placements, even when a directory is already gone.
+pub(super) fn touches(
+    keys: &BTreeSet<RowKey>,
+    sides: [&RowSpace; 2],
+    mut holders: BTreeSet<RowRef>,
+) -> Result<(Vec<RowRef>, BTreeSet<RowRef>), Error> {
     let mut touched = BTreeSet::new();
     for key in keys {
+        if crate::naming::is_lineage_row(key) {
+            for side in sides {
+                if let Some(row) = side.get(key)? {
+                    holders.extend(crate::naming::Record::decode(row.cell())?.holder_rows());
+                }
+            }
+            continue;
+        }
         for entity in ClusterSpec::of(key)?
             .endpoints
             .of(key)
@@ -68,10 +87,38 @@ pub(super) fn touched_rows(
             }
         }
     }
-    Ok(touched.into_iter().collect())
+    touched.extend(&holders);
+    Ok((touched.into_iter().collect(), holders))
 }
 
 impl Home {
+    fn read_holders(
+        &self,
+        facts: &dyn worth_authz::FactReader,
+        audience: Audience,
+        holders: &BTreeSet<RowRef>,
+    ) -> Result<(), Error> {
+        if holders.is_empty() {
+            return Ok(());
+        }
+        let access = Authorizer::new(facts, self.shared.schema.policy()).access(audience)?;
+        let mut unreachable = 0;
+        for &row in holders {
+            if !access.check(Ability::Read, row)?.is_allowed() {
+                unreachable += 1;
+            }
+        }
+        if unreachable > 0 {
+            return Err(worth_authz::Error::RowsOutOfReach {
+                ability: Ability::Read,
+                branch: audience.branch(),
+                unreachable,
+            }
+            .into());
+        }
+        Ok(())
+    }
+
     /// Admits a merge into `target` through the merge gate, reading grants,
     /// relations, both branches' protection and the recorded approvals of
     /// the plan through `facts`, and the source's own relations and fields
@@ -127,8 +174,9 @@ impl Home {
                 ))
             }
         };
-        let touched = touched_rows(keys, [rows.0, rows.1])?;
+        let (touched, holders) = touches(keys, [rows.0, rows.1], BTreeSet::new())?;
         let audience = Audience::new(actor, target.id, self.now()?);
+        self.read_holders(facts, audience, &holders)?;
         let rules = match (policy, evidence) {
             (Some(policy), Some(_)) => triggered(policy, keys, &touched, [rows.0, rows.1])?,
             _ => Vec::new(),
@@ -189,7 +237,7 @@ impl Home {
         actor: Option<worth_id::EntityId>,
     ) -> Result<(), Error> {
         let head = tx.rows.base().clone();
-        let touched = touched_rows(keys, [&head, source_rows])?;
+        let (touched, holders) = touches(keys, [&head, source_rows], BTreeSet::new())?;
         let now = self.now()?;
         let policy = self.shared.schema.policy().clone();
         tx.with_facts(|facts| {
@@ -219,11 +267,12 @@ impl Home {
                 false => BranchProtection::open(),
             };
             let at_source = facts.with_branch(source_rows);
-            let request =
-                MergeRequest::new(Audience::new(actor, target.id, now), source.id, &touched)
-                    .protected_by(merging)
-                    .source_protected_by(source_protection)
-                    .source_facts(&at_source);
+            let audience = Audience::new(actor, target.id, now);
+            self.read_holders(facts, audience, &holders)?;
+            let request = MergeRequest::new(audience, source.id, &touched)
+                .protected_by(merging)
+                .source_protected_by(source_protection)
+                .source_facts(&at_source);
             let admitted = BranchAuthorization::all_from(policy)
                 .merge_gate()
                 .admit(facts, &request);

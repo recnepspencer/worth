@@ -3,7 +3,14 @@ System guarantee: for a fixed parent and role, the preimage determines the
 whole discriminator (column_exact). Its typed payload has bounded size
 (payload_bound). Any permutation of the parts persists the same successor
 list (successors_independent). split_vector_conforms witnesses a high byte
-beyond the first word and pins the entire child preimage.
+beyond the first word and pins the entire child preimage. sibling_distinct
+lifts column_exact through the explicit digest assumption. split_exact,
+retire_exact and reachable_exact characterize reachable holders by path.
+inverse_heads checks snapshot selection. merge_exact excludes losing subtrees
+even with overlapping labels. no_inferred_singleton excludes automatic selection after
+disclosure. history_conforms pins the scenario vectors. index_preserved proves
+that releasing old claims and installing the winning claims keeps the
+inverse relation exact.
 
 Modeled Rust paths in crates/worth-relational/src:
   schema/naming.rs NamingScheme::label frames the program, scheme, role
@@ -11,13 +18,34 @@ Modeled Rust paths in crates/worth-relational/src:
   naming/name.rs Grammar::mint binds the 32-byte parent and length-framed
   column. Mutants drop the parent, remove the length or truncate the column.
   naming/split.rs Naming::split sorts successors. Mutant keeps caller order.
+  naming/ops.rs Naming::retire_record removes a live holder.
+  naming/resolve.rs resolve_raw selects one sibling before descendants walks
+  the subtree. Mutants match a later label or pick the first visible holder.
+  home/git.rs Home::undo and Home::redo switch saved heads. Mutant stays put.
+  git/splits.rs choose_lineages visits the union of disputed paths and
+  replaces their proposed writes from one side. Mutants visit one side only
+  or retain losing claims.
+  git/holders.rs reconcile_holders releases old claims before installing
+  the winners. Mutants skip a release or a claim.
+  git/splits.rs check_links tests the parity of the two ends of every changed
+  link. links_preserved checks the local step from agreeing prior ends.
 Assumptions: canonical worth_value::encode_column bytes and fixed-width
 little-endian fields, including the schema digest and wire tag supplied by
 worth-value. The digest is deterministic (represented by a Nat in sort order).
 Identity after hashing assumes SHA-256 collision resistance. The host suite
-typed_splits replays splitVector against a real Draft::split_entity.
+typed_splits replays splitVector against a real Draft::split_entity and
+observes historyVector, viewerVector, indexVector, overlapVector and
+mergeVector through host sessions.
+A live parent, fresh distinct siblings and writable holders are inputs to
+the split transition (Tx::split_entity and Naming::split_entity). The path
+model uses symbolic label ids and holder ids. Visibility is an input. Root
+occurrence and digest bytes are pinned as inputs, not modeled.
+An inverse step means one undoable group with its redo tip still held.
+Merge selection starts at a disputed root with a chosen side. Holder claims
+are those admitted by the collision rule. Unchanged paths agree on both sides.
 Unmodeled Rust paths: authorization, holder availability, commit fencing,
-merge precedence, descendant disclosure, storage and SHA-256 itself.
+selection of merge bases and conflict roots, external holder collisions,
+proof that stored rows implement paths, recovery and SHA-256 itself.
 -/
 
 namespace TypedSplit
@@ -88,5 +116,141 @@ set_option maxRecDepth 4096 in
 theorem split_vector_conforms :
     child baseBytes parentBytes exampleContext exampleColumn = splitVector ∧
     allowed 4096 = true ∧ allowed 4097 = false := by decide
+
+/-- Canonical sibling columns distinguish their names under the environment
+    assumption that the digest is injective on this set of preimages. -/
+theorem sibling_distinct (digest : Bytes → Nat) (base parent ctx a b : Bytes)
+    (collisionFree : ∀ x y, digest (child base parent ctx x) = digest (child base parent ctx y) →
+      child base parent ctx x = child base parent ctx y)
+    (different : a ≠ b) :
+    digest (child base parent ctx a) ≠ digest (child base parent ctx b) :=
+  fun eq => different (column_exact _ _ _ _ _ (collisionFree _ _ eq))
+
+/-- A path is the sequence of sibling labels under one root. Each label
+    stands for its role and entire canonical column. Only live leaves occur. -/
+abbrev Path := List Nat
+abbrev Leaves := List (Path × Nat)
+
+def retire (xs : Leaves) (p : Path) : Leaves :=
+  xs.filter fun x => x.1 != p
+
+def split (xs : Leaves) (p : Path) (parts : List (Nat × Nat)) : Leaves :=
+  retire xs p ++ parts.map fun x => (p ++ [x.1], x.2)
+
+theorem split_exact (xs : Leaves) (p : Path) (parts : List (Nat × Nat)) (q : Path) (h : Nat) :
+    (q, h) ∈ split xs p parts ↔ ((q, h) ∈ xs ∧ q ≠ p) ∨
+      ∃ label, (label, h) ∈ parts ∧ p ++ [label] = q := by
+  simp [split, retire]
+
+theorem retire_exact (xs : Leaves) (p q : Path) (h : Nat) :
+    (q, h) ∈ retire xs p ↔ (q, h) ∈ xs ∧ q ≠ p := by
+  simp [retire]
+
+def reachable (xs : Leaves) (p : Path) : List Nat :=
+  (xs.filter fun x => p.isPrefixOf x.1).map Prod.snd
+
+theorem reachable_exact (xs : Leaves) (p : Path) (h : Nat) :
+    h ∈ reachable xs p ↔ ∃ q, (q, h) ∈ xs ∧ p.isPrefixOf q = true := by
+  simp [reachable]
+
+/-- Toggling a changed link once for each appearance in the two records,
+    before and after, must leave it absent from the unmatched set. -/
+def unmatched (p c p' c' : Bool) := ((p ^^ c) ^^ p') ^^ c'
+
+theorem links_preserved (p c p' c' : Bool) (prior : p = c)
+    (checked : unmatched p c p' c' = false) : p' = c' := by
+  cases p <;> cases c <;> cases p' <;> cases c' <;> simp_all [unmatched]
+
+def undo (heads : Leaves × Leaves) : Leaves × Leaves := (heads.2, heads.1)
+
+theorem inverse_heads (before after : Leaves) (p : Path) :
+    reachable (undo (before, after)).2 p = reachable before p ∧
+    reachable (undo (undo (before, after))).2 p = reachable after p := by
+  exact ⟨rfl, rfl⟩
+
+/-- Consider the live claims under a single disputed root. Visit paths
+    from both sides, replacing every losing entry at a visited path by
+    the chosen side's entry, if any. Shared labels may differ in holder. -/
+def merge (chosen lost : Leaves) : Leaves :=
+  let visited := (chosen ++ lost).map Prod.fst
+  (lost.filter fun x => !visited.contains x.1) ++
+    (chosen.filter fun x => visited.contains x.1)
+
+theorem merge_exact (chosen lost : Leaves) : merge chosen lost = chosen := by
+  let visited := (chosen ++ lost).map Prod.fst
+  have keep : chosen.filter (fun x => visited.contains x.1) = chosen := by
+    rw [List.filter_eq_self]
+    intro x hx
+    exact List.contains_iff_mem.mpr (List.mem_map.mpr ⟨x, List.mem_append_left _ hx, rfl⟩)
+  have drop : lost.filter (fun x => !visited.contains x.1) = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro x hx
+    have mem : x.1 ∈ visited := List.mem_map.mpr ⟨x, List.mem_append_right _ hx, rfl⟩
+    simp [mem]
+  unfold merge
+  dsimp only
+  rw [drop, keep, List.nil_append]
+
+/-- One status tag followed by the disclosed holders. An exact answer alone
+    has a leading 1. Ambiguity has a leading 2 even with one visible row. -/
+def answer (all : List Nat) (visible : Nat → Bool) : List Nat :=
+  match all, all.filter visible with
+  | [], _ => [0]
+  | [_], [h] => [1, h]
+  | _, [] => [3]
+  | _, shown => 2 :: shown
+
+theorem no_inferred_singleton (x y : Nat) (xs : List Nat) (visible : Nat → Bool) (h : Nat) :
+    answer (x :: y :: xs) visible ≠ [1, h] := by
+  unfold answer
+  cases List.filter visible (x :: y :: xs) <;> simp
+
+/-- The index is a relation from holder to live path. A batch changes
+    exactly the paths in changed. The accepted claims have already passed
+    the collision rule. Their order does not affect membership. -/
+abbrev Index := List (Nat × Path)
+
+def updateIndex (idx : Index) (changed : List Path) (claims : Leaves) : Index :=
+  (idx.filter fun x => !changed.contains x.2) ++ claims.map Prod.swap
+
+def agrees (idx : Index) (xs : Leaves) : Prop :=
+  ∀ h p, (h, p) ∈ idx ↔ (p, h) ∈ xs
+
+theorem index_preserved (idx : Index) (xs : Leaves) (changed : List Path)
+    (claims : Leaves) (prior : agrees idx xs) :
+    agrees (updateIndex idx changed claims)
+      ((xs.filter fun x => !changed.contains x.1) ++ claims) := by
+  intro h p
+  simp [updateIndex, prior h p, Prod.swap]
+  grind
+
+def firstSplit := split [([], 0)] [] [(17, 1), (91, 2)]
+def nested := split firstSplit [91] [(17, 3), (42, 4)]
+def gone := retire nested [17]
+def other := split [([], 0)] [] [(8, 3), (9, 4)]
+def overlap := split [([], 0)] [] [(17, 3), (2, 2)]
+def observe (xs : Leaves) (p : Path) := answer (reachable xs p) (fun _ => true)
+
+/-- A zero means the holder has no name. Otherwise the entry is the
+    winning sibling label. The Rust vector checks the actual name bytes. -/
+def indexAfter (localSide otherSide : Leaves) : Bytes :=
+  let idx := updateIndex (localSide.map Prod.swap) (localSide.map Prod.fst) otherSide
+  [1, 2, 3, 4].map fun h => ((idx.lookup h).getD []).headD 0
+
+def indexVector : Bytes := [0, 0, 8, 9, 17, 91, 0, 0]
+def historyVector : Bytes := [1, 1, 1, 3, 2, 3, 4, 0, 1, 3, 1, 1, 0]
+def overlapVector : Bytes := [3, 2, 1, 2]
+def mergeVector : Bytes := [3, 4, 1, 2]
+def viewerVector : Bytes := [2, 1]
+
+theorem history_conforms :
+    observe nested [17] ++ observe nested [91, 17] ++ observe nested [91] ++
+    observe gone [17] ++ observe gone [91, 17] ++ observe (undo (nested, gone)).2 [17] ++
+    observe (undo (undo (nested, gone))).2 [17] = historyVector ∧
+    reachable (merge other firstSplit) [] ++ reachable (merge firstSplit other) [] = mergeVector ∧
+    reachable (merge overlap firstSplit) [] ++ reachable (merge firstSplit overlap) [] = overlapVector ∧
+    indexAfter firstSplit (merge other firstSplit) ++
+      indexAfter firstSplit (merge firstSplit other) = indexVector ∧
+    answer (reachable firstSplit []) (fun h => h == 1) = viewerVector := by decide
 
 end TypedSplit

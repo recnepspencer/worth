@@ -136,10 +136,10 @@ system_clusters! {
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
     /// Entity -> the name it holds.
     NameHolders = 17 =>
-        AuthoritativeBranch, Rebuild, DerivedCleanup, EntityHolderIndex, NoEntity, Inert;
+        AuthoritativeBranch, Rebuild, DerivedCleanup, EntityHolderIndex, Entity, Inert;
     /// Relation edge -> the name it holds.
     EdgeNames = 18 =>
-        AuthoritativeBranch, Rebuild, DerivedCleanup, EdgeHolderIndex, NoEntity, Inert;
+        AuthoritativeBranch, Rebuild, DerivedCleanup, EdgeHolderIndex, EntityAndItem, Inert;
     /// Spent single-use fresh-authentication nonces.
     SpentNonces = 19 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;

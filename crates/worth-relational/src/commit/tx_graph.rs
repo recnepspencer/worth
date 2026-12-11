@@ -101,7 +101,7 @@ impl Tx {
     /// Retires the name a removed edge held.
     fn orphan_edge(&mut self, relation: u32, from: EntityId, to: EntityId) -> Result<(), Error> {
         let edge = RelationEdge::new(relation, from, to);
-        self.naming().orphan(NameHolder::Relation(edge))
+        self.with_naming(|naming| naming.orphan(NameHolder::Relation(edge)))
     }
 
     /// The targets of `from`'s `relation` edges.
@@ -135,7 +135,7 @@ impl Tx {
         };
         // A deleted holder's name retires while the holder is still placed,
         // so the record keeps the scope it is disclosed by.
-        self.naming().orphan(NameHolder::Entity(entity))?;
+        self.with_naming(|naming| naming.orphan(NameHolder::Entity(entity)))?;
         let mut aspects = Vec::new();
         self.rows.scan(
             &RowKey::entity_range(Scope::Branch, placement.cluster, entity),

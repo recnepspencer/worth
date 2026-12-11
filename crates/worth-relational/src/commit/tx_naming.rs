@@ -4,7 +4,7 @@
 //! tracked draft, so the fence re-proves what it relied on, and records
 //! the lineage posture the commit settles.
 
-use worth_authz::Ability;
+use worth_authz::{Ability, Authorizer, Disclosure, RowRef, RowShape};
 use worth_id::{EntityId, ScopeKey, TableId};
 use worth_value::WorthBinaryValue;
 
@@ -16,13 +16,31 @@ use crate::naming::{
 use crate::Error;
 
 impl Tx {
-    pub(super) fn naming(&mut self) -> Naming<'_> {
-        Naming {
-            schema: &self.schema,
+    pub(super) fn with_naming<T>(
+        &mut self,
+        apply: impl FnOnce(&mut Naming<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let clock = self.commit_clock()?;
+        let audience = self.actor.or(self.observer);
+        let schema = &self.schema;
+        let mut visible = |rows: &mut crate::rows::Draft, row: RowRef| {
+            let Some(reader) = audience else {
+                return Ok(true);
+            };
+            super::authorized::committed_facts(&mut self.home, rows, |facts| {
+                let access = Authorizer::new(facts, schema.policy()).access(reader)?;
+                Ok(Disclosure::at_head(access)
+                    .row(row, &RowShape::new([]))?
+                    .is_visible())
+            })?
+        };
+        apply(&mut Naming {
+            schema,
             rows: &mut self.rows,
-            clock: self.reference.clock + 1,
+            clock,
             checks: &mut self.postures,
-        }
+            visible: &mut visible,
+        })
     }
 
     /// Applies a naming batch in its verified mint order; answers each
@@ -31,7 +49,7 @@ impl Tx {
         &mut self,
         batch: &NamingBatch<K>,
     ) -> Result<Vec<Vec<PersistentName<K>>>, Error> {
-        let outputs = batch.apply(&mut self.naming())?;
+        let outputs = self.with_naming(|naming| batch.apply(naming))?;
         Ok(outputs
             .into_iter()
             .map(|names| names.into_iter().map(PersistentName::minted).collect())
@@ -47,7 +65,7 @@ impl Tx {
         role: u16,
         parts: &[(&D, EntityId)],
     ) -> Result<Vec<EntityName>, Error> {
-        let record = self.naming().record(parent.id())?;
+        let record = self.with_naming(|naming| naming.record(parent.id()))?;
         let unknown = Error::UnknownName(parent.id());
         let NameState::Live {
             holder: NameHolder::Entity(owner),
@@ -68,7 +86,7 @@ impl Tx {
                 return Err(Error::UnknownEntity(entity));
             }
         }
-        let names = self.naming().split_entity(record, role, parts)?;
+        let names = self.with_naming(|naming| naming.split_entity(record, role, parts))?;
         Ok(names.into_iter().map(PersistentName::minted).collect())
     }
 
@@ -86,7 +104,7 @@ impl Tx {
 
     /// The lineage of `name` on this branch as this action sees it.
     pub fn lineage<K: NameKind>(&mut self, name: PersistentName<K>) -> Result<Lineage<K>, Error> {
-        let record = self.naming().record(name.id())?;
+        let record = self.with_naming(|naming| naming.record(name.id()))?;
         if record.kind != K::TAG {
             return Err(Error::UnknownName(name.id()));
         }
@@ -97,7 +115,7 @@ impl Tx {
     /// earlier commit comes back on the exact entity id it recorded, so
     /// every reference to that id holds again; a name retired earlier in
     /// this commit continues on a new entity; a live name refuses as
-    /// [`Error::DuplicateBirth`].
+    /// [`Error::DuplicateBirth`] only when the actor can see its holder.
     pub fn create_named(
         &mut self,
         table: TableId,
@@ -129,17 +147,8 @@ impl Tx {
         {
             return Err(Error::UnknownEntity(entity));
         }
-        let mut naming = self.naming();
-        let name = birth(&mut naming, OfEntity::TAG, spec, NameHolder::Entity(entity))?;
-        let record = naming.record(name)?;
-        let born = match record.op {
-            crate::naming::LineageOp::Restore => Birth::Restored,
-            crate::naming::LineageOp::Preserve => Birth::Preserved,
-            crate::naming::LineageOp::Create
-            | crate::naming::LineageOp::Split
-            | crate::naming::LineageOp::Merge
-            | crate::naming::LineageOp::Retire => Birth::Fresh,
-        };
+        let (name, born) = self
+            .with_naming(|naming| birth(naming, OfEntity::TAG, spec, NameHolder::Entity(entity)))?;
         Ok((PersistentName::minted(name), born))
     }
 
@@ -155,7 +164,11 @@ impl Tx {
         Ok(match committed {
             Some(cell) => {
                 let record = crate::naming::Record::decode(&cell)?;
-                let current = self.naming().record(name)?;
+                let current = self.with_naming(|naming| {
+                    let current = naming.record(name)?;
+                    naming.require_disclosed(&current)?;
+                    Ok(current)
+                })?;
                 match (record.state, current.state.is_live()) {
                     (
                         NameState::Retired {
@@ -176,7 +189,7 @@ impl Tx {
         spec: &NameSpec,
         members: &[EntityName],
     ) -> Result<(GroupName, Birth), Error> {
-        let (name, birth) = self.naming().name_group(spec, members)?;
+        let (name, birth) = self.with_naming(|naming| naming.name_group(spec, members))?;
         Ok((PersistentName::minted(name), birth))
     }
 
@@ -188,12 +201,12 @@ impl Tx {
         parts: &[GroupPart],
     ) -> Result<Vec<GroupName>, Error> {
         let groups: Vec<_> = groups.iter().map(|group| group.id()).collect();
-        let names = self.naming().regroup(&groups, parts)?;
+        let names = self.with_naming(|naming| naming.regroup(&groups, parts))?;
         Ok(names.into_iter().map(PersistentName::minted).collect())
     }
 
     /// Retires a group; a later birth of the same inputs revives it.
     pub fn dissolve_group(&mut self, group: GroupName) -> Result<(), Error> {
-        self.naming().dissolve_group(group.id())
+        self.with_naming(|naming| naming.dissolve_group(group.id()))
     }
 }

@@ -177,6 +177,9 @@ pub(crate) fn admit_prepared(
         }
         Err(refused) => Err(refused),
         Ok(()) => {
+            if current.clock != prepared.seen.clock {
+                check_retirement_clock(record, prepared.seen.clock + 1)?;
+            }
             probes_hold(
                 &prepared.probes.1,
                 &prepared.probes.0,
@@ -198,6 +201,23 @@ pub(crate) fn admit_prepared(
             Ok(Some((delta, None)))
         }
     }
+}
+
+/// A retirement embeds the predicted clock in the persisted record.
+/// A producer may already have observed it. Retry the whole transaction
+/// when the prediction no longer holds.
+fn check_retirement_clock(record: &CommitRecord, predicted: u64) -> Result<(), Error> {
+    for write in &record.writes {
+        if crate::naming::is_lineage_row(&write.key)
+            && let Some(cell) = &write.after
+            && crate::naming::Record::decode(cell)?.retired == predicted
+        {
+            return Err(Error::HeadMoved {
+                branch: record.branch,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// The rule set a commit sealed with `stamp` on `seen` carries once

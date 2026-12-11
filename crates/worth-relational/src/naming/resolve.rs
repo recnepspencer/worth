@@ -2,9 +2,8 @@
 //! under a plural selection, retired, or honestly ambiguous. A live name
 //! answers in one lineage read; a split or merged one walks its successors
 //! forward, so the cost is its lineage path, never the branch. Candidates
-//! the reader may not see are dropped before anything is decided, so a
-//! withheld holder never shows through as a candidate, a count or an
-//! ambiguity.
+//! the reader may not see are omitted. Filtering cannot make a choice of
+//! one live descendant exact when another live possibility was withheld.
 
 use std::collections::BTreeSet;
 
@@ -28,7 +27,8 @@ pub enum NameSelection<'a> {
     /// The descendant minted with split discriminator `side`; exactly one,
     /// or `Ambiguous`.
     KeepSide(u64),
-    /// Select by the complete declared role, type and column bytes.
+    /// Select one direct child by its role, type and complete column,
+    /// then resolve within that child's lineage.
     TypedSide(&'a crate::schema::SplitLabel),
 }
 
@@ -80,16 +80,42 @@ pub(crate) fn resolve_raw<S: LineageSource>(
     {
         return Ok(None);
     }
-    if record.state.is_live() {
-        if matches!(selection, NameSelection::TypedSide(_)) {
-            return select(source, selection, vec![(held, record)]).map(Some);
+    // A label distinguishes siblings. Never search a grandchild for a
+    // matching label, or substitute a visible sibling for a withheld one.
+    if let NameSelection::TypedSide(label) = selection {
+        for child in &record.successors {
+            if let Some(found) = source.record(*child)?
+                && matches!(&found.discriminator, Discriminator::Typed(actual) if actual == label)
+                && source.visible(&found)?
+            {
+                return descendants(source, found, NameSelection::Exact);
+            }
         }
-        return Ok(Some(ResolvedName::Exact((held, record))));
+    }
+    descendants(source, record, selection)
+}
+
+fn descendants<S: LineageSource>(
+    source: &mut S,
+    record: Record,
+    selection: NameSelection<'_>,
+) -> Result<Option<ResolvedName<Candidate>>, S::Fault> {
+    if record.state.is_live() {
+        let found = (record.name, record);
+        return Ok(Some(match selection {
+            NameSelection::TypedSide(_) => ResolvedName::Ambiguous {
+                candidates: vec![found],
+            },
+            NameSelection::Exact
+            | NameSelection::AllDescendants
+            | NameSelection::BoundedByCarriers(_)
+            | NameSelection::KeepSide(_) => ResolvedName::Exact(found),
+        }));
     }
     let retired = record.retired;
     let mut candidates = Vec::new();
     let mut withheld = false;
-    let mut seen = BTreeSet::from([held]);
+    let mut seen = BTreeSet::from([record.name]);
     let mut frontier = record.successors.clone();
     while let Some(next) = frontier.pop() {
         if !seen.insert(next) {
@@ -110,11 +136,14 @@ pub(crate) fn resolve_raw<S: LineageSource>(
     if candidates.is_empty() {
         return Ok((!withheld).then_some(ResolvedName::Retired { at_commit: retired }));
     }
+    // Hiding all but one live holder cannot make a split unambiguous.
+    if withheld && matches!(selection, NameSelection::Exact) {
+        return Ok(Some(ResolvedName::Ambiguous { candidates }));
+    }
     select(source, selection, candidates).map(Some)
 }
 
-/// Select only among disclosed candidates. A typed label must match even
-/// when the caller already holds a live child's name.
+/// An unmatched typed selection can only report disclosed candidates.
 fn select<S: LineageSource>(
     source: &mut S,
     selection: NameSelection<'_>,
@@ -128,9 +157,7 @@ fn select<S: LineageSource>(
             NameSelection::KeepSide(side) => {
                 candidate.1.discriminator == Discriminator::Finite(side)
             }
-            NameSelection::TypedSide(label) => {
-                matches!(&candidate.1.discriminator, Discriminator::Typed(actual) if actual == label)
-            }
+            NameSelection::TypedSide(_) => false,
         };
         if selected {
             chosen.push(candidate.clone());
