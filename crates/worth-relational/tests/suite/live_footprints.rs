@@ -3,18 +3,21 @@
 //! commit touching only other aspects or tables never wakes it, a change
 //! to a watched field the audience may not read stays untold, a row born
 //! by a commit is told whatever aspects it holds, and a revocation wakes it
-//! whatever it watches.
+//! whatever it watches. A commit creating or deleting only rows of tables it
+//! does not watch never reaches its disclosure at all.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_authz::{Ability, GrantTarget};
+use worth_authz::{Ability, GrantTarget, RebacPolicy};
 use worth_id::EntityId;
 use worth_relational::{Home, Subscription, WatchFootprint, MAIN};
+use worth_store::RamDisk;
 use worth_value::Value;
 
 use super::fixture::{
-    admit, home, label, labelled, principal, GUARDED, LABEL, NODE, NOTE, OTHER, SCOPE,
+    admit, clock, home, label, labelled, open, principal, schema_under, GUARDED, LABEL, NODE, NOTE,
+    OTHER, SCOPE,
 };
 
 /// Reads every open field on `SCOPE`.
@@ -173,4 +176,36 @@ fn a_revocation_wakes_a_footprint_whatever_it_watches() {
     let (told, missed) = subscription.poll().unwrap();
     assert!(told.is_empty());
     assert_eq!(missed, 1, "resynchronizes under the new authority");
+}
+
+#[test]
+fn creating_or_deleting_only_unwatched_rows_reaches_no_disclosure() {
+    // A traversal budget of nothing leaves every disclosure to the reader
+    // undecidable, so a commit that reaches its release fence lags it.
+    let policy = RebacPolicy::new().with_traversal_budget(0);
+    let home = open(&RamDisk::new(), schema_under(policy), &clock());
+    admit(&home, principal(READER), SCOPE, &[Ability::Read]);
+    let node = labelled(&home, "watched", 1);
+    let (narrowed, wakes) = watching(&home, READER, LABEL);
+    let whole = home.subscribe(MAIN, principal(READER)).unwrap();
+    let other = (home.act(MAIN, |tx| tx.create(OTHER, 0, SCOPE))).unwrap().0;
+    home.act(MAIN, |tx| tx.delete(other)).unwrap();
+    assert_eq!(
+        whole.poll().unwrap(),
+        (Vec::new(), 2),
+        "both commits reach an unnarrowed fence"
+    );
+    assert_eq!(wakes.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        narrowed.poll().unwrap(),
+        (Vec::new(), 0),
+        "neither reaches the footprint's"
+    );
+    home.act(MAIN, |tx| tx.delete(node)).unwrap();
+    assert_eq!(
+        wakes.load(Ordering::SeqCst),
+        1,
+        "a watched row's removal does"
+    );
+    assert_eq!(narrowed.poll().unwrap(), (Vec::new(), 1));
 }

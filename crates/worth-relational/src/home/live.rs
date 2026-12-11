@@ -35,7 +35,6 @@ mod range;
 pub use footprint::WatchFootprint;
 pub(in crate::home) use posture::Touched;
 
-use footprint::Narrowed;
 use range::FieldRange;
 
 /// The rows of one commit an audience can observe.
@@ -53,8 +52,8 @@ struct Watch {
     /// Only changes whose disclosed `Int` field of this aspect lies in the
     /// range.
     range: Option<FieldRange>,
-    /// Only changes its consumer reads, or that decide what it observes.
-    footprint: Option<Narrowed>,
+    /// Only changes to the program rows its consumer reads.
+    footprint: Option<WatchFootprint>,
     window: DeliveryWindow<LiveChange>,
     subscriber: SubscriberId,
     /// Commits it could not be told about since its last poll.

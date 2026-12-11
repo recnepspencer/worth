@@ -1,5 +1,5 @@
 //! What wakes a live page: a commit changing a field its query reads and
-//! its principal observes, and nothing else.
+//! its principal observes, and nothing else, from the moment it opens.
 
 use std::sync::atomic::Ordering;
 
@@ -36,6 +36,44 @@ fn commits_to_unread_fields_and_tables_never_wake_a_live_page() {
     assert_eq!(page.stats().wakes_delivered, 1);
     assert_eq!(page.poll(), Seen::Rows(1));
     assert_eq!(page.stats().evaluations, before.evaluations + 1);
+}
+
+#[test]
+fn a_live_page_watches_only_its_fields_before_its_first_poll() {
+    let World { editor, viewer, .. } = world();
+    let first = insert(&editor, "first", 1);
+    let (page, wakes) = held(viewer.live(TopAccounts, Pace::immediate()).unwrap());
+    let folded = viewer
+        .live(TopAccounts, Pace::immediate())
+        .unwrap()
+        .fold(Account::CODE);
+    let fold_wakes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let woken = fold_wakes.clone();
+    (folded.on_dirty(move || {
+        woken.fetch_add(1, Ordering::SeqCst);
+    }))
+    .unwrap();
+    for at in 0..5_i64 {
+        commit(&editor, |w| {
+            w.insert(Customer {
+                name: text(&format!("c{at}")),
+            })
+        });
+        set(&editor, first, Account::NOTE, text(&format!("n{at}")));
+    }
+    assert_eq!(wakes.load(Ordering::SeqCst), 0, "no unread commit woke it");
+    assert_eq!(page.stats().wakes_delivered, 0);
+    assert_eq!(fold_wakes.load(Ordering::SeqCst), 0);
+    set(&editor, first, Account::CODE, 4);
+    assert_eq!(
+        (
+            wakes.load(Ordering::SeqCst),
+            fold_wakes.load(Ordering::SeqCst)
+        ),
+        (0, 1),
+        "the folded field is watched from the fold on"
+    );
+    assert_eq!(folded.stats().wakes_delivered, 1);
 }
 
 #[test]

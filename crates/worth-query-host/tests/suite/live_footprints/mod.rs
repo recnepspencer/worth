@@ -4,10 +4,12 @@
 //! read is as if it never happened. What it delivers is only what changed:
 //! an update carries the fields whose disclosure moved, and applying the
 //! frames rebuilds the page a fresh query reads. It moves the changed rows
-//! alone until a batch is too dense, then rebuilds, and a revocation
-//! reaches it at once, whatever its pace holds back.
+//! alone until a batch is too dense, then rebuilds, folds a field its
+//! query does not show without showing it, and a revocation reaches it at
+//! once, whatever its pace holds back.
 
 mod density;
+mod folds;
 mod patches;
 mod revocation;
 mod wakes;
@@ -59,6 +61,11 @@ pub struct OpenByCode {
     pub code: i64,
 }
 
+/// Every account's label, by label.
+#[derive(WorthQuery)]
+#[worth(query = "ledger.labels", from = Account, public, order_by(label), select(label))]
+pub struct Labels;
+
 #[derive(WorthAction)]
 #[worth(action = "ledger.edit", writes(Account, Customer))]
 pub struct Edit {}
@@ -68,7 +75,7 @@ worth_program! {
     name: "ledger.core",
     version: 1,
     entities: [Account, Customer],
-    queries: [TopAccounts, OpenByCode],
+    queries: [TopAccounts, OpenByCode, Labels],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

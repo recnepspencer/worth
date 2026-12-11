@@ -104,7 +104,7 @@
       "crates": ["worth-relational"],
       "match": {"kind": "method", "names": ["judged"]},
       "allow": [{"file": "crates/worth-relational/src/home/live.rs", "fn": "Home::notify_live"}],
-      "why": "narrows a commit's changes by a subscription's footprint outside `Home::notify_live`; a footprint narrows only what reaches the release fence there, so nothing that decides disclosure is narrowed away and every posture move still wakes"
+      "why": "narrows a commit's changes by a subscription's footprint outside `Home::notify_live`; a footprint narrows only the program rows that reach the release fence there, so system rows still move postures and every posture move still wakes"
     }
   ],
   "seals": [
@@ -160,9 +160,9 @@
      "why": "fence admission is the spine's own pipeline stage"},
     {"id": "live-footprint-aspects", "file": "crates/worth-relational/src/home/live/footprint.rs", "item": "WatchFootprint.aspects", "max": "private",
      "why": "a footprint watches only what `WatchFootprint::with` added; no caller reads or rewrites its set around it"},
-    {"id": "live-footprint-judged", "file": "crates/worth-relational/src/home/live/footprint.rs", "item": "Narrowed::judged", "max": "pub(super)",
+    {"id": "live-footprint-judged", "file": "crates/worth-relational/src/home/live/footprint.rs", "item": "WatchFootprint::judged", "max": "pub(super)",
      "why": "a footprint narrows a commit's changes only inside the live module, ahead of its release fence"},
     {"id": "live-watch-footprint", "file": "crates/worth-relational/src/home/live.rs", "item": "Watch.footprint", "max": "private",
-     "why": "a watch's footprint is set only by `Subscription::narrow`, which adds the policy's deciding aspects"}
+     "why": "a watch's footprint is set only by `Subscription::narrow`"}
   ]
 }

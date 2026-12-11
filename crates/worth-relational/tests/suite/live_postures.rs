@@ -4,7 +4,8 @@
 //! window lapsing with no commit at all is found at the instant
 //! `next_posture_boundary` named. A relation move through entities the
 //! audience cannot read still wakes it when it decides the rights of one
-//! it can: through inheritance, a path rule's hops or a hop predicate.
+//! it can: through inheritance, a path rule's hops or a hop predicate,
+//! whatever footprint the subscription watches.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -15,12 +16,13 @@ use worth_authz::{
     RelationKind, Rights,
 };
 use worth_id::{EntityId, TableId};
-use worth_relational::{Home, Subscription, MAIN};
+use worth_relational::{Home, Subscription, WatchFootprint, MAIN};
 use worth_store::RamDisk;
 use worth_value::{Timestamp, Value};
 
 use super::fixture::{
-    admit, clock, home, labelled, open, principal, schema, schema_under, LABEL, LINK, OWNS, SCOPE,
+    admit, clock, home, labelled, open, principal, schema, schema_under, LABEL, LINK, NODE, NOTE,
+    OWNS, SCOPE,
 };
 
 fn woken(subscription: &Subscription) -> Arc<AtomicUsize> {
@@ -110,21 +112,28 @@ fn on_entity(home: &Home, (slot, deny): (u64, bool), reader: EntityId, entity: E
 
 /// Runs `change`, which moves only relations through entities `reader`
 /// cannot read, and asserts it revoked `watched` and woke `reader`'s
-/// subscription lagged.
+/// subscriptions lagged: one watching every row, and one watching only a
+/// field the move never touches.
 fn revokes_awake(home: &Home, reader: EntityId, watched: EntityId, change: impl FnOnce(&Home)) {
     let visible = || {
         let view = home.view(MAIN, reader, None).unwrap();
         view.get(watched, LABEL).unwrap().is_some()
     };
     assert!(visible(), "readable before the move");
-    let subscription = home.subscribe(MAIN, reader).unwrap();
-    let wakes = woken(&subscription);
+    let whole = home.subscribe(MAIN, reader).unwrap();
+    let narrowed = home.subscribe(MAIN, reader).unwrap();
+    narrowed
+        .narrow(WatchFootprint::new().with(NODE, NOTE))
+        .unwrap();
+    let wakes = [woken(&whole), woken(&narrowed)];
     change(home);
     assert!(!visible(), "the hidden move revoked it");
-    assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken by the hidden move");
-    let (changes, missed) = subscription.poll().unwrap();
-    assert!(changes.is_empty());
-    assert_eq!(missed, 1, "resynchronizes under the new authority");
+    for (subscription, wakes) in [&whole, &narrowed].into_iter().zip(wakes) {
+        assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken by the hidden move");
+        let (changes, missed) = subscription.poll().unwrap();
+        assert!(changes.is_empty());
+        assert_eq!(missed, 1, "resynchronizes under the new authority");
+    }
 }
 
 #[test]

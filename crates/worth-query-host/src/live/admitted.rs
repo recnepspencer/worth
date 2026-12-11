@@ -7,7 +7,10 @@
 //! branch; a batch denser than [`DensityAdaptive`] allows, a change of the
 //! principal's authority, or other authority deciding the branch it is on
 //! now rebuilds every row instead, `O(N)`, so a revoked row or field
-//! leaves at once. The fold, when there is one, moves with the same rows.
+//! leaves at once. Density counts the distinct rows of the query's entity
+//! whose read fields changed, never another table's rows or an unread
+//! field. The fold, when there is one, moves with the same rows, and reads
+//! its field of them even when the query does not show it.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -25,7 +28,7 @@ use super::reduce::Aggregate;
 use crate::disclose::{Pinned, Slots};
 use crate::home::{discloses_alike, DisclosureFingerprint, Mark};
 use crate::query::{Matcher, Paging, QueryPage, QueryPlan};
-use crate::session::{changes_between, ChangeKind};
+use crate::session::changes_between;
 use crate::{Error, Unknown};
 
 /// A row's position under the query's order: its sort key, compared by
@@ -191,7 +194,7 @@ impl Admitted {
         self.touched = Touched::default();
         let moved = match self.at.take() {
             Some(at) if at == now => Ok(()),
-            Some(at) => match changed(&reading, at, DensityAdaptive::budget(self.rows.len())) {
+            Some(at) => match changed(&reading, at, self.rows.len()) {
                 Ok(Some(rows)) => self.apply(&reading, &rows),
                 Ok(None) => self.rebuild(&reading),
                 Err(refused) => Err(refused),
@@ -229,7 +232,8 @@ impl Admitted {
                     found.as_ref().map(|(_, slots)| slots),
                 )?;
             }
-            if let Some((row, slots)) = found {
+            if let Some((row, mut slots)) = found {
+                reading.matcher.show(&mut slots);
                 let place = Place::new(&reading.order, reading.paging.key(row, &slots))?;
                 self.places.insert(entity, place.clone());
                 self.rows.insert(&reading.rows, place, slots)?;
@@ -255,6 +259,9 @@ impl Admitted {
                 .map(|(place, slots)| (place.key.row().entity(), slots));
             fold.rebuild(&reading.fold, rows)?;
         }
+        for (_, slots) in &mut entries {
+            reading.matcher.show(slots);
+        }
         self.touched = Touched {
             rows: usize_to_u64(entries.len()),
             rebuilt: true,
@@ -267,10 +274,16 @@ impl Admitted {
 
 /// The rows of the query's entity whose read fields changed since `at`,
 /// on its branch or the one the live query followed its session to;
-/// `None` when more than `limit` rows changed, or `at` can no longer be
-/// read under the posture it was evaluated under, or other authority
-/// decides the branch it is on now, so the rows are rebuilt.
-fn changed(reading: &Reading<'_>, at: Mark, limit: usize) -> Result<Option<Vec<EntityId>>, Error> {
+/// `None` when more of them changed than [`DensityAdaptive`] allows among
+/// `admitted` rows, or `at` can no longer be read under the posture it
+/// was evaluated under, or other authority decides the branch it is on
+/// now, so the rows are rebuilt. The changes read are bounded by the
+/// aspects a rebuild would read: past them, rebuilding costs less.
+fn changed(
+    reading: &Reading<'_>,
+    at: Mark,
+    admitted: usize,
+) -> Result<Option<Vec<EntityId>>, Error> {
     let (pinned, matcher) = (reading.pinned, reading.matcher);
     let reopened = pinned.core.reopen(at, pinned.reader)?;
     let view = pinned.view()?;
@@ -280,16 +293,15 @@ fn changed(reading: &Reading<'_>, at: Mark, limit: usize) -> Result<Option<Vec<E
     if !discloses_alike(&from.view, &view)? {
         return Ok(None);
     }
-    let between = changes_between(&pinned.core, &view, &from.view, limit);
-    let changes = Unknown::Commit.absent(between)?;
-    Ok(changes.flatten().map(|changes| {
-        (changes.into_iter())
-            .filter(|change| change.entity.table() == matcher.layout.table)
-            .filter(|change| match change.kind {
-                ChangeKind::Updated { aspect_mask } => matcher.reads_any(aspect_mask),
-                ChangeKind::Inserted | ChangeKind::Removed => true,
-            })
-            .map(|change| change.entity)
-            .collect()
-    }))
+    let scanned = admitted.saturating_mul(matcher.width());
+    let between = changes_between(&pinned.core, &view, &from.view, scanned);
+    let Some(changes) = Unknown::Commit.absent(between)?.flatten() else {
+        return Ok(None);
+    };
+    let rows: Vec<EntityId> = (changes.into_iter())
+        .filter(|change| change.entity.table() == matcher.layout.table)
+        .filter(|change| change.kind.touches(matcher.reads()))
+        .map(|change| change.entity)
+        .collect();
+    Ok((rows.len() <= DensityAdaptive::budget(admitted)).then_some(rows))
 }

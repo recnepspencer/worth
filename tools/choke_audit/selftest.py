@@ -181,7 +181,7 @@ LIVE_PLANTS = {
     "relational-derived-reads-subject": ("crates/worth-relational/src/derived/naming.rs",
                                          "fn bypass(r: R, s: S, c: &C) { let _ = DerivedReads::new(r, s, OTHER, c); }"),
     "relational-live-footprint-door": ("crates/worth-relational/src/home/live/posture.rs",
-                                       "impl Home { fn sneak(&self, n: &Narrowed, c: &[C]) { let _ = n.judged(c); } }"),
+                                       "impl Home { fn sneak(&self, n: &WatchFootprint, c: &[C]) { let _ = n.judged(c); } }"),
 }
 # Spellings a lexical rule could miss, planted into real files too.
 LIVE_SPELLINGS = [

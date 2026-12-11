@@ -1,11 +1,15 @@
 //! How a live page keeps its rows: a sparse change moves only the rows it
 //! changed, and a batch over a quarter of the rows rebuilds them all;
-//! either way the page is the one a fresh query reads.
+//! either way the page is the one a fresh query reads. Density counts the
+//! page's rows whose read fields changed, however many fields each
+//! changed, and never another table's rows or a field it does not read.
 
 use worth_query_host::Pace;
 
-use super::super::fixture::Seen;
-use super::{commit, fill, held, matches_fresh, world, Account, TopAccounts, World};
+use super::super::fixture::{text, Seen};
+use super::{
+    account, commit, fill, held, matches_fresh, world, Account, Customer, TopAccounts, World,
+};
 
 const ROWS: i64 = 40;
 
@@ -53,4 +57,44 @@ fn a_sparse_change_moves_its_rows_and_a_dense_batch_rebuilds() {
     let quarter = page.stats();
     assert!(!quarter.used_bulk_rebuild, "a quarter of the rows is moved");
     assert_eq!(quarter.last_rows_touched, 10);
+}
+
+#[test]
+fn density_counts_changed_rows_not_their_fields() {
+    let World { editor, viewer, .. } = world();
+    fill(&editor, ROWS);
+    let (mut page, _) = held(viewer.live(TopAccounts, Pace::immediate()).unwrap());
+    assert_eq!(page.poll(), Seen::Rows(3));
+    commit(&editor, |w| {
+        w.insert(account("low", -2))?;
+        w.insert(account("lower", -3))
+    });
+    assert_eq!(page.poll(), Seen::Rows(3));
+    matches_fresh(&page, &viewer);
+    let stats = page.stats();
+    assert!(!stats.used_bulk_rebuild, "two rows of six fields each");
+    assert_eq!(stats.last_rows_touched, 2);
+}
+
+#[test]
+fn other_tables_and_unread_fields_never_count_toward_density() {
+    let World { editor, viewer, .. } = world();
+    let rows = fill(&editor, ROWS);
+    let (mut page, _) = held(viewer.live(TopAccounts, Pace::immediate()).unwrap());
+    assert_eq!(page.poll(), Seen::Rows(3));
+    commit(&editor, |w| {
+        for (at, row) in rows.iter().enumerate().take(20) {
+            w.insert(Customer {
+                name: text(&format!("c{at}")),
+            })?;
+            w.set(*row, Account::NOTE, text(&format!("n{at}")))?;
+        }
+        Ok(())
+    });
+    commit(&editor, |w| w.set(rows[5], Account::RANK, -1));
+    assert_eq!(page.poll(), Seen::Rows(3));
+    matches_fresh(&page, &viewer);
+    let stats = page.stats();
+    assert!(!stats.used_bulk_rebuild, "one read row changed");
+    assert_eq!(stats.last_rows_touched, 1);
 }

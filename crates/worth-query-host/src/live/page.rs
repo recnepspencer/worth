@@ -75,7 +75,8 @@ impl<P> Session<P> {
     {
         self.core.admit(FrontDoorOp::Live)?;
         let audience = (self.branch()?, self.reader());
-        let cursor = LiveCursor::open(&self.core, audience, self.standing())?;
+        let mut cursor = LiveCursor::open(&self.core, audience, self.standing())?;
+        cursor.narrow(query::footprint(&self.core, &Q::QUERY, None)?)?;
         Ok(Live {
             pacer: Pacer::open(cursor, pace.0)?,
             params: query.into_params()?,
@@ -90,10 +91,10 @@ impl<P> Session<P> {
 
 impl<P, Q: WorthQuery> Live<P, Q> {
     /// Also folds `field` over every row the query admits, and watches it
-    /// from the next poll, which delivers a `Reset` with the fold as of it
+    /// from now on; the next poll delivers a `Reset` with the fold as of it
     /// ([`Live::folded`]).
     pub fn fold<const I: u16>(self, field: FieldRef<Q::From, i64, I>) -> Live<P, Q, Folded> {
-        Live {
+        let mut live = Live {
             pacer: self.pacer,
             params: self.params,
             delivered: None,
@@ -101,7 +102,11 @@ impl<P, Q: WorthQuery> Live<P, Q> {
             fresh: true,
             retry: false,
             program: PhantomData,
-        }
+        };
+        // A footprint that cannot be lowered now is refused by the first
+        // poll, which narrows again while the query is fresh.
+        let _unwatched = live.watch();
+        live
     }
 }
 
@@ -210,8 +215,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
     }
 
     /// Narrows the subscription to exactly the fields the query reads, and
-    /// the folded one: from the first poll, a commit changing none of them
-    /// wakes it never.
+    /// the folded one: a commit changing none of them wakes it never.
     fn watch(&mut self) -> Result<(), Error> {
         let core = self.pacer.cursor().core().clone();
         let footprint = query::footprint(&core, &Q::QUERY, self.admitted.folding())?;

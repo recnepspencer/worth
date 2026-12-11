@@ -4,7 +4,8 @@
 //! live fold admit exactly the same rows. The fields read are the ones it
 //! selects (every field when it selects none) and every field it compares,
 //! filters or orders by; no other field of a row is read, and a live
-//! query watches exactly their aspects.
+//! query watches exactly their aspects. A field read only for a live fold
+//! is never shown on the query's rows.
 
 use worth_authz::{GrantTarget, RowFilter, RowRef};
 use worth_id::EntityId;
@@ -24,17 +25,17 @@ pub(crate) struct Matcher<'p> {
     pub(crate) layout: &'p EntityLayout,
     /// The fields read of each row, ascending.
     reads: Vec<usize>,
+    /// The field read only for the caller, which the query does not show.
+    unshown: Option<usize>,
     conditions: Vec<Condition>,
     filter: Option<&'p RowFilter>,
 }
 
 /// The program's declaration of the query named as `called`, with the
-/// layout of its entity and the fields it reads of each row, ascending,
-/// and also `also` when given.
-pub(crate) fn reads<'c>(
+/// layout of its entity and the fields it reads of each row, ascending.
+fn reads<'c>(
     core: &'c Core,
     called: &QueryDecl,
-    also: Option<usize>,
 ) -> Result<(&'c QueryDecl, &'c EntityLayout, Vec<usize>), Error> {
     let decl = (core.program.parts().queries.iter())
         .find(|query| query.name() == called.name())
@@ -50,7 +51,6 @@ pub(crate) fn reads<'c>(
     fields.extend(decl.order_decls().iter().map(|o| o.field().index()));
     let filter = core.program.query_filter(decl.name());
     fields.extend(filter.map(RowFilter::reads).unwrap_or_default());
-    fields.extend(also);
     fields.sort_unstable();
     fields.dedup();
     Ok((decl, layout, fields))
@@ -63,8 +63,8 @@ pub(crate) fn footprint(
     called: &QueryDecl,
     also: Option<usize>,
 ) -> Result<WatchFootprint, Error> {
-    let (_, layout, fields) = reads(core, called, also)?;
-    (fields.iter()).try_fold(WatchFootprint::new(), |footprint, field| {
+    let (_, layout, fields) = reads(core, called)?;
+    (fields.iter().chain(&also)).try_fold(WatchFootprint::new(), |footprint, field| {
         Ok(footprint.with(layout.table, layout.aspect_of(*field)?))
     })
 }
@@ -81,7 +81,8 @@ impl<'p> Matcher<'p> {
         Self::reading(pinned, called, params, None)
     }
 
-    /// [`Matcher::new`], also reading field `also` of each row.
+    /// [`Matcher::new`], also reading field `also` of each row, which
+    /// [`Matcher::show`] then clears unless the query reads it itself.
     pub(crate) fn reading(
         pinned: &'p Pinned,
         called: &QueryDecl,
@@ -89,8 +90,13 @@ impl<'p> Matcher<'p> {
         also: Option<usize>,
     ) -> Result<Self, Error> {
         let core = &*pinned.core;
-        let (decl, layout, reads) = reads(core, called, also)?;
+        let (decl, layout, mut reads) = reads(core, called)?;
         authorize(pinned, decl.authority())?;
+        let unshown = also.filter(|field| reads.binary_search(field).is_err());
+        if let Some(field) = unshown {
+            let at = reads.partition_point(|read| *read < field);
+            reads.insert(at, field);
+        }
         let conditions = (decl.param_decls().iter().zip(params))
             .filter_map(|(param, value)| {
                 value
@@ -102,6 +108,7 @@ impl<'p> Matcher<'p> {
             decl,
             layout,
             reads,
+            unshown,
             conditions,
             filter: core.program.query_filter(decl.name()),
         })
@@ -136,12 +143,22 @@ impl<'p> Matcher<'p> {
         }
     }
 
-    /// Whether a row update whose changed fields `mask` names (bit `1 + i`
-    /// for field `i`, the last bit shared by every field past 61) may
-    /// change what the query reads of it.
-    pub(crate) fn reads_any(&self, mask: u64) -> bool {
-        let bit = |field: usize| u32::try_from(field + 1).map_or(63, |bit| bit.min(63));
-        (self.reads.iter()).any(|field| mask & (1 << bit(*field)) != 0)
+    /// The fields read of each row, ascending.
+    pub(crate) fn reads(&self) -> &[usize] {
+        &self.reads
+    }
+
+    /// How many aspects of a row the query reads, its presence included.
+    pub(crate) fn width(&self) -> usize {
+        self.reads.len().saturating_add(1)
+    }
+
+    /// Clears from the read row `slots` the field read only for the
+    /// caller, so the row is the one the query itself shows.
+    pub(crate) fn show(&self, slots: &mut Slots) {
+        if let Some(slot) = self.unshown.and_then(|field| slots.get_mut(field)) {
+            *slot = None;
+        }
     }
 
     /// The rows the query reads before its conditions: an ordered index's
