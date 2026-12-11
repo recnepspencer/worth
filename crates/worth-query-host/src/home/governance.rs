@@ -8,12 +8,11 @@
 //! else holds what through it.
 
 use worth_authz::{BranchProtection, Grant, GrantTarget, PrincipalStatus};
-use worth_id::{BranchId, Domain, EntityId, TableId};
+use worth_id::{BranchId, Domain, EntityId, SystemTable};
 use worth_relational::{BreakGlassAudit, BreakGlassRequest, Elevation, PostureWatch, Sharing, Tx};
 
 use super::Core;
 use crate::lifecycle::FrontDoorOp;
-use crate::schema::name_id;
 use crate::Error;
 
 /// A principal: the identity sessions act and read as.
@@ -71,7 +70,7 @@ impl<'h> Governance<'h> {
     /// names the same grant, so installing it again replaces it.
     pub fn grant_id(&self, label: &[u8]) -> EntityId {
         let slot = Domain::Grant.slot(label);
-        EntityId::new(TableId::new(name_id("table", "worth.host.grant")), slot, 0)
+        EntityId::new(SystemTable::HostGrants.table(), slot, 0)
     }
 
     /// Deactivates `principal`: from the next decision on it holds no
@@ -147,6 +146,6 @@ impl<'h> Governance<'h> {
 
 /// The principal `key` names in every home.
 fn principal_named(key: &[u8]) -> PrincipalId {
-    let table = TableId::new(name_id("table", "worth.host.principal"));
+    let table = SystemTable::HostPrincipals.table();
     EntityId::new(table, Domain::Principal.slot(key), 0)
 }

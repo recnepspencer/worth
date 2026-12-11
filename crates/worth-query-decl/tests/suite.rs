@@ -30,4 +30,5 @@ mod suite {
     mod relation_rules;
     mod spatial_graph_program;
     mod storage_laws;
+    mod table_collisions;
 }

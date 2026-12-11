@@ -8,8 +8,9 @@ use proptest::prelude::*;
 
 use sha2::{Digest, Sha256};
 use worth_id::{
-    derive, CanonicalUniqueVec, CommitId, Derivation, Domain, EntityId, Error, HomeId,
-    HomeIncarnation, HomeIncarnationFence, LinearResource, NonEmpty, Stamp, TableId, TerminalState,
+    derive, name_id, CanonicalUniqueVec, CommitId, Derivation, Domain, EntityId, Error, HomeId,
+    HomeIncarnation, HomeIncarnationFence, LinearResource, NonEmpty, Stamp, SystemTable, TableId,
+    TerminalState,
 };
 
 /// SHA-256 of `parts` concatenated: the oracle the derivation tests compare against.
@@ -40,10 +41,10 @@ proptest! {
     }
 
     #[test]
-    fn derived_table_ids_avoid_zero_and_the_reserved_top_ids(name: String) {
+    fn derived_table_ids_avoid_zero_and_the_reserved_band(name: String) {
         let table = TableId::derive(&name);
         prop_assert!(table > TableId::new(0) && table <= TableId::MAX_DERIVED);
-        prop_assert_eq!(TableId::MAX_DERIVED, TableId::new(u32::MAX - 4));
+        prop_assert!(SystemTable::of(table).is_none_or(|system| !system.reserved()));
     }
 
     #[test]
@@ -193,16 +194,55 @@ fn derivation_frames_each_field_after_the_terminated_label() {
     assert_eq!(streamed, expected);
 }
 
+/// Every label is part of the identities derived under it, many of them
+/// persisted, so the table pins each spelling: a respelled label is a
+/// format change, never a cleanup.
+const LABELS: [&str; 34] = [
+    "worth.commit.v1",
+    "worth.relational.commit",
+    "worth.table.v1",
+    "worth.name.v1",
+    "worth.aspect.v1",
+    "worth.relational.slot",
+    "worth.unique.v1",
+    "worth.relational.unique",
+    "worth.set-member.v1",
+    "worth.occurrence.v1",
+    "worth.persistent-name.v1",
+    "worth.relational.posture",
+    "worth.relational.disclosure_basis",
+    "worth.relational.fence_rank",
+    "worth.relational.owner-cluster",
+    "worth.relational.expectations",
+    "worth.relational.keyed_run",
+    "worth.relational.keyed_receipt",
+    "worth.memo.v1",
+    "worth.relational.effect_payload",
+    "worth.merge.plan.v1",
+    "worth.relational.page",
+    "worth.expr.program.v1",
+    "worth.principal.v1",
+    "worth.grant.v1",
+    "worth.record.v1",
+    "worth.home-entity.v1",
+    "worth.volatile-entity.v1",
+    "worth.action.v1",
+    "worth.compute-job.v1",
+    "worth.cursor.v1",
+    "worth.reveal.v1",
+    "worth.secret.digest.v1",
+    "worth.secret.key-wrap.v1",
+];
+
 #[test]
-fn domain_labels_are_distinct_versioned_and_separate_digests() {
-    let labels: std::collections::BTreeSet<_> = Domain::ALL.iter().map(|d| d.label()).collect();
-    assert_eq!(labels.len(), Domain::ALL.len(), "every label is distinct");
-    for domain in Domain::ALL {
-        let label = domain.label();
-        assert!(
-            label.starts_with("worth.") && label.ends_with(".v1"),
-            "{label}"
-        );
+fn domain_labels_are_pinned_distinct_and_separate_digests() {
+    let labels: Vec<_> = Domain::ALL.iter().map(|d| d.label()).collect();
+    assert_eq!(labels[..LABELS.len()], LABELS, "a label was respelled");
+    assert_eq!(labels[LABELS.len()..], ["worth.invariant-set.v1"]);
+    let distinct: std::collections::BTreeSet<_> = labels.iter().collect();
+    assert_eq!(distinct.len(), Domain::ALL.len(), "every label is distinct");
+    for label in labels {
+        assert!(label.starts_with("worth."), "{label}");
         assert!(label.bytes().all(|byte| byte.is_ascii_graphic()), "{label}");
     }
     let digests: std::collections::BTreeSet<_> = Domain::ALL
@@ -214,6 +254,28 @@ fn domain_labels_are_distinct_versioned_and_separate_digests() {
         Domain::ALL.len(),
         "one input, one digest per domain"
     );
+}
+
+#[test]
+fn host_system_tables_keep_the_ids_their_names_derive() {
+    let named = [
+        (SystemTable::HostRecords, "worth.host.record"),
+        (SystemTable::HostGrants, "worth.host.grant"),
+        (SystemTable::HostPrincipals, "worth.host.principal"),
+        (SystemTable::HostSchedules, "worth.host.schedule.name"),
+    ];
+    for (system, name) in named {
+        assert_eq!(
+            system.table(),
+            TableId::new(name_id("table", name)),
+            "{name}"
+        );
+        assert!(!system.reserved());
+    }
+    for system in SystemTable::ALL {
+        assert_eq!(SystemTable::of(system.table()), Some(system));
+    }
+    assert_eq!(SystemTable::of(TableId::MAX_DERIVED), None);
 }
 
 #[test]

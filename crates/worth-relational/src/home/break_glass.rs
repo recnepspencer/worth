@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use worth_authz::{Ability, Audience, Authorizer, Decision, Grant, GrantTarget, PurposeId, Rights};
-use worth_id::{BranchId, Domain, EntityId, TableId};
+use worth_id::{BranchId, Derivation, Domain, EntityId, SystemTable};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, Timestamp};
 
 use super::receipt::Receipt;
@@ -26,8 +26,6 @@ use crate::Error;
 pub const MAX_BREAK_GLASS_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 /// The longest reason an elevation may record, in bytes.
 pub const MAX_BREAK_GLASS_REASON: usize = 1024;
-/// The table emergency grant ids live in.
-const EMERGENCY_GRANTS: TableId = TableId::new(u32::MAX - 4);
 /// The audit operation an elevation records.
 const ELEVATE: u64 = 1;
 
@@ -223,21 +221,20 @@ impl Home {
         // Every field of the request and the transaction's own distinction
         // name the grant, so two elevations never share a row.
         let (builtin, custom) = rights_masks(request.rights);
-        let mut key = principal.to_le_bytes().to_vec();
-        key.extend(branch.get().to_le_bytes());
-        key.extend(activated.unix_micros().to_le_bytes());
-        key.extend(tx.distinction());
-        key.extend(builtin.to_le_bytes());
-        key.extend(custom.to_le_bytes());
-        key.extend(request.target.to_string().as_bytes());
-        key.extend(
-            request
-                .purpose
-                .map_or(u64::MAX, |p| u64::from(p.get()))
-                .to_le_bytes(),
-        );
-        key.extend(request.reason.as_str().as_bytes());
-        let id = EntityId::new(EMERGENCY_GRANTS, Domain::Grant.slot(&key), 0);
+        // Each variable-length field is length-framed, so no two requests
+        // spell one key.
+        let slot = Derivation::new(Domain::Grant)
+            .fixed(&principal.to_le_bytes())
+            .fixed(&branch.get().to_le_bytes())
+            .fixed(&activated.unix_micros().to_le_bytes())
+            .framed(&tx.distinction())
+            .fixed(&builtin.to_le_bytes())
+            .fixed(&custom.to_le_bytes())
+            .framed(request.target.to_string().as_bytes())
+            .u64(request.purpose.map_or(u64::MAX, |p| u64::from(p.get())))
+            .framed(request.reason.as_str().as_bytes())
+            .slot();
+        let id = EntityId::new(SystemTable::EmergencyGrants.table(), slot, 0);
         let mut grant = Grant::allow(id, principal, request.rights, request.target)
             .starting_at(activated)
             .expiring_at(expires)

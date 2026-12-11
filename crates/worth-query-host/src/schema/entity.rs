@@ -19,8 +19,9 @@ use worth_relational::{
 };
 use worth_value::{GraphLaw, ValueKind};
 
-use super::ids::{aspect_id, field_aspect_id, name_id};
+use super::ids::{aspect_id, field_aspect_id};
 use crate::Error;
+use worth_id::name_id;
 
 /// A composite uniqueness constraint: the digest of its fields (and, for
 /// an owned key, the parent) lives in its own one-field aspect, which the

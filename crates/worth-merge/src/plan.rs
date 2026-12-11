@@ -3,8 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use sha2::{Digest, Sha256};
-use worth_id::{usize_to_u64, CommitId};
+use worth_id::{usize_to_u64, CommitId, Derivation, Domain};
 
 use crate::Error;
 
@@ -68,22 +67,16 @@ impl MergePlan {
 
     /// The canonical digest of the plan.
     pub fn digest(&self) -> MergePlanDigest {
-        let mut hash = Sha256::new();
-        hash.update(b"worth.merge.plan.v1\0");
-        hash.update(self.target.to_bytes());
-        hash.update(self.source.to_bytes());
-        hash.update(usize_to_u64(self.bases.len()).to_le_bytes());
-        for base in &self.bases {
-            hash.update(base.to_bytes());
-        }
-        hash.update(usize_to_u64(self.resolutions.len()).to_le_bytes());
-        for (subject, resolution) in &self.resolutions {
-            hash.update(usize_to_u64(subject.len()).to_le_bytes());
-            hash.update(subject);
-            hash.update(usize_to_u64(resolution.len()).to_le_bytes());
-            hash.update(resolution);
-        }
-        MergePlanDigest(hash.finalize().into())
+        let hash = Derivation::new(Domain::MergePlan)
+            .fixed(&self.target.to_bytes())
+            .fixed(&self.source.to_bytes())
+            .u64(usize_to_u64(self.bases.len()));
+        let hash = (self.bases.iter()).fold(hash, |hash, base| hash.fixed(&base.to_bytes()));
+        let hash = (self.resolutions.iter()).fold(
+            hash.u64(usize_to_u64(self.resolutions.len())),
+            |hash, (subject, resolution)| hash.framed(subject).framed(resolution),
+        );
+        MergePlanDigest(hash.finish())
     }
 }
 

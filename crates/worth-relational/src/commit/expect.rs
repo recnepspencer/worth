@@ -4,8 +4,7 @@
 //! recorded reads, so a commit that moved them first refuses this one at
 //! the fence; and they are bound into a keyed run's request digest.
 
-use sha2::Digest;
-use worth_id::{usize_to_u64, EntityId, SchemaAspectId, Stamp};
+use worth_id::{usize_to_u64, Derivation, Domain, EntityId, SchemaAspectId, Stamp};
 use worth_value::{encode_column, Value};
 
 use super::tx::Tx;
@@ -104,7 +103,7 @@ impl Tx {
 
 /// The digest of `expectations`, in order.
 pub(crate) fn expectation_digest(expectations: &[Expectation]) -> Result<[u8; 32], Error> {
-    let mut hash = crate::digest::tagged("worth.relational.expectations");
+    let mut hash = Derivation::new(Domain::Expectation);
     for expectation in expectations {
         let (tag, fields) = match expectation {
             Expectation::Stamp { entity, stamp } => (
@@ -128,8 +127,7 @@ pub(crate) fn expectation_digest(expectations: &[Expectation]) -> Result<[u8; 32
                 (2u8, fields)
             }
         };
-        hash.update([tag]);
-        hash.update(encode_column(&fields)?.as_bytes());
+        hash = hash.fixed(&[tag]).fixed(encode_column(&fields)?.as_bytes());
     }
-    Ok(hash.finalize().into())
+    Ok(hash.finish())
 }

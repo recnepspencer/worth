@@ -16,7 +16,6 @@ worth-value.workspace = true
 worth-expr.workspace = true
 worth-authz.workspace = true
 worth-macros.workspace = true
-sha2.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]

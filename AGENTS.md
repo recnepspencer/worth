@@ -52,7 +52,7 @@ pins every edge:
 ```text
  1 worth-id          ← (none)
  2 worth-value       ← id
- 3 worth-expr        ← value
+ 3 worth-expr        ← id, value
  4 worth-ptree       ← id
  5 worth-exec        ← id
  6 worth-merge       ← id

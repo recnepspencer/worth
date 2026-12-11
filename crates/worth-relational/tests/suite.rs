@@ -65,6 +65,7 @@ mod suite {
     mod merge_authority;
     mod merged_uniqueness;
     mod moved_uniqueness;
+    mod page_frames;
     mod page_security_headers;
     mod partition_isolation;
     mod partition_moves;

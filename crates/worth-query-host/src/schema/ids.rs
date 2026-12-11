@@ -23,11 +23,6 @@ pub(crate) fn field_aspect_id(owner: &str, field: &FieldDecl) -> SchemaAspectId 
     SchemaAspectId::new(digest_u32(&derive(Domain::Aspect, &parts)).max(1))
 }
 
-/// A 32-bit identity for a declared name in `space`.
-pub(crate) fn name_id(space: &str, name: &str) -> u32 {
-    digest_u32(&derive(Domain::Name, &[space.as_bytes(), name.as_bytes()])).max(1)
-}
-
 /// A digest's first four bytes, as a little-endian word.
 fn digest_u32(digest: &[u8; 32]) -> u32 {
     let [b0, b1, b2, b3, ..] = *digest;

@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use sha2::{Digest, Sha256};
+use worth_id::{Derivation, Domain};
 
 use crate::error::{Detail, Error, ExpressionResult, Resource};
 use crate::profile::ExpressionProfile;
@@ -20,8 +20,6 @@ use crate::types::{
     ExpressionSchema, ExpressionType, ExpressionTypeName, ROUNDING_NAME, ROUNDING_VARIANTS,
 };
 use crate::width::usize_to_u64;
-
-const DOMAIN: &[u8] = b"worth.expr.program.v1\0";
 
 /// The SHA-256 digest of an admitted program's canonical encoding.
 ///
@@ -76,7 +74,7 @@ pub(crate) fn derive_identity(
         return Err(Error::resource(Resource::CanonicalBytes, limit));
     }
     Ok(ExpressionProgramIdentity {
-        digest: Sha256::digest(&bytes).into(),
+        digest: Derivation::new(Domain::ExprProgram).fixed(&bytes).finish(),
     })
 }
 
@@ -108,7 +106,7 @@ impl Canon {
 }
 
 fn canonical_bytes(inputs: &IdentityInputs<'_>) -> ExpressionResult<Vec<u8>> {
-    let mut out = Canon(DOMAIN.to_vec());
+    let mut out = Canon(Vec::new());
     out.text(UNIT_CATALOG_VERSION);
     out.ty(inputs.program.result_type());
     out.count(inputs.slots.len());

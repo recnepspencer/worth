@@ -1,8 +1,7 @@
 //! One tree node as a page: its entries or children in `worth-value`
 //! column bytes, its child handles in the page's links.
 
-use sha2::Digest;
-use worth_id::usize_to_u64;
+use worth_id::{usize_to_u64, Derivation, Domain};
 use worth_ptree::{Child, Link, Node, NodeBody, Summary};
 use worth_store::PageRef;
 use worth_value::{
@@ -154,12 +153,10 @@ where
 /// What names a page's content within a checkpoint: the security header
 /// [`write_body`] frames it under, its body and its links.
 pub(super) fn digest(body: &[u8], links: &[PageRef]) -> [u8; 32] {
-    let mut hash = crate::digest::tagged("worth.relational.page");
-    hash.update(PageSecurity::LOCAL.wire());
-    hash.update(usize_to_u64(body.len()).to_le_bytes());
-    hash.update(body);
-    for link in links {
-        hash.update(link.to_bytes());
-    }
-    hash.finalize().into()
+    let hash = Derivation::new(Domain::Page)
+        .fixed(&PageSecurity::LOCAL.wire())
+        .framed(body);
+    (links.iter())
+        .fold(hash, |hash, link| hash.fixed(&link.to_bytes()))
+        .finish()
 }

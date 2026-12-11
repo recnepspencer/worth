@@ -95,7 +95,7 @@ impl fmt::Display for Error {
             ),
             Self::TableCollision { first, second } => write!(
                 f,
-                "`{first}` and `{second}` hash to the same identity (an entity's table or a relation's relationship kind); rename one of them"
+                "`{first}` and `{second}` hash to the same identity (the table of an entity, an identified relation or a keyed record, or a relation's relationship kind); rename one of them"
             ),
             Self::InvalidDeclaration { item, reason } => write!(f, "`{item}`: {reason}"),
             Self::FieldKind {

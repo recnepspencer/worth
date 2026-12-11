@@ -9,16 +9,16 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
-use sha2::Digest;
-use worth_id::{BranchId, EntityId, SchemaAspectId, Stamp, TableId};
+use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, Stamp, TableId};
 use worth_value::{Timestamp, Value};
 
-use super::{key_entities, CommitOutcome, Home, Receipt};
+use super::{CommitOutcome, Home, Receipt};
 use crate::commit::{expectation_digest, Expectation, RootDelta, Tx};
 use crate::kernel::{admit_key, raised, retires, KeyAdmission, UNBOUNDED};
 use crate::lifecycle::{admit, KeyedRunOp, RetireKeyedRunsOp};
 use crate::rows::{
-    KeyedReceiptRow, LoggedWrite, RetentionRow, RowKey, Scope, SystemCluster, PRESENCE,
+    key_entities, KeyedReceiptRow, LoggedWrite, RetentionRow, RowKey, Scope, SystemCluster,
+    PRESENCE,
 };
 use crate::{ConflictReason, Error};
 
@@ -164,11 +164,10 @@ impl InFlight {
 }
 
 fn run_key(branch: BranchId, key: [u8; 32]) -> RowKey {
-    let digest: [u8; 32] = crate::digest::tagged("worth.relational.keyed_run")
-        .chain_update(branch.get().to_le_bytes())
-        .chain_update(key)
-        .finalize()
-        .into();
+    let digest = Derivation::new(Domain::KeyedRun)
+        .fixed(&branch.get().to_le_bytes())
+        .fixed(&key)
+        .finish();
     let (entity, item) = key_entities(digest);
     RowKey::system(SystemCluster::KeyedRuns, entity, PRESENCE).with_item(item)
 }
@@ -184,14 +183,13 @@ fn watermark_key() -> RowKey {
 /// The digest a receipt binds: the principal, the caller's request digest
 /// and every precondition the run states.
 fn bound(run: &KeyedRun) -> Result<[u8; 32], Error> {
-    Ok(crate::digest::tagged("worth.relational.keyed_receipt")
-        .chain_update(run.principal.table().get().to_le_bytes())
-        .chain_update(run.principal.slot().to_le_bytes())
-        .chain_update(run.principal.generation().to_le_bytes())
-        .chain_update(run.request)
-        .chain_update(expectation_digest(&run.expectations)?)
-        .finalize()
-        .into())
+    Ok(Derivation::new(Domain::KeyedReceipt)
+        .fixed(&run.principal.table().get().to_le_bytes())
+        .fixed(&run.principal.slot().to_le_bytes())
+        .fixed(&run.principal.generation().to_le_bytes())
+        .fixed(&run.request)
+        .fixed(&expectation_digest(&run.expectations)?)
+        .finish())
 }
 
 /// The retention watermark a watermark row holds; an unreadable one is

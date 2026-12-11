@@ -39,15 +39,17 @@ mod error_spec;
 mod linear;
 mod names;
 mod stamp;
+mod system_table;
 mod width;
 
 pub use band::package_in_band;
 pub use collections::{CanonicalUniqueVec, NonEmpty, NonEmptyIter};
-pub use derive::{derive, Derivation, Domain};
+pub use derive::{derive, name_id, Derivation, Domain};
 pub use entity::{EntityId, TableId};
 pub use error::Error;
 pub use error_spec::{ErrorSpec, RefusalKind};
 pub use linear::{LinearResource, TerminalReceipt, TerminalState};
 pub use names::{BranchId, CommitId, HomeId, SchemaAspectId, ScopeKey};
 pub use stamp::{CommitSeq, HomeIncarnation, HomeIncarnationFence, RecoveryEpoch, Stamp};
+pub use system_table::SystemTable;
 pub use width::{u32_to_usize, usize_to_u64};

@@ -11,12 +11,12 @@
 //! lock, so a read-modify-write of a record or a space's index is atomic
 //! without any lock of the host's own.
 
-use worth_id::{derive, Domain, EntityId, SchemaAspectId, TableId};
+use worth_id::{derive, Domain, EntityId, SchemaAspectId, SystemTable};
 use worth_relational::RecordEdit;
 use worth_value::{InlineBytes, Value};
 
 use super::Core;
-use crate::schema::{digest_u32_after_u64, digest_u64, name_id, HomeLayout};
+use crate::schema::{digest_u32_after_u64, digest_u64, HomeLayout};
 use crate::Error;
 
 /// A typed host record: the space its keys live in and the one codec of
@@ -40,7 +40,7 @@ pub(crate) fn corrupt(what: &'static str) -> Error {
 /// The global record `key` names in `space`.
 fn record_id(space: &str, key: &[u8]) -> EntityId {
     let digest = derive(Domain::Record, &[space.as_bytes(), key]);
-    let table = TableId::new(name_id("table", "worth.host.record"));
+    let table = SystemTable::HostRecords.table();
     EntityId::new(
         table,
         digest_u64(&digest) >> 1,

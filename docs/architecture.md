@@ -89,11 +89,14 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 plus that of everything that depends on it, transitively. This is why the
 leaves stay small:
 
-- `worth-id` sits under twelve packages, so it holds only opaque handles and
-  fences.
+- `worth-id` sits under twelve packages, so it holds only opaque handles,
+  fences and the registries every package shares: derivation domains
+  (`Domain`), reserved system tables (`SystemTable`) and refusal specs
+  (`ErrorSpec`).
 - `worth-exec` and `worth-merge` hold pure kernels with no I/O.
-- `worth-expr` depends on nothing but `worth-value`, and only the declaration
-  facade imports it.
+- `worth-expr` depends on nothing but `worth-value` and `worth-id` (for the
+  one domain-separated derivation), and only the declaration facade imports
+  it.
 
 Rules the guard enforces across the core:
 

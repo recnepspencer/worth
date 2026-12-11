@@ -2,15 +2,15 @@
 //! home's rows, and every field of it as its row stores it.
 
 use worth_authz::{Ability, AbilityId, Grant, GrantEffect, GrantTarget, PurposeId, Rights};
-use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
+use worth_id::{BranchId, EntityId, SchemaAspectId, SystemTable, TableId};
 use worth_value::Value;
 
 use crate::rows::{Cell, GrantRow, RowKey, SystemCluster, NO_ITEM};
 use crate::Error;
 
 /// Stand-in entity ids for scope and branch grant targets.
-const SCOPE_TARGETS: TableId = TableId::new(u32::MAX - 1);
-const BRANCH_TARGETS: TableId = TableId::new(u32::MAX - 2);
+const SCOPE_TARGETS: TableId = SystemTable::ScopeTargets.table();
+const BRANCH_TARGETS: TableId = SystemTable::BranchTargets.table();
 
 /// The aspect tag of grants that target one entity.
 pub(super) const ENTITY_TARGET: SchemaAspectId = SchemaAspectId::new(0);

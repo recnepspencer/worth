@@ -6,11 +6,11 @@
 //! Records and the holder index are branch rows of the one row tree, so
 //! naming forks, rewinds, checkpoints and merges with the branch.
 
-use worth_id::{usize_to_u64, EntityId, SchemaAspectId, ScopeKey, TableId};
+use worth_id::{usize_to_u64, EntityId, SchemaAspectId, ScopeKey};
 use worth_value::{InlineBytes, PersistentNameId, Value};
 
 use super::name::{Grammar, NameHolder, RelationEdge};
-use crate::rows::{cell, Cell, Draft, NameHolderRow, RowKey, Scope, SystemCluster};
+use crate::rows::{cell, key_entities, Cell, Draft, NameHolderRow, RowKey, Scope, SystemCluster};
 use crate::Error;
 
 /// How a name came to be, or what last happened to it.
@@ -293,18 +293,7 @@ impl Reader<'_> {
 
 /// The row holding `name`'s lineage: all 256 bits of the name are key bits.
 pub(crate) fn lineage_key(name: PersistentNameId) -> RowKey {
-    let [ht0, ht1, ht2, ht3, hs0, hs1, hs2, hs3, hs4, hs5, hs6, hs7, hg0, hg1, hg2, hg3, lt0, lt1, lt2, lt3, ls0, ls1, ls2, ls3, ls4, ls5, ls6, ls7, lg0, lg1, lg2, lg3] =
-        name.to_bytes();
-    let high = EntityId::new(
-        TableId::new(u32::from_le_bytes([ht0, ht1, ht2, ht3])),
-        u64::from_le_bytes([hs0, hs1, hs2, hs3, hs4, hs5, hs6, hs7]),
-        u32::from_le_bytes([hg0, hg1, hg2, hg3]),
-    );
-    let low = EntityId::new(
-        TableId::new(u32::from_le_bytes([lt0, lt1, lt2, lt3])),
-        u64::from_le_bytes([ls0, ls1, ls2, ls3, ls4, ls5, ls6, ls7]),
-        u32::from_le_bytes([lg0, lg1, lg2, lg3]),
-    );
+    let (high, low) = key_entities(name.to_bytes());
     RowKey::system(SystemCluster::Names, high, SchemaAspectId::new(0)).with_item(low)
 }
 

@@ -1,5 +1,5 @@
 //! Disclosed queries: selection with filter, order and paging, aggregates,
-//! BM25 ranking, spatial and ordered index probes, orbits and arenas. Hidden
+//! BM25 ranking, spatial and ordered index probes and arenas. Hidden
 //! rows never reach a filter, a page boundary, an aggregate or a score.
 //!
 //! An index probe narrows to the index's candidate rows only when every
@@ -24,8 +24,8 @@ use worth_value::Value;
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::indexes::{aabb_of, component_of, corpus_error, ordered_bytes, Arena, KeyRange};
-use crate::rows::{in_range, out_range, Cell, RowKey, Scope, NO_ITEM, RESERVED_CLUSTERS};
+use crate::indexes::{aabb_of, corpus_error, ordered_bytes, Arena, KeyRange};
+use crate::rows::{aspect_key, directory_key, Cell, DirectoryRow, RowKey, Scope, NO_ITEM};
 use crate::Error;
 
 /// Which rows of one aspect a selection reads, and how it pages them.
@@ -78,22 +78,34 @@ impl<'a> Select<'a> {
 
 impl ReadView {
     /// Every row of `aspect` in `cluster` (or every cluster), with its
-    /// stored values.
+    /// stored values. Only the aspect's own table is read: in one cluster
+    /// its contiguous key range there, across clusters each of its entities
+    /// through the directory, so the cost follows the table, never the
+    /// branch.
     fn aspect_rows(
         &self,
         aspect: SchemaAspectId,
         cluster: Option<u64>,
     ) -> Result<Vec<(EntityId, Cell)>, Error> {
-        let (low, high) = cluster.map_or((0, RESERVED_CLUSTERS - 1), |cluster| (cluster, cluster));
-        let first = RowKey::new(Scope::Branch, low, NO_ITEM, SchemaAspectId::new(0));
-        let last = RowKey::new(
-            Scope::Branch,
-            high,
-            EntityId::new(worth_id::TableId::new(u32::MAX), u64::MAX, u32::MAX),
-            SchemaAspectId::new(u32::MAX),
-        );
+        let table = self.schema.aspect(aspect)?.table();
         let mut found = Vec::new();
-        self.rows().scan(&(first..=last), |key, row| {
+        let Some(cluster) = cluster else {
+            let first = directory_key(EntityId::new(table, 0, 0));
+            let last = directory_key(EntityId::new(table, u64::MAX, u32::MAX));
+            let mut placed = Vec::new();
+            (self.rows()).scan(&(first..=last), |key, row| {
+                placed.push((key.entity(), row.cell().clone()));
+            })?;
+            for (entity, placement) in placed {
+                let at = aspect_key(DirectoryRow::decode(&placement)?, entity, aspect);
+                if let Some(row) = self.rows().get(&at)? {
+                    found.push((entity, row.cell().clone()));
+                }
+            }
+            return Ok(found);
+        };
+        let range = RowKey::tables_range(Scope::Branch, cluster, [table, table]);
+        self.rows().scan(&range, |key, row| {
             if key.aspect() == aspect && key.item() == NO_ITEM {
                 found.push((key.entity(), row.cell().clone()));
             }
@@ -223,18 +235,6 @@ impl ReadView {
         })
     }
 
-    fn visible(&self, entities: Vec<EntityId>) -> Result<Vec<EntityId>, Error> {
-        self.disclose(|disclosure| {
-            let mut kept = Vec::with_capacity(entities.len());
-            for entity in entities {
-                if let DisclosedLookup::Visible(_) = self.locate_in(entity, disclosure)? {
-                    kept.push(entity);
-                }
-            }
-            Ok(kept)
-        })
-    }
-
     /// Visible entities whose disclosed `aspect` box meets `query`, in
     /// entity order.
     pub fn spatial(&self, aspect: SchemaAspectId, query: &Aabb) -> Result<Vec<EntityId>, Error> {
@@ -279,24 +279,6 @@ impl ReadView {
                 .and_then(ordered_bytes)
                 .filter(|key| range.contains(key)))
         })
-    }
-
-    /// The visible entities connected to `start` through `relation` in
-    /// either direction, or `None` once the component exceeds `limit`.
-    pub fn orbit(
-        &self,
-        start: EntityId,
-        relation: u32,
-        limit: u64,
-    ) -> Result<Option<Vec<EntityId>>, Error> {
-        let rows = self.rows();
-        let component = component_of(start, limit, |entity, next| {
-            rows.scan(&out_range(entity, relation), |key, _| next.push(key.item()))?;
-            rows.scan(&in_range(entity, relation), |key, _| next.push(key.item()))
-        })?;
-        component
-            .map(|members| self.visible(members.into_iter().collect()))
-            .transpose()
     }
 
     /// The dense arena of `aspect` in `cluster`, holding only the visible

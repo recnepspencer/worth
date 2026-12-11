@@ -24,6 +24,27 @@ pub struct ErrorSpec {
     pub fix_hint: &'static str,
 }
 
+impl ErrorSpec {
+    /// One row of a package error's `spec()` table.
+    pub const fn new(
+        code: &'static str,
+        kind: RefusalKind,
+        retryable: bool,
+        s8_oracle_safe: bool,
+        http_status: u16,
+        fix_hint: &'static str,
+    ) -> Self {
+        Self {
+            code,
+            kind,
+            retryable,
+            s8_oracle_safe,
+            http_status,
+            fix_hint,
+        }
+    }
+}
+
 /// The kind of a refusal. It is a function of the refusal alone and only
 /// ever coarsens it: it tells the caller nothing the refusal did not, so a
 /// row withheld from the principal and a row that never existed are the

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use worth_id::Domain;
+use worth_id::{Derivation, Domain};
 use worth_merge::{
     reconcile_additive_set, reconcile_counter, reconcile_lww, reconcile_prefer_richer,
     CounterEvent, FieldPresence, LwwWrite, RicherOutcome, SetEntry, SignedDelta, Winner,
@@ -135,9 +135,7 @@ fn members(
     let mut entries = Vec::with_capacity(atom.cell().len());
     for value in atom.cell().iter() {
         let encoded = bytes(std::slice::from_ref(value)).ok_or(ConflictKind::BothModified)?;
-        let digest = worth_id::derive(Domain::Unique, &[b"worth.relational.set", &encoded]);
-        let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = digest;
-        let member = u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]);
+        let member = Derivation::new(Domain::SetMember).framed(&encoded).word();
         match named.get(&member) {
             Some((held, _)) if *held != encoded => return Err(ConflictKind::BothModified),
             Some(_) => {}

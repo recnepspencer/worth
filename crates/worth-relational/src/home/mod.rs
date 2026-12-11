@@ -46,7 +46,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
 
-use worth_id::{BranchId, EntityId, TableId};
+use worth_id::BranchId;
 use worth_store::Store;
 use worth_value::Timestamp;
 
@@ -133,23 +133,6 @@ pub(crate) struct Shared {
     pub(crate) keyed: keyed::InFlight,
     /// The close fence and the counts of sessions and snapshots.
     pub(crate) admission: Arc<Admission>,
-}
-
-/// The two entity ids a 32-byte key splits into, for row keys.
-fn key_entities(key: [u8; 32]) -> (EntityId, EntityId) {
-    let [ht0, ht1, ht2, ht3, hs0, hs1, hs2, hs3, hs4, hs5, hs6, hs7, hg0, hg1, hg2, hg3, lt0, lt1, lt2, lt3, ls0, ls1, ls2, ls3, ls4, ls5, ls6, ls7, lg0, lg1, lg2, lg3] =
-        key;
-    let high = EntityId::new(
-        TableId::new(u32::from_le_bytes([ht0, ht1, ht2, ht3])),
-        u64::from_le_bytes([hs0, hs1, hs2, hs3, hs4, hs5, hs6, hs7]),
-        u32::from_le_bytes([hg0, hg1, hg2, hg3]),
-    );
-    let low = EntityId::new(
-        TableId::new(u32::from_le_bytes([lt0, lt1, lt2, lt3])),
-        u64::from_le_bytes([ls0, ls1, ls2, ls3, ls4, ls5, ls6, ls7]),
-        u32::from_le_bytes([lg0, lg1, lg2, lg3]),
-    );
-    (high, low)
 }
 
 /// One open home. Cheap to clone; every clone shares the same store and

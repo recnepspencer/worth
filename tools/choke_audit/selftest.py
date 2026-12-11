@@ -168,6 +168,8 @@ LIVE_PLANTS = {
     "store-os-files": ("crates/worth-store/src/wal/segments.rs", 'fn bypass() { let _ = std::fs::remove_file("x"); }'),
     "store-os-file-writes": ("crates/worth-store/src/pages/node_store.rs", 'fn bypass(f: &mut F) { f.write_all(b"x"); }'),
     "media-devices": ("crates/worth-relational/src/lib.rs", "struct Shadow;\nimpl worth_store::Media for Shadow {}"),
+    "sha2-derivation-owner": ("crates/worth-merge/src/plan.rs",
+                              'fn bypass() -> [u8; 32] { sha2::Sha256::digest(b"x").into() }'),
     "host-spine-read-door": ("crates/worth-query-host/src/home/fenced.rs",
                              "impl Core { fn sneak(&self) { let _ = self.rel.posture(b, r); } }"),
     "host-spine-write-doors": ("crates/worth-query-host/src/session/secrets.rs",
@@ -220,6 +222,8 @@ LIVE_SPELLINGS = [
      "fn undecided(t: Transition) -> bool { matches!(t, _other) }"),
     ("relational-manual-merge-by-law", "crates/worth-relational/src/home/merge_preview.rs",
      "fn bypass() -> ManualMerge<'static> { crate::git::ManualMerge::Off }"),
+    ("sha2-derivation-owner", "crates/worth-relational/src/view/posture.rs",
+     "use sha2::{Digest as _, Sha256 as Hasher};"),
 ]
 LIVE_CONTROLS = [
     ("an ordered sync is not a full sync", "crates/worth-store/src/wal/group_commit.rs",

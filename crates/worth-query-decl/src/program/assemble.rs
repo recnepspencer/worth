@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::FieldPolicy;
-use worth_id::TableId;
 
 use super::parts::ProgramParts;
 use crate::names::check_name;
@@ -62,18 +61,12 @@ impl<'a> Catalog<'a> {
             .chain(others)
             .try_for_each(&mut claim)?;
         let rows = rows.into_iter().collect();
-        let mut tables: BTreeMap<TableId, &'static str> = BTreeMap::new();
         let mut entities = BTreeMap::new();
         for entity in parts.entities {
             entity.check_tables()?;
-            if let Some(first) = tables.insert(entity.table(), entity.name()) {
-                return Err(Error::TableCollision {
-                    first: first.to_owned(),
-                    second: entity.name().to_owned(),
-                });
-            }
             entities.insert(entity.name(), entity);
         }
+        super::tables::claim_tables(parts)?;
         let mut kinds = BTreeMap::new();
         for relation in parts.relations {
             if let Some(first) = kinds.insert(relation.kind(), relation.name()) {

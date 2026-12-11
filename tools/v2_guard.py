@@ -73,7 +73,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CORE: dict[str, tuple[frozenset[str], int]] = {
     "worth-id": (frozenset(), 1_500),
     "worth-value": (frozenset({"worth-id"}), 12_000),
-    "worth-expr": (frozenset({"worth-value"}), 16_000),
+    "worth-expr": (frozenset({"worth-id", "worth-value"}), 16_000),
     "worth-ptree": (frozenset({"worth-id"}), 8_000),
     "worth-exec": (frozenset({"worth-id"}), 7_000),
     "worth-merge": (frozenset({"worth-id"}), 8_500),

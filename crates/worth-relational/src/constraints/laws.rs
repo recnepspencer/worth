@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 
 use worth_id::EntityId;
 
-use crate::indexes::component_of;
-use crate::rows::{in_range, locate, out_range, require, sources, targets, Draft, Edge};
+use crate::rows::{in_range, locate, out_range, require, sources, Draft, Edge};
 use crate::schema::{RelationDecl, Schema};
+use crate::walks::{draft_orbit_within, draft_reaches};
 use worth_value::GraphBreach;
 
 use crate::Error;
@@ -48,19 +48,16 @@ pub(super) fn check_added_edge(
     if decl.symmetric && !draft.contains(&crate::rows::out_key(edge.to, edge.kind, edge.from))? {
         return Err(refuse(GraphBreach::Symmetry, edge.to));
     }
-    if decl.acyclic && edge.from != edge.to && reaches(draft, edge.kind, edge.to, edge.from)? {
+    if decl.acyclic
+        && edge.from != edge.to
+        && draft_reaches(draft, edge.kind, (edge.to, edge.from))?
+    {
         return Err(refuse(GraphBreach::Acyclicity, edge.from));
     }
-    if let Some(limit) = decl.orbit_limit {
-        let kind = edge.kind;
-        let orbit = component_of(edge.from, limit, |entity, next| {
-            next.extend(targets(draft, entity, kind)?);
-            next.extend(sources(draft, entity, kind)?);
-            Ok(())
-        })?;
-        if orbit.is_none() {
-            return Err(refuse(GraphBreach::Orbit, edge.from));
-        }
+    if let Some(limit) = decl.orbit_limit
+        && !draft_orbit_within(draft, edge.kind, edge.from, limit)?
+    {
+        return Err(refuse(GraphBreach::Orbit, edge.from));
     }
     Ok(())
 }
@@ -90,23 +87,6 @@ pub(super) fn check_removed_edge(
         return Err(refuse(GraphBreach::Symmetry, edge.to));
     }
     Ok(())
-}
-
-/// Whether `to` can be reached from `from` along `kind` edges.
-fn reaches(draft: &mut Draft, kind: u32, from: EntityId, to: EntityId) -> Result<bool, Error> {
-    let mut seen = BTreeSet::from([from]);
-    let mut todo = vec![from];
-    while let Some(entity) = todo.pop() {
-        for next in targets(draft, entity, kind)? {
-            if next == to {
-                return Ok(true);
-            }
-            if seen.insert(next) {
-                todo.push(next);
-            }
-        }
-    }
-    Ok(false)
 }
 
 /// Min reachability: a live `entity` of a relation's target table must be

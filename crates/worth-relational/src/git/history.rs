@@ -5,8 +5,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use sha2::Digest;
-use worth_id::{usize_to_u64, BranchId, CommitId};
+use worth_id::{usize_to_u64, BranchId, CommitId, Derivation, Domain};
 use worth_merge::{exclusive_commits, maximal_common_ancestors, RetainedCommit, RetainedHistory};
 use worth_ptree::{Count, Edit, PTree};
 
@@ -107,11 +106,10 @@ pub(crate) struct CommitNode {
 /// records — branch, branch clock, kind, row writes, home writes and
 /// effects — so equal ids mean equal commits.
 pub(crate) fn commit_id(parents: &[CommitId], clock: u64, record: &[u8]) -> CommitId {
-    let mut hash = crate::digest::tagged("worth.relational.commit");
-    hash.update(clock.to_le_bytes());
-    hash.update(usize_to_u64(record.len()).to_le_bytes());
-    hash.update(record);
-    CommitId::derive(parents, hash.finalize().into())
+    let record = Derivation::new(Domain::CommitRecord)
+        .fixed(&clock.to_le_bytes())
+        .framed(record);
+    CommitId::derive(parents, record.finish())
 }
 
 pub(crate) type CommitIds = PTree<CommitId, u64, Count, PagedTreeStore<CommitId, u64, Count>>;

@@ -6,10 +6,9 @@ use std::cell::RefCell;
 use std::mem;
 use std::sync::Arc;
 
-use sha2::Digest;
 use worth_authz::Audience;
 use worth_exec::ExecutionBudget;
-use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
+use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_ptree::Aabb;
 use worth_value::Value;
 
@@ -209,15 +208,13 @@ impl Tx {
 
     /// The identity of the next entity of `table` this action creates.
     pub(super) fn mint(&mut self, table: TableId) -> EntityId {
-        let mut hash = crate::digest::tagged("worth.relational.slot");
-        hash.update(self.branch.get().to_le_bytes());
-        hash.update(self.reference.clock.to_le_bytes());
-        hash.update(self.nonce.to_le_bytes());
-        hash.update(self.created.to_le_bytes());
-        let digest: [u8; 32] = hash.finalize().into();
+        let slot = Derivation::new(Domain::Slot)
+            .fixed(&self.branch.get().to_le_bytes())
+            .fixed(&self.reference.clock.to_le_bytes())
+            .fixed(&self.nonce.to_le_bytes())
+            .fixed(&self.created.to_le_bytes())
+            .slot();
         self.created += 1;
-        let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = digest;
-        let slot = u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]) >> 1;
         EntityId::new(table, slot, 0)
     }
 

@@ -19,9 +19,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sha2::{Digest, Sha256};
 use worth_authz::{Audience, RebacPolicy};
-use worth_id::{BranchId, EntityId};
+use worth_id::{BranchId, Derivation, Domain, EntityId};
 use worth_value::Timestamp;
 
 use super::ReadView;
@@ -68,7 +67,7 @@ pub(crate) fn posture_of(
     head: &CommitNode,
 ) -> Result<AuthorityPosture, Error> {
     let epoch = relation_bound(policy).then(|| head.relation_epoch.to_bytes());
-    let hash = crate::digest::tagged("worth.relational.posture");
+    let hash = Derivation::new(Domain::Posture);
     authority(hash, root, audience, (true, epoch)).map(AuthorityPosture)
 }
 
@@ -82,14 +81,14 @@ fn basis_of(
     if relation_bound(policy) {
         return Ok(None);
     }
-    let hash = crate::digest::tagged("worth.relational.disclosure_basis");
+    let hash = Derivation::new(Domain::Disclosure);
     authority(hash, root, audience, (false, None)).map(|basis| Some(DisclosureBasis(basis)))
 }
 
 /// Folds into `hash` the authority `audience` reads under, naming its
 /// branch when `named` and the relation `epoch` when there is one.
 fn authority(
-    mut hash: Sha256,
+    hash: Derivation,
     root: &DbRoot,
     audience: Audience,
     (named, epoch): (bool, Option<[u8; 32]>),
@@ -97,26 +96,27 @@ fn authority(
     let (principal, branch) = (audience.principal(), audience.branch());
     let lanes = root.authority.of(&root.home_rows)?;
     let protection = BranchSharingRow::of(root.protection(branch)?).bits();
-    hash.update(root.home.to_bytes());
-    hash.update(principal.to_le_bytes());
+    let mut hash = hash
+        .fixed(&root.home.to_bytes())
+        .fixed(&principal.to_le_bytes());
     if named {
-        hash.update(branch.get().to_le_bytes());
+        hash = hash.fixed(&branch.get().to_le_bytes());
     }
-    hash.update(protection.to_le_bytes());
-    match audience.purpose() {
-        Some(purpose) => hash.update([&[1u8][..], &purpose.get().to_le_bytes()].concat()),
-        None => hash.update([0u8]),
-    }
-    hash.update(epoch.unwrap_or([0; 32]));
+    hash = hash.fixed(&protection.to_le_bytes());
+    hash = match audience.purpose() {
+        Some(purpose) => hash.fixed(&[1]).fixed(&purpose.get().to_le_bytes()),
+        None => hash.fixed(&[0]),
+    };
+    hash = hash.fixed(&epoch.unwrap_or([0; 32]));
     let fold = if named {
         Fold::Posture
     } else {
         Fold::Basis(branch)
     };
     for lane in reach(lanes, principal, branch) {
-        fold_lane(&mut hash, lanes, (lane, fold), audience.at());
+        hash = fold_lane(hash, lanes, (lane, fold), audience.at());
     }
-    Ok(hash.finalize().into())
+    Ok(hash.finish())
 }
 
 /// The first instant after `audience`'s that one of the grant windows
@@ -190,41 +190,46 @@ enum Fold {
 /// left out (it opens the branch and decides none of its rows), and each
 /// row tells whether it applies on the branch read, so an elevation on
 /// one branch never reads as one on another.
-fn fold_lane(hash: &mut Sha256, lanes: &Lanes, (lane, fold): (Lane, Fold), at: Timestamp) {
+fn fold_lane(
+    hash: Derivation,
+    lanes: &Lanes,
+    (lane, fold): (Lane, Fold),
+    at: Timestamp,
+) -> Derivation {
     let (tag, subject, branch) = match (lane, fold) {
         (Lane::Subject(subject), _) => (1u8, subject, 0),
         (Lane::SubjectOn(subject, branch), Fold::Posture) => (2u8, subject, branch.get()),
         (Lane::SubjectOn(subject, _), Fold::Basis(_)) => (2u8, subject, 0),
     };
-    hash.update([tag]);
-    hash.update(subject.to_le_bytes());
-    hash.update(branch.to_le_bytes());
+    let mut hash = hash
+        .fixed(&[tag])
+        .fixed(&subject.to_le_bytes())
+        .fixed(&branch.to_le_bytes());
     let micros = |bound: Option<Timestamp>| bound.map(Timestamp::unix_micros);
     for (key, row) in lanes.lane(lane) {
         if matches!(fold, Fold::Basis(_)) && row.opens_branch {
             continue;
         }
-        hash.update([1]);
-        fold_key(hash, key);
-        hash.update(row.stamp.epoch().get().to_le_bytes());
-        hash.update(row.stamp.seq().get().to_le_bytes());
+        hash = fold_key(hash.fixed(&[1]), key)
+            .fixed(&row.stamp.epoch().get().to_le_bytes())
+            .fixed(&row.stamp.seq().get().to_le_bytes());
         let [valid_from, expires_at] = row.window;
         let Window { started, lapsed } =
             window(at.unix_micros(), micros(valid_from), micros(expires_at));
-        hash.update([u8::from(started), u8::from(lapsed)]);
+        hash = hash.fixed(&[u8::from(started), u8::from(lapsed)]);
         if let Fold::Basis(read) = fold {
             let applies = row.elevated_on.is_none_or(|on| on == read.get());
-            hash.update([u8::from(applies)]);
+            hash = hash.fixed(&[u8::from(applies)]);
         }
     }
-    hash.update([0]);
+    hash.fixed(&[0])
 }
 
-fn fold_key(hash: &mut Sha256, key: &RowKey) {
-    hash.update(key.cluster().to_le_bytes());
-    hash.update(key.entity().to_le_bytes());
-    hash.update(key.aspect().get().to_le_bytes());
-    hash.update(key.item().to_le_bytes());
+fn fold_key(hash: Derivation, key: &RowKey) -> Derivation {
+    hash.fixed(&key.cluster().to_le_bytes())
+        .fixed(&key.entity().to_le_bytes())
+        .fixed(&key.aspect().get().to_le_bytes())
+        .fixed(&key.item().to_le_bytes())
 }
 
 impl ReadView {

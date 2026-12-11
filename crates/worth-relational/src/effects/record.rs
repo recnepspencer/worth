@@ -1,8 +1,9 @@
 //! One row of the home effect ledger: what to send, where, under which
 //! idempotency key, and how far sending it has got.
 
-use sha2::Digest;
-use worth_id::{BranchId, EntityId, HomeId, HomeIncarnation, SchemaAspectId, TableId};
+use worth_id::{
+    BranchId, Derivation, Domain, EntityId, HomeId, HomeIncarnation, SchemaAspectId, TableId,
+};
 use worth_value::{BlobRef, InlineBytes, Value};
 
 use crate::rows::{Cell, EffectRow, PayloadCell, RowKey, SystemCluster};
@@ -127,22 +128,16 @@ pub struct EffectIntent {
 impl EffectIntent {
     /// The key this intent is sent under from `home`.
     pub fn key(&self, home: HomeId) -> IdempotencyKey {
-        let mut hash = crate::digest::tagged("worth.relational.effect_payload");
-        match &self.payload {
-            EffectPayload::Inline(bytes) => {
-                hash.update(b"inline\0");
-                hash.update(bytes.as_bytes());
-            }
-            EffectPayload::Blob(blob) => {
-                hash.update(b"blob\0");
-                hash.update(blob.to_bytes());
-            }
-        }
+        let hash = Derivation::new(Domain::Effect);
+        let hash = match &self.payload {
+            EffectPayload::Inline(bytes) => hash.fixed(b"inline\0").fixed(bytes.as_bytes()),
+            EffectPayload::Blob(blob) => hash.fixed(b"blob\0").fixed(&blob.to_bytes()),
+        };
         IdempotencyKey {
             home,
             destination: self.destination,
             operation: self.operation,
-            payload_digest: hash.finalize().into(),
+            payload_digest: hash.finish(),
         }
     }
 }

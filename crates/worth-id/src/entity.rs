@@ -17,16 +17,22 @@ impl TableId {
         self.0
     }
 
-    /// The highest table id [`TableId::derive`] yields. Zero and the four
-    /// ids above this one stay free for reserved system tables.
-    pub const MAX_DERIVED: Self = Self(u32::MAX - 4);
+    /// The highest table id [`TableId::derive`] yields: every id above it
+    /// is free for the reserved band of [`crate::SystemTable`].
+    pub const MAX_DERIVED: Self = Self(u32::MAX - 7);
 
     /// The table id a declared table `name` derives, in
-    /// `1..=TableId::MAX_DERIVED`.
+    /// `1..=TableId::MAX_DERIVED`: the first digest word modulo
+    /// `u32::MAX - 4`, plus one, and the three ids that leaves above the
+    /// bound folded onto `1..=3`, so no declared name reaches the reserved
+    /// band and no name below it ever moved.
     pub fn derive(name: &str) -> Self {
         let [b0, b1, b2, b3, ..] = derive(Domain::Table, &[name.as_bytes()]);
-        let word = u32::from_le_bytes([b0, b1, b2, b3]);
-        Self(word % Self::MAX_DERIVED.0 + 1)
+        let id = u32::from_le_bytes([b0, b1, b2, b3]) % (u32::MAX - 4) + 1;
+        match id > Self::MAX_DERIVED.0 {
+            true => Self(id - Self::MAX_DERIVED.0),
+            false => Self(id),
+        }
     }
 }
 

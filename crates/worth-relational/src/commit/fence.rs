@@ -7,8 +7,7 @@
 //! lane when home rows moved after its first answer — so it reads the
 //! prepared commit and never consumes it.
 
-use sha2::Digest;
-use worth_id::{BranchId, CommitId, Stamp};
+use worth_id::{BranchId, CommitId, Derivation, Domain, Stamp};
 use worth_value::encode_column;
 
 use super::apply::changes_of;
@@ -64,12 +63,8 @@ fn validate(reads: &ReadSet, current: &RowSpace, rewound: bool) -> Result<(), Er
 fn ranks<'a>(keys: impl Iterator<Item = &'a RowKey>) -> Result<Vec<u64>, Error> {
     let mut ranks = Vec::new();
     for key in keys {
-        let digest: [u8; 32] = crate::digest::tagged("worth.relational.fence_rank")
-            .chain_update(encode_column(key)?.as_bytes())
-            .finalize()
-            .into();
-        let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = digest;
-        ranks.push(u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]));
+        let rank = Derivation::new(Domain::FenceRank).fixed(encode_column(key)?.as_bytes());
+        ranks.push(rank.word());
     }
     ranks.sort_unstable();
     ranks.dedup();
