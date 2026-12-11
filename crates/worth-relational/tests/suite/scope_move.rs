@@ -4,7 +4,7 @@ use worth_authz::{Ability, RebacPolicy};
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{
     cluster_of, no_note, ConflictKind, DurabilityPolicy, Error, Home, MergeOptions, NameSpec,
-    RelationDecl, Resolutions, Schema, Side, MAIN,
+    ReadView, RelationDecl, Resolutions, Schema, Side, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::{GraphBreach, GraphLaw, Value};
@@ -276,5 +276,39 @@ fn why_changed_reports_entry_and_omits_writes_under_a_hidden_placement() {
             [view.commit(), entry]
         );
         assert_eq!(view.why_changed(row, NOTE, 1).unwrap(), [view.commit()]);
+    }
+}
+
+/// The reader sees the last edit and both placements of the same row.
+fn visible_move(dest: ScopeKey) -> (ReadView, ReadView, EntityId) {
+    let home = home();
+    let reader = principal(42);
+    for scope in [SCOPE, dest] {
+        admit(&home, reader, scope, &[Ability::Read]);
+    }
+    let row = create(&home);
+    home.act(MAIN, |tx| tx.put(row, NOTE, vec![text("revised")]))
+        .unwrap();
+    let before = home.view(MAIN, reader, None).unwrap();
+    home.act(MAIN, |tx| tx.move_scope(row, dest)).unwrap();
+    let after = home.view(MAIN, reader, None).unwrap();
+    assert_ne!(before.commit(), after.commit());
+    (before, after, row)
+}
+
+#[test]
+fn diff_from_omits_a_move_when_both_placements_disclose_the_same_fields() {
+    for dest in [SAME, LOWER] {
+        let (before, after, _) = visible_move(dest);
+        let diff = after.diff_from(&before).unwrap();
+        assert!(diff.is_empty(), "{diff:?}");
+    }
+}
+
+#[test]
+fn why_changed_skips_a_visible_move_and_returns_the_last_field_edit() {
+    for dest in [SAME, LOWER] {
+        let (before, after, row) = visible_move(dest);
+        assert_eq!(after.why_changed(row, NOTE, 1).unwrap(), [before.commit()]);
     }
 }

@@ -10,7 +10,7 @@ use worth_id::{CommitId, EntityId, SchemaAspectId};
 use super::lookup::DisclosedLookup;
 use super::{ReadView, WatchFootprint};
 use crate::git::CommitNode;
-use crate::rows::{aspect_key, directory_key, RowKey, RowSpace, Scope, PRESENCE};
+use crate::rows::{aspect_key, directory_key, RowKey, RowSpace, Scope};
 use crate::Error;
 
 /// One visible aspect row that differs between two commits; the presence
@@ -23,6 +23,13 @@ pub struct RowDiff {
     pub aspect: SchemaAspectId,
     pub before: Option<DisclosedRow>,
     pub after: Option<DisclosedRow>,
+}
+
+/// For one entity and aspect, placement decides disclosure. Compare only
+/// the resulting fields, keeping a visible presence (an empty slice)
+/// distinct from a hidden or absent row.
+fn observed_change(before: Option<&DisclosedRow>, after: Option<&DisclosedRow>) -> bool {
+    before.map(DisclosedRow::fields) != after.map(DisclosedRow::fields)
 }
 
 impl ReadView {
@@ -59,12 +66,15 @@ impl ReadView {
             let placed = wrote(directory);
             if placed || key.is_some_and(wrote) {
                 let before = parent.as_deref().map(project).transpose()?.flatten();
-                if project(&commit)? != before {
+                if observed_change(before.as_ref(), project(&commit)?.as_ref()) {
                     found.push(commit.id);
                 }
             }
             if placed && let Some(parent) = &parent {
-                key = parent.snapshot.rows.placement(entity)?
+                key = parent
+                    .snapshot
+                    .rows
+                    .placement(entity)?
                     .map(|at| aspect_key(at, entity, aspect));
             }
             node = parent;
@@ -215,12 +225,7 @@ impl ReadView {
         for (entity, aspect) in keys {
             let before = self.observed_aspect(old, disclose_old, entity, aspect)?;
             let after = self.observed_aspect(new, disclose_new, entity, aspect)?;
-            // Presence reports entry and departure alone. A rekey of
-            // an entity visible on both sides is neither.
-            if aspect == PRESENCE && before.is_some() && after.is_some() {
-                continue;
-            }
-            if before != after {
+            if observed_change(before.as_ref(), after.as_ref()) {
                 let diff = RowDiff {
                     entity,
                     aspect,

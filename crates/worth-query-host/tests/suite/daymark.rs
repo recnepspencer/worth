@@ -200,13 +200,17 @@ fn a_move_preview_discloses_each_placement_once_and_keeps_hidden_titles_indistin
 }
 
 #[test]
-fn a_directory_only_preview_reports_departure_and_arrival_without_a_field_write() {
-    for diverge in [false, true] {
-        let [enter, leave, _] = preview_move(SAME_CLUSTER, "unchanged", false, diverge);
-        for (view, expected) in [(enter, ChangeKind::Inserted), (leave, ChangeKind::Removed)] {
-            let changes = view.landed_of::<Task>().unwrap();
-            assert_eq!(changes.len(), 1);
-            assert_eq!(changes[0].kind, expected);
+fn a_move_without_edits_reports_only_visibility_changes_in_the_preview() {
+    for dest in [SAME_CLUSTER, DEST] {
+        for diverge in [false, true] {
+            let [enter, leave, both] = preview_move(dest, "unchanged", false, diverge);
+            for (view, expected) in [(enter, ChangeKind::Inserted), (leave, ChangeKind::Removed)] {
+                let changes = view.landed_of::<Task>().unwrap();
+                assert_eq!(changes.len(), 1);
+                assert_eq!(changes[0].kind, expected);
+            }
+            assert!(both.landed().unwrap().is_empty(), "{both:?}");
+            assert!(both.landed_values().unwrap().is_empty(), "{both:?}");
         }
     }
 }
