@@ -285,7 +285,7 @@ impl Home {
             .checkpointing
             .lock()
             .map_err(|_| Error::Poisoned)?;
-        self.checkpoint_locked(self.writer()?, || Ok(()), |lsn, (), _| Ok(lsn))
+        self.checkpoint_locked(self.writer()?, || Ok(()), |lsn, (), _, _| Ok(lsn))
     }
 
     /// Capture the suffix throughout both the flush and the off-lane trace.
@@ -294,7 +294,7 @@ impl Home {
         &self,
         mut writer: MutexGuard<'_, Writer>,
         trace: impl FnOnce() -> Result<T, Error>,
-        finish: impl FnOnce(u64, T, &[(Arc<Staged>, LogPosition)]) -> Result<R, Error>,
+        finish: impl FnOnce(u64, T, &DbRoot, &[(Arc<Staged>, LogPosition)]) -> Result<R, Error>,
     ) -> Result<R, Error> {
         writer.since_checkpoint = Some(Vec::new());
         let base = Arc::clone(&writer.root);
@@ -311,7 +311,7 @@ impl Home {
         if writer.shown.is_empty() {
             *self.shared.published.write().map_err(|_| Error::Poisoned)? = Arc::clone(&writer.root);
         }
-        let result = finish(lsn.get(), traced?, &logged);
+        let result = finish(lsn.get(), traced?, &writer.root, &logged);
         drop(writer);
         result
     }

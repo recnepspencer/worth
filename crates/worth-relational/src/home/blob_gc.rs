@@ -4,6 +4,7 @@
 //! including materialized producer outputs. Home rows never rewind.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use worth_id::CommitId;
 use worth_store::{BlobId, BlobStore, ReclaimLimits, ReclaimReport};
@@ -16,83 +17,95 @@ use crate::lifecycle::{admit, CheckpointOp};
 use crate::rows::{RowKey, Scope, SystemCluster, TagRow};
 use crate::Error;
 
-fn mark(live: &mut BTreeSet<BlobId>, fields: &[Value]) {
-    for field in fields {
-        if let Value::Blob(blob) = field {
-            live.insert(BlobId::from_bytes(blob.chunk_root()));
-        }
-    }
+/// A single traversal across the published cut and any later tag targets.
+#[derive(Default)]
+struct Reachability {
+    live: BTreeSet<BlobId>,
+    seen: BTreeSet<CommitId>,
+    tips: Vec<CommitId>,
 }
 
-/// Keep every reference recovery can encounter, including writes replaced
-/// again before the current root became visible.
-fn wal_suffix_mark(live: &mut BTreeSet<BlobId>, staged: &Staged) {
-    for change in &staged.changes {
-        if let Some(fields) = &change.after {
-            mark(live, fields);
+impl Reachability {
+    fn mark(&mut self, fields: &[Value]) {
+        for field in fields {
+            if let Value::Blob(blob) = field {
+                self.live.insert(BlobId::from_bytes(blob.chunk_root()));
+            }
         }
     }
-    for step in &staged.steps {
-        if let Step::Home {
-            writes, effects, ..
-        } = step
-        {
-            for write in writes {
+
+    fn home_row(&mut self, key: &RowKey, fields: &[Value]) -> Result<(), Error> {
+        if key.cluster() == SystemCluster::Tags.id() {
+            self.tips.push(TagRow::decode(fields)?.commit);
+        } else {
+            self.mark(fields);
+        }
+        Ok(())
+    }
+
+    /// Keep every reference recovery can encounter, including writes
+    /// replaced again before the current root became visible.
+    fn wal_suffix_mark(&mut self, staged: &Staged) -> Result<(), Error> {
+        for change in &staged.changes {
+            if let Some(fields) = &change.after {
+                self.mark(fields);
+            }
+        }
+        for step in &staged.steps {
+            if let Step::Home {
+                writes, effects, ..
+            } = step
+            {
+                for write in writes {
+                    if let Some(fields) = &write.after {
+                        self.home_row(&write.key, fields)?;
+                    }
+                }
+                for effect in effects {
+                    if let EffectPayload::Blob(blob) = effect.payload {
+                        self.live.insert(BlobId::from_bytes(blob.chunk_root()));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn walk(&mut self, root: &DbRoot) -> Result<(), Error> {
+        while let Some(id) = self.tips.pop() {
+            if !self.seen.insert(id) {
+                continue;
+            }
+            let node = root.commit(id)?;
+            self.tips.extend(&node.parents);
+            for write in node.writes.load()?.iter() {
                 if let Some(fields) = &write.after {
-                    mark(live, fields);
-                }
-            }
-            for effect in effects {
-                if let EffectPayload::Blob(blob) = effect.payload {
-                    live.insert(BlobId::from_bytes(blob.chunk_root()));
+                    self.mark(fields);
                 }
             }
         }
+        Ok(())
     }
-}
 
-impl DbRoot {
-    pub(super) fn retained_blobs(
-        &self,
-        mut tips: Vec<CommitId>,
-    ) -> Result<BTreeSet<BlobId>, Error> {
-        let mut live = BTreeSet::new();
-        for branch in self.branches.values() {
-            tips.push(branch.head);
-            tips.extend(branch.redo_tip);
+    fn trace(&mut self, root: &DbRoot) -> Result<(), Error> {
+        for branch in root.branches.values() {
+            self.tips.push(branch.head);
+            self.tips.extend(branch.redo_tip);
         }
-        // Effects, compute checkpoints, finished uploads, records and tags.
         let mut decoded = Ok(());
-        self.home_rows.tree().visit(
+        root.home_rows.tree().visit(
             ..,
             |_| true,
             |key, row| {
-                if let Some(fields) = row.cell_of(key.aspect()) {
-                    mark(&mut live, fields);
-                    if key.cluster() == SystemCluster::Tags.id() {
-                        match TagRow::decode(fields) {
-                            Ok(tag) => tips.push(tag.commit),
-                            Err(error) => decoded = Err(error),
-                        }
-                    }
+                if decoded.is_ok()
+                    && let Some(fields) = row.cell_of(key.aspect())
+                {
+                    decoded = self.home_row(key, fields);
                 }
             },
         )?;
         decoded?;
-        let mut seen = BTreeSet::new();
-        while let Some(id) = tips.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
-            let node = self.commit(id)?;
-            tips.extend(&node.parents);
-            for write in node.writes.load()?.iter() {
-                if let Some(fields) = &write.after {
-                    mark(&mut live, fields);
-                }
-            }
-        }
-        Ok(live)
+        self.walk(root)
     }
 }
 
@@ -116,25 +129,38 @@ impl Home {
         self.checkpoint_locked(
             writer,
             || {
-                let tips = snapshots.iter().filter_map(|pin| pin.commit).collect();
-                let mut live = root.retained_blobs(tips)?;
+                let mut reach = Reachability::default();
+                reach
+                    .tips
+                    .extend(snapshots.iter().filter_map(|pin| pin.commit));
+                reach.trace(&root)?;
                 let records = RowKey::cluster_range(Scope::Home, SystemCluster::Records.id());
-                for home_record_root in snapshots.iter().filter_map(|pin| pin.records.as_ref()) {
-                    home_record_root
+                // Pins are registered in snapshot order. Skip the current
+                // root and repeated registrations of the same record tree.
+                let mut previous = &root;
+                for pinned in snapshots.iter().filter_map(|pin| pin.records.as_ref()) {
+                    if Arc::ptr_eq(pinned, &root) || Arc::ptr_eq(pinned, previous) {
+                        continue;
+                    }
+                    pinned
                         .home_rows
-                        .scan(&records, |_, row| mark(&mut live, row.cell()))?;
+                        .scan(&records, |_, row| reach.mark(row.cell()))?;
+                    previous = pinned;
                 }
                 for staged in &pending {
-                    wal_suffix_mark(&mut live, staged);
+                    reach.wal_suffix_mark(staged)?;
                 }
-                Ok(live)
+                Ok(reach)
             },
-            |_, mut live, suffix| {
+            |_, mut reach, latest, suffix| {
                 pass.recheck(&self.shared.admission)?;
                 for (staged, _) in suffix {
-                    wal_suffix_mark(&mut live, staged);
+                    reach.wal_suffix_mark(staged)?;
                 }
-                let ids: Vec<_> = live.into_iter().collect();
+                // A tag can name a commit appended after the cut. Resolve
+                // all remaining targets on the fully respliced writer root.
+                reach.walk(latest)?;
+                let ids: Vec<_> = reach.live.into_iter().collect();
                 let mut report = self.store().blobs().reclaim_within_budget(&ids, limits)?;
                 report.more_remaining |= more;
                 Ok(report)
@@ -146,7 +172,9 @@ impl Home {
 /// A separate environment has its own media. Transfer retained content
 /// through verified readers, never staging tickets or abandoned uploads.
 pub(super) fn seed_blobs(root: &DbRoot, from: &BlobStore, to: &BlobStore) -> Result<(), Error> {
-    for id in root.retained_blobs(Vec::new())? {
+    let mut reach = Reachability::default();
+    reach.trace(root)?;
+    for id in reach.live {
         let mut reader = from.reader(id)?;
         let mut writer = to.writer()?;
         let mut buffer = vec![0; 64 * 1024];

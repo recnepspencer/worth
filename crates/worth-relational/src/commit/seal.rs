@@ -7,6 +7,7 @@
 //! the action.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
 use worth_id::{usize_to_u64, BranchId, CommitId};
@@ -22,6 +23,7 @@ use super::stages::{check_effect_posture, discover_affected_scopes, CommitStage}
 use super::tx::Tx;
 use crate::derived::{DerivedReport, Target};
 use crate::git::{BranchRef, Snapshot};
+use crate::lifecycle::Holder;
 use crate::naming::settle_postures;
 use crate::rows::ReadSet;
 use crate::schema::Schema;
@@ -29,6 +31,8 @@ use crate::Error;
 
 /// A sealed commit waiting for the fence.
 pub(crate) struct Prepared {
+    /// Keep the session and its snapshot through the publication decision.
+    _held: (Holder, Arc<super::SnapshotPin>),
     _outputs: Vec<worth_store::BlobPin>,
     pub(crate) branch: BranchId,
     pub(crate) seen: BranchRef,
@@ -139,6 +143,7 @@ pub(crate) fn seal(
         None
     };
     Ok(Prepared {
+        _held: tx.held,
         _outputs: tx.blobs.outputs,
         branch: tx.branch,
         seen: tx.reference,

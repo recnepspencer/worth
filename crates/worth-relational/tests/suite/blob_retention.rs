@@ -215,3 +215,62 @@ fn a_refused_field_write_leaves_the_same_ticket_available_in_the_draft() {
     assert!(home.abort_upload(who, ticket).is_err());
     assert_eq!(sweep(&home), 0);
 }
+
+#[test]
+fn a_tag_in_the_wal_suffix_keeps_its_target_and_ancestors_after_branch_deletion() {
+    let disk = RamDisk::new();
+    let gate = Arc::new(Gate::default());
+    let media = GatedMedia::new(&disk, Gated::PageWrite, &gate);
+    let home = Home::open_shared(media, schema(), config(&clock()))
+        .unwrap()
+        .0;
+    let branch = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    let blobs = home.store().blobs();
+    let first = blobs.put(b"a").unwrap();
+    let next = blobs.put(b"b").unwrap();
+    let garbage = blobs.put(b"x").unwrap();
+    let node = home
+        .act(branch, |tx| {
+            let node = tx.create(NODE, 0, SCOPE)?;
+            tx.put(node, LABEL, vec![reference(first)])?;
+            Ok(node)
+        })
+        .unwrap()
+        .0;
+    home.act(branch, |tx| tx.put(node, LABEL, vec![reference(next)]))
+        .unwrap();
+    let target = home.branch(branch).unwrap().head();
+    home.delete_branch::<Error>(branch, None, |_| Ok(()))
+        .unwrap();
+
+    gate.arm();
+    let collecting = {
+        let home = home.clone();
+        spawn(move || sweep(&home))
+    };
+    gate.await_parked();
+    let tag = principal(7);
+    home.tag_frontier_expected(tag, None, target).unwrap();
+    // A second tag names a commit that only the post-cut graph contains.
+    home.act(MAIN, |tx| {
+        let node = tx.create(NODE, 0, SCOPE)?;
+        tx.put(node, LABEL, vec![Value::Int(1)])
+    })
+    .unwrap();
+    let current = home.branch(MAIN).unwrap().head();
+    home.tag_frontier_expected(principal(8), None, current)
+        .unwrap();
+    gate.release();
+    let removed = collecting.finish("collection with a new tag");
+    assert_eq!(home.tag(tag).unwrap(), Some(target));
+    assert_eq!(blobs.read_all(next).unwrap(), b"b");
+    assert_eq!(blobs.read_all(first).unwrap(), b"a");
+    assert_eq!(removed, 1);
+    assert!(!blobs.contains(garbage).unwrap());
+    assert_eq!(sweep(&home), 0);
+    home.tag_frontier_expected(tag, Some(target), current)
+        .unwrap();
+    assert_eq!(sweep(&home), 2);
+}

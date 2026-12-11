@@ -49,19 +49,14 @@ impl Home {
             Some(principal) => Some(Audience::new(principal, branch, self.now()?)),
             None => None,
         };
-        let mut tx = Tx::new(
+        Tx::new(
             self.shared.schema.clone(),
             root,
             branch,
             actor,
             (pass, self.shared.begun.fetch_add(1, Ordering::Relaxed)),
-        )?;
-        let pin = self
-            .shared
-            .pins
-            .retain(Some(tx.reference.head), Some(tx.base.clone()))?;
-        tx.held = Some((held, pin));
-        Ok(tx)
+            (held, &self.shared.pins),
+        )
     }
 
     /// Starts an action on `branch`'s current head: by `principal`, whose
@@ -123,7 +118,6 @@ impl Home {
         also: &[BranchId],
         check: impl Fn(&DbRoot) -> Result<(), Error>,
     ) -> CommitOutcome {
-        let _session = tx.held.take();
         if let Err(closed) = pass.recheck(&self.shared.admission) {
             return CommitOutcome::ProvenNoEffect(closed);
         }

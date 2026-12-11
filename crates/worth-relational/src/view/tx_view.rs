@@ -22,7 +22,7 @@ impl Tx {
     /// root it began on. Refused for any other unauthenticated
     /// transaction, which discloses to no one.
     pub fn view(&self) -> Result<ReadView, Error> {
-        let (session, pin) = self.held.as_ref().ok_or(Error::HomeClosed)?;
+        let (session, pin) = &self.held;
         let mut view = ReadView::at(
             self.schema.clone(),
             self.base.clone(),

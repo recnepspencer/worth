@@ -58,10 +58,9 @@ pub struct Tx {
     pub(crate) budget: ExecutionBudget,
     /// Lineage postures its naming operations declared, checked at seal.
     pub(crate) postures: Vec<PostureCheck>,
-    /// The session this transaction counts as until its commit is decided.
-    pub(crate) held: Option<(Holder, Arc<super::SnapshotPin>)>,
-    /// The transition this transaction makes, fixed by the operation that
-    /// began it: every spine law it obeys is read from its registry row.
+    /// The session and snapshot retained through publication.
+    pub(crate) held: (Holder, Arc<super::SnapshotPin>),
+    /// The opening operation fixes which transition laws apply.
     pub(super) transition: Transition,
     /// Every row rule of the program was checked over the whole branch:
     /// the commit stamps the program's rule set even with no writes.
@@ -91,16 +90,17 @@ pub struct Tx {
 }
 
 impl Tx {
-    /// A transaction on `branch`'s head for the operation `pass` admitted,
-    /// which fixes the transition it makes.
+    /// Starts the operation admitted by `pass` on the branch head.
     pub(crate) fn new<Op: CommitOp>(
         schema: Schema,
         base: Arc<DbRoot>,
         branch: BranchId,
         actor: Option<Audience>,
         (pass, nonce): (&GatePass<Op>, u64),
+        (session, pins): (Holder, &Arc<super::SnapshotPins>),
     ) -> Result<Self, Error> {
         let reference = *base.reference(branch)?;
+        let pin = pins.retain(Some(reference.head), Some(base.clone()))?;
         let head = base.graph.get(reference.head)?;
         Ok(Self {
             schema,
@@ -124,7 +124,7 @@ impl Tx {
             probes: RefCell::default(),
             budget: ExecutionBudget::new(None, None),
             postures: Vec::new(),
-            held: None,
+            held: (session, pin),
             transition: pass.transition(),
             reconciles: false,
             audits: false,
