@@ -15,6 +15,7 @@ use super::merging::MergeInputs;
 use super::Home;
 use crate::commit::{DbRoot, Tx};
 use crate::constraints::Facts;
+use crate::git::CommitNode;
 use crate::rows::{RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::schema::{ApprovalDecl, ApprovalTouch, BranchPolicyDecl};
 use crate::Error;
@@ -51,55 +52,114 @@ pub(crate) fn authors_of(
     from: CommitId,
     bases: &[CommitId],
 ) -> Result<AuthorSet, Error> {
-    let mut pending = Vec::new();
-    for base in bases {
-        pending.extend(
-            root.graph
-                .exclusive(from, *base)?
-                .iter()
-                .map(|node| node.id),
-        );
+    let mut authors = CommitAuthors::default();
+    if !authors.record_range(root, from, bases)? {
+        return Ok(AuthorSet::Unknown);
     }
-    commit_authors(root, pending)
+    authors.finish(root, None)
 }
 
-pub(super) fn commit_authors(
-    root: &DbRoot,
-    mut pending: Vec<CommitId>,
-) -> Result<AuthorSet, Error> {
-    let (mut seen, mut authors) = (BTreeSet::new(), BTreeSet::new());
-    while let Some(commit) = pending.pop() {
-        if !seen.insert(commit) {
-            continue;
-        }
-        let Some(meta) = &root.commit(commit)?.meta else {
-            return Ok(AuthorSet::Unknown);
+/// Record the actor and follow each replay origin once. Merge reviews
+/// include whole contributions. Actions restrict them to one subject.
+#[derive(Default)]
+pub(super) struct CommitAuthors {
+    actors: BTreeSet<EntityId>,
+    replays: Vec<CommitId>,
+}
+
+impl CommitAuthors {
+    pub(super) fn record(&mut self, node: &CommitNode) -> bool {
+        let Some(meta) = &node.meta else {
+            return false;
         };
-        authors.insert(meta.actor);
-        if let Some(replayed) = meta.replayed_from {
-            pending.push(replayed);
-            pending.extend(merged_in(root, replayed)?);
-        }
+        self.actors.insert(meta.actor);
+        self.replays.extend(meta.replayed_from);
+        true
     }
-    Ok(AuthorSet::Known(authors))
-}
 
-/// Every commit the merge commit `commit` brought in from its other parents:
-/// what each holds that no merge base with its first parent does. A
-/// replayed merge carries their changes, so their authors are its authors.
-fn merged_in(root: &DbRoot, commit: CommitId) -> Result<Vec<CommitId>, Error> {
-    let node = root.commit(commit)?;
-    let mut merged = Vec::new();
-    let Some((first, others)) = node.parents.split_first() else {
-        return Ok(merged);
-    };
-    for other in others {
-        for base in root.graph.merge_bases(*first, *other)? {
-            let exclusive = root.graph.exclusive(*other, base)?;
-            merged.extend(exclusive.iter().map(|node| node.id));
+    fn record_range(
+        &mut self,
+        root: &DbRoot,
+        from: CommitId,
+        bases: &[CommitId],
+    ) -> Result<bool, Error> {
+        for base in bases {
+            for commit in root.graph.exclusive(from, *base)? {
+                if !self.record(&commit) {
+                    return Ok(false);
+                }
+            }
         }
+        Ok(true)
     }
-    Ok(merged)
+
+    /// A replay applies the delta relative to the mainline parent.
+    /// Charge source ancestry to the same walk as the action subject.
+    fn record_contributions(
+        &mut self,
+        root: &DbRoot,
+        (first, other): (CommitId, CommitId),
+        subject: Option<&mut (EntityId, usize)>,
+    ) -> Result<bool, Error> {
+        let Some((entity, remaining)) = subject else {
+            let bases = root.graph.merge_bases(first, other)?;
+            return self.record_range(root, other, &bases);
+        };
+        if *remaining == 0 {
+            return Ok(false);
+        }
+        let range = root.graph.exclusive_with_budget(other, first, remaining);
+        let commits = match range {
+            Err(Error::Merge(worth_merge::Error::WalkBudgetExhausted)) => return Ok(false),
+            result => result?,
+        };
+        for commit in commits {
+            let touched = commit
+                .writes
+                .load()?
+                .iter()
+                .any(|write| write.key.bundled() && write.key.entity() == *entity);
+            if touched && !self.record(&commit) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    pub(super) fn finish(
+        mut self,
+        root: &DbRoot,
+        mut subject: Option<(EntityId, usize)>,
+    ) -> Result<AuthorSet, Error> {
+        if subject.is_some() && self.actors.is_empty() {
+            return Ok(AuthorSet::Unknown);
+        }
+        let mut seen = BTreeSet::new();
+        while let Some(id) = self.replays.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some((_, remaining)) = &mut subject {
+                if *remaining == 0 {
+                    return Ok(AuthorSet::Unknown);
+                }
+                *remaining -= 1;
+            }
+            let node = root.commit(id)?;
+            if !self.record(&node) {
+                return Ok(AuthorSet::Unknown);
+            }
+            let Some((first, others)) = node.parents.split_first() else {
+                continue;
+            };
+            for other in others {
+                if !self.record_contributions(root, (*first, *other), subject.as_mut())? {
+                    return Ok(AuthorSet::Unknown);
+                }
+            }
+        }
+        Ok(AuthorSet::Known(self.actors))
+    }
 }
 
 /// The rules of `policy` a merge writing `keys` triggers, each with its

@@ -41,20 +41,19 @@ impl Tx {
     /// at the fence instead of letting it rebase onto a head where the
     /// writer could not see what it wrote.
     pub fn visible(&mut self, entity: EntityId) -> Result<bool, Error> {
-        Ok(self.visible_placement(entity)?.is_some())
+        let Some(placement) = self.rows.get_committed(&directory_key(entity))? else {
+            return Ok(false);
+        };
+        let row = RowRef::new(entity, DirectoryRow::decode(&placement)?.scope);
+        self.decide_rows(&[row])
+            .map(|visible| visible.first().copied().unwrap_or(false))
     }
 
-    pub(crate) fn visible_placement(
-        &mut self,
-        entity: EntityId,
-    ) -> Result<Option<DirectoryRow>, Error> {
-        let Some(placement) = self.rows.get_committed(&directory_key(entity))? else {
-            return Ok(None);
-        };
-        let placement = DirectoryRow::decode(&placement)?;
-        let row = RowRef::new(entity, placement.scope);
-        let visible = self.decide_rows(&[row])?;
-        Ok(matches!(visible.as_slice(), [true]).then_some(placement))
+    /// Track every disclosure fact before comparing an action digest.
+    pub(crate) fn require_action_subject(&mut self, row: RowRef) -> Result<(), Error> {
+        let schema = self.schema.clone();
+        let actor = self.audience()?;
+        self.with_facts(|facts| schema.require_action_subject(facts, actor, row))?
     }
 
     /// Whether the audience may exercise `ability` on `entity` at the head

@@ -85,6 +85,7 @@ impl AuthorizedDraft<'_> {
 pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
     tx.decide_required()?;
     if let Some(quorum) = tx.governed.action.take() {
+        tx.require_action_subject(quorum.row)?;
         tx.decide_action_quorum(&quorum)?;
     }
     let Some(actor) = tx.actor else {

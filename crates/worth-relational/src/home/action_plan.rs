@@ -11,7 +11,7 @@ use worth_id::{derive, BranchId, Derivation, Domain, EntityId, HomeId};
 use worth_value::encode_column;
 
 use super::approval::recorded;
-use super::merge_policy::commit_authors;
+use super::merge_policy::CommitAuthors;
 use super::readiness::disclosed_discards;
 use super::{GateReadiness, Home, Receipt};
 use crate::commit::{ActionQuorum, DbRoot, Tx};
@@ -24,6 +24,9 @@ use crate::rows::{
 use crate::schema::ApprovalDecl;
 use crate::view::{DisclosedLookup, ReadView};
 use crate::Error;
+
+/// Includes both parents, replay origins and replayed merge ranges.
+const MAX_AUTHOR_WALK_COMMITS: usize = 1024;
 
 /// A declared action's identity, canonical input and approval rule.
 #[derive(Clone, Copy)]
@@ -115,10 +118,13 @@ impl ActionPlan {
         // An unrelated commit never supplies an author.
         let mut pending = vec![root.reference(branch)?.head];
         let mut seen = BTreeSet::new();
-        let mut edits = Vec::new();
+        let mut authors = CommitAuthors::default();
         while let Some(id) = pending.pop() {
             if !seen.insert(id) {
                 continue;
+            }
+            if seen.len() > MAX_AUTHOR_WALK_COMMITS {
+                return Ok(AuthorSet::Unknown);
             }
             let node = root.commit(id)?;
             let rows = &node.snapshot.rows;
@@ -131,15 +137,15 @@ impl ActionPlan {
             };
             // Each commit clock exceeds both parents. The bundle stamp
             // covers removed aspects too, without loading the write log.
-            if bundle.newest() >= phase_stamp(node.clock, AUTHORED) {
-                edits.push(id);
+            if bundle.newest() >= phase_stamp(node.clock, AUTHORED) && !authors.record(&node) {
+                return Ok(AuthorSet::Unknown);
             }
             pending.extend(&node.parents);
         }
-        if edits.is_empty() {
-            return Ok(AuthorSet::Unknown);
-        }
-        commit_authors(root, edits)
+        authors.finish(
+            root,
+            Some((self.subject, MAX_AUTHOR_WALK_COMMITS - seen.len())),
+        )
     }
 }
 
@@ -151,14 +157,10 @@ impl ReadView {
             let DisclosedLookup::Visible(at) = self.locate_in(plan.subject, disclosure)? else {
                 return Ok(None);
             };
-            for aspect in self.schema.aspect_ids() {
-                if self.schema.aspect(aspect)?.table() == plan.subject.table()
-                    && !self.observes_aspect(disclosure, at.row(), aspect)?
-                {
-                    return Ok(None);
-                }
-            }
-            Ok(Some((at.row(), at.cluster())))
+            Ok(self
+                .schema
+                .observes_subject(disclosure, at.row())?
+                .then_some((at.row(), at.cluster())))
         })
     }
 
@@ -253,12 +255,15 @@ impl Home {
             let placement = DirectoryRow::decode(placement.cell())?;
             let row = RowRef::new(plan.subject, placement.scope);
             let facts = Facts::new(&root.home_rows, rows);
-            let eligible = auth.authorize_action_approval(
-                &facts,
-                actor,
-                row,
-                (plan.rule.id(), plan.rule.quorum()),
-            );
+            let rule = (plan.rule.id(), plan.rule.quorum());
+            let eligible = self
+                .shared
+                .schema
+                .require_action_subject(&facts, actor, row)
+                .and_then(|()| {
+                    auth.authorize_action_approval(&facts, actor, row, rule)
+                        .map_err(Error::from)
+                });
             facts.settle()?;
             eligible?;
             if plan.digest(root.home, branch, rows, placement.cluster)? != expected {
@@ -281,10 +286,13 @@ impl Tx {
         expected: [u8; 32],
     ) -> Result<(), Error> {
         let branch = self.branch;
-        let placement = self
-            .visible_placement(plan.subject)?
+        let directory = self
+            .rows
+            .get_committed(&directory_key(plan.subject))?
             .ok_or(Error::UnknownEntity(plan.subject))?;
+        let placement = DirectoryRow::decode(&directory)?;
         let row = RowRef::new(plan.subject, placement.scope);
+        self.require_action_subject(row)?;
         let cluster = placement.cluster;
         self.rows
             .note_range_read(&RowKey::entity_range(Scope::Branch, cluster, plan.subject))?;

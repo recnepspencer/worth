@@ -1,6 +1,6 @@
 //! Typed inputs for pre-execution action approvals.
 
-use worth_authz::FreshAuthProof;
+use worth_authz::{Ability, FreshAuthProof};
 use worth_id::EntityId;
 use worth_query_decl::{ActionPlanDigest, Declares, WorthAction, WorthRow};
 use worth_relational::{ActionPlan, ActionReadiness};
@@ -45,13 +45,8 @@ impl<P> Session<P> {
         let branch = self.branch()?;
         let plan =
             self.action_plan::<A>(subject, encode_column(&input.into_slots()?)?.as_bytes())?;
-        let view = self
-            .core
-            .open_view(branch, write::writer(self.reader()), None)?
-            .view;
-        if !view.exists(subject)? {
-            return Err(Error::NotFound(subject));
-        }
+        self.core
+            .require(branch, write::writer(self.reader()), Ability::Enter)?;
         self.core.rel.record_action_approval(
             branch,
             self.principal(),

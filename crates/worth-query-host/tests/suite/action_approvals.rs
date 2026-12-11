@@ -1,5 +1,6 @@
 //! A QMS release changes a stored revision under a two-of-three QA quorum.
 
+mod authors;
 mod currentness;
 
 use std::num::NonZeroU8;
@@ -31,8 +32,15 @@ pub struct Eco {
     pub released: i64,
 }
 
+#[derive(WorthSchema)]
+#[worth(entity = "qms.restricted")]
+pub struct Restricted {
+    #[worth(sensitive)]
+    pub revision: i64,
+}
+
 #[derive(WorthAction)]
-#[worth(action = "qms.edit", writes(Eco))]
+#[worth(action = "qms.edit", writes(Eco, Restricted))]
 pub struct Edit {}
 
 const QA: Ability = Role::Qa.ability();
@@ -60,7 +68,7 @@ const KEYED: Run = Run::Keyed {
 
 worth_program! {
     pub struct Qms;
-    name: "qms", entities: [Eco], actions: [Edit, ReleaseEco, Override], abilities: [Role],
+    name: "qms", entities: [Eco, Restricted], actions: [Edit, ReleaseEco, Override], abilities: [Role],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
