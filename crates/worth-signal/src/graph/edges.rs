@@ -31,7 +31,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     /// Moves the reverse-index entries of `node` from its recorded reads to
     /// `deps`, ahead of the slot taking them.
-    pub(crate) fn reindex_reads(&mut self, node: usize, deps: &[Dep<K>]) {
+    pub(super) fn reindex_reads(&mut self, node: usize, deps: &[Dep<K>]) {
         // Every node reindexed is live, so its slot is always found.
         let Some(slot) = self.branch.slots.get(node) else {
             return;
@@ -45,7 +45,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     /// Moves the reverse-index entries of `node` from reads `old` to reads
     /// `new`; two lists of equal shape need no change.
-    pub(crate) fn reindex(&mut self, node: usize, old: &[Dep<K>], new: &[Dep<K>]) {
+    pub(super) fn reindex(&mut self, node: usize, old: &[Dep<K>], new: &[Dep<K>]) {
         if !same_shape(old, new) {
             self.unlink(node, old);
             self.link(node, new);
@@ -133,7 +133,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
 /// Puts `deps` in `slot`, in place when no fork shares the old list. A
 /// journaling settlement keeps the old one.
-pub(crate) fn replace_reads<K, V>(
+pub(super) fn replace_reads<K, V>(
     slot: &mut Slot<K, V>,
     journal: &mut Scratch<K, V>,
     node: usize,

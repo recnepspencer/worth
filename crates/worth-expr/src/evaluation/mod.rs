@@ -42,7 +42,7 @@ use super::types::ExpressionType;
 
 use compile::Compiled;
 use machine::Machine;
-use meter::{EvaluationMeter, COST_CONTRACT};
+use meter::EvaluationMeter;
 
 pub use inputs::{ExpressionInputs, ExpressionInputsBuilder};
 pub use meter::ExpressionCost;
@@ -167,11 +167,6 @@ impl ExpressionEvaluation {
 
     pub fn cost(&self) -> &ExpressionCost {
         &self.cost
-    }
-
-    /// The versioned cost contract `cost` was charged under.
-    pub fn cost_contract(&self) -> &'static str {
-        COST_CONTRACT
     }
 
     pub fn identity(&self) -> &ExpressionProgramIdentity {

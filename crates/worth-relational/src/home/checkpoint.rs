@@ -242,7 +242,7 @@ pub(crate) fn load(
 /// its own store and every page it reaches is copied across.
 /// The caller keeps `root`'s home from checkpointing (see
 /// [`Home::with_pages_kept`]), so no page is reclaimed while it is copied.
-pub(crate) fn seed(
+pub(super) fn seed(
     media: Arc<dyn worth_store::Media>,
     config: &super::HomeConfig,
     (root, clock): (&DbRoot, i64),

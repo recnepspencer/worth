@@ -83,7 +83,7 @@ impl BlobIndex {
     }
 
     /// The ids of the chunks in `range`, in order.
-    pub(crate) fn chunk_ids(
+    pub(super) fn chunk_ids(
         &self,
         range: (Bound<ChunkId>, Bound<ChunkId>),
     ) -> impl Iterator<Item = ChunkId> + '_ {
@@ -103,21 +103,21 @@ impl BlobIndex {
     }
 
     /// Records that `segment`'s index file now matches its entries.
-    pub(crate) fn persisted(&mut self, segment: u64) {
+    pub(super) fn persisted(&mut self, segment: u64) {
         if let Some(state) = self.segments.get_mut(&segment) {
             state.dirty = false;
         }
     }
 
     /// Forgets an unlinked segment.
-    pub(crate) fn unlink(&mut self, segment: u64) {
+    pub(super) fn unlink(&mut self, segment: u64) {
         self.segments.remove(&segment);
     }
 
     /// Indexes an object recovery resolved, after every segment is
     /// adopted: a segment whose index file named the entry it replaces is
     /// marked for rewriting (live bytes are recounted afterwards).
-    pub(crate) fn resolve_object(&mut self, blob: BlobId, entry: ObjectEntry) {
+    pub(super) fn resolve_object(&mut self, blob: BlobId, entry: ObjectEntry) {
         if let Some(old) = self.objects.insert(blob, entry)
             && old.at.segment != entry.at.segment
             && let Some(segment) = self.segments.get_mut(&old.at.segment)
@@ -166,7 +166,7 @@ impl BlobIndex {
     }
 
     /// Recomputes every segment's live bytes from the entries.
-    pub(crate) fn recount(&mut self) {
+    pub(super) fn recount(&mut self) {
         for segment in self.segments.values_mut() {
             segment.live = 0;
         }
@@ -268,7 +268,7 @@ impl BlobIndex {
 
     /// The segments a full sync must cover before every frame in `deps` is
     /// durable, each with the length those frames need durable.
-    pub(crate) fn unsynced(&self, deps: impl IntoIterator<Item = Location>) -> Vec<(u64, u64)> {
+    pub(super) fn unsynced(&self, deps: impl IntoIterator<Item = Location>) -> Vec<(u64, u64)> {
         let mut plan: BTreeMap<u64, u64> = BTreeMap::new();
         for at in deps {
             if let Some(state) = self.segments.get(&at.segment)
@@ -287,7 +287,7 @@ impl BlobIndex {
     /// length, so one sync covers every writer that appended before it. A
     /// failed sync fuses the store's media (see `FusedMedia`), so no later
     /// sync of the segment can count lost frames durable.
-    pub(crate) fn to_sync(&self, segment: u64, needed: u64) -> Option<u64> {
+    pub(super) fn to_sync(&self, segment: u64, needed: u64) -> Option<u64> {
         self.segments
             .get(&segment)
             .filter(|state| state.durable < needed)
@@ -333,7 +333,7 @@ impl BlobIndex {
     }
 
     /// Adopts a recovered segment (`active` for the newest).
-    pub(crate) fn adopt(&mut self, segment: u64, len: u64, dirty: bool, active: bool) {
+    pub(super) fn adopt(&mut self, segment: u64, len: u64, dirty: bool, active: bool) {
         self.segments.insert(
             segment,
             SegmentState {

@@ -110,7 +110,7 @@ pub(crate) const QUARANTINE_DIR: &str = "blobs/quarantine";
 
 /// The first eight bytes of an id: the opaque key the reclamation validator
 /// compares (a collision only ever protects more).
-pub(crate) fn span_key(id: &[u8; 32]) -> u64 {
+fn span_key(id: &[u8; 32]) -> u64 {
     let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = *id;
     u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])
 }

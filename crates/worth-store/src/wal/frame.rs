@@ -20,16 +20,16 @@ use crate::kernel::{frame_spans, FRAME_HEADER_BYTES, MAX_FRAME_PAYLOAD};
 use crate::little_endian::{LeReader, LeWriter};
 use crate::Error;
 
-pub(crate) const SEGMENT_MAGIC: &[u8; 8] = b"WRSTWAL1";
+const SEGMENT_MAGIC: &[u8; 8] = b"WRSTWAL1";
 pub(crate) const SEGMENT_HEADER_BYTES: usize = 40;
 const KIND_RECORD: u8 = 1;
 /// The artifact a frame header's read errors name.
 const FRAME_NAME: &str = "WAL frame header";
 
 /// The largest record payload a frame carries.
-pub(crate) const MAX_RECORD_BYTES: usize = MAX_FRAME_PAYLOAD;
+const MAX_RECORD_BYTES: usize = MAX_FRAME_PAYLOAD;
 
-pub(crate) fn encode_segment_header(home: HomeId, first_lsn: u64) -> Vec<u8> {
+pub(super) fn encode_segment_header(home: HomeId, first_lsn: u64) -> Vec<u8> {
     let mut writer = LeWriter::with_capacity(SEGMENT_HEADER_BYTES);
     writer
         .bytes(SEGMENT_MAGIC)
@@ -112,13 +112,13 @@ impl<'a> RecordPayload<'a> {
     }
 
     /// The bytes the encoded frame occupies.
-    pub(crate) fn frame_len(self) -> usize {
+    pub(super) fn frame_len(self) -> usize {
         FRAME_HEADER_BYTES + self.bytes.len()
     }
 }
 
 /// Appends one record frame to `out`.
-pub(crate) fn encode_frame(out: &mut Vec<u8>, lsn: u64, epoch: u32, payload: RecordPayload<'_>) {
+pub(super) fn encode_frame(out: &mut Vec<u8>, lsn: u64, epoch: u32, payload: RecordPayload<'_>) {
     let [s0, s1, s2, s3, s4, s5, s6, s7] = lsn.to_le_bytes();
     let [e0, e1, e2, e3] = epoch.to_le_bytes();
     let fields = [

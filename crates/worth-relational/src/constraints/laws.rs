@@ -19,7 +19,7 @@ fn refuse(law: GraphBreach, entity: EntityId) -> Error {
 }
 
 /// The laws an added edge must satisfy.
-pub(crate) fn check_added_edge(
+pub(super) fn check_added_edge(
     schema: &Schema,
     draft: &mut Draft,
     edge: Edge,
@@ -80,7 +80,7 @@ fn check_cardinality(decl: &RelationDecl, draft: &mut Draft, edge: Edge) -> Resu
 }
 
 /// A removed edge of a symmetric relation must take its reverse along.
-pub(crate) fn check_removed_edge(
+pub(super) fn check_removed_edge(
     schema: &Schema,
     draft: &mut Draft,
     edge: Edge,
@@ -112,7 +112,7 @@ fn reaches(draft: &mut Draft, kind: u32, from: EntityId, to: EntityId) -> Result
 /// Min reachability: a live `entity` of a relation's target table must be
 /// reachable, backwards along the relation, from an entity of its root
 /// table, and keep the relation's minimum number of incoming edges.
-pub(crate) fn check_reachability(
+pub(super) fn check_reachability(
     schema: &Schema,
     draft: &mut Draft,
     entity: EntityId,

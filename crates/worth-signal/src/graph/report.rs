@@ -18,7 +18,7 @@ pub struct InvalidationCost {
 }
 
 impl InvalidationCost {
-    pub(crate) fn from_fuel(fuel: &ConeFuel) -> Self {
+    pub(super) fn from_fuel(fuel: &ConeFuel) -> Self {
         Self {
             index: fuel.index,
             nodes: fuel.nodes,

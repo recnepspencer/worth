@@ -21,7 +21,7 @@ use worth_store::{
 const WRITER_LOCK: &str = "lock";
 
 /// The directory read-only, its mutations in RAM.
-pub(crate) struct OverlayMedia {
+pub(super) struct OverlayMedia {
     root: PathBuf,
     /// A shared hold on the writer lock while the overlay is locked, so no
     /// writer opens the directory under a reader.
@@ -239,7 +239,7 @@ impl Media for OverlayMedia {
 
 /// Every file under `root` with its length and CRC32C, in path order: two
 /// equal fingerprints mean no byte of the directory changed in between.
-pub(crate) fn fingerprint(root: &Path) -> io::Result<Vec<(PathBuf, u64, u32)>> {
+pub(super) fn fingerprint(root: &Path) -> io::Result<Vec<(PathBuf, u64, u32)>> {
     let mut files = Vec::new();
     let mut pending = vec![root.to_owned()];
     while let Some(dir) = pending.pop() {

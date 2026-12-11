@@ -52,7 +52,7 @@ pub(crate) enum Effect {
 
 /// Whether the published result may be served now.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Freshness {
+pub(super) enum Freshness {
     /// Current.
     Fresh,
     /// Stale but within its revalidation window.
@@ -267,7 +267,7 @@ impl Record {
         }
     }
 
-    pub(crate) fn freshness(&self, now: Tick) -> Freshness {
+    pub(super) fn freshness(&self, now: Tick) -> Freshness {
         if !self.published {
             return Freshness::Nothing;
         }

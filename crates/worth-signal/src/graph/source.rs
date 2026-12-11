@@ -32,7 +32,7 @@ impl SourceId {
 }
 
 /// The node at `.0` reads through its dependency numbered `.1`.
-pub(crate) type RangeReader = (usize, u32);
+type RangeReader = (usize, u32);
 
 /// Who read each key of one source, by key.
 pub(crate) type ReaderIndex<K> = PTree<K, Arc<KeyReaders>, Count>;
@@ -74,7 +74,7 @@ impl<K: Ord + Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> SourceState<K, R, 
     }
 
     /// Who read `key`, shared with the index.
-    pub(crate) fn readers_of(&self, key: &K) -> Option<Arc<KeyReaders>> {
+    pub(super) fn readers_of(&self, key: &K) -> Option<Arc<KeyReaders>> {
         let Ok(found) = self.readers.get(key);
         found.map(|readers| Arc::clone(&readers))
     }

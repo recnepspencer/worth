@@ -34,7 +34,7 @@ impl Home {
     /// under the writer lock, as the close's census is, so nothing
     /// publishes after a close sealed the home, and nothing but a drain
     /// once it began closing.
-    pub(crate) fn enter_writer<Op: GatedOp>(
+    pub(super) fn enter_writer<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
     ) -> Result<WriterGuard<'_>, Error> {
@@ -155,7 +155,7 @@ impl Home {
 
 /// The writer, admitted to publish: minted only by
 /// [`Home::enter_writer`], so every publication passed the close fence.
-pub(crate) struct WriterGuard<'h> {
+pub(super) struct WriterGuard<'h> {
     writer: MutexGuard<'h, Writer>,
 }
 

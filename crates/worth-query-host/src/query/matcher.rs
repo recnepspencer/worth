@@ -131,7 +131,7 @@ fn candidates(
         }
         return Ok((rows, QueryPlan::Ordered { index: name }));
     }
-    let page = view.select(&Select::new(layout.row).page(usize::MAX - 1, None))?;
+    let page = view.select(&Select::new(layout.row))?;
     let rows = (page.into_rows().into_iter())
         .map(|row| slots_of(view, layout, &row).map(|slots| (row, slots)))
         .collect::<Result<_, _>>()?;

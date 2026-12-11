@@ -24,7 +24,7 @@ pub(crate) struct EntityBundle {
 
 /// One aspect write a bundle takes: the fields, or `None` to remove the
 /// aspect, at the stamp of the commit phase that wrote it.
-pub(crate) type AspectWrite = (SchemaAspectId, Option<Cell>, Stamp);
+pub(super) type AspectWrite = (SchemaAspectId, Option<Cell>, Stamp);
 
 /// A branch stamp as a bundle keeps it: its commit sequence. Every branch
 /// row is stamped by [`phase_stamp`](super::phase_stamp) in the first
@@ -85,7 +85,7 @@ impl EntityBundle {
         &self.aspects
     }
 
-    pub(crate) fn stamps(&self) -> &[u64] {
+    pub(super) fn stamps(&self) -> &[u64] {
         &self.stamps
     }
 
@@ -120,7 +120,7 @@ impl EntityBundle {
     /// no aspect is left. Every write, a removal included, moves `newest`
     /// to at least its own stamp. The aspect ids stay shared with `old`
     /// when the aspect set does not change.
-    pub(crate) fn rewritten(
+    pub(super) fn rewritten(
         old: Option<&EntityBundle>,
         writes: &[AspectWrite],
     ) -> Result<Option<EntityBundle>, Error> {
@@ -171,7 +171,7 @@ impl EntityBundle {
 /// Every aspect whose atom differs between two versions of one entity's
 /// bundle, ascending, with its atom on each side. Shared cells compare by
 /// pointer before by value.
-pub(crate) fn bundle_diff(
+pub(super) fn bundle_diff(
     before: Option<&EntityBundle>,
     after: Option<&EntityBundle>,
 ) -> Vec<(SchemaAspectId, Option<Atom>, Option<Atom>)> {

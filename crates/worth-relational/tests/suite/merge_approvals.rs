@@ -132,8 +132,8 @@ fn readiness_reports_each_rules_progress_disclosing_approvers_as_actors() {
         GrantTarget::Branch(FEATURE),
     );
     let ready = |who: u64| {
-        let readiness = home.merge_readiness(MAIN, FEATURE, &Resolutions::new(), principal(who));
-        readiness.unwrap().approvals
+        let review = home.review_merge((MAIN, FEATURE), &Resolutions::new(), principal(who).into());
+        review.unwrap().1.approvals
     };
     let progress = |met, approvers| vec![(REVIEW, ApprovalProgress { met, approvers })];
     assert_eq!(ready(ALICE), progress(false, vec![]));

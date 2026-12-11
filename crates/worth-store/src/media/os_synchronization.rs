@@ -24,7 +24,7 @@ fn retry_interrupted(mut call: impl FnMut() -> rustix::io::Result<()>) -> io::Re
 }
 
 /// Flushes a file's bytes at `strength` and reports what that guarantees.
-pub(crate) fn flush_file<Fd: AsFd>(
+pub(super) fn flush_file<Fd: AsFd>(
     file: Fd,
     strength: SyncStrength,
 ) -> io::Result<AchievedDurability> {
@@ -41,7 +41,7 @@ pub(crate) fn flush_file<Fd: AsFd>(
 /// Flushes a directory so the names created or removed in it survive a
 /// crash: `F_FULLFSYNC` on macOS where the file system supports it on a
 /// directory (falling back to `fsync` where it refuses), `fsync` elsewhere.
-pub(crate) fn flush_directory<Fd: AsFd>(dir: Fd) -> io::Result<()> {
+pub(super) fn flush_directory<Fd: AsFd>(dir: Fd) -> io::Result<()> {
     let fd = dir.as_fd();
     directory(fd)
 }

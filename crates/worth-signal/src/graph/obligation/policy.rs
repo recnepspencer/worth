@@ -33,7 +33,7 @@ pub enum Backoff {
 
 impl Backoff {
     /// When the try after failed try number `failed` (from 1) starts.
-    pub(crate) fn retry_at(self, failed: u32, now: Tick) -> Tick {
+    pub(super) fn retry_at(self, failed: u32, now: Tick) -> Tick {
         let wait = match self {
             Self::Fixed(span) => span,
             Self::Exponential { initial, cap } => {

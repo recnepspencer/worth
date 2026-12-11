@@ -17,7 +17,7 @@ pub enum MissedTicks {
 impl MissedTicks {
     /// The next due tick after firing for `due` at `now`, and how many
     /// periods that skips.
-    pub(crate) fn successor(self, period: TickSpan, due: Tick, now: Tick) -> (Tick, u64) {
+    pub(super) fn successor(self, period: TickSpan, due: Tick, now: Tick) -> (Tick, u64) {
         let elapsed = now.get().saturating_sub(due.get()) / period.get();
         let skipped = match self {
             Self::CatchUpAll => 0,

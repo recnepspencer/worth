@@ -33,7 +33,7 @@ impl ManualMerge<'_> {
 
 /// Every ability resolving the manual escalation of `key`'s source change
 /// against any of `bases`, when one escalates.
-pub(crate) fn manual_escalation(
+pub(super) fn manual_escalation(
     schema: &Schema,
     key: &RowKey,
     mode: ManualMerge<'_>,

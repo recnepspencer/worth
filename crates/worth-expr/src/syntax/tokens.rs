@@ -52,7 +52,7 @@ pub(crate) enum Punct {
     Question,
 }
 
-pub(crate) struct Lexer<'source> {
+pub(super) struct Lexer<'source> {
     source: &'source str,
     bytes: &'source [u8],
     position: usize,
@@ -81,7 +81,7 @@ impl<'source> Lexer<'source> {
         }
     }
 
-    pub(crate) fn next_token(&mut self) -> ExpressionResult<(Token, SourceSpan)> {
+    pub(super) fn next_token(&mut self) -> ExpressionResult<(Token, SourceSpan)> {
         self.skip_trivia();
         let start = self.position;
         let Some(&byte) = self.bytes.get(start) else {

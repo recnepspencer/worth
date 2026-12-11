@@ -23,7 +23,7 @@ use crate::Error;
 
 /// Whether every merge into a branch must pass the merge gate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum MergeGovernance {
+enum MergeGovernance {
     /// A private branch under no protection: a merge naming an actor is
     /// still judged, and an actorless (system) merge lands.
     Ungoverned,

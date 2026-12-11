@@ -167,7 +167,7 @@ impl<'a> Authorizer<'a> {
     }
 
     /// Every entity `entity` inherits grants from, transitively.
-    pub(crate) fn ancestors_of(&self, entity: EntityId) -> Result<BTreeSet<EntityId>, Error> {
+    pub(super) fn ancestors_of(&self, entity: EntityId) -> Result<BTreeSet<EntityId>, Error> {
         if let Some(inheritance) = self.inheritance {
             return Ok(inheritance.reachable_from(entity).collect());
         }

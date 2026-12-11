@@ -80,7 +80,7 @@ pub use replay::{CommitNote, ReplayAs};
 pub use schedules::Fired;
 
 /// An action a schedule runs when it fires.
-pub(crate) type Action = Arc<dyn Fn(&mut Tx, &Occurrence) -> Result<(), Error> + Send + Sync>;
+type Action = Arc<dyn Fn(&mut Tx, &Occurrence) -> Result<(), Error> + Send + Sync>;
 
 /// The home lane: held only to splice a staged delta onto the newest root
 /// and append its record, and for the census of a close.

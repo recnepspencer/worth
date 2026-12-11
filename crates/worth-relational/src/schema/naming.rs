@@ -60,7 +60,7 @@ impl NamingScheme {
 
 /// Install-time checks: one declaration per scheme id, and every split
 /// rule names at least two distinct discriminators.
-pub(crate) fn validate_schemes(schemes: &[NamingScheme]) -> Result<(), Error> {
+pub(super) fn validate_schemes(schemes: &[NamingScheme]) -> Result<(), Error> {
     let mut ids = BTreeSet::new();
     for scheme in schemes {
         if !ids.insert(scheme.id) {

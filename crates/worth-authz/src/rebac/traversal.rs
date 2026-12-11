@@ -11,7 +11,7 @@ use crate::Error;
 ///
 /// Each entity is expanded at most once, so cycles terminate; expanding more
 /// than `budget` entities fails closed.
-pub(crate) fn reach(
+pub(super) fn reach(
     start: EntityId,
     budget: usize,
     mut successors: impl FnMut(EntityId, &mut Vec<EntityId>),

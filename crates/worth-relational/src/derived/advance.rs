@@ -104,7 +104,7 @@ pub(crate) fn advance(
 }
 
 /// [`advance`], also answering every target the commit left to settle.
-pub(crate) fn advance_marking(
+pub(super) fn advance_marking(
     mut state: DerivedState,
     schema: &Schema,
     head: &RowSpace,

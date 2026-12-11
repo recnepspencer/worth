@@ -27,7 +27,7 @@ impl Default for Dependents {
 
 impl Dependents {
     /// The lists, as the cone walk reads them.
-    pub(crate) fn lists(&self) -> &Paged<Paged<usize>> {
+    pub(super) fn lists(&self) -> &Paged<Paged<usize>> {
         &self.lists
     }
 
@@ -36,7 +36,7 @@ impl Dependents {
     }
 
     /// Adds a node no node reads yet.
-    pub(crate) fn push_node(&mut self) {
+    pub(super) fn push_node(&mut self) {
         self.lists.push(Paged::default());
     }
 
@@ -107,7 +107,7 @@ impl Dependents {
 
     /// Whether every reader's recorded place is its place, and every
     /// reader has one.
-    pub(crate) fn places_agree(&self) -> bool {
+    pub(super) fn places_agree(&self) -> bool {
         let edges: usize = self.lists.iter().map(Paged::len).sum();
         let placed = self.at.iter().all(|entry| {
             let Ok(((upstream, reader), place)) = entry;

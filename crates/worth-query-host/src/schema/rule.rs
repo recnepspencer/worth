@@ -26,7 +26,7 @@ type Reading = (EntityLayout, Vec<SchemaAspectId>);
 
 /// `rule` over the rows its entity's layout stores, following each
 /// relation it lists by the kind `kinds` lowered it to.
-pub(crate) fn lower_rule(
+pub(super) fn lower_rule(
     rule: RuleDecl,
     layouts: &BTreeMap<TableId, EntityLayout>,
     kinds: &BTreeMap<&'static str, u32>,

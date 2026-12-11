@@ -106,7 +106,7 @@ impl StorageBudgetEnvelope {
     }
 
     /// The envelope one shard enforces: its slice of the resident bytes.
-    pub(crate) fn for_shard(&self) -> Self {
+    pub(super) fn for_shard(&self) -> Self {
         Self {
             cache_bytes: self.shard_bytes(),
             ..*self

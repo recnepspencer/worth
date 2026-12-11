@@ -19,7 +19,7 @@ pub(crate) fn name_id(space: &str, name: &str) -> u32 {
 }
 
 /// A digest's first four bytes, as a little-endian word.
-pub(crate) fn digest_u32(digest: &[u8; 32]) -> u32 {
+fn digest_u32(digest: &[u8; 32]) -> u32 {
     let [b0, b1, b2, b3, ..] = *digest;
     u32::from_le_bytes([b0, b1, b2, b3])
 }

@@ -62,7 +62,7 @@ impl Tx {
     /// through the tracked drafts. Refused at the first gate neither held
     /// nor bypassable by the commit's principal; a protection naming a
     /// policy the program does not declare refuses outright.
-    pub(crate) fn check_policy(&mut self) -> Result<(), Error> {
+    pub(super) fn check_policy(&mut self) -> Result<(), Error> {
         let (branch, sharing) = (self.branch, self.reference.sharing);
         let protection = self.with_facts(|facts| facts.protection(branch, sharing.protection()))?;
         let schema = self.schema.clone();

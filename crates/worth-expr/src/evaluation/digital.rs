@@ -36,15 +36,15 @@ fn zip(a: &[u64], b: &[u64], f: impl Fn(u64, u64) -> u64) -> Plane {
     a.iter().zip(b).map(|(a, b)| f(*a, *b)).collect()
 }
 
-pub(crate) fn and(a: &[u64], b: &[u64]) -> Plane {
+pub(super) fn and(a: &[u64], b: &[u64]) -> Plane {
     zip(a, b, |a, b| a & b)
 }
 
-pub(crate) fn or(a: &[u64], b: &[u64]) -> Plane {
+pub(super) fn or(a: &[u64], b: &[u64]) -> Plane {
     zip(a, b, |a, b| a | b)
 }
 
-pub(crate) fn xor(a: &[u64], b: &[u64]) -> Plane {
+pub(super) fn xor(a: &[u64], b: &[u64]) -> Plane {
     zip(a, b, |a, b| a ^ b)
 }
 
@@ -53,7 +53,7 @@ pub(crate) fn not(width: u32, a: &[u64]) -> Plane {
 }
 
 /// A `Logic4` bus as its value and unknown planes.
-pub(crate) type Logic<'a> = (&'a [u64], &'a [u64]);
+pub(super) type Logic<'a> = (&'a [u64], &'a [u64]);
 
 fn logic_planes(
     width: u32,
@@ -76,7 +76,7 @@ fn logic_planes(
 }
 
 /// 0 AND anything is 0; 1 AND 1 is 1; everything else is X.
-pub(crate) fn logic_and(width: u32, a: Logic, b: Logic) -> (Plane, Plane) {
+pub(super) fn logic_and(width: u32, a: Logic, b: Logic) -> (Plane, Plane) {
     logic_planes(width, a, b, |[va, ua, vb, ub]| {
         let zero = (!va & !ua) | (!vb & !ub);
         let one = va & !ua & vb & !ub;
@@ -85,7 +85,7 @@ pub(crate) fn logic_and(width: u32, a: Logic, b: Logic) -> (Plane, Plane) {
 }
 
 /// 1 OR anything is 1; 0 OR 0 is 0; everything else is X.
-pub(crate) fn logic_or(width: u32, a: Logic, b: Logic) -> (Plane, Plane) {
+pub(super) fn logic_or(width: u32, a: Logic, b: Logic) -> (Plane, Plane) {
     logic_planes(width, a, b, |[va, ua, vb, ub]| {
         let one = (va & !ua) | (vb & !ub);
         let zero = !va & !ua & !vb & !ub;
@@ -94,19 +94,19 @@ pub(crate) fn logic_or(width: u32, a: Logic, b: Logic) -> (Plane, Plane) {
 }
 
 /// Known operands use binary truth; any unknown operand gives X.
-pub(crate) fn logic_xor(width: u32, a: Logic, b: Logic) -> (Plane, Plane) {
+pub(super) fn logic_xor(width: u32, a: Logic, b: Logic) -> (Plane, Plane) {
     logic_planes(width, a, b, |[va, ua, vb, ub]| (va ^ vb, !ua & !ub))
 }
 
 /// 0 and 1 flip; X and Z give X.
-pub(crate) fn logic_not(width: u32, (value, unknown): Logic) -> (Plane, Plane) {
+pub(super) fn logic_not(width: u32, (value, unknown): Logic) -> (Plane, Plane) {
     let value = zip(value, unknown, |value, unknown| !value & !unknown);
     (masked(width, value), unknown.to_vec())
 }
 
 /// Logical equality as one `Logic4` bit: any known mismatch is 0, otherwise
 /// any X or Z is X, otherwise 1.
-pub(crate) fn logic_eq((va, ua): Logic, (vb, ub): Logic) -> (u64, u64) {
+pub(super) fn logic_eq((va, ua): Logic, (vb, ub): Logic) -> (u64, u64) {
     let mismatch = va
         .iter()
         .zip(vb)
@@ -122,7 +122,7 @@ pub(crate) fn logic_eq((va, ua): Logic, (vb, ub): Logic) -> (u64, u64) {
 
 /// `mux(select, one, zero)`: a known select chooses its arm; an unknown
 /// select keeps the symbols the arms share and gives X where they differ.
-pub(crate) fn mux(width: u32, select: (u64, u64), one: Logic, zero: Logic) -> (Plane, Plane) {
+pub(super) fn mux(width: u32, select: (u64, u64), one: Logic, zero: Logic) -> (Plane, Plane) {
     match select {
         (1, 0) => (one.0.to_vec(), one.1.to_vec()),
         (0, 0) => (zero.0.to_vec(), zero.1.to_vec()),
@@ -191,7 +191,7 @@ fn shift_count(width: u32, count: i128) -> ExpressionResult<Option<u32>> {
 }
 
 /// Logical shift toward the high end; counts of at least `width` give zero.
-pub(crate) fn shift_left(width: u32, plane: &[u64], count: i128) -> ExpressionResult<Plane> {
+pub(super) fn shift_left(width: u32, plane: &[u64], count: i128) -> ExpressionResult<Plane> {
     Ok(match shift_count(width, count)? {
         Some(count) => raised(plane, count, width),
         None => vec![0; limbs(width)],
@@ -199,7 +199,7 @@ pub(crate) fn shift_left(width: u32, plane: &[u64], count: i128) -> ExpressionRe
 }
 
 /// Logical shift toward bit 0; counts of at least `width` give zero.
-pub(crate) fn shift_right(width: u32, plane: &[u64], count: i128) -> ExpressionResult<Plane> {
+pub(super) fn shift_right(width: u32, plane: &[u64], count: i128) -> ExpressionResult<Plane> {
     Ok(match shift_count(width, count)? {
         Some(count) => slice(plane, count, width - count),
         None => vec![0; limbs(width)],
@@ -211,7 +211,7 @@ pub(crate) fn shift_right(width: u32, plane: &[u64], count: i128) -> ExpressionR
 }
 
 /// `concat(high, low)`: `low` supplies bits `[0, low_width)`.
-pub(crate) fn concat(high: &[u64], low: &[u64], low_width: u32, width: u32) -> Plane {
+pub(super) fn concat(high: &[u64], low: &[u64], low_width: u32, width: u32) -> Plane {
     let mut out = raised(high, low_width, width);
     for (limb, low) in out.iter_mut().zip(low) {
         *limb |= low;
@@ -247,7 +247,7 @@ pub(crate) fn to_bits(value: i128, width: u32) -> ExpressionResult<Plane> {
 }
 
 /// The unsigned value of a plane, or `None` above `u128`.
-pub(crate) fn to_unsigned(plane: &[u64]) -> Option<u128> {
+pub(super) fn to_unsigned(plane: &[u64]) -> Option<u128> {
     if plane.iter().skip(2).any(|limb| *limb != 0) {
         return None;
     }

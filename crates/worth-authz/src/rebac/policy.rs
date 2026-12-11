@@ -141,7 +141,7 @@ impl RebacPolicy {
     }
 
     /// Every ability some path rule can deny.
-    pub(crate) fn path_deniable(&self) -> Rights {
+    pub(super) fn path_deniable(&self) -> Rights {
         self.paths
             .iter()
             .fold(Rights::NONE, |rights, rule| match rule.effect() {
@@ -151,7 +151,7 @@ impl RebacPolicy {
     }
 
     /// Every ability some conflict-of-interest rule can withhold.
-    pub(crate) fn conflictable(&self) -> Rights {
+    pub(super) fn conflictable(&self) -> Rights {
         self.conflicts
             .iter()
             .fold(Rights::NONE, |rights, &(_, withheld)| {

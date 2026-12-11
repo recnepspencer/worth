@@ -138,12 +138,7 @@ impl<P> Session<P> {
 
     /// Refuses unless the session may use `ability` on a row of `home`
     /// under `key`; a home write never runs on a speculative branch.
-    pub(crate) fn admit_home(
-        &self,
-        home: &HomeLayout,
-        key: &[Value],
-        ability: Ability,
-    ) -> Result<(), Error> {
+    fn admit_home(&self, home: &HomeLayout, key: &[Value], ability: Ability) -> Result<(), Error> {
         self.core.admit(FrontDoorOp::HomeRows)?;
         let branch = self.branch()?;
         let durable = home.scope == RowScope::Home && ability == Ability::Write;

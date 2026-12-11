@@ -55,7 +55,7 @@ impl Tx {
     }
 
     /// Checks every stated precondition against the head as committed.
-    pub(crate) fn check_expectations(&mut self) -> Result<(), Error> {
+    pub(super) fn check_expectations(&mut self) -> Result<(), Error> {
         for expectation in self.expectations.clone() {
             let (entity, holds) = match expectation {
                 Expectation::Stamp { entity, stamp } => (entity, self.stamp_of(entity)? == stamp),

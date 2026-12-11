@@ -17,7 +17,7 @@ use crate::wal::{
 use crate::{Error, Lsn, Media};
 
 /// What recovery must do to the end of the log before it can be appended to.
-pub(crate) enum TailRepair {
+pub(super) enum TailRepair {
     /// The last segment (`segment`) ends at its last valid frame.
     Clean { segment: Segment },
     /// Cut the last segment back to its last valid frame.
@@ -33,7 +33,7 @@ pub(crate) enum TailRepair {
 }
 
 /// The valid prefix of the WAL.
-pub(crate) struct WalScan {
+pub(super) struct WalScan {
     pub(crate) chain: Vec<Segment>,
     pub(crate) last_lsn: u64,
     /// Bytes of the last segment's valid prefix.
@@ -47,7 +47,7 @@ pub(crate) struct WalScan {
 }
 
 /// Scans every segment the manifest still needs.
-pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Error> {
+pub(super) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Error> {
     let mut indexes: Vec<u64> = media
         .list(WAL_DIR)?
         .iter()

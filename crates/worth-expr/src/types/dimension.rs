@@ -44,7 +44,7 @@ impl BaseDimension {
         }
     }
 
-    pub(crate) fn from_name(name: &str) -> Option<Self> {
+    pub(super) fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|base| base.name() == name)
     }
 
@@ -81,7 +81,7 @@ impl ExpressionDimension {
     }
 
     /// Catalog rows pass small literal exponents, well inside the bound.
-    pub(crate) const fn from_catalog(exponents: [i8; 8]) -> Self {
+    pub(super) const fn from_catalog(exponents: [i8; 8]) -> Self {
         Self { exponents }
     }
 

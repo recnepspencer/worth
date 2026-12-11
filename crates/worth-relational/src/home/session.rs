@@ -32,7 +32,7 @@ impl Home {
 
     /// [`Home::begin_tx`] on `root`, a snapshot the caller already reads,
     /// so what it decided and what the transaction reads are one state.
-    pub(crate) fn begin_on<Op: GatedOp>(
+    pub(super) fn begin_on<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
         root: Arc<DbRoot>,
@@ -107,7 +107,7 @@ impl Home {
     /// lanes of the commit's branch, an adopted gesture and `also` are
     /// taken, in ascending order, once it is sealed, and held from the
     /// fence until the commit is shown.
-    pub(crate) fn commit_with<Op: GatedOp>(
+    pub(super) fn commit_with<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
         mut tx: Tx,

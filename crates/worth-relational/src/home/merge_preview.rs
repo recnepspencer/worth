@@ -57,35 +57,12 @@ impl Home {
         source: BranchId,
         resolutions: &Resolutions,
     ) -> Result<MergePreview, Error> {
-        Ok(self.previewed(target, source, resolutions, None)?.preview)
-    }
-
-    /// [`Home::preview_merge`], with the rows the merge would land as
-    /// `reader` would see them on `target` once landed. Like the preview it
-    /// writes nothing and reads one root.
-    pub fn preview_landing(
-        &self,
-        target: BranchId,
-        source: BranchId,
-        resolutions: &Resolutions,
-        reader: impl Into<Reader>,
-    ) -> Result<MergeLanding, Error> {
-        self.previewed(target, source, resolutions, Some(reader.into()))
-    }
-
-    fn previewed(
-        &self,
-        target: BranchId,
-        source: BranchId,
-        resolutions: &Resolutions,
-        reader: Option<Reader>,
-    ) -> Result<MergeLanding, Error> {
         // One fence per operation: a preview, up to date or fast-forward
         // too, is refused once the home began closing.
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
-        let reviewed = self.reviewed(&pass, &root, (target, source), resolutions, reader)?;
-        Ok(reviewed.landing)
+        let reviewed = self.reviewed(&pass, &root, (target, source), resolutions, None)?;
+        Ok(reviewed.landing.preview)
     }
 
     /// The preview of merging `source` into `target` on `root`, worked out

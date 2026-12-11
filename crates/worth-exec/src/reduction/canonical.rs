@@ -107,7 +107,7 @@ pub(crate) fn canonical(value: &impl CanonicalBytes) -> Vec<u8> {
 /// A key's treap priority: a fixed hash of its canonical bytes (64-bit
 /// FNV-1a, then the SplitMix64 finalizer to spread nearby keys), so it
 /// depends on the key alone, on every platform and in every run.
-pub(crate) fn priority_of(key: &impl CanonicalBytes) -> u64 {
+pub(super) fn priority_of(key: &impl CanonicalBytes) -> u64 {
     let hash = canonical(key)
         .iter()
         .fold(0xcbf2_9ce4_8422_2325_u64, |hash, &byte| {
