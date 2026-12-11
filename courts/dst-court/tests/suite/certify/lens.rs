@@ -274,7 +274,9 @@ fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
     let observe = |hidden: i64| {
         let home = open(&RamDisk::new(), &Arc::new(SetClock::at(START)));
         let admin = administrator(&home, MAIN);
-        let writer = home.session(admin).unwrap();
+        let writer = home
+            .session(admin)
+            .expect("the administrator session opens");
         let reader = register(&home, "reader");
         enter(&home, reader, MAIN);
         let (visible, _) = writer
@@ -292,7 +294,7 @@ fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
                 Ok(visible)
             })
             .and_then(Acted::executed)
-            .unwrap();
+            .expect("the source and all linked targets commit");
         for (n, id) in visible.iter().enumerate() {
             allow(
                 &home,
@@ -305,17 +307,34 @@ fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
         let source = visible[0];
         let all = writer
             .pin()
-            .unwrap()
+            .expect("the administrator pins the graph")
             .neighbors::<Linked>(source, usize::MAX)
-            .unwrap();
-        assert_eq!(all.steps().len(), usize::try_from(hidden + 2).unwrap());
-        let pin = home.session(reader).unwrap().pin().unwrap();
-        let batch = pin.neighbors_many::<Linked, Amount>(&[source], 5).unwrap();
+            .expect("the administrator can read every neighbor");
+        assert_eq!(
+            all.steps().len(),
+            usize::try_from(hidden + 2).expect("the target count fits usize")
+        );
+        let pin = home
+            .session(reader)
+            .expect("the reader session opens")
+            .pin()
+            .expect("the reader pins the graph");
+        let batch = pin
+            .neighbors_many::<Linked, Amount>(&[source], 5)
+            .expect("the reader can project visible neighbors");
         assert_eq!(batch.for_source(source), batch.unique_targets());
         let values: Vec<_> = batch
             .unique_targets()
             .iter()
-            .map(|&id| (id, batch.target(id).unwrap().amount))
+            .map(|&id| {
+                (
+                    id,
+                    batch
+                        .target(id)
+                        .expect("every disclosed target has a projection")
+                        .amount,
+                )
+            })
             .collect();
         (values, batch.truncated(), pin.rows_projected())
     };
