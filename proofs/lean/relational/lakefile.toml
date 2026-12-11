@@ -1,9 +1,15 @@
 name = "relational"
 version = "0.1.0"
-defaultTargets = ["CommitExactness", "PersistentNaming"]
+defaultTargets = ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle"]
 
 [[lean_lib]]
 name = "CommitExactness"
 
 [[lean_lib]]
 name = "PersistentNaming"
+
+[[lean_lib]]
+name = "TreeDiff"
+
+[[lean_lib]]
+name = "EntityBundle"

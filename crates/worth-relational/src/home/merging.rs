@@ -79,17 +79,19 @@ pub(super) fn merge_inputs(
     })
 }
 
-/// Every key written on `head`'s side since `below`.
+/// Every key whose row differs from `below` to `head`: what `head`'s side
+/// wrote since `below`, by diffing the two commits' row trees.
 pub(super) fn written(
     root: &DbRoot,
     head: CommitId,
     below: CommitId,
 ) -> Result<BTreeSet<RowKey>, Error> {
-    let mut keys = BTreeSet::new();
-    for node in root.graph.exclusive(head, below)? {
-        keys.extend(node.writes.load()?.iter().map(|write| write.key));
-    }
-    Ok(keys)
+    let (head, below) = (root.commit(head)?, root.commit(below)?);
+    Ok(
+        (below.snapshot.rows.diff(&head.snapshot.rows)?.0.into_iter())
+            .map(|row| row.key)
+            .collect(),
+    )
 }
 
 impl Home {

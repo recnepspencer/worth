@@ -90,7 +90,7 @@ impl<'a> KeyReader<'a> {
 ///
 /// ```compile_fail
 /// let column = worth_value::encode_key(&5u64);
-/// let _: u64 = worth_value::decode_column(&column).unwrap();
+/// let _: u64 = worth_value::decode_admitted(&column, worth_value::DecodeBudget::STORED).unwrap();
 /// ```
 ///
 /// ```

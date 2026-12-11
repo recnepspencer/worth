@@ -172,6 +172,15 @@ worth_program! {
   changes. Commits that touch nothing the rule follows do not run it.
 - A refusal's message reaches the writer whatever they may read. Name the
   rule's condition, never a neighbour's field values.
+- Rows reach `check` decoded through `decode_admitted(bytes,
+  DecodeBudget::STORED)`: at most the inline byte bound, 64 levels of
+  nesting and 2^20 items of variable-length collections (a fixed-width
+  array's elements and a `BigInt`'s limbs are bounded by bytes alone). A
+  typed write past that depth or those items is refused with
+  `OverBudget` as it is encoded, so it never reaches the head; bytes laid
+  out past the budget some other way refuse the commit with
+  `Error::Invariant`. Decode your own stored bytes the same way, with a
+  tighter `DecodeBudget::new(bytes, depth, items)` where you can.
 
 ```rust
 #[derive(WorthSchema)]
@@ -379,6 +388,15 @@ match live.poll()? {
   rows and fields at their next read.
 - **Change streams.** `session.changes()?` is the exact commit change stream
   (`Frame<u64, Vec<RowChange>>`). A stream that falls behind gets `Reset`.
+- **History moves.** Live pages, folds and change streams follow the
+  session: after `history().undo()`, `redo()` or `branches().switch(b)`, the
+  next poll delivers a `Delta` of what differs, not a `Reset`. A switch to
+  a branch where other authority decides what the principal sees (a deny
+  on one of the branches, an elevation on one of them, or any switch under
+  a policy that discloses through relation edges) resets a change stream
+  and rebuilds a fold instead, and a revocation that landed before the
+  switch still resets. A switch does not call `on_dirty`; poll after
+  switching.
 
 ## 8. Branch, explore, merge
 

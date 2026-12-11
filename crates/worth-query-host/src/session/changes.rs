@@ -1,10 +1,10 @@
 //! Row-level change classification shared by commit diffs and live change
 //! streams: which program rows were inserted, updated (and in which of
-//! their aspects) or removed between two commits.
+//! their aspects) or removed between two commits, of one branch or two.
 
 use std::collections::BTreeMap;
 
-use worth_id::{CommitId, EntityId, SchemaAspectId};
+use worth_id::{EntityId, SchemaAspectId};
 use worth_relational::{ReadView, RowDiff};
 
 use crate::home::Core;
@@ -43,13 +43,14 @@ pub(crate) fn aspect_bit(layout: &EntityLayout, aspect: SchemaAspectId) -> Optio
         .and_then(|index| u32::try_from(index + 1).ok())
 }
 
-/// The program rows `view` shows changed since `from`, in entity order;
-/// `None`, before anything is buffered, when more than `limit` rows were
-/// written in between.
+/// The program rows `view` shows changed since the view `from` of the same
+/// principal, on `view`'s branch or another, in entity order; `None`,
+/// before anything is buffered, when more than `limit` rows changed in
+/// between.
 pub(crate) fn changes_between(
     core: &Core,
     view: &ReadView,
-    from: CommitId,
+    from: &ReadView,
     limit: usize,
 ) -> Result<Option<Vec<RowChange>>, Error> {
     let mut rows = RowChanges::default();

@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 
 use worth_query_decl::{
-    decode_atomic, decode_column, encode_atomic, encode_column, encode_key, BoundedString, Error,
-    TypeFingerprint, ValueError, WorthBinaryValue,
+    decode_admitted, decode_atomic, encode_atomic, encode_column, encode_key, BoundedString,
+    DecodeBudget, Error, TypeFingerprint, ValueError, WorthBinaryValue,
 };
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
@@ -95,9 +95,9 @@ fn binary_value_identical_layouts_with_different_fingerprints_refuse_cross_decod
         .expect("meters encode")
         .into_vec();
     for refusal in [
-        decode_column::<Feet>(&bytes).map(drop),
-        decode_column::<MetersV2>(&bytes).map(drop),
-        decode_column::<MetersRenamed>(&bytes).map(drop),
+        decode_admitted::<Feet>(&bytes, DecodeBudget::STORED).map(drop),
+        decode_admitted::<MetersV2>(&bytes, DecodeBudget::STORED).map(drop),
+        decode_admitted::<MetersRenamed>(&bytes, DecodeBudget::STORED).map(drop),
     ] {
         assert!(
             matches!(refusal, Err(ValueError::FingerprintMismatch { .. })),
@@ -133,14 +133,14 @@ fn binary_value_enums_persist_their_explicit_tags() {
         let bytes = encode_column(&shape).expect("shape encodes").into_vec();
         assert_eq!(bytes[8], tag);
         assert_eq!(
-            decode_column::<Shape>(&bytes).expect("shape decodes"),
+            decode_admitted::<Shape>(&bytes, DecodeBudget::STORED).expect("shape decodes"),
             shape
         );
     }
     let mut bytes = encode_column(&Shape::Dot).expect("dot encodes").into_vec();
     bytes[8] = 2;
     assert!(matches!(
-        decode_column::<Shape>(&bytes),
+        decode_admitted::<Shape>(&bytes, DecodeBudget::STORED),
         Err(ValueError::UnknownTag { tag: 2 })
     ));
     let wide = encode_column(&Wide::High).expect("wide encodes").into_vec();
@@ -161,17 +161,17 @@ fn binary_value_maps_and_bounded_text_round_trip_and_refuse_overlong_input() {
         .expect("inventory encodes")
         .into_vec();
     assert_eq!(
-        decode_column::<Inventory>(&bytes).expect("inventory decodes"),
+        decode_admitted::<Inventory>(&bytes, DecodeBudget::STORED).expect("inventory decodes"),
         inventory
     );
     assert!(matches!(
-        decode_column::<Inventory>(&bytes[..bytes.len() - 1]),
+        decode_admitted::<Inventory>(&bytes[..bytes.len() - 1], DecodeBudget::STORED),
         Err(ValueError::Truncated { .. })
     ));
     let mut trailing = bytes.clone();
     trailing.push(0);
     assert!(matches!(
-        decode_column::<Inventory>(&trailing),
+        decode_admitted::<Inventory>(&trailing, DecodeBudget::STORED),
         Err(ValueError::TrailingBytes { extra: 1 })
     ));
     let mut long = encode_column(&String::from("far too long"))
@@ -179,7 +179,7 @@ fn binary_value_maps_and_bounded_text_round_trip_and_refuse_overlong_input() {
         .into_vec();
     long[..8].copy_from_slice(&BoundedString::<8>::FINGERPRINT.wire_tag().to_le_bytes());
     assert!(matches!(
-        decode_column::<BoundedString<8>>(&long),
+        decode_admitted::<BoundedString<8>>(&long, DecodeBudget::STORED),
         Err(ValueError::TooLarge {
             length: 12,
             maximum: 8

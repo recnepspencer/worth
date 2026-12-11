@@ -45,10 +45,19 @@ impl<K, V> Summary<K, V> for Count {
     }
 }
 
-/// A value that records the commit that last wrote it.
+/// A value that records the commit that last wrote it, and how many
+/// logical rows it holds.
 // v2-guard: law-trait
 pub trait Stamped {
+    /// The newest commit that wrote any part of the value: a rewrite that
+    /// only removes a part still moves it.
     fn stamp(&self) -> Stamp;
+
+    /// How many logical rows the value holds: one for a plain row, at
+    /// least one for any value a tree stores.
+    fn atoms(&self) -> u64 {
+        1
+    }
 }
 
 impl Stamped for Stamp {
@@ -57,8 +66,9 @@ impl Stamped for Stamp {
     }
 }
 
-/// The number of entries and the newest stamp among them, so a reader can
-/// tell whether anything in a key range changed since a stamp it holds.
+/// The number of logical rows ([`Stamped::atoms`] of every entry) and the
+/// newest stamp among the entries, so a reader can tell whether anything
+/// in a key range changed since a stamp it holds.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CountAndMaxStamp {
     count: u64,
@@ -66,8 +76,8 @@ pub struct CountAndMaxStamp {
 }
 
 impl CountAndMaxStamp {
-    /// A summary decoded from a page: `count` entries, the newest written
-    /// at `max_stamp`.
+    /// A summary decoded from a page: `count` rows, the newest written at
+    /// `max_stamp`.
     pub fn new(count: u64, max_stamp: Option<Stamp>) -> Self {
         Self {
             count,
@@ -112,7 +122,7 @@ impl<K, V: Stamped> Summary<K, V> for CountAndMaxStamp {
 
     fn entry(_: &K, value: &V) -> Self {
         Self {
-            count: 1,
+            count: value.atoms(),
             max_stamp: Some(packed(value.stamp())),
         }
     }

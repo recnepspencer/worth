@@ -215,6 +215,22 @@ impl RowKey {
         self.item
     }
 
+    /// Whether this row lives in its entity's [`EntityBundle`](super::bundle::EntityBundle):
+    /// an application aspect of a branch entity. Application aspects never
+    /// use `item`.
+    pub(crate) const fn bundled(&self) -> bool {
+        matches!(self.scope, Scope::Branch) && self.cluster < RESERVED_CLUSTERS
+    }
+
+    /// The key of the tree entry holding this row: its entity's presence
+    /// key when bundled, else itself.
+    pub(crate) const fn physical(&self) -> RowKey {
+        match self.bundled() {
+            true => Self::new(self.scope, self.cluster, self.entity, PRESENCE),
+            false => *self,
+        }
+    }
+
     /// Every row of one cluster.
     pub(crate) fn cluster_range(scope: Scope, cluster: u64) -> RangeInclusive<RowKey> {
         let low = Self::new(scope, cluster, NO_ITEM, SchemaAspectId::new(0));

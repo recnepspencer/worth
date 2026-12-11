@@ -17,7 +17,8 @@ pub use spatial::SpatialBox;
 
 use worth_authz::{AbilityId, FieldPolicy};
 use worth_value::{
-    decode_column, encode_column, MergeLaw, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
+    decode_admitted, encode_column, DecodeBudget, MergeLaw, TypeFingerprint, Value, ValueKind,
+    WorthBinaryValue,
 };
 
 use crate::Error;
@@ -316,7 +317,7 @@ pub fn decode_atomic<T: WorthBinaryValue>(value: &Value) -> Result<T, Error> {
     let Value::Bytes(bytes) = value else {
         return Err(kind_mismatch(ValueKind::Bytes, value));
     };
-    Ok(decode_column(bytes.as_bytes())?)
+    Ok(decode_admitted(bytes.as_bytes(), DecodeBudget::STORED)?)
 }
 
 /// The refusal for a value of the wrong kind; the field is named by the

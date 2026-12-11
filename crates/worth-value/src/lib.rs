@@ -3,13 +3,14 @@
 //! secret-custody and clock leaves that values depend on.
 //!
 //! Column bytes are little-endian, carry their type's compile-time
-//! fingerprint, and obey Law 17: `decode(encode(v)) == Ok(v)` and every
+//! fingerprint, and obey Law 17: `decode(encode(v)) == Ok(v)` within the
+//! reader's [`DecodeBudget`], and every
 //! accepted byte string is the canonical encoding of what it decodes to.
 //! Ordered index keys are a separate big-endian grammar that cannot be mixed
 //! with columns.
 //!
 //! ```
-//! use worth_value::{decode_column, encode_column, ColumnReader, ColumnWriter, Error};
+//! use worth_value::{decode_admitted, DecodeBudget, encode_column, ColumnReader, ColumnWriter, Error};
 //! use worth_value::{TypeFingerprint, WorthBinaryValue};
 //!
 //! #[derive(Debug, PartialEq)]
@@ -28,7 +29,7 @@
 //! }
 //! let bytes = encode_column(&Point { x: 3, y: -4 })?;
 //! assert_eq!(bytes.decode()?, Point { x: 3, y: -4 });
-//! assert!(matches!(decode_column::<(i64, i64)>(bytes.as_bytes()), Err(Error::FingerprintMismatch { .. })));
+//! assert!(matches!(decode_admitted::<(i64, i64)>(bytes.as_bytes(), DecodeBudget::STORED), Err(Error::FingerprintMismatch { .. })));
 //! # Ok::<(), Error>(())
 //! ```
 
@@ -44,8 +45,9 @@ mod value;
 
 pub use clock::{Clock, ManualClock, MonotonicInstant, SystemClock};
 pub use codec::{
-    decode_column, decode_key, encode_column, encode_key, ColumnBytes, ColumnReader, ColumnWriter,
-    KeyBytes, KeyReader, KeyWriter, OrderedKey, TypeFingerprint, WorthBinaryValue,
+    decode_admitted, decode_key, encode_column, encode_key, ColumnBytes, ColumnReader,
+    ColumnWriter, DecodeBudget, KeyBytes, KeyReader, KeyWriter, OrderedKey, TypeFingerprint,
+    WorthBinaryValue,
 };
 pub use error::Error;
 pub use scalar::{

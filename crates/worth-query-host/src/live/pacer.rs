@@ -30,13 +30,8 @@ pub(super) struct Pacer {
 }
 
 impl Pacer {
-    /// The pacing of `reader`'s live query on `branch` under `temporal`.
-    pub(super) fn open(
-        core: &Arc<Core>,
-        (branch, reader): (BranchId, Reader),
-        temporal: Option<Temporal>,
-    ) -> Result<Self, Error> {
-        let cursor = LiveCursor::open(core, branch, reader)?;
+    /// The pacing of a live query following `cursor` under `temporal`.
+    pub(super) fn open(cursor: LiveCursor, temporal: Option<Temporal>) -> Result<Self, Error> {
         let mut graph: Graph<u64, u64> = Graph::new();
         let changes = graph.add_input(0).map_err(signal)?;
         let gate = FreshNode::new(move |reads| Ok(*reads.get(changes)?));
@@ -75,14 +70,17 @@ impl Pacer {
     }
 
     /// Whether what the principal observes changed since the last call (a
-    /// commit it may see, or a lag), and whether its posture moved: a move
-    /// of its authority arrives as a lag, or as a silent re-adoption when
-    /// it moved through nothing it observes, and either way the live query
-    /// evaluates under the authority now, whatever its pace holds back.
+    /// commit it may see, a lag, or its session's move to another branch),
+    /// and whether its posture moved: a move of its authority arrives as a
+    /// lag, or as a silent re-adoption when it moved through nothing it
+    /// observes, and a move to another branch is one to the authority
+    /// there; either way the live query evaluates under the authority now,
+    /// whatever its pace holds back.
     pub(super) fn moved(&mut self) -> Result<(bool, bool), Error> {
         self.cursor.core().admit(FrontDoorOp::Live)?;
         let moved = self.cursor.poll()?;
-        Ok((moved.any(), moved.lagged > 0 || moved.readopted > 0))
+        let posture = moved.lagged > 0 || moved.readopted > 0 || moved.left.is_some();
+        Ok((moved.any(), posture))
     }
 
     /// Commits the clock (and a change, when `moved`) to the graph, then

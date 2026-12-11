@@ -38,6 +38,7 @@ mod suite {
     mod recovered_sharing;
     mod referential_integrity;
     mod relational_signal_vectors;
+    mod row_layout_costs;
     mod security_plane;
     mod soundness_traps_on_commits;
     mod soundness_traps_on_effects_and_time;

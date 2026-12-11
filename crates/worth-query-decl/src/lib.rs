@@ -90,10 +90,11 @@ pub use worth_macros::{
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;
 pub use worth_value::{
-    decode_column, decode_key, encode_column, encode_key, BigInt, BlobRef, CanonicalF32,
-    CanonicalF64, CivilDate, ColumnReader, ColumnWriter, ContinuityRule, Decimal, DeleteRule,
-    GraphLaw, KeyReader, KeyWriter, MergeLaw, OrderedKey, PersistentNameId, SchemaDescriptor,
-    SecretEnvelope, SecretField, Timestamp, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
+    decode_admitted, decode_key, encode_column, encode_key, BigInt, BlobRef, CanonicalF32,
+    CanonicalF64, CivilDate, ColumnReader, ColumnWriter, ContinuityRule, Decimal, DecodeBudget,
+    DeleteRule, GraphLaw, KeyReader, KeyWriter, MergeLaw, OrderedKey, PersistentNameId,
+    SchemaDescriptor, SecretEnvelope, SecretField, Timestamp, TypeFingerprint, Value, ValueKind,
+    WorthBinaryValue,
 };
 
 /// The largest column value: a [`WorthBinaryValue`] whose minimum encoding

@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 
 use worth_id::{EntityId, ScopeKey};
-use worth_value::{decode_column, encode_column, Value};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
 use super::order::{KeyField, SortKey};
 use super::RowOrder;
@@ -59,7 +59,9 @@ impl PageCursor {
             fields.push(match bytes.take(1)?.first().copied()? {
                 0 => {
                     let len = bytes.length()?;
-                    KeyField::Value(decode_column::<Value>(bytes.take(len)?).ok()?)
+                    KeyField::Value(
+                        decode_admitted::<Value>(bytes.take(len)?, DecodeBudget::STORED).ok()?,
+                    )
                 }
                 1 => KeyField::Sealed,
                 2 => KeyField::Withheld,

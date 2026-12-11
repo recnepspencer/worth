@@ -1,17 +1,18 @@
 //! One tree node as a page: its entries or children in `worth-value`
 //! column bytes, its child handles in the page's links.
 
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 use worth_id::usize_to_u64;
 use worth_ptree::{Child, Link, Node, NodeBody, Summary};
 use worth_store::PageRef;
 use worth_value::{
-    decode_column, encode_column, ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint,
-    WorthBinaryValue,
+    decode_admitted, encode_column, ColumnReader, ColumnWriter, DecodeBudget, Error as ValueError,
+    TypeFingerprint, WorthBinaryValue,
 };
 
 use super::body::{read_body, write_body};
 use super::codec::{Incoming, Outgoing, PageCodec};
+use super::security::PageSecurity;
 use super::Pages;
 use crate::Error;
 
@@ -119,7 +120,7 @@ where
     S: PageCodec + Summary<K, V>,
 {
     let (body, links) = read_body(pages.store(), page)?;
-    let wire: NodeWire<K::Wire, V::Wire, S::Wire> = decode_column(&body)?;
+    let wire: NodeWire<K::Wire, V::Wire, S::Wire> = decode_admitted(&body, DecodeBudget::STORED)?;
     let mut incoming = Incoming::new(pages, links);
     let node = match wire {
         NodeWire::Leaf(entries) => Node::leaf(
@@ -150,8 +151,11 @@ where
     Ok((node, body.len()))
 }
 
+/// What names a page's content within a checkpoint: the security header
+/// [`write_body`] frames it under, its body and its links.
 pub(super) fn digest(body: &[u8], links: &[PageRef]) -> [u8; 32] {
-    let mut hash = Sha256::new();
+    let mut hash = crate::digest::tagged("worth.relational.page");
+    hash.update(PageSecurity::LOCAL.wire());
     hash.update(usize_to_u64(body.len()).to_le_bytes());
     hash.update(body);
     for link in links {

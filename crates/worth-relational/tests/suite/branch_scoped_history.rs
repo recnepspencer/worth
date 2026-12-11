@@ -1,7 +1,10 @@
 //! A branch's history views reach only commits of that branch: its head's
 //! ancestry and the commits its undo can redo. Any other commit is refused
 //! exactly as one that does not exist, so a reader of one branch learns
-//! nothing of another's.
+//! nothing of another's. A diff spans branches only from a view of the
+//! other branch the same principal already holds.
+
+use std::collections::BTreeSet;
 
 use worth_authz::Ability;
 use worth_id::CommitId;
@@ -21,7 +24,8 @@ fn view_at(home: &Home, commit: CommitId) -> Result<(), Error> {
 
 fn diff_from(home: &Home, commit: CommitId) -> Result<(), Error> {
     let view = home.view(MAIN, principal(READER), None).unwrap();
-    view.diff_from(commit).map(|_| ())
+    let from = home.view(MAIN, principal(READER), Some(commit))?;
+    view.diff_from(&from).map(|_| ())
 }
 
 #[test]
@@ -52,4 +56,33 @@ fn a_branchs_own_and_redoable_commits_stay_viewable() {
         assert_eq!(view_at(&home, commit), Ok(()));
         assert_eq!(diff_from(&home, commit), Ok(()));
     }
+}
+
+#[test]
+fn a_diff_from_a_view_of_another_branch_answers_what_differs_between_their_heads() {
+    let home = home();
+    admit(&home, principal(READER), SCOPE, &[Ability::Read]);
+    let shared = labelled(&home, "shared", 1);
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    let only_there = home.act(fork, |tx| Ok(label(tx, "there", 2))).unwrap().0;
+    let only_here = labelled(&home, "here", 3);
+    let here = home.view(MAIN, principal(READER), None).unwrap();
+    let there = home.view(fork, principal(READER), None).unwrap();
+    let differ: BTreeSet<_> = (here.diff_from(&there).unwrap().into_iter())
+        .map(|diff| (diff.entity, diff.before.is_some(), diff.after.is_some()))
+        .collect();
+    let expected = BTreeSet::from([(only_there, true, false), (only_here, false, true)]);
+    assert_eq!(differ, expected, "{shared:?} is held alike by both heads");
+}
+
+#[test]
+fn a_diff_from_another_principals_view_is_refused() {
+    let home = home();
+    admit(&home, principal(READER), SCOPE, &[Ability::Read]);
+    labelled(&home, "n", 1);
+    let other = home.view(MAIN, principal(READER + 1), None).unwrap();
+    let view = home.view(MAIN, principal(READER), None).unwrap();
+    assert_eq!(view.diff_from(&other).map(drop), Err(Error::ForeignView));
 }

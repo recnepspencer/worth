@@ -1,0 +1,69 @@
+//! Every page frame carries the S.5.1 security header, and this build opens
+//! only the plaintext, local one: a checkpoint whose page names another key
+//! scope, key version, tenant or authenticity class, or ends inside its
+//! header, is refused as corrupt on reopen, never read as plaintext.
+
+use worth_id::HomeId;
+use worth_relational::{Error, Home};
+use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
+
+use super::fixture::{clock, config, labelled, open, schema};
+
+/// Where each header field lies in a page frame: after the frame tag, the
+/// key scope, the four key version bytes, the tenant and the authenticity
+/// class.
+const FIELDS: [(&str, usize); 4] = [
+    ("key scope", 1),
+    ("key version", 2),
+    ("tenant", 6),
+    ("authenticity class", 7),
+];
+
+/// A checkpointed home whose checkpoint's top page is replaced by
+/// `forge` of its bytes, written as a page of its own.
+fn reopened_with(forge: impl Fn(&mut Vec<u8>)) -> Result<Home, Error> {
+    let (disk, clock) = (RamDisk::new(), clock());
+    let home = open(&disk, schema(), &clock);
+    labelled(&home, "kept", 4);
+    home.checkpoint().unwrap();
+    drop(home);
+    {
+        let config = StoreConfig::new(HomeId::from_bytes([9; 16]));
+        let (store, recovery) = Store::open(RamMedia::new(&disk), config).unwrap();
+        let mut roots = recovery.roots().to_vec();
+        let pages = store.pages();
+        let mut bytes = pages.read(roots[0]).unwrap().to_vec();
+        forge(&mut bytes);
+        roots[0] = pages
+            .write(&bytes, &pages.children(roots[0]).unwrap())
+            .unwrap();
+        store.checkpoint(&roots, store.last_lsn()).unwrap();
+    }
+    Home::open(RamMedia::new(&disk), schema(), config(&clock)).map(|(home, _)| home)
+}
+
+#[test]
+fn a_page_naming_a_header_this_build_does_not_open_is_refused_as_corrupt() {
+    assert!(
+        reopened_with(|_| ()).is_ok(),
+        "the page rewritten as it was reopens"
+    );
+    for (field, at) in FIELDS {
+        let refused = reopened_with(|bytes| bytes[at] ^= 1).map(|_| ());
+        assert!(
+            matches!(refused, Err(Error::Corrupt(_))),
+            "{field}: {refused:?}"
+        );
+    }
+}
+
+#[test]
+fn a_page_ending_inside_its_header_is_refused_as_corrupt() {
+    for kept in 1..8 {
+        let refused = reopened_with(|bytes| bytes.truncate(kept)).map(|_| ());
+        assert!(
+            matches!(refused, Err(Error::Corrupt(_))),
+            "{kept} bytes: {refused:?}"
+        );
+    }
+}

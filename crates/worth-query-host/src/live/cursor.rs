@@ -1,19 +1,23 @@
 //! The one adapter every live front door (a change stream, a live page,
 //! a live fold) follows its branch through: a spine subscription for
-//! one reader on one branch, refused at every poll once the reader may no
-//! longer enter it, before anything is told. The subscription itself
+//! one reader on the branch its session stands on, refused at every poll
+//! once the reader may no longer enter it, before anything is told. When
+//! the session switches branch (or an undo, redo or history checkout
+//! moves it to another line), the next poll re-subscribes on the branch
+//! it stands on now and says so, so the handle answers what differs
+//! between the two heads. The subscription itself
 //! follows the reader's authority, so a revocation, a grant reaching it
 //! or one of its grant windows opening or lapsing (with no commit at all)
 //! arrives as a lag: the handle resynchronizes under the authority that
 //! stands now and never serves a row decided under the old.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 
 use worth_id::BranchId;
 use worth_relational::{Reader, Subscription};
 use worth_value::Timestamp;
 
-use crate::home::Core;
+use crate::home::{Core, Standing};
 use crate::Error;
 
 /// What moved since a cursor's last poll.
@@ -28,32 +32,45 @@ pub(crate) struct Moved {
     /// Moves of the reader's posture through nothing it observes: no lag,
     /// yet its posture's fingerprint moved.
     pub(crate) readopted: u64,
+    /// The branch the cursor followed its session away from, if any.
+    pub(crate) left: Option<BranchId>,
 }
 
 impl Moved {
     pub(crate) fn any(self) -> bool {
-        self.commits > 0 || self.lagged > 0
+        self.commits > 0 || self.lagged > 0 || self.left.is_some()
     }
 }
 
-/// One reader's live position on one branch.
+/// What a cursor's caller asked to be woken by.
+type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// One reader's live position on the branch its session stands on.
 pub(crate) struct LiveCursor {
     core: Arc<Core>,
     subscription: Option<Subscription>,
     branch: BranchId,
     reader: Reader,
+    follows: Weak<Mutex<Standing>>,
+    wake: Mutex<Option<Wake>>,
 }
 
 impl LiveCursor {
-    /// A cursor for `reader` on `branch` from now, refused unless it may
-    /// enter the branch.
-    pub(crate) fn open(core: &Arc<Core>, branch: BranchId, reader: Reader) -> Result<Self, Error> {
+    /// A cursor for `reader` on `branch`, where `follows` stands now,
+    /// refused unless it may enter the branch.
+    pub(crate) fn open(
+        core: &Arc<Core>,
+        (branch, reader): (BranchId, Reader),
+        follows: Weak<Mutex<Standing>>,
+    ) -> Result<Self, Error> {
         core.open_view(branch, reader, None)?;
         Ok(Self {
             subscription: Some(core.rel.subscribe(branch, reader)?),
             core: core.clone(),
             branch,
             reader,
+            follows,
+            wake: Mutex::new(None),
         })
     }
 
@@ -72,20 +89,59 @@ impl LiveCursor {
     /// Calls `wake` whenever something the reader may observe lands, or
     /// its posture moves; `wake` should only schedule a poll.
     pub(crate) fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
-        Ok(self.subscription()?.on_dirty(wake)?)
+        let wake: Wake = Arc::new(wake);
+        arm(self.subscription()?, &wake)?;
+        *self.wake.lock()? = Some(wake);
+        Ok(())
     }
 
-    /// What moved since the last poll; refused once the reader may no
-    /// longer enter the branch, before anything is told: not a lag, not
-    /// even that nothing moved.
-    pub(crate) fn poll(&self) -> Result<Moved, Error> {
+    /// What moved since the last poll, after following the session onto
+    /// the branch it stands on now; refused once the reader may no longer
+    /// enter the branch, before anything is told: not a lag, not even that
+    /// nothing moved.
+    pub(crate) fn poll(&mut self) -> Result<Moved, Error> {
+        let left = self.follow()?;
         let subscription = self.subscription()?;
         self.core.open_view(self.branch, self.reader, None)?;
         let (commits, lagged) = subscription.poll()?;
+        let readopted = subscription.readopted()?;
         Ok(Moved {
             commits: commits.len(),
+            lagged: lagged + left.lagged,
+            readopted: readopted + left.readopted,
+            left: left.left,
+        })
+    }
+
+    /// Re-subscribes on the branch the session stands on, when it moved
+    /// off the cursor's: the branch it left, and what the subscription it
+    /// drops still held of a lag or a move of the reader's posture there,
+    /// so a revocation that landed before the switch is never dropped
+    /// with it.
+    fn follow(&mut self) -> Result<Moved, Error> {
+        let held = self.subscription()?;
+        let Some(standing) = self.follows.upgrade() else {
+            return Ok(Moved::default());
+        };
+        let branch = standing.lock()?.branch();
+        if branch == self.branch {
+            return Ok(Moved::default());
+        }
+        self.core.open_view(branch, self.reader, None)?;
+        let subscription = self.core.rel.subscribe(branch, self.reader)?;
+        if let Some(wake) = self.wake.lock()?.as_ref() {
+            arm(&subscription, wake)?;
+        }
+        // Drained only once the branch followed opens, so a refused switch
+        // leaves the lag for the branch the cursor stays on.
+        let (_, lagged) = held.poll()?;
+        let readopted = held.readopted()?;
+        self.subscription = Some(subscription);
+        Ok(Moved {
+            commits: 0,
             lagged,
-            readopted: subscription.readopted()?,
+            readopted,
+            left: Some(std::mem::replace(&mut self.branch, branch)),
         })
     }
 
@@ -109,4 +165,10 @@ impl LiveCursor {
     fn subscription(&self) -> Result<&Subscription, Error> {
         self.subscription.as_ref().ok_or(Error::LiveClosed)
     }
+}
+
+/// Calls `wake` whenever `subscription` has something to poll.
+fn arm(subscription: &Subscription, wake: &Wake) -> Result<(), Error> {
+    let wake = wake.clone();
+    Ok(subscription.on_dirty(move || wake())?)
 }

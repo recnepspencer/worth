@@ -11,6 +11,7 @@ mod suite {
     mod cipher_suites;
     mod clock;
     mod column_law;
+    mod decode_budget;
     mod hybrid_key_wrap;
     mod ordered_keys;
     mod refusals;

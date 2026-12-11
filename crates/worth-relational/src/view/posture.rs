@@ -50,6 +50,16 @@ pub(crate) fn relation_bound(policy: &RebacPolicy) -> bool {
     !policy.deciding_relations().is_empty()
 }
 
+/// What decides how one principal sees a row two branches hold alike,
+/// with the branches themselves left unnamed: its home, purpose, the
+/// branch's protection and every authorization row reaching it there
+/// (a grant on the branch itself included), as of the instant. Two views
+/// with one basis disclose every row they hold alike, placed alike, the
+/// same way, so a diff between them tells everything that differs; a
+/// policy that also discloses through relation edges has no such basis.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct DisclosureBasis([u8; 32]);
+
 /// `audience`'s posture in `root`, whose branch head is `head`.
 pub(crate) fn posture_of(
     root: &DbRoot,
@@ -57,27 +67,56 @@ pub(crate) fn posture_of(
     audience: Audience,
     head: &CommitNode,
 ) -> Result<AuthorityPosture, Error> {
+    let epoch = relation_bound(policy).then(|| head.relation_epoch.to_bytes());
+    let hash = crate::digest::tagged("worth.relational.posture");
+    authority(hash, root, audience, (true, epoch)).map(AuthorityPosture)
+}
+
+/// `audience`'s disclosure basis in `root`; `None` under `policy` when it
+/// discloses through relation edges.
+fn basis_of(
+    root: &DbRoot,
+    policy: &RebacPolicy,
+    audience: Audience,
+) -> Result<Option<DisclosureBasis>, Error> {
+    if relation_bound(policy) {
+        return Ok(None);
+    }
+    let hash = crate::digest::tagged("worth.relational.disclosure_basis");
+    authority(hash, root, audience, (false, None)).map(|basis| Some(DisclosureBasis(basis)))
+}
+
+/// Folds into `hash` the authority `audience` reads under, naming its
+/// branch when `named` and the relation `epoch` when there is one.
+fn authority(
+    mut hash: Sha256,
+    root: &DbRoot,
+    audience: Audience,
+    (named, epoch): (bool, Option<[u8; 32]>),
+) -> Result<[u8; 32], Error> {
     let (principal, branch) = (audience.principal(), audience.branch());
     let lanes = root.authority.of(&root.home_rows)?;
     let protection = BranchSharingRow::of(root.protection(branch)?).bits();
-    let mut hash = Sha256::new()
-        .chain_update(b"worth.relational.posture\0")
-        .chain_update(root.home.to_bytes())
-        .chain_update(principal.to_le_bytes())
-        .chain_update(branch.get().to_le_bytes())
-        .chain_update(protection.to_le_bytes());
+    hash.update(root.home.to_bytes());
+    hash.update(principal.to_le_bytes());
+    if named {
+        hash.update(branch.get().to_le_bytes());
+    }
+    hash.update(protection.to_le_bytes());
     match audience.purpose() {
         Some(purpose) => hash.update([&[1u8][..], &purpose.get().to_le_bytes()].concat()),
         None => hash.update([0u8]),
     }
-    match relation_bound(policy) {
-        true => hash.update(head.relation_epoch.to_bytes()),
-        false => hash.update([0; 32]),
-    }
+    hash.update(epoch.unwrap_or([0; 32]));
+    let fold = if named {
+        Fold::Posture
+    } else {
+        Fold::Basis(branch)
+    };
     for lane in reach(lanes, principal, branch) {
-        fold_lane(&mut hash, lanes, lane, audience.at());
+        fold_lane(&mut hash, lanes, (lane, fold), audience.at());
     }
-    Ok(AuthorityPosture(hash.finalize().into()))
+    Ok(hash.finalize().into())
 }
 
 /// The first instant after `audience`'s that one of the grant windows
@@ -137,18 +176,34 @@ fn reach(lanes: &Lanes, principal: EntityId, branch: BranchId) -> BTreeSet<Lane>
         .collect()
 }
 
+/// How a lane is folded: for a posture, naming the branch it is read on;
+/// for a disclosure basis on `.0`, leaving it unnamed.
+#[derive(Clone, Copy)]
+enum Fold {
+    Posture,
+    Basis(BranchId),
+}
+
 /// Folds `lane`'s name and every row of it into `hash`: its key, its
-/// stamp, and which of its window boundaries `at` has reached.
-fn fold_lane(hash: &mut Sha256, lanes: &Lanes, lane: Lane, at: Timestamp) {
-    let (tag, subject, branch) = match lane {
-        Lane::Subject(subject) => (1u8, subject, 0),
-        Lane::SubjectOn(subject, branch) => (2u8, subject, branch.get()),
+/// stamp, and which of its window boundaries `at` has reached. For a
+/// basis the lane's branch goes unnamed, an allow on the branch itself is
+/// left out (it opens the branch and decides none of its rows), and each
+/// row tells whether it applies on the branch read, so an elevation on
+/// one branch never reads as one on another.
+fn fold_lane(hash: &mut Sha256, lanes: &Lanes, (lane, fold): (Lane, Fold), at: Timestamp) {
+    let (tag, subject, branch) = match (lane, fold) {
+        (Lane::Subject(subject), _) => (1u8, subject, 0),
+        (Lane::SubjectOn(subject, branch), Fold::Posture) => (2u8, subject, branch.get()),
+        (Lane::SubjectOn(subject, _), Fold::Basis(_)) => (2u8, subject, 0),
     };
     hash.update([tag]);
     hash.update(subject.to_le_bytes());
     hash.update(branch.to_le_bytes());
     let micros = |bound: Option<Timestamp>| bound.map(Timestamp::unix_micros);
     for (key, row) in lanes.lane(lane) {
+        if matches!(fold, Fold::Basis(_)) && row.opens_branch {
+            continue;
+        }
         hash.update([1]);
         fold_key(hash, key);
         hash.update(row.stamp.epoch().get().to_le_bytes());
@@ -157,6 +212,10 @@ fn fold_lane(hash: &mut Sha256, lanes: &Lanes, lane: Lane, at: Timestamp) {
         let Window { started, lapsed } =
             window(at.unix_micros(), micros(valid_from), micros(expires_at));
         hash.update([u8::from(started), u8::from(lapsed)]);
+        if let Fold::Basis(read) = fold {
+            let applies = row.elevated_on.is_none_or(|on| on == read.get());
+            hash.update([u8::from(applies)]);
+        }
     }
     hash.update([0]);
 }
@@ -173,5 +232,15 @@ impl ReadView {
     /// from the very root and instant the view reads, fenced by its head.
     pub fn posture(&self) -> Result<AuthorityPosture, Error> {
         posture_of(&self.root, self.schema.policy(), self.audience, &self.head)
+    }
+
+    /// The basis this view discloses on, its branch unnamed: equal for a
+    /// view of another branch exactly when the same authority decides
+    /// both for this principal, so a diff between them is told as each
+    /// side's audience sees it with nothing left untold. `None` when the
+    /// home's policy also discloses through relation edges, which differ
+    /// between branches with no row of theirs differing.
+    pub fn disclosure_basis(&self) -> Result<Option<DisclosureBasis>, Error> {
+        basis_of(&self.root, self.schema.policy(), self.audience)
     }
 }

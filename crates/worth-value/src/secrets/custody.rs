@@ -9,7 +9,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 use super::cipher_suite::TAG_BYTES;
 use super::envelope::{Sealed, SecretDigest};
 use super::{CipherSuite, DataKey, KeyProvider, KeyVersion, KmsScope, SecretEnvelope};
-use crate::codec::{decode_column, encode_column, WorthBinaryValue};
+use crate::codec::{decode_admitted, encode_column, DecodeBudget, WorthBinaryValue};
 use crate::{Error, InlineBytes};
 
 /// The exact field a sealed value is cryptographically bound to.
@@ -152,7 +152,8 @@ pub fn reveal_secret<T: WorthBinaryValue + Zeroize>(
     let (_, payload) = open(provider, binding, envelope)?;
     // `open` admitted at least the 32-byte salt, so the `get` never misses.
     let plaintext = payload.get(32..).ok_or(Error::SecretTampered)?;
-    let value = decode_column::<T>(plaintext).map_err(|_| Error::SecretTampered)?;
+    let value =
+        decode_admitted::<T>(plaintext, DecodeBudget::STORED).map_err(|_| Error::SecretTampered)?;
     Ok(RevealedSecret(Zeroizing::new(value)))
 }
 

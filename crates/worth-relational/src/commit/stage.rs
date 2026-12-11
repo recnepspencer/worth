@@ -69,13 +69,7 @@ pub(crate) fn stage(
                 origin: (*branch, moved.clock),
             });
             staged.steps.push(Step::Ref(*branch, Some(moved)));
-            staged.changes = diff_rows(
-                &before,
-                &after.snapshot.rows,
-                base,
-                reference.head,
-                moved.head,
-            )?;
+            staged.changes = diff_rows(&before, &after.snapshot.rows)?;
             if moved.head != reference.head {
                 let mut scratch = base.derived.only(*branch);
                 match after.snapshot.derived.as_ref() {
@@ -314,34 +308,24 @@ pub(crate) fn moves_relation(compared: &[SchemaAspectId], change: &RowChange) ->
     }
 }
 
-/// The branch rows that differ between two heads, found from the writes of
-/// the commits between them.
-fn diff_rows(
-    before: &RowSpace,
-    after: &RowSpace,
-    root: &DbRoot,
-    from: CommitId,
-    to: CommitId,
-) -> Result<Vec<RowChange>, Error> {
-    let mut keys = BTreeSet::new();
-    for (head, below) in [(from, to), (to, from)] {
-        for node in root.graph.exclusive(head, below)? {
-            keys.extend(node.writes.load()?.iter().map(|write| write.key));
-        }
-    }
-    let mut changes = Vec::new();
-    for key in keys {
-        let (old, new) = (before.get(&key)?, after.get(&key)?);
-        if old.as_ref().map(|row| row.cell()) != new.as_ref().map(|row| row.cell()) {
-            changes.push(RowChange {
-                key,
-                before: old,
-                after: new.map(|row| row.cell().clone()),
-                phase: AUTHORED,
-            });
-        }
-    }
-    Ok(changes)
+/// The branch rows whose fields differ between two heads, found by
+/// diffing their row trees: a row restamped with its fields unchanged is
+/// no change.
+fn diff_rows(before: &RowSpace, after: &RowSpace) -> Result<Vec<RowChange>, Error> {
+    Ok(before
+        .diff(after)?
+        .0
+        .into_iter()
+        .filter(|row| {
+            row.before.as_ref().map(|row| row.cell()) != row.after.as_ref().map(|row| row.cell())
+        })
+        .map(|row| RowChange {
+            key: row.key,
+            after: row.after.map(|row| row.cell().clone()),
+            before: row.before,
+            phase: AUTHORED,
+        })
+        .collect())
 }
 
 /// The branches `footprint` names, ascending and once each.

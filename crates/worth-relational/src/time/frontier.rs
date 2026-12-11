@@ -3,7 +3,7 @@
 //! fired and when the last one did. The temporal state is rebuilt from it,
 //! so reopening never fires an occurrence twice and never skips one.
 
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_signal::{Gate, MissedTicks, Temporal, TemporalState, Tick};
 use worth_value::Value;
@@ -50,8 +50,7 @@ impl Occurrence {
 
     /// Unique across schedules, activations, generations and firings.
     pub fn occurrence_key(&self) -> [u8; 32] {
-        let mut hash = Sha256::new();
-        hash.update(b"worth.relational.occurrence\0");
+        let mut hash = crate::digest::tagged("worth.relational.occurrence");
         hash.update(self.schedule.to_le_bytes());
         hash.update(self.activation.to_le_bytes());
         hash.update(self.generation.to_le_bytes());

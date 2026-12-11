@@ -1,7 +1,8 @@
 //! A right inherited through a relation is decided on the committed
 //! relations, never on the ones the write itself adds or removes: an edge
 //! a write creates cannot admit that write, nor can an edge it deletes
-//! lift a denial from it.
+//! lift a denial from it. A diff across branches discloses each side
+//! through the edges that stand on it.
 
 use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
@@ -174,4 +175,32 @@ fn a_merge_does_not_lift_a_denial_by_an_edge_it_removes() {
             "target moved: {target_moved}: {outcome:?}"
         );
     }
+}
+
+#[test]
+fn a_diff_across_branches_discloses_each_side_through_its_own_edges() {
+    let home = home();
+    let (victim, parent) = victim_and_allowed_parent(&home);
+    home.act(MAIN, |tx| relabel(tx, victim)).unwrap();
+    let there = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    home.act(MAIN, |tx| {
+        tx.relate(OWNS, victim, parent)?;
+        tx.put(victim, LABEL, vec![text("owned"), Value::Int(2)])
+    })
+    .unwrap();
+    let reader = principal(WRITER);
+    let here = home.view(MAIN, reader, None).unwrap();
+    let elsewhere = home.view(there, reader, None).unwrap();
+    let relabelled: Vec<_> = (here.diff_from(&elsewhere).unwrap().into_iter())
+        .filter(|diff| diff.entity == victim && diff.aspect == LABEL)
+        .map(|diff| (diff.before.is_some(), diff.after.is_some()))
+        .collect();
+    assert_eq!(
+        relabelled,
+        [(false, true)],
+        "the victim inherits its parent's read only where the edge stands, \
+         so its label there is not told through the edge here"
+    );
 }

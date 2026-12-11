@@ -22,6 +22,7 @@ mod suite {
     mod branch_existence;
     mod branch_landing;
     mod branch_policies;
+    mod budgeted_decoding;
     mod commit_accounts;
     mod config_refusals;
     mod crash_recovery;
@@ -41,9 +42,11 @@ mod suite {
     mod lifecycle;
     mod live_changes;
     mod live_frames;
+    mod live_history_moves;
     mod live_postures;
     mod live_queries;
     mod live_revocation;
+    mod live_switch_disclosure;
     mod lowering_refusals;
     mod merge_preview_and_log;
     mod merged_invariants;

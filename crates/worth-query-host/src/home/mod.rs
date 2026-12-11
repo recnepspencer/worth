@@ -20,7 +20,7 @@ use worth_store::{Media, MediaCounterSnapshot};
 use worth_value::Timestamp;
 
 pub use fenced::DisclosureFingerprint;
-pub(crate) use fenced::Fenced;
+pub(crate) use fenced::{discloses_alike, Fenced, Mark};
 pub use governance::{Governance, PrincipalId};
 pub(crate) use records::{corrupt, program_record, program_space, HostRecord, RecordTxn};
 pub(crate) use standing::{Occupancy, Standing};

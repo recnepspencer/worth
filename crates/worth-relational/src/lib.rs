@@ -31,6 +31,7 @@
 mod commit;
 mod constraints;
 mod derived;
+mod digest;
 mod effects;
 mod error;
 mod git;

@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
 
 use worth_query_decl::{
-    decode_column, encode_column, BlobField, BoundedString, CanonicalF32, CanonicalF64, EntityId,
-    EntityRef, Error, FieldPolicy, FieldType, IndexRef, InlineBytes, SecretEnvelope, SecretField,
-    SpatialBox, TypeFingerprint, Value, ValueError, ValueKind, WorthBinaryValue, WorthEntity,
-    WorthManagedIndex, WorthRow, WorthSchema,
+    decode_admitted, encode_column, BlobField, BoundedString, CanonicalF32, CanonicalF64,
+    DecodeBudget, EntityId, EntityRef, Error, FieldPolicy, FieldType, IndexRef, InlineBytes,
+    SecretEnvelope, SecretField, SpatialBox, TypeFingerprint, Value, ValueError, ValueKind,
+    WorthBinaryValue, WorthEntity, WorthManagedIndex, WorthRow, WorthSchema,
 };
 
 #[derive(Debug, WorthSchema)]
@@ -224,7 +224,7 @@ fn field_type_spatial_boxes_have_one_zero_and_refuse_negative_zero_bytes() {
     let last = bytes.len() - 1;
     bytes[last] = 0x80;
     assert!(matches!(
-        decode_column::<SpatialBox<1>>(&bytes),
+        decode_admitted::<SpatialBox<1>>(&bytes, DecodeBudget::STORED),
         Err(ValueError::NonCanonical { .. })
     ));
 }

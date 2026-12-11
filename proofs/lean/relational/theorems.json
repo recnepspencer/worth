@@ -1,5 +1,5 @@
 {
-  "imports": ["CommitExactness", "PersistentNaming"],
+  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle"],
   "theorems": [
     {"name": "CommitExactness.summary_exact",
      "type": "∀ {s : CommitExactness.State}, CommitExactness.WF s → ∀ (ops : List CommitExactness.Op) (lo hi : Nat), CommitExactness.summary (CommitExactness.run s ops) lo hi = CommitExactness.summary s lo hi → ∀ (r : CommitExactness.Row), r ∈ CommitExactness.slice (CommitExactness.run s ops) lo hi ↔ r ∈ CommitExactness.slice s lo hi"},
@@ -20,7 +20,27 @@
     {"name": "PersistentNaming.lineage_vector_conforms",
      "type": "PersistentNaming.lineage PersistentNaming.written = PersistentNaming.lineageVector.toList"},
     {"name": "PersistentNaming.shuffled_order_mints_the_same_names",
-     "type": "PersistentNaming.eval PersistentNaming.sample PersistentNaming.shuffled PersistentNaming.none' = PersistentNaming.eval PersistentNaming.sample PersistentNaming.written PersistentNaming.none'"}
+     "type": "PersistentNaming.eval PersistentNaming.sample PersistentNaming.shuffled PersistentNaming.none' = PersistentNaming.eval PersistentNaming.sample PersistentNaming.written PersistentNaming.none'"},
+    {"name": "TreeDiff.diff_exact",
+     "type": "∀ (c : Nat → List TreeDiff.Entry) (pol : TreeDiff.Tree → TreeDiff.Tree → Bool) (fuel : Nat) (as bs : List TreeDiff.Item), TreeDiff.ItemsAddressed c as → TreeDiff.ItemsAddressed c bs → TreeDiff.sizeItems as + TreeDiff.sizeItems bs ≤ fuel → TreeDiff.diff pol fuel as bs = TreeDiff.mapDiff (TreeDiff.flatItems as) (TreeDiff.flatItems bs)"},
+    {"name": "TreeDiff.mapDiff_spec",
+     "type": "∀ (xs ys : List TreeDiff.Entry), TreeDiff.Asc xs → TreeDiff.Asc ys → ∀ (ch : TreeDiff.Change), ch ∈ TreeDiff.mapDiff xs ys ↔ TreeDiff.lookup ch.key xs = ch.old ∧ TreeDiff.lookup ch.key ys = ch.new ∧ ch.old ≠ ch.new"},
+    {"name": "TreeDiff.diff_is_map_diff",
+     "type": "∀ (c : Nat → List TreeDiff.Entry) (pol : TreeDiff.Tree → TreeDiff.Tree → Bool) (before after : TreeDiff.Tree), TreeDiff.Addressed c before → TreeDiff.Addressed c after → TreeDiff.Asc before.flat → TreeDiff.Asc after.flat → ∀ (fuel : Nat), before.size + after.size ≤ fuel → ∀ (ch : TreeDiff.Change), ch ∈ TreeDiff.diff pol fuel [TreeDiff.Item.sub before] [TreeDiff.Item.sub after] ↔ TreeDiff.lookup ch.key before.flat = ch.old ∧ TreeDiff.lookup ch.key after.flat = ch.new ∧ ch.old ≠ ch.new"},
+    {"name": "TreeDiff.diff_vector_conforms",
+     "type": "(TreeDiff.rows 7 TreeDiff.diffVector.toList).all TreeDiff.diffRow = Bool.true"},
+    {"name": "EntityBundle.get_rewritten",
+     "type": "∀ (old : Option EntityBundle.Bundle) (ws : List EntityBundle.Write), EntityBundle.WAsc ws → ∀ (k : Nat), EntityBundle.read (EntityBundle.rewritten old ws) k = EntityBundle.after ws k (EntityBundle.read old k)"},
+    {"name": "EntityBundle.rewritten_wf",
+     "type": "∀ {old : Option EntityBundle.Bundle} {ws : List EntityBundle.Write} {b : EntityBundle.Bundle}, (∀ (o : EntityBundle.Bundle), old = Option.some o → EntityBundle.WF o) → EntityBundle.WAsc ws → EntityBundle.rewritten old ws = Option.some b → EntityBundle.WF b"},
+    {"name": "EntityBundle.newest_covers_writes",
+     "type": "∀ {old : Option EntityBundle.Bundle} {ws : List EntityBundle.Write} {b : EntityBundle.Bundle}, EntityBundle.rewritten old ws = Option.some b → (∀ (o : EntityBundle.Bundle), old = Option.some o → o.newest ≤ b.newest) ∧ ∀ (w : EntityBundle.Write), w ∈ ws → w.stamp ≤ b.newest"},
+    {"name": "EntityBundle.diff_spec",
+     "type": "∀ (xs ys : List (Nat × EntityBundle.Atom)), EntityBundle.Asc xs → EntityBundle.Asc ys → ∀ (ch : EntityBundle.Change), ch ∈ EntityBundle.bundleDiff xs ys ↔ EntityBundle.find ch.aspect xs = ch.old ∧ EntityBundle.find ch.aspect ys = ch.new ∧ ch.old ≠ ch.new"},
+    {"name": "EntityBundle.bundle_diff_exact",
+     "type": "∀ (before after : Option EntityBundle.Bundle), (∀ (b : EntityBundle.Bundle), before = Option.some b → EntityBundle.WF b) → (∀ (a : EntityBundle.Bundle), after = Option.some a → EntityBundle.WF a) → ∀ (ch : EntityBundle.Change), ch ∈ EntityBundle.bundleDiff ((Option.map EntityBundle.Bundle.raw before).getD []) ((Option.map EntityBundle.Bundle.raw after).getD []) ↔ EntityBundle.read before ch.aspect = ch.old ∧ EntityBundle.read after ch.aspect = ch.new ∧ ch.old ≠ ch.new"},
+    {"name": "EntityBundle.bundle_vector_conforms",
+     "type": "EntityBundle.replay Option.none Option.none 1 (EntityBundle.rows 8 EntityBundle.bundleVector.toList) = Bool.true"}
   ],
   "allowed_axioms": []
 }

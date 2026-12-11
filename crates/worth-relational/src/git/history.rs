@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 use worth_id::{usize_to_u64, BranchId, CommitId};
 use worth_merge::{exclusive_commits, maximal_common_ancestors, RetainedCommit, RetainedHistory};
 use worth_ptree::{Count, Edit, PTree};
@@ -107,8 +107,7 @@ pub(crate) struct CommitNode {
 /// records — branch, branch clock, kind, row writes, home writes and
 /// effects — so equal ids mean equal commits.
 pub(crate) fn commit_id(parents: &[CommitId], clock: u64, record: &[u8]) -> CommitId {
-    let mut hash = Sha256::new();
-    hash.update(b"worth.relational.commit\0");
+    let mut hash = crate::digest::tagged("worth.relational.commit");
     hash.update(clock.to_le_bytes());
     hash.update(usize_to_u64(record.len()).to_le_bytes());
     hash.update(record);

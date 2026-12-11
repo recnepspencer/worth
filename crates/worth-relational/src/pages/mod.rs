@@ -13,6 +13,7 @@ mod body;
 mod cache;
 mod codec;
 mod node;
+mod security;
 mod spill;
 
 use std::collections::BTreeMap;
