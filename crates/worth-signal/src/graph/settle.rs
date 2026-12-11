@@ -65,7 +65,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// Lends `scope` the branch's settlement buffers and takes them back
     /// emptied, whatever the scope returns: a warm settlement reuses every
     /// buffer's capacity and allocates none of them.
-    pub(crate) fn with_scratch<T>(
+    pub(super) fn with_scratch<T>(
         &mut self,
         scope: impl FnOnce(&mut Self, &mut Buffers) -> T,
     ) -> T {

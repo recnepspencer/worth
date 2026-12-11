@@ -46,7 +46,7 @@ pub(crate) type ReaderIndex<K> = PTree<K, Arc<KeyReaders>, Count>;
 pub(crate) type Producer = (usize, u32);
 
 /// The producer of each produced key of one source.
-pub(crate) type ProducedKeys<K> = PTree<K, Producer, Count>;
+type ProducedKeys<K> = PTree<K, Producer, Count>;
 
 /// One source on one branch: the committed row snapshot and who reads it.
 /// Cloning shares the snapshot, both indexes and every row.
@@ -60,7 +60,7 @@ where
     /// Key ranges nodes scanned, found by the keys they contain.
     pub(crate) ranges: IntervalIndex<K, RangeReader>,
     /// The keys derived nodes produce, to their producers.
-    pub(crate) produced: ProducedKeys<K>,
+    pub(super) produced: ProducedKeys<K>,
 }
 
 impl<K, R, N> Clone for SourceState<K, R, N>

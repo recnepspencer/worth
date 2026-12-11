@@ -30,7 +30,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// The id the next node declared will take.
-    pub(crate) fn next_id(&self) -> NodeId {
+    pub(super) fn next_id(&self) -> NodeId {
         match self.branch.free.first() {
             Some(node) => self.id(node),
             None => NodeId::new(self.branch.slots.len(), 0),

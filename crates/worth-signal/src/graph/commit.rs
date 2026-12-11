@@ -87,7 +87,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// Extends the dirty cone from `seeds`, which a write reached directly,
     /// and puts each of them on the frontier: the rest of the cone only
     /// may have changed, and is reached by a change or swept.
-    pub(crate) fn mark_seeds(&mut self, stamp: Stamp, seeds: &[usize]) -> Invalidation {
+    pub(super) fn mark_seeds(&mut self, stamp: Stamp, seeds: &[usize]) -> Invalidation {
         let schema = &self.schema;
         let branch = &mut self.branch;
         let marking = Marking {

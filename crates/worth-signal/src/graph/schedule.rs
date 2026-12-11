@@ -26,7 +26,7 @@ use crate::Error;
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// Drains the frontier, then sweeps. Work running out leaves every node
     /// not yet visited on the frontier for the next call.
-    pub(crate) fn settle_frontier(
+    pub(super) fn settle_frontier(
         &mut self,
         work: &Work,
         report: &mut SettleReport<V>,

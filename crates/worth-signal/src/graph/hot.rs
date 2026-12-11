@@ -11,13 +11,13 @@ use crate::graph::Graph;
 
 /// When a node's output last changed: exactly, and beyond its tolerance.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ChangeStamps {
-    pub(crate) exact: Stamp,
-    pub(crate) tolerant: Stamp,
+pub(super) struct ChangeStamps {
+    pub(super) exact: Stamp,
+    pub(super) tolerant: Stamp,
 }
 
 impl ChangeStamps {
-    pub(crate) fn at(stamp: Stamp) -> Self {
+    pub(super) fn at(stamp: Stamp) -> Self {
         Self {
             exact: stamp,
             tolerant: stamp,
@@ -27,21 +27,21 @@ impl ChangeStamps {
 
 /// One node's scheduling state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Hot {
-    pub(crate) stamps: ChangeStamps,
+pub(super) struct Hot {
+    pub(super) stamps: ChangeStamps,
     /// Advisory: at least one more than the height of every node this node
     /// was once found waiting on. Raised only when an evaluation is blocked
     /// on a dirty upstream node, never recomputed for a cone, so a wrong
     /// height costs one pull and never a wrong output.
-    pub(crate) height: u32,
+    pub(super) height: u32,
     /// A dirty lazy node whose dependents the frontier already reached:
     /// nothing evaluates it eagerly, so its dirtiness was pushed on once
     /// and stands until it settles.
-    pub(crate) forwarded: bool,
+    pub(super) forwarded: bool,
 }
 
 impl Hot {
-    pub(crate) fn new(stamp: Stamp) -> Self {
+    pub(super) fn new(stamp: Stamp) -> Self {
         Self {
             stamps: ChangeStamps::at(stamp),
             height: 0,
@@ -53,24 +53,24 @@ impl Hot {
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// When `node`'s output last changed. Every node has an entry; one past
     /// the end reads as changed now, which only makes its readers evaluate.
-    pub(crate) fn stamps(&self, node: usize) -> ChangeStamps {
+    pub(super) fn stamps(&self, node: usize) -> ChangeStamps {
         self.branch
             .hot
             .get(node)
             .map_or(ChangeStamps::at(self.branch.revision), |hot| hot.stamps)
     }
 
-    pub(crate) fn height(&self, node: usize) -> u32 {
+    pub(super) fn height(&self, node: usize) -> u32 {
         self.branch.hot.get(node).map_or(0, |hot| hot.height)
     }
 
-    pub(crate) fn forwarded(&self, node: usize) -> bool {
+    pub(super) fn forwarded(&self, node: usize) -> bool {
         self.branch.hot.get(node).is_some_and(|hot| hot.forwarded)
     }
 
     /// Raises `node` above `upstream`, which it was found waiting on. A
     /// refused settlement puts the height back with the rest of the node.
-    pub(crate) fn raise_height(&mut self, node: usize, upstream: usize) {
+    pub(super) fn raise_height(&mut self, node: usize, upstream: usize) {
         let floor = self.height(upstream).saturating_add(1);
         if self.height(node) >= floor {
             return;
@@ -82,7 +82,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// Sets `node`'s forwarded flag, copying nothing if it already is.
-    pub(crate) fn set_forwarded(&mut self, node: usize, forwarded: bool) {
+    pub(super) fn set_forwarded(&mut self, node: usize, forwarded: bool) {
         if self.forwarded(node) != forwarded
             && let Some(hot) = self.branch.hot.get_mut(node)
         {

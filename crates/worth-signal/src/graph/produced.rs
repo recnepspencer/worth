@@ -25,13 +25,13 @@ use crate::Error;
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// The producer of `key` in `source`, if a node produces it.
-    pub(crate) fn producer_of(&self, source: usize, key: &K) -> Option<Producer> {
+    pub(super) fn producer_of(&self, source: usize, key: &K) -> Option<Producer> {
         self.branch.sources.get(source)?.producer_of(key)
     }
 
     /// The row producer `node` makes for its `ordinal`th produced key from
     /// its settled output; `None` while it has no output.
-    pub(crate) fn produced_row(&self, (node, ordinal): Producer) -> Option<R> {
+    pub(super) fn produced_row(&self, (node, ordinal): Producer) -> Option<R> {
         let produce = self
             .schema
             .derived(node)?
@@ -43,7 +43,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     /// Refuses produced keys in unknown sources, and keys another node or
     /// this declaration already produces.
-    pub(crate) fn admit_produces(
+    pub(super) fn admit_produces(
         &self,
         produces: &[Produce<K, V, R>],
     ) -> Result<(), Error<N::Error>> {
@@ -72,7 +72,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     /// Maps the admitted `produces` of `node` to it, and dirties every node
     /// that read one of those keys from the snapshot, making it recompute.
-    pub(crate) fn register_produces(&mut self, node: usize, produces: &Arc<Vec<Produce<K, V, R>>>) {
+    pub(super) fn register_produces(&mut self, node: usize, produces: &Arc<Vec<Produce<K, V, R>>>) {
         if produces.is_empty() {
             return;
         }
@@ -102,7 +102,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// Gives every key the removed `node` produced back to its snapshot.
-    pub(crate) fn unregister_produces(&mut self, node: usize) {
+    pub(super) fn unregister_produces(&mut self, node: usize) {
         let Some(derived) = self.schema.derived(node) else {
             return;
         };
@@ -117,7 +117,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     /// Whether every produced key maps to a live producer declaring it, and
     /// every live producer's keys are mapped to it.
-    pub(crate) fn produced_agree(&self) -> bool {
+    pub(super) fn produced_agree(&self) -> bool {
         let mut declared = 0;
         for node in 0..self.branch.slots.len() {
             let Some(derived) = self.schema.derived(node) else {

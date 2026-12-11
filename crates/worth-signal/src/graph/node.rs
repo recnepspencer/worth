@@ -127,7 +127,7 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Compute<K, V, R, N
 
 /// A row a derived node produces: the row at `key` of `source` is `row`
 /// made from the node's settled output and the stamp it last changed at.
-pub(crate) struct Produce<K, V, R> {
+pub(super) struct Produce<K, V, R> {
     pub(crate) source: SourceId,
     pub(crate) key: K,
     pub(crate) row: fn(&V, Stamp) -> Option<R>,
@@ -145,7 +145,7 @@ where
     /// The policy of an async node, whose computation makes its request.
     pub(crate) asynchronous: Option<AsyncPolicy>,
     /// The rows this node produces, shared by every fork of the schema.
-    pub(crate) produces: Arc<Vec<Produce<K, V, R>>>,
+    pub(super) produces: Arc<Vec<Produce<K, V, R>>>,
 }
 
 impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Derived<K, V, R, N> {

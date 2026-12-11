@@ -34,7 +34,7 @@ where
 {
     pub(crate) slots: Paged<Slot<K, V>>,
     /// Each node's change stamps and scheduling state, apart from its slot.
-    pub(crate) hot: Paged<Hot>,
+    pub(super) hot: Paged<Hot>,
     /// For each node, the nodes whose last evaluation read it, once each.
     pub(crate) dependents: Dependents,
     pub(crate) subscribed: Flags,
@@ -42,7 +42,7 @@ where
     pub(crate) marks: Marks,
     pub(crate) eager_marked: BTreeSet<usize>,
     /// Dirty nodes a change has reached since the last eager settlement.
-    pub(crate) frontier: Frontier,
+    pub(super) frontier: Frontier,
     pub(crate) sources: Vec<SourceState<K, R, N>>,
     pub(crate) revision: Stamp,
     pub(crate) clock: Tick,
@@ -139,7 +139,7 @@ pub(crate) struct Buffers {
     pub(crate) settled: Vec<usize>,
     /// The nodes being pulled, or being swept.
     pub(crate) stack: Vec<usize>,
-    pub(crate) levels: Levels,
+    pub(super) levels: Levels,
 }
 
 impl Buffers {
