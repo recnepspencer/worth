@@ -1,0 +1,120 @@
+{
+  "about": "Settled WORTH v2 choke points, enforced by `python3 -B tools/choke_audit.py --check`. `confine` rules keep a protected primitive inside the code allowed to write it; every allow entry must still match. `seals` keep a choke point's own visibility at most `max`, so rustc proves no bypass outside that scope.",
+  "confine": [
+    {
+      "id": "store-raw-media-mutation",
+      "crates": ["worth-store"],
+      "match": {"kind": "method", "receivers": ["inner"],
+                "names": ["write_at", "append", "sync", "sync_namespace", "atomic_replace", "truncate", "remove"]},
+      "allow": [{"file": "crates/worth-store/src/media/fused.rs"}],
+      "why": "mutates the raw media handle outside `FusedMedia`; every write, sync, replace and remove goes through the fused handle so the first device failure poisons all later durability claims"
+    },
+    {
+      "id": "store-fuse-at-birth",
+      "crates": ["worth-store"],
+      "match": {"kind": "path", "call": true, "paths": [["FusedMedia", "new"]]},
+      "allow": [{"file": "crates/worth-store/src/store.rs", "fn": "Store::recovered"}],
+      "why": "wraps media in a `FusedMedia` outside `Store::recovered`; the store fuses its media exactly once, where it opens"
+    },
+    {
+      "id": "store-subsystem-media-handles",
+      "crates": ["worth-store"],
+      "match": {"kind": "path", "call": true,
+                "paths": [["WalLog", "open"], ["PagedNodeStore", "open"], ["BlobStore", "open"]]},
+      "allow": [{"file": "crates/worth-store/src/store.rs", "fn": "Store::recovered"}],
+      "why": "opens a media-holding subsystem outside `Store::recovered`; the WAL, page store and blob store receive only the fused handle `Store::recovered` creates"
+    },
+    {
+      "id": "store-os-files",
+      "crates": ["worth-store"],
+      "match": {"kind": "ident", "names": ["fs", "File", "OpenOptions"]},
+      "allow": [
+        {"file": "crates/worth-store/src/media/fs_media.rs"},
+        {"file": "crates/worth-store/src/media/append_handles.rs"},
+        {"file": "crates/worth-store/src/media/os_synchronization.rs"}
+      ],
+      "why": "touches the OS file system outside the media devices; storage bytes reach a device only through the `Media` seam"
+    },
+    {
+      "id": "store-os-file-writes",
+      "crates": ["worth-store"],
+      "match": {"kind": "method", "names": ["write_all", "sync_all", "sync_data", "set_len"]},
+      "allow": [{"dir": "crates/worth-store/src/media"}],
+      "why": "writes or flushes an OS file outside the media devices; storage bytes reach a device only through the `Media` seam"
+    },
+    {
+      "id": "media-devices",
+      "match": {"kind": "trait_impl", "trait": "Media"},
+      "allow": [
+        {"dir": "crates/worth-store/src/media"},
+        {"file": "crates/worth-devtools/src/store/overlay.rs"}
+      ],
+      "why": "implements the `Media` seam outside the store's media module and the devtools overlay; a new device is a media-module decision"
+    },
+    {
+      "id": "host-spine-read-door",
+      "crates": ["worth-query-host"],
+      "match": {"kind": "method", "receivers": ["rel"], "names": ["view", "posture"]},
+      "allow": [
+        {"file": "crates/worth-query-host/src/home/fenced.rs", "fn": "Core::decide"},
+        {"file": "crates/worth-query-host/src/home/fenced.rs", "fn": "Core::posture"}
+      ],
+      "why": "reads a spine view or posture outside `Core::decide` (behind `Core::open_view`) and `Core::posture`; take the view and the posture it was disclosed under from the one read door"
+    },
+    {
+      "id": "host-authenticated-write-door",
+      "crates": ["worth-query-host"],
+      "match": {"kind": "method", "receivers": ["rel"], "names": ["begin"], "arg_starts": ["Some"]},
+      "allow": [{"file": "crates/worth-query-host/src/home/mod.rs", "fn": "Core::open_tx"}],
+      "why": "opens an authenticated spine transaction outside `Core::open_tx`; writes take the one write door"
+    },
+    {
+      "id": "authz-disclosed-field-construction",
+      "match": {"kind": "construct", "type": "DisclosedField",
+                "variants": ["Value", "Withheld", "Redacted", "Revealable"]},
+      "allow": [{"crate": "worth-authz"}],
+      "why": "builds a `DisclosedField` outside worth-authz; take it from the one disclosure (`RowDisclosure`, `DisclosedOptional::into_field`) and only match on it here"
+    },
+    {
+      "id": "relational-commit-pipeline",
+      "crates": ["worth-relational"],
+      "match": {"kind": "path", "call": true, "paths": [["seal"], ["admit_prepared"]]},
+      "allow": [{"file": "crates/worth-relational/src/home/session.rs", "fn": "Home::commit_with"}],
+      "why": "seals or admits a transaction outside `Home::commit_with`; every commit runs the full stage pipeline (edits, expectations, effect posture, derived settling, fence) through the one commit door"
+    }
+  ],
+  "seals": [
+    {"id": "fused-raw-handle", "file": "crates/worth-store/src/media/fused.rs", "item": "FusedMedia.inner", "max": "private",
+     "why": "only `FusedMedia` itself may reach the unfused device"},
+    {"id": "fused-type", "file": "crates/worth-store/src/media/fused.rs", "item": "FusedMedia", "max": "pub(crate)",
+     "why": "the fused handle is the store's own; callers hand the store raw media"},
+    {"id": "fuse-state", "file": "crates/worth-store/src/media/fused.rs", "item": "Health.0", "max": "private",
+     "why": "the fuse moves only through `Health::check`/`Health::fuse`, never by a direct store"},
+    {"id": "spine-raw-read", "file": "crates/worth-query-host/src/home/fenced.rs", "item": "Core::decide", "max": "private",
+     "why": "the one raw spine read stays private to fenced.rs, so rustc proves every view comes through `open_view`/`require`/`try_open_view`"},
+    {"id": "spine-read-door", "file": "crates/worth-query-host/src/home/fenced.rs", "item": "Core::open_view", "max": "pub(crate)",
+     "why": "the read door is the front door's own, never part of its public API"},
+    {"id": "spine-posture-door", "file": "crates/worth-query-host/src/home/fenced.rs", "item": "Core::posture", "max": "pub(crate)",
+     "why": "the posture door is the front door's own, never part of its public API"},
+    {"id": "spine-write-door", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core::open_tx", "max": "pub(crate)",
+     "why": "the write door is the front door's own, never part of its public API"},
+    {"id": "host-core", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core", "max": "pub(crate)",
+     "why": "the spine handle behind both doors never leaves the front door"},
+    {"id": "row-disclosure-visible", "file": "crates/worth-authz/src/disclosure/decision.rs", "item": "RowDisclosure.visible", "max": "private",
+     "why": "a `RowDisclosure` is decided by worth-authz alone; private fields make every literal an authz literal"},
+    {"id": "row-disclosure-disclosed", "file": "crates/worth-authz/src/disclosure/decision.rs", "item": "RowDisclosure.disclosed", "max": "private",
+     "why": "a `RowDisclosure` is decided by worth-authz alone"},
+    {"id": "row-disclosure-revealable", "file": "crates/worth-authz/src/disclosure/decision.rs", "item": "RowDisclosure.revealable", "max": "private",
+     "why": "a `RowDisclosure` is decided by worth-authz alone"},
+    {"id": "row-disclosure-sealed", "file": "crates/worth-authz/src/disclosure/decision.rs", "item": "RowDisclosure.sealed", "max": "private",
+     "why": "a `RowDisclosure` is decided by worth-authz alone"},
+    {"id": "row-disclosure-from-rights", "file": "crates/worth-authz/src/disclosure/decision.rs", "item": "RowDisclosure::from_rights", "max": "pub(crate)",
+     "why": "raw rights become a disclosure only inside worth-authz"},
+    {"id": "disclosed-row-fields", "file": "crates/worth-authz/src/disclosure/row.rs", "item": "DisclosedRow.fields", "max": "private",
+     "why": "a disclosed row's fields come only from `DisclosedRow::project`"},
+    {"id": "commit-seal", "file": "crates/worth-relational/src/commit/seal.rs", "item": "seal", "max": "pub(crate)",
+     "why": "sealing a transaction is the spine's own pipeline stage"},
+    {"id": "commit-admit", "file": "crates/worth-relational/src/commit/fence.rs", "item": "admit_prepared", "max": "pub(crate)",
+     "why": "fence admission is the spine's own pipeline stage"}
+  ]
+}
