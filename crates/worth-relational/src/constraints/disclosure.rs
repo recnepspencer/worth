@@ -174,11 +174,13 @@ fn other_owners(
     Ok(rows.saturating_sub(own))
 }
 
-/// Refuses while any grant or deny names an entity of a child table, as
+/// An entity of a child table that a grant or deny of the home names, as
 /// one made before its table was disclosed with an owner may: a child
-/// holds exactly its owner's rights. One O(log N) count per child table,
-/// over the home's grant rows.
-pub(crate) fn check_class_grants(schema: &Schema, home: &mut Draft) -> Result<(), Error> {
+/// holds exactly its owner's rights, so while one stands no branch keeps
+/// the program's rule set. Grants are home rows, shared by every branch;
+/// none naming a child is ever written under the class, so they only
+/// shrink. One O(log N) range per child table, none without classes.
+pub(crate) fn class_grant(schema: &Schema, home: &mut Draft) -> Result<Option<EntityId>, Error> {
     for (child, _) in schema.classes().children() {
         let any = RowKey::system(
             SystemCluster::HomeGrants,
@@ -186,13 +188,21 @@ pub(crate) fn check_class_grants(schema: &Schema, home: &mut Draft) -> Result<()
             PRESENCE,
         );
         let range = RowKey::tables_range(any.scope(), any.cluster(), [child; 2]);
-        if home.count(&range)? == 0 {
-            continue;
-        }
         let mut named = None;
-        home.scan(&range, |key, _| named = named.or(Some(key.entity())))?;
-        let entity = named.unwrap_or(any.entity());
-        return Err(Error::CoDisclosedGrant { entity });
+        home.scan(&range, |key, _| {
+            named.get_or_insert(key.entity());
+        })?;
+        if named.is_some() {
+            return Ok(named);
+        }
     }
-    Ok(())
+    Ok(None)
+}
+
+/// Refuses while [`class_grant`] finds a grant or deny naming a child.
+pub(crate) fn check_class_grants(schema: &Schema, home: &mut Draft) -> Result<(), Error> {
+    match class_grant(schema, home)? {
+        Some(entity) => Err(Error::CoDisclosedGrant { entity }),
+        None => Ok(()),
+    }
 }

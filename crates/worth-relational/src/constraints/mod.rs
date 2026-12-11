@@ -29,7 +29,7 @@ pub(crate) use authority_lanes::{AuthorityLanes, Lane, Lanes, Reach};
 pub use branch_plane::ForkGrantCeiling;
 pub(crate) use branch_plane::{drop_plane, fork_plane, protection_key, stored_protection};
 pub(crate) use cascade::deletion_set;
-pub(crate) use disclosure::check_class_grants;
+pub(crate) use disclosure::{check_class_grants, class_grant};
 pub(crate) use gates::{gate_scope, refused_gates, require_gates};
 pub(crate) use grant_rows::{grant_cell, grant_key, rights_masks, rights_of};
 pub(crate) use integrity::{check_referential_integrity, stands};
@@ -115,10 +115,22 @@ pub(crate) fn check_stage(
     scoped::check_scoped(schema, draft, &touched)
 }
 
-/// Checks every law and row rule over the whole branch, as a program
-/// transition must before it publishes: every entity's rules and
-/// reachability, and every edge as if it were added now.
-pub(crate) fn check_all(schema: &Schema, draft: &mut Draft) -> Result<(), Error> {
+/// Checks what stamping a branch reconciled to the program's rule set
+/// demands, as every door that stamps it does (a reconcile, a program
+/// transition, a fenced merge): every law and row rule over the branch's
+/// `rows`, and no grant or deny naming a co-disclosed row in `home`.
+pub(crate) fn check_reconciled(
+    schema: &Schema,
+    rows: &mut Draft,
+    home: &mut Draft,
+) -> Result<(), Error> {
+    check_all(schema, rows)?;
+    check_class_grants(schema, home)
+}
+
+/// Checks every law and row rule over the whole branch: every entity's
+/// rules and reachability, and every edge as if it were added now.
+fn check_all(schema: &Schema, draft: &mut Draft) -> Result<(), Error> {
     let mut entities = Vec::new();
     let directory = crate::rows::RowKey::cluster_range(
         Scope::Branch,

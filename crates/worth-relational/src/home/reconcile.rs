@@ -16,9 +16,10 @@ use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
 use super::receipt::Receipt;
 use super::Home;
 use crate::commit::DbRoot;
-use crate::constraints::{check_all, check_class_grants};
+use crate::constraints::{check_class_grants, check_reconciled, class_grant};
 use crate::git::{BranchRef, CommitKind};
 use crate::lifecycle::{admit, ReconcileBranchOp};
+use crate::rows::Draft;
 use crate::schema::InvariantSetDigest;
 use crate::Error;
 
@@ -30,17 +31,18 @@ pub struct ReconciliationStatus {
     pub target: InvariantSetDigest,
     /// Branches whose rows are known to keep it, ascending.
     pub reconciled: Vec<BranchId>,
-    /// Branches still to reconcile, ascending.
+    /// Branches still to reconcile, ascending: every branch, while a grant
+    /// or deny of the home names a row disclosed with an owner.
     pub pending: Vec<BranchId>,
     /// Whether `pending` is empty.
     pub all_reconciled: bool,
 }
 
-fn status_of(root: &DbRoot, target: InvariantSetDigest) -> ReconciliationStatus {
-    let (reconciled, pending) = root
-        .branches
-        .values()
-        .partition::<Vec<&BranchRef>, _>(|reference| reference.reconciled.covers(target));
+fn status_of(root: &DbRoot, target: InvariantSetDigest, home_keeps: bool) -> ReconciliationStatus {
+    let (reconciled, pending) =
+        (root.branches.values()).partition::<Vec<&BranchRef>, _>(|reference| {
+            home_keeps && reference.reconciled.covers(target)
+        });
     ReconciliationStatus {
         target,
         all_reconciled: pending.is_empty(),
@@ -116,10 +118,9 @@ impl Home {
     /// Where this home's branches stand against its program's rule set, as
     /// readers see them now.
     pub fn reconciliation_status(&self) -> Result<ReconciliationStatus, Error> {
-        Ok(status_of(
-            &*self.root()?,
-            self.shared.schema.invariant_digest(),
-        ))
+        let (root, schema) = (self.root()?, &self.shared.schema);
+        let home_keeps = class_grant(schema, &mut Draft::new(root.home_rows.clone()))?.is_none();
+        Ok(status_of(&root, schema.invariant_digest(), home_keeps))
     }
 
     /// Watches the fleet: a status is delivered each time the set of
@@ -162,23 +163,22 @@ impl Home {
 
     /// Checks every row rule of the program over `branch`'s head and, when
     /// all hold, stamps the program's rule set on the branch as one
-    /// reconcile commit. Refused with the first broken rule, leaving the
-    /// branch pending. A branch already reconciled publishes nothing. The
+    /// reconcile commit. Refused with the first broken rule, or while a
+    /// grant or deny of the home names a row disclosed with an owner,
+    /// leaving the branch pending. A branch already reconciled publishes
+    /// nothing. The
     /// check runs on no lane, and publishes under the branch's own, so
     /// other branches reconcile meanwhile; a write to the branch landing
     /// first changes rows the check read, and refuses it.
     pub fn reconcile_branch(&self, branch: BranchId) -> Result<Receipt, Error> {
         let pass = admit::<ReconcileBranchOp>(&self.shared.admission)?;
         let mut tx = self.begin_tx(&pass, branch, None)?;
-        if tx
-            .reference
-            .reconciled
-            .covers(self.shared.schema.invariant_digest())
-        {
+        let schema = tx.schema.clone();
+        if (tx.reference.reconciled).covers(schema.invariant_digest()) {
+            check_class_grants(&schema, &mut tx.home)?;
             return Ok(Receipt::unchanged());
         }
-        check_all(&tx.schema.clone(), &mut tx.rows)?;
-        check_class_grants(&tx.schema.clone(), &mut tx.home)?;
+        check_reconciled(&schema, &mut tx.rows, &mut tx.home)?;
         tx.kind = CommitKind::Reconcile;
         tx.reconciles = true;
         self.commit_checked(&pass, tx, |_| Ok(())).into_result()

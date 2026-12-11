@@ -13,7 +13,7 @@ use super::merge_policy::{authors_of, resolving, MergeEvidence};
 use super::receipt::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
-use crate::constraints::{check_all, reclaim_merged};
+use crate::constraints::{check_reconciled, reclaim_merged};
 use crate::git::{
     merge_rows, reconcile_holders, CommitKind, ManualMerge, MergeConflict, MergeSides, Resolutions,
 };
@@ -271,7 +271,11 @@ impl Home {
                 // The rows checked are `from`'s own — the commit the target
                 // moves to — never the source's head, which may move on.
                 true => {
-                    check_all(&self.shared.schema, &mut Draft::new(source_rows.clone()))?;
+                    // A home grant naming a co-disclosed row is never
+                    // written under this program, so none lands meanwhile.
+                    let home = &mut Draft::new(root.home_rows.clone());
+                    let rows = &mut Draft::new(source_rows.clone());
+                    check_reconciled(&self.shared.schema, rows, home)?;
                     rules
                 }
                 // An unfenced source already carries the rule set on its head.
@@ -374,7 +378,7 @@ impl Home {
             note(&mut tx)?;
         }
         if fenced {
-            check_all(&self.shared.schema, &mut tx.rows)?;
+            check_reconciled(&self.shared.schema, &mut tx.rows, &mut tx.home)?;
             tx.reconciles = true;
         }
         self.commit_with(&pass, tx, &[source], |_| Ok(()))
