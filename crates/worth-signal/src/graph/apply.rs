@@ -67,11 +67,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     within: self.schema.derived(node).and_then(|derived| derived.within),
                 };
                 let branch = &mut self.branch;
-                let mut changed = false;
+                let (mut changed, mut restamped) = (false, false);
                 if let (Some(slot), Some(hot)) =
                     (branch.slots.get_mut(node), branch.hot.get_mut(node))
                 {
                     if let Some(value) = output {
+                        restamped = hot.stamps.exact == change.now;
                         changed = change.settle(slot, hot, &mut branch.scratch, value, report);
                     }
                     replace_reads(slot, &mut branch.scratch, node, deps);
@@ -79,7 +80,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     slot.held = false;
                 }
                 if changed {
-                    self.push_dependents(node);
+                    self.push_moved(node, restamped);
                 }
             }
         }
@@ -91,8 +92,28 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// Puts every dirty reader of `node`, whose output just moved, on the
-    /// frontier. A dirty node's readers are all dirty, so this pushes each
-    /// reader once.
+    /// frontier. If it had already changed at this revision (a node was
+    /// declared or removed between commits), its change stamp cannot move,
+    /// so each of those readers is made to recompute rather than trust the
+    /// stamp it saw; the readers it changes pass that on in turn.
+    pub(super) fn push_moved(&mut self, node: usize, restamped: bool) {
+        let from = self.branch.frontier.len();
+        self.push_dependents(node);
+        if !restamped {
+            return;
+        }
+        let mut at = from;
+        while let Some(&reader) = self.branch.frontier.since(at).first() {
+            self.touch(reader);
+            if let Some(slot) = self.branch.slots.get_mut(reader) {
+                slot.evaluated = false;
+            }
+            at += 1;
+        }
+    }
+
+    /// Puts every dirty reader of `node` on the frontier. A dirty node's
+    /// readers are all dirty, so this pushes each reader once.
     pub(super) fn push_dependents(&mut self, node: usize) {
         let branch = &mut self.branch;
         for reader in branch.dependents.of(node) {

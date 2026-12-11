@@ -5,10 +5,11 @@
 
 use worth_id::Stamp;
 use worth_signal::{
-    AspectMask, Batch, Condition, Error, NodeId, SettledRead, SourceId, Temporal, Tick, TickSpan,
+    AspectMask, AsyncNode, AsyncPolicy, AttemptId, Batch, Command, Completion, Condition, Error,
+    NodeId, Reads, SettledRead, SourceId, Temporal, Tick, TickSpan,
 };
 
-use crate::{over_cells, serial, stamp, Cell, CellGraph, Table};
+use crate::{over_cells, serial, shown, stamp, Cell, CellGraph, Table};
 
 fn cell(value: &i64, stamp: Stamp) -> Option<Cell> {
     Some(Cell {
@@ -80,6 +81,97 @@ fn temporally_gated_readers_move_onto_a_new_producer_once_their_gate_lets_them_r
 }
 
 #[test]
+fn producer_declared_between_commits_reaches_readers_of_its_readers() {
+    // Declared at the revision `reader` last changed at, the producer
+    // changes `reader` without moving its change stamp: `down` and `late`
+    // must not trust the stamp they saw.
+    let mut graph = CellGraph::new();
+    let mut rows = Table::new(&mut graph);
+    let source = rows.source;
+    rows.put(5, 50, AspectMask::ALL);
+    rows.commit(&mut graph, 1).expect("rows");
+    let reader = over_cells(move |reads| {
+        Ok(reads
+            .row(source, &5, AspectMask::ALL)?
+            .map_or(0, |row| row.value))
+    });
+    let reader = graph.add(reader).expect("reader");
+    let down = graph
+        .add(over_cells(move |reads| Ok(*reads.get(reader)? + 1)))
+        .expect("down");
+    let throttle = Temporal::Throttle {
+        window: TickSpan::new(5).expect("span"),
+        leading: true,
+    };
+    let late = over_cells(move |reads| Ok(*reads.get(reader)? + 1));
+    let late = graph
+        .add(late.gated(Condition::Temporal(throttle)))
+        .expect("late");
+    let shown = |graph: &CellGraph| {
+        let peek = |node| graph.peek(node).expect("peek").copied();
+        (peek(reader), peek(down), peek(late))
+    };
+    graph.settle_eager(&serial()).expect("settle");
+    assert_eq!(shown(&graph), (Some(50), Some(51), Some(51)));
+
+    let input = graph.add_input(7).expect("input");
+    let producer = over_cells(move |reads| Ok(*reads.get(input)?));
+    graph
+        .add(producer.produces(source, 5, cell))
+        .expect("producer");
+    graph.settle_eager(&serial()).expect("declare");
+    assert_eq!(shown(&graph), (Some(7), Some(8), Some(51)));
+    // The throttle fired at registration; the change waits out its window.
+    assert_eq!(graph.next_wake(), Some(Tick::new(5)));
+    tick(&mut graph, 2, 5, &[]);
+    assert_eq!(shown(&graph), (Some(7), Some(8), Some(8)));
+}
+
+#[test]
+fn async_request_retaken_between_commits_reaches_its_readers() {
+    // `fetch` turned ready at the revision the producer is then declared
+    // at; its request moves to the producer's row, so what it serves moves
+    // again without its change stamp moving.
+    let mut graph = CellGraph::new();
+    let mut rows = Table::new(&mut graph);
+    let source = rows.source;
+    rows.put(5, 50, AspectMask::ALL);
+    rows.commit(&mut graph, 1).expect("rows");
+    let fetch = AsyncNode::new(
+        AsyncPolicy::once(),
+        move |reads: &mut Reads<'_, u64, i64, Cell>| {
+            Ok(reads
+                .row(source, &5, AspectMask::ALL)?
+                .map_or(0, |row| row.value))
+        },
+    );
+    let fetch = graph.add(fetch).expect("fetch");
+    let reader = graph
+        .add(over_cells(move |reads| Ok(shown(reads.serving(fetch)?))))
+        .expect("reader");
+    let started = graph.settle_eager(&serial()).expect("settle");
+    assert_eq!(started.commands().len(), 1);
+    let mut batch = Batch::new();
+    batch.complete(fetch, AttemptId::new(0), Completion::Succeeded(500));
+    graph.commit(stamp(2), batch).expect("complete");
+    graph.settle_eager(&serial()).expect("ready");
+    assert_eq!(graph.peek(reader).expect("peek"), Some(&500));
+
+    let input = graph.add_input(7).expect("input");
+    let producer = over_cells(move |reads| Ok(*reads.get(input)?));
+    graph
+        .add(producer.produces(source, 5, cell))
+        .expect("producer");
+    let retaken = graph.settle_eager(&serial()).expect("declare");
+    assert!(
+        matches!(retaken.commands(), [Command::Start { request: 7, .. }]),
+        "{:?}",
+        retaken.commands()
+    );
+    assert_eq!(graph.peek(reader).expect("peek"), Some(&-1));
+}
+
+#[test]
 fn hydration_refuses_a_settled_scan_that_does_not_read_a_producer_inside_its_range() {
     let declare = || {
         let mut graph = CellGraph::new();
@@ -92,12 +184,19 @@ fn hydration_refuses_a_settled_scan_that_does_not_read_a_producer_inside_its_ran
         let producer = graph
             .add(producer.produces(source, 5, cell))
             .expect("producer");
-        let scan = graph.add(sum_of(source)).expect("scan");
+        // The scan also reads the input, so a check that took any node read
+        // for the producer's would pass it.
+        let scan = over_cells(move |reads| {
+            let mut sum = *reads.get(input)?;
+            reads.scan(source, &0..=&9, |_, row| sum += row.value)?;
+            Ok(sum)
+        });
+        let scan = graph.add(scan).expect("scan");
         (graph, producer, scan)
     };
     let (mut exporter, producer, scan) = declare();
     exporter.settle_eager(&serial()).expect("settle");
-    assert_eq!(exporter.peek(scan).expect("peek"), Some(&37));
+    assert_eq!(exporter.peek(scan).expect("peek"), Some(&44));
     let parts = exporter.export_settled();
 
     // Without its read of the producer, the scan's settled reads are those
@@ -118,5 +217,5 @@ fn hydration_refuses_a_settled_scan_that_does_not_read_a_producer_inside_its_ran
         Err(Error::InvalidSettled { node: scan })
     );
     cold.hydrate_settled(parts).expect("hydrate");
-    assert_eq!(cold.peek(scan).expect("peek"), Some(&37));
+    assert_eq!(cold.peek(scan).expect("peek"), Some(&44));
 }

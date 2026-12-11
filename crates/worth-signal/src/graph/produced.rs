@@ -14,11 +14,12 @@
 //! producer gives the keys back; its readers recompute, as readers of any
 //! removed node do.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::graph::aspect::AspectMask;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
-use crate::graph::node::Produce;
+use crate::graph::node::{NodeId, Produce};
 use crate::graph::settled::SettledRead;
 use crate::graph::source::Producer;
 use crate::graph::Graph;
@@ -118,35 +119,50 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     /// Whether every key produced inside a range `reads` scans is also read
     /// as its producer: a scan over a produced key reads that producer, so
-    /// settled reads without it were made before the producer existed.
+    /// settled reads without it were made before the producer existed. The
+    /// node reads it checks against are collected once, and only for a
+    /// range over produced keys.
     pub(super) fn ranges_read_producers(&self, reads: &[SettledRead<K>]) -> bool {
-        let reads_producer = |node: usize| {
-            let id = self.id(node);
-            reads.iter().any(|read| {
-                matches!(read, SettledRead::Node { node, tolerant: false, .. } if *node == id)
-            })
-        };
-        reads.iter().all(|read| {
+        let mut nodes_read: Option<BTreeSet<NodeId>> = None;
+        for read in reads {
             let SettledRead::Range {
                 source, low, high, ..
             } = read
             else {
-                return true;
+                continue;
             };
             let Some(state) = self.branch.sources.get(source.index()) else {
-                return true;
+                continue;
             };
             if state.produced.is_empty() || low > high {
-                return true;
+                continue;
             }
+            let nodes_read = nodes_read.get_or_insert_with(|| {
+                reads
+                    .iter()
+                    .filter_map(|read| match read {
+                        SettledRead::Node {
+                            node,
+                            tolerant: false,
+                            ..
+                        } => Some(*node),
+                        SettledRead::Node { .. }
+                        | SettledRead::Row { .. }
+                        | SettledRead::Range { .. } => None,
+                    })
+                    .collect()
+            });
             let mut all = true;
             let Ok(_entered) = state.produced.visit(
                 low..=high,
                 |_| true,
-                |_, (node, _)| all &= reads_producer(*node),
+                |_, (node, _)| all &= nodes_read.contains(&self.id(*node)),
             );
-            all
-        })
+            if !all {
+                return false;
+            }
+        }
+        true
     }
 
     /// Whether every produced key maps to a live producer declaring it, and

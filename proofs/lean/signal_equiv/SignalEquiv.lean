@@ -72,7 +72,12 @@ Assumptions:
      together with the value (graph/reads.rs `Reads::get`), and a clean
      node's every edge matches its upstream's current stamp (checked by
      graph/invariants.rs in debug builds). Stamps are honest (`Honest`): an
-     output whose stamp did not move kept its value (graph/hot.rs).
+     output whose stamp did not move kept its value. Production stamps a
+     change with its commit's revision (graph/apply.rs), so an output that
+     changes again within one revision (a node declared or removed between
+     commits) keeps its stamp; there every reader it moves is made to
+     recompute regardless (graph/apply.rs `push_moved`), which is all the
+     model takes `Honest` for.
   Reachability: `branch_switch_vector` is a concrete branch-switch run
   replayed by crates/worth-signal/tests/suite/lean_vectors.rs;
   `cutoff_vector`, `produced_chain_vector`, `produced_cycle_vector` and
@@ -783,8 +788,9 @@ correct `rebind` reads the revision alone. -/
 /-- A revision: each key's value and change stamp. -/
 abbrev Rev := Key → Nat × Nat
 
-/-- Change stamps are honest: a key whose stamp did not move kept its value
-(production stamps every change of an output, `ChangeStamps::at`). -/
+/-- Change stamps are honest: a key whose stamp did not move kept its value.
+Production stamps a change with its revision and, for a second change
+within one revision, makes the readers recompute instead (`push_moved`). -/
 def Honest (old new : Rev) : Prop := ∀ key, (new key).2 = (old key).2 → (new key).1 = (old key).1
 
 /-- A settled node: its output and each edge with the stamp it is bound to. -/
