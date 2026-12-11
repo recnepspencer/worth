@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_query_host::{EntityId, Error, PinnedSnapshot, WalkDirection};
+use worth_query_host::{EntityId, Error, PinnedSnapshot};
 
 use super::super::governed_home::{Gov, Linked};
 use super::world::World;
@@ -30,10 +30,8 @@ impl Facts {
             }
             let amount = Some(pin.row(*item)?.amount);
             facts.rows.insert(item.id(), amount);
-            for (depth, to) in pin.walk::<Linked>(item.id(), WalkDirection::Out)? {
-                if depth == 1 {
-                    facts.links.insert((item.id(), to));
-                }
+            for to in pin.neighbors::<Linked>(*item, world.items.len())?.rows() {
+                facts.links.insert((item.id(), to.id()?.id()));
             }
         }
         Ok(facts)

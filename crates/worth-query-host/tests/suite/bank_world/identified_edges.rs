@@ -58,13 +58,13 @@ fn edge(world: &World) -> Option<Edge> {
     read.map(|(from, to, payload)| (from, to, payload.cap))
 }
 
-fn reaches(world: &World, from: EntityRef<Customer>) -> bool {
-    reaches_to(world, from, world.north.account)
+fn guarantees(world: &World, from: EntityRef<Customer>) -> bool {
+    guarantees_to(world, from, world.north.account)
 }
 
-fn reaches_to(world: &World, from: EntityRef<Customer>, to: EntityRef<Account>) -> bool {
+fn guarantees_to(world: &World, from: EntityRef<Customer>, to: EntityRef<Account>) -> bool {
     let pin = world.teller.pin().unwrap();
-    pin.reaches::<Guarantees>(from.id(), to.id()).unwrap()
+    pin.edge::<Guarantees>(from, to).unwrap()
 }
 
 /// Every conflict of `review` resolved toward `side`.
@@ -81,7 +81,7 @@ fn an_identified_edge_reads_back_its_endpoints_and_payload() {
     let world = world();
     let read = edge(&world);
     assert_eq!(read, Some((world.guarantor, world.north.account, 1_000)));
-    assert!(reaches(&world, world.guarantor));
+    assert!(guarantees(&world, world.guarantor));
 }
 
 #[test]
@@ -97,8 +97,8 @@ fn a_rewire_and_a_concurrent_cap_edit_merge_without_a_conflict() {
     assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
     merge(&world.teller, fork, &Resolutions::new());
     assert_eq!(edge(&world), Some((owner, account, 2_000)));
-    assert!(reaches(&world, owner));
-    assert!(!reaches(&world, world.guarantor));
+    assert!(guarantees(&world, owner));
+    assert!(!guarantees(&world, world.guarantor));
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn unrelating_an_identified_edge_removes_its_edge_and_its_row() {
     let world = world();
     act::<Teller, _>(&world.teller, |w| w.unrelate_identified(world.guarantee)).unwrap();
     assert_eq!(edge(&world), None);
-    assert!(!reaches(&world, world.guarantor));
+    assert!(!guarantees(&world, world.guarantor));
 }
 
 #[test]
@@ -144,17 +144,17 @@ fn concurrent_rewires_of_one_edge_conflict_and_the_graph_follows_the_side_kept()
             Side::Source => ((owner, world.north.account), (world.guarantor, other)),
         };
         assert_eq!(edge(&world), Some((kept.0, kept.1, 1_000)), "{side:?}");
-        assert!(reaches_to(&world, kept.0, kept.1), "{side:?}");
+        assert!(guarantees_to(&world, kept.0, kept.1), "{side:?}");
         assert!(
-            !reaches_to(&world, lost.0, lost.1),
+            !guarantees_to(&world, lost.0, lost.1),
             "{side:?}: no stray edge"
         );
         assert!(
-            !reaches_to(&world, owner, other),
+            !guarantees_to(&world, owner, other),
             "{side:?}: no crossed edge"
         );
         assert!(
-            !reaches(&world, world.guarantor),
+            !guarantees(&world, world.guarantor),
             "{side:?}: the old edge left"
         );
     }
@@ -170,7 +170,7 @@ fn a_second_edge_on_one_pair_of_endpoints_is_refused() {
     assert!(matches!(refused, Err(Error::Relational(_))), "{refused:?}");
     act::<Teller, _>(&world.teller, |w| w.unrelate_identified(world.guarantee)).unwrap();
     assert!(
-        !reaches(&world, guarantor),
+        !guarantees(&world, guarantor),
         "one edge, removed with its one row"
     );
 }
@@ -202,7 +202,7 @@ fn deleting_an_endpoint_deletes_the_rows_of_its_edges() {
     act::<Teller, _>(&world.teller, |w| w.delete(world.guarantor)).unwrap();
     // The row is gone, not left naming a deleted endpoint.
     assert_eq!(edge(&world), None);
-    assert!(!reaches(&world, world.guarantor));
+    assert!(!guarantees(&world, world.guarantor));
 }
 
 #[test]
@@ -220,7 +220,7 @@ fn an_edit_against_an_unrelate_resolves_toward_either_side_with_its_edge() {
         merge(&world.teller, fork, &toward(review.conflicts(), side));
         let expected = kept.then_some((world.guarantor, world.north.account, 2_000));
         assert_eq!(edge(&world), expected, "{side:?}");
-        assert_eq!(reaches(&world, world.guarantor), kept, "{side:?}");
+        assert_eq!(guarantees(&world, world.guarantor), kept, "{side:?}");
     }
 }
 
@@ -248,7 +248,7 @@ fn keeping_an_edge_edited_against_its_endpoints_delete_is_refused() {
     let drop = toward(review.conflicts(), Side::Source);
     merge(&world.teller, fork, &drop);
     assert_eq!(edge(&world), None);
-    assert!(!reaches(&world, world.guarantor));
+    assert!(!guarantees(&world, world.guarantor));
 }
 
 #[test]
@@ -317,7 +317,7 @@ fn a_delete_after_a_rewire_in_one_action_sees_the_rewired_edge() {
     .unwrap();
     // The guarantor no longer holds the edge, so its delete leaves it.
     assert_eq!(edge(&world), Some((owner, account, 1_000)));
-    assert!(reaches(&world, owner));
+    assert!(guarantees(&world, owner));
 }
 
 #[test]
@@ -350,5 +350,5 @@ fn a_delete_after_a_relate_in_one_action_takes_the_new_edges_row() {
     .unwrap();
     let read = act::<Teller, _>(&world.teller, |w| w.edge(id)).unwrap();
     assert!(read.is_none(), "the edge's row left with its end");
-    assert!(!reaches_to(&world, customer, account));
+    assert!(!guarantees_to(&world, customer, account));
 }

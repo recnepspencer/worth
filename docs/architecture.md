@@ -177,7 +177,9 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   field's policy stricter makes every whole read of that entity fail to
   compile.
 - **A hidden row answers exactly like an absent one.** This holds for `get`,
-  `exists`, `query`, `walk`, `closure`, branch `lookup` and merge previews.
+  `exists`, `query`, `walk`, `neighbors`, `edge`, branch `lookup` and merge
+  previews; a graph read never enters a hidden row, nor follows an
+  identified edge whose own row is hidden.
 - **One code path.** The guard (rule F) requires every view to come from
   `Core::open_view`. Rule G requires that only `worth-authz` creates a
   `DisclosedField`.

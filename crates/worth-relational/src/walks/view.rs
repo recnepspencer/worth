@@ -1,21 +1,34 @@
 //! Walks on a read view: an entity the audience may not see is never
 //! entered, so the walk never passes through it, and neither its
 //! reachability, its distance nor its existence shows in the answer. An
-//! edge is seen only between two visible entities.
+//! edge is seen only between two visible entities, and an identified
+//! edge only when the audience may also see the row it follows: a hidden
+//! edge answers exactly as an absent one.
 
 use std::ops::RangeInclusive;
 
 use worth_authz::Disclosure;
 use worth_id::EntityId;
 
-use super::{breadth_first, Adjacency, WalkDirection};
-use crate::rows::RowKey;
+use super::{adjacent, breadth_first, Adjacency, WalkDirection, WalkLimit, Walked};
+use crate::rows::{named, out_key, RowKey};
 use crate::view::{DisclosedLookup, ReadView};
 use crate::Error;
 
 struct Disclosed<'a, 'd> {
     view: &'a ReadView,
     disclosure: &'a Disclosure<'d>,
+}
+
+impl Disclosed<'_, '_> {
+    /// Whether the audience may follow an edge whose half holds `fields`:
+    /// any plain edge, and an identified one whose row it may see.
+    fn follows(&mut self, fields: &[worth_value::Value]) -> Result<bool, Error> {
+        match named(fields) {
+            Some(row) => self.admits(row),
+            None => Ok(true),
+        }
+    }
 }
 
 impl Adjacency for Disclosed<'_, '_> {
@@ -26,7 +39,14 @@ impl Adjacency for Disclosed<'_, '_> {
         range: &RangeInclusive<RowKey>,
         each: &mut dyn FnMut(EntityId),
     ) -> Result<(), Error> {
-        self.view.rows().scan(range, |key, _| each(key.item()))
+        let mut halves = Vec::new();
+        (self.view.rows()).scan(range, |key, atom| halves.push((key.item(), atom.clone())))?;
+        for (neighbour, half) in halves {
+            if self.follows(half.cell())? {
+                each(neighbour);
+            }
+        }
+        Ok(())
     }
 
     fn admits(&mut self, entity: EntityId) -> Result<bool, Error> {
@@ -38,50 +58,73 @@ impl Adjacency for Disclosed<'_, '_> {
 }
 
 impl ReadView {
-    fn walked(
+    fn over_relation<R>(
         &self,
         relation: u32,
-        direction: WalkDirection,
-        roots: &[EntityId],
-        target: Option<EntityId>,
-    ) -> Result<Vec<(usize, EntityId)>, Error> {
+        read: impl FnOnce(&mut Disclosed<'_, '_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         self.schema.relation(relation)?;
         self.disclose(|disclosure| {
-            let mut reader = Disclosed {
+            read(&mut Disclosed {
                 view: self,
                 disclosure,
-            };
-            breadth_first(&mut reader, relation, direction, roots, target)
+            })
         })
     }
 
-    /// Every visible entity reachable from `from` over `relation`, `from`
-    /// itself at distance 0, in canonical `(distance, EntityId)` order.
-    /// Empty when `from` is not visible.
+    /// Every visible entity reachable from a visible root over `relation`
+    /// within `limit`, each root at distance 0 and every other entity at
+    /// its distance from the nearest root, in canonical
+    /// `(distance, EntityId)` order. Empty when no root is visible.
     pub fn walk(
         &self,
-        relation: u32,
-        direction: WalkDirection,
-        from: EntityId,
-    ) -> Result<Vec<(usize, EntityId)>, Error> {
-        self.walked(relation, direction, &[from], None)
+        (relation, direction): (u32, WalkDirection),
+        roots: &[EntityId],
+        limit: WalkLimit,
+    ) -> Result<Walked, Error> {
+        self.over_relation(relation, |reader| {
+            breadth_first(reader, (relation, direction), roots, (limit, None))
+        })
     }
 
-    /// The walk from every visible root at once: each reachable entity at
-    /// its distance from the nearest root.
-    pub fn closure(
+    /// The visible entities one visible edge of `relation` away from
+    /// `from` in `direction`, `from` itself when it has such an edge to
+    /// itself, in `EntityId` order, at most `rows` of them. Empty when
+    /// `from` is not visible.
+    pub fn adjacent(
         &self,
-        relation: u32,
-        direction: WalkDirection,
-        roots: &[EntityId],
-    ) -> Result<Vec<(usize, EntityId)>, Error> {
-        self.walked(relation, direction, roots, None)
+        (relation, direction): (u32, WalkDirection),
+        from: EntityId,
+        rows: usize,
+    ) -> Result<Walked, Error> {
+        self.over_relation(relation, |reader| {
+            adjacent(reader, (relation, direction), from, rows)
+        })
+    }
+
+    /// Whether the audience sees an edge of `relation` from `from` to
+    /// `to`: both ends visible, the edge held, and, for an identified
+    /// edge, its row visible. A hidden end or edge answers `false` as an
+    /// absent one does.
+    pub fn related(&self, relation: u32, from: EntityId, to: EntityId) -> Result<bool, Error> {
+        self.over_relation(relation, |reader| {
+            if !reader.admits(from)? || !reader.admits(to)? {
+                return Ok(false);
+            }
+            match self.rows().get(&out_key(from, relation, to))? {
+                Some(half) => reader.follows(half.cell()),
+                None => Ok(false),
+            }
+        })
     }
 
     /// Whether `to` is reachable from `from` along `relation`'s edges,
-    /// through visible entities only.
+    /// through visible entities and edges only.
     pub fn reaches(&self, relation: u32, from: EntityId, to: EntityId) -> Result<bool, Error> {
-        let walked = self.walked(relation, WalkDirection::Out, &[from], Some(to))?;
-        Ok(walked.iter().any(|(_, entity)| *entity == to))
+        let walked = self.over_relation(relation, |reader| {
+            let stop = (WalkLimit::UNBOUNDED, Some(to));
+            breadth_first(reader, (relation, WalkDirection::Out), &[from], stop)
+        })?;
+        Ok(walked.steps().iter().any(|(_, entity)| *entity == to))
     }
 }

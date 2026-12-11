@@ -1,0 +1,65 @@
+error[E0308]: mismatched types
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:55:39
+   |
+55 |     let _ = pin.neighbors::<StoredIn>(bin, 8);
+   |                 --------------------- ^^^ expected `EntityRef<Part>`, found `EntityRef<Bin>`
+   |                 |
+   |                 arguments to this method are incorrect
+   |
+   = note: expected struct `EntityRef<Part>`
+              found struct `EntityRef<Bin>`
+note: method defined here
+  --> src/read/graph.rs
+   |
+   |     pub fn neighbors<R: WorthRelation>(
+   |            ^^^^^^^^^
+
+error[E0308]: arguments to this method are incorrect
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:56:17
+   |
+56 |     let _ = pin.edge::<StoredIn>(bin, part);
+   |                 ^^^^^^^^^^^^^^^^ ---  ---- expected `EntityRef<Bin>`, found `EntityRef<Part>`
+   |                                  |
+   |                                  expected `EntityRef<Part>`, found `EntityRef<Bin>`
+   |
+note: method defined here
+  --> src/read/graph.rs
+   |
+   |     pub fn edge<R: WorthRelation>(
+   |            ^^^^
+help: swap these arguments
+   |
+56 -     let _ = pin.edge::<StoredIn>(bin, part);
+56 +     let _ = pin.edge::<StoredIn>(part, bin);
+   |
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:61:40
+   |
+61 |     let _: Result<Walk<Part>, Error> = pin.neighbors::<StoredIn>(part, 8);
+   |            -------------------------   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Result<Walk<Part>, Error>`, found `Result<Walk<Bin>, Error>`
+   |            |
+   |            expected due to this
+   |
+   = note: expected enum `Result<Walk<Part>, Error>`
+              found enum `Result<Walk<Bin>, Error>`
+
+error[E0271]: type mismatch resolving `<StoredIn as WorthRelation>::To == Part`
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:67:24
+   |
+67 |     let _ = pin.walk::<StoredIn>(part, WalkDirection::Out, WalkLimit::UNBOUNDED);
+   |                        ^^^^^^^^ type mismatch resolving `<StoredIn as WorthRelation>::To == Part`
+   |
+note: expected this to be `Part`
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:24:57
+   |
+24 | #[worth(relation = "fence.stored_in", from = Part, to = Bin)]
+   |                                                         ^^^
+note: required by a bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::walk`
+  --> src/read/graph.rs
+   |
+   |     pub fn walk<R>(
+   |            ---- required by a bound in this associated function
+...
+   |         R: WorthRelation<To = <R as WorthRelation>::From>,
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::walk`

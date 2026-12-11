@@ -1,7 +1,7 @@
 //! Walks, reachability and persistent names through the reader's
 //! disclosure.
 
-use worth_query_host::{Acted, NameSelection, ResolvedName, Run, WalkDirection};
+use worth_query_host::{Acted, NameSelection, ResolvedName, Run, WalkDirection, WalkLimit};
 
 use super::fixture::{editor_home, entrant, part, text, Attached, Edit, Holds, Mount};
 
@@ -20,25 +20,18 @@ fn walks_and_reachability_follow_declared_relations() {
         .and_then(Acted::executed)
         .unwrap()
         .0;
-    let walked: Vec<_> = editor
-        .pin()
-        .unwrap()
-        .walk::<Attached>(a.id(), WalkDirection::Out)
-        .unwrap()
-        .into_iter()
-        .map(|(_, e)| e)
+    let pin = editor.pin().unwrap();
+    let walked = pin
+        .walk::<Attached>(a, WalkDirection::Out, WalkLimit::UNBOUNDED)
+        .unwrap();
+    let reached: Vec<_> = walked
+        .steps()
+        .iter()
+        .map(|(at, row)| (*at, row.entity()))
         .collect();
-    assert!(walked.contains(&b.id()) && walked.contains(&c.id()));
-    assert!(editor
-        .pin()
-        .unwrap()
-        .reaches::<Attached>(a.id(), c.id())
-        .unwrap());
-    assert!(!editor
-        .pin()
-        .unwrap()
-        .reaches::<Attached>(c.id(), a.id())
-        .unwrap());
+    assert_eq!(reached, [(0, a.id()), (1, b.id()), (2, c.id())]);
+    assert!(pin.reaches::<Attached>(a, c).unwrap());
+    assert!(!pin.reaches::<Attached>(c, a).unwrap());
     let cycle = editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.relate::<Attached>(c, a)
@@ -46,11 +39,7 @@ fn walks_and_reachability_follow_declared_relations() {
         .and_then(Acted::executed);
     assert!(cycle.is_err(), "the relation is declared acyclic");
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
-    assert!(!stranger
-        .pin()
-        .unwrap()
-        .reaches::<Attached>(a.id(), c.id())
-        .unwrap());
+    assert!(!stranger.pin().unwrap().reaches::<Attached>(a, c).unwrap());
 }
 
 #[test]

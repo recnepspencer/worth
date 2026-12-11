@@ -42,6 +42,7 @@ mod suite {
     mod gestures_and_media;
     mod governance_reads;
     mod graph_and_names;
+    mod graph_walks;
     mod history_tree;
     mod host_quint_trace;
     mod keyed_idempotency;

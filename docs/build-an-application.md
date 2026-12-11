@@ -433,13 +433,35 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `Error::NotFound` from `get` and `row`, `false` from `exists`, and missing
   from every query, walk and page.
 - **More reads.** `query_after(cursor)` continues a page. `search` and
-  `probe` use indexes. `walk`, `closure` and `reaches` follow relations.
-  `aspect`, `stamp` and `name_of`/`resolve_name` read aspects, stamps and
-  names. `produce::<W>(Reading::of(b".."), |confined| ..)` returns a
+  `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
+  aspects, stamps and names. `produce::<W>(Reading::of(b".."), |confined| ..)` returns a
   memoized producer output, confined to the producer's declared read set.
   A producer declaring `memo(Account::BALANCE, ..)` reads only those
   fields, through `confined.field(id, Account::BALANCE)`; its memo is
   moved by edits of those fields alone (`Home::memo_stats`).
+- **Graph reads.** Each is typed by the relation's endpoints, so a
+  `Part`-to-`Bin` relation's reads take and return the right row types,
+  and a mismatch does not compile.
+
+  ```rust
+  let bins = pin.neighbors::<StoredIn>(part, 50)?;     // Walk<Bin>
+  let parts = pin.neighbors_in::<StoredIn>(bin, 50)?;  // Walk<Part>
+  let held = pin.edge::<StoredIn>(part, bin)?;          // bool
+  let near = pin.walk::<Attached>(part, WalkDirection::Out, WalkLimit::new(3, 200))?;
+  for (depth, row) in near.steps() {
+      let view = row.view()?;                           // PartView, disclosed
+  }
+  ```
+
+  A `Walk` holds the rows reached in `(depth, EntityId)` order, each as a
+  `DisclosedEntity` (`view()`, `value(field)`, `id()`). `walk` starts at
+  depth 0, needs a relation from a row type to itself, and enters each row
+  once however many paths reach it. `WalkLimit::new(depth, rows)` bounds
+  it; `truncated()` says the row bound left rows out, always the last
+  ones. `neighbors` lists the rows one edge away, the start itself for a
+  self-loop. `reaches` asks whether any path joins two rows. A hidden row,
+  or an identified edge whose own row is hidden, is never entered nor
+  counted: it answers exactly like one that does not exist.
 - **Field-grain reads.** `pin.project::<M>(id)` reads only projection
   `M`'s fields' aspects; `pin.aspects_read()` counts the aspects read so
   far. `pin.partition::<E>(scope)` returns one disclosure scope's rows from
