@@ -40,7 +40,7 @@ impl Work {
         let attempt = self
             .spawner()
             .within(ceilings)
-            .attempt(self.policy(), scoped, piece);
+            .attempt(self.policy(), scoped, |work| piece(work));
         let (result, spent) = self.adopt(attempt);
         self.absorb(spent);
         result

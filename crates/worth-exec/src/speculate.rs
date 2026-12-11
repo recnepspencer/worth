@@ -26,7 +26,7 @@ where
     T: Sync,
     R: Send,
     E: Send,
-    F: Fn(&Work, &T) -> Result<R, E> + Sync,
+    F: Fn(&mut Work, usize, &T) -> Result<R, E> + Sync,
 {
     let claim = AtomicUsize::new(0);
     let stop = AtomicUsize::new(usize::MAX);
@@ -41,7 +41,7 @@ where
             if index > stop.load(Ordering::Acquire) || spawner.is_cancelled() {
                 return ran;
             }
-            let attempt = spawner.attempt(policy, allowance, |work| map(work, item));
+            let attempt = spawner.attempt(policy, allowance, |work| map(work, index, item));
             let failed = attempt.refused || attempt.result.is_err() || attempt.stopped.is_some();
             let crossed = lock(&prefix).settle(index, attempt.spent, allowance);
             if let Some(at) = crossed.or(failed.then_some(index)) {

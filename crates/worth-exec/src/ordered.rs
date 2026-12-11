@@ -15,6 +15,7 @@ impl Work {
     /// left, so the ledger holds exactly the charges of the items a serial
     /// run would have run. The items add their work and their longest span.
     ///
+    /// An evaluator that unwinds returns [`Error::WorkerPanicked`] at its index.
     /// Under a parallel policy the calling thread runs items too, with as
     /// many helpers as the request's workers have spare. An item may nest
     /// operations of its own: they draw helpers from the same lease and run
@@ -27,22 +28,120 @@ impl Work {
         E: From<Error> + Send,
         F: Fn(&Work, &T) -> Result<R, E> + Sync,
     {
-        let mut speculated = self.speculate_map(items, &map);
+        self.ordered_batch(
+            0,
+            items,
+            &mut (),
+            |work, (), item| map(work, item),
+            |_, _| false,
+            |(), value| value,
+        )
+    }
+
+    /// Applies deltas in input order to a clone of `base`, returning the new
+    /// state. Each wave is the longest contiguous prefix ready on its base.
+    /// If the first item is not ready for speculation, it runs alone on the
+    /// current state, where the evaluator can report a missing prerequisite.
+    ///
+    /// Evaluation must be deterministic and side-effect free apart from
+    /// charges on the supplied child. A false conflict answer must guarantee
+    /// the same delta, footprint and charges after the settled writes. Report
+    /// conflicts conservatively when unsure. An error has no footprint, so
+    /// after any earlier write it too is checked again on the current state.
+    ///
+    /// Only the serial prefix counts, including the first failing evaluation.
+    /// An evaluator panic is an indexed [`Error::WorkerPanicked`]. As with
+    /// [`map_ordered`](Self::map_ordered), a wave adds its longest span.
+    pub fn speculate_ordered_waves<S, T, D, P, E>(
+        &self,
+        base: &S,
+        items: &[T],
+        is_ready: impl Fn(&S, &T) -> bool,
+        evaluate: impl Fn(&mut Work, &S, &T) -> Result<(D, P), E> + Sync,
+        conflicts: impl Fn(&[P], &P) -> bool,
+        apply: impl Fn(&mut S, D),
+    ) -> Result<S, E>
+    where
+        S: Clone + Sync,
+        T: Sync,
+        D: Send,
+        P: Send,
+        E: From<Error> + Send,
+    {
+        self.checkpoint()?;
+        let (mut state, mut pending) = (base.clone(), items);
+        while !pending.is_empty() {
+            let ready = pending.iter().take_while(|i| is_ready(&state, i)).count();
+            let (wave, rest) = pending.split_at(ready.max(1));
+            self.ordered_batch(
+                items.len() - pending.len(),
+                wave,
+                &mut state,
+                &evaluate,
+                |settled, result| match result {
+                    Ok((_, footprint)) => conflicts(settled, footprint),
+                    Err(_) => !settled.is_empty(),
+                },
+                |state, (delta, footprint)| {
+                    apply(state, delta);
+                    footprint
+                },
+            )?;
+            self.checkpoint()?;
+            pending = rest;
+        }
+        Ok(state)
+    }
+
+    /// Only evaluation sees the shared base. Once all workers have joined,
+    /// settlement can borrow it exclusively and validate against the actual
+    /// prefix (including replacement footprints from retries).
+    fn ordered_batch<S, T, R, A, E>(
+        &self,
+        offset: usize,
+        items: &[T],
+        state: &mut S,
+        evaluate: impl Fn(&mut Work, &S, &T) -> Result<R, E> + Sync,
+        conflicts: impl Fn(&[A], &Result<R, E>) -> bool,
+        apply: impl Fn(&mut S, R) -> A,
+    ) -> Result<Vec<A>, E>
+    where
+        S: Sync,
+        T: Sync,
+        R: Send,
+        E: From<Error> + Send,
+    {
+        let run = |work: &mut Work, index: usize, state: &S, item: &T| {
+            // The attempt owns its child. Unwinding cannot publish a delta,
+            // and a later panic must not overtake an earlier refusal.
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| evaluate(work, state, item)))
+                .unwrap_or_else(|_| {
+                    Err(Error::WorkerPanicked {
+                        index: offset + index,
+                    }
+                    .into())
+                })
+        };
+        let mut speculated =
+            self.speculate_map(items, &|work, index, item| run(work, index, state, item));
         let (spawner, policy) = (self.spawner(), self.policy());
-        let (mut results, mut failure) = (Vec::with_capacity(items.len()), None);
+        let (mut settled, mut failure) = (Vec::with_capacity(items.len()), None);
         self.settle_in_order(items, &mut |index, item, allowance| {
-            let attempt = match speculated.get_mut(index).and_then(Option::take) {
-                Some(attempt) if attempt.holds_under(allowance) => attempt,
-                _ => spawner.attempt(policy, allowance, |work| map(work, item)),
-            };
+            let attempt = speculated
+                .get_mut(index)
+                .and_then(Option::take)
+                .filter(|a| a.holds_under(allowance) && !conflicts(&settled, &a.result))
+                .unwrap_or_else(|| {
+                    spawner.attempt(policy, allowance, |work| run(work, index, state, item))
+                });
             let (result, spent) = self.adopt(attempt);
             match result {
-                Ok(result) => results.push(result),
+                Ok(result) => settled.push(apply(state, result)),
                 Err(error) => failure = Some(error),
             }
             (spent, failure.is_none())
         })?;
-        failure.map_or(Ok(results), Err)
+        failure.map_or(Ok(settled), Err)
     }
 
     /// Speculative attempts of `items` on the helpers the lease can spare
@@ -52,7 +151,7 @@ impl Work {
         T: Sync,
         R: Send,
         E: Send,
-        F: Fn(&Work, &T) -> Result<R, E> + Sync,
+        F: Fn(&mut Work, usize, &T) -> Result<R, E> + Sync,
     {
         let workers = self.policy().max_workers().get().min(items.len());
         let helpers = self.lease().take(workers.saturating_sub(1));

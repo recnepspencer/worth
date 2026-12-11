@@ -37,7 +37,7 @@ impl Work {
             Some(attempt) if attempt.holds_under(allowance) => attempt,
             _ => self
                 .spawner()
-                .attempt(halves(self.policy()).1, allowance, &right),
+                .attempt(halves(self.policy()).1, allowance, |work| right(work)),
         };
         let (right, right_spent) = self.adopt(right_attempt);
         self.absorb(left_spent.alongside(right_spent));
@@ -64,11 +64,15 @@ impl Work {
             .lease()
             .take(usize::from(self.policy().max_workers().get() > 1));
         if helper.count() == 0 {
-            return (spawner.attempt(left_policy, allowance, left), None);
+            return (
+                spawner.attempt(left_policy, allowance, |work| left(work)),
+                None,
+            );
         }
         thread::scope(|scope| {
-            let right = scope.spawn(|| spawner.attempt(right_policy, allowance, right));
-            let left = spawner.attempt(left_policy, allowance, left);
+            let right =
+                scope.spawn(|| spawner.attempt(right_policy, allowance, |work| right(work)));
+            let left = spawner.attempt(left_policy, allowance, |work| left(work));
             (left, Some(joined(right)))
         })
     }

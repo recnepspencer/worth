@@ -13,7 +13,8 @@ use crate::Error;
 /// Work a request runs: its thread policy, what it may still spend, what it
 /// spent, and whether its requester stopped it.
 ///
-/// [`map_ordered`](Self::map_ordered), [`reduce`](Self::reduce) and
+/// [`map_ordered`](Self::map_ordered), [`speculate_ordered_waves`](Self::speculate_ordered_waves),
+/// [`reduce`](Self::reduce) and
 /// [`fork_join`](Self::fork_join) answer exactly what a serial run answers,
 /// with the same ledger, under every [`ExecutionRequestPolicy`]. Parallel runs
 /// are speculative: each result is settled in serial order, and a piece whose
@@ -233,10 +234,10 @@ impl Spawner {
         &self,
         policy: ExecutionRequestPolicy,
         allowance: Allowance,
-        piece: impl FnOnce(&Work) -> Result<R, E>,
+        piece: impl FnOnce(&mut Work) -> Result<R, E>,
     ) -> Attempt<R, E> {
-        let child = self.clone().child(policy, allowance);
-        let result = piece(&child);
+        let mut child = self.clone().child(policy, allowance);
+        let result = piece(&mut child);
         Attempt {
             result,
             spent: child.ledger.get(),

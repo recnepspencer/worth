@@ -31,7 +31,7 @@ import pathlib
 
 from lexer import angle_end, matching
 from patterns import in_pattern, pattern_context
-from rust_ast import split_args
+from rust_ast import flatten_use, split_args
 from workspace import Unit, Workspace
 
 VIS_RANK = {"private": 0, "restricted": 1, "pub(crate)": 2, "pub": 3}
@@ -98,9 +98,15 @@ def hits(unit: Unit, m: dict) -> list[int]:
     if kind == "catch_all":
         return [i for i in range(len(t)) if src.live(i) and catch_all_at(t, i)]
     if kind == "use":
-        want = m["path"]
-        return [u.line for u in src.uses
-                if any(list(u.path[k:k + len(want)]) == want for k in range(len(u.path)))]
+        # Module imports alone miss block-local aliases inside a function.
+        want = tuple(m["path"])
+        for i, (_, token, line) in enumerate(t):
+            if token == "use" and src.live(i):
+                end = next((j for j in range(i + 1, len(t)) if t[j][1] == ";"), len(t))
+                paths = flatten_use([text for _, text, _ in t[i + 1:end]])
+                if any(p[k:k + len(want)] == want for p in paths for k in range(len(p))):
+                    out.append(line)
+        return out
     if kind == "trait_impl":
         return [i.line for i in src.impls if i.trait == m["trait"]]
     for i, (tk, text, line) in enumerate(t):
