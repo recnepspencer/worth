@@ -135,6 +135,10 @@ pub enum Publication {
     HomeRows,
     /// The store's checkpoint.
     Checkpoint,
+    /// The ref of each memory-only branch whose protection allows deleting
+    /// it goes away, each in a delta of its own; then the store's
+    /// checkpoint.
+    DiscardsThenCheckpoint,
     /// A new incarnation of the home.
     Incarnation,
     /// A new home seeded from this one; this home is unchanged.

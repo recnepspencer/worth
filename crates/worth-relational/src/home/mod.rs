@@ -12,6 +12,7 @@ mod checkpoint;
 mod close;
 mod config;
 mod deleted;
+mod divergence;
 mod driving;
 mod effects;
 mod git;
@@ -63,6 +64,7 @@ pub use break_glass::{
 };
 pub use close::SessionHold;
 pub use config::HomeConfig;
+pub use divergence::Divergence;
 pub use driving::DriveReport;
 pub use home_records::HomeRecords;
 pub use keyed::{KeyedOutcome, KeyedRun};
@@ -75,7 +77,7 @@ pub use posture::{PostureChange, PostureWatch};
 pub use readiness::{ApprovalProgress, GateReadiness, MergeReadiness};
 pub use receipt::{CommitOutcome, Receipt};
 pub use reconcile::{ReconciliationStatus, ReconciliationWatch};
-pub use record_edit::{no_note, RecordEdit};
+pub use record_edit::{no_note, no_record, RecordEdit};
 pub use replay::{CommitNote, ReplayAs};
 pub use schedules::Fired;
 

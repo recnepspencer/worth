@@ -45,7 +45,8 @@ impl AbilityId {
 /// inherits from, or a matching path rule. The *branch lifecycle* abilities
 /// ([`Enter`](Self::Enter), [`Commit`](Self::Commit), [`Merge`](Self::Merge),
 /// [`Approve`](Self::Approve), [`Fork`](Self::Fork),
-/// [`Protect`](Self::Protect) and [`BreakGlass`](Self::BreakGlass)) act on a
+/// [`Protect`](Self::Protect), [`BreakGlass`](Self::BreakGlass) and
+/// [`Delete`](Self::Delete)) act on a
 /// branch itself. An allow on a branch never reaches its rows: holding
 /// `Read` there discloses nothing, while a deny on a branch still withholds
 /// its rights from every row of the branch.
@@ -76,6 +77,10 @@ pub enum Ability {
     Protect,
     /// Activate an audited, time-bounded emergency elevation on a branch.
     BreakGlass,
+    /// Delete the branch. It moves no row and opens no other branch right,
+    /// and `main` is never deleted: held on `main`, it reaches only the
+    /// forks that copy it.
+    Delete,
     /// A domain ability the application defines. It is granted, denied,
     /// inherited and fenced exactly like a built-in data ability.
     Custom(AbilityId),
@@ -84,7 +89,7 @@ pub enum Ability {
 impl Ability {
     /// Every built-in ability, in bit order. The order is persisted in every
     /// grant row, so an ability is only ever appended.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Read,
         Self::ReadSensitive,
         Self::Reveal,
@@ -96,6 +101,7 @@ impl Ability {
         Self::Fork,
         Self::Protect,
         Self::BreakGlass,
+        Self::Delete,
     ];
 
     /// Whether the ability acts on a branch itself rather than on its rows.
@@ -118,6 +124,7 @@ impl Ability {
             Self::Fork => (1 << 8, 0),
             Self::Protect => (1 << 9, 0),
             Self::BreakGlass => (1 << 10, 0),
+            Self::Delete => (1 << 11, 0),
             Self::Custom(id) => (0, id.bit()),
         }
     }
@@ -137,6 +144,7 @@ impl fmt::Display for Ability {
             Self::Fork => "fork",
             Self::Protect => "protect",
             Self::BreakGlass => "break-glass",
+            Self::Delete => "delete",
             Self::Custom(id) => return write!(f, "custom-{}", id.get()),
         };
         f.write_str(name)
@@ -158,7 +166,8 @@ impl Rights {
         .with(Ability::Approve)
         .with(Ability::Fork)
         .with(Ability::Protect)
-        .with(Ability::BreakGlass);
+        .with(Ability::BreakGlass)
+        .with(Ability::Delete);
 
     /// The set holding exactly `abilities`.
     pub fn of(abilities: &[Ability]) -> Self {

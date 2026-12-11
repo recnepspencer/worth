@@ -8,6 +8,9 @@
 pub struct ErrorSpec {
     /// A stable SCREAMING_SNAKE identifier, unique within its error type.
     pub code: &'static str,
+    /// What kind of refusal it is, for a caller to act on without reading
+    /// its text.
+    pub kind: RefusalKind,
     /// Whether resubmitting the identical request could succeed once a
     /// transient condition clears, without the caller changing anything.
     pub retryable: bool,
@@ -19,4 +22,44 @@ pub struct ErrorSpec {
     pub http_status: u16,
     /// One consumer-facing sentence on how to proceed.
     pub fix_hint: &'static str,
+}
+
+/// The kind of a refusal. It is a function of the refusal alone and only
+/// ever coarsens it: it tells the caller nothing the refusal did not, so a
+/// row withheld from the principal and a row that never existed are the
+/// same kind ([`RefusalKind::NotFound`]), and a gate refusal names no gate
+/// or reason.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum RefusalKind {
+    /// The principal lacks a right, a fresh step-up proof, or sight of a
+    /// field the operation needs.
+    Authz,
+    /// The branch's protection, or its effect posture, forbids the
+    /// operation outright, whoever asks.
+    Protection,
+    /// A merge's approval quorum is unmet, or an approval cannot count.
+    Approval,
+    /// The gate of the target branch's policy refused the movement.
+    Gate,
+    /// Another writer, merge or run got there first, a merge left
+    /// conflicts unresolved, or a name or key is taken.
+    Conflict,
+    /// What the caller planned against moved: a merge plan, a branch
+    /// head, a pinned snapshot or a stated precondition. Read it again.
+    Stale,
+    /// A relation's declared law, or a reference a write would leave
+    /// dangling.
+    GraphLaw,
+    /// No such entity, branch, commit, bookmark, name or artifact, or one
+    /// the principal may not see: the two are never told apart.
+    NotFound,
+    /// The request is invalid as given: a declared invariant, a value, a
+    /// shape, a cursor, a declaration or an undeclared write.
+    Validation,
+    /// The work stopped (cancelled, timed out or over budget), or the
+    /// home or the handle is closing or closed.
+    Unavailable,
+    /// The home, its storage or its configuration failed; reopen or
+    /// restore it.
+    Internal,
 }

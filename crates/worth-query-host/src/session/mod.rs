@@ -13,6 +13,7 @@ mod landing;
 mod log;
 mod merges;
 mod records;
+mod review;
 mod secrets;
 mod undo;
 
@@ -32,7 +33,7 @@ pub(crate) use changes::changes_between;
 pub use changes::{ChangeKind, RowChange};
 pub use landing::{LandingOutcome, LandingRequest};
 pub use log::{CommitLogPage, CommitRecord};
-pub use merges::MergeReview;
+pub use review::MergeReview;
 pub use secrets::{reveal_intent, SessionSecrets};
 pub use undo::SessionUndo;
 
@@ -141,6 +142,25 @@ impl<P> Session<P> {
         proof: Option<&FreshAuthProof>,
         write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
     ) -> Result<Acted<R>, Error>
+    where
+        P: Declares<A>,
+    {
+        let target = (self.branch()?, self.actor);
+        crate::write::act(&self.core, target, (subject, proof), run, write)
+    }
+
+    /// [`Session::act`] whose writes may refuse with the application's own
+    /// error `E`: a refusal `write` raises lands nothing, rolling the draft
+    /// back, and comes back as raised; a refusal of the front door comes
+    /// back through `E`'s `From<Error>`. Name `E` where the call is made,
+    /// `session.try_act::<A, _, AppError>(..)`.
+    pub fn try_act<A: WorthAction, R, E: From<Error>>(
+        &self,
+        run: Run,
+        subject: EntityId,
+        proof: Option<&FreshAuthProof>,
+        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+    ) -> Result<Acted<R>, E>
     where
         P: Declares<A>,
     {

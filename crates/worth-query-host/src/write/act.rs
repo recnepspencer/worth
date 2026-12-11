@@ -23,14 +23,15 @@ use crate::Error;
 /// head.
 const ATTEMPTS: u8 = 8;
 
-/// Runs action `A` on `subject` on `branch` for `actor`, as `run` says.
-pub(crate) fn act<P, A: WorthAction, R>(
+/// Runs action `A` on `subject` on `branch` for `actor`, as `run` says;
+/// a refusal `write` raises lands nothing and is answered as raised.
+pub(crate) fn act<P, A: WorthAction, R, E: From<Error>>(
     core: &Core,
     (branch, actor): (BranchId, Reader),
     (subject, proof): (EntityId, Option<&FreshAuthProof>),
     run: Run,
-    write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
-) -> Result<Acted<R>, Error> {
+    write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+) -> Result<Acted<R>, E> {
     let declared = (A::ACTION, subject, action_intent::<A>(subject));
     let action = ActionRun::admit(core, (branch, actor), declared, proof)?;
     match run {
@@ -41,12 +42,12 @@ pub(crate) fn act<P, A: WorthAction, R>(
     }
 }
 
-fn fresh<P, A, R>(
+fn fresh<P, A, R, E: From<Error>>(
     core: &Core,
     (branch, actor): (BranchId, Reader),
     action: &ActionRun,
-    mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
-) -> Result<Acted<R>, Error> {
+    mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+) -> Result<Acted<R>, E> {
     for attempts in 1..=ATTEMPTS {
         let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
         let (answer, summary) = super::write_in(core, &mut tx, Some(action.decl()), &mut write)?;
@@ -58,11 +59,11 @@ fn fresh<P, A, R>(
                 return Ok(Acted::Executed(answer, committed));
             }
             CommitOutcome::ProvenNoEffect(error) if lost_race(&error) => {}
-            CommitOutcome::ProvenNoEffect(error) => return Err(error.into()),
+            CommitOutcome::ProvenNoEffect(error) => return Err(Error::from(error).into()),
             CommitOutcome::Indeterminate(error) => return Ok(Acted::Indeterminate(error.into())),
         }
     }
-    Err(Error::Contended { attempts: ATTEMPTS })
+    Err(Error::Contended { attempts: ATTEMPTS }.into())
 }
 
 /// Announces a landed write and answers what it made.

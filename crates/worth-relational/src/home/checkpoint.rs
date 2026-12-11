@@ -296,7 +296,7 @@ impl Home {
             resplice(&mut cold, staged, *at)?;
         }
         writer.root = Arc::new(cold);
-        if writer.shown.len() == 0 {
+        if writer.shown.is_empty() {
             *self.shared.published.write().map_err(|_| Error::Poisoned)? = Arc::clone(&writer.root);
         }
         drop(writer);

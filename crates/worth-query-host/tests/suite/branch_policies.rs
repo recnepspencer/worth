@@ -18,8 +18,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, ApprovalProgress, BranchId, CursorKey, DisclosedField, EntityId, Error, GateReadiness,
-    GrantTarget, Home, HomeConfig, LandingOutcome, LandingRequest, RamDisk, RamMedia, Resolutions,
-    Run, ScopeKey, Session, Side, Value, MAIN,
+    GrantTarget, Home, HomeConfig, LandingOutcome, LandingRequest, RamDisk, RamMedia, RefusalKind,
+    Resolutions, Run, ScopeKey, Session, Side, Value, MAIN,
 };
 
 use super::fixture::{clock, grant, text, HOME};
@@ -198,13 +198,17 @@ fn a_merge_lands_once_its_approval_rule_and_gate_are_satisfied() {
     let waiting = ApprovalProgress {
         met: false,
         approvers: Vec::new(),
+        discarded: Vec::new(),
     };
     assert_eq!(readiness.approvals, vec![(REVIEWED.id(), waiting)]);
     bob.branches()
         .approve(MAIN, source, review.digest())
         .unwrap();
     let outcome = alice.branches().try_land(&request).unwrap();
-    assert!(matches!(outcome, LandingOutcome::Landed(_)), "{outcome:?}");
+    assert!(
+        matches!(outcome, LandingOutcome::Landed { .. }),
+        "{outcome:?}"
+    );
     // Approvers are disclosed as the actor is: a sensitive field.
     assert_eq!(newest_approvers(&alice), vec![DisclosedField::Withheld]);
     let auditing = [Ability::Read, Ability::ReadSensitive];
@@ -221,6 +225,9 @@ fn a_gate_refuses_a_commit_unless_its_bypass_holder_lands_it_on_the_record() {
         matches!(&refused, Err(Error::Relational(rel)) if matches!(**rel, worth_relational::Error::GateRefused { .. })),
         "{refused:?}"
     );
+    let refusal = refused.map(drop).unwrap_err();
+    assert_eq!(refusal.kind(), RefusalKind::Gate);
+    assert_eq!(refusal.gate(), Some(PRICED.id()));
     let overriding = [STOCKER, &[ShopAbility::Override.ability()]].concat();
     let carol = member(&home, "carol", STOCKER, &overriding);
     stock(&carol, "loss leader", -1).unwrap();
@@ -260,7 +267,10 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
     let refused = alice.branches().try_land(&request);
     assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
     let outcome = carol.branches().try_land(&request).unwrap();
-    assert!(matches!(outcome, LandingOutcome::Landed(_)), "{outcome:?}");
+    assert!(
+        matches!(outcome, LandingOutcome::Landed { .. }),
+        "{outcome:?}"
+    );
     assert_eq!(carol.pin().unwrap().get(bolt).unwrap().price, 3);
 }
 

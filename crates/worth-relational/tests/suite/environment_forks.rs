@@ -143,7 +143,7 @@ fn an_inert_posture_survives_a_reopen_of_the_fork() {
     let (fork, _) = parent
         .environment_fork(Arc::new(RamMedia::new(&disk)), config.clone())
         .unwrap();
-    fork.close().unwrap();
+    fork.close(worth_relational::no_record).unwrap();
     drop(fork);
     let reopened = Home::open(RamMedia::new(&disk), parent.schema().clone(), config)
         .unwrap()

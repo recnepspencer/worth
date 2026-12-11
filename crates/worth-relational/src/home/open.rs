@@ -26,6 +26,9 @@ use crate::Error;
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OpenReport {
+    /// Whether this open created the home: the media held no checkpoint
+    /// and no logged record of an earlier open.
+    pub created: bool,
     /// Whether a checkpoint was opened.
     pub from_checkpoint: bool,
     /// Tree nodes loaded to open the checkpoint: zero, since only its
@@ -58,11 +61,12 @@ impl Home {
         let checkpointed = load(&store, &pages, config.home, recovery.roots())?;
         let checkpoint_loads = pages.loads();
         let from_checkpoint = checkpointed.is_some();
+        let records = recovery.into_records();
+        let created = !from_checkpoint && records.is_empty();
         let (mut root, mut clock) = match checkpointed {
             Some((root, clock)) => (root, clock),
             None => (DbRoot::genesis(&schema, config.home, &pages)?, i64::MIN),
         };
-        let records = recovery.into_records();
         for record in &records {
             let logged: LoggedDelta = decode_admitted(record.payload(), DecodeBudget::STORED)?;
             clock = clock.max(logged.clock);
@@ -109,6 +113,7 @@ impl Home {
         })?
         .into_result()?;
         let report = OpenReport {
+            created,
             from_checkpoint,
             checkpoint_loads,
             replayed: records.len(),

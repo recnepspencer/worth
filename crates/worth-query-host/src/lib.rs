@@ -66,7 +66,7 @@ pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, Transactio
 pub use disclose::DisclosedEntity;
 pub use effects::HomeEffectLedger;
 pub(crate) use error::Unknown;
-pub use error::{CursorRefusal, Error, IdempotencyUnknownReason};
+pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{DisclosureFingerprint, Governance, Home, HomeStorage, PrincipalId};
@@ -85,9 +85,10 @@ pub use worth_query_decl::{Disclosed, FieldType, Seal, Sealed};
 pub use write::{action_intent, Acted, Committed, Draft, Run, RunKey, SecretSlot, Transition};
 
 pub use worth_authz::{
-    Ability, AuthChallengePolicy, AuthenticatedEvent, BranchProtection, DisclosedField,
-    DisclosedRow, FieldAccess, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest,
-    FreshAuthenticator, Grant, GrantTarget, IntentDigest, PurposeId, Rights,
+    Ability, ApprovalDiscard, AuthChallengePolicy, AuthenticatedEvent, BranchOperation,
+    BranchProtection, DisclosedField, DisclosedRow, FieldAccess, FreshAuthIssuer, FreshAuthProof,
+    FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, IntentDigest, ProtectionRule,
+    PurposeId, Rights,
 };
 pub use worth_exec::{
     CancellationSource, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy, ExecutionStop, Work,
@@ -98,11 +99,11 @@ pub use worth_merge::MergePlanDigest;
 pub use worth_query_decl::ProgramDecl;
 pub use worth_relational::{ApprovalProgress, GateReadiness, MergeReadiness};
 pub use worth_relational::{
-    Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, DurabilityPolicy,
-    Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, MergeConflict, MergePosture,
-    NameInput, NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy, Receipt,
-    Resolutions, ResolvedName, Side, SplitPosture, Unproduced, WalkDirection, AUDIT_DESTINATION,
-    MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, Divergence,
+    DurabilityPolicy, Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, MergeConflict,
+    MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy,
+    Receipt, Resolutions, ResolvedName, Side, SplitPosture, Unproduced, WalkDirection,
+    AUDIT_DESTINATION, MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_relational::{
     DriverOutcome, EffectClaim, EffectIntent, EffectPayload, EffectPin, EffectPosture,

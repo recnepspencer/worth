@@ -136,7 +136,11 @@ fn rename(tx: &mut Tx, node: EntityId, name: &str) -> Result<(), Error> {
 fn reviewed(home: &Home) -> (String, Option<String>, MergeReadiness) {
     let resolutions = Resolutions::new();
     let (landing, readiness) = home
-        .review_merge((MAIN, FEATURE), &resolutions, principal(ALICE).into())
+        .review_merge(
+            (MAIN, FEATURE),
+            &resolutions,
+            (principal(ALICE).into(), principal(ALICE)),
+        )
         .unwrap();
     let MergeLanding { preview, landed } = landing;
     let shown = format!(
@@ -284,7 +288,7 @@ fn a_row_gate_over_a_row_the_source_flags_out_of_sight_is_unknown_alike() {
             .0;
         admit(&home, reader);
         let resolutions = Resolutions::new();
-        let review = home.review_merge((MAIN, FEATURE), &resolutions, reader.into());
+        let review = home.review_merge((MAIN, FEATURE), &resolutions, (reader.into(), reader));
         review.unwrap().1.gates
     };
     let unknown = vec![(NO_BAD, GateReadiness::Unknown)];

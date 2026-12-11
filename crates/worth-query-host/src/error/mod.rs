@@ -1,6 +1,7 @@
 //! The one refusal type of the front door. Every dependency's refusal is
 //! boxed, so a `Result<_, Error>` stays small on every hot path.
 
+mod kind;
 mod spec;
 mod unknown;
 
@@ -9,6 +10,7 @@ use std::fmt;
 use worth_id::{BranchId, CommitId, EntityId};
 
 pub(crate) use unknown::Unknown;
+pub use worth_id::RefusalKind;
 
 /// Why a cursor handed back to the home was refused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -307,6 +309,12 @@ impl From<worth_query_decl::Error> for Error {
 impl From<worth_value::Error> for Error {
     fn from(error: worth_value::Error) -> Self {
         Self::Declaration(Box::new(worth_query_decl::Error::Value(error)))
+    }
+}
+
+impl From<worth_merge::Error> for Error {
+    fn from(error: worth_merge::Error) -> Self {
+        worth_relational::Error::Merge(error).into()
     }
 }
 

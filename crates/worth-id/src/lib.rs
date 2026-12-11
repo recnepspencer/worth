@@ -46,7 +46,7 @@ pub use collections::{CanonicalUniqueVec, NonEmpty, NonEmptyIter};
 pub use derive::{derive, Derivation, Domain};
 pub use entity::{EntityId, TableId};
 pub use error::Error;
-pub use error_spec::ErrorSpec;
+pub use error_spec::{ErrorSpec, RefusalKind};
 pub use linear::{LinearResource, TerminalReceipt, TerminalState};
 pub use names::{BranchId, CommitId, HomeId, SchemaAspectId, ScopeKey};
 pub use stamp::{CommitSeq, HomeIncarnation, HomeIncarnationFence, RecoveryEpoch, Stamp};

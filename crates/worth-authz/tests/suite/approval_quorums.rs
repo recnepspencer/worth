@@ -9,8 +9,8 @@
 use std::num::NonZeroU8;
 
 use worth_authz::{
-    Ability, Audience, AuthorSet, BranchAuthorization, Error, GrantTarget, MergeAdmission,
-    MergeRequest, QuorumExpr, RebacPolicy, RowRef, RuleId,
+    Ability, ApprovalDiscard, Audience, AuthorSet, BranchAuthorization, Error, GrantTarget,
+    MergeAdmission, MergeRequest, QuorumExpr, QuorumProgress, RebacPolicy, RowRef, RuleId,
 };
 use worth_id::{BranchId, EntityId};
 
@@ -89,6 +89,16 @@ fn judged(
     authors: &AuthorSet,
     source: &FactWorld,
 ) -> Result<(bool, Vec<u64>), Error> {
+    let progress = judge(quorum, approvers, authors, source)?;
+    Ok((progress.met, slots(&progress.counted)))
+}
+
+fn judge(
+    quorum: QuorumExpr,
+    approvers: &[u64],
+    authors: &AuthorSet,
+    source: &FactWorld,
+) -> Result<QuorumProgress, Error> {
     let world = world();
     let approvers = principals(approvers);
     let demanded = [(RULE, quorum)];
@@ -97,9 +107,22 @@ fn judged(
         .approved_by_all(&approvers)
         .authored_by(authors)
         .quorum(&demanded);
-    let (met, counted) =
-        BranchAuthorization::all_from(RebacPolicy::new()).quorum_progress(&world, &request)?;
-    Ok((met, counted.iter().map(|who| who.slot()).collect()))
+    BranchAuthorization::all_from(RebacPolicy::new()).quorum_progress(&world, &request)
+}
+
+fn slots(principals: &[EntityId]) -> Vec<u64> {
+    principals.iter().map(|who| who.slot()).collect()
+}
+
+/// Every approver `quorum` does not count, with why.
+fn discarded(
+    quorum: QuorumExpr,
+    approvers: &[u64],
+    authors: &AuthorSet,
+) -> Vec<(u64, ApprovalDiscard)> {
+    let progress = judge(quorum, approvers, authors, &world()).expect("a quorum is judged");
+    let discarded = progress.discarded.iter();
+    discarded.map(|(who, why)| (who.slot(), *why)).collect()
 }
 
 fn progress(
@@ -154,6 +177,22 @@ fn unknown_authors_leave_a_separating_clause_unmet_but_not_another() {
 }
 
 #[test]
+fn every_approver_left_uncounted_is_named_with_its_reason() {
+    use ApprovalDiscard::{Author, AuthorsUnknown, LacksAbility, Lander, OutOfReach};
+    let bob_wrote = AuthorSet::known([principal(2)]);
+    let all = [1, 2, 3, 6, 7];
+    assert_eq!(
+        discarded(TWO_DISTINCT, &all, &bob_wrote),
+        [(1, Lander), (7, OutOfReach), (2, Author), (6, LacksAbility)]
+    );
+    assert_eq!(
+        discarded(TWO_DISTINCT, &[2, 3], &AuthorSet::Unknown),
+        [(2, AuthorsUnknown), (3, AuthorsUnknown)]
+    );
+    assert_eq!(discarded(APPROVER, &[2, 3], &bob_wrote), []);
+}
+
+#[test]
 fn an_approver_named_twice_is_refused() {
     let refused = progress(APPROVER, &[2, 2], &nobody());
     assert_eq!(
@@ -177,6 +216,21 @@ fn all_needs_every_clause_and_any_needs_one() {
         progress(QuorumExpr::Any(&[]), &[2, 6], &nobody()),
         unmet(&[])
     );
+}
+
+#[test]
+fn unknown_authors_leave_every_other_clause_of_a_composite_to_decide() {
+    use ApprovalDiscard::AuthorsUnknown;
+    static BOTH: [QuorumExpr; 2] = [TWO_DISTINCT, PROTECTOR];
+    let unknown = AuthorSet::Unknown;
+    // 6 holds the protector clause; the separating clause before it
+    // neither holds nor fails, so it decides nothing for 6.
+    let any = QuorumExpr::Any(&BOTH);
+    assert_eq!(progress(any, &[2, 3, 6], &unknown), met(&[6]));
+    let all = QuorumExpr::All(&BOTH);
+    assert_eq!(progress(all, &[2, 3, 6], &unknown), unmet(&[6]));
+    let left_out = [(2, AuthorsUnknown), (3, AuthorsUnknown)];
+    assert_eq!(discarded(all, &[2, 3, 6], &unknown), left_out);
 }
 
 #[test]

@@ -67,7 +67,7 @@ fn one_schedule_name_on_two_branches_fires_as_each_branch_definer() {
         &home,
         bob,
         "bob@feature",
-        &[Ability::Read, Ability::Write, Ability::Merge],
+        &[Ability::Read, Ability::Write, Ability::Delete],
         GrantTarget::Branch(feature),
     );
     on_feature.branches().switch(feature).unwrap();

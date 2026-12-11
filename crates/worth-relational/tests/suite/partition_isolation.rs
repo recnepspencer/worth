@@ -116,7 +116,7 @@ fn a_branch_written_before_isolation_is_checked_when_it_reconciles() {
     let disk = RamDisk::new();
     let home = open(&disk, false);
     referred(&home, (SOUTH, NORTH));
-    home.close().unwrap();
+    home.close(worth_relational::no_record).unwrap();
     drop(home);
     let home = open(&disk, true);
     let pending = home.reconciliation_status().unwrap().pending;

@@ -32,7 +32,11 @@ fn rename(tx: &mut Tx, node: EntityId, name: &str) -> Result<(), worth_relationa
 
 fn readiness(home: &Home) -> MergeReadiness {
     let resolutions = Resolutions::new();
-    let reviewed = home.review_merge((MAIN, FEATURE), &resolutions, principal(ALICE).into());
+    let reviewed = home.review_merge(
+        (MAIN, FEATURE),
+        &resolutions,
+        (principal(ALICE).into(), principal(ALICE)),
+    );
     reviewed.unwrap().1
 }
 

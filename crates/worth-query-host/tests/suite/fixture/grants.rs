@@ -86,6 +86,7 @@ pub const OWNER: &[Ability] = &[
     Ability::ReadSensitive,
     Ability::Write,
     Ability::Merge,
+    Ability::Delete,
 ];
 /// The partitions besides `SCOPE` the editor of [`editor_home`](super::editor_home) also
 /// edits; every other principal is granted `SCOPE` alone.

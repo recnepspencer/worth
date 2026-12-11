@@ -7,7 +7,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{Error, Ident, Path, Result};
 
-const BUILTIN: [&str; 11] = [
+const BUILTIN: [&str; 12] = [
     "Read",
     "ReadSensitive",
     "Reveal",
@@ -19,6 +19,7 @@ const BUILTIN: [&str; 11] = [
     "Fork",
     "Protect",
     "BreakGlass",
+    "Delete",
 ];
 
 /// One ability as a constant expression: a built-in word (`Read`,
