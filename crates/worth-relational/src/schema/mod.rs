@@ -2,6 +2,7 @@
 //! laws, row rules, derived outputs, indexes and the authorization policy.
 
 mod aspect;
+mod authority;
 mod derived;
 mod disclosure;
 mod index;
@@ -17,7 +18,7 @@ mod rules;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use worth_authz::{Ability, BranchPolicyId, FieldPolicy, Hop, RebacPolicy};
+use worth_authz::{Ability, BranchPolicyId, RebacPolicy};
 use worth_id::{SchemaAspectId, TableId};
 
 pub(crate) use aspect::PartitionRule;
@@ -26,8 +27,8 @@ pub use derived::{DerivedDecl, DerivedOutput, Producer};
 pub(crate) use disclosure::CoDisclosure;
 pub use index::{ExtractInput, Extractor, IndexDecl};
 pub use invariant::{
-    ChangedRow, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope, OwnerEdge,
-    ScopedRow,
+    ChangedRow, FollowHop, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
+    OwnerEdge, RowBefore, ScopedRow, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
 pub use manual::{ManualField, ManualSides};
 pub use naming::NamingScheme;
@@ -64,6 +65,8 @@ struct Catalog {
     policies: BTreeMap<BranchPolicyId, BranchPolicyDecl>,
     /// The ability a program transition demands, when one is declared.
     transition: Option<Ability>,
+    /// The table the program's principals are minted in, when declared.
+    principal: Option<TableId>,
     /// The digest of `invariants`, `unique`, `one_of` and the isolated
     /// aspects, set by `build`.
     rules: Option<InvariantSetDigest>,
@@ -148,7 +151,6 @@ impl Schema {
             .ok_or(Error::Naming("the naming scheme is not declared"))
     }
 
-    /// The ability a program transition demands on its branch.
     /// The policy `named` names, when it names one; a protection naming a
     /// policy this schema does not declare refuses every movement, so an
     /// unknown policy never reads as none.
@@ -370,21 +372,7 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
             ));
         }
     }
-    // A path rule's outcome is visible to every reader it decides, so it
-    // compares only fields every reader may see.
-    let hops = catalog
-        .policy
-        .path_rules()
-        .iter()
-        .flat_map(|rule| rule.hops());
-    for predicate in hops.filter_map(Hop::predicate) {
-        let field = predicate.field();
-        if aspect(&field.aspect())?.field_policy(field.index()) != Some(FieldPolicy::Open) {
-            return Err(Error::Schema(
-                "a path rule compares a field that is not open to every reader",
-            ));
-        }
-    }
+    authority::validate(catalog, &aspect)?;
     for aspect in catalog.extractors.keys() {
         let fed = catalog.indexes.iter().any(|index| {
             index.aspect() == *aspect

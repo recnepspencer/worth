@@ -46,7 +46,7 @@ mod time;
 mod view;
 mod walks;
 
-pub use commit::{CommitStage, Tx, MAIN};
+pub use commit::{CommitStage, DelegatedChange, Tx, MAIN};
 pub use constraints::ForkGrantCeiling;
 pub use derived::DerivedReport;
 pub use effects::{
@@ -83,11 +83,11 @@ pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::{cluster_of, PRESENCE};
 pub use schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangedRow,
-    DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, GateDecl, GateLanding,
-    IndexDecl, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
+    DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, FollowHop, GateDecl,
+    GateLanding, IndexDecl, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
     InvariantSetDigest, ManualField, ManualSides, NamingScheme, OwnerEdge, Producer, RefMove,
-    RelationDecl, RolloutPosture, Schema, SchemaBuilder, ScopedRow, UniqueDecl, Unproduced,
-    WalkDirection,
+    RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, UniqueDecl,
+    Unproduced, WalkDirection, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{

@@ -1,8 +1,12 @@
 //! `WorthGate`: a branch quality gate, decided by the spine on every
-//! movement of a governed branch's ref — a commit, a merge, a
+//! movement of a governed branch's ref — a commit, a merge, a revert, a
 //! fast-forward, an undo or a redo. Like a [`WorthInvariant`], it chooses
 //! one scope from the movement alone and reads that scope's rows once; a
-//! refusal names only the gate.
+//! refusal names only the gate. Unlike an invariant, it may judge the
+//! movement itself: who makes it ([`Landing::actor`]), how
+//! ([`Landing::movement`]), and how each row stood before it
+//! ([`Row::before`](crate::Row::before)), over only the rows it changed
+//! ([`Scope::changed`]).
 //!
 //! [`WorthInvariant`]: crate::WorthInvariant
 
@@ -13,12 +17,13 @@ use super::rule::Violation;
 use super::scope::{Scope, ScopeSelect};
 use crate::decl::EntityDecl;
 use crate::filter::ExpressionFilter;
-use crate::{AbilityId, Error, WorthEntity};
+use crate::{AbilityId, Error, Principal, WorthEntity};
 
 /// How a branch's ref moves.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum LandingMove {
-    /// A commit lands on the branch: an action, a replay, an adoption.
+    /// A commit lands on the branch: an action, a cherry-pick, a
+    /// reapplied merge, an adoption.
     Commit,
     /// A merge commit lands another branch's history.
     Merge,
@@ -26,6 +31,8 @@ pub enum LandingMove {
     FastForward,
     /// An undo or a redo moves the ref along its own history.
     Rewind,
+    /// A commit lands that reverts an earlier one.
+    Revert,
 }
 
 /// The movement a gate decides.
@@ -34,6 +41,10 @@ pub enum LandingMove {
 pub struct Landing {
     pub target: BranchId,
     pub movement: LandingMove,
+    /// The principal moving the ref; `None` for a movement bound to none.
+    /// Compare it with a [`Principal`] field the rows disclose, never
+    /// with what a commit log records, and never name it in a refusal.
+    pub actor: Option<Principal>,
     /// For a merge or fast-forward: the source head it lands.
     pub source_head: Option<CommitId>,
     /// For a merge or fast-forward: every merge base.
@@ -69,8 +80,8 @@ enum Prepare {
 #[derive(Clone, Copy, Debug)]
 enum Decide {
     Typed(fn(&Landing, ScopeSelect, &[StoredRow]) -> Result<(), Error>),
-    /// Every row of the scope satisfies the boolean expression over the
-    /// entity's fields.
+    /// Every row of the scope standing after the movement satisfies the
+    /// boolean expression over the entity's fields.
     Expression(&'static str),
 }
 
@@ -185,7 +196,8 @@ impl LoweredGate {
         match (self.decl.decide, &self.filter) {
             (Decide::Typed(check), _) => check(landing, scope, rows),
             (Decide::Expression(_), Some(filter)) => {
-                for row in rows {
+                // A row the movement deleted stands nowhere to hold it.
+                for row in rows.iter().filter(|row| !row.is_deleted()) {
                     if !filter.matches(row.values())? {
                         return Err(Error::RuleViolated {
                             rule: self.decl.name,

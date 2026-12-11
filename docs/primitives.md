@@ -9,11 +9,12 @@ that owner; a second implementation is a review blocker. Paths are under
 
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|
-| Bounded breadth-first walk | `worth-relational/src/walks/mod.rs::breadth_first` | Every relation walk: depth and row limits, truncation, visit order. |
+| Bounded breadth-first walk | `worth-relational/src/walks/mod.rs::breadth_first` | Every relation walk, along one relation or a `Route::Path` of them (each level a set): depth and row limits, truncation, visit order. |
 | Adjacency seam | `worth-relational/src/walks/mod.rs::Adjacency` | What one walk step reads; each reader (view, derived, draft) implements it. |
 | Walk limits | `worth-relational/src/walks/mod.rs::WalkLimit` | The depth and row bound every walk takes. |
 | Disclosed walks | `worth-relational/src/view/walks.rs::ReadView::walk` | Walks, adjacency and reachability as one audience sees them. |
 | Law walks over a candidate | `worth-relational/src/walks/draft.rs::draft_reaches` | Reachability and bounded orbits the graph laws judge on a draft. |
+| Followed paths over a candidate | `worth-relational/src/walks/draft.rs::draft_path` | An invariant's path walked forward or back over a draft, every range tracked, for `constraints/followed.rs`. |
 | Identified edge rows | `worth-relational/src/commit/identified.rs::follow_identified_edges` | Keeps each graph edge equal to its `RelationId` row before a seal. |
 | Typed graph reads | `worth-query-host/src/read/graph.rs::Walk` | The consumer's `walk`, `neighbors`, `edge` and `reaches`. |
 | Table-scoped scans | `worth-relational/src/rows/key.rs::RowKey::tables_range` | The key range of one table, so a scan never reads another's rows. |
@@ -30,6 +31,8 @@ that owner; a second implementation is a review blocker. Paths are under
 | Write authorization | `worth-relational/src/commit/authorized.rs::authorize` | Judges every attempted row write, and every link needing a relation's target ability, through the tracked facts. |
 | Branch-right probe | `worth-relational/src/view/branch_rights.rs::ReadView::require_on_branch` | The one refusal for a missing branch ability. |
 | Branch authorization | `worth-authz/src/governance/branch.rs::BranchAuthorization` | Branch rules, merge and approval authority. |
+| Delegation admission | `worth-authz/src/rebac/delegation.rs::Authorizer::admits_delegation` | Whether a principal may install a grant on its own authority; `Authorizer::grantor` names who delegated one. |
+| Delegated governance | `worth-relational/src/commit/tx_delegated.rs::Tx::govern` | Every grant, revocation and membership a principal changes on its own authority, judged at begin and at seal, with one refusal. |
 | Read lens | `worth-relational/src/view/mod.rs::ReadView` | The only way rows leave the spine: one pinned root, one audience. |
 | Host view door | `worth-query-host/src/home/fenced.rs::Fenced` | Every host read opens one fenced view through `Core::open_view`. |
 
@@ -45,6 +48,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Entity handle codec | `worth-id/src/entity.rs::EntityId::from_le_bytes` | The one decoder of a stored entity handle. |
 | Refusal specs | `worth-id/src/error_spec.rs::ErrorSpec::new` | Code, kind, retry, S8 safety, HTTP status and hint of each refusal. |
 | Table collisions | `worth-query-decl/src/program/tables.rs::claim_tables` | Refuses two tables, or a table and a system table, on one id. |
+| Principal ids | `worth-query-host/src/home/governance.rs::principal_named` | A principal's id: a row id of the program's principal entity, else of the host principal table. |
 
 ## 4. State transitions and ref-moving doors
 
@@ -140,5 +144,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Merges | `worth-query-host/src/session/merges.rs::SessionBranches::merge_branch` | `Home::merge_branch`: `CommitGraph::advance`, `by_law`. |
 | Merge previews | `worth-query-host/src/session/merges.rs::SessionBranches::preview_merge` | `Home::preview_merge`, disclosed per reader (S8). |
 | Approvals | `worth-query-host/src/session/approval.rs::MergeApproval` | `BranchAuthorization`, `quorum_progress`, approval rows. |
+| Self-service governance | `worth-query-host/src/session/governance.rs::DelegatedGovernance` | `Tx::govern` on `MAIN`: `Authorizer::admits_delegation`, `Authorizer::grantor`, `Tx::allows_on_branch`, `Tx::permits`. |
+| Principal placement | `worth-query-host/src/write/rows.rs::Draft::place_principal` | `Tx::insert` under the registered id, `Tx::principal_registered`, `Tx::visible`. |
 | Graph reads | `worth-query-host/src/read/graph.rs::Walk` | `walks::breadth_first` through `ReadView`. |
 | Declarations | `worth-query-decl/src/program/assembled.rs::ProgramDecl` | `SchemaBuilder`, `claim_tables`, `AspectMerge`. |

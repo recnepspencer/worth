@@ -1,18 +1,22 @@
-//! The relations a scoped invariant follows. A rule over rows of `E` that
-//! follows `R` reads, from each row of its scope, the neighbours one hop
-//! along `R`; so its verdict on a row moves when the row changes, when an
-//! edge of `R` at the row is added or removed, and when a neighbour
-//! changes. This module turns the rows and edges a stage touched into the
-//! subjects that must be decided again, and reads each subject's
-//! neighbours, every read through the tracked draft so the writer fence
-//! re-proves the graph a rule relied on before it rebases the commit.
+//! The paths a scoped invariant follows. A rule over rows of `E` that
+//! follows a path reads, from each row of its scope, the rows the path's
+//! hops compose to at its end; so its verdict on a row moves when the row
+//! changes, when an edge of the path is added or removed at a hop the row
+//! reaches, and when a row it reaches at the path's end changes. This
+//! module turns the rows and edges a stage touched into the subjects that
+//! must be decided again, walking each path back from what moved, and
+//! reads each subject's reached rows walking it forward. Every walk is the
+//! one bounded breadth-first walk (`walks::draft_path`) over the rows the
+//! stage leaves, tracked, so the writer fence re-proves the graph a rule
+//! relied on, at every hop, before it rebases the commit.
 
 use std::collections::BTreeSet;
 
 use worth_id::{EntityId, SchemaAspectId};
 
-use crate::rows::{aspect_key, in_range, locate, out_range, Draft, Edge};
-use crate::schema::{InvariantDecl, InvariantFollow, ScopedRow, WalkDirection};
+use crate::rows::{aspect_key, locate, Draft, Edge};
+use crate::schema::{InvariantDecl, ScopedRow, WalkDirection, MAX_FOLLOW_NODES};
+use crate::walks::draft_path;
 use crate::Error;
 
 /// What one stage changed: the entities whose own rows moved (created,
@@ -23,10 +27,10 @@ pub(super) struct Touched<'a> {
 }
 
 /// Adds to `subjects` every row of `invariant`'s table whose followed
-/// neighbourhood `touched` moved: the endpoint an added or removed edge
-/// hangs from, and every row a changed neighbour is reached from, over
-/// the graph both before and after the stage. Rows and edges of tables
-/// and relations the invariant does not follow cost one comparison each.
+/// neighbourhood `touched` moved: each row reaching, along the path's
+/// first hops, the row an added or removed edge of a later hop hangs
+/// from, and each row reaching a changed row at the path's end. Rows and
+/// edges of tables and relations no path takes cost one comparison each.
 pub(super) fn reach(
     invariant: &InvariantDecl,
     draft: &mut Draft,
@@ -34,41 +38,57 @@ pub(super) fn reach(
     subjects: &mut BTreeSet<EntityId>,
 ) -> Result<(), Error> {
     for follow in &invariant.follows {
-        for edge in touched.edges.iter().filter(|e| e.kind == follow.relation) {
-            let subject = match follow.direction {
-                WalkDirection::In => edge.to,
-                WalkDirection::Out | WalkDirection::Both => edge.from,
-            };
-            if subject.table() == invariant.table {
-                subjects.insert(subject);
+        let route = follow.route();
+        for (at, hop) in follow.hops.iter().enumerate() {
+            for edge in touched.edges.iter().filter(|e| e.kind == hop.relation) {
+                let near = match hop.direction {
+                    WalkDirection::In => edge.to,
+                    WalkDirection::Out | WalkDirection::Both => edge.from,
+                };
+                let before = route.get(..at).unwrap_or_default();
+                back(invariant, draft, (before, near), subjects)?;
             }
         }
-        for neighbor in touched.rows.iter().filter(|e| e.table() == follow.table) {
-            let back = back_range(follow, *neighbor);
-            let mut found = Vec::new();
-            // The graph the stage began on: an edge it removed still names
-            // the row the neighbour was reached from. The removal is itself
-            // a write the fence re-proves, so this read records nothing.
-            draft.base().scan(&back, |key, _| found.push(key.item()))?;
-            // The graph the stage leaves, tracked: an edge a concurrent
-            // commit adds at the neighbour refuses this one to run again.
-            draft.scan(&back, |key, _| found.push(key.item()))?;
-            subjects.extend(found.into_iter().filter(|e| e.table() == invariant.table));
+        let end = follow.table();
+        for row in touched.rows.iter().filter(|e| Some(e.table()) == end) {
+            back(invariant, draft, (&route, *row), subjects)?;
         }
     }
     Ok(())
 }
 
-/// The edges a neighbour is reached over, seen from the neighbour: the
-/// sources of its incoming edges for a rule following out to it, the
-/// targets of its outgoing edges for a rule following in from it.
-fn back_range(
-    follow: &InvariantFollow,
-    neighbor: EntityId,
-) -> std::ops::RangeInclusive<crate::rows::RowKey> {
-    match follow.direction {
-        WalkDirection::In => out_range(neighbor, follow.relation),
-        WalkDirection::Out | WalkDirection::Both => in_range(neighbor, follow.relation),
+/// Adds to `subjects` every row of `invariant`'s table that reaches
+/// `from` along `hops` over the graph the stage leaves, tracked: an edge a
+/// concurrent commit adds anywhere along the way refuses this one to run
+/// again. The graph the stage began on needs no walk: a row that reached
+/// `from` only through an edge the stage removed is found from the
+/// earliest such edge on its path, itself a touched edge whose hops back
+/// to the row all still stand. The walk back is bounded by its hops only:
+/// every row it finds must be decided again, so a row bound here would
+/// refuse an edit to a widely reached row rather than bound a check,
+/// which the walk forward does.
+fn back(
+    invariant: &InvariantDecl,
+    draft: &mut Draft,
+    (hops, from): (&[(u32, WalkDirection)], EntityId),
+    subjects: &mut BTreeSet<EntityId>,
+) -> Result<(), Error> {
+    let reversed: Vec<(u32, WalkDirection)> = (hops.iter().rev())
+        .map(|(relation, direction)| (*relation, reverse(*direction)))
+        .collect();
+    let walked = draft_path(draft, &reversed, &[from], usize::MAX)?;
+    let reached = (walked.steps().iter())
+        .filter(|(distance, e)| *distance == hops.len() && e.table() == invariant.table)
+        .map(|(_, e)| *e);
+    subjects.extend(reached);
+    Ok(())
+}
+
+fn reverse(direction: WalkDirection) -> WalkDirection {
+    match direction {
+        WalkDirection::Out => WalkDirection::In,
+        WalkDirection::In => WalkDirection::Out,
+        WalkDirection::Both => WalkDirection::Both,
     }
 }
 
@@ -92,29 +112,38 @@ pub(super) fn read_row(
         scope: placement.scope,
         aspects,
         neighbors: Vec::new(),
+        before: None,
+        deleted: false,
     }))
 }
 
-/// The neighbours of `entity` along each of `follows`, in
-/// declaration order and id order within each, one hop only: a neighbour
-/// follows nothing, so a cycle or a self-loop reads each row at most once
-/// per follow. An edge to a row no longer standing contributes nothing.
+/// The rows `entity` reaches at the end of each of `invariant`'s paths, in
+/// declaration order and id order within each. Each level of a walk is a
+/// set, so a cycle or a self-loop reads each row at most once per hop, and
+/// a row no longer standing contributes nothing. A walk entering more than
+/// [`MAX_FOLLOW_NODES`] rows refuses the check rather than decide it over
+/// a truncated neighbourhood.
 pub(super) fn neighbors(
-    follows: &[InvariantFollow],
+    invariant: &InvariantDecl,
     draft: &mut Draft,
     entity: EntityId,
 ) -> Result<Vec<Vec<ScopedRow>>, Error> {
-    let mut all = Vec::with_capacity(follows.len());
-    for follow in follows {
-        let range = match follow.direction {
-            WalkDirection::In => in_range(entity, follow.relation),
-            WalkDirection::Out | WalkDirection::Both => out_range(entity, follow.relation),
-        };
-        let mut reached = Vec::new();
-        draft.scan(&range, |key, _| reached.push(key.item()))?;
-        let mut rows = Vec::with_capacity(reached.len());
-        for neighbor in reached.into_iter().filter(|e| e.table() == follow.table) {
-            rows.extend(read_row(draft, neighbor, &follow.reads)?);
+    let mut all = Vec::with_capacity(invariant.follows.len());
+    for follow in &invariant.follows {
+        let route = follow.route();
+        let walked = draft_path(draft, &route, &[entity], MAX_FOLLOW_NODES)?;
+        if walked.truncated() {
+            return Err(Error::FollowBudget {
+                rule: invariant.name,
+                limit: MAX_FOLLOW_NODES,
+            });
+        }
+        let end = follow.table();
+        let mut rows = Vec::new();
+        for (distance, reached) in walked.steps() {
+            if *distance == route.len() && Some(reached.table()) == end {
+                rows.extend(read_row(draft, *reached, &follow.reads)?);
+            }
         }
         all.push(rows);
     }

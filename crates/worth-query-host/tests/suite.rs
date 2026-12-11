@@ -33,11 +33,14 @@ mod suite {
     mod commit_accounts;
     mod config_refusals;
     mod crash_recovery;
+    mod delegated_grants;
+    mod delegated_revocation;
     mod disclosure_twins;
     mod effects_and_schedules;
     mod emergency_elevation;
     mod error_and_firewall;
     mod field_merge;
+    mod followed_path_invariants;
     mod footprint_memo;
     mod front_door_security;
     mod gestures_and_media;
@@ -45,6 +48,7 @@ mod suite {
     mod graph_and_names;
     mod graph_walks;
     mod history_tree;
+    mod home_wide_protection;
     mod host_quint_trace;
     mod keyed_idempotency;
     mod lean_vectors;
@@ -64,6 +68,7 @@ mod suite {
     mod merged_invariants;
     mod merged_relation_invariants;
     mod pinned_revocation;
+    mod placed_principals;
     mod posture_isolation;
     mod prefix_and_open_ranges;
     mod principal_bound_replays;
@@ -82,6 +87,7 @@ mod suite {
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;
     mod tier_one_producers;
+    mod transition_gates;
     mod typed_batches;
     mod undeclared_rows;
     mod whole_reads;

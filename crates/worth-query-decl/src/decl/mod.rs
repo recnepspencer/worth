@@ -23,7 +23,7 @@ pub(crate) use branch::{check_branch_rules, protection_for};
 pub use branch::{BranchPattern, BranchRuleDecl, WorthBranch};
 pub use entity::{
     AllOpen, DisclosedWith, EntityDecl, OneOfDecl, Openness, OwnerDecl, RowScope, UniqueDecl,
-    WorthEntity, WorthOwned,
+    WorthEntity, WorthOwned, WorthPrincipal,
 };
 pub use expression::ManualCondition;
 pub use extract::{ExtractFn, ExtractorDecl, RankOrder, WorthExtractor};

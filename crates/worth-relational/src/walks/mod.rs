@@ -1,10 +1,12 @@
-//! General relation graph walks: breadth-first search over one relation
-//! from one or more roots, answered in canonical `(distance, EntityId)`
-//! order so the same graph walks the same way on every run and every
-//! worker count. Each level is sorted before the next is expanded, and
-//! every entity is visited once, so cycles terminate and a diamond is
-//! entered once. A [`WalkLimit`] bounds how deep a walk goes and how many
-//! entities it reaches. A walk only enters entities its reader admits: a
+//! General relation graph walks: breadth-first search from one or more
+//! roots, over one relation or along a path of relations, answered in
+//! canonical `(distance, EntityId)` order so the same graph walks the same
+//! way on every run and every worker count. Each level is sorted before
+//! the next is expanded. A walk over one relation visits every entity
+//! once, so cycles terminate and a diamond is entered once; a path walk
+//! visits each entity once per level and ends with its path, so it
+//! reaches exactly the rows its hops compose to. A [`WalkLimit`] bounds
+//! how deep a walk goes and how many entities it reaches. A walk only enters entities its reader admits: a
 //! view admits what its audience may see, and a derived reader records
 //! every entity and every adjacency range it probes, empty or not, as a
 //! `worth-signal` dependency.
@@ -19,7 +21,7 @@ use worth_id::EntityId;
 use crate::rows::{in_range, out_range, RowKey};
 use crate::schema::WalkDirection;
 
-pub(crate) use draft::{draft_orbit_within, draft_reaches};
+pub(crate) use draft::{draft_orbit_within, draft_path, draft_reaches};
 
 /// How far a walk reaches: at most `depth` edges from its nearest root,
 /// and at most `rows` entities in all, roots included.
@@ -83,6 +85,34 @@ impl Walked {
     }
 }
 
+/// What each level of a walk expands along.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Route<'a> {
+    /// One relation one way at every level; each entity is entered once,
+    /// at its distance from the nearest root.
+    Along(u32, WalkDirection),
+    /// Level `d` expands along hop `d` of the path, and the walk ends
+    /// with it. Each level is its own set: an entity a cycle brings back
+    /// is entered again one level on, never twice in one level.
+    Path(&'a [(u32, WalkDirection)]),
+}
+
+impl Route<'_> {
+    /// The hop that expands level `distance`, if the route goes on.
+    fn hop(self, distance: usize) -> Option<(u32, WalkDirection)> {
+        match self {
+            Self::Along(relation, direction) => Some((relation, direction)),
+            Self::Path(hops) => hops.get(distance).copied(),
+        }
+    }
+}
+
+impl From<(u32, WalkDirection)> for Route<'_> {
+    fn from((relation, direction): (u32, WalkDirection)) -> Self {
+        Self::Along(relation, direction)
+    }
+}
+
 /// The adjacency ranges `entity` has in `direction` over `relation`, each
 /// a key range whose rows' items are the neighbours.
 fn ranges(
@@ -128,15 +158,17 @@ fn neighbours<A: Adjacency>(
     Ok(found)
 }
 
-/// The canonical breadth-first walk from `roots` within `limit`: every
-/// admitted entity reachable from an admitted root, with its distance, in
-/// `(distance, EntityId)` order. Stops expanding once `target` is found.
-pub(crate) fn breadth_first<A: Adjacency>(
+/// The canonical breadth-first walk from `roots` along `route` within
+/// `limit`: every admitted entity reachable from an admitted root, with
+/// its distance, in `(distance, EntityId)` order. Stops expanding once
+/// `target` is found.
+pub(crate) fn breadth_first<'r, A: Adjacency>(
     reader: &mut A,
-    (relation, direction): (u32, WalkDirection),
+    route: impl Into<Route<'r>>,
     roots: &[EntityId],
     (limit, target): (WalkLimit, Option<EntityId>),
 ) -> Result<Walked, A::Fault> {
+    let route = route.into();
     let mut walked = Walked::default();
     let mut seen = BTreeSet::new();
     let mut candidates: BTreeSet<EntityId> = roots.iter().copied().collect();
@@ -154,8 +186,15 @@ pub(crate) fn breadth_first<A: Adjacency>(
             level.push(entity);
         }
         let found = target.is_some_and(|target| level.contains(&target));
-        if level.is_empty() || walked.truncated || found || distance >= limit.depth {
+        let hop = route.hop(distance);
+        let Some((relation, direction)) = hop.filter(|_| !level.is_empty()) else {
             return Ok(walked);
+        };
+        if walked.truncated || found || distance >= limit.depth {
+            return Ok(walked);
+        }
+        if let Route::Path(_) = route {
+            seen.clear();
         }
         candidates = BTreeSet::new();
         for entity in &level {

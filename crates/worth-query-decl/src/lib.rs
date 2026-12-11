@@ -54,8 +54,8 @@ pub use decl::{
     OneOfDecl, Openness, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl,
     RankOrder, RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule,
     UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor,
-    WorthIndex, WorthNamingScheme, WorthOwned, WorthProducer, WorthProjection, WorthQuery,
-    WorthRecord, WorthRelation, WritableField, Writes, WritesField,
+    WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection,
+    WorthQuery, WorthRecord, WorthRelation, WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
@@ -64,12 +64,12 @@ pub use field::{
     SpatialBox, Summand,
 };
 pub use filter::ExpressionFilter;
-pub use handles::{EntityRef, IndexRef, RelationId, RelationRef};
+pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};
 pub use invariant::{
     ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, ChangedKey, Follow,
-    FollowDecl, FollowDirection, KeyChange, Landing, LandingMove, LoweredGate, Row,
-    RowsAreReadInCheck, RuleDecl, Scope, ScopeRows, ScopeSelect, StoredRow, Violation,
-    WorthBranchPolicy, WorthGate, WorthInvariant,
+    FollowDecl, FollowDirection, FollowHop, FollowPath, KeyChange, Landing, LandingMove,
+    LoweredGate, Prior, Row, RowsAreReadInCheck, RuleDecl, Scope, ScopeRows, ScopeSelect,
+    StoredRow, Violation, WorthBranchPolicy, WorthGate, WorthInvariant, MAX_FOLLOW_HOPS,
 };
 pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};

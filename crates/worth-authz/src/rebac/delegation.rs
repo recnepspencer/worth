@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use worth_id::EntityId;
 use worth_value::Timestamp;
 
-use super::Authorizer;
-use crate::facts::{Grant, GrantEffect, GrantParts, Rights};
+use super::{Audience, Authorizer};
+use crate::facts::{Grant, GrantEffect, GrantParts, GrantTarget, Rights};
 use crate::Error;
 
 /// The longest parent chain a delegated grant may have. A deeper chain
@@ -146,6 +146,48 @@ impl Authorizer<'_> {
             child = link;
         }
         Ok(rights)
+    }
+
+    /// Whether `actor` may install `child` on its own authority: an active
+    /// principal delegating an allow, no emergency elevation, from a grant
+    /// it holds itself as that grant's subject, by a chain
+    /// [`delegated_rights`](Self::delegated_rights) admits at the actor's
+    /// instant (live, delegable parents on the child's own target, every
+    /// link only attenuating, at most [`MAX_DELEGATION_DEPTH`] deep), and
+    /// replacing no grant row but one the actor delegated itself.
+    pub fn admits_delegation(&self, actor: Audience, child: &Grant) -> Result<bool, Error> {
+        let Some(parent) = child.parent_grant() else {
+            return Ok(false);
+        };
+        let ours = match self.facts().grant(child.target(), child.id()) {
+            None => true,
+            Some(existing) => {
+                self.grantor(existing.target(), existing.id()) == Some(actor.principal())
+            }
+        };
+        let held = self
+            .facts()
+            .grant(child.target(), parent)
+            .is_some_and(|link| link.subject() == actor.principal());
+        Ok(self.access(actor)?.is_active()
+            && child.effect() == GrantEffect::Allow
+            && child.emergency_branch().is_none()
+            && held
+            && ours
+            && self.delegated_rights(child, actor.at()).is_ok())
+    }
+
+    /// Who delegated grant row `grant` on `target`: the subject of the
+    /// parent grant it is delegated from, while that parent row stands.
+    /// `None` for a deny, which no principal delegates, for a grant
+    /// delegated from nothing, or one whose row or parent row is gone.
+    pub fn grantor(&self, target: GrantTarget, grant: EntityId) -> Option<EntityId> {
+        let child = self.facts().grant(target, grant)?;
+        if child.effect() != GrantEffect::Allow {
+            return None;
+        }
+        let parent = self.facts().grant(target, child.parent_grant()?)?;
+        Some(parent.subject())
     }
 
     /// The parent row `parent` of `child`, if it may stand behind it at `at`.

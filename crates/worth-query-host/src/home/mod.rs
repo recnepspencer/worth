@@ -24,6 +24,7 @@ pub(crate) use branch_records::{line_key, BranchName};
 pub use branch_records::{Bookmark, HistoryLine};
 pub use fenced::DisclosureFingerprint;
 pub(crate) use fenced::{discloses_alike, Fenced, Mark};
+pub(crate) use governance::grant_named;
 pub use governance::{Governance, PrincipalId};
 pub(crate) use records::{corrupt, program_record, program_space, HostRecord, RecordTxn};
 pub(crate) use standing::{Occupancy, Standing};

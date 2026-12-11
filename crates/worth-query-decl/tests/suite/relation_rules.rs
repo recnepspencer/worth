@@ -186,14 +186,17 @@ fn a_rule_lists_each_relation_it_follows_with_the_neighbours_entity() {
     let [follow] = follows.as_slice() else {
         panic!("one follow, got {follows:?}");
     };
-    assert_eq!(follow.relation(), "plan.blocked_by");
-    assert_eq!(follow.direction(), FollowDirection::Targets);
+    let hops: Vec<_> = follow.hops().collect();
+    assert_eq!(hops.len(), 1, "one hop");
+    assert_eq!(hops[0].relation(), "plan.blocked_by");
+    assert_eq!(hops[0].direction(), FollowDirection::Targets);
     assert_eq!(
         (follow.neighbor(), follow.neighbor_table()),
         ("plan.task", Task::ENTITY.table())
     );
     let back = RuleDecl::of::<MilestoneReached>().follows();
-    assert_eq!(back[0].direction(), FollowDirection::Sources);
+    let first = back[0].hops().next().map(|hop| hop.direction());
+    assert_eq!(first, Some(FollowDirection::Sources));
     assert_eq!(back[0].neighbor(), "plan.task");
 }
 

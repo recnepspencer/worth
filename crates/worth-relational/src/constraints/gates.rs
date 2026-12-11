@@ -2,31 +2,130 @@
 //! governed branch's ref. A gate reads its one scope through the draft it
 //! is given — a sealing commit's tracked draft, so the writer fence
 //! re-proves every row it relied on, or a draft over the head a ref move
-//! lands on, read under the writer lock. A refused gate names only itself:
-//! its reasons may read rows the mover may not see.
+//! lands on, read under the writer lock — and how each row it reads
+//! stood on the head before the movement ([`Moved`]), so a gate may judge
+//! a transition, or read only the rows the movement changed. A refused
+//! gate names only itself: its reasons may read rows the mover may not see.
+
+use std::collections::BTreeSet;
 
 use worth_authz::{Bypass, GateId};
+use worth_id::{EntityId, SchemaAspectId};
 
 use super::scoped::{load_scope, ScopeReading};
-use crate::rows::Draft;
-use crate::schema::{BranchPolicyDecl, GateDecl, GateLanding, InvariantScope, ScopedRow};
+use crate::rows::{
+    aspect_key, directory_key, DirectoryRow, Draft, RowKey, RowRead, RowSpace, Scope,
+    SystemCluster, RESERVED_CLUSTERS,
+};
+use crate::schema::{
+    BranchPolicyDecl, GateDecl, GateLanding, InvariantScope, RowBefore, ScopedRow,
+};
 use crate::Error;
+
+/// What a gated movement changed: the rows its target held before it, and
+/// every entity whose own rows it created, edited, moved or deleted.
+pub(crate) struct Moved {
+    before: RowSpace,
+    changed: BTreeSet<EntityId>,
+}
+
+impl Moved {
+    /// A sealing draft's movement, from the rows it began on.
+    pub(crate) fn of_draft(draft: &Draft) -> Result<Self, Error> {
+        let changes = draft.changes()?;
+        Ok(Self {
+            before: draft.base().clone(),
+            changed: changed_entities(changes.iter().map(|change| &change.key)),
+        })
+    }
+
+    /// A ref move from `before` to `after`, from their structural diff.
+    pub(crate) fn between(before: &RowSpace, after: &RowSpace) -> Result<Self, Error> {
+        let (diffed, _) = before.diff(after)?;
+        Ok(Self {
+            before: before.clone(),
+            changed: changed_entities(diffed.iter().map(|row| &row.key)),
+        })
+    }
+
+    /// How `entity` stood before the movement, read untracked from the
+    /// rows it began on: the fence re-proves the same aspects read after.
+    fn before(&self, entity: EntityId, reads: &[SchemaAspectId]) -> Result<RowBefore, Error> {
+        if !self.changed.contains(&entity) {
+            return Ok(RowBefore::Unchanged);
+        }
+        let Some(placed) = self.before.row(&directory_key(entity))? else {
+            return Ok(RowBefore::Absent);
+        };
+        let placement = DirectoryRow::decode(&placed)?;
+        let mut aspects = Vec::with_capacity(reads.len());
+        for aspect in reads {
+            let cell = self.before.row(&aspect_key(placement, entity, *aspect))?;
+            aspects.push(cell.map(|cell| cell.to_vec()));
+        }
+        Ok(RowBefore::Stood {
+            scope: placement.scope,
+            aspects,
+        })
+    }
+
+    /// The rows of `table` the movement deleted, each as it stood, every
+    /// one of `standing` (the changed rows standing after) left out.
+    fn deleted(
+        &self,
+        (table, reads): (worth_id::TableId, &[SchemaAspectId]),
+        standing: &[ScopedRow],
+    ) -> Result<Vec<ScopedRow>, Error> {
+        let stands = |entity: &EntityId| standing.iter().any(|row| row.entity == *entity);
+        let mut deleted = Vec::new();
+        for entity in (self.changed.iter()).filter(|e| e.table() == table && !stands(e)) {
+            let before = self.before(*entity, reads)?;
+            if let RowBefore::Stood { scope, .. } = &before {
+                deleted.push(ScopedRow {
+                    entity: *entity,
+                    scope: *scope,
+                    aspects: Vec::new(),
+                    neighbors: Vec::new(),
+                    before: Some(before.clone()),
+                    deleted: true,
+                });
+            }
+        }
+        Ok(deleted)
+    }
+}
+
+/// The entities whose application or directory rows `keys` name.
+fn changed_entities<'k>(keys: impl Iterator<Item = &'k RowKey>) -> BTreeSet<EntityId> {
+    let directory = SystemCluster::Directory.id();
+    (keys.filter(|key| key.scope() == Scope::Branch))
+        .filter(|key| key.cluster() < RESERVED_CLUSTERS || key.cluster() == directory)
+        .map(RowKey::entity)
+        .collect()
+}
 
 /// Whether `gate` holds over the rows `draft` holds for `landing`. A
 /// refusal of its scope choice or of its check is a refusal of the gate.
-fn gate_holds(gate: &GateDecl, landing: &GateLanding, draft: &mut Draft) -> Result<bool, Error> {
-    let Some((scope, rows)) = gate_scope(gate, landing, draft)? else {
+fn gate_holds(
+    gate: &GateDecl,
+    landing: &GateLanding,
+    (draft, moved): (&mut Draft, &Moved),
+) -> Result<bool, Error> {
+    let Some((scope, rows)) = gate_scope(gate, landing, (draft, moved))? else {
         return Ok(false);
     };
     Ok((gate.check)(landing, scope, &rows).is_ok())
 }
 
-/// The scope `gate` reads for `landing` and its rows in id order, every
-/// read tracked; `None` when the gate refused to choose one.
+/// The scope `gate` reads for `landing` and its rows standing after the
+/// movement in id order, each with how it stood before, every read of the
+/// draft tracked; `None` when the gate refused to choose one. The
+/// changed-rows scope also holds each row the movement deleted, as it
+/// stood: a transition gate judges a deletion like any other change.
 pub(crate) fn gate_scope(
     gate: &GateDecl,
     landing: &GateLanding,
-    draft: &mut Draft,
+    (draft, moved): (&mut Draft, &Moved),
 ) -> Result<Option<(InvariantScope, Vec<ScopedRow>)>, Error> {
     let Ok(scope) = (gate.prepare)(landing) else {
         return Ok(None);
@@ -35,21 +134,53 @@ pub(crate) fn gate_scope(
         table: gate.table,
         reads: &gate.reads,
         owner: gate.owner,
-        follows: &[],
+        changed: Some(&moved.changed),
     };
-    Ok(Some((scope, load_scope(&reading, draft, scope)?)))
+    let mut rows = load_scope(&reading, draft, scope)?;
+    for row in &mut rows {
+        row.before = Some(within(scope, moved.before(row.entity, &gate.reads)?));
+    }
+    if scope == InvariantScope::Changed {
+        let deleted = moved.deleted((gate.table, &gate.reads), &rows)?;
+        rows.extend(deleted);
+        rows.sort_by_key(|row| row.entity);
+    }
+    Ok(Some((scope, rows)))
+}
+
+/// How a row stood as `scope` reads it. A partition scope reads only its
+/// partition, before as after: a row the movement brings in from another
+/// partition did not stand in it, as a row it creates there did not, so a
+/// partition gate — and the readiness a reader of that partition alone is
+/// told of it — never learns what another partition held, nor that the row
+/// stood there at all.
+fn within(scope: InvariantScope, before: RowBefore) -> RowBefore {
+    match (scope, before) {
+        (InvariantScope::Partition(partition), RowBefore::Stood { scope, .. })
+            if scope != partition =>
+        {
+            RowBefore::Absent
+        }
+        (_, before) => before,
+    }
 }
 
 /// Every gate of `policy` that refuses `landing` over `draft`, in
-/// declaration order, with how each may be bypassed.
+/// declaration order, with how each may be bypassed. What the movement
+/// changed is worked out by `moved`, only when the policy has a gate.
 pub(crate) fn refused_gates(
     policy: &BranchPolicyDecl,
     landing: &GateLanding,
     draft: &mut Draft,
+    moved: impl FnOnce(&Draft) -> Result<Moved, Error>,
 ) -> Result<Vec<(GateId, Bypass)>, Error> {
+    if policy.gates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let moved = moved(draft)?;
     let mut refused = Vec::new();
     for gate in &policy.gates {
-        if !gate_holds(gate, landing, draft)? {
+        if !gate_holds(gate, landing, (draft, &moved))? {
             refused.push((gate.id, gate.bypass));
         }
     }
@@ -57,13 +188,16 @@ pub(crate) fn refused_gates(
 }
 
 /// Refuses at the first refused gate: for a ref move that makes no commit,
-/// which has nowhere to record a bypass, so none is admitted.
+/// which has nowhere to record a bypass, so none is admitted. The move
+/// lands `after` over `before`.
 pub(crate) fn require_gates(
     policy: &BranchPolicyDecl,
     landing: &GateLanding,
-    draft: &mut Draft,
+    (before, after): (&RowSpace, &RowSpace),
 ) -> Result<(), Error> {
-    match refused_gates(policy, landing, draft)?.first() {
+    let draft = &mut Draft::new(after.clone());
+    let moved = |_: &Draft| Moved::between(before, after);
+    match refused_gates(policy, landing, draft, moved)?.first() {
         None => Ok(()),
         Some(&(gate, _)) => Err(Error::GateRefused { gate }),
     }

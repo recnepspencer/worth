@@ -1,7 +1,7 @@
 //! Scoped invariants: a named rule over the rows of one table that a
 //! changed row reaches — the row itself, its owner's children, its
-//! disclosure partition or the whole table — and, along each relation it
-//! follows, every row of the scope's neighbours. The spine decides every one
+//! disclosure partition or the whole table — and, along each path of
+//! relations it follows, the rows each row of the scope reaches there. The spine decides every one
 //! on every movement that seals a transaction (a commit, a merge, a pick,
 //! a revert, an adoption, a program transition), reading the scope through
 //! the transaction's tracked draft, so the writer fence re-proves every
@@ -28,7 +28,19 @@ pub enum InvariantScope {
     Partition(ScopeKey),
     /// Every row of the table.
     Table,
+    /// The rows of the table a gated movement changed that stand after
+    /// it: a gate's incremental scope. An invariant decides the scope
+    /// each changed key reaches instead, so it never chooses this one.
+    Changed,
 }
+
+/// The most hops a followed path takes.
+pub const MAX_FOLLOW_HOPS: usize = 4;
+
+/// The most rows one walk along a followed path enters, the row it
+/// starts from included. A check that would read more is refused, never
+/// decided over a truncated neighbourhood.
+pub const MAX_FOLLOW_NODES: usize = 256;
 
 /// A row a movement changed, where it stood before the movement or where
 /// it stands after: its disclosure scope and, for an owned row, its parent.
@@ -41,9 +53,10 @@ pub struct ChangedRow {
 }
 
 /// One row of a scope as a check reads it: its identity, its disclosure
-/// scope, for each aspect the invariant reads its fields when present, and
-/// for each relation the invariant follows (in declaration order) the
-/// neighbours it reaches, read the same way. A neighbour follows nothing.
+/// scope, for each aspect the check reads its fields when present, for
+/// each path the invariant follows (in declaration order) the rows it
+/// reaches at the path's end, read the same way, and for a gate how it
+/// stood before the movement. A reached row carries no rows of its own.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScopedRow {
@@ -51,21 +64,67 @@ pub struct ScopedRow {
     pub scope: ScopeKey,
     pub aspects: Vec<Option<Vec<Value>>>,
     pub neighbors: Vec<Vec<ScopedRow>>,
+    /// How a gate's row stood before the movement; `None` for an
+    /// invariant's row, which decides only the rows a movement leaves.
+    pub before: Option<RowBefore>,
+    /// The movement deleted the row: a gate's changed-rows scope reads it
+    /// as it stood (`before`), with no `aspects` after. Never set on an
+    /// invariant's row.
+    pub deleted: bool,
 }
 
-/// A relation an invariant reads along, one hop from each row of its
-/// scope: `Out` to the targets of the row's edges, `In` to the sources of
-/// edges arriving at it. The neighbours live in `table`, and the check
-/// reads `reads` of each. The spine re-decides a row whenever one of its
-/// edges of `relation` is added or removed, and whenever a row it reaches
-/// along `relation` changes, before or after the movement.
+/// How a row a gate reads stood on the head before the movement.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct InvariantFollow {
+pub enum RowBefore {
+    /// The movement left the row as it was.
+    Unchanged,
+    /// The row did not stand before: the movement created it, or, for a
+    /// partition scope, brought it in from another partition.
+    Absent,
+    /// The row as it stood: its disclosure scope and the aspects read.
+    Stood {
+        scope: ScopeKey,
+        aspects: Vec<Option<Vec<Value>>>,
+    },
+}
+
+/// One hop of a followed path: `Out` to the targets of each row's edges
+/// of `relation`, `In` to the sources of the edges arriving at it, into
+/// rows of `table`.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FollowHop {
     pub relation: u32,
     pub direction: WalkDirection,
     pub table: TableId,
+}
+
+/// A path of relations an invariant reads along: from each row of its
+/// scope, hop by hop, to the rows the hops compose to at its end, of which
+/// the check reads `reads`. Each walk enters at most [`MAX_FOLLOW_NODES`]
+/// rows. The spine re-decides a row whenever an edge of the path at any
+/// hop it reaches is added or removed, and whenever a row it reaches at
+/// the path's end changes, over the graph before and after the movement.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InvariantFollow {
+    pub hops: Vec<FollowHop>,
     pub reads: Vec<SchemaAspectId>,
+}
+
+impl InvariantFollow {
+    /// The table of the rows the path reaches.
+    pub fn table(&self) -> Option<TableId> {
+        self.hops.last().map(|hop| hop.table)
+    }
+
+    /// Each hop as a walk takes it.
+    pub(crate) fn route(&self) -> Vec<(u32, WalkDirection)> {
+        (self.hops.iter())
+            .map(|hop| (hop.relation, hop.direction))
+            .collect()
+    }
 }
 
 /// Why a scoped invariant refused: the message its check gave.
@@ -154,7 +213,8 @@ impl InvariantDecl {
 
     /// Refuses a declaration the spine could not decide: a table, aspect,
     /// owner edge or followed relation that is undeclared or joins other
-    /// tables, a relation followed both ways at once or twice one way.
+    /// tables, a path of no hops or more than [`MAX_FOLLOW_HOPS`], a hop
+    /// followed both ways at once, or one path followed twice.
     pub(super) fn validate(
         &self,
         tables: &BTreeSet<TableId>,
@@ -187,27 +247,31 @@ impl InvariantDecl {
         }
         let mut followed = BTreeSet::new();
         for follow in &self.follows {
-            let relation =
-                (relations.get(&follow.relation)).ok_or(Error::UnknownRelation(follow.relation))?;
-            let joins =
-                match follow.direction {
+            if !(1..=MAX_FOLLOW_HOPS).contains(&follow.hops.len()) {
+                return Err(Error::Schema("an invariant follows a path of 1 to 4 hops"));
+            }
+            let mut from = self.table;
+            for hop in &follow.hops {
+                let relation =
+                    (relations.get(&hop.relation)).ok_or(Error::UnknownRelation(hop.relation))?;
+                let joins = match hop.direction {
                     WalkDirection::Out => (relation.from, relation.to),
                     WalkDirection::In => (relation.to, relation.from),
                     WalkDirection::Both => return Err(Error::Schema(
-                        "an invariant follows a relation one way; follow it out and in separately",
+                        "an invariant follows each hop one way; follow it out and in separately",
                     )),
                 };
-            if joins != (self.table, follow.table) {
-                return Err(Error::Schema(
-                    "an invariant follows a relation from its own table to the neighbours' table",
-                ));
+                if joins != (from, hop.table) {
+                    return Err(Error::Schema(
+                        "an invariant follows each hop from the table the path stands on to the next",
+                    ));
+                }
+                from = hop.table;
             }
-            if !followed.insert((follow.relation, follow.direction == WalkDirection::Out)) {
-                return Err(Error::Schema(
-                    "an invariant follows one relation the same way twice",
-                ));
+            if !followed.insert(follow.route()) {
+                return Err(Error::Schema("an invariant follows one path twice"));
             }
-            reads_of(follow.table, &follow.reads)?;
+            reads_of(from, &follow.reads)?;
         }
         Ok(())
     }

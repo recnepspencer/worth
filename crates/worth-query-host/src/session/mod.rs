@@ -1,14 +1,16 @@
 //! Sessions: one principal's `'static` handle on one home. A session reads
 //! its branch head with the principal's explicit authority (DX-040),
 //! writes through declared actions, and reaches branches, blobs, secrets, live
-//! changes, history and gestures through borrowed sub-handles. It never
-//! hands out the home: governance and closing stay with the home's owner.
+//! changes, history, gestures and its own delegated governance through
+//! borrowed sub-handles. It never hands out the home: the root governance
+//! plane and closing stay with the home's owner.
 
 mod approval;
 mod attributed;
 mod blobs;
 mod branches;
 mod changes;
+mod governance;
 mod landing;
 mod log;
 mod merges;
@@ -31,6 +33,7 @@ pub use blobs::{BlobSlot, BlobUpload, SessionBlobs};
 pub use branches::SessionBranches;
 pub(crate) use changes::changes_between;
 pub use changes::{ChangeKind, RowChange};
+pub use governance::DelegatedGovernance;
 pub use landing::{LandingOutcome, LandingRequest};
 pub use log::{CommitLogPage, CommitRecord};
 pub use review::MergeReview;
@@ -256,5 +259,12 @@ impl<P> Session<P> {
 
     pub fn secrets(&self) -> SessionSecrets<'_, P> {
         SessionSecrets::new(self)
+    }
+
+    /// The grants and memberships the principal changes on its own
+    /// authority: delegating what it holds, revoking what it protects or
+    /// delegated, and managing the groups it protects.
+    pub fn governance(&self) -> DelegatedGovernance<'_, P> {
+        DelegatedGovernance::new(self)
     }
 }

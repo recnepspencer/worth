@@ -150,6 +150,15 @@ impl ProgramDecl {
             .find(|entity| entity.name() == name)
     }
 
+    /// The entity whose rows are the program's principals, if it declares
+    /// one: assembly admits at most one.
+    pub fn principal(&self) -> Option<&EntityDecl> {
+        self.parts
+            .entities
+            .iter()
+            .find(|entity| entity.is_principal())
+    }
+
     /// The admitted filter of the query `name`, if it declares one.
     pub fn query_filter(&self, name: &str) -> Option<&RowFilter> {
         self.filters.get(name)

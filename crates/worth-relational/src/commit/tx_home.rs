@@ -37,6 +37,12 @@ impl Tx {
             .put(principal_key(principal), principal_cell(active))
     }
 
+    /// Whether `principal` is registered, active or suspended, as this
+    /// transaction sees it; the read joins its read set.
+    pub fn principal_registered(&mut self, principal: EntityId) -> Result<bool, Error> {
+        Ok(self.home.get(&principal_key(principal))?.is_some())
+    }
+
     pub fn add_member(&mut self, member: EntityId, group: EntityId) -> Result<(), Error> {
         self.home
             .put(membership_key(member, group), cell(Vec::new()))

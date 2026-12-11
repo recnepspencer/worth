@@ -147,6 +147,7 @@ pub struct EntityDecl {
     indexes: &'static [IndexDecl],
     isolated: bool,
     disclosed: Option<DisclosedWith>,
+    principal: bool,
 }
 
 impl EntityDecl {
@@ -176,7 +177,22 @@ impl EntityDecl {
             indexes: &[],
             isolated: false,
             disclosed: None,
+            principal: false,
         }
+    }
+
+    /// The program's principals are rows of this table: a registered
+    /// principal's id names a row of it, which an action places on a
+    /// branch ([`WorthPrincipal`]) to relate it like any other row.
+    pub const fn principal(self) -> Self {
+        Self {
+            principal: true,
+            ..self
+        }
+    }
+
+    pub const fn is_principal(&self) -> bool {
+        self.principal
     }
 
     /// Discloses every row exactly with the row of `owner` (in `table`)
@@ -325,6 +341,12 @@ pub struct Openness<const ALL_OPEN: bool>;
 pub trait AllOpen: WorthEntity {}
 
 impl<E: WorthEntity<Openness = Openness<true>>> AllOpen for E {}
+
+/// The entity whose rows are the program's principals, declared
+/// `#[worth(entity = "...", principal)]`: a principal the home registers is
+/// minted in its table, and placed on a branch under that same id.
+// v2-guard: law-trait
+pub trait WorthPrincipal: WorthEntity {}
 
 /// An entity owned by rows of [`WorthOwned::Parent`].
 // v2-guard: law-trait

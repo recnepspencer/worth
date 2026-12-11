@@ -81,6 +81,12 @@ pub enum Error {
         rule: &'static str,
         message: String,
     },
+    /// A path a scoped invariant follows would enter more than `limit`
+    /// rows; the check is refused rather than decided over part of them.
+    FollowBudget {
+        rule: &'static str,
+        limit: usize,
+    },
     /// A global record is still referenced from the heads of `branches` branches.
     StillReferencedByBranches {
         record: EntityId,
@@ -264,6 +270,7 @@ impl fmt::Display for Error {
             Self::OneOf { entity } => write!(f, "{entity} would hold two aspects of one exclusive group; delete the other first"),
             Self::Invariant { name, entity } => write!(f, "invariant `{name}` refused {entity}"),
             Self::RuleViolated { rule, message } => write!(f, "invariant `{rule}` refused the change: {message}"),
+            Self::FollowBudget { rule, limit } => write!(f, "invariant `{rule}` follows a path entering more than {limit} rows; follow fewer or shorter paths, or keep the graph it walks smaller"),
             Self::StillReferencedByBranches { record, branches } => write!(f, "{record} is still referenced from {branches} branch heads; remove those references first"),
             Self::Conflict(reason) => write!(f, "commit conflict: {}; re-run the action against the current head", conflict_cause(*reason)),
             Self::HeadMoved { branch } => write!(f, "branch {} moved since the head token was taken; re-read it", branch.get()),

@@ -111,6 +111,7 @@ The declarations below all come from the crate test suites.
 | `WorthSchema` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(relation = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
 | `WorthSchema` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
 | `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names the entity's field and must have its type |
+| `WorthSchema` principal entity | the program's principals are rows of this table: `register_principal` mints each principal's id in it, and `Draft::place_principal(principal, row)` places a registered principal on a branch under that id, so relations and path rules reach the principal itself (`Draft::insert` of it refuses) | `#[worth(entity = "x.employee", principal)]`; at most one per program, a branch row neither owned nor in a co-disclosure class |
 | `WorthSchema` co-disclosure | rows seen by exactly those who see their owner row, placed in its cluster; no grant names them and their owner never changes | `#[worth(entity = "x.sub_account", disclosed_with = Account)]` with one `EntityRef<Account>` field (or `via = field`) |
 | derived field | a field the commit computes from the row's fields and its owner's (`parent.rate`), never written | `#[worth(derived = "quantize(principal * parent.rate, 2, Rounding::NearestEven)")]` |
 | `FormulaField<T>` | a user-authored formula stored as text, evaluated in the commit | `pub fee: FormulaField<Decimal>`; write with `draft.set_formula`, read with `pin.evaluated` |
@@ -210,8 +211,16 @@ worth_program! {
   Following a relation the wrong way, or reading a neighbour as another
   entity, does not compile; reading a relation the rule does not list is
   refused at run time.
-- The spine decides such a row again when the row changes, when one of
-  its followed edges is added or removed, and when a neighbour it reaches
+- A rule may read along a path of up to four relations (`MAX_FOLLOW_HOPS`).
+  Build it with `FollowPath::targets::<R>()` or `sources::<R>()`, extend it
+  with `.then_targets::<S>()` or `.then_sources::<S>()`, each hop leaving
+  the entity the last one reached, list `PATH.follow()` in `FOLLOWS`, and
+  read the rows at its end with `row.reached(PATH)?`. A hop that does not
+  join does not compile; a longer path is refused when the program
+  assembles. A path entering more than `worth_query_host::MAX_FOLLOW_NODES` (256) rows
+  refuses the commit with `FollowBudget`; it is never cut short.
+- The spine decides such a row again when the row changes, when an edge on
+  any hop of its path is added or removed, and when a row it reaches
   changes. Commits that touch nothing the rule follows do not run it.
 - A refusal's message reaches the writer whatever they may read. Name the
   rule's condition, never a neighbour's field values.
@@ -257,6 +266,16 @@ impl WorthInvariant for TaskIntegrity {
 Reopening a blocker while a task it blocks is done is refused by the same
 rule, on a commit, a same-branch rebase or a merge whose sides each kept
 it.
+
+```rust
+/// From a task to its milestone's project, two hops.
+const TO_PROJECT: FollowPath<Task, Project> =
+    FollowPath::targets::<PartOf>().then_targets::<InProject>();
+
+// In a rule over tasks:
+//     const FOLLOWS: &'static [Follow<Task>] = &[TO_PROJECT.follow()];
+//     task.reached(TO_PROJECT)?.any(|p| p.get(Project::ARCHIVED))?
+```
 
 **Actions.**
 
@@ -317,6 +336,46 @@ registering it, and `governance.list_grants(target)` lists the grants on a
 target. Unlike `register_principal`, a lookup never reactivates a
 deactivated principal. Governance belongs to the home's owner: a session
 has no way to list principals or grants.
+
+**Placed principals.** In a program with a principal entity, a principal's
+standing (registered, active, suspended) stays a home row that never
+rewinds, while its row on a branch is ordinary branch state: an action
+places it with `draft.place_principal(ada, Employee { .. })`, relates it
+(`w.relate::<Manages>(ada, bob)`), and may delete it or undo the
+placement, which removes only that branch's row and edges. Placing one
+already placed where the writer cannot see it refuses as `NotFound`,
+exactly as an unregistered one does. A path rule
+following such edges (`Hop::out(SubmittedBy::RELATION.kind())`, then
+`Hop::back(Manages::RELATION.kind())`) decides on each branch by that
+branch's edges alone, and an edge added or removed wakes the live reads it
+moves. A home refuses to open on a path rule whose hop predicate compares
+a field that is not open to every reader, whatever table the hop reaches.
+
+**Self-service governance.** `session.governance()` changes grants and
+memberships on the session principal's own authority, each change one
+home transaction on `MAIN`, wherever the session stands, judged as it
+begins and again as it commits. Grants and memberships reach every branch,
+so a row's `Protect` counts only as `MAIN`'s head holds it, for a
+principal that may enter `MAIN`; a fork's own edges or placements never
+confer it:
+
+- `grant(&child)` installs a grant `delegated_from` a live, `delegable`
+  allow the principal holds as its subject, on the same target, which the
+  child only narrows (rights, window, purpose, ceiling; at most
+  `MAX_DELEGATION_DEPTH` deep). A fork's copy of a grant delegates only
+  what its `ForkGrantCeiling` left. Denies, emergency grants and replacing
+  a grant the principal did not delegate itself refuse.
+- `revoke(target, id)` needs `Protect` on the target (a row as `MAIN`
+  holds it, a scope or a branch), or the principal to have delegated that
+  allow. Every grant delegated below it grants nothing from
+  then on, and the live views it disclosed to move at once.
+- `add_member(member, group)` and `remove_member` need `Protect` on the
+  group's row as `MAIN` holds it. A principal, or any row of the principal
+  entity, is never such a group: its members would hold its every grant.
+
+Every refusal is `Error::Authz` naming a missing `Protect` on the target
+the call named, whether what it named exists or not, so a refused caller
+learns nothing about grants or groups it may not see.
 
 **Media.**
 
@@ -603,6 +662,22 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   the plan it landed, or `NotReady(review)` with a fresh review.
 - **Other moves.** `cherry_pick(commit)` and `revert_commit(commit)` run
   through the same fence and the same invariants.
+- **Gates.** A policy's `WorthGate`s decide every movement of the branch's
+  ref, undo and redo included. `prepare_scope(&landing)` may return
+  `Scope::changed()`: only the rows the movement changes, each readable as
+  it stood before with `row.before()?` (`None` for a row it creates).
+  A row the movement deletes is there too: `row.exists()` is `false`, and
+  `row.get` refuses it, so a gate that never asks refuses deletions. Over
+  `Scope::partition(p)`, a row brought into `p` from another partition
+  reads as created: a partition gate judges only its partition.
+  `landing.movement` is a `LandingMove`: `Commit`, `Merge`, `FastForward`,
+  `Rewind` (undo or redo) or `Revert`, so a gate may let a revert take back
+  what it refuses a commit. `landing.actor` is the `Principal` moving the
+  ref; compare it with a `Principal` field of the row (`submitted_by:
+  Principal`, set from `Principal::new(session.principal())`) to say "the
+  submitter does not approve". A refusal names only the gate: never put a
+  row's values or the actor in the `Violation`. An invariant's rows carry
+  no before; `row.before()` refuses there.
 
 ## 9. Effects and schedules
 
