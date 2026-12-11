@@ -4,9 +4,14 @@
 //! admitted only for a holder of the gate's bypass ability and recorded
 //! on the commit it lands; a movement that makes no commit admits none.
 
-use worth_authz::{Ability, BranchPolicyId, BranchProtection, Bypass, GrantTarget};
+use worth_authz::{
+    Ability, BranchOperation, BranchPolicyId, BranchProtection, Bypass, GrantTarget, ProtectionRule,
+};
 use worth_id::BranchId;
-use worth_relational::{BranchPolicyDecl, Error, GateReadiness, Resolutions, Sharing, MAIN};
+use worth_relational::{
+    no_note, BranchPolicyDecl, DurabilityPolicy, Error, ForkPlan, ForkProtection, GateReadiness,
+    Resolutions, Sharing, MAIN,
+};
 use worth_value::Value;
 
 use super::fixture::{principal, SCOPE};
@@ -46,7 +51,8 @@ fn an_ungoverned_branch_is_decided_by_no_gate() {
 fn a_protection_naming_an_undeclared_policy_refuses_every_movement() {
     let home = home(schema(gated(Bypass::Never), None));
     let unknown = BranchProtection::open().governed_by(BranchPolicyId::new(404));
-    home.set_sharing(MAIN, Sharing::Shared(unknown)).unwrap();
+    home.set_sharing(MAIN, Sharing::Shared(unknown), None)
+        .unwrap();
     let refused = home.act(MAIN, |tx| item(tx, "good", 1));
     assert!(
         matches!(refused, Err(Error::UnknownBranchPolicy(id)) if id.get() == 404),
@@ -237,4 +243,27 @@ fn readiness_reports_a_gate_verdict_only_to_a_reader_of_all_it_decides() {
     home.act(feature, |tx| item(tx, "bad", 1)).unwrap();
     assert_eq!(gates(ALICE), vec![(NO_BAD, GateReadiness::Fail)]);
     assert_eq!(gates(BOB), vec![(NO_BAD, GateReadiness::Unknown)]);
+}
+
+#[test]
+fn a_history_line_of_a_governed_branch_is_governed_by_the_same_policy_yet_deletable() {
+    let home = home(schema(gated(Bypass::Never), None));
+    let protection = BranchProtection::open()
+        .governed_by(POLICY)
+        .forbid_merge_into()
+        .forbid_delete();
+    home.set_sharing(MAIN, Sharing::Shared(protection), None)
+        .unwrap();
+    let plan = ForkPlan {
+        protection: ForkProtection::HistoryLine,
+        ..ForkPlan::from(DurabilityPolicy::PowerLossDurable)
+    };
+    let line = home.fork(MAIN, plan, no_note).unwrap();
+    assert_eq!(
+        home.protection(line).unwrap(),
+        protection.without(ProtectionRule::Forbid(BranchOperation::Delete))
+    );
+    refused_by_gate(home.act(line, |tx| item(tx, "bad", 1)));
+    home.delete_branch(line, None, |_| Ok::<_, Error>(()))
+        .unwrap();
 }

@@ -148,10 +148,7 @@ fn spatial_graph_fields_keep_their_merge_law_and_typed_handles() {
     assert_eq!(Node::LABEL.id().row(), "graph.node");
     assert!(matches!(
         NodeGrid::INDEX.kind(),
-        IndexKind::Spatial {
-            field: 1,
-            levels: 16
-        }
+        IndexKind::Spatial { field: 1 }
     ));
     assert!(matches!(
         Spans::INDEX.kind(),

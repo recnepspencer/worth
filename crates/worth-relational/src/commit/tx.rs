@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::mem;
 use std::sync::Arc;
 
-use worth_authz::Audience;
+use worth_authz::{Ability, Audience};
 use worth_exec::ExecutionBudget;
 use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_ptree::Aabb;
@@ -67,8 +67,7 @@ pub struct Tx {
     /// the commit stamps the program's rule set even with no writes.
     pub(super) reconciles: bool,
     /// It records an audit: it commits on its branch even with no row
-    /// writes, so the audit is in the branch's history and no rewind passes
-    /// it.
+    /// writes, so the audit is in its history and no rewind passes it.
     pub(crate) audits: bool,
     /// An identified relation's endpoints were written since its half
     /// edges were last settled.
@@ -81,6 +80,8 @@ pub struct Tx {
     pub(crate) governed: Governed,
     /// The governance changes made on the actor's own authority.
     pub(crate) delegated: Vec<super::DelegatedChange>,
+    /// Abilities the actor must hold on visible rows when the commit seals.
+    pub(crate) required: Vec<(Ability, EntityId)>,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
@@ -134,6 +135,7 @@ impl Tx {
             meta: None,
             governed: Governed::default(),
             delegated: Vec::new(),
+            required: Vec::new(),
             nonce,
             created: 0,
             base,

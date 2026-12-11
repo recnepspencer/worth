@@ -8,7 +8,6 @@ use worth_id::{usize_to_u64, EntityId};
 use worth_ptree::{Count, PTree, Postings};
 use worth_value::Value;
 
-use super::ordered::ordered_bytes;
 use crate::pages::{PagedTreeStore, Pages};
 use crate::Error;
 
@@ -23,7 +22,7 @@ pub(super) type EntityTree = PTree<u64, EntityId, Count, PagedTreeStore<u64, Ent
 
 /// The distinct orderable keys of `values`, in key order.
 pub(super) fn keys_of(values: &[Value]) -> BTreeSet<Key> {
-    values.iter().filter_map(ordered_bytes).collect()
+    values.iter().filter_map(Value::ordered_key).collect()
 }
 
 #[derive(Clone)]
@@ -93,7 +92,7 @@ impl MultikeySlot {
 
     /// Entities posted under `key`.
     pub(super) fn exact(&self, key: &Value) -> Result<Vec<EntityId>, Error> {
-        let Some(key) = ordered_bytes(key) else {
+        let Some(key) = Value::ordered_key(key) else {
             return Ok(Vec::new());
         };
         self.entities_of(self.postings.documents(&key)?)
@@ -102,7 +101,11 @@ impl MultikeySlot {
     /// Entities posted under every key: the shortest list, each of its
     /// documents probed in the others.
     pub(super) fn all(&self, keys: &[Value]) -> Result<Vec<EntityId>, Error> {
-        let Some(keys) = keys.iter().map(ordered_bytes).collect::<Option<Vec<_>>>() else {
+        let Some(keys) = keys
+            .iter()
+            .map(Value::ordered_key)
+            .collect::<Option<Vec<_>>>()
+        else {
             return Ok(Vec::new());
         };
         let mut sized = Vec::with_capacity(keys.len());
@@ -132,7 +135,7 @@ impl MultikeySlot {
     /// Entities posted under any key.
     pub(super) fn any(&self, keys: &[Value]) -> Result<Vec<EntityId>, Error> {
         let mut numbers = BTreeSet::new();
-        for key in keys.iter().filter_map(ordered_bytes) {
+        for key in keys.iter().filter_map(Value::ordered_key) {
             numbers.extend(self.postings.documents(&key)?);
         }
         self.entities_of(numbers)
@@ -140,7 +143,7 @@ impl MultikeySlot {
 
     /// Entities posted under a key in `low..=high`.
     pub(super) fn range(&self, low: &Value, high: &Value) -> Result<Vec<EntityId>, Error> {
-        let (Some(low), Some(high)) = (ordered_bytes(low), ordered_bytes(high)) else {
+        let (Some(low), Some(high)) = (Value::ordered_key(low), Value::ordered_key(high)) else {
             return Ok(Vec::new());
         };
         if low > high {

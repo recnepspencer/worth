@@ -114,7 +114,7 @@ fn group(home: &Home<Cad>) -> worth_query_host::EntityId {
     home.governance().register_principal(b"group").unwrap()
 }
 
-fn span(micros: u64) -> worth_query_host::TickSpan {
+pub(super) fn span(micros: u64) -> worth_query_host::TickSpan {
     worth_query_host::TickSpan::new(micros).unwrap()
 }
 
@@ -129,13 +129,15 @@ type Filed = (EntityRef<Folder>, EntityRef<Folder>, EntityRef<Doc>);
 /// An editor's drive with two folders and one doc filed in the first, and
 /// a reader granted the first folder alone.
 pub(super) fn drive() -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
-    drive_home()
+    drive_on(config())
 }
 
-/// The drive, with its home.
-fn drive_home() -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
+/// The drive, under `config`.
+pub(super) fn drive_on(
+    config: worth_query_host::HomeConfig,
+) -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
     let media = worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new());
-    let home = Home::<Drive>::open(media, config()).unwrap().0;
+    let home = Home::<Drive>::open(media, config).unwrap().0;
     let governance = home.governance();
     let editor = governance.register_principal(b"editor").unwrap();
     let reader = governance.register_principal(b"reader").unwrap();
@@ -334,7 +336,7 @@ fn an_ordinary_data_commit_keeps_the_posture_the_memo_and_a_debounced_live_query
 
 #[test]
 fn the_posture_watch_is_told_of_a_revocation_and_an_edge_move_but_not_of_data() {
-    let (home, editor, _reader, (first, second, doc)) = drive_home();
+    let (home, editor, _reader, (first, second, doc)) = drive();
     let governance = home.governance();
     let watch = governance.watch_postures().unwrap();
     editor

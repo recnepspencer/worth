@@ -171,7 +171,8 @@ fn a_named_approver_reads_what_the_merge_carries_at_both_branches_and_is_recorde
     // `MAIN` moved on: the merge makes a commit to record its approver on.
     act_as(&home, (MAIN, ALICE), |tx| item(tx, "main", 3).map(drop)).unwrap();
     let distinct = BranchProtection::open().require_distinct_approver();
-    home.set_sharing(MAIN, Sharing::Shared(distinct)).unwrap();
+    home.set_sharing(MAIN, Sharing::Shared(distinct), None)
+        .unwrap();
     let named = |approver: u64| MergeOptions {
         actor: Some(principal(ALICE)),
         approver: Some(principal(approver)),

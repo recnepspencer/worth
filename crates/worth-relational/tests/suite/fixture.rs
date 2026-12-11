@@ -9,8 +9,8 @@ use worth_authz::{
 use worth_id::{BranchId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
     no_note, AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, Home, HomeConfig,
-    IndexDecl, InvariantDecl, InvariantRefusal, InvariantScope, MergeOptions, NamingScheme,
-    RelationDecl, Schema, Sharing, Tx, UniqueDecl, MAIN,
+    IndexDecl, InvariantDecl, InvariantRefusal, InvariantScope, LiveChange, MergeOptions,
+    NamingScheme, RelationDecl, Schema, Sharing, Subscription, Tx, UniqueDecl, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{DeleteRule, GraphLaw};
@@ -164,6 +164,12 @@ pub(crate) fn home() -> Home {
     open(&RamDisk::new(), schema(), &clock())
 }
 
+/// What `subscription` was told since its last poll, and what it missed.
+pub(crate) fn told(subscription: &Subscription) -> (Vec<Arc<LiveChange>>, u64) {
+    let polled = subscription.poll().expect("polls");
+    (polled.changes, polled.lagged)
+}
+
 pub(crate) fn label(tx: &mut Tx, name: &str, rank: i64) -> EntityId {
     let node = tx.create(NODE, 0, SCOPE).expect("creates");
     tx.put(node, LABEL, vec![Value::text(name), Value::Int(rank)])
@@ -264,7 +270,7 @@ pub(crate) fn shared_main_with_fork(home: &Home) -> BranchId {
         ))
     })
     .unwrap();
-    home.set_sharing(MAIN, Sharing::Shared(BranchProtection::open()))
+    home.set_sharing(MAIN, Sharing::Shared(BranchProtection::open()), None)
         .unwrap();
     fork
 }

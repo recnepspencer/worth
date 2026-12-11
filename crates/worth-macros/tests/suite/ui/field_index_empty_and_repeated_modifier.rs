@@ -8,7 +8,7 @@ pub struct Part {
 #[derive(worth_macros::WorthSchema)]
 #[worth(entity = "acme.zone")]
 pub struct Zone {
-    #[worth(index(spatial, levels = 4, levels = 8))]
+    #[worth(index(bm25, ties = area, ties = area))]
     pub area: u64,
 }
 

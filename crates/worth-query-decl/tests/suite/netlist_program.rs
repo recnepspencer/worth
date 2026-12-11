@@ -103,7 +103,7 @@ pub struct TimingSlack;
 pub struct MergeReport;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "netlist.placement_grid", on = Placement, spatial(footprint), levels = 12)]
+#[worth(index = "netlist.placement_grid", on = Placement, spatial(footprint))]
 pub struct PlacementGrid;
 
 #[derive(WorthMultikeyIndex)]
@@ -181,10 +181,7 @@ fn netlist_producers_declare_evaluation_memo_and_coupled_required_outputs() {
 fn netlist_indexes_cover_spatial_set_and_ordered_keys() {
     assert!(matches!(
         PlacementGrid::INDEX.kind(),
-        IndexKind::Spatial {
-            field: 0,
-            levels: 12
-        }
+        IndexKind::Spatial { field: 0 }
     ));
     assert_eq!(PlacementGrid::INDEX.on(), "netlist.cell.placement");
     assert!(matches!(

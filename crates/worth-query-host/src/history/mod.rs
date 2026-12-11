@@ -42,6 +42,7 @@ pub(crate) fn history_plan(durability: DurabilityPolicy) -> ForkPlan {
         durability,
         ceiling: ForkGrantCeiling::inherit_all(),
         protection: ForkProtection::HistoryLine,
+        by: None,
     }
 }
 
@@ -140,7 +141,7 @@ fn forget(core: &Core, line: BranchId, truncating: bool) -> Result<bool, Error> 
     let forgotten = |edit: &mut RecordTxn<'_, '_>| lines::forget_in(edit, line, truncating);
     let deleted = core
         .rel
-        .delete_branch(line, |edit| forgotten(&mut RecordTxn::new(edit)));
+        .delete_branch(line, None, |edit| forgotten(&mut RecordTxn::new(edit)));
     use worth_relational::Error::StillReferencedByBranches;
     match deleted {
         Ok(_) => Ok(true),

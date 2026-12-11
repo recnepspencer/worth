@@ -10,8 +10,7 @@ use crate::attr::{Attrs, Entry};
 use crate::fields::{constant, named_fields};
 
 const MANAGED: &str = "index, on, ordered(..), interval(start, end)";
-const MULTIKEY: &str =
-    "index, on, spatial(field), levels, bm25(..), each(field), postings(field), extract";
+const MULTIKEY: &str = "index, on, spatial(field), bm25(..), each(field), postings(field), extract";
 
 pub(crate) fn managed(input: DeriveInput) -> Result<TokenStream> {
     derive(input, false)
@@ -97,10 +96,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
                 let keys = quote!(<#on>::#constant.element_keys());
                 quote!(Each { field: #field, keys: #keys })
             }
-            ("spatial", [field]) => {
-                let levels: u8 = attrs.take("levels")?.map_or(Ok(16), |entry| entry.int())?;
-                quote!(Spatial { field: #field, levels: #levels })
-            }
+            ("spatial", [field]) => quote!(Spatial { field: #field }),
             (key, _) => {
                 return Err(Error::new(
                     entry.span(),

@@ -270,8 +270,9 @@ live views at once.
   reads only the query's filter and parameter fields, the key and the
   folded field, never what the query selects or orders by.
 - **Footprints.** A live handle narrows its worth-relational subscription
-  to a `WatchFootprint` of the aspects its evaluation reads, from the moment
-  it opens. The release fence judges only changes to them and tells only
+  to a `WatchFootprint` of the table and the aspects its evaluation reads,
+  from the moment it opens, so a row's birth or removal reaches it even when
+  its entity declares no field. The release fence judges only changes to them and tells only
   those the reader observes. An evaluation re-reads only rows whose read
   fields changed as the reader sees them (`ReadView::changed_rows_within`)
   and rebuilds when more than `DensityAdaptive::budget(N)`,

@@ -4,39 +4,13 @@ use std::ops::{Bound, RangeBounds};
 
 use worth_id::{EntityId, TableId};
 use worth_ptree::{Count, Edit, PTree};
-use worth_value::{encode_key, Value};
+use worth_value::Value;
 
 use crate::pages::{PagedTreeStore, Pages};
 use crate::Error;
 
 pub(super) type OrderedKey = (Vec<u8>, EntityId);
 pub(super) type OrderedTree = PTree<OrderedKey, (), Count, PagedTreeStore<OrderedKey, (), Count>>;
-
-/// A field value in the ordered key grammar, prefixed by its kind so values
-/// of different kinds never interleave.
-pub(crate) fn ordered_bytes(value: &Value) -> Option<Vec<u8>> {
-    let (kind, bytes) = match value {
-        Value::Bool(v) => (0u8, encode_key(v).as_bytes().to_vec()),
-        Value::Int(v) => (1, encode_key(v).as_bytes().to_vec()),
-        Value::UInt(v) => (2, encode_key(v).as_bytes().to_vec()),
-        Value::Text(v) => (6, encode_key(v).as_bytes().to_vec()),
-        Value::Date(v) => (8, encode_key(v).as_bytes().to_vec()),
-        Value::Timestamp(v) => (9, encode_key(v).as_bytes().to_vec()),
-        Value::Entity(v) => (10, encode_key(v).as_bytes().to_vec()),
-        Value::Name(v) => (11, encode_key(&**v).as_bytes().to_vec()),
-        Value::Stamp(v) => (14, encode_key(v).as_bytes().to_vec()),
-        Value::Float(_)
-        | Value::Decimal(_)
-        | Value::BigInt(_)
-        | Value::Bytes(_)
-        | Value::Blob(_)
-        | Value::Secret(_) => return None,
-    };
-    let mut key = Vec::with_capacity(bytes.len() + 1);
-    key.push(kind);
-    key.extend_from_slice(&bytes);
-    Some(key)
-}
 
 #[derive(Clone)]
 pub(super) struct OrderedIndex(pub(super) OrderedTree);
@@ -53,10 +27,10 @@ impl OrderedIndex {
     ) -> Result<(), Error> {
         let mut edits = Vec::new();
         for (entity, before, after) in changes {
-            if let Some(key) = before.and_then(ordered_bytes) {
+            if let Some(key) = before.and_then(Value::ordered_key) {
                 edits.push(Edit::Remove((key, entity)));
             }
-            if let Some(key) = after.and_then(ordered_bytes) {
+            if let Some(key) = after.and_then(Value::ordered_key) {
                 edits.push(Edit::Put((key, entity), ()));
             }
         }
@@ -91,8 +65,8 @@ impl KeyRange {
     pub(crate) fn of(range: &impl RangeBounds<Value>) -> Option<Self> {
         let key = |bound: Bound<&Value>| {
             Some(match bound {
-                Bound::Included(value) => Bound::Included(ordered_bytes(value)?),
-                Bound::Excluded(value) => Bound::Excluded(ordered_bytes(value)?),
+                Bound::Included(value) => Bound::Included(Value::ordered_key(value)?),
+                Bound::Excluded(value) => Bound::Excluded(Value::ordered_key(value)?),
                 Bound::Unbounded => Bound::Unbounded,
             })
         };

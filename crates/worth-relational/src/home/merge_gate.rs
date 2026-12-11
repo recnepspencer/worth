@@ -106,12 +106,7 @@ impl Home {
         // The source's protection binds whatever the target admits, actor
         // or not, so a sandbox that forbids merging out never lands.
         let source_protection = facts.protection(source.id, source.sharing.protection());
-        if !source_protection
-            .decide(BranchOperation::MergeAsSource)
-            .is_allowed()
-        {
-            return Err(worth_authz::Error::MergeAsSourceForbidden { branch: source.id }.into());
-        }
+        source_protection.require(BranchOperation::MergeAsSource, source.id)?;
         let protection = facts.protection(target.id, target.sharing.protection());
         let schema = &self.shared.schema;
         let policy = schema.branch_policy(protection.policy())?;
@@ -196,14 +191,7 @@ impl Home {
             // Refused as the merge itself would be: the source's protection
             // first, actor or not, then the gate in its own order.
             let source_protection = facts.protection(source.id, source.sharing.protection());
-            if !source_protection
-                .decide(BranchOperation::MergeAsSource)
-                .is_allowed()
-            {
-                return Err(
-                    worth_authz::Error::MergeAsSourceForbidden { branch: source.id }.into(),
-                );
-            }
+            source_protection.require(BranchOperation::MergeAsSource, source.id)?;
             let protection = facts.protection(target.id, target.sharing.protection());
             let Some(actor) = actor else {
                 return match MergeGovernance::of(protection, target.sharing) {

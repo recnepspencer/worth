@@ -47,7 +47,8 @@ fn delegating() -> (Home, std::sync::Arc<worth_value::ManualClock>, EntityId) {
     home.act(MAIN, |tx| tx.grant(&parent(delegator, EXPIRES)))
         .unwrap();
     let protection = worth_authz::BranchProtection::open().forbid_direct_writes();
-    home.set_sharing(MAIN, Sharing::Shared(protection)).unwrap();
+    home.set_sharing(MAIN, Sharing::Shared(protection), None)
+        .unwrap();
     (home, clock, delegator)
 }
 

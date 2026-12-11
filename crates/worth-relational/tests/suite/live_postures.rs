@@ -5,7 +5,9 @@
 //! `next_posture_boundary` named. A relation move through entities the
 //! audience cannot read still wakes it when it decides the rights of one
 //! it can: through inheritance, a path rule's hops or a hop predicate,
-//! whatever footprint the subscription watches.
+//! whatever footprint the subscription watches. A move through nothing it
+//! sees, before or after, is readopted silently, and a lag drained in the
+//! same poll forgets that adoption, whichever came first.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -21,8 +23,8 @@ use worth_store::RamDisk;
 use worth_value::{Timestamp, Value};
 
 use super::fixture::{
-    admit, clock, home, labelled, open, principal, schema, schema_under, LABEL, LINK, NODE, NOTE,
-    OWNS, SCOPE,
+    admit, clock, home, labelled, open, principal, schema, schema_under, told, LABEL, LINK, NODE,
+    NOTE, OWNS, SCOPE,
 };
 
 fn woken(subscription: &Subscription) -> Arc<AtomicUsize> {
@@ -43,14 +45,14 @@ fn a_revocation_writing_no_row_wakes_the_subscription_lagged() {
     let grant = admit(&home, reader, SCOPE, &[Ability::Read]);
     let subscription = home.subscribe(MAIN, reader).unwrap();
     let wakes = woken(&subscription);
-    assert_eq!(subscription.poll().unwrap(), (Vec::new(), 0));
+    assert_eq!(told(&subscription), (Vec::new(), 0));
     home.act(MAIN, |tx| tx.revoke(GrantTarget::Scope(SCOPE), grant))
         .unwrap();
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken by the revocation");
-    let (changes, missed) = subscription.poll().unwrap();
+    let (changes, missed) = told(&subscription);
     assert!(changes.is_empty());
     assert_eq!(missed, 1, "resynchronizes under the new authority");
-    assert_eq!(subscription.poll().unwrap(), (Vec::new(), 0));
+    assert_eq!(told(&subscription), (Vec::new(), 0));
 }
 
 #[test]
@@ -62,7 +64,7 @@ fn authority_reaching_someone_else_leaves_the_subscription_be() {
     let wakes = woken(&subscription);
     admit(&home, principal(4), SCOPE, &[Ability::Read]);
     assert_eq!(wakes.load(Ordering::SeqCst), 0);
-    assert_eq!(subscription.poll().unwrap(), (Vec::new(), 0));
+    assert_eq!(told(&subscription), (Vec::new(), 0));
 }
 
 #[test]
@@ -88,13 +90,13 @@ fn a_grant_lapsing_with_no_commit_is_found_at_its_boundary() {
         "another principal's window is not its boundary"
     );
     clock.advance(Duration::from_millis(500)).unwrap();
-    assert_eq!(subscription.poll().unwrap(), (Vec::new(), 0));
+    assert_eq!(told(&subscription), (Vec::new(), 0));
     clock.advance(Duration::from_millis(500)).unwrap();
-    let (changes, missed) = subscription.poll().unwrap();
+    let (changes, missed) = told(&subscription);
     assert!(changes.is_empty());
     assert_eq!(missed, 1, "the lapse moved the posture with no commit");
     assert_eq!(subscription.next_posture_boundary().unwrap(), None);
-    assert_eq!(subscription.poll().unwrap(), (Vec::new(), 0));
+    assert_eq!(told(&subscription), (Vec::new(), 0));
 }
 
 /// Grants (or, when `deny`, denies) `reader` reading `entity` alone.
@@ -130,7 +132,7 @@ fn revokes_awake(home: &Home, reader: EntityId, watched: EntityId, change: impl 
     assert!(!visible(), "the hidden move revoked it");
     for (subscription, wakes) in [&whole, &narrowed].into_iter().zip(wakes) {
         assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken by the hidden move");
-        let (changes, missed) = subscription.poll().unwrap();
+        let (changes, missed) = told(subscription);
         assert!(changes.is_empty());
         assert_eq!(missed, 1, "resynchronizes under the new authority");
     }
@@ -201,4 +203,61 @@ fn a_hidden_field_a_hop_predicate_compares_wakes_the_subscription() {
         home.act(MAIN, |tx| tx.put(incident, LABEL, fields))
             .unwrap();
     });
+}
+
+/// A reader granted only the first entity, beside two it cannot read.
+fn beside_hidden(home: &Home) -> (EntityId, [EntityId; 3]) {
+    let reader = principal(3);
+    admit(home, reader, SCOPE, &[]);
+    let seen = labelled(home, "seen", 1);
+    on_entity(home, (1, false), reader, seen);
+    (
+        reader,
+        [seen, labelled(home, "a", 1), labelled(home, "b", 1)],
+    )
+}
+
+#[test]
+fn a_relation_move_through_entities_never_seen_is_readopted_without_a_lag() {
+    let home = home();
+    let (reader, [_, a, b]) = beside_hidden(&home);
+    let subscription = home.subscribe(MAIN, reader).unwrap();
+    let wakes = woken(&subscription);
+    let before = home.posture(MAIN, reader).unwrap();
+    home.act(MAIN, |tx| tx.relate(OWNS, a, b)).unwrap();
+    let now = home.posture(MAIN, reader).unwrap();
+    assert_ne!(now, before, "the relation epoch moved");
+    assert_eq!(wakes.load(Ordering::SeqCst), 0);
+    let polled = subscription.poll().unwrap();
+    assert_eq!((polled.changes.len(), polled.lagged), (0, 0));
+    assert_eq!(polled.readopted, Some(now));
+    assert_eq!(subscription.poll().unwrap().readopted, None, "drained");
+}
+
+#[test]
+fn a_lag_beside_a_silent_readoption_drains_without_it_in_either_order() {
+    for revoked_first in [true, false] {
+        let home = home();
+        let (reader, [seen, a, b]) = beside_hidden(&home);
+        let subscription = home.subscribe(MAIN, reader).unwrap();
+        let revoke = || {
+            let grant = EntityId::new(TableId::new(93), 1, 0);
+            home.act(MAIN, |tx| tx.revoke(GrantTarget::Entity(seen), grant))
+                .unwrap();
+        };
+        let hide = || home.act(MAIN, |tx| tx.relate(OWNS, a, b)).unwrap();
+        match revoked_first {
+            true => {
+                revoke();
+                hide();
+            }
+            false => {
+                hide();
+                revoke();
+            }
+        }
+        let polled = subscription.poll().unwrap();
+        assert_eq!(polled.lagged, 1, "revoked first: {revoked_first}");
+        assert_eq!(polled.readopted, None, "revoked first: {revoked_first}");
+    }
 }

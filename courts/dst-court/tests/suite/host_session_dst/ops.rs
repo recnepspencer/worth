@@ -152,6 +152,26 @@ impl Op {
     pub fn moves_clock(&self) -> bool {
         matches!(self, Self::Advance { .. })
     }
+
+    /// Whether it writes only the vault's rows and relations: no grant,
+    /// membership, protection or instant, so the only posture it may move
+    /// is a relation epoch.
+    pub fn writes_vault_only(&self) -> bool {
+        matches!(
+            self,
+            Self::Insert { .. }
+                | Self::Edit { .. }
+                | Self::Refile { .. }
+                | Self::Flag { .. }
+                | Self::Delete { .. }
+                | Self::ForkWrite { .. }
+                | Self::Merge
+                | Self::Undo
+                | Self::Revert
+                | Self::Keyed(_)
+                | Self::Notify { .. }
+        )
+    }
 }
 
 /// What one operation answered in one world.

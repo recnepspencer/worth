@@ -154,7 +154,8 @@ pub(crate) fn home(schema: Schema) -> Home {
 /// Puts `MAIN` under `POLICY`.
 pub(crate) fn govern(home: &Home, branch: BranchId) {
     let governed = BranchProtection::open().governed_by(POLICY);
-    home.set_sharing(branch, Sharing::Shared(governed)).unwrap();
+    home.set_sharing(branch, Sharing::Shared(governed), None)
+        .unwrap();
 }
 
 /// A label named `name` priced `price`, written by `tx`.

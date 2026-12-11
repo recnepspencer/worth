@@ -89,14 +89,17 @@ impl ActionRun {
     }
 
     /// Fences the admitted action into `tx`: decides its required ability
-    /// on its subject again through the transaction's tracked facts, so a
-    /// revocation landing since admission refuses the commit, and spends
+    /// on its subject again through the transaction's tracked facts, and
+    /// requires it of the commit's seal, so a revocation landing since
+    /// admission, or a grant lapsing before the seal, refuses the commit;
+    /// and spends
     /// the admitted proof, so it is spent exactly when the action commits;
     /// a proof spent meanwhile refuses as missing.
     pub(crate) fn fence(&self, tx: &mut Tx, principal: EntityId) -> Result<(), Error> {
         if let Some(ability) = self.decl.required_ability() {
             let permitted = tx.permits(ability, self.subject)?;
             self.decide(permitted, principal)?;
+            tx.require(ability, self.subject);
         }
         let Some(admission) = self.admission else {
             return Ok(());

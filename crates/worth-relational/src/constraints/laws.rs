@@ -3,8 +3,6 @@
 //! draft, so whatever it relied on is in the read set and re-proved at the
 //! writer fence.
 
-use std::collections::BTreeSet;
-
 use worth_id::EntityId;
 
 use crate::rows::{in_range, locate, out_range, require, sources, Draft, Edge};
@@ -48,9 +46,9 @@ pub(super) fn check_added_edge(
     if decl.symmetric && !draft.contains(&crate::rows::out_key(edge.to, edge.kind, edge.from))? {
         return Err(refuse(GraphBreach::Symmetry, edge.to));
     }
+    // A self edge is a cycle of one edge.
     if decl.acyclic
-        && edge.from != edge.to
-        && draft_reaches(draft, edge.kind, (edge.to, edge.from))?
+        && (edge.from == edge.to || draft_reaches(draft, edge.kind, (edge.to, edge.from))?)
     {
         return Err(refuse(GraphBreach::Acyclicity, edge.from));
     }
@@ -90,7 +88,7 @@ pub(super) fn check_removed_edge(
 }
 
 /// Min reachability: a live `entity` of a relation's target table must be
-/// reachable, backwards along the relation, from an entity of its root
+/// reachable, backwards along the relation, from a live entity of its root
 /// table, and keep the relation's minimum number of incoming edges.
 pub(super) fn check_reachability(
     schema: &Schema,
@@ -108,27 +106,19 @@ pub(super) fn check_reachability(
         let Some(root) = decl.reach_from else {
             continue;
         };
-        if decl.to != entity.table()
-            || entity.table() == root
-            || crate::rows::locate(draft, entity)?.is_none()
-        {
+        if decl.to != entity.table() || entity.table() == root || locate(draft, entity)?.is_none() {
             continue;
         }
-        let mut seen = BTreeSet::from([entity]);
-        let mut todo = vec![entity];
+        // A relation's ends are of fixed tables, so a root is only ever
+        // one edge back: a live source, when the relation leaves the root
+        // table. Further back is the target table again, never the root.
         let mut rooted = false;
-        while let Some(at) = todo.pop() {
-            for source in sources(draft, at, decl.kind)? {
-                if source.table() == root && crate::rows::locate(draft, source)?.is_some() {
+        if decl.from == root {
+            for source in sources(draft, entity, decl.kind)? {
+                if locate(draft, source)?.is_some() {
                     rooted = true;
                     break;
                 }
-                if seen.insert(source) {
-                    todo.push(source);
-                }
-            }
-            if rooted {
-                break;
             }
         }
         if !rooted {

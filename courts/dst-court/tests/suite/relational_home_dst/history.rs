@@ -55,6 +55,7 @@ pub(super) fn fork(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
                 durability: DurabilityPolicy::PowerLossDurable,
                 ceiling,
                 protection: worth_relational::ForkProtection::Inherit,
+                by: None,
             },
             no_note,
         ),

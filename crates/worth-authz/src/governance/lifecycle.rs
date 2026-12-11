@@ -3,7 +3,6 @@
 
 use worth_id::{BranchId, EntityId};
 
-use super::branch::require_unprotected;
 use super::merge::require_on_branch;
 use super::{BranchAuthorization, BranchOperation, BranchProtection};
 use crate::facts::{Ability, FactReader};
@@ -49,7 +48,7 @@ impl BranchAuthorization {
     ) -> Result<BranchAdmission, Error> {
         let access = self.active_access(facts, actor)?;
         let branch = actor.branch();
-        require_unprotected(protection, operation, branch)?;
+        protection.require(operation, branch)?;
         require_on_branch(&access, needed, branch)?;
         Ok(BranchAdmission {
             actor: actor.principal(),

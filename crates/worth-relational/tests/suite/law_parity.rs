@@ -1,7 +1,9 @@
 //! A branch merge lands, for every law an aspect declares, exactly what
 //! worth-merge's `reconcile_field` decides for the same three cells and
 //! write stamps: stamp ties, clears beside absence, counter ranges and set
-//! re-adds beside removals included. The sides are read into the law's part
+//! re-adds beside removals included, and equal cells on both sides (two
+//! equal counter deltas add; a last-writer-wins rewrite of the base's value
+//! at a newer stamp wins on its stamp). The sides are read into the law's part
 //! here from the cells alone, independently of the merge's own reading.
 
 use worth_authz::FieldPolicy;
@@ -20,17 +22,21 @@ use worth_value::{encode_column, Value};
 use super::fixture::{clock, open, NODE, SCOPE};
 
 const THREE_WAY: SchemaAspectId = SchemaAspectId::new(1);
-const COUNT: SchemaAspectId = SchemaAspectId::new(2);
-const LATEST: SchemaAspectId = SchemaAspectId::new(3);
+pub(super) const COUNT: SchemaAspectId = SchemaAspectId::new(2);
+pub(super) const LATEST: SchemaAspectId = SchemaAspectId::new(3);
 const NOTE: SchemaAspectId = SchemaAspectId::new(4);
-const TAGS: SchemaAspectId = SchemaAspectId::new(5);
+pub(super) const TAGS: SchemaAspectId = SchemaAspectId::new(5);
 /// A three-way aspect written only to move a branch's clock on.
-const FILLER: SchemaAspectId = SchemaAspectId::new(6);
+pub(super) const FILLER: SchemaAspectId = SchemaAspectId::new(6);
+/// A counter wide enough for a balance.
+const BALANCE: SchemaAspectId = SchemaAspectId::new(7);
 const RANGE: (i64, i64) = (0, 10);
+const WIDE: (i64, i64) = (0, 1_000);
 
 type Cell = Vec<Value>;
 
-fn home() -> Home {
+/// A home declaring every law over `NODE`.
+pub(super) fn home() -> Home {
     let field = |id, merge| AspectDecl::fields(id, NODE, &[FieldPolicy::Open]).merged(merge);
     let schema = Schema::builder()
         .table(NODE)
@@ -40,17 +46,24 @@ fn home() -> Home {
         .aspect(field(NOTE, AspectMerge::PreferRicher))
         .aspect(field(TAGS, AspectMerge::AdditiveSet))
         .aspect(field(FILLER, AspectMerge::ThreeWay))
+        .aspect(AspectDecl::counter(BALANCE, NODE, WIDE.0, WIDE.1))
         .build()
         .expect("the schema is valid");
     open(&RamDisk::new(), schema, &clock())
 }
 
-fn ints(values: &[i64]) -> Cell {
+pub(super) fn ints(values: &[i64]) -> Cell {
     values.iter().map(|value| Value::Int(*value)).collect()
 }
 
 /// Writes `cell` and returns the stamp its commit gives it.
-fn put(home: &Home, branch: BranchId, node: EntityId, aspect: SchemaAspectId, cell: Cell) -> u64 {
+pub(super) fn put(
+    home: &Home,
+    branch: BranchId,
+    node: EntityId,
+    aspect: SchemaAspectId,
+    cell: Cell,
+) -> u64 {
     let (stamp, _) = home
         .act(branch, |tx| {
             let stamp = tx.commit_clock()?;
@@ -122,6 +135,10 @@ impl Sides {
                 .map(|member| SetEntry { member, tag: 0 })
                 .collect()
         };
+        let range = match law {
+            BALANCE => WIDE,
+            _ => RANGE,
+        };
         match law {
             THREE_WAY => {
                 let [base, target, source] = self.cells().map(|cell| cell.map(bytes));
@@ -133,14 +150,14 @@ impl Sides {
                 };
                 (MergePolicy::FailOnConflict, images)
             }
-            COUNT => (
+            COUNT | BALANCE => (
                 MergePolicy::MonotonicCounter,
                 FieldSides {
                     base_count: SignedDelta::from_i64(count(self.cells()[0])),
                     target_events: vec![delta(&self.target.0, 1)],
                     source_events: vec![delta(&self.source.0, 2)],
-                    minimum: SignedDelta::from_i64(RANGE.0),
-                    maximum: SignedDelta::from_i64(RANGE.1),
+                    minimum: SignedDelta::from_i64(range.0),
+                    maximum: SignedDelta::from_i64(range.1),
                     ..FieldSides::default()
                 },
             ),
@@ -198,8 +215,9 @@ impl Sides {
 }
 
 /// Merges a fork into main after main wrote `target` and the fork wrote
-/// `source` over `base`, the fork first moving its clock `lead` commits on;
-/// returns the sides as written and what main then holds or refuses.
+/// `source` over `base`, the fork first moving its clock `lead` commits on
+/// (main, when `lead` is negative); returns the sides as written and what
+/// main then holds or refuses.
 fn merged(
     law: SchemaAspectId,
     base: Option<&[i64]>,
@@ -212,11 +230,22 @@ fn merged(
     let fork = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
         .unwrap();
-    let target = (target.clone(), put(&home, MAIN, node, law, target));
+    // A side writing the base's value back writes another first: writing
+    // a held value again changes nothing.
+    let write = |branch, cell: Cell| {
+        if base.as_ref().is_some_and(|(base, _)| *base == cell) {
+            put(&home, branch, node, law, ints(&[-1]));
+        }
+        (cell.clone(), put(&home, branch, node, law, cell))
+    };
+    for step in lead..0 {
+        put(&home, MAIN, node, FILLER, ints(&[step]));
+    }
+    let target = write(MAIN, target);
     for step in 0..lead {
         put(&home, fork, node, FILLER, ints(&[step]));
     }
-    let source = (source.clone(), put(&home, fork, node, law, source));
+    let source = write(fork, source);
     let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
     let landed = match preview.conflicts.iter().find(|c| c.aspect() == law) {
         Some(conflict) => Err(conflict.kind()),
@@ -240,17 +269,26 @@ fn merged(
 #[test]
 fn every_declared_law_lands_what_its_verified_policy_decides() {
     let both = |t: &[i64], s: &[i64]| (ints(t), ints(s));
-    let cases: [(SchemaAspectId, Option<&[i64]>, (Cell, Cell), i64); 18] = [
+    let cases: [(SchemaAspectId, Option<&[i64]>, (Cell, Cell), i64); 23] = [
         (THREE_WAY, Some(&[1]), both(&[2], &[3]), 0),
         (THREE_WAY, None, both(&[2], &[3]), 0),
         (COUNT, Some(&[5]), both(&[7], &[4]), 0),
         (COUNT, Some(&[5]), both(&[9], &[8]), 0),
         (COUNT, Some(&[5]), both(&[2], &[1]), 0),
+        // Equal cells are two equal deltas, which add: two withdrawals of
+        // 20 from 100 leave 60, and two increments of 3 overflow the range.
+        (BALANCE, Some(&[100]), both(&[80], &[80]), 0),
+        (COUNT, Some(&[5]), both(&[8], &[8]), 0),
         // One write each after the fork: equal stamps, so the bytes decide.
         (LATEST, Some(&[1]), both(&[2], &[3]), 0),
         (LATEST, Some(&[1]), both(&[3], &[2]), 0),
         (LATEST, Some(&[1]), both(&[3], &[2]), 2),
         (LATEST, None, both(&[5], &[4]), 0),
+        // A rewrite of the base's value at a newer stamp is a write: it
+        // beats the other side's older one on either side.
+        (LATEST, Some(&[1]), both(&[2], &[1]), 2),
+        (LATEST, Some(&[1]), both(&[1], &[2]), -2),
+        (LATEST, Some(&[1]), both(&[1], &[1]), 2),
         (NOTE, Some(&[1]), both(&[], &[3]), 0),
         (NOTE, Some(&[1]), both(&[2], &[]), 0),
         (NOTE, Some(&[1]), both(&[2], &[3]), 0),
