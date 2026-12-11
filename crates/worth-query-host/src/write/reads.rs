@@ -77,6 +77,8 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Q>,
     {
         let audience = self.view.audience();
+        // Reading the branch's grants for this fences them all, the
+        // query's own branch right among them.
         if !self.tx.allows_on_branch(Ability::Enter)? {
             return Err(worth_authz::Error::MissingRight {
                 principal: audience.principal(),

@@ -58,14 +58,15 @@ impl ReadView {
     /// other right its door also demands, and, to delete it, a branch that
     /// is neither `MAIN` nor under an open gesture. A write or commit is a
     /// direct write needing commit; a fork branches from it; a merge
-    /// merges into it; a delete needs to find it, so to enter it, first.
+    /// merges into it. Finding a branch to delete is the door's own read,
+    /// decided for its reader's purpose, so it is not decided here.
     fn branch_admits(&self, ability: Ability) -> Result<bool, Error> {
         let (operation, also) = match ability {
             Ability::Write => (Some(BranchOperation::DirectWrite), Some(Ability::Commit)),
             Ability::Commit => (Some(BranchOperation::DirectWrite), None),
             Ability::Fork => (Some(BranchOperation::BranchFrom), None),
             Ability::Merge => (Some(BranchOperation::MergeInto), None),
-            Ability::Delete => (Some(BranchOperation::Delete), Some(Ability::Enter)),
+            Ability::Delete => (Some(BranchOperation::Delete), None),
             Ability::Read
             | Ability::ReadSensitive
             | Ability::Reveal

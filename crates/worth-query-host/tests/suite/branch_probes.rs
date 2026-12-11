@@ -3,14 +3,15 @@
 //! to direct writes, forking one closed to branching, merging into one
 //! closed to merges, and deleting `MAIN`, a protected branch, a branch
 //! under an open gesture or one the principal may not enter all probe
-//! `false` exactly as the attempt refuses.
+//! `false` exactly as the attempt refuses. A branch entered only for a
+//! purpose is found to delete only by a session reading for it.
 
 use worth_query_host::{
     Ability, Acted, BranchId, BranchProtection, DurabilityPolicy, ForkGrantCeiling, Grant,
-    GrantTarget, Home, Resolutions, Rights, Run, Session, MAIN,
+    GrantTarget, Home, PurposeId, Resolutions, Rights, Run, Session, MAIN,
 };
 
-use super::fixture::{part, principal, ram_home, Cad, Edit, OWNER};
+use super::fixture::{entrant, part, principal, ram_home, Cad, Edit, OWNER};
 
 /// A home and the session of a principal holding every data and
 /// lifecycle right on `MAIN`, and so on every branch it forks.
@@ -162,5 +163,44 @@ fn deleting_probes_as_the_delete_door_decides() {
     assert_eq!(
         (probe(&owner, Ability::Delete, kept), deletes("kept")),
         (false, false)
+    );
+}
+
+#[test]
+fn deleting_a_branch_entered_for_a_purpose_probes_as_the_session_reads() {
+    let (home, owner) = owned();
+    let audited = owner.branches().create("audited").unwrap();
+    let audit = PurposeId::new(3);
+    let auditor = entrant(&home, "auditor");
+    let governance = home.governance();
+    let on_branch = GrantTarget::Branch(audited);
+    let (delete, enter) = (
+        governance.grant_id(b"auditor deletes"),
+        governance.grant_id(b"auditor enters"),
+    );
+    let rights = |ability| Rights::of(&[ability]);
+    governance
+        .grant(&Grant::allow(
+            delete,
+            auditor,
+            rights(Ability::Delete),
+            on_branch,
+        ))
+        .unwrap();
+    let bound = Grant::allow(enter, auditor, rights(Ability::Enter), on_branch).for_purpose(audit);
+    governance.grant(&bound).unwrap();
+    let plain = home.session(auditor).unwrap();
+    let auditing = home.session(auditor).unwrap().with_purpose(Some(audit));
+    let deletes = |session: &Session<Cad>| session.branches().delete("audited").is_ok();
+    assert_eq!(
+        (probe(&plain, Ability::Delete, audited), deletes(&plain)),
+        (false, false)
+    );
+    assert_eq!(
+        (
+            probe(&auditing, Ability::Delete, audited),
+            deletes(&auditing)
+        ),
+        (true, true)
     );
 }

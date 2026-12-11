@@ -187,11 +187,12 @@ impl<P> Session<P> {
     /// Whether the principal may exercise `ability` on `target` now, for
     /// drawing a control enabled; each door still decides when it runs. A
     /// branch target is decided by its branch grants and the protection
-    /// and preconditions its door also checks; a row or scope target on the session's
-    /// branch by the row grants, once the principal may enter the branch
-    /// to read or commit to it to change rows (a write also needing the
-    /// branch open to direct writes). The
-    /// read abilities (and domain abilities) are decided for the session's
+    /// and preconditions its door also checks, a delete also needing the
+    /// session to find the branch as it reads; a row or scope target on
+    /// the session's branch by the row grants, once the principal may
+    /// enter the branch to read or commit to it to change rows (a write
+    /// also needing the branch open to direct writes). The read
+    /// abilities (and domain abilities) are decided for the session's
     /// purpose, the rest as the session writes. A branch or row the
     /// principal may not see answers `false` exactly as one that does not
     /// exist.
@@ -213,7 +214,12 @@ impl<P> Session<P> {
             GrantTarget::Branch(branch) => branch,
             GrantTarget::Entity(_) | GrantTarget::Scope(_) => self.branch()?,
         };
-        self.core.may((branch, actor), (ability, target), reading)
+        let found = match (ability, target) {
+            // The delete door finds the branch as the session reads.
+            (Ability::Delete, GrantTarget::Branch(_)) => self.readable(branch)?,
+            _ => true,
+        };
+        Ok(found && self.core.may((branch, actor), (ability, target), reading)?)
     }
 
     /// Pins `commit` of the session's branch history as the principal may
