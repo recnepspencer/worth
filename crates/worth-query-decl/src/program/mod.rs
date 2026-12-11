@@ -9,6 +9,7 @@ mod governance;
 mod parts;
 mod policy;
 mod storage;
+mod tables;
 mod uses;
 
 pub use assembled::ProgramDecl;

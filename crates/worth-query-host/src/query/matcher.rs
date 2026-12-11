@@ -11,7 +11,7 @@
 
 use std::ops::Bound;
 
-use worth_authz::{GrantTarget, RowFilter, RowRef};
+use worth_authz::{RowFilter, RowRef};
 use worth_id::EntityId;
 use worth_query_decl::{CompareOp, QueryAuthority, QueryDecl};
 use worth_relational::WatchFootprint;
@@ -218,15 +218,7 @@ fn authorize(pinned: &Pinned, authority: Option<QueryAuthority>) -> Result<(), E
     let Some(QueryAuthority::Requires(ability)) = authority else {
         return Ok(());
     };
-    match pinned.view()?.allows_on_branch(ability)? {
-        true => Ok(()),
-        false => Err(worth_authz::Error::MissingRight {
-            principal: pinned.reader.principal(),
-            ability,
-            target: GrantTarget::Branch(pinned.view()?.branch()),
-        }
-        .into()),
-    }
+    Ok(pinned.view()?.require_on_branch(ability)?)
 }
 
 /// The rows a query reads before its conditions: an ordered index's

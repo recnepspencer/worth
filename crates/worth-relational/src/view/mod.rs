@@ -20,6 +20,7 @@ mod query;
 mod reader;
 mod reveal;
 mod tx_view;
+mod walks;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;

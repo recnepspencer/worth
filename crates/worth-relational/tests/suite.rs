@@ -55,6 +55,7 @@ mod suite {
     mod gesture_adoption;
     mod graph_laws;
     mod inherited_rights;
+    mod law_parity;
     mod live_and_naming;
     mod live_footprints;
     mod live_postures;
@@ -65,6 +66,7 @@ mod suite {
     mod merge_authority;
     mod merged_uniqueness;
     mod moved_uniqueness;
+    mod page_frames;
     mod page_security_headers;
     mod partition_isolation;
     mod partition_moves;

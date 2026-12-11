@@ -1,0 +1,273 @@
+//! A branch merge lands, for every law an aspect declares, exactly what
+//! worth-merge's `reconcile_field` decides for the same three cells and
+//! write stamps: stamp ties, clears beside absence, counter ranges and set
+//! re-adds beside removals included. The sides are read into the law's part
+//! here from the cells alone, independently of the merge's own reading.
+
+use worth_authz::FieldPolicy;
+use worth_id::{BranchId, EntityId, SchemaAspectId};
+use worth_merge::{
+    reconcile_field, CounterEvent, FieldOutcome, FieldPresence, FieldSides, LwwWrite, MergePolicy,
+    SetEntry, SignedDelta, Versions,
+};
+use worth_relational::{
+    no_note, AspectDecl, AspectMerge, ConflictKind, DurabilityPolicy, Home, MergeOptions,
+    Resolutions, Schema, MAIN,
+};
+use worth_store::RamDisk;
+use worth_value::{encode_column, Value};
+
+use super::fixture::{clock, open, NODE, SCOPE};
+
+const THREE_WAY: SchemaAspectId = SchemaAspectId::new(1);
+const COUNT: SchemaAspectId = SchemaAspectId::new(2);
+const LATEST: SchemaAspectId = SchemaAspectId::new(3);
+const NOTE: SchemaAspectId = SchemaAspectId::new(4);
+const TAGS: SchemaAspectId = SchemaAspectId::new(5);
+/// A three-way aspect written only to move a branch's clock on.
+const FILLER: SchemaAspectId = SchemaAspectId::new(6);
+const RANGE: (i64, i64) = (0, 10);
+
+type Cell = Vec<Value>;
+
+fn home() -> Home {
+    let field = |id, merge| AspectDecl::fields(id, NODE, &[FieldPolicy::Open]).merged(merge);
+    let schema = Schema::builder()
+        .table(NODE)
+        .aspect(field(THREE_WAY, AspectMerge::ThreeWay))
+        .aspect(AspectDecl::counter(COUNT, NODE, RANGE.0, RANGE.1))
+        .aspect(field(LATEST, AspectMerge::LastWriterWins))
+        .aspect(field(NOTE, AspectMerge::PreferRicher))
+        .aspect(field(TAGS, AspectMerge::AdditiveSet))
+        .aspect(field(FILLER, AspectMerge::ThreeWay))
+        .build()
+        .expect("the schema is valid");
+    open(&RamDisk::new(), schema, &clock())
+}
+
+fn ints(values: &[i64]) -> Cell {
+    values.iter().map(|value| Value::Int(*value)).collect()
+}
+
+/// Writes `cell` and returns the stamp its commit gives it.
+fn put(home: &Home, branch: BranchId, node: EntityId, aspect: SchemaAspectId, cell: Cell) -> u64 {
+    let (stamp, _) = home
+        .act(branch, |tx| {
+            let stamp = tx.commit_clock()?;
+            tx.put(node, aspect, cell)?;
+            Ok(stamp)
+        })
+        .unwrap();
+    stamp
+}
+
+fn bytes(cell: &Cell) -> Vec<u8> {
+    encode_column(cell).unwrap().into_vec()
+}
+
+/// One aspect at the base and on both sides, each written at its stamp.
+struct Sides {
+    base: Option<(Cell, u64)>,
+    target: (Cell, u64),
+    source: (Cell, u64),
+}
+
+impl Sides {
+    fn cells(&self) -> [Option<&Cell>; 3] {
+        let base = self.base.as_ref().map(|(cell, _)| cell);
+        [base, Some(&self.target.0), Some(&self.source.0)]
+    }
+
+    fn versions<T>(&self, read: impl Fn(Option<&Cell>, u64) -> T) -> Versions<T> {
+        let base = self.base.as_ref();
+        Versions {
+            base: read(
+                base.map(|(cell, _)| cell),
+                base.map_or(0, |(_, stamp)| *stamp),
+            ),
+            target: read(Some(&self.target.0), self.target.1),
+            source: read(Some(&self.source.0), self.source.1),
+        }
+    }
+
+    /// Every member any side holds, in canonical byte order.
+    fn members(&self) -> Vec<Value> {
+        let mut all: Vec<Value> = self
+            .cells()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .cloned()
+            .collect();
+        all.sort_by_key(|value| bytes(&vec![value.clone()]));
+        all.dedup();
+        all
+    }
+
+    /// The law's part of the field, read from the cells and stamps alone.
+    fn field(&self, law: SchemaAspectId) -> (MergePolicy, FieldSides) {
+        let count = |cell: Option<&Cell>| match cell.map(|cell| &cell[..]) {
+            Some([Value::Int(count)]) => *count,
+            other => panic!("a counter holds one integer: {other:?}"),
+        };
+        let delta = |cell: &Cell, event| CounterEvent {
+            event,
+            weight: SignedDelta::from_i64(count(Some(cell)) - count(self.cells()[0])),
+        };
+        let members = self.members();
+        let entries = |cell: Option<&Cell>, _| {
+            let held = |value: &Value| cell.is_some_and(|cell| cell.contains(value));
+            (0..members.len() as u64)
+                .filter(|member| held(&members[*member as usize]))
+                .map(|member| SetEntry { member, tag: 0 })
+                .collect()
+        };
+        match law {
+            THREE_WAY => {
+                let [base, target, source] = self.cells().map(|cell| cell.map(bytes));
+                let images = FieldSides {
+                    base,
+                    target,
+                    source,
+                    ..FieldSides::default()
+                };
+                (MergePolicy::FailOnConflict, images)
+            }
+            COUNT => (
+                MergePolicy::MonotonicCounter,
+                FieldSides {
+                    base_count: SignedDelta::from_i64(count(self.cells()[0])),
+                    target_events: vec![delta(&self.target.0, 1)],
+                    source_events: vec![delta(&self.source.0, 2)],
+                    minimum: SignedDelta::from_i64(RANGE.0),
+                    maximum: SignedDelta::from_i64(RANGE.1),
+                    ..FieldSides::default()
+                },
+            ),
+            LATEST => (
+                MergePolicy::LastWriterWins,
+                FieldSides {
+                    writes: self.versions(|cell, stamp| LwwWrite {
+                        stamp,
+                        rank: 0,
+                        value: cell.map(bytes).unwrap_or_default(),
+                    }),
+                    ..FieldSides::default()
+                },
+            ),
+            NOTE => (
+                MergePolicy::PreferRicher,
+                FieldSides {
+                    presence: self.versions(|cell, _| match cell {
+                        None => FieldPresence::Absent,
+                        Some(cell) if cell.is_empty() => FieldPresence::Clear,
+                        Some(cell) => FieldPresence::Present(bytes(cell)),
+                    }),
+                    ..FieldSides::default()
+                },
+            ),
+            _ => (
+                MergePolicy::AdditiveSet,
+                FieldSides {
+                    entries: self.versions(entries),
+                    ..FieldSides::default()
+                },
+            ),
+        }
+    }
+
+    /// What `reconcile_field` lands on the target, or the conflict it is.
+    fn decided(&self, law: SchemaAspectId) -> Result<Cell, ConflictKind> {
+        let (policy, field) = self.field(law);
+        match reconcile_field(policy, &field) {
+            FieldOutcome::Target => Ok(self.target.0.clone()),
+            FieldOutcome::Source => Ok(self.source.0.clone()),
+            FieldOutcome::Count(count) => Ok(ints(&[count.to_i128().unwrap() as i64])),
+            FieldOutcome::Entries(entries) => {
+                let members = self.members();
+                Ok(entries
+                    .iter()
+                    .map(|e| members[e.member as usize].clone())
+                    .collect())
+            }
+            FieldOutcome::BothModified => Err(ConflictKind::BothModified),
+            FieldOutcome::CounterOutOfRange => Err(ConflictKind::CounterOutOfRange),
+            other => panic!("{law:?} decided {other:?}"),
+        }
+    }
+}
+
+/// Merges a fork into main after main wrote `target` and the fork wrote
+/// `source` over `base`, the fork first moving its clock `lead` commits on;
+/// returns the sides as written and what main then holds or refuses.
+fn merged(
+    law: SchemaAspectId,
+    base: Option<&[i64]>,
+    (target, source): (Cell, Cell),
+    lead: i64,
+) -> (Sides, Result<Cell, ConflictKind>) {
+    let home = home();
+    let node = home.act(MAIN, |tx| tx.create(NODE, 0, SCOPE)).unwrap().0;
+    let base = base.map(|base| (ints(base), put(&home, MAIN, node, law, ints(base))));
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    let target = (target.clone(), put(&home, MAIN, node, law, target));
+    for step in 0..lead {
+        put(&home, fork, node, FILLER, ints(&[step]));
+    }
+    let source = (source.clone(), put(&home, fork, node, law, source));
+    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let landed = match preview.conflicts.iter().find(|c| c.aspect() == law) {
+        Some(conflict) => Err(conflict.kind()),
+        None => {
+            home.merge_branch(MAIN, fork, &MergeOptions::default(), None)
+                .unwrap();
+            let held = home.begin(MAIN, None).unwrap().get(node, law).unwrap();
+            Ok(held.expect("the merged aspect is held"))
+        }
+    };
+    (
+        Sides {
+            base,
+            target,
+            source,
+        },
+        landed,
+    )
+}
+
+#[test]
+fn every_declared_law_lands_what_its_verified_policy_decides() {
+    let both = |t: &[i64], s: &[i64]| (ints(t), ints(s));
+    let cases: [(SchemaAspectId, Option<&[i64]>, (Cell, Cell), i64); 18] = [
+        (THREE_WAY, Some(&[1]), both(&[2], &[3]), 0),
+        (THREE_WAY, None, both(&[2], &[3]), 0),
+        (COUNT, Some(&[5]), both(&[7], &[4]), 0),
+        (COUNT, Some(&[5]), both(&[9], &[8]), 0),
+        (COUNT, Some(&[5]), both(&[2], &[1]), 0),
+        // One write each after the fork: equal stamps, so the bytes decide.
+        (LATEST, Some(&[1]), both(&[2], &[3]), 0),
+        (LATEST, Some(&[1]), both(&[3], &[2]), 0),
+        (LATEST, Some(&[1]), both(&[3], &[2]), 2),
+        (LATEST, None, both(&[5], &[4]), 0),
+        (NOTE, Some(&[1]), both(&[], &[3]), 0),
+        (NOTE, Some(&[1]), both(&[2], &[]), 0),
+        (NOTE, Some(&[1]), both(&[2], &[3]), 0),
+        (NOTE, None, both(&[], &[4]), 0),
+        (NOTE, Some(&[]), both(&[2], &[3]), 0),
+        (TAGS, Some(&[1]), both(&[1, 2], &[3]), 0),
+        (TAGS, Some(&[1, 2]), both(&[2], &[1, 2, 3]), 0),
+        (TAGS, Some(&[1, 2]), both(&[1], &[2]), 0),
+        (TAGS, None, both(&[1], &[2]), 0),
+    ];
+    let mut kinds = Vec::new();
+    for (law, base, written, lead) in cases {
+        let (sides, landed) = merged(law, base, written, lead);
+        let decided = sides.decided(law);
+        assert_eq!(landed, decided, "{law:?} over {base:?} with lead {lead}");
+        kinds.push(decided.map(|_| ()));
+    }
+    assert!(kinds.contains(&Err(ConflictKind::BothModified)));
+    assert!(kinds.contains(&Err(ConflictKind::CounterOutOfRange)));
+}

@@ -38,7 +38,7 @@ impl StorageTier {
 
 /// How a three-way merge treats a cluster's rows.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum MergePolicy {
+pub(crate) enum RowMergeMode {
     /// Merged row by row against the bases.
     Raw,
     /// Never merged: rebuilt from the merged rows they index.
@@ -125,7 +125,7 @@ pub(crate) enum DisclosureInput {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ClusterSpec {
     pub(crate) tier: StorageTier,
-    pub(crate) merge: MergePolicy,
+    pub(crate) merge: RowMergeMode,
     pub(crate) on_delete: OnDelete,
     pub(crate) referential: ReferentialRule,
     pub(crate) endpoints: RowEndpoints,
@@ -137,7 +137,7 @@ impl ClusterSpec {
     /// placed by their entity's directory row.
     const APPLICATION: Self = Self {
         tier: StorageTier::AuthoritativeBranch,
-        merge: MergePolicy::Raw,
+        merge: RowMergeMode::Raw,
         on_delete: OnDelete::Authored,
         referential: ReferentialRule::PlacedInCluster,
         endpoints: RowEndpoints::Entity,

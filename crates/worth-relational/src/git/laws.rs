@@ -1,15 +1,17 @@
-//! The merge laws an aspect declares, each run through its Verus-proved
-//! worth-merge kernel over a key both sides changed differently: counters
-//! add their deltas, last-writer-wins keeps the later logical write, an
-//! additive set keeps concurrent adds and one-sided removals, and
-//! prefer-richer lets a value beat a clear beat absence.
+//! The merge laws an aspect declares, each decided by worth-merge's
+//! Verus-proved `reconcile_field` over a key both sides changed
+//! differently: three-way refuses two edits, counters add their deltas,
+//! last-writer-wins keeps the later logical write, an additive set keeps
+//! concurrent adds and one-sided removals, and prefer-richer lets a value
+//! beat a clear beat absence. This module only reads the sides into the
+//! part of `FieldSides` the law reads and writes the outcome back.
 
 use std::collections::BTreeMap;
 
-use worth_id::Domain;
+use worth_id::{Derivation, Domain};
 use worth_merge::{
-    reconcile_additive_set, reconcile_counter, reconcile_lww, reconcile_prefer_richer,
-    CounterEvent, FieldPresence, LwwWrite, RicherOutcome, SetEntry, SignedDelta, Winner,
+    reconcile_field, CounterEvent, FieldOutcome, FieldPresence, FieldSides, LwwWrite, SetEntry,
+    SignedDelta, Versions,
 };
 use worth_value::{encode_column, Value};
 
@@ -24,26 +26,74 @@ pub(super) type Resolution = Result<Option<Option<Cell>>, ConflictKind>;
 /// One key's three versions: base, target and source.
 pub(super) type Sides<'a> = (&'a Option<Atom>, &'a Option<Atom>, &'a Option<Atom>);
 
+/// Set members by the digest that names them, with their bytes and value.
+type Named = BTreeMap<u64, (Vec<u8>, Value)>;
+
 /// `merge`'s decision for a key both sides changed differently, both of
 /// them still holding it.
 pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>) -> Resolution {
-    match merge {
-        AspectMerge::ThreeWay => Err(ConflictKind::BothModified),
-        AspectMerge::Counter { minimum, maximum } => counter(sides, minimum, maximum),
-        AspectMerge::LastWriterWins => lww(sides),
-        AspectMerge::AdditiveSet => additive_set(sides),
-        AspectMerge::PreferRicher => prefer_richer(sides),
+    let mut named = Named::new();
+    let field = match merge {
+        AspectMerge::ThreeWay => {
+            let images = versions(sides, |side| side.as_ref().map(image).transpose())?;
+            FieldSides {
+                base: images.base,
+                target: images.target,
+                source: images.source,
+                ..FieldSides::default()
+            }
+        }
+        AspectMerge::Counter { minimum, maximum } => counted(sides, minimum, maximum)?,
+        AspectMerge::LastWriterWins => FieldSides {
+            writes: versions(sides, write)?,
+            ..FieldSides::default()
+        },
+        AspectMerge::PreferRicher => FieldSides {
+            presence: versions(sides, presence)?,
+            ..FieldSides::default()
+        },
+        AspectMerge::AdditiveSet => FieldSides {
+            entries: versions(sides, |side| members(side, &mut named))?,
+            ..FieldSides::default()
+        },
+    };
+    match reconcile_field(merge.policy(), &field) {
+        FieldOutcome::Target => Ok(None),
+        FieldOutcome::Source => Ok(Some(sides.2.as_ref().map(|atom| atom.cell().clone()))),
+        FieldOutcome::Count(merged) => {
+            let merged = (merged.to_i128())
+                .and_then(|value| i64::try_from(value).ok())
+                .ok_or(ConflictKind::CounterOutOfRange)?;
+            Ok(Some(Some(cell(vec![Value::Int(merged)]))))
+        }
+        FieldOutcome::Entries(merged) => Ok(additive_cell(&merged, &named, sides.1)),
+        FieldOutcome::CounterOutOfRange => Err(ConflictKind::CounterOutOfRange),
+        FieldOutcome::BothModified
+        | FieldOutcome::Members(_)
+        | FieldOutcome::ConcurrentAddRemove
+        | FieldOutcome::SetRemovalForbidden
+        | FieldOutcome::HistoryUnavailable
+        | FieldOutcome::AsymmetricComparator => Err(ConflictKind::BothModified),
     }
 }
 
-fn won(winner: Winner, source: &Option<Atom>) -> Resolution {
-    Ok(match winner {
-        Winner::Target => None,
-        Winner::Source => Some(source.as_ref().map(|atom| atom.cell().clone())),
+/// Each side read by `read`, base first.
+fn versions<T>(
+    (base, target, source): Sides<'_>,
+    mut read: impl FnMut(&Option<Atom>) -> Result<T, ConflictKind>,
+) -> Result<Versions<T>, ConflictKind> {
+    Ok(Versions {
+        base: read(base)?,
+        target: read(target)?,
+        source: read(source)?,
     })
 }
 
-/// A cell's canonical bytes; `None` only for a cell no codec admits.
+/// A cell's canonical bytes; a cell no codec admits cannot be merged.
+fn image(atom: &Atom) -> Result<Vec<u8>, ConflictKind> {
+    bytes(atom.cell()).ok_or(ConflictKind::BothModified)
+}
+
 fn bytes(cell: &[Value]) -> Option<Vec<u8>> {
     encode_column(&cell.to_vec())
         .ok()
@@ -57,8 +107,8 @@ pub(crate) fn count(cell: Option<&Cell>) -> Option<i64> {
     }
 }
 
-/// Both sides' deltas since the base, added by the verified counter rule.
-fn counter(sides: Sides<'_>, minimum: i64, maximum: i64) -> Resolution {
+/// Both sides' deltas since the base, one event each.
+fn counted(sides: Sides<'_>, minimum: i64, maximum: i64) -> Result<FieldSides, ConflictKind> {
     let read = |side: &Option<Atom>| count(side.as_ref().map(Atom::cell));
     let (Some(base), Some(target), Some(source)) = (read(sides.0), read(sides.1), read(sides.2))
     else {
@@ -69,75 +119,53 @@ fn counter(sides: Sides<'_>, minimum: i64, maximum: i64) -> Resolution {
         event,
         weight: SignedDelta::from_i128(i128::from(side) - i128::from(base)),
     };
-    let merged = reconcile_counter(
-        SignedDelta::from_i64(base),
-        &vec![event(1, target)],
-        &vec![event(2, source)],
-        SignedDelta::from_i64(minimum),
-        SignedDelta::from_i64(maximum),
-    )
-    .map_err(|_| ConflictKind::CounterOutOfRange)?;
-    let merged = merged
-        .to_i128()
-        .and_then(|value| i64::try_from(value).ok())
-        .ok_or(ConflictKind::CounterOutOfRange)?;
-    Ok(Some(Some(cell(vec![Value::Int(merged)]))))
+    Ok(FieldSides {
+        base_count: SignedDelta::from_i64(base),
+        target_events: vec![event(1, target)],
+        source_events: vec![event(2, source)],
+        minimum: SignedDelta::from_i64(minimum),
+        maximum: SignedDelta::from_i64(maximum),
+        ..FieldSides::default()
+    })
 }
 
-/// The later logical write: the higher stamp (the Lamport merge clock
-/// keeps a merged write newer than both its parents'), then the greater
-/// canonical bytes. An absent base is the oldest write of all.
-fn lww(sides: Sides<'_>) -> Resolution {
-    let write = |side: &Option<Atom>| -> Result<LwwWrite, ConflictKind> {
-        Ok(match side {
-            None => LwwWrite {
-                stamp: 0,
-                rank: 0,
-                value: Vec::new(),
-            },
-            Some(atom) => LwwWrite {
-                stamp: atom.stamp().seq().get(),
-                rank: 0,
-                value: bytes(atom.cell()).ok_or(ConflictKind::BothModified)?,
-            },
-        })
-    };
-    let (base, target, source) = (write(sides.0)?, write(sides.1)?, write(sides.2)?);
-    won(reconcile_lww(&base, &target, &source), sides.2)
+/// The logical write a side holds: its stamp (the Lamport merge clock
+/// keeps a merged write newer than both its parents'), then its canonical
+/// bytes. An absent side is the oldest write of all.
+fn write(side: &Option<Atom>) -> Result<LwwWrite, ConflictKind> {
+    Ok(match side {
+        None => LwwWrite {
+            stamp: 0,
+            rank: 0,
+            value: Vec::new(),
+        },
+        Some(atom) => LwwWrite {
+            stamp: atom.stamp().seq().get(),
+            rank: 0,
+            value: image(atom)?,
+        },
+    })
 }
 
 fn presence(side: &Option<Atom>) -> Result<FieldPresence, ConflictKind> {
     Ok(match side {
         None => FieldPresence::Absent,
         Some(atom) if atom.cell().is_empty() => FieldPresence::Clear,
-        Some(atom) => FieldPresence::Present(bytes(atom.cell()).ok_or(ConflictKind::BothModified)?),
+        Some(atom) => FieldPresence::Present(image(atom)?),
     })
-}
-
-fn prefer_richer(sides: Sides<'_>) -> Resolution {
-    let (base, target, source) = (presence(sides.0)?, presence(sides.1)?, presence(sides.2)?);
-    match reconcile_prefer_richer(&base, &target, &source) {
-        RicherOutcome::Merged(winner) => won(winner, sides.2),
-        RicherOutcome::Conflict => Err(ConflictKind::BothModified),
-    }
 }
 
 /// An additive set's members, each named by a digest of its canonical
 /// bytes. Two different members under one digest refuse the merge rather
 /// than merge one into the other.
-fn members(
-    side: &Option<Atom>,
-    named: &mut BTreeMap<u64, (Vec<u8>, Value)>,
-) -> Result<Vec<SetEntry>, ConflictKind> {
+fn members(side: &Option<Atom>, named: &mut Named) -> Result<Vec<SetEntry>, ConflictKind> {
     let Some(atom) = side else {
         return Ok(Vec::new());
     };
     let mut entries = Vec::with_capacity(atom.cell().len());
     for value in atom.cell().iter() {
         let encoded = bytes(std::slice::from_ref(value)).ok_or(ConflictKind::BothModified)?;
-        let digest = worth_id::derive(Domain::Unique, &[b"worth.relational.set", &encoded]);
-        let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = digest;
-        let member = u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]);
+        let member = Derivation::new(Domain::SetMember).framed(&encoded).word();
         match named.get(&member) {
             Some((held, _)) if *held != encoded => return Err(ConflictKind::BothModified),
             Some(_) => {}
@@ -152,22 +180,20 @@ fn members(
     Ok(entries)
 }
 
-/// `(T ∩ S) ∪ (T \ B) ∪ (S \ B)` over the sides' members, written in
-/// ascending canonical byte order, the order every writer stores.
-fn additive_set(sides: Sides<'_>) -> Resolution {
-    let mut named = BTreeMap::new();
-    let base = members(sides.0, &mut named)?;
-    let target = members(sides.1, &mut named)?;
-    let source = members(sides.2, &mut named)?;
-    let merged =
-        reconcile_additive_set(&base, &target, &source).ok_or(ConflictKind::BothModified)?;
+/// The merged entries' members, written in ascending canonical byte
+/// order, the order every writer stores; the target's own cell is kept.
+fn additive_cell(
+    merged: &[SetEntry],
+    named: &Named,
+    target: &Option<Atom>,
+) -> Option<Option<Cell>> {
     let mut kept: Vec<&(Vec<u8>, Value)> = (merged.iter())
         .filter_map(|entry| named.get(&entry.member))
         .collect();
     kept.sort_by(|left, right| left.0.cmp(&right.0));
     let merged = cell(kept.into_iter().map(|(_, value)| value.clone()).collect());
-    Ok(match sides.1.as_ref().map(Atom::cell) == Some(&merged) {
+    match target.as_ref().map(Atom::cell) == Some(&merged) {
         true => None,
         false => Some(Some(merged)),
-    })
+    }
 }

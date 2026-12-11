@@ -3,7 +3,6 @@
 //! candidate as well as on a committed head.
 
 mod arena;
-mod components;
 mod corpus;
 mod interval;
 mod inverse;
@@ -22,7 +21,6 @@ use worth_id::ScopeKey;
 use worth_value::Value;
 
 pub use arena::Arena;
-pub(crate) use components::component_of;
 pub(crate) use corpus::corpus_error;
 pub(crate) use inverse::InversePredicates;
 pub(crate) use ordered::{ordered_bytes, KeyRange};

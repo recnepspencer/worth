@@ -1,9 +1,18 @@
 //! Policy-first dispatch for one field.
 
+#[cfg(verus_keep_ghost)]
+use super::additive_set::{ascending, is_merge};
+use super::additive_set::{reconcile_additive_set, SetEntry};
 use super::counter::reconcile_counter;
 use super::counter_events::CounterEvent;
 #[cfg(verus_keep_ghost)]
 use super::counter_events::{ledger, payloads_agree, union_total};
+#[cfg(verus_keep_ghost)]
+use super::lww::{lww, same_write};
+use super::lww::{reconcile_lww, LwwWrite, Winner};
+use super::prefer_richer::{reconcile_prefer_richer, FieldPresence, RicherOutcome};
+#[cfg(verus_keep_ghost)]
+use super::prefer_richer::{richer, same_answer};
 use super::set_member::{
     admit_union_only, reconcile_member, ConcurrentRule, MemberOutcome, TagPresence,
 };
@@ -26,13 +35,32 @@ verus_items! {
         TargetBiased,
     }
 
+    /// How one field merges. Each policy reads its own part of
+    /// [`FieldSides`] and nothing else.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum MergePolicy {
+        /// Equal edits agree, a one-sided edit stands, two edits conflict.
         FailOnConflict,
+        /// Both sides' counter events add, within the column's range.
         MonotonicCounter,
+        /// The later `(stamp, rank, value)` write stands.
+        LastWriterWins,
+        /// A value beats a clear beats absence; two values conflict.
+        PreferRicher,
+        /// `(T ∩ S) ∪ (T \ B) ∪ (S \ B)` over a whole set's entries.
+        AdditiveSet,
         UnionOnlySet,
         TombstonedSet(ConcurrentRule),
         Custom(CustomPolicyLaws),
+    }
+
+    /// One part of a field at the base and on both sides.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    // v2-guard: plain-data
+    pub struct Versions<T> {
+        pub base: T,
+        pub target: T,
+        pub source: T,
     }
 
     /// What an installed comparator answered.
@@ -63,6 +91,12 @@ verus_items! {
         /// The comparator's verdict, and its verdict with the sides exchanged.
         pub verdict: ComparatorVerdict,
         pub exchanged_verdict: ComparatorVerdict,
+        /// Each side's last-writer-wins write.
+        pub writes: Versions<LwwWrite>,
+        /// Each side's prefer-richer state.
+        pub presence: Versions<FieldPresence>,
+        /// Each side's additive-set entries, ascending.
+        pub entries: Versions<Vec<SetEntry>>,
     }
 
     /// The normalized effective result: everything a later merge, pick or
@@ -73,11 +107,14 @@ verus_items! {
         Target,
         /// The source's value. It differs from the target's, except under a
         /// `TargetBiased` comparator, which decides alone and may name the
-        /// source even when both images are equal.
+        /// source even when both images are equal, and under
+        /// `LastWriterWins`, whose writes differ by stamp as well as bytes.
         Source,
         Count(SignedDelta),
         /// The live add tags of a set member.
         Members(Vec<u64>),
+        /// An additive set's merged entries, ascending.
+        Entries(Vec<SetEntry>),
         BothModified,
         ConcurrentAddRemove,
         SetRemovalForbidden,
@@ -152,6 +189,36 @@ verus! {
             FieldOutcome::Members(live) =>
                 keeps_every_add(f.tags@) && live@ == every_live_tag(f.tags@),
             FieldOutcome::SetRemovalForbidden => !keeps_every_add(f.tags@),
+            _ => false,
+        }
+    }
+
+    pub open spec fn lww_agrees(f: FieldSides, outcome: FieldOutcome) -> bool {
+        let w = f.writes;
+        match outcome {
+            FieldOutcome::Target => same_write(w.target, lww(w.base, w.target, w.source)),
+            FieldOutcome::Source => same_write(w.source, lww(w.base, w.target, w.source)),
+            _ => false,
+        }
+    }
+
+    pub open spec fn richer_agrees(f: FieldSides, outcome: FieldOutcome) -> bool {
+        let p = f.presence;
+        match outcome {
+            FieldOutcome::Target => same_answer(Some(p.target), richer(p.base, p.target, p.source)),
+            FieldOutcome::Source => same_answer(Some(p.source), richer(p.base, p.target, p.source)),
+            FieldOutcome::BothModified => richer(p.base, p.target, p.source) is None,
+            _ => false,
+        }
+    }
+
+    pub open spec fn additive_agrees(f: FieldSides, outcome: FieldOutcome) -> bool {
+        let e = f.entries;
+        let listed = ascending(e.base@) && ascending(e.target@) && ascending(e.source@);
+        match outcome {
+            FieldOutcome::Entries(merged) =>
+                listed && is_merge(e.base@, e.target@, e.source@, merged@),
+            FieldOutcome::HistoryUnavailable => !listed,
             _ => false,
         }
     }
@@ -232,6 +299,7 @@ verus_fn! {
                 | FieldOutcome::Source
                 | FieldOutcome::Count(_)
                 | FieldOutcome::Members(_)
+                | FieldOutcome::Entries(_)
                 | FieldOutcome::ConcurrentAddRemove
                 | FieldOutcome::SetRemovalForbidden
                 | FieldOutcome::CounterOutOfRange
@@ -252,6 +320,9 @@ verus_fn! {
         match policy {
             MergePolicy::FailOnConflict => outcome == state_outcome(*sides),
             MergePolicy::MonotonicCounter => counter_agrees(*sides, outcome),
+            MergePolicy::LastWriterWins => lww_agrees(*sides, outcome),
+            MergePolicy::PreferRicher => richer_agrees(*sides, outcome),
+            MergePolicy::AdditiveSet => additive_agrees(*sides, outcome),
             MergePolicy::UnionOnlySet => union_agrees(*sides, outcome),
             MergePolicy::TombstonedSet(rule) => set_agrees(*sides, rule, outcome),
             MergePolicy::Custom(laws) => custom_agrees(*sides, laws, outcome),
@@ -271,6 +342,28 @@ verus_fn! {
                 Err(Error::CounterOutOfRange) => FieldOutcome::CounterOutOfRange,
                 Err(_) => FieldOutcome::HistoryUnavailable,
             },
+            MergePolicy::LastWriterWins => {
+                let w = &sides.writes;
+                match reconcile_lww(&w.base, &w.target, &w.source) {
+                    Winner::Target => FieldOutcome::Target,
+                    Winner::Source => FieldOutcome::Source,
+                }
+            }
+            MergePolicy::PreferRicher => {
+                let p = &sides.presence;
+                match reconcile_prefer_richer(&p.base, &p.target, &p.source) {
+                    RicherOutcome::Merged(Winner::Target) => FieldOutcome::Target,
+                    RicherOutcome::Merged(Winner::Source) => FieldOutcome::Source,
+                    RicherOutcome::Conflict => FieldOutcome::BothModified,
+                }
+            }
+            MergePolicy::AdditiveSet => {
+                let e = &sides.entries;
+                match reconcile_additive_set(&e.base, &e.target, &e.source) {
+                    Some(merged) => FieldOutcome::Entries(merged),
+                    None => FieldOutcome::HistoryUnavailable,
+                }
+            }
             MergePolicy::UnionOnlySet => match admit_union_only(&sides.tags) {
                 Ok(live) => FieldOutcome::Members(live),
                 Err(_) => FieldOutcome::SetRemovalForbidden,

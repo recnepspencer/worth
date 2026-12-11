@@ -27,7 +27,7 @@ pub(crate) use class::ClassSide;
 pub(crate) use entity::{EntityLayout, FieldSlot};
 pub(crate) use formula::{check_written, evaluate, Written};
 pub(crate) use ids::{
-    aspect_id, digest_u32_after_u64, digest_u64, empty_slot, field_aspect_id, holds, name_id,
+    aspect_id, digest_u32_after_u64, digest_u64, empty_slot, field_aspect_id, holds,
 };
 pub(crate) use index::{IndexPlan, LoweredIndex};
 pub(crate) use record::{AspectLayout, HomeLayout};
@@ -105,14 +105,8 @@ impl Lowered {
             builder = aspects
                 .into_iter()
                 .fold(builder.table(decl.table()), |b, a| b.aspect(a));
-            if let Some(other) = layouts.insert(decl.table(), layout) {
-                return Err(Error::Declaration(Box::new(
-                    worth_query_decl::Error::TableCollision {
-                        first: other.name.to_owned(),
-                        second: decl.name().to_owned(),
-                    },
-                )));
-            }
+            // Assembly gave every declared table its own id.
+            layouts.insert(decl.table(), layout);
         }
         builder = class::lower_classes(entities, &mut layouts, builder);
         builder = formula::lower_formulas(entities, &mut layouts, builder)?;
@@ -137,14 +131,7 @@ impl Lowered {
                 builder = aspects
                     .into_iter()
                     .fold(builder.table(table), |b, a| b.aspect(a));
-                if let Some(other) = layouts.insert(table, layout) {
-                    return Err(Error::Declaration(Box::new(
-                        worth_query_decl::Error::TableCollision {
-                            first: other.name.to_owned(),
-                            second: decl.name().to_owned(),
-                        },
-                    )));
-                }
+                layouts.insert(table, layout);
             }
         }
         for rule in rules {
@@ -164,7 +151,7 @@ impl Lowered {
         // Assembly admits only the entity schemes the spine enforces as
         // declared: no split discriminator, the default lineage postures.
         for scheme in naming {
-            let id = name_id("scheme", scheme.name());
+            let id = worth_id::name_id("scheme", scheme.name());
             builder = builder.naming(NamingScheme::new(id));
             schemes.insert(scheme.name(), id);
         }

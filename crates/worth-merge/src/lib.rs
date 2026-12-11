@@ -45,12 +45,12 @@ pub use algebra::{
     reconcile_counter, reconcile_field, reconcile_lww, reconcile_prefer_richer, ComparatorVerdict,
     ConcurrentRule, CounterEvent, CustodyVerdict, CustomPolicyLaws, FieldOutcome, FieldPresence,
     FieldSides, LwwWrite, MergePolicy, NamingVerdict, RicherOutcome, SetEntry, Sign, SignedDelta,
-    TagPresence, Winner,
+    TagPresence, Versions, Winner,
 };
 pub use error::Error;
 pub use history::{
-    exclusive_commits, maximal_common_ancestors, successor_generation, ExclusiveCommits,
-    FirstParentFastForward, FirstParentRelation, MergeBases, RetainedCommit, RetainedHistory,
+    exclusive_commits, maximal_common_ancestors, merge_advance, successor_generation,
+    ExclusiveCommits, MergeAdvance, MergeBases, RetainedCommit, RetainedHistory,
     FRONTIER_ENTRY_BYTES,
 };
 #[cfg(not(verus_keep_ghost))]

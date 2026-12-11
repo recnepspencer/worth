@@ -166,14 +166,7 @@ impl<P, A> Draft<'_, P, A> {
         if self.core.speculative(self.view.branch())? {
             return Err(Error::SpeculativeEffect { action: name });
         }
-        if !self.view.allows_on_branch(Ability::Write)? {
-            return Err(worth_authz::Error::MissingRight {
-                principal: self.view.audience().principal(),
-                ability: Ability::Write,
-                target: worth_authz::GrantTarget::Branch(self.view.branch()),
-            }
-            .into());
-        }
+        self.view.require_on_branch(Ability::Write)?;
         self.log.wrote(name);
         self.log.homes += 1;
         Ok(home)

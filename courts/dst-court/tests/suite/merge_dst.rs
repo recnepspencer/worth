@@ -6,6 +6,7 @@
 
 mod field_oracle;
 mod history;
+mod law_oracle;
 
 use std::collections::BTreeMap;
 
@@ -13,17 +14,22 @@ use dst_court::{Matrix, Rng, Trace};
 use worth_id::CommitId;
 use worth_merge::{
     check_all_bases_agree, reconcile_field, ComparatorVerdict, ConcurrentRule, CounterEvent,
-    CustomPolicyLaws, Error, FieldOutcome, FieldSides, MergePlan, MergePolicy, TagPresence,
+    CustomPolicyLaws, Error, FieldOutcome, FieldSides, MergePlan, MergePolicy, SetEntry,
+    TagPresence,
 };
 
 use super::matrix_run::run_matrix;
 use field_oracle::{base_agreement, delta, exchanged, expected, idempotence, resolve, Resolved};
+use law_oracle::resolved;
 
 pub const MATRIX: Matrix = Matrix::new("merge_dst", 32, 250);
 
-const POLICIES: [MergePolicy; 7] = [
+const POLICIES: [MergePolicy; 10] = [
     MergePolicy::FailOnConflict,
     MergePolicy::MonotonicCounter,
+    MergePolicy::LastWriterWins,
+    MergePolicy::PreferRicher,
+    MergePolicy::AdditiveSet,
     MergePolicy::UnionOnlySet,
     MergePolicy::TombstonedSet(ConcurrentRule::Conflict),
     MergePolicy::TombstonedSet(ConcurrentRule::AddWins),
@@ -114,6 +120,9 @@ fn sides(rng: &mut Rng) -> FieldSides {
         tags,
         verdict: verdict(rng),
         exchanged_verdict: verdict(rng),
+        writes: law_oracle::writes(rng),
+        presence: law_oracle::presence(rng),
+        entries: law_oracle::entries(rng),
     }
 }
 
@@ -130,11 +139,15 @@ fn field_laws(rng: &mut Rng, step: usize, trace: &mut Trace) {
             "{policy:?} is deterministic"
         );
         assert_eq!(
-            resolve(&sides, &outcome),
+            resolved(policy, &sides, &outcome),
             expected(policy, &sides),
             "{policy:?} contract"
         );
-        if outcome == FieldOutcome::Source {
+        let images = matches!(
+            policy,
+            MergePolicy::FailOnConflict | MergePolicy::Custom(CustomPolicyLaws::Symmetric)
+        );
+        if images && outcome == FieldOutcome::Source {
             // Only a comparator that decides alone may name an equal source.
             assert_ne!(
                 sides.source, sides.target,
@@ -143,8 +156,8 @@ fn field_laws(rng: &mut Rng, step: usize, trace: &mut Trace) {
         }
         let swapped = exchanged(&sides);
         assert_eq!(
-            resolve(&swapped, &reconcile_field(policy, &swapped)),
-            resolve(&sides, &outcome),
+            resolved(policy, &swapped, &reconcile_field(policy, &swapped)),
+            resolved(policy, &sides, &outcome),
             "{policy:?} is symmetric"
         );
     }
@@ -168,6 +181,8 @@ fn bases_agree(rng: &mut Rng, step: usize, trace: &mut Trace) {
         FieldOutcome::Count(delta(3)),
         FieldOutcome::Members(vec![1, 2]),
         FieldOutcome::Members(vec![2, 1]),
+        FieldOutcome::Entries(vec![SetEntry { member: 1, tag: 0 }]),
+        FieldOutcome::Entries(vec![SetEntry { member: 1, tag: 1 }]),
     ];
     let outcomes: Vec<FieldOutcome> = (0..rng.below(4))
         .map(|_| {
@@ -222,7 +237,7 @@ fn map_merge(rng: &mut Rng, step: usize, trace: &mut Trace) {
                 base: base.get(&key).cloned(),
                 target: target.get(&key).cloned(),
                 source: source.get(&key).cloned(),
-                ..plain_sides()
+                ..FieldSides::default()
             };
             match resolve(
                 &sides,
@@ -258,22 +273,6 @@ fn map_merge(rng: &mut Rng, step: usize, trace: &mut Trace) {
                 "key {key}: a one-sided change survives the merge"
             );
         }
-    }
-}
-
-pub fn plain_sides() -> FieldSides {
-    FieldSides {
-        base: None,
-        target: None,
-        source: None,
-        base_count: delta(0),
-        target_events: Vec::new(),
-        source_events: Vec::new(),
-        minimum: delta(0),
-        maximum: delta(0),
-        tags: Vec::new(),
-        verdict: ComparatorVerdict::Conflict,
-        exchanged_verdict: ComparatorVerdict::Conflict,
     }
 }
 

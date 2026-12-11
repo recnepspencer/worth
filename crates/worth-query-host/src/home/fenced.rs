@@ -66,7 +66,7 @@ impl Fenced {
     /// Refuses unless the view's audience holds `ability` on its branch
     /// itself, decided on the root the view already reads.
     pub(crate) fn require(&self, ability: Ability) -> Result<(), Error> {
-        refuse_unless(&self.view, ability)
+        Ok(self.view.require_on_branch(ability)?)
     }
 
     /// How the audience observes a record of `shape` held on the branch
@@ -77,13 +77,6 @@ impl Fenced {
         let disclosure = view.branch_disclosure(shape)?;
         disclosure
             .ok_or_else(|| missing(view.audience().principal(), Ability::Enter, view.branch()))
-    }
-}
-
-fn refuse_unless(view: &ReadView, ability: Ability) -> Result<(), Error> {
-    match view.allows_on_branch(ability)? {
-        true => Ok(()),
-        false => Err(missing(view.audience().principal(), ability, view.branch())),
     }
 }
 
@@ -209,7 +202,7 @@ impl Core {
         let opened =
             Unknown::Branch.absent(self.rel.view(branch, actor, at).map_err(Error::from))?;
         let view = opened.ok_or_else(|| missing(actor.principal(), ability, branch))?;
-        refuse_unless(&view, ability)?;
+        view.require_on_branch(ability)?;
         let posture = view.posture()?.into();
         Ok(Fenced { posture, view })
     }

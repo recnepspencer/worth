@@ -50,6 +50,18 @@
       "why": "asks for a full sync outside the media module; every durability point outside it calls `sync_full`, which refuses a sync that reaches less than power-loss durability"
     },
     {
+      "id": "sha2-derivation-owner",
+      "match": {"kind": "ident", "names": ["sha2"]},
+      "allow": [
+        {"dir": "crates/worth-id/src"},
+        {"dir": "crates/worth-store/src/blob"},
+        {"file": "crates/worth-relational/src/commit/seal.rs"},
+        {"file": "crates/worth-relational/src/commit/settle.rs"},
+        {"file": "crates/worth-relational/src/derived/state.rs"}
+      ],
+      "why": "hashes with `sha2` outside `worth-id` and the plain content digests of blob bytes; every other digest is a `worth_id::Derivation` in one `Domain`, so no two kinds of digest collide and no label is spelled twice"
+    },
+    {
       "id": "media-devices",
       "match": {"kind": "trait_impl", "trait": "Media"},
       "allow": [

@@ -72,7 +72,7 @@ pub use invariant::{
     WorthBranchPolicy, WorthGate, WorthInvariant,
 };
 pub use names::name_digest;
-pub use naming::{NameKey, WorthNameDiscriminator, WorthNameRole};
+pub use naming::{WorthNameDiscriminator, WorthNameRole};
 pub use program::{Declares, ProgramDecl, ProgramParts, WorthProgram};
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowSlots, Seal, Sealed, Shown,

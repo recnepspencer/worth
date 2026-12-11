@@ -83,6 +83,13 @@ impl RecordDecl {
         self.placement
     }
 
+    /// The table a keyed record's rows live in, derived from its persisted
+    /// name. An aspect record has none of its own: its rows live on its
+    /// entity's table.
+    pub fn table(&self) -> worth_id::TableId {
+        worth_id::TableId::new(worth_id::name_id("record", self.name))
+    }
+
     pub const fn field_decls(&self) -> &'static [FieldDecl] {
         self.fields
     }

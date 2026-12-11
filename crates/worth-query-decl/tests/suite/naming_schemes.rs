@@ -108,26 +108,6 @@ fn naming_schemes_declare_kind_roles_splits_and_postures() {
     );
 }
 
-fn hex(bytes: [u8; 32]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// Scheme identities are the first part of every name, so this vector pins
-/// their construction: changing it renames every stored name.
-#[test]
-fn naming_scheme_ids_are_deterministic_and_versioned() {
-    let id = FaceNames::SCHEME.scheme_id();
-    assert_eq!(id, FaceNames::SCHEME.scheme_id());
-    // sha256("worth.naming_scheme.v1" || len_u64_le || "solid.faces" || 1_u16_le)
-    assert_eq!(
-        hex(id),
-        "9ac0e5f99263f06ff4f16c25d4c8008919c3b96054ef5a1e1fa4b5e82eedf56c"
-    );
-    let renamed = NamingSchemeDecl::new::<Role>("solid.faces", 2, NamedKind::Entity("solid.face"));
-    assert_ne!(renamed.scheme_id(), id);
-    assert_ne!(SeamNames::SCHEME.scheme_id(), id);
-}
-
 fn refusal(parts: &ProgramParts) -> String {
     ProgramDecl::assemble("solid.refused", 1, parts)
         .expect_err("assembly refuses")

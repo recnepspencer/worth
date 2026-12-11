@@ -44,6 +44,7 @@ mod suite {
     mod security_plane;
     mod soundness_traps_on_commits;
     mod soundness_traps_on_effects_and_time;
+    mod table_scoped_reads;
     mod walks;
     mod warm_reads;
 }

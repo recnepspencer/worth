@@ -8,7 +8,8 @@ use std::ops::RangeInclusive;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use super::spec::{
-    ClusterSpec, DisclosureInput, MergePolicy, OnDelete, ReferentialRule, RowEndpoints, StorageTier,
+    ClusterSpec, DisclosureInput, OnDelete, ReferentialRule, RowEndpoints, RowMergeMode,
+    StorageTier,
 };
 
 /// Which lifecycle a row follows.
@@ -70,7 +71,7 @@ macro_rules! system_clusters {
                 match self {
                     $(Self::$name => ClusterSpec {
                         tier: StorageTier::$tier,
-                        merge: MergePolicy::$merge,
+                        merge: RowMergeMode::$merge,
                         on_delete: OnDelete::$delete,
                         referential: ReferentialRule::$referential,
                         endpoints: RowEndpoints::$endpoints,
@@ -162,6 +163,18 @@ impl SystemCluster {
 
 pub(crate) const NO_ITEM: EntityId = EntityId::new(TableId::new(0), 0, 0);
 const LAST_ENTITY: EntityId = EntityId::new(TableId::new(u32::MAX), u64::MAX, u32::MAX);
+
+/// The two entities a 32-byte digest splits into, so a row keyed by them
+/// is keyed by every bit of it: each half as [`EntityId::from_le_bytes`]
+/// reads it.
+pub(crate) fn key_entities(key: [u8; 32]) -> (EntityId, EntityId) {
+    let mut halves = [[0; EntityId::WIRE_BYTES]; 2];
+    for (to, from) in halves.iter_mut().flatten().zip(key) {
+        *to = from;
+    }
+    let [high, low] = halves;
+    (EntityId::from_le_bytes(high), EntityId::from_le_bytes(low))
+}
 /// The aspect that records an entity's existence.
 pub const PRESENCE: SchemaAspectId = SchemaAspectId::new(0);
 

@@ -4,8 +4,7 @@
 //! through the class's `via`. A placer that creates class rows only here
 //! never meets the laws' refusals.
 
-use sha2::Digest;
-use worth_id::{EntityId, ScopeKey, TableId};
+use worth_id::{Derivation, Domain, EntityId, ScopeKey, TableId};
 
 use super::Tx;
 use crate::rows::{require, RESERVED_CLUSTERS};
@@ -17,12 +16,11 @@ use crate::Error;
 /// owners meeting in one cluster are refused by the class laws, never
 /// disclosed together.
 fn owner_cluster(entity: EntityId) -> u64 {
-    let mut hash = crate::digest::tagged("worth.relational.owner-cluster");
-    hash.update(entity.to_le_bytes());
-    let digest: [u8; 32] = hash.finalize().into();
-    let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = digest;
+    let word = Derivation::new(Domain::OwnerCluster)
+        .fixed(&entity.to_le_bytes())
+        .word();
     let half = RESERVED_CLUSTERS / 2;
-    half + u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]) % half
+    half + word % half
 }
 
 impl Tx {

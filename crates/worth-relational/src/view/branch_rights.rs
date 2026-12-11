@@ -22,6 +22,19 @@ impl ReadView {
         self.on_branch(|access| access.check_branch(ability, self.branch).is_allowed())
     }
 
+    /// [`Self::allows_on_branch`], refusing with the missing right on the
+    /// view's branch when it does not.
+    pub fn require_on_branch(&self, ability: Ability) -> Result<(), Error> {
+        match self.allows_on_branch(ability)? {
+            true => Ok(()),
+            false => Err(Error::Authz(worth_authz::Error::MissingRight {
+                principal: self.audience.principal(),
+                ability,
+                target: GrantTarget::Branch(self.branch),
+            })),
+        }
+    }
+
     /// Whether the audience may exercise `ability` on `target` on the
     /// view's branch, decided as the door that exercises it decides: the
     /// branch itself through its branch grants and every gate

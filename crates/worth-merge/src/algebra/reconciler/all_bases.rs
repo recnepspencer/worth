@@ -1,5 +1,6 @@
 //! Criss-cross merges: every maximal base must reach one result.
 
+use super::additive_set::SetEntry;
 use super::field::FieldOutcome;
 use crate::algebra::signed_delta::{at_most, SignedDelta};
 #[cfg(verus_keep_ghost)]
@@ -13,8 +14,10 @@ verus! {
             (FieldOutcome::Count(left), FieldOutcome::Count(right)) =>
                 left.value() == right.value(),
             (FieldOutcome::Members(left), FieldOutcome::Members(right)) => left@ == right@,
+            (FieldOutcome::Entries(left), FieldOutcome::Entries(right)) => left@ == right@,
             (FieldOutcome::Count(_), _) | (FieldOutcome::Members(_), _)
-            | (_, FieldOutcome::Count(_)) | (_, FieldOutcome::Members(_)) => false,
+            | (FieldOutcome::Entries(_), _) | (_, FieldOutcome::Count(_))
+            | (_, FieldOutcome::Members(_)) | (_, FieldOutcome::Entries(_)) => false,
             (left, right) => left == right,
         }
     }
@@ -51,6 +54,39 @@ verus_loop_fn! {
 }
 
 verus_fn! {
+    fn same_entry(left: SetEntry, right: SetEntry) -> (same: bool);
+    ensures { same == (left == right), }
+    body { left.member == right.member && left.tag == right.tag }
+}
+
+verus_loop_fn! {
+    fn same_entries(left: &Vec<SetEntry>, right: &Vec<SetEntry>) -> (same: bool);
+    ensures { same == (left@ == right@), }
+    init {
+        let mut index: usize = 0;
+        if left.len() != right.len() {
+            return false;
+        }
+    }
+    while (match (left.get(index), right.get(index)) {
+        (Some(l), Some(r)) => same_entry(*l, *r),
+        _ => false,
+    })
+    invariant {
+        left@.len() == right@.len(),
+        index <= left@.len(),
+        forall|i: int| 0 <= i < index ==> left@[i] == right@[i],
+    }
+    decreases { left.len() - index }
+    step { index += 1; }
+    after {
+        let same = index == left.len();
+        verified! { if same { assert(left@ =~= right@); } }
+        same
+    }
+}
+
+verus_fn! {
     fn same_count(left: SignedDelta, right: SignedDelta) -> (same: bool);
     ensures { same == (left.value() == right.value()), }
     body { at_most(left, right) && at_most(right, left) }
@@ -63,6 +99,9 @@ verus_fn! {
         match (left, right) {
             (FieldOutcome::Count(left), FieldOutcome::Count(right)) => same_count(*left, *right),
             (FieldOutcome::Members(left), FieldOutcome::Members(right)) => same_tags(left, right),
+            (FieldOutcome::Entries(left), FieldOutcome::Entries(right)) => {
+                same_entries(left, right)
+            }
             (FieldOutcome::Target, FieldOutcome::Target)
             | (FieldOutcome::Source, FieldOutcome::Source)
             | (FieldOutcome::BothModified, FieldOutcome::BothModified)

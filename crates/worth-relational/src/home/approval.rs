@@ -39,7 +39,7 @@ impl Home {
         let key = approval_key(target, source, approver)?;
         let authorization = BranchAuthorization::all_from(self.shared.schema.policy().clone());
         self.moved(&pass, &[], |root| {
-            let (into, from, bases, digest) = self.plan(root, target, source, resolutions)?;
+            let (into, from, (_, bases), digest) = self.plan(root, target, source, resolutions)?;
             if digest != expected {
                 return Err(Error::MergePlanChanged);
             }

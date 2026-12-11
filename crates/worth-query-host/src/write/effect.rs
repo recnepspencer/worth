@@ -3,13 +3,13 @@
 //! own commit, and a schedule's definition lands with it, firing as the
 //! principal that defined it.
 
-use worth_id::{derive, Domain, EntityId, TableId};
+use worth_id::{derive, Domain, EntityId, SystemTable};
 use worth_query_decl::{ActionDecl, Declares, WorthAction};
 use worth_relational::{EffectIntent, ScheduleSpec};
 use worth_signal::Temporal;
 
 use super::Draft;
-use crate::schema::{digest_u64, name_id};
+use crate::schema::digest_u64;
 use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
@@ -67,7 +67,7 @@ pub(crate) fn schedulable(decl: &ActionDecl) -> Result<(), Error> {
 /// The schedule `name` names.
 fn schedule_id(name: &[u8]) -> EntityId {
     let digest = derive(Domain::Action, &[b"worth.host.schedule.name", name]);
-    let table = TableId::new(name_id("table", "worth.host.schedule.name"));
+    let table = SystemTable::HostSchedules.table();
     EntityId::new(table, digest_u64(&digest) >> 1, 0)
 }
 

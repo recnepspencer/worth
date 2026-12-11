@@ -4,7 +4,7 @@
 //! them through its tracked home draft, so an approval recorded or replaced
 //! while it seals refuses it at the fence rather than going unseen.
 
-use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
+use worth_id::{BranchId, EntityId, SchemaAspectId, SystemTable, TableId};
 use worth_merge::MergePlanDigest;
 
 use super::authority::Facts;
@@ -12,7 +12,7 @@ use crate::rows::{ApprovalRow, RowKey, RowRead, SystemCluster, NO_ITEM};
 use crate::Error;
 
 /// The table approval keys name their target branch in.
-const APPROVAL_TARGETS: TableId = TableId::new(u32::MAX - 6);
+const APPROVAL_TARGETS: TableId = SystemTable::ApprovalTargets.table();
 
 /// The key of `approver`'s approval of merging `source` into `target`.
 pub(crate) fn approval_key(

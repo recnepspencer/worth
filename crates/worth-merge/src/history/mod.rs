@@ -11,8 +11,8 @@
 //! ordinal. Its generation is 0 for a root and one more than its newest parent
 //! otherwise, so every walk visits a commit only after everything above it.
 
+mod advance;
 mod exclusive;
-mod first_parent;
 mod frontier;
 pub use frontier::FRONTIER_ENTRY_BYTES;
 mod lca_walker;
@@ -24,8 +24,8 @@ mod walk_lemmas;
 #[cfg(verus_keep_ghost)]
 mod walk_settlement;
 
+pub use advance::{merge_advance, MergeAdvance};
 pub use exclusive::{exclusive_commits, ExclusiveCommits};
-pub use first_parent::{FirstParentFastForward, FirstParentRelation};
 pub use lca_walker::{maximal_common_ancestors, MergeBases};
 pub use merge_parents::successor_generation;
 

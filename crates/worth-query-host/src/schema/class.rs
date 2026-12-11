@@ -14,7 +14,8 @@ use worth_query_decl::EntityDecl;
 use worth_relational::{RelationDecl, SchemaBuilder};
 use worth_value::{DeleteRule, GraphLaw};
 
-use super::{name_id, EntityLayout};
+use super::EntityLayout;
+use worth_id::name_id;
 
 /// Where an entity's rows stand in a co-disclosure class.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

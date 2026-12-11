@@ -10,9 +10,11 @@ use std::ops::RangeInclusive;
 use worth_authz::Disclosure;
 use worth_id::EntityId;
 
-use super::{adjacent, breadth_first, Adjacency, WalkDirection, WalkLimit, Walked};
+use super::lookup::DisclosedLookup;
+use super::ReadView;
 use crate::rows::{named, out_key, RowKey};
-use crate::view::{DisclosedLookup, ReadView};
+use crate::schema::WalkDirection;
+use crate::walks::{adjacent, breadth_first, Adjacency, WalkLimit, Walked};
 use crate::Error;
 
 struct Disclosed<'a, 'd> {

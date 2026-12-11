@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId};
-use worth_merge::MergePlanDigest;
+use worth_merge::{MergeAdvance, MergePlanDigest};
 
 use super::merging::{merge_advancing, merge_inputs, written, MergeInputs, MergePreview};
 use super::Home;
@@ -79,8 +79,9 @@ impl Home {
         resolutions: &Resolutions,
         reader: Option<Reader>,
     ) -> Result<Reviewed, Error> {
-        let (into, from, bases, digest) = self.plan(root, target, source, resolutions)?;
-        let up_to_date = bases.contains(&from);
+        let (into, from, (advance, bases), digest) =
+            self.plan(root, target, source, resolutions)?;
+        let up_to_date = advance == MergeAdvance::UpToDate;
         let inputs = merge_inputs(root, (into, from), &bases)?;
         let head = &root.head(target)?.snapshot.rows;
         let source_rows = &root.commit(from)?.snapshot.rows;
@@ -98,8 +99,7 @@ impl Home {
         // A history that fast-forwards still lands a merge commit when the
         // target's policy needs one to record the merge's approvals on, or
         // a manual field needs one to decide it — as far as the reader sees.
-        let fast_forward = !up_to_date
-            && bases.contains(&into)
+        let fast_forward = advance == MergeAdvance::FastForward
             && !self.lands_by_commit(root, target, &inputs, &visible)?;
         let (conflicts, landed, draft) = match (up_to_date, fast_forward) {
             (true, _) => {
@@ -160,6 +160,22 @@ impl Home {
             views,
             visible,
         })
+    }
+
+    /// The heads of `target` and `source` on `root`, how merging moves the
+    /// target with their merge bases, and the digest of the plan
+    /// `resolutions` make.
+    pub(super) fn plan(
+        &self,
+        root: &DbRoot,
+        target: BranchId,
+        source: BranchId,
+        resolutions: &Resolutions,
+    ) -> Result<Planned, Error> {
+        let (into, from) = (root.reference(target)?.head, root.reference(source)?.head);
+        let (advance, bases) = root.graph.advance(into, from)?;
+        let digest = resolutions.plan(root.home, into, from, &bases)?.digest();
+        Ok((into, from, (advance, bases), digest))
     }
 
     /// The conflicts of `conflicts` the principal may see (on an entity it
@@ -230,6 +246,15 @@ impl Home {
         })
     }
 }
+
+/// A planned merge: the target and source heads, how the target moves
+/// with the merge bases, and the plan's digest.
+pub(super) type Planned = (
+    CommitId,
+    CommitId,
+    (MergeAdvance, Vec<CommitId>),
+    MergePlanDigest,
+);
 
 /// One three-way merge to work out on one root.
 pub(super) struct Merge<'m> {

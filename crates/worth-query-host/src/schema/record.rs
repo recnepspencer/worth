@@ -168,7 +168,7 @@ pub(super) fn lower_records(
                 ));
             }
             RecordPlacement::Keyed { scope, key } => {
-                let table = TableId::new(super::name_id("record", name));
+                let table = record.table();
                 let home = HomeLayout {
                     name,
                     scope,

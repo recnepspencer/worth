@@ -5,8 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sha2::Digest;
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_value::{encode_column, Value};
 
 use crate::rows::{
@@ -19,15 +18,13 @@ use worth_value::GraphBreach;
 use crate::Error;
 
 fn claim_key(rule: usize, decl: &UniqueDecl, scope: u64, value: &Value) -> Result<RowKey, Error> {
-    let mut hash = crate::digest::tagged("worth.relational.unique");
-    hash.update(scope.to_le_bytes());
-    hash.update(encode_column(value)?.as_bytes());
-    let digest: [u8; 32] = hash.finalize().into();
-    let mut bucket = [0u8; 8];
-    bucket.copy_from_slice(&digest[..8]);
+    let bucket = Derivation::new(Domain::UniqueClaim)
+        .fixed(&scope.to_le_bytes())
+        .fixed(encode_column(value)?.as_bytes())
+        .word();
     let rule = u32::try_from(rule)
         .map_err(|_| Error::Schema("a schema declares at most 4294967295 unique rules"))?;
-    let holder = EntityId::new(TableId::new(rule), u64::from_le_bytes(bucket), 0);
+    let holder = EntityId::new(TableId::new(rule), bucket, 0);
     Ok(RowKey::system(SystemCluster::Unique, holder, decl.aspect))
 }
 

@@ -5,9 +5,11 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use sha2::Digest;
-use worth_id::{usize_to_u64, BranchId, CommitId};
-use worth_merge::{exclusive_commits, maximal_common_ancestors, RetainedCommit, RetainedHistory};
+use worth_id::{usize_to_u64, BranchId, CommitId, Derivation, Domain};
+use worth_merge::{
+    exclusive_commits, maximal_common_ancestors, merge_advance, successor_generation, MergeAdvance,
+    RetainedCommit, RetainedHistory,
+};
 use worth_ptree::{Count, Edit, PTree};
 
 use super::CommitMeta;
@@ -107,11 +109,10 @@ pub(crate) struct CommitNode {
 /// records — branch, branch clock, kind, row writes, home writes and
 /// effects — so equal ids mean equal commits.
 pub(crate) fn commit_id(parents: &[CommitId], clock: u64, record: &[u8]) -> CommitId {
-    let mut hash = crate::digest::tagged("worth.relational.commit");
-    hash.update(clock.to_le_bytes());
-    hash.update(usize_to_u64(record.len()).to_le_bytes());
-    hash.update(record);
-    CommitId::derive(parents, hash.finalize().into())
+    let record = Derivation::new(Domain::CommitRecord)
+        .fixed(&clock.to_le_bytes())
+        .framed(record);
+    CommitId::derive(parents, record.finish())
 }
 
 pub(crate) type CommitIds = PTree<CommitId, u64, Count, PagedTreeStore<CommitId, u64, Count>>;
@@ -154,13 +155,19 @@ impl CommitGraph {
         Ok(next)
     }
 
-    /// The generation a commit with `parents` takes: one past the newest.
+    /// The generation a commit with `parents` takes: 0 for a root, else
+    /// one past the newest parent, by worth-merge's proved successor rule.
     pub(crate) fn generation_after(&self, parents: &[CommitId]) -> Result<u64, Error> {
-        let mut newest = 0;
-        for parent in parents {
-            newest = newest.max(self.get(*parent)?.generation + 1);
-        }
-        Ok(newest)
+        let generation = |parent: &CommitId| Ok::<_, Error>(self.get(*parent)?.generation);
+        let next = match parents {
+            [] => return Ok(0),
+            [mainline] => successor_generation(generation(mainline)?, None),
+            [mainline, source] => {
+                successor_generation(generation(mainline)?, Some(generation(source)?))
+            }
+            _ => return Err(Error::Corrupt("a commit has at most two parents")),
+        };
+        next.ok_or(Error::Corrupt("commit generations ran out"))
     }
 
     /// Retains `node`; a commit already retained keeps its first node.
@@ -206,17 +213,28 @@ impl CommitGraph {
         left: CommitId,
         right: CommitId,
     ) -> Result<Vec<CommitId>, Error> {
-        let (left, right) = (self.ordinal(left)?, self.ordinal(right)?);
+        Ok(self.advance(left, right)?.1)
+    }
+
+    /// How merging `source` into `target` moves the target, by
+    /// worth-merge's one fast-forward rule, and their maximal common
+    /// ancestors, by its verified walk.
+    pub(crate) fn advance(
+        &self,
+        target: CommitId,
+        source: CommitId,
+    ) -> Result<(MergeAdvance, Vec<CommitId>), Error> {
+        let (target, source) = (self.ordinal(target)?, self.ordinal(source)?);
         let history = self.history();
-        let bases = maximal_common_ancestors(&history, left, right, WALK_BUDGET);
+        let walked = maximal_common_ancestors(&history, target, source, WALK_BUDGET);
         history.settle()?;
-        let mut bases = bases?
-            .commits
-            .iter()
+        let walked = walked?;
+        let advance = merge_advance(&history, &walked, target, source);
+        let mut bases = (walked.commits.iter())
             .map(|ordinal| self.id_of(*ordinal))
             .collect::<Result<Vec<_>, Error>>()?;
         bases.sort_unstable();
-        Ok(bases)
+        Ok((advance, bases))
     }
 
     /// The commits reachable from `head` but not from `below`, oldest first.

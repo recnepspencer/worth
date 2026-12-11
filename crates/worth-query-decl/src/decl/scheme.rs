@@ -3,8 +3,6 @@
 //! of a role are told apart when a name splits, and how lineage continues
 //! across splits and merges.
 
-use sha2::{Digest, Sha256};
-use worth_id::usize_to_u64;
 use worth_value::{ContinuityRule, TypeFingerprint};
 
 use crate::naming::WorthNameRole;
@@ -147,17 +145,6 @@ impl NamingSchemeDecl {
 
     pub const fn merge_posture(&self) -> LineagePosture {
         self.on_merge
-    }
-
-    /// The scheme's 32-byte identity, from its persisted name and version:
-    /// the first part of every name it mints.
-    pub fn scheme_id(&self) -> [u8; 32] {
-        let mut hash = Sha256::new();
-        hash.update(b"worth.naming_scheme.v1");
-        hash.update(usize_to_u64(self.name.len()).to_le_bytes());
-        hash.update(self.name.as_bytes());
-        hash.update(self.version.to_le_bytes());
-        hash.finalize().into()
     }
 }
 

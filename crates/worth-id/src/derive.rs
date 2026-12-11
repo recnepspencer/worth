@@ -12,8 +12,9 @@ use sha2::{Digest, Sha256};
 
 macro_rules! domains {
     ($($(#[$meta:meta])* $name:ident => $label:literal,)+) => {
-        /// The closed table of derivation domains. Each label is distinct
-        /// and versioned; changing one moves every identity derived in it.
+        /// The closed table of derivation domains. Each label is distinct,
+        /// and is part of every identity derived in its domain: changing
+        /// one moves them all, so a label is never respelled.
         #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
         pub enum Domain {
             $($(#[$meta])* $name,)+
@@ -36,39 +37,55 @@ macro_rules! domains {
 domains! {
     /// A commit over its parents and delta digest ([`crate::CommitId`]).
     Commit => "worth.commit.v1",
-    /// The record digest a relational commit id binds.
-    CommitRecord => "worth.commit-record.v1",
+    /// The record digest a relational commit id binds: its branch clock
+    /// and its record bytes.
+    CommitRecord => "worth.relational.commit",
     /// A table id from its declared name ([`crate::TableId::derive`]).
     Table => "worth.table.v1",
-    /// A 32-bit id for a declared name within a name space.
+    /// A 32-bit id for a declared name within a name space ([`name_id`]).
     Name => "worth.name.v1",
     /// A row aspect id from its row name, role and position.
     Aspect => "worth.aspect.v1",
-    /// A fresh entity slot from a branch, clock and allocation counter.
-    Slot => "worth.slot.v1",
-    /// A unique-constraint claim over its scope and key values.
+    /// A fresh entity slot from a branch, clock, action and allocation
+    /// counter.
+    Slot => "worth.relational.slot",
+    /// A declared unique key's value digest over its parent and key fields.
     Unique => "worth.unique.v1",
+    /// A unique-constraint claim row's bucket over its scope and value.
+    UniqueClaim => "worth.relational.unique",
+    /// The name a merge gives one member of an additive set.
+    SetMember => "worth.set-member.v1",
     /// A naming occurrence key.
     Occurrence => "worth.occurrence.v1",
     /// A persistent name from its birth grammar.
     PersistentName => "worth.persistent-name.v1",
-    /// A naming scheme's identity.
-    NamingScheme => "worth.naming-scheme.v1",
-    /// The disclosure fingerprint of a principal's view.
-    Disclosure => "worth.disclosure.v1",
+    /// A principal's authority posture on one branch.
+    Posture => "worth.relational.posture",
+    /// The disclosure basis of a principal's view, alike on every branch.
+    Disclosure => "worth.relational.disclosure_basis",
+    /// The rank the writer fence orders a read key by.
+    FenceRank => "worth.relational.fence_rank",
+    /// The cluster an owner row of a co-disclosure class is created in.
+    OwnerCluster => "worth.relational.owner-cluster",
     /// The digest of a commit's read expectations.
-    Expectation => "worth.expectation.v1",
-    /// A keyed run's row key and receipt binding.
-    KeyedRun => "worth.keyed-run.v1",
+    Expectation => "worth.relational.expectations",
+    /// A keyed run's row key.
+    KeyedRun => "worth.relational.keyed_run",
+    /// What a keyed run's receipt binds.
+    KeyedReceipt => "worth.relational.keyed_receipt",
     /// A memoised computation's input binding.
     Memo => "worth.memo.v1",
-    /// An effect intent's idempotency key.
-    Effect => "worth.effect.v1",
+    /// An effect intent's payload digest, within its idempotency key.
+    Effect => "worth.relational.effect_payload",
     /// A merge plan's identity.
-    MergePlan => "worth.merge-plan.v1",
+    MergePlan => "worth.merge.plan.v1",
+    /// A checkpoint page's content name.
+    Page => "worth.relational.page",
+    /// An admitted expression program's canonical identity.
+    ExprProgram => "worth.expr.program.v1",
     /// A principal's entity slot from its registration key.
     Principal => "worth.principal.v1",
-    /// A grant's entity slot from its label.
+    /// A grant's entity slot from its label, or an elevation's request.
     Grant => "worth.grant.v1",
     /// A home record's slot and generation from its space and key.
     Record => "worth.record.v1",
@@ -78,8 +95,6 @@ domains! {
     VolatileEntity => "worth.volatile-entity.v1",
     /// An action's identity.
     Action => "worth.action.v1",
-    /// A producer recipe's identity.
-    Producer => "worth.producer.v1",
     /// A compute job's identity.
     ComputeJob => "worth.compute-job.v1",
     /// A query cursor's binding.
@@ -131,6 +146,18 @@ impl Derivation {
     pub fn finish(self) -> [u8; 32] {
         self.0.finalize().into()
     }
+
+    /// The digest's first eight bytes, little-endian.
+    pub fn word(self) -> u64 {
+        let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = self.finish();
+        u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])
+    }
+
+    /// The 63-bit slot the digest names: its [`Self::word`] with the top
+    /// bit cleared, as every derived slot keeps it.
+    pub fn slot(self) -> u64 {
+        self.word() >> 1
+    }
 }
 
 /// The digest of `fields`, each length-framed, in `domain`.
@@ -143,12 +170,16 @@ pub fn derive(domain: Domain, fields: &[&[u8]]) -> [u8; 32] {
         .finish()
 }
 
+/// A 32-bit identity for the declared `name` in name `space`: the first
+/// four bytes, little-endian, of its [`Domain::Name`] digest, never zero.
+pub fn name_id(space: &str, name: &str) -> u32 {
+    let [b0, b1, b2, b3, ..] = derive(Domain::Name, &[space.as_bytes(), name.as_bytes()]);
+    u32::from_le_bytes([b0, b1, b2, b3]).max(1)
+}
+
 impl Domain {
-    /// The 63-bit slot `key` derives in this domain: the first eight digest
-    /// bytes, little-endian, with the top bit cleared, as every derived slot
-    /// keeps it.
+    /// The 63-bit slot `key`, length-framed, derives in this domain.
     pub fn slot(self, key: &[u8]) -> u64 {
-        let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = derive(self, &[key]);
-        u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]) >> 1
+        Derivation::new(self).framed(key).slot()
     }
 }

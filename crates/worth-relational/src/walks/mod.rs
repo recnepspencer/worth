@@ -10,7 +10,7 @@
 //! `worth-signal` dependency.
 
 mod derived;
-mod view;
+mod draft;
 
 use std::collections::BTreeSet;
 
@@ -18,6 +18,8 @@ use worth_id::EntityId;
 
 use crate::rows::{in_range, out_range, RowKey};
 use crate::schema::WalkDirection;
+
+pub(crate) use draft::{draft_orbit_within, draft_reaches};
 
 /// How far a walk reaches: at most `depth` edges from its nearest root,
 /// and at most `rows` entities in all, roots included.
@@ -96,7 +98,7 @@ fn ranges(
 }
 
 /// What a walk reads.
-trait Adjacency {
+pub(crate) trait Adjacency {
     type Fault;
     /// Calls `each` with the neighbour of every edge in `range` the reader
     /// may follow.
@@ -129,7 +131,7 @@ fn neighbours<A: Adjacency>(
 /// The canonical breadth-first walk from `roots` within `limit`: every
 /// admitted entity reachable from an admitted root, with its distance, in
 /// `(distance, EntityId)` order. Stops expanding once `target` is found.
-fn breadth_first<A: Adjacency>(
+pub(crate) fn breadth_first<A: Adjacency>(
     reader: &mut A,
     (relation, direction): (u32, WalkDirection),
     roots: &[EntityId],
@@ -167,7 +169,7 @@ fn breadth_first<A: Adjacency>(
 /// itself among them when it has an edge to itself, each at distance 1 in
 /// `EntityId` order, at most `rows` of them. Empty when `from` is not
 /// admitted.
-fn adjacent<A: Adjacency>(
+pub(crate) fn adjacent<A: Adjacency>(
     reader: &mut A,
     (relation, direction): (u32, WalkDirection),
     from: EntityId,

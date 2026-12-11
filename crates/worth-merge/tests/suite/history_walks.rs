@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_merge::{
-    exclusive_commits, maximal_common_ancestors, successor_generation, Error,
-    FirstParentFastForward, FirstParentRelation, RetainedCommit, RetainedHistory,
+    exclusive_commits, maximal_common_ancestors, merge_advance, successor_generation, Error,
+    MergeAdvance, RetainedCommit, RetainedHistory,
 };
 
 const WIDE: usize = 1_000;
@@ -75,12 +75,11 @@ impl History {
             .collect()
     }
 
-    fn mainline(&self, commit: u64) -> Vec<u64> {
-        let mut chain = vec![commit];
-        while let Some(parent) = self.commits[chain.last().unwrap()].mainline {
-            chain.push(parent);
-        }
-        chain
+    /// How merging `source` into `target` moves it, through the verified
+    /// walk and rule.
+    fn advance(&self, target: u64, source: u64) -> Result<MergeAdvance, Error> {
+        let bases = maximal_common_ancestors(self, target, source, WIDE)?;
+        Ok(merge_advance(self, &bases, target, source))
     }
 }
 
@@ -93,11 +92,29 @@ fn unrelated_histories_have_no_common_ancestor() {
         maximal_common_ancestors(&history, left, right, WIDE),
         Err(Error::EmptyIntersection)
     );
+}
+
+#[test]
+fn a_target_reached_only_through_a_merged_parent_fast_forwards() {
+    let mut history = History::default();
+    let root = history.commit(None, None);
+    let feature = history.commit(Some(root), None);
+    let mainline = history.commit(Some(root), None);
+    // `merge`'s first parent is `mainline`; `feature` is only its merged parent.
+    let merge = history.commit(Some(mainline), Some(feature));
     assert_eq!(
-        FirstParentFastForward::check(&history, left, right, WIDE)
-            .unwrap()
-            .relation,
-        FirstParentRelation::NotFirstParent
+        history.advance(feature, merge),
+        Ok(MergeAdvance::FastForward)
+    );
+    assert_eq!(
+        history.advance(mainline, merge),
+        Ok(MergeAdvance::FastForward)
+    );
+    assert_eq!(history.advance(merge, feature), Ok(MergeAdvance::UpToDate));
+    assert_eq!(history.advance(merge, merge), Ok(MergeAdvance::UpToDate));
+    assert_eq!(
+        history.advance(feature, mainline),
+        Ok(MergeAdvance::Diverged)
     );
 }
 
@@ -125,7 +142,7 @@ fn a_missing_commit_refuses_only_the_questions_that_need_it() {
         "nothing behind the answer is needed"
     );
     assert_eq!(
-        FirstParentFastForward::check(&history, root, above, WIDE),
+        history.advance(root, above),
         Err(Error::HistoryUnavailable { missing: base })
     );
 }
@@ -225,28 +242,30 @@ fn check_exclusive(history: &History, head: u64, below: u64) {
     }
 }
 
-fn forwarded(history: &History, target: u64, source: u64) -> &'static str {
-    let on_mainline = history.mainline(source).contains(&target);
-    match FirstParentFastForward::check(history, target, source, WIDE) {
-        Ok(checked) => match checked.relation {
-            FirstParentRelation::Same => {
-                assert_eq!(target, source);
-                "same"
-            }
-            FirstParentRelation::FastForward => {
-                assert!(on_mainline && target != source);
-                "fast_forward"
-            }
-            FirstParentRelation::NotFirstParent => {
-                assert!(!on_mainline);
-                "not_first_parent"
-            }
-        },
-        Err(Error::HistoryUnavailable { missing }) => {
-            assert!(history.missing.contains(&missing));
-            "forward_unavailable"
+/// The verified advance, against ancestry by the same search: the source
+/// is the target or behind it, or the target is behind the source through
+/// either parent.
+fn advanced(history: &History, target: u64, source: u64) -> &'static str {
+    let Ok(advance) = history.advance(target, source) else {
+        return "walk_refused";
+    };
+    let (behind, ahead) = (
+        history.ancestors(target).contains(&source),
+        history.ancestors(source).contains(&target),
+    );
+    match advance {
+        MergeAdvance::UpToDate => {
+            assert!(behind);
+            "up_to_date"
         }
-        Err(other) => panic!("a wide first-parent walk: {other:?}"),
+        MergeAdvance::FastForward => {
+            assert!(ahead && !behind);
+            "fast_forward"
+        }
+        MergeAdvance::Diverged => {
+            assert!(!ahead && !behind);
+            "diverged"
+        }
     }
 }
 
@@ -269,8 +288,7 @@ fn seeded_walks_match_a_search_of_the_whole_history() {
                 dispositions.insert(answer);
                 widest = widest.max(history.maximal(target, source).len());
                 check_exclusive(&history, target, source);
-                let forward = forwarded(&history, target, source);
-                dispositions.insert(forward);
+                dispositions.insert(advanced(&history, target, source));
             }
         }
     }

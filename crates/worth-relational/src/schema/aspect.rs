@@ -8,30 +8,43 @@
 
 use worth_authz::{FieldPolicy, RowShape};
 use worth_id::{SchemaAspectId, TableId};
+use worth_merge::MergePolicy;
 use worth_value::Value;
 
 use super::manual::ManualField;
 
-/// How concurrent edits to one aspect of one entity merge. Every law but
-/// `ThreeWay` runs one of worth-merge's Verus-proved kernels.
+/// How concurrent edits to one aspect of one entity merge: the laws of
+/// worth-merge's Verus-proved `reconcile_field` an aspect may declare.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AspectMerge {
     /// Equal edits agree, a one-sided edit wins, two different edits
     /// conflict, over the aspect's whole cell.
     ThreeWay,
-    /// A one-field `Int` counter: both sides' deltas add, within the range
-    /// (`reconcile_counter`).
+    /// A one-field `Int` counter: both sides' deltas add, within the range.
     Counter { minimum: i64, maximum: i64 },
     /// Two different edits keep the later logical write: the higher stamp,
-    /// then the greater canonical bytes (`reconcile_lww`).
+    /// then the greater canonical bytes.
     LastWriterWins,
     /// A set whose cell lists its members ascending: concurrent adds both
-    /// land and a one-sided removal stands (`reconcile_additive_set`).
+    /// land and a one-sided removal stands.
     AdditiveSet,
     /// A one-sided change stands; otherwise a value beats a clear beats
-    /// absence, and only two different values conflict
-    /// (`reconcile_prefer_richer`).
+    /// absence, and only two different values conflict.
     PreferRicher,
+}
+
+impl AspectMerge {
+    /// The worth-merge policy that decides this law. A counter's range is
+    /// read with its sides.
+    pub(crate) fn policy(self) -> MergePolicy {
+        match self {
+            Self::ThreeWay => MergePolicy::FailOnConflict,
+            Self::Counter { .. } => MergePolicy::MonotonicCounter,
+            Self::LastWriterWins => MergePolicy::LastWriterWins,
+            Self::AdditiveSet => MergePolicy::AdditiveSet,
+            Self::PreferRicher => MergePolicy::PreferRicher,
+        }
+    }
 }
 
 /// Whether the entity references an aspect's cell holds may leave their

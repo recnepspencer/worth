@@ -6,7 +6,7 @@
 //! source's protection, all in the fork's own root delta.
 
 use worth_authz::{BranchProtection, Grant, GrantEffect, GrantParts, GrantTarget, Rights};
-use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
+use worth_id::{BranchId, EntityId, SchemaAspectId, SystemTable, TableId};
 
 use super::grant_rows::{decode_grant, grant_cell, grant_key};
 use crate::rows::{
@@ -15,7 +15,7 @@ use crate::rows::{
 use crate::Error;
 
 /// The stand-in entity a branch's protection row is keyed by.
-const PROTECTED_BRANCHES: TableId = TableId::new(u32::MAX - 3);
+const PROTECTED_BRANCHES: TableId = SystemTable::ProtectedBranches.table();
 
 /// The most a fork's copied allow grant may give: each copied allow keeps
 /// only the abilities the ceiling also holds, and one left with none is
