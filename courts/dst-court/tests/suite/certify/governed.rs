@@ -12,6 +12,7 @@
 //! merges, the administrator's debits past their ceiling and its edits of
 //! deleted items.
 
+mod chains;
 mod world;
 
 use std::cell::RefCell;
@@ -22,7 +23,7 @@ use worth_query_decl::EntityRef;
 use worth_query_host::{Disclosed, Home, Reading, Resolutions, Session};
 
 use super::super::governed_home::{
-    Debit, Gov, Item, ItemPages, Items, Seen, CEILING, OPEN, SEALED,
+    Chain, Chains, Debit, Gov, Item, ItemPages, Items, Seen, CEILING, OPEN, SEALED,
 };
 use super::super::matrix_run::run_matrix;
 use super::{certify, e, told, Certifiable, Judge, Lens, Tally};
@@ -152,6 +153,10 @@ impl Certifiable for Governed {
         let items = Lens::open(reader, || Items, Some(amount))?.grouped(reader, (cost, amount))?;
         Ok(vec![
             Box::new(items),
+            Box::new(
+                Lens::open(reader, || Chains, Some(Chain::MIDDLE.unplaced()))?
+                    .named_chain(Chain::INPUT.unplaced(), Chain::OUTPUT.unplaced()),
+            ),
             Box::new(Lens::open(reader, || ItemPages, None)?),
         ])
     }
@@ -213,6 +218,9 @@ impl Certifiable for Governed {
             _ => "idle".to_owned(),
         };
         if hidden {
+            if self.drawn == 1 {
+                chains::merge_hidden(self.world.admin(), self.world.ids.chain);
+            }
             self.hidden(secret);
         }
         said

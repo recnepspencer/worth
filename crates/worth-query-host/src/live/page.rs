@@ -33,7 +33,7 @@ use crate::kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
 use crate::lifecycle::FrontDoorOp;
 use crate::query::{self, Matcher, Paging, QueryPage, Serves};
 use crate::read::PinnedSnapshot;
-use crate::session::Session;
+use crate::session::{LiveId, Session};
 use crate::Error;
 
 /// A live query that folds nothing.
@@ -66,6 +66,7 @@ pub(super) enum Held {
 
 /// One principal's live view of one declared query on one branch.
 pub struct Live<P, Q: WorthQuery, F = Unfolded> {
+    id: LiveId,
     pacer: Pacer,
     params: Vec<QueryParam>,
     held: Option<Held>,
@@ -92,13 +93,15 @@ impl<P> Session<P> {
         let audience = (self.branch()?, self.reader());
         let mut cursor = LiveCursor::open(&self.core, audience, self.standing())?;
         let params = query.into_params()?;
-        cursor.narrow(query::footprint(
+        let watch = cursor.narrow(query::footprint(
             &self.core,
             &Q::QUERY,
             &params,
             Serves::Page(&[]),
         )?)?;
+        let id = self.track(watch)?;
         Ok(Live {
+            id,
             pacer: Pacer::open(cursor, pace.0)?,
             params,
             held: None,
@@ -125,6 +128,7 @@ impl<P, Q: WorthQuery> Live<P, Q> {
     /// watching what it reads from now on; it starts afresh.
     pub(super) fn refold<G>(self, ranked: bool, fold: FoldTree) -> Live<P, Q, G> {
         let mut live = Live {
+            id: self.id,
             pacer: self.pacer,
             params: self.params,
             held: None,
@@ -197,6 +201,11 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
                 None => Frame::Quiet,
             }),
         }
+    }
+
+    /// The identifier returned by [`Session::live_impact`] for this handle.
+    pub fn id(&self) -> LiveId {
+        self.id
     }
 
     /// Calls `wake` whenever a commit the principal may observe lands on
@@ -276,7 +285,8 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
             &self.params,
             self.admitted.serves(&folding),
         )?;
-        self.pacer.cursor_mut().narrow(footprint)
+        self.pacer.cursor_mut().narrow(footprint)?;
+        Ok(())
     }
 
     fn split(&mut self) -> (&mut Pacer, State<'_>) {

@@ -78,10 +78,7 @@ impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
     /// The untyped coordinate a declaration records (a memo footprint, an
     /// index key); reading still requires the typed handle.
     pub const fn id(self) -> FieldId {
-        FieldId {
-            row: R::NAME,
-            index: self.index,
-        }
+        FieldId::new(R::NAME, self.index)
     }
 }
 
@@ -115,6 +112,10 @@ pub struct FieldId {
 }
 
 impl FieldId {
+    pub(crate) const fn new(row: &'static str, index: u16) -> Self {
+        Self { row, index }
+    }
+
     pub const fn row(self) -> &'static str {
         self.row
     }

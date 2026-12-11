@@ -12,6 +12,8 @@
 //! ([`LiveStats`]), when its authority next moves with no commit, and the
 //! folds.
 
+mod causal;
+
 use std::collections::BTreeMap;
 
 use worth_query_decl::{Declares, FieldRef, WorthQuery};
@@ -54,6 +56,7 @@ pub struct Lens<P, Q: WorthQuery> {
     pages: Vec<Page<P, Q>>,
     fold: Option<(Live<P, Q, Folded>, FieldRef<Q::From, i64>)>,
     groups: Option<Groups<P, Q>>,
+    chain: Option<[FieldRef<Q::From, i64>; 2]>,
 }
 
 /// What one judgment saw: the same in twins whose differences the reader
@@ -62,6 +65,8 @@ pub struct Lens<P, Q: WorthQuery> {
 pub struct Seen {
     /// The rows a fresh query reads.
     pub rows: usize,
+    /// Lineage and field dependencies in page order, without local ids.
+    pub causal: Vec<String>,
     /// Per pace, the frame its poll delivered.
     pub frames: Vec<&'static str>,
     /// Per pace, what that frame told.
@@ -104,7 +109,7 @@ fn rendered<E>(rows: &[DisclosedEntity<E>]) -> Vec<String> {
 
 impl<P, Q: WorthQuery> Lens<P, Q>
 where
-    P: Declares<Q>,
+    P: Declares<Q> + Declares<Q::From>,
 {
     /// `query` held live by `reader` under every pace, every wake counted,
     /// and `fold`ed when given.
@@ -134,6 +139,7 @@ where
             pages,
             fold,
             groups: None,
+            chain: None,
         })
     }
 
@@ -148,7 +154,9 @@ where
     /// `posture_moved`.
     pub fn judge(&mut self, reader: &Session<P>, posture_moved: bool) -> Result<Seen, String> {
         let pin = reader.pin().map_err(e)?;
-        let fresh = rendered(pin.query((self.query)()).map_err(e)?.rows());
+        let page = pin.query((self.query)()).map_err(e)?;
+        let fresh = rendered(page.rows());
+        let causal = self.causal(&pin, page.rows())?;
         let (mut frames, mut said, mut stats) = (Vec::new(), Vec::new(), Vec::new());
         for (index, (live, rows, delivered)) in self.pages.iter_mut().enumerate() {
             let pace = PACES[index];
@@ -183,6 +191,7 @@ where
         let immediate = &self.pages[0].0;
         Ok(Seen {
             rows: fresh.len(),
+            causal,
             frames,
             told: said,
             pages: told::walk(&pin, self.query)?,

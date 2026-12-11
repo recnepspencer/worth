@@ -1,6 +1,10 @@
 {
   "imports": ["SignalEquiv"],
   "theorems": [
+    {"name": "SignalEquiv.filter_causes_non_interference",
+     "type": "∀ (fuel : Nat) (xs ys : List (Option Nat)), xs.filterMap id = ys.filterMap id → SignalEquiv.filterCauses fuel xs = SignalEquiv.filterCauses fuel ys"},
+    {"name": "SignalEquiv.cause_vector",
+     "type": "SignalEquiv.causeReplay = SignalEquiv.causeVector"},
     {"name": "SignalEquiv.run_stable",
      "type": "∀ (c : SignalEquiv.Comp) (old new : SignalEquiv.Env), SignalEquiv.holds new (SignalEquiv.run c old).trace = Bool.true → SignalEquiv.run c new = SignalEquiv.run c old"},
     {"name": "SignalEquiv.commit_consistent",

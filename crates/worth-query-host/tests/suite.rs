@@ -31,6 +31,7 @@ mod suite {
     mod branch_probes;
     mod budgeted_decoding;
     mod capability_probes;
+    mod causal_inspection;
     mod commit_accounts;
     mod config_refusals;
     mod crash_recovery;

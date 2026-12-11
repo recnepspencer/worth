@@ -610,6 +610,13 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   A producer declaring `memo(Account::BALANCE, ..)` reads only those
   fields, through `confined.field(id, Account::BALANCE)`; its memo is
   moved by edits of those fields alone (`Home::memo_stats`).
+- **Inspect a field.** Pass a `CausalBudget { max_depth, max_nodes }` to
+  `pin.why_derived(row, field, budget)` for the visible inputs of a
+  derived value, or `pin.impact(row, field, budget)` for downstream
+  fields and invariant names. Check `truncated` before treating either
+  list as complete. `pin.lineage_of(row)` returns the current name and
+  visible links when the row holds a name. Match the IDs returned by
+  `session.live_impact(field)` against `live.id()` in that session.
 - **Graph reads.** Each is typed by the relation's endpoints, so a
   `Part`-to-`Bin` relation's reads take and return the right row types,
   and a mismatch does not compile.

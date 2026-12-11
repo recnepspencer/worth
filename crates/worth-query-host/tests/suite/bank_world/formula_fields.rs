@@ -41,6 +41,18 @@ fn a_formula_settles_with_its_write_and_with_what_it_reads() {
     assert_eq!(fee(&teller, account), Disclosed::Present(decimal("5.00")));
     act::<Teller, _>(&teller, |w| w.set(account, Account::RATE, decimal("0.07"))).unwrap();
     assert_eq!(fee(&teller, account), Disclosed::Present(decimal("7.00")));
+    let pin = teller.pin().unwrap();
+    let budget = worth_query_host::CausalBudget {
+        max_depth: 1,
+        max_nodes: 1,
+    };
+    let tree = pin
+        .why_derived(account, Account::FEE, budget)
+        .unwrap()
+        .unwrap();
+    let fee = (account.id(), Account::FEE.id());
+    assert_eq!(tree.edges, [(fee, (account.id(), Account::RATE.id()))]);
+    assert!(!tree.truncated);
     let source = teller.pin().unwrap().row(account).unwrap().fee;
     assert_eq!(source.source(), r#"=rate * decimal("100")"#);
 }

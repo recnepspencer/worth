@@ -105,6 +105,9 @@ that owner; a second implementation is a review blocker. Paths are under
 | Output settlement | `worth-relational/src/commit/settle.rs::settle_derived` | Settles and materializes a transaction's outputs (and a merge preview's, storing no blob), moving the unique claims they hold. |
 | Watch footprints | `worth-relational/src/view/footprint.rs::WatchFootprint` | The tables and aspects a live reader depends on. |
 | Live predicate routing | `worth-relational/src/home/live/range.rs::Live::matched` | Stabs inverse ranges on changed cells or disclosed equality keys from both heads. Only `Home::notify_live` judges candidates through the footprint and release fence. |
+| Forward cone | `worth-signal/src/graph/impact.rs::Graph::impact` | Seeds the verified `extend_cone` from the existing producer, row, range and node indexes under a finite `CausalBudget`. |
+| Disclosed causes and impact | `worth-relational/src/view/causal.rs::ReadView` | Projects recorded dependencies and forward readers to visible fields before counting them. Matches declared invariant reads and follows. |
+| Disclosed entity lineage | `worth-relational/src/view/naming.rs::ReadView::lineage_of` | Applies `LineageSource::visible` to a live name and each adjacent name. |
 | Changed rows | `worth-relational/src/view/history.rs::ReadView::changed_rows_within` | The rows a reader sees change between two views. |
 | Rebuild budget | `worth-exec/src/reduction/density.rs::DensityAdaptive` | When an incremental update gives way to a rebuild. |
 | Live pages | `worth-query-host/src/live/page.rs::Live` | Frames, paces, folds and groups of one live query. |
@@ -171,6 +174,8 @@ that owner; a second implementation is a review blocker. Paths are under
 | Attachments | `worth-query-host/src/write/rows.rs::Draft::attach_blob` | `Tx::bind_blob`, normal typed writes, then the commit seal and fence. |
 | Blob GC | `worth-query-host/src/home/storage.rs::HomeStorage::reclaim_within_budget` | Relational `Home::reclaim_blobs` supplies the roots to the store. |
 | Reads | `worth-query-host/src/session/mod.rs::Session::pin` | `ReadView` through `Core::open_view`. |
+| Typed causal inspection | `worth-query-host/src/read/causal.rs::PinnedSnapshot` | `why_derived`, `impact` and `lineage_of` use the pin's fenced view and the program's field coordinates. |
+| Session watches | `worth-query-host/src/session/watches.rs::Session::live_impact` | Matches only the session's own open handles against their current `WatchFootprint`. |
 | Live queries | `worth-query-host/src/live/page.rs::Session::live` | `WatchFootprint`, `changed_rows_within`, `DensityAdaptive`. |
 | Merges | `worth-query-host/src/session/merges.rs::SessionBranches::merge_branch` | `Home::merge_branch`: `CommitGraph::advance`, `by_law`. |
 | Merge previews | `worth-query-host/src/session/merges.rs::SessionBranches::preview_merge` | `Home::review_merge` through `Home::reviewed`, disclosed per reader (S8). |

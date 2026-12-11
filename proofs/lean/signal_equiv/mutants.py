@@ -22,6 +22,12 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 # (label, file, production text (exactly once), mutant text)
 F = "SignalEquiv.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("hidden causes consume the visible node budget", "SignalEquiv/Causal.lean",
+     "  | fuel, none :: rest => filterCauses fuel rest",
+     "  | fuel, none :: rest => filterCauses (fuel - 1) rest"),
+    ("a full visible prefix conceals truncation", "SignalEquiv/Causal.lean",
+     "  | 0, some _ :: _ => ([], true)",
+     "  | 0, some _ :: _ => ([], false)"),
     ("verification skips a recorded read", F,
      "  | (key, seen) :: rest => env key == seen && holds env rest",
      "  | (key, seen) :: rest => holds env rest"),

@@ -10,7 +10,9 @@ use cad_graph_court::slots::{flip_slot, slot_where};
 use cad_graph_court::{clock, config, reader, Class, READER, SCOPE};
 use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Error, Home, Schema, MAIN};
+use worth_relational::{
+    AspectDecl, CausalBudget, CausalField, DerivedDecl, DerivedOutput, Error, Home, Schema, MAIN,
+};
 use worth_store::{Error as StoreError, FsMedia};
 use worth_value::Value;
 
@@ -22,14 +24,13 @@ const OWNED: Class = Class {
     via: 21,
 };
 const VALUE: SchemaAspectId = SchemaAspectId::new(110);
-/// The item whose `DOUBLED` this one copies.
+/// The item whose scaled value this one copies.
 const SOURCE: SchemaAspectId = SchemaAspectId::new(111);
 /// The item whose `VALUE` this one falls back to.
 const FALLBACK: SchemaAspectId = SchemaAspectId::new(112);
 /// Derived: twice `VALUE`.
 const DOUBLED: SchemaAspectId = SchemaAspectId::new(113);
-/// Derived: the source's `DOUBLED` when positive, else the fallback's
-/// `VALUE`.
+/// Copy the positive scaled value or use the fallback.
 const COPIED: SchemaAspectId = SchemaAspectId::new(114);
 /// Items between the copier and its fallback: more tree entries than a
 /// leaf holds, so the fallback's row lives on a page of fillers alone.
@@ -46,29 +47,57 @@ fn int_of(fields: Option<&[Value]>) -> i64 {
     }
 }
 
-fn items() -> Schema {
+#[derive(Clone, Copy)]
+enum CopyFrom {
+    Point,
+    Cluster,
+    Chain,
+}
+
+fn items(mode: CopyFrom) -> Schema {
     let open = [FieldPolicy::Open];
     let mut builder = (Schema::builder().table(ITEM).table(OWNED.owner))
         .policy(OWNED.inherited(RebacPolicy::new()));
     builder = OWNED.declare(builder);
-    for aspect in [VALUE, SOURCE, FALLBACK, DOUBLED, COPIED] {
+    for aspect in [VALUE, SOURCE, FALLBACK, COPIED] {
         builder = builder.aspect(AspectDecl::fields(aspect, ITEM, &open));
     }
+    let mut input = VALUE;
+    let steps: &[SchemaAspectId] = match mode {
+        CopyFrom::Chain => &[DOUBLED, SchemaAspectId::new(115), SchemaAspectId::new(116)],
+        CopyFrom::Point | CopyFrom::Cluster => &[DOUBLED],
+    };
+    for &output in steps {
+        builder = builder
+            .aspect(AspectDecl::fields(output, ITEM, &open))
+            .derived(DerivedDecl::tracked(output, move |reads, entity| {
+                // Each step checks its own row, so all steps on the
+                // damaged page defer together during hydration.
+                if matches!(mode, CopyFrom::Chain) && reads.follow(entity, SOURCE, 0)?.is_some() {
+                    return Ok(DerivedOutput::Inline(int(0)));
+                }
+                let value = int_of(reads.get(entity, input)?.as_deref());
+                Ok(DerivedOutput::Inline(int(value * 2)))
+            }));
+        input = output;
+    }
     builder
-        .derived(DerivedDecl::tracked(DOUBLED, |reads, entity| {
-            let value = int_of(reads.get(entity, VALUE)?.as_deref());
-            Ok(DerivedOutput::Inline(int(value * 2)))
-        }))
-        .derived(DerivedDecl::tracked(COPIED, |reads, entity| {
+        .derived(DerivedDecl::tracked(COPIED, move |reads, entity| {
             let Some(source) = reads.follow(entity, SOURCE, 0)? else {
                 return Ok(DerivedOutput::Inline(int(0)));
             };
-            let doubled = int_of(reads.get(source, DOUBLED)?.as_deref());
-            if doubled > 0 {
-                return Ok(DerivedOutput::Inline(int(doubled)));
+            let scaled = int_of(reads.get(source, input)?.as_deref());
+            if scaled > 0 {
+                return Ok(DerivedOutput::Inline(int(scaled)));
             }
             let fallback = reads.follow(entity, FALLBACK, 0)?.unwrap_or(entity);
-            let value = int_of(reads.get(fallback, VALUE)?.as_deref());
+            let mut value = int_of(reads.get(fallback, VALUE)?.as_deref());
+            if matches!(mode, CopyFrom::Cluster) {
+                // Keep the fallback as a floor for the cluster maximum.
+                reads.scan_cluster(1, VALUE, |_, fields| {
+                    value = value.max(int_of(Some(fields)));
+                })?;
+            }
             Ok(DerivedOutput::Inline(int(value)))
         }))
         .build()
@@ -84,10 +113,6 @@ fn directory(name: &str) -> PathBuf {
     directory
 }
 
-fn open(directory: &Path) -> Result<Home, Error> {
-    Home::open(FsMedia::open(directory).unwrap(), items(), config(&clock())).map(|(home, _)| home)
-}
-
 fn read(home: &Home, entity: EntityId, aspect: SchemaAspectId) -> Result<i64, Error> {
     let row = home.view(MAIN, READER, None)?.get(entity, aspect)?;
     Ok(row.map_or(0, |row| match row.fields()[0].value() {
@@ -96,11 +121,48 @@ fn read(home: &Home, entity: EntityId, aspect: SchemaAspectId) -> Result<i64, Er
     }))
 }
 
-#[test]
-fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it() {
-    let directory = directory("deferred-reader");
+fn check_deferred(
+    view: &worth_relational::ReadView,
+    source: EntityId,
+    copier: EntityId,
+    budget: CausalBudget,
+) {
+    let why = view.why_derived(copier, COPIED, budget);
+    let impact = view.impact(source, DOUBLED, budget);
+    assert!(
+        matches!(why, Err(Error::Store(StoreError::Corrupt { .. }))),
+        "{why:?}"
+    );
+    assert!(
+        matches!(impact, Err(Error::Store(StoreError::Corrupt { .. }))),
+        "{impact:?}"
+    );
+    // The fault follows the affected path, including its earlier hops.
+    assert!(matches!(
+        view.impact(source, VALUE, budget),
+        Err(Error::Store(StoreError::Corrupt { .. }))
+    ));
+    let independent = view.why_derived(source, DOUBLED, budget).unwrap().unwrap();
+    assert_eq!(independent.edges, [((source, DOUBLED), (source, VALUE))]);
+}
+
+const BUDGET: CausalBudget = CausalBudget {
+    max_nodes: 10,
+    max_depth: 3,
+};
+
+fn reopen_damaged(name: &str, mode: CopyFrom) -> (Home, EntityId, EntityId) {
+    let directory = directory(name);
+    let open = || {
+        Home::open(
+            FsMedia::open(&directory).unwrap(),
+            items(mode),
+            config(&clock()),
+        )
+        .map(|(home, _)| home)
+    };
     let (source, copier, fallback) = {
-        let home = open(&directory).unwrap();
+        let home = open().unwrap();
         home.act(MAIN, reader).unwrap();
         let (items, _) = home
             .act(MAIN, |tx| {
@@ -122,7 +184,7 @@ fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it()
         items
     };
     let damaged = slot_where(&directory, || {
-        open(&directory).is_ok_and(|home| {
+        open().is_ok_and(|home| {
             read(&home, source, VALUE).is_ok()
                 && read(&home, copier, COPIED).is_ok()
                 && read(&home, fallback, VALUE)
@@ -132,10 +194,101 @@ fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it()
     .expect("a page holds the fallback's row alone");
     flip_slot(&directory, damaged);
 
+    (open().unwrap(), source, copier)
+}
+
+#[test]
+fn a_hidden_intermediate_cannot_conceal_a_disclosed_deferred_reader() {
+    let (home, source, copier) = reopen_damaged("hidden-hop", CopyFrom::Point);
+    let view = home.view(MAIN, READER, None).unwrap();
+    assert_eq!(read(&home, copier, COPIED).unwrap(), 7);
+    // The facade exposes VALUE and COPIED but no field for DOUBLED.
+    let project = |_, aspect| (aspect != DOUBLED).then_some(aspect);
+    let root = CausalField::new(VALUE, &project);
+    let shallow = view
+        .impact(
+            source,
+            CausalField::new(VALUE, &project),
+            CausalBudget {
+                max_depth: 0,
+                ..BUDGET
+            },
+        )
+        .unwrap();
+    assert!(shallow.derived.is_empty() && !shallow.truncated);
+    // COPIED remains disclosed even if the facade has no field for it.
+    let only_root = |_, aspect| (aspect == DOUBLED).then_some(aspect);
+    let direct = view.impact(source, CausalField::new(DOUBLED, &only_root), BUDGET);
+    assert!(
+        matches!(direct, Err(Error::Store(StoreError::Corrupt { .. }))),
+        "{direct:?}"
+    );
+    let answer = view.impact(source, root, BUDGET);
+    assert!(
+        matches!(answer, Err(Error::Store(StoreError::Corrupt { .. }))),
+        "{answer:?}"
+    );
+}
+
+#[test]
+fn one_projected_node_can_follow_three_unprojected_producers() {
+    let (home, source, _) = reopen_damaged("three-hops", CopyFrom::Chain);
+    let view = home.view(MAIN, READER, None).unwrap();
+    let project = |_, aspect| [VALUE, COPIED].contains(&aspect).then_some(aspect);
+    let budget = CausalBudget {
+        max_depth: 4,
+        max_nodes: 1,
+    };
+    // The first two hops must be readable without touching the copier.
+    let shallow = view
+        .impact(
+            source,
+            CausalField::new(VALUE, &project),
+            CausalBudget {
+                max_depth: 2,
+                ..budget
+            },
+        )
+        .unwrap();
+    assert!(shallow.derived.is_empty() && !shallow.truncated);
+    let result = view.impact(source, CausalField::new(VALUE, &project), budget);
+    assert!(
+        matches!(result, Err(Error::Store(StoreError::Corrupt { .. }))),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn a_deferred_cluster_scan_faults_only_for_the_part_it_reads() {
+    let (home, source, copier) = reopen_damaged("range-part", CopyFrom::Cluster);
+    let view = home.view(MAIN, READER, None).unwrap();
+    // The copier reads its own FALLBACK pointer, never the source's.
+    assert_eq!(
+        view.impact(source, FALLBACK, BUDGET).unwrap(),
+        worth_relational::ImpactReport {
+            derived: vec![],
+            invariants: vec![],
+            truncated: false,
+        }
+    );
+    // The copier's own VALUE reaches the deferred reader only by scan.
+    assert!(matches!(
+        view.impact(copier, VALUE, BUDGET),
+        Err(Error::Store(StoreError::Corrupt { .. }))
+    ));
+}
+
+#[test]
+fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it() {
     // The reopen cannot check the copier's fallback read, so it defers the
     // copier; the source's output changing wakes it in the same commit,
     // and it no longer reads the damaged page.
-    let home = open(&directory).unwrap();
+    let (home, source, copier) = reopen_damaged("deferred-reader", CopyFrom::Point);
+    let budget = BUDGET;
+    assert_eq!(read(&home, copier, COPIED).unwrap(), 7);
+    let view = home.view(MAIN, READER, None).unwrap();
+    check_deferred(&view, source, copier, budget);
+    drop(view);
     let (_, receipt) = home
         .act(MAIN, |tx| tx.put(source, VALUE, int(5)))
         .expect("the commit settles without the damaged page");
@@ -146,6 +299,14 @@ fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it()
         "the deferred copier settled before outputs were materialized"
     );
     assert_eq!(receipt.derived().phases, 2, "{:?}", receipt.derived());
+    let view = home.view(MAIN, READER, None).unwrap();
+    let tree = view.why_derived(copier, COPIED, budget).unwrap().unwrap();
+    assert!(tree.edges.contains(&((copier, COPIED), (source, DOUBLED))));
+    assert_eq!(
+        view.impact(source, DOUBLED, budget).unwrap().derived,
+        [(copier, COPIED)]
+    );
+    drop(view);
     let (_, unrelated) = home
         .act(MAIN, |tx| tx.put(source, FALLBACK, int(0)))
         .expect("a later commit");

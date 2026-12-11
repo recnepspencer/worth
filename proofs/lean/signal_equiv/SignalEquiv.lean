@@ -1,3 +1,5 @@
+import SignalEquiv.Causal
+
 /-!
 # Incremental settlement equals evaluation from scratch
 

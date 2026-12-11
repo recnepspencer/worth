@@ -33,6 +33,14 @@ pub(crate) struct Settled {
     pub(super) reads: Vec<Read>,
 }
 
+/// A materialized target whose inputs could not be checked on reopen.
+/// Only the settled part is persisted. A later reopen retries the read.
+#[derive(Clone)]
+pub(super) struct Deferred {
+    pub(super) settled: Settled,
+    pub(super) fault: worth_store::Error,
+}
+
 /// One read a settled node made. A row read names the logical row it
 /// returned and its stamp then, `None` if absent; a read of another output
 /// names that output's target and row, and the change stamp it saw; a
@@ -86,7 +94,7 @@ impl DerivedState {
         nodes.extend(
             self.deferred
                 .iter()
-                .map(|(target, settled)| (*target, Some(settled.clone()))),
+                .map(|(target, held)| (*target, Some(held.settled.clone()))),
         );
         nodes.sort_unstable_by_key(|(target, _)| *target);
         DerivedParts {
@@ -108,10 +116,10 @@ impl DerivedState {
         parts: &DerivedParts,
         base: Base,
     ) -> Result<Self, Error> {
-        match Self::hydrate(schema, rows, parts, base.clone(), |_| Ok(true)) {
-            Err(Error::Store(_)) => {
-                Self::hydrate(schema, rows, parts, base, |settled| readable(rows, settled))
-            }
+        match Self::hydrate(schema, rows, parts, base.clone(), |_| Ok(())) {
+            Err(Error::Store(_)) => Self::hydrate(schema, rows, parts, base, |settled| {
+                load_reads(rows, settled)
+            }),
             hydrated => hydrated,
         }
     }
@@ -121,15 +129,28 @@ impl DerivedState {
         rows: &RowSpace,
         parts: &DerivedParts,
         base: Base,
-        readable: impl Fn(&Settled) -> Result<bool, Error>,
+        check: impl Fn(&Settled) -> Result<(), Error>,
     ) -> Result<Self, Error> {
         let mut state = Self::fresh(rows)?;
         let mut kept = BTreeMap::new();
         let mut unsettled = Vec::new();
         for (target, settled) in &parts.nodes {
             match settled {
-                Some(settled) if !readable(settled)? => state.defer(*target, settled.clone()),
                 Some(settled) => {
+                    match check(settled) {
+                        Ok(()) => {}
+                        Err(Error::Store(fault)) => {
+                            state.defer(
+                                *target,
+                                Deferred {
+                                    settled: settled.clone(),
+                                    fault,
+                                },
+                            );
+                            continue;
+                        }
+                        Err(error) => return Err(error),
+                    }
                     state.declare(schema, rows, *target)?;
                     kept.insert(*target, settled);
                 }
@@ -290,20 +311,14 @@ impl DerivedState {
     }
 }
 
-/// Whether every row and range `settled` read can be loaded from `rows`;
-/// an error other than a page that cannot be loaded is the caller's.
-fn readable(rows: &RowSpace, settled: &Settled) -> Result<bool, Error> {
+/// Check each retained input, preserving the page fault for inspection.
+fn load_reads(rows: &RowSpace, settled: &Settled) -> Result<(), Error> {
     for read in &settled.reads {
-        let loaded = match read {
-            Read::Row { key, .. } => rows.get(key).map(drop),
-            Read::Range { low, high, .. } => rows.range_stamp(&(*low..=*high)).map(drop),
-            Read::Output { .. } => Ok(()),
-        };
-        match loaded {
-            Ok(()) => {}
-            Err(Error::Store(_)) => return Ok(false),
-            Err(error) => return Err(error),
+        match read {
+            Read::Row { key, .. } => rows.get(key).map(drop)?,
+            Read::Range { low, high, .. } => rows.range_stamp(&(*low..=*high)).map(drop)?,
+            Read::Output { .. } => {}
         }
     }
-    Ok(true)
+    Ok(())
 }

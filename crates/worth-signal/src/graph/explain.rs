@@ -34,6 +34,7 @@ pub enum Reading<K> {
         source: SourceId,
         low: K,
         high: K,
+        part: Option<K>,
         rows_seen: u64,
         rows_now: u64,
         newest_now: Option<Stamp>,
@@ -220,13 +221,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 low,
                 high,
                 seen,
-                ..
+                part,
             } => {
                 let now = self.range_summary(*source, low, high)?;
                 Reading::Range {
                     source: SourceId::new(*source),
                     low: low.clone(),
                     high: high.clone(),
+                    part: part.clone(),
                     rows_seen: seen.count(),
                     rows_now: now.count(),
                     newest_now: now.max_stamp(),

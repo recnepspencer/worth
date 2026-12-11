@@ -50,12 +50,16 @@ impl WatchFootprint {
     pub(crate) fn equality(&self) -> Option<(TableId, SchemaAspectId, i64)> {
         let (aspect, key) = self.equality?;
         let &table = self.tables.first()?;
-        (self.tables.len() == 1 && self.aspects.contains(&(table, aspect)))
-            .then_some((table, aspect, key))
+        (self.tables.len() == 1 && self.watches(table, aspect)).then_some((table, aspect, key))
     }
 
     pub(crate) fn watches_table(&self, table: TableId) -> bool {
         self.tables.contains(&table)
+    }
+
+    /// Whether this footprint watches the given field of the table.
+    pub fn watches(&self, table: TableId, aspect: SchemaAspectId) -> bool {
+        self.aspects.contains(&(table, aspect))
     }
 
     /// Whether a change to row `key` may tell the consumer a row it reads:
@@ -66,7 +70,7 @@ impl WatchFootprint {
         key.cluster() < RESERVED_CLUSTERS
             && match aspect == PRESENCE {
                 true => self.watches_table(table),
-                false => self.aspects.contains(&(table, aspect)),
+                false => self.watches(table, aspect),
             }
     }
 }

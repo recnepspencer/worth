@@ -82,7 +82,7 @@ pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{Confined, NeighborBatch, PinnedSnapshot, Reading, Walk};
 pub use session::{
     reveal_intent, ChangeKind, ChooseField, CommitLogPage, CommitRecord, DelegatedGovernance,
-    FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest, MergeApproval,
+    FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest, LiveId, MergeApproval,
     MergeReview, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed};
@@ -105,8 +105,8 @@ pub use worth_query_decl::{ActionPlanDigest, ProgramDecl};
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;
 pub use worth_relational::{
-    ActionReadiness, ApprovalProgress, BlobUpload, DerivedReport, GateReadiness, MergeReadiness,
-    StagedBlobId,
+    ActionReadiness, ApprovalProgress, BlobUpload, CausalBudget, DerivedCauseTree, DerivedReport,
+    EntityLineage, GateReadiness, ImpactReport, MergeReadiness, StagedBlobId,
 };
 pub use worth_relational::{
     Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, Divergence,

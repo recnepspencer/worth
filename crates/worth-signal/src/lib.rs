@@ -37,10 +37,11 @@ mod time;
 pub use delivery::{Delivery, DeliveryWindow, SubscriberId, Wakes};
 pub use error::Error;
 pub use graph::{
-    AsyncNode, AsyncPolicy, AttemptId, Backoff, Batch, Cause, Command, Completion, Condition,
-    EvaluationMode, Explanation, FreshNode, Graph, GraphKey, GraphRow, GraphStore, GraphValue,
-    HistoryNode, Invalidation, InvalidationCost, NodeId, NodeSpec, ObligationParts, Pending, Phase,
-    Reading, Reads, RetryPolicy, RowChange, Serving, SettleReport, SettledNode, SettledParts,
-    SettledRead, SettledShape, Settlement, SourceId, SourceLayout, Supersede,
+    AsyncNode, AsyncPolicy, AttemptId, Backoff, Batch, CausalBudget, Cause, Command, Completion,
+    Condition, EvaluationMode, Explanation, FreshNode, Graph, GraphKey, GraphRow, GraphStore,
+    GraphValue, HistoryNode, Impact, ImpactSeed, Invalidation, InvalidationCost, NodeId, NodeSpec,
+    ObligationParts, Pending, Phase, Reading, Reads, RetryPolicy, RowChange, Serving, SettleReport,
+    SettledNode, SettledParts, SettledRead, SettledShape, Settlement, SourceId, SourceLayout,
+    Supersede,
 };
 pub use time::{Decision, Gate, MissedTicks, Temporal, TemporalState, Tick, TickSpan};
