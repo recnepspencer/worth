@@ -180,8 +180,9 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
 - **Placed principals.** A program's one principal entity
   (`#[worth(entity = "..", principal)]`) is the table principals are
   minted in: `Draft::place_principal` places a registered principal on a
-  branch under that id, so relations and path rules reach it. The home
-  keeps its standing, never rewound; the branch keeps only its row and
+  branch under that id, so relations and path rules reach it; one already
+  placed where the writer cannot see it refuses as absent, exactly as one
+  never registered does. The home keeps its standing, never rewound; the branch keeps only its row and
   edges. Edges between placed principals move the branch's relation epoch
   like any other edge, so a path rule over them decides, and wakes live
   reads, on that branch alone.
@@ -197,9 +198,14 @@ changes grants and memberships only on the session principal's own
 authority, through one spine door, `Tx::govern`: a grant delegated from
 a live, delegable allow the principal holds, which it only narrows; a
 revocation by a holder of `Protect` on the target or by the grant's
-delegator; membership of a group whose row it holds `Protect` on. Each
-change is judged on tracked facts when it begins and again as it seals,
-writes no branch (so needs no commit right there), and every refusal is
+delegator; membership of a group whose row it holds `Protect` on, never a
+registered principal, whose every grant a member would hold. The home rows
+these change reach every branch, so each change runs on `MAIN` wherever the
+session stands, and a row's `Protect` is decided on `MAIN`'s head for a
+principal entering it by right: an edge or placement a fork holds protects
+no home row. Each change is judged on tracked facts when it begins and
+again as it seals, writes no branch (so needs no commit right there), and
+every refusal is
 the same `MissingRight` for `Protect` on the target named, whether what it
 named exists or not. A revoked parent withdraws every grant delegated
 below it, and the posture lanes that follow delegation move the holders'
@@ -280,9 +286,9 @@ law is checked. `assemble` refuses the following before a home can open:
 - repeated branch rules.
 
 Opening the home then lowers the program and its policy into the spine's
-schema, which refuses one more: a path rule whose hop predicate compares
-a field not open to every reader, on any table its hop reaches, a placed
-principal's included.
+schema, whose existing open-field rule covers placed principals too: a
+path rule whose hop predicate compares a field not open to every reader,
+on any table its hop reaches, refuses.
 
 Compile-fail fences in `crates/worth-query-decl/tests/suite/ui` and
 `crates/worth-query-host/tests/suite/ui` refuse even earlier, at compile

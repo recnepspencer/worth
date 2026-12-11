@@ -5,9 +5,13 @@
 //! deleting or undoing its row takes only the placement and its edges.
 
 use worth_query_decl::{EntityRef, WorthEntity};
-use worth_query_host::{Error, Pace, PrincipalStatus, RefusalKind, Session, MAIN};
+use worth_query_host::{
+    Ability, Error, GrantTarget, Pace, PrincipalStatus, RefusalKind, Session, MAIN,
+};
 
-use super::fixture::org::{chart, organize, staff, Employee, Expenses, Manages, Org, SubmittedBy};
+use super::fixture::org::{
+    chart, organize, owner_grant, staff, Employee, Expenses, Manages, Org, SubmittedBy, TEAM_B,
+};
 use super::fixture::{text, Held, Seen};
 
 fn expenses(session: &Session<Org>) -> Held<Org, Expenses> {
@@ -49,6 +53,34 @@ fn a_principal_row_is_only_placed_under_a_registered_principal() {
     assert!(
         twice.is_err(),
         "a placed principal is placed once: {twice:?}"
+    );
+}
+
+#[test]
+fn a_principal_placed_out_of_sight_refuses_as_one_never_registered() {
+    let chart = chart();
+    let ops = staff(&chart.home, "ops", &[]);
+    let edits = &[Ability::Read, Ability::Write];
+    owner_grant(&chart.home, "ops@b", ops, edits, GrantTarget::Scope(TEAM_B));
+    let ops = chart.home.session(ops).unwrap();
+    let ceo = staff(&chart.home, "ceo", &[]);
+    let row = || Employee { name: text("ceo") };
+    organize(&ops, |w| w.in_scope(TEAM_B).place_principal(ceo, row())).unwrap();
+    let stranger = chart.home.governance().find_principal(b"nobody").unwrap().0;
+    // HR sees nothing in team B: the placed principal and the one never
+    // registered refuse alike, each naming only the id HR named.
+    for named in [ceo, stranger] {
+        let placed = organize(&chart.hr, |w| w.place_principal(named, row()));
+        assert!(
+            matches!(placed, Err(Error::NotFound(id)) if id == named),
+            "{placed:?}"
+        );
+    }
+    // A writer who sees the row is told it is placed already.
+    let twice = organize(&ops, |w| w.in_scope(TEAM_B).place_principal(ceo, row()));
+    assert!(
+        matches!(twice, Err(ref error) if !matches!(error, Error::NotFound(_))),
+        "{twice:?}"
     );
 }
 

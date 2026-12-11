@@ -7,13 +7,15 @@
 //! but such changes writes no branch, so it needs no commit right there.
 //! Every refusal is one and the same, naming only what the caller named,
 //! so a refused caller learns nothing of the grants, groups or rows it may
-//! not see.
+//! not see. A row's protection is judged on [`MAIN`] alone, so only a
+//! transaction begun there changes a home row on the strength of one.
 
 use std::collections::BTreeSet;
 
 use worth_authz::{Ability, Audience, Authorizer, Grant, GrantTarget};
 use worth_id::EntityId;
 
+use super::root::MAIN;
 use super::tx::Tx;
 use crate::constraints::{grant_key, membership_key};
 use crate::rows::RowKey;
@@ -35,7 +37,8 @@ pub enum DelegatedChange {
         grant: EntityId,
     },
     /// Adds `member` to `group`; the actor holds [`Ability::Protect`] on
-    /// the group's row.
+    /// the group's row, and the group is no registered principal, whose
+    /// every grant a member would hold as its own.
     AddMember { member: EntityId, group: EntityId },
     /// Removes `member` from `group`, as [`Self::AddMember`] is admitted.
     RemoveMember { member: EntityId, group: EntityId },
@@ -135,15 +138,21 @@ impl Tx {
             DelegatedChange::AddMember { group, .. }
             | DelegatedChange::RemoveMember { group, .. } => {
                 self.protects(actor, GrantTarget::Entity(group))?
+                    && !self.principal_registered(group)?
             }
         })
     }
 
-    /// Whether `actor` holds [`Ability::Protect`] on `target`: on a row it
-    /// sees on this transaction's branch, on a scope, or on a branch.
+    /// Whether `actor` holds [`Ability::Protect`] on `target`: on a scope,
+    /// on a branch, or on a row as [`MAIN`]'s head holds it, the one plane
+    /// no actor forks or rewinds, entered by right. A row's protection a
+    /// fork's own edges or placements confer governs no home row, and an
+    /// actor barred from `MAIN` learns nothing of the rows there.
     fn protects(&mut self, actor: Audience, target: GrantTarget) -> Result<bool, Error> {
         if let GrantTarget::Entity(entity) = target {
-            return self.permits(Ability::Protect, entity);
+            return Ok(self.branch() == MAIN
+                && self.allows_on_branch(Ability::Enter)?
+                && self.permits(Ability::Protect, entity)?);
         }
         let policy = self.schema.policy().clone();
         let decided = self.with_facts(|facts| {

@@ -324,7 +324,9 @@ standing (registered, active, suspended) stays a home row that never
 rewinds, while its row on a branch is ordinary branch state: an action
 places it with `draft.place_principal(ada, Employee { .. })`, relates it
 (`w.relate::<Manages>(ada, bob)`), and may delete it or undo the
-placement, which removes only that branch's row and edges. A path rule
+placement, which removes only that branch's row and edges. Placing one
+already placed where the writer cannot see it refuses as `NotFound`,
+exactly as an unregistered one does. A path rule
 following such edges (`Hop::out(SubmittedBy::RELATION.kind())`, then
 `Hop::back(Manages::RELATION.kind())`) decides on each branch by that
 branch's edges alone, and an edge added or removed wakes the live reads it
@@ -333,8 +335,11 @@ a field that is not open to every reader, whatever table the hop reaches.
 
 **Self-service governance.** `session.governance()` changes grants and
 memberships on the session principal's own authority, each change one
-home transaction judged on the session's branch and judged again as it
-commits:
+home transaction on `MAIN`, wherever the session stands, judged as it
+begins and again as it commits. Grants and memberships reach every branch,
+so a row's `Protect` counts only as `MAIN`'s head holds it, for a
+principal that may enter `MAIN`; a fork's own edges or placements never
+confer it:
 
 - `grant(&child)` installs a grant `delegated_from` a live, `delegable`
   allow the principal holds as its subject, on the same target, which the
@@ -342,12 +347,13 @@ commits:
   `MAX_DELEGATION_DEPTH` deep). A fork's copy of a grant delegates only
   what its `ForkGrantCeiling` left. Denies, emergency grants and replacing
   a grant the principal did not delegate itself refuse.
-- `revoke(target, id)` needs `Protect` on the target (a row it sees on the
-  session's branch, a scope or a branch), or the principal to have
-  delegated that grant. Every grant delegated below it grants nothing from
+- `revoke(target, id)` needs `Protect` on the target (a row as `MAIN`
+  holds it, a scope or a branch), or the principal to have delegated that
+  allow. Every grant delegated below it grants nothing from
   then on, and the live views it disclosed to move at once.
 - `add_member(member, group)` and `remove_member` need `Protect` on the
-  group's row.
+  group's row as `MAIN` holds it. A registered principal is never such a
+  group: its members would hold its every grant.
 
 Every refusal is `Error::Authz` naming a missing `Protect` on the target
 the call named, whether what it named exists or not, so a refused caller

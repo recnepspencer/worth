@@ -2,15 +2,16 @@
 //! begins and again at the instant it seals: a parent grant lapsing in
 //! between refuses it with nothing landed. A transaction writing nothing
 //! but such changes writes no branch, so it needs no commit right there;
-//! one that also writes a row still does.
+//! one that also writes a row still does. A row's protection governs home
+//! rows only as `MAIN`'s head holds it, never as a fork does.
 
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_id::{EntityId, TableId};
-use worth_relational::{DelegatedChange, Error, Home, Sharing, MAIN};
+use worth_relational::{no_note, DelegatedChange, DurabilityPolicy, Error, Home, Sharing, MAIN};
 use worth_store::RamDisk;
 use worth_value::Timestamp;
 
-use super::fixture::{admit, clock, label, open, principal, schema, SCOPE};
+use super::fixture::{admit, clock, label, labelled, open, principal, schema, SCOPE};
 
 const PARENT: EntityId = EntityId::new(TableId::new(95), 1, 0);
 const CHILD: EntityId = EntityId::new(TableId::new(95), 2, 0);
@@ -92,4 +93,40 @@ fn a_parent_lapsing_between_begin_and_seal_refuses_the_delegation() {
         "{refused:?}"
     );
     assert!(!granted(&home), "nothing landed");
+}
+
+#[test]
+fn a_rows_protection_revokes_its_grants_from_main_alone() {
+    let home = open(&RamDisk::new(), schema(), &clock());
+    let protector = principal(1);
+    admit(&home, protector, SCOPE, &[Ability::Read, Ability::Protect]);
+    let target = GrantTarget::Entity(labelled(&home, "guarded", 1));
+    let read = Rights::of(&[Ability::Read]);
+    home.act(MAIN, |tx| {
+        tx.grant(&Grant::allow(CHILD, principal(2), read, target))
+    })
+    .unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    let revoke = DelegatedChange::Revoke {
+        target,
+        grant: CHILD,
+    };
+    let mut on_fork = home.begin(fork, Some(protector)).unwrap();
+    let refused = on_fork.govern(revoke);
+    assert!(
+        matches!(
+            refused,
+            Err(Error::Authz(worth_authz::Error::MissingRight {
+                ability: Ability::Protect,
+                ..
+            }))
+        ),
+        "{refused:?}"
+    );
+    let mut on_main = home.begin(MAIN, Some(protector)).unwrap();
+    on_main.govern(revoke).unwrap();
+    home.commit(on_main, None).into_result().unwrap();
+    assert!(home.grants_on(target).unwrap().is_empty());
 }

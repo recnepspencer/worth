@@ -1,7 +1,8 @@
 //! A principal revokes through its own session a grant on a target it
 //! protects, or one it delegated itself; revoking a parent withdraws every
 //! grant delegated below it and moves the live views those disclosed to
-//! at once. A caller that may not revoke learns nothing: a hidden grant
+//! at once. A deny is no principal's delegation, whatever grant it hangs
+//! under. A caller that may not revoke learns nothing: a hidden grant
 //! and one never written refuse identically. A principal protecting a
 //! group's row manages its members, through the spine's one membership.
 
@@ -76,6 +77,20 @@ fn a_grantor_revokes_what_it_delegated_and_its_holder_cannot() {
         a,
     );
     assert!(reads(&teams.ada, teams.expense_a));
+}
+
+#[test]
+fn a_deny_the_owner_hangs_under_a_grant_is_never_its_holders_to_revoke() {
+    let (teams, _, _) = delegated();
+    let a = GrantTarget::Scope(TEAM_A);
+    let id = teams.home.governance().grant_id(b"bob@a-denied");
+    let bob = teams.bob.principal();
+    let deny = Grant::deny(id, bob, Rights::of(&[Ability::Read]), a);
+    let deny = deny.delegated_from(teams.parent.id());
+    teams.home.governance().grant(&deny).unwrap();
+    assert!(!reads(&teams.bob, teams.expense_a));
+    refused_on(teams.ada.governance().revoke(a, id), &teams.ada, a);
+    assert!(!reads(&teams.bob, teams.expense_a), "the deny stands");
 }
 
 #[test]

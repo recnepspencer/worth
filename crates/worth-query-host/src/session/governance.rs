@@ -2,13 +2,16 @@
 //! principal changes on its own authority, next to the home owner's
 //! [`Governance`](crate::Governance), which stays the root of every grant.
 //! Each change is one home transaction bound to the session's principal on
-//! its branch: the spine judges it against the authority as it stood when
-//! the transaction began, and a revocation landing since refuses it at the
-//! fence. What a refused change named, existing or not, refuses alike.
+//! [`MAIN`], wherever the session stands: the home rows it changes reach
+//! every branch, so a row's protection is judged on `MAIN`'s head, never on
+//! a fork whose edges or placements the actor may have made itself. The
+//! spine judges it against the authority as it stood when the transaction
+//! began, and a revocation landing since refuses it at the fence. What a
+//! refused change named, existing or not, refuses alike.
 
 use worth_authz::{Grant, GrantTarget};
 use worth_id::EntityId;
-use worth_relational::DelegatedChange;
+use worth_relational::{DelegatedChange, MAIN};
 
 use super::Session;
 use crate::home::{grant_named, PrincipalId};
@@ -26,11 +29,11 @@ impl<'s, P> DelegatedGovernance<'s, P> {
         Self { session }
     }
 
-    /// Makes `change` as the session's principal on its branch.
+    /// Makes `change` as the session's principal on [`MAIN`].
     fn change(&self, change: DelegatedChange) -> Result<(), Error> {
         let session = self.session;
         let op = FrontDoorOp::DelegatedGovernance;
-        let mut tx = (session.core).open_tx(session.branch()?, session.reader(), op)?;
+        let mut tx = (session.core).open_tx(MAIN, session.reader(), op)?;
         tx.govern(change)?;
         session.core.rel.commit(tx, None).into_result()?;
         Ok(())
@@ -54,8 +57,9 @@ impl<'s, P> DelegatedGovernance<'s, P> {
     }
 
     /// Revokes grant `grant` on `target`: the principal holds
-    /// [`Ability::Protect`](crate::Ability::Protect) on the target (a row
-    /// it sees on the session's branch, a scope or a branch), or delegated
+    /// [`Ability::Protect`](crate::Ability::Protect) on the target (a scope,
+    /// a branch, or a row as [`MAIN`]'s head holds it, the principal able
+    /// to enter `MAIN`), or delegated
     /// the grant itself. Every grant delegated from it grants nothing from
     /// then on, and the live views it disclosed to move. A grant the
     /// principal may not revoke refuses exactly as one that does not exist.
@@ -65,7 +69,8 @@ impl<'s, P> DelegatedGovernance<'s, P> {
 
     /// Adds `member` to `group`: the principal holds
     /// [`Ability::Protect`](crate::Ability::Protect) on the group's row,
-    /// as it sees it on the session's branch.
+    /// as [`MAIN`]'s head holds it, and the group is no registered
+    /// principal: a member would hold its every grant.
     pub fn add_member(&self, member: PrincipalId, group: EntityId) -> Result<(), Error> {
         self.change(DelegatedChange::AddMember { member, group })
     }

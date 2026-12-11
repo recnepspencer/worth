@@ -43,7 +43,8 @@ impl<P, A> Draft<'_, P, A> {
     /// registered it as, so relations and path rules reach the principal
     /// itself. Its standing stays the home's: deleting or rewinding the
     /// row removes only its placement and edges on this branch. A
-    /// principal never registered refuses as absent.
+    /// principal never registered refuses as absent, and so does one
+    /// already placed where the writer cannot see it.
     pub fn place_principal<E: WorthPrincipal>(
         &mut self,
         principal: PrincipalId,
@@ -54,7 +55,11 @@ impl<P, A> Draft<'_, P, A> {
         A: Writes<E>,
     {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        if principal.table() != layout.table || !self.tx.principal_registered(principal)? {
+        let tx = &mut *self.tx;
+        if principal.table() != layout.table
+            || !tx.principal_registered(principal)?
+            || (tx.exists(principal)? && !tx.visible(principal)?)
+        {
             return Err(Error::NotFound(principal));
         }
         (self.tx).insert(principal, cluster_of(self.scope), self.scope)?;

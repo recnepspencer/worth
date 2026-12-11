@@ -47,6 +47,7 @@ mod suite {
     mod graph_and_names;
     mod graph_walks;
     mod history_tree;
+    mod home_wide_protection;
     mod host_quint_trace;
     mod keyed_idempotency;
     mod lean_vectors;

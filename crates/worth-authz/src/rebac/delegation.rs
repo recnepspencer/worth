@@ -179,10 +179,13 @@ impl Authorizer<'_> {
 
     /// Who delegated grant row `grant` on `target`: the subject of the
     /// parent grant it is delegated from, while that parent row stands.
-    /// `None` for a grant delegated from nothing, or one whose row or
-    /// parent row is gone.
+    /// `None` for a deny, which no principal delegates, for a grant
+    /// delegated from nothing, or one whose row or parent row is gone.
     pub fn grantor(&self, target: GrantTarget, grant: EntityId) -> Option<EntityId> {
         let child = self.facts().grant(target, grant)?;
+        if child.effect() != GrantEffect::Allow {
+            return None;
+        }
         let parent = self.facts().grant(target, child.parent_grant()?)?;
         Some(parent.subject())
     }

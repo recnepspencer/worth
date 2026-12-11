@@ -1,6 +1,6 @@
 //! An org chart whose employees are the home's principals, placed on
 //! branches as rows: a path rule lets whoever manages an expense's
-//! submitter read and approve it, so an edge between two placed
+//! submitter read, approve and protect it, so an edge between two placed
 //! principals decides authority on its own branch alone.
 
 use worth_query_decl::{
@@ -67,9 +67,10 @@ pub struct ApproveExpense {}
 #[worth(query = "org.expenses", from = Expense, ability = Read, order_by(amount))]
 pub struct Expenses;
 
-/// Whoever manages an expense's submitter reads, writes and approves it.
+/// Whoever manages an expense's submitter reads, writes, approves and
+/// protects it.
 pub fn managers_approve() -> BranchAuthorization {
-    let rights = Rights::of(&[Ability::Read, Ability::Write, APPROVE]);
+    let rights = Rights::of(&[Ability::Read, Ability::Write, APPROVE, Ability::Protect]);
     let rule = PathRule::allow(rights)
         .hop(Hop::out(SubmittedBy::RELATION.kind()))
         .hop(Hop::back(Manages::RELATION.kind()));
