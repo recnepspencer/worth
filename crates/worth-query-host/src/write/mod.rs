@@ -70,13 +70,14 @@ impl WriteLog {
 /// every front-door commit's body. The writes send effects only when the
 /// action's posture is external, and touch only what it declares; the
 /// spine decides the program's invariants when the commit seals. Answers
-/// the summary the writes gave their commit.
-pub(crate) fn write_in<P, A, R>(
+/// the summary the writes gave their commit; a refusal `write` raises is
+/// answered as it raised it, and the transaction is dropped uncommitted.
+pub(crate) fn write_in<P, A, R, E: From<Error>>(
     core: &Core,
     tx: &mut Tx,
     decl: Option<&ActionDecl>,
-    write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, Error>,
-) -> Result<(R, Option<String>), Error> {
+    write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, E>,
+) -> Result<(R, Option<String>), E> {
     let mut log = WriteLog {
         effects_admitted: decl.is_some_and(action::sends_effects),
         ..WriteLog::default()
@@ -85,7 +86,7 @@ pub(crate) fn write_in<P, A, R>(
         // Visibility is judged at the head the transaction writes onto,
         // on the very root it began on: the write door opens no second
         // snapshot a commit landing in between could move.
-        let view = tx.view()?;
+        let view = tx.view().map_err(Error::from)?;
         write(&mut Draft::new(tx, core, &view, &mut log))?
     };
     if let Some(decl) = decl {

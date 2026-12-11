@@ -9,7 +9,7 @@ use worth_id::BranchId;
 use worth_relational::{GateReadiness as Gate, Receipt, Resolutions};
 
 use super::branches::SessionBranches;
-use super::merges::MergeReview;
+use super::review::MergeReview;
 use crate::Error;
 
 /// A merge to land into the session's branch.
@@ -23,8 +23,14 @@ pub struct LandingRequest {
 /// What trying to land a merge did.
 #[derive(Clone, Debug)]
 pub enum LandingOutcome {
-    /// The merge landed.
-    Landed(Receipt),
+    /// The merge landed exactly the plan `review` shows: its commit (or
+    /// the head a fast-forward moved to) is `receipt`'s, and `review`
+    /// says whether it fast-forwarded and names every row, field value
+    /// and edge it landed, as the requester may observe them.
+    Landed {
+        receipt: Receipt,
+        review: MergeReview,
+    },
     /// The merge is not ready: a conflict the requester sees is
     /// unresolved, a gate the requester can judge fails, or an approval
     /// rule's quorum is unmet. Nothing landed.
@@ -46,7 +52,7 @@ impl<P> SessionBranches<'_, P> {
         }
         let expected = Some(review.digest());
         match self.merge_branch(request.source, &request.resolutions, expected, None) {
-            Ok(landed) => Ok(LandingOutcome::Landed(landed)),
+            Ok(receipt) => Ok(LandingOutcome::Landed { receipt, review }),
             // A conflict or a plan that changed since the review is not a
             // refusal of the requester: the merge is not ready, as a fresh
             // review now shows.

@@ -68,27 +68,57 @@ impl RunKey {
     }
 }
 
+/// A keyed run's refusal inside the spine's run: the front door's own, or
+/// the one the caller's writes raised, kept as raised.
+enum Refused<E> {
+    Host(Error),
+    Caller(E),
+}
+
+impl<E> From<Error> for Refused<E> {
+    fn from(error: Error) -> Self {
+        Self::Host(error)
+    }
+}
+
+impl<E> From<worth_relational::Error> for Refused<E> {
+    fn from(error: worth_relational::Error) -> Self {
+        Self::Host(error.into())
+    }
+}
+
+impl<E: From<Error>> Refused<E> {
+    fn raised(self) -> E {
+        match self {
+            Self::Host(error) => error.into(),
+            Self::Caller(error) => error,
+        }
+    }
+}
+
 /// Runs `write` as admitted `action` under idempotency `key` for
 /// `request`: the spine runs it again on a moved head itself, counting
 /// here how many times it ran.
-pub(super) fn run<P, A, R>(
+pub(super) fn run<P, A, R, E: From<Error>>(
     core: &Core,
     (branch, actor): (BranchId, Reader),
     (key, request): (RunKey, [u8; 32]),
     action: &ActionRun,
-    mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
-) -> Result<Acted<R>, Error> {
+    mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+) -> Result<Acted<R>, E> {
     core.admit(FrontDoorOp::KeyedRun)?;
     let principal = actor.principal();
     let run = KeyedRun::new(branch, principal, key.raw, request, key.issued());
     let mut attempts = 0_u8;
     let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
         attempts = attempts.saturating_add(1);
-        let (answer, summary) = super::write_in(core, tx, Some(action.decl()), &mut write)?;
+        let written = super::write_in(core, tx, Some(action.decl()), &mut write);
+        let (answer, summary) = written.map_err(Refused::Caller)?;
         action.spend(tx, principal)?;
         super::note(core, tx, principal, summary)?;
-        Ok::<_, Error>(answer)
-    })?;
+        Ok::<_, Refused<E>>(answer)
+    });
+    let outcome = outcome.map_err(Refused::raised)?;
     Ok(match outcome {
         KeyedOutcome::Executed(answer, receipt) => {
             let committed = super::act::landed(core, (branch, actor), receipt, attempts)?;
@@ -107,9 +137,8 @@ pub(super) fn run<P, A, R>(
         KeyedOutcome::Conflict => Acted::Conflict,
         KeyedOutcome::Indeterminate(error) => Acted::Indeterminate(error.into()),
         KeyedOutcome::IdempotencyUnknown => {
-            return Err(Error::IdempotencyUnknown {
-                reason: IdempotencyUnknownReason::RetentionExpired,
-            })
+            let reason = IdempotencyUnknownReason::RetentionExpired;
+            return Err(Error::IdempotencyUnknown { reason }.into());
         }
     })
 }

@@ -68,6 +68,11 @@ pub fn no_note(_: &mut RecordEdit<'_>, _: BranchId, _: CommitId) -> Result<(), E
     Ok(())
 }
 
+/// The note of a close discarding a branch that names no record.
+pub fn no_record(_: &mut RecordEdit<'_>, _: BranchId) -> Result<(), Error> {
+    Ok(())
+}
+
 impl Home {
     /// Runs `edit` against the newest root's records under the home lane
     /// and publishes what it wrote as one durable delta. A refusal of

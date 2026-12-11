@@ -103,7 +103,7 @@ fn a_closing_home_refuses_new_holders_and_names_every_one_it_waits_for() {
         blob_staging_leases: 1,
         in_flight_effects: 0,
     };
-    match parts.home.close() {
+    match parts.home.close(worth_relational::no_record) {
         Err(Error::HoldersRemain(census)) => assert_eq!(census, waiting),
         other => panic!("the close must wait for its holders, got {other:?}"),
     }
@@ -133,8 +133,8 @@ fn a_closing_home_refuses_new_holders_and_names_every_one_it_waits_for() {
     parts.home.cancel_gesture(gesture).unwrap();
     blob.abort().unwrap();
     assert_eq!(parts.home.census().unwrap(), HolderCensus::default());
-    parts.home.close().unwrap();
-    parts.home.close().unwrap();
+    parts.home.close(worth_relational::no_record).unwrap();
+    parts.home.close(worth_relational::no_record).unwrap();
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn a_closing_home_still_settles_the_effect_it_claimed_before_closing() {
     });
     let effect = effect.unwrap().1.effects()[0];
     let claim = parts.home.claim_effect(effect).unwrap();
-    match parts.home.close() {
+    match parts.home.close(worth_relational::no_record) {
         Err(Error::HoldersRemain(census)) => assert_eq!(census.in_flight_effects, 1),
         other => panic!("a claimed effect holds the home open, got {other:?}"),
     }
@@ -159,7 +159,7 @@ fn a_closing_home_still_settles_the_effect_it_claimed_before_closing() {
         parts.home.effect(effect).unwrap().state(),
         EffectState::Completed
     );
-    parts.home.close().unwrap();
+    parts.home.close(worth_relational::no_record).unwrap();
 }
 
 #[test]
@@ -279,11 +279,12 @@ fn a_closed_home_publishes_nothing_of_any_kind() {
     let parts = Parts::new(blank());
     let target = parts.parts(1)[0];
     let effect = enqueue(&parts);
+    // Durable: a clean close discards a memory-only fork itself.
     let fork = parts
         .home
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
         .unwrap();
-    parts.home.close().unwrap();
+    parts.home.close(worth_relational::no_record).unwrap();
     let head = parts.home.branch(MAIN).unwrap().head();
     refused(parts.home.undo(MAIN, None));
     refused(parts.home.redo(MAIN, None));
@@ -316,7 +317,7 @@ fn a_closing_home_drains_a_provider_report_for_an_effect_in_flight_then_seals() 
     let parts = Parts::new(blank());
     let (effect, other) = (enqueue(&parts), enqueue(&parts));
     parts.home.claim_effect(effect).unwrap();
-    match parts.home.close() {
+    match parts.home.close(worth_relational::no_record) {
         Err(Error::HoldersRemain(census)) => assert_eq!(census.in_flight_effects, 1),
         other => panic!("an effect in flight holds the home open, got {other:?}"),
     }
@@ -328,7 +329,7 @@ fn a_closing_home_drains_a_provider_report_for_an_effect_in_flight_then_seals() 
         parts.home.effect(effect).unwrap().state(),
         EffectState::Completed
     );
-    parts.home.close().unwrap();
+    parts.home.close(worth_relational::no_record).unwrap();
     refused(parts.home.complete_effect(pin, ReconcileOutcome::Confirmed));
 }
 
@@ -342,14 +343,17 @@ fn a_closing_or_closed_home_asks_no_provider_anything() {
         .settle_effect(claim, DriverOutcome::Uncertain)
         .unwrap();
     parts.home.claim_effect(held).unwrap();
-    assert!(matches!(parts.home.close(), Err(Error::HoldersRemain(_))));
+    assert!(matches!(
+        parts.home.close(worth_relational::no_record),
+        Err(Error::HoldersRemain(_))
+    ));
     refused(parts.home.drive_effects(&Untouched, 4));
     let pin = parts.home.effect_pin(held).unwrap();
     parts
         .home
         .complete_effect(pin, ReconcileOutcome::Confirmed)
         .unwrap();
-    parts.home.close().unwrap();
+    parts.home.close(worth_relational::no_record).unwrap();
     refused(parts.home.drive_effects(&Untouched, 4));
     assert_eq!(
         parts.home.effect(uncertain).unwrap().state(),

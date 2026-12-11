@@ -26,7 +26,11 @@
 //                         with the actor's read and write rights on every
 //                         touched row;
 //   protectionHonored     a merge lands on a protected branch, or a fork of
-//                         one, only with an approver, and neither is deleted;
+//                         one, only with an approver, and neither is deleted,
+//                         by a delete or by a close;
+//   closedKeepsNoSpeculative
+//                         a closed home holds no memory-only fork whose
+//                         protection allows deleting it;
 //   answersFaithful       every answer, memoized or produced, equals a fresh
 //                         evaluation for its audience, before and after memo
 //                         eviction and crash.
@@ -105,11 +109,24 @@
 //      Effect claims are kept out of the replayed root: the census counts
 //      only claims of the current incarnation, so a reopen zeroes them
 //      either way. Row values cycle modulo 3.
-//   Scope restrictions (model choices, not production facts): main and the
-//      fork are `DurabilityPolicy::PowerLossDurable`, so every publication on
-//      them syncs; production also forks memory-only branches
-//      (`Home::fork` takes any `DurabilityPolicy`), which this model does not
-//      explore beyond the gesture. Main starts shared, as a
+//   A10 A clean close discards every memory-only branch whose protection
+//      does not forbid deleting it, once the census is empty and before it
+//      seals and checkpoints, so the checkpoint keeps none of them; a
+//      protected one is kept as a delete of it would be refused:
+//      `Home::discard_speculative` (crates/worth-relational/src/home/
+//      close.rs), reading the branches from the writer's root and the
+//      protection from the root each discard is decided on. The discards
+//      and the seal are one step here: no holder is left to publish in
+//      between, and production decides each discard under the home lane.
+//      Mutant `CloseKeepsSpeculative` discards nothing, so a closed home
+//      keeps a speculative fork; mutant `CloseDiscardsProtected` ignores
+//      the protection, so a close deletes a protected fork.
+//   Scope restrictions (model choices, not production facts): main is
+//      `DurabilityPolicy::PowerLossDurable`; the fork is either. The fork's
+//      own delta writes home rows (its grants and protection), so it syncs
+//      either way, and a commit on a memory-only fork does not; a merge
+//      into a memory-only fork is modeled syncing, as one into main is,
+//      which only makes more of it durable. Main starts shared, as a
 //      `Home::set_sharing` (home/git.rs) before the run would leave it; the
 //      fork starts private. Grant and protection changes are publications
 //      on main and sync.
@@ -128,10 +145,14 @@
 //     witnessGatedMergeLanded        the reader's merge onto shared main
 //                                    admitted by the gate on its rights;
 //     witnessApprovedProtectedMerge  an approved merge landed on a protected
-//                                    branch.
+//                                    branch;
+//     witnessSpeculativeDiscarded    a close discarded a memory-only fork;
+//     witnessProtectedSpeculativeKept a closed home kept a protected
+//                                    memory-only fork.
 //   Ghost state: `lateAdmission`, `closeRefused`, `closedAfterRefusal`,
 //   `reveals`, `fenceRefusals`, `wakes`, `hiddenWakes`, `last`, `answer`,
-//   `served`, `gesture`, `merged`, the landing and deletion flags and
+//   `served`, `gesture`, `merged`, `discardedAtClose`, the landing and
+//   deletion flags and
 //   `lastOp` only record history for the invariants and witnesses; no guard
 //   reads them.
 //
@@ -200,6 +221,8 @@ module WholeSystemLifecycle {
   const MEMO_BOUND_TO_DISCLOSURE: bool
   const NORMAL_FENCE_CHECKS_CLOSING: bool
   const APPROVAL_REQUIRED: bool
+  const CLOSE_DISCARDS_SPECULATIVE: bool
+  const CLOSE_KEEPS_PROTECTED: bool
 
   pure val MAIN = 0
   pure val FORK = 1
@@ -249,6 +272,7 @@ module WholeSystemLifecycle {
     reveals: int, fenceRefusals: int,
     wakes: int, hiddenWakes: int, last: Publish,
     unauthorizedLanding: bool, unapprovedLanding: bool, protectedDeleted: bool,
+    discardedAtClose: bool,
     merged: Merged,
     answer: Answer, served: (int, int, int, int) -> (int, int),
     gesture: Gesture,
@@ -342,6 +366,7 @@ module WholeSystemLifecycle {
     reveals: 0, fenceRefusals: 0,
     wakes: 0, hiddenWakes: 0, last: noPublish,
     unauthorizedLanding: false, unapprovedLanding: false, protectedDeleted: false,
+    discardedAtClose: false,
     merged: { tgt: -1, actor: 0, approved: false, prot: false },
     answer: noAnswer, served: Map(),
     gesture: noGesture,
@@ -388,13 +413,16 @@ module WholeSystemLifecycle {
     s' = { ...s, sessions: s.sessions.set(c, "idle"), lastOp: "sessionDrop" },
   }
 
-  /// `Home::commit` of a session's writes on main or the fork: a syncing
-  /// publication through `Fence::Normal`; the session ends.
+  /// `Home::commit` of a session's writes on main or the fork through
+  /// `Fence::Normal`: a syncing publication, save on a memory-only fork,
+  /// whose frame stays in the WAL tail; the session ends.
   action sessionCommit(c: int, b: int, wv: bool, wh: bool): bool = {
     val br = s.mem.br.get(b)
     val after = { ...br, v: if (wv) bump(br.v) else br.v, h: if (wh) bump(br.h) else br.h }
     val done = { ...s, sessions: s.sessions.set(c, "idle") }
-    val published = synced(done, withBranch(s.mem, b, after), "commit")
+    val committed = withBranch(s.mem, b, after)
+    val published = if (br.durable) synced(done, committed, "commit")
+                    else late(s, { ...done, mem: committed, lastOp: "commit" })
     all {
       s.sessions.get(c) == "active",
       writable(s),
@@ -414,11 +442,24 @@ module WholeSystemLifecycle {
   }
 
   /// `Home::close`, second half, under the writer lock: refuse with the
-  /// census while any holder is live, else seal, checkpoint and close.
-  action closeDecide: bool = all {
-    s.phase == "closing",
-    s' = if (census(s) > 0) { ...s, closeRefused: true, lastOp: "closeRefused" }
-         else { ...s, phase: "closed", disk: s.mem, closedAfterRefusal: s.closeRefused, lastOp: "closed" },
+  /// census while any holder is live, else discard the memory-only fork
+  /// unless its protection forbids deleting it (A10), then seal,
+  /// checkpoint and close.
+  action closeDecide: bool = {
+    val f = s.mem.br.get(FORK)
+    val kept = CLOSE_KEEPS_PROTECTED and f.prot
+    val discards = CLOSE_DISCARDS_SPECULATIVE and f.live and not(f.durable) and not(kept)
+    val closed = if (discards) withBranch(s.mem, FORK, dead) else s.mem
+    all {
+      s.phase == "closing",
+      s' = if (census(s) > 0) { ...s, closeRefused: true, lastOp: "closeRefused" }
+           else {
+             ...s, phase: "closed", mem: closed, disk: closed,
+             closedAfterRefusal: s.closeRefused, discardedAtClose: discards,
+             protectedDeleted: s.protectedDeleted or (discards and (f.prot or f.owesProt)),
+             lastOp: "closed",
+           },
+    }
   }
 
   pure def restart(s: St, op: str): St = {
@@ -534,12 +575,14 @@ module WholeSystemLifecycle {
 
   // ------------------------------------------------------------ fork, protection, merge (A6, A7)
 
-  /// `Home::fork_under` from main: grants and protection in the fork's own
-  /// delta (the mutant leaves the protection owed to a second publication).
-  action fork: bool = {
+  /// `Home::fork_under` from main, power-loss durable or memory-only:
+  /// grants and protection in the fork's own delta, which syncs as it
+  /// writes home rows (the mutant leaves the protection owed to a second
+  /// publication).
+  action fork(durable: bool): bool = {
     val main = s.mem.br.get(MAIN)
     val forked = {
-      ...main, durable: true, shared: false, gestureOf: -1, baseV: main.v, baseH: main.h,
+      ...main, durable: durable, shared: false, gestureOf: -1, baseV: main.v, baseH: main.h,
       prot: FORK_ATOMIC and main.prot, owesProt: not(FORK_ATOMIC) and main.prot,
     }
     all {
@@ -679,13 +722,14 @@ module WholeSystemLifecycle {
     nondet wh = Set(true, false).oneOf()
     nondet aud = AUDIENCES.oneOf()
     nondet approved = Set(true, false).oneOf()
+    nondet durable = Set(true, false).oneOf()
     any {
       sessionCount(c), sessionFence(c), sessionCheck(c), sessionCountLate(c), sessionDrop(c),
       sessionCommit(c, b, wv, wh),
       closeRaise, closeDecide, reopen, crash,
       subscribe, unsubscribe, claimEffect, settleEffect, setReaderGrant(wv),
       beginGesture, drag(wv), adoptGesture, cancelGesture,
-      fork, inheritProtection, deleteFork, protect(b),
+      fork(durable), inheritProtection, deleteFork, protect(b),
       merge(b, 1 - b, aud, approved),
       stepUpDecide(c), stepUpSpend(c), stepUpRelease(c),
       query(aud), evictMemo,
@@ -707,9 +751,13 @@ module WholeSystemLifecycle {
   val noUnauthorizedLanding = not(s.unauthorizedLanding)
   val protectionHonored = not(s.unapprovedLanding) and not(s.protectedDeleted)
   val answersFaithful = s.answer.got == s.answer.want
+  val closedKeepsNoSpeculative = s.phase == "closed" implies {
+    val f = s.mem.br.get(FORK)
+    not(f.live and not(f.durable) and not(f.prot))
+  }
   val safety = and {
     closedHasNoHolder, noLateAdmission, noHiddenWake, singleUseNonce,
-    noUnauthorizedLanding, protectionHonored, answersFaithful,
+    noUnauthorizedLanding, protectionHonored, answersFaithful, closedKeepsNoSpeculative,
   }
 
   /// A close was refused while a holder was live, and the home then closed
@@ -736,6 +784,13 @@ module WholeSystemLifecycle {
   val witnessGatedMergeLanded = s.lastOp == "merge" and s.merged.tgt == MAIN and s.merged.actor == READER
   /// An approved merge landed on a protected branch.
   val witnessApprovedProtectedMerge = s.lastOp == "merge" and s.merged.prot and s.merged.approved
+  /// A clean close discarded a memory-only fork.
+  val witnessSpeculativeDiscarded = s.lastOp == "closed" and s.discardedAtClose
+  /// A closed home kept a memory-only fork its protection forbids deleting.
+  val witnessProtectedSpeculativeKept = s.phase == "closed" and {
+    val f = s.mem.br.get(FORK)
+    f.live and not(f.durable) and f.prot
+  }
   val witnessMemoWipeKeepsAnswer = and {
     s.lastOp == "query", s.answer.tag == "Produced", s.answer.hadPrior, s.answer.prior == s.answer.got,
   }
@@ -746,6 +801,7 @@ module Production {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
+    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -755,6 +811,7 @@ module CloseFenceBypass {
     COUNT_BEFORE_FENCE = false, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
+    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -764,6 +821,7 @@ module HiddenCommitWakes {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = false, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
+    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -773,6 +831,7 @@ module NonceDoubleSpend {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = false, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
+    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -782,6 +841,7 @@ module SpendNotDurable {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = false,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
+    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -791,6 +851,7 @@ module ForkProtectionLags {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = false, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
+    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -800,6 +861,7 @@ module MergeGateSkipsUnprotected {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = false, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
+    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -809,6 +871,7 @@ module MemoIgnoresDisclosure {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = false,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
+    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -818,6 +881,7 @@ module ClosingAdmitsPublications {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = false, APPROVAL_REQUIRED = true,
+    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -827,5 +891,27 @@ module MergeSkipsApproval {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = false,
+    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
+  ).*
+}
+
+/// A10 negated: a clean close discards no memory-only fork.
+module CloseKeepsSpeculative {
+  import WholeSystemLifecycle(
+    COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
+    FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
+    CLOSE_DISCARDS_SPECULATIVE = false, CLOSE_KEEPS_PROTECTED = true,
+  ).*
+}
+
+/// A10 negated: a clean close discards a memory-only fork whatever its
+/// protection.
+module CloseDiscardsProtected {
+  import WholeSystemLifecycle(
+    COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
+    FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
+    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = false,
   ).*
 }

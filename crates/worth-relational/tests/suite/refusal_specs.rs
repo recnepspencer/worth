@@ -120,10 +120,8 @@ fn spec_codes_are_distinct_screaming_snake_identifiers() {
     let codes: BTreeSet<&str> = samples.iter().map(|(_, error)| error.spec().code).collect();
     assert_eq!(codes.len(), samples.len(), "two variants share a code");
     for code in codes {
-        assert!(
-            code.starts_with("REL_") || code.starts_with("STORE_"),
-            "{code}"
-        );
+        let owned = ["REL_", "STORE_", "MERGE_", "AUTHZ_"];
+        assert!(owned.iter().any(|owner| code.starts_with(owner)), "{code}");
         assert!(
             code.bytes().all(|b| b.is_ascii_uppercase() || b == b'_'),
             "{code}"
@@ -155,7 +153,7 @@ fn variants_that_can_reveal_withheld_state_are_marked_s8_unsafe() {
         "REL_IDENTIFIED_EDGE",
         "REL_STILL_REFERENCED",
         "REL_MERGE_CONFLICTS",
-        "REL_AUTHZ",
+        "AUTHZ_SECRET_FIELD_NOT_INDEXABLE",
     ] {
         assert!(unsafe_codes.contains(code), "{code} must be S8-unsafe");
     }
@@ -177,6 +175,14 @@ fn a_wrapped_storage_refusal_keeps_the_store_spec() {
 }
 
 #[test]
+fn a_wrapped_merge_or_authorization_refusal_keeps_its_owners_spec() {
+    let merge = worth_merge::Error::MalformedPlanDigest;
+    assert_eq!(Error::Merge(merge).spec(), merge.spec());
+    let authz = worth_authz::Error::ZeroLimit;
+    assert_eq!(Error::Authz(authz.clone()).spec(), authz.spec());
+}
+
+#[test]
 fn a_refused_stage_keeps_its_cause_posture_under_its_own_code() {
     let cause = Error::Law {
         law: GraphBreach::Uniqueness,
@@ -188,6 +194,7 @@ fn a_refused_stage_keeps_its_cause_posture_under_its_own_code() {
     }
     .spec();
     assert_eq!(staged.code, "REL_STAGE");
+    assert_eq!(staged.kind, cause.spec().kind);
     assert_eq!(staged.s8_oracle_safe, cause.spec().s8_oracle_safe);
     assert_eq!(staged.http_status, cause.spec().http_status);
 }

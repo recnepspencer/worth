@@ -63,7 +63,7 @@ fn an_elevation_seen_lapsed_stays_lapsed_across_a_reopen_with_the_clock_set_back
     let (home, sealed) = elevated(&disk, &clock);
     clock.shift(120 * SECOND);
     assert!(!sees(&home, sealed), "lapsed after its minute");
-    home.close().unwrap();
+    home.close(worth_relational::no_record).unwrap();
     drop(home);
     clock.shift(-90 * SECOND);
     let reopened = open_on(&disk, &clock);

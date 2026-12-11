@@ -291,18 +291,23 @@ impl World {
             HomeLifecycle::Open => {}
             HomeLifecycle::Closing => {
                 self.session_as = Some(self.home.begin(MAIN, Some(self.who)).expect("begins"));
-                assert!(matches!(self.home.close(), Err(Error::HoldersRemain(_))));
+                assert!(matches!(
+                    self.home.close(worth_relational::no_record),
+                    Err(Error::HoldersRemain(_))
+                ));
             }
             HomeLifecycle::Sealed => {
                 self.release();
                 armed.store(true, Ordering::SeqCst);
-                let failed = self.home.close();
+                let failed = self.home.close(worth_relational::no_record);
                 armed.store(false, Ordering::SeqCst);
                 assert!(failed.is_err(), "the final checkpoint failed");
             }
             HomeLifecycle::Closed => {
                 self.release();
-                self.home.close().expect("closes");
+                self.home
+                    .close(worth_relational::no_record)
+                    .expect("closes");
             }
         }
         assert_eq!(self.home.lifecycle(), state);

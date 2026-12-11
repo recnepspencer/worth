@@ -138,7 +138,7 @@ fn a_live_handle_tells_no_boundary_once_its_branch_is_closed_to_it() {
         grant(
             &home,
             (&format!("editor@{}", branch.get()), editor.principal()),
-            &[Ability::Merge],
+            &[Ability::Delete],
             GrantTarget::Branch(branch),
         );
         let session = home.session(reader).unwrap();

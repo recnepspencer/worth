@@ -3,18 +3,21 @@
 //! snapshots count themselves through a refcounted `Holder` that the
 //! drop of the transaction or view returns; gestures, subscriptions, blob
 //! staging leases and in-flight effects are counted where they already
-//! live, so the census never keeps a second ledger of them.
+//! live, so the census never keeps a second ledger of them. A memory-only
+//! branch is speculative: none outlives a clean close.
 
 use std::ops::{Deref, DerefMut};
 use std::sync::MutexGuard;
 
-use worth_id::usize_to_u64;
+use worth_id::{usize_to_u64, BranchId};
 use worth_store::BlobWriter;
 
 use super::effects::effects_in;
+use super::record_edit::RecordEdit;
 use super::{Home, Writer};
-use crate::commit::DbRoot;
+use crate::commit::{DbRoot, RootDelta};
 use crate::effects::EffectState;
+use crate::git::DurabilityPolicy;
 use crate::lifecycle::{
     admit, CloseOp, GatePass, GatedOp, HoldSessionOp, Holder, HolderCensus, HomeLifecycle, Role,
     StageBlobOp,
@@ -99,33 +102,88 @@ impl Home {
     /// or publication of any kind is admitted, except a report settling an
     /// effect already in flight, so claims can drain. While any holder is
     /// live it refuses with the census rather than abandon them. Once the
-    /// census is empty — decided under the home lane, so nothing can
+    /// census is empty, every memory-only branch whose protection does not
+    /// forbid deleting it is discarded, each in a delta of its own whose
+    /// records `note` edits (the name a front door gave it); then — decided under the home lane, so nothing can
     /// publish in between — the home is sealed against every publication,
-    /// then checkpointed, and closed.
-    pub fn close(&self) -> Result<(), Error> {
-        admit::<CloseOp>(&self.shared.admission)?;
-        let admission = &self.shared.admission;
-        admission.advance(HomeLifecycle::Closing);
-        // The census and the seal share one hold of the home lane, so
-        // nothing publishes in between; once sealed nothing publishes at
-        // all, and the checkpoint runs without it. A second close checkpoints
-        // the same root again, after the first.
-        {
-            let writer = self.writer()?;
-            match admission.state() {
-                HomeLifecycle::Closed => return Ok(()),
-                HomeLifecycle::Open | HomeLifecycle::Closing => {
-                    let census = self.census_of(&writer.root)?;
-                    if census.total() > 0 {
-                        return Err(Error::HoldersRemain(census));
-                    }
-                    admission.advance(HomeLifecycle::Sealed);
-                }
-                HomeLifecycle::Sealed => {}
-            }
+    /// checkpointed, and closed. A crash before the checkpoint may leave a
+    /// memory-only branch, speculative still.
+    pub fn close<E: From<Error>>(
+        &self,
+        mut note: impl FnMut(&mut RecordEdit<'_>, BranchId) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let pass = admit::<CloseOp>(&self.shared.admission)?;
+        self.shared.admission.advance(HomeLifecycle::Closing);
+        if self.drained(false)? {
+            return Ok(());
+        }
+        self.discard_speculative(&pass, &mut note)?;
+        if self.drained(true)? {
+            return Ok(());
         }
         self.checkpoint_unlocked()?;
-        admission.advance(HomeLifecycle::Closed);
+        self.shared.admission.advance(HomeLifecycle::Closed);
+        Ok(())
+    }
+
+    /// Refuses with the census while any holder is live, then seals the
+    /// home when `seal` asks; answers whether it is closed already. The
+    /// census and the seal share one hold of the home lane, so nothing
+    /// publishes in between; once sealed nothing publishes at all, and the
+    /// checkpoint runs without it. A second close checkpoints the same
+    /// root again, after the first.
+    fn drained(&self, seal: bool) -> Result<bool, Error> {
+        let admission = &self.shared.admission;
+        let writer = self.writer()?;
+        match admission.state() {
+            HomeLifecycle::Closed => return Ok(true),
+            HomeLifecycle::Open | HomeLifecycle::Closing => {
+                let census = self.census_of(&writer.root)?;
+                if census.total() > 0 {
+                    return Err(Error::HoldersRemain(census));
+                }
+                if seal {
+                    admission.advance(HomeLifecycle::Sealed);
+                }
+            }
+            HomeLifecycle::Sealed => {}
+        }
+        Ok(false)
+    }
+
+    /// Discards every memory-only branch of a drained home whose
+    /// protection does not forbid deleting it, each decided on the newest
+    /// root: one another close discarded first, or any once the home is
+    /// sealed, is left alone. The branches are read once every appended
+    /// delta is shown: a fork still waiting behind another's sync has no
+    /// lane until readers see it. No fork is admitted while closing.
+    fn discard_speculative<E: From<Error>>(
+        &self,
+        pass: &GatePass<CloseOp>,
+        note: &mut impl FnMut(&mut RecordEdit<'_>, BranchId) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let speculative: Vec<BranchId> = (self.await_all_shown()?.root.branches.values())
+            .filter(|reference| reference.durability == DurabilityPolicy::MemoryOnly)
+            .map(|reference| reference.id)
+            .collect();
+        let admission = &self.shared.admission;
+        for branch in speculative {
+            let lanes = self.lanes(&[branch])?;
+            let discarded = self.publish_home(pass, &lanes, |root| {
+                if admission.state() >= HomeLifecycle::Sealed
+                    || !root.branches.contains_key(&branch)
+                    || root.protection(branch)?.forbids_delete()
+                {
+                    return Ok(None);
+                }
+                let mut records = RecordEdit::over(&root.home_rows);
+                note(&mut records, branch)?;
+                let home = records.settled(Vec::new())?;
+                Ok::<_, E>(Some((RootDelta::Delete { branch, home }, None)))
+            });
+            discarded?.into_result()?;
+            self.release_lanes(lanes);
+        }
         Ok(())
     }
 

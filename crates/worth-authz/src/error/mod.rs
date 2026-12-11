@@ -11,6 +11,7 @@ use crate::reauth::FreshAuthRefusal;
 use crate::rebac::DelegationFault;
 
 mod display;
+mod spec;
 mod widen;
 
 /// Why an authorization, disclosure or governance call refused. Each variant

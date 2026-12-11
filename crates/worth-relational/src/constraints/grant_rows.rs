@@ -54,7 +54,8 @@ pub(crate) fn rights_masks(rights: Rights) -> (u64, u64) {
             | Ability::Commit
             | Ability::Fork
             | Ability::Protect
-            | Ability::BreakGlass) => {
+            | Ability::BreakGlass
+            | Ability::Delete) => {
                 let bit = Ability::ALL
                     .iter()
                     .position(|a| *a == builtin_ability)

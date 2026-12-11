@@ -30,33 +30,35 @@ pub(crate) fn approval_key(
     Ok(base.with_item(approver))
 }
 
-/// Every principal whose recorded approval of merging `source` into
-/// `target` approves exactly the plan `digest`, in id order.
-pub(crate) fn approvers_of<R: RowRead + ?Sized>(
+/// Every principal with a recorded approval of merging `source` into
+/// `target`: those approving exactly the plan `digest`, then those
+/// approving another plan of it, each in id order.
+pub(crate) fn approvals_of<R: RowRead + ?Sized>(
     home: &R,
     (target, source): (BranchId, BranchId),
     digest: MergePlanDigest,
-) -> Result<Vec<EntityId>, Error> {
+) -> Result<(Vec<EntityId>, Vec<EntityId>), Error> {
     let range = approval_key(target, source, NO_ITEM)?.items_range();
-    let (mut approvers, mut corrupt) = (Vec::new(), None);
+    let (mut approvers, mut stale, mut corrupt) = (Vec::new(), Vec::new(), None);
     home.rows(
         &range,
         &mut |key, fields| match ApprovalRow::decode(fields) {
             Ok(row) if row.digest == digest.to_bytes() => approvers.push(key.item()),
-            Ok(_) => {}
+            Ok(_) => stale.push(key.item()),
             Err(error) => corrupt = Some(error),
         },
     )?;
-    corrupt.map_or(Ok(approvers), Err)
+    corrupt.map_or(Ok((approvers, stale)), Err)
 }
 
 impl<H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'_, H, B> {
-    /// [`approvers_of`] read through these facts' home rows.
+    /// Every principal whose recorded approval of `merge` (target, then
+    /// source) approves exactly the plan `digest`, in id order.
     pub(crate) fn approvers(
         &self,
         merge: (BranchId, BranchId),
         digest: MergePlanDigest,
     ) -> Result<Vec<EntityId>, Error> {
-        approvers_of(self.home_rows(), merge, digest)
+        Ok(approvals_of(self.home_rows(), merge, digest)?.0)
     }
 }

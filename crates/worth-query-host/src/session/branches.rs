@@ -5,49 +5,18 @@
 //! for its name, and its name, protection and branch grants land in the
 //! fork's own delta; a deletion forgets the name in its own. Every
 //! operation is authorized for the session's principal on the branch
-//! itself: `Read` to fork from, find, list or stand on a branch, `Write`
+//! itself: `Read` to fork from, find, list or stand on a branch, `Delete`
 //! to delete one. A branch the principal may not read is not found by
 //! name and is never listed.
 
 use worth_authz::{Ability, BranchProtection};
 use worth_id::BranchId;
 use worth_relational::{DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Sharing};
-use worth_value::Value;
 
 use super::Session;
-use crate::home::{corrupt, Core, HostRecord, RecordTxn};
+use crate::home::{BranchName, Core, RecordTxn};
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
-
-/// The branch a name names.
-struct BranchName {
-    name: String,
-    branch: BranchId,
-}
-
-impl HostRecord for BranchName {
-    const SPACE: &'static str = "worth.host.branch-name";
-    const INDEXED: bool = true;
-
-    fn key(&self) -> Vec<u8> {
-        self.name.as_bytes().to_vec()
-    }
-
-    fn fields(&self) -> Vec<Value> {
-        vec![Value::UInt(self.branch.get())]
-    }
-
-    fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
-        let name = String::from_utf8(key.to_vec()).map_err(|_| corrupt("branch name key"))?;
-        match fields {
-            [Value::UInt(branch)] => Ok(Self {
-                name,
-                branch: BranchId::new(*branch),
-            }),
-            _ => Err(corrupt("branch name record")),
-        }
-    }
-}
 
 /// The session's branch operations.
 pub struct SessionBranches<'s, P> {
@@ -170,11 +139,16 @@ impl<'s, P> SessionBranches<'s, P> {
         self.session.move_to(branch)
     }
 
-    /// Deletes the branch named `name` and its name. Refused when its
-    /// protection forbids deleting it.
+    /// Deletes the branch named `name` and its name, as a principal
+    /// holding [`Ability::Delete`] on it: no data, merge or protect right
+    /// stands in for it. A fork copies its source's grants under its
+    /// ceiling, so `Delete` held on `main`, where it deletes nothing,
+    /// reaches each fork whose ceiling keeps it. Refused when its
+    /// protection forbids deleting it; a branch the principal may not
+    /// read is not found.
     pub fn delete(&self, name: &str) -> Result<(), Error> {
         let branch = self.lookup(name)?;
-        self.require(branch, Ability::Merge)?;
+        self.require(branch, Ability::Delete)?;
         let core = self.core();
         core.rel.delete_branch(branch, |edit| {
             RecordTxn::new(edit).remove::<BranchName>(name.as_bytes())

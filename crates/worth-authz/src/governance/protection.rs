@@ -31,7 +31,42 @@ pub enum BranchOperation {
     BranchFrom,
 }
 
+/// One requirement a [`BranchProtection`] holds, named to lift it with
+/// [`BranchProtection::without`].
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum ProtectionRule {
+    /// The operation is forbidden outright.
+    Forbid(BranchOperation),
+    /// Every merge needs an approver other than the merging principal.
+    DistinctApprover,
+    /// The branch is a shared workspace.
+    SharedWorkspace,
+    /// A branch policy decides every movement.
+    Policy,
+}
+
 impl BranchProtection {
+    /// This protection with `rule` lifted and every other requirement
+    /// kept, a governing policy included.
+    #[must_use]
+    pub const fn without(mut self, rule: ProtectionRule) -> Self {
+        match rule {
+            ProtectionRule::Forbid(BranchOperation::DirectWrite) => {
+                self.forbid_direct_writes = false
+            }
+            ProtectionRule::Forbid(BranchOperation::Delete) => self.forbid_delete = false,
+            ProtectionRule::Forbid(BranchOperation::MergeAsSource) => {
+                self.forbid_merge_as_source = false;
+            }
+            ProtectionRule::Forbid(BranchOperation::MergeInto) => self.forbid_merge_into = false,
+            ProtectionRule::Forbid(BranchOperation::BranchFrom) => self.forbid_branch_from = false,
+            ProtectionRule::DistinctApprover => self.require_distinct_approver = false,
+            ProtectionRule::SharedWorkspace => self.share_workspace = false,
+            ProtectionRule::Policy => self.policy = None,
+        }
+        self
+    }
+
     /// No protection: rights alone decide.
     pub const fn open() -> Self {
         Self {

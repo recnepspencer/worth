@@ -60,7 +60,8 @@ pub enum HomeOperation {
     EnvironmentFork,
     /// `Home::checkpoint`.
     Checkpoint,
-    /// `Home::close`.
+    /// `Home::close`: it refuses no protection, and leaves each memory-only
+    /// branch whose protection forbids deleting it rather than discard it.
     Close,
 }
 
@@ -238,7 +239,7 @@ impl HomeOperation {
                 principal: P::Trusted,
                 protection: X::None,
                 branch: B::None,
-                publishes: U::Checkpoint,
+                publishes: U::DiscardsThenCheckpoint,
                 conflict: C::None,
             },
         }

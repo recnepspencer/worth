@@ -107,12 +107,12 @@ fn a_protected_branch_cannot_be_forked_or_deleted_but_an_open_one_can() {
     );
     let delete = gate
         .authorize_delete(&world, alice, BranchProtection::open())
-        .expect("an open branch is deleted by a merger");
+        .expect("an open branch is deleted by a holder of delete");
     assert_eq!(delete.operation(), BranchOperation::Delete);
 }
 
 #[test]
-fn forking_needs_fork_and_deleting_needs_merge_on_the_branch() {
+fn forking_needs_fork_and_deleting_needs_delete_on_the_branch() {
     let mut world = FactWorld::new();
     let data = [Ability::Read, Ability::ReadSensitive, Ability::Write];
     world.allow(principal(2), &data, GrantTarget::Branch(MAIN));
@@ -128,9 +128,17 @@ fn forking_needs_fork_and_deleting_needs_merge_on_the_branch() {
         Some(missing(Ability::Fork)),
         "data rights on the branch open no lifecycle operation"
     );
+    world.allow(principal(2), &[Ability::Merge], GrantTarget::Branch(MAIN));
     assert_eq!(
         governance().authorize_delete(&world, bob, open).err(),
-        Some(missing(Ability::Merge))
+        Some(missing(Ability::Delete)),
+        "merge does not stand in for delete"
+    );
+    world.allow(principal(2), &[Ability::Delete], GrantTarget::Branch(MAIN));
+    let deleting = governance().authorize_delete(&world, bob, open);
+    assert_eq!(
+        deleting.map(|admitted| admitted.operation()),
+        Ok(BranchOperation::Delete)
     );
 }
 

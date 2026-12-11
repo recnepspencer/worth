@@ -13,15 +13,15 @@ use crate::Error;
 impl BranchAuthorization {
     /// Admits `actor` deleting its audience's branch, or refuses it: an
     /// active actor, a branch whose `protection` does not forbid deletion,
-    /// and merge on the branch, since deleting the ref moves it like landing
-    /// a merge does.
+    /// and delete on the branch. Delete alone suffices: no merge or
+    /// protect right stands in for it, and it stands in for neither.
     pub fn authorize_delete(
         &self,
         facts: &dyn FactReader,
         actor: Audience,
         protection: BranchProtection,
     ) -> Result<BranchAdmission, Error> {
-        let delete = (BranchOperation::Delete, Ability::Merge);
+        let delete = (BranchOperation::Delete, Ability::Delete);
         self.authorize_ref_operation(facts, actor, protection, delete)
     }
 

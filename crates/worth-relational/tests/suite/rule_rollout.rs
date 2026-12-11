@@ -79,7 +79,7 @@ impl Fleet {
                 branch
             })
             .collect();
-        home.close().unwrap();
+        home.close(worth_relational::no_record).unwrap();
         Self {
             disk,
             clock,
@@ -312,7 +312,7 @@ fn a_reconciled_stamp_survives_a_crash_and_a_checkpointed_reopen() {
     drop(home);
     let replayed = fleet.open(RolloutPosture::Ratchet, None);
     assert_eq!(pending(&replayed), vec![left], "replayed from the log");
-    replayed.close().unwrap();
+    replayed.close(worth_relational::no_record).unwrap();
     drop(replayed);
     let (checkpointed, report) = Home::open(
         RamMedia::new(&fleet.disk),
