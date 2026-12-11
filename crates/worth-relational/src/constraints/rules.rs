@@ -1,13 +1,16 @@
-//! Row rules: declared shapes and exclusive aspect groups.
+//! Row rules: declared shapes, exclusive aspect groups and partition
+//! isolation.
 
 use worth_id::{EntityId, SchemaAspectId};
-use worth_value::Value;
+use worth_value::{GraphBreach, Value};
 
-use crate::rows::{aspect_key, DirectoryRow, Draft};
-use crate::schema::Schema;
+use crate::rows::{aspect_key, locate, DirectoryRow, Draft, RowKey};
+use crate::schema::{PartitionRule, Schema};
 use crate::Error;
 
-/// The fields written to `aspect` of `entity` fit its declaration.
+/// The fields written to `aspect` of `entity` fit its declaration: a
+/// record writes exactly its width, an empty cell is a single field's
+/// clear tombstone, and an additive set writes one value per member.
 pub(crate) fn check_shape(
     schema: &Schema,
     entity: EntityId,
@@ -21,7 +24,12 @@ pub(crate) fn check_shape(
             found: entity.table(),
         });
     }
-    if fields.len() != decl.width() {
+    let fits = match decl.merge() {
+        crate::schema::AspectMerge::AdditiveSet => true,
+        crate::schema::AspectMerge::Counter { .. } => fields.len() == 1,
+        _ => fields.len() == decl.width() || (fields.is_empty() && decl.width() == 1),
+    };
+    if !fits {
         return Err(Error::Shape {
             aspect,
             expected: decl.width(),
@@ -59,6 +67,40 @@ pub(crate) fn check_entity(
         }
         if present > 1 {
             return Err(Error::OneOf { entity });
+        }
+    }
+    Ok(())
+}
+
+/// A written row of an isolated aspect names only entities placed in its
+/// own entity's disclosure scope. Each placement is read through the
+/// draft, so the fence re-proves it; a reference to an entity the branch
+/// does not hold is left to referential integrity.
+pub(crate) fn check_isolated(
+    schema: &Schema,
+    draft: &mut Draft,
+    key: &RowKey,
+    cell: &[Value],
+) -> Result<(), Error> {
+    let isolated =
+        (schema.aspect(key.aspect())).is_ok_and(|decl| decl.partition() == PartitionRule::Isolated);
+    if !isolated {
+        return Ok(());
+    }
+    let Some(own) = locate(draft, key.entity())? else {
+        return Ok(());
+    };
+    for value in cell {
+        let Value::Entity(target) = value else {
+            continue;
+        };
+        if let Some(at) = locate(draft, *target)?
+            && at.scope != own.scope
+        {
+            return Err(Error::Law {
+                law: GraphBreach::CrossContext,
+                entity: key.entity(),
+            });
         }
     }
     Ok(())

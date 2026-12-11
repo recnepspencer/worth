@@ -1,24 +1,37 @@
-//! The structural three-way merge of branch rows. Keys are aspect-granular,
-//! so edits of different aspects of one entity never meet, and a fields
-//! aspect both sides changed merges field by field, so edits of different
-//! fields of one row never meet either; counters merge
-//! both sides' deltas through worth-merge's verified counter rule; lineage
-//! records follow structural naming precedence; everything else that both
-//! sides changed differently is a conflict unless a plan resolves it.
+//! The structural three-way merge of branch rows. Keys are aspect-granular
+//! and every declared field is its own aspect, so edits of different
+//! fields of one entity never meet, and resolving one field's conflict
+//! never touches a sibling. A key both sides changed differently merges by
+//! its aspect's declared law through worth-merge's verified kernels
+//! (counter, last-writer-wins, additive set, prefer-richer); lineage
+//! records follow structural naming precedence; everything else is a
+//! conflict unless a plan resolves it.
+//!
+//! A side whose atom for a key keeps the base's stamp has not changed it:
+//! the Lamport merge clock makes every commit's clock exceed every
+//! ancestor's, so along one history a rewrite always moves the stamp; a
+//! stamp match is an O(1) skip, and only otherwise are cells compared. The
+//! target and the source are not one history (two concurrent commits can
+//! share a stamp over different cells), so they are compared by value. A
+//! merge leaves the target's atom unwritten only when that keeps the law
+//! (`lamport_sound` in `proofs/lean/relational/FieldMergeClock.lean`):
+//! the target and source hold one atom, or the source still holds every
+//! base's stamp. Any other outcome equal to the target's cell is written
+//! again at the merge clock, so no merge commit holds a stamp an ancestor
+//! holds over another cell.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::AbilityId;
 use worth_id::{CommitId, EntityId, HomeId, SchemaAspectId};
-use worth_merge::{
-    check_all_bases_agree, reconcile_counter, CounterEvent, FieldOutcome, MergePlan, SignedDelta,
-};
-use worth_value::{encode_column, Value};
+use worth_merge::{check_all_bases_agree, FieldOutcome, MergePlan, SignedDelta};
+use worth_value::encode_column;
 
+use super::laws::{by_law, count, Resolution, Sides};
 use super::manual::{manual_escalation, ManualMerge};
 use crate::naming::{is_lineage_row, resolve_lineage, NameResolution};
-use crate::rows::{cell, Cell, RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
-use crate::schema::{AspectMerge, Schema};
+use crate::rows::{Atom, Cell, RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
+use crate::schema::Schema;
 use crate::Error;
 
 /// Why one key could not merge on its own.
@@ -99,6 +112,19 @@ impl Resolutions {
         self
     }
 
+    /// Resolves the conflict on `aspect` of `entity` (one declared field of
+    /// an application entity) by `side`, wherever the entity is placed;
+    /// the same choice as [`Resolutions::choose`] on its conflict.
+    pub fn choose_aspect(
+        &mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+        side: Side,
+    ) -> &mut Self {
+        self.0.insert(aspect_subject(entity, aspect), side);
+        self
+    }
+
     /// These resolutions, with `more`'s for every conflict these leave
     /// unresolved.
     #[must_use]
@@ -139,7 +165,21 @@ impl Resolutions {
     }
 }
 
+/// The plan subject of `key`: an application aspect is named by its entity
+/// and aspect alone, so a resolution never depends on where the entity is
+/// placed; every other row by its whole key.
 pub(crate) fn subject(key: &RowKey) -> Vec<u8> {
+    match key.bundled() {
+        true => aspect_subject(key.entity(), key.aspect()),
+        false => encoded(key),
+    }
+}
+
+fn aspect_subject(entity: EntityId, aspect: SchemaAspectId) -> Vec<u8> {
+    encoded(&RowKey::new(Scope::Branch, 0, entity, aspect))
+}
+
+fn encoded(key: &RowKey) -> Vec<u8> {
     encode_column(key)
         .map(|bytes| bytes.into_vec())
         .unwrap_or_default()
@@ -165,6 +205,35 @@ pub(crate) struct MergeSides<'a> {
     pub(crate) manual: ManualMerge<'a>,
 }
 
+/// Whether `side` kept `base`'s version of a key it descends from: one
+/// stamp is one write along one history; otherwise the cells decide.
+fn kept(base: &Option<Atom>, side: &Option<Atom>) -> bool {
+    match (base, side) {
+        (Some(base), Some(side)) => base.stamp() == side.stamp() || base.cell() == side.cell(),
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
+    }
+}
+
+/// Whether the merge may leave the target's atom unwritten: the two sides
+/// hold one atom, or the source still holds every base's stamped atom.
+fn keeps_target(bases: &[Option<Atom>], target: &Option<Atom>, source: &Option<Atom>) -> bool {
+    let same = match (target, source) {
+        (Some(target), Some(source)) => target.same(source),
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
+    };
+    same || bases.iter().all(|base| match (base, source) {
+        (Some(base), Some(source)) => base.stamp() == source.stamp(),
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
+    })
+}
+
+fn cell_of(side: &Option<Atom>) -> Option<Cell> {
+    side.as_ref().map(|atom| atom.cell().clone())
+}
+
 /// Merges `keys` (every key either side changed since a base). Each key is
 /// decided against every base; when the bases disagree on its outcome
 /// (worth-merge's verified [`check_all_bases_agree`]) it is a conflict, so
@@ -177,28 +246,32 @@ pub(crate) fn merge_rows(
 ) -> Result<MergeOutcome, Error> {
     let mut outcome = MergeOutcome::default();
     for key in keys {
-        let read = |rows: &RowSpace| -> Result<_, Error> {
-            Ok(rows.get(key)?.map(|row| row.cell().clone()))
-        };
+        let read = |rows: &RowSpace| rows.get(key);
         let (target, source) = (read(sides.target)?, read(sides.source)?);
-        if target == source {
+        let bases = (sides.bases.iter())
+            .map(read)
+            .collect::<Result<Vec<_>, _>>()?;
+        let keep = |outcome: &mut MergeOutcome| {
+            if let Some(cell) = cell_of(&target).filter(|_| !keeps_target(&bases, &target, &source))
+            {
+                outcome.writes.push((*key, Some(cell)));
+            }
+        };
+        if cell_of(&target) == cell_of(&source) {
+            keep(&mut outcome);
             continue;
         }
         if sides.manual.escalates() {
-            let bases = sides
-                .bases
-                .iter()
-                .map(read)
-                .collect::<Result<Vec<_>, _>>()?;
-            let escalated =
-                manual_escalation(schema, key, sides.manual, (&bases, &target, &source));
-            if let Some(abilities) = escalated {
+            let cells: Vec<_> = bases.iter().map(cell_of).collect();
+            let three = (&cells[..], &cell_of(&target), &cell_of(&source));
+            if let Some(abilities) = manual_escalation(schema, key, sides.manual, three) {
                 match resolutions.choice(key) {
                     Some(side) => {
                         let resolved = abilities.into_iter().map(|ability| (*key, ability));
                         outcome.resolved.extend(resolved);
-                        if side == Side::Source {
-                            outcome.writes.push((*key, source));
+                        match side {
+                            Side::Source => outcome.writes.push((*key, cell_of(&source))),
+                            Side::Target => keep(&mut outcome),
                         }
                     }
                     None => outcome.conflicts.push(MergeConflict {
@@ -209,17 +282,18 @@ pub(crate) fn merge_rows(
                 continue;
             }
         }
-        let mut decided = Vec::with_capacity(sides.bases.len());
-        for base in sides.bases {
-            let base = read(base)?;
-            decided.push(decide(schema, key, (&base, &target, &source), resolutions)?);
+        let mut decided = Vec::with_capacity(bases.len());
+        for base in &bases {
+            decided.push(decide(schema, key, (base, &target, &source), resolutions)?);
         }
+        let source = cell_of(&source);
         let outcomes: Vec<FieldOutcome> = decided
             .iter()
             .map(|decision| field_outcome(decision, &source))
             .collect();
-        // A field-wise merge may differ by base under one normalized
-        // outcome, so the bases must then agree on the written row itself.
+        // A law may write a value neither side holds (a counter's sum, a
+        // set's union) that differs by base under one normalized outcome,
+        // so the bases must then agree on the written row itself.
         let same = decided.iter().all(Result::is_err)
             || decided
                 .windows(2)
@@ -235,7 +309,7 @@ pub(crate) fn merge_rows(
         };
         match resolved {
             Ok(Some(written)) => outcome.writes.push((*key, written)),
-            Ok(None) => {}
+            Ok(None) => keep(&mut outcome),
             Err(kind) => outcome.conflicts.push(MergeConflict { key: *key, kind }),
         }
     }
@@ -244,23 +318,23 @@ pub(crate) fn merge_rows(
 
 /// One key against one base: unchanged on the source keeps the target's,
 /// unchanged on the target takes the source's, and both changed is the
-/// caller's choice, an automatic rule, or a conflict.
+/// caller's choice, the aspect's law, or a conflict.
 fn decide(
     schema: &Schema,
     key: &RowKey,
-    sides: (&Option<Cell>, &Option<Cell>, &Option<Cell>),
+    sides: Sides<'_>,
     resolutions: &Resolutions,
 ) -> Result<Resolution, Error> {
     let (base, target, source) = sides;
-    if base == source {
+    if kept(base, source) {
         return Ok(Ok(None));
     }
-    if base == target {
-        return Ok(Ok(Some(source.clone())));
+    if kept(base, target) {
+        return Ok(Ok(Some(cell_of(source))));
     }
     Ok(match resolutions.choice(key) {
         Some(Side::Target) => Ok(None),
-        Some(Side::Source) => Ok(Some(source.clone())),
+        Some(Side::Source) => Ok(Some(cell_of(source))),
         None => auto_resolve(schema, key, sides)?,
     })
 }
@@ -271,7 +345,7 @@ fn field_outcome(decision: &Resolution, source: &Option<Cell>) -> FieldOutcome {
     match decision {
         Ok(None) => FieldOutcome::Target,
         Ok(Some(written)) if written == source => FieldOutcome::Source,
-        Ok(Some(written)) => match count(written) {
+        Ok(Some(written)) => match count(written.as_ref()) {
             Some(value) => FieldOutcome::Count(SignedDelta::from_i64(value)),
             None => FieldOutcome::BothModified,
         },
@@ -280,21 +354,14 @@ fn field_outcome(decision: &Resolution, source: &Option<Cell>) -> FieldOutcome {
     }
 }
 
-/// A key both sides changed differently: `Ok(Some(row))` writes the row,
-/// `Ok(None)` keeps the target's, `Err` is a conflict.
-type Resolution = Result<Option<Option<Cell>>, ConflictKind>;
-
-fn auto_resolve(
-    schema: &Schema,
-    key: &RowKey,
-    sides: (&Option<Cell>, &Option<Cell>, &Option<Cell>),
-) -> Result<Resolution, Error> {
+fn auto_resolve(schema: &Schema, key: &RowKey, sides: Sides<'_>) -> Result<Resolution, Error> {
     let (base, target, source) = sides;
     if is_lineage_row(key) {
+        let (base, target, source) = (cell_of(base), cell_of(target), cell_of(source));
         return Ok(
             match resolve_lineage(base.as_ref(), target.as_ref(), source.as_ref())? {
                 NameResolution::Target => Ok(None),
-                NameResolution::Source => Ok(Some(source.clone())),
+                NameResolution::Source => Ok(Some(source)),
                 NameResolution::Conflict => Err(ConflictKind::Naming),
                 NameResolution::OccurrenceCollision => Err(ConflictKind::OccurrenceCollision),
             },
@@ -307,73 +374,7 @@ fn auto_resolve(
         && key.cluster() < RESERVED_CLUSTERS
         && let Ok(decl) = schema.aspect(key.aspect())
     {
-        return Ok(match decl.merge() {
-            AspectMerge::Counter { minimum, maximum } => {
-                merge_counter((base, target, source), minimum, maximum)
-            }
-            AspectMerge::Fields => merge_fields((base, target, source)),
-        });
+        return Ok(by_law(decl.merge(), sides));
     }
     Ok(Err(ConflictKind::BothModified))
-}
-
-/// Field by field against the base: equal edits agree, a one-sided edit
-/// wins, and only a field both sides changed differently conflicts.
-fn merge_fields(sides: (&Option<Cell>, &Option<Cell>, &Option<Cell>)) -> Resolution {
-    let (Some(base), Some(target), Some(source)) = sides else {
-        return Err(ConflictKind::BothModified);
-    };
-    if base.len() != target.len() || base.len() != source.len() {
-        return Err(ConflictKind::BothModified);
-    }
-    let mut merged = Vec::with_capacity(base.len());
-    for ((base, target), source) in base.iter().zip(target.iter()).zip(source.iter()) {
-        merged.push(match () {
-            () if base == source || target == source => target.clone(),
-            () if base == target => source.clone(),
-            () => return Err(ConflictKind::BothModified),
-        });
-    }
-    let merged = cell(merged);
-    Ok(match merged == *target {
-        true => None,
-        false => Some(Some(merged)),
-    })
-}
-
-fn count(cell: &Option<Cell>) -> Option<i64> {
-    match cell.as_deref() {
-        Some([Value::Int(count)]) => Some(*count),
-        _ => None,
-    }
-}
-
-/// Both sides' deltas since the base, added by the verified counter rule.
-fn merge_counter(
-    sides: (&Option<Cell>, &Option<Cell>, &Option<Cell>),
-    minimum: i64,
-    maximum: i64,
-) -> Resolution {
-    let (Some(base), Some(target), Some(source)) = (count(sides.0), count(sides.1), count(sides.2))
-    else {
-        return Err(ConflictKind::ModifyDelete);
-    };
-    // Both deltas are exact in i128: two i64 values never differ by more.
-    let event = |event, side: i64| CounterEvent {
-        event,
-        weight: SignedDelta::from_i128(i128::from(side) - i128::from(base)),
-    };
-    let merged = reconcile_counter(
-        SignedDelta::from_i64(base),
-        &vec![event(1, target)],
-        &vec![event(2, source)],
-        SignedDelta::from_i64(minimum),
-        SignedDelta::from_i64(maximum),
-    )
-    .map_err(|_| ConflictKind::CounterOutOfRange)?;
-    let merged = merged
-        .to_i128()
-        .and_then(|value| i64::try_from(value).ok())
-        .ok_or(ConflictKind::CounterOutOfRange)?;
-    Ok(Some(Some(cell(vec![Value::Int(merged)]))))
 }

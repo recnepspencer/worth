@@ -105,12 +105,13 @@ impl Home {
     pub(super) fn three_way<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
-        target: BranchId,
+        (target, from): (BranchId, CommitId),
         rows: (&[RowSpace], &RowSpace),
         keys: &BTreeSet<RowKey>,
         decided: (&Resolutions, ManualMerge<'_>),
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
-        let tx = self.begin_tx(pass, target, None)?;
+        let mut tx = self.begin_tx(pass, target, None)?;
+        tx.advancing = merge_advancing(from);
         self.three_way_on(tx, rows, keys, decided)
     }
 
@@ -155,7 +156,7 @@ impl Home {
                 None => tx.rows.delete(*key)?,
             }
         }
-        let clock = tx.reference.clock + 1;
+        let clock = tx.commit_clock()?;
         let (mut writes, mut conflicts) = (outcome.writes, outcome.conflicts);
         conflicts.extend(reconcile_holders(
             &mut tx.rows,
@@ -173,9 +174,9 @@ impl Home {
             resolutions,
             clock,
         };
-        let (removed, dead) = deletions.settle(&mut tx.rows, &keys, &conflicted)?;
+        let (settled, dead) = deletions.settle(&mut tx.rows, &keys, &conflicted)?;
         conflicts.extend(dead);
-        writes.extend(removed.into_iter().map(|key| (key, None)));
+        writes.extend(settled);
         // Claims are decided for a complete merge only; until every conflict
         // is resolved there is none to commit, only conflicts to report.
         if conflicts.is_empty() {
@@ -306,7 +307,7 @@ impl Home {
         let manual = ManualMerge::Escalate { blind: &blind };
         let (mut tx, conflicts) = self.three_way(
             &pass,
-            target,
+            (target, from),
             (&inputs.bases, source_rows),
             &inputs.keys,
             (&options.resolutions, manual),
@@ -358,11 +359,6 @@ impl Home {
         tx.governed.approvers = admitted.approvers;
         tx.governed.bypassed = admitted.bypassed;
         tx.kind = CommitKind::Merge;
-        tx.advancing = Advancing {
-            advance: Advance::Merge,
-            merge_source: Some(from),
-            adopts: None,
-        };
         if let Some(note) = note {
             note(&mut tx)?;
         }
@@ -372,5 +368,16 @@ impl Home {
         }
         self.commit_with(&pass, tx, &[source], |_| Ok(()))
             .into_result()
+    }
+}
+
+/// How a merge commit of source head `from` advances its target: its clock
+/// is one past both parents' (the Lamport merge clock), so the rows it
+/// writes are stamped newer than any row either history holds.
+pub(super) fn merge_advancing(from: CommitId) -> Advancing {
+    Advancing {
+        advance: Advance::Merge,
+        merge_source: Some(from),
+        adopts: None,
     }
 }

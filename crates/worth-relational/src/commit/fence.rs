@@ -243,7 +243,10 @@ fn derived_holds(
         .derived
         .kept_at(schema, record.branch, current.head, rows)?
     {
-        Some(state) => rebase_holds(state, schema, rows, (&changes, current.clock + 1), settled)?,
+        Some(state) => {
+            let clock = now.next_clock(current, record.merge_source)?;
+            rebase_holds(state, schema, rows, (&changes, clock), settled)?
+        }
         None => false,
     };
     if holds {

@@ -213,7 +213,7 @@ impl Home {
                 && key.cluster() < RESERVED_CLUSTERS
                 && schema
                     .aspect(key.aspect())
-                    .is_ok_and(|decl| !decl.manual_fields().is_empty())
+                    .is_ok_and(|decl| !decl.manual_rule().is_none())
         };
         if keys.iter().any(manual) {
             return Ok(true);

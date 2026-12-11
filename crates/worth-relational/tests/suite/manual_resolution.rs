@@ -1,6 +1,5 @@
 //! Who may resolve a manual escalation, and which operations escalate at
-//! all. Resolving needs every ability any escalated field of the row
-//! names, on the row wherever the target holds it and wherever the source
+//! all. Resolving needs the ability each escalated field names, on the row wherever the target holds it and wherever the source
 //! does — a row the source inserted, or moved to another partition, is
 //! judged where the source holds it. Only a branch merge escalates: a
 //! revert or a cherry-pick of a commit changing a manual field is its
@@ -9,14 +8,14 @@
 use worth_authz::{Ability, Error as AuthzError, GrantTarget};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    BranchPolicyDecl, Error, Home, ManualField, MergeOptions, Resolutions, Side, MAIN,
+    BranchPolicyDecl, Error, Home, ManualField, MergeOptions, Resolutions, Side, Tx, MAIN,
 };
 use worth_value::Value;
 
 use super::fixture::{principal, SCOPE};
 use super::governed::{
-    fork, grant, home, item, schema, schema_with, ALICE, HIDDEN, NAME, OVERRIDE, POLICY, PRICE,
-    PRICING, TERMS,
+    fork, grant, home, item, schema, schema_with, ALICE, DISCOUNT, HIDDEN, NAME, OVERRIDE, POLICY,
+    PRICE, PRICING, TERMS,
 };
 
 const FEATURE: BranchId = BranchId::new(1);
@@ -72,7 +71,7 @@ fn read(home: &Home, node: EntityId, aspect: worth_id::SchemaAspectId) -> Option
 fn resolving_a_row_the_source_inserted_needs_the_ability_where_the_source_holds_it() {
     let home = home(schema(
         policy(),
-        Some(ManualField::new(0).resolved_by(PRICING)),
+        Some(ManualField::new().resolved_by(PRICING)),
     ));
     merger(&home);
     assert_eq!(fork(&home), FEATURE);
@@ -88,7 +87,7 @@ fn resolving_a_row_the_source_inserted_needs_the_ability_where_the_source_holds_
 fn resolving_a_row_the_source_moved_needs_the_ability_in_its_new_partition_too() {
     let home = home(schema(
         policy(),
-        Some(ManualField::new(0).resolved_by(PRICING)),
+        Some(ManualField::new().resolved_by(PRICING)),
     ));
     merger(&home);
     let pricer = [Ability::Read, Ability::Write, Ability::Custom(PRICING)];
@@ -110,30 +109,32 @@ fn resolving_a_row_the_source_moved_needs_the_ability_in_its_new_partition_too()
 }
 
 #[test]
-fn resolving_a_row_needs_every_ability_its_escalated_fields_name() {
-    let net = ManualField::new(0).resolved_by(PRICING);
-    let discount = ManualField::new(1).resolved_by(OVERRIDE);
+fn resolving_a_merge_needs_the_ability_each_escalated_field_names() {
+    let net = ManualField::new().resolved_by(PRICING);
+    let discount = ManualField::new().resolved_by(OVERRIDE);
     let home = home(schema_with(policy(), None, &[net, discount]));
     merger(&home);
-    let terms = |net, discount| vec![Value::Int(net), Value::Int(discount)];
     let node = home.act(MAIN, |tx| item(tx, "termed", 10)).unwrap().0;
-    home.act(MAIN, |tx| tx.put(node, TERMS, terms(10, 0)))
-        .unwrap();
+    let terms = |tx: &mut Tx, net, discount| {
+        tx.put(node, TERMS, vec![Value::Int(net)])?;
+        tx.put(node, DISCOUNT, vec![Value::Int(discount)])
+    };
+    home.act(MAIN, |tx| terms(tx, 10, 0)).unwrap();
     assert_eq!(fork(&home), FEATURE);
-    home.act(FEATURE, |tx| tx.put(node, TERMS, terms(12, 1)))
-        .unwrap();
+    home.act(FEATURE, |tx| terms(tx, 12, 1)).unwrap();
     let pricer = [Ability::Read, Ability::Write, Ability::Custom(PRICING)];
     grant(&home, ALICE, &pricer, GrantTarget::Scope(SCOPE));
     needs(merge_taking_source(&home), OVERRIDE);
     let both = [pricer.as_slice(), &[Ability::Custom(OVERRIDE)]].concat();
     grant(&home, ALICE, &both, GrantTarget::Scope(SCOPE));
     merge_taking_source(&home).unwrap();
-    assert_eq!(read(&home, node, TERMS), Some(terms(12, 1)));
+    assert_eq!(read(&home, node, TERMS), Some(vec![Value::Int(12)]));
+    assert_eq!(read(&home, node, DISCOUNT), Some(vec![Value::Int(1)]));
 }
 
 #[test]
 fn reverting_a_commit_that_changed_a_manual_field_escalates_nothing() {
-    let home = home(schema(policy(), Some(ManualField::new(0))));
+    let home = home(schema(policy(), Some(ManualField::new())));
     let node = home.act(MAIN, |tx| item(tx, "kept", 10)).unwrap().0;
     let (_, repriced) = home
         .act(MAIN, |tx| tx.put(node, PRICE, vec![Value::Int(12)]))
@@ -145,7 +146,7 @@ fn reverting_a_commit_that_changed_a_manual_field_escalates_nothing() {
 
 #[test]
 fn cherry_picking_a_commit_that_changed_a_manual_field_escalates_nothing() {
-    let home = home(schema(policy(), Some(ManualField::new(0))));
+    let home = home(schema(policy(), Some(ManualField::new())));
     let node = home.act(MAIN, |tx| item(tx, "kept", 10)).unwrap().0;
     assert_eq!(fork(&home), FEATURE);
     let (_, repriced) = home

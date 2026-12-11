@@ -13,7 +13,7 @@ mod space;
 mod spec;
 mod write;
 
-pub(crate) use cell::{cell, phase_stamp, Cell, Phase, RowVersion, AUTHORED, REPOINTED};
+pub(crate) use cell::{cell, phase_stamp, Atom, Cell, Phase, RowVersion, AUTHORED, REPOINTED};
 pub(crate) use codec::{
     ApprovalRow, BranchSharingRow, DirectoryRow, EffectRow, FrontierRow, GrantRow, KeyedReceiptRow,
     LoggedWrite, NameHolderRow, PayloadCell, PrincipalRow, ReferenceMarkerRow, RetentionRow,

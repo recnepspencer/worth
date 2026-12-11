@@ -28,9 +28,10 @@ pub(crate) enum Expectation {
 }
 
 impl Tx {
-    /// Commits only if `entity`'s newest row on the head this action read
-    /// is stamped `stamp` (`None`: the entity does not exist), as
-    /// [`ReadView::stamp`](crate::ReadView::stamp) answers it.
+    /// Commits only if `entity`'s newest row the writer observes on the
+    /// head this action read is stamped `stamp` (`None`: the entity does
+    /// not exist or is hidden), as [`ReadView::stamp`](crate::ReadView::stamp)
+    /// answers it.
     pub fn expect_stamp(&mut self, entity: EntityId, stamp: Option<Stamp>) -> &mut Self {
         self.expectations.push(Expectation::Stamp { entity, stamp });
         self
@@ -95,7 +96,12 @@ impl Tx {
         };
         let range = RowKey::entity_range(Scope::Branch, placement.cluster, entity);
         self.rows.note_range_read(&range)?;
-        Ok(self.rows.base().range_stamp(&range)?.newest)
+        // The stamp the writer was shown: over the rows its audience
+        // observes, as `ReadView::stamp` answers it.
+        match self.actor.or(self.observer) {
+            Some(_) => self.view()?.stamp(entity),
+            None => Ok(self.rows.base().range_stamp(&range)?.newest),
+        }
     }
 }
 

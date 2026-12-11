@@ -60,6 +60,25 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "if x.2 = y.2 then [] else", "if x.2.cell = y.2.cell then [] else"),
     ("bundle diff: atoms compare by stamp only", "EntityBundle.lean",
      "if x.2 = y.2 then [] else", "if x.2.stamp = y.2.stamp then [] else"),
+    ("field merge: a side resolution overwrites the sibling fields", "FieldMerge.lean",
+     "let o := outcomes res b t s",
+     "let o : Nat → Outcome := match fields.findSome? res with "
+     "| some sd => (fun f => Outcome.merged (pick sd (t f) (s f))) | none => outcomes res b t s"),
+    ("field merge: an unchanged target keeps the target", "FieldMerge.lean",
+     "else if b = t then .merged s", "else if b = t then .merged t"),
+    ("field merge: a Clear write is stored as a removal", "FieldMerge.lean",
+     "  | .absent, _ => none\n", "  | .absent, _ => none\n  | .clear, _ => none\n"),
+    ("field merge: keep the target's atom whenever the merged cell is the target's", "FieldMerge.lean",
+     "decide (m = cellOf t) && (decide (t = src) || unchanged base src)", "decide (m = cellOf t)"),
+    ("field merge: target and source compared by stamp", "FieldMerge.lean",
+     "(decide (t = src) || unchanged base src)", "(unchanged t src || unchanged base src)"),
+    ("field merge: an equal cell counts as the base's version", "FieldMerge.lean",
+     "| some b, some s => decide (b.stamp = s.stamp)",
+     "| some b, some s => decide (b.stamp = s.stamp) || decide (b.cell = s.cell)"),
+    ("merge clock: the target's clock plus one", "FieldMergeClock.lean",
+     "let clk := max (max ba.clock bb.clock) (baseClock s base) + 1", "let clk := ba.clock + 1"),
+    ("fast-forward: the target keeps its own clock", "FieldMergeClock.lean",
+     "(some ⟨bb.head, max ba.clock bb.clock⟩)", "(some ⟨bb.head, ba.clock⟩)"),
 ]
 
 

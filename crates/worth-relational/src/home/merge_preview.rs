@@ -19,7 +19,7 @@ use std::sync::Arc;
 use worth_id::{BranchId, CommitId};
 use worth_merge::MergePlanDigest;
 
-use super::merging::{merge_inputs, written, MergeInputs, MergePreview};
+use super::merging::{merge_advancing, merge_inputs, written, MergeInputs, MergePreview};
 use super::Home;
 use crate::commit::{DbRoot, Tx};
 use crate::git::{ConflictKind, ManualMerge, MergeConflict, Resolutions, Side};
@@ -148,7 +148,7 @@ impl Home {
                 let merge = Merge {
                     pass,
                     root,
-                    target,
+                    target: (target, from),
                     inputs: &inputs,
                     source: source_rows,
                     manual: ManualMerge::Escalate { blind: &blind },
@@ -218,7 +218,9 @@ impl Home {
         merge: &Merge<'_>,
         resolutions: &Resolutions,
     ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
-        let tx = self.begin_on(merge.pass, merge.root.clone(), merge.target, None)?;
+        let (target, from) = merge.target;
+        let mut tx = self.begin_on(merge.pass, merge.root.clone(), target, None)?;
+        tx.advancing = merge_advancing(from);
         self.merged(tx, merge.inputs, (resolutions, merge.manual))
     }
 
@@ -253,7 +255,8 @@ impl Home {
 pub(super) struct Merge<'m> {
     pub(super) pass: &'m GatePass<PreviewMergeOp>,
     pub(super) root: &'m Arc<DbRoot>,
-    pub(super) target: BranchId,
+    /// The target branch and the source head merged into it.
+    pub(super) target: (BranchId, CommitId),
     pub(super) inputs: &'m MergeInputs,
     /// The source head's rows.
     pub(super) source: &'m RowSpace,
@@ -280,7 +283,7 @@ pub(super) struct Reviewed {
 /// What the merge `tx` holds would land on `view`'s head, as its audience
 /// would see it there.
 fn landing(view: &ReadView, tx: &Tx, merge: &Merge<'_>) -> Result<Landing, Error> {
-    let rows = tx.candidate(tx.reference.clock + 1)?.rows;
+    let rows = tx.candidate(tx.commit_clock()?)?.rows;
     let keys = tx.rows.changes()?.iter().map(|change| change.key).collect();
     view.landing_onto(&rows, merge.source, keys)
 }

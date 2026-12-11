@@ -19,6 +19,7 @@ use std::sync::Arc;
 use worth_authz::{Ability, BranchPolicyId, FieldPolicy, Hop, RebacPolicy};
 use worth_id::{SchemaAspectId, TableId};
 
+pub(crate) use aspect::PartitionRule;
 pub use aspect::{AspectDecl, AspectMerge};
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
 pub use index::{ExtractInput, Extractor, IndexDecl};
@@ -260,12 +261,21 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
         if !catalog.tables.contains(&decl.table()) {
             return Err(Error::UnknownTable(decl.table()));
         }
-        for field in decl.manual_fields() {
-            if decl.merge() != AspectMerge::Fields || decl.field_policy(field.index()).is_none() {
-                return Err(Error::Schema(
-                    "a manual field is a field of a fields aspect",
-                ));
-            }
+        if decl.manual_rule().is_some()
+            && (decl.width() != 1 || decl.merge() != AspectMerge::ThreeWay)
+        {
+            return Err(Error::Schema(
+                "a manual field is a single-field aspect merged three-way",
+            ));
+        }
+        let single = matches!(
+            decl.merge(),
+            AspectMerge::Counter { .. } | AspectMerge::LastWriterWins | AspectMerge::PreferRicher
+        );
+        if single && decl.width() != 1 {
+            return Err(Error::Schema(
+                "a counter, last-writer-wins or prefer-richer aspect holds one field",
+            ));
         }
     }
     for relation in catalog.relations.values() {

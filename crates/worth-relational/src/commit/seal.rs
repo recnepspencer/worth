@@ -108,7 +108,7 @@ pub(crate) fn seal(
         false => tx.reference.reconciled,
     };
     let snapshot = if commits {
-        let mut snapshot = tx.candidate(tx.reference.clock + 1)?;
+        let mut snapshot = tx.candidate(tx.commit_clock()?)?;
         snapshot.derived = state;
         Some(snapshot)
     } else {

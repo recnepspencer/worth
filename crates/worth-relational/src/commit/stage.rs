@@ -178,7 +178,7 @@ fn stage_commit(
     staged: &mut Staged,
 ) -> Result<(), Error> {
     let reference = *base.reference(commit.branch)?;
-    let clock = reference.clock + 1;
+    let clock = base.next_clock(&reference, commit.merge_source)?;
     let head = base.graph.get(reference.head)?;
     let mut parents = vec![reference.head];
     parents.extend(commit.merge_source);

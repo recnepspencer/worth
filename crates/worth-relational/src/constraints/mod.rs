@@ -64,6 +64,9 @@ pub(crate) fn check_stage(
         } else if change.key.scope() == Scope::Branch && change.key.cluster() < RESERVED_CLUSTERS {
             entities.insert(change.key.entity());
             rows.insert(change.key.entity());
+            if let Some(cell) = &change.after {
+                rules::check_isolated(schema, draft, &change.key, cell)?;
+            }
         }
     }
     for edge in &added {

@@ -303,7 +303,7 @@ impl Tx {
         });
         spatial_answer(
             &self.schema,
-            &self.candidate(self.reference.clock + 1)?.indexes,
+            &self.candidate(self.commit_clock()?)?.indexes,
             aspect,
             query,
         )

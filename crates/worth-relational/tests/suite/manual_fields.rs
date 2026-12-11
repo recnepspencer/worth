@@ -80,12 +80,12 @@ fn cuts() -> ManualField {
         (Some(Value::Int(ours)), Some(Value::Int(theirs))) => theirs < ours,
         _ => true,
     };
-    ManualField::new(0).when(cut)
+    ManualField::new().when(cut)
 }
 
 #[test]
 fn a_source_change_of_a_manual_field_conflicts_though_the_target_left_it_alone() {
-    let (home, node) = repriced(ManualField::new(0), 12);
+    let (home, node) = repriced(ManualField::new(), 12);
     assert_eq!(conflicts(&home), vec![ConflictKind::Manual]);
     let refused = home.merge_branch(MAIN, FEATURE, &MergeOptions::default(), None);
     assert!(
@@ -98,14 +98,14 @@ fn a_source_change_of_a_manual_field_conflicts_though_the_target_left_it_alone()
 
 #[test]
 fn a_manual_escalation_resolved_to_the_target_keeps_the_target_value() {
-    let (home, node) = repriced(ManualField::new(0), 12);
+    let (home, node) = repriced(ManualField::new(), 12);
     merge_choosing(&home, Side::Target).unwrap();
     assert_eq!(price(&home, node), Some(vec![Value::Int(10)]));
 }
 
 #[test]
 fn a_merge_carrying_a_manual_field_lands_as_a_commit_never_a_fast_forward() {
-    let (home, _) = repriced(ManualField::new(0), 12);
+    let (home, _) = repriced(ManualField::new(), 12);
     let preview = home
         .preview_merge(MAIN, FEATURE, &Resolutions::new())
         .unwrap();
@@ -114,7 +114,7 @@ fn a_merge_carrying_a_manual_field_lands_as_a_commit_never_a_fast_forward() {
 
 #[test]
 fn a_change_to_another_field_of_the_row_merges_itself() {
-    let (home, node) = repriced(ManualField::new(0), 10);
+    let (home, node) = repriced(ManualField::new(), 10);
     home.act(FEATURE, |tx| {
         tx.put(node, NAME, vec![Value::text("renamed")])
     })
@@ -140,7 +140,7 @@ fn a_predicate_escalates_only_the_changes_it_names() {
 
 #[test]
 fn resolving_a_field_naming_an_ability_needs_it_on_the_row() {
-    let (home, node) = repriced(ManualField::new(0).resolved_by(PRICING), 12);
+    let (home, node) = repriced(ManualField::new().resolved_by(PRICING), 12);
     let refused = merge_choosing(&home, Side::Source);
     assert!(
         matches!(
@@ -159,7 +159,7 @@ fn resolving_a_field_naming_an_ability_needs_it_on_the_row() {
 fn adopting_a_branchs_own_gesture_escalates_no_manual_field() {
     let home = home(schema(
         BranchPolicyDecl::new(POLICY),
-        Some(ManualField::new(0)),
+        Some(ManualField::new()),
     ));
     let node = home.act(MAIN, |tx| item(tx, "kept", 10)).unwrap().0;
     let gesture = home.begin_gesture(MAIN).unwrap();

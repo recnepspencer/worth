@@ -1,5 +1,10 @@
 //! Aspect declarations: the field shape a row of the aspect holds, its
-//! disclosure policies, and how a three-way merge reconciles it.
+//! disclosure policies, how a three-way merge reconciles it and whether
+//! the entity references it holds must stay in their row's partition.
+//!
+//! A declared field of an application entity is one aspect of one field;
+//! a multi-field aspect (a record, a derived index input, a key digest)
+//! merges as one value.
 
 use worth_authz::{FieldPolicy, RowShape};
 use worth_id::{SchemaAspectId, TableId};
@@ -7,13 +12,37 @@ use worth_value::Value;
 
 use super::manual::ManualField;
 
-/// How concurrent edits to one aspect of one entity merge.
+/// How concurrent edits to one aspect of one entity merge. Every law but
+/// `ThreeWay` runs one of worth-merge's Verus-proved kernels.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AspectMerge {
-    /// Equal edits agree, one-sided edits win, both-sided edits conflict.
-    Fields,
-    /// A one-field `Int` counter: both sides' deltas add, within the range.
+    /// Equal edits agree, a one-sided edit wins, two different edits
+    /// conflict, over the aspect's whole cell.
+    ThreeWay,
+    /// A one-field `Int` counter: both sides' deltas add, within the range
+    /// (`reconcile_counter`).
     Counter { minimum: i64, maximum: i64 },
+    /// Two different edits keep the later logical write: the higher stamp,
+    /// then the greater canonical bytes (`reconcile_lww`).
+    LastWriterWins,
+    /// A set whose cell lists its members ascending: concurrent adds both
+    /// land and a one-sided removal stands (`reconcile_additive_set`).
+    AdditiveSet,
+    /// A one-sided change stands; otherwise a value beats a clear beats
+    /// absence, and only two different values conflict
+    /// (`reconcile_prefer_richer`).
+    PreferRicher,
+}
+
+/// Whether the entity references an aspect's cell holds may leave their
+/// row's partition.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PartitionRule {
+    /// A reference may point at any entity the writer may see.
+    Free,
+    /// Every referenced entity sits in the row's own disclosure scope; a
+    /// write naming one in another scope is refused.
+    Isolated,
 }
 
 /// One aspect: a group of fields stored and merged as one row.
@@ -23,60 +52,74 @@ pub struct AspectDecl {
     table: TableId,
     fields: Vec<FieldPolicy>,
     merge: AspectMerge,
-    manual: Vec<ManualField>,
+    manual: Option<ManualField>,
+    partition: PartitionRule,
 }
 
 impl AspectDecl {
-    /// An aspect of `table` whose fields carry `fields` disclosure policies.
+    /// An aspect of `table` whose fields carry `fields` disclosure policies,
+    /// merged three-way as one value.
     pub fn fields(id: SchemaAspectId, table: TableId, fields: &[FieldPolicy]) -> Self {
         Self {
             id,
             table,
             fields: fields.to_vec(),
-            merge: AspectMerge::Fields,
-            manual: Vec::new(),
+            merge: AspectMerge::ThreeWay,
+            manual: None,
+            partition: PartitionRule::Free,
         }
+    }
+
+    /// One field of `table` disclosed by `policy`, merged three-way.
+    pub fn field(id: SchemaAspectId, table: TableId, policy: FieldPolicy) -> Self {
+        Self::fields(id, table, &[policy])
     }
 
     /// A merge-additive counter of `table`, kept within `minimum..=maximum`.
     pub fn counter(id: SchemaAspectId, table: TableId, minimum: i64, maximum: i64) -> Self {
-        Self {
-            id,
-            table,
-            fields: vec![FieldPolicy::Open],
-            merge: AspectMerge::Counter { minimum, maximum },
-            manual: Vec::new(),
-        }
+        Self::field(id, table, FieldPolicy::Open).merged(AspectMerge::Counter { minimum, maximum })
     }
 
-    /// The aspect with `field` merged only by explicit resolution.
+    /// The aspect merged by `merge`.
     #[must_use]
-    pub fn manual(mut self, field: ManualField) -> Self {
-        self.manual.push(field);
+    pub fn merged(mut self, merge: AspectMerge) -> Self {
+        self.merge = merge;
         self
     }
 
-    pub fn manual_fields(&self) -> &[ManualField] {
-        &self.manual
+    /// The aspect merged only by explicit resolution, as `field` says.
+    #[must_use]
+    pub fn manual(mut self, field: ManualField) -> Self {
+        self.manual = Some(field);
+        self
     }
 
-    /// Every manual field a source change of a row of this aspect
-    /// escalates, over the row's base, target and source cells; a field's
-    /// condition is evaluated only when `judged` (the merging principal
-    /// reads the row) and the field is disclosed whenever its row is.
-    pub(crate) fn escalated<'s>(
-        &'s self,
-        cells: (
-            Option<&'s [Value]>,
-            Option<&'s [Value]>,
-            Option<&'s [Value]>,
-        ),
+    /// The aspect's entity references stay in their row's partition.
+    #[must_use]
+    pub fn isolated(mut self) -> Self {
+        self.partition = PartitionRule::Isolated;
+        self
+    }
+
+    pub(crate) fn manual_rule(&self) -> Option<&ManualField> {
+        self.manual.as_ref()
+    }
+
+    pub(crate) fn partition(&self) -> PartitionRule {
+        self.partition
+    }
+
+    /// Whether a source change of a row of this aspect escalates, over the
+    /// row's base, target and source cells; the condition is evaluated only
+    /// when `judged` (the merging principal reads the row) and the field is
+    /// disclosed whenever its row is.
+    pub(crate) fn escalated(
+        &self,
+        cells: (Option<&[Value]>, Option<&[Value]>, Option<&[Value]>),
         judged: bool,
-    ) -> impl Iterator<Item = &'s ManualField> + 's {
-        self.manual.iter().filter(move |field| {
-            let open = self.field_policy(field.index) == Some(FieldPolicy::Open);
-            field.escalates(cells, judged && open)
-        })
+    ) -> Option<&ManualField> {
+        let open = self.field_policy(0) == Some(FieldPolicy::Open);
+        (self.manual.as_ref()).filter(|field| field.escalates(cells, judged && open))
     }
 
     pub fn id(&self) -> SchemaAspectId {

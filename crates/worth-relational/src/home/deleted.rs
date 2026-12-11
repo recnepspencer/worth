@@ -3,10 +3,12 @@
 //! the merged draft, whichever keys the caller merged: a derived output or
 //! presence row of the dead entity goes; an authored row, an edge (owned
 //! by both its endpoints) or a live name that one side still gives it is a
-//! [`ConflictKind::ModifyDelete`] on that row, resolved only by choosing a
-//! side that lacks it, which removes it (an edge's two halves together).
-//! Every name record the merge touched is held by a live holder after it,
-//! so a name never outlives its entity or edge, however it died.
+//! [`ConflictKind::ModifyDelete`] on that row. Choosing the side that
+//! lacks it removes it (an edge's two halves together); choosing the side
+//! that modified it keeps the entity: its placement and every row that
+//! side gives it come back, so the delete is undone rather than the edit
+//! lost. Every name record the merge touched is held by a live holder
+//! after it, so a name never outlives its entity or edge, however it died.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,8 +18,8 @@ use crate::constraints::stands;
 use crate::git::{settle_dead_name, ConflictKind, MergeConflict, MergeSides, Resolutions, Side};
 use crate::naming::{held_by, is_lineage_row, NameHolder, NameState, Record, RelationEdge};
 use crate::rows::{
-    all_edges, directory_key, locate, ClusterSpec, DirectoryRow, Draft, Edge, RowKey, Scope,
-    PRESENCE, RESERVED_CLUSTERS,
+    all_edges, directory_key, locate, Cell, ClusterSpec, DirectoryRow, Draft, Edge, RowKey,
+    RowSpace, Scope, PRESENCE, RESERVED_CLUSTERS,
 };
 use crate::Error;
 use worth_value::PersistentNameId;
@@ -30,8 +32,9 @@ pub(super) struct Deletions<'a> {
     pub(super) clock: u64,
 }
 
-/// The rows settling removed, and the conflicts it found.
-pub(super) type Settled = (Vec<RowKey>, Vec<MergeConflict>);
+/// The rows settling wrote (`None` where it removed one), and the
+/// conflicts it found.
+pub(super) type Settled = (Vec<(RowKey, Option<Cell>)>, Vec<MergeConflict>);
 
 /// The conflicts found so far, and every row already a conflict.
 struct Found {
@@ -75,6 +78,10 @@ impl Deletions<'_> {
             if locate(rows, entity)?.is_some() {
                 continue;
             }
+            if let Some(keeper) = self.kept_by(entity, keys)? {
+                removed.extend(restore(rows, keeper, entity)?);
+                continue;
+            }
             for side in self
                 .sides
                 .bases
@@ -101,7 +108,7 @@ impl Deletions<'_> {
                     }
                     if self.removable(&key, &mut found)? {
                         edge.delete(rows)?;
-                        removed.push(key);
+                        removed.push((key, None));
                     }
                     // Its name is settled whether or not the edge is, so
                     // one preview shows every conflict the delete meets.
@@ -112,7 +119,7 @@ impl Deletions<'_> {
                     || self.removable(&key, &mut found)?
                 {
                     rows.delete(key)?;
-                    removed.push(key);
+                    removed.push((key, None));
                 }
             }
             self.holder(rows, NameHolder::Entity(entity), &mut found)?;
@@ -144,6 +151,30 @@ impl Deletions<'_> {
             }
         }
         Ok((removed, found.conflicts))
+    }
+
+    /// The side the caller kept `entity` on: one still placing it, chosen
+    /// for an application row of the entity that side holds (the row it
+    /// modified while the other side deleted the entity).
+    fn kept_by(
+        &self,
+        entity: EntityId,
+        keys: &BTreeSet<RowKey>,
+    ) -> Result<Option<&RowSpace>, Error> {
+        let rows = keys
+            .iter()
+            .filter(|key| key.bundled() && key.entity() == entity);
+        for key in rows {
+            let side = match self.resolutions.choice(key) {
+                Some(Side::Target) => self.sides.target,
+                Some(Side::Source) => self.sides.source,
+                None => continue,
+            };
+            if side.get(&directory_key(entity))?.is_some() && side.get(key)?.is_some() {
+                return Ok(Some(side));
+            }
+        }
+        Ok(None)
     }
 
     /// Whether `key`, which one side gives a dead entity, leaves: only when
@@ -195,4 +226,47 @@ impl Deletions<'_> {
 /// none.
 fn endpoints(key: &RowKey) -> [Option<EntityId>; 2] {
     ClusterSpec::declared(key.cluster()).map_or([None, None], |spec| spec.endpoints.of(key))
+}
+
+/// Puts `entity` back as `keeper` holds it: its placement, every row of
+/// its entity range and each edge whose other endpoint the merge keeps.
+/// Answers every row written.
+fn restore(
+    rows: &mut Draft,
+    keeper: &RowSpace,
+    entity: EntityId,
+) -> Result<Vec<(RowKey, Option<Cell>)>, Error> {
+    let mut kept: Vec<(RowKey, Cell)> = Vec::new();
+    let Some(directory) = keeper.get(&directory_key(entity))? else {
+        return Ok(Vec::new());
+    };
+    let cluster = DirectoryRow::decode(directory.cell())?.cluster;
+    kept.push((directory_key(entity), directory.cell().clone()));
+    keeper.scan(
+        &RowKey::entity_range(Scope::Branch, cluster, entity),
+        |key, atom| {
+            kept.push((*key, atom.cell().clone()));
+        },
+    )?;
+    let mut edges = Vec::new();
+    for range in all_edges(entity) {
+        keeper.scan(&range, |key, _| edges.extend(Edge::from_row(key)))?;
+    }
+    for (key, cell) in &kept {
+        rows.put(*key, cell.clone())?;
+    }
+    for edge in edges {
+        let other = if edge.from == entity {
+            edge.to
+        } else {
+            edge.from
+        };
+        if locate(rows, other)?.is_some() {
+            edge.put(rows)?;
+        }
+    }
+    Ok(kept
+        .into_iter()
+        .map(|(key, cell)| (key, Some(cell)))
+        .collect())
 }
