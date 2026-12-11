@@ -369,18 +369,24 @@ fn aspect(rows: &Rows, entity: EntityId, aspect: SchemaAspectId) -> Option<&Vec<
     rows.get(&(entity, aspect.get()))
 }
 
+/// Whether a derived output of `subject` reads `entity`: no co-disclosure
+/// class is declared, so only its own row; any other reads as never written.
+pub(super) fn reads(subject: EntityId, entity: EntityId) -> bool {
+    subject == entity
+}
+
 /// The cold recomputation of a formula: `TARGET -> VALUE`, or 0.
 pub(super) fn result_of(rows: &Rows, formula: EntityId) -> i64 {
     let cell = entity_of(aspect(rows, formula, super::TARGET))
-        .filter(|cell| rows.contains_key(&(*cell, DIR)));
+        .filter(|cell| reads(formula, *cell) && rows.contains_key(&(*cell, DIR)));
     cell.and_then(|cell| int_of(aspect(rows, cell, super::VALUE), 0))
         .unwrap_or(0)
 }
 
 /// The cold recomputation of a stage: its formula's result times 100 plus
-/// one, or -1 once the formula is gone.
+/// one, or -1 once the formula is gone or unread.
 pub(super) fn staged_of(rows: &Rows, stage: EntityId) -> i64 {
-    match entity_of(aspect(rows, stage, super::UPSTREAM)) {
+    match entity_of(aspect(rows, stage, super::UPSTREAM)).filter(|f| reads(stage, *f)) {
         Some(formula) if rows.contains_key(&(formula, DIR)) => result_of(rows, formula) * 100 + 1,
         _ => -1,
     }

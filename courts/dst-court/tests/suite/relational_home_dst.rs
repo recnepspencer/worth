@@ -1,8 +1,10 @@
 //! The crown jewel: a full `worth-relational` `Home` driven by seeded
 //! random operations against an independent model. Cells, documents,
 //! formulas and stages are created, written and deleted on forked
-//! branches; derived outputs chase pointers `cell -> formula -> stage`;
-//! commits race and rebase; branches undo, redo, fast-forward, merge
+//! branches; derived outputs follow pointers `cell -> formula -> stage`,
+//! and, no co-disclosure class joining them, read every target as one
+//! never written, whatever it holds or wherever it sits (S8); commits race
+//! and rebase; branches undo, redo, fast-forward, merge
 //! (criss-cross included), revert, cherry-pick and adopt gestures; grants,
 //! revocations, sharing and protections move the security plane; disclosed
 //! reads, keyed runs, outbound effects and schedules run beside them; and
