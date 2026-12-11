@@ -5,6 +5,7 @@
 
 mod access;
 mod fields;
+mod graph;
 mod memo;
 
 use std::marker::PhantomData;
@@ -12,6 +13,7 @@ use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, EntityId};
 
+pub use graph::Walk;
 pub use memo::{Confined, Reading};
 
 use worth_authz::PurposeId;

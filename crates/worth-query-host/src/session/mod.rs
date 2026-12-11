@@ -20,7 +20,7 @@ mod undo;
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, Weak};
 
-use worth_authz::{FreshAuthProof, PurposeId};
+use worth_authz::{Ability, FreshAuthProof, GrantTarget, PurposeId};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{Declares, WorthAction};
 use worth_relational::{Reader, SessionHold, MAIN};
@@ -173,6 +173,53 @@ impl<P> Session<P> {
     /// from the one commit it pinned.
     pub fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
         PinnedSnapshot::head(&self.core, self.branch()?, self.reader())
+    }
+
+    /// Pins `branch`'s head as the principal observes it, leaving the
+    /// session where it stands: [`Session::pin`] of another branch,
+    /// admitted as [`SessionBranches::switch`] admits a move there. A
+    /// branch the principal may not enter refuses exactly as one the home
+    /// does not hold.
+    pub fn pin_branch(&self, branch: BranchId) -> Result<PinnedSnapshot<P>, Error> {
+        PinnedSnapshot::head(&self.core, branch, self.reader())
+    }
+
+    /// Whether the principal may exercise `ability` on `target` now, for
+    /// drawing a control enabled; each door still decides when it runs. A
+    /// branch target is decided by its branch grants and the protection
+    /// and preconditions its door also checks, a delete also needing the
+    /// session to find the branch as it reads; a row or scope target on
+    /// the session's branch by the row grants, once the principal may
+    /// enter the branch to read or commit to it to change rows (a write
+    /// also needing the branch open to direct writes). The read
+    /// abilities (and domain abilities) are decided for the session's
+    /// purpose, the rest as the session writes. A branch or row the
+    /// principal may not see answers `false` exactly as one that does not
+    /// exist.
+    pub fn can(&self, ability: Ability, target: GrantTarget) -> Result<bool, Error> {
+        self.core.admit(FrontDoorOp::Read)?;
+        let reading = matches!(
+            ability,
+            Ability::Read
+                | Ability::ReadSensitive
+                | Ability::Reveal
+                | Ability::Enter
+                | Ability::Custom(_)
+        );
+        let actor = match reading {
+            true => self.reader(),
+            false => crate::write::writer(self.reader()),
+        };
+        let branch = match target {
+            GrantTarget::Branch(branch) => branch,
+            GrantTarget::Entity(_) | GrantTarget::Scope(_) => self.branch()?,
+        };
+        let found = match (ability, target) {
+            // The delete door finds the branch as the session reads.
+            (Ability::Delete, GrantTarget::Branch(_)) => self.readable(branch)?,
+            _ => true,
+        };
+        Ok(found && self.core.may((branch, actor), (ability, target), reading)?)
     }
 
     /// Pins `commit` of the session's branch history as the principal may

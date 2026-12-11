@@ -15,6 +15,7 @@ mod suite {
 
     mod actions_and_producers;
     mod atomic_branch_records;
+    mod attempt_queries;
     mod bank_world;
     mod blob_custody;
     mod bookmark_races;
@@ -23,8 +24,11 @@ mod suite {
     mod branch_existence;
     mod branch_landing;
     mod branch_lifecycle_rights;
+    mod branch_pins;
     mod branch_policies;
+    mod branch_probes;
     mod budgeted_decoding;
+    mod capability_probes;
     mod commit_accounts;
     mod config_refusals;
     mod crash_recovery;
@@ -36,7 +40,9 @@ mod suite {
     mod footprint_memo;
     mod front_door_security;
     mod gestures_and_media;
+    mod governance_reads;
     mod graph_and_names;
+    mod graph_walks;
     mod history_tree;
     mod host_quint_trace;
     mod keyed_idempotency;
@@ -58,15 +64,18 @@ mod suite {
     mod merged_relation_invariants;
     mod pinned_revocation;
     mod posture_isolation;
+    mod prefix_and_open_ranges;
     mod principal_bound_replays;
     mod query_pages;
     mod readiness_disclosure;
     mod records_and_home_rows;
     mod refusal_kinds;
     mod relation_invariants;
+    mod renamed_views;
     mod reparenting;
     mod same_branch_rebase;
     mod schedule_definers;
+    mod schedule_reads;
     mod secret_reveal;
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;

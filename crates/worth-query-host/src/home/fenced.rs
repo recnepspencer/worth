@@ -160,6 +160,30 @@ impl Core {
         self.decide(branch, actor, None, ability).map(drop)
     }
 
+    /// Whether `actor` may exercise `ability` on `target` on `branch` now,
+    /// as [`ReadView::permits`] decides it on the head, once the door
+    /// opens on the right the attempt itself is gated by: `ability` on a
+    /// branch target, entering `branch` to read rows (`reading`), and
+    /// committing to it to change them. A branch the home does not hold
+    /// answers `false`, exactly as one that gate refuses.
+    pub(crate) fn may(
+        &self,
+        (branch, actor): (BranchId, Reader),
+        (ability, target): (Ability, GrantTarget),
+        reading: bool,
+    ) -> Result<bool, Error> {
+        let gate = match target {
+            GrantTarget::Branch(_) => ability,
+            GrantTarget::Entity(_) | GrantTarget::Scope(_) if reading => Ability::Enter,
+            GrantTarget::Entity(_) | GrantTarget::Scope(_) => Ability::Commit,
+        };
+        match self.decide(branch, actor, None, gate) {
+            Ok(fenced) => Ok(fenced.view.permits(ability, target)?),
+            Err(refused) if refuses(&refused, branch, gate) => Ok(false),
+            Err(other) => Err(other),
+        }
+    }
+
     /// [`Self::open_view`], or `None` when it refuses only because
     /// `actor` may not enter `branch`, the home holds no such branch, or
     /// `at` is outside its history: the three answer alike.

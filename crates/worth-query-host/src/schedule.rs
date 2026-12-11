@@ -19,7 +19,7 @@ use crate::write::{action_id, write_in, Draft};
 use crate::Error;
 
 /// A schedule handler, its program erased.
-type Handler = Arc<dyn Fn(&Core, &mut Tx, &Occurrence) -> Result<(), Error> + Send + Sync>;
+type Handler = Arc<dyn Fn(&Arc<Core>, &mut Tx, &Occurrence) -> Result<(), Error> + Send + Sync>;
 
 /// The schedule handlers a home is opened with, by spine action id.
 #[derive(Default)]

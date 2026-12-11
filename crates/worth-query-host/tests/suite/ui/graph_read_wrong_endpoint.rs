@@ -1,0 +1,70 @@
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
+    WorthSchema,
+};
+use worth_query_host::{Error, PinnedSnapshot, Walk, WalkDirection, WalkLimit};
+
+#[derive(WorthSchema)]
+#[worth(entity = "fence.part")]
+pub struct Part {
+    pub name: BoundedString<8>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "fence.bin")]
+pub struct Bin {
+    pub name: BoundedString<8>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "fence.attached", from = Part, to = Part)]
+pub struct Attached;
+
+#[derive(WorthSchema)]
+#[worth(relation = "fence.stored_in", from = Part, to = Bin)]
+pub struct StoredIn;
+
+#[derive(WorthAction)]
+#[worth(action = "fence.edit", writes(Part, Bin, Attached, StoredIn))]
+pub struct Edit {}
+
+worth_program! {
+    pub struct Store;
+    name: "fence.store",
+    entities: [Part, Bin],
+    relations: [Attached, StoredIn],
+    actions: [Edit],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// The lawful twin: each read typed by the relation's own endpoints.
+fn lawful(
+    pin: &PinnedSnapshot<Store>,
+    (part, bin): (EntityRef<Part>, EntityRef<Bin>),
+) -> Result<(Walk<Bin>, Walk<Part>, bool, Walk<Part>), Error> {
+    Ok((
+        pin.neighbors::<StoredIn>(part, 8)?,
+        pin.neighbors_in::<StoredIn>(bin, 8)?,
+        pin.edge::<StoredIn>(part, bin)?,
+        pin.walk::<Attached>(part, WalkDirection::Out, WalkLimit::UNBOUNDED)?,
+    ))
+}
+
+/// A bin is not a relation's source, a part not its target.
+fn swapped_ends(pin: &PinnedSnapshot<Store>, (part, bin): (EntityRef<Part>, EntityRef<Bin>)) {
+    let _ = pin.neighbors::<StoredIn>(bin, 8);
+    let _ = pin.edge::<StoredIn>(bin, part);
+}
+
+/// The neighbours of a part over `StoredIn` are bins, never parts.
+fn wrong_row_type(pin: &PinnedSnapshot<Store>, part: EntityRef<Part>) {
+    let _: Result<Walk<Part>, Error> = pin.neighbors::<StoredIn>(part, 8);
+}
+
+/// A walk goes many edges deep, so only a relation from a row type to
+/// itself walks.
+fn walk_across_types(pin: &PinnedSnapshot<Store>, part: EntityRef<Part>) {
+    let _ = pin.walk::<StoredIn>(part, WalkDirection::Out, WalkLimit::UNBOUNDED);
+}
+
+fn main() {}

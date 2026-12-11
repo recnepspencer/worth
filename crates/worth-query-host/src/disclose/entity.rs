@@ -151,6 +151,12 @@ impl<E: WorthEntity> DisclosedEntity<E> {
     pub fn id(&self) -> Result<EntityRef<E>, Error> {
         Ok(EntityRef::new(self.entity)?)
     }
+
+    /// The row as its [`WorthEntity::View`]: what
+    /// [`PinnedSnapshot::row`](crate::PinnedSnapshot::row) answers for it.
+    pub fn view(&self) -> Result<E::View, Error> {
+        Ok(E::view(&self.slots)?)
+    }
 }
 
 impl<E: WorthRow> DisclosedEntity<E> {

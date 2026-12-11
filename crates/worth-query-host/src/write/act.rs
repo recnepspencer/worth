@@ -7,6 +7,8 @@
 //! commit that moved one runs the writes again on the new head. The
 //! session never holds a lock across the caller's closure.
 
+use std::sync::Arc;
+
 use worth_authz::FreshAuthProof;
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::WorthAction;
@@ -26,7 +28,7 @@ const ATTEMPTS: u8 = 8;
 /// Runs action `A` on `subject` on `branch` for `actor`, as `run` says;
 /// a refusal `write` raises lands nothing and is answered as raised.
 pub(crate) fn act<P, A: WorthAction, R, E: From<Error>>(
-    core: &Core,
+    core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
     (subject, proof): (EntityId, Option<&FreshAuthProof>),
     run: Run,
@@ -43,7 +45,7 @@ pub(crate) fn act<P, A: WorthAction, R, E: From<Error>>(
 }
 
 fn fresh<P, A, R, E: From<Error>>(
-    core: &Core,
+    core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
     action: &ActionRun,
     mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,

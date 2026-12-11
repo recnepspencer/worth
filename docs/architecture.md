@@ -80,10 +80,10 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 | `worth-authz` | 7,239 | 10,000 | 54,559 |
 | `worth-relational` | 27,685 | 58,000 | 41,517 |
 | `worth-macros` | 2,774 | 10,000 | 22,409 |
-| `worth-query-decl` | 5,803 | 8,000 | 19,635 |
+| `worth-query-decl` | 5,803 | 10,000 | 19,635 |
 | `worth-query-host` | 10,860 | 24,000 | 13,832 |
 | `worth-devtools` | 2,972 | 7,000 | 2,972 |
-| **total** | **99,873** | 244,000 | |
+| **total** | **99,873** | 246,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -177,7 +177,9 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   field's policy stricter makes every whole read of that entity fail to
   compile.
 - **A hidden row answers exactly like an absent one.** This holds for `get`,
-  `exists`, `query`, `walk`, `closure`, branch `lookup` and merge previews.
+  `exists`, `query`, `walk`, `neighbors`, `edge`, branch `lookup` and merge
+  previews; a graph read never enters a hidden row, nor follows an
+  identified edge whose own row is hidden.
 - **One code path.** The guard (rule F) requires every view to come from
   `Core::open_view`. Rule G requires that only `worth-authz` creates a
   `DisclosedField`.

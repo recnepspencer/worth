@@ -86,6 +86,11 @@ pub struct Task {
 Domain abilities are a `#[derive(WorthAbilities)]` enum listed in the
 program's `abilities: [..]`. Each variant takes an explicit slot below 64.
 
+`#[worth(entity = "pm.task", view = "TaskRow")]` names the view `TaskRow`
+instead, leaving `TaskView` free for a type of your own. The name must be a
+Rust type name other than the entity's; two views of one name in one
+module do not compile.
+
 ### Other declarations
 
 The declarations below all come from the crate test suites.
@@ -96,6 +101,7 @@ The declarations below all come from the crate test suites.
 | `WorthRecord` | an aspect of an entity, or a keyed global record | `#[worth(record = "x.released", aspect_of = Part)]`, `#[worth(record = "x.unit", key(code))]` |
 | `WorthSchema` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
 | `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
+| `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
 | `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `each(tags)`, `bm25(notes)` |
 | `WorthProducer` | a derived value | `#[worth(producer = "x.count", evaluation = fresh, output = u64, reads(E))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
@@ -299,6 +305,13 @@ governance.grant(&Grant::allow(governance.grant_id(b"ada@main"), ada, branch,
 let session = home.session(ada)?;
 ```
 
+`governance.find_principal(b"ada")` returns the principal a key names and
+its `PrincipalStatus` (`Active`, `Suspended` or `Unknown`) without
+registering it, and `governance.list_grants(target)` lists the grants on a
+target. Unlike `register_principal`, a lookup never reactivates a
+deactivated principal. Governance belongs to the home's owner: a session
+has no way to list principals or grants.
+
 **Media.**
 
 - `RamMedia` keeps the home in memory, for tests and previews.
@@ -420,18 +433,51 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `Error::NotFound` from `get` and `row`, `false` from `exists`, and missing
   from every query, walk and page.
 - **More reads.** `query_after(cursor)` continues a page. `search` and
-  `probe` use indexes. `walk`, `closure` and `reaches` follow relations.
-  `aspect`, `stamp` and `name_of`/`resolve_name` read aspects, stamps and
-  names. `produce::<W>(Reading::of(b".."), |confined| ..)` returns a
+  `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
+  aspects, stamps and names. `produce::<W>(Reading::of(b".."), |confined| ..)` returns a
   memoized producer output, confined to the producer's declared read set.
   A producer declaring `memo(Account::BALANCE, ..)` reads only those
   fields, through `confined.field(id, Account::BALANCE)`; its memo is
   moved by edits of those fields alone (`Home::memo_stats`).
+- **Graph reads.** Each is typed by the relation's endpoints, so a
+  `Part`-to-`Bin` relation's reads take and return the right row types,
+  and a mismatch does not compile.
+
+  ```rust
+  let bins = pin.neighbors::<StoredIn>(part, 50)?;     // Walk<Bin>
+  let parts = pin.neighbors_in::<StoredIn>(bin, 50)?;  // Walk<Part>
+  let held = pin.edge::<StoredIn>(part, bin)?;          // bool
+  let near = pin.walk::<Attached>(part, WalkDirection::Out, WalkLimit::new(3, 200))?;
+  for (depth, row) in near.steps() {
+      let view = row.view()?;                           // PartView, disclosed
+  }
+  ```
+
+  A `Walk` holds the rows reached in `(depth, EntityId)` order, each as a
+  `DisclosedEntity` (`view()`, `value(field)`, `id()`). `walk` starts at
+  depth 0, needs a relation from a row type to itself, and enters each row
+  once however many paths reach it. `WalkLimit::new(depth, rows)` bounds
+  it; `truncated()` says the row bound left rows out, always the last
+  ones. `neighbors` lists the rows one edge away, the start itself for a
+  self-loop. `reaches` asks whether any path joins two rows. A hidden row,
+  or an identified edge whose own row is hidden, is never entered nor
+  counted: it answers exactly like one that does not exist.
 - **Field-grain reads.** `pin.project::<M>(id)` reads only projection
   `M`'s fields' aspects; `pin.aspects_read()` counts the aspects read so
   far. `pin.partition::<E>(scope)` returns one disclosure scope's rows from
   one contiguous scan: rows are placed in a cluster derived from their
   scope. A row's `stamp` moves only with fields the reader may observe.
+- **Other branches.** `session.pin_branch(branch)` pins another branch's
+  head without switching to it. It refuses a branch the session may not
+  enter exactly as it refuses one that does not exist.
+- **Asking first.** `session.can(ability, target)` answers whether an
+  attempt needing `ability` on a row, scope or branch would be allowed, for
+  enabling a button before trying. On a branch it also applies the
+  branch's protection and preconditions: no commit to a branch closed to
+  direct writes, no fork of one closed to branching, no merge into one
+  closed to merges, and no delete of `MAIN`, of a branch under an open
+  gesture or of one the session may not enter. A row or branch the
+  session may not see answers `false`, as an absent one does.
 - **History.** `session.pin_at(commit)` and
   `session.diff_commits(from, to)` read history, disclosed under today's
   authority. `session.commit_log(after, limit)` and `commit_info(commit)`
@@ -567,7 +613,16 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   it does. `home.tick_schedules(branch)` fires everything due by the home's
   clock, each firing as its own commit made as the defining principal, and
   `home.next_wake(branch)` says when to tick next. Nothing in the core
-  sleeps.
+  sleeps. A handler reads with `draft.query(Q)`, which returns the rows the
+  definer may see as they stood when the firing began, under the authority
+  it began with, and writes in the same draft: a recurring task copies its
+  template rows. The query refuses a definer that may not enter the
+  branch. The query's whole table, and every grant deciding who sees its
+  rows, joins the attempt's read set: when a commit changes either before
+  the firing lands, `tick_schedules` returns that `Conflict` and leaves
+  the occurrence due, so the next tick fires it again on the new head.
+  Any action's draft can query the same way; `Session::act` runs such an
+  attempt again by itself.
 
 ## 10. Inspect and certify
 

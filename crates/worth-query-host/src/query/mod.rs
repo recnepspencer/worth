@@ -1,7 +1,7 @@
 //! Declared queries, ranked search and index probes. A query runs on the
 //! best declared index its parameters can drive (an ordered index probed
-//! by an equality or a closed range on its first field) and falls back to
-//! a disclosed scan; either way it returns exactly the rows the reader may
+//! by an equality, a bound on either side or a text prefix on its first
+//! field) and falls back to a disclosed scan; either way it returns exactly the rows the reader may
 //! see that satisfy every parameter and the declared filter, in the
 //! declared order, one keyset page at a time.
 

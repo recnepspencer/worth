@@ -157,12 +157,10 @@ fn file(seed: u64, trace: &mut Trace) {
     );
     let admin_view = home.session(admin).expect("a session opens");
     admin_view.branches().switch(MAIN).expect("switches");
-    let filed = admin_view
-        .pin()
-        .expect("pins")
-        .walk::<FiledIn>(item.id(), worth_query_host::WalkDirection::Out);
-    let filed: Vec<_> = (filed.expect("walks").into_iter())
-        .filter_map(|(depth, to)| (depth == 1).then_some(to))
+    let pin = admin_view.pin().expect("pins");
+    let filed = pin.neighbors::<FiledIn>(item, 8).expect("reads");
+    let filed: Vec<_> = (filed.rows())
+        .map(|folder| folder.id().expect("discloses").id())
         .collect();
     let expected = if reparent {
         vec![sealed_folder.id()]

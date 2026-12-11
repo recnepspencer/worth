@@ -1,8 +1,8 @@
 //! An ordered secondary index: entities by one field's value.
 
-use std::ops::Bound;
+use std::ops::{Bound, RangeBounds};
 
-use worth_id::EntityId;
+use worth_id::{EntityId, TableId};
 use worth_ptree::{Count, Edit, PTree};
 use worth_value::{encode_key, Value};
 
@@ -64,22 +64,77 @@ impl OrderedIndex {
         Ok(())
     }
 
-    /// Entities whose value lies in `low..=high`, in value order.
-    pub(super) fn range(&self, low: &Value, high: &Value) -> Result<Vec<EntityId>, Error> {
-        let (Some(low), Some(high)) = (ordered_bytes(low), ordered_bytes(high)) else {
-            return Ok(Vec::new());
-        };
+    /// Entities whose value lies in `range`, in value order.
+    pub(super) fn range(&self, range: &KeyRange) -> Result<Vec<EntityId>, Error> {
         let mut found = Vec::new();
-        let first = (low, EntityId::new(worth_id::TableId::new(0), 0, 0));
-        let last = (
-            high,
-            EntityId::new(worth_id::TableId::new(u32::MAX), u64::MAX, u32::MAX),
-        );
         self.0.visit(
-            (Bound::Included(first), Bound::Included(last)),
+            range.entries(),
             |_| true,
             |(_, entity), ()| found.push(*entity),
         )?;
         Ok(found)
+    }
+}
+
+/// A range of one kind's values in the ordered key grammar. An open end
+/// reaches every value of the other end's kind and no further, so a range
+/// never mixes kinds; with both ends open it reaches every value.
+#[derive(Clone, Debug)]
+pub(crate) struct KeyRange {
+    low: Bound<Vec<u8>>,
+    high: Bound<Vec<u8>>,
+}
+
+impl KeyRange {
+    /// `range` in key form; `None` when an end has no ordered key or the
+    /// two ends are of different kinds, so the range holds no value.
+    pub(crate) fn of(range: &impl RangeBounds<Value>) -> Option<Self> {
+        let key = |bound: Bound<&Value>| {
+            Some(match bound {
+                Bound::Included(value) => Bound::Included(ordered_bytes(value)?),
+                Bound::Excluded(value) => Bound::Excluded(ordered_bytes(value)?),
+                Bound::Unbounded => Bound::Unbounded,
+            })
+        };
+        let (mut low, mut high) = (key(range.start_bound())?, key(range.end_bound())?);
+        let kind = |bound: &Bound<Vec<u8>>| match bound {
+            Bound::Included(key) | Bound::Excluded(key) => key.first().copied(),
+            Bound::Unbounded => None,
+        };
+        match (kind(&low), kind(&high)) {
+            (Some(first), Some(last)) if first != last => return None,
+            (Some(kind), None) => {
+                high = kind
+                    .checked_add(1)
+                    .map_or(Bound::Unbounded, |next| Bound::Excluded(vec![next]));
+            }
+            (None, Some(kind)) => low = Bound::Included(vec![kind]),
+            _ => {}
+        }
+        Some(Self { low, high })
+    }
+
+    /// Whether the value whose ordered key is `key` lies in the range.
+    pub(crate) fn contains(&self, key: &[u8]) -> bool {
+        let low = self.low.as_ref().map(Vec::as_slice);
+        let high = self.high.as_ref().map(Vec::as_slice);
+        (low, high).contains(key)
+    }
+
+    /// The index entries of the range's values, whichever entity holds one.
+    fn entries(&self) -> (Bound<OrderedKey>, Bound<OrderedKey>) {
+        let first = EntityId::new(TableId::new(0), 0, 0);
+        let last = EntityId::new(TableId::new(u32::MAX), u64::MAX, u32::MAX);
+        let low = match &self.low {
+            Bound::Included(key) => Bound::Included((key.clone(), first)),
+            Bound::Excluded(key) => Bound::Excluded((key.clone(), last)),
+            Bound::Unbounded => Bound::Unbounded,
+        };
+        let high = match &self.high {
+            Bound::Included(key) => Bound::Included((key.clone(), last)),
+            Bound::Excluded(key) => Bound::Excluded((key.clone(), first)),
+            Bound::Unbounded => Bound::Unbounded,
+        };
+        (low, high)
     }
 }

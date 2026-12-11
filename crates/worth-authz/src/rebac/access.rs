@@ -134,6 +134,17 @@ impl<'a> Access<'a> {
             .decide(Rights::NONE.with(ability))
     }
 
+    /// Whether `ability` is allowed on a row of `scope` holding no grant,
+    /// edge or path of its own, such as one about to be inserted there:
+    /// the grants on the scope less the denies on the audience's branch.
+    pub fn check_scope(&self, ability: Ability, scope: ScopeKey) -> Decision {
+        if !self.standing.active {
+            return Decision::Denied(DenialReason::PrincipalInactive);
+        }
+        self.partition_tally(scope)
+            .decide(Rights::NONE.with(ability))
+    }
+
     /// How the rows of `scope` look to the audience when each needs `needs`.
     pub fn partition_access(&self, scope: ScopeKey, needs: Rights) -> PartitionAccess {
         if !self.standing.active {

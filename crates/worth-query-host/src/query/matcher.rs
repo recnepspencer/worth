@@ -9,6 +9,8 @@
 //! caller's own, never shown on the query's rows, and a live query watches
 //! exactly the aspects of the fields it reads.
 
+use std::ops::Bound;
+
 use worth_authz::{GrantTarget, RowFilter, RowRef};
 use worth_id::EntityId;
 use worth_query_decl::{CompareOp, QueryAuthority, QueryDecl};
@@ -242,12 +244,13 @@ fn candidates(
         let Some(&first) = fields.first() else {
             continue;
         };
-        let Some((low, high)) = range_on(usize::from(first), conditions) else {
+        let Some(range) = range_on(usize::from(first), conditions) else {
             continue;
         };
         let mut rows = Vec::new();
         let aspect = layout.aspect_of(usize::from(first))?;
-        for entity in view.ordered(aspect, 0, low, high)? {
+        let bounds = (range.0.as_ref(), range.1.as_ref());
+        for entity in view.ordered(aspect, 0, bounds)? {
             rows.extend(disclose_fields(view, (layout, reads), entity)?);
         }
         return Ok((rows, QueryPlan::Ordered { index: name }));
@@ -259,19 +262,52 @@ fn candidates(
     Ok((rows, QueryPlan::Scan))
 }
 
-/// The closed range the conditions pin `field` to, if any.
-fn range_on(field: usize, conditions: &[Condition]) -> Option<(&Value, &Value)> {
-    let on = |ops: &[CompareOp]| {
-        conditions
-            .iter()
-            .find(|(f, op, _)| *f == field && ops.contains(op))
-            .map(|(_, _, v)| v)
-    };
-    if let Some(value) = on(&[CompareOp::Eq]) {
-        return Some((value, value));
+/// The range of `field`'s values the conditions confine every admitted
+/// row to, when one of them bounds it on either side: an equality on
+/// both, an order comparison on its side, a prefix from the prefix to the
+/// first text past every text it begins. Every admitted row lies in it;
+/// the conditions still decide each row.
+fn range_on(field: usize, conditions: &[Condition]) -> Option<(Bound<Value>, Bound<Value>)> {
+    let mut range = (Bound::Unbounded, Bound::Unbounded);
+    for (_, op, value) in conditions.iter().filter(|(f, _, _)| *f == field) {
+        let (low, high) = match op {
+            CompareOp::Eq => (Bound::Included(value), Bound::Included(value)),
+            CompareOp::Gt => (Bound::Excluded(value), Bound::Unbounded),
+            CompareOp::Ge => (Bound::Included(value), Bound::Unbounded),
+            CompareOp::Lt => (Bound::Unbounded, Bound::Excluded(value)),
+            CompareOp::Le => (Bound::Unbounded, Bound::Included(value)),
+            CompareOp::StartsWith => (Bound::Included(value), Bound::Unbounded),
+            CompareOp::Ne => continue,
+        };
+        if let Bound::Unbounded = range.0 {
+            range.0 = low.cloned();
+        }
+        if let Bound::Unbounded = range.1 {
+            range.1 = match (op, value) {
+                (CompareOp::StartsWith, Value::Text(prefix)) => past_prefix(prefix),
+                _ => high.cloned(),
+            };
+        }
     }
-    Some((
-        on(&[CompareOp::Ge, CompareOp::Gt])?,
-        on(&[CompareOp::Le, CompareOp::Lt])?,
-    ))
+    match range {
+        (Bound::Unbounded, Bound::Unbounded) => None,
+        bounded => Some(bounded),
+    }
+}
+
+/// The least text past every text that begins with `prefix`: the prefix
+/// with its last character that has a successor moved to it, the rest
+/// dropped; unbounded when no character has one (every one is
+/// `char::MAX`), so every text from the prefix on begins with it.
+fn past_prefix(prefix: &str) -> Bound<Value> {
+    let mut chars: Vec<char> = prefix.chars().collect();
+    while let Some(last) = chars.pop() {
+        let next =
+            (u32::from(last).saturating_add(1)..=u32::from(char::MAX)).find_map(char::from_u32);
+        if let Some(next) = next {
+            chars.push(next);
+            return Bound::Excluded(Value::text(chars.into_iter().collect::<String>()));
+        }
+    }
+    Bound::Unbounded
 }

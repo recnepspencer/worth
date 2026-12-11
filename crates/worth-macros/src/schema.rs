@@ -10,7 +10,7 @@ use crate::attr::{Attrs, Entry, Value};
 use crate::field_index::{self, FieldIndexes};
 use crate::fields::{emit_row, named_fields, persisted, position, Field};
 
-const ENTITY_KEYS: &str = "entity, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, disclosed_with, via";
+const ENTITY_KEYS: &str = "entity, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, disclosed_with, via, view";
 const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, orbit, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), valid_from, expires_at, identifiable";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
@@ -146,7 +146,8 @@ fn entity(
         true => quote!(.partition_isolated()),
         false => TokenStream::new(),
     };
-    let (view, view_items) = crate::view::emit_view(ident, vis, fields);
+    let view_name = crate::view::view_name(ident, attrs)?;
+    let (view, view_items) = crate::view::emit_view((ident, &view_name), vis, fields);
     Ok(quote! {
         impl ::worth_query_decl::WorthEntity for #ident {
             const ENTITY: ::worth_query_decl::EntityDecl = ::worth_query_decl::EntityDecl::new(

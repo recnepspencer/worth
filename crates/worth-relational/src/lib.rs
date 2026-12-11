@@ -95,4 +95,5 @@ pub use view::{
     AuthorityPosture, CommitLog, DisclosedCommit, LandedEdge, LandedRow, ReadView, Reader,
     RevealRequest, RowDiff, Select, StepUp, WatchFootprint,
 };
+pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;

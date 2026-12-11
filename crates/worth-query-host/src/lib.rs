@@ -78,7 +78,7 @@ pub use live::{
 pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;
 pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
-pub use read::{Confined, PinnedSnapshot, Reading};
+pub use read::{Confined, PinnedSnapshot, Reading, Walk};
 pub use session::{
     reveal_intent, BlobSlot, BlobUpload, ChangeKind, ChooseField, CommitLogPage, CommitRecord,
     FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest, MergeApproval,
@@ -90,8 +90,8 @@ pub use write::{action_intent, Acted, Committed, Draft, Run, RunKey, SecretSlot,
 pub use worth_authz::{
     Ability, ApprovalDiscard, AuthChallengePolicy, AuthenticatedEvent, BranchOperation,
     BranchProtection, DisclosedField, DisclosedRow, FieldAccess, FreshAuthIssuer, FreshAuthProof,
-    FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, IntentDigest, ProtectionRule,
-    PurposeId, Rights,
+    FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, IntentDigest, PrincipalStatus,
+    ProtectionRule, PurposeId, Rights,
 };
 pub use worth_exec::{
     CancellationSource, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy, ExecutionStop, Work,
@@ -105,7 +105,7 @@ pub use worth_relational::{
     Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, Divergence,
     DurabilityPolicy, Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, MergeConflict,
     MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy,
-    Receipt, Resolutions, ResolvedName, Side, SplitPosture, Unproduced, WalkDirection,
+    Receipt, Resolutions, ResolvedName, Side, SplitPosture, Unproduced, WalkDirection, WalkLimit,
     AUDIT_DESTINATION, MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_relational::{

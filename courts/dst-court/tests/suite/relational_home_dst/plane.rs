@@ -124,7 +124,7 @@ impl Regrant {
 /// Recipe 1 sums visible values; recipe 2 sums disclosed sensitive notes.
 fn produce(view: &ReadView, recipe: u64) -> Result<Vec<Value>, worth_relational::Error> {
     let mut total = 0;
-    for entity in view.ordered(VALUE, 0, &Value::Int(i64::MIN), &Value::Int(i64::MAX))? {
+    for entity in view.ordered(VALUE, 0, Value::Int(i64::MIN)..=Value::Int(i64::MAX))? {
         let aspect = if recipe == 1 { VALUE } else { NOTE };
         let row = view.get(entity, aspect)?;
         if let Some(Value::Int(value)) = row.as_ref().and_then(|row| row.fields()[0].value()) {

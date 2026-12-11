@@ -3,14 +3,17 @@
 //! front door judges what its writer may see through this view, never
 //! through a second snapshot that a commit landing in between could move,
 //! and judges whether one row is visible through [`Tx::visible`], whose
-//! reads join the transaction's read set.
+//! reads join the transaction's read set; a read of a whole table through
+//! the view joins it through [`Tx::read_table`].
 
-use worth_authz::{Authorizer, Disclosure, RowRef, RowShape};
-use worth_id::EntityId;
+use std::collections::BTreeSet;
+
+use worth_authz::{Ability, Audience, Authorizer, Disclosure, RowRef, RowShape};
+use worth_id::{EntityId, TableId};
 
 use super::ReadView;
 use crate::commit::Tx;
-use crate::rows::{directory_key, DirectoryRow};
+use crate::rows::{directory_key, DirectoryRow, RowKey, Scope};
 use crate::Error;
 
 impl Tx {
@@ -19,13 +22,10 @@ impl Tx {
     /// root it began on. Refused for any other unauthenticated
     /// transaction, which discloses to no one.
     pub fn view(&self) -> Result<ReadView, Error> {
-        let audience = self.actor.or(self.observer).ok_or(Error::Schema(
-            "an unauthenticated transaction has no audience to disclose to",
-        ))?;
         ReadView::at(
             self.schema.clone(),
             self.base.clone(),
-            audience,
+            self.audience()?,
             Some(self.reference.head),
         )
     }
@@ -38,19 +38,75 @@ impl Tx {
     /// at the fence instead of letting it rebase onto a head where the
     /// writer could not see what it wrote.
     pub fn visible(&mut self, entity: EntityId) -> Result<bool, Error> {
-        let audience = self.actor.or(self.observer).ok_or(Error::Schema(
-            "an unauthenticated transaction has no audience to disclose to",
-        ))?;
         let Some(placement) = self.rows.get_committed(&directory_key(entity))? else {
             return Ok(false);
         };
         let row = RowRef::new(entity, DirectoryRow::decode(&placement)?.scope);
-        let policy = self.schema.policy().clone();
+        self.decide_rows(&[row])
+            .map(|visible| visible.first().copied().unwrap_or(false))
+    }
+
+    /// Whether the audience holds `ability` on the transaction's branch
+    /// itself, as [`ReadView::allows_on_branch`] answers it, from facts
+    /// read through the tracked drafts: a grant or protection change
+    /// that moves the answer since refuses this transaction at the fence.
+    pub fn allows_on_branch(&mut self, ability: Ability) -> Result<bool, Error> {
+        let audience = self.audience()?;
+        let (policy, branch) = (self.schema.policy().clone(), self.branch);
         let decided = self.with_facts(|facts| {
             let access = Authorizer::new(facts, &policy).access(audience)?;
-            let shown = Disclosure::at_head(access).row(row, &RowShape::new([]))?;
-            Ok::<_, worth_authz::Error>(shown.is_visible())
+            Ok::<_, worth_authz::Error>(access.check_branch(ability, branch).is_allowed())
         })?;
         Ok(decided?)
+    }
+
+    /// Records that this transaction read every row of `table` through
+    /// its [`view`](Self::view), as its audience sees them: which rows the
+    /// table holds, every cell of each, and every authorization fact
+    /// deciding whether the audience sees each, all as the head it began
+    /// on holds them. A commit that adds, removes, moves or changes any
+    /// row of the table since, or changes who may see one, refuses this
+    /// one at the fence, so a scan of the table never rebases onto a head
+    /// whose rows, or whose authority over them, it did not read. Costs
+    /// one visibility decision per row of the table.
+    pub fn read_table(&mut self, table: TableId) -> Result<(), Error> {
+        let first = directory_key(EntityId::new(table, 0, 0));
+        let last = directory_key(EntityId::new(table, u64::MAX, u32::MAX));
+        let mut placed = Vec::new();
+        self.rows.scan_committed(&(first..=last), |key, cell| {
+            placed.push(DirectoryRow::decode(cell).map(|at| (key.entity(), at)));
+        })?;
+        let placed = placed.into_iter().collect::<Result<Vec<_>, _>>()?;
+        let clusters: BTreeSet<_> = placed.iter().map(|(_, at)| at.cluster).collect();
+        for cluster in clusters {
+            let rows = RowKey::tables_range(Scope::Branch, cluster, [table, table]);
+            self.rows.note_range_read(&rows)?;
+        }
+        let rows: Vec<_> = (placed.iter())
+            .map(|(entity, at)| RowRef::new(*entity, at.scope))
+            .collect();
+        self.decide_rows(&rows).map(drop)
+    }
+
+    /// Whether the audience sees each of `rows` at the head, every fact
+    /// deciding it read through the tracked drafts.
+    fn decide_rows(&mut self, rows: &[RowRef]) -> Result<Vec<bool>, Error> {
+        let audience = self.audience()?;
+        let policy = self.schema.policy().clone();
+        let decided = self.with_facts(|facts| {
+            let disclosure = Disclosure::at_head(Authorizer::new(facts, &policy).access(audience)?);
+            (rows.iter())
+                .map(|row| Ok(disclosure.row(*row, &RowShape::new([]))?.is_visible()))
+                .collect::<Result<Vec<_>, worth_authz::Error>>()
+        })?;
+        Ok(decided?)
+    }
+
+    /// Who this transaction discloses to: its actor, or the principal its
+    /// program transition was authorized for.
+    fn audience(&self) -> Result<Audience, Error> {
+        self.actor.or(self.observer).ok_or(Error::Schema(
+            "an unauthenticated transaction has no audience to disclose to",
+        ))
     }
 }

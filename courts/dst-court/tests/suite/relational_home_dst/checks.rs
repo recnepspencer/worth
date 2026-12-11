@@ -252,7 +252,7 @@ fn queries(sim: &Sim, view: &ReadView, rows: &Rows, visible: &[EntityId]) -> Res
     let (low, high) = (rng.range(0, 100) as i64 - 50, rng.range(0, 100) as i64 - 50);
     for (low, high) in [(i64::MIN, i64::MAX), (low.min(high), low.max(high))] {
         let found = must(
-            view.ordered(VALUE, 0, &Value::Int(low), &Value::Int(high)),
+            view.ordered(VALUE, 0, Value::Int(low)..=Value::Int(high)),
             "ordered",
         )?;
         let values: Vec<i64> = found

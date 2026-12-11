@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use worth_authz::{FieldPolicy, RowFilter};
+use worth_value::ValueKind;
 
 use super::assemble::Catalog;
 use crate::{CompareOp, EntityDecl, Error, FieldDecl, FieldId, ProducerDecl, QueryDecl};
@@ -74,10 +75,26 @@ fn check_query(catalog: &Catalog<'_>, query: &QueryDecl) -> Result<Option<RowFil
                 ),
             ));
         }
-        if param.op() != CompareOp::Eq && param.op() != CompareOp::Ne && !shape.is_key() {
+        let refused = match param.op() {
+            CompareOp::Eq | CompareOp::Ne => None,
+            CompareOp::StartsWith if shape.kind() != ValueKind::Text => {
+                Some("takes a prefix of a field that is not text")
+            }
+            CompareOp::Lt
+            | CompareOp::Le
+            | CompareOp::Gt
+            | CompareOp::Ge
+            | CompareOp::StartsWith => {
+                (!shape.is_key()).then_some("orders a field without an ordered encoding")
+            }
+        };
+        if let Some(reason) = refused {
             return Err(Error::invalid(
                 query.name(),
-                format!("parameter `{}` orders a field without an ordered encoding; compare it with `==` or `!=`", param.name()),
+                format!(
+                    "parameter `{}` {reason}; compare it with `==` or `!=`",
+                    param.name()
+                ),
             ));
         }
     }

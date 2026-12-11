@@ -1,0 +1,13 @@
+//! Typed graph reads through the front door: a walk, a row's neighbours
+//! and one edge, each typed by the relation's endpoints, bounded, and
+//! disclosed exactly as the reader may observe the rows and edges.
+
+mod program;
+
+mod disclosure;
+mod shapes;
+
+#[test]
+fn a_graph_read_typed_with_the_wrong_endpoint_does_not_compile() {
+    trybuild::TestCases::new().compile_fail("tests/suite/ui/graph_read_wrong_endpoint.rs");
+}

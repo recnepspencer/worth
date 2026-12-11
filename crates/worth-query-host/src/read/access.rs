@@ -5,9 +5,9 @@ use worth_authz::DisclosedField;
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{
     decode_atomic, AllOpen, Declares, EntityRef, WorthAspect, WorthEntity, WorthIndex,
-    WorthProducer, WorthQuery, WorthRelation,
+    WorthProducer, WorthQuery,
 };
-use worth_relational::{EntityName, NameSelection, ResolvedName, WalkDirection};
+use worth_relational::{EntityName, NameSelection, ResolvedName};
 
 use super::PinnedSnapshot;
 use crate::disclose::{disclose_row, record_slots, DisclosedEntity};
@@ -33,7 +33,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<E>,
     {
-        Ok(E::view(self.disclosed(id)?.slots())?)
+        self.disclosed(id)?.view()
     }
 
     /// Row `id` field by field as disclosed.
@@ -171,43 +171,6 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<I>,
     {
         query::probe(self.pinned(), I::INDEX.name(), probe)
-    }
-
-    /// The visible rows reachable from `from` over relation `R`, breadth
-    /// first, with their depth.
-    pub fn walk<R: WorthRelation>(
-        &self,
-        from: EntityId,
-        direction: WalkDirection,
-    ) -> Result<Vec<(usize, EntityId)>, Error>
-    where
-        P: Declares<R>,
-    {
-        let relation = self.pinned().core.lowered.relation(R::RELATION.name())?;
-        Ok(self.pinned().view()?.walk(relation, direction, from)?)
-    }
-
-    /// The visible closure of `roots` over relation `R`.
-    pub fn closure<R: WorthRelation>(
-        &self,
-        roots: &[EntityId],
-        direction: WalkDirection,
-    ) -> Result<Vec<(usize, EntityId)>, Error>
-    where
-        P: Declares<R>,
-    {
-        let relation = self.pinned().core.lowered.relation(R::RELATION.name())?;
-        Ok(self.pinned().view()?.closure(relation, direction, roots)?)
-    }
-
-    /// Whether `to` is reachable from `from` over relation `R` through
-    /// rows the reader may see.
-    pub fn reaches<R: WorthRelation>(&self, from: EntityId, to: EntityId) -> Result<bool, Error>
-    where
-        P: Declares<R>,
-    {
-        let relation = self.pinned().core.lowered.relation(R::RELATION.name())?;
-        Ok(self.pinned().view()?.reaches(relation, from, to)?)
     }
 
     /// The persistent name `entity` holds, if it is visible and named.

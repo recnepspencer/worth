@@ -1,22 +1,43 @@
 //! The typed view of an entity row: one field per declared field, open
 //! fields as their values, gated fields as `Disclosed<T>` and secrets as
-//! `Sealed<T>`.
+//! `Sealed<T>`. It is named `<Entity>View` unless `view = "Name"` names
+//! it, so it need not collide with an application's own type.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
-use syn::{Ident, Visibility};
+use syn::{Error, Ident, Result, Visibility};
 
+use crate::attr::Attrs;
 use crate::fields::Field;
 
-/// The view struct, and the `type View`, `fn view` and `type Openness`
-/// items of the entity's `WorthEntity` impl.
+/// The name of `ident`'s view: `view = "Name"`, or `<ident>View`.
+pub(crate) fn view_name(ident: &Ident, attrs: &mut Attrs) -> Result<Ident> {
+    let Some(entry) = attrs.take("view")? else {
+        return Ok(format_ident!("{}View", ident));
+    };
+    let name = entry.str()?;
+    let refuse = |why: &str| Error::new(entry.span(), format!("`view = \"{name}\"` {why}"));
+    // Exactly one plain identifier: no surrounding space, comment or raw
+    // `r#` prefix, any of which the parser would accept around one.
+    let invalid = || refuse("is not a Rust type name: give one such as \"TaskRow\"");
+    let view: Ident = syn::parse_str(&name).map_err(|_| invalid())?;
+    if view != name || name.starts_with("r#") {
+        return Err(invalid());
+    }
+    match view == *ident {
+        true => Err(refuse("names the entity itself; its view is another type")),
+        false => Ok(Ident::new(&name, entry.span())),
+    }
+}
+
+/// The view struct named `view`, and the `type View`, `fn view` and
+/// `type Openness` items of the entity's `WorthEntity` impl.
 pub(crate) fn emit_view(
-    ident: &Ident,
+    (ident, view): (&Ident, &Ident),
     vis: &Visibility,
     fields: &[Field],
 ) -> (TokenStream, TokenStream) {
-    let view = format_ident!("{}View", ident);
     let mut members = Vec::new();
     let mut reads = Vec::new();
     let mut checks = Vec::new();
