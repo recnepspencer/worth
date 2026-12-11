@@ -8,7 +8,7 @@ use std::time::Duration;
 use cad_graph_court::TAG;
 use worth_authz::Ability;
 use worth_id::{EntityId, TableId};
-use worth_relational::{Home, KeyedOutcome, KeyedRun, ScheduleSpec, MAIN};
+use worth_relational::{Error, Home, KeyedOutcome, KeyedRun, ScheduleSpec, MAIN};
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_value::{Timestamp, Value};
 
@@ -93,22 +93,59 @@ fn a_stated_precondition_is_part_of_the_request_a_key_is_bound_to() {
 }
 
 #[test]
-fn a_keyed_run_started_inside_a_run_of_the_same_key_is_in_flight() {
+fn repeated_contenders_see_in_flight_until_the_owner_commits_then_replay() {
     let court = Court::new();
     court.admit(ALICE, &[Ability::Read, Ability::Write]);
     let face = court.face(1);
     let keyed = run(ALICE, 4, 1, 10);
-    let mut inner = None;
+    let before = court.home.branch(MAIN).unwrap().head();
+    let mut runs = 0;
     let outer = court
         .home
         .run_with_key(keyed.clone(), |tx| {
-            let mut runs = 0;
-            inner = Some(bump(&court.home, keyed.clone(), face, &mut runs));
+            runs += 1;
+            // Both retries finish while the original action still holds the key.
+            for attempt in 2..=3 {
+                let retry = bump(&court.home, keyed.clone(), face, &mut runs);
+                assert!(
+                    matches!(retry, KeyedOutcome::InFlight),
+                    "attempt {attempt}: {retry:?}"
+                );
+                assert_eq!(runs, 1);
+            }
             tx.put(face, TAG, vec![Value::Int(40)])
         })
         .unwrap();
-    assert!(matches!(inner, Some(KeyedOutcome::InFlight)));
     assert!(matches!(outer, KeyedOutcome::Executed(..)));
+    let replay = bump(&court.home, keyed, face, &mut runs);
+    assert!(matches!(replay, KeyedOutcome::Replayed { .. }));
+    assert_eq!(runs, 1);
+    assert_eq!(court.tag_of(face), Some(40));
+    court.home.undo(MAIN, None).unwrap();
+    assert_eq!(court.home.branch(MAIN).unwrap().head(), before);
+}
+
+#[test]
+fn a_refused_action_releases_its_key_without_publishing() {
+    let court = Court::new();
+    court.admit(ALICE, &[Ability::Read, Ability::Write]);
+    let face = court.face(1);
+    let keyed = run(ALICE, 4, 1, 10);
+    let refusal = Error::Invariant {
+        name: "tag",
+        entity: face,
+    };
+    let refused = court.home.run_with_key(keyed.clone(), |tx| {
+        tx.put(face, TAG, vec![Value::Int(40)])?;
+        Err::<(), _>(refusal.clone())
+    });
+    assert_eq!(refused.unwrap_err(), refusal);
+    assert_eq!(court.tag_of(face), Some(1));
+    let mut runs = 0;
+    let retry = bump(&court.home, keyed, face, &mut runs);
+    assert!(matches!(retry, KeyedOutcome::Executed(..)));
+    assert_eq!(runs, 1);
+    assert_eq!(court.tag_of(face), Some(2));
 }
 
 #[test]
