@@ -43,6 +43,25 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("the branch-switch vector is wrong", F,
      "def branchSwitchVector : List (List Nat) := [[7, 70], [7, 70], [8, 80], [8, 80]]",
      "def branchSwitchVector : List (List Nat) := [[7, 70], [7, 70], [8, 80], [100, 1000]]"),
+    ("the early-cutoff gate is dropped before enqueue", F,
+     "      if memo.value = (pass.memos count).value then pass.written else .node count :: pass.written⟩",
+     "      .node count :: pass.written⟩"),
+    ("a dirty producer's key reads the stale snapshot row", F,
+     "    | none => .blocked j",
+     "    | none => resolve inputs settled (next 0)"),
+    ("a producer already being pulled is not a cycle", F,
+     "        if p ∈ s.stack then { s with stack := [], cycle := some p }",
+     "        if False then { s with stack := [], cycle := some p }"),
+    ("a recreated edge reads the stale value under the current stamp", F,
+     "def rebind (c : Comp) (rev : Rev) (_dropped : List (Key × (Nat × Nat))) : Bound := bindAt c rev",
+     "def rebind (c : Comp) (rev : Rev) (_dropped : List (Key × (Nat × Nat))) : Bound := "
+     "bindAt c (fun key => match _dropped.lookup key with "
+     "| some seen => (seen.1, (rev key).2) | none => rev key)"),
+    ("a recreated edge keeps the dropped edge's stale stamp", F,
+     "def rebind (c : Comp) (rev : Rev) (_dropped : List (Key × (Nat × Nat))) : Bound := bindAt c rev",
+     "def rebind (c : Comp) (rev : Rev) (_dropped : List (Key × (Nat × Nat))) : Bound := "
+     "let b := bindAt c rev; "
+     "⟨b.value, b.edges.map (fun edge => (edge.1, ((_dropped.lookup edge.1).map Prod.snd).getD edge.2))⟩"),
 ]
 
 

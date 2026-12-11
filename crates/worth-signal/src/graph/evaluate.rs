@@ -104,9 +104,18 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             _ => None,
         };
         let (changed, range_checks) = self.verify(&slot.deps, temporal.is_some())?;
-        let must_run = !slot.evaluated || slot.held || changed;
+        let must_run = !slot.evaluated || slot.held || slot.recompute || changed;
         let mut timing = None;
         if let Some(temporal) = temporal {
+            // Reads invalidated after the node ran (a producer took over a
+            // key it read, an upstream changed without its stamp moving, an
+            // upstream was removed) are a change for its gate, once: the
+            // gate absorbing it clears `recompute`. A node never evaluated
+            // registers as pending once; asking again while it is pending
+            // would restart a debounce for ever.
+            let changed = changed
+                || slot.recompute
+                || (!slot.evaluated && slot.timing.pending_since().is_none());
             let decision = temporal.decide(slot.timing, changed, self.branch.clock);
             timing = Some((decision.state(), decision.wake()));
             if decision.gate() != Gate::Eligible {

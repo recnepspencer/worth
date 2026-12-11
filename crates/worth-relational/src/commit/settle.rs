@@ -1,14 +1,20 @@
 //! Settling a transaction's derived outputs on its branch head's long-lived
 //! graph, off the writer lock.
 //!
-//! The head's graph forks in O(1). Phase 0 commits the action's own writes;
-//! every node whose recorded reads they touched is marked through the
-//! graph's reverse indexes, and only those settle, in parallel waves. Each
-//! output that changed is materialized as a row in the next phase, which
-//! the graph takes as its next commit, so an output read by another
-//! producer — on any entity — re-evaluates exactly its readers, and an
-//! output that recomputes equal stops there. A page that fails to load
-//! refuses the settlement with the store's own error.
+//! The head's graph forks in O(1). The authored phase commits the action's
+//! own writes; every node whose recorded reads they touched is marked
+//! through the graph's reverse indexes, and only those settle, in one
+//! eager pass. Each node produces its output's row, so an output read by
+//! another producer — on any entity, through any number of links — is read
+//! from its node the moment it settles, and an output that recomputes
+//! equal stops there. The outputs that changed are then materialized as
+//! rows in the one outputs phase, which the graph takes as its next commit
+//! without waking anything: every reader of an output reads its producer.
+//! A reader a reopen deferred, because a page it read could not be loaded,
+//! settles in a further pass of the same commit when an output it read
+//! changed, before anything is materialized.
+//! A cycle through outputs refuses the commit with nothing written; a page
+//! that fails to load refuses it with the store's own error.
 
 use std::collections::BTreeSet;
 
@@ -22,8 +28,8 @@ use worth_value::Value;
 use super::seal::store_blob;
 use super::tx::Tx;
 use crate::derived::{commit_phase, signal, DerivedReport, DerivedState, Target};
-use crate::rows::{aspect_key, locate, phase_stamp, Phase, RowChange, RowKey, AUTHORED};
-use crate::schema::DerivedOutput;
+use crate::rows::{aspect_key, locate, phase_stamp, RowChange, AUTHORED, OUTPUTS};
+use crate::schema::{DerivedOutput, Schema};
 use crate::Error;
 
 /// A transaction's settled head graph, what settling did, and every target
@@ -51,73 +57,103 @@ pub(crate) fn settle_derived(
         .derived
         .state_at(&schema, tx.branch, tx.reference.head, &base)?;
     let clock = tx.commit_clock()?;
-    // One phase per round of outputs; a chain of outputs settles within one
-    // round per declaration, so more rounds mean outputs that never settle.
-    let last = Phase::try_from(schema.derived().len() + 1).unwrap_or(Phase::MAX - 1);
-    let mut report = DerivedReport::default();
-    let mut phase = AUTHORED;
+    let authored = phase_rows(&base, &changes, clock)?;
     commit_phase(
         &mut state,
         &schema,
-        &phase_rows(&base, &changes, clock)?,
+        &authored,
         &changes.iter().collect::<Vec<_>>(),
-        phase_stamp(clock, phase),
+        phase_stamp(clock, AUTHORED),
     )?;
-    // Every node the graph settles is one this commit fences and reports:
-    // those its own writes reach, and those the head already left waiting.
-    let mut touched = state.unsettled();
-    let mut settled_targets = BTreeSet::new();
-    loop {
-        report.phases += 1;
-        let settled = state.graph.settle_eager(work).map_err(signal)?;
-        report.evaluated += settled.evaluated();
-        report.cut_off += settled.cut_off();
-        report.verified += settled.verified();
-        report.range_checks += settled.range_checks();
-        fence_reads(tx, &state, &touched)?;
-        // Every node this round settled is reconciled with its row, not
-        // only those whose output changed: a head a rebased or replayed
-        // commit moved holds rows settled on another head, so an output
-        // that recomputes equal to the graph's last one can still differ
-        // from the row it must show.
-        let mut reconciled = touched;
-        reconciled.extend_from_slice(settled.changed());
-        reconciled.sort_unstable();
-        reconciled.dedup();
-        let targets: Vec<Target> = reconciled
-            .iter()
-            .filter_map(|node| state.target_of(*node))
-            .collect();
-        settled_targets.extend(targets.iter().copied());
-        targets.into_iter().for_each(|target| state.touch(target));
-        let next = phase + 1;
-        tx.rows.enter_phase(next);
-        let wrote = materialize(tx, &state, &reconciled, blobs)?;
-        tx.rows.enter_phase(AUTHORED);
-        if !wrote {
-            break;
-        }
-        if next > last {
-            return Err(Error::Producer(
-                "derived outputs did not settle within one round per declaration".into(),
-            ));
-        }
+    let (touched, changed, report) = settle_passes(&mut state, &schema, &authored, work)?;
+    fence_reads(tx, &state, &touched)?;
+    // Every node settled is reconciled with its row, not only those whose
+    // output changed: a head a rebased or replayed commit moved holds rows
+    // settled on another head, so an output that recomputes equal to the
+    // graph's last one can still differ from the row it must show.
+    let mut reconciled = touched;
+    reconciled.extend_from_slice(&changed);
+    reconciled.sort_unstable();
+    reconciled.dedup();
+    let targets: BTreeSet<Target> = reconciled
+        .iter()
+        .filter_map(|node| state.target_of(*node))
+        .collect();
+    targets.iter().for_each(|target| state.touch(*target));
+    tx.rows.enter_phase(OUTPUTS);
+    let wrote = materialize(tx, &state, &reconciled, blobs);
+    tx.rows.enter_phase(AUTHORED);
+    if wrote? {
         let changes = tx.rows.changes()?;
-        let named: Vec<&RowChange> = changes
+        let outputs: Vec<&RowChange> = changes
             .iter()
-            .filter(|change| change.phase == next)
+            .filter(|change| change.phase == OUTPUTS)
             .collect();
         commit_phase(
             &mut state,
             &schema,
             &phase_rows(&base, &changes, clock)?,
-            &named,
-            phase_stamp(clock, next),
+            &outputs,
+            phase_stamp(clock, OUTPUTS),
         )?;
-        touched = state.unsettled();
-        phase = next;
     }
-    Ok(Some((state, report, settled_targets)))
+    Ok(Some((state, report, targets)))
+}
+
+/// Settles every node waiting on the head, in one pass unless a reader the
+/// reopen deferred reads an output that pass produced: each such reader is
+/// declared over `authored`, the rows as the action left them, and
+/// settles in a further pass, before any output is materialized. Answers
+/// every node settled, those whose output changed, and the counts.
+fn settle_passes(
+    state: &mut DerivedState,
+    schema: &Schema,
+    authored: &crate::rows::RowSpace,
+    work: &Work,
+) -> Result<(Vec<NodeId>, Vec<NodeId>, DerivedReport), Error> {
+    let (mut touched, mut changed) = (Vec::new(), Vec::new());
+    let mut report = DerivedReport::default();
+    loop {
+        let unsettled = state.unsettled();
+        let settled = state
+            .graph
+            .settle_eager(work)
+            .map_err(|error| refusal(state, schema, error))?;
+        report.evaluated += settled.evaluated();
+        report.cut_off += settled.cut_off();
+        report.verified += settled.verified();
+        report.range_checks += settled.range_checks();
+        report.phases += 1;
+        let outputs: Vec<_> = unsettled
+            .iter()
+            .chain(settled.changed())
+            .filter_map(|node| state.output_of(*node))
+            .collect();
+        touched.extend(unsettled);
+        changed.extend_from_slice(settled.changed());
+        let woken = state.wake_readers_of(&outputs);
+        if woken.is_empty() {
+            return Ok((touched, changed, report));
+        }
+        for target in woken {
+            state.declare(schema, authored, target)?;
+        }
+    }
+}
+
+/// The graph's refusal of a settlement as this crate's: a cycle names the
+/// output that reads itself.
+fn refusal(state: &DerivedState, schema: &Schema, error: worth_signal::Error<Error>) -> Error {
+    if let worth_signal::Error::Cycle { node } = error
+        && let Some((decl, entity)) = state.target_of(node)
+        && let Some(declared) = schema.derived().get(u32_to_usize(decl))
+    {
+        return Error::DerivedCycle {
+            entity,
+            output: declared.output,
+        };
+    }
+    signal(error)
 }
 
 /// The base rows with `changes` applied, each at its own phase.
@@ -133,7 +169,8 @@ fn phase_rows(
 
 /// Records every read the `touched` nodes rest on in the transaction's
 /// read set, empty results and absent rows included, so the writer fence
-/// re-checks them as if the action had read them itself.
+/// re-checks them as if the action had read them itself. A read of another
+/// output is a read of that output's row.
 fn fence_reads(tx: &mut Tx, state: &DerivedState, touched: &[NodeId]) -> Result<(), Error> {
     for node in touched {
         let Ok(explained) = state.graph.explain(*node) else {
@@ -141,17 +178,13 @@ fn fence_reads(tx: &mut Tx, state: &DerivedState, touched: &[NodeId]) -> Result<
         };
         for reading in explained.readings {
             match reading {
-                Reading::Row { key, aspects, .. } => match state.masks.logical(&key, aspects) {
-                    Some(row) => tx.rows.note_read(&row)?,
-                    // A whole-bundle read rests on every aspect of the entity.
-                    None => tx.rows.note_range_read(&RowKey::entity_range(
-                        key.scope(),
-                        key.cluster(),
-                        key.entity(),
-                    ))?,
-                },
+                Reading::Row { key, .. } => tx.rows.note_read(&key)?,
                 Reading::Range { low, high, .. } => tx.rows.note_range_read(&(low..=high))?,
-                Reading::Node { .. } => {}
+                Reading::Node { node, .. } => {
+                    if let Some(row) = state.output_of(node) {
+                        tx.rows.note_read(&row)?;
+                    }
+                }
             }
         }
     }

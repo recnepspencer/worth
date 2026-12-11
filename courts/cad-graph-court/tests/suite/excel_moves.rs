@@ -5,7 +5,7 @@
 
 use std::sync::atomic::Ordering;
 
-use cad_graph_court::{reader, SCOPE};
+use cad_graph_court::reader;
 use worth_id::EntityId;
 use worth_relational::{
     no_note, CommitOutcome, ConflictReason, DerivedReads, DurabilityPolicy, Error, Home,
@@ -15,7 +15,7 @@ use worth_store::RamDisk;
 use worth_value::Value;
 
 use super::excel_derived::{
-    cell, chase, home, int, sheet, shown, Calls, FORMULA, RESULT, TARGET, VALUE,
+    cell, chase, home, int, on_sheet, sheet, shown, Calls, FORMULA, RESULT, TARGET, VALUE,
 };
 
 #[test]
@@ -25,8 +25,8 @@ fn a_commit_racing_a_formula_retargeted_at_the_cell_it_writes_never_publishes_a_
     let ((formula, x), _) = home
         .act(MAIN, |tx| {
             reader(tx)?;
-            let (x, y) = (cell(tx, 1, 1)?, cell(tx, 2, 7)?);
-            let formula = tx.create(FORMULA, 3, SCOPE)?;
+            let (x, y) = (cell(tx, 1, 1)?, cell(tx, 1, 7)?);
+            let formula = on_sheet(tx, FORMULA, 1)?;
             tx.put(formula, TARGET, vec![Value::Entity(y)])?;
             Ok((formula, x))
         })
@@ -87,7 +87,7 @@ fn formulas(home: &Home, count: usize) -> Vec<(EntityId, EntityId)> {
         let mut cells = Vec::with_capacity(count);
         for at in 0..count {
             let target = cell(tx, 1, at as i64 + 1)?;
-            let formula = tx.create(FORMULA, 3, SCOPE)?;
+            let formula = on_sheet(tx, FORMULA, 1)?;
             tx.put(formula, TARGET, vec![Value::Entity(target)])?;
             cells.push((target, formula));
         }
@@ -155,8 +155,8 @@ fn a_commit_rebased_onto_a_head_an_earlier_rebase_left_unsettled_is_refused() {
     let ((formula, x, z), _) = home
         .act(MAIN, |tx| {
             reader(tx)?;
-            let (x, y, z) = (cell(tx, 1, 1)?, cell(tx, 2, 7)?, cell(tx, 4, 0)?);
-            let formula = tx.create(FORMULA, 3, SCOPE)?;
+            let (x, y, z) = (cell(tx, 1, 1)?, cell(tx, 1, 7)?, cell(tx, 4, 0)?);
+            let formula = on_sheet(tx, FORMULA, 1)?;
             tx.put(formula, TARGET, vec![Value::Entity(y)])?;
             Ok((formula, x, z))
         })
@@ -204,8 +204,8 @@ fn a_formula_an_undo_left_unsettled_fences_its_reads_in_the_commit_that_settles_
     let ((formula, a, b, c), _) = first
         .act(MAIN, |tx| {
             reader(tx)?;
-            let (a, b, c) = (cell(tx, 1, 1)?, cell(tx, 2, 1)?, cell(tx, 4, 0)?);
-            let formula = tx.create(FORMULA, 3, SCOPE)?;
+            let (a, b, c) = (cell(tx, 1, 1)?, cell(tx, 1, 1)?, cell(tx, 4, 0)?);
+            let formula = on_sheet(tx, FORMULA, 1)?;
             tx.put(formula, TARGET, vec![Value::Entity(a)])?;
             Ok((formula, a, b, c))
         })
@@ -270,7 +270,7 @@ fn deleting_an_entity_with_a_settled_output_drops_its_node_for_good() {
         .act(MAIN, |tx| {
             reader(tx)?;
             let x = cell(tx, 1, 5)?;
-            let (doomed, kept) = (tx.create(FORMULA, 3, SCOPE)?, tx.create(FORMULA, 3, SCOPE)?);
+            let (doomed, kept) = (on_sheet(tx, FORMULA, 1)?, on_sheet(tx, FORMULA, 1)?);
             tx.put(doomed, TARGET, vec![Value::Entity(x)])?;
             tx.put(kept, TARGET, vec![Value::Entity(x)])?;
             Ok((doomed, kept, x))

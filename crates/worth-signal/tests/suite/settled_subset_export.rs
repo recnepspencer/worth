@@ -3,7 +3,7 @@
 //! in. A node not up to date, removed, foreign, async, or reading a node
 //! the whole export leaves out is left out too.
 
-use worth_signal::{AspectMask, Graph, NodeId, SettledParts};
+use worth_signal::{Graph, NodeId, SettledParts};
 
 use crate::serial;
 use crate::suite::plant::Plant;
@@ -83,7 +83,7 @@ fn a_named_export_is_the_whole_export_restricted_to_the_named_nodes() {
     // A row `band` scans changes: `band`, `sum` and `tail` are dirty.
     plant
         .rows
-        .put(15, 100, AspectMask::ALL)
+        .put(15, 100)
         .commit(&mut plant.graph, 3)
         .expect("rows");
     assert_restricts(&plant, "dirty");

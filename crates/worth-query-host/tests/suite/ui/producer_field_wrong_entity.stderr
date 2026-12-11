@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/suite/ui/producer_field_wrong_entity.rs:23:21
+   |
+23 |     reads.field(id, RateCard::RATE)
+   |           -----     ^^^^^^^^^^^^^^ expected `FieldRef<Panel, i64, _>`, found `FieldRef<RateCard, i64, 0>`
+   |           |
+   |           arguments to this method are incorrect
+   |
+   = note: expected struct `FieldRef<Panel, i64, _>`
+              found struct `FieldRef<RateCard, i64, 0>`
+note: method defined here
+  --> src/produce/reads.rs
+   |
+   |     pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
+   |            ^^^^^

@@ -13,7 +13,9 @@ use worth_relational::{
     ResolvedName, SplitPosture, MAIN,
 };
 
-use super::part_graph::{blank, part, root_of, Parts, ADMIN, HIDDEN, LINK, PART, PARTS, SEEN};
+use super::part_graph::{
+    blank, named_part, part, root_of, Parts, ADMIN, HIDDEN, LINK, PARTS, SEEN,
+};
 
 fn spec(occurrence: &str) -> NameSpec {
     NameSpec::new(PARTS, occurrence.as_bytes())
@@ -108,23 +110,31 @@ fn deleting_a_named_part_retires_its_name_and_a_producer_stops_resolving_to_it()
         let Some(name) = *watched.lock().unwrap() else {
             return Ok(0);
         };
-        Ok(match reads.resolve(name, NameSelection::Exact)? {
-            ResolvedName::Exact(_) => 1,
-            ResolvedName::Retired { .. } => -1,
-            _ => 0,
+        // A deleted holder is no longer placed with the label's assembly,
+        // so its retirement cannot be shown disclosed with the label: the
+        // producer resolves the name as one never born, and refuses it.
+        Ok(match reads.resolve(name, NameSelection::Exact) {
+            Ok(ResolvedName::Exact(_)) => 1,
+            Ok(ResolvedName::Retired { .. }) => -1,
+            Ok(_) => 0,
+            Err(_) => -2,
         })
     }));
-    let (entity, name, _) = parts.act(|tx| tx.create_named(PART, 0, SEEN, &spec("boss")));
+    let (entity, name, _) = parts.act(|tx| named_part(tx, &spec("boss")));
     *held.lock().unwrap() = Some(name);
     let label = parts.label(parts.parts(1)[0]);
     assert_eq!(parts.shown(label), 1);
     parts.act(|tx| tx.delete(entity));
-    assert_eq!(parts.shown(label), -1, "the producer re-resolved");
+    assert_eq!(
+        parts.shown(label),
+        -2,
+        "the producer re-resolved, to nothing"
+    );
     assert!(matches!(
         resolve(&parts, READER, name),
         Ok(ResolvedName::Retired { .. })
     ));
-    let restored = parts.act(|tx| tx.create_named(PART, 0, SEEN, &spec("boss")));
+    let restored = parts.act(|tx| named_part(tx, &spec("boss")));
     assert_eq!(restored, (entity, name, Birth::Restored));
     assert_eq!(parts.shown(label), 1);
 }

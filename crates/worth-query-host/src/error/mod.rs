@@ -112,6 +112,17 @@ pub enum Error {
     IdempotencyUnknown {
         reason: IdempotencyUnknownReason,
     },
+    /// A formula written to field `field` of a row of `entity` does not
+    /// admit: a syntax or type error, an unknown or out-of-scope field, a
+    /// field disclosed more strictly than the formula, or a cycle. `span`
+    /// is the `[start, end)` byte span of the source at fault, when one
+    /// part of it is. The branch is left as it was.
+    Formula {
+        entity: &'static str,
+        field: &'static str,
+        span: Option<(u32, u32)>,
+        reason: Box<str>,
+    },
     /// A memoized reading read `row`, outside the footprint it declared.
     OutsideFootprint {
         reading: &'static str,
@@ -159,6 +170,8 @@ impl fmt::Display for Error {
             Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
             Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
+            Self::Formula { entity, field, span: Some((start, end)), reason } => write!(f, "the formula written to `{entity}.{field}` does not admit at bytes {start}..{end}: {reason}"),
+            Self::Formula { entity, field, span: None, reason } => write!(f, "the formula written to `{entity}.{field}` does not admit: {reason}"),
             Self::OutsideFootprint { reading, row } => write!(f, "reading `{reading}` read `{row}`, outside its declared footprint; declare it in the reading's Footprint"),
             Self::UndeclaredEffect => f.write_str("a write sent an external effect from an action that does not declare `effect = external`"),
             Self::LiveClosed => f.write_str("the live handle is closed; open another with Session::live or Session::changes"),
@@ -195,6 +208,7 @@ impl Error {
             | Self::ProducerUnregistered { .. }
             | Self::ProducerRefused { .. }
             | Self::IdempotencyUnknown { .. }
+            | Self::Formula { .. }
             | Self::OutsideFootprint { .. }
             | Self::UndeclaredEffect
             | Self::LiveClosed => None,
@@ -259,6 +273,8 @@ impl From<worth_relational::Error> for Error {
             | Rel::MergeConflicts { .. }
             | Rel::MergePlanChanged
             | Rel::Stage { .. }
+            | Rel::DerivedCycle { .. }
+            | Rel::CoDisclosedGrant { .. }
             | Rel::Naming(_)
             | Rel::DuplicateBirth { .. }
             | Rel::LineagePostureMismatch { .. }

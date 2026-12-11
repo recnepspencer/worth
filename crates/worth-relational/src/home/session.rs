@@ -12,6 +12,7 @@ use worth_id::{BranchId, EntityId};
 use super::receipt::{CommitOutcome, Receipt};
 use super::Home;
 use crate::commit::{admit_prepared, seal, CommitStage, DbRoot, Tx};
+use crate::constraints::class_grant;
 use crate::git::{CommitKind, ExpectedHeadToken};
 use crate::lifecycle::{admit, ActAsPrincipalOp, ActOp, CommitExpectedOp, GatePass, GatedOp, Role};
 use crate::schema::RolloutPosture;
@@ -118,7 +119,7 @@ impl Home {
         if let Err(closed) = pass.recheck(&self.shared.admission) {
             return CommitOutcome::ProvenNoEffect(closed);
         }
-        if let Err(refused) = self.rollout_admits(&tx) {
+        if let Err(refused) = self.rollout_admits(&mut tx) {
             return CommitOutcome::ProvenNoEffect(refused);
         }
         // The actor is judged at the instant the commit seals, not when it
@@ -162,15 +163,23 @@ impl Home {
     }
 
     /// Refuses a write to a branch not reconciled to the program's rule
-    /// set when the home rolls rules out strictly. A reconciling commit —
-    /// one that checked every rule — is what such a branch still admits.
-    fn rollout_admits(&self, tx: &Tx) -> Result<(), Error> {
-        let target = self.shared.schema.invariant_digest();
-        match self.shared.config.rollout {
-            RolloutPosture::Strict if !tx.reconciles && !tx.reference.reconciled.covers(target) => {
-                Err(Error::BranchNeedsReconciliation { branch: tx.branch })
+    /// set when the home rolls rules out strictly, or while a grant or
+    /// deny of the home names a row disclosed with an owner, as the commit
+    /// leaves the home: the one revoking the last of them is admitted. A
+    /// reconciling commit — one that checked every rule — is what such a
+    /// branch still admits.
+    fn rollout_admits(&self, tx: &mut Tx) -> Result<(), Error> {
+        let schema = &self.shared.schema;
+        let pending = match self.shared.config.rollout {
+            RolloutPosture::Strict if !tx.reconciles => {
+                !tx.reference.reconciled.covers(schema.invariant_digest())
+                    || class_grant(schema, &mut tx.home)?.is_some()
             }
-            RolloutPosture::Strict | RolloutPosture::Ratchet => Ok(()),
+            RolloutPosture::Strict | RolloutPosture::Ratchet => false,
+        };
+        match pending {
+            true => Err(Error::BranchNeedsReconciliation { branch: tx.branch }),
+            false => Ok(()),
         }
     }
 

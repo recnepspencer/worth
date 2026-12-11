@@ -12,18 +12,25 @@ use std::{fs, thread};
 
 use cad_graph_court::slots::{flip_slot, slot_where};
 use cad_graph_court::{
-    allocations_during, body, clock, config, reader, schema, Body, AREA, BOUNDS, READER, SCOPE,
+    allocations_during, body, clock, config, reader, schema, Body, Class, AREA, BOUNDS, READER,
+    SCOPE,
 };
-use worth_authz::FieldPolicy;
+use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
     no_note, AspectDecl, CommitOutcome, ConflictReason, DerivedDecl, DerivedOutput,
-    DurabilityPolicy, Error, Home, Schema, MAIN,
+    DurabilityPolicy, Error, Home, Schema, Tx, MAIN,
 };
 use worth_store::{Error as StoreError, FsMedia, RamDisk, RamMedia};
 use worth_value::Value;
 
 const WIDE: TableId = TableId::new(20);
+/// The owner every wide row of one cluster is disclosed with.
+const OWNED: Class = Class {
+    child: WIDE,
+    owner: TableId::new(21),
+    via: 20,
+};
 /// The input the action writes.
 const WRITTEN: SchemaAspectId = SchemaAspectId::new(100);
 /// The entity whose [`READ`] the product reads, when not its own.
@@ -59,12 +66,16 @@ fn int_of(fields: Option<&[Value]>) -> i64 {
 
 fn wide_schema(calls: Arc<AtomicUsize>) -> Schema {
     let open = [FieldPolicy::Open];
-    Schema::builder()
+    let schema = Schema::builder()
         .table(WIDE)
+        .table(OWNED.owner)
         .aspect(AspectDecl::fields(WRITTEN, WIDE, &open))
         .aspect(AspectDecl::fields(LINK, WIDE, &open))
         .aspect(AspectDecl::fields(READ, WIDE, &open))
         .aspect(AspectDecl::fields(PRODUCT, WIDE, &open))
+        .policy(OWNED.inherited(RebacPolicy::new()));
+    OWNED
+        .declare(schema)
         .derived(DerivedDecl::tracked(PRODUCT, move |reads, entity| {
             let written = int_of(reads.get(entity, WRITTEN)?.as_deref());
             let source = reads.follow(entity, LINK, 0)?.unwrap_or(entity);
@@ -75,6 +86,11 @@ fn wide_schema(calls: Arc<AtomicUsize>) -> Schema {
         }))
         .build()
         .expect("the wide schema is valid")
+}
+
+/// A wide row in `cluster`, owned by the cluster's one owner.
+fn wide(tx: &mut Tx, cluster: u64) -> Result<EntityId, Error> {
+    OWNED.create(tx, cluster, SCOPE)
 }
 
 fn open_wide(directory: &Path, calls: &Arc<AtomicUsize>) -> Result<Home, Error> {
@@ -112,13 +128,13 @@ fn a_page_failing_its_check_during_derived_settlement_refuses_the_commit_and_kee
         home.act(MAIN, reader).unwrap();
         let (pair, _) = home
             .act(MAIN, |tx| {
-                let entity = tx.create(WIDE, 1, SCOPE)?;
+                let entity = wide(tx, 1)?;
                 tx.put(entity, WRITTEN, int(1))?;
                 for _ in 0..FILLERS {
-                    let filler = tx.create(WIDE, 1, SCOPE)?;
+                    let filler = wide(tx, 1)?;
                     tx.put(filler, WRITTEN, int(0))?;
                 }
-                let source = tx.create(WIDE, 1, SCOPE)?;
+                let source = wide(tx, 1)?;
                 tx.put(source, READ, int(10))?;
                 tx.put(entity, LINK, vec![Value::Entity(source)])?;
                 Ok((entity, source))
@@ -188,7 +204,7 @@ fn an_input_only_settlement_read_refuses_the_commit_when_it_changed_meanwhile() 
     home.act(MAIN, reader).unwrap();
     let (entity, _) = home
         .act(MAIN, |tx| {
-            let entity = tx.create(WIDE, 1, SCOPE)?;
+            let entity = wide(tx, 1)?;
             tx.put(entity, WRITTEN, int(0))?;
             tx.put(entity, READ, int(10))?;
             Ok(entity)

@@ -1,0 +1,168 @@
+//! Derived fields settle in the commit that changes what they read, and
+//! only then: an account's available credit follows its limit and
+//! balance, and a relabel evaluates nothing. A sub-account's interest
+//! reads its account's rate through the field naming the account, to the
+//! cent, so an edit moving it by less than half a cent stops at the field.
+
+use worth_query_decl::{EntityRef, WorthAction};
+use worth_query_host::{
+    Ability, Committed, DerivedReport, Draft, Error, Grant, GrantTarget, Rights, Run, Session,
+};
+
+use super::super::fixture::text;
+use super::program::{
+    account, act, decimal, home, member, open_account, open_hub, Account, Bank, Relabel,
+    SubAccount, Teller, NORTH, SOUTH, TELLER,
+};
+
+/// Runs `A` once and answers what its commit's settlement did.
+fn settled<A: WorthAction>(
+    session: &Session<Bank>,
+    write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<(), Error>,
+) -> DerivedReport
+where
+    Bank: worth_query_decl::Declares<A>,
+{
+    let acted = session.act::<A, _>(Run::Fresh, session.principal(), None, write);
+    let (_, committed): ((), Committed) = acted.and_then(|a| a.executed()).unwrap();
+    committed.derived()
+}
+
+fn sub_account(teller: &Session<Bank>, parent: EntityRef<Account>) -> EntityRef<SubAccount> {
+    let acted = teller.act::<Teller, _>(Run::Fresh, teller.principal(), None, |w| {
+        w.insert(SubAccount {
+            parent,
+            principal: decimal("1000"),
+            interest: decimal("0"),
+        })
+    });
+    acted.and_then(|a| a.executed()).unwrap().0
+}
+
+#[test]
+fn available_credit_follows_its_limit_and_balance_and_nothing_else() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let account = open_account(&teller, NORTH, hub, "ada").account;
+    let available = || teller.pin().unwrap().row(account).unwrap().available_credit;
+    // Inserted with a placeholder: the commit computed it.
+    assert_eq!(available(), 400);
+
+    let report = settled::<Teller>(&teller, |w| w.set(account, Account::CREDIT_LIMIT, 900));
+    assert_eq!(available(), 800);
+    assert_eq!(report.evaluated, 1, "{report:?}");
+    let report = settled::<Teller>(&teller, |w| w.add(account, Account::BALANCE, 50));
+    assert_eq!(available(), 750);
+    assert_eq!(report.evaluated, 1, "{report:?}");
+
+    let report = settled::<Relabel>(&teller, |w| {
+        w.set(account, Account::LABEL, text("ada prime"))
+    });
+    assert_eq!(
+        report.evaluated, 0,
+        "a relabel reads into no derived field: {report:?}"
+    );
+    assert_eq!(available(), 750);
+}
+
+/// An attempt reads a derived field as its own writes leave what it
+/// reads, on a row it creates and on one it edits, through the owner too.
+#[test]
+fn an_attempt_reads_derived_fields_as_its_writes_leave_them() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let ada = open_account(&teller, NORTH, hub, "ada");
+    let read = act::<Teller, _>(&teller, |w| {
+        w.in_scope(NORTH);
+        let id = w.insert(account(ada.customer, hub, "bo"))?;
+        let inserted = w.row(id)?.available_credit;
+        w.set(id, Account::CREDIT_LIMIT, 900)?;
+        w.add(id, Account::BALANCE, 50)?;
+        let edited = w.field(id, Account::AVAILABLE_CREDIT)?;
+        let sub = w.insert(SubAccount {
+            parent: id,
+            principal: decimal("1000"),
+            interest: decimal("0"),
+        })?;
+        w.set(id, Account::RATE, decimal("0.07"))?;
+        let interest = w.row(sub)?.interest;
+        w.set(ada.account, Account::CREDIT_LIMIT, 1000)?;
+        let stored = w.row(ada.account)?.available_credit;
+        Ok((inserted, edited, interest, stored))
+    });
+    assert_eq!(read.unwrap(), (400, Some(750), decimal("70.00"), 900));
+}
+
+#[test]
+fn interest_reads_the_accounts_rate_and_stops_at_the_cent() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let account = open_account(&teller, NORTH, hub, "ada").account;
+    let sub = sub_account(&teller, account);
+    let interest = || teller.pin().unwrap().row(sub).unwrap().interest;
+    assert_eq!(interest(), decimal("50.00"));
+
+    // 1000.004 * 0.05 = 50.0002, to the cent 50.00: evaluated, unchanged.
+    let report = settled::<Teller>(&teller, |w| {
+        w.set(sub, SubAccount::PRINCIPAL, decimal("1000.004"))
+    });
+    assert_eq!((report.evaluated, report.cut_off), (1, 1), "{report:?}");
+    assert_eq!(interest(), decimal("50.00"));
+
+    // The account's rate is read across the class, through `parent`.
+    let report = settled::<Teller>(&teller, |w| w.set(account, Account::RATE, decimal("0.06")));
+    assert_eq!(interest(), decimal("60.00"));
+    assert_eq!((report.evaluated, report.cut_off), (1, 0), "{report:?}");
+
+    // Its account's label is no operand of the interest, nor of the
+    // account's own derived field.
+    let report = settled::<Relabel>(&teller, |w| w.set(account, Account::LABEL, text("ada two")));
+    assert_eq!(report.evaluated, 0, "{report:?}");
+}
+
+#[test]
+fn writing_a_derived_field_does_not_compile() {
+    trybuild::TestCases::new().compile_fail("tests/suite/ui/derived_field_directly_written.rs");
+}
+
+/// What a reader granted only `ada`'s account observes, in a world where
+/// another bank's hidden account accrues at `hidden_rate`.
+fn observed_by_ada(hidden_rate: &str) -> Vec<String> {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let ada = open_account(&teller, NORTH, hub, "ada").account;
+    let bea = open_account(&teller, SOUTH, hub, "bea").account;
+    let (mine, _) = (sub_account(&teller, ada), sub_account(&teller, bea));
+    settled::<Teller>(&teller, |w| w.set(bea, Account::RATE, decimal(hidden_rate)));
+    let reader = member(&home, "reader", &[]);
+    let governance = home.governance();
+    let id = governance.grant_id(b"reader@ada");
+    let read = Rights::of(&[Ability::Read]);
+    governance
+        .grant(&Grant::allow(
+            id,
+            reader.principal(),
+            read,
+            GrantTarget::Entity(ada.id()),
+        ))
+        .unwrap();
+    let pin = reader.pin().unwrap();
+    let row = pin.row(mine).unwrap();
+    let account = pin.row(ada).unwrap();
+    let south = pin.partition::<SubAccount>(SOUTH).unwrap().len();
+    vec![
+        row.interest.to_string(),
+        account.available_credit.to_string(),
+        format!("{south} {}", pin.exists(bea).unwrap()),
+    ]
+}
+
+#[test]
+fn a_derived_value_never_carries_what_a_hidden_row_holds() {
+    assert_eq!(observed_by_ada("0.05"), observed_by_ada("0.25"));
+    assert_eq!(observed_by_ada("0.05")[0], decimal("50.00").to_string());
+}

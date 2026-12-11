@@ -104,6 +104,31 @@ The declarations below all come from the crate test suites.
 | `WorthSchema` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(relation = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
 | `WorthSchema` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
 | `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names the entity's field and must have its type |
+| `WorthSchema` co-disclosure | rows seen by exactly those who see their owner row, placed in its cluster; no grant names them and their owner never changes | `#[worth(entity = "x.sub_account", disclosed_with = Account)]` with one `EntityRef<Account>` field (or `via = field`) |
+| derived field | a field the commit computes from the row's fields and its owner's (`parent.rate`), never written | `#[worth(derived = "quantize(principal * parent.rate, 2, Rounding::NearestEven)")]` |
+| `FormulaField<T>` | a user-authored formula stored as text, evaluated in the commit | `pub fee: FormulaField<Decimal>`; write with `draft.set_formula`, read with `pin.evaluated` |
+
+**Derived and formula fields.** A derived field's expression and a
+formula's source read required scalar fields of the row by name and, for
+a row `disclosed_with` an owner, the owner's fields through the field
+naming it (`parent.rate`). Assembly refuses an unknown or mistyped name,
+a read of the owner whole, a field disclosed more widely than one it
+reads, a cycle, a derived field reading a formula field, and a derived field
+that is a counter or keys a uniqueness constraint, the owned key or an
+interval, spatial or multi-field BM25 index. The commit
+settles each in one pass, reading exactly the fields it names: an edit of
+any other field evaluates nothing (`Committed::derived()` reports what it
+evaluated and what came out unchanged), and a `quantize` that rounds an
+edit away stops it at the field. `Draft::set` of a derived field does not
+compile; reading one in the draft evaluates it over the attempt's own
+writes. Writing a formula that does not admit refuses the write with
+`Error::Formula { entity, field, span, reason }`, the byte span counted in
+the source as written, as does one reading a formula field withheld from
+its writer, whatever that field holds. A formula's value is absent until
+its commit settles it, and settles absent when it fails to evaluate
+(dividing by zero, say), so the commit lands whatever the values it read.
+A required producer (`ProducerReads::field`) may also read fields of rows
+disclosed with its subject's owner, when its `reads(..)` names them.
 
 ## 3. Declare invariants, actions, queries and the program
 
@@ -399,6 +424,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `aspect`, `stamp` and `name_of`/`resolve_name` read aspects, stamps and
   names. `produce::<W>(Reading::of(b".."), |confined| ..)` returns a
   memoized producer output, confined to the producer's declared read set.
+  A producer declaring `memo(Account::BALANCE, ..)` reads only those
+  fields, through `confined.field(id, Account::BALANCE)`; its memo is
+  moved by edits of those fields alone (`Home::memo_stats`).
 - **Field-grain reads.** `pin.project::<M>(id)` reads only projection
   `M`'s fields' aspects; `pin.aspects_read()` counts the aspects read so
   far. `pin.partition::<E>(scope)` returns one disclosure scope's rows from

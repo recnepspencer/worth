@@ -8,7 +8,7 @@
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
     Declares, EntityRef, FieldRef, FieldType, IdentifiableRelation, RelationId, WorthRelation,
-    Writes, WritesField,
+    WritableField, Writes, WritesField,
 };
 use worth_value::Value;
 
@@ -62,7 +62,7 @@ impl<P, A> Draft<'_, P, A> {
     }
 
     /// Sets payload field `field` of edge `id`.
-    pub fn set_payload<R: IdentifiableRelation, T: FieldType, const I: u16>(
+    pub fn set_payload<R: IdentifiableRelation + WritableField<I>, T: FieldType, const I: u16>(
         &mut self,
         id: RelationId<R>,
         field: FieldRef<R, T, I>,
@@ -78,7 +78,7 @@ impl<P, A> Draft<'_, P, A> {
 
     /// Clears optional payload field `field` of edge `id`: an explicit
     /// clear, which a merge keeps apart from a field never written.
-    pub fn clear_payload<R: IdentifiableRelation, T: FieldType, const I: u16>(
+    pub fn clear_payload<R: IdentifiableRelation + WritableField<I>, T: FieldType, const I: u16>(
         &mut self,
         id: RelationId<R>,
         field: FieldRef<R, Option<T>, I>,

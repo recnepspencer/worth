@@ -96,7 +96,7 @@ impl DerivedState {
 
 impl WorthBinaryValue for Settled {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::new("worth.relational.derived_settled", 1)
+        TypeFingerprint::new("worth.relational.derived_settled", 2)
             .field("changed", Stamp::FINGERPRINT)
             .field("key", RowKey::FINGERPRINT)
             .field("value", Value::FINGERPRINT);
@@ -163,21 +163,34 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
 
 fn put_read(out: &mut ColumnWriter, read: &Read) -> Result<(), ValueError> {
     match read {
-        Read::Row { key, present } => {
+        Read::Row { key, seen } => {
             out.write_tag_u8(0);
             out.write(key)?;
-            out.write(present)
+            out.write(seen)
         }
         Read::Range {
             low,
             high,
+            part,
             count,
             newest,
         } => {
             out.write_tag_u8(1);
             out.write(low)?;
             out.write(high)?;
+            out.write(part)?;
             out.write(&(*count, *newest))
+        }
+        Read::Output {
+            target,
+            row,
+            seen,
+            tolerant,
+        } => {
+            out.write_tag_u8(2);
+            out.write(target)?;
+            out.write(row)?;
+            out.write(&(*seen, *tolerant))
         }
     }
 }
@@ -186,16 +199,27 @@ fn get_read(input: &mut ColumnReader<'_>) -> Result<Read, ValueError> {
     Ok(match input.read_tag_u8()? {
         0 => Read::Row {
             key: input.read()?,
-            present: input.read()?,
+            seen: input.read()?,
         },
         1 => {
-            let (low, high) = (input.read()?, input.read()?);
+            let (low, high, part) = (input.read()?, input.read()?, input.read()?);
             let (count, newest) = input.read()?;
             Read::Range {
                 low,
                 high,
+                part,
                 count,
                 newest,
+            }
+        }
+        2 => {
+            let (target, row) = (input.read()?, input.read()?);
+            let (seen, tolerant) = input.read()?;
+            Read::Output {
+                target,
+                row,
+                seen,
+                tolerant,
             }
         }
         _ => {

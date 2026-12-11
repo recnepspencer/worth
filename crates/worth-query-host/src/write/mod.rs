@@ -51,6 +51,9 @@ pub(crate) fn writer(actor: Reader) -> Reader {
 #[derive(Default)]
 pub(crate) struct WriteLog {
     created: BTreeSet<EntityId>,
+    /// Each formula field the attempt wrote: its writer knows its source,
+    /// whatever it may read of the row.
+    formulas: BTreeSet<(EntityId, usize)>,
     /// The name of every row, record and relation the attempt wrote.
     wrote: BTreeSet<&'static str>,
     /// How many home rows the attempt wrote, minting each new one apart.

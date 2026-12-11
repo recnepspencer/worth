@@ -91,6 +91,13 @@
       "match": {"kind": "path", "call": true, "paths": [["seal"], ["admit_prepared"]]},
       "allow": [{"file": "crates/worth-relational/src/home/session.rs", "fn": "Home::commit_with"}],
       "why": "seals or admits a transaction outside `Home::commit_with`; every commit runs the full stage pipeline (edits, expectations, effect posture, derived settling, fence) through the one commit door"
+    },
+    {
+      "id": "relational-derived-reads-subject",
+      "crates": ["worth-relational"],
+      "match": {"kind": "path", "call": true, "paths": [["DerivedReads", "new"]]},
+      "allow": [{"file": "crates/worth-relational/src/derived/state.rs", "fn": "DerivedState::declare"}],
+      "why": "builds a producer's reads outside `DerivedState::declare`; a producer's reads take their subject from the target being declared, so its co-disclosure guard admits rows disclosed with that subject alone"
     }
   ],
   "seals": [
@@ -136,6 +143,12 @@
      "why": "a decided publication runs only behind `Home::publish` and its siblings in publish.rs"},
     {"id": "merge-gate-verdict", "file": "crates/worth-relational/src/constraints/gates.rs", "item": "gate_holds", "max": "private",
      "why": "a branch-policy gate's verdict is decided only by the gate checks of gates.rs"},
+    {"id": "derived-reads-subject", "file": "crates/worth-relational/src/schema/producer_reads/mod.rs", "item": "DerivedReads.subject", "max": "private",
+     "why": "the subject a producer's co-disclosure guard compares against is fixed when its reads are built"},
+    {"id": "derived-reads-schema", "file": "crates/worth-relational/src/schema/producer_reads/mod.rs", "item": "DerivedReads.schema", "max": "private",
+     "why": "the co-disclosure registry and field policies a producer's guards read are the schema's own"},
+    {"id": "derived-reads-output", "file": "crates/worth-relational/src/schema/producer_reads/mod.rs", "item": "DerivedReads.output", "max": "private",
+     "why": "the output aspect whose field policies bound a producer's reads is fixed when its reads are built"},
     {"id": "commit-admit", "file": "crates/worth-relational/src/commit/fence.rs", "item": "admit_prepared", "max": "pub(crate)",
      "why": "fence admission is the spine's own pipeline stage"}
   ]

@@ -7,6 +7,7 @@ use worth_id::{BranchId, EntityId};
 use worth_relational::{ConflictReason, Error};
 use worth_value::Value;
 
+use super::classes::reads;
 use super::model::changed;
 use super::{commit_of, landed, must, Crash, Sim, CELL, FORMULA, TARGET, UNSEEN, VALUE};
 
@@ -58,7 +59,7 @@ pub(super) fn race(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
     let overlap = overlap && touched(&mine).iter().any(|entity| moved.contains(entity));
     let dependents = |acts: &[Act]| -> Vec<EntityId> {
         let cells = touched(acts);
-        of_table(&base, FORMULA).into_iter().filter(|formula| matches!(base.get(&(*formula, TARGET.get())).and_then(|f| f.first()), Some(Value::Entity(cell)) if cells.contains(cell))).collect()
+        of_table(&base, FORMULA).into_iter().filter(|formula| matches!(base.get(&(*formula, TARGET.get())).and_then(|f| f.first()), Some(Value::Entity(cell)) if cells.contains(cell) && reads(&base, *formula, *cell))).collect()
     };
     // The fence may refuse a disjoint rebase only when a derived output
     // depends on what either side wrote: it cannot then prove the rebased

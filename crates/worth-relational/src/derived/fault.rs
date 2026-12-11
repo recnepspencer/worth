@@ -18,7 +18,6 @@ pub(crate) fn signal(error: worth_signal::Error<Error>) -> Error {
             Signal::ClockRegressed { current, presented }
         }
         Signal::Cycle { node } => Signal::Cycle { node },
-        Signal::AspectLimit { limit } => Signal::AspectLimit { limit },
         Signal::NodeLimit { limit } => Signal::NodeLimit { limit },
         Signal::StaleAttempt { current, presented } => Signal::StaleAttempt { current, presented },
         Signal::NotAsync { node } => Signal::NotAsync { node },

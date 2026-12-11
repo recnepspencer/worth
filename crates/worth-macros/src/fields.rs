@@ -224,6 +224,7 @@ pub(crate) fn emit_row(
     let mut decls = Vec::new();
     let mut handles = Vec::new();
     let mut reads = Vec::new();
+    let mut writable = Vec::new();
     for (index, field) in fields.iter_mut().enumerate() {
         let sensitive = field.attrs.flag("sensitive")?;
         let capability = field.attrs.take("capability")?;
@@ -231,9 +232,16 @@ pub(crate) fn emit_row(
         if field.attrs.flag("cross_partition")? {
             merging.extend(quote!(.cross_partition()));
         }
+        let derived = match field.attrs.take("derived")? {
+            Some(entry) => Some(entry.str()?),
+            None => None,
+        };
+        if let Some(expression) = &derived {
+            merging.extend(quote!(.derived(#expression)));
+        }
         let attrs = std::mem::replace(&mut field.attrs, Attrs::empty(field.ident.span()));
         attrs.finish(
-            "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant, cross_partition",
+            "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant, cross_partition, derived = \"expression\"",
         )?;
         let (field_ty, field_name) = (&field.ty, persisted(&field.ident));
         let disclosure = match (sensitive, capability) {
@@ -262,6 +270,10 @@ pub(crate) fn emit_row(
             #vis const #handle: ::worth_query_decl::FieldRef<#ty, #field_ty, #declared> =
                 ::worth_query_decl::FieldRef::new(#declared);
         });
+        // A derived field is the commit's to compute: no write names it.
+        if derived.is_none() {
+            writable.push(quote!(impl ::worth_query_decl::WritableField<#declared> for #ty {}));
+        }
     }
     let idents: Vec<_> = fields.iter().map(|field| &field.ident).collect();
     Ok(quote! {
@@ -281,5 +293,6 @@ pub(crate) fn emit_row(
         impl #ty {
             #(#handles)*
         }
+        #(#writable)*
     })
 }

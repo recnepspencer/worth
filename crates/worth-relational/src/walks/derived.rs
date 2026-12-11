@@ -2,7 +2,8 @@
 //! of its directory row, and every adjacency range probed is a tracked
 //! range read, recorded even when it holds no edge: adding an edge out of
 //! a node that had none re-evaluates the producer, and an edge anywhere
-//! the walk never looked never does.
+//! the walk never looked never does. A walk enters only entities
+//! disclosed with the producer's subject.
 
 use std::ops::RangeInclusive;
 
@@ -27,6 +28,8 @@ impl Adjacency for Tracked<'_, '_, '_> {
             .map(|_| ())
     }
 
+    /// An entity outside the subject's co-disclosure class reads as absent,
+    /// so the walk never enters it, and never reads past it.
     fn admits(&mut self, entity: EntityId) -> Result<bool, Unproduced> {
         self.0.exists(entity)
     }

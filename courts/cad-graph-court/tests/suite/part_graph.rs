@@ -5,14 +5,14 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use cad_graph_court::{clock, config, reader, READER};
+use cad_graph_court::{clock, config, reader, Class, READER};
 use worth_authz::{
     Ability, AbilityId, FieldPolicy, Grant, GrantTarget, RebacPolicy, RelationKind, Rights,
 };
 use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, Error, Home, NamingScheme, RelationDecl,
-    Schema, Tx, Unproduced, MAIN,
+    AspectDecl, Birth, DerivedDecl, DerivedOutput, DerivedReads, EntityName, Error, Home, NameSpec,
+    NamingScheme, RelationDecl, Schema, Tx, Unproduced, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{ContinuityRule, DeleteRule, GraphLaw};
@@ -22,6 +22,18 @@ pub(super) const PART: TableId = TableId::new(60);
 pub(super) const LABEL: TableId = TableId::new(61);
 /// People, who may author parts.
 pub(super) const PERSON: TableId = TableId::new(62);
+/// The assembly of one cluster: its parts and labels are disclosed with it.
+const ASSEMBLY: TableId = TableId::new(63);
+pub(super) const PARTS_IN: Class = Class {
+    child: PART,
+    owner: ASSEMBLY,
+    via: 62,
+};
+pub(super) const LABELS_IN: Class = Class {
+    child: LABEL,
+    owner: ASSEMBLY,
+    via: 63,
+};
 /// A part's one open field.
 pub(super) const SHAPE: SchemaAspectId = SchemaAspectId::new(60);
 /// The part a label is about.
@@ -43,6 +55,13 @@ pub(super) const TRANSITION: Ability = match AbilityId::new(1) {
 pub(super) const SEEN: ScopeKey = cad_graph_court::SCOPE;
 /// A scope only `ADMIN` sees.
 pub(super) const HIDDEN: ScopeKey = ScopeKey::new(2);
+/// The cluster of the assembly of each scope's parts.
+pub(super) const fn cluster_of(scope: ScopeKey) -> u64 {
+    match scope.get() {
+        2 => 2,
+        _ => 0,
+    }
+}
 /// Parts: split into discriminators 0, 1 and 2.
 pub(super) const PARTS: u32 = 1;
 /// Group schemes, one per continuity rule.
@@ -62,27 +81,35 @@ pub(super) type Show =
 pub(super) fn schema(calls: &Calls, show: Show) -> Schema {
     let open = [FieldPolicy::Open];
     let calls = calls.clone();
-    Schema::builder()
-        .table(PART)
-        .table(LABEL)
-        .table(PERSON)
-        .aspect(AspectDecl::fields(SHAPE, PART, &open))
-        .aspect(AspectDecl::fields(BOX, PART, &[FieldPolicy::Open; 6]))
-        .aspect(AspectDecl::fields(ROOT, LABEL, &open))
-        .aspect(AspectDecl::fields(SHOWN, LABEL, &open))
-        .relation(RelationDecl::new(LINK, PART, PART).laws(&[
-            GraphLaw::NoSelfEdge,
-            GraphLaw::OnDelete(DeleteRule::Detach),
-            GraphLaw::CrossContext,
-        ]))
-        .relation(
-            RelationDecl::new(AUTHORED, PART, PERSON)
-                .laws(&[GraphLaw::NoSelfEdge, GraphLaw::OnDelete(DeleteRule::Detach)]),
-        )
-        .policy(
-            RebacPolicy::new()
-                .deny_on_relation(RelationKind::new(AUTHORED), Rights::of(&[Ability::Write])),
-        )
+    let schema =
+        Schema::builder()
+            .table(PART)
+            .table(LABEL)
+            .table(PERSON)
+            .table(ASSEMBLY)
+            .aspect(AspectDecl::fields(SHAPE, PART, &open))
+            .aspect(AspectDecl::fields(BOX, PART, &[FieldPolicy::Open; 6]))
+            .aspect(AspectDecl::fields(ROOT, LABEL, &open))
+            .aspect(AspectDecl::fields(SHOWN, LABEL, &open))
+            .relation(RelationDecl::new(LINK, PART, PART).laws(&[
+                GraphLaw::NoSelfEdge,
+                GraphLaw::OnDelete(DeleteRule::Detach),
+                GraphLaw::CrossContext,
+            ]))
+            .relation(
+                RelationDecl::new(AUTHORED, PART, PERSON)
+                    .laws(&[GraphLaw::NoSelfEdge, GraphLaw::OnDelete(DeleteRule::Detach)]),
+            )
+            .policy(LABELS_IN.inherited(
+                PARTS_IN.inherited(
+                    RebacPolicy::new().deny_on_relation(
+                        RelationKind::new(AUTHORED),
+                        Rights::of(&[Ability::Write]),
+                    ),
+                ),
+            ));
+    LABELS_IN
+        .declare(PARTS_IN.declare(schema))
         .program_transitions(TRANSITION)
         .naming(NamingScheme::new(PARTS).split_into(&[0, 1, 2]))
         .naming(NamingScheme::new(ANCHORED).continuity(ContinuityRule::Anchor))
@@ -118,6 +145,11 @@ impl Parts {
             reader(tx)?;
             tx.set_principal(ADMIN, true)?;
             for (slot, scope) in [(1, SEEN), (2, HIDDEN)] {
+                tx.insert(
+                    PARTS_IN.owner_of(cluster_of(scope)),
+                    cluster_of(scope),
+                    scope,
+                )?;
                 tx.grant(&Grant::allow(
                     EntityId::new(TableId::new(94), slot, 0),
                     ADMIN,
@@ -159,10 +191,15 @@ impl Parts {
         self.act(|tx| (0..count).map(|_| part(tx, SEEN)).collect())
     }
 
-    /// Commits a label about `root`.
+    /// Commits a label about `root`, in the assembly of `SEEN` parts.
     pub(super) fn label(&self, root: EntityId) -> EntityId {
+        self.label_in(root, cluster_of(SEEN))
+    }
+
+    /// Commits a label about `root` in the assembly of `cluster`.
+    pub(super) fn label_in(&self, root: EntityId, cluster: u64) -> EntityId {
         self.act(|tx| {
-            let label = tx.create(LABEL, 1, SEEN)?;
+            let label = LABELS_IN.create(tx, cluster, SEEN)?;
             tx.put(label, ROOT, vec![Value::Entity(root)])?;
             Ok(label)
         })
@@ -192,9 +229,9 @@ fn open(disk: &RamDisk, clock: &Arc<ManualClock>, calls: &Calls, show: &Show) ->
     .0
 }
 
-/// A part in `scope`.
+/// A part in `scope`, in the assembly of its scope.
 pub(super) fn part(tx: &mut Tx, scope: ScopeKey) -> Result<EntityId, Error> {
-    let part = tx.create(PART, 0, scope)?;
+    let part = PARTS_IN.create(tx, cluster_of(scope), scope)?;
     tx.put(part, SHAPE, vec![Value::Int(1)])?;
     Ok(part)
 }
@@ -207,4 +244,14 @@ pub(super) fn root_of(
     reads
         .follow(label, ROOT, 0)?
         .ok_or_else(|| Unproduced::refused("a label names its root"))
+}
+
+/// A part in `SEEN` named by `spec`, in the assembly of its scope.
+pub(super) fn named_part(
+    tx: &mut Tx,
+    spec: &NameSpec,
+) -> Result<(EntityId, EntityName, Birth), Error> {
+    let named = tx.create_named(PART, cluster_of(SEEN), SEEN, spec)?;
+    PARTS_IN.adopt(tx, named.0, cluster_of(SEEN), SEEN)?;
+    Ok(named)
 }

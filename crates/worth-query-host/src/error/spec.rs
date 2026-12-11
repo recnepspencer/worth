@@ -64,6 +64,7 @@ impl Error {
             Self::ProducerUnregistered { .. } => row("HOST_PRODUCER_UNREGISTERED", Internal, FINAL, SAFE, 500, "Register every required producer with HomeBuilder::produce before opening."),
             Self::IdempotencyUnknown { .. } => row("HOST_IDEMPOTENCY_UNKNOWN", Conflict, FINAL, SAFE, 409, "Reconcile the request out of band; its receipt retired with the retention watermark."),
             Self::ProducerRefused { .. } => row("HOST_PRODUCER_REFUSED", Validation, FINAL, ORACLE, 422, "Change the batch so every required producer accepts what it reads."),
+            Self::Formula { .. } => row("HOST_FORMULA_REFUSED", Validation, FINAL, SAFE, 422, "Correct the formula at the reported span: name fields of the row or its owner, of matching types, disclosed no more strictly than the field."),
             Self::OutsideFootprint { .. } => row("HOST_OUTSIDE_FOOTPRINT", Validation, FINAL, SAFE, 422, "Declare every row a memoized reading reads in its Footprint."),
             Self::UndeclaredEffect => row("HOST_UNDECLARED_EFFECT", Validation, FINAL, SAFE, 422, "Send external effects only from an action declaring `effect = external`."),
             Self::LiveClosed => row("HOST_LIVE_CLOSED", Unavailable, FINAL, SAFE, 410, "Open a new live handle with Session::live or Session::changes."),

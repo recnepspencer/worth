@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
 
-use worth_query_decl::{EntityDecl, FieldDecl, ManualCondition, MergeLaw, SetMembers};
+use worth_query_decl::{EntityDecl, FieldDecl, Formula, ManualCondition, MergeLaw, SetMembers};
 use worth_relational::{
     AspectDecl, AspectMerge, ManualField, ManualSides, RelationDecl, SchemaBuilder, UniqueDecl,
 };
@@ -92,6 +92,12 @@ pub(crate) struct EntityLayout {
     /// An identified edge's endpoints aspect, `[from, to]`.
     pub(crate) endpoints: Option<SchemaAspectId>,
     pub(crate) derived: Vec<DerivedAspect>,
+    /// Where the rows stand in a co-disclosure class, if in one.
+    pub(crate) class: Option<super::ClassSide>,
+    /// Each formula field's evaluated-value aspect, by field.
+    pub(crate) evaluated: BTreeMap<usize, SchemaAspectId>,
+    /// Each derived field's admitted formula, by field.
+    pub(crate) derivations: BTreeMap<usize, Formula>,
 }
 
 /// The aspect declaration of one field: its disclosure policy and its law.
@@ -151,7 +157,11 @@ impl EntityLayout {
                     .members()
                     .is_some_and(|set| set.member() == ValueKind::Entity);
             let isolated = isolated && refers && !field.is_cross_partition();
-            let lowered = field_aspect(table, aspect, field)?;
+            // A derived field's aspect is the commit's output, not a write's.
+            let lowered = match field.derivation() {
+                Some(_) => AspectDecl::fields(aspect, table, &[field.shape().policy()]),
+                None => field_aspect(table, aspect, field)?,
+            };
             aspects.push(if isolated {
                 lowered.isolated()
             } else {
@@ -172,6 +182,9 @@ impl EntityLayout {
             owner: None,
             endpoints: None,
             derived: Vec::new(),
+            class: None,
+            evaluated: BTreeMap::new(),
+            derivations: BTreeMap::new(),
         };
         Ok((layout, aspects))
     }

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use worth_ptree::{CountAndMaxStamp, Edit, Node, NodeBody, NodeStore, PTree};
-use worth_signal::{AspectMask, Batch, Error, FreshNode, Graph, NodeId, RowChange};
+use worth_signal::{Batch, Error, FreshNode, Graph, NodeId, RowChange};
 
 use super::storage_faults::Injected;
 use crate::{over_cells, serial, set_inputs, stamp, Cell, CellGraph, Table};
@@ -139,7 +139,7 @@ fn range_vector_replays_through_scans_of_the_shared_tree() {
             }))
             .expect("scan");
         for key in (0..20).filter(|key| !absent.contains(key)) {
-            table.put(key, 1, AspectMask::ALL);
+            table.put(key, 1);
         }
         table.commit(&mut graph, 1).expect("commit");
         graph.settle_eager(&serial()).expect("settle");
@@ -153,7 +153,7 @@ fn range_vector_replays_through_scans_of_the_shared_tree() {
             table.remove(key);
         }
         for &key in &written {
-            table.put(key, 1, AspectMask::ALL);
+            table.put(key, 1);
         }
         table.commit(&mut graph, 2).expect("commit");
         let settled_once = evaluations.load(Ordering::Relaxed);
@@ -226,10 +226,7 @@ fn commit_rows(
         )
     });
     *rows = cold(&rows.edit_batch(edits.collect::<Vec<_>>()).expect("edit"));
-    let changes = writes.iter().map(|&(key, _)| RowChange::Written {
-        key,
-        aspects: AspectMask::ALL,
-    });
+    let changes = writes.iter().map(|&(key, _)| RowChange::Written { key });
     let mut batch = Batch::new();
     batch.rows(source, rows.clone(), changes);
     graph.commit(stamp(seq), batch).expect("commit");
@@ -260,10 +257,7 @@ fn fault_vector_replays_as_fail_closed_settlements() {
             .map(|&key| {
                 let reader = FreshNode::new(
                     move |reads: &mut worth_signal::Reads<'_, u64, i64, Cell, FailingKeys>| {
-                        Ok(2 * reads
-                            .row(source, &key, AspectMask::ALL)?
-                            .map_or(-100, |row| row.value)
-                            + 1)
+                        Ok(2 * reads.row(source, &key)?.map_or(-100, |row| row.value) + 1)
                     },
                 );
                 graph.add(reader).expect("reader")

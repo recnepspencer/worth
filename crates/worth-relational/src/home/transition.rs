@@ -11,7 +11,7 @@ use worth_id::{BranchId, EntityId};
 use super::receipt::Receipt;
 use super::Home;
 use crate::commit::Tx;
-use crate::constraints::check_all;
+use crate::constraints::check_reconciled;
 use crate::git::CommitKind;
 use crate::lifecycle::{admit, ProgramTransitionOp};
 use crate::Error;
@@ -36,7 +36,7 @@ impl Home {
         self.authorize_transition(&mut tx, principal)?;
         let expected = tx.reference.token(tx.base.home);
         let answer = migrate(&mut tx)?;
-        check_all(&tx.schema.clone(), &mut tx.rows)?;
+        check_reconciled(&tx.schema.clone(), &mut tx.rows, &mut tx.home)?;
         tx.reconciles = true;
         let outcome = self.commit_at(&pass, tx, expected, CommitKind::ProgramTransition);
         Ok((answer, outcome.into_result()?))

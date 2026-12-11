@@ -8,9 +8,9 @@ use std::collections::BTreeSet;
 
 use worth_query_decl::Declares;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, EntityRef, RebacPolicy,
-    Scope, ScopeRows, SecretField, Violation, WorthAction, WorthInvariant, WorthManagedIndex,
-    WorthProjection, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, Decimal, EntityRef,
+    FormulaField, RebacPolicy, Scope, ScopeRows, SecretField, Violation, WorthAction,
+    WorthInvariant, WorthManagedIndex, WorthProducer, WorthProjection, WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, BranchId, Draft, EntityId, Error, GrantTarget, Home, HomeConfig, MergeReview,
@@ -58,6 +58,49 @@ pub struct Account {
     pub pin: Option<SecretField<BoundedString<16>>>,
     #[worth(merge = "prefer_richer")]
     pub note: Option<BoundedString<64>>,
+    /// The rate its sub-accounts accrue interest at.
+    pub rate: Decimal,
+    /// What remains to draw: the commit computes it, and no write sets it.
+    #[worth(derived = "credit_limit - balance")]
+    pub available_credit: i64,
+    /// A fee the bank's staff write as a formula over the account.
+    pub fee: FormulaField<Decimal>,
+}
+
+/// A sub-account rolling up into its parent account, disclosed exactly
+/// with it: whoever sees the account sees its sub-accounts, and no one
+/// else does.
+#[derive(WorthSchema)]
+#[worth(entity = "bank.sub_account", disclosed_with = Account)]
+pub struct SubAccount {
+    pub parent: EntityRef<Account>,
+    pub principal: Decimal,
+    /// The interest due at the account's rate, to the cent: an edit that
+    /// moves it by less than half a cent stops at this field.
+    #[worth(derived = "quantize(principal * parent.rate, 2, Rounding::NearestEven)")]
+    pub interest: Decimal,
+}
+
+/// A regulator every branch shares.
+#[derive(WorthSchema)]
+#[worth(entity = "bank.regulator", scope = home)]
+pub struct Regulator {
+    pub code: i64,
+}
+
+/// A risk assessment staff write as formulas over a sensitive score, each
+/// formula as sensitive as the score it may read.
+#[derive(WorthSchema)]
+#[worth(entity = "bank.assessment")]
+pub struct Assessment {
+    pub regulator: Option<EntityRef<Regulator>>,
+    pub base: i64,
+    #[worth(sensitive)]
+    pub score: i64,
+    #[worth(sensitive)]
+    pub probe: FormulaField<i64>,
+    #[worth(sensitive)]
+    pub hidden: FormulaField<i64>,
 }
 
 /// A customer's guarantee on an account, up to `cap`: an edge with an id,
@@ -113,7 +156,15 @@ pub struct AccountSummary {
 #[derive(WorthAction)]
 #[worth(
     action = "bank.teller",
-    writes(Customer, ClearingHub, Account, Guarantees)
+    writes(
+        Customer,
+        ClearingHub,
+        Account,
+        SubAccount,
+        Regulator,
+        Assessment,
+        Guarantees
+    )
 )]
 pub struct Teller {}
 
@@ -122,15 +173,29 @@ pub struct Teller {}
 #[worth(action = "bank.relabel", writes(Account::LABEL, Account::NOTE))]
 pub struct Relabel {}
 
+/// An account's headroom, memoized over its balance and credit limit
+/// alone: an edit of any other field never moves it.
+#[derive(WorthProducer)]
+#[worth(producer = "bank.headroom", evaluation = fresh, output = i64, reads(Account),
+        memo(Account::BALANCE, Account::CREDIT_LIMIT))]
+pub struct Headroom;
+
+/// The same headroom with no field footprint: any edit of an account it
+/// reads moves it.
+#[derive(WorthProducer)]
+#[worth(producer = "bank.headroom_any", evaluation = fresh, output = i64, reads(Account))]
+pub struct HeadroomAnyField;
+
 worth_program! {
     pub struct Bank;
     name: "bank",
     version: 1,
-    entities: [Customer, ClearingHub, Account],
+    entities: [Customer, ClearingHub, Account, SubAccount, Regulator, Assessment],
     relations: [Guarantees],
     indexes: [ByCreditLimit],
     rules: [CreditFloor],
     actions: [Teller, Relabel],
+    producers: [Headroom, HeadroomAnyField],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -184,7 +249,14 @@ pub fn account(owner: EntityRef<Customer>, hub: EntityRef<ClearingHub>, label: &
         ssn: None,
         pin: None,
         note: None,
+        rate: decimal("0.05"),
+        available_credit: 0,
+        fee: FormulaField::new(r#"=decimal("0")"#),
     }
+}
+
+pub fn decimal(text: &str) -> Decimal {
+    text.parse().expect("a decimal literal")
 }
 
 /// One bank's opening rows: a customer and their account in `scope`,

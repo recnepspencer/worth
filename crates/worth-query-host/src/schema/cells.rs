@@ -100,8 +100,15 @@ impl EntityLayout {
         }
         let moved = |field: &usize| before.0.get(*field) != after.0.get(*field);
         let mut writes = Vec::new();
-        for ((slot, old), new) in self.slots.iter().zip(before.0).zip(after.0) {
-            if old != new {
+        let slots = self
+            .slots
+            .iter()
+            .zip(self.fields)
+            .zip(before.0)
+            .zip(after.0);
+        for (((slot, field), old), new) in slots {
+            // A derived field is the commit's output: a write never stores it.
+            if old != new && field.derivation().is_none() {
                 let cell = new.as_ref().map(|value| slot.cell(value)).transpose()?;
                 writes.push((slot.aspect, Some(cell.unwrap_or_default())));
             }

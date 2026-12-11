@@ -5,8 +5,9 @@
 //! in the same commit, over the same rows, or not at all. The program
 //! declares them; the home is given their implementations, and refuses to
 //! open while one the program requires has none. A producer reads only
-//! its subject row, so its output, disclosed with that row, never carries
-//! what another row's scope withholds.
+//! its subject row and the rows disclosed with the same owner, so its
+//! output, disclosed with that row, never carries what another row's scope
+//! withholds.
 
 mod reads;
 
@@ -15,7 +16,7 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    encode_atomic, EntityRef, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
+    encode_atomic, EntityDecl, EntityRef, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
 };
 use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Unproduced};
 use worth_value::Value;
@@ -92,7 +93,7 @@ impl ProducerRegistry {
     ) -> Result<ProducedOutput, Error> {
         let Registration { decl, subject, run } = registration;
         let name = decl.name();
-        self.admit(decl, *subject)?;
+        self.admit(program, decl, *subject)?;
         let read: BTreeMap<TableId, EntityLayout> = (decl.read_set().iter())
             .filter_map(|row| program.entity(row))
             .filter_map(|entity| layouts.get(&entity.table()))
@@ -126,9 +127,14 @@ impl ProducerRegistry {
     }
 
     /// Refuses a registration the commit cannot settle: a producer that is
-    /// not required, not fresh, reads another entity, or is coupled to one
-    /// over other rows.
-    fn admit(&self, decl: &ProducerDecl, subject: (&'static str, TableId)) -> Result<(), Error> {
+    /// not required, reads an entity outside its subject's co-disclosure
+    /// class, or is coupled to one over other rows.
+    fn admit(
+        &self,
+        program: &ProgramDecl,
+        decl: &ProducerDecl,
+        subject: (&'static str, TableId),
+    ) -> Result<(), Error> {
         let name = decl.name();
         if !decl.is_required() {
             return Err(Error::unsupported(name, "only a required producer settles in the commit; memoize a fresh one with PinnedSnapshot::produce"));
@@ -139,10 +145,15 @@ impl ProducerRegistry {
                 "a required producer settles over the rows of an entity it reads",
             ));
         }
-        if decl.read_set().iter().any(|read| *read != subject.0) {
+        let class = |entity: &'static str| {
+            (program.entity(entity))
+                .and_then(EntityDecl::disclosure_owner)
+                .map_or(entity, |owner| owner.owner())
+        };
+        if (decl.read_set().iter()).any(|read| class(read) != class(subject.0)) {
             return Err(Error::unsupported(
                 name,
-                "a required producer's output is disclosed with its subject row, so it reads only that row's entity",
+                "a required producer's output is disclosed with its subject row, so it reads only that row's entity and those disclosed with the same owner",
             ));
         }
         for partner in decl.coupled_with() {

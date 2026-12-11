@@ -159,6 +159,24 @@ pub struct ViewSlots<'a> {
     slots: &'a [Option<DisclosedField>],
 }
 
+/// Field `field`'s disclosed slot as type `T`: present, absent, or
+/// withheld, a secret's envelope or summary never becoming a value.
+#[doc(hidden)]
+pub fn disclosed_slot<T: FieldType>(
+    slot: Option<&DisclosedField>,
+    field: &'static str,
+) -> Result<Disclosed<T>, Error> {
+    Ok(match slot {
+        None => Disclosed::Absent,
+        Some(DisclosedField::Value(value)) => {
+            Disclosed::Present(T::from_value(value).map_err(|error| error.for_field(field))?)
+        }
+        Some(
+            DisclosedField::Withheld | DisclosedField::Redacted(_) | DisclosedField::Revealable(_),
+        ) => Disclosed::Withheld,
+    })
+}
+
 impl<'a> ViewSlots<'a> {
     /// Admits `slots` as a row of `R`: exactly one slot per field.
     pub fn admit<R: WorthRow>(slots: &'a [Option<DisclosedField>]) -> Result<Self, Error> {
@@ -187,17 +205,7 @@ impl<'a> ViewSlots<'a> {
     /// Field `index`, which the reader may be refused, as disclosed.
     pub fn disclosed<T: FieldType>(&self, index: usize) -> Result<Disclosed<T>, Error> {
         let (slot, name) = self.slot(index);
-        Ok(match slot {
-            None => Disclosed::Absent,
-            Some(DisclosedField::Value(value)) => {
-                Disclosed::Present(T::from_value(value).map_err(|error| error.for_field(name))?)
-            }
-            Some(
-                DisclosedField::Withheld
-                | DisclosedField::Redacted(_)
-                | DisclosedField::Revealable(_),
-            ) => Disclosed::Withheld,
-        })
+        disclosed_slot(slot, name)
     }
 
     fn slot(&self, index: usize) -> (Option<&'a DisclosedField>, &'static str) {

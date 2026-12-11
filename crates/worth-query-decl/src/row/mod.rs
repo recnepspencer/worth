@@ -2,7 +2,7 @@
 //! action input, lowered to the one schema descriptor.
 
 use worth_authz::{AbilityId, FieldPolicy, RowShape};
-use worth_value::{FieldDescriptor, MergeLaw, SchemaDescriptor, TypeFingerprint, Value};
+use worth_value::{FieldDescriptor, MergeLaw, SchemaDescriptor, TypeFingerprint, Value, ValueKind};
 
 use crate::field::{FieldShape, FieldType, SetMembers};
 use crate::Error;
@@ -11,7 +11,7 @@ mod field_ref;
 mod view;
 
 pub use field_ref::{FieldId, FieldRef};
-pub use view::{Disclosed, Seal, Sealed, Shown, ViewSlots};
+pub use view::{disclosed_slot, Disclosed, Seal, Sealed, Shown, ViewSlots};
 
 /// One declared field: its name and its type's shape.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -21,6 +21,8 @@ pub struct FieldDecl {
     identity: TypeFingerprint,
     members: Option<SetMembers>,
     cross_partition: bool,
+    derived: Option<&'static str>,
+    formula: Option<ValueKind>,
 }
 
 impl FieldDecl {
@@ -32,7 +34,31 @@ impl FieldDecl {
             identity: T::IDENTITY,
             members: None,
             cross_partition: false,
+            derived: None,
+            formula: T::FORMULA,
         }
+    }
+
+    /// A field the commit computes from `expression` over the row's other
+    /// fields (and, for a row disclosed with an owner, the owner's fields
+    /// through the field naming it): never written, settled in the commit
+    /// that changes what it reads. See [`crate::Formula`].
+    pub const fn derived(self, expression: &'static str) -> Self {
+        Self {
+            derived: Some(expression),
+            ..self
+        }
+    }
+
+    /// The expression a derived field is computed from.
+    pub const fn derivation(&self) -> Option<&'static str> {
+        self.derived
+    }
+
+    /// The kind a [`crate::FormulaField`] evaluates to, when it is one: its
+    /// stored value is the formula's source text.
+    pub const fn formula(&self) -> Option<ValueKind> {
+        self.formula
     }
 
     /// An entity reference that may name a row of another disclosure scope,

@@ -19,7 +19,9 @@ use worth_id::{EntityId, ScopeKey, TableId};
 use worth_relational::{Error, StepUp, MAIN};
 use worth_value::{Timestamp, Value};
 
-use super::part_graph::{blank, part, Parts, ADMIN, AUTHORED, HIDDEN, PART, PERSON, SEEN, SHAPE};
+use super::part_graph::{
+    blank, part, Parts, ADMIN, AUTHORED, HIDDEN, PART, PARTS_IN, PERSON, SEEN, SHAPE,
+};
 
 const BOB: EntityId = EntityId::new(TableId::new(90), 1, 0);
 const CAROL: EntityId = EntityId::new(TableId::new(90), 2, 0);
@@ -144,7 +146,8 @@ fn revoking_a_delegating_grant_cascades_to_every_grant_delegated_from_it() {
 fn an_author_may_not_write_its_part_nor_approve_its_own_work() {
     let parts = Parts::new(blank());
     let (author, own, other) = parts.act(|tx| {
-        let author = tx.create(PERSON, 0, SEEN)?;
+        // People sit apart from the assembly, which holds only its own.
+        let author = tx.create(PERSON, 7, SEEN)?;
         let (own, other) = (part(tx, SEEN)?, part(tx, SEEN)?);
         tx.relate(AUTHORED, own, author)?;
         Ok((author, own, other))
@@ -172,7 +175,7 @@ fn an_author_may_not_write_its_part_nor_approve_its_own_work() {
 fn an_optional_field_is_present_absent_or_withheld_by_what_the_reader_may_see() {
     let parts = Parts::new(blank());
     let (set, unset, hidden) = parts.act(|tx| {
-        let unset = tx.create(PART, 0, SEEN)?;
+        let unset = PARTS_IN.create(tx, 0, SEEN)?;
         Ok((part(tx, SEEN)?, unset, part(tx, HIDDEN)?))
     });
     let view = parts.home.view(MAIN, READER, None).unwrap();
@@ -257,7 +260,8 @@ fn a_step_up_on_a_withheld_or_absent_entity_denies_alike() {
 fn a_write_of_a_rows_own_value_refuses_whoever_may_not_write_it() {
     let parts = Parts::new(blank());
     let (author, own) = parts.act(|tx| {
-        let author = tx.create(PERSON, 0, SEEN)?;
+        // People sit apart from the assembly, which holds only its own.
+        let author = tx.create(PERSON, 7, SEEN)?;
         let own = part(tx, SEEN)?;
         tx.relate(AUTHORED, own, author)?;
         Ok((author, own))

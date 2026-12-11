@@ -17,6 +17,7 @@ mod suite {
     mod functions;
     mod identity;
     mod metering;
+    mod operand_fields;
     mod parsing;
     mod rounding;
     mod text;

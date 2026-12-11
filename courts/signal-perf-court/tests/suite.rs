@@ -21,7 +21,7 @@ use signal_perf_court::{allocations_during, Allocations};
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree, Stamped};
-use worth_signal::{AspectMask, Batch, FreshNode, Graph, NodeId, Reads, RowChange};
+use worth_signal::{Batch, FreshNode, Graph, NodeId, Reads, RowChange};
 use worth_value::{Clock, SystemClock};
 
 /// A stored row: its value and the commit that wrote it.
@@ -79,9 +79,7 @@ impl Drag {
             let input = inputs[at as usize % INPUTS];
             let key = at * band;
             let cell = FreshNode::new(move |reads: &mut RowReads| {
-                let row = reads
-                    .row(source, &key, AspectMask::ALL)?
-                    .map_or(0, |row| row.value);
+                let row = reads.row(source, &key)?.map_or(0, |row| row.value);
                 Ok(reads.get(input)? + row)
             });
             cells.push(graph.add(cell).expect("cell"));
@@ -116,10 +114,7 @@ impl Drag {
         let tree = empty
             .edit_batch((0..rows).map(|key| Edit::Put(key, row(key))))
             .expect("rows");
-        let changes = (0..rows).map(|key| RowChange::Written {
-            key,
-            aspects: AspectMask::ALL,
-        });
+        let changes = (0..rows).map(|key| RowChange::Written { key });
         let mut batch = Batch::new();
         batch.rows(source, tree, changes);
         graph.commit(at, batch).expect("rows");

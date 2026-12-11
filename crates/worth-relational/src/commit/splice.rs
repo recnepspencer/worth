@@ -17,7 +17,7 @@ use crate::derived::BranchDerived;
 use crate::effects::{effect_key, EffectIntent, EffectRecord, EffectState, AUDIT_DESTINATION};
 use crate::git::{BranchRef, CommitKind, CommitMeta, CommitNode, Snapshot};
 use crate::pages::Spilled;
-use crate::rows::{KeyedReceiptRow, LoggedWrite, RowChange, AUTHORED};
+use crate::rows::{KeyedReceiptRow, LoggedWrite, RowChange, SystemCluster, AUTHORED};
 use crate::schema::InvariantSetDigest;
 use crate::Error;
 
@@ -101,15 +101,19 @@ impl Staged {
     }
 
     /// Whether the delta moves a branch's rule-set stamp, adds a branch or
-    /// removes one, so the fleet's reconciliation may have changed.
+    /// removes one, or writes a home grant, so the fleet's reconciliation
+    /// may have changed.
     pub(crate) fn moves_reconciliation(&self, before: &DbRoot) -> bool {
         self.steps.iter().any(|step| match step {
             Step::Ref(branch, after) => {
                 before.branches.get(branch).map(|found| found.reconciled)
                     != after.map(|found| found.reconciled)
             }
-            Step::Home { .. }
-            | Step::DropPlane(_)
+            // A revoked grant may leave the home naming no co-disclosed row.
+            Step::Home { writes, .. } => {
+                (writes.iter()).any(|write| write.key.cluster() == SystemCluster::HomeGrants.id())
+            }
+            Step::DropPlane(_)
             | Step::Graph(_)
             | Step::Derived(..)
             | Step::NextBranch(_)

@@ -9,6 +9,8 @@ use worth_authz::{
 use worth_value::SchemaDescriptor;
 
 use super::assemble::{check_rows, Catalog};
+use super::classes::check_classes;
+use super::formulas::check_formulas;
 use super::governance::check_governance;
 use super::parts::ProgramParts;
 use super::policy::check_policies;
@@ -39,6 +41,8 @@ impl ProgramDecl {
         check_name(name)?;
         let catalog = Catalog::new(parts)?;
         check_rows(&catalog)?;
+        check_classes(&catalog)?;
+        check_formulas(&catalog)?;
         let filters = check_uses(&catalog)?;
         // Governance names its refusal first: a scheme declared wrongly is
         // refused as such before it is refused as not lowered yet.

@@ -13,15 +13,16 @@ use std::sync::Arc;
 
 use worth_id::Stamp;
 
+use crate::graph::apply::Restamped;
 use crate::graph::batch::Batch;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
+use crate::graph::hot::ChangeStamps;
 use crate::graph::node::NodeId;
 use crate::graph::obligation::{
     AttemptId, Completion, Event, ObligationParts, Record, Serving, View,
 };
 use crate::graph::report::{Invalidation, SettleReport};
-use crate::graph::slot::ChangeStamps;
 use crate::graph::Graph;
 use crate::Error;
 
@@ -204,19 +205,28 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .get(node)
             .is_some_and(|slot| slot.value != served);
         // An async node being settled is live, so its slot is always found.
-        if (view_changed || value_changed)
-            && let Some(slot) = branch.slots.get_mut(node)
-        {
+        let moved = view_changed || value_changed;
+        let mut restamped = Restamped {
+            exact: false,
+            tolerant: false,
+        };
+        if moved && let Some(slot) = branch.slots.get_mut(node) {
             let revision = branch.revision;
             let old = std::mem::replace(&mut slot.value, served);
-            slot.stamps = ChangeStamps {
-                exact: revision,
-                tolerant: revision,
-            };
+            if let Some(hot) = branch.hot.get_mut(node) {
+                restamped = Restamped {
+                    exact: hot.stamps.exact == revision,
+                    tolerant: hot.stamps.tolerant == revision,
+                };
+                hot.stamps = ChangeStamps::at(revision);
+            }
             if branch.scratch.journaling {
                 branch.scratch.keep_value(node, old);
             }
             report.changed.push(NodeId::new(node, slot.generation));
+        }
+        if moved {
+            self.push_moved(node, restamped);
         }
         self.retime(node, wake);
     }

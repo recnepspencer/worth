@@ -12,6 +12,7 @@ pub struct DerivedReport {
     pub verified: u64,
     /// Range reads checked by their O(log N) summary.
     pub range_checks: u64,
-    /// Phases committed: the action's writes, then each round of outputs.
+    /// Settlement passes: one, however long the chains of outputs it
+    /// settled, each output read from its producer as it settles.
     pub phases: u64,
 }

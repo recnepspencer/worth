@@ -2,13 +2,17 @@
 //! field by field. Which fields the writer may read is judged on the head
 //! the attempt began on (a row it created here it wrote itself): a field
 //! the writer may not observe refuses ([`Error::Withheld`]), and a row it
-//! may not see answers as absent, never told apart.
+//! may not see answers as absent, never told apart. A derived field reads
+//! as its formula evaluates over the cells it names as the attempt leaves
+//! them, each read as the writer may read it.
 
 use worth_authz::DisclosedOptional;
 use worth_id::{EntityId, TableId};
-use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, FormulaRead, WorthEntity};
+use worth_value::Value;
 
 use super::Draft;
+use crate::schema::{evaluate, ClassSide, EntityLayout};
 use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
@@ -57,7 +61,7 @@ impl<P, A> Draft<'_, P, A> {
         &mut self,
         (table, id): (TableId, EntityId),
         fields: &[usize],
-    ) -> Result<Option<Vec<Option<worth_value::Value>>>, Error> {
+    ) -> Result<Option<Vec<Option<Value>>>, Error> {
         match self.visible(id) {
             Err(Error::NotFound(_)) => return Ok(None),
             seen => seen?,
@@ -65,7 +69,8 @@ impl<P, A> Draft<'_, P, A> {
         if !self.tx.exists(id)? {
             return Ok(None);
         }
-        let layout = self.core.lowered.layout(table)?;
+        let core = self.core;
+        let layout = core.lowered.layout(table)?;
         let aspects = (fields.iter())
             .map(|field| layout.aspect_of(*field))
             .collect::<Result<Vec<_>, _>>()?;
@@ -86,10 +91,41 @@ impl<P, A> Draft<'_, P, A> {
         }
         let mut slots = Vec::with_capacity(fields.len());
         for (field, aspect) in fields.iter().zip(aspects) {
+            if let Some(formula) = layout.derivations.get(field) {
+                let value = evaluate(formula, |read| self.operand((layout, id), read))?;
+                slots.push(Some(value.map_err(|reason| Error::Formula {
+                    entity: layout.name,
+                    field: layout.fields.get(*field).map_or("", |f| f.name()),
+                    span: None,
+                    reason: reason.into(),
+                })?));
+                continue;
+            }
             let cell = self.tx.get(id, aspect)?.unwrap_or_default();
             let slot = layout.slots.get(*field).map(|slot| slot.value(&cell));
             slots.push(slot.transpose()?.flatten());
         }
         Ok(Some(slots))
+    }
+
+    /// Operand `read` of a derived field of row `id`: a field of the row,
+    /// or of the owner it is disclosed with, read as above.
+    fn operand(
+        &mut self,
+        (layout, id): (&EntityLayout, EntityId),
+        read: FormulaRead,
+    ) -> Result<Option<Value>, Error> {
+        let one = |slots: Option<Vec<Option<Value>>>| slots.into_iter().flatten().next().flatten();
+        let (row, field) = match (read, layout.class) {
+            (FormulaRead::Own(field), _) => ((layout.table, id), field),
+            (FormulaRead::Owner(field), Some(ClassSide::Child { via, owner })) => {
+                match one(self.read_slots((layout.table, id), &[via])?) {
+                    Some(Value::Entity(row)) => ((owner, row), field),
+                    _ => return Ok(None),
+                }
+            }
+            (FormulaRead::Owner(_), _) => return Ok(None),
+        };
+        Ok(one(self.read_slots(row, &[field])?))
     }
 }

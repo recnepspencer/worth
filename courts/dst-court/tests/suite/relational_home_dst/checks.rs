@@ -12,10 +12,9 @@ use worth_ptree::Aabb;
 use worth_relational::ReadView;
 use worth_value::Value;
 
+use super::classes::{result_of, staged_of};
 use super::edits::WORDS;
-use super::model::{
-    entities, entity_of, int_of, result_of, staged_of, Effect, Rows, DIR, READ, SENSITIVE,
-};
+use super::model::{entities, entity_of, int_of, Effect, Rows, DIR, READ, SENSITIVE};
 use super::{
     must, Crash, Sim, ADMIN, BOX, CELL, DOC, FIRED, FORMULA, GUEST, NOTE, RESULT, SPAN, STAGE,
     STAGED, TAGS, TARGET, TEXT, UPSTREAM, VALUE,

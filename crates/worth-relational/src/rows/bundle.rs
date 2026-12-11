@@ -99,6 +99,12 @@ impl EntityBundle {
         self.atom_at(at).map(|(_, atom)| atom)
     }
 
+    /// The stamp of `aspect`, if the entity holds it.
+    pub(crate) fn stamp_of(&self, aspect: SchemaAspectId) -> Option<Stamp> {
+        let at = self.aspects.binary_search(&aspect).ok()?;
+        self.stamps.get(at).copied().map(widened)
+    }
+
     /// The fields of `aspect`, if the entity holds it, lent in place.
     pub(crate) fn cell(&self, aspect: SchemaAspectId) -> Option<&Cell> {
         self.cells.get(self.aspects.binary_search(&aspect).ok()?)

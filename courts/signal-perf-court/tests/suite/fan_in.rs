@@ -4,7 +4,7 @@
 //! hot row and node must stay flat as the readers grow tenfold.
 
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree};
-use worth_signal::{AspectMask, Batch, FreshNode, NodeId, RowChange};
+use worth_signal::{Batch, FreshNode, NodeId, RowChange};
 
 use crate::{alone, optimized, per_run, serial, stamp, PerRun, Row, RowGraph, RowReads};
 
@@ -31,16 +31,11 @@ impl HotSpot {
         };
         let rows = empty.edit_batch([Edit::Put(0, row)]).expect("rows");
         let mut batch = Batch::new();
-        let change = RowChange::Written {
-            key: 0,
-            aspects: AspectMask::ALL,
-        };
+        let change = RowChange::Written { key: 0 };
         batch.rows(source, rows, [change]);
         graph.commit(stamp(1), batch).expect("rows");
         let hot_reads = move |reads: &mut RowReads| {
-            let row = reads
-                .row(source, &0, AspectMask::ALL)?
-                .map_or(0, |row| row.value);
+            let row = reads.row(source, &0)?.map_or(0, |row| row.value);
             Ok(row + reads.get(hot)?)
         };
         let build = per_run(1, |_| {

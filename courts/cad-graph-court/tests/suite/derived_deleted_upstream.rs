@@ -2,15 +2,15 @@
 //! points at is deleted — directly, through another output, and across a
 //! checkpoint and reopen: it never keeps a value read from a dead entity.
 
-use cad_graph_court::{reader, SCOPE};
+use cad_graph_court::reader;
 use worth_id::EntityId;
 use worth_relational::{Home, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
 use super::excel_derived::{
-    cell, chase, home, scaled, sheet, shown, Calls, FORMULA, RESULT, STAGE, STAGED, TARGET,
-    UPSTREAM,
+    cell, chase, home, on_sheet, scaled, sheet, shown, Calls, FORMULA, RESULT, STAGE, STAGED,
+    TARGET, UPSTREAM,
 };
 
 /// A cell `7`, a formula on it and a stage on the formula.
@@ -21,9 +21,9 @@ fn chain(disk: &RamDisk) -> (Home, [EntityId; 3]) {
         .act(MAIN, |tx| {
             reader(tx)?;
             let target = cell(tx, 1, 7)?;
-            let formula = tx.create(FORMULA, 3, SCOPE)?;
+            let formula = on_sheet(tx, FORMULA, 1)?;
             tx.put(formula, TARGET, vec![Value::Entity(target)])?;
-            let stage = tx.create(STAGE, 3, SCOPE)?;
+            let stage = on_sheet(tx, STAGE, 1)?;
             tx.put(stage, UPSTREAM, vec![Value::Entity(formula)])?;
             Ok([target, formula, stage])
         })

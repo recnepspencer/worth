@@ -11,7 +11,7 @@ use worth_relational::{
 };
 use worth_value::Value;
 
-use super::part_graph::{blank, Parts, ADMIN, BOX, LABEL, LINK, PARTS, ROOT, SEEN, SHAPE};
+use super::part_graph::{blank, Parts, ADMIN, BOX, LABELS_IN, LINK, PARTS, ROOT, SEEN, SHAPE};
 
 pub(super) fn fork(parts: &Parts) -> BranchId {
     parts
@@ -74,8 +74,12 @@ fn a_merged_in_delete_takes_the_entitys_derived_output_with_it() {
     let [root] = parts.parts(1)[..] else {
         unreachable!()
     };
-    let label = parts.label(root);
-    assert_eq!(rows(&parts, 1), 3, "presence, root and output");
+    let label = parts.label_in(root, 1);
+    assert_eq!(
+        rows(&parts, 1),
+        4,
+        "the assembly's presence, and the label's presence, root and output"
+    );
     let side = fork(&parts);
     delete(&parts, side, label);
     on(&parts, MAIN, |tx| tx.put(root, SHAPE, vec![Value::Int(2)]));
@@ -83,7 +87,7 @@ fn a_merged_in_delete_takes_the_entitys_derived_output_with_it() {
         .home
         .merge_branch(MAIN, side, &MergeOptions::default(), None)
         .unwrap();
-    assert_eq!(rows(&parts, 1), 0, "a derived output outlived its entity");
+    assert_eq!(rows(&parts, 1), 1, "a derived output outlived its entity");
 }
 
 #[test]
@@ -93,7 +97,7 @@ fn reverting_a_create_and_cherry_picking_a_delete_take_the_derived_output() {
         unreachable!()
     };
     let created = parts.home.act(MAIN, |tx| {
-        let label = tx.create(LABEL, 1, SEEN)?;
+        let label = LABELS_IN.create(tx, 1, SEEN)?;
         tx.put(label, ROOT, vec![Value::Entity(root)])
             .map(|()| label)
     });
@@ -105,7 +109,7 @@ fn reverting_a_create_and_cherry_picking_a_delete_take_the_derived_output() {
         .unwrap();
     assert_eq!(rows(&parts, 1), 0, "a reverted create left its output");
 
-    let relabel = parts.label(root);
+    let relabel = parts.label_in(root, 1);
     let side = fork(&parts);
     let deleted = delete(&parts, side, relabel);
     on(&parts, MAIN, |tx| tx.put(other, SHAPE, vec![Value::Int(4)]));
@@ -113,7 +117,7 @@ fn reverting_a_create_and_cherry_picking_a_delete_take_the_derived_output() {
         .home
         .cherry_pick(MAIN, deleted.commit().unwrap(), None, None)
         .unwrap();
-    assert_eq!(rows(&parts, 1), 0, "a cherry-picked delete left its output");
+    assert_eq!(rows(&parts, 1), 1, "a cherry-picked delete left its output");
 }
 
 #[test]

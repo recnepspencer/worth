@@ -1,0 +1,158 @@
+//! A reopened output whose reads sit on a page that cannot be loaded is
+//! deferred, its materialized row standing. When a commit changes an
+//! output it read, it settles in that same commit, before any output is
+//! materialized: the commit never publishes it stale.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use cad_graph_court::slots::{flip_slot, slot_where};
+use cad_graph_court::{clock, config, reader, Class, READER, SCOPE};
+use worth_authz::{FieldPolicy, RebacPolicy};
+use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Error, Home, Schema, MAIN};
+use worth_store::{Error as StoreError, FsMedia};
+use worth_value::Value;
+
+const ITEM: TableId = TableId::new(21);
+/// Every item of the court's one cluster is disclosed with its owner.
+const OWNED: Class = Class {
+    child: ITEM,
+    owner: TableId::new(22),
+    via: 21,
+};
+const VALUE: SchemaAspectId = SchemaAspectId::new(110);
+/// The item whose `DOUBLED` this one copies.
+const SOURCE: SchemaAspectId = SchemaAspectId::new(111);
+/// The item whose `VALUE` this one falls back to.
+const FALLBACK: SchemaAspectId = SchemaAspectId::new(112);
+/// Derived: twice `VALUE`.
+const DOUBLED: SchemaAspectId = SchemaAspectId::new(113);
+/// Derived: the source's `DOUBLED` when positive, else the fallback's
+/// `VALUE`.
+const COPIED: SchemaAspectId = SchemaAspectId::new(114);
+/// Items between the copier and its fallback: more tree entries than a
+/// leaf holds, so the fallback's row lives on a page of fillers alone.
+const FILLERS: usize = 120;
+
+fn int(value: i64) -> Vec<Value> {
+    vec![Value::Int(value)]
+}
+
+fn int_of(fields: Option<&[Value]>) -> i64 {
+    match fields.and_then(|fields| fields.first()) {
+        Some(Value::Int(value)) => *value,
+        _ => 0,
+    }
+}
+
+fn items() -> Schema {
+    let open = [FieldPolicy::Open];
+    let mut builder = (Schema::builder().table(ITEM).table(OWNED.owner))
+        .policy(OWNED.inherited(RebacPolicy::new()));
+    builder = OWNED.declare(builder);
+    for aspect in [VALUE, SOURCE, FALLBACK, DOUBLED, COPIED] {
+        builder = builder.aspect(AspectDecl::fields(aspect, ITEM, &open));
+    }
+    builder
+        .derived(DerivedDecl::tracked(DOUBLED, |reads, entity| {
+            let value = int_of(reads.get(entity, VALUE)?.as_deref());
+            Ok(DerivedOutput::Inline(int(value * 2)))
+        }))
+        .derived(DerivedDecl::tracked(COPIED, |reads, entity| {
+            let Some(source) = reads.follow(entity, SOURCE, 0)? else {
+                return Ok(DerivedOutput::Inline(int(0)));
+            };
+            let doubled = int_of(reads.get(source, DOUBLED)?.as_deref());
+            if doubled > 0 {
+                return Ok(DerivedOutput::Inline(int(doubled)));
+            }
+            let fallback = reads.follow(entity, FALLBACK, 0)?.unwrap_or(entity);
+            let value = int_of(reads.get(fallback, VALUE)?.as_deref());
+            Ok(DerivedOutput::Inline(int(value)))
+        }))
+        .build()
+        .expect("the item schema is valid")
+}
+
+fn directory(name: &str) -> PathBuf {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("derived-deferred-readers")
+        .join(name);
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).unwrap();
+    directory
+}
+
+fn open(directory: &Path) -> Result<Home, Error> {
+    Home::open(FsMedia::open(directory).unwrap(), items(), config(&clock())).map(|(home, _)| home)
+}
+
+fn read(home: &Home, entity: EntityId, aspect: SchemaAspectId) -> Result<i64, Error> {
+    let row = home.view(MAIN, READER, None)?.get(entity, aspect)?;
+    Ok(row.map_or(0, |row| match row.fields()[0].value() {
+        Some(Value::Int(value)) => *value,
+        _ => 0,
+    }))
+}
+
+#[test]
+fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it() {
+    let directory = directory("deferred-reader");
+    let (source, copier, fallback) = {
+        let home = open(&directory).unwrap();
+        home.act(MAIN, reader).unwrap();
+        let (items, _) = home
+            .act(MAIN, |tx| {
+                let source = OWNED.create(tx, 1, SCOPE)?;
+                tx.put(source, VALUE, int(0))?;
+                let copier = OWNED.create(tx, 1, SCOPE)?;
+                tx.put(copier, SOURCE, vec![Value::Entity(source)])?;
+                for _ in 0..FILLERS {
+                    OWNED.create(tx, 1, SCOPE)?;
+                }
+                let fallback = OWNED.create(tx, 1, SCOPE)?;
+                tx.put(fallback, VALUE, int(7))?;
+                tx.put(copier, FALLBACK, vec![Value::Entity(fallback)])?;
+                Ok((source, copier, fallback))
+            })
+            .unwrap();
+        assert_eq!(read(&home, items.1, COPIED).unwrap(), 7);
+        home.checkpoint().unwrap();
+        items
+    };
+    let damaged = slot_where(&directory, || {
+        open(&directory).is_ok_and(|home| {
+            read(&home, source, VALUE).is_ok()
+                && read(&home, copier, COPIED).is_ok()
+                && read(&home, fallback, VALUE)
+                    .is_err_and(|error| matches!(error, Error::Store(StoreError::Corrupt { .. })))
+        })
+    })
+    .expect("a page holds the fallback's row alone");
+    flip_slot(&directory, damaged);
+
+    // The reopen cannot check the copier's fallback read, so it defers the
+    // copier; the source's output changing wakes it in the same commit,
+    // and it no longer reads the damaged page.
+    let home = open(&directory).unwrap();
+    let (_, receipt) = home
+        .act(MAIN, |tx| tx.put(source, VALUE, int(5)))
+        .expect("the commit settles without the damaged page");
+    assert_eq!(read(&home, source, DOUBLED).unwrap(), 10);
+    assert_eq!(
+        read(&home, copier, COPIED).unwrap(),
+        10,
+        "the deferred copier settled before outputs were materialized"
+    );
+    assert_eq!(receipt.derived().phases, 2, "{:?}", receipt.derived());
+    let (_, unrelated) = home
+        .act(MAIN, |tx| tx.put(source, FALLBACK, int(0)))
+        .expect("a later commit");
+    assert_eq!(
+        unrelated.derived().evaluated,
+        0,
+        "nothing was left to settle: {:?}",
+        unrelated.derived()
+    );
+}

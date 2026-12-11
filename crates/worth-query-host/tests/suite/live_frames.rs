@@ -28,7 +28,9 @@ fn edit<const F: u16>(
     row: EntityRef<Part>,
     field: worth_query_decl::FieldRef<Part, i64, F>,
     value: i64,
-) {
+) where
+    Part: worth_query_decl::WritableField<F>,
+{
     session
         .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
             w.set(row, field, value)

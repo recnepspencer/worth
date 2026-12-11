@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 
 use worth_id::Stamp;
 
-use crate::graph::aspect::AspectMask;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::node::NodeId;
@@ -24,12 +23,12 @@ pub enum Reading<K> {
         seen: Stamp,
         now: Stamp,
     },
+    /// The row at `key`: its stamp when read and now, `None` if absent.
     Row {
         source: SourceId,
         key: K,
-        aspects: AspectMask,
-        read_at: Stamp,
-        written_since: AspectMask,
+        seen: Option<Stamp>,
+        now: Option<Stamp>,
     },
     Range {
         source: SourceId,
@@ -100,8 +99,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             node,
             input: self.schema.is_input(node.index()),
             current: !self.branch.marks[node.index()],
-            changed_at: slot.stamps.exact,
-            tolerant_changed_at: slot.stamps.tolerant,
+            changed_at: self.stamps(node.index()).exact,
+            tolerant_changed_at: self.stamps(node.index()).tolerant,
             held: slot.held,
             readings,
         })
@@ -134,7 +133,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .slots
             .get(node)
             .ok_or(Error::UnknownNode { node: id })?;
-        let at = slot.stamps.exact;
+        let at = self.stamps(node).exact;
         if self.schema.is_input(node) {
             chain.push(Cause::Input { node: id, at });
             return Ok(None);
@@ -185,16 +184,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         Ok(match dep {
             Dep::Node { node, tolerant, .. } => self.change_stamp(*node, *tolerant),
             // A removed row keeps no stamp; its removal shows as the read.
-            Dep::Row {
-                source,
-                key,
-                read_at,
-                ..
-            } => {
-                let rows = &self.source_state(*source)?.rows;
-                let row = rows.get(key).map_err(Error::SourceRead)?;
-                row.map_or(*read_at, |row| row.stamp())
-            }
+            Dep::Row { source, key, seen } => self
+                .row_stamp(*source, key)?
+                .or(*seen)
+                .unwrap_or(Stamp::ZERO),
             Dep::Range {
                 source, low, high, ..
             } => {
@@ -216,26 +209,18 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 seen: *seen,
                 now: self.changed_at(dep)?,
             },
-            Dep::Row {
-                source,
-                key,
-                aspects,
-                read_at,
-                ..
-            } => Reading::Row {
+            Dep::Row { source, key, seen } => Reading::Row {
                 source: SourceId::new(*source),
                 key: key.clone(),
-                aspects: *aspects,
-                read_at: *read_at,
-                written_since: self
-                    .written_since(*source, key, *read_at)?
-                    .unwrap_or(AspectMask::ALL),
+                seen: *seen,
+                now: self.row_stamp(*source, key)?,
             },
             Dep::Range {
                 source,
                 low,
                 high,
                 seen,
+                ..
             } => {
                 let now = self.range_summary(*source, low, high)?;
                 Reading::Range {

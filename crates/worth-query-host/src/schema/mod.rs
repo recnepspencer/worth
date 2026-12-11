@@ -3,7 +3,9 @@
 //! reads and writes typed rows through.
 
 mod cells;
+mod class;
 mod entity;
+mod formula;
 mod ids;
 mod index;
 mod policy;
@@ -21,7 +23,9 @@ use worth_query_decl::{
 use worth_relational::{AspectDecl, DerivedDecl, NamingScheme, RelationDecl, Schema};
 
 pub(crate) use cells::RowState;
-pub(crate) use entity::EntityLayout;
+pub(crate) use class::ClassSide;
+pub(crate) use entity::{EntityLayout, FieldSlot};
+pub(crate) use formula::{check_written, evaluate, Written};
 pub(crate) use ids::{
     aspect_id, digest_u32_after_u64, digest_u64, empty_slot, field_aspect_id, holds, name_id,
 };
@@ -65,6 +69,7 @@ impl Lowered {
         policy: RebacPolicy,
         (transitions, outputs): (Option<Ability>, Outputs<'_>),
     ) -> Result<Self, Error> {
+        let policy = class::inheriting(program.parts().entities, policy);
         let mut builder = Schema::builder().policy(policy);
         if let Some(ability) = transitions {
             builder = builder.program_transitions(ability);
@@ -108,6 +113,8 @@ impl Lowered {
                 )));
             }
         }
+        builder = class::lower_classes(entities, &mut layouts, builder);
+        builder = formula::lower_formulas(entities, &mut layouts, builder)?;
         for decl in entities.iter().filter(|d| d.scope() == RowScope::Branch) {
             let parent = decl.owner().map(|owner| owner.table());
             let layout = layouts

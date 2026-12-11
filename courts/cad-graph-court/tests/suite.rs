@@ -6,12 +6,14 @@ mod suite {
     mod commit_pipeline;
     mod concurrent_branches;
     mod court_home;
+    mod derived_deferred_readers;
     mod derived_deleted_upstream;
     mod derived_fork_scaling;
     mod derived_replays;
     mod derived_settlement;
     mod disclosure_postures;
     mod effect_reports;
+    mod excel_cluster_scan;
     mod excel_derived;
     mod excel_moves;
     mod fork_grants;

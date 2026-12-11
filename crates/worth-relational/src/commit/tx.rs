@@ -196,6 +196,13 @@ impl Tx {
         cluster: u64,
         scope: ScopeKey,
     ) -> Result<EntityId, Error> {
+        let entity = self.mint(table);
+        self.insert(entity, cluster, scope)?;
+        Ok(entity)
+    }
+
+    /// The identity of the next entity of `table` this action creates.
+    pub(super) fn mint(&mut self, table: TableId) -> EntityId {
         let mut hash = crate::digest::tagged("worth.relational.slot");
         hash.update(self.branch.get().to_le_bytes());
         hash.update(self.reference.clock.to_le_bytes());
@@ -205,9 +212,7 @@ impl Tx {
         self.created += 1;
         let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = digest;
         let slot = u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]) >> 1;
-        let entity = EntityId::new(table, slot, 0);
-        self.insert(entity, cluster, scope)?;
-        Ok(entity)
+        EntityId::new(table, slot, 0)
     }
 
     /// Inserts an entity with a caller-chosen identity.

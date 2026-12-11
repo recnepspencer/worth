@@ -15,7 +15,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, EffectIntent, EffectPayload, Home, HomeBuilder, HomeConfig, HomeId, InlineBytes,
-    ManualClock, Rights, ScopeKey, Unproduced,
+    ManualClock, Rights, ScopeKey,
 };
 
 #[derive(WorthSchema)]
@@ -144,10 +144,10 @@ pub fn builder(
     );
     Home::<Vault>::builder(media, config)
         .produce::<Weight, Doc>(|reads, id| {
-            let doc = reads
-                .get(id)?
-                .ok_or_else(|| Unproduced::refused("the doc is gone"))?;
-            Ok(weight(doc.size, doc.cost))
+            Ok(weight(
+                reads.field(id, Doc::SIZE)?,
+                reads.field(id, Doc::COST)?,
+            ))
         })
         .on_schedule::<Book>(|w, occurrence| {
             let amount = i64::try_from(occurrence.ordinal()).unwrap_or(i64::MAX);

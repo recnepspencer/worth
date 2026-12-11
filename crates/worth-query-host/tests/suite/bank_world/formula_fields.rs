@@ -1,0 +1,114 @@
+//! A fee the bank's staff write as a formula: its source is an ordinary
+//! cell that branches and merges, and its value settles in the commit
+//! that writes it or anything it reads. A formula that does not admit
+//! over the account refuses the write, naming where, and leaves the
+//! branch as it was.
+
+use worth_query_decl::{Disclosed, EntityRef};
+use worth_query_host::{Error, Home, Resolutions, Session, MAIN};
+
+use super::program::{
+    act, decimal, home, member, merge, open_account, open_hub, Account, Bank, Teller, NORTH, TELLER,
+};
+
+fn fee(
+    session: &Session<Bank>,
+    account: EntityRef<Account>,
+) -> Disclosed<worth_query_decl::Decimal> {
+    session
+        .pin()
+        .unwrap()
+        .evaluated(account, Account::FEE)
+        .unwrap()
+}
+
+fn opened() -> (Home<Bank>, Session<Bank>, EntityRef<Account>) {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let account = open_account(&teller, NORTH, hub, "ada").account;
+    (home, teller, account)
+}
+
+#[test]
+fn a_formula_settles_with_its_write_and_with_what_it_reads() {
+    let (_home, teller, account) = opened();
+    assert_eq!(fee(&teller, account), Disclosed::Present(decimal("0")));
+    act::<Teller, _>(&teller, |w| {
+        w.set_formula(account, Account::FEE, r#"=rate * decimal("100")"#)
+    })
+    .unwrap();
+    assert_eq!(fee(&teller, account), Disclosed::Present(decimal("5.00")));
+    act::<Teller, _>(&teller, |w| w.set(account, Account::RATE, decimal("0.07"))).unwrap();
+    assert_eq!(fee(&teller, account), Disclosed::Present(decimal("7.00")));
+    let source = teller.pin().unwrap().row(account).unwrap().fee;
+    assert_eq!(source.source(), r#"=rate * decimal("100")"#);
+}
+
+/// The refusal writing `source` meets, and that the branch kept its fee.
+fn refused(source: &str) -> (Option<(u32, u32)>, String) {
+    let (_home, teller, account) = opened();
+    let head = teller.pin().unwrap().commit();
+    let error = act::<Teller, _>(&teller, |w| w.set_formula(account, Account::FEE, source));
+    assert_eq!(
+        teller.pin().unwrap().commit(),
+        head,
+        "{source}: the branch moved"
+    );
+    assert_eq!(fee(&teller, account), Disclosed::Present(decimal("0")));
+    match error {
+        Err(Error::Formula {
+            entity: "bank.account",
+            field: "fee",
+            span,
+            reason,
+        }) => (span, reason.into_string()),
+        other => panic!("{source}: {other:?}"),
+    }
+}
+
+#[test]
+fn a_formula_that_does_not_admit_is_refused_where_it_fails() {
+    // Spans are byte offsets into the source as written, `=` included.
+    let (span, _) = refused("=rate * nope");
+    assert_eq!(span, Some((8, 12)), "the unknown field");
+    let (span, _) = refused("=rate *");
+    assert!(span.is_some(), "a syntax error names where");
+    let (_, reason) = refused("=label");
+    assert!(
+        reason.contains("String") || reason.contains("type"),
+        "{reason}"
+    );
+    // `owner` names a customer, which is no co-disclosure owner of an
+    // account: it is out of the formula's scope.
+    let (span, _) = refused("=owner.name");
+    assert_eq!(span.map(|(start, _)| start), Some(1));
+    let (_, reason) = refused("");
+    assert!(!reason.is_empty());
+}
+
+#[test]
+fn a_formula_reading_a_stricter_field_or_itself_is_refused() {
+    let (_, reason) =
+        refused(r#"=decimal("1") + (tax_id == "TX-1" ? decimal("1") : decimal("0"))"#);
+    assert!(reason.starts_with("field policy"), "{reason}");
+    let (_, reason) = refused("=fee");
+    assert!(reason.starts_with("a cycle"), "{reason}");
+}
+
+#[test]
+fn a_formula_edit_and_an_operand_edit_merge_and_settle() {
+    let (_home, teller, account) = opened();
+    let fork = teller.branches().create("fee").unwrap();
+    teller.branches().switch(fork).unwrap();
+    act::<Teller, _>(&teller, |w| {
+        w.set_formula(account, Account::FEE, r#"=rate * decimal("200")"#)
+    })
+    .unwrap();
+    assert_eq!(fee(&teller, account), Disclosed::Present(decimal("10.00")));
+    teller.branches().switch(MAIN).unwrap();
+    act::<Teller, _>(&teller, |w| w.set(account, Account::RATE, decimal("0.10"))).unwrap();
+    assert_eq!(fee(&teller, account), Disclosed::Present(decimal("0")));
+    merge(&teller, fork, &Resolutions::new());
+    assert_eq!(fee(&teller, account), Disclosed::Present(decimal("20.00")));
+}

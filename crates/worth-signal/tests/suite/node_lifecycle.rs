@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_signal::{AspectMask, AsyncPolicy, Batch, Command, Error, FreshNode, Graph, NodeId};
+use worth_signal::{AsyncPolicy, Batch, Command, Error, FreshNode, Graph, NodeId};
 
 use crate::{over_cells, serial, stamp, CellGraph, Fetch, Table};
 
@@ -229,38 +229,26 @@ fn a_removed_row_reader_leaves_no_index_behind() {
     let source = rows.source;
     let reader = graph
         .add(over_cells(move |reads| {
-            Ok(reads
-                .row(source, &3, AspectMask::ALL)?
-                .map_or(-1, |row| row.value))
+            Ok(reads.row(source, &3)?.map_or(-1, |row| row.value))
         }))
         .expect("reader");
     let watcher = graph
         .add(over_cells(move |reads| Ok(reads.get(reader)? + 1)))
         .expect("watcher");
-    rows.put(3, 1, AspectMask::ALL)
-        .commit(&mut graph, 1)
-        .expect("rows");
+    rows.put(3, 1).commit(&mut graph, 1).expect("rows");
     graph.settle_eager(&serial()).expect("settle");
     let mut batch = Batch::new();
     batch.remove(reader).remove(watcher);
     graph.commit(stamp(2), batch).expect("remove");
     assert!(graph.is_empty());
-    let entered = rows
-        .put(3, 2, AspectMask::ALL)
-        .commit(&mut graph, 3)
-        .expect("rows");
+    let entered = rows.put(3, 2).commit(&mut graph, 3).expect("rows");
     assert!(entered.entered().is_empty());
     let reborn = graph
         .add(over_cells(move |reads| {
-            Ok(reads
-                .row(source, &4, AspectMask::ALL)?
-                .map_or(-1, |row| row.value))
+            Ok(reads.row(source, &4)?.map_or(-1, |row| row.value))
         }))
         .expect("reborn");
     graph.settle_eager(&serial()).expect("settle");
-    let entered = rows
-        .put(4, 8, AspectMask::ALL)
-        .commit(&mut graph, 4)
-        .expect("rows");
+    let entered = rows.put(4, 8).commit(&mut graph, 4).expect("rows");
     assert_eq!(entered.entered(), [reborn]);
 }

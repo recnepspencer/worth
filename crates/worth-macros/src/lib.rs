@@ -46,6 +46,7 @@ mod action;
 mod attr;
 mod binary;
 mod branch;
+mod class;
 mod field_index;
 mod fields;
 mod index;

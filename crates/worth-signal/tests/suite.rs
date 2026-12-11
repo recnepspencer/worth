@@ -17,19 +17,25 @@ mod suite {
     mod dirty_cone;
     mod early_cutoff;
     mod explain_causes;
+    mod lean_scheduler_vectors;
     mod lean_vectors;
     mod marked_nodes;
     mod node_lifecycle;
     mod parallel_waves;
     pub(crate) mod plant;
+    mod produced_key_relinking;
+    mod produced_keys;
+    mod push_on_change;
     mod quint_traces;
     mod range_scan;
     mod row_sharing;
+    mod same_revision_changes;
     mod settled_hydration;
     mod settled_rebind;
     pub(crate) mod settled_reopen;
     mod settled_subset_export;
     mod settled_subset_hydration;
+    mod shared_entries;
     mod snapshot_mismatch;
     mod storage_faults;
     mod temporal_gates;
@@ -43,8 +49,8 @@ use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Wo
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, NodeStore, PTree, Stamped};
 use worth_signal::{
-    AspectMask, AsyncNode, AsyncPolicy, AttemptId, Batch, Command, Completion, Error, FreshNode,
-    Graph, NodeId, ObligationParts, Pending, Phase, Reads, RowChange, Serving, SourceId, Tick,
+    AsyncNode, AsyncPolicy, AttemptId, Batch, Command, Completion, Error, FreshNode, Graph, NodeId,
+    ObligationParts, Pending, Phase, Reads, RowChange, Serving, SourceId, Tick,
 };
 
 pub fn stamp(seq: u64) -> Stamp {
@@ -82,7 +88,7 @@ where
 pub struct Table<N: NodeStore<u64, Cell, CountAndMaxStamp> = HeapNodeStore> {
     pub source: SourceId,
     pub rows: PTree<u64, Cell, CountAndMaxStamp, N>,
-    edits: Vec<(u64, Option<(i64, AspectMask)>)>,
+    edits: Vec<(u64, Option<i64>)>,
 }
 
 impl Table {
@@ -112,10 +118,9 @@ where
         }
     }
 
-    /// Writes `value` at `key` in the next staged commit, declaring the
-    /// aspects it changed.
-    pub fn put(&mut self, key: u64, value: i64, aspects: AspectMask) -> &mut Self {
-        self.edits.push((key, Some((value, aspects))));
+    /// Writes `value` at `key` in the next staged commit.
+    pub fn put(&mut self, key: u64, value: i64) -> &mut Self {
+        self.edits.push((key, Some(value)));
         self
     }
 
@@ -132,9 +137,9 @@ where
         let mut changes = Vec::new();
         for (key, edit) in self.edits.drain(..) {
             match edit {
-                Some((value, aspects)) => {
+                Some(value) => {
                     tree.push(Edit::Put(key, Cell { value, stamp: at }));
-                    changes.push(RowChange::Written { key, aspects });
+                    changes.push(RowChange::Written { key });
                 }
                 None => {
                     tree.push(Edit::Remove(key));

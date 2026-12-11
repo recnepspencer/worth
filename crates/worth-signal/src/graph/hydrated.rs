@@ -1,9 +1,9 @@
 //! Which nodes hydration started clean since the last commit, and at which
 //! revision: the nodes a later subset hydration may read outside its own
-//! parts. Until a commit, nothing can change a node hydration started, so
-//! each still stands exactly as its exporter settled it; the first commit
-//! forgets them all. Persistent, so a fork shares the set whole and either
-//! side copies only the path it changes.
+//! parts. Until a commit or a producer declaration, nothing can change a
+//! node hydration started, so each still stands exactly as its exporter
+//! settled it; the first of either forgets them all. Persistent, so a fork
+//! shares the set whole and either side copies only the path it changes.
 
 use worth_id::Stamp;
 
@@ -28,7 +28,8 @@ impl Hydrated {
         self.nodes.insert_all(nodes);
     }
 
-    /// Forgets every node: a commit may have changed any of them.
+    /// Forgets every node: a commit may have changed any of them, and so
+    /// may declaring a producer, which moves its readers in place.
     pub(crate) fn forget(&mut self) {
         if self.revision.take().is_some() {
             self.nodes = OrderedSet::new();

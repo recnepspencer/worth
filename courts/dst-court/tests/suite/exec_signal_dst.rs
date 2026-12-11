@@ -15,9 +15,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_id::{CommitSeq, RecoveryEpoch, SchemaAspectId, Stamp};
+use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::{CountAndMaxStamp, Edit, PTree};
-use worth_signal::{AspectMask, Batch, Graph, NodeId, RowChange, SourceId};
+use worth_signal::{Batch, Graph, NodeId, RowChange, SourceId};
 
 use super::matrix_run::run_matrix;
 use formula::{eval, Cell, Env, Formula, Store, KEYS};
@@ -45,7 +45,6 @@ pub struct Fork {
     /// Node index -> id and spec; `None` once removed.
     pub nodes: Vec<Option<(NodeId, Spec)>>,
     pub source: SourceId,
-    pub aspect: AspectMask,
     /// Whether ids still follow declaration order (no removal yet).
     pub pristine: bool,
     /// What each node showed after this fork's last settlement.
@@ -155,7 +154,6 @@ fn genesis(rng: &mut Rng) -> Fork {
     graph
         .commit(stamp(1), Batch::new())
         .expect("empty genesis commit");
-    let aspect = graph.aspect(SchemaAspectId::new(1)).expect("aspect");
     let mut model_rows = BTreeMap::new();
     let mut edits = Vec::new();
     for key in 0..KEYS {
@@ -179,7 +177,6 @@ fn genesis(rng: &mut Rng) -> Fork {
         model_rows,
         nodes,
         source,
-        aspect,
         pristine: true,
         expect: BTreeMap::new(),
     };
@@ -191,7 +188,7 @@ fn genesis(rng: &mut Rng) -> Fork {
 
 pub fn add_node(fork: &mut Fork, rng: &mut Rng) -> usize {
     let formula = Formula::random(rng, &fork.live());
-    let spec = formula::node(formula.clone(), fork.ids(), fork.source, fork.aspect);
+    let spec = formula::node(formula.clone(), fork.ids(), fork.source);
     let id = fork.graph.add(spec).expect("declare node");
     fork.nodes.push(Some((id, Spec::Derived(formula))));
     fork.nodes.len() - 1
@@ -274,10 +271,7 @@ fn write_rows(fork: &mut Fork, rng: &mut Rng, step: usize, trace: &mut Trace) {
             let value = rng.range(0, 50) as i64;
             fork.model_rows.insert(key, value);
             edits.push(Edit::Put(key, Cell { value, stamp: at }));
-            changes.push(RowChange::Written {
-                key,
-                aspects: fork.aspect,
-            });
+            changes.push(RowChange::Written { key });
         } else {
             fork.model_rows.remove(&key);
             edits.push(Edit::Remove(key));

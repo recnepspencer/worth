@@ -1,15 +1,12 @@
-//! The program a graph runs: what each node is, how it computes, which
-//! aspects are interned and how many row sources there are. Every branch
+//! The program a graph runs: what each node is, how it computes and how
+//! many row sources there are. Every branch
 //! forked from a graph shares one schema behind an `Arc`, so a fork never
 //! copies a computation.
 
-use worth_id::SchemaAspectId;
 use worth_ptree::{CountAndMaxStamp, NodeStore};
 
-use crate::graph::aspect::{AspectInterner, AspectMask};
 use crate::graph::node::{Derived, Settlement};
 use crate::graph::paged::Paged;
-use crate::Error;
 
 pub(crate) enum Kind<K, V, R, N>
 where
@@ -47,7 +44,6 @@ where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
     pub(crate) kinds: Paged<Kind<K, V, R, N>>,
-    pub(crate) aspects: AspectInterner,
     pub(crate) sources: usize,
 }
 
@@ -55,7 +51,6 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for GraphSchema<K, V, 
     fn clone(&self) -> Self {
         Self {
             kinds: self.kinds.clone(),
-            aspects: self.aspects.clone(),
             sources: self.sources,
         }
     }
@@ -65,7 +60,6 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> GraphSchema<K, V, R, N> {
     pub(crate) fn new() -> Self {
         Self {
             kinds: Paged::default(),
-            aspects: AspectInterner::default(),
             sources: 0,
         }
     }
@@ -90,9 +84,5 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> GraphSchema<K, V, R, N> {
 
     pub(crate) fn is_eager(&self, node: usize) -> bool {
         self.kinds.get(node).is_some_and(Kind::is_eager)
-    }
-
-    pub(crate) fn intern<E>(&mut self, aspect: SchemaAspectId) -> Result<AspectMask, Error<E>> {
-        self.aspects.intern(aspect)
     }
 }

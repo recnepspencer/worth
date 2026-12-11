@@ -126,7 +126,7 @@ _LIFECYCLE = "lifecycle registry: the tables the lifecycle-gates court certifies
 _SIGNATURE = "named by a public signature the host calls; the host uses the value without naming the type"
 DEAD_EXPORT_ALLOW: dict[str, str] = {
     **dict.fromkeys((
-        "Arena", "DerivedReport", "DriveReport", "EffectDriver", "ExtractInput", "Incoming",
+        "Arena", "DriveReport", "EffectDriver", "ExtractInput", "Incoming",
         "LiveChange", "Outgoing", "PageCodec", "PagedTreeStore", "Producer"), _H2B),
     **dict.fromkeys((
         "BranchPrecondition", "CommitLifecycle", "CommitStage", "CommitStageSpec", "ConflictSurface",

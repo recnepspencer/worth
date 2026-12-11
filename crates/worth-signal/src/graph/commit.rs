@@ -11,12 +11,13 @@ use crate::graph::asynchronous::AsyncWrites;
 use crate::graph::batch::Batch;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::flags::Flags;
+use crate::graph::hot::ChangeStamps;
 use crate::graph::marks::Marks;
 use crate::graph::node::NodeId;
 use crate::graph::paged::Paged;
 use crate::graph::report::{Invalidation, InvalidationCost};
-use crate::graph::slot::{ChangeStamps, Slot};
-use crate::graph::source::ReaderStage;
+use crate::graph::shadowed::Shadowed;
+use crate::graph::slot::Slot;
 use crate::graph::staging::Staged;
 use crate::graph::Graph;
 use crate::kernel::extend_cone;
@@ -76,6 +77,17 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         self.branch.hydrated.forget();
         let mut seeds = std::mem::take(&mut self.branch.scratch.seeds);
         self.write(batch, staged, &mut seeds);
+        let invalidation = self.mark_seeds(stamp, &seeds);
+        seeds.clear();
+        self.branch.scratch.seeds = seeds;
+        self.assert_structure();
+        Ok(invalidation)
+    }
+
+    /// Extends the dirty cone from `seeds`, which a write reached directly,
+    /// and puts each of them on the frontier: the rest of the cone only
+    /// may have changed, and is reached by a change or swept.
+    pub(super) fn mark_seeds(&mut self, stamp: Stamp, seeds: &[usize]) -> Invalidation {
         let schema = &self.schema;
         let branch = &mut self.branch;
         let marking = Marking {
@@ -85,11 +97,16 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             marks: &mut branch.marks,
             eager_marked: &mut branch.eager_marked,
         };
-        let invalidation = marking.mark(stamp, &seeds, |node| schema.is_eager(node));
-        seeds.clear();
-        self.branch.scratch.seeds = seeds;
-        self.assert_structure();
-        Ok(invalidation)
+        let invalidation = marking.mark(stamp, seeds, |node| schema.is_eager(node));
+        for &seed in seeds {
+            if branch.marks[seed] {
+                branch.frontier.push(seed);
+            }
+        }
+        let hot = &branch.hot;
+        let forwarded = |node: usize| hot.get(node).is_some_and(|hot| hot.forwarded);
+        branch.frontier.bound(&branch.marks, forwarded);
+        invalidation
     }
 
     fn admit(
@@ -127,17 +144,19 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         for (input, value) in batch.inputs {
             self.write_input(input.index(), value, seeds);
         }
+        let mut shadowed = Shadowed::new();
         for snapshot in batch.rows {
+            let source = snapshot.source.index();
             // Admission refused every source this graph does not have.
-            if let Some(state) = self.branch.sources.get_mut(snapshot.source.index()) {
-                state.rows = snapshot.rows;
+            if let Some(state) = self.branch.sources.get_mut(source) {
+                let before = std::mem::replace(&mut state.rows, snapshot.rows);
+                shadowed.replaced(source, before);
             }
         }
-        let mut stage = ReaderStage::new();
         for change in staged {
-            self.write_row(change, &mut stage, seeds);
+            self.write_row(change, seeds, &mut shadowed);
         }
-        stage.apply(&mut self.branch.sources);
+        self.resummarize(shadowed, seeds);
         if let Some(to) = batch.clock {
             self.branch.clock = to;
         }
@@ -170,34 +189,37 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             return;
         };
         slot.value = Some(value);
-        slot.stamps = ChangeStamps {
-            exact: revision,
-            tolerant: revision,
-        };
+        if let Some(hot) = self.branch.hot.get_mut(input) {
+            hot.stamps = ChangeStamps::at(revision);
+        }
         seeds.extend(self.branch.dependents.of(input));
     }
 
-    /// Seeds the nodes a row change may invalidate: readers that consumed a
-    /// written aspect (all of them if the row appeared or vanished), and
-    /// every scanned range containing the key. The key's readers record
-    /// the write, so a later check of their reads knows what it touched.
-    fn write_row(&mut self, change: Staged<K>, stage: &mut ReaderStage<K>, seeds: &mut Vec<usize>) {
-        let Staged {
-            source,
-            key,
-            written,
-            presence_changed,
-        } = change;
-        let revision = self.branch.revision;
-        let sources = &self.branch.sources;
-        if let Some(readers) = stage.existing(sources, source, &key) {
-            readers.visit(written, presence_changed, |node| seeds.push(node));
-            readers.record(written, presence_changed, revision);
-        }
+    /// Seeds the nodes a row change may invalidate: the key's readers and
+    /// every scanned range containing it. A produced key's row is shadowed
+    /// by its producer, which every reader of it reads instead, so writing
+    /// it seeds nothing; the ranges containing it are noted in `shadowed`.
+    fn write_row(
+        &self,
+        change: Staged<K>,
+        seeds: &mut Vec<usize>,
+        shadowed: &mut Shadowed<K, R, N>,
+    ) {
+        let Staged { source, key } = change;
         // Admission refused every source this graph does not have.
-        if let Some(state) = sources.get(source) {
-            let Ok(_entered) = state.ranges.stab(&key, |(node, _), _, _| seeds.push(*node));
+        let Some(state) = self.branch.sources.get(source) else {
+            return;
+        };
+        if state.producer_of(&key).is_some() {
+            let Ok(_entered) = state.ranges.stab(&key, |(node, ordinal), _, _| {
+                shadowed.fell_in(*node, *ordinal)
+            });
+            return;
         }
+        if let Some(readers) = state.readers_of(&key) {
+            seeds.extend(readers.iter());
+        }
+        let Ok(_entered) = state.ranges.stab(&key, |(node, _), _, _| seeds.push(*node));
     }
 
     /// Takes every wake due by the clock.

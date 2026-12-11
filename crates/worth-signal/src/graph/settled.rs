@@ -7,7 +7,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::Stamp;
 
-use crate::graph::aspect::AspectMask;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::edges::upstream_nodes;
@@ -65,19 +64,20 @@ pub enum SettledRead<K> {
         seen: Stamp,
         tolerant: bool,
     },
-    /// The `aspects` of the row at `key`, which was `present` or absent.
+    /// The row at `key`, stamped `seen` when read; `None` if absent.
     Row {
         source: SourceId,
         key: K,
-        aspects: AspectMask,
-        present: bool,
+        seen: Option<Stamp>,
     },
     /// The rows from `low` to `high`: `count` of them, the newest written
-    /// at `newest`.
+    /// at `newest`; of their produced keys, only those alike `part` when it
+    /// is named were read.
     Range {
         source: SourceId,
         low: K,
         high: K,
+        part: Option<K>,
         count: u64,
         newest: Option<Stamp>,
     },
@@ -222,8 +222,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             node: self.id(node),
             shape: self.shape(node),
             value: slot.value.clone(),
-            changed: slot.stamps.exact,
-            changed_beyond_tolerance: slot.stamps.tolerant,
+            changed: self.stamps(node).exact,
+            changed_beyond_tolerance: self.stamps(node).tolerant,
             anchor: slot.anchor.clone(),
             reads,
         })
@@ -240,27 +240,22 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 seen: *seen,
                 tolerant: *tolerant,
             },
-            Dep::Row {
-                source,
-                key,
-                aspects,
-                present,
-                ..
-            } => SettledRead::Row {
+            Dep::Row { source, key, seen } => SettledRead::Row {
                 source: SourceId::new(*source),
                 key: key.clone(),
-                aspects: *aspects,
-                present: *present,
+                seen: *seen,
             },
             Dep::Range {
                 source,
                 low,
                 high,
+                part,
                 seen,
             } => SettledRead::Range {
                 source: SourceId::new(*source),
                 low: low.clone(),
                 high: high.clone(),
+                part: part.clone(),
                 count: seen.count(),
                 newest: seen.max_stamp(),
             },

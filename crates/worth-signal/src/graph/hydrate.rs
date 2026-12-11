@@ -10,10 +10,10 @@ use worth_ptree::CountAndMaxStamp;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
+use crate::graph::hot::ChangeStamps;
 use crate::graph::node::{Condition, EvaluationMode, NodeId};
 use crate::graph::settled::{SettledNode, SettledParts, SettledRead};
 use crate::graph::settled_acyclic::acyclic;
-use crate::graph::slot::ChangeStamps;
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
 use crate::Error;
@@ -36,8 +36,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// a node named twice, change stamps after the revision or out of
     /// order, a read of a node not in the parts or seen at another stamp
     /// than its output's, node reads in a cycle, a `When` gate the parts do
-    /// not show open and read first, or a row or range read that the
-    /// snapshot does not show.
+    /// not show open and read first, a row or range read that the snapshot
+    /// does not show, or a range read over a produced key whose producer
+    /// the node does not also read.
     pub fn hydrate_settled(&mut self, parts: SettledParts<K, V>) -> Result<(), Error<N::Error>> {
         self.hydrate(parts, Upstream::Parts)
     }
@@ -108,6 +109,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             for read in &settled.reads {
                 self.admit_read(settled.node, read, &standing)?;
             }
+            if !self.ranges_read_producers(&settled.reads) {
+                return Err(Error::InvalidSettled { node: settled.node });
+            }
         }
         acyclic(&parts.nodes)
     }
@@ -134,7 +138,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
         let stands = self.branch.hydrated.stands(standing.revision, node.index());
         let slot = self.branch.slots.get(node.index())?;
-        (stands && !self.branch.marks[node.index()]).then_some((slot.value.as_ref(), slot.stamps))
+        let stamps = self.stamps(node.index());
+        (stands && !self.branch.marks[node.index()]).then_some((slot.value.as_ref(), stamps))
     }
 
     fn admit_node(
@@ -231,15 +236,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     false => invalid,
                 }
             }
-            SettledRead::Row {
-                source,
-                key,
-                present,
-                ..
-            } => {
+            SettledRead::Row { source, key, seen } => {
                 self.known_source(*source)?;
-                let now = self.row_at(source.index(), key)?.is_some();
-                match now == *present {
+                // A read of a row a node produces now would have been a
+                // read of that node.
+                if self.producer_of(source.index(), key).is_some() {
+                    return invalid;
+                }
+                let now = self.row_stamp(source.index(), key)?;
+                match now == *seen {
                     true => Ok(()),
                     false => invalid,
                 }
@@ -250,6 +255,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 high,
                 count,
                 newest,
+                ..
             } => {
                 self.known_source(*source)?;
                 let summary = self.range_summary(source.index(), low, high)?;
@@ -276,22 +282,22 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         self.branch.hydrated.admit(revision, admitted);
         for settled in parts.nodes {
             let node = settled.node.index();
-            let deps = settled
-                .reads
-                .into_iter()
-                .map(|read| dep_of(read, revision))
-                .collect();
+            let deps = settled.reads.into_iter().map(dep_of).collect();
             self.relink(node, deps);
             // Admission checked every node, so its slot is always found.
             if let Some(slot) = self.branch.slots.get_mut(node) {
                 slot.value = settled.value;
                 slot.anchor = settled.anchor;
-                slot.stamps = ChangeStamps {
+                slot.evaluated = true;
+                slot.held = false;
+                slot.recompute = false;
+            }
+            if let Some(hot) = self.branch.hot.get_mut(node) {
+                hot.stamps = ChangeStamps {
                     exact: settled.changed,
                     tolerant: settled.changed_beyond_tolerance,
                 };
-                slot.evaluated = true;
-                slot.held = false;
+                hot.forwarded = false;
             }
             self.branch.marks.set(node, false);
             self.branch.eager_marked.remove(&node);
@@ -317,8 +323,8 @@ struct Standing<'a, K, V> {
     revision: Stamp,
 }
 
-/// The dependency `read` records, its row reads as of `revision`.
-fn dep_of<K>(read: SettledRead<K>, revision: Stamp) -> Dep<K> {
+/// The dependency `read` records.
+fn dep_of<K>(read: SettledRead<K>) -> Dep<K> {
     match read {
         SettledRead::Node {
             node,
@@ -329,28 +335,23 @@ fn dep_of<K>(read: SettledRead<K>, revision: Stamp) -> Dep<K> {
             seen,
             tolerant,
         },
-        SettledRead::Row {
-            source,
-            key,
-            aspects,
-            present,
-        } => Dep::Row {
+        SettledRead::Row { source, key, seen } => Dep::Row {
             source: source.index(),
             key,
-            aspects,
-            read_at: revision,
-            present,
+            seen,
         },
         SettledRead::Range {
             source,
             low,
             high,
+            part,
             count,
             newest,
         } => Dep::Range {
             source: source.index(),
             low,
             high,
+            part,
             seen: CountAndMaxStamp::new(count, newest),
         },
     }
