@@ -1,12 +1,7 @@
-//! A live change stream: every program row that changed since the last
-//! poll, classified as inserted, updated (with an aspect mask) or removed,
-//! disclosed to the principal (S8). Undelivered deltas are bounded in bytes
-//! before any is buffered (each written row counts as one change); a stream
-//! that falls further behind (or whose branch was rewound under it, or
-//! whose principal's authority moved) resets from the head. The stream
-//! follows its session: an undo, a redo or a switch of branch delivers
-//! the rows that differ between the commit it last delivered and the head
-//! the session stands on now, through one structural diff of their trees.
+//! Each delta lists the program rows the principal sees inserted, updated
+//! or removed since the last poll. Its byte window covers both the rows
+//! and the field identifiers of updates. A stream that falls behind or
+//! loses its earlier view resets from the current head.
 
 use worth_id::BranchId;
 use worth_value::Timestamp;
@@ -75,15 +70,14 @@ impl Changes {
         let Some(fenced) = Unknown::Commit.absent(opened)? else {
             return self.resync(branch, moved.commits);
         };
-        let limit = usize::try_from(core.config.change_bytes).unwrap_or(usize::MAX)
-            / std::mem::size_of::<RowChange>();
+        let bytes = usize::try_from(core.config.change_bytes).unwrap_or(usize::MAX);
         let Some(from) = core.reopen(self.seen, reader)? else {
             return self.resync(branch, moved.commits);
         };
         if !discloses_alike(&from.view, &fenced.view)? {
             return self.resync(branch, moved.commits);
         }
-        let changed = changes_between(&core, &fenced.view, &from.view, limit);
+        let changed = changes_between(&core, &fenced.view, &from.view, bytes);
         let Some(changes) = Unknown::Commit.absent(changed)?.flatten() else {
             return self.resync(branch, moved.commits);
         };

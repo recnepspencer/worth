@@ -159,3 +159,45 @@ fn a_law_required_by_either_base_is_reported_in_both_base_orders() {
     }
     assert_eq!(orders, [true, true]);
 }
+
+#[test]
+fn a_reapplied_merge_without_an_account_uses_the_original_delta_after_revert() {
+    let disk = RamDisk::new();
+    let home = open(&disk, schema(), &clock());
+    grant(&home, READER, &[Ability::Read], GrantTarget::Scope(SCOPE));
+    allow(&home, MAIN);
+    let row = home
+        .act(MAIN, |tx| {
+            let row = tx.create(NODE, 0, SCOPE)?;
+            tx.put(row, INCOMING, vec![Value::Int(1)])?;
+            tx.put(row, LOCAL, vec![Value::Int(0)])?;
+            Ok(row)
+        })
+        .unwrap()
+        .0;
+    let branch = fork(&home);
+    home.act(MAIN, |tx| tx.put(row, LOCAL, vec![Value::Int(3)]))
+        .unwrap();
+    home.act(branch, |tx| tx.put(row, INCOMING, vec![Value::Int(2)]))
+        .unwrap();
+    home.merge_branch(MAIN, branch, &MergeOptions::default(), None)
+        .unwrap();
+    let merged = home.branch(MAIN).unwrap().head();
+    home.revert_commit(MAIN, merged, None, None).unwrap();
+    home.reapply_undone_merge(MAIN, merged, None, None).unwrap();
+    let check = |home: &Home| {
+        let view = home.view(MAIN, principal(READER), None).unwrap();
+        assert_eq!(view.commit_meta().unwrap(), None);
+        let value = view.get(row, INCOMING).unwrap().unwrap();
+        assert_eq!(value.field(0).unwrap().value(), Some(&Value::Int(2)));
+        assert_eq!(
+            view.why_merged(row, INCOMING).unwrap().unwrap().decision,
+            MergeDecision::TookSource
+        );
+        assert_eq!(view.why_merged(row, LOCAL).unwrap(), None);
+    };
+    check(&home);
+    home.checkpoint().unwrap();
+    drop(home);
+    check(&open(&disk, schema(), &clock()));
+}

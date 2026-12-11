@@ -47,21 +47,31 @@ impl<P> PinnedSnapshot<P> {
 }
 
 /// The program rows `view` shows changed since the view `from` of the same
-/// principal, on `view`'s branch or another, in entity order; `None`,
-/// before anything is buffered, when more than `limit` rows changed in
-/// between.
+/// principal, in entity order. Bound the aspect buffer first, then
+/// charge the grouped rows and their field lists to the byte window.
 pub(crate) fn changes_between(
     core: &Core,
     view: &ReadView,
     from: &ReadView,
-    limit: usize,
+    bytes: usize,
 ) -> Result<Option<Vec<RowChange>>, Error> {
+    let limit = bytes / size_of::<FieldId>();
     let mut rows = RowChanges::default();
     let within = view.diff_from_within(from, limit, &mut |diff| {
         rows.note(core, &diff);
         Ok(())
     })?;
-    Ok(within.then(|| rows.into_changes()))
+    if !within {
+        return Ok(None);
+    }
+    let changes = rows.into_changes();
+    let mut used = std::mem::size_of_val(changes.as_slice());
+    for change in &changes {
+        if let ChangeKind::Updated { fields } = &change.kind {
+            used = used.saturating_add(std::mem::size_of_val(fields.as_slice()));
+        }
+    }
+    Ok((used <= bytes).then_some(changes))
 }
 
 /// The program rows a run of aspect-row diffs changed, as they accrue.
@@ -112,6 +122,7 @@ impl RowChanges {
                 if let ChangeKind::Updated { fields } = &mut change.kind {
                     fields.sort_unstable();
                     fields.dedup();
+                    fields.shrink_to_fit();
                 }
                 change
             })

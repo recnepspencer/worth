@@ -97,3 +97,98 @@ fn snapshot_diff_requires_one_home_principal_and_purpose() {
 fn field_history_requires_a_handle_of_the_same_entity() {
     trybuild::TestCases::new().compile_fail("tests/suite/ui/field_history_wrong_entity.rs");
 }
+
+fn resize(
+    editor: &worth_query_host::Session<super::fixture::Drive>,
+    doc: worth_query_decl::EntityRef<super::fixture::Doc>,
+    size: i64,
+) {
+    use super::fixture::{Doc, DriveEdit};
+    editor
+        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(doc, Doc::SIZE, size)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+}
+
+#[test]
+fn a_document_leaving_the_view_has_the_same_diff_with_or_without_a_hidden_edit() {
+    use super::fixture::Docs;
+    use super::posture_isolation::{drive, refile};
+    use worth_query_host::ChangeKind;
+    let observe = |edit| {
+        let (home, editor, reader, (first, second, doc)) = drive();
+        let fork = editor.branches().create("other").unwrap();
+        grant(
+            &home,
+            ("reader@other", reader.principal()),
+            &[],
+            GrantTarget::Branch(fork),
+        );
+        let earlier = reader.pin().unwrap();
+        editor.branches().switch(fork).unwrap();
+        refile(&editor, doc, (first, second));
+        if edit {
+            resize(&editor, doc, 9);
+        }
+        let later = reader.pin_branch(fork).unwrap();
+        assert_eq!(earlier.query(Docs).unwrap().rows().len(), 1);
+        assert!(later.query(Docs).unwrap().rows().is_empty());
+        let changes = |diff: Vec<worth_query_host::RowChange>| {
+            diff.into_iter()
+                .filter(|row| row.entity == doc.id())
+                .map(|row| row.kind)
+                .collect::<Vec<_>>()
+        };
+        let removed = changes(later.diff_from(&earlier).unwrap());
+        let inserted = changes(earlier.diff_from(&later).unwrap());
+        editor.branches().switch(MAIN).unwrap();
+        refile(&editor, doc, (first, second));
+        assert!(earlier.query(Docs).unwrap().rows().is_empty());
+        assert!(later.diff_from(&earlier).unwrap().is_empty());
+        (removed, inserted)
+    };
+    let baseline = observe(false);
+    assert_eq!(baseline, observe(true));
+    assert_eq!(
+        baseline,
+        (vec![ChangeKind::Removed], vec![ChangeKind::Inserted])
+    );
+}
+
+#[test]
+fn hidden_revisions_do_not_consume_the_visible_history_limit() {
+    use super::fixture::{Doc, Docs};
+    use super::posture_isolation::{drive, refile};
+    let observe = |edit| {
+        let (home, editor, reader, (first, second, doc)) = drive();
+        grant(
+            &home,
+            ("accounts", reader.principal()),
+            VIEWER,
+            GrantTarget::Branch(MAIN),
+        );
+        let initial = reader.pin().unwrap().commit();
+        refile(&editor, doc, (first, second));
+        if edit {
+            resize(&editor, doc, 9);
+            resize(&editor, doc, 7);
+        }
+        assert!(reader.pin().unwrap().query(Docs).unwrap().rows().is_empty());
+        refile(&editor, doc, (second, first));
+        let pin = reader.pin().unwrap();
+        let history = |limit| {
+            pin.why_changed(doc, Doc::SIZE, limit)
+                .unwrap()
+                .into_iter()
+                .map(|r| (r.commit, r.after))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(history(10), [(initial, Some(7))]);
+        history(1)
+    };
+    let visible = observe(false);
+    assert_eq!(visible.len(), 1);
+    assert_eq!(observe(true), visible);
+}
