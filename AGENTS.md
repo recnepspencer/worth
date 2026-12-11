@@ -46,7 +46,7 @@ never describe a focused pass as a full gate pass.
 
 ## The crate DAG
 
-The workspace has one Cargo DAG of 14 core packages. `tools/v2_guard.py`
+The workspace has one Cargo DAG of 14 core packages and an HTTP edge. `tools/v2_guard.py`
 pins every edge:
 
 ```text
@@ -63,14 +63,14 @@ pins every edge:
 11 worth-macros      ← id                      (the only proc-macro crate)
 12 worth-query-decl  ← id, value, expr, authz, macros
 13 worth-query-host  ← id, value, decl, relational, signal, store, exec, authz, merge
+14 worth-http        ← decl, host
 16 worth-devtools    ← host, store
 ```
 
 - `packages/*` are userland and may import only `worth-query-decl`,
   `worth-query-host` and `worth-macros`.
 - `courts/*` are tier-2 test crates. No core package may depend on one.
-- Numbers 14 and 15 are reserved for the planned `worth-http` and
-  `worth-net`.
+- Slot 15 remains reserved for `worth-net`, which will reuse `worth-http`.
 - Each package has a production-LOC ceiling. The guard prints the current
   table and each package's blast radius.
 
@@ -84,11 +84,12 @@ can actually see the dependency in its manifest.
 
 | Law | Rule |
 |---|---|
-| File size | Every `.rs` file in a core package, tests included, is at most **400 lines**. New `.py` tooling follows the same cap (`tools/v2_guard.py` is the recorded exception). |
+| File size | Every `.rs` file in a platform package, tests included, is at most **400 lines**. New `.py` tooling follows the same cap. |
 | Tests outside `src/` | No `#[test]` and no `cfg(test)` in `src/`. Tier-1 tests live in `tests/suite.rs` and `tests/suite/`. Test modules and functions are named for a behaviour, never `_r2`, `fix_468`, `misc` or `smoke`. |
 | No test doors | No `*_for_test`, `*_for_tests` or `*_for_testing` items anywhere in non-test code. |
-| No erasure | No `dyn Any` and no `std::any::Any` erasure. `dyn Trait` is allowed only for the sanctioned seams (`Media`, `NodeStore`, `Index`, `Producer`, `FactReader`, `ReadView`, `EffectDriver`, `KeyProvider`, `Clock`, `FreshAuthenticator`) and std's `Fn*`, `Error`, `Display`, `Debug`, `Read`, `Write` and `Iterator`. |
-| No serde | No `serde`, `Serialize` or `Deserialize` in packages 1–13. No `serde_json` anywhere in the core or behind the consumer facade. |
+| No erasure | No `dyn Any` and no `std::any::Any` erasure. `dyn Trait` is allowed only for the sanctioned seams (`Media`, `NodeStore`, `Index`, `Producer`, `FactReader`, `ReadView`, `EffectDriver`, `KeyProvider`, `Clock`, `FreshAuthenticator`, `HttpAuthenticator`) and std's `Fn*`, `Error`, `Display`, `Debug`, `Read`, `Write` and `Iterator`. |
+| Codecs | No `serde`, `Serialize` or `Deserialize` in packages 1–13. Only `worth-http` may use `serde_json` in production. |
+| Transport | The engine stays free of `mio`, `httparse`, `rustls` and `aws-lc-rs`. All platform packages exclude Tokio, Hyper, h2, web frameworks and the ring provider, including transitive dependencies. |
 | Determinism | No hash collections in any package. OS time (`SystemTime::now`, `Instant::now`, `thread::sleep`) appears only in the OS clock adapter, and OS randomness only in `LocalKmsProvider`. No global mutable state: no `static mut`, no lock or cell statics, no `lazy_static!`. |
 | Curated public surface | No `pub mod` and no glob `pub use`. Each crate root re-exports a deliberate list. Every `pub trait` is a sanctioned seam or is marked `// v2-guard: law-trait`. Every relational re-export has a host caller or a recorded reason. |
 | Small signatures | A `pub fn` takes at most **6** generic parameters and at most **6** positional arguments. `#[inline(always)]` bodies stay short. |

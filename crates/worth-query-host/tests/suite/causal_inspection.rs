@@ -306,10 +306,18 @@ fn only_open_handles_of_the_calling_session_match_the_current_footprint() {
     let b = home.session(principal(&home, "b", VIEWER)).unwrap();
     let other = home.session(a.principal()).unwrap();
     let _theirs = b.live(Rows, Pace::immediate()).unwrap();
-    let _also_theirs = other.live(Rows, Pace::immediate()).unwrap();
+    let also_theirs = other.live(Rows, Pace::immediate()).unwrap();
     assert!(a.live_impact(Row::X).unwrap().is_empty());
     let mut mine = a.live(Rows, Pace::immediate()).unwrap();
-    let page = a.live(Rows, Pace::immediate()).unwrap();
+    let streams = a.live_streams().unwrap();
+    let page = streams.live(Rows, Pace::immediate()).unwrap();
+    let mut sibling = streams.live(Rows, Pace::immediate()).unwrap();
+    assert_eq!(
+        a.live_impact(Row::X).unwrap(),
+        [mine.id(), page.id(), sibling.id()]
+    );
+    assert_eq!(other.live_impact(Row::X).unwrap(), [also_theirs.id()]);
+    sibling.close();
     assert_eq!(a.live_impact(Row::X).unwrap(), [mine.id(), page.id()]);
     let groups = page.group_by(Row::Y).fold(Row::Z);
     assert_eq!(a.live_impact(Row::X).unwrap(), [mine.id()]);

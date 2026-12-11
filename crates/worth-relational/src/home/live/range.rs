@@ -9,7 +9,7 @@ use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_value::{Timestamp, Value};
 
 use super::release::moved;
-use super::{Home, Live, Touched, Watch};
+use super::{Home, Live, Touched};
 use crate::commit::DbRoot;
 use crate::indexes::InversePredicates;
 use crate::rows::{aspect_key, DirectoryRow, RowChange, RowSpace, RESERVED_CLUSTERS};
@@ -82,13 +82,12 @@ impl Matches {
     pub(super) fn candidates(
         &self,
         id: u64,
-        watch: &Watch,
+        range: Option<FieldRange>,
+        posture: AuthorityPosture,
         changes: &[RowChange],
     ) -> Option<Vec<RowChange>> {
-        let range = watch.range?;
-        if matches!(range.key, RangeKey::Row(..))
-            && self.stable.get(&range.key) != Some(&watch.posture)
-        {
+        let range = range?;
+        if matches!(range.key, RangeKey::Row(..)) && self.stable.get(&range.key) != Some(&posture) {
             return None;
         }
         let hits = self.by_watch.get(&id);

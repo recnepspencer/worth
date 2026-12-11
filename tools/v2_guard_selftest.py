@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plant one violation per v2_guard rule in a scratch copy and require each to be reported.
 
-Usage: python3 tools/v2_guard_selftest.py [--check-anchors]
+Usage: python3 tools/v2_guard_selftest.py [--check-anchors | --edge | --cycles | --shard INDEX COUNT]
 
 `--check-anchors` only checks, in the checkout and without running the guard,
 that every file a case edits exists and still holds the text the case plants at.
@@ -23,24 +23,26 @@ ANCHORS_ONLY = sys.argv[1:] == ['--check-anchors']
 SCRATCH = None if ANCHORS_ONLY else tempfile.TemporaryDirectory(prefix="v2-guard-")
 S = ROOT if ANCHORS_ONLY else pathlib.Path(SCRATCH.name)
 if not ANCHORS_ONLY:
-    for part in ("crates", "packages", "tools", "proofs"):
+    for part in ("crates", "packages", "tools", "proofs", "courts"):
         shutil.copytree(ROOT / part, S / part, ignore=shutil.ignore_patterns("target", ".lake"))
     shutil.copy(ROOT / "Cargo.toml", S / "Cargo.toml")
-
+    shutil.copy(ROOT / "Cargo.lock", S / "Cargo.lock")
 
 NET_MANIFEST = '[package]\nname = "worth-net"\nversion = "0.1.0"\nedition = "2024"\n'
-
 
 def run():
     return subprocess.run([sys.executable, str(S/'tools/v2_guard.py')], capture_output=True, text=True).stdout
 
-
 def hits(out, expect):
     return sum(expect in line for line in out.splitlines())
 
-
 P = lambda r: S/r
-cases = [
+edge_cases = [
+ (f"ban {dep}", f"crates/{crate}/Cargo.toml", "[lints]", f'[build-dependencies]\nalias = {{ package = "{dep}", version = "1" }}\n[lints]', f"{dep} is forbidden")
+ for crate, dep in [("worth-id", "tokio"), ("worth-devtools","mio"), ("worth-id","rustls"), *(("worth-http", d) for d in ("axum", "tower", "multer", "ring", "hyper", "tokio"))]
+] + [("transitive runtime", "Cargo.lock", 'name = "worth-id"\nversion = "0.1.0"\ndependencies = [',
+      'name = "worth-id"\nversion = "0.1.0"\ndependencies = [\n "rustls",', "aws-lc-rs is forbidden")]
+cases = edge_cases + [
  ("dag", 'crates/worth-ptree/Cargo.toml', '[dependencies]\n', '[dependencies]\nworth-value.workspace = true\n', 'not an allowed dependency'),
  ("exec value", 'crates/worth-exec/Cargo.toml', '[dev-dependencies]\n', '[dependencies]\nworth-value.workspace = true\n\n[dev-dependencies]\n', 'not an allowed dependency'),
  ("serde cargo", 'crates/worth-exec/Cargo.toml', '[dev-dependencies]', '[dependencies]\nserde = "1"\n[dev-dependencies]', 'serde (serde) is banned'),
@@ -244,7 +246,6 @@ cases += [
   '\nfn noted(_: &worth_relational::CommitNote<\'_>) {}\nuse ', 'now names'),
 ]
 
-
 # The front door keeps no shadow of spine truth (v2_guard_host_cases.py).
 from v2_guard_host_cases import HOST_CASES, HOST_CONTROLS  # noqa: E402
 cases += HOST_CASES
@@ -257,20 +258,17 @@ def edited(rel, old, new):
     assert changed != text, (rel, 'anchor missing: the mutant changed nothing', old)
     return text, changed
 
-
 def edit(rel, old, new):
     """Apply one edit; return the restore action."""
     text, changed = edited(rel, old, new)
     P(rel).write_text(changed)
     return lambda: P(rel).write_text(text)
 
-
 def plants(rel, old, new):
     """The edits one case makes to existing files: planted files edit only the workspace members."""
     if rel is None:
         return [('Cargo.toml', 'members = [', '')] if new else []
     return rel if isinstance(rel, list) else [(rel, old, new)]
-
 
 if ANCHORS_ONLY:  # every case's anchors, and those of the fixed plants after the case loop
     edits = [e for _, *case, _ in cases + controls for e in plants(*case)] + [
@@ -290,7 +288,6 @@ if ANCHORS_ONLY:  # every case's anchors, and those of the fixed plants after th
 
 base = run()
 print('base:', base.strip().splitlines()[-1])
-
 
 def mutate(rel, old, new):
     """Run the guard on the tree with one case applied, then restore it."""
@@ -314,18 +311,32 @@ def mutate(rel, old, new):
         restore()
     return out
 
-
 fails = 0
+shard = 0
+if sys.argv[1:2] == ['--shard']:
+    shard, count = map(int, sys.argv[2:])
+    assert 0 <= shard < count <= len(cases)
+    cases, controls = cases[shard::count], controls[shard::count]
+elif sys.argv[1:] == ['--edge']:
+    cases = edge_cases
+elif sys.argv[1:] == ['--cycles']:
+    cases = CYCLE_CASES
 for label, rel, old, new, expect in cases:
     out = mutate(rel, old, new)
     hit = hits(out, expect) > hits(base, expect)
     fails += not hit
     print(('KILLED ' if hit else 'SURVIVED ') + label + ('' if hit else '\n' + out[-600:]))
+if cases is edge_cases or cases is CYCLE_CASES:
+    sys.exit(1 if fails else 0)
 for label, rel, old, new, absent in controls:
     out = mutate(rel, old, new)
     held = hits(out, absent) == hits(base, absent)
     fails += not held
     print(('HELD ' if held else 'FLAGGED ') + label + ('' if held else '\n' + out[-600:]))
+
+if shard:  # The fixed plants below run once on shard zero.
+    assert run() == base
+    sys.exit(1 if fails else 0)
 
 # A lint downgraded from "deny" to "warn" is reported. Judged against the same
 # table with every lint at "deny", so the levels the tree has today don't matter.

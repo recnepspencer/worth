@@ -15,6 +15,7 @@
 
 mod admitted;
 mod changes;
+mod controller;
 mod cursor;
 mod delta;
 mod fold;
@@ -28,6 +29,7 @@ use worth_query_decl::{Counter, FieldType};
 use worth_signal::{Temporal, Tick, TickSpan};
 
 pub use changes::Changes;
+pub use controller::LiveStreamController;
 pub(crate) use cursor::LiveCursor;
 pub use delta::{FieldPatch, RowDelta};
 pub use grouped::{GroupBy, GroupDelta, GroupFrame, Grouped};

@@ -19,7 +19,6 @@ use std::sync::Arc;
 
 use worth_authz::{Ability, Audience, Authorizer, Disclosure, FactReader, RebacPolicy, RowRef};
 use worth_id::{BranchId, EntityId};
-use worth_signal::Delivery;
 use worth_value::Timestamp;
 
 use super::{scope_of, LiveChange, Subscription, Watch};
@@ -72,7 +71,9 @@ impl Watch {
             self.posture = posture;
         }
         if moved {
-            self.lagged += 1;
+            for listener in self.interests.values_mut() {
+                listener.lagged += 1;
+            }
         }
         moved
     }
@@ -81,7 +82,9 @@ impl Watch {
     /// differs from the held one only by what the audience cannot observe.
     fn adopt(&mut self, posture: AuthorityPosture) {
         self.posture = posture;
-        self.readopted = Some(posture);
+        for listener in self.interests.values_mut() {
+            listener.readopted = Some(posture);
+        }
     }
 }
 
@@ -118,7 +121,7 @@ impl Home {
                     (true, Some(now)) => watch.adopt(now),
                     (true, None) | (false, _) => {
                         if watch.repost(now) {
-                            woken.extend(watch.dirty.clone());
+                            woken.extend(watch.interests.values().filter_map(|i| i.dirty.clone()));
                         }
                     }
                 }
@@ -236,38 +239,5 @@ impl Subscription {
     /// poll at or after it finds the subscription lagged.
     pub fn next_posture_boundary(&self) -> Result<Option<Timestamp>, Error> {
         self.home.next_posture_boundary(self.branch, self.reader)
-    }
-
-    /// What moved since the last poll, drained under the one lock every
-    /// delivery, lag and adoption takes, so an adoption is never told
-    /// apart from a lag that came after it.
-    pub fn poll(&self) -> Result<Polled, Error> {
-        let posture = self.home.posture(self.branch, self.reader);
-        self.with(|watch| {
-            watch.repost(posture.ok());
-            let lagged = std::mem::take(&mut watch.lagged);
-            let readopted = std::mem::take(&mut watch.readopted);
-            Ok(match watch.window.poll(watch.subscriber)? {
-                Delivery::Items(changes) if lagged == 0 => Polled {
-                    changes,
-                    lagged,
-                    readopted,
-                },
-                Delivery::Items(_) => Polled {
-                    lagged,
-                    ..Polled::default()
-                },
-                Delivery::Lagged { missed } => {
-                    // The window resumes at its oldest retained item. Live
-                    // resynchronizes at the head, so drain the retained tail
-                    // and rearm now, while no publisher can interleave.
-                    watch.window.poll(watch.subscriber)?;
-                    Polled {
-                        lagged: missed + lagged,
-                        ..Polled::default()
-                    }
-                }
-            })
-        })
     }
 }

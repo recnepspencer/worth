@@ -1,0 +1,352 @@
+mod http;
+mod outbound;
+
+use crate::{
+    framing,
+    live::Peer,
+    router::Action,
+    server::{Caller, Permit},
+    socket,
+    tls::Tls,
+    wire::Encoded,
+    Error, HttpLimits, WorthBin, WorthFrame, WorthHttpServer,
+};
+use bytes::Bytes;
+use mio::Waker;
+use outbound::{after, Outbound};
+use std::{io::Write, sync::Arc};
+use worth_query_decl::WorthProgram;
+
+enum Mode {
+    Http,
+    Events,
+    Socket(Caller),
+    Closing,
+}
+
+pub(crate) struct ParkedConn {
+    mode: Mode,
+    pub tls: Option<Box<Tls>>,
+    header: Vec<u8>,
+    request: Option<Box<http::Request>>,
+    decoder: socket::Decoder,
+    text: bool,
+    peer: Option<Peer>,
+    out: Outbound,
+    read_deadline: Option<i64>,
+    keepalive: Option<i64>,
+    pub abort: bool,
+    pub deferred: Vec<u8>,
+    // Last to drop so shutdown observes released requests and live holders.
+    _permit: Permit,
+}
+
+impl ParkedConn {
+    pub fn new(permit: Permit, tls: Option<Box<Tls>>, deadline: i64) -> Self {
+        Self {
+            _permit: permit,
+            tls,
+            mode: Mode::Http,
+            header: Vec::new(),
+            request: None,
+            decoder: socket::Decoder::default(),
+            peer: None,
+            text: false,
+            out: Outbound::default(),
+            read_deadline: Some(deadline),
+            keepalive: None,
+            abort: false,
+            deferred: Vec::new(),
+        }
+    }
+
+    pub fn queued(&self) -> (usize, usize) {
+        self.out.queued()
+    }
+
+    pub fn wants_write(&self) -> bool {
+        !self.out.empty() || self.tls.as_ref().is_some_and(|tls| !tls.pending.is_empty())
+    }
+
+    pub fn finished(&self) -> bool {
+        self.abort || matches!(self.mode, Mode::Closing) && !self.wants_write()
+    }
+
+    pub fn deadline(&self) -> Option<i64> {
+        [
+            self.read_deadline,
+            self.out.deadline,
+            self.keepalive,
+            self.peer.as_ref().and_then(Peer::until),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+
+    pub fn prepare(&mut self, now: i64, draining: bool, limits: HttpLimits) {
+        if self.out.deadline.is_some_and(|at| now >= at) {
+            self.abort = true;
+            self.peer = None;
+            return;
+        }
+        if matches!(self.mode, Mode::Closing) {
+            return;
+        }
+        if draining && self.request.is_none() {
+            self.finish(1001);
+        } else if self.read_deadline.is_some_and(|at| now >= at) {
+            self.abort = true;
+        } else if self.peer.is_some() {
+            self.deliver(now, None, limits);
+        }
+        if self.keepalive.is_some_and(|at| now >= at) && !matches!(self.mode, Mode::Closing) {
+            let bytes = if matches!(self.mode, Mode::Events) {
+                Bytes::from_static(b": keepalive\n\n")
+            } else {
+                crate::wire::frame(9, &[])
+            };
+            if self.out.push(bytes, None, limits).is_err() {
+                self.finish(1013);
+            }
+            self.keepalive = Some(after(now, std::time::Duration::from_secs(30)));
+        }
+    }
+
+    fn deliver(&mut self, now: i64, resume: Option<&str>, limits: HttpLimits) {
+        let Some(peer) = &mut self.peer else {
+            return;
+        };
+        match peer.poll(now, resume) {
+            Ok(Some(update)) => {
+                let frame = self.format(&update.frame);
+                let reset = self.format(&update.reset);
+                if self.out.push(frame, Some(reset), limits).is_err() {
+                    self.finish(1013);
+                }
+            }
+            Ok(None) => {}
+            Err(_) => self.finish(4003),
+        }
+    }
+
+    fn format(&self, e: &Encoded) -> Bytes {
+        if matches!(self.mode, Mode::Events) {
+            e.sse.clone()
+        } else if self.text {
+            e.text.clone()
+        } else {
+            e.binary.clone()
+        }
+    }
+
+    fn finish(&mut self, code: u16) {
+        self.peer = None;
+        self.read_deadline = None;
+        self.keepalive = None;
+        if !matches!(self.mode, Mode::Http) {
+            if !self.out.purge(&self.tls) {
+                self.abort = true;
+                return;
+            }
+            if code == 4003
+                && let Ok(revoked) = Encoded::new(&WorthFrame::Revoked)
+            {
+                self.out.control(self.format(&revoked));
+            }
+            if matches!(self.mode, Mode::Socket(_)) {
+                self.out.control(socket::close(code));
+            }
+        }
+        self.mode = Mode::Closing;
+    }
+
+    pub(crate) fn consume<P: WorthProgram>(
+        &mut self,
+        server: &WorthHttpServer<P>,
+        input: &mut &[u8],
+        now: i64,
+        waker: &Arc<Waker>,
+    ) {
+        while !input.is_empty() && !self.abort {
+            match &self.mode {
+                Mode::Closing => break,
+                Mode::Events => {
+                    self.abort = true;
+                    break;
+                }
+                Mode::Http => {
+                    if !self.out.empty() {
+                        break;
+                    }
+                    if let Err(e) = self.http(server, input, waker) {
+                        self.out.control(framing::problem(&e));
+                        self.mode = Mode::Closing;
+                        self.request = None;
+                        break;
+                    }
+                    if matches!(self.mode, Mode::Events | Mode::Socket(_)) {
+                        self.keepalive = Some(after(now, std::time::Duration::from_secs(30)));
+                        self.read_deadline = None;
+                        self.deliver(now, None, server.limits);
+                    } else if self.request.is_none() && self.header.is_empty() {
+                        self.read_deadline = Some(after(now, server.limits.read_timeout));
+                    }
+                }
+                Mode::Socket(_) => match self.decoder.read(input) {
+                    Err(Error::TooLarge) => self.finish(1009),
+                    Err(_) => self.finish(1002),
+                    Ok(None) => break,
+                    Ok(Some((op, bytes))) => self.message(server, op, bytes, now, waker),
+                },
+            }
+        }
+        if matches!(self.mode, Mode::Socket(_)) {
+            if self.decoder.partial() || self.tls.as_ref().is_some_and(|t| t.partial()) {
+                self.read_deadline
+                    .get_or_insert_with(|| after(now, server.limits.read_timeout));
+            } else {
+                self.read_deadline = None;
+            }
+        }
+    }
+
+    fn message<P: WorthProgram>(
+        &mut self,
+        server: &WorthHttpServer<P>,
+        op: u8,
+        data: Vec<u8>,
+        now: i64,
+        waker: &Arc<Waker>,
+    ) {
+        match op {
+            8 => {
+                self.finish(1000);
+                return;
+            }
+            9 => {
+                if self
+                    .out
+                    .push(crate::wire::frame(10, &data), None, server.limits)
+                    .is_err()
+                {
+                    self.finish(1013);
+                }
+                return;
+            }
+            10 => return,
+            _ => {}
+        }
+        let incoming = if op == 1 {
+            serde_json::from_slice(&data).map_err(|_| Error::Invalid)
+        } else {
+            WorthBin::decode(&data)
+        };
+        let Ok(frame) = incoming else {
+            self.finish(1007);
+            return;
+        };
+        let result = self.command(server, frame, op == 1, now, waker);
+        let response = match result {
+            Ok(Some(frame)) => frame,
+            Ok(None) => return,
+            Err(e) => WorthFrame::Answer(e.problem().1),
+        };
+        if let Ok(encoded) = Encoded::new(&response) {
+            let bytes = if op == 1 {
+                encoded.text
+            } else {
+                encoded.binary
+            };
+            if self.out.push(bytes, None, server.limits).is_err() {
+                self.finish(1013);
+            }
+        } else {
+            self.finish(1009);
+        }
+    }
+
+    fn command<P: WorthProgram>(
+        &mut self,
+        server: &WorthHttpServer<P>,
+        frame: WorthFrame,
+        text: bool,
+        now: i64,
+        waker: &Arc<Waker>,
+    ) -> Result<Option<WorthFrame>, Error> {
+        let Mode::Socket(caller) = &self.mode else {
+            return Err(Error::Invalid);
+        };
+        let _permit = server.admit(false)?;
+        let (path, params, cursor) = match frame {
+            WorthFrame::Subscribe { path, params } => (path, params, None),
+            WorthFrame::Resume {
+                path,
+                params,
+                cursor,
+            } => (path, params, Some(cursor)),
+            WorthFrame::Unsubscribe => {
+                self.peer = None;
+                if !self.out.purge(&self.tls) {
+                    self.abort = true;
+                }
+                return Ok(None);
+            }
+            WorthFrame::KeepAlive => return Ok(Some(WorthFrame::KeepAlive)),
+            WorthFrame::Action {
+                path,
+                input,
+                key,
+                expected,
+            } if !text => {
+                let action = Action {
+                    path,
+                    input,
+                    key: Some(key),
+                    expected: expected.map(crate::ExpectedHead::into_cursor),
+                };
+                let value = server.router.write(&server.open_session(caller)?, action)?;
+                return Ok(Some(WorthFrame::Answer(value)));
+            }
+            WorthFrame::Action { .. }
+            | WorthFrame::BlobChunk(_)
+            | WorthFrame::UpToDate { .. }
+            | WorthFrame::Answer(_)
+            | WorthFrame::Reset { .. }
+            | WorthFrame::Delta { .. }
+            | WorthFrame::Revoked => return Err(Error::Invalid),
+        };
+        if self.peer.is_some() {
+            return Err(Error::Conflict);
+        }
+        self.peer = Some(server.router.subscribe(
+            server.open_session(caller)?,
+            &path,
+            &params,
+            waker,
+        )?);
+        self.text = text;
+        self.deliver(now, cursor.as_deref(), server.limits);
+        Ok(None)
+    }
+
+    pub(crate) fn flush(
+        &mut self,
+        writer: &mut impl Write,
+        scratch: &mut [u8],
+        now: i64,
+        limits: HttpLimits,
+    ) -> Result<(), Error> {
+        if self.abort {
+            return Ok(());
+        }
+        self.out.flush(
+            writer,
+            &mut self.tls,
+            scratch,
+            now,
+            limits,
+            self.peer.as_ref(),
+        )
+    }
+}

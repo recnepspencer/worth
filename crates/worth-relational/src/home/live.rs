@@ -1,11 +1,11 @@
 //! Live subscriptions. Each subscription is one audience on one branch with
-//! its own delivery window; a commit wakes it only when the release fence
+//! one delivery window per query; a commit wakes it only when the release fence
 //! says the audience can observe at least one of its changes, so a commit
 //! that touches only hidden rows costs the subscriber nothing. Wakes are
 //! delivered after every lock is released. A commit whose disclosure cannot
 //! be decided (the clock or a fact failed) delivers nothing and leaves the
 //! subscriber lagged, so it resynchronizes instead of missing a change.
-//! A subscription narrowed to a [`WatchFootprint`] is told nothing of a
+//! A subscription narrowed to a [`crate::WatchFootprint`] is told nothing of a
 //! commit that changes none of what it reads.
 
 use std::collections::BTreeMap;
@@ -26,6 +26,7 @@ use crate::view::{AuthorityPosture, Reader, WatchFootprint};
 use crate::Error;
 
 mod footprint;
+mod interest;
 mod posture;
 mod range;
 mod release;
@@ -43,27 +44,28 @@ pub struct LiveChange {
     pub rows: Vec<RowRef>,
 }
 
+type Wake = Arc<dyn Fn() + Send + Sync>;
+
+struct Interest {
+    range: Option<FieldRange>,
+    footprint: Option<WatchFootprint>,
+    window: DeliveryWindow<LiveChange>,
+    subscriber: SubscriberId,
+    lagged: u64,
+    readopted: Option<AuthorityPosture>,
+    dirty: Option<Wake>,
+}
+
 struct Watch {
     branch: BranchId,
     /// Who observes, for the purpose it reads for.
     reader: Reader,
-    /// An aspect range or a row equality from the query footprint.
-    range: Option<FieldRange>,
-    /// Only changes to the program rows its consumer reads.
-    footprint: Option<WatchFootprint>,
-    window: DeliveryWindow<LiveChange>,
-    subscriber: SubscriberId,
-    /// Commits it could not be told about since its last poll.
-    lagged: u64,
-    /// Its dirty callback, also called when a commit leaves it lagged.
-    dirty: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Each query routes independently. Only its audience and posture are shared.
+    interests: BTreeMap<u64, Interest>,
     /// The audience's posture on the branch as last decided: a move of it
     /// leaves the subscription lagged, so nothing decided under the old
     /// authority is delivered under the new.
     posture: AuthorityPosture,
-    /// The posture it last adopted since its last poll: a poll draining a
-    /// lag drops it.
-    readopted: Option<AuthorityPosture>,
 }
 
 #[derive(Default)]
@@ -85,6 +87,7 @@ impl Live {
 pub struct Subscription {
     home: Home,
     id: u64,
+    interest: u64,
     branch: BranchId,
     reader: Reader,
 }
@@ -132,8 +135,7 @@ impl Home {
         // either counted or refused.
         let mut live = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
         admit::<SubscribeOp>(&self.shared.admission)?;
-        let mut window = DeliveryWindow::new(self.shared.config.live_capacity);
-        let subscriber = window.subscribe();
+        let first = Interest::new(self.shared.config.live_capacity, range);
         let id = live.next;
         if let Some(narrow) = range {
             live.register(id, narrow)?;
@@ -144,19 +146,14 @@ impl Home {
             Watch {
                 branch,
                 reader,
-                range,
-                footprint: None,
-                window,
-                subscriber,
-                lagged: 0,
-                dirty: None,
+                interests: BTreeMap::from([(id, first)]),
                 posture,
-                readopted: None,
             },
         );
         Ok(Subscription {
             home: self.clone(),
             id,
+            interest: id,
             branch,
             reader,
         })
@@ -177,34 +174,36 @@ impl Home {
             let at = self.now();
             let roots = (before, after);
             let matched = live.matched(self, branch, roots, changes, at.as_ref().ok().copied());
-            for (id, watch) in live
+            for watch in live
                 .watches
-                .iter_mut()
-                .filter(|(_, watch)| watch.branch == branch)
+                .values_mut()
+                .filter(|watch| watch.branch == branch)
             {
-                let narrowed = matched.candidates(*id, watch, changes);
-                let relevant = narrowed.as_deref().unwrap_or(changes);
-                let watched: Vec<RowChange>;
-                let relevant = match &watch.footprint {
-                    None => relevant,
-                    Some(footprint) => {
-                        watched = footprint.judged(relevant);
-                        if watched.is_empty() {
-                            continue;
+                for (id, interest) in &mut watch.interests {
+                    let narrowed = matched.candidates(*id, interest.range, watch.posture, changes);
+                    let relevant = narrowed.as_deref().unwrap_or(changes);
+                    let watched: Vec<RowChange>;
+                    let relevant = match &interest.footprint {
+                        None => relevant,
+                        Some(footprint) => {
+                            watched = footprint.judged(relevant);
+                            if watched.is_empty() {
+                                continue;
+                            }
+                            &watched
                         }
-                        &watched
-                    }
-                };
-                let observed = at.clone().and_then(|at| {
-                    let audience = watch.reader.on(branch, at);
-                    self.disclosed_change(audience, watch.range, (before, after), relevant)
-                });
-                match observed {
-                    Ok(Some(change)) => wakes.push(watch.window.publish(change)),
-                    Ok(None) => {}
-                    Err(_) => {
-                        watch.lagged += 1;
-                        lagged.extend(watch.dirty.clone());
+                    };
+                    let observed = at.clone().and_then(|at| {
+                        let audience = watch.reader.on(branch, at);
+                        self.disclosed_change(audience, interest.range, (before, after), relevant)
+                    });
+                    match observed {
+                        Ok(Some(change)) => wakes.push(interest.window.publish(change)),
+                        Ok(None) => {}
+                        Err(_) => {
+                            interest.lagged += 1;
+                            lagged.extend(interest.dirty.clone());
+                        }
                     }
                 }
             }
@@ -270,37 +269,4 @@ impl Home {
 
 fn scope_of(rows: &RowSpace, entity: EntityId) -> Result<Option<worth_id::ScopeKey>, Error> {
     Ok(rows.placement(entity)?.map(|found| found.scope))
-}
-
-impl Subscription {
-    fn with<R>(&self, f: impl FnOnce(&mut Watch) -> Result<R, Error>) -> Result<R, Error> {
-        let mut live = self.home.shared.live.lock().map_err(|_| Error::Poisoned)?;
-        let watch = live.watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
-        f(watch)
-    }
-
-    /// Calls `callback` when a change this audience can observe arrives
-    /// after it caught up.
-    pub fn on_dirty(&self, callback: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
-        let callback: Arc<dyn Fn() + Send + Sync> = Arc::new(callback);
-        self.with(|watch| {
-            let wake = callback.clone();
-            watch.window.on_dirty(watch.subscriber, move || wake())?;
-            watch.dirty = Some(callback);
-            Ok(())
-        })
-    }
-}
-
-impl Drop for Subscription {
-    fn drop(&mut self) {
-        if let Ok(mut live) = self.home.shared.live.lock()
-            && let Some(Watch {
-                range: Some(narrow),
-                ..
-            }) = live.watches.remove(&self.id)
-        {
-            live.unregister(self.id, narrow);
-        }
-    }
 }

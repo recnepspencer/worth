@@ -14,6 +14,7 @@ mod patches;
 mod placements;
 mod predicates;
 mod revocation;
+mod sharing;
 mod wakes;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -122,6 +123,9 @@ pub struct MembersByCode {
 #[derive(worth_query_decl::WorthManagedIndex)]
 #[worth(index = "ledger.member_code", on = Member, ordered(code))]
 pub struct MemberCode;
+#[derive(WorthQuery)]
+#[worth(query = "ledger.codes", from = Account, public, order_by(code), select(code))]
+pub struct Codes;
 
 #[derive(WorthAction)]
 #[worth(action = "ledger.edit", writes(Account, Customer, Sheet, Member))]
@@ -152,7 +156,7 @@ worth_program! {
     name: "ledger.core",
     version: 1,
     entities: [Account, Customer, Sheet, Member],
-    queries: [TopAccounts, OpenByCode, Labels, Titles, ByRank, AtRisk, MembersByCode],
+    queries: [TopAccounts, OpenByCode, Labels, Titles, ByRank, AtRisk, MembersByCode, Codes],
     indexes: [ByCode, ByRisk, MemberCode],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),

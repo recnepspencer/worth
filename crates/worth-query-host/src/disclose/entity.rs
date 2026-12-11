@@ -195,6 +195,15 @@ impl<E> DisclosedEntity<E> {
         self.entity
     }
 
+    /// Disclosures by declared field index, in the same form as FieldPatch::iter.
+    /// An absent or unselected slot carries no value.
+    pub fn fields(&self) -> impl Iterator<Item = (usize, Option<&DisclosedField>)> + '_ {
+        self.slots
+            .iter()
+            .enumerate()
+            .map(|(i, slot)| (i, slot.as_ref()))
+    }
+
     pub(crate) fn slots(&self) -> &Slots {
         &self.slots
     }

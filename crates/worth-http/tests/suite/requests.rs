@@ -1,0 +1,162 @@
+use super::bank::*;
+use std::{sync::Arc, time::Duration};
+use worth_http::{Error, HttpLimits};
+use worth_query_host::{Pace, PrincipalStatus};
+
+#[test]
+fn refused_heads_consume_no_body_or_pipelined_bytes() -> Test {
+    let world = world(
+        HttpLimits {
+            max_body_bytes: 16,
+            ..HttpLimits::default()
+        },
+        Pace::immediate(),
+        || {},
+    )?;
+    let mut r = world.server.reactor()?;
+    for (auth, fields, status) in [
+        ("", "Content-Length: 6", 401),
+        ("Authorization: bad\r\n", "Content-Length: 6", 401),
+        (
+            "Authorization: Bearer unknown\r\n",
+            "Content-Length: 6",
+            401,
+        ),
+        (AUTH, "Transfer-Encoding: chunked\r\nContent-Length: 6", 400),
+        (AUTH, "Content-Length: 6\r\ncontent-length: 6", 400),
+        (AUTH, "Content-Length: +6", 400),
+        (AUTH, "Transfer-Encoding: gzip, chunked", 400),
+        (AUTH, "Expect: 100-continue\r\nContent-Length: 6", 400),
+        (AUTH, "Content-Length: 17", 413),
+        (AUTH, "Content-Length: 6", 401),
+    ] {
+        if auth == AUTH && status == 401 {
+            world.home.governance().deactivate_principal(world.clerk)?;
+        }
+        let id = r.connect(None)?;
+        let head = format!("POST /deposit HTTP/1.1\r\nHost: bank\r\n{auth}{fields}\r\n\r\n");
+        let mut out = Vec::new();
+        let p = r.step(
+            id,
+            format!("{head}SECRETGET /board HTTP/1.1\r\n").as_bytes(),
+            &mut out,
+        )?;
+        assert_eq!(p.consumed, head.len());
+        assert!(p.closed);
+        assert!(out.starts_with(format!("HTTP/1.1 {status} ").as_bytes()));
+        assert_eq!(world.home.census()?.total(), 0);
+    }
+    assert_eq!(
+        world.home.governance().find_principal(b"ghost")?.1,
+        PrincipalStatus::Unknown
+    );
+    assert_eq!(
+        world.home.governance().find_principal(b"clerk")?.1,
+        PrincipalStatus::Suspended
+    );
+    Ok(())
+}
+
+#[test]
+fn keyed_deposits_bind_request_and_transactional_disclosed_validator() -> Test {
+    let world = open()?;
+    let mut r = world.server.reactor()?;
+    let id = r.connect(None)?;
+    let get = request("GET", "/board", "", "");
+    let before = String::from_utf8(step(&mut r, id, &get)?)?;
+    assert!(before.contains("\"balance\":50"));
+    let tag = before
+        .lines()
+        .find_map(|s| s.strip_prefix("ETag: "))
+        .ok_or("no validator")?;
+    let post = |key: &str, n: &str| {
+        request(
+            "POST",
+            "/deposit",
+            &format!("Idempotency-Key: {key}\r\nIf-Match: {tag}\r\n"),
+            n,
+        )
+    };
+    let reply = String::from_utf8(step(&mut r, id, &post("a", "5"))?)?;
+    assert!(
+        reply.ends_with(r#"{"outcome":"Executed","result":55}"#),
+        "{reply}"
+    );
+    let replay = String::from_utf8(step(&mut r, id, &post("a", "5"))?)?;
+    assert!(replay.ends_with(r#"{"committed":true,"outcome":"Replayed","route":"/deposit"}"#));
+    let conflict = String::from_utf8(step(&mut r, id, &post("a", "6"))?)?;
+    assert!(conflict.starts_with("HTTP/1.1 409 ") && conflict.contains("KEY_CONFLICT"));
+    let id = r.connect(None)?;
+    assert!(step(&mut r, id, &post("b", "5"))?.starts_with(b"HTTP/1.1 412 "));
+    let id = r.connect(None)?;
+    let after = String::from_utf8(step(&mut r, id, &get)?)?;
+    assert!(!after.contains(tag) && after.contains("\"balance\":55"));
+    Ok(())
+}
+
+#[test]
+fn chunk_boundaries_and_keep_alive_do_not_splice_requests() -> Test {
+    let world = open()?;
+    let mut r = world.server.reactor()?;
+    let id = r.connect(None)?;
+    let head =
+        format!("POST /deposit HTTP/1.1\r\nHost: bank\r\n{AUTH}Transfer-Encoding: chunked\r\n\r\n");
+    let mut out = Vec::new();
+    for b in format!("{head}1\r\n1\r\n1\r\n5\r\n0\r\n\r\n").bytes() {
+        out.extend(step(&mut r, id, &[b])?);
+    }
+    assert!(String::from_utf8(out)?.contains("\"result\":65"));
+    let got = step(&mut r, id, &request("GET", "/board", "", ""))?;
+    assert!(String::from_utf8(got)?.contains("\"balance\":65"));
+    let mut out = Vec::new();
+    let oversized = format!("{head}100001\r\n");
+    let p = r.step(id, format!("{oversized}x").as_bytes(), &mut out)?;
+    assert!(p.closed && out.starts_with(b"HTTP/1.1 413 "));
+    assert_eq!(p.consumed, oversized.len());
+    Ok(())
+}
+
+#[test]
+fn in_flight_retries_and_shutdown_never_fence_the_admitted_writer() -> Test {
+    use std::sync::mpsc;
+    let (tx, rx) = mpsc::sync_channel(1);
+    let (release, wait) = mpsc::sync_channel(1);
+    let wait = Arc::new(std::sync::Mutex::new(wait));
+    let world = world(HttpLimits::default(), Pace::immediate(), move || {
+        assert!(tx.send(()).is_ok());
+        assert!(wait
+            .lock()
+            .is_ok_and(|rx| rx.recv_timeout(Duration::from_secs(15)).is_ok()));
+    })?;
+    let post = request("POST", "/deposit", "Idempotency-Key: shared\r\n", "3");
+    std::thread::scope(|scope| -> Test {
+        let worker = scope.spawn(|| -> Result<Vec<u8>, Error> {
+            let mut r = world.server.reactor()?;
+            let id = r.connect(None)?;
+            let mut out = Vec::new();
+            r.step(id, &post, &mut out)?;
+            Ok(out)
+        });
+        rx.recv_timeout(Duration::from_secs(10))?;
+        let mut r = world.server.reactor()?;
+        let id = r.connect(None)?;
+        let busy = String::from_utf8(step(&mut r, id, &post)?)?;
+        assert!(
+            busy.starts_with("HTTP/1.1 409 ")
+                && busy.contains("IN_FLIGHT")
+                && busy.contains("\"retryable\":true")
+        );
+        assert!(matches!(
+            world.server.shutdown(Duration::ZERO),
+            Err(Error::Deadline)
+        ));
+        assert!(matches!(r.connect(None), Err(Error::Draining)));
+        release.send(())?;
+        let reply = String::from_utf8(worker.join().map_err(|_| "worker failed")??)?;
+        assert!(reply.contains("Connection: close") && reply.contains("\"result\":53"));
+        Ok(())
+    })?;
+    assert_eq!(world.home.census()?.total(), 0);
+    world.server.shutdown(Duration::ZERO)?;
+    Ok(())
+}

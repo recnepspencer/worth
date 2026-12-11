@@ -1,0 +1,159 @@
+use crate::{admission::authenticate, Error, HttpAuthenticator, HttpLimits, WorthHttpRouter};
+use http::HeaderMap;
+use mio::Waker;
+use std::{
+    sync::{Arc, Condvar, Mutex, Weak},
+    time::Duration,
+};
+use worth_query_decl::WorthProgram;
+use worth_query_host::{Home, Session};
+
+pub struct WorthHttpServer<P> {
+    pub(crate) home: Home<P>,
+    pub(crate) router: WorthHttpRouter<P>,
+    pub(crate) limits: HttpLimits,
+    auth: Box<dyn HttpAuthenticator>,
+    admission: Arc<Admission>,
+}
+
+#[derive(Default)]
+struct Counts {
+    draining: bool,
+    connections: u32,
+    requests: u32,
+    reactors: Vec<Weak<Waker>>,
+}
+
+#[derive(Default)]
+struct Admission {
+    counts: Mutex<Counts>,
+    drained: Condvar,
+}
+
+pub(crate) struct Permit {
+    gate: Arc<Admission>,
+    connection: bool,
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        let mut counts = self.gate.counts.lock().unwrap_or_else(|e| e.into_inner());
+        if self.connection {
+            counts.connections -= 1;
+        } else {
+            counts.requests -= 1;
+        }
+        if counts.draining {
+            self.gate.drained.notify_all();
+        }
+    }
+}
+
+/// A client cannot name the principal directly. Only the hosting credential
+/// verifier and an active directory record can create this value.
+pub(crate) struct Caller(Box<[u8]>);
+
+impl<P: WorthProgram> WorthHttpServer<P> {
+    pub fn new(
+        home: Home<P>,
+        router: WorthHttpRouter<P>,
+        auth: impl HttpAuthenticator,
+        limits: HttpLimits,
+    ) -> Result<Self, Error> {
+        if limits.max_connections == 0
+            || limits.max_concurrent_requests == 0
+            || limits.max_header_bytes == 0
+            || !(1..=128).contains(&limits.max_headers)
+            || limits.max_queued_frames == 0
+            || limits.max_queued_bytes == 0
+            || limits.read_timeout.is_zero()
+            || limits.write_timeout.is_zero()
+        {
+            return Err(Error::Configuration);
+        }
+        Ok(Self {
+            home,
+            router,
+            auth: Box::new(auth),
+            limits,
+            admission: Arc::default(),
+        })
+    }
+
+    pub(crate) fn attach(&self, waker: &Arc<Waker>) -> Result<(), Error> {
+        let mut state = self.admission.counts.lock().map_err(|_| Error::Transport)?;
+        if state.draining {
+            return Err(Error::Draining);
+        }
+        state.reactors.retain(|w| w.strong_count() > 0);
+        state.reactors.push(Arc::downgrade(waker));
+        Ok(())
+    }
+
+    pub(crate) fn admit(&self, connection: bool) -> Result<Permit, Error> {
+        let mut counts = self.admission.counts.lock().map_err(|_| Error::Transport)?;
+        if counts.draining {
+            return Err(Error::Draining);
+        }
+        let (count, max) = if connection {
+            (&mut counts.connections, self.limits.max_connections)
+        } else {
+            (&mut counts.requests, self.limits.max_concurrent_requests)
+        };
+        if *count >= max {
+            return Err(Error::Busy);
+        }
+        *count += 1;
+        Ok(Permit {
+            gate: self.admission.clone(),
+            connection,
+        })
+    }
+
+    pub(crate) fn authorize(&self, headers: &HeaderMap) -> Result<Caller, Error> {
+        Ok(Caller(authenticate(
+            &self.home,
+            self.auth.as_ref(),
+            headers,
+        )?))
+    }
+
+    pub(crate) fn open_session(&self, caller: &Caller) -> Result<Session<P>, Error> {
+        let principal = crate::admission::active(&self.home, &caller.0)?;
+        Ok(self.home.session(principal)?)
+    }
+
+    pub(crate) fn draining(&self) -> bool {
+        self.admission.counts.lock().map_or(true, |c| c.draining)
+    }
+
+    pub fn begin_drain(&self) {
+        let mut state = self
+            .admission
+            .counts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        state.draining = true;
+        for reactor in state.reactors.iter().filter_map(Weak::upgrade) {
+            drop(reactor.wake());
+        }
+    }
+
+    /// Run from the owner while reactors continue driving admitted work.
+    /// A timeout leaves the home open for a later completion attempt.
+    pub fn shutdown(&self, deadline: Duration) -> Result<(), Error> {
+        self.begin_drain();
+        let gate = &self.admission;
+        let state = gate.counts.lock().map_err(|_| Error::Transport)?;
+        let (state, _) = gate
+            .drained
+            .wait_timeout_while(state, deadline, |s| s.requests != 0 || s.connections != 0)
+            .map_err(|_| Error::Transport)?;
+        if state.connections != 0 || state.requests != 0 {
+            return Err(Error::Deadline);
+        }
+        drop(state);
+        self.home.close()?;
+        Ok(())
+    }
+}

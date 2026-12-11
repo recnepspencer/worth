@@ -14,23 +14,22 @@ use crate::Error;
 pub struct LiveId(u64);
 
 #[derive(Default)]
-pub(super) struct Watches {
+pub(crate) struct Watches {
     next: u64,
     open: Vec<(LiveId, Reader, Weak<Mutex<WatchFootprint>>)>,
 }
 
-impl<P> Session<P> {
-    pub(crate) fn track(&self, watch: &Arc<Mutex<WatchFootprint>>) -> Result<LiveId, Error> {
-        let mut watches = self.watches.lock()?;
-        watches.open.retain(|(_, _, held)| held.strong_count() > 0);
-        let id = LiveId(watches.next);
-        watches.next += 1;
-        watches
-            .open
-            .push((id, self.reader(), Arc::downgrade(watch)));
-        Ok(id)
+impl Watches {
+    pub(crate) fn track(&mut self, reader: Reader, watch: &Arc<Mutex<WatchFootprint>>) -> LiveId {
+        self.open.retain(|(_, _, held)| held.strong_count() > 0);
+        let id = LiveId(self.next);
+        self.next += 1;
+        self.open.push((id, reader, Arc::downgrade(watch)));
+        id
     }
+}
 
+impl<P> Session<P> {
     /// Open live queries of this session and purpose watching `field`,
     /// in opening order. This tests the declared footprint, independent
     /// of whether any row currently matches the query.

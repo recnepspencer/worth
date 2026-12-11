@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::{Declares, FieldRef, QueryParam, WorthQuery};
@@ -33,7 +33,7 @@ use crate::kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
 use crate::lifecycle::FrontDoorOp;
 use crate::query::{self, Matcher, Paging, QueryPage, Serves};
 use crate::read::PinnedSnapshot;
-use crate::session::{LiveId, Session};
+use crate::session::{LiveId, Session, Watches};
 use crate::Error;
 
 /// A live query that folds nothing.
@@ -91,15 +91,27 @@ impl<P> Session<P> {
     {
         self.core.admit(FrontDoorOp::Live)?;
         let audience = (self.branch()?, self.reader());
-        let mut cursor = LiveCursor::open(&self.core, audience, self.standing())?;
+        Live::open(
+            LiveCursor::open(&self.core, audience, self.standing())?,
+            &self.watches,
+            query,
+            pace,
+        )
+    }
+}
+
+impl<P, Q: WorthQuery> Live<P, Q> {
+    pub(super) fn open(
+        mut cursor: LiveCursor,
+        watches: &Mutex<Watches>,
+        query: Q,
+        pace: Pace,
+    ) -> Result<Self, Error> {
+        let reader = cursor.reader();
         let params = query.into_params()?;
-        let watch = cursor.narrow(query::footprint(
-            &self.core,
-            &Q::QUERY,
-            &params,
-            Serves::Page(&[]),
-        )?)?;
-        let id = self.track(watch)?;
+        let footprint = query::footprint(cursor.core(), &Q::QUERY, &params, Serves::Page(&[]))?;
+        let watch = cursor.narrow(footprint)?;
+        let id = watches.lock()?.track(reader, watch);
         Ok(Live {
             id,
             pacer: Pacer::open(cursor, pace.0)?,

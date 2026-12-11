@@ -6,6 +6,8 @@
 //! whatever it watches. A commit creating or deleting only rows of tables it
 //! does not watch never reaches its disclosure at all.
 
+mod shared;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -136,33 +138,6 @@ fn a_watched_field_the_audience_may_not_read_never_wakes_it() {
         1,
         "a reader of the field is told"
     );
-}
-
-#[test]
-fn a_row_born_by_a_commit_is_told_whatever_aspects_it_holds() {
-    let (home, _) = world();
-    let (subscription, wakes) = watching(&home, READER, LABEL);
-    let born = home
-        .act(MAIN, |tx| {
-            let node = tx.create(NODE, 0, SCOPE)?;
-            tx.put(node, NOTE, vec![Value::text("unlabelled")])?;
-            Ok(node)
-        })
-        .unwrap()
-        .0;
-    assert_eq!(
-        wakes.load(Ordering::SeqCst),
-        1,
-        "a born row may enter its view"
-    );
-    let (told, _) = told(&subscription);
-    assert!(told[0].rows.iter().all(|row| row.entity() == born));
-    home.act(MAIN, |tx| {
-        label(tx, "labelled", 3);
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(wakes.load(Ordering::SeqCst), 2);
 }
 
 #[test]

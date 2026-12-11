@@ -55,7 +55,7 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 /// One reader's live position on the branch its session stands on.
 pub(crate) struct LiveCursor {
     core: Arc<Core>,
-    subscription: Option<Subscription>,
+    subscription: Option<Arc<Subscription>>,
     branch: BranchId,
     reader: Reader,
     follows: Weak<Mutex<Standing>>,
@@ -75,16 +75,27 @@ impl LiveCursor {
         follows: Weak<Mutex<Standing>>,
     ) -> Result<Self, Error> {
         core.open_view(branch, reader, None)?;
-        Ok(Self {
-            subscription: Some(core.rel.subscribe(branch, reader)?),
+        let subscription = Arc::new(core.rel.subscribe(branch, reader)?);
+        Ok(Self::attached(core, branch, reader, subscription, follows))
+    }
+
+    pub(super) fn attached(
+        core: &Arc<Core>,
+        branch: BranchId,
+        reader: Reader,
+        subscription: Arc<Subscription>,
+        follows: Weak<Mutex<Standing>>,
+    ) -> Self {
+        Self {
             core: core.clone(),
             branch,
             reader,
+            subscription: Some(subscription),
             follows,
-            wake: Mutex::new(None),
+            wake: Mutex::default(),
             footprint: None,
-            wakes: Arc::new(AtomicU64::new(0)),
-        })
+            wakes: Arc::default(),
+        }
     }
 
     /// Narrows the cursor to `footprint` from now on.
@@ -175,7 +186,7 @@ impl LiveCursor {
         let Polled {
             lagged, readopted, ..
         } = held.poll()?;
-        self.subscription = Some(subscription);
+        self.subscription = Some(Arc::new(subscription));
         Ok(Moved {
             commits: 0,
             lagged,
@@ -203,7 +214,7 @@ impl LiveCursor {
     }
 
     fn subscription(&self) -> Result<&Subscription, Error> {
-        self.subscription.as_ref().ok_or(Error::LiveClosed)
+        self.subscription.as_deref().ok_or(Error::LiveClosed)
     }
 }
 

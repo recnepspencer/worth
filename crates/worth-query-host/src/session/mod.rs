@@ -42,6 +42,7 @@ pub use review::MergeReview;
 pub use secrets::{reveal_intent, SessionSecrets};
 pub use undo::SessionUndo;
 pub use watches::LiveId;
+pub(crate) use watches::Watches;
 
 use crate::home::{Core, Home, Standing};
 use crate::lifecycle::FrontDoorOp;
@@ -55,7 +56,7 @@ pub struct Session<P> {
     _hold: SessionHold,
     actor: Reader,
     standing: Arc<Mutex<Standing>>,
-    watches: Mutex<watches::Watches>,
+    pub(crate) watches: Arc<Mutex<Watches>>,
     program: PhantomData<fn() -> P>,
 }
 
@@ -66,7 +67,7 @@ impl<P> Home<P> {
         self.core.admit(FrontDoorOp::OpenSession)?;
         let hold = self.core.rel.hold_session()?;
         Ok(Session {
-            watches: Mutex::default(),
+            watches: Arc::default(),
             standing: Arc::new(Mutex::new(Standing::on(&self.core, MAIN))),
             core: self.core.clone(),
             _hold: hold,

@@ -1,0 +1,34 @@
+[package]
+name = "worth-http"
+description = "Typed HTTP and live delivery for WORTH programs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-query-decl.workspace = true
+worth-query-host.workspace = true
+base64 = "0.22"
+bytes = { version = "1", features = ["serde"] }
+http = "1"
+httparse = "1"
+mio = { version = "1", features = ["os-poll", "net"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "prefer-post-quantum"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rmp-serde = "1"
+sha1 = "0.10"
+slab = "0.4"
+
+[dev-dependencies]
+trybuild.workspace = true
+allocation-counter = "0.8"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+
+[lints]
+workspace = true
