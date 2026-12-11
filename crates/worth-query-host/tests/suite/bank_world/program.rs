@@ -10,7 +10,7 @@ use worth_query_decl::Declares;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, Decimal, EntityRef,
     FormulaField, RebacPolicy, Scope, ScopeRows, SecretField, Violation, WorthAction,
-    WorthInvariant, WorthManagedIndex, WorthProducer, WorthProjection, WorthSchema,
+    WorthInvariant, WorthManagedIndex, WorthProducer, WorthProjection, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, BranchId, Draft, EntityId, Error, GrantTarget, Home, HomeConfig, MergeReview,
@@ -40,6 +40,8 @@ pub struct Account {
     pub clearing_hub: EntityRef<ClearingHub>,
     #[worth(merge = "lww")]
     pub label: BoundedString<32>,
+    /// The region whose liquidity the account counts toward.
+    pub region: BoundedString<8>,
     pub balance: Counter,
     #[worth(manual_when = "theirs < ours")]
     pub credit_limit: i64,
@@ -152,6 +154,18 @@ pub struct AccountSummary {
     pub balance: Counter,
 }
 
+/// The accounts' dashboard: each label, balance and the credit derived
+/// from it.
+#[derive(WorthQuery)]
+#[worth(query = "bank.dashboard", from = Account, public, order_by(label),
+        select(label, balance, available_credit), limit = 20)]
+pub struct Dashboard;
+
+/// Every account by label, and nothing else of it.
+#[derive(WorthQuery)]
+#[worth(query = "bank.accounts", from = Account, public, order_by(label), select(label))]
+pub struct Accounts;
+
 /// A teller opens, edits and closes anything at the bank.
 #[derive(WorthAction)]
 #[worth(
@@ -193,6 +207,7 @@ worth_program! {
     entities: [Customer, ClearingHub, Account, SubAccount, Regulator, Assessment],
     relations: [Guarantees],
     indexes: [ByCreditLimit],
+    queries: [Dashboard, Accounts],
     rules: [CreditFloor],
     actions: [Teller, Relabel],
     producers: [Headroom, HeadroomAnyField],
@@ -241,6 +256,7 @@ pub fn account(owner: EntityRef<Customer>, hub: EntityRef<ClearingHub>, label: &
         owner,
         clearing_hub: hub,
         label: text(label),
+        region: text("north"),
         balance: Counter::new(100),
         credit_limit: 500,
         tags: BTreeSet::from([text("retail")]),

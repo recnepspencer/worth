@@ -4,9 +4,10 @@
 //! changed since the last frame, `Pending` while its pace holds a change
 //! back, `Quiet` when nothing changed. `Session::live` serves a declared
 //! query's first page (row deltas `Enter`, `Update` with only the fields
-//! whose disclosure changed, `Leave`), optionally folding an integer field
-//! over every row the query admits, and wakes only for commits changing a
-//! field the query reads;
+//! whose disclosure changed, `Leave`), optionally folding an integer or
+//! counter field over every row the query admits, or serves those rows
+//! folded per value of a key field instead (`GroupDelta`s), and wakes only
+//! for commits changing a field it reads;
 //! `Session::changes` serves every program row that changed. Both wake the
 //! caller through `on_dirty` when a commit the principal may observe lands
 //! or its authority moves, and neither serves anything decided under
@@ -17,16 +18,20 @@ mod changes;
 mod cursor;
 mod delta;
 mod fold;
+mod grouped;
 mod pacer;
 mod page;
+mod ranked;
 mod reduce;
 
+use worth_query_decl::{Counter, FieldType};
 use worth_signal::{Temporal, Tick, TickSpan};
 
 pub use changes::Changes;
 pub(crate) use cursor::LiveCursor;
 pub use delta::{FieldPatch, RowDelta};
-pub use page::{Folded, Live, PageFrame, Unfolded};
+pub use grouped::{GroupBy, GroupDelta, GroupFrame, Grouped};
+pub use page::{Folded, Live, PageFrame, Paged, Unfolded};
 pub use reduce::Aggregate;
 
 /// What one poll of a live handle delivered.
@@ -57,6 +62,10 @@ pub struct LiveStats {
     /// Rows the last evaluation re-read: those changed since the one
     /// before, or every row it admits when it rebuilt.
     pub last_rows_touched: u64,
+    /// Buckets of a grouped view the last evaluation changed: at most two
+    /// per changed row, or every bucket held before or after a rebuild;
+    /// always 0 for a view that is not grouped.
+    pub last_buckets_touched: u64,
     /// Work units the last evaluation spent folding: one per tree node it
     /// re-reduced, so one over `k` changed rows of `N` spends `O(k log N)`.
     pub fold_work: u64,
@@ -85,4 +94,28 @@ impl Pace {
     pub const fn throttle(window: TickSpan, leading: bool) -> Self {
         Self(Some(Temporal::Throttle { window, leading }))
     }
+}
+
+/// A field a live query folds: an integer, or a counter, whose total it
+/// folds.
+// v2-guard: law-trait
+pub trait Foldable: FieldType + sealed::Folds {}
+
+impl Foldable for i64 {}
+impl Foldable for Counter {}
+
+mod sealed {
+    /// Closes [`Foldable`](super::Foldable) to the integer field types.
+    // v2-guard: law-trait
+    pub trait Folds {}
+
+    impl Folds for i64 {}
+    impl Folds for worth_query_decl::Counter {}
+
+    /// Closes [`Paged`](super::Paged) to the live queries serving a page.
+    // v2-guard: law-trait
+    pub trait Paged {}
+
+    impl Paged for super::Unfolded {}
+    impl Paged for super::Folded {}
 }

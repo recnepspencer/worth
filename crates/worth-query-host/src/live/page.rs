@@ -10,8 +10,10 @@
 //! Nothing is evaluated ahead of the poll that delivers it: the first page
 //! at the first poll, and a change of the principal's posture at once,
 //! whatever the pace holds back, so nothing decided under authority since
-//! revoked is ever delivered.
+//! revoked is ever delivered. A grouped view ([`Live::group_by`]) is
+//! driven the same way and delivers its buckets instead of a page.
 
+use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
@@ -22,11 +24,11 @@ use worth_value::{Timestamp, Value};
 
 use super::admitted::Admitted;
 use super::delta::{frame, RowDelta};
-use super::fold::FoldTree;
+use super::fold::{Bucket, FoldTree};
 use super::pacer::Pacer;
-use super::{Aggregate, Frame, LiveCursor, LiveStats, Pace};
+use super::{Aggregate, Foldable, Frame, LiveCursor, LiveStats, Pace};
 use crate::disclose::Slots;
-use crate::home::Core;
+use crate::home::{Core, DisclosureFingerprint};
 use crate::kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
 use crate::lifecycle::FrontDoorOp;
 use crate::query::{self, Matcher, Paging, QueryPage};
@@ -37,23 +39,36 @@ use crate::Error;
 /// A live query that folds nothing.
 pub enum Unfolded {}
 
-/// A live query that also folds an integer field ([`Live::fold`]).
+/// A live query that also folds an integer or counter field
+/// ([`Live::fold`]).
 pub enum Folded {}
+
+/// A live query serving its first page: [`Unfolded`] or [`Folded`].
+// v2-guard: law-trait
+pub trait Paged: super::sealed::Paged {}
+
+impl Paged for Unfolded {}
+impl Paged for Folded {}
 
 /// The frames a live query delivers.
 pub type PageFrame<E> = Frame<QueryPage<E>, Vec<RowDelta<E>>>;
 
 /// What the last frame left the consumer holding.
-struct Delivered {
-    rows: Vec<(EntityId, Slots)>,
-    folded: Option<Aggregate>,
+pub(super) enum Held {
+    /// A page's rows, with the fold over every row the query admits.
+    Page {
+        rows: Vec<(EntityId, Slots)>,
+        folded: Option<Aggregate>,
+    },
+    /// Every bucket of a grouped fold that holds a row.
+    Groups(BTreeMap<Bucket, Aggregate>),
 }
 
 /// One principal's live view of one declared query on one branch.
 pub struct Live<P, Q: WorthQuery, F = Unfolded> {
     pacer: Pacer,
     params: Vec<Option<Value>>,
-    delivered: Option<Delivered>,
+    held: Option<Held>,
     admitted: Admitted,
     /// Whether no poll has delivered the first page yet.
     fresh: bool,
@@ -76,12 +91,12 @@ impl<P> Session<P> {
         self.core.admit(FrontDoorOp::Live)?;
         let audience = (self.branch()?, self.reader());
         let mut cursor = LiveCursor::open(&self.core, audience, self.standing())?;
-        cursor.narrow(query::footprint(&self.core, &Q::QUERY, None)?)?;
+        cursor.narrow(query::footprint(&self.core, &Q::QUERY, &[])?)?;
         Ok(Live {
             pacer: Pacer::open(cursor, pace.0)?,
             params: query.into_params()?,
-            delivered: None,
-            admitted: Admitted::new(None),
+            held: None,
+            admitted: Admitted::new(true, None),
             fresh: true,
             retry: false,
             program: PhantomData,
@@ -90,15 +105,24 @@ impl<P> Session<P> {
 }
 
 impl<P, Q: WorthQuery> Live<P, Q> {
-    /// Also folds `field` over every row the query admits, and watches it
-    /// from now on; the next poll delivers a `Reset` with the fold as of it
-    /// ([`Live::folded`]).
-    pub fn fold<const I: u16>(self, field: FieldRef<Q::From, i64, I>) -> Live<P, Q, Folded> {
+    /// Also folds `field`, an integer or a counter, over every row the
+    /// query admits, and watches it from now on; the next poll delivers a
+    /// `Reset` with the fold as of it ([`Live::folded`]).
+    pub fn fold<T: Foldable, const I: u16>(
+        self,
+        field: FieldRef<Q::From, T, I>,
+    ) -> Live<P, Q, Folded> {
+        self.refold(true, FoldTree::of(field.index()))
+    }
+
+    /// The live query, its page kept when `ranked`, folding by `fold` and
+    /// watching what it reads from now on; it starts afresh.
+    pub(super) fn refold<G>(self, ranked: bool, fold: FoldTree) -> Live<P, Q, G> {
         let mut live = Live {
             pacer: self.pacer,
             params: self.params,
-            delivered: None,
-            admitted: Admitted::new(Some(FoldTree::of(field.index()))),
+            held: None,
+            admitted: Admitted::new(ranked, Some(fold)),
             fresh: true,
             retry: false,
             program: PhantomData,
@@ -110,21 +134,40 @@ impl<P, Q: WorthQuery> Live<P, Q> {
     }
 }
 
-impl<P, Q: WorthQuery> Live<P, Q, Folded> {
-    /// The fold as of the last frame; `None` before the first.
-    pub fn folded(&self) -> Option<Aggregate> {
-        self.delivered
-            .as_ref()
-            .and_then(|delivered| delivered.folded)
-    }
-}
-
-impl<P, Q: WorthQuery, F> Live<P, Q, F> {
+impl<P, Q: WorthQuery, F: Paged> Live<P, Q, F> {
     /// The frame since the last poll, when what the principal observes
     /// changed and the pace lets the re-evaluation through now; the first
     /// poll, and the first after the principal's posture moved, evaluate
     /// at once.
     pub fn poll(&mut self) -> Result<PageFrame<Q::From>, Error> {
+        self.drive(evaluate_page::<P, Q>)
+    }
+}
+
+impl<P, Q: WorthQuery> Live<P, Q, Folded> {
+    /// The fold as of the last frame; `None` before the first.
+    pub fn folded(&self) -> Option<Aggregate> {
+        match &self.held {
+            Some(Held::Page { folded, .. }) => *folded,
+            Some(Held::Groups(_)) | None => None,
+        }
+    }
+}
+
+/// One evaluation of a live query: its frame, if any, from the state it
+/// left, superseding a frame an earlier evaluation of the poll left.
+pub(super) type Evaluate<D> =
+    fn(&(Arc<Core>, BranchId, Reader), &mut State<'_>, bool) -> Result<Option<D>, Error>;
+
+impl<P, Q: WorthQuery, F> Live<P, Q, F> {
+    /// Polls by `evaluate`: the frame, when what the principal observes
+    /// changed and the pace lets the re-evaluation through now; the first
+    /// poll, and the first after the principal's posture moved, evaluate
+    /// at once.
+    pub(super) fn drive<R, D>(
+        &mut self,
+        evaluate: Evaluate<Frame<R, D>>,
+    ) -> Result<Frame<R, D>, Error> {
         if self.fresh {
             self.watch()?;
         }
@@ -134,8 +177,8 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
             std::mem::take(&mut self.retry),
         );
         let found = match plan_poll(first, retry, moved, posture_moved) {
-            PollPlan::Now => self.now()?,
-            PollPlan::Paced { changed } => self.step(changed)?,
+            PollPlan::Now => self.now(evaluate)?,
+            PollPlan::Paced { changed } => self.step(changed, evaluate)?,
         };
         match found {
             Some(frame) => Ok(frame),
@@ -171,6 +214,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
             evaluations: self.pacer.evaluations(),
             wakes_delivered: self.pacer.cursor().wakes(),
             last_rows_touched: touched.rows,
+            last_buckets_touched: touched.buckets,
             fold_work: self.admitted.fold_work(),
             used_bulk_rebuild: touched.rebuilt,
         }
@@ -187,45 +231,45 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
     /// pacing's clock to now; the frame, when something changed. A change
     /// the pace still holds evaluates again when it is let through, and is
     /// delivered only if something changed then.
-    fn now(&mut self) -> Result<Option<PageFrame<Q::From>>, Error> {
+    fn now<D>(&mut self, evaluate: Evaluate<D>) -> Result<Option<D>, Error> {
         let before = self.pacer.evaluations();
-        let mut frame = self.step(false)?;
+        let mut frame = self.step(false, evaluate)?;
         if self.pacer.evaluations() > before {
             return Ok(frame);
         }
         let (pacer, mut state) = self.split();
         let audience = pacer.audience();
         pacer.counted(&mut || {
-            frame = evaluate::<P, Q>(&audience, &mut state, frame.is_some())?.or(frame.take());
+            frame = evaluate(&audience, &mut state, frame.is_some())?.or(frame.take());
             Ok(())
         })?;
         Ok(frame)
     }
 
     /// Paces one step; the frame an evaluation it let through found.
-    fn step(&mut self, moved: bool) -> Result<Option<PageFrame<Q::From>>, Error> {
+    fn step<D>(&mut self, moved: bool, evaluate: Evaluate<D>) -> Result<Option<D>, Error> {
         let (pacer, mut state) = self.split();
         let audience = pacer.audience();
         let mut frame = None;
         pacer.step(moved, &mut || {
-            frame = evaluate::<P, Q>(&audience, &mut state, frame.is_some())?.or(frame.take());
+            frame = evaluate(&audience, &mut state, frame.is_some())?.or(frame.take());
             Ok(())
         })?;
         Ok(frame)
     }
 
     /// Narrows the subscription to exactly the fields the query reads, and
-    /// the folded one: a commit changing none of them wakes it never.
+    /// the ones it folds by: a commit changing none of them wakes it never.
     fn watch(&mut self) -> Result<(), Error> {
         let core = self.pacer.cursor().core().clone();
-        let footprint = query::footprint(&core, &Q::QUERY, self.admitted.folding())?;
+        let footprint = query::footprint(&core, &Q::QUERY, &self.admitted.folding())?;
         self.pacer.cursor_mut().narrow(footprint)
     }
 
     fn split(&mut self) -> (&mut Pacer, State<'_>) {
         let state = State {
             params: &self.params,
-            delivered: &mut self.delivered,
+            held: &mut self.held,
             admitted: &mut self.admitted,
             retry: &mut self.retry,
         };
@@ -235,52 +279,71 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
 
 /// What an evaluation reads and leaves behind, borrowed from the handle
 /// apart from its pacer.
-struct State<'l> {
+pub(super) struct State<'l> {
     params: &'l [Option<Value>],
-    delivered: &'l mut Option<Delivered>,
-    admitted: &'l mut Admitted,
-    retry: &'l mut bool,
+    pub(super) held: &'l mut Option<Held>,
+    pub(super) admitted: &'l mut Admitted,
+    pub(super) retry: &'l mut bool,
 }
 
 /// Brings `Q`'s admitted rows to the branch's head as the reader observes
-/// it, with the fold when there is one; the frame, unless it repeats what
-/// was last evaluated, or the reader's posture moved while it ran: then it
-/// is discarded and a retry is owed. When an earlier evaluation of the
-/// same poll left a frame the consumer has not been handed
-/// (`superseding`), this one replaces it, so it resets to the page.
-fn evaluate<P, Q: WorthQuery>(
+/// it: the snapshot it read, the posture it read under, and the query's
+/// paging.
+pub(super) fn advance<P, Q: WorthQuery>(
     (core, branch, reader): &(Arc<Core>, BranchId, Reader),
     state: &mut State<'_>,
-    superseding: bool,
-) -> Result<Option<PageFrame<Q::From>>, Error> {
+) -> Result<(PinnedSnapshot<P>, DisclosureFingerprint, Paging), Error> {
     let snapshot = PinnedSnapshot::<P>::head(core, *branch, *reader)?;
     let pinned = snapshot.pinned();
     let (posture, _) = pinned.disclosed()?;
     let folding = state.admitted.folding();
-    let matcher = Matcher::reading(pinned, &Q::QUERY, state.params, folding)?;
+    let matcher = Matcher::reading(pinned, &Q::QUERY, state.params, &folding)?;
     let paging = Paging::new(pinned, matcher.decl, state.params)?;
     state
         .admitted
         .update(pinned, (&matcher, &paging), posture)?;
+    Ok((snapshot, posture, paging))
+}
+
+/// The page `Q` admits at the branch's head as the reader observes it,
+/// with the fold when there is one; the frame, unless it repeats what was
+/// last evaluated, or the reader's posture moved while it ran: then it is
+/// discarded and a retry is owed. When an earlier evaluation of the same
+/// poll left a frame the consumer has not been handed (`superseding`),
+/// this one replaces it, so it resets to the page.
+fn evaluate_page<P, Q: WorthQuery>(
+    audience: &(Arc<Core>, BranchId, Reader),
+    state: &mut State<'_>,
+    superseding: bool,
+) -> Result<Option<PageFrame<Q::From>>, Error> {
+    let (snapshot, posture, paging) = advance::<P, Q>(audience, state)?;
+    let pinned = snapshot.pinned();
     let page: QueryPage<Q::From> = state.admitted.page(pinned, &paging)?;
     let folded = state.admitted.folded();
     let rows: Vec<(EntityId, Slots)> = (page.rows().iter())
         .map(|row| (row.entity(), row.slots().clone()))
         .collect();
     let held = pinned.posture()? == posture;
-    let repeats =
-        (state.delivered.as_ref()).is_some_and(|last| last.rows == rows && last.folded == folded);
+    let last = match state.held.take() {
+        Some(Held::Page { rows, folded }) => Some((rows, folded)),
+        Some(Held::Groups(_)) | None => None,
+    };
+    let repeats = (last.as_ref()).is_some_and(|last| last.0 == rows && last.1 == folded);
     match admit_page(held, repeats) {
         PageAdmission::Deliver => {
-            let frame = match state.delivered.take().filter(|_| !superseding) {
-                Some(last) => frame(&last.rows, &rows, page),
+            let frame = match last.filter(|_| !superseding) {
+                Some((last, _)) => frame(&last, &rows, page),
                 None => Frame::Reset(page),
             };
-            *state.delivered = Some(Delivered { rows, folded });
+            *state.held = Some(Held::Page { rows, folded });
             Ok(Some(frame))
         }
-        PageAdmission::Suppress => Ok(None),
+        PageAdmission::Suppress => {
+            *state.held = last.map(|(rows, folded)| Held::Page { rows, folded });
+            Ok(None)
+        }
         PageAdmission::Reevaluate => {
+            *state.held = last.map(|(rows, folded)| Held::Page { rows, folded });
             state.admitted.invalidate();
             *state.retry = true;
             Ok(None)

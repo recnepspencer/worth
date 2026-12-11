@@ -187,8 +187,11 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
 - `session.live(query, pace)` returns a `Live` handle. Each `poll()` yields a
   `Frame`: `Reset`, `Delta`, `Pending { until }` or `Quiet`.
 - `Pace` is `immediate`, `debounce` or `throttle`, all on the home's clock.
-- `.fold(field)` keeps a `count`/`sum`/`min`/`max` `Aggregate` current. Each
-  changed row costs `O(log N)` to re-reduce.
+- `.fold(field)` keeps a `count`/`sum`/`min`/`max` `Aggregate` of an integer
+  or counter field current. Each changed row costs `O(log N)` to re-reduce.
+  `.group_by(key).fold(field)` keeps one per disclosed key value instead:
+  a changed row touches at most its old and new bucket, and a frame tells
+  `GroupDelta::Upsert`/`Remove` for the buckets whose fold changed.
 - `session.changes()` is the exact change stream. `on_dirty(cb)` wakes a host
   without polling.
 - Live handles follow their session. An undo, a redo or a switch of branch

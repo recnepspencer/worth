@@ -5,7 +5,7 @@
 use std::ops::{Deref, DerefMut};
 
 use worth_query_decl::WorthQuery;
-use worth_query_host::{DisclosedEntity, Error, Frame, Live, RowDelta, Unfolded};
+use worth_query_host::{DisclosedEntity, Error, Frame, Live, Paged, RowDelta, Unfolded};
 
 /// What one poll showed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -22,7 +22,7 @@ pub struct Held<P, Q: WorthQuery, F = Unfolded> {
     rows: Vec<DisclosedEntity<Q::From>>,
 }
 
-impl<P, Q: WorthQuery, F> Held<P, Q, F> {
+impl<P, Q: WorthQuery, F: Paged> Held<P, Q, F> {
     pub fn new(live: Live<P, Q, F>) -> Self {
         Self {
             live,

@@ -25,8 +25,8 @@ pub(crate) struct Matcher<'p> {
     pub(crate) layout: &'p EntityLayout,
     /// The fields read of each row, ascending.
     reads: Vec<usize>,
-    /// The field read only for the caller, which the query does not show.
-    unshown: Option<usize>,
+    /// The fields read only for the caller, which the query does not show.
+    unshown: Vec<usize>,
     /// The aspects of the fields read.
     footprint: WatchFootprint,
     conditions: Vec<Condition>,
@@ -63,10 +63,10 @@ fn reads<'c>(
 pub(crate) fn footprint(
     core: &Core,
     called: &QueryDecl,
-    also: Option<usize>,
+    also: &[usize],
 ) -> Result<WatchFootprint, Error> {
     let (_, layout, fields) = reads(core, called)?;
-    watching(layout, fields.iter().chain(&also))
+    watching(layout, fields.iter().chain(also))
 }
 
 /// The footprint watching `fields` of `layout`'s rows.
@@ -88,25 +88,27 @@ impl<'p> Matcher<'p> {
         called: &QueryDecl,
         params: &[Option<Value>],
     ) -> Result<Self, Error> {
-        Self::reading(pinned, called, params, None)
+        Self::reading(pinned, called, params, &[])
     }
 
-    /// [`Matcher::new`], also reading field `also` of each row, which
-    /// [`Matcher::show`] then clears unless the query reads it itself.
+    /// [`Matcher::new`], also reading fields `also` of each row, which
+    /// [`Matcher::show`] then clears unless the query reads them itself.
     pub(crate) fn reading(
         pinned: &'p Pinned,
         called: &QueryDecl,
         params: &[Option<Value>],
-        also: Option<usize>,
+        also: &[usize],
     ) -> Result<Self, Error> {
         let core = &*pinned.core;
         let (decl, layout, mut reads) = reads(core, called)?;
         authorize(pinned, decl.authority())?;
-        let unshown = also.filter(|field| reads.binary_search(field).is_err());
-        if let Some(field) = unshown {
-            let at = reads.partition_point(|read| *read < field);
-            reads.insert(at, field);
-        }
+        let mut unshown: Vec<usize> = (also.iter().copied())
+            .filter(|field| reads.binary_search(field).is_err())
+            .collect();
+        unshown.sort_unstable();
+        unshown.dedup();
+        reads.extend(&unshown);
+        reads.sort_unstable();
         let footprint = watching(layout, &reads)?;
         let conditions = (decl.param_decls().iter().zip(params))
             .filter_map(|(param, value)| {
@@ -160,11 +162,13 @@ impl<'p> Matcher<'p> {
         &self.footprint
     }
 
-    /// Clears from the read row `slots` the field read only for the
+    /// Clears from the read row `slots` the fields read only for the
     /// caller, so the row is the one the query itself shows.
     pub(crate) fn show(&self, slots: &mut Slots) {
-        if let Some(slot) = self.unshown.and_then(|field| slots.get_mut(field)) {
-            *slot = None;
+        for field in &self.unshown {
+            if let Some(slot) = slots.get_mut(*field) {
+                *slot = None;
+            }
         }
     }
 

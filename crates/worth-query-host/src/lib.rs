@@ -72,8 +72,8 @@ pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{DisclosureFingerprint, Governance, Home, HomeStorage, PrincipalId};
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
-    Aggregate, Changes, FieldPatch, Folded, Frame, Live, LiveStats, Pace, PageFrame, RowDelta,
-    Unfolded,
+    Aggregate, Changes, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame,
+    Grouped, Live, LiveStats, Pace, PageFrame, Paged, RowDelta, Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;
