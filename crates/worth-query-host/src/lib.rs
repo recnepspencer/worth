@@ -8,6 +8,8 @@
 //! the program's row rules. Every read is
 //! disclosed to its principal, and a hidden row answers exactly as an
 //! absent one. Consumers depend on this crate and `worth-query-decl` only.
+//! Every declared field is its own aspect: written, read, projected,
+//! indexed and merged (by its declared law) on its own.
 //!
 //! ```
 //! use std::sync::Arc;

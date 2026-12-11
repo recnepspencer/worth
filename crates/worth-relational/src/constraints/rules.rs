@@ -78,7 +78,7 @@ pub(super) fn check_entity(
 /// own entity's disclosure scope. Each placement is read through the
 /// draft, so the fence re-proves it; a reference to an entity the branch
 /// does not hold is left to referential integrity.
-pub(crate) fn check_isolated(
+pub(super) fn check_isolated(
     schema: &Schema,
     draft: &mut Draft,
     key: &RowKey,

@@ -45,7 +45,7 @@ impl Violation {
     }
 
     /// The message with its witnesses, as a refusal reports it.
-    pub(crate) fn described(&self) -> String {
+    pub(super) fn described(&self) -> String {
         if self.witnesses.is_empty() {
             return self.message.clone();
         }
