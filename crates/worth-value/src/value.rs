@@ -79,8 +79,10 @@ impl ValueKind {
         Self::Stamp,
     ];
 
-    /// The canonical wire tag: this kind's discriminant.
-    const fn wire_tag(self) -> u8 {
+    /// The canonical wire tag: this kind's discriminant, stable across
+    /// releases (a stored value's encoding and a field aspect's identity
+    /// both name it).
+    pub const fn wire_tag(self) -> u8 {
         match self {
             Self::Bool => 0,
             Self::Int => 1,

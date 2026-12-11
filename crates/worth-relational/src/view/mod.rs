@@ -37,7 +37,6 @@ use crate::Error;
 
 pub use commit_facts::CommitFacts;
 pub use commit_meta::{CommitLog, DisclosedCommit};
-pub use fields::DisclosedFields;
 pub use fresh_auth::StepUp;
 pub use history::RowDiff;
 pub use landing::{LandedEdge, LandedRow, Landing};

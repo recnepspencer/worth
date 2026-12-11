@@ -10,7 +10,9 @@
 //! A side whose atom for a key keeps the base's stamp has not changed it:
 //! the Lamport merge clock makes every commit's clock exceed every
 //! ancestor's, so along one history a rewrite always moves the stamp; a
-//! stamp match is an O(1) skip, and only otherwise are cells compared. The
+//! stamp match is an O(1) skip, and only otherwise are cells compared. A
+//! replayed commit's base is no ancestor of the target, so a replay skips
+//! by stamp on the source side alone. The
 //! target and the source are not one history (two concurrent commits can
 //! share a stamp over different cells), so they are compared by value. A
 //! merge leaves the target's atom unwritten only when that keeps the law
@@ -203,13 +205,19 @@ pub(crate) struct MergeSides<'a> {
     pub(crate) source: &'a RowSpace,
     /// How manual fields merge: escalated only by a branch merge.
     pub(crate) manual: ManualMerge<'a>,
+    /// Whether the target descends from every base (a branch merge or an
+    /// adoption); a replayed commit's base is no ancestor of the target.
+    pub(crate) target_descends: bool,
 }
 
-/// Whether `side` kept `base`'s version of a key it descends from: one
-/// stamp is one write along one history; otherwise the cells decide.
-fn kept(base: &Option<Atom>, side: &Option<Atom>) -> bool {
+/// Whether `side` kept `base`'s version of a key: when they are one history
+/// (`lineage`), one stamp is one write and decides in O(1); otherwise, or
+/// on differing stamps, the cells decide.
+fn kept(base: &Option<Atom>, side: &Option<Atom>, lineage: bool) -> bool {
     match (base, side) {
-        (Some(base), Some(side)) => base.stamp() == side.stamp() || base.cell() == side.cell(),
+        (Some(base), Some(side)) => {
+            (lineage && base.stamp() == side.stamp()) || base.cell() == side.cell()
+        }
         (None, None) => true,
         (Some(_), None) | (None, Some(_)) => false,
     }
@@ -284,7 +292,13 @@ pub(crate) fn merge_rows(
         }
         let mut decided = Vec::with_capacity(bases.len());
         for base in &bases {
-            decided.push(decide(schema, key, (base, &target, &source), resolutions)?);
+            let lineage = sides.target_descends;
+            decided.push(decide(
+                schema,
+                key,
+                (base, &target, &source),
+                (resolutions, lineage),
+            )?);
         }
         let source = cell_of(&source);
         let outcomes: Vec<FieldOutcome> = decided
@@ -323,13 +337,16 @@ fn decide(
     schema: &Schema,
     key: &RowKey,
     sides: Sides<'_>,
-    resolutions: &Resolutions,
+    (resolutions, target_lineage): (&Resolutions, bool),
 ) -> Result<Resolution, Error> {
     let (base, target, source) = sides;
-    if kept(base, source) {
+    // The source is always one history with the base: a merge's or an
+    // adoption's descends from it, a pick's commit is its child, and a
+    // revert's parent is its parent.
+    if kept(base, source, true) {
         return Ok(Ok(None));
     }
-    if kept(base, target) {
+    if kept(base, target, target_lineage) {
         return Ok(Ok(Some(cell_of(source))));
     }
     Ok(match resolutions.choice(key) {

@@ -82,7 +82,7 @@ fn write(home: &Home, branch: BranchId, node: EntityId, codes: [(u64, u64); 2]) 
 #[test]
 fn every_field_merges_as_the_lean_model_records() {
     let vector = lean_vector(MERGE, "mergeVector");
-    assert!(!vector.is_empty() && vector.len() % 10 == 0);
+    assert!(!vector.is_empty() && vector.len().is_multiple_of(10));
     for row in vector.chunks(10) {
         let &[b1, b2, t1, t2, s1, s2, m1, m2, c1, c2] = row else {
             unreachable!("rows are ten wide");
@@ -128,7 +128,7 @@ fn branch_clock(home: &Home, branch: BranchId) -> u64 {
 #[test]
 fn every_commit_fork_and_merge_takes_the_lean_models_clock() {
     let vector = lean_vector(CLOCK, "clockVector");
-    assert!(!vector.is_empty() && vector.len() % 4 == 0);
+    assert!(!vector.is_empty() && vector.len().is_multiple_of(4));
     let home = home();
     let origin = branch_clock(&home, MAIN);
     let mut branches = BTreeMap::from([(0, MAIN)]);

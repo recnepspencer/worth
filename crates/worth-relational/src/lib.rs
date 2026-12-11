@@ -92,7 +92,7 @@ pub use schema::{
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
-    AuthorityPosture, CommitFacts, CommitLog, DisclosedCommit, DisclosedFields, LandedEdge,
-    LandedRow, ReadView, Reader, RevealRequest, RowDiff, Select, StepUp,
+    AuthorityPosture, CommitFacts, CommitLog, DisclosedCommit, LandedEdge, LandedRow, ReadView,
+    Reader, RevealRequest, RowDiff, Select, StepUp,
 };
 pub use worth_ptree::Aabb;

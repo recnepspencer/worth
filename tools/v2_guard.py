@@ -134,11 +134,12 @@ DEAD_EXPORT_ALLOW: dict[str, str] = {
         "HomeOperation", "HomeStageSpec", "NameStanding", "PolicyCheck", "ProtectionCheck",
         "Publication", "Restoration", "SourceRead", "Writability"), _LIFECYCLE),
     **dict.fromkeys((
-        "AspectMerge", "BranchRef", "CommitFacts", "CommitNote", "ExpectedHeadToken", "GroupName",
+        "BranchRef", "CommitFacts", "CommitNote", "ExpectedHeadToken", "GroupName",
         "GroupPart", "Lineage", "LineageOp", "MergeLanding", "MergePreview", "Movement",
         "NameHolder", "NameKind", "OfGroup", "OfRelation", "PersistentName", "RelationEdge",
         "RelationName", "no_note"), _SIGNATURE),
     "MAX_COMMIT_SUMMARY": "the bound Tx::note refuses past; an embedder sizes summaries by it",
+    "Select": "the paged aspect scan an embedder of the relational spine pages rows by; the host reads entities field by field",
 }
 
 

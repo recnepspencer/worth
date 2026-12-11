@@ -53,7 +53,9 @@ pub struct FieldConflict {
     pub kind: ConflictKind,
 }
 
-/// Choosing a merge conflict's side by the typed field it is on.
+/// Choosing a merge conflict's side by the typed field it is on: the law
+/// that a field handle resolves exactly the aspect its declaration derives.
+// v2-guard: law-trait
 pub trait ChooseField {
     /// Resolves the conflict on `field` of row `id` by `side`, wherever the
     /// row is placed; a sibling field's merge is untouched.

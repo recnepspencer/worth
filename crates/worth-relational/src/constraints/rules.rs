@@ -5,7 +5,7 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_value::{GraphBreach, Value};
 
 use crate::rows::{aspect_key, locate, DirectoryRow, Draft, RowKey};
-use crate::schema::{PartitionRule, Schema};
+use crate::schema::{AspectMerge, PartitionRule, Schema};
 use crate::Error;
 
 /// The fields written to `aspect` of `entity` fit its declaration: a
@@ -25,9 +25,11 @@ pub(crate) fn check_shape(
         });
     }
     let fits = match decl.merge() {
-        crate::schema::AspectMerge::AdditiveSet => true,
-        crate::schema::AspectMerge::Counter { .. } => fields.len() == 1,
-        _ => fields.len() == decl.width() || (fields.is_empty() && decl.width() == 1),
+        AspectMerge::AdditiveSet => true,
+        AspectMerge::Counter { .. } => fields.len() == 1,
+        AspectMerge::ThreeWay | AspectMerge::LastWriterWins | AspectMerge::PreferRicher => {
+            fields.len() == decl.width() || (fields.is_empty() && decl.width() == 1)
+        }
     };
     if !fits {
         return Err(Error::Shape {
@@ -36,7 +38,7 @@ pub(crate) fn check_shape(
             found: fields.len(),
         });
     }
-    if let crate::schema::AspectMerge::Counter { minimum, maximum } = decl.merge() {
+    if let AspectMerge::Counter { minimum, maximum } = decl.merge() {
         let in_range = matches!(
             fields.first(),
             Some(Value::Int(count)) if (minimum..=maximum).contains(count)

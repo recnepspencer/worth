@@ -45,12 +45,16 @@ impl FieldSlot {
         &self,
         verdict: DisclosedOptional<std::sync::Arc<[Value]>>,
     ) -> Result<Option<DisclosedField>, Error> {
-        let value = match verdict {
-            DisclosedOptional::Withheld => return Ok(Some(DisclosedField::Withheld)),
-            DisclosedOptional::Present(cell) => self.value(&cell)?,
-            DisclosedOptional::Absent => self.value(&[])?,
+        let present = |value: Option<Value>| match value {
+            Some(value) => DisclosedOptional::Present(value),
+            None => DisclosedOptional::Absent,
         };
-        Ok(value.and_then(|value| DisclosedOptional::Present(value).into_field()))
+        let verdict = match verdict {
+            DisclosedOptional::Withheld => DisclosedOptional::Withheld,
+            DisclosedOptional::Present(cell) => present(self.value(&cell)?),
+            DisclosedOptional::Absent => present(self.value(&[])?),
+        };
+        Ok(verdict.into_field())
     }
 }
 
@@ -64,14 +68,12 @@ impl FieldSlot {
         };
         let mut values = Vec::with_capacity(row.fields().len());
         for field in row.fields() {
-            match field {
-                DisclosedField::Value(value) => values.push(value.clone()),
-                hidden @ (DisclosedField::Withheld
-                | DisclosedField::Redacted(_)
-                | DisclosedField::Revealable(_)) => return Ok(Some(hidden.clone())),
+            match field.value() {
+                Some(value) => values.push(value.clone()),
+                None => return Ok(Some(field.clone())),
             }
         }
-        Ok(Some(DisclosedField::Value(members.rebuild(&values)?)))
+        Ok(DisclosedOptional::Present(members.rebuild(&values)?).into_field())
     }
 }
 

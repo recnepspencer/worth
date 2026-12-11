@@ -236,7 +236,7 @@ impl Home {
         decided: (&Resolutions, ManualMerge<'_>),
     ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
         let rows = (&inputs.bases[..], &inputs.source);
-        let (mut tx, conflicts) = match self.three_way_on(tx, rows, &inputs.keys, decided) {
+        let (mut tx, conflicts) = match self.three_way_on(tx, rows, &inputs.keys, decided, true) {
             Ok(merged) => merged,
             Err(refused) => return law_conflicts(Err(refused)).map(Err),
         };

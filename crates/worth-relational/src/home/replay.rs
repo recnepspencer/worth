@@ -161,8 +161,13 @@ impl Home {
         // The replay's own clock (a re-applied merge's Lamport clock
         // included) stamps every row it writes, the merged ones too.
         (tx.kind, tx.advancing) = (kind, advancing);
-        let (mut tx, conflicts) =
-            self.three_way_on(tx, rows, &keys, (&Resolutions::new(), ManualMerge::Off))?;
+        let (mut tx, conflicts) = self.three_way_on(
+            tx,
+            rows,
+            &keys,
+            (&Resolutions::new(), ManualMerge::Off),
+            false,
+        )?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),
@@ -265,6 +270,7 @@ impl Home {
             rows,
             &inputs.keys,
             (&Resolutions::new(), ManualMerge::Off),
+            true,
         )?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
