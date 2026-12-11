@@ -154,14 +154,15 @@ impl Home {
     /// Discards every memory-only branch of a drained home whose
     /// protection does not forbid deleting it, each decided on the newest
     /// root: one another close discarded first, or any once the home is
-    /// sealed, is left alone. The branches are read from the root the last
-    /// publication installed, which the published root may still trail.
+    /// sealed, is left alone. The branches are read once every appended
+    /// delta is shown: a fork still waiting behind another's sync has no
+    /// lane until readers see it. No fork is admitted while closing.
     fn discard_speculative<E: From<Error>>(
         &self,
         pass: &GatePass<CloseOp>,
         note: &mut impl FnMut(&mut RecordEdit<'_>, BranchId) -> Result<(), E>,
     ) -> Result<(), E> {
-        let speculative: Vec<BranchId> = (self.writer()?.root.branches.values())
+        let speculative: Vec<BranchId> = (self.await_all_shown()?.root.branches.values())
             .filter(|reference| reference.durability == DurabilityPolicy::MemoryOnly)
             .map(|reference| reference.id)
             .collect();
@@ -181,8 +182,7 @@ impl Home {
                 Ok::<_, E>(Some((RootDelta::Delete { branch, home }, None)))
             });
             discarded?.into_result()?;
-            drop(lanes);
-            self.shared.lanes.retire(branch);
+            self.release_lanes(lanes);
         }
         Ok(())
     }

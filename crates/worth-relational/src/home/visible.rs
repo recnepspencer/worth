@@ -1,7 +1,7 @@
 //! Advancing the root readers see, under the home lane, and waiting for a
 //! delta to be shown (see [`super::shown`]).
 
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 
 use worth_id::BranchId;
 
@@ -49,6 +49,26 @@ impl Home {
             }
             if writer.poisoned {
                 return Err(Error::Poisoned);
+            }
+            writer = self
+                .shared
+                .shown
+                .wait(writer)
+                .map_err(|_| Error::Poisoned)?;
+        }
+    }
+
+    /// Waits until every appended delta is shown, so readers see the
+    /// writer's root itself, and answers the writer: a branch it holds has
+    /// a lane once the guard is dropped.
+    pub(super) fn await_all_shown(&self) -> Result<MutexGuard<'_, Writer>, Error> {
+        let mut writer = self.shared.writer.lock().map_err(|_| Error::Poisoned)?;
+        loop {
+            if writer.poisoned {
+                return Err(Error::Poisoned);
+            }
+            if writer.shown.is_empty() {
+                return Ok(writer);
             }
             writer = self
                 .shared

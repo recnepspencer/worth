@@ -62,5 +62,6 @@ mod suite {
     mod replay_fencing;
     mod rule_rollout;
     mod schedule_firing;
+    mod speculative_discard_lanes;
     mod withheld_changes;
 }

@@ -54,6 +54,11 @@ impl Shown {
         self.waiting.len()
     }
 
+    /// Whether readers see the writer's root itself.
+    pub(super) fn is_empty(&self) -> bool {
+        self.waiting.is_empty()
+    }
+
     /// Admits the delta just spliced onto `newest` at `at`, showing what
     /// may be shown. Answers the root readers see next, if it changed.
     pub(crate) fn admit(
