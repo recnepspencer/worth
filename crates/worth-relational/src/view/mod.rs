@@ -36,6 +36,7 @@ use crate::rows::RowSpace;
 use crate::schema::Schema;
 use crate::Error;
 
+pub(crate) use branch_rights::require_branch_right;
 pub use commit_meta::{CommitLog, DisclosedCommit};
 pub use footprint::WatchFootprint;
 pub use fresh_auth::StepUp;
@@ -61,6 +62,8 @@ pub struct ReadView {
     pub(crate) audience: Audience,
     /// Rows this view and its clones have projected through disclosure.
     projected: Arc<AtomicU64>,
+    /// Rows of those its audience observes.
+    disclosed: Arc<AtomicU64>,
     /// Row-tree nodes diffs on this view and its clones have entered.
     entered: Arc<AtomicU64>,
     /// Aspects field reads on this view and its clones have disclosed.
@@ -90,6 +93,7 @@ impl ReadView {
             head,
             audience,
             projected: Arc::default(),
+            disclosed: Arc::default(),
             entered: Arc::default(),
             aspects_read: Arc::default(),
             held: None,
@@ -102,15 +106,26 @@ impl ReadView {
     }
 
     /// How many rows queries on this view (and its clones) have projected
-    /// through disclosure. An indexed probe that narrows projects only its
-    /// candidates; one that falls back projects every row of the aspect.
+    /// through disclosure: physical work, hidden rows and index candidates
+    /// included, for an operator only. An indexed probe that narrows
+    /// projects only its candidates; one that falls back projects every row
+    /// of the aspect.
     pub fn rows_projected(&self) -> u64 {
         self.projected.load(Ordering::Relaxed)
     }
 
-    fn note_projected(&self, rows: usize) {
+    /// How many of [`Self::rows_projected`] the audience observes: the
+    /// only count a reader may be told, since it never moves with a row
+    /// the audience may not see.
+    pub fn rows_disclosed(&self) -> u64 {
+        self.disclosed.load(Ordering::Relaxed)
+    }
+
+    fn note_projected(&self, rows: usize, disclosed: usize) {
         self.projected
             .fetch_add(usize_to_u64(rows), Ordering::Relaxed);
+        self.disclosed
+            .fetch_add(usize_to_u64(disclosed), Ordering::Relaxed);
     }
 
     /// How many row-tree nodes diffs on this view (and its clones) have

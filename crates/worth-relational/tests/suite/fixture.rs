@@ -264,7 +264,7 @@ pub(crate) fn shared_main_with_fork(home: &Home) -> BranchId {
         ))
     })
     .unwrap();
-    home.set_sharing(MAIN, Sharing::Shared(BranchProtection::open()))
+    home.set_sharing(MAIN, Sharing::Shared(BranchProtection::open()), None)
         .unwrap();
     fork
 }

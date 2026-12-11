@@ -5,7 +5,7 @@ use std::fmt;
 
 use worth_id::{BranchId, EntityId};
 
-use super::branch::{require_on_rows, require_unprotected};
+use super::branch::require_on_rows;
 use super::quorum::{require_quorum, require_resolutions};
 use super::{
     require_distinct_recorded_actor, AuthorSet, BranchAuthorization, BranchOperation,
@@ -172,12 +172,8 @@ impl<'a> RebacMergeGate<'a> {
     ) -> Result<MergeAdmission, Error> {
         let target = request.actor.branch();
         let at_target = self.authorization.active_access(facts, request.actor)?;
-        require_unprotected(request.protection, BranchOperation::MergeInto, target)?;
-        require_unprotected(
-            request.source_protection,
-            BranchOperation::MergeAsSource,
-            request.source,
-        )?;
+        (request.protection).require(BranchOperation::MergeInto, target)?;
+        (request.source_protection).require(BranchOperation::MergeAsSource, request.source)?;
         self.authorization.authorize_source_read(
             request.source_facts.unwrap_or(facts),
             request.actor.on_branch(request.source),

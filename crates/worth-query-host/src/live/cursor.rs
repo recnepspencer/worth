@@ -22,7 +22,7 @@ use worth_id::BranchId;
 use worth_relational::{Reader, Subscription, WatchFootprint};
 use worth_value::Timestamp;
 
-use crate::home::{Core, Standing};
+use crate::home::{Core, DisclosureFingerprint, Standing};
 use crate::Error;
 
 /// What moved since a cursor's last poll.
@@ -34,9 +34,10 @@ pub(crate) struct Moved {
     /// could not be told about, or moves of the reader's posture. Any lag
     /// means re-reading from the head under the authority now.
     pub(crate) lagged: u64,
-    /// Moves of the reader's posture through nothing it observes: no lag,
-    /// yet its posture's fingerprint moved.
-    pub(crate) readopted: u64,
+    /// The posture the reader's moved to last through nothing it
+    /// observes: no lag, and nothing to evaluate, yet its posture's
+    /// fingerprint moved.
+    pub(crate) readopted: Option<DisclosureFingerprint>,
     /// The branch the cursor followed its session away from, if any.
     pub(crate) left: Option<BranchId>,
 }
@@ -131,11 +132,11 @@ impl LiveCursor {
         let subscription = self.subscription()?;
         self.core.open_view(self.branch, self.reader, None)?;
         let (commits, lagged) = subscription.poll()?;
-        let readopted = subscription.readopted()?;
+        let readopted = subscription.readopted()?.map(DisclosureFingerprint::from);
         Ok(Moved {
             commits: commits.len(),
             lagged: lagged + left.lagged,
-            readopted: readopted + left.readopted,
+            readopted: readopted.or(left.readopted),
             left: left.left,
         })
     }
@@ -162,7 +163,7 @@ impl LiveCursor {
         // Drained only once the branch followed opens, so a refused switch
         // leaves the lag for the branch the cursor stays on.
         let (_, lagged) = held.poll()?;
-        let readopted = held.readopted()?;
+        let readopted = held.readopted()?.map(DisclosureFingerprint::from);
         self.subscription = Some(subscription);
         Ok(Moved {
             commits: 0,

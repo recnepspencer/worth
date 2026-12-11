@@ -228,7 +228,8 @@ fn deleting_a_branch_releases_its_lane() {
     let branch = fork(&home, DurabilityPolicy::MemoryOnly);
     on(&home, branch, "kept");
     let lanes = home.branch_lanes();
-    home.delete_branch(branch, |_| Ok::<_, Error>(())).unwrap();
+    home.delete_branch(branch, None, |_| Ok::<_, Error>(()))
+        .unwrap();
     assert_eq!(home.branch_lanes(), lanes - 1);
     assert!(matches!(
         home.act(branch, |_| Ok(())),

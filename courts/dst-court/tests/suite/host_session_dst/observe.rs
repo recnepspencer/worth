@@ -4,9 +4,13 @@
 //! under four paces and its sizes folded, judged by the certification
 //! kit's `Lens`, and a memo) answers exactly what a fresh read of the head
 //! answers, and a snapshot she pinned earlier answers every read exactly as
-//! a snapshot of its commit pinned now; a posture move is evaluated at once, never
-//! held back by a live page's pace; the required producer equals its recomputation; and a
-//! moved posture outside a clock step is told to the posture watch.
+//! a snapshot of its commit pinned now; a posture move that changes what she
+//! reads is evaluated at once, never held back by a live page's pace, while
+//! one that changes nothing she reads (a relation edit among rows she sees
+//! neither before nor after) keeps every pace, as a commit she cannot see
+//! does, so no pace tells of it; the
+//! required producer equals its recomputation; and a moved posture outside
+//! a clock step is told to the posture watch.
 //!
 //! Zero-Write Read-Only Law: all of it, with the commit log, a merge
 //! preview, the devtools dock, the reconciliation status and the effect
@@ -20,6 +24,9 @@ use worth_query_host::{
 use super::plan::Plan;
 use super::program::{weight, Doc, Docs, Seen, Vault, Weight};
 use super::world::World;
+
+/// Alice's posture and the docs page she read under it, at the last step.
+pub type Last = (DisclosureFingerprint, String);
 
 /// What alice observes: equal across twins, whatever the hidden writes.
 #[derive(Debug, Eq, PartialEq)]
@@ -50,7 +57,7 @@ pub fn digest(rows: &[DisclosedEntity<Doc>]) -> String {
 pub fn observe(
     world: &mut World,
     (plan, twin): (&Plan, usize),
-    (clock_step, last): (bool, &mut Option<DisclosureFingerprint>),
+    (clock_step, last): (bool, &mut Option<Last>),
 ) -> Result<Observed, String> {
     let (writes, head) = (world.writes(), world.editor.pin().map_err(e)?.commit());
     let observed = read(world, (plan, twin), clock_step, last)?;
@@ -74,12 +81,12 @@ fn read(
     world: &mut World,
     (plan, twin): (&Plan, usize),
     clock_step: bool,
-    last: &mut Option<DisclosureFingerprint>,
+    last: &mut Option<Last>,
 ) -> Result<Observed, String> {
     let pin = world.alice.pin().map_err(e)?;
     let posture = pin.disclosure_fingerprint().map_err(e)?;
-    let posture_moved = last.is_some_and(|last| last != posture);
-    *last = Some(posture);
+    let read = digest((pin.query(Docs).map_err(e)?).rows());
+    let posture_moved = last.as_ref().is_some_and(|(last, _)| *last != posture);
     let (changes, missed) = world
         .surfaces
         .postures
@@ -88,7 +95,13 @@ fn read(
     if posture_moved && !clock_step && changes.is_empty() && missed == 0 {
         return Err("fresh view: alice's posture moved and the posture watch was not told".into());
     }
-    let seen = world.surfaces.docs.judge(&world.alice, posture_moved)?;
+    // A move that leaves every row she reads as it was is one she cannot
+    // observe, judged from her reads alone: the posture watch also tells
+    // of other principals' authority, which the hidden writes move.
+    let unobserved = last.as_ref().is_some_and(|(_, before)| *before == read);
+    *last = Some((posture, read));
+    let observed_move = posture_moved && !unobserved;
+    let seen = world.surfaces.docs.judge(&world.alice, observed_move)?;
     let cold = seen.fold.ok_or("fresh view: the docs lens folds sizes")?;
     let fresh_page = (world.alice.pin().map_err(e)?).query(Docs).map_err(e)?;
     held(world, (plan, twin))?;

@@ -28,8 +28,14 @@ that owner; a second implementation is a review blocker. Paths are under
 | Disclosed field | `worth-authz/src/disclosure/row.rs::DisclosedField` | The only form a gated field leaves authz in; constructed only there. |
 | ReBAC authorizer | `worth-authz/src/rebac/authorizer.rs::Authorizer` | Grants, delegation, inheritance and membership closures. |
 | Audience | `worth-authz/src/rebac/authorizer.rs::Audience` | Principal, branch, time and purpose of one read or write. |
-| Write authorization | `worth-relational/src/commit/authorized.rs::authorize` | Judges every attempted row write, and every link needing a relation's target ability, through the tracked facts. |
+| Write authorization | `worth-relational/src/commit/authorized.rs::authorize` | Judges every attempted row write, every link needing a relation's target ability, and every ability `Tx::require` asked of the actor, through the tracked facts as of the seal. |
 | Branch-right probe | `worth-relational/src/view/branch_rights.rs::ReadView::require_on_branch` | The one refusal for a missing branch ability. |
+| Branch-admin rights | `worth-relational/src/view/branch_rights.rs::require_branch_right` | A fork's, deletion's or protection change's branch right, decided on the root the door publishes onto. |
+| Release fence | `worth-authz/src/disclosed/fence.rs::ReleaseFence` | Whether a commit changed what an audience observes, before anything is released. |
+| Disclosed row order | `worth-authz/src/disclosed/order.rs::RowOrder` | Sort keys over disclosed fields, total by row reference. |
+| Authority posture | `worth-relational/src/view/posture.rs::AuthorityPosture` | The digest of exactly what decides what one principal sees on one branch. |
+| Pinned disclosure | `worth-query-host/src/disclose/pinned.rs::Pinned` | A pinned snapshot's commit, disclosed afresh whenever its principal's posture moves. |
+| Expression filters | `worth-query-decl/src/filter.rs::ExpressionFilter` | `where` filters lowered into the disclosed-row predicate seam. |
 | Branch authorization | `worth-authz/src/governance/branch.rs::BranchAuthorization` | Branch rules, merge and approval authority. |
 | Delegation admission | `worth-authz/src/rebac/delegation.rs::Authorizer::admits_delegation` | Whether a principal may install a grant on its own authority; `Authorizer::grantor` names who delegated one. |
 | Delegated governance | `worth-relational/src/commit/tx_delegated.rs::Tx::govern` | Every grant, revocation and membership a principal changes on its own authority, judged at begin and at seal, with one refusal. |
@@ -49,6 +55,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Refusal specs | `worth-id/src/error_spec.rs::ErrorSpec::new` | Code, kind, retry, S8 safety, HTTP status and hint of each refusal. |
 | Table collisions | `worth-query-decl/src/program/tables.rs::claim_tables` | Refuses two tables, or a table and a system table, on one id. |
 | Principal ids | `worth-query-host/src/home/governance.rs::principal_named` | A principal's id: a row id of the program's principal entity, else of the host principal table. |
+| Governance ids | `worth-query-decl/src/names.rs::name_digest` | The persisted const FNV-1a digest of a declared rule, branch policy or gate name (`RuleId`, `BranchPolicyId`, `GateId`); its bytes are pinned, apart from the `Domain` derivations. |
 
 ## 4. State transitions and ref-moving doors
 
@@ -56,6 +63,7 @@ that owner; a second implementation is a review blocker. Paths are under
 |---|---|---|
 | Operation admission | `worth-relational/src/lifecycle/pass.rs::admit` | One `GatePass` per operation; refused once the home closes. |
 | Writer fence | `worth-relational/src/commit/fence.rs::admit_prepared` | Publishes a prepared commit as sealed, or rebases it when the proved kernel shows its reads still hold. |
+| Commit boundary | `worth-relational/src/home/session.rs::Home::commit_with` | Every commit: rechecks admission and rollout, judges the actor as of the seal, seals and publishes under its lanes. |
 | Commit seal | `worth-relational/src/commit/seal.rs::seal` | Turns a transaction into one prepared, sealed commit. |
 | Ref publication | `worth-relational/src/home/publish.rs::Home::publish` | Decides a delta under its lanes and moves heads behind the admitted operation's fence. |
 | Ref moves | `worth-relational/src/schema/policy.rs::RefMove` | How a head moves: commit, merge, fast-forward or rewind. |
@@ -105,7 +113,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Naming precedence | `worth-merge/src/algebra/naming.rs::decide_naming` | How concurrent persistent names resolve. |
 | Effect custody | `worth-merge/src/algebra/custody_gate.rs::check_effect_rewind` | Refuses rewinding a commit that sent an external effect. |
 | Approval quorums | `worth-authz/src/governance/quorum.rs::quorum_progress` | Whether a merge's approvals meet its quorum. |
-| Branch protection | `worth-authz/src/governance/protection.rs::BranchProtection` | `forbid_merge_into` and distinct-approver rules. |
+| Branch protection | `worth-authz/src/governance/protection.rs::BranchProtection` | Every protection flag and governing policy; `require` is the one refusal for a forbidden operation. |
 | Approval rows | `worth-relational/src/constraints/approvals.rs::approvers` | The approvals recorded for one merge plan. |
 
 ## 8. Execution authority, budgets and concurrency
@@ -124,7 +132,8 @@ that owner; a second implementation is a review blocker. Paths are under
 
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|
-| Column codec | `worth-value/src/codec/column.rs::encode_column` | The canonical, order-preserving bytes of a value. |
+| Column codec | `worth-value/src/codec/column.rs::encode_column` | The canonical little-endian bytes of a stored value; not ordered. |
+| Ordered keys | `worth-value/src/codec/ordered.rs::encode_key` | Key bytes that sort as their values sort; `Value::ordered_key` tags them by kind for every index. |
 | Admitted decode | `worth-value/src/codec/column.rs::decode_admitted` | The only decoder of stored values, under a `DecodeBudget`. |
 | Column writer | `worth-value/src/codec/column.rs::ColumnWriter` | Typed writes that refuse what no reader admits. |
 | Row keys | `worth-relational/src/rows/key.rs::RowKey` | Scope, cluster, entity and aspect order of every row. |
@@ -133,6 +142,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Page security | `worth-relational/src/pages/security.rs::PageSecurity` | The key scope, tenant and authenticity header of every page. |
 | Page copies | `worth-relational/src/pages/body.rs::transplant` | Copies a page graph between stores, bounded in depth. |
 | Write-ahead log | `worth-store/src/wal/group_commit.rs::WalLog` | Group commit, sealing and recovery order of the journal. |
+| Open store | `worth-store/src/store.rs::Store` | One home's WAL, pages and blobs on one media. |
 
 ## 10. Lower-layer → host wiring map
 
@@ -142,7 +152,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Reads | `worth-query-host/src/session/mod.rs::Session::pin` | `ReadView` through `Core::open_view`. |
 | Live queries | `worth-query-host/src/live/page.rs::Session::live` | `WatchFootprint`, `changed_rows_within`, `DensityAdaptive`. |
 | Merges | `worth-query-host/src/session/merges.rs::SessionBranches::merge_branch` | `Home::merge_branch`: `CommitGraph::advance`, `by_law`. |
-| Merge previews | `worth-query-host/src/session/merges.rs::SessionBranches::preview_merge` | `Home::preview_merge`, disclosed per reader (S8). |
+| Merge previews | `worth-query-host/src/session/merges.rs::SessionBranches::preview_merge` | `Home::review_merge` through `Home::reviewed`, disclosed per reader (S8). |
 | Approvals | `worth-query-host/src/session/approval.rs::MergeApproval` | `BranchAuthorization`, `quorum_progress`, approval rows. |
 | Self-service governance | `worth-query-host/src/session/governance.rs::DelegatedGovernance` | `Tx::govern` on `MAIN`: `Authorizer::admits_delegation`, `Authorizer::grantor`, `Tx::allows_on_branch`, `Tx::permits`. |
 | Principal placement | `worth-query-host/src/write/rows.rs::Draft::place_principal` | `Tx::insert` under the registered id, `Tx::principal_registered`, `Tx::visible`. |

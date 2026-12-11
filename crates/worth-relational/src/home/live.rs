@@ -63,8 +63,8 @@ struct Watch {
     /// leaves the subscription lagged, so nothing decided under the old
     /// authority is delivered under the new.
     posture: AuthorityPosture,
-    /// Posture moves it adopted without a lag since its last poll.
-    readopted: u64,
+    /// The posture it last adopted without a lag since its last poll.
+    readopted: Option<AuthorityPosture>,
 }
 
 #[derive(Default)]
@@ -156,7 +156,7 @@ impl Home {
                 lagged: 0,
                 dirty: None,
                 posture,
-                readopted: 0,
+                readopted: None,
             },
         );
         Ok(Subscription {
@@ -282,16 +282,20 @@ impl Home {
         let after = Disclosure::at_head(Authorizer::new(new_facts, policy).access(audience)?);
         let fence = ReleaseFence::new(&before, &after);
         let mut rows = Vec::new();
-        for change in changes.iter().filter(|change| {
-            change.key.cluster() < RESERVED_CLUSTERS && change.key.aspect() != PRESENCE
-        }) {
+        for change in (changes.iter()).filter(|change| change.key.cluster() < RESERVED_CLUSTERS) {
             let entity = change.key.entity();
             let Some(scope) =
                 scope_of(&new.snapshot.rows, entity)?.or(scope_of(&old.snapshot.rows, entity)?)
             else {
                 continue;
             };
-            let shape: RowShape = self.shared.schema.aspect(change.key.aspect())?.shape();
+            // A row's presence is a row of no fields: the fence tells its
+            // birth or removal wherever the row is visible, though every
+            // field be absent or withheld (`LiveFootprint.lean`).
+            let shape: RowShape = match change.key.aspect() == PRESENCE {
+                true => RowShape::new([]),
+                false => self.shared.schema.aspect(change.key.aspect())?.shape(),
+            };
             let reference = RowRef::new(entity, scope);
             let observed = match (&change.before, &change.after) {
                 (None, Some(after)) => Change::inserted(reference, &shape, after),
@@ -318,7 +322,11 @@ impl Home {
                     continue;
                 }
             }
-            rows.push(reference);
+            // An entity's rows are adjacent: its presence and fields tell
+            // it once.
+            if rows.last() != Some(&reference) {
+                rows.push(reference);
+            }
         }
         Ok(rows)
     }

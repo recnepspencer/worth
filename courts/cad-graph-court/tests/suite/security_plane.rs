@@ -118,6 +118,7 @@ fn a_fork_receives_its_sources_branch_grants_clamped_to_the_ceiling() {
                 durability: DurabilityPolicy::PowerLossDurable,
                 ceiling: ForkGrantCeiling::at_most(Rights::of(&[Ability::Enter])),
                 protection: worth_relational::ForkProtection::Inherit,
+                by: None,
             },
             no_note,
         )
@@ -151,7 +152,7 @@ fn every_flag_of_a_branch_protection_survives_a_checkpoint_and_reopen() {
         let branch = home
             .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
             .unwrap();
-        home.set_sharing(branch, Sharing::Shared(protection))
+        home.set_sharing(branch, Sharing::Shared(protection), None)
             .unwrap();
         home.checkpoint().unwrap();
         branch
@@ -159,7 +160,7 @@ fn every_flag_of_a_branch_protection_survives_a_checkpoint_and_reopen() {
     let home = open(&disk);
     assert_eq!(home.protection(branch).unwrap(), protection);
     assert!(
-        home.delete_branch(branch, |_| Ok::<_, worth_relational::Error>(()))
+        home.delete_branch(branch, None, |_| Ok::<_, worth_relational::Error>(()))
             .is_err(),
         "forbid_delete was lost"
     );
@@ -181,6 +182,7 @@ fn a_sandbox_that_forbids_merging_out_never_lands_on_an_open_main() {
     home.set_sharing(
         sandbox,
         Sharing::Shared(BranchProtection::open().forbid_merge_as_source()),
+        None,
     )
     .unwrap();
     home.act(sandbox, |tx| tx.put(item, VALUE, vec![Value::Int(9)]))

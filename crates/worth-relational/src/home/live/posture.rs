@@ -75,7 +75,7 @@ impl Watch {
     /// differs from the held one only by what the audience cannot observe.
     fn adopt(&mut self, posture: AuthorityPosture) {
         self.posture = posture;
-        self.readopted += 1;
+        self.readopted = Some(posture);
     }
 }
 
@@ -211,12 +211,13 @@ impl Subscription {
         self.home.next_posture_boundary(self.branch, self.reader)
     }
 
-    /// How many posture moves it adopted since the last call without a
-    /// lag or a wake, each through entities its audience sees neither
-    /// before nor after. Its posture's fingerprint still moved, so a
-    /// consumer that evaluates at once on a posture move does so at its
-    /// next poll.
-    pub fn readopted(&self) -> Result<u64, Error> {
+    /// The posture it last adopted since the last call without a lag or a
+    /// wake, each move through entities its audience sees neither before
+    /// nor after. Its posture's fingerprint moved, yet nothing the audience
+    /// observes did: a consumer keyed by the posture it read under may take
+    /// this one as that posture, so long as no lag came between, rather
+    /// than read afresh.
+    pub fn readopted(&self) -> Result<Option<AuthorityPosture>, Error> {
         self.with(|watch| Ok(std::mem::take(&mut watch.readopted)))
     }
 }

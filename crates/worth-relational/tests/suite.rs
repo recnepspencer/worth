@@ -21,6 +21,7 @@ mod suite {
     mod approval_evidence;
     mod authority_clock;
     mod authority_posture;
+    mod branch_admin_rights;
     mod branch_and_data_rights;
     mod branch_history;
     mod branch_lanes;
@@ -71,6 +72,7 @@ mod suite {
     mod merge_authority;
     mod merged_uniqueness;
     mod moved_uniqueness;
+    mod ordered_key_parity;
     mod page_frames;
     mod page_security_headers;
     mod partition_isolation;

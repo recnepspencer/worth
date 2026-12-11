@@ -1,7 +1,10 @@
 //! A branch's protection settings, as its branch ref records them.
 
+use worth_id::BranchId;
+
 use super::BranchPolicyId;
 use crate::rebac::{Decision, DenialReason};
+use crate::Error;
 
 /// What a branch demands beyond ordinary rights.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -199,5 +202,21 @@ impl BranchProtection {
         } else {
             Decision::Allowed
         }
+    }
+
+    /// Refuses `operation` on `branch` when this protection forbids it,
+    /// with the refusal naming that operation: the one mapping from a
+    /// protection's verdict to its error, whichever door decides it.
+    pub fn require(self, operation: BranchOperation, branch: BranchId) -> Result<(), Error> {
+        if self.decide(operation).is_allowed() {
+            return Ok(());
+        }
+        Err(match operation {
+            BranchOperation::DirectWrite => Error::DirectWriteForbidden { branch },
+            BranchOperation::Delete => Error::DeleteForbidden { branch },
+            BranchOperation::MergeAsSource => Error::MergeAsSourceForbidden { branch },
+            BranchOperation::MergeInto => Error::MergeIntoForbidden { branch },
+            BranchOperation::BranchFrom => Error::BranchFromForbidden { branch },
+        })
     }
 }

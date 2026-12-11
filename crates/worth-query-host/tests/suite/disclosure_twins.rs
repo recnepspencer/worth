@@ -1,9 +1,13 @@
 //! S8: a row the reader may not see answers exactly as a row that does
-//! not exist, and fields the reader may not see are withheld.
+//! not exist, and fields the reader may not see are withheld; the rows a
+//! snapshot counts as disclosed never move with rows it may not see.
 
 use worth_query_host::{Acted, Disclosed, Error, Run};
 
-use super::fixture::{editor_home, entrant, part, principal, text, Edit, Part, Vault, VIEWER};
+use super::fixture::{
+    editor_home, entrant, part, principal, text, Edit, Part, PartsAtX, PartsByName, Vault,
+    EDITED_ELSEWHERE, VIEWER,
+};
 
 #[test]
 fn sensitive_fields_are_withheld_from_a_plain_reader() {
@@ -87,4 +91,34 @@ fn an_absent_field_and_a_withheld_one_answer_apart() {
     let seen = viewer.pin().unwrap().row(empty).unwrap();
     assert_eq!(seen.drawing, Disclosed::Withheld);
     assert_eq!(seen.label, text("v"));
+}
+
+/// The rows a viewer's two queries (a scan of every part, and parts at
+/// `x = 3` through the ordered index on `x`) disclose to it, in a world
+/// with `hidden` more parts at `x = 3` in a partition it may not see.
+fn rows_disclosed_with(hidden: usize) -> u64 {
+    let (home, editor) = editor_home();
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bracket", 3, 4))?;
+            w.insert(part("brace", 5, 1))?;
+            for at in 0..hidden {
+                (w.in_scope(EDITED_ELSEWHERE[0])).insert(part(&format!("hidden {at}"), 3, 9))?;
+            }
+            Ok(())
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
+    let pin = viewer.pin().unwrap();
+    assert_eq!(pin.query(PartsByName).unwrap().rows().len(), 2);
+    assert_eq!(pin.query(PartsAtX { x: 3 }).unwrap().rows().len(), 1);
+    pin.rows_disclosed()
+}
+
+#[test]
+fn a_readers_disclosed_row_count_is_alike_however_many_rows_it_may_not_see() {
+    let alone = rows_disclosed_with(0);
+    assert!(alone > 0, "the index disclosed the part it found");
+    assert_eq!(rows_disclosed_with(4), alone);
 }

@@ -121,7 +121,7 @@ fn composite(kind: IndexKind, field: usize) -> bool {
     let keys = |fields: &[u16]| fields.iter().any(|f| usize::from(*f) == field);
     match kind {
         IndexKind::Interval { start, end } => keys(&[start, end]),
-        IndexKind::Spatial { field: key, .. } => keys(&[key]),
+        IndexKind::Spatial { field: key } => keys(&[key]),
         IndexKind::Bm25 { fields, .. } => fields.len() > 1 && keys(fields),
         IndexKind::Ordered { .. } | IndexKind::Each { .. } | IndexKind::Postings { .. } => false,
     }

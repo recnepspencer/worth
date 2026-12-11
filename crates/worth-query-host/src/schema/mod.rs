@@ -272,6 +272,12 @@ fn lower_relation(
             "the policy inherits grants through this relation, so a link would hand the target's audience rights on the source; a relation linking by target_ability carries no inheritance",
         ));
     }
+    if decl.validity_fields() != (None, None) {
+        return Err(Error::unsupported(
+            decl.name(),
+            "the spine does not yet decide an edge by its validity window, so the window would be silently ignored; declare the relation without valid_from or expires_at",
+        ));
+    }
     if !decl.field_decls().is_empty() && !decl.is_identifiable() {
         return Err(Error::unsupported(
             decl.name(),

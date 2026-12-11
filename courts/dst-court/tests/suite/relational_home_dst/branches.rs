@@ -136,7 +136,7 @@ pub(super) fn delete(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Br
     after.branches.remove(&branch);
     match attempt_after(
         sim.home()
-            .delete_branch(branch, |_| Ok::<_, worth_relational::Error>(())),
+            .delete_branch(branch, None, |_| Ok::<_, worth_relational::Error>(())),
         &after,
     )? {
         Ok(_) if !forbidden => {
@@ -180,7 +180,7 @@ pub(super) fn share(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
         Sharing::Private => open,
         Sharing::Shared(protection) => protection,
     };
-    attempt_after(sim.home().set_sharing(branch, sharing), &after)?
+    attempt_after(sim.home().set_sharing(branch, sharing, None), &after)?
         .unwrap_or_else(|error| panic!("set_sharing refused: {error:?}"));
     sim.model = after;
     Ok(branch)

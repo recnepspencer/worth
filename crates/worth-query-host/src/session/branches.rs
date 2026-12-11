@@ -6,11 +6,13 @@
 //! fork's own delta; a deletion forgets the name in its own. Every
 //! operation is authorized for the session's principal on the branch
 //! itself: `Read` to fork from, find, list or stand on a branch, `Delete`
-//! to delete one. A branch the principal may not read is not found by
+//! to delete one. The spine decides a fork's, a deletion's and a
+//! protection's right again on the root it publishes onto, so a
+//! revocation landing after this door's own check still refuses it. A branch the principal may not read is not found by
 //! name and is never listed.
 
 use worth_authz::{Ability, BranchProtection};
-use worth_id::BranchId;
+use worth_id::{BranchId, EntityId};
 use worth_relational::{DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Sharing};
 
 use super::Session;
@@ -28,11 +30,12 @@ fn lookup(core: &Core, name: &str) -> Result<Option<BranchId>, Error> {
     Ok(named.map(|named| named.branch))
 }
 
-/// Forks `from` as `name`: the name, its protection and the fork land in
-/// one delta.
+/// Forks `from` as `name` by `by`: the name, its protection and the fork
+/// land in one delta, which the spine admits only while `by` holds fork on
+/// `from`.
 fn fork_named(
     core: &Core,
-    from: BranchId,
+    (from, by): (BranchId, EntityId),
     name: &str,
     durability: DurabilityPolicy,
     ceiling: ForkGrantCeiling,
@@ -41,6 +44,7 @@ fn fork_named(
         durability,
         ceiling,
         protection: ForkProtection::Set(core.program.protection_for(name)),
+        by: Some(by),
     };
     // The name is checked and taken in the fork's own edit, against the
     // root it publishes onto: two forks racing for one name never both
@@ -100,7 +104,8 @@ impl<'s, P> SessionBranches<'s, P> {
     ) -> Result<BranchId, Error> {
         let from = self.session.branch()?;
         self.require(from, Ability::Fork)?;
-        fork_named(self.core(), from, name, durability, ceiling)
+        let by = self.session.principal();
+        fork_named(self.core(), (from, by), name, durability, ceiling)
     }
 
     /// The branch named `name`; a branch the principal may not read is
@@ -150,9 +155,10 @@ impl<'s, P> SessionBranches<'s, P> {
         let branch = self.lookup(name)?;
         self.require(branch, Ability::Delete)?;
         let core = self.core();
-        core.rel.delete_branch(branch, |edit| {
-            RecordTxn::new(edit).remove::<BranchName>(name.as_bytes())
-        })?;
+        core.rel
+            .delete_branch(branch, Some(self.session.principal()), |edit| {
+                RecordTxn::new(edit).remove::<BranchName>(name.as_bytes())
+            })?;
         Ok(())
     }
 
@@ -167,7 +173,8 @@ impl<'s, P> SessionBranches<'s, P> {
     pub fn protect(&self, branch: BranchId, protection: BranchProtection) -> Result<(), Error> {
         self.require(branch, Ability::Protect)?;
         let sharing = Sharing::Shared(protection);
-        self.core().rel.set_sharing(branch, sharing)?;
+        let by = Some(self.session.principal());
+        self.core().rel.set_sharing(branch, sharing, by)?;
         Ok(())
     }
 }

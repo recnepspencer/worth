@@ -1,17 +1,21 @@
 //! Rights: what grants on the view's branch itself, and on its rows,
 //! allow its audience, read at the head so a revocation reaches every
-//! commit.
+//! commit. A branch's own rights are decided once, on a root, for a view
+//! and for the door that exercises them on the root it publishes onto
+//! ([`require_branch_right`]) alike.
 
 use worth_authz::{
-    Ability, Access, Authorizer, BranchOperation, GrantTarget, RowDisclosure, RowRef, RowShape,
+    Ability, Access, Audience, Authorizer, BranchOperation, GrantTarget, RowDisclosure, RowRef,
+    RowShape,
 };
 
 use worth_id::ScopeKey;
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::commit::MAIN;
+use crate::commit::{DbRoot, MAIN};
 use crate::constraints::Facts;
+use crate::schema::Schema;
 use crate::Error;
 
 impl ReadView {
@@ -19,7 +23,7 @@ impl ReadView {
     /// through a grant on the branch, not on one of its rows or scopes. A
     /// suspended principal holds nothing.
     pub fn allows_on_branch(&self, ability: Ability) -> Result<bool, Error> {
-        self.on_branch(|access| access.check_branch(ability, self.branch).is_allowed())
+        allows(&self.root, &self.schema, self.audience, ability)
     }
 
     /// [`Self::allows_on_branch`], refusing with the missing right on the
@@ -48,8 +52,7 @@ impl ReadView {
         let row: Result<RowRef, ScopeKey> = match target {
             GrantTarget::Branch(branch) => {
                 return Ok(branch == self.branch
-                    && self.allows_on_branch(ability)?
-                    && self.branch_admits(ability)?)
+                    && branch_permits(&self.root, &self.schema, self.audience, ability)?)
             }
             GrantTarget::Scope(scope) => Err(scope),
             GrantTarget::Entity(entity) => match self.locate(entity)? {
@@ -57,56 +60,15 @@ impl ReadView {
                 DisclosedLookup::Hidden => return Ok(false),
             },
         };
-        if ability == Ability::Write && !self.branch_admits(Ability::Write)? {
+        if ability == Ability::Write
+            && !admits(&self.root, &self.schema, self.audience, Ability::Write)?
+        {
             return Ok(false);
         }
         self.on_branch(|access| match row {
             Ok(row) => Ok(access.check(ability, row)?.is_allowed()),
             Err(scope) => Ok(access.check_scope(ability, scope).is_allowed()),
         })?
-    }
-
-    /// Whether the view's branch admits `ability` exercised on it, beyond
-    /// the right itself: the operation its protection may forbid, the
-    /// other right its door also demands, and, to delete it, a branch that
-    /// is neither `MAIN` nor under an open gesture. A write or commit is a
-    /// direct write needing commit; a fork branches from it; a merge
-    /// merges into it. Finding a branch to delete is the door's own read,
-    /// decided for its reader's purpose, so it is not decided here.
-    fn branch_admits(&self, ability: Ability) -> Result<bool, Error> {
-        let (operation, also) = match ability {
-            Ability::Write => (Some(BranchOperation::DirectWrite), Some(Ability::Commit)),
-            Ability::Commit => (Some(BranchOperation::DirectWrite), None),
-            Ability::Fork => (Some(BranchOperation::BranchFrom), None),
-            Ability::Merge => (Some(BranchOperation::MergeInto), None),
-            Ability::Delete => (Some(BranchOperation::Delete), None),
-            Ability::Read
-            | Ability::ReadSensitive
-            | Ability::Reveal
-            | Ability::Approve
-            | Ability::Enter
-            | Ability::Protect
-            | Ability::BreakGlass
-            | Ability::Custom(_) => (None, None),
-        };
-        if ability == Ability::Delete
-            && (self.branch == MAIN || self.root.reference(self.branch)?.gesture.is_some())
-        {
-            return Ok(false);
-        }
-        if let Some(operation) = operation
-            && !self
-                .root
-                .protection(self.branch)?
-                .decide(operation)
-                .is_allowed()
-        {
-            return Ok(false);
-        }
-        match also {
-            Some(also) => self.allows_on_branch(also),
-            None => Ok(true),
-        }
     }
 
     /// How the audience observes a record of `shape` held on the view's
@@ -124,15 +86,117 @@ impl ReadView {
     }
 
     fn on_branch<T>(&self, decide: impl FnOnce(&Access<'_>) -> T) -> Result<T, Error> {
-        let head = Facts::new(&self.root.home_rows, &self.head.snapshot.rows);
-        let decided = (|| {
-            let membership = self.root.membership.of(&self.root.home_rows)?;
-            let access = Authorizer::new(&head, self.schema.policy())
-                .with_membership_closure(membership)
-                .access(self.audience)?;
-            Ok(decide(&access))
-        })();
-        head.settle()?;
-        decided
+        on_branch(&self.root, &self.schema, self.audience, decide)
     }
+}
+
+/// Refuses `actor`, when one is bound, unless it may exercise `ability`
+/// on its branch itself as `root` holds it: decided as
+/// [`ReadView::permits`] decides a branch target, by the door exercising
+/// it on the very root it publishes onto, so a revocation landing after a
+/// front door's own check still refuses it.
+pub(crate) fn require_branch_right(
+    root: &DbRoot,
+    schema: &Schema,
+    actor: Option<Audience>,
+    ability: Ability,
+) -> Result<(), Error> {
+    match actor {
+        Some(actor) if !branch_permits(root, schema, actor, ability)? => {
+            Err(Error::Authz(worth_authz::Error::MissingRight {
+                principal: actor.principal(),
+                ability,
+                target: GrantTarget::Branch(actor.branch()),
+            }))
+        }
+        Some(_) | None => Ok(()),
+    }
+}
+
+/// Whether `audience` holds `ability` on its branch and the branch admits
+/// it exercised there.
+fn branch_permits(
+    root: &DbRoot,
+    schema: &Schema,
+    audience: Audience,
+    ability: Ability,
+) -> Result<bool, Error> {
+    Ok(allows(root, schema, audience, ability)? && admits(root, schema, audience, ability)?)
+}
+
+/// Whether `audience` holds `ability` on its branch itself — through a
+/// grant on the branch, not on one of its rows or scopes.
+fn allows(
+    root: &DbRoot,
+    schema: &Schema,
+    audience: Audience,
+    ability: Ability,
+) -> Result<bool, Error> {
+    on_branch(root, schema, audience, |access| {
+        access.check_branch(ability, audience.branch()).is_allowed()
+    })
+}
+
+/// Whether the audience's branch admits `ability` exercised on it, beyond
+/// the right itself: the operation its protection may forbid, the other
+/// right its door also demands, and, to delete it, a branch that is
+/// neither `MAIN` nor under an open gesture. A write or commit is a direct
+/// write needing commit; a fork branches from it; a merge merges into it.
+/// Finding a branch to delete is the door's own read, decided for its
+/// reader's purpose, so it is not decided here.
+fn admits(
+    root: &DbRoot,
+    schema: &Schema,
+    audience: Audience,
+    ability: Ability,
+) -> Result<bool, Error> {
+    let branch = audience.branch();
+    let (operation, also) = match ability {
+        Ability::Write => (Some(BranchOperation::DirectWrite), Some(Ability::Commit)),
+        Ability::Commit => (Some(BranchOperation::DirectWrite), None),
+        Ability::Fork => (Some(BranchOperation::BranchFrom), None),
+        Ability::Merge => (Some(BranchOperation::MergeInto), None),
+        Ability::Delete => (Some(BranchOperation::Delete), None),
+        Ability::Read
+        | Ability::ReadSensitive
+        | Ability::Reveal
+        | Ability::Approve
+        | Ability::Enter
+        | Ability::Protect
+        | Ability::BreakGlass
+        | Ability::Custom(_) => (None, None),
+    };
+    if ability == Ability::Delete && (branch == MAIN || root.reference(branch)?.gesture.is_some()) {
+        return Ok(false);
+    }
+    if let Some(operation) = operation
+        && !root.protection(branch)?.decide(operation).is_allowed()
+    {
+        return Ok(false);
+    }
+    match also {
+        Some(also) => allows(root, schema, audience, also),
+        None => Ok(true),
+    }
+}
+
+/// Decides `decide` on the audience's access as `root` holds it at its
+/// branch's head.
+fn on_branch<T>(
+    root: &DbRoot,
+    schema: &Schema,
+    audience: Audience,
+    decide: impl FnOnce(&Access<'_>) -> T,
+) -> Result<T, Error> {
+    let at = root.head(audience.branch())?;
+    let head = Facts::new(&root.home_rows, &at.snapshot.rows);
+    let decided = (|| {
+        let membership = root.membership.of(&root.home_rows)?;
+        let access = Authorizer::new(&head, schema.policy())
+            .with_membership_closure(membership)
+            .access(audience)?;
+        Ok(decide(&access))
+    })();
+    head.settle()?;
+    decided
 }

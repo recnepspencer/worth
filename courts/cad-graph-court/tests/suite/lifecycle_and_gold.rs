@@ -291,11 +291,11 @@ fn a_closed_home_publishes_nothing_of_any_kind() {
     refused(parts.home.undo(MAIN, None));
     refused(parts.home.redo(MAIN, None));
     refused(parts.home.fork(MAIN, DurabilityPolicy::MemoryOnly, no_note));
-    refused(parts.home.set_sharing(MAIN, Sharing::Private));
+    refused(parts.home.set_sharing(MAIN, Sharing::Private, None));
     refused(
         parts
             .home
-            .delete_branch(fork, |_| Ok::<_, worth_relational::Error>(())),
+            .delete_branch(fork, None, |_| Ok::<_, worth_relational::Error>(())),
     );
     refused(parts.home.tag_frontier_expected(target, None, head));
     refused(parts.home.claim_effect(effect));

@@ -139,7 +139,7 @@ pub(super) fn lower_indexes(
                 builder = extract(aspect, extracting(extractor), builder)?;
                 IndexPlan::Postings { aspect }
             }
-            IndexKind::Spatial { field, .. } => {
+            IndexKind::Spatial { field } => {
                 let field = usize::from(field);
                 let axes = (layout.fields.get(field))
                     .and_then(|decl| decl.shape().spatial_dimensions())
