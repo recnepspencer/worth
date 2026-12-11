@@ -1,0 +1,289 @@
+use serde_json::Value;
+use std::{
+    io::{self, Write},
+    sync::Arc,
+};
+use worth_http::*;
+use worth_query_decl::{
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthQuery,
+    WorthRelation, WorthSchema,
+};
+use worth_query_host::{
+    Ability, CursorKey, Grant, GrantTarget, Grouped, Home, HomeConfig, HomeId, Live, ManualClock,
+    Pace, PrincipalId, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+};
+
+pub type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+#[derive(WorthSchema)]
+#[worth(entity = "bank.customer")]
+pub struct Customer {
+    pub number: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "bank.account")]
+pub struct Account {
+    pub owner: EntityRef<Customer>,
+    pub region: i64,
+    pub balance: i64,
+    pub note: i64,
+    #[worth(sensitive)]
+    pub tax: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "bank.backed_by", from = Account, to = Account)]
+pub struct BackedBy;
+
+#[derive(WorthAction)]
+#[worth(action = "bank.update", writes(Customer, Account, BackedBy))]
+pub struct Update {}
+
+#[derive(WorthQuery)]
+#[worth(query="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
+pub struct Board;
+
+worth_program! {
+    pub struct Bank;
+    name: "bank",
+    entities: [Customer, Account],
+    relations: [BackedBy],
+    actions: [Update],
+    queries: [Board],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(BackedBy::RELATION.kind()))
+}
+
+pub struct Json;
+impl QueryCodec<Board> for Json {
+    fn decode(params: &Value) -> Result<Board, Error> {
+        if params.is_null() {
+            Ok(Board)
+        } else {
+            Err(Error::Invalid)
+        }
+    }
+}
+impl GroupCodec<Board> for Json {
+    type Key = i64;
+    fn group<P>(live: Live<P, Board>) -> Live<P, Board, Grouped<i64>> {
+        live.group_by(Account::REGION).fold(Account::BALANCE)
+    }
+    fn key(k: &i64) -> Value {
+        Value::from(*k)
+    }
+}
+impl ActionCodec<Update> for Json {
+    type Input = i64;
+    type Output = i64;
+}
+
+struct Auth;
+impl HttpAuthenticator for Auth {
+    fn authenticate(&self, headers: &http::HeaderMap) -> Option<Vec<u8>> {
+        match headers.get("authorization")?.as_bytes() {
+            b"Bearer verified" => Some(b"clerk".to_vec()),
+            b"Bearer staff" => Some(b"teller".to_vec()),
+            b"Bearer unknown" => Some(b"ghost".to_vec()),
+            _ => None,
+        }
+    }
+}
+
+pub const AUTH: &str = "Authorization: Bearer verified\r\n";
+pub const MAIN_SCOPE: ScopeKey = ScopeKey::new(0);
+pub const HIDDEN: ScopeKey = ScopeKey::new(9);
+
+pub struct World {
+    pub server: WorthHttpServer<Bank>,
+    pub home: Home<Bank>,
+    pub clock: Arc<ManualClock>,
+    pub clerk: PrincipalId,
+    pub teller: PrincipalId,
+    pub account: EntityRef<Account>,
+}
+
+pub fn open() -> Test<World> {
+    world(HttpLimits::default(), Pace::immediate(), || {})
+}
+
+pub fn world(
+    limits: HttpLimits,
+    pace: Pace,
+    before: impl Fn() + Send + Sync + 'static,
+) -> Test<World> {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
+    let config = HomeConfig::new(
+        HomeId::from_bytes([9; 16]),
+        clock.clone(),
+        CursorKey::new([3; 32]),
+    );
+    let (home, _) = Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let g = home.governance();
+    let clerk = g.register_principal(b"clerk")?;
+    let teller = g.register_principal(b"teller")?;
+    for (who, branch, scope) in [(clerk, b"enter", b"scope"), (teller, b"other", b"staff")] {
+        let mut rights = vec![Ability::Enter, Ability::Commit];
+        if who == teller {
+            rights.push(Ability::Fork);
+        }
+        g.grant(&Grant::allow(
+            g.grant_id(branch),
+            who,
+            Rights::of(&rights),
+            GrantTarget::Branch(MAIN),
+        ))?;
+        let mut rights = vec![Ability::Read, Ability::Write];
+        if who == teller {
+            rights.push(Ability::ReadSensitive);
+        }
+        g.grant(&Grant::allow(
+            g.grant_id(scope),
+            who,
+            Rights::of(&rights),
+            GrantTarget::Scope(MAIN_SCOPE),
+        ))?;
+    }
+    g.grant(&Grant::allow(
+        g.grant_id(b"hidden"),
+        teller,
+        Rights::of(&[Ability::Read, Ability::Write, Ability::ReadSensitive]),
+        GrantTarget::Scope(HIDDEN),
+    ))?;
+    let account = create(&home.session(teller)?, MAIN_SCOPE, 50)?;
+    let mut routes = WorthHttpRouter::<Bank>::new();
+    routes.paced_query::<Board, Json>("/board", pace)?;
+    routes.grouped::<Board, Json>("/regions", Pace::immediate())?;
+    routes.conditional_action::<Update, Json, Board, Json>(
+        "/deposit",
+        |_| Board,
+        move |d, n| {
+            before();
+            let balance = d.field(account, Account::BALANCE)?.ok_or(Error::Missing)? + n;
+            d.set(account, Account::BALANCE, balance)?;
+            Ok(balance)
+        },
+    )?;
+    routes.action::<Update, Json>("/refuse", |_, _| {
+        Err(worth_query_host::Error::ProducerRefused {
+            reason: "hidden".into(),
+        }
+        .into())
+    })?;
+    let server = WorthHttpServer::new(home.clone(), routes, Auth, limits)?;
+    Ok(World {
+        server,
+        home,
+        clock,
+        clerk,
+        teller,
+        account,
+    })
+}
+
+pub fn create(session: &Session<Bank>, scope: ScopeKey, balance: i64) -> Test<EntityRef<Account>> {
+    Ok(session
+        .act::<Update, _>(Run::Fresh, session.principal(), None, |d| {
+            d.in_scope(scope);
+            let owner = d.insert(Customer { number: 7 })?;
+            d.insert(Account {
+                owner,
+                region: 4,
+                balance,
+                note: 9,
+                tax: 42,
+            })
+        })?
+        .executed()?
+        .0)
+}
+
+impl World {
+    pub fn balance(&self, n: i64) -> Test {
+        self.home
+            .session(self.teller)?
+            .act::<Update, _>(Run::Fresh, self.teller, None, |d| {
+                d.set(self.account, Account::BALANCE, n)
+            })?
+            .executed()?;
+        Ok(())
+    }
+}
+
+pub fn request(method: &str, path: &str, headers: &str, body: &str) -> Vec<u8> {
+    format!(
+        "{method} {path} HTTP/1.1\r\nHost: bank\r\n{AUTH}{headers}Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes()
+}
+pub fn step(r: &mut Reactor<'_, Bank>, id: ConnectionId, input: &[u8]) -> Test<Vec<u8>> {
+    let mut out = Vec::new();
+    let result = r.step(id, input, &mut out)?;
+    assert_eq!(result.consumed, input.len());
+    Ok(out)
+}
+pub fn upgrade() -> Vec<u8> {
+    request("GET","/ws","Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n","")
+}
+
+pub fn subscribe() -> WorthFrame {
+    WorthFrame::Subscribe {
+        path: "/board".into(),
+        params: Value::Null,
+    }
+}
+
+pub fn masked(op: u8, body: &[u8]) -> Test<Vec<u8>> {
+    assert!(body.len() < 126);
+    let mut out = vec![op, 128 | u8::try_from(body.len())?, 1, 2, 3, 4];
+    out.extend(
+        body.iter()
+            .zip([1, 2, 3, 4].into_iter().cycle())
+            .map(|(b, k)| b ^ k),
+    );
+    Ok(out)
+}
+pub fn binary(frame: &WorthFrame) -> Test<Vec<u8>> {
+    masked(0x82, &WorthBin::encode(frame)?)
+}
+
+pub fn payload(bytes: &[u8]) -> Test<&[u8]> {
+    let (n, data) = match bytes {
+        [0x82, 126, a, b, data @ ..] => (usize::from(u16::from_be_bytes([*a, *b])), data),
+        [0x82, n, data @ ..] => (usize::from(*n), data),
+        _ => return Err("missing binary frame".into()),
+    };
+    assert_eq!(data.len(), n);
+    Ok(data)
+}
+pub fn ws(r: &mut Reactor<'_, Bank>) -> Test<(ConnectionId, Vec<u8>)> {
+    let id = r.connect(None)?;
+    let accepted = step(r, id, &upgrade())?;
+    assert!(
+        String::from_utf8(accepted)?.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+    );
+    Ok((id, step(r, id, &binary(&subscribe())?)?))
+}
+
+pub fn sse(r: &mut Reactor<'_, Bank>) -> Test<(ConnectionId, Vec<u8>)> {
+    let id = r.connect(None)?;
+    Ok((
+        id,
+        step(
+            r,
+            id,
+            &request("GET", "/board", "Accept: text/event-stream\r\n", ""),
+        )?,
+    ))
+}
+
+pub struct Stalled;
+impl Write for Stalled {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::ErrorKind::WouldBlock.into())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}

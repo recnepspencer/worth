@@ -1,0 +1,276 @@
+use crate::{
+    codec,
+    live::{Peer, Signal, Source, Streams},
+    wire, ActionCodec, Error, GroupCodec, QueryCodec,
+};
+use mio::Waker;
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
+use worth_query_decl::{Declares, WorthAction, WorthProgram, WorthQuery};
+use worth_query_host::{Acted, Derivation, Domain, Draft, Pace, Run, RunKey, Session};
+
+type Read<P> = dyn Fn(&Session<P>, &Value) -> Result<Value, Error> + Send + Sync;
+type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Signal>) -> Result<Source, Error>
+    + Send
+    + Sync;
+type Write<P> = dyn Fn(&Session<P>, Action) -> Result<Value, Error> + Send + Sync;
+
+pub(crate) struct Action {
+    pub path: String,
+    pub input: Value,
+    pub key: Option<String>,
+    pub expected: Option<String>,
+}
+
+struct Query<P> {
+    name: &'static str,
+    read: Option<Box<Read<P>>>,
+    subscribe: Box<Subscribe<P>>,
+}
+
+pub struct WorthHttpRouter<P> {
+    queries: BTreeMap<&'static str, Query<P>>,
+    actions: BTreeMap<&'static str, Box<Write<P>>>,
+    streams: Mutex<Streams<P>>,
+}
+
+impl<P> Default for WorthHttpRouter<P> {
+    fn default() -> Self {
+        Self {
+            queries: BTreeMap::new(),
+            actions: BTreeMap::new(),
+            streams: Mutex::default(),
+        }
+    }
+}
+
+impl<P: WorthProgram> WorthHttpRouter<P> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn query<Q: WorthQuery, C: QueryCodec<Q>>(
+        &mut self,
+        path: &'static str,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Q>,
+    {
+        self.paced_query::<Q, C>(path, Pace::immediate())
+    }
+
+    pub fn paced_query<Q: WorthQuery, C: QueryCodec<Q>>(
+        &mut self,
+        path: &'static str,
+        pace: Pace,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Q>,
+    {
+        let read = |session: &Session<P>, params: &Value| {
+            let page = session.pin()?.query(C::decode(params)?)?;
+            codec::page::<Q, C>(page.rows())
+        };
+        let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, signal| {
+            let live = controller.live(C::decode(params)?, pace)?;
+            let mut held = Vec::new();
+            Source::new(controller, live, signal, move |live| {
+                codec::rows::<Q, C>(&mut held, live.poll()?)
+            })
+        });
+        insert(
+            &mut self.queries,
+            path,
+            Query {
+                name: Q::QUERY.name(),
+                read: Some(Box::new(read)),
+                subscribe,
+            },
+        )
+    }
+
+    /// A live-only route exposing one aggregate per disclosed bucket.
+    pub fn grouped<Q: WorthQuery, C: GroupCodec<Q>>(
+        &mut self,
+        path: &'static str,
+        pace: Pace,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Q>,
+    {
+        let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, signal| {
+            let live = C::group(controller.live(C::decode(params)?, pace)?);
+            let mut held = BTreeMap::new();
+            Source::new(controller, live, signal, move |live| {
+                codec::groups::<Q, C>(&mut held, live.poll()?)
+            })
+        });
+        insert(
+            &mut self.queries,
+            path,
+            Query {
+                name: Q::QUERY.name(),
+                read: None,
+                subscribe,
+            },
+        )
+    }
+
+    /// An unconditional action rejects every If-Match.
+    pub fn action<A: WorthAction, C: ActionCodec<A>>(
+        &mut self,
+        path: &'static str,
+        handler: impl Fn(&mut Draft<'_, P, A>, &C::Input) -> Result<C::Output, Error>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Result<(), Error>
+    where
+        P: Declares<A>,
+    {
+        self.mount::<A, C>(path, handler, |_, _| Err(Error::Precondition))
+    }
+
+    /// Recompute the disclosed query inside *each* attempt. Draft::query
+    /// joins table and authorization reads to the commit fence. Replays
+    /// bypass the closure, preserving the original successful precondition.
+    pub fn conditional_action<A: WorthAction, C: ActionCodec<A>, Q: WorthQuery, D: QueryCodec<Q>>(
+        &mut self,
+        path: &'static str,
+        query: impl Fn(&C::Input) -> Q + Send + Sync + 'static,
+        handler: impl Fn(&mut Draft<'_, P, A>, &C::Input) -> Result<C::Output, Error>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Result<(), Error>
+    where
+        P: Declares<A> + Declares<Q>,
+    {
+        self.mount::<A, C>(path, handler, move |draft, input| {
+            let page = draft.query(query(input))?;
+            wire::cursor(&codec::page::<Q, D>(page.rows())?)
+        })
+    }
+
+    fn mount<A: WorthAction, C: ActionCodec<A>>(
+        &mut self,
+        path: &'static str,
+        handler: impl Fn(&mut Draft<'_, P, A>, &C::Input) -> Result<C::Output, Error>
+            + Send
+            + Sync
+            + 'static,
+        validator: impl Fn(&mut Draft<'_, P, A>, &C::Input) -> Result<String, Error>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Result<(), Error>
+    where
+        P: Declares<A>,
+    {
+        let write: Box<Write<P>> = Box::new(move |session, action| {
+            let input = serde_json::from_value(action.input.clone()).map_err(|_| Error::Invalid)?;
+            let subject = C::subject(&input, session.principal());
+            let run = action.run(session.principal(), subject, A::ACTION.name())?;
+            let acted = session.try_act::<A, _, Error>(run, subject, None, |draft| {
+                if let Some(expected) = &action.expected
+                    && expected != &validator(draft, &input)?
+                {
+                    return Err(Error::Precondition);
+                }
+                let output = handler(draft, &input)?;
+                serde_json::to_value(output).map_err(|_| Error::Encoding)
+            })?;
+            match acted {
+                Acted::Executed(result, _) => Ok(json!({"outcome":"Executed","result":result})),
+                Acted::Replayed { .. } => {
+                    Ok(json!({"outcome":"Replayed","committed":true,"route":path}))
+                }
+                Acted::InFlight => Err(Error::InFlight),
+                Acted::Conflict => Err(Error::Conflict),
+                Acted::Indeterminate(_) => Err(Error::Indeterminate),
+            }
+        });
+        insert(&mut self.actions, path, write)
+    }
+
+    pub(crate) fn read(
+        &self,
+        session: &Session<P>,
+        path: &str,
+        params: &Value,
+    ) -> Result<Value, Error> {
+        self.queries
+            .get(path)
+            .and_then(|q| q.read.as_ref())
+            .ok_or(Error::Missing)?(session, params)
+    }
+
+    pub(crate) fn write(&self, session: &Session<P>, action: Action) -> Result<Value, Error> {
+        self.actions
+            .get(action.path.as_str())
+            .ok_or(Error::Missing)?(session, action)
+    }
+
+    pub(crate) fn subscribe(
+        &self,
+        session: Session<P>,
+        path: &str,
+        params: &Value,
+        waker: &Arc<Waker>,
+    ) -> Result<Peer, Error> {
+        let (route, query) = self.queries.get_key_value(path).ok_or(Error::Missing)?;
+        self.streams.lock().map_err(|_| Error::Transport)?.join(
+            session,
+            (query.name, route),
+            params,
+            waker,
+            |controller, signal| (query.subscribe)(controller, params, signal),
+        )
+    }
+}
+
+fn insert<T>(
+    routes: &mut BTreeMap<&'static str, T>,
+    path: &'static str,
+    route: T,
+) -> Result<(), Error> {
+    if !path.starts_with('/') || path.contains(['?', '#']) || routes.contains_key(path) {
+        return Err(Error::Configuration);
+    }
+    routes.insert(path, route);
+    Ok(())
+}
+
+impl Action {
+    fn run(
+        &self,
+        caller: worth_query_host::PrincipalId,
+        subject: worth_query_host::EntityId,
+        name: &str,
+    ) -> Result<Run, Error> {
+        let Some(key) = &self.key else {
+            return Ok(Run::Fresh);
+        };
+        if key.trim().is_empty() || key.len() > 256 {
+            return Err(Error::Invalid);
+        }
+        let raw = Derivation::new(Domain::HttpKey)
+            .fixed(&caller.to_le_bytes())
+            .framed(key.as_bytes())
+            .finish();
+        let request = Derivation::new(Domain::HttpRequest)
+            .framed(self.path.as_bytes())
+            .framed(name.as_bytes())
+            .fixed(&subject.to_le_bytes())
+            .framed(&wire::canonical(&self.input)?)
+            .framed(&wire::canonical(&json!(self.expected))?)
+            .finish();
+        Ok(Run::Keyed {
+            key: RunKey::unbounded(raw),
+            request,
+        })
+    }
+}

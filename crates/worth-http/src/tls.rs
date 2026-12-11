@@ -1,0 +1,115 @@
+//! Unbuffered TLS 1.3. Only incomplete records and unflushed ciphertext
+//! survive a step. All encryption, record parsing and key updates are rustls's.
+use crate::Error;
+use rustls::{
+    pki_types::{CertificateDer, PrivateKeyDer},
+    server::UnbufferedServerConnection,
+    unbuffered::ConnectionState,
+    ServerConfig,
+};
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub struct TlsConfig(Arc<ServerConfig>);
+
+impl TlsConfig {
+    pub fn new(
+        chain: Vec<CertificateDer<'static>>,
+        key: PrivateKeyDer<'static>,
+    ) -> Result<Self, Error> {
+        let provider = rustls::crypto::aws_lc_rs::default_provider();
+        let mut config = ServerConfig::builder_with_provider(Arc::new(provider))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .map_err(|_| Error::Configuration)?
+            .with_no_client_auth()
+            .with_single_cert(chain, key)
+            .map_err(|_| Error::Configuration)?;
+        config.alpn_protocols = vec![b"http/1.1".to_vec()];
+        config.send_tls13_tickets = 0;
+        Ok(Self(Arc::new(config)))
+    }
+
+    pub(crate) fn open(&self) -> Result<Tls, Error> {
+        let state =
+            UnbufferedServerConnection::new(self.0.clone()).map_err(|_| Error::Configuration)?;
+        Ok(Tls {
+            state,
+            incoming: Vec::new(),
+            pending: Vec::new(),
+            ready: false,
+        })
+    }
+}
+
+pub(crate) struct Tls {
+    state: UnbufferedServerConnection,
+    incoming: Vec<u8>,
+    pub pending: Vec<u8>,
+    pub ready: bool,
+}
+
+impl Tls {
+    pub fn partial(&self) -> bool {
+        !self.incoming.is_empty()
+    }
+
+    pub fn receive(&mut self, data: &[u8], scratch: &mut [u8]) -> Result<Vec<u8>, Error> {
+        if self.incoming.len().saturating_add(data.len()) > 128 * 1024 {
+            return Err(Error::TooLarge);
+        }
+        self.incoming.extend_from_slice(data);
+        let mut plain = Vec::new();
+        loop {
+            let status = self.state.process_tls_records(&mut self.incoming);
+            let mut discard = status.discard;
+            let mut blocked = false;
+            match status.state.map_err(|_| Error::Transport)? {
+                ConnectionState::EncodeTlsData(mut record) => {
+                    let n = record.encode(scratch).map_err(|_| Error::Transport)?;
+                    self.pending
+                        .extend_from_slice(scratch.get(..n).ok_or(Error::Transport)?);
+                }
+                ConnectionState::TransmitTlsData(tx) => tx.done(),
+                ConnectionState::BlockedHandshake => blocked = true,
+                ConnectionState::ReadTraffic(mut records) => {
+                    while let Some(record) = records.next_record() {
+                        let record = record.map_err(|_| Error::Transport)?;
+                        discard += record.discard;
+                        plain.extend_from_slice(record.payload);
+                    }
+                }
+                ConnectionState::WriteTraffic(_) => {
+                    self.ready = true;
+                    blocked = true;
+                }
+                ConnectionState::PeerClosed
+                | ConnectionState::Closed
+                | ConnectionState::ReadEarlyData(_) => return Err(Error::Transport),
+                _ => return Err(Error::Transport),
+            }
+            self.incoming.drain(..discard);
+            if blocked {
+                break;
+            }
+        }
+        if self.incoming.is_empty() {
+            self.incoming = Vec::new();
+        }
+        Ok(plain)
+    }
+
+    pub fn encrypt(&mut self, plain: &[u8], scratch: &mut [u8]) -> Result<(), Error> {
+        let status = self.state.process_tls_records(&mut []);
+        let ConnectionState::WriteTraffic(mut writer) =
+            status.state.map_err(|_| Error::Transport)?
+        else {
+            return Err(Error::Transport);
+        };
+        let n = writer
+            .encrypt(plain, scratch)
+            .map_err(|_| Error::Transport)?;
+        self.pending
+            .extend_from_slice(scratch.get(..n).ok_or(Error::Transport)?);
+        Ok(())
+    }
+}

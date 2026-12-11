@@ -22,6 +22,39 @@
       "why": "spends an action approval outside the transaction fence shared by fresh and keyed runs"
     },
     {
+      "id": "http-authenticated-dispatch",
+      "crates": ["worth-http"],
+      "match": {"kind": "method", "names": ["session"]},
+      "allow": [
+        {"file": "crates/worth-http/src/server.rs", "fn": "WorthHttpServer::open_session"}
+      ],
+      "why": "opens a session without an authenticated Caller"
+    },
+    {
+      "id": "http-dispatch-path",
+      "crates": ["worth-http"],
+      "match": {"kind": "method", "names": ["open_session"]},
+      "allow": [
+        {"file": "crates/worth-http/src/connection/http.rs", "fn": "ParkedConn::dispatch"},
+        {"file": "crates/worth-http/src/connection/mod.rs", "fn": "ParkedConn::command"}
+      ],
+      "why": "opens a session outside authenticated dispatch. Only an active directory lookup issues a Caller"
+    },
+    {
+      "id": "http-transport-admission",
+      "crates": ["worth-http"],
+      "match": {"kind": "path", "call": true, "paths": [["ParkedConn", "new"]]},
+      "allow": [{"file": "crates/worth-http/src/reactor.rs", "fn": "Reactor::connect"}],
+      "why": "creates a connection outside the shared connection and drain fence"
+    },
+    {
+      "id": "http-no-registration",
+      "crates": ["worth-http"],
+      "match": {"kind": "method", "names": ["register_principal"]},
+      "allow": [],
+      "why": "registration would reactivate a suspended caller"
+    },
+    {
       "id": "store-raw-media-mutation",
       "crates": ["worth-store"],
       "match": {"kind": "method", "receivers": ["inner"],
@@ -192,6 +225,10 @@
     }
   ],
   "seals": [
+    {"id": "http-caller", "file": "crates/worth-http/src/server.rs", "item": "Caller.0", "max": "private",
+     "why": "only a verified active caller can open a session"},
+    {"id": "http-permit", "file": "crates/worth-http/src/server.rs", "item": "Permit.gate", "max": "private",
+     "why": "only admission issues the permit that keeps shutdown waiting"},
     {"id": "tx-transition", "file": "crates/worth-relational/src/commit/tx.rs", "item": "Tx.transition", "max": "pub(super)",
      "why": "a transaction's transition is fixed by the operation that began it; no door relabels it to borrow another row's laws"},
     {"id": "tx-reconciles", "file": "crates/worth-relational/src/commit/tx.rs", "item": "Tx.reconciles", "max": "pub(super)",
@@ -252,7 +289,7 @@
      "why": "a footprint watches only what `WatchFootprint::with` added; no caller reads or rewrites its set around it"},
     {"id": "live-footprint-judged", "file": "crates/worth-relational/src/home/live/footprint.rs", "item": "WatchFootprint::judged", "max": "pub(super)",
      "why": "a footprint narrows a commit's changes only inside the live module, ahead of its release fence"},
-    {"id": "live-watch-footprint", "file": "crates/worth-relational/src/home/live.rs", "item": "Watch.footprint", "max": "private",
-     "why": "a watch's footprint is set only by `Subscription::narrow`"}
+    {"id": "live-watch-footprint", "file": "crates/worth-relational/src/home/live.rs", "item": "Interest.footprint", "max": "private",
+     "why": "a query's footprint is narrowed only by `Subscription::narrow`"}
   ]
 }

@@ -232,17 +232,19 @@ impl Home {
         if let Some(log) = writer.since_checkpoint.as_mut() {
             log.push((Arc::clone(&staged), at));
         }
-        writer.root = Arc::clone(&root);
         let showing = Showing {
+            posture: self.posture_change(lsn, &staged, (&writer.root, &root)),
             ready: !prepared.sync,
             ordered: staged.touches_home() || staged.moves_branch_set(),
         };
+        writer.root = root;
         let shown = self.show(&mut writer, |shown, roots| {
             shown.admit(roots, Arc::clone(&staged), at, showing)
         });
         drop(writer);
-        if let Err(failed) = shown {
-            return Ok(CommitOutcome::Indeterminate(self.poisoned_by(failed)));
+        match shown {
+            Ok(wakes) => wakes.notify(),
+            Err(failed) => return Ok(CommitOutcome::Indeterminate(self.poisoned_by(failed))),
         }
         if prepared.sync {
             if let Commit::Pending(pending) = appended
@@ -270,7 +272,6 @@ impl Home {
         if staged.moves_reconciliation(&base) {
             self.reconciliation_moved();
         }
-        self.posture_moved(lsn, &staged, (&base, &root));
         Ok(CommitOutcome::Committed(Receipt {
             commit: staged.commit,
             branch: staged.branch,

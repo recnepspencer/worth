@@ -189,3 +189,19 @@ that owner; a second implementation is a review blocker. Paths are under
 | Principal placement | `worth-query-host/src/write/rows.rs::Draft::place_principal` | `Tx::insert` under the registered id, `Tx::principal_registered`, `Tx::visible`. |
 | Graph reads | `worth-query-host/src/read/graph.rs::Walk` | `walks::breadth_first` through `ReadView`. |
 | Declarations | `worth-query-decl/src/program/assembled.rs::ProgramDecl` | `SchemaBuilder`, `claim_tables`, `AspectMerge`. |
+
+## 11. HTTP and live delivery
+
+| Primitive | Canonical owner | Single-owner responsibility |
+|---|---|---|
+| Typed mounts | `worth-http/src/router.rs::WorthHttpRouter` | Require program membership, map action keys to `Run`, validate disclosed heads in the draft. |
+| Caller identity | `worth-http/src/admission.rs::authenticate` | Verify credentials and look up an active directory key. Recheck standing at dispatch. |
+| Admission and drain | `worth-http/src/server.rs::WorthHttpServer` | Share request and connection permits across reactors. Close the home after all holders leave. |
+| Socket state machine | `worth-http/src/reactor.rs::Reactor::step` | Drive the same slab entries, TLS records and protocol transitions from readiness or a deterministic byte pipe. |
+| HTTP boundaries | `worth-http/src/framing.rs::head` | Parse and bound one unambiguous HTTP/1.1 head before allocating a body. |
+| Error disclosure | `worth-http/src/error.rs::Error::problem` | Project host refusal specs to RFC 9457 and normalize unsafe refusals. |
+| Audience subscription | `worth-query-host/src/live/controller.rs::LiveStreamController` | Share one watch for a fixed branch, principal and purpose. |
+| Query delivery windows | `worth-relational/src/home/live.rs::Home::notify_live` | Route each query through its predicate, footprint and disclosure fence before counting wakes or lag. |
+| Live fan-out | `worth-http/src/live.rs::Streams` | Share a typed projection per audience, posture, mount and canonical input. Preserve sparse row and bucket changes. |
+| WorthBin and cursors | `worth-http/src/wire.rs::WorthBin`, `cursor` | Version and bound frames. Bind ETag, resume and deduplication to the same disclosed page bytes. |
+| Queued output | `worth-http/src/connection/outbound.rs::Outbound` | Bound pending frames, resynchronize lagging consumers and fence unsent bytes on revocation. |

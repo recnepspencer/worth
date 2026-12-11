@@ -61,6 +61,7 @@ worth-query-decl (12) ← id, value, expr, authz, macros
    └────────┬────────┘
      worth-query-host (13) ← decl, relational, signal, store, exec, authz, merge, id, value
             │
+     worth-http (14) ← decl, host
      worth-devtools (16) ← host, store
      packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
      courts/*                    ← tier-2 test crates; no core package may depend on one
@@ -70,27 +71,28 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 999 | 1,500 | 96,914 |
-| `worth-value` | 3,750 | 12,000 | 70,407 |
-| `worth-expr` | 12,098 | 16,000 | 31,733 |
-| `worth-ptree` | 2,411 | 8,000 | 65,498 |
-| `worth-exec` | 2,959 | 7,000 | 53,004 |
-| `worth-merge` | 3,848 | 8,500 | 45,365 |
-| `worth-signal` | 8,528 | 20,000 | 50,045 |
-| `worth-store` | 7,947 | 42,000 | 49,464 |
-| `worth-authz` | 7,239 | 10,000 | 54,559 |
-| `worth-relational` | 27,685 | 58,000 | 41,517 |
-| `worth-macros` | 2,774 | 10,000 | 22,409 |
-| `worth-query-decl` | 5,803 | 10,000 | 19,635 |
-| `worth-query-host` | 10,860 | 24,000 | 13,832 |
-| `worth-devtools` | 2,972 | 7,000 | 2,972 |
-| **total** | **99,873** | 246,000 | |
+| `worth-id` | 1,259 | 1,500 | 123,967 |
+| `worth-value` | 4,081 | 12,000 | 92,319 |
+| `worth-expr` | 12,098 | 16,000 | 42,373 |
+| `worth-ptree` | 2,681 | 8,000 | 88,270 |
+| `worth-exec` | 3,164 | 7,000 | 71,857 |
+| `worth-merge` | 4,954 | 8,500 | 64,198 |
+| `worth-signal` | 9,449 | 20,000 | 68,693 |
+| `worth-store` | 10,103 | 42,000 | 69,347 |
+| `worth-authz` | 8,242 | 10,000 | 76,140 |
+| `worth-relational` | 37,623 | 58,000 | 59,244 |
+| `worth-macros` | 3,202 | 10,000 | 33,477 |
+| `worth-query-decl` | 8,654 | 10,000 | 30,275 |
+| `worth-query-host` | 15,621 | 24,000 | 21,621 |
+| `worth-http` | 3,048 | 8,000 | 3,048 |
+| `worth-devtools` | 2,952 | 7,000 | 2,952 |
+| **total** | **127,131** | 246,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
 leaves stay small:
 
-- `worth-id` sits under twelve packages, so it holds only opaque handles,
+- `worth-id` sits under thirteen packages, so it holds only opaque handles,
   fences and the registries every package shares: derivation domains
   (`Domain`), reserved system tables (`SystemTable`) and refusal specs
   (`ErrorSpec`).
@@ -108,7 +110,7 @@ Rules the guard enforces across the core:
 - **No dynamic escape hatches:** `dyn Any` is banned. The only seams an
   environment implements are named and listed (`Media`, `NodeStore`, `Index`,
   `Producer`, `FactReader`, `ReadView`, `EffectDriver`, `KeyProvider`,
-  `Clock`, `FreshAuthenticator`).
+  `Clock`, `FreshAuthenticator`, `HttpAuthenticator`).
 - **Honest tests:** no `cfg(test)` in `src/` and no `*_for_test` items. Tests
   live in each crate's `tests/` suite and reach the real public boundary.
 - **Small, curated surface:** files are at most 400 lines. Public items take
@@ -648,5 +650,52 @@ branch lands through the same governed fence as a human change:
 - **`courts/`** holds tier-2 test crates: allocation-counting performance
   gates and the DST court. They install their own global allocator, so the
   core stays `#![forbid(unsafe_code)]`.
-- **Planned edge shells** are reserved in the guard's DAG but not yet in the
-  tree: `worth-http` and `worth-net`. `worth-signal-wasm` is deferred.
+- **`worth-http`** owns HTTP/1.1, SSE and RFC 6455 at slot 14. Slot 15 is
+  reserved for `worth-net`. `worth-signal-wasm` is deferred.
+
+### Serving a program
+
+`WorthHttpRouter<P>` requires `P: Declares<Q>` or `P: Declares<A>` at each
+mount. The embedding service checks credentials and origin in
+`HttpAuthenticator`. It returns a stable registration key of at most 256
+bytes. The server requires an active principal before each body chunk
+and again before opening a session. The authenticator never registers users.
+
+GET reads the disclosed page. The optional `?params=` value is base64url
+JSON without padding. POST uses JSON. A keyed action binds the principal,
+route, action, subject, canonical input and optional precondition. A replay
+acknowledges the earlier commit without inventing its return value.
+`conditional_action` checks the strong ETag in each transaction attempt.
+The validator is a domain-separated SHA-256 digest of canonical disclosed
+page bytes. It carries no commit position.
+
+Use `Accept: text/event-stream` for SSE, or upgrade `/ws` and send
+`Subscribe` or `Resume` for one live mount. Unsubscribe before changing
+mounts. WorthBin v1 carries a version byte, a type byte and a canonical
+MessagePack payload (raw bytes for the reserved blob variant), capped at
+1 MiB. Text clients can subscribe using JSON. Actions require binary frames.
+The host shares one watch per audience. The relational layer routes through each
+query's predicate and footprint, then credits only matching windows. The edge shares
+encoded resets and sparse changes across equivalent subscribers. A resumed
+cursor matching the disclosed page receives `UpToDate`.
+
+`Reactor::serve` feeds `Reactor::step` from a mio listener with unbuffered
+TLS 1.3 and AWS-LC. Its bounded accept loop, also available for socket
+handoff through `Reactor::accept_ready`, isolates failed accepts and
+registrations. One reactor owns its slab and 16 KiB scratch buffers.
+Handlers run synchronously on its thread. Multiple reactors can share the
+server's admission limits. Dirty callbacks wake the poller, which also
+waits for the earliest posture, pacing, read, write or keepalive deadline.
+A slow peer resynchronizes from a reset or disconnects. Each live write checks
+`LiveDelivery` against the watch's adopted posture and the authority clock.
+The engine publishes each authority change and the affected watches' new
+postures under the same lock. It runs wake callbacks after releasing the
+locks. Hidden relation edits leave delivery deadlines unchanged.
+Unsubscribing or draining preserves started frames and action answers
+while authorized. During drain, loss of standing or authority replaces
+an unsent WebSocket close code `1001` with `4003`.
+Terminal frames share the queue's byte and frame limits. Revocation purges
+unsent frames. If a partial frame or encrypted record prevents a clean
+close, the reactor drops the connection immediately. Call `shutdown` from
+the owner while reactors continue driving admitted requests. A timeout
+leaves the home open for a later drain attempt.

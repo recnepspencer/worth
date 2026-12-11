@@ -74,7 +74,8 @@ pub use home::{DisclosureFingerprint, Governance, Home, HomeStorage, PrincipalId
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
     Aggregate, Changes, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame,
-    Grouped, Live, LiveStats, Pace, PageFrame, Paged, RowDelta, Unfolded,
+    Grouped, Live, LiveDelivery, LiveStats, LiveStreamController, Pace, PageFrame, Paged, RowDelta,
+    Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;
@@ -98,7 +99,9 @@ pub use worth_exec::{
     CancellationSource, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy, ExecutionStop, Work,
     WorkLedger,
 };
-pub use worth_id::{BranchId, CommitId, EntityId, HomeId, ScopeKey, Stamp, TableId};
+pub use worth_id::{
+    BranchId, CommitId, Derivation, Domain, EntityId, HomeId, ScopeKey, Stamp, TableId,
+};
 pub use worth_merge::MergePlanDigest;
 pub use worth_query_decl::{ActionPlanDigest, ProgramDecl};
 /// The most rows an invariant's followed path may enter before a commit

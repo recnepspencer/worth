@@ -222,6 +222,7 @@ fn a_relation_move_through_entities_never_seen_is_readopted_without_a_lag() {
     let home = home();
     let (reader, [_, a, b]) = beside_hidden(&home);
     let subscription = home.subscribe(MAIN, reader).unwrap();
+    let sibling = subscription.share().unwrap();
     let wakes = woken(&subscription);
     let before = home.posture(MAIN, reader).unwrap();
     home.act(MAIN, |tx| tx.relate(OWNS, a, b)).unwrap();
@@ -232,6 +233,11 @@ fn a_relation_move_through_entities_never_seen_is_readopted_without_a_lag() {
     assert_eq!((polled.changes.len(), polled.lagged), (0, 0));
     assert_eq!(polled.readopted, Some(now));
     assert_eq!(subscription.poll().unwrap().readopted, None, "drained");
+    assert_eq!(
+        sibling.poll().unwrap(),
+        polled,
+        "the other interest drains independently"
+    );
 }
 
 #[test]

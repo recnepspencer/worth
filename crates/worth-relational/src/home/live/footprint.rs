@@ -70,7 +70,12 @@ impl Subscription {
     /// whatever the footprint.
     pub fn narrow(&self, footprint: WatchFootprint) -> Result<(), Error> {
         let mut live = self.home.shared.live.lock().map_err(|_| Error::Poisoned)?;
-        let old = live.watches.get(&self.id).ok_or(Error::Poisoned)?.range;
+        let old = live
+            .watches
+            .get_mut(&self.id)
+            .ok_or(Error::Poisoned)?
+            .interest(self.interest)?
+            .range;
         // A subscription opened as an aspect range retains that restriction.
         let next = match old {
             Some(FieldRange {
@@ -81,15 +86,16 @@ impl Subscription {
         };
         if old != next {
             if let Some(range) = next {
-                live.register(self.id, range)?;
+                live.register(self.interest, range)?;
             }
             if let Some(range) = old {
-                live.unregister(self.id, range);
+                live.unregister(self.interest, range);
             }
         }
         let watch = live.watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
-        watch.range = next;
-        watch.footprint = Some(footprint);
+        let interest = watch.interest(self.interest)?;
+        interest.range = next;
+        interest.footprint = Some(footprint);
         Ok(())
     }
 }

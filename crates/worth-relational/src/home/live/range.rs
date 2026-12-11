@@ -9,7 +9,7 @@ use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_value::{Timestamp, Value};
 
 use super::release::moved;
-use super::{Home, Live, Touched, Watch};
+use super::{Home, Live, Touched};
 use crate::commit::DbRoot;
 use crate::indexes::InversePredicates;
 use crate::rows::{aspect_key, DirectoryRow, RowChange, RowSpace, RESERVED_CLUSTERS};
@@ -82,13 +82,12 @@ impl Matches {
     pub(super) fn candidates(
         &self,
         id: u64,
-        watch: &Watch,
+        range: Option<FieldRange>,
+        posture: AuthorityPosture,
         changes: &[RowChange],
     ) -> Option<Vec<RowChange>> {
-        let range = watch.range?;
-        if matches!(range.key, RangeKey::Row(..))
-            && self.stable.get(&range.key) != Some(&watch.posture)
-        {
+        let range = range?;
+        if matches!(range.key, RangeKey::Row(..)) && self.stable.get(&range.key) != Some(&posture) {
             return None;
         }
         let hits = self.by_watch.get(&id);
@@ -213,7 +212,8 @@ impl Matches {
             if roots.0.reference(branch)?.rewinds != roots.1.reference(branch)?.rewinds {
                 return Ok(None);
             }
-            if posture != posture_of(roots.1, policy, audience, new)? {
+            let published = posture_of(roots.1, policy, audience, new)?;
+            if posture != published {
                 // A hidden edge beside an unrelated visible edit must not
                 // turn that edit into a wake. Hold the epoch fixed to rule
                 // out a simultaneous authority change, then apply the same
@@ -246,7 +246,9 @@ impl Matches {
                         .extend_from_slice(positions),
                 }
             }
-            Ok(Some(posture))
+            // Publication already reconciled the watch under the live lock.
+            // A silently adopted epoch therefore matches the new head.
+            Ok(Some(published))
         });
         if let Ok(Some(posture)) = result {
             self.stable.insert(key, posture);

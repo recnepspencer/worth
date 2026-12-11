@@ -109,6 +109,10 @@ domains! {
     InvariantSet => "worth.invariant-set.v1",
     /// A typed action on one stored subject.
     ActionPlan => "worth.action-plan.v1",
+    /// A transport's opaque client key, request binding and disclosed representation.
+    HttpKey => "worth.http.key.v1",
+    HttpRequest => "worth.http.request.v1",
+    HttpRepresentation => "worth.http.representation.v1",
 }
 
 /// A running domain-separated SHA-256 over one domain's input grammar.

@@ -15,17 +15,59 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use super::PostureChange;
 use crate::commit::{resplice, DbRoot, LogPosition, Staged};
 use crate::Error;
 
 struct Waiting {
     staged: Arc<Staged>,
     at: LogPosition,
-    /// Synced, or never asked to be.
-    ready: bool,
-    /// Writes home rows or changes the branch set: shown only after every
-    /// earlier such delta.
-    ordered: bool,
+    showing: Showing,
+}
+
+/// The root about to become visible and each authority transition on
+/// the way there. A batched sync must not hide a revoke followed by a
+/// regrant, or decide a relation edit through an as-yet unshown grant.
+pub(super) struct Publication {
+    pub root: Arc<DbRoot>,
+    pub transitions: Vec<Transition>,
+}
+
+pub(super) struct Transition {
+    pub change: PostureChange,
+    pub staged: Arc<Staged>,
+    pub before: Arc<DbRoot>,
+    pub after: Arc<DbRoot>,
+}
+
+impl Publication {
+    fn at(root: &Arc<DbRoot>) -> Self {
+        Self {
+            root: root.clone(),
+            transitions: Vec::new(),
+        }
+    }
+
+    fn advance(&mut self, waiting: Waiting, newest: Option<&Arc<DbRoot>>) -> Result<(), Error> {
+        let before = waiting
+            .showing
+            .posture
+            .map(|change| (change, self.root.clone()));
+        if let Some(root) = newest {
+            self.root = root.clone();
+        } else {
+            resplice(Arc::make_mut(&mut self.root), &waiting.staged, waiting.at)?;
+        }
+        if let Some((change, before)) = before {
+            self.transitions.push(Transition {
+                change,
+                staged: waiting.staged,
+                before,
+                after: self.root.clone(),
+            });
+        }
+        Ok(())
+    }
 }
 
 /// Appended deltas readers cannot see yet, by LSN.
@@ -35,12 +77,12 @@ pub(crate) struct Shown {
 }
 
 /// How one appended delta may be shown.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Showing {
+pub(super) struct Showing {
+    pub(super) posture: Option<PostureChange>,
     /// Its sync completed, or it asked for none.
-    pub(crate) ready: bool,
+    pub(super) ready: bool,
     /// It writes home rows or changes the branch set.
-    pub(crate) ordered: bool,
+    pub(super) ordered: bool,
 }
 
 impl Shown {
@@ -67,36 +109,35 @@ impl Shown {
 
     /// Admits the delta just spliced onto `newest` at `at`, showing what
     /// may be shown. Answers the root readers see next, if it changed.
-    pub(crate) fn admit(
+    pub(super) fn admit(
         &mut self,
         (published, newest): (&Arc<DbRoot>, &Arc<DbRoot>),
         staged: Arc<Staged>,
         at: LogPosition,
         showing: Showing,
-    ) -> Result<Option<Arc<DbRoot>>, Error> {
-        if self.waiting.is_empty() && showing.ready {
-            return Ok(Some(newest.clone()));
+    ) -> Result<Option<Publication>, Error> {
+        let waiting = Waiting {
+            staged,
+            at,
+            showing,
+        };
+        if self.waiting.is_empty() && waiting.showing.ready {
+            let mut next = Publication::at(published);
+            next.advance(waiting, Some(newest))?;
+            return Ok(Some(next));
         }
-        self.waiting.insert(
-            at.lsn,
-            Waiting {
-                staged,
-                at,
-                ready: showing.ready,
-                ordered: showing.ordered,
-            },
-        );
+        self.waiting.insert(at.lsn, waiting);
         self.drain(published, newest)
     }
 
     /// Marks every delta through `through` synced and shows what may be.
-    pub(crate) fn synced(
+    pub(super) fn synced(
         &mut self,
         through: u64,
         (published, newest): (&Arc<DbRoot>, &Arc<DbRoot>),
-    ) -> Result<Option<Arc<DbRoot>>, Error> {
+    ) -> Result<Option<Publication>, Error> {
         for (_, waiting) in self.waiting.range_mut(..=through) {
-            waiting.ready = true;
+            waiting.showing.ready = true;
         }
         self.drain(published, newest)
     }
@@ -107,11 +148,11 @@ impl Shown {
         &mut self,
         published: &Arc<DbRoot>,
         newest: &Arc<DbRoot>,
-    ) -> Result<Option<Arc<DbRoot>>, Error> {
+    ) -> Result<Option<Publication>, Error> {
         let mut shown: Vec<u64> = Vec::new();
         let mut blocked = false;
         for (lsn, waiting) in &self.waiting {
-            match (waiting.ready, waiting.ordered) {
+            match (waiting.showing.ready, waiting.showing.ordered) {
                 (true, true) if !blocked => shown.push(*lsn),
                 (true, false) => shown.push(*lsn),
                 (false, true) => blocked = true,
@@ -121,16 +162,16 @@ impl Shown {
         if shown.is_empty() {
             return Ok(None);
         }
-        if shown.len() == self.waiting.len() {
+        let complete = shown.len() == self.waiting.len();
+        if complete && self.waiting.values().all(|w| w.showing.posture.is_none()) {
             self.waiting.clear();
-            return Ok(Some(newest.clone()));
+            return Ok(Some(Publication::at(newest)));
         }
-        let mut next = (**published).clone();
+        let mut next = Publication::at(published);
         for lsn in shown {
-            if let Some(waiting) = self.waiting.remove(&lsn) {
-                resplice(&mut next, &waiting.staged, waiting.at)?;
-            }
+            let waiting = self.waiting.remove(&lsn).ok_or(Error::Poisoned)?;
+            next.advance(waiting, self.waiting.is_empty().then_some(newest))?;
         }
-        Ok(Some(Arc::new(next)))
+        Ok(Some(next))
     }
 }

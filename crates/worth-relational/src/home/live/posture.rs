@@ -19,10 +19,9 @@ use std::sync::Arc;
 
 use worth_authz::{Ability, Audience, Authorizer, Disclosure, FactReader, RebacPolicy, RowRef};
 use worth_id::{BranchId, EntityId};
-use worth_signal::Delivery;
 use worth_value::Timestamp;
 
-use super::{scope_of, LiveChange, Subscription, Watch};
+use super::{scope_of, Live, LiveChange, Subscription, Watch};
 use crate::commit::{moves_relation, DbRoot, Staged};
 use crate::constraints::Facts;
 use crate::home::{Home, PostureChange};
@@ -72,7 +71,10 @@ impl Watch {
             self.posture = posture;
         }
         if moved {
-            self.lagged += 1;
+            for listener in self.interests.values_mut() {
+                listener.interrupted = true;
+                listener.lagged += 1;
+            }
         }
         moved
     }
@@ -81,51 +83,49 @@ impl Watch {
     /// differs from the held one only by what the audience cannot observe.
     fn adopt(&mut self, posture: AuthorityPosture) {
         self.posture = posture;
-        self.readopted = Some(posture);
+        for listener in self.interests.values_mut() {
+            listener.readopted = Some(posture);
+        }
     }
 }
 
 impl Home {
     /// Re-decides, on `after`, the posture of every subscription `change`
-    /// may have moved, and wakes each one whose posture did move, unless
+    /// may have moved, and defers each wake until publication, unless
     /// only its branch's relation epoch moved and through nothing it sees.
     pub(in crate::home) fn live_postures_moved(
         &self,
+        live: &mut Live,
         change: &PostureChange,
         (before, after): (&DbRoot, &DbRoot),
         touched: &Touched,
+        woken: &mut Vec<Arc<dyn Fn() + Send + Sync>>,
     ) {
-        let mut woken: Vec<Arc<dyn Fn() + Send + Sync>> = Vec::new();
-        if let Ok(mut live) = self.shared.live.lock() {
-            let at = self.now().ok();
-            let policy = self.shared.schema.policy();
-            for watch in live.watches.values_mut().filter(|watch| {
-                change.authority || change.branches.binary_search(&watch.branch).is_ok()
-            }) {
-                let audience = at.map(|at| watch.reader.on(watch.branch, at));
-                let posture = |root: &DbRoot| {
-                    let head = root.head(watch.branch).ok()?;
-                    posture_of(root, policy, audience?, &head).ok()
-                };
-                let now = posture(after);
-                let unseen = !change.authority
-                    && touched.branch == Some(watch.branch)
-                    && posture(before) == Some(watch.posture)
-                    && audience.is_some_and(|audience| {
-                        matches!(self.sees_any(audience, (before, after), touched), Ok(false))
-                    });
-                match (unseen, now) {
-                    (true, Some(now)) => watch.adopt(now),
-                    (true, None) | (false, _) => {
-                        if watch.repost(now) {
-                            woken.extend(watch.dirty.clone());
-                        }
+        let at = self.now().ok();
+        let policy = self.shared.schema.policy();
+        for watch in live.watches.values_mut().filter(|watch| {
+            change.authority || change.branches.binary_search(&watch.branch).is_ok()
+        }) {
+            let audience = at.map(|at| watch.reader.on(watch.branch, at));
+            let posture = |root: &DbRoot| {
+                let head = root.head(watch.branch).ok()?;
+                posture_of(root, policy, audience?, &head).ok()
+            };
+            let now = posture(after);
+            let unseen = !change.authority
+                && touched.branch == Some(watch.branch)
+                && posture(before) == Some(watch.posture)
+                && audience.is_some_and(|audience| {
+                    matches!(self.sees_any(audience, (before, after), touched), Ok(false))
+                });
+            match (unseen, now) {
+                (true, Some(now)) => watch.adopt(now),
+                (true, None) | (false, _) => {
+                    if watch.repost(now) {
+                        woken.extend(watch.interests.values().filter_map(|i| i.dirty.clone()));
                     }
                 }
             }
-        }
-        for wake in woken {
-            wake();
         }
     }
 
@@ -231,43 +231,21 @@ pub struct Polled {
 }
 
 impl Subscription {
+    /// The current posture if this interest has had continuous authority
+    /// since it opened. A silent adoption keeps continuity. Polling never
+    /// consumes this fence, and a grant boundary needs no commit to trip it.
+    pub fn continuous_posture(&self) -> Result<Option<AuthorityPosture>, Error> {
+        self.with(|watch| {
+            let current = self.home.posture(self.branch, self.reader)?;
+            let interrupted = watch.interest(self.interest)?.interrupted;
+            Ok((!interrupted && current == watch.posture).then_some(current))
+        })
+    }
+
     /// The first instant after now at which the audience's posture on the
     /// branch moves with no commit at all; `None` when none lies ahead. A
     /// poll at or after it finds the subscription lagged.
     pub fn next_posture_boundary(&self) -> Result<Option<Timestamp>, Error> {
         self.home.next_posture_boundary(self.branch, self.reader)
-    }
-
-    /// What moved since the last poll, drained under the one lock every
-    /// delivery, lag and adoption takes, so an adoption is never told
-    /// apart from a lag that came after it.
-    pub fn poll(&self) -> Result<Polled, Error> {
-        let posture = self.home.posture(self.branch, self.reader);
-        self.with(|watch| {
-            watch.repost(posture.ok());
-            let lagged = std::mem::take(&mut watch.lagged);
-            let readopted = std::mem::take(&mut watch.readopted);
-            Ok(match watch.window.poll(watch.subscriber)? {
-                Delivery::Items(changes) if lagged == 0 => Polled {
-                    changes,
-                    lagged,
-                    readopted,
-                },
-                Delivery::Items(_) => Polled {
-                    lagged,
-                    ..Polled::default()
-                },
-                Delivery::Lagged { missed } => {
-                    // The window resumes at its oldest retained item. Live
-                    // resynchronizes at the head, so drain the retained tail
-                    // and rearm now, while no publisher can interleave.
-                    watch.window.poll(watch.subscriber)?;
-                    Polled {
-                        lagged: missed + lagged,
-                        ..Polled::default()
-                    }
-                }
-            })
-        })
     }
 }

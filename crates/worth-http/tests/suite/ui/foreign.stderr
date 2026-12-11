@@ -1,0 +1,49 @@
+error[E0277]: `program::Foreign` does not declare `program::Stock`
+ --> tests/suite/ui/foreign.rs:7:12
+  |
+7 |     routes.query::<Stock, Json>("/items")?;
+  |            ^^^^^ not listed in this program
+  |
+  = note: add `program::Stock` to the program's worth_program! lists
+help: the trait `Declares<program::Stock>` is not implemented for `program::Foreign`
+      but trait `Declares<Item>` is implemented for it
+ --> tests/suite/ui/program.rs
+  |
+  | / worth_program! {
+  | |     pub struct Foreign;
+  | |______________________^
+  = help: for that trait implementation, expected `Item`, found `program::Stock`
+note: required by a bound in `WorthHttpRouter::<P>::query`
+ --> src/router.rs
+  |
+  |     pub fn query<Q: WorthQuery, C: QueryCodec<Q>>(
+  |            ----- required by a bound in this associated function
+...
+  |         P: Declares<Q>,
+  |            ^^^^^^^^^^^ required by this bound in `WorthHttpRouter::<P>::query`
+  = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `program::Foreign` does not declare `program::Order`
+ --> tests/suite/ui/foreign.rs:8:12
+  |
+8 |     routes.action::<Order, Json>("/order", |_, _| Ok(()))?;
+  |            ^^^^^^ not listed in this program
+  |
+  = note: add `program::Order` to the program's worth_program! lists
+help: the trait `Declares<program::Order>` is not implemented for `program::Foreign`
+      but trait `Declares<Item>` is implemented for it
+ --> tests/suite/ui/program.rs
+  |
+  | / worth_program! {
+  | |     pub struct Foreign;
+  | |______________________^
+  = help: for that trait implementation, expected `Item`, found `program::Order`
+note: required by a bound in `WorthHttpRouter::<P>::action`
+ --> src/router.rs
+  |
+  |     pub fn action<A: WorthAction, C: ActionCodec<A>>(
+  |            ------ required by a bound in this associated function
+...
+  |         P: Declares<A>,
+  |            ^^^^^^^^^^^ required by this bound in `WorthHttpRouter::<P>::action`
+  = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

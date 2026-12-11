@@ -10,6 +10,7 @@ use worth_id::BranchId;
 use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
 
 use super::live::Touched;
+use super::shown::Publication;
 use super::Home;
 use crate::commit::{DbRoot, Staged, Step};
 use crate::rows::{ClusterSpec, DisclosureInput};
@@ -135,16 +136,13 @@ impl Home {
         }
     }
 
-    /// After delta `staged` at `lsn` moved `before` to `after`: re-decides
-    /// the posture of every live subscription it may have moved, then
-    /// delivers what it may have moved to watchers, if anyone watches and
-    /// it moved anything.
-    pub(super) fn posture_moved(
+    /// What to reconcile when this delta becomes visible.
+    pub(super) fn posture_change(
         &self,
         lsn: u64,
         staged: &Staged,
         (before, after): (&DbRoot, &DbRoot),
-    ) {
+    ) -> Option<PostureChange> {
         let change = PostureChange {
             lsn,
             authority: moves_authority(staged, before),
@@ -153,18 +151,59 @@ impl Home {
                 false => Vec::new(),
             },
         };
-        if !change.authority && change.branches.is_empty() {
-            return;
+        (change.authority || !change.branches.is_empty()).then_some(change)
+    }
+
+    /// Watch creation, polling and delivery all read the published root
+    /// under the live lock. Install an authority-changing root and its
+    /// decisions in that same critical section. No callback runs here.
+    pub(super) fn install(&self, next: Publication) -> Result<PostureWakes, Error> {
+        let mut wakes = PostureWakes::default();
+        let mut live = if next.transitions.is_empty() {
+            None
+        } else {
+            Some(self.shared.live.lock().map_err(|_| Error::Poisoned)?)
+        };
+        if let Some(live) = live.as_mut() {
+            for transition in &next.transitions {
+                let touched = Touched::of(&self.shared.schema, &transition.staged);
+                self.live_postures_moved(
+                    live,
+                    &transition.change,
+                    (&transition.before, &transition.after),
+                    &touched,
+                    &mut wakes.live,
+                );
+            }
         }
-        let touched = Touched::of(&self.shared.schema, staged);
-        self.live_postures_moved(&change, (before, after), &touched);
-        let mut state = self.shared.posture.state();
-        if state.watching == 0 {
-            return;
+        *self.shared.published.write().map_err(|_| Error::Poisoned)? = next.root;
+        drop(live);
+        if !next.transitions.is_empty() {
+            let mut state = self.shared.posture.state();
+            if state.watching != 0 {
+                for transition in next.transitions {
+                    wakes.global.push(state.window.publish(transition.change));
+                }
+            }
         }
-        let wakes = state.window.publish(change);
-        drop(state);
-        wakes.notify();
+        Ok(wakes)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct PostureWakes {
+    live: Vec<Arc<dyn Fn() + Send + Sync>>,
+    global: Vec<worth_signal::Wakes>,
+}
+
+impl PostureWakes {
+    pub(super) fn notify(self) {
+        for wake in self.live {
+            wake();
+        }
+        for wakes in self.global {
+            wakes.notify();
+        }
     }
 }
 
