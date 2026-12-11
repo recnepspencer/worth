@@ -1,7 +1,7 @@
 //! The same decisions are available from resident and checkpointed parents.
 
 use worth_authz::{Ability, FieldPolicy, GrantTarget};
-use worth_id::{BranchId, EntityId, SchemaAspectId};
+use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_relational::{
     AspectDecl, AspectMerge, Home, MergeDecision, MergeOptions, NameInput, NameSpec, NamingBatch,
     NamingScheme, OfEntity, Schema, Side, MAIN,
@@ -204,68 +204,91 @@ fn a_reapplied_merge_without_an_account_uses_the_original_delta_after_revert() {
 
 #[test]
 fn repeated_counter_replays_use_the_original_merge_delta_with_or_without_an_account() {
+    for recorded in [true, false] {
+        counter_replay([recorded; 2], false);
+    }
+}
+
+#[test]
+fn replaying_a_counter_replay_explains_the_same_original_delta() {
+    for recorded in [[false, false], [true, true], [false, true], [true, false]] {
+        let chained = counter_replay(recorded, true);
+        if recorded == [false, false] {
+            assert_eq!(chained, counter_replay(recorded, false));
+        }
+    }
+}
+
+fn reapply(home: &Home, commit: CommitId, recorded: bool) -> CommitId {
     use worth_relational::{CommitMeta, Tx};
     use worth_value::Timestamp;
-    for recorded in [true, false] {
-        let disk = RamDisk::new();
-        let home = open(&disk, schema(), &clock());
-        grant(&home, READER, &[Ability::Read], GrantTarget::Scope(SCOPE));
-        allow(&home, MAIN);
-        let row = home
-            .act(MAIN, |tx| {
-                let row = tx.create(NODE, 0, SCOPE)?;
-                tx.put(row, COUNT, vec![Value::Int(10)])?;
-                Ok(row)
-            })
-            .unwrap()
-            .0;
-        let source = fork(&home);
-        let put = |branch, count| {
-            home.act(branch, |tx| tx.put(row, COUNT, vec![Value::Int(count)]))
-                .unwrap();
-        };
-        put(MAIN, 12);
-        put(source, 13);
-        home.merge_branch(MAIN, source, &MergeOptions::default(), None)
+    let mut note = |tx: &mut Tx| {
+        tx.note(CommitMeta::new(
+            principal(READER),
+            Timestamp::from_unix_micros(77),
+            "reapply",
+        ))
+    };
+    let account: Option<worth_relational::CommitNote<'_>> =
+        if recorded { Some(&mut note) } else { None };
+    home.reapply_undone_merge(MAIN, commit, None, account)
+        .unwrap();
+    home.branch(MAIN).unwrap().head()
+}
+
+fn counter_replay(accounts: [bool; 2], chained: bool) -> CommitId {
+    let disk = RamDisk::new();
+    let home = open(&disk, schema(), &clock());
+    grant(&home, READER, &[Ability::Read], GrantTarget::Scope(SCOPE));
+    allow(&home, MAIN);
+    let row = home
+        .act(MAIN, |tx| {
+            let row = tx.create(NODE, 0, SCOPE)?;
+            tx.put(row, COUNT, vec![Value::Int(10)])?;
+            Ok(row)
+        })
+        .unwrap()
+        .0;
+    let source = fork(&home);
+    let put = |branch, count| {
+        home.act(branch, |tx| tx.put(row, COUNT, vec![Value::Int(count)]))
             .unwrap();
-        let original = home.branch(MAIN).unwrap().head();
-        let mut note = |tx: &mut Tx| {
-            tx.note(CommitMeta::new(
-                principal(READER),
-                Timestamp::from_unix_micros(77),
-                "reapply",
-            ))
-        };
-        for attempt in 0..2 {
-            home.revert_commit(MAIN, original, None, None).unwrap();
-            if attempt == 0 {
-                // The original merge added three to twelve. Both replays
-                // add the same delta to fourteen after a local increment.
-                put(MAIN, 14);
-            }
-            let account: Option<worth_relational::CommitNote<'_>> =
-                if recorded { Some(&mut note) } else { None };
-            home.reapply_undone_merge(MAIN, original, None, account)
-                .unwrap();
-        }
-        let decision = |home: &Home| {
-            let view = home.view(MAIN, principal(READER), None).unwrap();
-            assert_eq!(
-                view.commit_meta().unwrap().and_then(|m| m.replayed_from),
-                recorded.then_some(original)
-            );
-            let count = view.get(row, COUNT).unwrap().unwrap();
-            assert_eq!(count.field(0).unwrap().value(), Some(&Value::Int(17)));
-            view.why_merged(row, COUNT).unwrap().unwrap().decision
-        };
-        let live = decision(&home);
-        home.checkpoint().unwrap();
-        drop(home);
-        let cold = decision(&open(&disk, schema(), &clock()));
-        let expected = MergeDecision::AutoLaw(AspectMerge::Counter {
-            minimum: 0,
-            maximum: 100,
-        });
-        assert_eq!((live, cold), (expected, expected), "recorded = {recorded}");
-    }
+    };
+    put(MAIN, 12);
+    put(source, 13);
+    home.merge_branch(MAIN, source, &MergeOptions::default(), None)
+        .unwrap();
+    let original = home.branch(MAIN).unwrap().head();
+    // The original merge added three to twelve. Both replays add
+    // the same delta to fourteen after a local increment.
+    home.revert_commit(MAIN, original, None, None).unwrap();
+    put(MAIN, 14);
+    let first = reapply(&home, original, accounts[0]);
+    let replayed = if chained { first } else { original };
+    home.revert_commit(MAIN, replayed, None, None).unwrap();
+    let head = reapply(&home, replayed, accounts[1]);
+    let decision = |home: &Home| {
+        let view = home.view(MAIN, principal(READER), None).unwrap();
+        assert_eq!(
+            view.commit_meta().unwrap().and_then(|m| m.replayed_from),
+            accounts[1].then_some(replayed)
+        );
+        let count = view.get(row, COUNT).unwrap().unwrap();
+        assert_eq!(count.field(0).unwrap().value(), Some(&Value::Int(17)));
+        view.why_merged(row, COUNT).unwrap().unwrap().decision
+    };
+    let live = decision(&home);
+    home.checkpoint().unwrap();
+    drop(home);
+    let cold = decision(&open(&disk, schema(), &clock()));
+    let expected = MergeDecision::AutoLaw(AspectMerge::Counter {
+        minimum: 0,
+        maximum: 100,
+    });
+    assert_eq!(
+        (live, cold),
+        (expected, expected),
+        "accounts = {accounts:?}, chained = {chained}"
+    );
+    head
 }

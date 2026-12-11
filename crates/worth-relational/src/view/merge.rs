@@ -43,7 +43,7 @@ impl ReadView {
         let target = self.root.commit(*into)?;
         let source = self.root.commit(*from)?;
         let blind = BTreeSet::new();
-        let (bases, incoming, operation) = self.merge_inputs(&target, &source)?;
+        let (bases, incoming, operation) = self.merge_inputs(&source)?;
         if operation == CommitLifecycle::ReapplyMerge
             && incoming
                 .writes
@@ -74,46 +74,57 @@ impl ReadView {
         }))
     }
 
-    /// A reapplication uses the original merge's delta. A trusted replay
-    /// may have no account. When the source is already in the target's
-    /// history, an ordinary merge would make no commit. Recover the earlier
-    /// merge of this source from the target's first parents.
+    /// Commit accounts name the immediate replay input for attribution.
+    /// Explain the original merge delta, following recorded links and
+    /// recovering any missing links from the first-parent history.
     fn merge_inputs(
         &self,
-        target: &Arc<CommitNode>,
         source: &Arc<CommitNode>,
     ) -> Result<(Vec<CommitId>, Arc<CommitNode>, CommitLifecycle), Error> {
-        let replay = |original: Arc<CommitNode>| {
-            let Some(parent) = original.parents.first() else {
-                return Err(Error::Corrupt("reapplied merge without a parent"));
-            };
-            Ok((vec![*parent], original, CommitLifecycle::ReapplyMerge))
-        };
-        if let Some(id) = self
-            .selected
-            .meta
-            .as_ref()
-            .and_then(|meta| meta.replayed_from)
-        {
-            return replay(self.root.commit(id)?);
-        }
-        let (advance, bases) = self.root.graph.advance(target.id, source.id)?;
-        if advance == MergeAdvance::UpToDate {
-            // Only the first merge of this source introduced it to the
-            // mainline. Later matches replay its delta over different rows.
-            let mut original = None;
-            let mut node = Some(target.clone());
-            while let Some(commit) = node.filter(|c| c.generation > source.generation) {
-                node = self.first_parent(&commit)?;
-                if commit.kind == CommitKind::Merge && commit.parents.get(1) == Some(&source.id) {
-                    original = Some(commit);
+        let mut origin = self.selected.clone();
+        loop {
+            if let Some(id) = origin.meta.as_ref().and_then(|meta| meta.replayed_from) {
+                let prior = self.root.commit(id)?;
+                if prior.ordinal >= origin.ordinal || prior.parents.get(1) != Some(&source.id) {
+                    return Err(Error::Corrupt("invalid merge replay origin"));
                 }
+                origin = prior;
+                continue;
             }
-            if let Some(commit) = original {
-                return replay(commit);
+            let Some(&parent) = origin.parents.first() else {
+                return Err(Error::Corrupt("merge without a parent"));
+            };
+            let (advance, bases) = self.root.graph.advance(parent, source.id)?;
+            if advance == MergeAdvance::UpToDate
+                && let Some(earlier) = self.first_merge(parent, source)?
+            {
+                origin = earlier;
+                continue;
+            }
+            if origin.id == self.selected.id {
+                return Ok((bases, source.clone(), CommitLifecycle::MergeBranch));
+            }
+            return Ok((vec![parent], origin, CommitLifecycle::ReapplyMerge));
+        }
+    }
+
+    /// An ordinary merge makes no commit once the source is an ancestor.
+    /// The earliest matching second parent identifies the merge that
+    /// introduced the source, before any reapplications on this mainline.
+    fn first_merge(
+        &self,
+        target: CommitId,
+        source: &CommitNode,
+    ) -> Result<Option<Arc<CommitNode>>, Error> {
+        let mut original = None;
+        let mut node = Some(self.root.commit(target)?);
+        while let Some(commit) = node.filter(|c| c.generation > source.generation) {
+            node = self.first_parent(&commit)?;
+            if commit.kind == CommitKind::Merge && commit.parents.get(1) == Some(&source.id) {
+                original = Some(commit);
             }
         }
-        Ok((bases, source.clone(), CommitLifecycle::MergeBranch))
+        Ok(original)
     }
 
     fn merge_field(
