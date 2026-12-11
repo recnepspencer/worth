@@ -22,6 +22,12 @@ MODEL = "LiveFootprint.lean"
 
 # (label, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str]] = [
+    ("only new members are routed", "fallback || hit key old || hit key new", "fallback || hit key new"),
+    ("only old members are routed", "fallback || hit key old || hit key new", "fallback || hit key old"),
+    ("only edits of the predicate itself are routed", "&& old != new",
+     "&& old.map Prod.fst != new.map Prod.fst"),
+    ("uncertainty does not fall back", "fallback || hit key old || hit key new",
+     "hit key old || hit key new"),
     ("a page's footprint omits the field it filters by",
      "def pageReads (q : Query) : List Nat := q.filter :: q.order :: q.selected",
      "def pageReads (q : Query) : List Nat := q.order :: q.selected"),

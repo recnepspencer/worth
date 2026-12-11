@@ -263,3 +263,52 @@ fn a_bounded_diff_counts_only_watched_rows_its_audience_sees_change() {
         Some(2)
     );
 }
+
+/// If the fence cannot decide access, a guessed value must not decide
+/// whether a reader sees lag. Both subscriptions must resynchronize.
+#[test]
+fn undecidable_disclosure_lags_matching_and_nonmatching_keys_alike() {
+    use worth_authz::FieldPolicy;
+    use worth_relational::{AspectDecl, IndexDecl, Schema};
+
+    let schema = Schema::builder()
+        .table(NODE)
+        .aspect(AspectDecl::field(LABEL, NODE, FieldPolicy::Open))
+        .aspect(AspectDecl::field(NOTE, NODE, FieldPolicy::Open))
+        .index(IndexDecl::Ordered {
+            aspect: LABEL,
+            field: 0,
+        })
+        .policy(RebacPolicy::new().with_traversal_budget(0))
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    admit(&home, principal(READER), SCOPE, &[Ability::Read]);
+    let node = home
+        .act(MAIN, |tx| {
+            let node = tx.create(NODE, 0, SCOPE)?;
+            tx.put(node, LABEL, vec![Value::Int(1)])?;
+            Ok(node)
+        })
+        .unwrap()
+        .0;
+    let pages = [1, 2].map(|key| {
+        let watch = home.subscribe(MAIN, principal(READER)).unwrap();
+        watch
+            .narrow(
+                WatchFootprint::new()
+                    .with(NODE, LABEL)
+                    .with(NODE, NOTE)
+                    .with_int_equality(LABEL, key),
+            )
+            .unwrap();
+        let wakes = woken(&watch);
+        (watch, wakes)
+    });
+    home.act(MAIN, |tx| tx.put(node, NOTE, vec![Value::Int(9)]))
+        .unwrap();
+    for (page, wakes) in pages {
+        assert_eq!(page.poll().unwrap(), (Vec::new(), 1));
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    }
+}

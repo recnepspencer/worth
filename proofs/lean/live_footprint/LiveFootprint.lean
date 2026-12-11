@@ -1264,4 +1264,65 @@ theorem group_vector_conforms :
         groupVector := by
   decide
 
+/-! ## Equality routing before the footprint fence
+
+Assumptions & Code-Path Map
+* System guarantee: predicate_change_wakes. At one entity, losing a disclosed
+  row, gaining one, or changing any of its read fields while it matches
+  cannot be suppressed. A batch takes the union of such candidates.
+* At fixed authority, on an open single-field ordered aspect, the code of
+  a visible row is its stored Int. Equality is necessary for admission
+  (worth-query-host/src/query/matcher.rs, footprint and Matcher::admits).
+  The payload represents all other disclosed reads, including order,
+  filter and fold inputs. Absent and invisible rows both contribute none.
+* worth-relational/src/home/live/range.rs, Live::matched: an inverse tree
+  point stab returns every registration for that value (assumed index law).
+  The probes read both immutable heads for every changed entity. Mutants
+  drop either head or require the predicate field itself to change.
+* Home::notify_live (home/live.rs) retains footprint judgment and the
+  release fence (A3). The model compares the disclosed read tuple, at
+  fixed authority. Uncertain reads and rewinds bypass suppression (mutant
+  drops fallback). A4 handles posture independently.
+* predicate_vector_conforms reaches insert, rank-only edit, move, delete,
+  an unrelated code and fallback. live_footprints/predicates.rs replays
+  those observations. Tree representation, placements, grouping changes
+  into entities, callback scheduling and races are outside this lemma.
+-/
+
+abbrev Endpoint := Option (Int × List Slot)
+
+def hit (key : Int) (side : Endpoint) : Bool :=
+  side.any fun row => row.1 == key
+
+def contribution (key : Int) (side : Endpoint) : Endpoint :=
+  side.filter fun row => row.1 == key
+
+def routed (key : Int) (fallback : Bool) (old new : Endpoint) : Bool :=
+  (fallback || hit key old || hit key new) && old != new
+
+theorem predicate_change_wakes (key : Int) (fallback : Bool) (old new : Endpoint)
+    (changed : contribution key old ≠ contribution key new) :
+    routed key fallback old new = true := by
+  have ne : old ≠ new := fun eq => changed (congrArg (contribution key) eq)
+  have miss (s : Endpoint) (h : hit key s = false) : contribution key s = none := by
+    cases s <;> simp_all [hit, contribution]
+  by_cases a : hit key old = true
+  · simp [routed, ne, a]
+  by_cases b : hit key new = true
+  · simp [routed, ne, b]
+  exact (changed ((miss old (by simpa using a)).trans
+    (miss new (by simpa using b)).symm)).elim
+
+def predicateTrace : List Nat :=
+  let a : Endpoint := some (1, [.value 3])
+  let b : Endpoint := some (1, [.value 9])
+  let c : Endpoint := some (2, [.value 9])
+  [(none, a), (a, b), (b, c), (c, none)].flatMap fun pair =>
+    [1, 2, 3].map (fun k => (routed k false pair.1 pair.2).toNat) ++
+    [(routed 3 true pair.1 pair.2).toNat]
+
+def predicateVector : List Nat := [1,0,0,1, 1,0,0,1, 1,1,0,1, 0,1,0,1]
+
+theorem predicate_vector_conforms : predicateTrace = predicateVector := by decide
+
 end LiveFootprint

@@ -24,7 +24,7 @@ use crate::constraints::Facts;
 use crate::git::CommitNode;
 use crate::indexes::InversePredicates;
 use crate::lifecycle::{admit, SubscribeOp};
-use crate::rows::{directory_key, DirectoryRow, RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS};
+use crate::rows::{RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS};
 use crate::view::{AuthorityPosture, Reader, WatchFootprint};
 use crate::Error;
 
@@ -34,7 +34,7 @@ mod range;
 
 pub(in crate::home) use posture::Touched;
 
-use range::FieldRange;
+use range::{FieldRange, RangeKey};
 
 /// The rows of one commit an audience can observe.
 // v2-guard: plain-data
@@ -48,8 +48,7 @@ struct Watch {
     branch: BranchId,
     /// Who observes, for the purpose it reads for.
     reader: Reader,
-    /// Only changes whose disclosed `Int` field of this aspect lies in the
-    /// range.
+    /// An aspect range or a row equality from the query footprint.
     range: Option<FieldRange>,
     /// Only changes to the program rows its consumer reads.
     footprint: Option<WatchFootprint>,
@@ -72,7 +71,7 @@ pub(crate) struct Live {
     watches: BTreeMap<u64, Watch>,
     next: u64,
     /// Per watched field, the inverse predicate tree of subscription ranges.
-    ranges: BTreeMap<(SchemaAspectId, usize), InversePredicates>,
+    ranges: BTreeMap<RangeKey, InversePredicates>,
 }
 
 impl Live {
@@ -115,8 +114,7 @@ impl Home {
             branch,
             reader.into(),
             Some(FieldRange {
-                aspect,
-                field,
+                key: RangeKey::Aspect(aspect, field),
                 low: range.0,
                 high: range.1,
             }),
@@ -138,10 +136,7 @@ impl Home {
         let subscriber = window.subscribe();
         let id = live.next;
         if let Some(narrow) = range {
-            live.ranges
-                .entry((narrow.aspect, narrow.field))
-                .or_default()
-                .register(id, narrow.low, narrow.high)?;
+            live.register(id, narrow)?;
         }
         live.next += 1;
         live.watches.insert(
@@ -180,23 +175,15 @@ impl Home {
         let mut lagged: Vec<Arc<dyn Fn() + Send + Sync>> = Vec::new();
         if let Ok(mut live) = self.shared.live.lock() {
             let at = self.now();
-            let matched = live.matched(changes);
+            let roots = (before, after);
+            let matched = live.matched(self, branch, roots, changes, at.as_ref().ok().copied());
             for (id, watch) in live
                 .watches
                 .iter_mut()
                 .filter(|(_, watch)| watch.branch == branch)
             {
-                let narrowed: Vec<RowChange>;
-                let relevant = match watch.range {
-                    None => changes,
-                    Some(_) => {
-                        // A hit is the position of one of `changes`.
-                        narrowed = matched.get(id).map_or_else(Vec::new, |hits| {
-                            hits.iter().flat_map(|&i| changes.get(i)).cloned().collect()
-                        });
-                        &narrowed
-                    }
-                };
+                let narrowed = matched.candidates(*id, watch, changes);
+                let relevant = narrowed.as_deref().unwrap_or(changes);
                 let watched: Vec<RowChange>;
                 let relevant = match &watch.footprint {
                     None => relevant,
@@ -237,6 +224,26 @@ impl Home {
         roots: (&DbRoot, &DbRoot),
         changes: &[RowChange],
     ) -> Result<Option<LiveChange>, Error> {
+        self.with_live_disclosures(audience, roots, |heads, disclosures| {
+            let rows = self.observed_rows(range, disclosures, heads, changes)?;
+            Ok((!rows.is_empty()).then(|| LiveChange {
+                commit: Some(heads.1.id),
+                rows,
+            }))
+        })
+    }
+
+    /// Use the same two authority decisions for predicate probes and the
+    /// release fence. A failed fact read must invalidate either result.
+    fn with_live_disclosures<T>(
+        &self,
+        audience: Audience,
+        roots: (&DbRoot, &DbRoot),
+        read: impl FnOnce(
+            (&CommitNode, &CommitNode),
+            (&Disclosure<'_>, &Disclosure<'_>),
+        ) -> Result<Option<T>, Error>,
+    ) -> Result<Option<T>, Error> {
         let (old, new) = match (
             roots.0.head(audience.branch()),
             roots.1.head(audience.branch()),
@@ -249,38 +256,26 @@ impl Home {
         };
         let old_facts = Facts::new(&roots.0.home_rows, &old.snapshot.rows);
         let new_facts = Facts::new(&roots.1.home_rows, &new.snapshot.rows);
-        let observed = self.observed_rows(
-            audience,
-            range,
-            (&old_facts, &new_facts),
-            (&old, &new),
-            changes,
-        );
+        let policy = self.shared.schema.policy();
+        let observed = (|| {
+            let before = Disclosure::at_head(Authorizer::new(&old_facts, policy).access(audience)?);
+            let after = Disclosure::at_head(Authorizer::new(&new_facts, policy).access(audience)?);
+            read((&old, &new), (&before, &after))
+        })();
         old_facts.settle()?;
         new_facts.settle()?;
-        let rows = observed?;
-        Ok((!rows.is_empty()).then(|| LiveChange {
-            commit: Some(new.id),
-            rows,
-        }))
+        observed
     }
 
-    /// The changed rows `audience` may observe across the two heads; with a
-    /// `range`, only those whose disclosed watched field lies in it.
+    /// The changes this audience may observe across the two heads.
     fn observed_rows(
         &self,
-        audience: Audience,
         range: Option<FieldRange>,
-        facts: (&LiveFacts<'_>, &LiveFacts<'_>),
-        heads: (&CommitNode, &CommitNode),
+        (before, after): (&Disclosure<'_>, &Disclosure<'_>),
+        (old, new): (&CommitNode, &CommitNode),
         changes: &[RowChange],
     ) -> Result<Vec<RowRef>, Error> {
-        let (old, new) = heads;
-        let policy = self.shared.schema.policy();
-        let (old_facts, new_facts) = facts;
-        let before = Disclosure::at_head(Authorizer::new(old_facts, policy).access(audience)?);
-        let after = Disclosure::at_head(Authorizer::new(new_facts, policy).access(audience)?);
-        let fence = ReleaseFence::new(&before, &after);
+        let fence = ReleaseFence::new(before, after);
         let mut rows = Vec::new();
         for change in changes.iter().filter(|change| {
             change.key.cluster() < RESERVED_CLUSTERS && change.key.aspect() != PRESENCE
@@ -304,17 +299,19 @@ impl Home {
             if !fence.discloses(&observed)? {
                 continue;
             }
-            if let Some(range) = range {
+            if let Some(range) = range
+                && let RangeKey::Aspect(_, field) = range.key
+            {
                 let seen = |disclosure: &Disclosure<'_>, cell: Option<&[Value]>| match cell {
                     Some(cell) => disclosure.project_observed(reference, &shape, cell),
                     None => Ok(None),
                 };
                 let was = seen(
-                    &before,
+                    before,
                     change.before.as_ref().map(|row| row.cell().as_ref()),
                 )?;
-                let now = seen(&after, change.after.as_deref())?;
-                if !range.holds(was.as_ref()) && !range.holds(now.as_ref()) {
+                let now = seen(after, change.after.as_deref())?;
+                if !range.holds(field, was.as_ref()) && !range.holds(field, now.as_ref()) {
                     continue;
                 }
             }
@@ -324,12 +321,8 @@ impl Home {
     }
 }
 
-type LiveFacts<'a> = Facts<'a, RowSpace, RowSpace>;
-
 fn scope_of(rows: &RowSpace, entity: EntityId) -> Result<Option<worth_id::ScopeKey>, Error> {
-    rows.get(&directory_key(entity))?
-        .map(|row| DirectoryRow::decode(row.cell()).map(|found| found.scope))
-        .transpose()
+    Ok(rows.placement(entity)?.map(|found| found.scope))
 }
 
 impl Subscription {
@@ -377,9 +370,8 @@ impl Drop for Subscription {
                 range: Some(narrow),
                 ..
             }) = live.watches.remove(&self.id)
-            && let Some(tree) = live.ranges.get_mut(&(narrow.aspect, narrow.field))
         {
-            tree.unregister(self.id, narrow.low);
+            live.unregister(self.id, narrow);
         }
     }
 }

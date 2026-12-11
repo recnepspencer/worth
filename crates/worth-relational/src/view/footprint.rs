@@ -13,6 +13,7 @@ use crate::rows::{RowKey, PRESENCE, RESERVED_CLUSTERS};
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WatchFootprint {
     aspects: BTreeSet<(TableId, SchemaAspectId)>,
+    equality: Option<(SchemaAspectId, i64)>,
 }
 
 impl WatchFootprint {
@@ -25,6 +26,21 @@ impl WatchFootprint {
     pub fn with(mut self, table: TableId, aspect: SchemaAspectId) -> Self {
         self.aspects.insert((table, aspect));
         self
+    }
+
+    /// Routes live wakes by equality on a watched open, ordered, single-Int
+    /// aspect of the sole table. Unsupported shapes keep ordinary footprint
+    /// delivery. This hint never restricts a view diff or grants disclosure.
+    pub fn with_int_equality(mut self, aspect: SchemaAspectId, key: i64) -> Self {
+        self.equality = Some((aspect, key));
+        self
+    }
+
+    pub(crate) fn equality(&self) -> Option<(TableId, SchemaAspectId, i64)> {
+        let (aspect, key) = self.equality?;
+        let &(table, _) = self.aspects.first()?;
+        (self.aspects.contains(&(table, aspect)) && self.aspects.last()?.0 == table)
+            .then_some((table, aspect, key))
     }
 
     /// Whether a change to row `key` may tell the consumer a row it reads:

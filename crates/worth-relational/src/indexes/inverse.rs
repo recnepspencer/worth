@@ -27,6 +27,10 @@ impl InversePredicates {
         self.0 = index;
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// The predicates whose range holds `value`, ascending.
     pub(crate) fn stab(&self, value: i64) -> Vec<u64> {
         let mut hit = Vec::new();

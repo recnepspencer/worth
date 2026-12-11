@@ -12,7 +12,7 @@ use worth_authz::{DisclosedRow, Disclosure, RowRef, RowShape};
 use worth_id::{EntityId, SchemaAspectId};
 
 use super::ReadView;
-use crate::rows::{aspect_key, directory_key, Cell, DirectoryRow, RowKey};
+use crate::rows::{aspect_key, Cell, DirectoryRow, RowKey};
 use crate::Error;
 
 /// What a point lookup shows the audience.
@@ -46,20 +46,13 @@ impl Located {
 }
 
 impl ReadView {
-    fn placement(&self, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
-        self.rows()
-            .get(&directory_key(entity))?
-            .map(|row| DirectoryRow::decode(row.cell()))
-            .transpose()
-    }
-
     /// `entity` under a disclosure already open.
     pub(crate) fn locate_in(
         &self,
         entity: EntityId,
         disclosure: &Disclosure<'_>,
     ) -> Result<DisclosedLookup<Located>, Error> {
-        let Some(placement) = self.placement(entity)? else {
+        let Some(placement) = self.rows().placement(entity)? else {
             return Ok(DisclosedLookup::Hidden);
         };
         let located = Located { entity, placement };
@@ -84,7 +77,7 @@ impl ReadView {
         shape: &RowShape,
         disclosure: &Disclosure<'_>,
     ) -> Result<DisclosedLookup<DisclosedRow>, Error> {
-        let Some(placement) = self.placement(entity)? else {
+        let Some(placement) = self.rows().placement(entity)? else {
             return Ok(DisclosedLookup::Hidden);
         };
         let at = Located { entity, placement };

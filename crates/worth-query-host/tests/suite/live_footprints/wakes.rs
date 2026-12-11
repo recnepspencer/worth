@@ -39,7 +39,7 @@ fn commits_to_unread_fields_and_tables_never_wake_a_live_page() {
 }
 
 /// Same visible fields, disjoint values. Measure scheduling separately from
-/// delivery so a future predicate-aware subscription can reduce either cost.
+/// delivery, including quiet polls and both sides of the move.
 #[test]
 fn a_parameter_move_leaves_one_page_and_enters_only_the_other() {
     for count in [2, 10, 100] {
@@ -91,9 +91,14 @@ fn a_parameter_move_leaves_one_page_and_enters_only_the_other() {
         }
         eprintln!("{count} pages: {callbacks} callbacks, {evaluations} evaluations, one patch");
 
+        assert_eq!((callbacks, evaluations), (1, 1));
         set(&editor, row, Account::CODE, 2);
         for (code, mut live, wakes, _) in pages {
+            let before = live.stats();
             let frame = live.poll().unwrap();
+            let expected = u64::from(code <= 2);
+            assert_eq!(wakes.load(Ordering::SeqCst), expected);
+            assert_eq!(live.stats().evaluations - before.evaluations, expected);
             if code > 2 {
                 assert!(matches!(frame, Frame::Quiet));
                 continue;

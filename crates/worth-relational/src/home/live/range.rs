@@ -4,18 +4,29 @@
 
 use std::collections::BTreeMap;
 
-use worth_authz::DisclosedRow;
-use worth_id::SchemaAspectId;
-use worth_value::Value;
+use worth_authz::{DisclosedRow, Disclosure, FieldAccess, RowRef, RowShape};
+use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
+use worth_value::{Timestamp, Value};
 
-use super::Live;
-use crate::rows::RowChange;
+use super::{Home, Live, Watch};
+use crate::commit::DbRoot;
+use crate::indexes::InversePredicates;
+use crate::rows::{aspect_key, DirectoryRow, RowChange, RowSpace, RESERVED_CLUSTERS};
+use crate::view::{posture_of, AuthorityPosture, Reader};
+use crate::Error;
+
+/// Aspect ranges examine the changed cell. Row predicates examine both
+/// heads of the entity even if only a different aspect changed.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum RangeKey {
+    Aspect(SchemaAspectId, usize),
+    Row(BranchId, Reader, TableId, SchemaAspectId),
+}
 
 /// An `Int` field range a subscription narrows to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct FieldRange {
-    pub(super) aspect: SchemaAspectId,
-    pub(super) field: usize,
+    pub(super) key: RangeKey,
     pub(super) low: i64,
     pub(super) high: i64,
 }
@@ -24,8 +35,8 @@ impl FieldRange {
     /// Whether the audience observes the watched field of `row`, and its
     /// value lies in the range. A withheld field never matches, so a range
     /// decides nothing from values the audience may not see.
-    pub(super) fn holds(&self, row: Option<&DisclosedRow>) -> bool {
-        match row.and_then(|row| row.field(self.field)?.value()) {
+    pub(super) fn holds(&self, field: usize, row: Option<&DisclosedRow>) -> bool {
+        match row.and_then(|row| row.field(field)?.value()) {
             Some(Value::Int(value)) => (self.low..=self.high).contains(value),
             _ => false,
         }
@@ -39,35 +50,224 @@ fn int_at(fields: Option<&[Value]>, field: usize) -> Option<i64> {
     Some(*value)
 }
 
+/// Positions in this delta, never raw values or cross-reader deliveries.
+#[derive(Default)]
+pub(super) struct Matches {
+    stable: BTreeMap<RangeKey, AuthorityPosture>,
+    by_watch: BTreeMap<u64, Vec<usize>>,
+    uncertain: BTreeMap<RangeKey, Vec<usize>>,
+}
+
+impl Matches {
+    fn add(&mut self, tree: &InversePredicates, values: [Option<i64>; 2], positions: &[usize]) {
+        let mut hit: Vec<_> = values
+            .into_iter()
+            .flatten()
+            .flat_map(|v| tree.stab(v))
+            .collect();
+        hit.sort_unstable();
+        hit.dedup();
+        for id in hit {
+            self.by_watch
+                .entry(id)
+                .or_default()
+                .extend_from_slice(positions);
+        }
+    }
+
+    /// A missing decision retains the whole footprint. In particular an
+    /// unknown disclosure must lag both matching and nonmatching watches.
+    pub(super) fn candidates(
+        &self,
+        id: u64,
+        watch: &Watch,
+        changes: &[RowChange],
+    ) -> Option<Vec<RowChange>> {
+        let range = watch.range?;
+        if matches!(range.key, RangeKey::Row(..))
+            && self.stable.get(&range.key) != Some(&watch.posture)
+        {
+            return None;
+        }
+        let hits = self.by_watch.get(&id);
+        let fallback = self.uncertain.get(&range.key);
+        Some(
+            hits.into_iter()
+                .chain(fallback)
+                .flatten()
+                .filter_map(|&i| changes.get(i))
+                .cloned()
+                .collect(),
+        )
+    }
+}
+
+type ChangedRows = BTreeMap<EntityId, Vec<usize>>;
+
 impl Live {
-    /// Per range watch, the changes whose watched field (before or after)
-    /// falls in its range, found by stabbing the inverse predicate trees.
-    pub(super) fn matched(&self, changes: &[RowChange]) -> BTreeMap<u64, Vec<usize>> {
-        let mut matched: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
-        for (at, change) in changes.iter().enumerate() {
-            for ((_, field), tree) in self
-                .ranges
-                .range((change.key.aspect(), 0)..=(change.key.aspect(), usize::MAX))
+    pub(super) fn register(&mut self, id: u64, range: FieldRange) -> Result<(), Error> {
+        self.ranges
+            .entry(range.key)
+            .or_default()
+            .register(id, range.low, range.high)
+    }
+
+    pub(super) fn unregister(&mut self, id: u64, range: FieldRange) {
+        if let Some(tree) = self.ranges.get_mut(&range.key) {
+            tree.unregister(id, range.low);
+            if tree.is_empty() {
+                self.ranges.remove(&range.key);
+            }
+        }
+    }
+
+    /// Group the changed aspects once. Every equality tree belongs to
+    /// one audience, so no other reader's visibility can select its rows.
+    pub(super) fn matched(
+        &self,
+        home: &Home,
+        branch: BranchId,
+        roots: (&DbRoot, &DbRoot),
+        changes: &[RowChange],
+        at: Option<Timestamp>,
+    ) -> Matches {
+        let mut hits = Matches::default();
+        if self.ranges.is_empty() {
+            return hits;
+        }
+        let mut tables = BTreeMap::<TableId, ChangedRows>::new();
+        let mut predicates = Vec::new();
+        for (&key, tree) in self.ranges.iter().rev() {
+            let RangeKey::Row(on, _, table, _) = key else {
+                break;
+            };
+            if on == branch {
+                predicates.push((key, tree));
+                tables.entry(table).or_default();
+            }
+        }
+        for (pos, change) in changes.iter().enumerate() {
+            let aspect = |field| RangeKey::Aspect(change.key.aspect(), field);
+            for (key, tree) in self.ranges.range(aspect(0)..=aspect(usize::MAX)) {
+                let RangeKey::Aspect(_, field) = *key else {
+                    continue;
+                };
+                hits.add(
+                    tree,
+                    [
+                        int_at(change.before.as_ref().map(|r| r.cell().as_ref()), field),
+                        int_at(change.after.as_deref(), field),
+                    ],
+                    &[pos],
+                );
+            }
+            let entity = change.key.entity();
+            if change.key.cluster() < RESERVED_CLUSTERS
+                && let Some(rows) = tables.get_mut(&entity.table())
             {
-                let values = [
-                    int_at(
-                        change.before.as_ref().map(|row| row.cell().as_ref()),
-                        *field,
-                    ),
-                    int_at(change.after.as_deref(), *field),
-                ];
-                let mut hit: Vec<u64> = values
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|value| tree.stab(value))
-                    .collect();
-                hit.sort_unstable();
-                hit.dedup();
-                for watch in hit {
-                    matched.entry(watch).or_default().push(at);
+                rows.entry(entity).or_default().push(pos);
+            }
+        }
+        if let Some(at) = at {
+            for (key, tree) in predicates {
+                let RangeKey::Row(_, _, table, _) = key else {
+                    continue;
+                };
+                if let Some(rows) = tables.get(&table).filter(|rows| !rows.is_empty()) {
+                    hits.route(home, roots, at, key, tree, rows);
                 }
             }
         }
-        matched
+        hits
     }
+}
+
+impl Matches {
+    /// Stab before and after even on a rank-only update. Publish a
+    /// decision only once both heads' authorization facts have settled.
+    fn route(
+        &mut self,
+        home: &Home,
+        roots: (&DbRoot, &DbRoot),
+        at: Timestamp,
+        key: RangeKey,
+        tree: &InversePredicates,
+        rows: &ChangedRows,
+    ) {
+        let RangeKey::Row(branch, reader, _, aspect) = key else {
+            return;
+        };
+        let audience = reader.on(branch, at);
+        let policy = home.shared.schema.policy();
+        let result = home.with_live_disclosures(audience, roots, |(old, new), (before, after)| {
+            let posture = posture_of(roots.0, policy, audience, old)?;
+            if posture != posture_of(roots.1, policy, audience, new)?
+                || roots.0.reference(branch)?.rewinds != roots.1.reference(branch)?.rewinds
+            {
+                return Ok(None);
+            }
+            let shape = home.shared.schema.aspect(aspect)?.shape();
+            let left = Probe {
+                rows: &old.snapshot.rows,
+                disclosure: before,
+            };
+            let right = Probe {
+                rows: &new.snapshot.rows,
+                disclosure: after,
+            };
+            for (&entity, positions) in rows {
+                let values = probes((&left, &right), entity, aspect, &shape);
+                match values {
+                    Some(values) => self.add(tree, values, positions),
+                    None => self
+                        .uncertain
+                        .entry(key)
+                        .or_default()
+                        .extend_from_slice(positions),
+                }
+            }
+            Ok(Some(posture))
+        });
+        if let Ok(Some(posture)) = result {
+            self.stable.insert(key, posture);
+        }
+    }
+}
+
+struct Probe<'a> {
+    rows: &'a RowSpace,
+    disclosure: &'a Disclosure<'a>,
+}
+
+/// Absent entities supply no key. A move between placements, a hidden
+/// field or an unreadable cell keeps this entity on the ordinary path.
+fn probes(
+    (old, new): (&Probe<'_>, &Probe<'_>),
+    entity: EntityId,
+    aspect: SchemaAspectId,
+    shape: &RowShape,
+) -> Option<[Option<i64>; 2]> {
+    let was = old.rows.placement(entity).ok()?;
+    let now = new.rows.placement(entity).ok()?;
+    if was.zip(now).is_some_and(|(a, b)| a != b) || (was.is_none() && now.is_none()) {
+        return None;
+    }
+    let read = |side: &Probe<'_>, at: DirectoryRow| {
+        let row = RowRef::new(entity, at.scope);
+        if side.disclosure.row(row, shape).ok()?.field_access(0) != FieldAccess::Observed {
+            return None;
+        }
+        let cell = side.rows.get(&aspect_key(at, entity, aspect)).ok()??;
+        int_at(Some(cell.cell()), 0)
+    };
+    Some([
+        match was {
+            Some(at) => Some(read(old, at)?),
+            None => None,
+        },
+        match now {
+            Some(at) => Some(read(new, at)?),
+            None => None,
+        },
+    ])
 }
