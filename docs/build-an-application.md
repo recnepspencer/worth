@@ -469,7 +469,10 @@ match live.poll()? {
   or `Remove { key }` for only the regions whose fold changed, in key
   order. A row moving between regions touches those two alone; a row
   whose key or value this reader may not see joins no region, exactly as
-  one with no key. The key must be a field of the query's own entity.
+  one with no key. The key must be a field of the query's own entity. A
+  grouped view reads and watches only the query's filter and parameter
+  fields, the key and the folded field: editing a field the query only
+  selects or orders by never wakes it or counts toward a rebuild.
 - **Waking.** `live.on_dirty(cb)` wakes a host instead of polling, from the
   moment the view opens. It stays silent for edits this reader cannot see,
   and for any field the query neither selects, compares, filters nor

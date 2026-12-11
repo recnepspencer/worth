@@ -15,7 +15,7 @@ use worth_query_decl::{CompareOp, QueryDecl};
 use worth_value::{encode_column, Value};
 
 pub use cursor::Cursor;
-pub(crate) use matcher::{footprint, Matcher};
+pub(crate) use matcher::{footprint, Matcher, Serves};
 pub(crate) use search::{probe, search};
 pub use search::{Probe, Ranked};
 
@@ -102,23 +102,14 @@ impl Paging {
         decl: &QueryDecl,
         params: &[Option<Value>],
     ) -> Result<Self, Error> {
-        let keys: Vec<(usize, SortDirection)> = (decl.order_decls().iter())
-            .map(|key| (key.field().index(), key.direction()))
-            .collect();
-        let order = (keys.iter()).fold(RowOrder::new(), |order, &(field, direction)| {
-            order.then_by(field, direction)
-        });
+        let keys = order_keys(decl);
         Ok(Self {
             binding: binding(pinned, decl, params, &keys)?,
-            order,
+            order: order(decl),
             limit: (decl.row_limit())
                 .map_or(DEFAULT_LIMIT, worth_id::u32_to_usize)
                 .max(1),
         })
-    }
-
-    pub(crate) fn order(&self) -> &RowOrder {
-        &self.order
     }
 
     /// Rows on one page.
@@ -149,6 +140,20 @@ impl Paging {
             .collect();
         Ok(QueryPage { rows, next, plan })
     }
+}
+
+/// The keys `decl` orders its rows by, most significant first.
+fn order_keys(decl: &QueryDecl) -> Vec<(usize, SortDirection)> {
+    (decl.order_decls().iter())
+        .map(|key| (key.field().index(), key.direction()))
+        .collect()
+}
+
+/// The order `decl` ranks its rows in.
+pub(crate) fn order(decl: &QueryDecl) -> RowOrder {
+    (order_keys(decl).into_iter()).fold(RowOrder::new(), |order, (field, direction)| {
+        order.then_by(field, direction)
+    })
 }
 
 /// The disclosed field `field` of a row's `slots`; the slots are laid

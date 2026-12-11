@@ -27,11 +27,11 @@ use super::delta::{frame, RowDelta};
 use super::fold::{Bucket, FoldTree};
 use super::pacer::Pacer;
 use super::{Aggregate, Foldable, Frame, LiveCursor, LiveStats, Pace};
-use crate::disclose::Slots;
+use crate::disclose::{Pinned, Slots};
 use crate::home::{Core, DisclosureFingerprint};
 use crate::kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
 use crate::lifecycle::FrontDoorOp;
-use crate::query::{self, Matcher, Paging, QueryPage};
+use crate::query::{self, Matcher, Paging, QueryPage, Serves};
 use crate::read::PinnedSnapshot;
 use crate::session::Session;
 use crate::Error;
@@ -91,7 +91,7 @@ impl<P> Session<P> {
         self.core.admit(FrontDoorOp::Live)?;
         let audience = (self.branch()?, self.reader());
         let mut cursor = LiveCursor::open(&self.core, audience, self.standing())?;
-        cursor.narrow(query::footprint(&self.core, &Q::QUERY, &[])?)?;
+        cursor.narrow(query::footprint(&self.core, &Q::QUERY, Serves::Page(&[]))?)?;
         Ok(Live {
             pacer: Pacer::open(cursor, pace.0)?,
             params: query.into_params()?,
@@ -258,11 +258,12 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
         Ok(frame)
     }
 
-    /// Narrows the subscription to exactly the fields the query reads, and
-    /// the ones it folds by: a commit changing none of them wakes it never.
+    /// Narrows the subscription to exactly the fields an evaluation reads:
+    /// a commit changing none of them wakes it never.
     fn watch(&mut self) -> Result<(), Error> {
         let core = self.pacer.cursor().core().clone();
-        let footprint = query::footprint(&core, &Q::QUERY, &self.admitted.folding())?;
+        let folding = self.admitted.folding();
+        let footprint = query::footprint(&core, &Q::QUERY, self.admitted.serves(&folding))?;
         self.pacer.cursor_mut().narrow(footprint)
     }
 
@@ -287,22 +288,22 @@ pub(super) struct State<'l> {
 }
 
 /// Brings `Q`'s admitted rows to the branch's head as the reader observes
-/// it: the snapshot it read, the posture it read under, and the query's
-/// paging.
-pub(super) fn advance<P, Q: WorthQuery>(
+/// it: the snapshot it read, the posture it read under, and what `then`
+/// made of the query's admission there before the rows moved.
+pub(super) fn advance<P, Q: WorthQuery, T>(
     (core, branch, reader): &(Arc<Core>, BranchId, Reader),
     state: &mut State<'_>,
-) -> Result<(PinnedSnapshot<P>, DisclosureFingerprint, Paging), Error> {
+    then: impl FnOnce(&Pinned, &Matcher<'_>, &[Option<Value>]) -> Result<T, Error>,
+) -> Result<(PinnedSnapshot<P>, DisclosureFingerprint, T), Error> {
     let snapshot = PinnedSnapshot::<P>::head(core, *branch, *reader)?;
     let pinned = snapshot.pinned();
     let (posture, _) = pinned.disclosed()?;
     let folding = state.admitted.folding();
-    let matcher = Matcher::reading(pinned, &Q::QUERY, state.params, &folding)?;
-    let paging = Paging::new(pinned, matcher.decl, state.params)?;
-    state
-        .admitted
-        .update(pinned, (&matcher, &paging), posture)?;
-    Ok((snapshot, posture, paging))
+    let serves = state.admitted.serves(&folding);
+    let matcher = Matcher::reading(pinned, &Q::QUERY, state.params, serves)?;
+    let then = then(pinned, &matcher, state.params)?;
+    state.admitted.update(pinned, &matcher, posture)?;
+    Ok((snapshot, posture, then))
 }
 
 /// The page `Q` admits at the branch's head as the reader observes it,
@@ -316,7 +317,10 @@ fn evaluate_page<P, Q: WorthQuery>(
     state: &mut State<'_>,
     superseding: bool,
 ) -> Result<Option<PageFrame<Q::From>>, Error> {
-    let (snapshot, posture, paging) = advance::<P, Q>(audience, state)?;
+    let (snapshot, posture, paging) =
+        advance::<P, Q, _>(audience, state, |pinned, matcher, params| {
+            Paging::new(pinned, matcher.decl, params)
+        })?;
     let pinned = snapshot.pinned();
     let page: QueryPage<Q::From> = state.admitted.page(pinned, &paging)?;
     let folded = state.admitted.folded();

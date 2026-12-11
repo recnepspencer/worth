@@ -5,7 +5,9 @@
 //! are as they were touches none; a frame tells only the buckets whose
 //! fold changed, and a bucket left with no row is removed. A row whose key
 //! is withheld from the principal joins no bucket, exactly as one with no
-//! key, so the two are told alike.
+//! key, so the two are told alike. It shows no row, so it reads and
+//! watches only the fields admitting a row, the key and the folded field:
+//! never one the query only selects or orders by.
 
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
@@ -67,8 +69,8 @@ impl<P, Q: WorthQuery> Live<P, Q> {
 
 impl<P, Q: WorthQuery, K: FieldType + Ord> GroupBy<P, Q, K> {
     /// Folds `field`, an integer or a counter, over each group's rows, and
-    /// watches the key and `field` from now on, besides what the query
-    /// reads; the next poll delivers a `Reset` with every group.
+    /// from now on watches only the key, `field` and what admits a row to
+    /// the query; the next poll delivers a `Reset` with every group.
     pub fn fold<T: Foldable, const I: u16>(
         self,
         field: FieldRef<Q::From, T, I>,
@@ -121,8 +123,16 @@ fn evaluate_groups<P, Q: WorthQuery>(
     state: &mut State<'_>,
     superseding: bool,
 ) -> Result<Option<Untyped>, Error> {
-    let (snapshot, posture, _) = advance::<P, Q>(audience, state)?;
-    let held = snapshot.pinned().posture()? == posture;
+    let (snapshot, posture, ()) = advance::<P, Q, _>(audience, state, |_, _, _| Ok(()))?;
+    // The fold now stands at the head, so an evaluation refused before its
+    // buckets are compared leaves them to be rebuilt and compared in full.
+    let held = match snapshot.pinned().posture() {
+        Ok(now) => now == posture,
+        Err(refused) => {
+            state.admitted.invalidate();
+            return Err(refused);
+        }
+    };
     let rebuilt = state.admitted.touched().rebuilt;
     let Some(fold) = state.admitted.fold() else {
         return Err(Error::unsupported("live", "a grouped view folds a field"));

@@ -191,7 +191,9 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   or counter field current. Each changed row costs `O(log N)` to re-reduce.
   `.group_by(key).fold(field)` keeps one per disclosed key value instead:
   a changed row touches at most its old and new bucket, and a frame tells
-  `GroupDelta::Upsert`/`Remove` for the buckets whose fold changed.
+  `GroupDelta::Upsert`/`Remove` for the buckets whose fold changed. It
+  reads only the query's filter and parameter fields, the key and the
+  folded field, never what the query selects or orders by.
 - `session.changes()` is the exact change stream. `on_dirty(cb)` wakes a host
   without polling.
 - Live handles follow their session. An undo, a redo or a switch of branch

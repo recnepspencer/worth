@@ -1,11 +1,13 @@
 //! Which rows a declared query admits and which of their fields it reads:
 //! its authority, its parameters' conditions and its declared filter,
 //! judged once per call and then row by row, so a page, a live page and a
-//! live fold admit exactly the same rows. The fields read are the ones it
-//! selects (every field when it selects none) and every field it compares,
-//! filters or orders by; no other field of a row is read, and a live
-//! query watches exactly their aspects. A field read only for a live fold
-//! is never shown on the query's rows.
+//! grouped live view admit exactly the same rows. A call serving the
+//! query's rows ([`Serves::Page`]) reads the fields it selects (every field
+//! when it selects none) and every field it compares, filters or orders by;
+//! one serving groups of them ([`Serves::Groups`]) reads only the fields it
+//! compares or filters by. No other field of a row is read but the
+//! caller's own, never shown on the query's rows, and a live query watches
+//! exactly the aspects of the fields it reads.
 
 use worth_authz::{GrantTarget, RowFilter, RowRef};
 use worth_id::EntityId;
@@ -18,6 +20,17 @@ use crate::disclose::{disclose_fields, Pinned, Slots};
 use crate::home::Core;
 use crate::schema::{EntityLayout, IndexPlan};
 use crate::Error;
+
+/// What a call serves of the rows it admits, and so reads of them besides
+/// what admits them.
+#[derive(Clone, Copy)]
+pub(crate) enum Serves<'a> {
+    /// The query's rows: the fields it selects and orders by, and the
+    /// caller's fields, read but never shown on them.
+    Page(&'a [usize]),
+    /// No row, only the caller's fields of each, for its groups.
+    Groups(&'a [usize]),
+}
 
 /// One call's admission of rows.
 pub(crate) struct Matcher<'p> {
@@ -34,39 +47,60 @@ pub(crate) struct Matcher<'p> {
 }
 
 /// The program's declaration of the query named as `called`, with the
-/// layout of its entity and the fields it reads of each row, ascending.
+/// layout of its entity, the fields a call serving `serves` reads of each
+/// row, ascending, and those of them read only for the caller, ascending.
 fn reads<'c>(
     core: &'c Core,
     called: &QueryDecl,
-) -> Result<(&'c QueryDecl, &'c EntityLayout, Vec<usize>), Error> {
+    serves: Serves<'_>,
+) -> Result<(&'c QueryDecl, &'c EntityLayout, Vec<usize>, Vec<usize>), Error> {
     let decl = (core.program.parts().queries.iter())
         .find(|query| query.name() == called.name())
         .ok_or(Error::Undeclared {
             name: called.name(),
         })?;
     let layout = core.lowered.query_layout(&core.program, decl)?;
-    let mut fields: Vec<usize> = match decl.selected() {
-        [] => (0..layout.slots.len()).collect(),
-        selected => selected.iter().map(|field| field.index()).collect(),
-    };
-    fields.extend(decl.param_decls().iter().map(|p| p.field().index()));
-    fields.extend(decl.order_decls().iter().map(|o| o.field().index()));
+    let mut fields: Vec<usize> = (decl.param_decls().iter())
+        .map(|param| param.field().index())
+        .collect();
     let filter = core.program.query_filter(decl.name());
     fields.extend(filter.map(RowFilter::reads).unwrap_or_default());
+    let also = match serves {
+        Serves::Page(also) => {
+            match decl.selected() {
+                [] => fields.extend(0..layout.slots.len()),
+                selected => fields.extend(selected.iter().map(|field| field.index())),
+            }
+            fields.extend(decl.order_decls().iter().map(|o| o.field().index()));
+            also
+        }
+        Serves::Groups(also) => also,
+    };
     fields.sort_unstable();
     fields.dedup();
-    Ok((decl, layout, fields))
+    let mut unshown: Vec<usize> = (also.iter().copied())
+        .filter(|field| fields.binary_search(field).is_err())
+        .collect();
+    unshown.sort_unstable();
+    unshown.dedup();
+    fields.extend(&unshown);
+    fields.sort_unstable();
+    if let Serves::Groups(_) = serves {
+        unshown.clear();
+    }
+    Ok((decl, layout, fields, unshown))
 }
 
 /// The footprint a live run of the query named as `called` watches: the
-/// aspect of every field it reads of its entity's rows, and of `also`.
+/// aspect of every field a call serving `serves` reads of its entity's
+/// rows.
 pub(crate) fn footprint(
     core: &Core,
     called: &QueryDecl,
-    also: &[usize],
+    serves: Serves<'_>,
 ) -> Result<WatchFootprint, Error> {
-    let (_, layout, fields) = reads(core, called)?;
-    watching(layout, fields.iter().chain(also))
+    let (_, layout, fields, _) = reads(core, called, serves)?;
+    watching(layout, &fields)
 }
 
 /// The footprint watching `fields` of `layout`'s rows.
@@ -88,27 +122,20 @@ impl<'p> Matcher<'p> {
         called: &QueryDecl,
         params: &[Option<Value>],
     ) -> Result<Self, Error> {
-        Self::reading(pinned, called, params, &[])
+        Self::reading(pinned, called, params, Serves::Page(&[]))
     }
 
-    /// [`Matcher::new`], also reading fields `also` of each row, which
-    /// [`Matcher::show`] then clears unless the query reads them itself.
+    /// [`Matcher::new`] for a call serving `serves`; the caller's fields
+    /// are cleared by [`Matcher::show`] unless the query reads them itself.
     pub(crate) fn reading(
         pinned: &'p Pinned,
         called: &QueryDecl,
         params: &[Option<Value>],
-        also: &[usize],
+        serves: Serves<'_>,
     ) -> Result<Self, Error> {
         let core = &*pinned.core;
-        let (decl, layout, mut reads) = reads(core, called)?;
+        let (decl, layout, reads, unshown) = reads(core, called, serves)?;
         authorize(pinned, decl.authority())?;
-        let mut unshown: Vec<usize> = (also.iter().copied())
-            .filter(|field| reads.binary_search(field).is_err())
-            .collect();
-        unshown.sort_unstable();
-        unshown.dedup();
-        reads.extend(&unshown);
-        reads.sort_unstable();
         let footprint = watching(layout, &reads)?;
         let conditions = (decl.param_decls().iter().zip(params))
             .filter_map(|(param, value)| {

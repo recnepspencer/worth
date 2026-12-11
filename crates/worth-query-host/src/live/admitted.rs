@@ -23,7 +23,7 @@ use super::ranked::Rows;
 use super::reduce::Aggregate;
 use crate::disclose::Pinned;
 use crate::home::{discloses_alike, DisclosureFingerprint, Mark};
-use crate::query::{Matcher, Paging, QueryPage, QueryPlan};
+use crate::query::{self, Matcher, Paging, QueryPage, QueryPlan, Serves};
 use crate::{Error, Unknown};
 
 /// What the last evaluation did to the admitted rows.
@@ -41,7 +41,6 @@ pub(super) struct Touched {
 struct Reading<'r> {
     pinned: &'r Pinned,
     matcher: &'r Matcher<'r>,
-    paging: &'r Paging,
     order: Arc<RowOrder>,
     rows: Work,
     fold: Work,
@@ -74,6 +73,15 @@ impl Admitted {
         self.fold.as_ref().map(FoldTree::fields).unwrap_or_default()
     }
 
+    /// What an evaluation serves of the rows, also reading `folding`: the
+    /// query's page when the rows are kept in order, else only groups.
+    pub(super) fn serves<'f>(&self, folding: &'f [usize]) -> Serves<'f> {
+        match self.rows.ranked() {
+            true => Serves::Page(folding),
+            false => Serves::Groups(folding),
+        }
+    }
+
     pub(super) fn folded(&self) -> Option<Aggregate> {
         self.fold.as_ref().map(FoldTree::answer)
     }
@@ -102,7 +110,7 @@ impl Admitted {
     pub(super) fn update(
         &mut self,
         pinned: &Pinned,
-        (matcher, paging): (&Matcher<'_>, &Paging),
+        matcher: &Matcher<'_>,
         posture: DisclosureFingerprint,
     ) -> Result<(), Error> {
         let work = || {
@@ -116,8 +124,7 @@ impl Admitted {
         let reading = Reading {
             pinned,
             matcher,
-            paging,
-            order: Arc::new(paging.order().clone()),
+            order: Arc::new(query::order(matcher.decl)),
             rows: work(),
             fold: work(),
         };
@@ -156,7 +163,6 @@ impl Admitted {
     }
 
     fn apply(&mut self, reading: &Reading<'_>, changed: &[EntityId]) -> Result<(), Error> {
-        let ordered = (&reading.order, reading.paging);
         for &entity in changed {
             let found = reading.matcher.row(reading.pinned, entity)?;
             self.rows.remove(&reading.rows, entity)?;
@@ -169,7 +175,8 @@ impl Admitted {
             }
             if let Some((row, mut slots)) = found {
                 reading.matcher.show(&mut slots);
-                self.rows.insert(&reading.rows, ordered, (row, slots))?;
+                self.rows
+                    .insert(&reading.rows, &reading.order, (row, slots))?;
             }
         }
         self.touched.rows = usize_to_u64(changed.len());
@@ -193,8 +200,7 @@ impl Admitted {
         }
         self.touched.rows = usize_to_u64(admitted.len());
         self.touched.rebuilt = true;
-        let ordered = (&reading.order, reading.paging);
-        self.rows.rebuild(&reading.rows, ordered, admitted)?;
+        self.rows.rebuild(&reading.rows, &reading.order, admitted)?;
         self.plan = plan;
         Ok(())
     }

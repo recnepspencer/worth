@@ -11,7 +11,7 @@ use worth_exec::{CanonicalBytes, Reduce, ReductionTree, Work};
 use worth_id::{usize_to_u64, EntityId};
 
 use crate::disclose::Slots;
-use crate::query::Paging;
+use crate::query::slot;
 use crate::Error;
 
 /// A row's position under the query's order: its sort key, compared by
@@ -91,8 +91,10 @@ pub(super) enum Rows {
     Members(BTreeSet<EntityId>),
 }
 
-/// The query's order, and how it places a row.
-pub(super) type Ordered<'o> = (&'o Arc<RowOrder>, &'o Paging);
+/// The position of `row`, read as `slots`, under `order`.
+fn place(order: &Arc<RowOrder>, row: RowRef, slots: &Slots) -> Result<Place, Error> {
+    Place::new(order, order.key(row, |field| slot(slots, field)))
+}
 
 impl Rows {
     /// No rows yet, kept in order when `ranked`.
@@ -104,6 +106,11 @@ impl Rows {
             },
             false => Self::Members(BTreeSet::new()),
         }
+    }
+
+    /// Whether the rows are kept in order, for a page.
+    pub(super) fn ranked(&self) -> bool {
+        matches!(self, Self::Ranked { .. })
     }
 
     pub(super) fn len(&self) -> usize {
@@ -128,16 +135,17 @@ impl Rows {
         Ok(())
     }
 
-    /// Row `row` admitted as `slots` read it.
+    /// Row `row` admitted as `slots` read it, placed by the query's
+    /// `order`.
     pub(super) fn insert(
         &mut self,
         work: &Work,
-        (order, paging): Ordered<'_>,
+        order: &Arc<RowOrder>,
         (row, slots): (RowRef, Slots),
     ) -> Result<(), Error> {
         match self {
             Self::Ranked { tree, places } => {
-                let place = Place::new(order, paging.key(row, &slots))?;
+                let place = place(order, row, &slots)?;
                 places.insert(row.entity(), place.clone());
                 tree.insert(work, place, slots)?;
             }
@@ -152,14 +160,14 @@ impl Rows {
     pub(super) fn rebuild(
         &mut self,
         work: &Work,
-        (order, paging): Ordered<'_>,
+        order: &Arc<RowOrder>,
         admitted: Vec<(RowRef, Slots)>,
     ) -> Result<(), Error> {
         *self = match self {
             Self::Ranked { .. } => {
                 let (mut entries, mut places) = (Vec::new(), BTreeMap::new());
                 for (row, slots) in admitted {
-                    let place = Place::new(order, paging.key(row, &slots))?;
+                    let place = place(order, row, &slots)?;
                     places.insert(row.entity(), place.clone());
                     entries.push((place, slots));
                 }
