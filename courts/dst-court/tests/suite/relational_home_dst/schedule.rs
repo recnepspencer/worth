@@ -27,6 +27,7 @@ pub(super) fn schedule(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<
     let id = EntityId::new(SCHEDULE, alarm.slot(), 0);
     let act = Act::Insert {
         entity: alarm,
+        owner: None,
         scope: PUBLIC,
         aspects: vec![(FIRED, int(0))],
     };

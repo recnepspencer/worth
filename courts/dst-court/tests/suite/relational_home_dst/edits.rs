@@ -8,7 +8,8 @@ use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{EffectIntent, EffectPayload, Error, Tx};
 use worth_value::{InlineBytes, Value};
 
-use super::model::{entities, Rows, DIR};
+use super::classes;
+use super::model::{entities, entity_of, int_of, Rows, DIR};
 use super::{
     commit_of, int, landed, must, Crash, Sim, BOX, CELL, DOC, FORMULA, NOTE, PRIVATE, PUBLIC, SPAN,
     STAGE, TAGS, TARGET, TEXT, UNSEEN, UPSTREAM, VALUE,
@@ -18,8 +19,10 @@ pub(super) const WORDS: [&str; 6] = ["alpha", "beta", "gamma", "delta", "omega",
 
 #[derive(Clone, Debug)]
 pub(super) enum Act {
+    /// A row, placed under `owner` when its table is a class child.
     Insert {
         entity: EntityId,
+        owner: Option<EntityId>,
         scope: ScopeKey,
         aspects: Vec<(SchemaAspectId, Vec<Value>)>,
     },
@@ -50,19 +53,19 @@ pub(super) fn intent(operation: u64) -> EffectIntent {
     }
 }
 
-fn cluster(table: TableId) -> u64 {
-    u64::from(table.get() - CELL.get()) + 1
-}
-
 /// Applies `act` to a transaction.
 pub(super) fn apply(tx: &mut Tx, act: &Act) -> Result<(), Error> {
     match act {
         Act::Insert {
             entity,
+            owner,
             scope,
             aspects,
         } => {
-            tx.insert(*entity, cluster(entity.table()), *scope)?;
+            tx.insert(*entity, classes::cluster(*entity, *owner), *scope)?;
+            if let Some(owner) = owner {
+                classes::adopt(tx, *entity, *owner)?;
+            }
             aspects
                 .iter()
                 .try_for_each(|(aspect, fields)| tx.put(*entity, *aspect, fields.clone()))
@@ -82,10 +85,14 @@ pub(super) fn apply_model(rows: &mut Rows, act: &Act) {
     match act {
         Act::Insert {
             entity,
+            owner,
             scope,
             aspects,
         } => {
             rows.insert((*entity, DIR), int(scope.get() as i64));
+            if let Some(owner) = owner {
+                rows.insert((*entity, classes::OWNER), vec![Value::Entity(*owner)]);
+            }
             for (aspect, fields) in aspects {
                 rows.insert((*entity, aspect.get()), fields.clone());
             }
@@ -96,7 +103,7 @@ pub(super) fn apply_model(rows: &mut Rows, act: &Act) {
             fields,
         } => drop(rows.insert((*entity, aspect.get()), fields.clone())),
         Act::Remove { entity, aspect } => drop(rows.remove(&(*entity, aspect.get()))),
-        Act::Delete { entity } => rows.retain(|(found, _), _| found != entity),
+        Act::Delete { entity } => classes::delete(rows, *entity),
     }
 }
 
@@ -151,15 +158,40 @@ fn pointer(sim: &mut Sim, rows: &Rows, table: TableId) -> Vec<Value> {
     vec![Value::Entity(target)]
 }
 
-fn insert(sim: &mut Sim, rows: &Rows, table: TableId) -> Act {
-    let entity = sim.entity(table);
-    let scope = if sim.rng.chance(1, 3) {
-        PRIVATE
-    } else {
-        PUBLIC
+/// A pointer from a child of `owner` into `table`: mostly within its class
+/// (its owner cell, a formula of that cell), otherwise anywhere.
+fn class_pointer(sim: &mut Sim, rows: &Rows, owner: EntityId, table: TableId) -> Vec<Value> {
+    let kin: Vec<EntityId> = match table {
+        CELL => vec![owner],
+        _ => (of_table(rows, table).into_iter())
+            .filter(|found| entity_of(rows.get(&(*found, classes::OWNER))) == Some(owner))
+            .collect(),
     };
-    let aspects = match table {
-        CELL => {
+    match sim.rng.pick(&kin).copied() {
+        Some(kin) if sim.rng.chance(3, 4) => vec![Value::Entity(kin)],
+        _ => pointer(sim, rows, table),
+    }
+}
+
+/// A new row of `table`; a formula or stage goes under a live cell, in its
+/// scope, or is a new cell when there is none.
+fn insert(sim: &mut Sim, rows: &Rows, table: TableId) -> Act {
+    let cells = of_table(rows, CELL);
+    let owner = match table {
+        FORMULA | STAGE => match sim.rng.pick(&cells).copied() {
+            Some(owner) => Some(owner),
+            None => return insert(sim, rows, CELL),
+        },
+        _ => None,
+    };
+    let entity = sim.entity(table);
+    let scope = match owner {
+        Some(owner) => ScopeKey::new(int_of(rows.get(&(owner, DIR)), 0).unwrap_or(0) as u64),
+        None if sim.rng.chance(1, 3) => PRIVATE,
+        None => PUBLIC,
+    };
+    let aspects = match (table, owner) {
+        (CELL, _) => {
             let mut aspects: Vec<_> = [VALUE, SPAN, BOX, TAGS]
                 .into_iter()
                 .map(|aspect| (aspect, cell_fields(sim, aspect)))
@@ -169,14 +201,24 @@ fn insert(sim: &mut Sim, rows: &Rows, table: TableId) -> Act {
             }
             aspects
         }
-        DOC => vec![(TEXT, text(sim))],
-        FORMULA => vec![(TARGET, pointer(sim, rows, CELL))],
-        _ => vec![(UPSTREAM, pointer(sim, rows, FORMULA))],
+        (DOC, _) => vec![(TEXT, text(sim))],
+        (FORMULA, Some(owner)) => vec![(TARGET, class_pointer(sim, rows, owner, CELL))],
+        (_, Some(owner)) => vec![(UPSTREAM, class_pointer(sim, rows, owner, FORMULA))],
+        (_, None) => unreachable!("a formula or stage is placed under a cell"),
     };
     Act::Insert {
         entity,
+        owner,
         scope,
         aspects,
+    }
+}
+
+/// A new pointer for child `entity` into `table`.
+fn repoint(sim: &mut Sim, rows: &Rows, entity: EntityId, table: TableId) -> Vec<Value> {
+    match entity_of(rows.get(&(entity, classes::OWNER))) {
+        Some(owner) => class_pointer(sim, rows, owner, table),
+        None => pointer(sim, rows, table),
     }
 }
 
@@ -218,12 +260,12 @@ pub(super) fn random_act(sim: &mut Sim, rows: &mut Rows) -> Act {
         5 => pick(sim, rows, FORMULA).map(|entity| Act::Put {
             entity,
             aspect: TARGET,
-            fields: pointer(sim, rows, CELL),
+            fields: repoint(sim, rows, entity, CELL),
         }),
         6 => pick(sim, rows, STAGE).map(|entity| Act::Put {
             entity,
             aspect: UPSTREAM,
-            fields: pointer(sim, rows, FORMULA),
+            fields: repoint(sim, rows, entity, FORMULA),
         }),
         7 => pick(sim, rows, DOC).map(|entity| Act::Put {
             entity,
