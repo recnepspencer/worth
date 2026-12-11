@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use worth_id::BranchId;
-use worth_relational::{Reader, Subscription, WatchFootprint};
+use worth_relational::{Polled, Reader, Subscription, WatchFootprint};
 use worth_value::Timestamp;
 
 use crate::home::{Core, DisclosureFingerprint, Standing};
@@ -35,7 +35,8 @@ pub(crate) struct Moved {
     /// means re-reading from the head under the authority now.
     pub(crate) lagged: u64,
     /// The posture the reader's moved to last through nothing it
-    /// observes: no lag, and nothing to evaluate, yet its posture's
+    /// observes, with no lag after it, drained in one poll with the
+    /// commits and the lag: nothing to evaluate, yet its posture's
     /// fingerprint moved.
     pub(crate) readopted: Option<DisclosureFingerprint>,
     /// The branch the cursor followed its session away from, if any.
@@ -131,12 +132,15 @@ impl LiveCursor {
         let left = self.follow()?;
         let subscription = self.subscription()?;
         self.core.open_view(self.branch, self.reader, None)?;
-        let (commits, lagged) = subscription.poll()?;
-        let readopted = subscription.readopted()?.map(DisclosureFingerprint::from);
+        let Polled {
+            changes,
+            lagged,
+            readopted,
+        } = subscription.poll()?;
         Ok(Moved {
-            commits: commits.len(),
+            commits: changes.len(),
             lagged: lagged + left.lagged,
-            readopted: readopted.or(left.readopted),
+            readopted: (readopted.map(DisclosureFingerprint::from)).or(left.readopted),
             left: left.left,
         })
     }
@@ -162,13 +166,14 @@ impl LiveCursor {
         }
         // Drained only once the branch followed opens, so a refused switch
         // leaves the lag for the branch the cursor stays on.
-        let (_, lagged) = held.poll()?;
-        let readopted = held.readopted()?.map(DisclosureFingerprint::from);
+        let Polled {
+            lagged, readopted, ..
+        } = held.poll()?;
         self.subscription = Some(subscription);
         Ok(Moved {
             commits: 0,
             lagged,
-            readopted,
+            readopted: readopted.map(DisclosureFingerprint::from),
             left: Some(std::mem::replace(&mut self.branch, branch)),
         })
     }

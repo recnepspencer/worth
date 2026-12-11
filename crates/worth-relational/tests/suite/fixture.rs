@@ -9,8 +9,8 @@ use worth_authz::{
 use worth_id::{BranchId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
     no_note, AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, Home, HomeConfig,
-    IndexDecl, InvariantDecl, InvariantRefusal, InvariantScope, MergeOptions, NamingScheme,
-    RelationDecl, Schema, Sharing, Tx, UniqueDecl, MAIN,
+    IndexDecl, InvariantDecl, InvariantRefusal, InvariantScope, LiveChange, MergeOptions,
+    NamingScheme, RelationDecl, Schema, Sharing, Subscription, Tx, UniqueDecl, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{DeleteRule, GraphLaw};
@@ -162,6 +162,12 @@ pub(crate) fn open(disk: &RamDisk, schema: Schema, clock: &Arc<ManualClock>) -> 
 /// A fresh in-memory home with the suite schema.
 pub(crate) fn home() -> Home {
     open(&RamDisk::new(), schema(), &clock())
+}
+
+/// What `subscription` was told since its last poll, and what it missed.
+pub(crate) fn told(subscription: &Subscription) -> (Vec<Arc<LiveChange>>, u64) {
+    let polled = subscription.poll().expect("polls");
+    (polled.changes, polled.lagged)
 }
 
 pub(crate) fn label(tx: &mut Tx, name: &str, rank: i64) -> EntityId {

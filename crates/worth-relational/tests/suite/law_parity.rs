@@ -22,12 +22,12 @@ use worth_value::{encode_column, Value};
 use super::fixture::{clock, open, NODE, SCOPE};
 
 const THREE_WAY: SchemaAspectId = SchemaAspectId::new(1);
-const COUNT: SchemaAspectId = SchemaAspectId::new(2);
-const LATEST: SchemaAspectId = SchemaAspectId::new(3);
+pub(super) const COUNT: SchemaAspectId = SchemaAspectId::new(2);
+pub(super) const LATEST: SchemaAspectId = SchemaAspectId::new(3);
 const NOTE: SchemaAspectId = SchemaAspectId::new(4);
-const TAGS: SchemaAspectId = SchemaAspectId::new(5);
+pub(super) const TAGS: SchemaAspectId = SchemaAspectId::new(5);
 /// A three-way aspect written only to move a branch's clock on.
-const FILLER: SchemaAspectId = SchemaAspectId::new(6);
+pub(super) const FILLER: SchemaAspectId = SchemaAspectId::new(6);
 /// A counter wide enough for a balance.
 const BALANCE: SchemaAspectId = SchemaAspectId::new(7);
 const RANGE: (i64, i64) = (0, 10);
@@ -35,7 +35,8 @@ const WIDE: (i64, i64) = (0, 1_000);
 
 type Cell = Vec<Value>;
 
-fn home() -> Home {
+/// A home declaring every law over `NODE`.
+pub(super) fn home() -> Home {
     let field = |id, merge| AspectDecl::fields(id, NODE, &[FieldPolicy::Open]).merged(merge);
     let schema = Schema::builder()
         .table(NODE)
@@ -51,12 +52,18 @@ fn home() -> Home {
     open(&RamDisk::new(), schema, &clock())
 }
 
-fn ints(values: &[i64]) -> Cell {
+pub(super) fn ints(values: &[i64]) -> Cell {
     values.iter().map(|value| Value::Int(*value)).collect()
 }
 
 /// Writes `cell` and returns the stamp its commit gives it.
-fn put(home: &Home, branch: BranchId, node: EntityId, aspect: SchemaAspectId, cell: Cell) -> u64 {
+pub(super) fn put(
+    home: &Home,
+    branch: BranchId,
+    node: EntityId,
+    aspect: SchemaAspectId,
+    cell: Cell,
+) -> u64 {
     let (stamp, _) = home
         .act(branch, |tx| {
             let stamp = tx.commit_clock()?;

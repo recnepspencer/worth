@@ -1,6 +1,7 @@
 //! A BM25 index whose equal scores break by a declared field decides which
 //! of the rows tied at its limit make the cut by that field, never by the
-//! order the ranking happened to visit them in.
+//! order the ranking happened to visit them in. A zero limit is refused
+//! with or without a tie-break.
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, IndexDecl, IndexKind, RankOrder,
@@ -33,6 +34,22 @@ impl WorthIndex for ByRelevanceThenPriority {
     );
 }
 
+/// BM25 over `body`, by relevance alone.
+pub struct ByRelevance;
+
+impl WorthIndex for ByRelevance {
+    type On = Note;
+    const INDEX: IndexDecl = IndexDecl::new(
+        "tie.by_relevance",
+        <Note as WorthRow>::NAME,
+        IndexKind::Bm25 {
+            fields: &[0],
+            extractor: None,
+            rank: RankOrder::Relevance,
+        },
+    );
+}
+
 #[derive(WorthAction)]
 #[worth(action = "tie.jot", writes(Note))]
 pub struct Jot {}
@@ -41,7 +58,7 @@ worth_program! {
     pub struct Ties;
     name: "tie.core",
     entities: [Note],
-    indexes: [ByRelevanceThenPriority],
+    indexes: [ByRelevanceThenPriority, ByRelevance],
     actions: [Jot],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -86,5 +103,16 @@ fn rows_tied_at_the_limit_make_the_cut_by_the_declared_field() {
     assert_eq!(best(&editor, 2), [1, 2]);
     assert_eq!(best(&editor, 4), [1, 2, 3, 4]);
     assert_eq!(best(&editor, 9), [1, 2, 3, 4]);
-    assert!(best(&editor, 0).is_empty());
+}
+
+#[test]
+fn a_zero_limit_is_refused_alike_with_or_without_a_tie_break() {
+    let editor = noted(&[3, 1]);
+    let pin = editor.pin().unwrap();
+    let code = |refused: worth_query_host::Error| refused.spec().code;
+    let tied = pin.search::<ByRelevanceThenPriority>(&["gear"], 0);
+    let plain = pin.search::<ByRelevance>(&["gear"], 0);
+    let (tied, plain) = (tied.map(|_| ()), plain.map(|_| ()));
+    assert!(plain.is_err(), "{plain:?}");
+    assert_eq!(tied.map_err(code), plain.map_err(code));
 }

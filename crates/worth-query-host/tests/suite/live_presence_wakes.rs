@@ -1,6 +1,7 @@
 //! A row's birth and removal reach every live handle of a reader who sees
-//! the row, though it observe none of its fields: every optional field
-//! absent, or every stored field withheld from it. Its presence is a row of
+//! the row, though it observe none of its fields: an entity declaring no
+//! field at all, every optional field absent, or every stored field
+//! withheld from it. Its presence is a row of
 //! no fields the release fence tells wherever the row is visible; the
 //! birth or removal of a row the reader may not see wakes nothing.
 
@@ -15,7 +16,7 @@ use worth_query_host::{
     Acted, Frame, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, ScopeKey, Session,
 };
 
-use super::fixture::{config, grant, principal, Held, Seen, EDITOR, VIEWER};
+use super::fixture::{config, grant, principal, Held, Seen, EDITOR, SCOPE, VIEWER};
 
 /// A marker whose one field is optional and open.
 #[derive(WorthSchema)]
@@ -23,6 +24,11 @@ use super::fixture::{config, grant, principal, Held, Seen, EDITOR, VIEWER};
 pub struct Marker {
     pub note: Option<BoundedString<16>>,
 }
+
+/// A pin: an entity declaring no field, only its presence.
+#[derive(WorthSchema)]
+#[worth(entity = "beacon.pin")]
+pub struct Pin {}
 
 /// A seal whose one field a reader without `ReadSensitive` never sees.
 #[derive(WorthSchema)]
@@ -37,18 +43,22 @@ pub struct Seal {
 pub struct Markers;
 
 #[derive(WorthQuery)]
+#[worth(query = "beacon.pins", from = Pin, public)]
+pub struct Pins;
+
+#[derive(WorthQuery)]
 #[worth(query = "beacon.seals", from = Seal, public)]
 pub struct Seals;
 
 #[derive(WorthAction)]
-#[worth(action = "beacon.place", writes(Marker, Seal))]
+#[worth(action = "beacon.place", writes(Marker, Pin, Seal))]
 pub struct Place {}
 
 worth_program! {
     pub struct Beacons;
     name: "beacon.core",
-    entities: [Marker, Seal],
-    queries: [Markers, Seals],
+    entities: [Marker, Pin, Seal],
+    queries: [Markers, Pins, Seals],
     actions: [Place],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -73,24 +83,28 @@ fn beacons() -> (Session<Beacons>, Session<Beacons>) {
     (home.session(editor).unwrap(), home.session(reader).unwrap())
 }
 
-/// Places a fieldless marker and a seal in `scope`, then deletes both.
-fn place_and_remove(editor: &Session<Beacons>, scope: ScopeKey) {
-    let placed = editor
+/// A marker, a pin and a seal, placed together.
+type Placed = (EntityRef<Marker>, EntityRef<Pin>, EntityRef<Seal>);
+
+/// Places a marker with no field set, a pin and a seal in `scope`.
+fn place(editor: &Session<Beacons>, scope: ScopeKey) -> Placed {
+    editor
         .act::<Place, _>(Run::Fresh, editor.principal(), None, |w| {
             let marker = w.in_scope(scope).insert(Marker { note: None })?;
+            let pin = w.in_scope(scope).insert(Pin {})?;
             let seal = w.in_scope(scope).insert(Seal { level: 3 })?;
-            Ok((marker, seal))
+            Ok((marker, pin, seal))
         })
         .and_then(Acted::executed)
         .unwrap()
-        .0;
-    remove(editor, placed);
+        .0
 }
 
-fn remove(editor: &Session<Beacons>, (marker, seal): (EntityRef<Marker>, EntityRef<Seal>)) {
+fn remove(editor: &Session<Beacons>, (marker, pin, seal): Placed) {
     editor
         .act::<Place, _>(Run::Fresh, editor.principal(), None, |w| {
             w.delete(marker)?;
+            w.delete(pin)?;
             w.delete(seal)
         })
         .and_then(Acted::executed)
@@ -109,72 +123,76 @@ fn counter() -> (Arc<AtomicUsize>, impl Fn() + Send + Sync + 'static) {
 fn a_visible_row_observing_no_field_wakes_live_pages_and_the_stream_on_birth_and_removal() {
     let (editor, reader) = beacons();
     let mut markers = Held::new(reader.live(Markers, Pace::immediate()).unwrap());
+    let mut pins = Held::new(reader.live(Pins, Pace::immediate()).unwrap());
     let mut seals = Held::new(reader.live(Seals, Pace::immediate()).unwrap());
-    assert_eq!(
-        (markers.poll(), seals.poll()),
-        (Seen::Rows(0), Seen::Rows(0))
-    );
+    let polled = |pages: (&mut Held<_, _>, &mut Held<_, _>, &mut Held<_, _>)| {
+        (pages.0.poll(), pages.1.poll(), pages.2.poll())
+    };
+    let none = (Seen::Rows(0), Seen::Rows(0), Seen::Rows(0));
+    assert_eq!(polled((&mut markers, &mut pins, &mut seals)), none);
+    let (pin_wakes, pin_wake) = counter();
+    pins.on_dirty(pin_wake).unwrap();
     let mut stream = reader.changes().unwrap();
     let (wakes, wake) = counter();
     stream.on_dirty(wake).unwrap();
-    let placed = editor
-        .act::<Place, _>(Run::Fresh, editor.principal(), None, |w| {
-            Ok((
-                w.insert(Marker { note: None })?,
-                w.insert(Seal { level: 3 })?,
-            ))
-        })
-        .and_then(Acted::executed)
-        .unwrap()
-        .0;
-    assert_eq!(markers.poll(), Seen::Rows(1), "a marker with no field set");
-    assert_eq!(
-        seals.poll(),
-        Seen::Rows(1),
-        "a seal whose one field is withheld"
-    );
+    let placed = place(&editor, SCOPE);
+    // A marker with no field set, a pin of no field and a seal whose one
+    // field is withheld: each is told.
+    let one = (Seen::Rows(1), Seen::Rows(1), Seen::Rows(1));
+    assert_eq!(polled((&mut markers, &mut pins, &mut seals)), one);
+    assert_eq!(pin_wakes.load(Ordering::SeqCst), 1, "the pin's birth woke");
     assert_eq!(
         wakes.load(Ordering::SeqCst),
         1,
         "the births woke the stream"
     );
-    assert!(matches!(stream.poll().unwrap(), Frame::Delta(rows) if rows.len() == 2));
+    assert!(matches!(stream.poll().unwrap(), Frame::Delta(rows) if rows.len() == 3));
     remove(&editor, placed);
+    assert_eq!(
+        pin_wakes.load(Ordering::SeqCst),
+        2,
+        "the pin's removal woke"
+    );
     assert_eq!(
         wakes.load(Ordering::SeqCst),
         2,
         "the removals woke the stream"
     );
-    assert!(matches!(stream.poll().unwrap(), Frame::Delta(rows) if rows.len() == 2));
-    assert_eq!(
-        (markers.poll(), seals.poll()),
-        (Seen::Rows(0), Seen::Rows(0))
-    );
+    assert!(matches!(stream.poll().unwrap(), Frame::Delta(rows) if rows.len() == 3));
+    assert_eq!(polled((&mut markers, &mut pins, &mut seals)), none);
 }
 
 #[test]
 fn the_birth_and_removal_of_rows_the_reader_may_not_see_wake_nothing() {
     let (editor, reader) = beacons();
     let mut markers = Held::new(reader.live(Markers, Pace::immediate()).unwrap());
+    let mut pins = Held::new(reader.live(Pins, Pace::immediate()).unwrap());
     let mut seals = Held::new(reader.live(Seals, Pace::immediate()).unwrap());
     assert_eq!(
-        (markers.poll(), seals.poll()),
-        (Seen::Rows(0), Seen::Rows(0))
+        (markers.poll(), pins.poll(), seals.poll()),
+        (Seen::Rows(0), Seen::Rows(0), Seen::Rows(0))
     );
     let (page_wakes, page_wake) = counter();
     markers.on_dirty(page_wake).unwrap();
+    let (pin_wakes, pin_wake) = counter();
+    pins.on_dirty(pin_wake).unwrap();
     let mut stream = reader.changes().unwrap();
     let (wakes, wake) = counter();
     stream.on_dirty(wake).unwrap();
-    place_and_remove(&editor, ELSEWHERE);
+    let placed = place(&editor, ELSEWHERE);
+    remove(&editor, placed);
     assert_eq!(
         wakes.load(Ordering::SeqCst),
         0,
         "hidden births wake no stream"
     );
     assert_eq!(page_wakes.load(Ordering::SeqCst), 0, "nor any live page");
+    assert_eq!(pin_wakes.load(Ordering::SeqCst), 0, "nor a pin's");
     assert_eq!(stream.poll().unwrap(), Frame::Quiet);
-    assert_eq!((markers.poll(), seals.poll()), (Seen::Quiet, Seen::Quiet));
+    assert_eq!(
+        (markers.poll(), pins.poll(), seals.poll()),
+        (Seen::Quiet, Seen::Quiet, Seen::Quiet)
+    );
     assert_eq!(
         markers.stats().evaluations,
         1,

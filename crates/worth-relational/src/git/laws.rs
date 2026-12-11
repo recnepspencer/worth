@@ -49,7 +49,18 @@ pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>) -> Decision {
             .and_then(|value| i64::try_from(value).ok())
             .ok_or(ConflictKind::CounterOutOfRange)
             .map(|merged| Some(Some(cell(vec![Value::Int(merged)])))),
-        FieldOutcome::Entries(merged) => Ok(additive_cell(merged, &named, sides.1)),
+        FieldOutcome::Entries(merged) => {
+            // A merged set equal to one side is that side, the outcome a
+            // base on which that side is unchanged decides: so the bases of
+            // a criss-cross agree on it.
+            return match additive_cell(merged, &named, sides.1) {
+                None => (Ok(None), FieldOutcome::Target),
+                Some(written) if written.as_ref() == sides.2.as_ref().map(Atom::cell) => {
+                    (Ok(Some(written)), FieldOutcome::Source)
+                }
+                Some(written) => (Ok(Some(written)), outcome),
+            };
+        }
         FieldOutcome::CounterOutOfRange => Err(ConflictKind::CounterOutOfRange),
         FieldOutcome::BothModified
         | FieldOutcome::Members(_)
@@ -106,7 +117,7 @@ pub(super) fn law_of(schema: &Schema, key: &RowKey) -> Option<AspectMerge> {
 /// target's. A law decides before equality does: two counters holding one
 /// value moved by equal deltas, which add (two withdrawals of 20 from 100
 /// leave 60, not 80), so equal counts agree only where no base holds a
-/// count to move from.
+/// count to move from; bases that differ on it each decide.
 pub(super) fn agree(
     law: Option<AspectMerge>,
     bases: &[Option<Atom>],
@@ -116,7 +127,7 @@ pub(super) fn agree(
     target.as_ref().map(Atom::cell) == source.as_ref().map(Atom::cell)
         && match law {
             Some(AspectMerge::Counter { .. }) => {
-                target.is_none() || bases.iter().any(Option::is_none)
+                target.is_none() || bases.iter().all(Option::is_none)
             }
             Some(_) | None => true,
         }
@@ -126,7 +137,8 @@ pub(super) fn agree(
 /// (`lineage`), one stamp is one write and decides in O(1); otherwise, or
 /// on differing stamps, the cells decide, except under last-writer-wins,
 /// where a rewrite of the base's value at a newer stamp is a write of its
-/// own that only the law may weigh.
+/// own that only the law may weigh: there only the same write (one stamp,
+/// one cell) is kept.
 pub(super) fn kept(
     law: Option<AspectMerge>,
     base: &Option<Atom>,
@@ -136,7 +148,8 @@ pub(super) fn kept(
     let by_value = law != Some(AspectMerge::LastWriterWins);
     match (base, side) {
         (Some(base), Some(side)) => {
-            (lineage && base.stamp() == side.stamp()) || (by_value && base.cell() == side.cell())
+            let stamped = base.stamp() == side.stamp();
+            (lineage && stamped) || ((by_value || stamped) && base.cell() == side.cell())
         }
         (None, None) => true,
         (Some(_), None) | (None, Some(_)) => false,

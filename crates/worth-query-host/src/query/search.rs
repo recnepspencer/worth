@@ -79,8 +79,13 @@ pub(crate) fn search<E>(
         worth_query_decl::RankOrder::Relevance => (RowOrder::new(), false),
     };
     // A tie-break decides which of the rows tied at the cut make it, so
-    // every row tied with the last one kept is ranked before it decides.
-    let window = if resort { usize::MAX } else { limit };
+    // every row tied with the last one kept is ranked before it decides;
+    // a zero limit is refused alike either way.
+    let window = if resort && limit > 0 {
+        usize::MAX
+    } else {
+        limit
+    };
     let mut ranked = pinned.view()?.rank(aspect, &terms, window)?;
     if let Some(cut) = limit.checked_sub(1).and_then(|last| ranked.get(last)) {
         let cut = cut.score();

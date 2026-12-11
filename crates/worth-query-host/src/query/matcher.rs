@@ -105,12 +105,14 @@ pub(crate) fn footprint(
     watching(layout, &fields)
 }
 
-/// The footprint watching `fields` of `layout`'s rows.
+/// The footprint watching `layout`'s rows, their birth and removal even
+/// when they declare no field, and `fields` of them.
 fn watching<'f>(
     layout: &EntityLayout,
     fields: impl IntoIterator<Item = &'f usize>,
 ) -> Result<WatchFootprint, Error> {
-    (fields.into_iter()).try_fold(WatchFootprint::new(), |footprint, field| {
+    let rows = WatchFootprint::new().table(layout.table);
+    (fields.into_iter()).try_fold(rows, |footprint, field| {
         Ok(footprint.with(layout.table, layout.aspect_of(*field)?))
     })
 }

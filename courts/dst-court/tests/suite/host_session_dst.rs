@@ -75,9 +75,7 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace, tally: &mut Tally) {
             trace.note(format!("hidden {hidden:?}: refused {refused:?}"));
         }
         let observed: Vec<_> = (twins.iter_mut().zip(postures.iter_mut()).enumerate())
-            .map(|(twin, (world, last))| {
-                observe::observe(world, (&plan, twin), (op.moves_clock(), last))
-            })
+            .map(|(twin, (world, last))| observe::observe(world, (&plan, twin), (&op, last)))
             .collect::<Result<_, _>>()
             .unwrap_or_else(|cause| panic!("{cause}"));
         assert_eq!(

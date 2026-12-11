@@ -59,14 +59,20 @@ between two evaluations; the mutant negating it):
      A row born or removed on a watched table is judged in every aspect;
      the model wakes on it unconditionally, which only adds wakes.
      Mutant: the fence tells a raw storage change of a withheld field.
-  A4 A move of the audience's posture always wakes and rebuilds, whatever
-     the footprint: the posture path (`live_postures_moved`,
+  A4 A move of the audience's posture wakes and rebuilds, whatever the
+     footprint: the posture path (`live_postures_moved`,
      crates/worth-relational/src/home/live/posture.rs), which no footprint
      narrows, and `Admitted::update` rebuilding when the reopened posture
-     differs (crates/worth-query-host/src/live/admitted.rs).
-     Paths: grants, revocations, placements and time-bounded authority.
-     Mutants: a posture move does not wake; a revocation is applied
-     incrementally.
+     differs (crates/worth-query-host/src/live/admitted.rs). One move is
+     readopted instead: a commit moving only its branch's relation epoch
+     through entities the audience sees neither before nor after. The
+     subscription takes the new posture without a lag or a wake, a poll
+     reports it only when it drains no lag with it, and `Admitted::update`
+     keys the rows it holds under it rather than rebuilding, sound because
+     every right the audience holds over what it observes stands.
+     Paths: grants, revocations, placements, time-bounded authority and
+     relation moves. Mutants: a posture move does not wake; a revocation
+     is applied incrementally; a readoption drained beside a lag.
   A5 A withheld field discloses `Withheld` whatever it stores
      (`worth_authz::Disclosure::project`, `DisclosedField`); environment
      assumption, proved in proofs/lean/authz/FieldDisclosureNonInterference.

@@ -101,6 +101,21 @@ impl DisclosedRow {
     pub fn influence_bit(&self, field: usize) -> bool {
         self.field(field).is_some_and(DisclosedField::influence_bit)
     }
+
+    /// Whether the audience observes the row at all: a row of no fields (an
+    /// entity's presence) wherever it is visible, any other only through a
+    /// field it reads or may reveal. A row whose every field is withheld or
+    /// sealed is not observed, so neither a diff, a wake nor a count tells
+    /// whether it is set (S8).
+    pub fn observed(&self) -> bool {
+        self.fields.is_empty()
+            || (self.fields.iter()).any(|field| {
+                matches!(
+                    field,
+                    DisclosedField::Value(_) | DisclosedField::Revealable(_)
+                )
+            })
+    }
 }
 
 impl RowDisclosure {

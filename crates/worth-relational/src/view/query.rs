@@ -124,7 +124,10 @@ impl ReadView {
                 disclosed.extend(disclosure.project(at.row(), shape, cell)?);
             }
         }
-        self.note_projected(rows.len(), disclosed.len());
+        // Only rows the audience observes count as disclosed: a row whose
+        // every field it may not read tells nothing, set or not.
+        let observed = disclosed.iter().filter(|row| row.observed()).count();
+        self.note_projected(rows.len(), observed);
         Ok(disclosed)
     }
 

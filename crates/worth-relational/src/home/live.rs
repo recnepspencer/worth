@@ -15,7 +15,7 @@ use worth_authz::{
     Audience, Authorizer, Disclosure, ReleaseFence, RowChange as Change, RowRef, RowShape,
 };
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
-use worth_signal::{Delivery, DeliveryWindow, SubscriberId, Wakes};
+use worth_signal::{DeliveryWindow, SubscriberId, Wakes};
 use worth_value::Value;
 
 use super::Home;
@@ -32,6 +32,7 @@ mod footprint;
 mod posture;
 mod range;
 
+pub use posture::Polled;
 pub(in crate::home) use posture::Touched;
 
 use range::FieldRange;
@@ -63,7 +64,8 @@ struct Watch {
     /// leaves the subscription lagged, so nothing decided under the old
     /// authority is delivered under the new.
     posture: AuthorityPosture,
-    /// The posture it last adopted without a lag since its last poll.
+    /// The posture it last adopted since its last poll: a poll draining a
+    /// lag drops it.
     readopted: Option<AuthorityPosture>,
 }
 
@@ -356,24 +358,6 @@ impl Subscription {
             watch.window.on_dirty(watch.subscriber, move || wake())?;
             watch.dirty = Some(callback);
             Ok(())
-        })
-    }
-
-    /// The observable changes since the last poll, and how many it missed:
-    /// evicted before it read them, commits it could not be told about, or
-    /// a move of its audience's posture (a grant window opening or lapsing
-    /// with no commit included). Having missed any, it gets no changes and
-    /// must resynchronize.
-    pub fn poll(&self) -> Result<(Vec<Arc<LiveChange>>, u64), Error> {
-        let posture = self.home.posture(self.branch, self.reader);
-        self.with(|watch| {
-            watch.repost(posture.ok());
-            let lagged = std::mem::take(&mut watch.lagged);
-            Ok(match watch.window.poll(watch.subscriber)? {
-                Delivery::Items(items) if lagged == 0 => (items, 0),
-                Delivery::Items(_) => (Vec::new(), lagged),
-                Delivery::Lagged { missed } => (Vec::new(), missed + lagged),
-            })
         })
     }
 }
