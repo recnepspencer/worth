@@ -8,7 +8,8 @@ use worth_query_host::Pace;
 
 use super::super::fixture::{text, Seen};
 use super::{
-    account, commit, fill, held, matches_fresh, world, Account, Customer, TopAccounts, World,
+    account, commit, fill, held, matches_fresh, world, Account, Customer, Sheet, Titles,
+    TopAccounts, World,
 };
 
 const ROWS: i64 = 40;
@@ -83,10 +84,12 @@ fn other_tables_and_unread_fields_never_count_toward_density() {
     let (mut page, _) = held(viewer.live(TopAccounts, Pace::immediate()).unwrap());
     assert_eq!(page.poll(), Seen::Rows(3));
     commit(&editor, |w| {
-        for (at, row) in rows.iter().enumerate().take(20) {
+        for at in 0..200 {
             w.insert(Customer {
                 name: text(&format!("c{at}")),
             })?;
+        }
+        for (at, row) in rows.iter().enumerate() {
             w.set(*row, Account::NOTE, text(&format!("n{at}")))?;
         }
         Ok(())
@@ -97,4 +100,24 @@ fn other_tables_and_unread_fields_never_count_toward_density() {
     let stats = page.stats();
     assert!(!stats.used_bulk_rebuild, "one read row changed");
     assert_eq!(stats.last_rows_touched, 1);
+}
+
+#[test]
+fn a_wide_row_counts_once_toward_density() {
+    let World { editor, viewer, .. } = world();
+    commit(&editor, |w| {
+        (0..ROWS).try_for_each(|at| w.insert(Sheet::titled(&format!("s{at:02}"))).map(drop))
+    });
+    let (mut page, _) = held(viewer.live(Titles, Pace::immediate()).unwrap());
+    assert!(matches!(page.poll(), Seen::Rows(_)));
+    commit(&editor, |w| {
+        (0..ROWS / 4).try_for_each(|at| w.insert(Sheet::titled(&format!("t{at:02}"))).map(drop))
+    });
+    assert!(matches!(page.poll(), Seen::Rows(_)));
+    let stats = page.stats();
+    assert!(
+        !stats.used_bulk_rebuild,
+        "a quarter of the rows, ten fields each"
+    );
+    assert_eq!(stats.last_rows_touched, 10);
 }

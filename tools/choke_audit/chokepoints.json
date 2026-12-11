@@ -158,7 +158,7 @@
      "why": "the output aspect whose field policies bound a producer's reads is fixed when its reads are built"},
     {"id": "commit-admit", "file": "crates/worth-relational/src/commit/fence.rs", "item": "admit_prepared", "max": "pub(crate)",
      "why": "fence admission is the spine's own pipeline stage"},
-    {"id": "live-footprint-aspects", "file": "crates/worth-relational/src/home/live/footprint.rs", "item": "WatchFootprint.aspects", "max": "private",
+    {"id": "live-footprint-aspects", "file": "crates/worth-relational/src/view/footprint.rs", "item": "WatchFootprint.aspects", "max": "private",
      "why": "a footprint watches only what `WatchFootprint::with` added; no caller reads or rewrites its set around it"},
     {"id": "live-footprint-judged", "file": "crates/worth-relational/src/home/live/footprint.rs", "item": "WatchFootprint::judged", "max": "pub(super)",
      "why": "a footprint narrows a commit's changes only inside the live module, ahead of its release fence"},

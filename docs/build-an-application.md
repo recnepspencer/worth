@@ -455,11 +455,13 @@ match live.poll()? {
   carries `RowDelta`s to apply: `Update { entity, fields }` holds a
   `FieldPatch` of only the fields whose disclosed value changed
   (`fields.get(Task::TITLE)?`). The page moves only the changed rows,
-  `O(k log N)`, and rebuilds when over a quarter of its rows had a read
-  field change. A fold keeps `Aggregate { count, sum, min, max }` over the
-  values this reader may see, and re-reduces `O(log N)` per changed row;
-  a folded field the query does not select stays off its rows. `live.stats()`
-  reports evaluations, wakes, rows touched, fold work and rebuilds.
+  `O(k log N)`, and rebuilds when more than `min(N / 4, 4096)` rows of its
+  entity had a read field change as this reader sees them, for `N` rows
+  admitted; other tables' rows and unread fields never count. A fold
+  keeps `Aggregate { count, sum, min, max }` over the values this reader
+  may see, and re-reduces `O(log N)` per changed row; a folded field the
+  query does not select stays off its rows. `live.stats()` reports
+  evaluations, wakes, rows touched, fold work and rebuilds.
 - **Waking.** `live.on_dirty(cb)` wakes a host instead of polling, from the
   moment the view opens. It stays silent for edits this reader cannot see,
   and for any field the query neither selects, compares, filters nor

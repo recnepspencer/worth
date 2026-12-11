@@ -27,6 +27,8 @@ pub(crate) struct Matcher<'p> {
     reads: Vec<usize>,
     /// The field read only for the caller, which the query does not show.
     unshown: Option<usize>,
+    /// The aspects of the fields read.
+    footprint: WatchFootprint,
     conditions: Vec<Condition>,
     filter: Option<&'p RowFilter>,
 }
@@ -64,7 +66,15 @@ pub(crate) fn footprint(
     also: Option<usize>,
 ) -> Result<WatchFootprint, Error> {
     let (_, layout, fields) = reads(core, called)?;
-    (fields.iter().chain(&also)).try_fold(WatchFootprint::new(), |footprint, field| {
+    watching(layout, fields.iter().chain(&also))
+}
+
+/// The footprint watching `fields` of `layout`'s rows.
+fn watching<'f>(
+    layout: &EntityLayout,
+    fields: impl IntoIterator<Item = &'f usize>,
+) -> Result<WatchFootprint, Error> {
+    (fields.into_iter()).try_fold(WatchFootprint::new(), |footprint, field| {
         Ok(footprint.with(layout.table, layout.aspect_of(*field)?))
     })
 }
@@ -97,6 +107,7 @@ impl<'p> Matcher<'p> {
             let at = reads.partition_point(|read| *read < field);
             reads.insert(at, field);
         }
+        let footprint = watching(layout, &reads)?;
         let conditions = (decl.param_decls().iter().zip(params))
             .filter_map(|(param, value)| {
                 value
@@ -109,6 +120,7 @@ impl<'p> Matcher<'p> {
             layout,
             reads,
             unshown,
+            footprint,
             conditions,
             filter: core.program.query_filter(decl.name()),
         })
@@ -143,14 +155,9 @@ impl<'p> Matcher<'p> {
         }
     }
 
-    /// The fields read of each row, ascending.
-    pub(crate) fn reads(&self) -> &[usize] {
-        &self.reads
-    }
-
-    /// How many aspects of a row the query reads, its presence included.
-    pub(crate) fn width(&self) -> usize {
-        self.reads.len().saturating_add(1)
+    /// The aspects of every field read of each row.
+    pub(crate) fn footprint(&self) -> &WatchFootprint {
+        &self.footprint
     }
 
     /// Clears from the read row `slots` the field read only for the

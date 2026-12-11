@@ -25,14 +25,13 @@ use crate::git::CommitNode;
 use crate::indexes::InversePredicates;
 use crate::lifecycle::{admit, SubscribeOp};
 use crate::rows::{directory_key, DirectoryRow, RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS};
-use crate::view::{AuthorityPosture, Reader};
+use crate::view::{AuthorityPosture, Reader, WatchFootprint};
 use crate::Error;
 
 mod footprint;
 mod posture;
 mod range;
 
-pub use footprint::WatchFootprint;
 pub(in crate::home) use posture::Touched;
 
 use range::FieldRange;

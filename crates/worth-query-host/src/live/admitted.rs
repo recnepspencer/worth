@@ -28,7 +28,6 @@ use super::reduce::Aggregate;
 use crate::disclose::{Pinned, Slots};
 use crate::home::{discloses_alike, DisclosureFingerprint, Mark};
 use crate::query::{Matcher, Paging, QueryPage, QueryPlan};
-use crate::session::changes_between;
 use crate::{Error, Unknown};
 
 /// A row's position under the query's order: its sort key, compared by
@@ -277,8 +276,7 @@ impl Admitted {
 /// `None` when more of them changed than [`DensityAdaptive`] allows among
 /// `admitted` rows, or `at` can no longer be read under the posture it
 /// was evaluated under, or other authority decides the branch it is on
-/// now, so the rows are rebuilt. The changes read are bounded by the
-/// aspects a rebuild would read: past them, rebuilding costs less.
+/// now, so the rows are rebuilt. No other row is disclosed or counted.
 fn changed(
     reading: &Reading<'_>,
     at: Mark,
@@ -293,15 +291,9 @@ fn changed(
     if !discloses_alike(&from.view, &view)? {
         return Ok(None);
     }
-    let scanned = admitted.saturating_mul(matcher.width());
-    let between = changes_between(&pinned.core, &view, &from.view, scanned);
-    let Some(changes) = Unknown::Commit.absent(between)?.flatten() else {
-        return Ok(None);
-    };
-    let rows: Vec<EntityId> = (changes.into_iter())
-        .filter(|change| change.entity.table() == matcher.layout.table)
-        .filter(|change| change.kind.touches(matcher.reads()))
-        .map(|change| change.entity)
-        .collect();
-    Ok((rows.len() <= DensityAdaptive::budget(admitted)).then_some(rows))
+    let budget = DensityAdaptive::budget(admitted);
+    let between = view.changed_rows_within(&from.view, matcher.footprint(), budget);
+    Ok(Unknown::Commit
+        .absent(between.map_err(Error::from))?
+        .flatten())
 }

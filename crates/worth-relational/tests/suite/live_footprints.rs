@@ -209,3 +209,57 @@ fn creating_or_deleting_only_unwatched_rows_reaches_no_disclosure() {
     );
     assert_eq!(narrowed.poll().unwrap(), (Vec::new(), 1));
 }
+
+/// The rows `reader` is told changed, watching `LABEL` and `GUARDED`,
+/// across a commit run that creates rows of another table, edits the
+/// watched node's unwatched field and then its withheld field only, and
+/// labels one new node; at most
+/// `limit` of them.
+fn changed_rows(reader: u64, limit: usize) -> Option<Vec<EntityId>> {
+    let (home, node) = world();
+    home.act(MAIN, |tx| {
+        tx.put(node, GUARDED, vec![Value::Int(50), Value::Int(1)])
+    })
+    .unwrap();
+    let from = home.view(MAIN, principal(reader), None).unwrap();
+    for at in 0..20 {
+        home.act(MAIN, |tx| {
+            tx.create(OTHER, 0, SCOPE)?;
+            tx.put(node, NOTE, vec![Value::text(format!("n{at}"))])
+        })
+        .unwrap();
+    }
+    home.act(MAIN, |tx| {
+        tx.put(node, GUARDED, vec![Value::Int(60), Value::Int(1)])
+    })
+    .unwrap();
+    let born = labelled(&home, "born", 2);
+    let now = home.view(MAIN, principal(reader), None).unwrap();
+    let footprint = WatchFootprint::new().with(NODE, LABEL).with(NODE, GUARDED);
+    let changed = now.changed_rows_within(&from, &footprint, limit).unwrap();
+    if let Some(rows) = &changed {
+        assert!(rows.contains(&born));
+    }
+    changed
+}
+
+#[test]
+fn a_bounded_diff_counts_only_watched_rows_its_audience_sees_change() {
+    let (_, node) = world();
+    let told = changed_rows(READER, 1).expect("one row changed as it sees");
+    assert_eq!(
+        told.len(),
+        1,
+        "other rows and the withheld edit never count"
+    );
+    assert!(!told.contains(&node));
+    assert_eq!(
+        changed_rows(SENSITIVE_READER, 1),
+        None,
+        "a reader of the field sees two rows change"
+    );
+    assert_eq!(
+        changed_rows(SENSITIVE_READER, 2).map(|rows| rows.len()),
+        Some(2)
+    );
+}

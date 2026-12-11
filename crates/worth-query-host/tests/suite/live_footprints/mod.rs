@@ -46,6 +46,39 @@ pub struct Customer {
     pub name: BoundedString<32>,
 }
 
+/// A wide row: a title and nine cells.
+#[derive(Debug, WorthSchema)]
+#[worth(entity = "ledger.sheet")]
+pub struct Sheet {
+    pub title: BoundedString<16>,
+    pub c0: i64,
+    pub c1: i64,
+    pub c2: i64,
+    pub c3: i64,
+    pub c4: i64,
+    pub c5: i64,
+    pub c6: i64,
+    pub c7: i64,
+    pub c8: i64,
+}
+
+impl Sheet {
+    pub fn titled(title: &str) -> Self {
+        Self {
+            title: text(title),
+            c0: 0,
+            c1: 1,
+            c2: 2,
+            c3: 3,
+            c4: 4,
+            c5: 5,
+            c6: 6,
+            c7: 7,
+            c8: 8,
+        }
+    }
+}
+
 /// The three lowest-ranked accounts: their label, rank and risk.
 #[derive(WorthQuery)]
 #[worth(query = "ledger.top_accounts", from = Account, public, order_by(rank),
@@ -61,21 +94,26 @@ pub struct OpenByCode {
     pub code: i64,
 }
 
+/// Every sheet's title, by title: one field of ten.
+#[derive(WorthQuery)]
+#[worth(query = "ledger.titles", from = Sheet, public, order_by(title), select(title))]
+pub struct Titles;
+
 /// Every account's label, by label.
 #[derive(WorthQuery)]
 #[worth(query = "ledger.labels", from = Account, public, order_by(label), select(label))]
 pub struct Labels;
 
 #[derive(WorthAction)]
-#[worth(action = "ledger.edit", writes(Account, Customer))]
+#[worth(action = "ledger.edit", writes(Account, Customer, Sheet))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Ledger;
     name: "ledger.core",
     version: 1,
-    entities: [Account, Customer],
-    queries: [TopAccounts, OpenByCode, Labels],
+    entities: [Account, Customer, Sheet],
+    queries: [TopAccounts, OpenByCode, Labels, Titles],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

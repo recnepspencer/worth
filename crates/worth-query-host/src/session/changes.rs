@@ -25,19 +25,6 @@ pub enum ChangeKind {
     Removed,
 }
 
-impl ChangeKind {
-    /// Whether the change may move any of the declared `fields` of its
-    /// row: an insert or removal moves every one.
-    pub(crate) fn touches(&self, fields: &[usize]) -> bool {
-        match *self {
-            Self::Inserted | Self::Removed => true,
-            Self::Updated { aspect_mask } => {
-                (fields.iter()).any(|field| aspect_mask & (1 << field_bit(*field)) != 0)
-            }
-        }
-    }
-}
-
 /// One program row that changed.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -48,26 +35,19 @@ pub struct RowChange {
     pub kind: ChangeKind,
 }
 
-/// The last bit of a change mask, shared by every field from index 62 on
-/// and by an identified edge's endpoints.
-const LAST: u32 = u64::BITS - 1;
-
-/// The bit declared field `field` takes in a change mask.
-fn field_bit(field: usize) -> u32 {
-    u32::try_from(field.saturating_add(1)).map_or(LAST, |bit| bit.min(LAST))
-}
-
 /// The bit `aspect` takes in a change mask of `layout`, if it is one the
 /// mask reports: presence, a declared field, or an identified edge's
 /// endpoints, saturating into the last bit.
 fn aspect_bit(layout: &EntityLayout, aspect: SchemaAspectId) -> Option<u32> {
+    const LAST: u32 = u64::BITS - 1;
     if aspect == PRESENCE {
         return Some(0);
     }
     if layout.endpoints == Some(aspect) {
         return Some(LAST);
     }
-    layout.field_of(aspect).map(field_bit)
+    let field = layout.field_of(aspect)?;
+    Some(u32::try_from(field + 1).map_or(LAST, |bit| bit.min(LAST)))
 }
 
 /// The program rows `view` shows changed since the view `from` of the same
