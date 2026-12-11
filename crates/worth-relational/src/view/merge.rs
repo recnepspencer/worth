@@ -23,6 +23,14 @@ pub struct FieldMerge {
     pub source_branch: Option<BranchId>,
 }
 
+enum MergeInputs {
+    Branch(Vec<CommitId>),
+    Replay {
+        original: Arc<CommitNode>,
+        immediate: Arc<CommitNode>,
+    },
+}
+
 impl ReadView {
     /// How this commit merged one disclosed field. An untouched field,
     /// hidden account or field, and a non-merge all answer alike.
@@ -42,30 +50,42 @@ impl ReadView {
         };
         let target = self.root.commit(*into)?;
         let source = self.root.commit(*from)?;
-        let blind = BTreeSet::new();
-        let (bases, incoming, operation) = self.merge_inputs(&source)?;
-        if operation == CommitLifecycle::ReapplyMerge
-            && incoming
-                .writes
-                .load()?
-                .binary_search_by(|w| w.key.cmp(&key))
-                .is_err()
-        {
-            return Ok(None);
-        }
-        let bases = bases
-            .into_iter()
-            .map(|base| Ok(self.root.commit(base)?.snapshot.rows.clone()))
-            .collect::<Result<Vec<_>, Error>>()?;
-        let sides = MergeSides {
-            single_parent: false,
-            bases: &bases,
-            target: &target.snapshot.rows,
-            source: &incoming.snapshot.rows,
-            manual: operation.transition().manual_merge(&blind),
-            target_descends: operation == CommitLifecycle::MergeBranch,
+        let decision = match self.merge_inputs(&source)? {
+            MergeInputs::Branch(bases) => {
+                let blind = BTreeSet::new();
+                let bases = bases
+                    .into_iter()
+                    .map(|base| Ok(self.root.commit(base)?.snapshot.rows.clone()))
+                    .collect::<Result<Vec<_>, Error>>()?;
+                let sides = MergeSides {
+                    bases: &bases,
+                    target: &target.snapshot.rows,
+                    source: &source.snapshot.rows,
+                    manual: CommitLifecycle::MergeBranch
+                        .transition()
+                        .manual_merge(&blind),
+                    target_descends: true,
+                    single_parent: false,
+                };
+                self.decision(&sides, &key, &cell)?
+            }
+            MergeInputs::Replay {
+                original,
+                immediate,
+            } => {
+                let explain = |input| self.replay_decision(&target, input, &key, &cell);
+                let decision = explain(&original)?;
+                // A replay can add only a subset of the original additions.
+                // Prefer the original delta whenever it explains the stored value.
+                if decision == Some(MergeDecision::ManualResolution) && original.id != immediate.id
+                {
+                    explain(&immediate)?.or(decision)
+                } else {
+                    decision
+                }
+            }
         };
-        let Some(decision) = self.decision(&sides, &key, &cell)? else {
+        let Some(decision) = decision else {
             return Ok(None);
         };
         Ok(Some(FieldMerge {
@@ -74,13 +94,43 @@ impl ReadView {
         }))
     }
 
+    fn replay_decision(
+        &self,
+        target: &CommitNode,
+        input: &CommitNode,
+        key: &RowKey,
+        cell: &[Value],
+    ) -> Result<Option<MergeDecision>, Error> {
+        if input
+            .writes
+            .load()?
+            .binary_search_by(|w| w.key.cmp(key))
+            .is_err()
+        {
+            return Ok(None);
+        }
+        let base = self
+            .first_parent(input)?
+            .ok_or(Error::Corrupt("merge without a parent"))?;
+        let blind = BTreeSet::new();
+        let sides = MergeSides {
+            bases: std::slice::from_ref(&base.snapshot.rows),
+            target: &target.snapshot.rows,
+            source: &input.snapshot.rows,
+            manual: CommitLifecycle::ReapplyMerge
+                .transition()
+                .manual_merge(&blind),
+            target_descends: false,
+            single_parent: false,
+        };
+        self.decision(&sides, key, cell)
+    }
+
     /// Commit accounts name the immediate replay input for attribution.
     /// Explain the original merge delta, following recorded links and
     /// recovering any missing links from the first-parent history.
-    fn merge_inputs(
-        &self,
-        source: &Arc<CommitNode>,
-    ) -> Result<(Vec<CommitId>, Arc<CommitNode>, CommitLifecycle), Error> {
+    fn merge_inputs(&self, source: &CommitNode) -> Result<MergeInputs, Error> {
+        let mut immediate = None;
         let mut origin = self.selected.clone();
         loop {
             if let Some(id) = origin.meta.as_ref().and_then(|meta| meta.replayed_from) {
@@ -88,6 +138,7 @@ impl ReadView {
                 if prior.ordinal >= origin.ordinal || prior.parents.get(1) != Some(&source.id) {
                     return Err(Error::Corrupt("invalid merge replay origin"));
                 }
+                immediate.get_or_insert_with(|| prior.clone());
                 origin = prior;
                 continue;
             }
@@ -96,31 +147,37 @@ impl ReadView {
             };
             let (advance, bases) = self.root.graph.advance(parent, source.id)?;
             if advance == MergeAdvance::UpToDate
-                && let Some(earlier) = self.first_merge(parent, source)?
+                && let Some(earlier) = self.first_merge(parent, source, &mut immediate)?
             {
                 origin = earlier;
                 continue;
             }
-            if origin.id == self.selected.id {
-                return Ok((bases, source.clone(), CommitLifecycle::MergeBranch));
-            }
-            return Ok((vec![parent], origin, CommitLifecycle::ReapplyMerge));
+            return Ok(match immediate {
+                Some(immediate) => MergeInputs::Replay {
+                    original: origin,
+                    immediate,
+                },
+                None => MergeInputs::Branch(bases),
+            });
         }
     }
 
     /// An ordinary merge makes no commit once the source is an ancestor.
     /// The earliest matching second parent identifies the merge that
-    /// introduced the source, before any reapplications on this mainline.
+    /// introduced the source. Without a recorded input, the nearest
+    /// matching merge supplies a candidate for the immediate delta.
     fn first_merge(
         &self,
         target: CommitId,
         source: &CommitNode,
+        immediate: &mut Option<Arc<CommitNode>>,
     ) -> Result<Option<Arc<CommitNode>>, Error> {
         let mut original = None;
         let mut node = Some(self.root.commit(target)?);
         while let Some(commit) = node.filter(|c| c.generation > source.generation) {
             node = self.first_parent(&commit)?;
             if commit.kind == CommitKind::Merge && commit.parents.get(1) == Some(&source.id) {
+                immediate.get_or_insert_with(|| commit.clone());
                 original = Some(commit);
             }
         }
