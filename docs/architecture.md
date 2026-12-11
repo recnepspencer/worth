@@ -313,6 +313,29 @@ live views at once.
   `Core::open_view`. Rule G requires that only `worth-authz` creates a
   `DisclosedField`.
 
+### Batch disclosure and query plans
+
+`ReadView::fields_many` sorts and deduplicates entity IDs. A batch shares
+one authorization context for the selected commit and the same head
+fence for every historical row. Visibility precedes bundle lookup. Each
+visible row contributes only the requested aspects in request order.
+`fields` uses the same path for one ID. The host decodes batches in
+`disclose` under the pinned view that selected the candidates.
+
+An ordered query uses a leading key bound and requires every declared
+index key to be open. The view projects the union of index candidates
+once. The matcher checks all predicates on disclosed values before
+ordering and paging. `QueryPage::plan()` reports `Scan` when no index
+can narrow the read. A declaration with `require_index` must have a
+usable path even when all optional parameters are absent.
+
+`project_many` applies a `WorthProjection` to the visible IDs.
+`neighbors_many` and `neighbors_in_many` reuse one-hop adjacency and
+count visible source-target pairs in canonical order. A shared target
+is projected once per batch. `PinnedSnapshot::rows_projected()` counts
+only rows disclosed to the reader. Physical work on hidden candidates
+remains private to the engine.
+
 ### One live primitive: `Session::live`
 
 - `session.live(query, pace)` returns a `Live` handle. Each `poll()` yields a

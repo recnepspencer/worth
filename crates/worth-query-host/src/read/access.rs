@@ -10,7 +10,7 @@ use worth_query_decl::{
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
 use super::PinnedSnapshot;
-use crate::disclose::{disclose_row, record_slots, DisclosedEntity};
+use crate::disclose::{disclose_rows, record_slots, DisclosedEntity};
 use crate::query::{self, Cursor, Probe, QueryCall, QueryPage, Ranked};
 use crate::Error;
 
@@ -43,7 +43,7 @@ impl<P> PinnedSnapshot<P> {
     ) -> Result<DisclosedEntity<E>, Error> {
         let pinned = self.pinned();
         let layout = pinned.core.lowered.layout(E::ENTITY.table())?;
-        match disclose_row(&*pinned.view()?, layout, id.id())? {
+        match disclose_rows(&*pinned.view()?, layout, &[id.id()])?.pop() {
             Some((_, slots)) => Ok(DisclosedEntity::new(id.id(), slots)),
             None => Err(Error::NotFound(id.id())),
         }
@@ -78,12 +78,12 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<R>,
     {
         let pinned = self.pinned();
-        if !pinned.view()?.exists(entity.id())? {
+        let view = pinned.view()?;
+        if !view.exists(entity.id())? {
             return Err(Error::NotFound(entity.id()));
         }
         let aspect = pinned.core.lowered.aspect(R::NAME)?;
-        Ok(pinned
-            .view()?
+        Ok(view
             .get(entity.id(), aspect.aspect)?
             .map(|row| DisclosedEntity::new(entity.id(), record_slots(aspect.fields, &row))))
     }

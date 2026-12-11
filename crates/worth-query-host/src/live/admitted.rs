@@ -187,8 +187,16 @@ impl Admitted {
     }
 
     fn apply(&mut self, reading: &Reading<'_>, changed: &[EntityId]) -> Result<(), Error> {
+        let mut rows = reading
+            .matcher
+            .changed_rows(changed)?
+            .into_iter()
+            .peekable();
         for &entity in changed {
-            let found = reading.matcher.row(reading.pinned, entity)?;
+            let found = match rows.next_if(|(row, _)| row.entity() == entity) {
+                Some((row, slots)) if reading.matcher.admits(&slots)? => Some((row, slots)),
+                Some(_) | None => None,
+            };
             self.rows.remove(&reading.rows, entity)?;
             if let Some(fold) = self.fold.as_mut() {
                 fold.set(
@@ -208,7 +216,7 @@ impl Admitted {
     }
 
     fn rebuild(&mut self, reading: &Reading<'_>) -> Result<(), Error> {
-        let (rows, plan) = reading.matcher.candidates(reading.pinned)?;
+        let (rows, plan) = reading.matcher.candidates()?;
         let mut admitted = Vec::new();
         for (row, slots) in rows {
             if reading.matcher.admits(&slots)? {

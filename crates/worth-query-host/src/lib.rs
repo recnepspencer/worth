@@ -78,7 +78,7 @@ pub use live::{
 pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;
 pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
-pub use read::{Confined, PinnedSnapshot, Reading, Walk};
+pub use read::{Confined, NeighborBatch, PinnedSnapshot, Reading, Walk};
 pub use session::{
     reveal_intent, ChangeKind, ChooseField, CommitLogPage, CommitRecord, DelegatedGovernance,
     FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest, MergeApproval,

@@ -38,6 +38,7 @@ use crate::Error;
 
 pub(crate) use branch_rights::require_branch_right;
 pub use commit_meta::{CommitLog, DisclosedCommit};
+pub use fields::DisclosedFields;
 pub use footprint::WatchFootprint;
 pub use fresh_auth::StepUp;
 pub use history::RowDiff;

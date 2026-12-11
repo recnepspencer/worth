@@ -1,10 +1,12 @@
 //! BM25 search and index probes through declared indexes.
 
+use std::collections::BTreeMap;
+
 use worth_authz::{DisclosedField, RowOrder, SortDirection};
 use worth_value::{CanonicalF64, Value};
 
 use super::entities;
-use crate::disclose::{disclose_row, DisclosedEntity, Pinned};
+use crate::disclose::{DisclosedEntity, Pinned};
 use crate::schema::{bounds, grid, overlaps, IndexPlan};
 use crate::Error;
 
@@ -86,20 +88,27 @@ pub(crate) fn search<E>(
     } else {
         limit
     };
-    let mut ranked = pinned.view()?.rank(aspect, &terms, window)?;
+    let view = pinned.view()?;
+    let mut ranked = view.rank(aspect, &terms, window)?;
     if let Some(cut) = limit.checked_sub(1).and_then(|last| ranked.get(last)) {
         let cut = cut.score();
         ranked.retain(|hit| hit.score() >= cut);
     }
+    let ids: Vec<_> = ranked.iter().map(|hit| hit.row().entity()).collect();
+    let mut rows: BTreeMap<_, _> = entities(&view, layout, &ids)?
+        .into_iter()
+        .map(|row| (row.entity(), row))
+        .collect();
     let mut hits = Vec::new();
     for hit in ranked {
-        let entity = hit.row().entity();
-        if let Some((_, slots)) = disclose_row(&*pinned.view()?, layout, entity)? {
-            let key = order.key(hit.row(), |field| slots.get(field).and_then(Option::as_ref));
+        if let Some(row) = rows.remove(&hit.row().entity()) {
+            let key = order.key(hit.row(), |field| {
+                row.slots().get(field).and_then(Option::as_ref)
+            });
             hits.push((
                 key,
                 Ranked {
-                    row: DisclosedEntity::new(entity, slots),
+                    row,
                     score: hit.score(),
                 },
             ));
@@ -139,7 +148,7 @@ pub(crate) fn probe<E>(
                 axes,
             },
             Probe::Overlaps(area),
-        ) => return overlapping(pinned, layout, (aspect, field, axes), area),
+        ) => return overlapping(view, layout, (aspect, field, axes), area),
         _ => {
             return Err(Error::unsupported(
                 index,
@@ -147,13 +156,13 @@ pub(crate) fn probe<E>(
             ))
         }
     };
-    entities(pinned, layout, ids)
+    entities(view, layout, &ids)
 }
 
 /// The grid candidates of a spatial index narrowed by the exact test on the
 /// box each reader observes; a withheld box never matches.
 fn overlapping<E>(
-    pinned: &Pinned,
+    view: &worth_relational::ReadView,
     layout: &crate::schema::EntityLayout,
     (aspect, field, axes): (worth_id::SchemaAspectId, usize, u8),
     area: &Value,
@@ -163,7 +172,7 @@ fn overlapping<E>(
     let Some(cells) = grid(area) else {
         return Ok(Vec::new());
     };
-    let rows = entities(pinned, layout, pinned.view()?.spatial(aspect, &cells)?)?;
+    let rows = entities(view, layout, &view.spatial(aspect, &cells)?)?;
     Ok(rows
         .into_iter()
         .filter(|row| match row.slots().get(field) {

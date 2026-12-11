@@ -10,11 +10,11 @@
 use worth_id::EntityId;
 use worth_query_decl::{
     disclosed_slot, AllOpen, Declares, Disclosed, EntityRef, FieldId, FieldRef, FieldType,
-    WorthEntity, WorthQuery,
+    WorthEntity, WorthProjection, WorthQuery, WorthRelation, WorthRow,
 };
 
 use crate::query::QueryPage;
-use crate::read::PinnedSnapshot;
+use crate::read::{NeighborBatch, PinnedSnapshot};
 use crate::Error;
 
 /// One memoized reading: the caller's inputs, the seed of a seeded
@@ -118,6 +118,57 @@ impl<P> Confined<'_, P> {
     {
         self.admit(E::NAME, Some(id.id()))?;
         self.snapshot.exists(id)
+    }
+
+    /// Project only declared rows. A field-only footprint cannot observe
+    /// whether a row with all projected fields absent exists.
+    pub fn project_many<M: WorthProjection>(
+        &self,
+        refs: &[EntityRef<M::Of>],
+    ) -> Result<Vec<M>, Error>
+    where
+        P: Declares<M::Of>,
+    {
+        for id in refs {
+            self.admit(M::Of::NAME, Some(id.id()))?;
+        }
+        self.snapshot.project_many::<M>(refs)
+    }
+
+    /// Adjacency requires the declared relation and both endpoint tables.
+    /// The memo versions already partition reads by relation epoch.
+    fn admit_relation<R: WorthRelation>(&self) -> Result<(), Error> {
+        self.admit(R::NAME, None)?;
+        self.admit(R::From::NAME, None)?;
+        self.admit(R::To::NAME, None)
+    }
+
+    pub fn neighbors_many<R, M>(
+        &self,
+        sources: &[EntityRef<R::From>],
+        rows: usize,
+    ) -> Result<NeighborBatch<R::From, M>, Error>
+    where
+        R: WorthRelation,
+        M: WorthProjection<Of = R::To>,
+        P: Declares<R>,
+    {
+        self.admit_relation::<R>()?;
+        self.snapshot.neighbors_many::<R, M>(sources, rows)
+    }
+
+    pub fn neighbors_in_many<R, M>(
+        &self,
+        sources: &[EntityRef<R::To>],
+        rows: usize,
+    ) -> Result<NeighborBatch<R::To, M>, Error>
+    where
+        R: WorthRelation,
+        M: WorthProjection<Of = R::From>,
+        P: Declares<R>,
+    {
+        self.admit_relation::<R>()?;
+        self.snapshot.neighbors_in_many::<R, M>(sources, rows)
     }
 
     /// The first page of query `Q`, for a reading over whole tables.

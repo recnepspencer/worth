@@ -18,9 +18,9 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{Declares, FieldRef, WorthQuery};
+use worth_query_decl::{Declares, FieldRef, QueryParam, WorthQuery};
 use worth_relational::Reader;
-use worth_value::{Timestamp, Value};
+use worth_value::Timestamp;
 
 use super::admitted::Admitted;
 use super::delta::{frame, RowDelta};
@@ -67,7 +67,7 @@ pub(super) enum Held {
 /// One principal's live view of one declared query on one branch.
 pub struct Live<P, Q: WorthQuery, F = Unfolded> {
     pacer: Pacer,
-    params: Vec<Option<Value>>,
+    params: Vec<QueryParam>,
     held: Option<Held>,
     admitted: Admitted,
     /// Whether no poll has delivered the first page yet.
@@ -293,7 +293,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
 /// What an evaluation reads and leaves behind, borrowed from the handle
 /// apart from its pacer.
 pub(super) struct State<'l> {
-    params: &'l [Option<Value>],
+    params: &'l [QueryParam],
     pub(super) held: &'l mut Option<Held>,
     pub(super) admitted: &'l mut Admitted,
     pub(super) retry: &'l mut bool,
@@ -305,7 +305,7 @@ pub(super) struct State<'l> {
 pub(super) fn advance<P, Q: WorthQuery, T>(
     (core, branch, reader): &(Arc<Core>, BranchId, Reader),
     state: &mut State<'_>,
-    then: impl FnOnce(&Pinned, &Matcher<'_>, &[Option<Value>]) -> Result<T, Error>,
+    then: impl FnOnce(&Pinned, &Matcher<'_>, &[QueryParam]) -> Result<T, Error>,
 ) -> Result<(PinnedSnapshot<P>, DisclosureFingerprint, T), Error> {
     let snapshot = PinnedSnapshot::<P>::head(core, *branch, *reader)?;
     let pinned = snapshot.pinned();

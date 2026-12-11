@@ -199,6 +199,28 @@ impl Attrs {
         }
     }
 
+    /// A grouped declaration such as `query(name = "...", from = Row)`.
+    pub(crate) fn group(&mut self, key: &str) -> Result<Option<Self>> {
+        if !self
+            .entries
+            .iter()
+            .any(|e| e.path.is_ident(key) && matches!(e.value, Value::List(_)))
+        {
+            return Ok(None);
+        }
+        let Some(Entry {
+            value: Value::List(entries),
+            ..
+        }) = self.take(key)?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            entries,
+            span: self.span,
+        }))
+    }
+
     /// The required `key = "name"`, with `example` in the diagnostic.
     pub(crate) fn name(&mut self, key: &str, example: &str) -> Result<String> {
         match self.take(key)? {

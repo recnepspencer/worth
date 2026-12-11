@@ -91,6 +91,9 @@ word_query!(ScoreBelow, "lex.score_below", score, "<", i64);
 word_query!(ScoreTo, "lex.score_to", score, "<=", i64);
 word_query!(HiddenFrom, "lex.hidden_from", hidden_rank, ">=", i64);
 
+mod membership;
+use membership::Ranks;
+
 #[derive(WorthAction)]
 #[worth(action = "lex.write", writes(Word))]
 pub struct WriteWords {}
@@ -101,7 +104,7 @@ worth_program! {
     entities: [Word],
     queries: [
         KeyedPrefix, PlainPrefix, HiddenPrefix, RankAbove, RankFrom, RankBelow, RankTo,
-        ScoreAbove, ScoreFrom, ScoreBelow, ScoreTo, HiddenFrom,
+        ScoreAbove, ScoreFrom, ScoreBelow, ScoreTo, HiddenFrom, Ranks,
     ],
     indexes: [ByKeyed, ByRank, ByHidden, ByHiddenRank],
     actions: [WriteWords],
@@ -240,7 +243,7 @@ fn a_prefix_runs_on_the_index_and_answers_exactly_what_a_scan_answers() {
     let page = pin.query(KeyedPrefix { operand: text("a") }).unwrap();
     let matching = rows_where(&editor, |stored| stored.starts_with('a')).len();
     assert_eq!(page.rows().len(), matching);
-    assert_eq!(pin.rows_disclosed(), u64::try_from(matching).unwrap());
+    assert_eq!(pin.rows_projected(), u64::try_from(matching).unwrap());
 }
 
 #[test]
@@ -303,12 +306,7 @@ fn withheld_values_are_never_matched_through_an_index() {
             .query(HiddenPrefix { operand: text("") })
             .unwrap(),
     );
-    assert_eq!(
-        plan,
-        QueryPlan::Ordered {
-            index: "lex.by_hidden"
-        }
-    );
+    assert_eq!(plan, QueryPlan::Scan);
     assert_eq!(
         seen, everyone,
         "a reader of sensitive fields matches every text"
@@ -330,6 +328,7 @@ fn withheld_values_are_never_matched_through_an_index() {
                 operand: text(prefix),
             })
             .unwrap();
+        assert_eq!(page.plan(), QueryPlan::Scan);
         assert!(
             page.rows().is_empty(),
             "prefix {prefix:?} matched a withheld text"
@@ -337,6 +336,7 @@ fn withheld_values_are_never_matched_through_an_index() {
     }
     for at in RANKS {
         let page = pin.query(HiddenFrom { operand: *at }).unwrap();
+        assert_eq!(page.plan(), QueryPlan::Scan);
         assert!(
             page.rows().is_empty(),
             "bound {at} matched a withheld number"

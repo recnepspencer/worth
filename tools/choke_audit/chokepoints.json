@@ -90,6 +90,15 @@
       "why": "implements the `Media` seam outside the store's media module and the devtools overlay; a new device is a media-module decision"
     },
     {
+      "id": "host-batch-disclosure",
+      "match": {"kind": "ident", "names": ["fields_many", "ordered_fields"]},
+      "allow": [
+        {"file": "crates/worth-relational/src/view/fields.rs"},
+        {"file": "crates/worth-query-host/src/disclose/entity.rs"}
+      ],
+      "why": "batch disclosure belongs to the pinned read path in disclose"
+    },
+    {
       "id": "host-spine-read-door",
       "crates": ["worth-query-host"],
       "match": {"kind": "method", "receivers": ["rel"], "names": ["view", "posture"]},

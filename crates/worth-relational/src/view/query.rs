@@ -181,7 +181,7 @@ impl ReadView {
     /// indexed field is [`FieldPolicy::Open`], so which rows are candidates
     /// cannot depend on a field any audience may have withheld. Decided from
     /// the schema alone, never from the candidates themselves.
-    fn narrows(shape: &RowShape, fields: &Range<usize>) -> bool {
+    pub(super) fn narrows(shape: &RowShape, fields: &Range<usize>) -> bool {
         fields
             .clone()
             .all(|field| shape.policy(field) == Some(FieldPolicy::Open))

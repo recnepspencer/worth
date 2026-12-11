@@ -4,8 +4,8 @@
 //! placement lookup and one bundle lookup; only the requested aspects are
 //! disclosed, and only those the audience observes are ever read.
 
+use std::ops::Bound;
 use std::sync::atomic::Ordering;
-
 use std::sync::Arc;
 
 use worth_authz::{DisclosedOptional, RowRef};
@@ -32,26 +32,77 @@ impl ReadView {
         entity: EntityId,
         aspects: &[SchemaAspectId],
     ) -> Result<Option<DisclosedFields>, Error> {
-        let shapes = (aspects.iter())
+        Ok(self.fields_many(&[entity], aspects)?.pop())
+    }
+
+    /// Visible rows once each in entity order, with cells in request order.
+    /// Every row shares the selected access and, for history, its head fence.
+    pub fn fields_many(
+        &self,
+        entities: &[EntityId],
+        aspects: &[SchemaAspectId],
+    ) -> Result<Vec<DisclosedFields>, Error> {
+        let shapes = aspects
+            .iter()
             .map(|aspect| self.shape(*aspect))
             .collect::<Result<Vec<_>, _>>()?;
+        let mut ids = entities.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
         self.disclose(|disclosure| {
-            let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
-                return Ok(None);
-            };
-            let bundle = self.rows().bundle(&at.key(PRESENCE))?;
-            let mut fields = Vec::with_capacity(aspects.len());
-            for (aspect, shape) in aspects.iter().zip(&shapes) {
-                let row = disclosure.row(at.row(), shape)?;
-                fields.push(row.optional(0, || {
-                    let cell = bundle.as_ref().and_then(|bundle| bundle.cell(*aspect));
-                    cell.filter(|cell| !cell.is_empty()).cloned()
-                }));
+            let mut rows = Vec::new();
+            for entity in ids {
+                let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
+                    continue;
+                };
+                let bundle = self.rows().bundle(&at.key(PRESENCE))?;
+                let mut fields = Vec::with_capacity(aspects.len());
+                for (aspect, shape) in aspects.iter().zip(&shapes) {
+                    let row = disclosure.row(at.row(), shape)?;
+                    fields.push(row.optional(0, || {
+                        let cell = bundle.as_ref().and_then(|bundle| bundle.cell(*aspect));
+                        cell.filter(|cell| !cell.is_empty()).cloned()
+                    }));
+                }
+                rows.push((at.row(), fields));
             }
-            self.aspects_read
-                .fetch_add(usize_to_u64(aspects.len()), Ordering::Relaxed);
-            Ok(Some((at.row(), fields)))
+            self.note_projected(rows.len(), rows.len());
+            self.aspects_read.fetch_add(
+                usize_to_u64(rows.len()) * usize_to_u64(aspects.len()),
+                Ordering::Relaxed,
+            );
+            Ok(rows)
         })
+    }
+
+    /// Project the union of ordered ranges on a single-field aspect once.
+    /// Raw candidates stay inside the view. The caller tests its predicates
+    /// on the disclosed cells. None means the index could not narrow.
+    pub fn ordered_fields(
+        &self,
+        aspect: SchemaAspectId,
+        ranges: &[(Bound<Value>, Bound<Value>)],
+        aspects: &[SchemaAspectId],
+    ) -> Result<Option<Vec<DisclosedFields>>, Error> {
+        if !Self::narrows(&self.shape(aspect)?, &(0..1)) {
+            return Ok(None);
+        }
+        let mut ids = Vec::new();
+        for bounds in ranges {
+            if let Some(range) = crate::indexes::KeyRange::of(bounds) {
+                let Some(found) = self.selected.snapshot.indexes.ordered_range(
+                    &self.schema,
+                    aspect,
+                    0,
+                    &range,
+                )?
+                else {
+                    return Ok(None);
+                };
+                ids.extend(found);
+            }
+        }
+        self.fields_many(&ids, aspects).map(Some)
     }
 
     /// How many aspects field reads on this view (and its clones) have

@@ -36,7 +36,9 @@ pub use index::{IndexDecl, IndexKind, WorthIndex};
 pub use producer::{Evaluation, MemoFootprint, ProducerDecl, Reproducibility, WorthProducer};
 pub use projection::WorthProjection;
 pub(crate) use query::operand_type;
-pub use query::{CompareOp, OrderDecl, ParamDecl, QueryAuthority, QueryDecl, WorthQuery};
+pub use query::{
+    CompareOp, OrderDecl, ParamDecl, QueryAuthority, QueryDecl, QueryParam, WorthQuery,
+};
 pub use record::{RecordDecl, RecordPlacement, WorthAspect, WorthRecord};
 pub use relation::{IdentifiableRelation, RelationDecl, WorthRelation};
 pub use scheme::{LineagePosture, NamedKind, NamingSchemeDecl, SplitRule, WorthNamingScheme};

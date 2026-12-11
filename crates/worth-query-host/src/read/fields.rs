@@ -3,16 +3,15 @@
 //! partition's rows are one contiguous cluster scan.
 
 use worth_authz::DisclosedField;
-use worth_id::{EntityId, ScopeKey, TableId};
+use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::{
-    disclosed_slot, Declares, Disclosed, EntityRef, FieldDecl, FieldRef, FieldType, FormulaField,
-    WorthEntity, WorthProjection,
+    disclosed_slot, Declares, Disclosed, EntityRef, FieldRef, FieldType, FormulaField, WorthEntity,
+    WorthProjection,
 };
 use worth_relational::cluster_of;
-use worth_value::Value;
 
 use super::PinnedSnapshot;
-use crate::disclose::{disclose_row, DisclosedEntity, Pinned};
+use crate::disclose::{disclose_rows, projected, DisclosedEntity};
 use crate::schema::FieldSlot;
 use crate::Error;
 
@@ -25,8 +24,27 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<M::Of>,
     {
-        let of = (<M::Of as WorthEntity>::ENTITY.table(), id.id());
-        Ok(M::from_slots(&project(self.pinned(), of, M::FIELDS)?)?)
+        self.project_many::<M>(&[id])?
+            .pop()
+            .ok_or(Error::NotFound(id.id()))
+    }
+
+    /// One projection per distinct visible entity in entity order. Missing
+    /// and hidden rows are omitted. A withheld field refuses the batch.
+    pub fn project_many<M: WorthProjection>(
+        &self,
+        refs: &[EntityRef<M::Of>],
+    ) -> Result<Vec<M>, Error>
+    where
+        P: Declares<M::Of>,
+    {
+        let pinned = self.pinned();
+        let ids: Vec<_> = refs.iter().map(|id| id.id()).collect();
+        let layout = pinned.core.lowered.layout(M::Of::ENTITY.table())?;
+        Ok(projected::<M>(&*pinned.view()?, layout, &ids)?
+            .into_iter()
+            .map(|(_, value)| value)
+            .collect())
     }
 
     /// Field `index` of row `id` as the reader is disclosed it: one aspect
@@ -37,9 +55,7 @@ impl<P> PinnedSnapshot<P> {
         index: usize,
     ) -> Result<Option<DisclosedField>, Error> {
         let layout = self.pinned().core.lowered.layout(E::ENTITY.table())?;
-        let slot = layout.slots.get(index).copied();
-        let slot = slot.ok_or(Error::unsupported(layout.name, "a declared field"))?;
-        self.disclosed_cell(id.id(), slot)
+        self.disclosed_cell(id.id(), layout.slot(index)?)
     }
 
     /// The value formula field `field` of row `id` evaluates to, as the
@@ -105,46 +121,12 @@ impl<P> PinnedSnapshot<P> {
         let mut rows = Vec::new();
         // A class's rows sit in their owners' clusters, not the scope's.
         let cluster = layout.class.is_none().then(|| cluster_of(scope));
-        for entity in view.entities(layout.table, cluster)? {
-            if let Some((row, slots)) = disclose_row(&view, layout, entity)?
-                && row.scope() == scope
-            {
-                rows.push(DisclosedEntity::new(entity, slots));
+        let ids = view.entities(layout.table, cluster)?;
+        for (row, slots) in disclose_rows(&view, layout, &ids)? {
+            if row.scope() == scope {
+                rows.push(DisclosedEntity::new(row.entity(), slots));
             }
         }
         Ok(rows)
     }
-}
-
-/// The values of `fields` of row `id` of `table`, each disclosed in full
-/// or refused, and no other field's aspect read.
-fn project(
-    pinned: &Pinned,
-    (table, id): (TableId, EntityId),
-    fields: &[usize],
-) -> Result<Vec<Option<Value>>, Error> {
-    let layout = pinned.core.lowered.layout(table)?;
-    let aspects = (fields.iter())
-        .map(|field| layout.aspect_of(*field))
-        .collect::<Result<Vec<_>, _>>()?;
-    let view = pinned.view()?;
-    let Some((_, verdicts)) = view.fields(id, &aspects)? else {
-        return Err(Error::NotFound(id));
-    };
-    let mut slots = Vec::with_capacity(fields.len());
-    for (field, verdict) in fields.iter().zip(verdicts) {
-        let slot = layout.slots.get(*field).map(|slot| slot.disclosed(verdict));
-        slots.push(match slot.transpose()?.flatten() {
-            None => None,
-            Some(DisclosedField::Value(value)) => Some(value),
-            Some(_) => {
-                let name = layout
-                    .fields
-                    .get(*field)
-                    .map_or(layout.name, FieldDecl::name);
-                return Err(Error::Withheld { field: name });
-            }
-        });
-    }
-    Ok(slots)
 }
