@@ -28,10 +28,10 @@ impl<P, A> Draft<'_, P, A> {
     /// Commits only if `field` of row `id` still holds `expected`. The
     /// field must be disclosed to the writer in full, so a precondition can
     /// never confirm a guess at a withheld value ([`Error::Withheld`]).
-    pub fn expect_field<E: WorthEntity, T: FieldType>(
+    pub fn expect_field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
-        field: FieldRef<E, T>,
+        field: FieldRef<E, T, I>,
         expected: Option<T>,
     ) -> Result<&mut Self, Error>
     where

@@ -159,7 +159,8 @@ impl World {
 
 impl Surfaces {
     fn open(home: &Home<Vault>, alice: &Session<Vault>) -> Self {
-        let docs = Lens::open(alice, || Docs, Some(Doc::SIZE)).expect("the docs lens opens");
+        let docs =
+            Lens::open(alice, || Docs, Some(Doc::SIZE.unplaced())).expect("the docs lens opens");
         let dock = DevToolsDock::attach(home, TransactionTapConfig::new(), || {}).expect("docks");
         Self {
             docs,

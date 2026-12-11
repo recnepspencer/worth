@@ -23,9 +23,9 @@ pub struct ParamDecl {
 }
 
 impl ParamDecl {
-    pub const fn new<E: WorthEntity, T: FieldType>(
+    pub const fn new<E: WorthEntity, T: FieldType, const I: u16>(
         name: &'static str,
-        field: FieldRef<E, T>,
+        field: FieldRef<E, T, I>,
         op: CompareOp,
     ) -> Self {
         Self {
@@ -57,8 +57,8 @@ pub struct OrderDecl {
 }
 
 impl OrderDecl {
-    pub const fn new<E: WorthEntity, T: FieldType>(
-        field: FieldRef<E, T>,
+    pub const fn new<E: WorthEntity, T: FieldType, const I: u16>(
+        field: FieldRef<E, T, I>,
         direction: SortDirection,
     ) -> Self {
         Self {

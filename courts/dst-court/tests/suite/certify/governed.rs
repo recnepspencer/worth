@@ -133,7 +133,7 @@ impl Certifiable for Governed {
         Ok(vec![Box::new(Lens::open(
             reader,
             || Items,
-            Some(Item::AMOUNT),
+            Some(Item::AMOUNT.unplaced()),
         )?)])
     }
 

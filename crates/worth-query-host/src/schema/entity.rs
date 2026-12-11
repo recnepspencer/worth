@@ -17,7 +17,7 @@ use worth_query_decl::{EntityDecl, FieldDecl, ManualCondition, MergeLaw, SetMemb
 use worth_relational::{
     AspectDecl, AspectMerge, ManualField, ManualSides, RelationDecl, SchemaBuilder, UniqueDecl,
 };
-use worth_value::GraphLaw;
+use worth_value::{GraphLaw, ValueKind};
 
 use super::ids::{aspect_id, digest_u32, name_id};
 use crate::Error;
@@ -133,8 +133,15 @@ fn field_aspect(
 }
 
 impl EntityLayout {
-    pub(super) fn lower(decl: &EntityDecl) -> Result<(Self, Vec<AspectDecl>), Error> {
-        let (name, table, fields) = (decl.name(), decl.table(), decl.field_decls());
+    /// The layout of rows of `table` holding `fields`, one aspect each,
+    /// with no key, owner or derived aspect: an entity's fields, or an
+    /// identified edge's endpoints and payload. An `isolated` row keeps its
+    /// entity references inside its partition.
+    pub(super) fn fields_of(
+        (name, table): (&'static str, TableId),
+        fields: &'static [FieldDecl],
+        isolated: bool,
+    ) -> Result<(Self, Vec<AspectDecl>), Error> {
         let mut aspects = Vec::with_capacity(fields.len());
         let (mut slots, mut registry) = (Vec::with_capacity(fields.len()), BTreeMap::new());
         for (index, field) in fields.iter().enumerate() {
@@ -142,15 +149,40 @@ impl EntityLayout {
             if registry.insert(aspect, index).is_some() {
                 return Err(Error::unsupported(
                     field.name(),
-                    "two fields of one entity derive one aspect; rename one",
+                    "two fields of one row derive one aspect; rename one",
                 ));
             }
-            aspects.push(field_aspect(table, aspect, field)?);
+            let isolated = isolated
+                && field.shape().kind() == ValueKind::Entity
+                && !field.is_cross_partition();
+            let lowered = field_aspect(table, aspect, field)?;
+            aspects.push(if isolated {
+                lowered.isolated()
+            } else {
+                lowered
+            });
             slots.push(FieldSlot {
                 aspect,
                 members: field.members(),
             });
         }
+        let layout = Self {
+            name,
+            table,
+            fields,
+            slots,
+            registry,
+            uniques: Vec::new(),
+            owner: None,
+            derived: Vec::new(),
+        };
+        Ok((layout, aspects))
+    }
+
+    pub(super) fn lower(decl: &EntityDecl) -> Result<(Self, Vec<AspectDecl>), Error> {
+        let (name, table, fields) = (decl.name(), decl.table(), decl.field_decls());
+        let (mut layout, mut aspects) =
+            Self::fields_of((name, table), fields, decl.is_partition_isolated())?;
         let mut uniques = Vec::new();
         for (index, unique) in decl.unique_decls().iter().enumerate() {
             let keys: Vec<usize> = unique.fields().collect();
@@ -184,16 +216,7 @@ impl EntityLayout {
                 })
             }
         };
-        let layout = Self {
-            name,
-            table,
-            fields,
-            slots,
-            registry,
-            uniques,
-            owner,
-            derived: Vec::new(),
-        };
+        (layout.uniques, layout.owner) = (uniques, owner);
         Ok((layout, aspects))
     }
 

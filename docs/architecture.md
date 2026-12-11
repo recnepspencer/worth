@@ -31,7 +31,7 @@ work the same way for every table, including the engine's own system rows.
 | 1 | **One root, one CoW tree** | `worth-ptree`, `worth-store` | One parameterized B+tree, `PTree<K, V, S>`, with a monoidal summary `S`. It is used for tables, ordered/spatial/BM25 indexes, postings and inverse predicates. Cloning takes `O(1)` time, and the length and summary are also `O(1)`. `PTree::diff` walks two trees together and skips every subtree they share (the same resident node or store handle), so two roots `k` entries apart diff in `O(k log N)`; undo/redo, merges, change streams, memo footprints and folds all diff this way. Nodes are `Resident` (built by an edit) or `Cold` (a `NodeStore` handle), so a home can be larger than RAM, and one checkpoint covers everything. |
 | 2 | **Refs** | `worth-relational` | Branches are named pointers moved by one compare-and-swap. The same mechanism gives tags, gestures, undo/redo lines, bookmarks, review branches and environment forks. Each ref carries a `DurabilityPolicy` (`MemoryOnly` or `PowerLossDurable`) and a `BranchProtection`. |
 | 3 | **Rows in three scopes** | `worth-relational`, `worth-query-decl` | `RowScope::Branch` rows fork and rewind with undo. `Home` rows (principals, grants, the effect ledger, global records) never rewind. `Volatile` rows (presence, cursors) last only for the process. All three share one row space, so all three get logging, disclosure, watches and indexes. Every branch aspect of an entity lives in one `EntityBundle` entry (structure-of-arrays, keyed at the presence row, with per-aspect stamps), so an entity costs one tree entry plus its placement; signal reads stay per aspect through aspect masks. |
-| 4 | **Constraints** | `worth-relational`, `worth-query-decl` | Pure validators run against the candidate root. They cover graph laws (cardinality, acyclicity, `no_self_edge`, uniqueness, block/cascade delete, `min_reachability`), `one_of` aspect groups, owned-row cascade, scoped `WorthInvariant`s (which may read one hop along declared relations) and write authorization. |
+| 4 | **Constraints** | `worth-relational`, `worth-query-decl` | Pure validators run against the candidate root. They cover graph laws (cardinality, acyclicity, `no_self_edge`, uniqueness, block/cascade delete, `min_reachability`), partition isolation (an isolated aspect's entity references stay in its row's scope), `one_of` aspect groups, owned-row cascade, scoped `WorthInvariant`s (which may read one hop along declared relations) and write authorization. |
 | 5 | **Derived nodes** | `worth-signal` | Each branch head's derived outputs form one reactive graph over that head's row tree. Producers (`fresh`, `history_dependent`), memoized readings (`MemoFootprint`), live queries and folds settle glitch-free with early cutoff. Async nodes are part of the same graph. `why_changed` explains any value. Forking the head forks the graph in `O(1)` time. |
 | 6 | **Time as an input** | `worth-signal`, `worth-relational` | Time enters the engine as data. There are six combinators (`After`, `AtOrAfter`, `Debounce`, `Throttle`, `StaleAfter`, `Interval`) and a durable fire frontier for schedules, all driven by an injected `Clock`. The core uses no OS timer. |
 | 7 | **Effects** | `worth-relational`, `worth-query-host` | External effects are home rows with a state machine: `Pending` → `InFlight` → `Accepted` / `Completed` / `Uncertain` / `Failed`. An `EffectDriver` dispatches them outside the writer lock, and `HomeEffectLedger` claims, settles and reconciles them. |
@@ -249,10 +249,20 @@ proofs are either inline or checked by executable vectors and traces.
 
 **Merge is structural, not textual, and uses no JSON.**
 
-- Each field has a `MergeLaw`: `ThreeWay` by default, or `DeltaSum` for
-  `Counter` fields, where concurrent increments add.
-- The Verus-proved kernels in `worth-merge` decide every field against the
-  common ancestor.
+- Every declared field is its own aspect (`SchemaAspectId` derived from
+  the entity, field name and type), so merge keys are field-grained:
+  edits of different fields never meet, and resolving one field's
+  conflict never touches a sibling. An explicit clear is an empty
+  tombstone, distinct from a field never written.
+- Each field has a `MergeLaw`: `ThreeWay` by default, `DeltaSum` for
+  `Counter` fields, or `LastWriterWins`, `AdditiveSet` or `PreferRicher`.
+  The Verus-proved kernels in `worth-merge` (`reconcile_counter`,
+  `reconcile_lww`, `reconcile_additive_set`, `reconcile_prefer_richer`)
+  decide every field against the common ancestor.
+- Stamps follow a Lamport merge clock: a merge commit's clock is one past
+  both parents', so along one history a rewrite always moves a stamp and an
+  equal stamp is an `O(1)` skip (Lean `FieldMergeClock`).
+- An edit against a delete (`ModifyDelete`) resolves toward either side.
 - Graph laws (`Cardinality`, `Acyclic`, `NoSelfEdge`, `UniqueEdge`,
   `OnDelete`, `Symmetric` and more) and declared invariants run again over
   the merged result. A

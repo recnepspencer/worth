@@ -1,0 +1,26 @@
+error[E0277]: action `Relabel` does not declare that it writes field 2 of `Account`
+  --> tests/suite/ui/action_writes_undeclared_field.rs:21:14
+   |
+21 |     writes::<Relabel, _, _, _>(Account::LIMIT);
+   |              ^^^^^^^ this field write is outside the action's declaration
+   |
+help: the trait `WritesField<Account, 2>` is not implemented for `Relabel`
+  --> tests/suite/ui/action_writes_undeclared_field.rs:13:1
+   |
+13 | pub struct Relabel {}
+   | ^^^^^^^^^^^^^^^^^^
+   = note: add the field (`Entity::FIELD`) or the whole entity to the action's `#[worth(writes(..))]`
+help: `Relabel` implements trait `WritesField<E, F>`
+  --> tests/suite/ui/action_writes_undeclared_field.rs:11:10
+   |
+11 | #[derive(WorthAction)]
+   |          ^^^^^^^^^^^
+   |          |
+   |          `WritesField<Account, 0>`
+   |          `WritesField<Account, 1>`
+note: required by a bound in `writes`
+  --> tests/suite/ui/action_writes_undeclared_field.rs:16:14
+   |
+16 | fn writes<A: WritesField<E, F>, E, T, const F: u16>(_field: FieldRef<E, T, F>) {}
+   |              ^^^^^^^^^^^^^^^^^ required by this bound in `writes`
+   = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)

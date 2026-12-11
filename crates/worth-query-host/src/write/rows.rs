@@ -3,7 +3,7 @@
 
 use worth_query_decl::{
     Counter, Declares, EntityRef, FieldRef, FieldType, WorthEntity, WorthOwned, WorthRelation,
-    Writes,
+    Writes, WritesField,
 };
 use worth_value::Value;
 
@@ -108,29 +108,29 @@ impl<P, A> Draft<'_, P, A> {
     }
 
     /// Sets one field of row `id`.
-    pub fn set<E: WorthEntity, T: FieldType>(
+    pub fn set<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
-        field: FieldRef<E, T>,
+        field: FieldRef<E, T, I>,
         value: T,
     ) -> Result<(), Error>
     where
         P: Declares<E>,
-        A: Writes<E>,
+        A: WritesField<E, I>,
     {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         self.set_slot(layout, (id.id(), field.index()), Some(value.to_value()?))
     }
 
     /// Clears optional field `field` of row `id`.
-    pub fn clear<E: WorthEntity, T: FieldType>(
+    pub fn clear<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
-        field: FieldRef<E, T>,
+        field: FieldRef<E, T, I>,
     ) -> Result<(), Error>
     where
         P: Declares<E>,
-        A: Writes<E>,
+        A: WritesField<E, I>,
     {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         self.set_slot(layout, (id.id(), field.index()), None)
@@ -138,15 +138,15 @@ impl<P, A> Draft<'_, P, A> {
 
     /// Adds `delta` to counter `field` of row `id`. Concurrent additions on
     /// two branches merge by summing.
-    pub fn add<E: WorthEntity>(
+    pub fn add<E: WorthEntity, const I: u16>(
         &mut self,
         id: EntityRef<E>,
-        field: FieldRef<E, Counter>,
+        field: FieldRef<E, Counter, I>,
         delta: i64,
     ) -> Result<(), Error>
     where
         P: Declares<E>,
-        A: Writes<E>,
+        A: WritesField<E, I>,
     {
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;

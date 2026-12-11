@@ -20,6 +20,7 @@ pub struct FieldDecl {
     shape: FieldShape,
     identity: TypeFingerprint,
     members: Option<SetMembers>,
+    cross_partition: bool,
 }
 
 impl FieldDecl {
@@ -30,7 +31,21 @@ impl FieldDecl {
             shape: T::SHAPE,
             identity: T::IDENTITY,
             members: None,
+            cross_partition: false,
         }
+    }
+
+    /// An entity reference that may name a row of another disclosure scope,
+    /// even on a partition-isolated entity.
+    pub const fn cross_partition(self) -> Self {
+        Self {
+            cross_partition: true,
+            ..self
+        }
+    }
+
+    pub const fn is_cross_partition(&self) -> bool {
+        self.cross_partition
     }
 
     /// Merges concurrent changes by `law` (last-writer-wins or

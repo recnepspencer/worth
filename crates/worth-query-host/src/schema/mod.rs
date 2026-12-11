@@ -120,6 +120,22 @@ impl Lowered {
             let lowered = lower_relation(program, decl)?;
             kinds.insert(decl.name(), lowered.kind());
             builder = builder.relation(lowered);
+            if let Some(fields) = decl.identity_fields() {
+                let table = decl.table();
+                let (layout, aspects) =
+                    EntityLayout::fields_of((decl.name(), table), fields, false)?;
+                builder = aspects
+                    .into_iter()
+                    .fold(builder.table(table), |b, a| b.aspect(a));
+                if let Some(other) = layouts.insert(table, layout) {
+                    return Err(Error::Declaration(Box::new(
+                        worth_query_decl::Error::TableCollision {
+                            first: other.name.to_owned(),
+                            second: decl.name().to_owned(),
+                        },
+                    )));
+                }
+            }
         }
         for rule in rules {
             builder = builder.invariant(rule::lower_rule(*rule, &layouts, &kinds)?);
@@ -246,10 +262,10 @@ impl Lowered {
 }
 
 fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<RelationDecl, Error> {
-    if !decl.field_decls().is_empty() {
+    if !decl.field_decls().is_empty() && decl.identity_fields().is_none() {
         return Err(Error::unsupported(
             decl.name(),
-            "relation payload rows are not lowered yet; model them as an entity",
+            "an edge payload lives on an identified edge: declare the relation `identifiable`",
         ));
     }
     let table = |name: &'static str| match program.entity(name) {

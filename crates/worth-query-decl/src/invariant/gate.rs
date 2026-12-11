@@ -222,6 +222,6 @@ fn check<G: WorthGate>(
     let rows = ScopeRows::admit(rows, &[])?;
     G::check(landing, &scope, rows).map_err(|violation| Error::RuleViolated {
         rule: G::NAME,
-        message: violation.message().to_owned(),
+        message: violation.described(),
     })
 }

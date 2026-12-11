@@ -124,3 +124,15 @@ pub trait WorthAction: 'static {
 )]
 // v2-guard: law-trait
 pub trait Writes<T: ?Sized>: 'static {}
+
+/// The action may write field `F` (its declared position) of entity `E`:
+/// `#[worth(writes(Account::LABEL))]` implements it for that field alone,
+/// and `writes(Account)` for every field, so a field-scoped action writing
+/// another field does not compile.
+#[diagnostic::on_unimplemented(
+    message = "action `{Self}` does not declare that it writes field {F} of `{E}`",
+    label = "this field write is outside the action's declaration",
+    note = "add the field (`Entity::FIELD`) or the whole entity to the action's `#[worth(writes(..))]`"
+)]
+// v2-guard: law-trait
+pub trait WritesField<E: ?Sized, const F: u16>: 'static {}

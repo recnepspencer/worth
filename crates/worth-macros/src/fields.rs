@@ -227,10 +227,13 @@ pub(crate) fn emit_row(
     for (index, field) in fields.iter_mut().enumerate() {
         let sensitive = field.attrs.flag("sensitive")?;
         let capability = field.attrs.take("capability")?;
-        let merging = manual(&mut field.attrs, &field.ty)?;
+        let mut merging = manual(&mut field.attrs, &field.ty)?;
+        if field.attrs.flag("cross_partition")? {
+            merging.extend(quote!(.cross_partition()));
+        }
         let attrs = std::mem::replace(&mut field.attrs, Attrs::empty(field.ident.span()));
         attrs.finish(
-            "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant",
+            "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant, cross_partition",
         )?;
         let (field_ty, field_name) = (&field.ty, persisted(&field.ident));
         let disclosure = match (sensitive, capability) {
@@ -256,7 +259,7 @@ pub(crate) fn emit_row(
         let ident = &field.ident;
         reads.push(quote!(#ident: slots.field(#index)?));
         handles.push(quote! {
-            #vis const #handle: ::worth_query_decl::FieldRef<#ty, #field_ty> =
+            #vis const #handle: ::worth_query_decl::FieldRef<#ty, #field_ty, #declared> =
                 ::worth_query_decl::FieldRef::new(#declared);
         });
     }

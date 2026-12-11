@@ -7,7 +7,7 @@
 use std::marker::PhantomData;
 
 use worth_id::{EntityId, ScopeKey};
-use worth_relational::{ReadView, Tx};
+use worth_relational::{cluster_of, ReadView, Tx};
 use worth_value::Value;
 
 use super::WriteLog;
@@ -103,7 +103,7 @@ impl<'a, P, A> Draft<'a, P, A> {
         slots: Vec<Option<Value>>,
         parent: Option<EntityId>,
     ) -> Result<EntityId, Error> {
-        let entity = self.tx.create(layout.table, 0, self.scope)?;
+        let entity = (self.tx).create(layout.table, cluster_of(self.scope), self.scope)?;
         self.log.created.insert(entity);
         let empty = vec![None; layout.fields.len()];
         self.store(layout, entity, (&empty, None), (&slots, parent))?;

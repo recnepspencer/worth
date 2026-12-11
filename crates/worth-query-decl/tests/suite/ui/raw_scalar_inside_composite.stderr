@@ -354,11 +354,11 @@ error[E0277]: `String` is not a declarable field type
              EntityRef<E>
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
-note: required by a bound in `FieldRef::<R, T>::new`
+note: required by a bound in `FieldRef::<R, T, F>::new`
   --> src/row/field_ref.rs
    |
-   | impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
-   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T>::new`
+   | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
 ...
    |     pub const fn new(index: u16) -> Self {
    |                  --- required by a bound in this associated function
@@ -383,11 +383,11 @@ error[E0277]: `Vec<u8>` is not a declarable field type
              EntityRef<E>
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
-note: required by a bound in `FieldRef::<R, T>::new`
+note: required by a bound in `FieldRef::<R, T, F>::new`
   --> src/row/field_ref.rs
    |
-   | impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
-   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T>::new`
+   | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
 ...
    |     pub const fn new(index: u16) -> Self {
    |                  --- required by a bound in this associated function
@@ -412,11 +412,11 @@ error[E0277]: `String` is not a declarable field type
              EntityRef<E>
            and $N others
    = note: required for `SecretField<String>` to implement `FieldType`
-note: required by a bound in `FieldRef::<R, T>::new`
+note: required by a bound in `FieldRef::<R, T, F>::new`
   --> src/row/field_ref.rs
    |
-   | impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
-   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T>::new`
+   | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
 ...
    |     pub const fn new(index: u16) -> Self {
    |                  --- required by a bound in this associated function
@@ -441,11 +441,11 @@ error[E0277]: `String` is not a declarable field type
              EntityRef<E>
            and $N others
    = note: required for `BlobField<String>` to implement `FieldType`
-note: required by a bound in `FieldRef::<R, T>::new`
+note: required by a bound in `FieldRef::<R, T, F>::new`
   --> src/row/field_ref.rs
    |
-   | impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
-   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T>::new`
+   | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
 ...
    |     pub const fn new(index: u16) -> Self {
    |                  --- required by a bound in this associated function
@@ -479,11 +479,11 @@ note: required for `Pair<String>` to implement `FieldType`
    |            ^^^^^^^
    = help: consider manually implementing `FieldType` to avoid undesired bounds caused by "imperfect derives"
    = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
-note: required by a bound in `FieldRef::<R, T>::new`
+note: required by a bound in `FieldRef::<R, T, F>::new`
   --> src/row/field_ref.rs
    |
-   | impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
-   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T>::new`
+   | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
 ...
    |     pub const fn new(index: u16) -> Self {
    |                  --- required by a bound in this associated function

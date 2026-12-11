@@ -5,7 +5,7 @@
 //! declaration bounds: the ability it needs is its declaration.
 
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::Writes;
+use worth_query_decl::{Writes, WritesField};
 use worth_relational::Receipt;
 
 use super::Draft;
@@ -20,6 +20,7 @@ use crate::Error;
 pub enum Transition {}
 
 impl<T: ?Sized> Writes<T> for Transition {}
+impl<E: ?Sized, const F: u16> WritesField<E, F> for Transition {}
 
 impl<P> Home<P> {
     /// Runs `migrate` as one program-transition commit on `branch` as

@@ -108,7 +108,7 @@ fn param(mut field: Field, from: &Path) -> Result<TokenStream> {
     field.attrs.finish(FIELD_KEYS)?;
     let (ty, name) = (&field.ty, persisted(&field.ident));
     Ok(quote! {
-        ::worth_query_decl::ParamDecl::new::<#from, #ty>(#name, <#from>::#target, ::worth_query_decl::CompareOp::#op)
+        ::worth_query_decl::ParamDecl::new::<#from, #ty, _>(#name, <#from>::#target, ::worth_query_decl::CompareOp::#op)
     })
 }
 

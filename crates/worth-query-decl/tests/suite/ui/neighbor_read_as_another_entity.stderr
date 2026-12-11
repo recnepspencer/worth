@@ -2,14 +2,14 @@ error[E0308]: mismatched types
   --> tests/suite/ui/neighbor_read_as_another_entity.rs:34:31
    |
 34 |                 milestone.get(Task::DONE)?;
-   |                           --- ^^^^^^^^^^ expected `FieldRef<Milestone, _>`, found `FieldRef<Task, bool>`
+   |                           --- ^^^^^^^^^^ expected `FieldRef<Milestone, _, _>`, found `FieldRef<Task, bool, 0>`
    |                           |
    |                           arguments to this method are incorrect
    |
-   = note: expected struct `FieldRef<Milestone, _>`
-              found struct `FieldRef<Task, bool>`
+   = note: expected struct `FieldRef<Milestone, _, _>`
+              found struct `FieldRef<Task, bool, 0>`
 note: method defined here
   --> src/invariant/rows.rs
    |
-   |     pub fn get<T: FieldType>(&self, field: FieldRef<E, T>) -> Result<T, Error> {
+   |     pub fn get<T: FieldType, const I: u16>(&self, field: FieldRef<E, T, I>) -> Result<T, Error> {
    |            ^^^

@@ -4,7 +4,7 @@
 //! to the host.
 
 use worth_authz::FieldPolicy;
-use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity, Writes};
+use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity, WritesField};
 use worth_value::{
     rotate_secret, seal_secret, KeyProvider, KeyVersion, KmsScope, SecretBinding, SecretField,
     SecretInput, Value, WorthBinaryValue,
@@ -61,16 +61,16 @@ pub(crate) fn secret_binding<'a, E: WorthEntity>(
 impl<P, A> Draft<'_, P, A> {
     /// Seals `value` into secret `field` of `id` under the caller's key
     /// custody.
-    pub fn seal<E: WorthEntity, S: SecretSlot>(
+    pub fn seal<E: WorthEntity, S: SecretSlot, const I: u16>(
         &mut self,
         id: EntityRef<E>,
-        field: FieldRef<E, S>,
+        field: FieldRef<E, S, I>,
         value: &S::Plain,
         (keys, kms): (&dyn KeyProvider, &KmsScope),
     ) -> Result<(), Error>
     where
         P: Declares<E>,
-        A: Writes<E>,
+        A: WritesField<E, I>,
     {
         let binding = secret_binding(self.core, id, field.index(), kms)?;
         let envelope = seal_secret(keys, binding, &SecretInput::new(value)?)?;
@@ -81,16 +81,16 @@ impl<P, A> Draft<'_, P, A> {
 
     /// Re-wraps secret `field` of `id` under key `version`; `false` when
     /// it already was.
-    pub fn rotate<E: WorthEntity, S: SecretSlot>(
+    pub fn rotate<E: WorthEntity, S: SecretSlot, const I: u16>(
         &mut self,
         id: EntityRef<E>,
-        field: FieldRef<E, S>,
+        field: FieldRef<E, S, I>,
         (keys, kms): (&dyn KeyProvider, &KmsScope),
         version: KeyVersion,
     ) -> Result<bool, Error>
     where
         P: Declares<E>,
-        A: Writes<E>,
+        A: WritesField<E, I>,
     {
         let binding = secret_binding(self.core, id, field.index(), kms)?;
         self.visible(id.id())?;

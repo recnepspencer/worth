@@ -15,6 +15,7 @@ mod suite {
 
     mod actions_and_producers;
     mod atomic_branch_records;
+    mod bank_world;
     mod blob_custody;
     mod bookmark_races;
     mod branch_and_data_rights;

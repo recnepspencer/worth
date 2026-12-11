@@ -59,19 +59,19 @@ pub struct FieldConflict {
 pub trait ChooseField {
     /// Resolves the conflict on `field` of row `id` by `side`, wherever the
     /// row is placed; a sibling field's merge is untouched.
-    fn choose_field<E: WorthEntity, T: FieldType>(
+    fn choose_field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
-        field: FieldRef<E, T>,
+        field: FieldRef<E, T, I>,
         side: Side,
     ) -> &mut Self;
 }
 
 impl ChooseField for Resolutions {
-    fn choose_field<E: WorthEntity, T: FieldType>(
+    fn choose_field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
-        field: FieldRef<E, T>,
+        field: FieldRef<E, T, I>,
         side: Side,
     ) -> &mut Self {
         match E::FIELDS.get(field.index()) {

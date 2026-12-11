@@ -1,0 +1,69 @@
+//! Each bank's accounts are partition-isolated: an account may name only
+//! a customer of its own bank, whether it is opened that way or later
+//! moved there, while its declared cross-partition clearing hub lives in a
+//! partition of its own. A partition's rows are placed in one cluster and
+//! read back by one scan of it.
+
+use worth_query_host::Error;
+
+use super::super::fixture::text;
+use super::program::{
+    account, act, home, member, open_account, open_hub, Account, Teller, NORTH, SOUTH, TELLER,
+};
+
+#[test]
+fn an_account_naming_another_partitions_customer_is_refused() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let north = open_account(&teller, NORTH, hub, "north");
+    let refused = act::<Teller, _>(&teller, |w| {
+        w.in_scope(SOUTH);
+        w.insert(account(north.customer, hub, "stray"))
+    });
+    assert!(matches!(refused, Err(Error::Relational(_))), "{refused:?}");
+    let south = open_account(&teller, SOUTH, hub, "south");
+    let moved = act::<Teller, _>(&teller, |w| {
+        w.set(south.account, Account::OWNER, north.customer)
+    });
+    assert!(matches!(moved, Err(Error::Relational(_))), "{moved:?}");
+    let pin = teller.pin().unwrap();
+    assert_eq!(pin.row(south.account).unwrap().owner, south.customer);
+}
+
+#[test]
+fn a_declared_cross_partition_reference_is_lawful() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let north = open_account(&teller, NORTH, hub, "north");
+    let other = open_hub(&teller);
+    act::<Teller, _>(&teller, |w| {
+        w.set(north.account, Account::CLEARING_HUB, other)
+    })
+    .unwrap();
+    let pin = teller.pin().unwrap();
+    assert_eq!(pin.row(north.account).unwrap().clearing_hub, other);
+}
+
+#[test]
+fn a_partition_read_answers_exactly_its_own_rows() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let first = open_account(&teller, NORTH, hub, "north one").account;
+    let south = open_account(&teller, SOUTH, hub, "south").account;
+    let second = open_account(&teller, NORTH, hub, "north two").account;
+    let pin = teller.pin().unwrap();
+    let north: Vec<_> = (pin.partition::<Account>(NORTH).unwrap().iter())
+        .map(|row| row.entity())
+        .collect();
+    let mut expected = vec![first.id(), second.id()];
+    expected.sort();
+    assert_eq!(north, expected);
+    let labels: Vec<_> = (pin.partition::<Account>(SOUTH).unwrap().iter())
+        .map(|row| row.entity())
+        .collect();
+    assert_eq!(labels, vec![south.id()]);
+    assert_eq!(pin.row(south).unwrap().label, text("south"));
+}

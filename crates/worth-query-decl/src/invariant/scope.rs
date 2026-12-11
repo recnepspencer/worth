@@ -144,7 +144,7 @@ impl<'a, E: WorthEntity> ChangedKey<'a, E> {
 
     /// Never callable: it exists so that reading a field in `prepare_scope`
     /// names the fix instead of failing as an unknown method.
-    pub fn get<T: FieldType>(&self, field: FieldRef<E, T>) -> Result<T, Error>
+    pub fn get<T: FieldType, const I: u16>(&self, field: FieldRef<E, T, I>) -> Result<T, Error>
     where
         Self: RowsAreReadInCheck,
     {

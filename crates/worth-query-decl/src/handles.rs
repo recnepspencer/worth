@@ -15,7 +15,7 @@ use worth_value::{
 };
 
 use crate::field::{kind_mismatch, FieldShape, FieldType};
-use crate::{Error, WorthEntity, WorthIndex, WorthRelation};
+use crate::{Error, IdentifiableRelation, WorthEntity, WorthIndex, WorthRelation};
 
 /// A reference to one row of entity `E`. It is exactly an [`EntityId`] at
 /// run time, and it is admitted only for ids of `E`'s table.
@@ -89,6 +89,59 @@ impl<E> Hash for EntityRef<E> {
 impl<E: WorthEntity> fmt::Debug for EntityRef<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "EntityRef<{}>({:?})", E::NAME, self.id)
+    }
+}
+
+/// One edge of identifiable relation `R`, minted when the edge is added:
+/// exactly an [`EntityId`] of the relation's edge table at run time.
+pub struct RelationId<R> {
+    id: EntityId,
+    relation: PhantomData<fn() -> R>,
+}
+
+impl<R: IdentifiableRelation> RelationId<R> {
+    /// Admits `id` as an edge of `R`, refusing ids of any other table.
+    pub fn new(id: EntityId) -> Result<Self, Error> {
+        let expected = R::RELATION.table();
+        if id.table() != expected {
+            return Err(Error::WrongTable {
+                entity: R::RELATION.name(),
+                expected,
+                found: id.table(),
+            });
+        }
+        Ok(Self {
+            id,
+            relation: PhantomData,
+        })
+    }
+}
+
+impl<R> RelationId<R> {
+    pub const fn id(self) -> EntityId {
+        self.id
+    }
+}
+
+impl<R> Clone for RelationId<R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<R> Copy for RelationId<R> {}
+
+impl<R> PartialEq for RelationId<R> {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl<R> Eq for RelationId<R> {}
+
+impl<R: WorthRelation> fmt::Debug for RelationId<R> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "RelationId<{}>({:?})", R::RELATION.name(), self.id)
     }
 }
 
