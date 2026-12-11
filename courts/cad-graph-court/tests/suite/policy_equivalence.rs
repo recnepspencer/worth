@@ -42,7 +42,7 @@ fn the_ordered_index_orders_negative_and_positive_tags_by_value() {
     let view = court.home.view(MAIN, READER, None).unwrap();
     let tag_of = |face| tags[faces.iter().position(|known| *known == face).unwrap()];
     let ordered: Vec<i64> = view
-        .ordered(TAG, 0, &Value::Int(i64::MIN), &Value::Int(i64::MAX))
+        .ordered(TAG, 0, Value::Int(i64::MIN)..=Value::Int(i64::MAX))
         .unwrap()
         .into_iter()
         .map(tag_of)
@@ -51,7 +51,7 @@ fn the_ordered_index_orders_negative_and_positive_tags_by_value() {
     sorted.sort_unstable();
     assert_eq!(ordered, sorted);
     let window: Vec<i64> = view
-        .ordered(TAG, 0, &Value::Int(-3), &Value::Int(1))
+        .ordered(TAG, 0, Value::Int(-3)..=Value::Int(1))
         .unwrap()
         .into_iter()
         .map(tag_of)

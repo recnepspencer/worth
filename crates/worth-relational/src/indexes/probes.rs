@@ -9,7 +9,7 @@ use worth_ptree::Aabb;
 use worth_value::Value;
 
 use super::text::Corpus;
-use super::{Arena, IndexSet, IndexSlot};
+use super::{Arena, IndexSet, IndexSlot, KeyRange};
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 
@@ -31,18 +31,17 @@ impl IndexSet {
             .and_then(|at| self.slots.get(at))
     }
 
-    /// Entities whose `field` of `aspect` lies in `low..=high`; `None` when
-    /// no ordered index covers it.
+    /// Entities whose `field` of `aspect` lies in `range`; `None` when no
+    /// ordered index covers it.
     pub(crate) fn ordered_range(
         &self,
         schema: &Schema,
         aspect: worth_id::SchemaAspectId,
         field: usize,
-        low: &Value,
-        high: &Value,
+        range: &KeyRange,
     ) -> Result<Option<Vec<EntityId>>, Error> {
         match self.slot(schema, |decl| *decl == IndexDecl::Ordered { aspect, field }) {
-            Some(IndexSlot::Ordered(index)) => index.range(low, high).map(Some),
+            Some(IndexSlot::Ordered(index)) => index.range(range).map(Some),
             _ => Ok(None),
         }
     }

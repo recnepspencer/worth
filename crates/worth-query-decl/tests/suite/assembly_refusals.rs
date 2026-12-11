@@ -274,6 +274,27 @@ fn assembly_refuses_query_bindings_to_another_entity_or_a_secret_order() {
 }
 
 #[test]
+fn assembly_refuses_a_prefix_of_anything_but_text() {
+    const RANK_PREFIX: QueryDecl = QueryDecl::new("refuse.rank_prefix", "refuse.badge")
+        .public()
+        .params(&[ParamDecl::new("rank", Badge::RANK, CompareOp::StartsWith)]);
+    const CODE_PREFIX: QueryDecl = QueryDecl::new("refuse.code_prefix", "refuse.site")
+        .public()
+        .params(&[ParamDecl::new("code", Site::CODE, CompareOp::StartsWith)]);
+    refused_as(
+        &ProgramParts::new()
+            .entities(&[Badge::ENTITY])
+            .queries(&[RANK_PREFIX]),
+        "refuse.rank_prefix",
+        "takes a prefix of a field that is not text",
+    );
+    const SITES: ProgramParts = ProgramParts::new()
+        .entities(&[Site::ENTITY])
+        .queries(&[CODE_PREFIX]);
+    assert!(ProgramDecl::assemble("refuse.program", 1, &SITES).is_ok());
+}
+
+#[test]
 fn assembly_refuses_action_references_and_one_of_group_names_it_cannot_resolve() {
     const DANGLING: ActionDecl = ActionDecl::new("refuse.dangling", 1)
         .fields(&[FieldDecl::of::<EntityRef<Pin>>("pin")])

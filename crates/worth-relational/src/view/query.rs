@@ -11,7 +11,7 @@
 //! over open values; which path runs never depends on stored data.
 
 use std::collections::BTreeSet;
-use std::ops::Range;
+use std::ops::{Range, RangeBounds};
 use std::sync::Arc;
 
 use worth_authz::{
@@ -24,7 +24,7 @@ use worth_value::Value;
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::indexes::{aabb_of, component_of, corpus_error, ordered_bytes, Arena};
+use crate::indexes::{aabb_of, component_of, corpus_error, ordered_bytes, Arena, KeyRange};
 use crate::rows::{in_range, out_range, Cell, RowKey, Scope, NO_ITEM, RESERVED_CLUSTERS};
 use crate::Error;
 
@@ -253,22 +253,23 @@ impl ReadView {
     }
 
     /// Visible entities whose disclosed `field` of `aspect` lies in
-    /// `low..=high`, in value order.
+    /// `range`, in value order. Either end may be open: an open end reaches
+    /// every value of the other end's kind, and a range whose ends are of
+    /// two kinds holds nothing.
     pub fn ordered(
         &self,
         aspect: SchemaAspectId,
         field: usize,
-        low: &Value,
-        high: &Value,
+        range: impl RangeBounds<Value>,
     ) -> Result<Vec<EntityId>, Error> {
-        let (Some(first), Some(last)) = (ordered_bytes(low), ordered_bytes(high)) else {
+        let Some(range) = KeyRange::of(&range) else {
             return Ok(Vec::new());
         };
         let candidates = || {
             self.selected
                 .snapshot
                 .indexes
-                .ordered_range(&self.schema, aspect, field, low, high)
+                .ordered_range(&self.schema, aspect, field, &range)
         };
         self.probe(aspect, field..field + 1, candidates, |value| {
             Ok(value
@@ -276,7 +277,7 @@ impl ReadView {
                 .copied()
                 .flatten()
                 .and_then(ordered_bytes)
-                .filter(|key| (&first..=&last).contains(&key)))
+                .filter(|key| range.contains(key)))
         })
     }
 

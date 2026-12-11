@@ -25,7 +25,7 @@ pub use arena::Arena;
 pub(crate) use components::component_of;
 pub(crate) use corpus::corpus_error;
 pub(crate) use inverse::InversePredicates;
-pub(crate) use ordered::ordered_bytes;
+pub(crate) use ordered::{ordered_bytes, KeyRange};
 pub(crate) use probes::KeyProbe;
 pub(crate) use spatial::aabb_of;
 pub(crate) use wire::SlotWire;

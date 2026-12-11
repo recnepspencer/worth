@@ -3,9 +3,11 @@
 //! rows keyed by principal or branch: an undo, a checkout or a fork never
 //! rewinds or resurrects them. Each change is one home transaction of the
 //! spine; the spine's postures are read from these rows, so the postures
-//! a change reaches move with it and no others do.
+//! a change reaches move with it and no others do. The plane belongs to the
+//! home's owner: a session never reaches it, so no principal reads who
+//! else holds what through it.
 
-use worth_authz::{BranchProtection, Grant, GrantTarget};
+use worth_authz::{BranchProtection, Grant, GrantTarget, PrincipalStatus};
 use worth_id::{BranchId, Domain, EntityId, TableId};
 use worth_relational::{BreakGlassAudit, BreakGlassRequest, Elevation, PostureWatch, Sharing, Tx};
 
@@ -42,14 +44,27 @@ impl<'h> Governance<'h> {
     /// The principal named `key` (a login, a service account), registered
     /// active. The same key always names the same principal.
     pub fn register_principal(&self, key: &[u8]) -> Result<PrincipalId, Error> {
-        let slot = Domain::Principal.slot(key);
-        let principal = EntityId::new(
-            TableId::new(name_id("table", "worth.host.principal")),
-            slot,
-            0,
-        );
+        let principal = principal_named(key);
         self.change(|tx| tx.set_principal(principal, true))?;
         Ok(principal)
+    }
+
+    /// The principal `key` names and its standing: `Unknown` when it was
+    /// never registered, `Suspended` once deactivated. Unlike
+    /// [`Self::register_principal`] it changes nothing, so a deactivated
+    /// principal stays deactivated.
+    pub fn find_principal(&self, key: &[u8]) -> Result<(PrincipalId, PrincipalStatus), Error> {
+        self.core.admit(FrontDoorOp::Governance)?;
+        let principal = principal_named(key);
+        Ok((principal, self.core.rel.principal_status(principal)?))
+    }
+
+    /// Every grant installed on `target`, in grant-id order, whether its
+    /// window is open, not yet open or lapsed: what [`Self::grant`]
+    /// installed and [`Self::revoke`] has not removed.
+    pub fn list_grants(&self, target: GrantTarget) -> Result<Vec<Grant>, Error> {
+        self.core.admit(FrontDoorOp::Governance)?;
+        Ok(self.core.rel.grants_on(target)?)
     }
 
     /// The grant id `label` names in this home; the same label always
@@ -128,4 +143,10 @@ impl<'h> Governance<'h> {
     pub fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
         Ok(self.core.rel.protection(branch)?)
     }
+}
+
+/// The principal `key` names in every home.
+fn principal_named(key: &[u8]) -> PrincipalId {
+    let table = TableId::new(name_id("table", "worth.host.principal"));
+    EntityId::new(table, Domain::Principal.slot(key), 0)
 }

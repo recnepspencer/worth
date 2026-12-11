@@ -1,0 +1,59 @@
+//! An entity's view takes the name `view = "..."` gives it, so an
+//! application type may hold the default `<Entity>View` name beside it,
+//! and the renamed view discloses exactly what the default one would.
+
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema,
+};
+use worth_query_host::{Acted, Disclosed, Home, HomeConfig, RamDisk, RamMedia, Run};
+
+use super::fixture::{clock, principal, text, EDITOR, HOME, VIEWER};
+
+#[derive(WorthSchema)]
+#[worth(entity = "shelf.note", view = "NoteRow")]
+pub struct Note {
+    pub title: BoundedString<16>,
+    #[worth(sensitive)]
+    pub pages: i64,
+}
+
+/// The application's own type, holding the name the view would have had.
+pub struct NoteView {
+    pub page: i64,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "shelf.write", writes(Note))]
+pub struct WriteNote {}
+
+worth_program! {
+    pub struct Shelf;
+    name: "shelf.core",
+    entities: [Note],
+    actions: [WriteNote],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn a_renamed_view_reads_beside_an_application_type_of_the_default_name() {
+    let config = HomeConfig::new(HOME, clock(), worth_query_host::CursorKey::new([7; 32]));
+    let (home, _) = Home::<Shelf>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
+    let (note, _) = editor
+        .act::<WriteNote, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(Note {
+                title: text("margins"),
+                pages: 12,
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let NoteRow { title, pages } = editor.pin().unwrap().row(note).unwrap();
+    assert_eq!((title.as_str(), pages), ("margins", Disclosed::Present(12)));
+    let seen: NoteRow = viewer.pin().unwrap().row(note).unwrap();
+    assert_eq!(seen.pages, Disclosed::Withheld);
+    // Both names resolve in one module: neither shadows the other.
+    let NoteView { page } = NoteView { page: 3 };
+    assert_eq!(page, 3);
+}

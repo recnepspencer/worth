@@ -1,0 +1,19 @@
+error[E0428]: the name `Row` is defined multiple times
+ --> tests/suite/ui/two_entities_sharing_a_view_name.rs:9:10
+  |
+3 | #[derive(WorthSchema)]
+  |          ----------- previous definition of the type `Row` here
+...
+9 | #[derive(WorthSchema)]
+  |          ^^^^^^^^^^^ `Row` redefined here
+  |
+  = note: `Row` must be defined only once in the type namespace of this module
+  = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0560]: struct `Row` has no field named `total`
+  --> tests/suite/ui/two_entities_sharing_a_view_name.rs:12:9
+   |
+12 |     pub total: u32,
+   |         ^^^^^ `Row` does not have this field
+   |
+   = note: all struct fields are already assigned

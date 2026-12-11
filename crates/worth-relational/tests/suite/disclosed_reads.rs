@@ -231,7 +231,7 @@ fn ordered_index_and_arena_answer_from_the_committed_head() {
     .unwrap();
     let view = home.view(MAIN, reader, None).unwrap();
     assert_eq!(
-        view.ordered(LABEL, 1, &Value::Int(5), &Value::Int(10))
+        view.ordered(LABEL, 1, Value::Int(5)..=Value::Int(10))
             .unwrap(),
         vec![high]
     );

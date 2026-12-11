@@ -5,6 +5,7 @@
 //! alike ([`Error::NotFound`]).
 
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use worth_authz::DisclosedOptional;
 use worth_id::{EntityId, ScopeKey};
@@ -22,7 +23,7 @@ use crate::Error;
 /// compile.
 pub struct Draft<'a, P, A> {
     pub(super) tx: &'a mut Tx,
-    pub(super) core: &'a Core,
+    pub(super) core: &'a Arc<Core>,
     pub(super) view: &'a ReadView,
     pub(super) scope: ScopeKey,
     pub(super) log: &'a mut WriteLog,
@@ -32,7 +33,7 @@ pub struct Draft<'a, P, A> {
 impl<'a, P, A> Draft<'a, P, A> {
     pub(crate) fn new(
         tx: &'a mut Tx,
-        core: &'a Core,
+        core: &'a Arc<Core>,
         view: &'a ReadView,
         log: &'a mut WriteLog,
     ) -> Self {

@@ -6,6 +6,8 @@
 //! state of every effect the first run sent, never a settled-looking
 //! stand-in. An executed run carries its account like a fresh one.
 
+use std::sync::Arc;
+
 use worth_id::BranchId;
 use worth_relational::{EffectRecord, KeyedOutcome, KeyedRun, Reader, Tx};
 use worth_value::Timestamp;
@@ -100,7 +102,7 @@ impl<E: From<Error>> Refused<E> {
 /// `request`: the spine runs it again on a moved head itself, counting
 /// here how many times it ran.
 pub(super) fn run<P, A, R, E: From<Error>>(
-    core: &Core,
+    core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
     (key, request): (RunKey, [u8; 32]),
     action: &ActionRun,

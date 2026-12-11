@@ -86,6 +86,11 @@ pub struct Task {
 Domain abilities are a `#[derive(WorthAbilities)]` enum listed in the
 program's `abilities: [..]`. Each variant takes an explicit slot below 64.
 
+`#[worth(entity = "pm.task", view = "TaskRow")]` names the view `TaskRow`
+instead, leaving `TaskView` free for a type of your own. The name must be a
+Rust type name other than the entity's; two views of one name in one
+module do not compile.
+
 ### Other declarations
 
 The declarations below all come from the crate test suites.
@@ -96,6 +101,7 @@ The declarations below all come from the crate test suites.
 | `WorthRecord` | an aspect of an entity, or a keyed global record | `#[worth(record = "x.released", aspect_of = Part)]`, `#[worth(record = "x.unit", key(code))]` |
 | `WorthSchema` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
 | `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
+| `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
 | `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `each(tags)`, `bm25(notes)` |
 | `WorthProducer` | a derived value | `#[worth(producer = "x.count", evaluation = fresh, output = u64, reads(E))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
@@ -299,6 +305,13 @@ governance.grant(&Grant::allow(governance.grant_id(b"ada@main"), ada, branch,
 let session = home.session(ada)?;
 ```
 
+`governance.find_principal(b"ada")` returns the principal a key names and
+its `PrincipalStatus` (`Active`, `Suspended` or `Unknown`) without
+registering it, and `governance.list_grants(target)` lists the grants on a
+target. Unlike `register_principal`, a lookup never reactivates a
+deactivated principal. Governance belongs to the home's owner: a session
+has no way to list principals or grants.
+
 **Media.**
 
 - `RamMedia` keeps the home in memory, for tests and previews.
@@ -432,6 +445,13 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   far. `pin.partition::<E>(scope)` returns one disclosure scope's rows from
   one contiguous scan: rows are placed in a cluster derived from their
   scope. A row's `stamp` moves only with fields the reader may observe.
+- **Other branches.** `session.pin_branch(branch)` pins another branch's
+  head without switching to it. It refuses a branch the session may not
+  enter exactly as it refuses one that does not exist.
+- **Asking first.** `session.can(ability, target)` answers whether an
+  attempt needing `ability` on a row, scope or branch would be allowed, for
+  enabling a button before trying. A row or branch the session may not see
+  answers `false`, as an absent one does.
 - **History.** `session.pin_at(commit)` and
   `session.diff_commits(from, to)` read history, disclosed under today's
   authority. `session.commit_log(after, limit)` and `commit_info(commit)`
@@ -567,7 +587,12 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   it does. `home.tick_schedules(branch)` fires everything due by the home's
   clock, each firing as its own commit made as the defining principal, and
   `home.next_wake(branch)` says when to tick next. Nothing in the core
-  sleeps.
+  sleeps. A handler reads with `draft.query(Q)`, which returns the rows the
+  definer may see as they stood when the firing began, and writes in the
+  same draft: a recurring task copies its template rows. The query's whole
+  table joins the attempt's read set, so a commit to that table landing
+  before the firing's own reruns the firing on the new head. Any action's
+  draft can query the same way.
 
 ## 10. Inspect and certify
 

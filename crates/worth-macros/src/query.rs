@@ -81,7 +81,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 }
 
 /// One parameter: the field it compares with (`on`, default its own name)
-/// and the comparison (`cmp`, default `==`).
+/// and the comparison (`cmp`, default `==`; `starts_with` for a text
+/// prefix).
 fn param(mut field: Field, from: &Path) -> Result<TokenStream> {
     let target = match field.attrs.take("on")? {
         Some(entry) => constant(
@@ -92,23 +93,23 @@ fn param(mut field: Field, from: &Path) -> Result<TokenStream> {
         ),
         None => constant(&field.ident),
     };
-    let op = match field.attrs.take("cmp")? {
-        None => quote!(Eq),
-        Some(entry) => match entry.str()?.as_str() {
-            "==" => quote!(Eq),
-            "!=" => quote!(Ne),
-            "<" => quote!(Lt),
-            "<=" => quote!(Le),
-            ">" => quote!(Gt),
-            ">=" => quote!(Ge),
-            _ => {
-                return Err(Error::new(
+    let op =
+        match field.attrs.take("cmp")? {
+            None => quote!(Eq),
+            Some(entry) => match entry.str()?.as_str() {
+                "==" => quote!(Eq),
+                "!=" => quote!(Ne),
+                "<" => quote!(Lt),
+                "<=" => quote!(Le),
+                ">" => quote!(Gt),
+                ">=" => quote!(Ge),
+                "starts_with" => quote!(StartsWith),
+                _ => return Err(Error::new(
                     entry.span(),
-                    "cmp is one of \"==\", \"!=\", \"<\", \"<=\", \">\", \">=\"",
-                ))
-            }
-        },
-    };
+                    "cmp is one of \"==\", \"!=\", \"<\", \"<=\", \">\", \">=\", \"starts_with\"",
+                )),
+            },
+        };
     field.attrs.finish(FIELD_KEYS)?;
     let (ty, name) = (&field.ty, persisted(&field.ident));
     Ok(quote! {

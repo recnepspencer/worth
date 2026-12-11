@@ -104,7 +104,7 @@ fn tags(home: &Home) -> Vec<i64> {
     let view = home.view(MAIN, READER, None).unwrap();
     (0..16)
         .filter(|tag| {
-            view.ordered(TAG, 0, &Value::Int(*tag), &Value::Int(*tag))
+            view.ordered(TAG, 0, Value::Int(*tag)..=Value::Int(*tag))
                 .unwrap()
                 .len()
                 == 1

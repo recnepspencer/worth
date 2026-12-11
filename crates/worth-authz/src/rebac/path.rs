@@ -33,6 +33,9 @@ pub enum Comparison {
     Le,
     Gt,
     Ge,
+    /// Text that begins with the operand's text, compared byte by byte:
+    /// every text begins with the empty text.
+    StartsWith,
 }
 
 impl Comparison {
@@ -42,6 +45,11 @@ impl Comparison {
         if stored.kind() != operand.kind() || matches!(stored, Value::Secret(_)) {
             return false;
         }
+        if let (Self::StartsWith, Value::Text(stored), Value::Text(prefix)) =
+            (self, stored, operand)
+        {
+            return stored.starts_with(&**prefix);
+        }
         let ordering = compare_values(stored, operand);
         match self {
             Self::Eq => ordering == Ordering::Equal,
@@ -50,6 +58,8 @@ impl Comparison {
             Self::Le => ordering != Ordering::Greater,
             Self::Gt => ordering == Ordering::Greater,
             Self::Ge => ordering != Ordering::Less,
+            // Only text has a prefix.
+            Self::StartsWith => false,
         }
     }
 }

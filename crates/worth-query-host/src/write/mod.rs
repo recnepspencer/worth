@@ -20,6 +20,7 @@ mod secret;
 mod transition;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use worth_id::EntityId;
 use worth_query_decl::ActionDecl;
@@ -76,7 +77,7 @@ impl WriteLog {
 /// the summary the writes gave their commit; a refusal `write` raises is
 /// answered as it raised it, and the transaction is dropped uncommitted.
 pub(crate) fn write_in<P, A, R, E: From<Error>>(
-    core: &Core,
+    core: &Arc<Core>,
     tx: &mut Tx,
     decl: Option<&ActionDecl>,
     write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, E>,

@@ -90,8 +90,8 @@ pub use write::{action_intent, Acted, Committed, Draft, Run, RunKey, SecretSlot,
 pub use worth_authz::{
     Ability, ApprovalDiscard, AuthChallengePolicy, AuthenticatedEvent, BranchOperation,
     BranchProtection, DisclosedField, DisclosedRow, FieldAccess, FreshAuthIssuer, FreshAuthProof,
-    FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, IntentDigest, ProtectionRule,
-    PurposeId, Rights,
+    FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, IntentDigest, PrincipalStatus,
+    ProtectionRule, PurposeId, Rights,
 };
 pub use worth_exec::{
     CancellationSource, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy, ExecutionStop, Work,

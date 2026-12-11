@@ -1,5 +1,6 @@
 //! Reads inside an attempt: a row as this attempt's own writes leave it,
-//! field by field. Which fields the writer may read is judged on the head
+//! field by field, and a declared query's page as the head the attempt
+//! began on holds it. Which fields the writer may read is judged on the head
 //! the attempt began on (a row it created here it wrote itself): a field
 //! the writer may not observe refuses ([`Error::Withheld`]), and a row it
 //! may not see answers as absent, never told apart. A derived field reads
@@ -8,10 +9,16 @@
 
 use worth_authz::DisclosedOptional;
 use worth_id::{EntityId, TableId};
-use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, FormulaRead, WorthEntity};
+use worth_query_decl::{
+    Declares, EntityRef, FieldRef, FieldType, FormulaRead, WorthEntity, WorthQuery,
+};
+use worth_relational::Reader;
 use worth_value::Value;
 
 use super::Draft;
+use crate::disclose::Pinned;
+use crate::home::Fenced;
+use crate::query::{self, QueryCall, QueryPage};
 use crate::schema::{evaluate, ClassSide, EntityLayout};
 use crate::Error;
 
@@ -53,6 +60,39 @@ impl<P, A> Draft<'_, P, A> {
         let slot = slots.ok_or(Error::NotFound(id.id()))?;
         let value = slot.into_iter().next().flatten();
         Ok(value.map(|value| T::from_value(&value)).transpose()?)
+    }
+
+    /// The first page of declared query `query`, run as
+    /// [`PinnedSnapshot::query`](crate::PinnedSnapshot::query) runs it on
+    /// the head this attempt began on, disclosed to the writer under the
+    /// query's own authority: what a scheduled handler finds its rows by.
+    /// The attempt's own writes are not among its rows. Every row of the
+    /// query's entity joins the attempt's read set, and each row it
+    /// returns is judged visible as [`Draft::get`] judges one, so a commit
+    /// that adds, moves, changes or hides one since refuses this attempt at
+    /// the fence instead of letting it rebase.
+    pub fn query<Q: WorthQuery>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Q>,
+    {
+        self.tx.read_table(Q::From::ENTITY.table())?;
+        let audience = self.view.audience();
+        let reader = Reader::new(audience.principal()).for_purpose(audience.purpose());
+        let fenced = Fenced {
+            posture: self.view.posture()?.into(),
+            view: self.view.clone(),
+        };
+        let pinned = Pinned::new(self.core.clone(), fenced, reader);
+        let call = QueryCall {
+            decl: &Q::QUERY,
+            params: query.into_params()?,
+            after: None,
+        };
+        let page = query::run(&pinned, call)?;
+        for row in page.rows() {
+            self.visible(row.entity())?;
+        }
+        Ok(page)
     }
 
     /// The slots of `fields` of row `id` of `table`, in order, each

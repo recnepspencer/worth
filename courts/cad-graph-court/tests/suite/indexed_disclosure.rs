@@ -170,8 +170,7 @@ fn ordered(view: &ReadView, aspect: SchemaAspectId, range: RangeInclusive<i64>) 
         .ordered(
             aspect,
             0,
-            &Value::Int(*range.start()),
-            &Value::Int(*range.end()),
+            Value::Int(*range.start())..=Value::Int(*range.end()),
         )
         .unwrap();
     let probe = Probe {

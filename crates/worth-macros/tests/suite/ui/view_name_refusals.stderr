@@ -1,0 +1,17 @@
+error: `view = ""` is not a Rust type name: give one such as "TaskRow"
+ --> tests/suite/ui/view_name_refusals.rs:2:32
+  |
+2 | #[worth(entity = "acme.order", view = "")]
+  |                                ^^^^
+
+error: `view = "Invoice Row"` is not a Rust type name: give one such as "TaskRow"
+ --> tests/suite/ui/view_name_refusals.rs:8:34
+  |
+8 | #[worth(entity = "acme.invoice", view = "Invoice Row")]
+  |                                  ^^^^
+
+error: `view = "Ledger"` names the entity itself; its view is another type
+  --> tests/suite/ui/view_name_refusals.rs:14:33
+   |
+14 | #[worth(entity = "acme.ledger", view = "Ledger")]
+   |                                 ^^^^
