@@ -103,6 +103,12 @@ CHECK_CASES = [
      {**AUTHZ, "crates/worth-devtools/src/f.rs":
       "fn f(r: Row) -> bool { match r { Row { field: DisclosedField::Withheld, .. } => true, _ => false } }\n"},
      {**AUTHZ, "crates/worth-devtools/src/f.rs": "fn f(c: bool) { take(DisclosedField::Withheld, if c { 1 } else { 2 }); }\n"}),
+    ("construction inside a `matches!` guard", BUILT,
+     {**AUTHZ, "crates/worth-devtools/src/f.rs": "fn f(x: X) -> bool { matches!(x, DisclosedField::Value(v) if v.ok()) }\n"},
+     {**AUTHZ, "crates/worth-devtools/src/f.rs": "fn f(x: X) -> bool { matches!(x, _ if take(DisclosedField::Withheld)) }\n"}),
+    ("construction before a trailing `- if` expression", BUILT,
+     {**AUTHZ, "crates/worth-devtools/src/f.rs": "fn f(x: X) -> u8 { match x { DisclosedField::Value(v) if v.ok() => 1, _ => 0 } }\n"},
+     {**AUTHZ, "crates/worth-devtools/src/f.rs": "fn f(c: bool) { g(); take(DisclosedField::Withheld) - if c { 1 } else { 0 }; }\n"}),
     ("import", IMPORT,
      {f"{STORE}/store.rs": "use crate::media::FusedMedia;\n"},
      {f"{STORE}/store.rs": "use crate::media::FusedMedia;\n", f"{STORE}/wal.rs": "use crate::media::{FusedMedia};\n"}),
@@ -233,6 +239,14 @@ PATTERNS = {
     "match x { A => { 1 } DisclosedField::Withheld => 2 }": True,
     "match x { &worth_authz::DisclosedField::Withheld => 1 }": True,
     "let v = vec![DisclosedField::Withheld];": False,
+    "matches!(x, _ if take(DisclosedField::Withheld))": False,
+    "matches!(x, DisclosedField::Value(v) if v > 0)": True,
+    "f(); take(DisclosedField::Withheld) - if c { 1 } else { 0 };": False,
+    "f(); take(DisclosedField::Withheld) | if c { 1 } else { 0 };": False,
+    "match x { DisclosedField::Value(v) if v.ok(|a| a) => 1 }": True,
+    "match module::MY_CONST { DisclosedField::Withheld => 1 }": True,
+    "match x { #[allow(unused)] DisclosedField::Withheld => 1 }": True,
+    "if let Row { f: A, .. } | Row { f: DisclosedField::Withheld, .. } = x {}": True,
 }
 
 

@@ -12,7 +12,8 @@ those is the context:
     element over pattern tokens, `let` or `for` make it a pattern, while
     `=`, `=>`, an operator or an expression keyword (`if`, `return`, ..)
     make it an expression; at an arm or statement boundary, walking forward
-    over pattern tokens, `=>` or a guard `if` make it a pattern.
+    over pattern tokens, `=>` makes it a pattern, and so does an `if` that
+    is a guard (an `=>` follows it at its own level).
 
 So `take(X, if c { 1 } else { 2 })` and `(X, if ..)` are built (the guard-
 looking `if` sits inside the element, not after it), while
@@ -69,7 +70,10 @@ def struct_brace(tokens, k: int) -> bool:
     name = tokens[k - 1][1]
     if not (name[:1].isupper() or name == "Self"):
         return False
-    return k < 2 or tokens[k - 2][1] not in BLOCK_LEADERS
+    j = k - 2  # past the whole path: `match module::LIMIT {` is a block
+    while j >= 1 and tokens[j][1] == "::" and tokens[j - 1][0] == "id":
+        j -= 2
+    return j < 0 or tokens[j][1] not in BLOCK_LEADERS
 
 
 def pattern_token(tok) -> bool:
@@ -91,6 +95,8 @@ def in_pattern(tokens, start: int, end: int) -> bool:
                     j = matching(tokens, j)
                 elif tokens[j][1] == ",":
                     commas += 1
+                elif commas and tokens[j][1] == "if" and tokens[j][0] == "id":
+                    return False  # the element is in the guard, an expression
                 j += 1
             return commas > 0
         if text in ("(", "[") or text == "{" and struct_brace(tokens, k):
@@ -102,8 +108,9 @@ def in_pattern(tokens, start: int, end: int) -> bool:
     j = root_start - 1
     while j >= lo:
         kind, text, _ = tokens[j]
-        if kind == "p" and text in (")", "]"):
+        if kind == "p" and (text in (")", "]") or text == "}" and struct_brace(tokens, opener_of(tokens, j))):
             j = opener_of(tokens, j) - 1
+            j -= tokens[j][1] == "#" if j >= 0 and text == "]" else 0  # an attribute on the arm
             continue
         if text in ("let", "for") and kind == "id":
             return True
@@ -118,9 +125,27 @@ def in_pattern(tokens, start: int, end: int) -> bool:
         if kind == "p" and (text in ("(", "[") or text == "{" and struct_brace(tokens, j)):
             j = matching(tokens, j) + 1
             continue
-        if text in ("=>",) or (text == "if" and kind == "id"):
+        if text == "=>":
             return True
+        if text == "if" and kind == "id":
+            return guard_then_arm(tokens, j + 1)
         if not pattern_token(tokens[j]):
+            return False
+        j += 1
+    return False
+
+
+def guard_then_arm(tokens, j: int) -> bool:
+    """Whether the `if` before `j` is a match guard: `=>` follows at its own
+    level before any `,`, `;` or `}` ends the expression."""
+    while j < len(tokens):
+        kind, text, _ = tokens[j]
+        if kind == "p" and text in ("(", "[", "{"):
+            j = matching(tokens, j) + 1
+            continue
+        if text == "=>":
+            return True
+        if kind == "p" and text in (",", ";", "}"):
             return False
         j += 1
     return False
