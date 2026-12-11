@@ -30,7 +30,7 @@ pub(crate) use account::{note, settle_movement};
 pub(crate) use act::act;
 pub use action::action_intent;
 pub use draft::Draft;
-pub(crate) use effect::action_id;
+pub(crate) use effect::{action_id, schedulable};
 pub use keyed::RunKey;
 pub use outcome::{Acted, Committed, Run};
 pub(crate) use secret::secret_binding;

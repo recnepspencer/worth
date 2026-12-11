@@ -11,25 +11,43 @@ use crate::rows::{
 };
 use crate::Error;
 
+/// Who wrote an edge half in a transaction: the action itself, relating
+/// or unrelating it, or only the erase of an endpoint it deleted. A half
+/// the action wrote stays its own even if an erase removes it later.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum EdgeOrigin {
+    Authored,
+    Cleanup,
+}
+
 impl Tx {
+    /// Records that the action itself wrote `edge`'s halves.
+    fn authored(&mut self, edge: Edge) {
+        for key in edge.keys() {
+            self.edges.insert(key, EdgeOrigin::Authored);
+        }
+    }
+
     /// Adds the edge `from -[relation]-> to` (and its reverse, for a
     /// symmetric relation). Refused for an identified relation, whose
     /// edges follow their rows.
     pub fn relate(&mut self, relation: u32, from: EntityId, to: EntityId) -> Result<(), Error> {
         let symmetric = self.unidentified(relation, from, "relating it directly")?;
-        Edge {
+        let edge = Edge {
             kind: relation,
             from,
             to,
-        }
-        .put(&mut self.rows)?;
+        };
+        edge.put(&mut self.rows)?;
+        self.authored(edge);
         if symmetric {
-            Edge {
-                kind: relation,
+            let reverse = Edge {
                 from: to,
                 to: from,
-            }
-            .put(&mut self.rows)?;
+                ..edge
+            };
+            reverse.put(&mut self.rows)?;
+            self.authored(reverse);
         }
         Ok(())
     }
@@ -39,20 +57,22 @@ impl Tx {
     /// edges follow their rows.
     pub fn unrelate(&mut self, relation: u32, from: EntityId, to: EntityId) -> Result<(), Error> {
         let symmetric = self.unidentified(relation, from, "unrelating it directly")?;
-        Edge {
+        let edge = Edge {
             kind: relation,
             from,
             to,
-        }
-        .delete(&mut self.rows)?;
+        };
+        edge.delete(&mut self.rows)?;
+        self.authored(edge);
         self.orphan_edge(relation, from, to)?;
         if symmetric {
-            Edge {
-                kind: relation,
+            let reverse = Edge {
                 from: to,
                 to: from,
-            }
-            .delete(&mut self.rows)?;
+                ..edge
+            };
+            reverse.delete(&mut self.rows)?;
+            self.authored(reverse);
             self.orphan_edge(relation, to, from)?;
         }
         Ok(())
@@ -152,6 +172,9 @@ impl Tx {
             }
             self.orphan_edge(edge.kind, edge.from, edge.to)?;
             edge.delete(&mut self.rows)?;
+            for key in edge.keys() {
+                self.edges.entry(key).or_insert(EdgeOrigin::Cleanup);
+            }
         }
         let directory = directory_key(entity);
         authored(&directory)?;

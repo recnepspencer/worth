@@ -1,8 +1,8 @@
 //! A relation's `target_ability` and an action's `requires` name any
 //! built-in or declared domain ability, and assembly refuses an undeclared
 //! one; a relation linking by a target ability declares no law reaching
-//! past the link: no symmetric edge, no cascade, no identified edge and no
-//! co-disclosure class at either end.
+//! past the link: no symmetric edge, no cascade, no owning edge, no
+//! identified edge and no co-disclosure class at either end.
 
 use worth_query_decl::{
     worth_program, Ability, ActionDecl, BoundedString, BranchAuthorization, DeleteRule, EntityDecl,
@@ -125,6 +125,7 @@ fn a_link_by_target_ability_reaching_past_the_link_is_refused() {
     const DETACH: &[RelationDecl] = &[LINKED.laws(&[GraphLaw::OnDelete(DeleteRule::Detach)])];
     const CASCADE: &[RelationDecl] = &[LINKED.laws(&[GraphLaw::OnDelete(DeleteRule::Cascade)])];
     const IDENTIFIED: &[RelationDecl] = &[LINKED.identifiable()];
+    const OWNING: &[RelationDecl] = &[LINKED.laws(&[GraphLaw::Owned])];
     const PEERS: RelationDecl =
         RelationDecl::new("shop.peers", 1, "shop.work_order", "shop.work_order")
             .requires_on_target(Ability::Read);
@@ -134,6 +135,7 @@ fn a_link_by_target_ability_reaching_past_the_link_is_refused() {
     assert!(assembled(ENDPOINTS, DIRECTED).is_ok());
     assert!(refusal(ENDPOINTS, CASCADE).contains("on_delete = cascade"));
     assert!(refusal(ENDPOINTS, IDENTIFIED).contains("identifiable relation"));
+    assert!(refusal(ENDPOINTS, OWNING).contains("owning relation"));
     assert!(refusal(ENDPOINTS, SYMMETRIC).contains("symmetric relation"));
 }
 

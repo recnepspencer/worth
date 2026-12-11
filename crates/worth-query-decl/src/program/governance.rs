@@ -85,9 +85,10 @@ pub(super) fn require_declared(by: &str, declared: Rights, used: Rights) -> Resu
 
 /// A relation linking by a target ability declares it and no law that
 /// reaches past the link: a symmetric edge writes the target's own half, a
-/// cascade deletes sources the target's deleter may not see, an identified
-/// edge is a row of its own, and a co-disclosure class's rows are written
-/// and disclosed with their owner.
+/// cascade deletes sources the target's deleter may not see, an owning
+/// edge deletes the targets with their owner, an identified edge is a row
+/// of its own, and a co-disclosure class's rows are written and disclosed
+/// with their owner.
 fn check_target_ability(
     catalog: &Catalog<'_>,
     relation: &RelationDecl,
@@ -110,6 +111,8 @@ fn check_target_ability(
         "a symmetric relation writes both ends' halves; target_ability links one way"
     } else if relation.on_delete() == DeleteRule::Cascade {
         "on_delete = cascade would delete sources the target's deleter may not see; use detach or block with target_ability"
+    } else if relation.has(GraphLaw::Owned) {
+        "an owning relation deletes its targets with their owner; target_ability links rows it does not own"
     } else if relation.is_identifiable() {
         "an identifiable relation's edge is a row of its own; target_ability links anonymous edges"
     } else if classed(relation.from())? || classed(relation.to())? {

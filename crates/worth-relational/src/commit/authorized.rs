@@ -13,9 +13,11 @@ use worth_authz::{Ability, BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::Work;
 use worth_id::EntityId;
 use worth_store::BlobStore;
+use worth_value::DeleteRule;
 
 use super::settle::{settle_derived, Settlement};
 use super::tx::Tx;
+use super::tx_graph::EdgeOrigin;
 use crate::constraints::check_referential_integrity;
 use crate::rows::{directory_key, DirectoryRow, Edge, LoggedWrite, RowChange, RowKey};
 use crate::Error;
@@ -123,15 +125,28 @@ pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
 
 /// What a written half of `edge` needs on the row it is keyed by: write,
 /// unless its relation names a target ability. Then the source half needs
-/// write and the target half that ability; a half removed with a deleted
-/// endpoint needs nothing of its own, since the endpoint's own rows are
-/// admitted as its delete, so detaching never reaches the other end.
+/// write and the target half that ability. A half only the erase of a
+/// deleted endpoint removed, never one the action related or unrelated
+/// itself, needs nothing of its own: the endpoint's own rows are admitted
+/// as its delete, so detaching a deleted target never reaches sources the
+/// deleter cannot see. Only a detaching target's delete, or a source's
+/// that its relation does not own, removes such a half.
 fn edge_needs(tx: &mut Tx, key: &RowKey, edge: Edge) -> Result<Option<Ability>, Error> {
-    let target_ability = (tx.schema.relation(edge.kind).ok()).and_then(|decl| decl.target_ability);
+    let Some(decl) = tx.schema.relation(edge.kind).ok() else {
+        return Ok(Some(Ability::Write));
+    };
+    let (target_ability, detaches, owned) = (
+        decl.target_ability,
+        decl.on_delete == DeleteRule::Detach,
+        decl.owned,
+    );
     let Some(ability) = target_ability else {
         return Ok(Some(Ability::Write));
     };
-    if tx.rows.peek(key)?.is_none() && (deleted(tx, edge.from)? || deleted(tx, edge.to)?) {
+    if tx.edges.get(key) == Some(&EdgeOrigin::Cleanup)
+        && tx.rows.peek(key)?.is_none()
+        && ((detaches && deleted(tx, edge.to)?) || (!owned && deleted(tx, edge.from)?))
+    {
         return Ok(None);
     }
     Ok(Some(match Edge::from_out_row(key) {

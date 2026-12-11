@@ -163,13 +163,16 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   only for a holder of it on its subject row. Admission decides it before
   a keyed run replays its receipt, and the commit decides it again
   through its tracked facts, so a revocation landing mid-attempt refuses
-  with nothing written.
+  with nothing written. No schedule fires it (nor a `fresh_auth` action):
+  a firing has no subject or proof to decide.
 - **Linking without write.** Relating an edge of a relation declared
   `target_ability = <Ability>` needs write on the source and that ability,
   not write, on the target, judged per row by the spine's one write
-  authorization; the host still requires the target in sight. A half
-  removed with a deleted endpoint is that endpoint's cleanup, so
-  `on_delete = detach` never reaches sources the deleter cannot see.
+  authorization; the host still requires the target in sight. A half only
+  the erase of a deleted endpoint removed is that endpoint's cleanup, so
+  `on_delete = detach` never reaches sources the deleter cannot see; an
+  edge the action unrelates itself still needs write on its source. A
+  policy may not inherit grants through such a relation.
 - **Step-up authentication.** `fresh_auth(..)` actions spend a single-use
   `FreshAuthProof` in their own commit.
 - **One code path.** The guard (rule F) requires every authenticated
@@ -236,8 +239,8 @@ law is checked. `assemble` refuses the following before a home can open:
 - undeclared or duplicate names;
 - references that cross row scopes the wrong way;
 - unauthorized queries, undeclared abilities and ability slot collisions;
-- a `target_ability` relation that is symmetric, cascades, is identifiable
-  or touches a co-disclosure class;
+- a `target_ability` relation that is symmetric, cascades, owns, is
+  identifiable or touches a co-disclosure class;
 - indexes and filters that cannot be evaluated;
 - keys or indexes over fields with different disclosure policies;
 - queries that order or filter by a secret field, or by a field kept aside;

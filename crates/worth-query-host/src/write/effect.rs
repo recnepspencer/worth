@@ -28,7 +28,8 @@ impl<P, A> Draft<'_, P, A> {
     /// Defines schedule `name` on this branch, firing action `S`'s
     /// registered handler when `temporal` says, as the principal writing
     /// this action, whom the spine binds to the definition on its branch.
-    /// Redefining a name replaces its schedule.
+    /// Redefining a name replaces its schedule. Refused for an action that
+    /// requires an ability or a step-up ([`schedulable`]).
     pub fn schedule<S: WorthAction>(
         &mut self,
         name: &[u8],
@@ -37,6 +38,7 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<S>,
     {
+        schedulable(&S::ACTION)?;
         let schedule = schedule_id(name);
         let spec = ScheduleSpec::new(schedule, temporal, action_id(&S::ACTION));
         self.tx.define_schedule(spec)?;
@@ -47,6 +49,19 @@ impl<P, A> Draft<'_, P, A> {
     pub fn unschedule(&mut self, name: &[u8]) -> Result<(), Error> {
         Ok(self.tx.remove_schedule(schedule_id(name))?)
     }
+}
+
+/// Refuses scheduling `decl` when it requires an ability on its subject or
+/// a step-up: a firing has no subject and no proof, so it could decide
+/// neither, and running it anyway would skip both.
+pub(crate) fn schedulable(decl: &ActionDecl) -> Result<(), Error> {
+    if decl.required_ability().is_some() || decl.fresh_auth_policy().is_some() {
+        return Err(Error::unsupported(
+            decl.name(),
+            "a schedule fires with no subject and no step-up proof; an action declaring `requires` or `fresh_auth` runs only through Session::act",
+        ));
+    }
+    Ok(())
 }
 
 /// The schedule `name` names.

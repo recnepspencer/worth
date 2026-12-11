@@ -1,0 +1,184 @@
+//! A relation declared `target_ability` links a writer's own row to a row
+//! it may only read and link: relating and unrelating need that ability on
+//! the target, never write, while the target's fields stay out of the
+//! writer's reach, and a target it may not read answers exactly as an
+//! absent one. Deleting the target detaches sources its deleter may not
+//! see, but an edge the deleter unrelates itself needs write on its source.
+//! A home refuses to open on a policy inheriting grants through such a
+//! relation, which would hand the target's audience rights on the source.
+
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthRelation};
+use worth_query_host::{
+    Ability, Acted, CursorKey, Error, Home, HomeConfig, RamDisk, RamMedia, Run,
+};
+
+use super::fixture::shop::{
+    catalogued, home, member, planning, relate, CatalogPart, Cites, Curate, Plan, Uses, CATALOG,
+    LINK,
+};
+use super::fixture::shop::{ApprovePo, PurchaseOrder, ShopAbility, WorkOrder};
+use super::fixture::{clock, text, HOME};
+
+#[test]
+fn a_link_holder_relates_and_unrelates_a_part_it_may_not_write() {
+    let home = home();
+    let (_, part) = catalogued(&home);
+    let (planner, order) = planning(&home, &[Ability::Read, LINK]);
+    relate::<Uses>(&planner, order, part).unwrap();
+    assert!(planner.pin().unwrap().edge::<Uses>(order, part).unwrap());
+    planner
+        .act::<Plan, _>(Run::Fresh, planner.principal(), None, |w| {
+            w.unrelate::<Uses>(order, part)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert!(!planner.pin().unwrap().edge::<Uses>(order, part).unwrap());
+    let edit = planner
+        .act::<Curate, _>(Run::Fresh, planner.principal(), None, |w| {
+            w.set(part, CatalogPart::COST, 1)
+        })
+        .and_then(Acted::executed);
+    assert!(matches!(edit, Err(Error::Authz(_))), "{edit:?}");
+    assert_eq!(
+        planner.pin().unwrap().row(part).unwrap().name,
+        text("m6 bolt")
+    );
+}
+
+#[test]
+fn a_reader_without_the_target_ability_may_not_link() {
+    let home = home();
+    let (_, part) = catalogued(&home);
+    let (planner, order) = planning(&home, &[Ability::Read]);
+    let head = planner.pin().unwrap().commit();
+    let refused = relate::<Uses>(&planner, order, part);
+    assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+    assert_eq!(planner.pin().unwrap().commit(), head, "nothing landed");
+}
+
+#[test]
+fn a_link_without_read_answers_relate_as_for_an_absent_part() {
+    let home = home();
+    let (curator, part) = catalogued(&home);
+    let (gone, _) = curator
+        .act::<Curate, _>(Run::Fresh, curator.principal(), None, |w| {
+            let gone = w.in_scope(CATALOG).insert(CatalogPart {
+                name: text("retired"),
+                cost: 1,
+            })?;
+            Ok(gone)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    curator
+        .act::<Curate, _>(Run::Fresh, curator.principal(), None, |w| w.delete(gone))
+        .and_then(Acted::executed)
+        .unwrap();
+    let (planner, order) = planning(&home, &[LINK]);
+    let pin = planner.pin().unwrap();
+    assert!(matches!(pin.row(part), Err(Error::NotFound(_))));
+    assert!(pin.neighbors::<Uses>(order, 8).unwrap().steps().is_empty());
+    let head = pin.commit();
+    for (target, label) in [(part, "hidden"), (gone, "absent")] {
+        let refused = relate::<Uses>(&planner, order, target);
+        assert!(
+            matches!(refused, Err(Error::NotFound(id)) if id == target.id()),
+            "{label}: {refused:?}"
+        );
+    }
+    assert_eq!(planner.pin().unwrap().commit(), head, "nothing landed");
+}
+
+#[test]
+fn deleting_a_linked_part_detaches_sources_its_deleter_may_not_see() {
+    let home = home();
+    let (curator, part) = catalogued(&home);
+    let (planner, order) = planning(&home, &[Ability::Read, LINK]);
+    relate::<Uses>(&planner, order, part).unwrap();
+    let pin = curator.pin().unwrap();
+    assert!(matches!(pin.row(order), Err(Error::NotFound(_))));
+    assert!(pin
+        .neighbors_in::<Uses>(part, 8)
+        .unwrap()
+        .steps()
+        .is_empty());
+    curator
+        .act::<Curate, _>(Run::Fresh, curator.principal(), None, |w| w.delete(part))
+        .and_then(Acted::executed)
+        .unwrap();
+    let after = planner.pin().unwrap();
+    assert_eq!(after.row(order).unwrap().title, text("rebuild press"));
+    assert!(after
+        .neighbors::<Uses>(order, 8)
+        .unwrap()
+        .steps()
+        .is_empty());
+}
+
+#[test]
+fn an_edge_its_deleter_unrelates_itself_needs_write_on_the_source() {
+    for detaching in [true, false] {
+        let home = home();
+        let (_, part) = catalogued(&home);
+        let (planner, order) = planning(&home, &[Ability::Read, LINK]);
+        let catalog = &[Ability::Read, Ability::Write, LINK];
+        let reviewer = member(&home, "reviewer", (&[Ability::Read], catalog));
+        match detaching {
+            true => relate::<Uses>(&planner, order, part),
+            false => relate::<Cites>(&planner, order, part),
+        }
+        .unwrap();
+        let head = reviewer.pin().unwrap().commit();
+        let refused = reviewer
+            .act::<Curate, _>(Run::Fresh, reviewer.principal(), None, |w| {
+                match detaching {
+                    true => w.unrelate::<Uses>(order, part)?,
+                    false => w.unrelate::<Cites>(order, part)?,
+                }
+                w.delete(part)
+            })
+            .and_then(Acted::executed);
+        assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+        assert_eq!(reviewer.pin().unwrap().commit(), head, "nothing landed");
+        let deleted = reviewer
+            .act::<Curate, _>(Run::Fresh, reviewer.principal(), None, |w| w.delete(part))
+            .and_then(Acted::executed);
+        // Deleting alone detaches the order, or is blocked by its citation.
+        assert_eq!(deleted.is_ok(), detaching, "{deleted:?}");
+        let pin = planner.pin().unwrap();
+        assert_eq!(pin.row(order).unwrap().title, text("rebuild press"));
+        let linked = match detaching {
+            true => pin.neighbors::<Uses>(order, 8),
+            false => pin.neighbors::<Cites>(order, 8),
+        };
+        assert_eq!(linked.unwrap().steps().len(), usize::from(!detaching));
+    }
+}
+
+worth_program! {
+    pub struct InheritingShop;
+    name: "shop.inheriting",
+    entities: [WorkOrder, CatalogPart, PurchaseOrder],
+    relations: [Uses, Cites],
+    actions: [Plan, Curate, ApprovePo],
+    abilities: [ShopAbility],
+    authorization: BranchAuthorization::all_from(
+        RebacPolicy::new().inherit_through(Uses::RELATION.kind()),
+    ),
+}
+
+#[test]
+fn a_policy_inheriting_through_a_linking_relation_is_refused_at_open() {
+    let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
+    let refused = Home::<InheritingShop>::open(RamMedia::new(&RamDisk::new()), config).map(drop);
+    assert!(
+        matches!(
+            refused,
+            Err(Error::Unsupported {
+                item: "shop.uses",
+                ..
+            })
+        ),
+        "{refused:?}"
+    );
+}

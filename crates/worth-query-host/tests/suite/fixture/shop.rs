@@ -1,0 +1,202 @@
+//! A shop floor program whose work orders link to a parts catalog they
+//! may not write (`target_ability`), and whose purchase orders are
+//! approved only by holders of a domain ability (`requires`).
+
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, Declares, EntityRef, RebacPolicy,
+    WorthAbilities, WorthAction, WorthRelation, WorthSchema, Writes,
+};
+use worth_query_host::{
+    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run,
+    ScopeKey, Session, MAIN,
+};
+
+use super::{clock, grant, text, HOME};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
+#[worth(abilities = "shop.abilities")]
+#[repr(u8)]
+pub enum ShopAbility {
+    Link = 1,
+    ApprovePo = 2,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "shop.work_order")]
+pub struct WorkOrder {
+    pub title: BoundedString<32>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "shop.catalog_part")]
+pub struct CatalogPart {
+    pub name: BoundedString<32>,
+    #[worth(sensitive)]
+    pub cost: i64,
+}
+
+/// A work order uses catalog parts, across partitions: linking one needs
+/// `Link` on the part, and deleting the part detaches it.
+#[derive(WorthSchema)]
+#[worth(
+    relation = "shop.uses",
+    from = WorkOrder,
+    to = CatalogPart,
+    on_delete = detach,
+    cross_context,
+    target_ability = ShopAbility::Link
+)]
+pub struct Uses;
+
+/// A work order cites catalog parts: linking needs `Link`, and a cited
+/// part may not be deleted.
+#[derive(WorthSchema)]
+#[worth(
+    relation = "shop.cites",
+    from = WorkOrder,
+    to = CatalogPart,
+    cross_context,
+    target_ability = ShopAbility::Link
+)]
+pub struct Cites;
+
+#[derive(WorthSchema)]
+#[worth(entity = "shop.purchase_order")]
+pub struct PurchaseOrder {
+    pub approved: bool,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "shop.plan", writes(WorkOrder, Uses, Cites))]
+pub struct Plan {}
+
+#[derive(WorthAction)]
+#[worth(
+    action = "shop.curate",
+    writes(CatalogPart, PurchaseOrder, Uses, Cites)
+)]
+pub struct Curate {}
+
+#[derive(WorthAction)]
+#[worth(action = "shop.approve_po", writes(PurchaseOrder), requires = ShopAbility::ApprovePo)]
+pub struct ApprovePo {}
+
+worth_program! {
+    pub struct Shop;
+    name: "shop.floor",
+    entities: [WorkOrder, CatalogPart, PurchaseOrder],
+    relations: [Uses, Cites],
+    actions: [Plan, Curate, ApprovePo],
+    abilities: [ShopAbility],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// The planners' partition: work orders and purchase orders.
+pub const FLOOR: ScopeKey = ScopeKey::new(0);
+/// The curators' partition: the parts catalog.
+pub const CATALOG: ScopeKey = ScopeKey::new(1);
+pub const LINK: Ability = ShopAbility::Link.ability();
+pub const APPROVE_PO: Ability = ShopAbility::ApprovePo.ability();
+
+pub fn home() -> Home<Shop> {
+    let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
+    Home::<Shop>::open(RamMedia::new(&RamDisk::new()), config)
+        .expect("the shop home opens")
+        .0
+}
+
+/// Registers `name` writing on `MAIN` and holding `floor` on the floor
+/// partition and `catalog` on the catalog, and opens its session.
+pub fn member(
+    home: &Home<Shop>,
+    name: &str,
+    (floor, catalog): (&[Ability], &[Ability]),
+) -> Session<Shop> {
+    let who = home
+        .governance()
+        .register_principal(name.as_bytes())
+        .unwrap();
+    let main = &[Ability::Read, Ability::Write];
+    grant(
+        home,
+        (&format!("{name}@main"), who),
+        main,
+        GrantTarget::Branch(MAIN),
+    );
+    for (scope, held) in [(FLOOR, floor), (CATALOG, catalog)] {
+        let label = format!("{name}@{}", scope.get());
+        grant(home, (&label, who), held, GrantTarget::Scope(scope));
+    }
+    home.session(who).unwrap()
+}
+
+pub const WRITE: &[Ability] = &[Ability::Read, Ability::Write];
+
+/// A curator holding the catalog alone, and one part it catalogued.
+pub fn catalogued(home: &Home<Shop>) -> (Session<Shop>, EntityRef<CatalogPart>) {
+    let curator = member(home, "curator", (&[], WRITE));
+    let part = || CatalogPart {
+        name: text("m6 bolt"),
+        cost: 12,
+    };
+    let (part, _) = curator
+        .act::<Curate, _>(Run::Fresh, curator.principal(), None, |w| {
+            w.in_scope(CATALOG).insert(part())
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    (curator, part)
+}
+
+/// A planner holding `catalog` on the catalog, and one work order of its.
+pub fn planning(home: &Home<Shop>, catalog: &[Ability]) -> (Session<Shop>, EntityRef<WorkOrder>) {
+    let planner = member(home, "planner", (WRITE, catalog));
+    let order = || WorkOrder {
+        title: text("rebuild press"),
+    };
+    let (order, _) = planner
+        .act::<Plan, _>(Run::Fresh, planner.principal(), None, |w| w.insert(order()))
+        .and_then(Acted::executed)
+        .unwrap();
+    (planner, order)
+}
+
+/// Relates `order` to `part` through `R` as one plan.
+pub fn relate<R>(
+    planner: &Session<Shop>,
+    order: EntityRef<WorkOrder>,
+    part: EntityRef<CatalogPart>,
+) -> Result<(), Error>
+where
+    R: WorthRelation<From = WorkOrder, To = CatalogPart>,
+    Shop: Declares<R>,
+    Plan: Writes<R>,
+{
+    planner
+        .act::<Plan, _>(Run::Fresh, planner.principal(), None, |w| {
+            w.relate::<R>(order, part)
+        })
+        .and_then(Acted::executed)
+        .map(drop)
+}
+
+/// An approver holding `APPROVE_PO` on the floor under its own grant, and
+/// one open purchase order.
+pub fn approving(home: &Home<Shop>) -> (Session<Shop>, EntityRef<PurchaseOrder>) {
+    let approver = member(home, "approver", (WRITE, &[]));
+    let label = ("approver@po", approver.principal());
+    grant(home, label, &[APPROVE_PO], GrantTarget::Scope(FLOOR));
+    let (po, _) = approver
+        .act::<Curate, _>(Run::Fresh, approver.principal(), None, |w| {
+            w.insert(PurchaseOrder { approved: false })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    (approver, po)
+}
+
+pub fn revoke_approval(home: &Home<Shop>) {
+    let governance = home.governance();
+    let id = governance.grant_id(b"approver@po");
+    governance.revoke(GrantTarget::Scope(FLOOR), id).unwrap();
+}
