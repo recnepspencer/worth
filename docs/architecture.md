@@ -345,6 +345,9 @@ Inspection never publishes a revision or wakes subscribers.
 - `why_derived` follows the recorded reads from `Graph::explain` breadth
   first. The result names each distinct input once, under its first
   reader. A range contributes only disclosed fields within its bounds.
+  Formula admission reads stored expressions to rule out cycles. The
+  explanation follows evaluated values, while invariant matching uses
+  the declared field for both the stored expression and its value.
 - `impact` follows the reverse indexes through the same `extend_cone` used
   for invalidation. It orders visible outputs by distance and field
   coordinate. It also lists invariant declarations that read the subject
@@ -355,7 +358,13 @@ Inspection never publishes a revision or wakes subscribers.
   formula sources and results to their declared field before charging
   the caller. Only an omitted visible field sets `truncated`. The signal
   walk has its own graph capacity bound so hidden readers cannot crowd
-  out a visible answer.
+  out a visible answer. Lean's `filter_causes_non_interference` proves
+  the node limit and truncation bit depend only on the ordered visible
+  subsequence. The host replays its vector against both twins.
+- A page fault can leave a materialized output readable with its producer
+  deferred. Inspection reports the retained fault when the explanation
+  needs that producer or impact reaches that disclosed reader. Unrelated
+  paths remain inspectable.
 - `lineage_of` reads the existing name index and returns the entity's
   current name with its immediate visible parents and successors.
   `LineageSource::visible` checks each name, including a retired holder's

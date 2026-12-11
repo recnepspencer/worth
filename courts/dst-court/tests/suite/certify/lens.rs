@@ -12,12 +12,13 @@
 //! ([`LiveStats`]), when its authority next moves with no commit, and the
 //! folds.
 
+mod causal;
+
 use std::collections::BTreeMap;
 
 use worth_query_decl::{Declares, FieldRef, WorthQuery};
 use worth_query_host::{
-    Aggregate, CausalBudget, DisclosedEntity, Error, Folded, Live, LiveStats, Pace, PinnedSnapshot,
-    Session, TickSpan, Timestamp,
+    Aggregate, DisclosedEntity, Error, Folded, Live, LiveStats, Pace, Session, TickSpan, Timestamp,
 };
 
 use super::grouped::{self, By, Groups};
@@ -55,6 +56,7 @@ pub struct Lens<P, Q: WorthQuery> {
     pages: Vec<Page<P, Q>>,
     fold: Option<(Live<P, Q, Folded>, FieldRef<Q::From, i64>)>,
     groups: Option<Groups<P, Q>>,
+    chain: Option<[FieldRef<Q::From, i64>; 2]>,
 }
 
 /// What one judgment saw: the same in twins whose differences the reader
@@ -137,6 +139,7 @@ where
             pages,
             fold,
             groups: None,
+            chain: None,
         })
     }
 
@@ -144,47 +147,6 @@ where
     pub fn grouped(mut self, reader: &Session<P>, by: By<Q>) -> Result<Self, String> {
         self.groups = Some(Groups::open(reader, (self.query)(), by)?);
         Ok(self)
-    }
-
-    /// The same observations as the page, ignoring locally minted row
-    /// ids but retaining field order, multiplicity and truncation.
-    fn causal(
-        &self,
-        pin: &PinnedSnapshot<P>,
-        rows: &[DisclosedEntity<Q::From>],
-    ) -> Result<Vec<String>, String> {
-        let mut causal = Vec::new();
-        let budget = CausalBudget {
-            max_depth: 4,
-            max_nodes: 16,
-        };
-        for row in rows {
-            let id = row.id().map_err(e)?;
-            let lineage = pin
-                .lineage_of(id)
-                .map_err(e)?
-                .map(|l| (l.name, l.parents, l.successors));
-            causal.push(format!("{lineage:?}"));
-            if let Some((_, field)) = &self.fold {
-                let why = pin.why_derived(id, *field, budget).map_err(e)?.map(|t| {
-                    (
-                        t.root.1,
-                        t.edges
-                            .into_iter()
-                            .map(|(a, b)| (a.1, b.1))
-                            .collect::<Vec<_>>(),
-                        t.truncated,
-                    )
-                });
-                let impact = pin.impact(id, *field, budget).map_err(e)?;
-                let derived: Vec<_> = impact.derived.iter().map(|(_, field)| field).collect();
-                causal.push(format!(
-                    "{why:?} {derived:?} {:?} {}",
-                    impact.invariants, impact.truncated
-                ));
-            }
-        }
-        Ok(causal)
     }
 
     /// Polls every live surface once and judges it against a fresh read by

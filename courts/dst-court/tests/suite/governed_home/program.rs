@@ -6,7 +6,8 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, RebacPolicy, Scope, ScopeRows, Violation,
-    WorthAction, WorthInvariant, WorthProducer, WorthQuery, WorthRelation, WorthSchema,
+    WorthAction, WorthInvariant, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthRelation, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -16,6 +17,32 @@ pub struct Item {
     #[worth(sensitive)]
     pub cost: i64,
 }
+
+/// A separate two-hop chain so the causal lens always has live data.
+#[derive(WorthSchema)]
+#[worth(entity = "gov.chain")]
+pub struct Chain {
+    pub input: i64,
+    #[worth(derived = "input + 1")]
+    pub middle: i64,
+    #[worth(derived = "middle + 1")]
+    pub output: i64,
+}
+
+#[derive(WorthQuery)]
+#[worth(query = "gov.chains", from = Chain, public, order_by(input))]
+pub struct Chains;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(namespace = "gov.role")]
+#[repr(u16)]
+pub enum Role {
+    Root = 1,
+}
+
+#[derive(WorthNamingScheme)]
+#[worth(scheme = "gov.names", entity = Chain, role = Role)]
+pub struct Names;
 
 /// A folder: a grant on it covers every item filed in it.
 #[derive(WorthSchema)]
@@ -92,7 +119,7 @@ impl WorthInvariant for DebitCeiling {
 #[derive(WorthAction)]
 #[worth(
     action = "gov.edit",
-    writes(Item, Folder, Account, Debit, Linked, FiledIn)
+    writes(Chain, Item, Folder, Account, Debit, Linked, FiledIn)
 )]
 pub struct Edit {}
 
@@ -112,9 +139,10 @@ worth_program! {
     pub struct Gov;
     name: "gov.court",
     version: 1,
-    entities: [Item, Folder, Account, Debit],
+    entities: [Item, Folder, Account, Debit, Chain],
     relations: [Linked, FiledIn],
-    queries: [Items, ItemPages],
+    queries: [Items, ItemPages, Chains],
+    naming: [Names],
     rules: [DebitCeiling],
     actions: [Edit, Revise],
     producers: [Seen],

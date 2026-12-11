@@ -117,3 +117,39 @@ fn why_changed_ends_at_the_row_or_range_that_moved() {
     };
     assert_eq!(readings, [expected]);
 }
+
+#[test]
+fn larger_budgets_extend_the_same_prefix_for_permuted_seeds() {
+    let mut graph: Graph<u64, i64> = Graph::new();
+    let inputs = [1, 2, 3].map(|n| graph.add_input(n).unwrap());
+    let outputs = inputs.map(|input| {
+        graph
+            .add(FreshNode::new(move |reads| reads.get(input).copied()))
+            .unwrap()
+    });
+    graph.settle_eager(&serial()).unwrap();
+    let mut seeds = inputs.map(ImpactSeed::Node);
+    for _ in 0..3 {
+        seeds.rotate_right(1);
+        for max_nodes in 0..=3 {
+            let impact = graph
+                .impact(
+                    &seeds,
+                    CausalBudget {
+                        max_nodes,
+                        max_depth: 1,
+                    },
+                )
+                .unwrap();
+            assert_eq!(
+                impact.readers,
+                outputs
+                    .iter()
+                    .take(max_nodes)
+                    .map(|n| (1, *n))
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(impact.truncated, max_nodes < 3);
+        }
+    }
+}

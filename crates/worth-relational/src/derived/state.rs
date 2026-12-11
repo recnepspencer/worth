@@ -17,7 +17,7 @@ use worth_value::{BlobRef, Value};
 
 use super::fault::signal;
 use super::parts::{Dirty, PartsTree};
-use super::persist::{Base, Read, Settled};
+use super::persist::{Base, Deferred, Read, Settled};
 use crate::rows::{
     aspect_key, directory_key, DirectoryRow, RowChange, RowKey, RowSpace, RowVersion, Scope,
     SystemCluster, AUTHORED, RESERVED_CLUSTERS,
@@ -48,7 +48,7 @@ pub(crate) struct DerivedState {
     targets: TargetsByNode,
     /// Settled targets a reopen could not check against unreadable pages:
     /// declared only once a commit touches what they read.
-    pub(super) deferred: Arc<BTreeMap<Target, Settled>>,
+    pub(super) deferred: Arc<BTreeMap<Target, Deferred>>,
     /// The parts tree this head was last persisted as or hydrated from.
     pub(super) base: Option<PartsTree>,
     /// Targets whose settled state may differ from `base`.
@@ -209,9 +209,31 @@ impl DerivedState {
         unsettled.into_iter().for_each(|target| self.touch(target));
     }
 
-    /// Keeps `target` settled as `settled` without declaring it.
-    pub(super) fn defer(&mut self, target: Target, settled: Settled) {
-        Arc::make_mut(&mut self.deferred).insert(target, settled);
+    pub(super) fn defer(&mut self, target: Target, held: Deferred) {
+        Arc::make_mut(&mut self.deferred).insert(target, held);
+    }
+
+    /// Only a disclosed input can ask whether its producer was deferred.
+    pub(crate) fn check_producer(&self, schema: &Schema, key: RowKey) -> Result<(), Error> {
+        if !self.deferred.is_empty()
+            && let Some((decl, _)) =
+                decl_numbers(schema.derived()).find(|(_, d)| d.output() == key.aspect())
+            && let Some(held) = self.deferred.get(&(decl, key.entity()))
+        {
+            return Err(Error::Store(held.fault.clone()));
+        }
+        Ok(())
+    }
+
+    /// Readers missing from the reverse indexes. The view must check
+    /// each reader's disclosure before reporting its fault.
+    pub(crate) fn deferred_readers(
+        &self,
+        key: RowKey,
+    ) -> impl Iterator<Item = (Target, &worth_store::Error)> {
+        self.deferred.iter().filter_map(move |(target, held)| {
+            reads_touch(&held.settled, &key).then_some((*target, &held.fault))
+        })
     }
 
     /// Takes every deferred target `changes` touch, delete or whose output
@@ -248,8 +270,8 @@ impl DerivedState {
         let woken: Vec<Target> = self
             .deferred
             .iter()
-            .filter(|(target, settled)| {
-                touched(settled) || deleted(target.1) || overwritten(**target)
+            .filter(|(target, held)| {
+                touched(&held.settled) || deleted(target.1) || overwritten(**target)
             })
             .map(|(target, _)| *target)
             .collect();
@@ -277,7 +299,7 @@ impl DerivedState {
         let woken: Vec<Target> = self
             .deferred
             .iter()
-            .filter(|(_, settled)| outputs.iter().any(|key| reads_touch(settled, key)))
+            .filter(|(_, held)| outputs.iter().any(|key| reads_touch(&held.settled, key)))
             .map(|(target, _)| *target)
             .collect();
         let deferred = Arc::make_mut(&mut self.deferred);

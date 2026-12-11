@@ -1,9 +1,9 @@
 //! Observations of real typed fields, both sides of a disclosure boundary.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, Scope, ScopeRows,
-    Violation, WorthAction, WorthInvariant, WorthNameRole, WorthNamingScheme, WorthQuery,
-    WorthSchema,
+    worth_program, BranchAuthorization, ChangedKey, EntityRef, FormulaField, RebacPolicy, Scope,
+    ScopeRows, Violation, WorthAction, WorthInvariant, WorthNameRole, WorthNamingScheme,
+    WorthQuery, WorthSchema,
 };
 use worth_query_host::{
     Acted, CausalBudget, CursorKey, FsMedia, Home, HomeConfig, Pace, RamDisk, RamMedia, Run,
@@ -30,8 +30,37 @@ pub struct Detail {
     pub hidden: i64,
 }
 
+#[derive(WorthSchema)]
+#[worth(entity = "trace.formulas")]
+pub struct Formulas {
+    pub x: i64,
+    pub a: FormulaField<i64>,
+    pub b: FormulaField<i64>,
+    pub c: FormulaField<i64>,
+}
+
+pub struct HasSource;
+
+impl WorthInvariant for HasSource {
+    const NAME: &'static str = "trace.has_source";
+    type Entity = Formulas;
+
+    fn prepare_scope(key: ChangedKey<'_, Formulas>) -> Scope<Formulas> {
+        Scope::row(key.entity())
+    }
+
+    fn check(_: &Scope<Formulas>, rows: ScopeRows<'_, Formulas>) -> Result<(), Violation> {
+        for row in rows.iter() {
+            if row.get(Formulas::A)?.source().is_empty() {
+                return Err(Violation::new("empty formula"));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(WorthAction)]
-#[worth(action = "trace.write", writes(Row, Detail))]
+#[worth(action = "trace.write", writes(Row, Detail, Formulas))]
 pub struct Write {}
 
 #[derive(WorthQuery)]
@@ -72,9 +101,9 @@ impl WorthInvariant for Increasing {
 worth_program! {
     pub struct Trace;
     name: "trace.program",
-    entities: [Row, Detail],
+    entities: [Row, Detail, Formulas],
     queries: [Rows],
-    rules: [Increasing],
+    rules: [Increasing, HasSource],
     actions: [Write],
     naming: [Names],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -120,6 +149,33 @@ fn add_private_readers(writer: &Session<Trace>, id: EntityRef<Row>) -> EntityRef
         .0
 }
 
+fn check_budget_vector(
+    absent: &worth_query_host::PinnedSnapshot<Trace>,
+    hidden: &worth_query_host::PinnedSnapshot<Trace>,
+    id: EntityRef<Row>,
+) {
+    // Replay the kernel-checked budget, truncation and field ordinals
+    // on the actual hidden and absent graphs.
+    let model = include_str!("../../../../proofs/lean/signal_equiv/SignalEquiv/Causal.lean");
+    let vector = model
+        .lines()
+        .find_map(|line| line.strip_prefix("def causeVector : List (List Nat) := "))
+        .unwrap();
+    let mut replay = Vec::new();
+    for max_nodes in [0, 1, 2, 5] {
+        let budget = CausalBudget {
+            max_nodes,
+            ..BUDGET
+        };
+        let answer = hidden.impact(id, Row::X, budget).unwrap();
+        assert_eq!(answer, absent.impact(id, Row::X, budget).unwrap());
+        let mut row = vec![max_nodes, usize::from(answer.truncated)];
+        row.extend(answer.derived.iter().map(|(_, field)| field.index()));
+        replay.push(row);
+    }
+    assert_eq!(format!("{replay:?}"), vector);
+}
+
 #[test]
 fn hidden_fanout_cannot_consume_a_visible_budget_or_change_truncation() {
     let home = Home::<Trace>::open(RamMedia::new(&RamDisk::new()), config())
@@ -138,16 +194,7 @@ fn hidden_fanout_cannot_consume_a_visible_budget_or_change_truncation() {
     let detail = add_private_readers(&writer, id);
     let hidden = reader.pin().unwrap();
     assert_eq!(hidden.impact(id, Row::X, BUDGET).unwrap(), expected);
-    for max_nodes in [0, 1, 2] {
-        let budget = CausalBudget {
-            max_nodes,
-            ..BUDGET
-        };
-        let answer = hidden.impact(id, Row::X, budget).unwrap();
-        assert_eq!(answer, absent.impact(id, Row::X, budget).unwrap());
-        assert_eq!(answer.derived.len(), max_nodes);
-        assert_eq!(answer.truncated, max_nodes < 2);
-    }
+    check_budget_vector(&absent, &hidden, id);
     assert_eq!(
         hidden.why_derived(detail, Detail::HIDDEN, BUDGET).unwrap(),
         None
@@ -271,4 +318,71 @@ fn only_open_handles_of_the_calling_session_match_the_current_footprint() {
     assert_eq!(a.live_impact(Row::Y).unwrap(), [groups.id()]);
     drop(groups);
     assert!(a.live_impact(Row::Y).unwrap().is_empty());
+}
+
+fn formulas() -> (Home<Trace>, Session<Trace>, EntityRef<Formulas>) {
+    let home = Home::<Trace>::open(RamMedia::new(&RamDisk::new()), config())
+        .unwrap()
+        .0;
+    let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
+    let (row, _) = writer
+        .act::<Write, _>(Run::Fresh, writer.principal(), None, |w| {
+            w.insert(Formulas {
+                x: 7,
+                a: FormulaField::new("=x + 1"),
+                b: FormulaField::new("=a + 1"),
+                c: FormulaField::new("=b + 1"),
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    (home, writer, row)
+}
+
+#[test]
+fn formula_admission_reads_cannot_hide_the_transitive_value_chain() {
+    let (_home, writer, row) = formulas();
+    let pin = writer.pin().unwrap();
+    assert_eq!(
+        pin.evaluated(row, Formulas::C).unwrap(),
+        worth_query_decl::Disclosed::Present(10)
+    );
+    let [x, a, b, c] = [
+        Formulas::X.id(),
+        Formulas::A.id(),
+        Formulas::B.id(),
+        Formulas::C.id(),
+    ]
+    .map(|f| (row.id(), f));
+    let tree = pin.why_derived(row, Formulas::C, BUDGET).unwrap().unwrap();
+    assert_eq!(tree.edges, [(c, b), (b, a), (a, x)]);
+    assert!(!tree.truncated);
+    let short = pin
+        .why_derived(
+            row,
+            Formulas::C,
+            CausalBudget {
+                max_depth: 2,
+                ..BUDGET
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(short.edges, [(c, b), (b, a)]);
+    assert!(short.truncated);
+}
+
+#[test]
+fn formula_impact_includes_the_rule_reading_its_source() {
+    let (_home, writer, row) = formulas();
+    let report = writer
+        .pin()
+        .unwrap()
+        .impact(row, Formulas::A, BUDGET)
+        .unwrap();
+    assert_eq!(report.invariants, [HasSource::NAME]);
+    assert_eq!(
+        report.derived,
+        [(row.id(), Formulas::B.id()), (row.id(), Formulas::C.id())]
+    );
 }

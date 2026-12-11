@@ -53,9 +53,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     ) -> Result<Vec<usize>, Error<N::Error>> {
         let mut direct = BTreeSet::new();
         let mut add = |reader| {
-            // One extra distinct seed is enough to witness truncation.
-            if direct.len() <= limit {
-                direct.insert(reader);
+            // Keep the least readers and one truncation witness, even
+            // when the last seed contributes the first reader.
+            direct.insert(reader);
+            if direct.len() > limit.saturating_add(1) {
+                direct.pop_last();
             }
         };
         for seed in seeds {

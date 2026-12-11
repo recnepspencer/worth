@@ -15,7 +15,7 @@ use crate::rows::{RowKey, PRESENCE};
 use crate::Error;
 
 type Cell<F = SchemaAspectId> = (EntityId, F);
-type Downstream<F> = BTreeMap<(usize, Cell<F>), SchemaAspectId>;
+type Downstream<F> = BTreeSet<(usize, Cell<F>)>;
 
 /// The aspect being read and the caller's field coordinates. A formula
 /// source and its evaluated value can name the same field. Project only
@@ -65,17 +65,22 @@ impl<F: Copy + Ord> DerivedCauseTree<F> {
         };
         let mut queue = VecDeque::from([(root, node, 0)]);
         let mut seen = BTreeSet::from([root]);
+        let mut scheduled = BTreeSet::from([node]);
         while let Some((output, reader, depth)) = queue.pop_front() {
             for (input, upstream) in dependencies(reader)? {
-                if !seen.insert(input) {
-                    continue;
+                if seen.insert(input) {
+                    if depth >= budget.max_depth || tree.edges.len() >= budget.max_nodes {
+                        tree.truncated = true;
+                        return Ok(tree);
+                    }
+                    tree.edges.push((output, input));
                 }
-                if depth >= budget.max_depth || tree.edges.len() >= budget.max_nodes {
-                    tree.truncated = true;
-                    return Ok(tree);
-                }
-                tree.edges.push((output, input));
-                if let Some(node) = upstream {
+                // A projected row read can precede a read of the same
+                // field's producer. Only the latter schedules a walk.
+                if let Some(node) = upstream
+                    && depth < budget.max_depth
+                    && scheduled.insert(node)
+                {
                     queue.push_back((input, node, depth + 1));
                 }
             }
@@ -156,14 +161,15 @@ impl ReadView {
             else {
                 return Ok(None);
             };
-            if self.disclosed_key((entity, aspect), disclosure)?.is_none() {
+            let Some(key) = self.disclosed_key((entity, aspect), disclosure)? else {
                 return Ok(None);
-            }
+            };
             let Some(id) = project(entity.table(), aspect) else {
                 return Ok(None);
             };
             let root = (entity, id);
             let state = self.causal_state()?;
+            state.check_producer(&self.schema, key)?;
             let Some(node) = state.node_of((decl, entity)) else {
                 return Ok(None);
             };
@@ -188,6 +194,7 @@ impl ReadView {
                 && self.disclosed_key(cell, disclosure)? == Some(key)
                 && let Some(field) = project(cell.0.table(), cell.1)
             {
+                state.check_producer(&self.schema, key)?;
                 // An output may also be in a range. Keep its producer.
                 let prior = inputs.entry((cell.0, field)).or_insert(None);
                 *prior = upstream.or(*prior);
@@ -224,7 +231,7 @@ impl ReadView {
     }
 
     /// What this field can affect at this commit, as the reader sees it.
-    pub fn impact<'a, F: Ord + 'a>(
+    pub fn impact<'a, F: Copy + Ord + 'a>(
         &self,
         entity: EntityId,
         field: impl Into<CausalField<'a, F>>,
@@ -240,25 +247,34 @@ impl ReadView {
             let Some(key) = self.disclosed_key((entity, aspect), disclosure)? else {
                 return Ok(report);
             };
-            let mut touched = BTreeSet::from([(entity.table(), aspect)]);
+            let mut touched = BTreeSet::new();
+            if let Some(id) = project(entity.table(), aspect) {
+                touched.insert((entity.table(), id));
+            }
             if !self.schema.derived().is_empty() {
                 let (visible, truncated) = self.downstream(key, budget, disclosure, project)?;
                 report.truncated = truncated;
-                for ((_, cell), aspect) in visible {
-                    touched.insert((cell.0.table(), aspect));
+                for (_, cell) in visible {
+                    touched.insert((cell.0.table(), cell.1));
                     report.derived.push(cell);
                 }
             }
-            report.invariants = self.invariant_names(&touched);
+            report.invariants = self.invariant_names(&touched, project);
             Ok(report)
         })
     }
 
-    fn invariant_names(&self, touched: &BTreeSet<(TableId, SchemaAspectId)>) -> Vec<&'static str> {
+    fn invariant_names<F: Ord>(
+        &self,
+        touched: &BTreeSet<(TableId, F)>,
+        project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
+    ) -> Vec<&'static str> {
         let mut names = Vec::new();
         for rule in self.schema.invariants() {
             let reads = |table, aspects: &[SchemaAspectId]| {
-                aspects.iter().any(|a| touched.contains(&(table, *a)))
+                aspects
+                    .iter()
+                    .any(|a| project(table, *a).is_some_and(|id| touched.contains(&(table, id))))
             };
             if reads(rule.table, &rule.reads)
                 || rule
@@ -274,6 +290,26 @@ impl ReadView {
         names
     }
 
+    fn check_readers(
+        &self,
+        state: &DerivedState,
+        key: RowKey,
+        disclosure: &Disclosure<'_>,
+    ) -> Result<(), Error> {
+        for ((decl, entity), fault) in state.deferred_readers(key) {
+            let output = self
+                .schema
+                .derived()
+                .get(worth_id::u32_to_usize(decl))
+                .ok_or(Error::Schema("a deferred reader names no declaration"))?
+                .output();
+            if self.disclosed_key((entity, output), disclosure)?.is_some() {
+                return Err(Error::Store(fault.clone()));
+            }
+        }
+        Ok(())
+    }
+
     fn downstream<F: Ord>(
         &self,
         key: RowKey,
@@ -282,6 +318,7 @@ impl ReadView {
         project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
     ) -> Result<(Downstream<F>, bool), Error> {
         let state = self.causal_state()?;
+        self.check_readers(&state, key, disclosure)?;
         // A graph has at most u32::MAX slots. No smaller raw
         // cut can preserve the visible prefix under hidden fanout.
         // One further layer witnesses a visible depth cutoff.
@@ -293,7 +330,7 @@ impl ReadView {
             .graph
             .impact(&[ImpactSeed::Row(state.source, key)], fuel)
             .map_err(signal)?;
-        let mut visible = BTreeMap::new();
+        let mut visible = BTreeSet::new();
         let mut truncated = false;
         for (depth, node) in cone.readers {
             let Some(output) = state.output_of(node) else {
@@ -306,7 +343,8 @@ impl ReadView {
                 if depth > budget.max_depth {
                     truncated = true;
                 } else {
-                    visible.insert((depth, (cell.0, field)), cell.1);
+                    self.check_readers(&state, output, disclosure)?;
+                    visible.insert((depth, (cell.0, field)));
                     if visible.len() > budget.max_nodes {
                         visible.pop_last();
                         truncated = true;

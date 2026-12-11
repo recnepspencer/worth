@@ -79,7 +79,10 @@ impl DerivedState {
             for target in written {
                 let part = match self.node_of(target) {
                     Some(node) => Some(settled.get(&node).cloned()),
-                    None => self.deferred.get(&target).cloned().map(Some),
+                    None => self
+                        .deferred
+                        .get(&target)
+                        .map(|held| Some(held.settled.clone())),
                 };
                 tree = match part {
                     Some(part) => tree.insert(target, part)?,

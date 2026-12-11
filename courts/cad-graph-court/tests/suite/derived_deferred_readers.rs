@@ -96,6 +96,31 @@ fn read(home: &Home, entity: EntityId, aspect: SchemaAspectId) -> Result<i64, Er
     }))
 }
 
+fn check_deferred(
+    view: &worth_relational::ReadView,
+    source: EntityId,
+    copier: EntityId,
+    budget: worth_relational::CausalBudget,
+) {
+    let why = view.why_derived(copier, COPIED, budget);
+    let impact = view.impact(source, DOUBLED, budget);
+    assert!(
+        matches!(why, Err(Error::Store(StoreError::Corrupt { .. }))),
+        "{why:?}"
+    );
+    assert!(
+        matches!(impact, Err(Error::Store(StoreError::Corrupt { .. }))),
+        "{impact:?}"
+    );
+    // The fault follows the affected path, including its earlier hops.
+    assert!(matches!(
+        view.impact(source, VALUE, budget),
+        Err(Error::Store(StoreError::Corrupt { .. }))
+    ));
+    let independent = view.why_derived(source, DOUBLED, budget).unwrap().unwrap();
+    assert_eq!(independent.edges, [((source, DOUBLED), (source, VALUE))]);
+}
+
 #[test]
 fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it() {
     let directory = directory("deferred-reader");
@@ -136,6 +161,14 @@ fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it()
     // copier; the source's output changing wakes it in the same commit,
     // and it no longer reads the damaged page.
     let home = open(&directory).unwrap();
+    let budget = worth_relational::CausalBudget {
+        max_nodes: 10,
+        max_depth: 3,
+    };
+    assert_eq!(read(&home, copier, COPIED).unwrap(), 7);
+    let view = home.view(MAIN, READER, None).unwrap();
+    check_deferred(&view, source, copier, budget);
+    drop(view);
     let (_, receipt) = home
         .act(MAIN, |tx| tx.put(source, VALUE, int(5)))
         .expect("the commit settles without the damaged page");
@@ -146,6 +179,14 @@ fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it()
         "the deferred copier settled before outputs were materialized"
     );
     assert_eq!(receipt.derived().phases, 2, "{:?}", receipt.derived());
+    let view = home.view(MAIN, READER, None).unwrap();
+    let tree = view.why_derived(copier, COPIED, budget).unwrap().unwrap();
+    assert!(tree.edges.contains(&((copier, COPIED), (source, DOUBLED))));
+    assert_eq!(
+        view.impact(source, DOUBLED, budget).unwrap().derived,
+        [(copier, COPIED)]
+    );
+    drop(view);
     let (_, unrelated) = home
         .act(MAIN, |tx| tx.put(source, FALLBACK, int(0)))
         .expect("a later commit");

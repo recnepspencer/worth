@@ -58,7 +58,12 @@ impl<P> PinnedSnapshot<P> {
     {
         let core = &self.pinned().core;
         let aspect = value_aspect(core, E::ENTITY.table(), field.index())?;
-        let project = |table, aspect| field_of(core, table, aspect);
+        // Admission follows stored formula text to rule out cycles.
+        // Only reads of evaluated values are edges of the value chain.
+        let project = |table, aspect| {
+            let field = field_of(core, table, aspect)?;
+            (value_aspect(core, table, field.index()).ok()? == aspect).then_some(field)
+        };
         Ok(self.pinned().view()?.why_derived(
             entity.id(),
             CausalField::new(aspect, &project),
