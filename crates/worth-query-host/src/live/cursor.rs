@@ -127,13 +127,15 @@ impl LiveCursor {
         if branch == self.branch {
             return Ok(Moved::default());
         }
-        let (_, lagged) = held.poll()?;
-        let readopted = held.readopted()?;
         self.core.open_view(branch, self.reader, None)?;
         let subscription = self.core.rel.subscribe(branch, self.reader)?;
         if let Some(wake) = self.wake.lock()?.as_ref() {
             arm(&subscription, wake)?;
         }
+        // Drained only once the branch followed opens, so a refused switch
+        // leaves the lag for the branch the cursor stays on.
+        let (_, lagged) = held.poll()?;
+        let readopted = held.readopted()?;
         self.subscription = Some(subscription);
         Ok(Moved {
             commits: 0,

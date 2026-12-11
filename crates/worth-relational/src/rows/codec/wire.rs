@@ -75,21 +75,10 @@ impl WorthBinaryValue for LoggedWrite {
         .field("after", Option::<Vec<Value>>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = RowKey::MIN_WIRE_BYTES + 2 + 1;
 
-    /// `after` is laid out as the `Option<Vec<Value>>` it decodes as,
-    /// written from the shared cell without copying it into a vector.
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.key)?;
         out.write(&self.phase)?;
-        out.write(&self.after.is_some())?;
-        if let Some(fields) = &self.after {
-            out.write(&u32::try_from(fields.len()).map_err(|_| Error::OutOfRange {
-                what: "row field count",
-            })?)?;
-            for field in fields.iter() {
-                out.write(field)?;
-            }
-        }
-        Ok(())
+        out.write(&self.after.as_deref().map(<[Value]>::to_vec))
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {

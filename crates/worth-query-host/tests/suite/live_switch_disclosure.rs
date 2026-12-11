@@ -4,12 +4,13 @@
 //! both branches hold alike resets the change stream and rebuilds the live
 //! fold, so a row that left sight never lingers and a hidden edit on the
 //! branch switched to never shows; a revocation that landed before the
-//! switch is never dropped with the subscription the switch replaced.
+//! switch is never dropped with the subscription the switch replaced, nor
+//! by a switch the reader may not follow.
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, Acted, BranchId, Frame, Grant, GrantTarget, Home, Pace, Rights, RowChange, Run,
-    Session,
+    Session, MAIN,
 };
 
 use super::fixture::{
@@ -85,6 +86,31 @@ fn a_revocation_before_a_switch_resets_the_change_stream() {
     assert!(
         reset(&stream.poll().unwrap()),
         "the revocation landed on the branch left: the switch never drops it"
+    );
+}
+
+#[test]
+fn a_revocation_before_a_switch_the_reader_may_not_follow_still_resets_the_change_stream() {
+    let (home, reader, feature) = forked();
+    let mut stream = reader.changes().unwrap();
+    let governance = home.governance();
+    let scope_grant = governance.grant_id(b"reader");
+    governance
+        .revoke(GrantTarget::Scope(SCOPE), scope_grant)
+        .unwrap();
+    reader.branches().switch(feature).unwrap();
+    let id = governance.grant_id(b"reader barred from the branch");
+    let enter = Rights::of(&[Ability::Enter]);
+    let bar = Grant::deny(id, reader.principal(), enter, GrantTarget::Branch(feature));
+    governance.grant(&bar).unwrap();
+    assert!(
+        stream.poll().is_err(),
+        "the reader may no longer enter the branch"
+    );
+    reader.branches().switch(MAIN).unwrap();
+    assert!(
+        reset(&stream.poll().unwrap()),
+        "the refused switch left the revocation on the branch the stream stayed on"
     );
 }
 
