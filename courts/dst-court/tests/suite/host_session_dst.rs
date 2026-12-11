@@ -11,8 +11,9 @@
 //! ([`observe`]); Twin-World Non-Interference, by which alice observes the
 //! same in both twins whatever the hidden writes; and Crash/Reopen &
 //! Watermark Consistency at every crash and keyed run ([`crash`],
-//! [`keyed`]).
+//! [`keyed`]). The matrix must land every operation ([`coverage`]).
 
+mod coverage;
 mod crash;
 mod hidden;
 mod keyed;
@@ -22,10 +23,13 @@ mod plan;
 mod program;
 mod world;
 
+use std::cell::RefCell;
+
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_host::{Clock, DisclosureFingerprint};
 
 use super::matrix_run::run_matrix;
+use coverage::Tally;
 use ops::{Answer, Op};
 use plan::Plan;
 use world::World;
@@ -34,10 +38,14 @@ pub const MATRIX: Matrix = Matrix::new("host_session_dst", 12, 80);
 
 #[test]
 fn host_session_dst() {
-    run_matrix(&MATRIX, simulate);
+    let tally = RefCell::new(Tally::default());
+    run_matrix(&MATRIX, |seed, steps, trace| {
+        simulate(seed, steps, trace, &mut tally.borrow_mut());
+    });
+    tally.into_inner().floors();
 }
 
-fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
+fn simulate(seed: u64, steps: usize, trace: &mut Trace, tally: &mut Tally) {
     let mut rng = Rng::new(seed);
     let mut twins = vec![World::create(), World::create()];
     assert_eq!(twins[0].ids, twins[1].ids, "twins are set up alike");
@@ -55,6 +63,7 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
             answers[1]
         );
         trace.note(format!("{:?}", answers[0]));
+        tally.note(&op, &answers[0]);
         if matches!(op, Op::Crash | Op::Fault { .. }) {
             postures = [None, None];
         }

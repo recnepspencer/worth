@@ -119,21 +119,26 @@ pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
             .merge_branch(target, source, &MergeOptions::default(), None),
         &after,
     )? {
-        Ok(receipt) if !refused && up_to_date => assert_eq!(
-            commit_of(&receipt),
-            Some(into),
-            "an up-to-date merge keeps the head"
-        ),
+        Ok(receipt) if !refused && up_to_date => {
+            sim.tally.note("up-to-date merge");
+            assert_eq!(
+                commit_of(&receipt),
+                Some(into),
+                "an up-to-date merge keeps the head"
+            );
+        }
         Ok(receipt) if !refused && fast_forward => {
             assert_eq!(
                 commit_of(&receipt),
                 Some(from),
                 "a fast-forward moves the head to the source"
             );
+            sim.tally.note("fast-forward");
             sim.model = after;
         }
         Ok(receipt) if !refused && merged.conflicts.is_empty() && merged.orphans == 0 => {
             let id = commit_of(&receipt).expect("a merge commit");
+            sim.tally.note("three-way merge");
             sim.model
                 .advance(target, id, merged.rows, Vec::new(), None, Some(from));
         }
@@ -149,6 +154,7 @@ pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
             // An entity whose existence the bases disagree on conflicts on
             // its DIR row and again on its system directory row; a class
             // child's one OWNER row stands for its edge's out and in rows.
+            sim.tally.note("merge conflict refusal");
             let doubled = merged
                 .conflicts
                 .iter()
@@ -163,7 +169,9 @@ pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
                 );
             }
         }
-        Err(Error::Authz(_) | Error::Schema(_)) if refused => {}
+        Err(Error::Authz(_) | Error::Schema(_)) if refused => {
+            sim.tally.note("merge protection refusal");
+        }
         // An aspect added to an entity the other side deleted conflicts;
         // like any conflict, it is reported before a protection refusal.
         Err(Error::MergeConflicts { .. }) if merged.orphans > 0 => {}
@@ -203,9 +211,14 @@ pub(super) fn undo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
         }
     }
     match (attempt_after(sim.home().undo(branch, None), &after)?, span) {
-        (Ok(_), Some(_)) if !sent => sim.model = after,
-        (Err(Error::EffectAlreadySent { .. }), Some(_)) if sent => {}
-        (Err(Error::NothingToUndo), None) => {}
+        (Ok(_), Some(_)) if !sent => {
+            sim.tally.note("undo");
+            sim.model = after;
+        }
+        (Err(Error::EffectAlreadySent { .. }), Some(_)) if sent => {
+            sim.tally.note("sent effect undo refusal");
+        }
+        (Err(Error::NothingToUndo), None) => sim.tally.note("nothing to undo"),
         (other, span) => panic!("undo (span={span:?}, sent={sent}) answered {other:?}"),
     }
     Ok(branch)
@@ -236,8 +249,11 @@ pub(super) fn redo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
         }
     }
     match (attempt_after(sim.home().redo(branch, None), &after)?, &span) {
-        (Ok(_), Some(_)) => sim.model = after,
-        (Err(Error::NothingToRedo), None) => {}
+        (Ok(_), Some(_)) => {
+            sim.tally.note("redo");
+            sim.model = after;
+        }
+        (Err(Error::NothingToRedo), None) => sim.tally.note("nothing to redo"),
         (other, span) => panic!("redo (span={span:?}) answered {other:?}"),
     }
     Ok(branch)
@@ -313,12 +329,15 @@ pub(super) fn replay(
             commit: refused, ..
         }) if unrewindable => {
             assert_eq!(refused, commit, "{name} refused another commit");
+            sim.tally.note("sent effect revert refusal");
         }
         Ok(receipt) if unrewindable => {
             panic!("{name} rewound a sent effect in {:?}", commit_of(&receipt))
         }
         Err(error) if unrewindable => panic!("{name} of a sent effect answered {error:?}"),
         Ok(receipt) if merged.conflicts.is_empty() && merged.orphans == 0 => {
+            sim.tally
+                .note(if reverse { "revert" } else { "cherry-pick" });
             sim.model
                 .land(branch, commit_of(&receipt), merged.rows, Vec::new(), None)
         }
@@ -329,6 +348,7 @@ pub(super) fn replay(
             merged.orphans
         ),
         Err(Error::MergeConflicts { conflicts }) if !merged.conflicts.is_empty() => {
+            sim.tally.note("replay conflict refusal");
             if merged.orphans == 0 {
                 assert_eq!(
                     conflicts,

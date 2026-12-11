@@ -21,6 +21,7 @@
 mod branches;
 mod checks;
 mod classes;
+mod declared;
 mod edits;
 mod effects;
 mod history;
@@ -29,22 +30,23 @@ mod plane;
 mod race;
 mod recovery;
 mod schedule;
+mod tally;
 
+use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_authz::{Ability, FieldPolicy, Grant, GrantTarget, Rights};
+use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, CommitId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
-use worth_relational::{
-    AspectDecl, CommitOutcome, DerivedDecl, DerivedOutput, Error, Home, HomeConfig, IndexDecl,
-    Receipt, Schema, MAIN,
-};
+use worth_relational::{CommitOutcome, Error, Home, HomeConfig, Receipt, MAIN};
 use worth_store::{Error as StoreError, RamDisk, SharedCachePool, StorageBudgetEnvelope};
 use worth_value::{ManualClock, Timestamp, Value};
 
 use super::matrix_run::run_matrix;
+use declared::schema;
 use model::Model;
+use tally::Tally;
 
 pub const MATRIX: Matrix = Matrix::new("relational_home_dst", 24, 120);
 
@@ -90,7 +92,11 @@ const UNSEEN_BRANCH: BranchId = BranchId::new(u64::MAX);
 
 #[test]
 fn relational_home_dst() {
-    run_matrix(&MATRIX, simulate);
+    let tally = RefCell::new(Tally::default());
+    run_matrix(&MATRIX, |seed, steps, trace| {
+        tally.borrow_mut().absorb(simulate(seed, steps, trace));
+    });
+    tally.into_inner().floors();
 }
 
 /// The step was cut short by the media crashing under it. Besides the
@@ -165,69 +171,6 @@ fn int(value: i64) -> Vec<Value> {
     vec![Value::Int(value)]
 }
 
-fn int_in(fields: Option<Arc<[Value]>>) -> i64 {
-    match fields.as_deref().and_then(<[Value]>::first) {
-        Some(Value::Int(value)) => *value,
-        _ => 0,
-    }
-}
-
-fn schema() -> Schema {
-    let open = FieldPolicy::Open;
-    classes::declare(
-        Schema::builder()
-            .table(CELL)
-            .table(DOC)
-            .table(FORMULA)
-            .table(STAGE)
-            .table(ALARM)
-            .aspect(AspectDecl::fields(VALUE, CELL, &[open]))
-            .aspect(AspectDecl::fields(SPAN, CELL, &[open; 2]))
-            .aspect(AspectDecl::fields(BOX, CELL, &[open; 6]))
-            .aspect(AspectDecl::fields(TAGS, CELL, &[open; 2]))
-            .aspect(AspectDecl::fields(NOTE, CELL, &[FieldPolicy::Sensitive]))
-            .aspect(AspectDecl::fields(TEXT, DOC, &[open]))
-            .aspect(AspectDecl::fields(TARGET, FORMULA, &[open]))
-            .aspect(AspectDecl::fields(RESULT, FORMULA, &[open]))
-            .aspect(AspectDecl::fields(UPSTREAM, STAGE, &[open]))
-            .aspect(AspectDecl::fields(STAGED, STAGE, &[open]))
-            .aspect(AspectDecl::fields(FIRED, ALARM, &[open])),
-    )
-    .derived(DerivedDecl::tracked(RESULT, |reads, formula| {
-        let result = match reads.follow(formula, TARGET, 0)? {
-            Some(cell) => int_in(reads.get(cell, VALUE)?),
-            None => 0,
-        };
-        Ok(DerivedOutput::Inline(int(result)))
-    }))
-    .derived(DerivedDecl::tracked(STAGED, |reads, stage| {
-        let staged = match reads.follow(stage, UPSTREAM, 0)? {
-            Some(formula) if reads.exists(formula)? => {
-                int_in(reads.get(formula, RESULT)?) * 100 + 1
-            }
-            _ => -1,
-        };
-        Ok(DerivedOutput::Inline(int(staged)))
-    }))
-    .index(IndexDecl::Ordered {
-        aspect: VALUE,
-        field: 0,
-    })
-    .index(IndexDecl::Interval {
-        aspect: SPAN,
-        low: 0,
-        high: 1,
-    })
-    .index(IndexDecl::Spatial { aspect: BOX })
-    .index(IndexDecl::Multikey { aspect: TAGS })
-    .index(IndexDecl::Text {
-        aspect: TEXT,
-        field: 0,
-    })
-    .build()
-    .expect("the simulator schema is valid")
-}
-
 /// Everything the simulation holds; `home` dies with each crash.
 struct Sim {
     disk: RamDisk,
@@ -239,6 +182,7 @@ struct Sim {
     rng: Rng,
     /// Entity slots are never reused, even across lost commits.
     next_slot: u64,
+    tally: Tally,
 }
 
 impl Sim {
@@ -265,7 +209,8 @@ fn config(clock: &Arc<ManualClock>, pool: &SharedCachePool) -> HomeConfig {
     HomeConfig::new(HOME, clock.clone()).cache_pool(pool.clone())
 }
 
-fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
+/// Simulates one seed: what it exercised.
+fn simulate(seed: u64, steps: usize, trace: &mut Trace) -> Tally {
     let mut rng = Rng::new(seed);
     let disk = RamDisk::new();
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
@@ -284,6 +229,7 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
         model,
         rng,
         next_slot: 0,
+        tally: Tally::default(),
     };
     setup(&mut sim);
     recovery::recover(&mut sim, Crash::lost(), trace);
@@ -300,6 +246,7 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
                 checks::envelope(&sim);
             }
             Err(crash) => {
+                sim.tally.note("crash under a step");
                 trace.note(format_args!("the media crashed under the step ({} candidates): power loss, then a cold open", crash.afters.len() + 1));
                 recovery::recover(&mut sim, crash, trace);
             }
@@ -307,6 +254,7 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
     }
     trace.op(steps, "final power loss and clean cold open");
     recovery::reopen_final(&mut sim, trace);
+    sim.tally
 }
 
 /// The branch ids a run allocates stay below this; the admin may enter and
@@ -378,11 +326,13 @@ fn act(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash>
         17 => schedule::fire(sim, step, trace),
         18 => {
             trace.op(step, "checkpoint");
+            sim.tally.note("checkpoint");
             must(sim.home().checkpoint(), "checkpoint")?;
             Ok(MAIN)
         }
         _ => {
             trace.op(step, "power loss between steps, then a cold open");
+            sim.tally.note("power loss between steps");
             recovery::recover(sim, Crash::lost(), trace);
             Ok(MAIN)
         }
