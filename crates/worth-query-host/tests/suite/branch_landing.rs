@@ -159,7 +159,7 @@ fn an_approval_rule_on_a_counter_holds_only_merges_changing_that_counter() {
     let renamed = feature(&alice, "rename", |alice| rename(alice, bolts, "nuts"));
     let outcome = alice.branches().try_land(&landing(renamed));
     assert!(
-        matches!(outcome, Ok(LandingOutcome::Landed(_))),
+        matches!(outcome, Ok(LandingOutcome::Landed { .. })),
         "{outcome:?}"
     );
     let counted = feature(&alice, "count", |alice| {
@@ -178,7 +178,7 @@ fn an_approval_rule_on_a_counter_holds_only_merges_changing_that_counter() {
         .unwrap();
     let outcome = alice.branches().try_land(&landing(counted));
     assert!(
-        matches!(outcome, Ok(LandingOutcome::Landed(_))),
+        matches!(outcome, Ok(LandingOutcome::Landed { .. })),
         "{outcome:?}"
     );
 }
@@ -229,7 +229,7 @@ fn an_expired_emergency_merge_right_lands_nothing() {
     let first = feature(&keeper, "first", |keeper| rename(keeper, bolts, "nuts"));
     let outcome = alice.branches().try_land(&landing(first));
     assert!(
-        matches!(outcome, Ok(LandingOutcome::Landed(_))),
+        matches!(outcome, Ok(LandingOutcome::Landed { .. })),
         "{outcome:?}"
     );
     let second = feature(&keeper, "second", |keeper| rename(keeper, bolts, "washers"));
@@ -250,7 +250,7 @@ fn a_live_query_on_the_target_sees_what_a_landing_brought() {
     assert_eq!(page.poll(), Seen::Quiet, "main has not moved");
     let outcome = alice.branches().try_land(&landing(source));
     assert!(
-        matches!(outcome, Ok(LandingOutcome::Landed(_))),
+        matches!(outcome, Ok(LandingOutcome::Landed { .. })),
         "{outcome:?}"
     );
     assert_eq!(page.poll(), Seen::Rows(1));

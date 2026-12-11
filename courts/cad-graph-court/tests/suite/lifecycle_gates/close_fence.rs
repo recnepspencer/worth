@@ -47,7 +47,10 @@ fn a_closing_home_refuses_a_keyed_run_as_closed_rather_than_in_flight() {
         .map(drop)
     });
     start.recv().expect("the first run holds the key");
-    assert!(matches!(world.home.close(), Err(Error::HoldersRemain(_))));
+    assert!(matches!(
+        world.home.close(worth_relational::no_record),
+        Err(Error::HoldersRemain(_))
+    ));
 
     let ran = AtomicBool::new(false);
     let second = world.home.run_with_key(run(), |_| {

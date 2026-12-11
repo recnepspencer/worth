@@ -95,7 +95,8 @@ pub trait WorthAbilities: Copy + Eq + 'static {
             | Ability::Commit
             | Ability::Fork
             | Ability::Protect
-            | Ability::BreakGlass => None,
+            | Ability::BreakGlass
+            | Ability::Delete => None,
         }
     }
 

@@ -7,7 +7,10 @@
 //! unknown, so a verdict never discloses what the requester may not read
 //! (S8). Only the source changes the requester reads decide which rules
 //! a merge triggers and how far their quorums are met, and approvers are
-//! disclosed as an account's actor is. Readiness writes nothing, and is
+//! disclosed as an account's actor is, each one a rule does not count with
+//! why. Readiness is worked out for a lander, the requester or a principal
+//! whose identity the requester's accounts disclose, so asking it of
+//! another lander tells nothing an account withholds. It writes nothing, and is
 //! worked out on the one root and the one merged draft its preview was —
 //! every conflict the requester may not see kept on the target — so a
 //! hidden row never moves a verdict it is shown.
@@ -15,10 +18,10 @@
 use std::collections::BTreeSet;
 
 use worth_authz::{
-    Ability, Audience, BranchAuthorization, DisclosedField, Disclosure, FieldPolicy, GateId,
-    MergeRequest, PartitionAccess, Rights, RuleId,
+    Ability, ApprovalDiscard, Audience, BranchAuthorization, DisclosedField, Disclosure,
+    FieldPolicy, GateId, GrantTarget, MergeRequest, PartitionAccess, Rights, RuleId,
 };
-use worth_id::BranchId;
+use worth_id::{BranchId, EntityId};
 
 use super::blind::{readable, readable_over};
 use super::merge_gate::touched_rows;
@@ -26,7 +29,7 @@ use super::merge_policy::{authors_of, triggered};
 use super::merge_preview::{MergeLanding, Reviewed};
 use super::Home;
 use crate::commit::DbRoot;
-use crate::constraints::{approvers_of, gate_scope, Facts};
+use crate::constraints::{approvals_of, gate_scope, Facts};
 use crate::git::Resolutions;
 use crate::lifecycle::{admit, PreviewMergeOp};
 use crate::rows::{Draft, RowSpace};
@@ -54,6 +57,9 @@ pub struct ApprovalProgress {
     /// Every recorded approver of exactly this plan the rule counts,
     /// disclosed as an account's actor is (a sensitive field).
     pub approvers: Vec<DisclosedField>,
+    /// Every other recorded approver of this merge, of this plan or an
+    /// earlier one, disclosed alike, with why the rule does not count it.
+    pub discarded: Vec<(DisclosedField, ApprovalDiscard)>,
 }
 
 /// A merge's readiness under its target's policy.
@@ -66,20 +72,23 @@ pub struct MergeReadiness {
 
 impl Home {
     /// What merging `source` into `target` by the plan `resolutions` would
-    /// land as `reader` observes it, and how ready it is for `reader` to
-    /// land now, worked out together on one root. A target under no policy
-    /// is ready with nothing to report.
+    /// land as `reader` observes it, and how ready it is for `lander` to
+    /// land now as `reader` may know it, worked out together on one root.
+    /// A target under no policy is ready with nothing to report. A lander
+    /// other than the reader is refused unless the reader's accounts on
+    /// the target disclose its identity.
     pub fn review_merge(
         &self,
         (target, source): (BranchId, BranchId),
         resolutions: &Resolutions,
-        reader: Reader,
+        (reader, lander): (Reader, EntityId),
     ) -> Result<(MergeLanding, MergeReadiness), Error> {
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
         let mut reviewed =
             self.reviewed(&pass, &root, (target, source), resolutions, Some(reader))?;
-        let readiness = self.readiness_of(&root, (target, source), &mut reviewed, reader)?;
+        let readiness =
+            self.readiness_of(&root, (target, source), &mut reviewed, (reader, lander))?;
         Ok((reviewed.landing, readiness))
     }
 
@@ -88,7 +97,7 @@ impl Home {
         root: &DbRoot,
         (target, source): (BranchId, BranchId),
         reviewed: &mut Reviewed,
-        reader: Reader,
+        (reader, lander): (Reader, EntityId),
     ) -> Result<MergeReadiness, Error> {
         let head = &root.head(target)?.snapshot.rows;
         let facts = Facts::new(&root.home_rows, head);
@@ -101,6 +110,15 @@ impl Home {
         let Some((view, from_view)) = reviewed.views.as_ref() else {
             return Ok(MergeReadiness::default());
         };
+        let shown = view.disclosed_principals(&[lander])?;
+        if lander != reader.principal() && !matches!(&shown[..], [DisclosedField::Value(_)]) {
+            return Err(worth_authz::Error::MissingRight {
+                principal: reader.principal(),
+                ability: Ability::ReadSensitive,
+                target: GrantTarget::Branch(target),
+            }
+            .into());
+        }
         let (from, bases, digest) = reviewed.plan.clone();
         let movement = reviewed
             .draft
@@ -127,9 +145,9 @@ impl Home {
         let visible = &reviewed.visible;
         let touched = touched_rows(visible, sides)?;
         let rules = triggered(policy, visible, &touched, sides)?;
-        let approvers = approvers_of(&root.home_rows, (target, source), digest)?;
+        let (approvers, stale) = approvals_of(&root.home_rows, (target, source), digest)?;
         let authors = authors_of(root, from, &bases)?;
-        let audience = Audience::new(reader.principal(), target, self.now()?);
+        let audience = Audience::new(lander, target, self.now()?);
         let authorization = BranchAuthorization::all_from(schema.policy().clone());
         let facts = Facts::new(&root.home_rows, head);
         let at_source = facts.with_branch(&reviewed.inputs.source);
@@ -141,9 +159,20 @@ impl Home {
                 .approved_by_all(&approvers)
                 .authored_by(&authors)
                 .quorum(&demanded);
-            let (met, counted) = authorization.quorum_progress(&facts, &request)?;
-            let approvers = view.disclosed_principals(&counted)?;
-            approvals.push((rule.id(), ApprovalProgress { met, approvers }));
+            let progress = authorization.quorum_progress(&facts, &request)?;
+            let stale = stale.iter().map(|who| (*who, ApprovalDiscard::PlanChanged));
+            let discards: Vec<_> = stale.chain(progress.discarded).collect();
+            let who: Vec<_> = discards.iter().map(|(who, _)| *who).collect();
+            let shown = view.disclosed_principals(&who)?.into_iter();
+            let discarded = shown.zip(discards.iter().map(|(_, why)| *why)).collect();
+            approvals.push((
+                rule.id(),
+                ApprovalProgress {
+                    met: progress.met,
+                    approvers: view.disclosed_principals(&progress.counted)?,
+                    discarded,
+                },
+            ));
         }
         at_source.settle()?;
         facts.settle()?;

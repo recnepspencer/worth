@@ -21,6 +21,8 @@ verus_items! {
         EmptyIntersection,
         /// A merge plan names the same subject twice.
         DuplicatePlanSubject,
+        /// Text that is not 64 hexadecimal digits named a merge plan digest.
+        MalformedPlanDigest,
     }
 }
 
@@ -49,6 +51,8 @@ impl std::fmt::Display for Error {
             }
             Self::DuplicatePlanSubject => formatter
                 .write_str("a merge plan lists one subject twice; give each subject one resolution"),
+            Self::MalformedPlanDigest => formatter
+                .write_str("a merge plan digest is 64 hexadecimal digits, as its Display writes it"),
         }
     }
 }

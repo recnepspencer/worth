@@ -132,10 +132,24 @@ fn readiness_reports_each_rules_progress_disclosing_approvers_as_actors() {
         GrantTarget::Branch(FEATURE),
     );
     let ready = |who: u64| {
-        let review = home.review_merge((MAIN, FEATURE), &Resolutions::new(), principal(who).into());
+        let review = home.review_merge(
+            (MAIN, FEATURE),
+            &Resolutions::new(),
+            (principal(who).into(), principal(who)),
+        );
         review.unwrap().1.approvals
     };
-    let progress = |met, approvers| vec![(REVIEW, ApprovalProgress { met, approvers })];
+    let progress = |met, approvers| {
+        let discarded = Vec::new();
+        vec![(
+            REVIEW,
+            ApprovalProgress {
+                met,
+                approvers,
+                discarded,
+            },
+        )]
+    };
     assert_eq!(ready(ALICE), progress(false, vec![]));
     approve(&home, FEATURE, BOB).unwrap();
     // Alice reads no sensitive field: who approved is withheld from her.

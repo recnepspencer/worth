@@ -1,5 +1,6 @@
 //! Branch operations answer to the branch: forking needs `Fork` on the
-//! source and its leave to branch; deleting needs `Merge`; cherry-picking
+//! source and its leave to branch; deleting needs `Delete`, which `Merge`
+//! does not stand in for; cherry-picking
 //! and reverting need `Commit`; merging needs `Merge` on the target and an
 //! approval only
 //! the approver's own session mints; a declared query needs its ability on
@@ -48,7 +49,7 @@ fn forking_needs_read_on_the_source_and_its_leave_to_branch() {
 }
 
 #[test]
-fn deleting_needs_merge_and_cherry_picking_and_reverting_need_commit() {
+fn deleting_needs_delete_and_cherry_picking_and_reverting_need_commit() {
     let (home, editor) = editor_home();
     // Registered before the fork, so the fork carries the viewer's read.
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
@@ -64,11 +65,19 @@ fn deleting_needs_merge_and_cherry_picking_and_reverting_need_commit() {
     refused(viewer.branches().revert_commit(commit));
     refused(viewer.branches().cherry_pick(commit));
     refused(editor.branches().delete("feature"));
+    let merges = ("editor merges", editor.principal());
+    grant(
+        &home,
+        merges,
+        &[Ability::Merge],
+        GrantTarget::Branch(branch),
+    );
+    refused(editor.branches().delete("feature"));
     let deletes = ("editor deletes", editor.principal());
     grant(
         &home,
         deletes,
-        &[Ability::Merge],
+        &[Ability::Delete],
         GrantTarget::Branch(branch),
     );
     editor.branches().delete("feature").unwrap();

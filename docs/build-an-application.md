@@ -277,7 +277,10 @@ let session = home.session(ada)?;
 **Media.**
 
 - `RamMedia` keeps the home in memory, for tests and previews.
-- `FsMedia::open(path)?` keeps it in a crash-safe directory.
+- `FsMedia::open(path)?` keeps it in a crash-safe directory. Its storage
+  refusals convert into `Error` with `?`.
+- The `OpenReport` says whether this open `created` the home: the media held
+  neither a checkpoint nor a journal.
 - Both run the same engine above the `Media` seam.
 - `Home::builder(media, config)` additionally registers producer
   functions (`.produce::<W, E>(..)`) and schedule handlers
@@ -287,6 +290,10 @@ let session = home.session(ada)?;
 production clocks and budgets. Builder methods tune the config further:
 `workers`, `storage_budget`, `live_capacity`, `fresh_auth`, `memo_budget`,
 `rollout`.
+
+**Lifecycle rights.** `Enter`, `Commit`, `Fork`, `Merge`, `Approve`,
+`Protect` and `Delete` are granted on a branch. Deleting a branch needs
+`Delete` on it, and no merge or protect right.
 
 **Branch and data rights are separate.** A branch grant never stands in for
 rights on rows, and a row grant never lets a principal into a branch. To act
@@ -353,6 +360,17 @@ scope of an invariant it touched.
 **Outcomes.** Besides `Executed` and `Replayed`, `Acted` reports keyed-run
 `InFlight` and `Conflict`. It reports `Indeterminate` when a commit reached
 the WAL but its outcome is left to recovery.
+
+**Your own errors.** `try_act::<A, _, E>(run, subject, proof, write)` is
+`act` for a closure returning `Result<R, E>`, for any `E: From<Error>`. A
+closure refusing with its own error lands nothing, and the error reaches the
+caller unchanged; a keyed run is not recorded, so a retry runs again.
+
+**Refusals.** `Error::kind()` returns a `RefusalKind`: `Authz`, `Protection`,
+`Approval`, `Gate(GateId)` (compare with `MyGate::DECL.id()`), `Conflict`,
+`Stale`, `GraphLaw`, `NotFound`, `Validation`, `Unavailable` or `Internal`.
+Branch on it instead of matching the error's text or nested variants. A row
+withheld from the reader and a row that never existed are both `NotFound`.
 
 ## 6. Read through `Session::pin`
 
@@ -443,7 +461,10 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Forks.** `branches().fork(name, DurabilityPolicy::MemoryOnly,
   ForkGrantCeiling::..)` makes a speculative fork. Effectful actions are
   refused there (`Error::SpeculativeEffect`), so exploring cannot reach the
-  outside world.
+  outside world. A clean `Home::close` discards every memory-only fork and
+  frees its name.
+- **Divergence.** `branches().divergence(other)` returns the merge bases and
+  how many commits the current branch is `ahead` of `other` and `behind` it.
 - **Gestures.** `session.begin_gesture()?` gives a `WorkspaceGesture`: an
   isolated edit you `adopt()` as one undo step, or `cancel()`.
 - **Undo and history.** `session.history()` provides `undo`, `redo`,
@@ -458,7 +479,21 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   resolves toward either side: the edit keeps the row.
 - **Protected targets.** On a target with `require_distinct_approver`, the
   approver's own session mints a `MergeApproval` with
-  `branches().approve(target, source, digest)`.
+  `branches().approve(target, source, digest)`. A holder of `Approve` without
+  `Merge` may `preview_merge` the plan it approves. `MergePlanDigest` prints
+  as 64 hex digits and parses back with `str::parse`. `from_bytes` and
+  `as_bytes` give the raw 32 bytes.
+  `BranchProtection::without(ProtectionRule::..)` lifts one rule and keeps
+  the rest.
+- **Readiness.** `review.readiness()` lists, for each approval rule, the
+  approvers it counts and each approval it discards, with an
+  `ApprovalDiscard` reason: `PlanChanged`, `Lander`, `Inactive`, `OutOfReach`,
+  `LacksAbility`, `Author` or `AuthorsUnknown`.
+  `branches().readiness_for(source, resolutions, lander)` asks the same for
+  another lander. It needs `ReadSensitive` to see that lander.
+- **Landing.** `branches().try_land(&request)` merges when the plan is ready.
+  It returns `LandingOutcome::Landed { receipt, review }`, where `review` is
+  the plan it landed, or `NotReady(review)` with a fresh review.
 - **Other moves.** `cherry_pick(commit)` and `revert_commit(commit)` run
   through the same fence and the same invariants.
 

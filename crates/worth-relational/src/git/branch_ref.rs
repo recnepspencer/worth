@@ -30,7 +30,8 @@ impl Sharing {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DurabilityPolicy {
     /// Logged without a sync; durable with the next stronger commit or
-    /// checkpoint (gestures, drags, previews).
+    /// checkpoint (gestures, drags, previews). A clean close discards a
+    /// branch of this policy; a crash before then may leave it behind.
     MemoryOnly,
     /// Synced to survive power loss before the commit returns.
     PowerLossDurable,

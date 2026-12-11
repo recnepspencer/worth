@@ -1,0 +1,135 @@
+//! A consumer acts on what kind of refusal it met without reading its
+//! text: `Error::kind` names an authorization, a protection, a graph law,
+//! a stale plan, a taken name or a malformed value, and it never tells a
+//! row withheld from the reader from a row that never existed. Storage and
+//! digest refusals reach a front-door `Result` through `?`.
+
+use worth_query_host::{
+    Acted, BranchProtection, Error, FsMedia, MergePlanDigest, RefusalKind, Resolutions, Run,
+    ScopeKey, Session, MAIN,
+};
+
+use super::fixture::{
+    editor_home, part, principal, ram_home, Attached, Cad, Edit, Part, OWNER, VIEWER,
+};
+
+fn kind<T>(result: Result<T, Error>) -> RefusalKind {
+    match result {
+        Ok(_) => panic!("the front door admitted what it should refuse"),
+        Err(error) => error.kind(),
+    }
+}
+
+fn edit<R>(
+    session: &Session<Cad>,
+    write: impl FnMut(&mut worth_query_host::Draft<'_, Cad, Edit>) -> Result<R, Error>,
+) -> Result<R, Error> {
+    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write);
+    acted.and_then(Acted::executed).map(|(answer, _)| answer)
+}
+
+fn part_named(name: &str) -> Part {
+    part(name, 1, 1)
+}
+
+#[test]
+fn a_withheld_row_and_a_row_that_never_existed_are_one_kind() {
+    let (home, editor) = editor_home();
+    let hidden = edit(&editor, |w| {
+        w.in_scope(ScopeKey::new(1)).insert(part_named("hidden"))
+    })
+    .unwrap();
+    let undone = edit(&editor, |w| w.insert(part_named("undone"))).unwrap();
+    editor.history().undo().unwrap();
+    let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
+    let pinned = viewer.pin().unwrap();
+    assert_eq!(kind(pinned.row(hidden)), RefusalKind::NotFound);
+    assert_eq!(kind(pinned.row(undone)), RefusalKind::NotFound);
+    assert_eq!(
+        kind(editor.pin().unwrap().row(undone)),
+        RefusalKind::NotFound
+    );
+}
+
+#[test]
+fn authorization_protection_and_graph_law_refusals_are_told_apart() {
+    let (home, editor) = editor_home();
+    let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
+    let written = edit(&viewer, |w| w.insert(part_named("by a viewer")));
+    assert_eq!(kind(written), RefusalKind::Authz);
+
+    let (a, b) = edit(&editor, |w| {
+        let a = w.insert(part("a", 1, 1))?;
+        let b = w.insert(part("b", 2, 2))?;
+        w.relate::<Attached>(a, b)?;
+        Ok((a, b))
+    })
+    .unwrap();
+    let cycle = edit(&editor, |w| w.relate::<Attached>(b, a));
+    assert_eq!(kind(cycle), RefusalKind::GraphLaw);
+
+    let release = editor.branches().create("release/1.0").unwrap();
+    editor.branches().switch(release).unwrap();
+    let direct = edit(&editor, |w| w.insert(part_named("direct")));
+    assert_eq!(kind(direct), RefusalKind::Protection);
+    let protection = home.governance().protection(release).unwrap();
+    assert_eq!(
+        protection,
+        BranchProtection::open()
+            .forbid_direct_writes()
+            .forbid_delete()
+    );
+}
+
+#[test]
+fn a_stale_merge_plan_and_a_taken_name_are_stale_and_conflict() {
+    let home = ram_home();
+    let editor = home.session(principal(&home, "owner", OWNER)).unwrap();
+    let feature = editor.branches().create("feature").unwrap();
+    editor.branches().switch(feature).unwrap();
+    edit(&editor, |w| w.insert(part_named("first"))).unwrap();
+    editor.branches().switch(MAIN).unwrap();
+    let planned = editor
+        .branches()
+        .preview_merge(feature, &Resolutions::new())
+        .unwrap()
+        .digest();
+    editor.branches().switch(feature).unwrap();
+    edit(&editor, |w| w.insert(part_named("second"))).unwrap();
+    editor.branches().switch(MAIN).unwrap();
+    let merged = editor
+        .branches()
+        .merge_branch(feature, &Resolutions::new(), Some(planned), None);
+    assert_eq!(kind(merged), RefusalKind::Stale);
+    assert_eq!(
+        kind(editor.branches().create("feature")),
+        RefusalKind::Conflict
+    );
+    assert_eq!(
+        kind(editor.branches().lookup("absent")),
+        RefusalKind::NotFound
+    );
+}
+
+/// A digest read back from a UI or CLI, parsed in a front-door function.
+fn parsed(text: &str) -> Result<MergePlanDigest, Error> {
+    Ok(text.parse::<MergePlanDigest>()?)
+}
+
+/// Opens a directory home's media in a front-door function.
+fn media(path: &std::path::Path) -> Result<FsMedia, Error> {
+    Ok(FsMedia::open(path)?)
+}
+
+#[test]
+fn storage_and_digest_refusals_reach_a_front_door_result_through_the_question_mark() {
+    assert_eq!(kind(parsed("not a digest")), RefusalKind::Validation);
+    let digest = MergePlanDigest::from_bytes([9; 32]);
+    assert_eq!(parsed(&digest.to_string()).unwrap(), digest);
+    let file = std::env::temp_dir().join(format!("worth-refusal-kinds-{}", std::process::id()));
+    std::fs::write(&file, b"a file, not a directory").unwrap();
+    let opened = media(&file);
+    std::fs::remove_file(&file).unwrap();
+    let refusal = opened.map(drop).unwrap_err();
+    assert!(matches!(refusal, Error::Store(_)), "{refusal:?}");
+}

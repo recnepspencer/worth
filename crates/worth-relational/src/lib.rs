@@ -61,10 +61,10 @@ pub use git::{
     ExpectedHeadToken, MergeConflict, Movement, Resolutions, Sharing, Side, MAX_COMMIT_SUMMARY,
 };
 pub use home::{
-    no_note, ApprovalProgress, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, CommitNote,
-    CommitOutcome, DriveReport, Elevation, Fired, ForkPlan, ForkProtection, GateReadiness, Home,
-    HomeConfig, HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions,
-    MergePreview, MergeReadiness, OpenReport, PostureChange, PostureWatch, Receipt,
+    no_note, no_record, ApprovalProgress, BreakGlassAudit, BreakGlassReason, BreakGlassRequest,
+    CommitNote, CommitOutcome, Divergence, DriveReport, Elevation, Fired, ForkPlan, ForkProtection,
+    GateReadiness, Home, HomeConfig, HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding,
+    MergeOptions, MergePreview, MergeReadiness, OpenReport, PostureChange, PostureWatch, Receipt,
     ReconciliationStatus, ReconciliationWatch, RecordEdit, ReplayAs, SessionHold, Subscription,
     MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };

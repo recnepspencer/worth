@@ -139,6 +139,7 @@ DEAD_EXPORT_ALLOW: dict[str, str] = {
         "NameHolder", "NameKind", "OfGroup", "OfRelation", "PersistentName", "RelationEdge",
         "RelationName", "no_note"), _SIGNATURE),
     "MAX_COMMIT_SUMMARY": "the bound Tx::note refuses past; an embedder sizes summaries by it",
+    "no_record": "the close note of an embedder of the relational spine that names no branch in a record; the host's close forgets branch names",
     "Select": "the paged aspect scan an embedder of the relational spine pages rows by; the host reads entities field by field",
 }
 

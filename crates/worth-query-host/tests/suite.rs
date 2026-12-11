@@ -22,6 +22,7 @@ mod suite {
     mod branch_authority;
     mod branch_existence;
     mod branch_landing;
+    mod branch_lifecycle_rights;
     mod branch_policies;
     mod budgeted_decoding;
     mod commit_accounts;
@@ -50,6 +51,7 @@ mod suite {
     mod live_switch_disclosure;
     mod lowering_refusals;
     mod merge_preview_and_log;
+    mod merge_review_rights;
     mod merged_invariants;
     mod merged_relation_invariants;
     mod pinned_revocation;
@@ -57,6 +59,7 @@ mod suite {
     mod principal_bound_replays;
     mod query_pages;
     mod records_and_home_rows;
+    mod refusal_kinds;
     mod relation_invariants;
     mod reparenting;
     mod same_branch_rebase;

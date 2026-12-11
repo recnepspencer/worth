@@ -122,7 +122,7 @@ fn isolate(seed: u64, trace: &mut Trace) {
             format!("{} the fork, reopen", if crash { "crash" } else { "close" }),
         );
         if !crash {
-            fork.close().expect("closes");
+            fork.close(worth_relational::no_record).expect("closes");
         }
         drop(fork);
         fork = Home::open(RamMedia::new(&disk), schema(), config(SANDBOX))

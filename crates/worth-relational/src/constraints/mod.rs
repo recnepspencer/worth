@@ -22,7 +22,7 @@ mod unique;
 
 use std::collections::BTreeSet;
 
-pub(crate) use approvals::{approval_key, approvers_of};
+pub(crate) use approvals::{approval_key, approvals_of};
 pub(crate) use authority::{membership_key, nonce_key, principal_cell, principal_key, Facts};
 pub(crate) use authority_lanes::{AuthorityLanes, Lane, Lanes, Reach};
 pub use branch_plane::ForkGrantCeiling;

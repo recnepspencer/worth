@@ -32,14 +32,15 @@ const EMERGENCY_GRANTS: TableId = TableId::new(u32::MAX - 4);
 const ELEVATE: u64 = 1;
 
 /// Abilities no elevation grants, since what each does outlasts it: a
-/// protection, an approval, a fork or a further elevation stays after the
-/// elevation lapses.
+/// protection, an approval, a fork, a deletion or a further elevation
+/// stays after the elevation lapses.
 fn never_elevated() -> Rights {
     Rights::of(&[
         Ability::BreakGlass,
         Ability::Protect,
         Ability::Approve,
         Ability::Fork,
+        Ability::Delete,
     ])
 }
 

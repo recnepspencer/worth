@@ -1,6 +1,6 @@
 //! A merge plan's digest names what it decides, not how it was assembled.
 use worth_id::CommitId;
-use worth_merge::{Error, MergePlan};
+use worth_merge::{Error, MergePlan, MergePlanDigest};
 
 fn commit(byte: u8) -> CommitId {
     CommitId::from_bytes([byte; 32])
@@ -66,4 +66,28 @@ fn a_subject_resolves_once() {
         before,
         "a refused resolution leaves the plan unchanged"
     );
+}
+
+#[test]
+fn a_digest_round_trips_through_its_bytes_and_its_text() {
+    let mut plan = MergePlan::new(commit(1), commit(2), &[commit(3)]);
+    plan.resolve(b"stock", b"65").unwrap();
+    let digest = plan.digest();
+    assert_eq!(MergePlanDigest::from_bytes(digest.to_bytes()), digest);
+    assert_eq!(digest.as_bytes(), &digest.to_bytes());
+    let text = digest.to_string();
+    assert_eq!(text.parse::<MergePlanDigest>(), Ok(digest));
+    assert_eq!(text.to_uppercase().parse::<MergePlanDigest>(), Ok(digest));
+    for malformed in [
+        &text[1..],
+        "",
+        &format!("{text}0"),
+        &text.replacen(|_: char| true, "g", 1),
+    ] {
+        assert_eq!(
+            malformed.parse::<MergePlanDigest>(),
+            Err(Error::MalformedPlanDigest),
+            "{malformed:?}"
+        );
+    }
 }

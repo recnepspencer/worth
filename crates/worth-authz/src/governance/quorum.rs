@@ -46,6 +46,41 @@ pub enum AuthorSet {
     Unknown,
 }
 
+/// Why a recorded approval counts toward no clause of a quorum.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum ApprovalDiscard {
+    /// It approves another plan of the same merge: the plan changed since.
+    PlanChanged,
+    /// The approver is the principal landing the merge, whose own approval
+    /// never counts.
+    Lander,
+    /// The approver is no longer an active principal.
+    Inactive,
+    /// The approver cannot read every row the merge touches on the target,
+    /// or take them out of the source as the merge does.
+    OutOfReach,
+    /// The approver holds no clause's ability on the target.
+    LacksAbility,
+    /// The approver authored a commit the merge carries, and each clause
+    /// whose ability it holds separates approvers from authors.
+    Author,
+    /// Each clause whose ability the approver holds separates approvers
+    /// from authors, and some carried commit records no author.
+    AuthorsUnknown,
+}
+
+/// How far a merge's recorded approvals go toward the quorums it demands.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct QuorumProgress {
+    /// Whether every demanded quorum is met now.
+    pub met: bool,
+    /// The approvers some clause counts, in the order they were named.
+    pub counted: Vec<EntityId>,
+    /// Every other approver named, with why it counts toward no clause.
+    pub discarded: Vec<(EntityId, ApprovalDiscard)>,
+}
+
 impl AuthorSet {
     pub fn known(authors: impl IntoIterator<Item = EntityId>) -> Self {
         Self::Known(authors.into_iter().collect())
@@ -71,7 +106,7 @@ pub(super) fn require_quorum(
     request: &MergeRequest<'_>,
 ) -> Result<Vec<EntityId>, Error> {
     let target = request.actor.branch();
-    let counted = counted(authorization, facts, request)?;
+    let (counted, _) = counted(authorization, facts, request)?;
     for &(rule, quorum) in request.quorum {
         if !satisfied(quorum, &counted, request)? {
             return Err(Error::QuorumUnmet {
@@ -80,36 +115,43 @@ pub(super) fn require_quorum(
             });
         }
     }
-    answered(&counted, request)
+    Ok(answered(&counted, request)?.0)
 }
 
-/// Every recorded approver of `request` whose approval counts at all,
-/// refused when one is named twice.
+/// Approvers paired with their access on the target.
+type Counted<'a> = Vec<(EntityId, Access<'a>)>;
+/// Approvers paired with why they count toward no clause.
+type Discarded = Vec<(EntityId, ApprovalDiscard)>;
+
+/// Every recorded approver of `request` whose approval counts at all, and
+/// every other one with why not; refused when one is named twice.
 fn counted<'a>(
     authorization: &'a BranchAuthorization,
     facts: &'a dyn FactReader,
     request: &MergeRequest<'_>,
-) -> Result<Vec<(EntityId, Access<'a>)>, Error> {
+) -> Result<(Counted<'a>, Discarded), Error> {
     let mut seen = BTreeSet::new();
-    let mut counted = Vec::new();
+    let (mut counted, mut discarded) = (Vec::new(), Vec::new());
     for &approver in request.approvers {
         if !seen.insert(approver) {
             return Err(Error::ApproverRepeated { approver });
         }
-        if let Some(access) = counting(authorization, facts, request, approver)? {
-            counted.push((approver, access));
+        match counting(authorization, facts, request, approver)? {
+            Ok(access) => counted.push((approver, access)),
+            Err(discard) => discarded.push((approver, discard)),
         }
     }
-    Ok(counted)
+    Ok((counted, discarded))
 }
 
-/// The counted approvers some clause of a demanded quorum counts; authors
-/// unknown to a clause only leave the approver out of it.
+/// The counted approvers some clause of a demanded quorum counts, and
+/// every other one with why it holds none; authors unknown to a clause
+/// only leave the approver out of it.
 fn answered(
     counted: &[(EntityId, Access<'_>)],
     request: &MergeRequest<'_>,
-) -> Result<Vec<EntityId>, Error> {
-    let mut answered = Vec::with_capacity(counted.len());
+) -> Result<(Vec<EntityId>, Discarded), Error> {
+    let (mut answered, mut unheld) = (Vec::with_capacity(counted.len()), Vec::new());
     for (approver, access) in counted {
         let mut holds_any = false;
         for &(_, quorum) in request.quorum {
@@ -120,45 +162,86 @@ fn answered(
                     Err(other) => return Err(other),
                 };
         }
-        if holds_any {
-            answered.push(*approver);
+        match holds_any {
+            true => answered.push(*approver),
+            false => {
+                let quorums = request.quorum.iter().map(|&(_, quorum)| quorum);
+                let why = quorums
+                    .filter_map(|quorum| separated(quorum, (*approver, access), request))
+                    .min()
+                    .unwrap_or(ApprovalDiscard::LacksAbility);
+                unheld.push((*approver, why));
+            }
         }
     }
-    Ok(answered)
+    Ok((answered, unheld))
+}
+
+/// Why `approver`, who holds no clause of `quorum`, was left out of a
+/// clause whose ability it holds: it authored the merge or its authors are
+/// unknown. `None` when it holds no clause's ability at all.
+fn separated(
+    quorum: QuorumExpr,
+    (approver, access): (EntityId, &Access<'_>),
+    request: &MergeRequest<'_>,
+) -> Option<ApprovalDiscard> {
+    match quorum {
+        QuorumExpr::All(clauses) | QuorumExpr::Any(clauses) => clauses
+            .iter()
+            .filter_map(|clause| separated(*clause, (approver, access), request))
+            .min(),
+        QuorumExpr::AtLeast {
+            ability,
+            distinct_from_authors,
+            ..
+        } => {
+            let target = request.actor.branch();
+            if !distinct_from_authors || !access.check_branch(ability, target).is_allowed() {
+                return None;
+            }
+            match request
+                .authors
+                .and_then(|authors| authors.excludes(approver))
+            {
+                Some(true) => None,
+                Some(false) => Some(ApprovalDiscard::Author),
+                None => Some(ApprovalDiscard::AuthorsUnknown),
+            }
+        }
+    }
 }
 
 /// `approver`'s access on the target, when its approval counts at all: a
 /// principal other than the actor, active, reading every touched row on
 /// the target and taking it out of the source as a merge does (enter on
-/// the source and read there, on the source's facts).
+/// the source and read there, on the source's facts); otherwise why not.
 fn counting<'a>(
     authorization: &'a BranchAuthorization,
     facts: &'a dyn FactReader,
     request: &MergeRequest<'_>,
     approver: EntityId,
-) -> Result<Option<Access<'a>>, Error> {
+) -> Result<Result<Access<'a>, ApprovalDiscard>, Error> {
     if approver == request.actor.principal() {
-        return Ok(None);
+        return Ok(Err(ApprovalDiscard::Lander));
     }
     let audience = Audience::new(approver, request.actor.branch(), request.actor.at());
     let access = Authorizer::new(facts, authorization.policy()).access(audience)?;
     if !access.is_active() {
-        return Ok(None);
+        return Ok(Err(ApprovalDiscard::Inactive));
     }
     match require_on_rows(&access, Ability::Read, request.touched) {
         Ok(()) => {}
-        Err(Error::RowsOutOfReach { .. }) => return Ok(None),
+        Err(Error::RowsOutOfReach { .. }) => return Ok(Err(ApprovalDiscard::OutOfReach)),
         Err(other) => return Err(other),
     }
     let source_facts = request.source_facts.unwrap_or(facts);
     let at_source = audience.on_branch(request.source);
     match authorization.authorize_source_read(source_facts, at_source, request.touched) {
-        Ok(()) => Ok(Some(access)),
-        Err(
-            Error::RowsOutOfReach { .. }
-            | Error::MissingRight { .. }
-            | Error::PrincipalInactive { .. },
-        ) => Ok(None),
+        Ok(()) => Ok(Ok(access)),
+        Err(Error::RowsOutOfReach { .. } | Error::MissingRight { .. }) => {
+            Ok(Err(ApprovalDiscard::OutOfReach))
+        }
+        Err(Error::PrincipalInactive { .. }) => Ok(Err(ApprovalDiscard::Inactive)),
         Err(other) => Err(other),
     }
 }
@@ -256,16 +339,17 @@ pub(super) fn require_resolutions(
 
 impl BranchAuthorization {
     /// How far `request`'s recorded approvals go toward the quorums it
-    /// demands: whether every one is met now, and the approvers some
-    /// clause counts. Judges only the approvals, never the merging actor's
-    /// own rights, so a readiness report can show progress before anyone
-    /// tries to land; unknown authors leave a separating clause unmet.
+    /// demands: whether every one is met now, the approvers some clause
+    /// counts, and why each other one does not. Judges only the approvals,
+    /// never the merging actor's own rights, so a readiness report can show
+    /// progress before anyone tries to land; unknown authors leave a
+    /// separating clause unmet.
     pub fn quorum_progress(
         &self,
         facts: &dyn FactReader,
         request: &MergeRequest<'_>,
-    ) -> Result<(bool, Vec<EntityId>), Error> {
-        let counted = counted(self, facts, request)?;
+    ) -> Result<QuorumProgress, Error> {
+        let (counted, mut discarded) = counted(self, facts, request)?;
         let mut met = true;
         for &(_, quorum) in request.quorum {
             met = met
@@ -275,6 +359,12 @@ impl BranchAuthorization {
                     Err(other) => return Err(other),
                 };
         }
-        Ok((met, answered(&counted, request)?))
+        let (counted, unheld) = answered(&counted, request)?;
+        discarded.extend(unheld);
+        Ok(QuorumProgress {
+            met,
+            counted,
+            discarded,
+        })
     }
 }

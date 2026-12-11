@@ -277,6 +277,6 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
         HomeOperation::EnvironmentFork => done(environment(world)),
         HomeOperation::RecordApproval => done(approve(world)),
         HomeOperation::Checkpoint => done(home.checkpoint()),
-        HomeOperation::Close => done(home.close()),
+        HomeOperation::Close => done(home.close(worth_relational::no_record)),
     }
 }
