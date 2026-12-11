@@ -206,7 +206,7 @@ impl ReadView {
         for key in keys {
             let entity = key.entity();
             let (before, after) = (old.get(&key)?, new.get(&key)?);
-            let (was, is) = (placement(old, entity)?, placement(new, entity)?);
+            let (was, is) = (old.placement(entity)?, new.placement(entity)?);
             let cells = (
                 before.as_ref().map(|row| &**row.cell()),
                 after.as_ref().map(|row| &**row.cell()),
@@ -240,16 +240,9 @@ impl ReadView {
     }
 }
 
-/// Where `entity` is placed in `rows`, if it lives there.
-fn placement(rows: &RowSpace, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
-    (rows.get(&directory_key(entity))?)
-        .map(|row| DirectoryRow::decode(row.cell()))
-        .transpose()
-}
-
 /// Adds to `keys` every aspect row `entity` holds in `rows`.
 fn aspects_of(rows: &RowSpace, entity: EntityId, keys: &mut BTreeSet<RowKey>) -> Result<(), Error> {
-    let Some(at) = placement(rows, entity)? else {
+    let Some(at) = rows.placement(entity)? else {
         return Ok(());
     };
     let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);

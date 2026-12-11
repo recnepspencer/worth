@@ -99,10 +99,19 @@ fn reads<'c>(
 pub(crate) fn footprint(
     core: &Core,
     called: &QueryDecl,
+    params: &[Option<Value>],
     serves: Serves<'_>,
 ) -> Result<WatchFootprint, Error> {
-    let (_, layout, fields, _) = reads(core, called, serves)?;
-    watching(layout, &fields)
+    let (decl, layout, fields, _) = reads(core, called, serves)?;
+    let footprint = watching(layout, &fields)?;
+    // An equality must hold on every admitted row. The spine checks
+    // the actual aspect policy and ordered index before registering it.
+    if let ([param], [Some(Value::Int(key))]) = (decl.param_decls(), params)
+        && param.op() == CompareOp::Eq
+    {
+        return Ok(footprint.with_int_equality(layout.aspect_of(param.field().index())?, *key));
+    }
+    Ok(footprint)
 }
 
 /// The footprint watching `layout`'s rows, their birth and removal even

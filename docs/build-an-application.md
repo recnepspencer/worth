@@ -663,11 +663,33 @@ match live.poll()? {
   and for any field the query neither selects, compares, filters nor
   orders by: declare `select(title, number)` on the query to show and
   watch only those.
+- **Equality parameters.** A query with one bound integer equality on
+  the leading field of an ordered index can skip unrelated wakes when
+  that field is open. For example, a rank edit wakes a page for code 1
+  when the row has code 1. Moving that row to code 2 wakes both pages.
+  The same rule applies to grouped views and folds. Other filters still
+  run at evaluation. Unindexed or gated keys, uncertain reads, changes
+  in authority and history rewinds keep ordinary footprint delivery.
+  A scope move is judged at both heads, even when the row's fields
+  and physical keys stay the same. Leaving a readable scope removes
+  the row. Moving between two hidden scopes alone causes no data wake.
+  A branch switch rebinds the watch. Revocation always takes priority.
+- **Measuring fan-out.** Run
+  `cargo nextest run -p worth-query-host -E 'test(a_parameter_move_leaves)'`.
+  One viewer holds 2, 10 and 100 immediate pages for distinct codes
+  with only one matching the edited row. The test
+  counts callbacks, polls every page (including quiet ones) and compares
+  the change in `live.stats().evaluations`. Each rank edit costs one
+  wake, one evaluation and one field patch. The move costs two wakes
+  and two evaluations. These are delivery counts. Notification still
+  visits the branch's watches.
 - **Revocation.** When a reader's rights are revoked, their live views move
   on the next poll. Snapshots pinned before the revocation drop the revoked
   rows and fields at their next read.
 - **Change streams.** `session.changes()?` is the exact commit change stream
   (`Frame<u64, Vec<RowChange>>`). A stream that falls behind gets `Reset`.
+  That poll resumes at the head and rearms `on_dirty` for the next
+  observable edit. No extra poll is needed to drain older items.
 - **History moves.** Live pages, folds and change streams follow the
   session: after `history().undo()`, `redo()` or `branches().switch(b)`, the
   next poll delivers a `Delta` of what differs, not a `Reset`. A switch to

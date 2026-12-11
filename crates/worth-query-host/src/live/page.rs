@@ -91,10 +91,16 @@ impl<P> Session<P> {
         self.core.admit(FrontDoorOp::Live)?;
         let audience = (self.branch()?, self.reader());
         let mut cursor = LiveCursor::open(&self.core, audience, self.standing())?;
-        cursor.narrow(query::footprint(&self.core, &Q::QUERY, Serves::Page(&[]))?)?;
+        let params = query.into_params()?;
+        cursor.narrow(query::footprint(
+            &self.core,
+            &Q::QUERY,
+            &params,
+            Serves::Page(&[]),
+        )?)?;
         Ok(Live {
             pacer: Pacer::open(cursor, pace.0)?,
-            params: query.into_params()?,
+            params,
             held: None,
             admitted: Admitted::new(true, None),
             fresh: true,
@@ -264,7 +270,12 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
     fn watch(&mut self) -> Result<(), Error> {
         let core = self.pacer.cursor().core().clone();
         let folding = self.admitted.folding();
-        let footprint = query::footprint(&core, &Q::QUERY, self.admitted.serves(&folding))?;
+        let footprint = query::footprint(
+            &core,
+            &Q::QUERY,
+            &self.params,
+            self.admitted.serves(&folding),
+        )?;
         self.pacer.cursor_mut().narrow(footprint)
     }
 

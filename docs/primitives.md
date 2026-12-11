@@ -99,6 +99,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Derived heads | `worth-relational/src/derived/heads.rs::DerivedHeads` | Each branch head's settled derived graph. |
 | Output settlement | `worth-relational/src/commit/settle.rs::settle_derived` | Settles and materializes a transaction's outputs (and a merge preview's, storing no blob), moving the unique claims they hold. |
 | Watch footprints | `worth-relational/src/view/footprint.rs::WatchFootprint` | The tables and aspects a live reader depends on. |
+| Live predicate routing | `worth-relational/src/home/live/range.rs::Live::matched` | Stabs inverse ranges on changed cells or disclosed equality keys from both heads. Only `Home::notify_live` judges candidates through the footprint and release fence. |
 | Changed rows | `worth-relational/src/view/history.rs::ReadView::changed_rows_within` | The rows a reader sees change between two views. |
 | Rebuild budget | `worth-exec/src/reduction/density.rs::DensityAdaptive` | When an incremental update gives way to a rebuild. |
 | Live pages | `worth-query-host/src/live/page.rs::Live` | Frames, paces, folds and groups of one live query. |

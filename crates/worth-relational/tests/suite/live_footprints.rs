@@ -9,9 +9,11 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_authz::{Ability, GrantTarget, RebacPolicy};
+use worth_authz::{Ability, FieldPolicy, GrantTarget, RebacPolicy, RelationKind};
 use worth_id::EntityId;
-use worth_relational::{Home, Subscription, WatchFootprint, MAIN};
+use worth_relational::{
+    AspectDecl, Home, IndexDecl, RelationDecl, Schema, Subscription, WatchFootprint, MAIN,
+};
 use worth_store::RamDisk;
 use worth_value::Value;
 
@@ -262,4 +264,133 @@ fn a_bounded_diff_counts_only_watched_rows_its_audience_sees_change() {
         changed_rows(SENSITIVE_READER, 2).map(|rows| rows.len()),
         Some(2)
     );
+}
+
+fn indexed(policy: RebacPolicy) -> (Home, EntityId) {
+    let schema = Schema::builder()
+        .table(NODE)
+        .table(OTHER)
+        .relation(RelationDecl::new(1, NODE, NODE))
+        .aspect(AspectDecl::field(LABEL, NODE, FieldPolicy::Open))
+        .aspect(AspectDecl::field(NOTE, NODE, FieldPolicy::Open))
+        .index(IndexDecl::Ordered {
+            aspect: LABEL,
+            field: 0,
+        })
+        .policy(policy)
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    admit(&home, principal(READER), SCOPE, &[Ability::Read]);
+    let node = home
+        .act(MAIN, |tx| {
+            let node = tx.create(NODE, 0, SCOPE)?;
+            tx.put(node, LABEL, vec![Value::Int(1)])?;
+            Ok(node)
+        })
+        .unwrap()
+        .0;
+    (home, node)
+}
+
+fn by_label(key: i64) -> WatchFootprint {
+    WatchFootprint::new()
+        .with(NODE, LABEL)
+        .with(NODE, NOTE)
+        .with_int_equality(LABEL, key)
+}
+
+/// If the fence cannot decide access, a guessed value must not decide
+/// whether a reader sees lag. Both subscriptions must resynchronize.
+#[test]
+fn undecidable_disclosure_lags_matching_and_nonmatching_keys_alike() {
+    let (home, node) = indexed(RebacPolicy::new().with_traversal_budget(0));
+    let pages = [1, 2].map(|key| {
+        let watch = home.subscribe(MAIN, principal(READER)).unwrap();
+        watch.narrow(by_label(key)).unwrap();
+        let wakes = woken(&watch);
+        (watch, wakes)
+    });
+    home.act(MAIN, |tx| tx.put(node, NOTE, vec![Value::Int(9)]))
+        .unwrap();
+    for (page, wakes) in pages {
+        let poll = page.poll().unwrap();
+        assert_eq!(poll.lagged, 1);
+        assert!(poll.changes.is_empty() && poll.readopted.is_none());
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[test]
+fn a_hidden_relation_in_the_same_commit_cannot_reveal_itself_by_a_nonmatch_wake() {
+    let (home, visible) = indexed(RebacPolicy::new().inherit_through(RelationKind::new(1)));
+    let (a, b) = home
+        .act(MAIN, |tx| {
+            let hidden = worth_id::ScopeKey::new(2);
+            Ok((tx.create(NODE, 0, hidden)?, tx.create(NODE, 0, hidden)?))
+        })
+        .unwrap()
+        .0;
+    let page = home.subscribe(MAIN, principal(READER)).unwrap();
+    page.narrow(by_label(2)).unwrap();
+    let wakes = woken(&page);
+    for value in [1, 2] {
+        home.act(MAIN, |tx| {
+            if value == 2 {
+                tx.relate(1, a, b)?;
+            }
+            tx.put(visible, NOTE, vec![Value::Int(value)])
+        })
+        .unwrap();
+        let poll = page.poll().unwrap();
+        assert_eq!(poll.readopted.is_some(), value == 2);
+        assert_eq!(
+            (
+                poll.changes.len(),
+                poll.lagged,
+                wakes.load(Ordering::SeqCst)
+            ),
+            (0, 0, 0)
+        );
+    }
+}
+
+#[test]
+fn renarrowing_replaces_the_old_key_and_preserves_table_only_presence() {
+    let (home, node) = indexed(RebacPolicy::new());
+    let page = home.subscribe(MAIN, principal(READER)).unwrap();
+    let write = |v| {
+        home.act(MAIN, |tx| tx.put(node, NOTE, vec![Value::Int(v)]))
+            .unwrap()
+    };
+    page.narrow(by_label(1)).unwrap();
+    write(1);
+    assert_eq!(told(&page).0.len(), 1);
+    page.narrow(by_label(2)).unwrap();
+    write(2);
+    assert_eq!(told(&page), (Vec::new(), 0));
+    page.narrow(by_label(2).table(OTHER)).unwrap();
+    let other = home.act(MAIN, |tx| tx.create(OTHER, 0, SCOPE)).unwrap().0;
+    assert_eq!(told(&page).0[0].rows[0].entity(), other);
+    write(3);
+    assert_eq!(told(&page).0.len(), 1);
+}
+
+#[test]
+fn an_absent_indexed_cell_keeps_the_other_watched_aspects_in_the_fence() {
+    let (home, node) = indexed(RebacPolicy::new());
+    home.act(MAIN, |tx| tx.remove(node, LABEL)).unwrap();
+    let page = home.subscribe(MAIN, principal(READER)).unwrap();
+    page.narrow(by_label(3)).unwrap();
+    let wakes = woken(&page);
+    for rank in [1, 2] {
+        home.act(MAIN, |tx| tx.put(node, NOTE, vec![Value::Int(rank)]))
+            .unwrap();
+    }
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    let (changes, lagged) = told(&page);
+    assert_eq!((changes.len(), lagged), (2, 0));
+    for change in changes {
+        assert_eq!(change.rows, [worth_authz::RowRef::new(node, SCOPE)]);
+    }
 }

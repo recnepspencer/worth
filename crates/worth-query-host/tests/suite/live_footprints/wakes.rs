@@ -38,6 +38,88 @@ fn commits_to_unread_fields_and_tables_never_wake_a_live_page() {
     assert_eq!(page.stats().evaluations, before.evaluations + 1);
 }
 
+/// Same visible fields, disjoint values. Measure scheduling separately from
+/// delivery, including quiet polls and both sides of the move.
+#[test]
+fn a_parameter_move_leaves_one_page_and_enters_only_the_other() {
+    for count in [2, 10, 100] {
+        let World { editor, viewer, .. } = world();
+        let row = insert(&editor, "bolt", 1);
+        let mut pages: Vec<_> = (1..=count)
+            .map(|code| {
+                let mut live = viewer.live(OpenByCode { code }, Pace::immediate()).unwrap();
+                let wakes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+                let observed = wakes.clone();
+                live.on_dirty(move || {
+                    observed.fetch_add(1, Ordering::SeqCst);
+                })
+                .unwrap();
+                let Frame::Reset(page) = live.poll().unwrap() else {
+                    panic!("first poll resets")
+                };
+                assert_eq!(page.rows().len(), usize::from(code == 1));
+                let before = live.stats();
+                (code, live, wakes, before)
+            })
+            .collect();
+        set(&editor, row, Account::RANK, 9);
+        let (mut callbacks, mut evaluations) = (0, 0);
+        for (code, live, wakes, before) in &mut pages {
+            let frame = live.poll().unwrap();
+            let after = live.stats();
+            let called = wakes.swap(0, Ordering::SeqCst);
+            assert_eq!(called, after.wakes_delivered - before.wakes_delivered);
+            callbacks += called;
+            evaluations += after.evaluations - before.evaluations;
+            if *code == 1 {
+                assert!(called > 0, "the matching consumer must wake");
+                let Frame::Delta(changes) = frame else {
+                    panic!("the matching page changed")
+                };
+                let [RowDelta::Update { entity, fields }] = &changes[..] else {
+                    panic!("expected one patch")
+                };
+                assert_eq!(*entity, row.id());
+                assert_eq!(fields.len(), 1);
+                assert_eq!(
+                    fields.get(Account::RANK).unwrap(),
+                    Some(Disclosed::Present(9))
+                );
+            } else {
+                assert!(matches!(frame, Frame::Quiet));
+            }
+        }
+        assert_eq!(
+            (callbacks, evaluations),
+            (1, 1),
+            "{count} pages, one rank patch"
+        );
+        set(&editor, row, Account::CODE, 2);
+        for (code, mut live, wakes, _) in pages {
+            let before = live.stats();
+            let frame = live.poll().unwrap();
+            let expected = u64::from(code <= 2);
+            assert_eq!(wakes.load(Ordering::SeqCst), expected);
+            assert_eq!(live.stats().evaluations - before.evaluations, expected);
+            if code > 2 {
+                assert!(matches!(frame, Frame::Quiet));
+                continue;
+            }
+            let Frame::Delta(changes) = frame else {
+                panic!("both sides of the move must change")
+            };
+            match (code, &changes[..]) {
+                (1, [RowDelta::Leave(id)]) => assert_eq!(*id, row.id()),
+                (2, [RowDelta::Enter { at: 0, row: added }]) => {
+                    assert_eq!(added.entity(), row.id());
+                    assert_eq!(added.value(Account::RANK).unwrap(), Disclosed::Present(9));
+                }
+                _ => panic!("wrong membership for code {code}"),
+            }
+        }
+    }
+}
+
 #[test]
 fn a_live_page_watches_only_its_fields_before_its_first_poll() {
     let World { editor, viewer, .. } = world();

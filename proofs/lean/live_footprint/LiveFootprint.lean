@@ -1270,4 +1270,104 @@ theorem group_vector_conforms :
         groupVector := by
   decide
 
+/-! ## Equality routing before the footprint fence
+
+Assumptions & Code-Path Map
+* System guarantee: predicate_change_wakes. At one entity, losing a disclosed
+  row, gaining one, or changing any of its read fields while it matches
+  cannot be suppressed. predicate_batch_wakes lifts this to the union
+  of candidates across any number of entity changes.
+* At fixed authority, on an open single-field ordered aspect, the code of
+  a visible row is its stored Int. Equality is necessary for admission
+  (worth-query-host/src/query/matcher.rs, footprint and Matcher::admits).
+  The payload represents all other disclosed reads, including order,
+  filter and fold inputs. Absent and invisible rows both contribute none.
+* worth-relational/src/home/live/range.rs, Live::matched: an inverse tree
+  point stab returns every registration for that value (assumed index law).
+  Matches::route and probes read both immutable heads for each changed
+  entity, guarded by Disclosure::row and Home::with_live_disclosures.
+  Mutants drop either head or require the predicate field itself to change.
+* Home::notify_live (home/live.rs) retains footprint judgment and the
+  release fence (A3). The model compares the disclosed read tuple, at
+  fixed authority. Uncertain reads and rewinds bypass suppression (mutant
+  drops fallback). A4 handles posture independently. Hidden relation
+  moves readopted by live_postures_moved preserve the reader's disclosed
+  inputs (Home::sees_any in home/live/posture.rs, environment assumption).
+* predicate_vector_conforms reaches insert, rank-only edit, move, delete,
+  an unrelated code and ordinary delivery for an unindexed query (fourth
+  column). live_footprints/predicates.rs replays those observations.
+* scope_move_disclosure covers the uncertain placement case: a directory
+  move reaches the footprint even without a physical presence change
+  (Matches::route, WatchFootprint::judged), and Home::observed_rows
+  in home/live/release.rs checks presence at each head's own scope.
+  scope_vector_conforms reaches exit, entry, exit and a hidden move,
+  replayed by live_footprints/placements.rs in both cluster layouts.
+  Mutants confuse scopes, omit directory moves or disclose a hidden move.
+  The visibility decision at each scope, tree representation, grouping
+  changes into entities, callback scheduling and races are assumptions.
+-/
+
+abbrev Endpoint := Option (Int × List Slot)
+
+def hit (key : Int) (side : Endpoint) : Bool :=
+  side.any fun row => row.1 == key
+
+def contribution (key : Int) (side : Endpoint) : Endpoint :=
+  side.filter fun row => row.1 == key
+
+def routed (key : Int) (fallback : Bool) (old new : Endpoint) : Bool :=
+  (fallback || hit key old || hit key new) && old != new
+
+theorem predicate_change_wakes (key : Int) (fallback : Bool) (old new : Endpoint)
+    (changed : contribution key old ≠ contribution key new) :
+    routed key fallback old new = true := by
+  have ne : old ≠ new := fun eq => changed (congrArg (contribution key) eq)
+  have miss (s : Endpoint) (h : hit key s = false) : contribution key s = none := by
+    cases s <;> simp_all [hit, contribution]
+  by_cases a : hit key old = true
+  · simp [routed, ne, a]
+  by_cases b : hit key new = true
+  · simp [routed, ne, b]
+  exact (changed ((miss old (by simpa using a)).trans
+    (miss new (by simpa using b)).symm)).elim
+
+theorem predicate_batch_wakes (key : Int) (fallback : Bool) (batch : List (Endpoint × Endpoint))
+    (changed : ∃ pair ∈ batch, contribution key pair.1 ≠ contribution key pair.2) :
+    batch.any (fun pair => routed key fallback pair.1 pair.2) = true := by
+  obtain ⟨pair, mem, diff⟩ := changed
+  exact List.any_eq_true.mpr ⟨pair, mem, predicate_change_wakes key fallback _ _ diff⟩
+
+def predicateTrace : List Nat :=
+  let a : Endpoint := some (1, [.value 3])
+  let b : Endpoint := some (1, [.value 9])
+  let c : Endpoint := some (2, [.value 9])
+  [(none, a), (a, b), (b, c), (c, none)].flatMap fun pair =>
+    [1, 2, 3].map (fun k => (routed k false pair.1 pair.2).toNat) ++
+    [(routed 3 true pair.1 pair.2).toNat]
+
+def predicateVector : List Nat := [1,0,0,1, 1,0,0,1, 1,1,0,1, 0,1,0,1]
+
+theorem predicate_vector_conforms : predicateTrace = predicateVector := by decide
+
+/-- An existing entity changes disclosure scope. Its program presence
+key may change too. Visibility is evaluated at the respective heads. -/
+def scopeWake (visible : Nat → Bool) (src dst : Nat) (presenceChanged : Bool) : Bool :=
+  (presenceChanged || src != dst) && (visible src || visible dst)
+
+theorem scope_move_disclosure (visible : Nat → Bool) (src dst : Nat) (presenceChanged : Bool)
+    (move : src ≠ dst) :
+    scopeWake visible src dst presenceChanged = (visible src || visible dst) := by
+  simp [scopeWake, move]
+
+def scopeTrace (crossCluster : Bool) : List Nat :=
+  let visible := fun n : Nat => n == 0 || n == 3
+  let back := if crossCluster then 3 else 0
+  [scopeWake visible 0 1 crossCluster, scopeWake visible 1 back crossCluster,
+   scopeWake visible back 1 crossCluster, scopeWake visible 1 2 true].map Bool.toNat
+
+def scopeVector : List Nat := [1,1,1,0]
+
+theorem scope_vector_conforms :
+    scopeTrace true = scopeVector ∧ scopeTrace false = scopeVector := by decide
+
 end LiveFootprint

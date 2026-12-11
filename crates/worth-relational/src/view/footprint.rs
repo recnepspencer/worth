@@ -17,6 +17,7 @@ pub struct WatchFootprint {
     /// (none, for a row of no fields) it reads of them.
     tables: BTreeSet<TableId>,
     aspects: BTreeSet<(TableId, SchemaAspectId)>,
+    equality: Option<(SchemaAspectId, i64)>,
 }
 
 impl WatchFootprint {
@@ -38,6 +39,25 @@ impl WatchFootprint {
         self.table(table)
     }
 
+    /// Routes live wakes by equality on a watched open, ordered, single-Int
+    /// aspect of the sole table. Unsupported shapes keep ordinary footprint
+    /// delivery. This hint never restricts a view diff or grants disclosure.
+    pub fn with_int_equality(mut self, aspect: SchemaAspectId, key: i64) -> Self {
+        self.equality = Some((aspect, key));
+        self
+    }
+
+    pub(crate) fn equality(&self) -> Option<(TableId, SchemaAspectId, i64)> {
+        let (aspect, key) = self.equality?;
+        let &table = self.tables.first()?;
+        (self.tables.len() == 1 && self.aspects.contains(&(table, aspect)))
+            .then_some((table, aspect, key))
+    }
+
+    pub(crate) fn watches_table(&self, table: TableId) -> bool {
+        self.tables.contains(&table)
+    }
+
     /// Whether a change to row `key` may tell the consumer a row it reads:
     /// a watched aspect of a program row, or the presence of a row of a
     /// table it watches, which a row's birth or removal changes.
@@ -45,7 +65,7 @@ impl WatchFootprint {
         let (table, aspect) = (key.entity().table(), key.aspect());
         key.cluster() < RESERVED_CLUSTERS
             && match aspect == PRESENCE {
-                true => self.tables.contains(&table),
+                true => self.watches_table(table),
                 false => self.aspects.contains(&(table, aspect)),
             }
     }

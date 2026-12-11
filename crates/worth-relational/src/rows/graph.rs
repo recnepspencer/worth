@@ -11,7 +11,7 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use worth_value::Value;
 
-use super::{cell, Cell, DirectoryRow, Draft, RowKey, Scope, SystemCluster, PRESENCE};
+use super::{cell, Cell, DirectoryRow, Draft, RowKey, RowSpace, Scope, SystemCluster, PRESENCE};
 use crate::Error;
 
 /// The relation kind that records a branch row's reference to a global record.
@@ -38,6 +38,16 @@ pub(crate) fn aspect_key(
     aspect: SchemaAspectId,
 ) -> RowKey {
     RowKey::new(Scope::Branch, placement.cluster, entity, aspect)
+}
+
+impl RowSpace {
+    /// The placement in this immutable root, absent on one side of a
+    /// birth or deletion. Callers must disclose through that side's fence.
+    pub(crate) fn placement(&self, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
+        self.get(&directory_key(entity))?
+            .map(|row| DirectoryRow::decode(row.cell()))
+            .transpose()
+    }
 }
 
 pub(crate) fn locate(draft: &mut Draft, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
