@@ -32,7 +32,7 @@ type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
 pub(crate) type Target = (u32, EntityId);
 
 /// Each derived declaration with its number, the `u32` a target names it by.
-pub(super) fn decl_numbers<T>(decls: &[T]) -> impl Iterator<Item = (u32, &T)> {
+pub(crate) fn decl_numbers<T>(decls: &[T]) -> impl Iterator<Item = (u32, &T)> {
     (0..=u32::MAX).zip(decls)
 }
 

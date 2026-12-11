@@ -1,0 +1,133 @@
+//! Read-only forward cones over the same reverse indexes as commit.
+//! The walk owns sparse marks, so it neither copies nor changes dirtiness.
+
+use std::collections::BTreeSet;
+
+use super::dependency::Dep;
+use super::{Graph, GraphKey, GraphRow, GraphStore, GraphValue, NodeId, SourceId};
+use crate::kernel::{extend_cone, NodeFlags};
+use crate::Error;
+
+/// At most this many edges from the subject and this many distinct
+/// answers. A zero limit admits no dependent.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CausalBudget {
+    pub max_depth: usize,
+    pub max_nodes: usize,
+}
+
+/// A change to a node's value or to a logical key of a source.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ImpactSeed<K> {
+    Node(NodeId),
+    Row(SourceId, K),
+}
+
+/// Distinct downstream readers, direct readers at depth one.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Impact {
+    pub readers: Vec<(usize, NodeId)>,
+    pub truncated: bool,
+}
+
+#[derive(Default)]
+struct Visited(BTreeSet<usize>);
+
+impl NodeFlags for Visited {
+    fn flag(&self, at: usize) -> bool {
+        self.0.contains(&at)
+    }
+
+    fn raise(&mut self, at: usize) {
+        self.0.insert(at);
+    }
+}
+
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+    fn direct_readers(
+        &self,
+        seeds: &[ImpactSeed<K>],
+        limit: usize,
+    ) -> Result<Vec<usize>, Error<N::Error>> {
+        let mut direct = BTreeSet::new();
+        let mut add = |reader| {
+            // One extra distinct seed is enough to witness truncation.
+            if direct.len() <= limit {
+                direct.insert(reader);
+            }
+        };
+        for seed in seeds {
+            let upstream = match seed {
+                ImpactSeed::Node(node) => {
+                    self.check(*node)?;
+                    node.index()
+                }
+                ImpactSeed::Row(source, key) => {
+                    let state = self.source_state(source.index())?;
+                    let Some((node, _)) = state.producer_of(key) else {
+                        // Invalidation conservatively wakes all scans of
+                        // the bundle. Inspection names only readers of
+                        // the logical part the caller asked about.
+                        state.readers_at(key, |reader, ordinal| {
+                            let dep = ordinal.and_then(|i| {
+                                self.branch
+                                    .slots
+                                    .get(reader)?
+                                    .deps
+                                    .get(worth_id::u32_to_usize(i))
+                            });
+                            if let Some(Dep::Range {
+                                part: Some(part), ..
+                            }) = dep
+                                && !state.layout.alike(part, key)
+                            {
+                                return;
+                            }
+                            add(reader);
+                        });
+                        continue;
+                    };
+                    node
+                }
+            };
+            self.branch.dependents.of(upstream).for_each(&mut add);
+        }
+        Ok(direct.into_iter().collect())
+    }
+
+    /// Who depends on changes at `seeds`, without invalidating, settling
+    /// or waking anyone. A produced key is read through its producer.
+    pub fn impact(
+        &self,
+        seeds: &[ImpactSeed<K>],
+        fuel: CausalBudget,
+    ) -> Result<Impact, Error<N::Error>> {
+        let direct = self.direct_readers(seeds, fuel.max_nodes)?;
+        let cone = extend_cone(
+            self.branch.dependents.lists(),
+            &self.branch.subscribed,
+            &direct,
+            &mut Visited::default(),
+            Some((fuel.max_depth, fuel.max_nodes)),
+        );
+        let mut depth = 1;
+        let mut ends = cone.ends.into_iter().peekable();
+        let readers = cone
+            .entered
+            .into_iter()
+            .enumerate()
+            .map(|(i, node)| {
+                if ends.next_if_eq(&i).is_some() {
+                    depth += 1;
+                }
+                (depth, self.id(node))
+            })
+            .collect();
+        Ok(Impact {
+            readers,
+            truncated: cone.truncated,
+        })
+    }
+}

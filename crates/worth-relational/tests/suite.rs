@@ -47,6 +47,7 @@ mod suite {
     mod derived_necessity;
     mod derived_rollups;
     mod disclosed_counts;
+    mod disclosed_lineage;
     mod disclosed_reads;
     mod effect_ledger;
     mod elevation_confinement;

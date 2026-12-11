@@ -1,0 +1,319 @@
+//! Causal inspection of one commit. Only disclosed program fields enter
+//! the answer. Neither graph slot numbers nor stamps, directory keys,
+//! range bounds or raw range cardinalities leave this view.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use worth_authz::Disclosure;
+use worth_exec::{CancellationToken, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_signal::{CausalBudget, ImpactSeed, NodeId, Reading};
+
+use super::{DisclosedLookup, ReadView};
+use crate::derived::{decl_numbers, signal, DerivedState};
+use crate::rows::{RowKey, PRESENCE};
+use crate::Error;
+
+type Cell<F = SchemaAspectId> = (EntityId, F);
+type Downstream<F> = BTreeMap<(usize, Cell<F>), SchemaAspectId>;
+
+/// The aspect being read and the caller's field coordinates. A formula
+/// source and its evaluated value can name the same field. Project only
+/// disclosed aspects, before deduplication and either budget cutoff.
+pub struct CausalField<'a, F> {
+    aspect: SchemaAspectId,
+    project: &'a dyn Fn(TableId, SchemaAspectId) -> Option<F>,
+}
+
+impl<'a, F> CausalField<'a, F> {
+    pub fn new(
+        aspect: SchemaAspectId,
+        project: &'a dyn Fn(TableId, SchemaAspectId) -> Option<F>,
+    ) -> Self {
+        Self { aspect, project }
+    }
+}
+
+impl From<SchemaAspectId> for CausalField<'_, SchemaAspectId> {
+    fn from(aspect: SchemaAspectId) -> Self {
+        Self::new(aspect, &|_, id| Some(id))
+    }
+}
+
+/// A breadth-first explanation. Each edge goes from an output to a
+/// dependency. Shared inputs appear once, under their first reader.
+/// The requested root does not consume the dependency budget.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DerivedCauseTree<F = SchemaAspectId> {
+    pub root: Cell<F>,
+    pub edges: Vec<(Cell<F>, Cell<F>)>,
+    pub truncated: bool,
+}
+
+impl<F: Copy + Ord> DerivedCauseTree<F> {
+    fn walk(
+        root: Cell<F>,
+        node: NodeId,
+        budget: CausalBudget,
+        dependencies: impl Fn(NodeId) -> Result<BTreeMap<Cell<F>, Option<NodeId>>, Error>,
+    ) -> Result<Self, Error> {
+        let mut tree = DerivedCauseTree {
+            root,
+            edges: Vec::new(),
+            truncated: false,
+        };
+        let mut queue = VecDeque::from([(root, node, 0)]);
+        let mut seen = BTreeSet::from([root]);
+        while let Some((output, reader, depth)) = queue.pop_front() {
+            for (input, upstream) in dependencies(reader)? {
+                if !seen.insert(input) {
+                    continue;
+                }
+                if depth >= budget.max_depth || tree.edges.len() >= budget.max_nodes {
+                    tree.truncated = true;
+                    return Ok(tree);
+                }
+                tree.edges.push((output, input));
+                if let Some(node) = upstream {
+                    queue.push_back((input, node, depth + 1));
+                }
+            }
+        }
+        Ok(tree)
+    }
+}
+
+/// Downstream outputs in distance and field order. Invariants are
+/// static declarations over the subject and returned outputs only.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ImpactReport<F = SchemaAspectId> {
+    pub derived: Vec<Cell<F>>,
+    pub invariants: Vec<&'static str>,
+    pub truncated: bool,
+}
+
+impl ReadView {
+    /// A retained snapshot has its own graph. On a cold head use the
+    /// checkpoint's parts. History or replay can leave unsettled nodes;
+    /// settle those on a private fork, never publishing a change.
+    fn causal_state(&self) -> Result<DerivedState, Error> {
+        let mut state = match &self.selected.snapshot.derived {
+            Some(state) => state.clone(),
+            None => {
+                self.root
+                    .derived
+                    .state_at(&self.schema, self.branch, self.commit(), self.rows())?
+            }
+        };
+        if state.graph.has_marked() {
+            // At most one frontier evaluation, one completed pull and
+            // one blocking push per live node in eager settlement.
+            let units = worth_id::usize_to_u64(state.graph.len()) * 3;
+            let work = Work::new(
+                ExecutionRequestPolicy::Serial,
+                ExecutionBudget::new(Some(units), None),
+                CancellationToken::never(),
+            );
+            state.graph.settle_eager(&work).map_err(signal)?;
+        }
+        Ok(state)
+    }
+
+    fn disclosed_key(
+        &self,
+        (entity, aspect): Cell,
+        disclosure: &Disclosure<'_>,
+    ) -> Result<Option<RowKey>, Error> {
+        if aspect == PRESENCE {
+            return Ok(None);
+        }
+        let decl = self.schema.aspect(aspect)?;
+        if decl.table() != entity.table() {
+            return Ok(None);
+        }
+        let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
+            return Ok(None);
+        };
+        Ok(decl
+            .observed_by(disclosure, at.row())?
+            .then(|| at.key(aspect)))
+    }
+
+    /// The disclosed dependencies of a derived field, or none for a
+    /// hidden, absent or non-derived subject.
+    pub fn why_derived<'a, F: Copy + Ord + 'a>(
+        &self,
+        entity: EntityId,
+        field: impl Into<CausalField<'a, F>>,
+        budget: CausalBudget,
+    ) -> Result<Option<DerivedCauseTree<F>>, Error> {
+        let CausalField { aspect, project } = field.into();
+        self.disclose(|disclosure| {
+            let Some((decl, _)) =
+                decl_numbers(self.schema.derived()).find(|(_, d)| d.output() == aspect)
+            else {
+                return Ok(None);
+            };
+            if self.disclosed_key((entity, aspect), disclosure)?.is_none() {
+                return Ok(None);
+            }
+            let Some(id) = project(entity.table(), aspect) else {
+                return Ok(None);
+            };
+            let root = (entity, id);
+            let state = self.causal_state()?;
+            let Some(node) = state.node_of((decl, entity)) else {
+                return Ok(None);
+            };
+            DerivedCauseTree::walk(root, node, budget, |reader| {
+                self.dependencies(&state, reader, disclosure, project)
+            })
+            .map(Some)
+        })
+    }
+
+    fn dependencies<F: Ord>(
+        &self,
+        state: &DerivedState,
+        node: NodeId,
+        disclosure: &Disclosure<'_>,
+        project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
+    ) -> Result<BTreeMap<Cell<F>, Option<NodeId>>, Error> {
+        let mut inputs = BTreeMap::new();
+        let mut admit = |key: RowKey, upstream: Option<NodeId>| -> Result<(), Error> {
+            let cell = (key.entity(), key.aspect());
+            if key.bundled()
+                && self.disclosed_key(cell, disclosure)? == Some(key)
+                && let Some(field) = project(cell.0.table(), cell.1)
+            {
+                // An output may also be in a range. Keep its producer.
+                let prior = inputs.entry((cell.0, field)).or_insert(None);
+                *prior = upstream.or(*prior);
+            }
+            Ok(())
+        };
+        for read in state.graph.explain(node).map_err(signal)?.readings {
+            match read {
+                Reading::Node { node, .. } => {
+                    if let Some(key) = state.output_of(node) {
+                        admit(key, Some(node))?;
+                    }
+                }
+                Reading::Row { key, .. } => admit(key, None)?,
+                Reading::Range {
+                    low, high, part, ..
+                } => {
+                    // Cluster scans record the aspect in part. System
+                    // ranges (e.g. placement edges) name no program field.
+                    if let Some(part) = part.filter(|p| p.bundled()) {
+                        for (entity, _) in self.aspect_rows(part.aspect(), Some(part.cluster()))? {
+                            if let Some(key) =
+                                self.disclosed_key((entity, part.aspect()), disclosure)?
+                                && (low..=high).contains(&key)
+                            {
+                                admit(key, None)?;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(inputs)
+    }
+
+    /// What this field can affect at this commit, as the reader sees it.
+    pub fn impact<'a, F: Ord + 'a>(
+        &self,
+        entity: EntityId,
+        field: impl Into<CausalField<'a, F>>,
+        budget: CausalBudget,
+    ) -> Result<ImpactReport<F>, Error> {
+        let CausalField { aspect, project } = field.into();
+        self.disclose(|disclosure| {
+            let mut report = ImpactReport {
+                derived: Vec::new(),
+                invariants: Vec::new(),
+                truncated: false,
+            };
+            let Some(key) = self.disclosed_key((entity, aspect), disclosure)? else {
+                return Ok(report);
+            };
+            let mut touched = BTreeSet::from([(entity.table(), aspect)]);
+            if !self.schema.derived().is_empty() {
+                let (visible, truncated) = self.downstream(key, budget, disclosure, project)?;
+                report.truncated = truncated;
+                for ((_, cell), aspect) in visible {
+                    touched.insert((cell.0.table(), aspect));
+                    report.derived.push(cell);
+                }
+            }
+            report.invariants = self.invariant_names(&touched);
+            Ok(report)
+        })
+    }
+
+    fn invariant_names(&self, touched: &BTreeSet<(TableId, SchemaAspectId)>) -> Vec<&'static str> {
+        let mut names = Vec::new();
+        for rule in self.schema.invariants() {
+            let reads = |table, aspects: &[SchemaAspectId]| {
+                aspects.iter().any(|a| touched.contains(&(table, *a)))
+            };
+            if reads(rule.table, &rule.reads)
+                || rule
+                    .follows
+                    .iter()
+                    .any(|f| f.table().is_some_and(|table| reads(table, &f.reads)))
+            {
+                names.push(rule.name());
+            }
+        }
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    fn downstream<F: Ord>(
+        &self,
+        key: RowKey,
+        budget: CausalBudget,
+        disclosure: &Disclosure<'_>,
+        project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
+    ) -> Result<(Downstream<F>, bool), Error> {
+        let state = self.causal_state()?;
+        // A graph has at most u32::MAX slots. No smaller raw
+        // cut can preserve the visible prefix under hidden fanout.
+        // One further layer witnesses a visible depth cutoff.
+        let fuel = CausalBudget {
+            max_depth: budget.max_depth.min(budget.max_nodes).saturating_add(1),
+            max_nodes: worth_id::u32_to_usize(u32::MAX),
+        };
+        let cone = state
+            .graph
+            .impact(&[ImpactSeed::Row(state.source, key)], fuel)
+            .map_err(signal)?;
+        let mut visible = BTreeMap::new();
+        let mut truncated = false;
+        for (depth, node) in cone.readers {
+            let Some(output) = state.output_of(node) else {
+                continue;
+            };
+            let cell = (output.entity(), output.aspect());
+            if self.disclosed_key(cell, disclosure)? == Some(output)
+                && let Some(field) = project(cell.0.table(), cell.1)
+            {
+                if depth > budget.max_depth {
+                    truncated = true;
+                } else {
+                    visible.insert((depth, (cell.0, field)), cell.1);
+                    if visible.len() > budget.max_nodes {
+                        visible.pop_last();
+                        truncated = true;
+                    }
+                }
+            }
+        }
+        Ok((visible, truncated))
+    }
+}

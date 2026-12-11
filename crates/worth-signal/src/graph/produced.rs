@@ -84,12 +84,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             };
             let Ok(produced) = state.produced.insert(produce.key.clone(), (node, ordinal));
             state.produced = produced;
-            if let Some(readers) = state.readers_of(&produce.key) {
-                seeds.extend(readers.iter());
-            }
-            let Ok(_entered) = state
-                .ranges
-                .stab(&produce.key, |(reader, _), _, _| seeds.push(*reader));
+            state.readers_at(&produce.key, |reader, _| seeds.push(reader));
         }
         for reader in &seeds {
             if let Some(slot) = self.branch.slots.get_mut(*reader) {

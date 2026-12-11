@@ -82,7 +82,7 @@ impl ReadView {
     /// its contiguous key range there, across clusters each of its entities
     /// through the directory, so the cost follows the table, never the
     /// branch.
-    fn aspect_rows(
+    pub(super) fn aspect_rows(
         &self,
         aspect: SchemaAspectId,
         cluster: Option<u64>,

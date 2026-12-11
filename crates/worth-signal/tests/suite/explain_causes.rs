@@ -1,6 +1,6 @@
 //! Explanations come from recorded reads and their change stamps alone.
 
-use worth_signal::{Cause, FreshNode, Graph, Reading};
+use worth_signal::{CausalBudget, Cause, FreshNode, Graph, ImpactSeed, Reading};
 
 use crate::{over_cells, serial, set_inputs, stamp, CellGraph, Table};
 
@@ -22,6 +22,24 @@ fn why_changed_follows_the_newest_read_down_to_the_input_written() {
     set_inputs(&mut graph, 2, &[(busy, 5)]);
     graph.settle_eager(&serial()).expect("settle");
 
+    let inspect = |max_depth, max_nodes| {
+        graph
+            .impact(
+                &[ImpactSeed::Node(quiet), ImpactSeed::Node(busy)],
+                CausalBudget {
+                    max_depth,
+                    max_nodes,
+                },
+            )
+            .unwrap()
+    };
+    assert_eq!(inspect(2, 2).readers, [(1, sum), (2, top)]);
+    assert!(!inspect(2, 2).truncated);
+    assert!(inspect(1, 2).truncated);
+    assert!(inspect(2, 1).truncated);
+    assert!(inspect(0, 2).readers.is_empty());
+    assert!(inspect(2, 0).truncated);
+    assert!(!graph.has_marked());
     let chain = graph.why_changed(top).expect("why");
     let expected = [
         Cause::Node {
@@ -69,6 +87,17 @@ fn why_changed_ends_at_the_row_or_range_that_moved() {
             at: stamp(1)
         }
     );
+    let report = graph
+        .impact(
+            &[ImpactSeed::Row(rows, 15), ImpactSeed::Row(rows, 3)],
+            CausalBudget {
+                max_depth: 1,
+                max_nodes: 2,
+            },
+        )
+        .unwrap();
+    assert_eq!(report.readers, [(1, single), (1, total)]);
+    assert!(!report.truncated);
     let range = Cause::Range {
         source: rows,
         low: 10,
@@ -81,6 +110,7 @@ fn why_changed_ends_at_the_row_or_range_that_moved() {
         source: rows,
         low: 10,
         high: 20,
+        part: None,
         rows_seen: 1,
         rows_now: 1,
         newest_now: Some(stamp(1)),

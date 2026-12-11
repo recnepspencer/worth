@@ -5,6 +5,7 @@
 //! explicitly revealed with the `Reveal` ability.
 
 mod branch_rights;
+mod causal;
 mod commit_meta;
 mod fields;
 mod footprint;
@@ -37,6 +38,7 @@ use crate::schema::Schema;
 use crate::Error;
 
 pub(crate) use branch_rights::require_branch_right;
+pub use causal::{CausalField, DerivedCauseTree, ImpactReport};
 pub use commit_meta::{CommitLog, DisclosedCommit};
 pub use fields::DisclosedFields;
 pub use footprint::WatchFootprint;
@@ -44,6 +46,7 @@ pub use fresh_auth::StepUp;
 pub use history::RowDiff;
 pub use landing::{LandedEdge, LandedRow, Landing};
 pub(crate) use lookup::DisclosedLookup;
+pub use naming::EntityLineage;
 pub use posture::AuthorityPosture;
 pub(crate) use posture::{next_boundary, posture_of, relation_bound};
 

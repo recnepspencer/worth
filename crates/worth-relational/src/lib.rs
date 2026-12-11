@@ -92,8 +92,10 @@ pub use schema::{
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
-    AuthorityPosture, CommitLog, DisclosedCommit, DisclosedFields, LandedEdge, LandedRow, ReadView,
-    Reader, RevealRequest, RowDiff, Select, StepUp, WatchFootprint,
+    AuthorityPosture, CausalField, CommitLog, DerivedCauseTree, DisclosedCommit, DisclosedFields,
+    EntityLineage, ImpactReport, LandedEdge, LandedRow, ReadView, Reader, RevealRequest, RowDiff,
+    Select, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;
+pub use worth_signal::CausalBudget;

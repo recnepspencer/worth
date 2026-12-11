@@ -91,6 +91,26 @@ fn total(home: &Home, link: EntityId) -> i64 {
 }
 
 #[test]
+fn a_chain_explains_and_predicts_the_same_two_hops_across_rows() {
+    let home = chain_home();
+    let links = chain(&home, 3);
+    let who = super::fixture::principal(1);
+    super::fixture::admit(&home, who, SCOPE, &[worth_authz::Ability::Read]);
+    let view = home.view(MAIN, who, None).unwrap();
+    let budget = worth_relational::CausalBudget {
+        max_depth: 3,
+        max_nodes: 12,
+    };
+    let tree = view.why_derived(links[2], TOTAL, budget).unwrap().unwrap();
+    let impact = view.impact(links[0], TOTAL, budget).unwrap();
+    assert_eq!(impact.derived, [(links[1], TOTAL), (links[2], TOTAL)]);
+    for pair in links.windows(2) {
+        assert!(tree.edges.contains(&((pair[1], TOTAL), (pair[0], TOTAL))));
+    }
+    assert!(!tree.truncated && !impact.truncated);
+}
+
+#[test]
 fn a_two_hundred_link_chain_under_one_declaration_settles_in_one_phase() {
     let home = chain_home();
     let links = chain(&home, 200);

@@ -77,6 +77,37 @@ fn shown(home: &Home, total: EntityId, aspect: SchemaAspectId) -> i64 {
         .map_or(0, |fields| int_of(&fields))
 }
 
+fn check_rollup_dependencies(home: &Home, total: EntityId, cells: &[EntityId]) {
+    let who = super::fixture::principal(1);
+    super::fixture::admit(home, who, SCOPE, &[worth_authz::Ability::Read]);
+    let budget = worth_relational::CausalBudget {
+        max_depth: 2,
+        max_nodes: 51,
+    };
+    let view = home.view(MAIN, who, None).unwrap();
+    let tree = view.why_derived(total, GRAND, budget).unwrap().unwrap();
+    assert_eq!(tree.edges[0], ((total, GRAND), (total, SUM)));
+    assert_eq!(tree.edges.len(), 51);
+    assert!(cells
+        .iter()
+        .all(|cell| tree.edges.contains(&((total, SUM), (*cell, VALUE)))));
+    assert!(!tree.truncated);
+    let impact = view.impact(cells[0], VALUE, budget).unwrap();
+    assert_eq!(impact.derived, [(total, SUM), (total, GRAND)]);
+    let direct = view
+        .impact(
+            cells[0],
+            VALUE,
+            worth_relational::CausalBudget {
+                max_depth: 1,
+                ..budget
+            },
+        )
+        .unwrap();
+    assert_eq!(direct.derived, [(total, SUM)]);
+    assert!(direct.truncated);
+}
+
 #[test]
 fn totals_inside_the_cluster_they_sum_settle_in_one_pass_and_hydrate_cold() {
     let disk = RamDisk::new();
@@ -100,6 +131,8 @@ fn totals_inside_the_cluster_they_sum_settle_in_one_pass_and_hydrate_cold() {
         (shown(&home, total, SUM), shown(&home, total, GRAND)),
         (1275, 1275)
     );
+
+    check_rollup_dependencies(&home, total, &cells);
 
     let (_, edited) = home
         .act(MAIN, |tx| tx.put(cells[9], VALUE, int(110)))

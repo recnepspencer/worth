@@ -49,7 +49,7 @@ pub trait Judge<P> {
     fn wakes(&self) -> Vec<u64>;
 }
 
-impl<P: Declares<Q>, Q: WorthQuery> Judge<P> for Lens<P, Q> {
+impl<P: Declares<Q> + Declares<Q::From>, Q: WorthQuery> Judge<P> for Lens<P, Q> {
     fn judge(&mut self, reader: &Session<P>, posture_moved: bool) -> Result<Seen, String> {
         Lens::judge(self, reader, posture_moved)
     }

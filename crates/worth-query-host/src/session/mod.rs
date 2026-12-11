@@ -19,6 +19,7 @@ mod records;
 mod review;
 mod secrets;
 mod undo;
+mod watches;
 
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, Weak};
@@ -40,6 +41,7 @@ pub use log::{CommitLogPage, CommitRecord};
 pub use review::MergeReview;
 pub use secrets::{reveal_intent, SessionSecrets};
 pub use undo::SessionUndo;
+pub use watches::LiveId;
 
 use crate::home::{Core, Home, Standing};
 use crate::lifecycle::FrontDoorOp;
@@ -53,6 +55,7 @@ pub struct Session<P> {
     _hold: SessionHold,
     actor: Reader,
     standing: Arc<Mutex<Standing>>,
+    watches: Mutex<watches::Watches>,
     program: PhantomData<fn() -> P>,
 }
 
@@ -63,6 +66,7 @@ impl<P> Home<P> {
         self.core.admit(FrontDoorOp::OpenSession)?;
         let hold = self.core.rel.hold_session()?;
         Ok(Session {
+            watches: Mutex::default(),
             standing: Arc::new(Mutex::new(Standing::on(&self.core, MAIN))),
             core: self.core.clone(),
             _hold: hold,

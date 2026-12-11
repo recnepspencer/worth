@@ -105,6 +105,16 @@ impl<K: Ord + Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> SourceState<K, R, 
         found.map(|producer| *producer)
     }
 
+    /// The reverse-index seeds of a change to an unproduced key.
+    pub(super) fn readers_at(&self, key: &K, mut each: impl FnMut(usize, Option<u32>)) {
+        if let Some(readers) = self.readers_of(key) {
+            readers.iter().for_each(|node| each(node, None));
+        }
+        let Ok(_) = self
+            .ranges
+            .stab(key, |(node, ordinal), _, _| each(*node, Some(*ordinal)));
+    }
+
     /// Who read `key`, shared with the index.
     pub(super) fn readers_of(&self, key: &K) -> Option<Arc<KeyReaders>> {
         let Ok(found) = self.readers.get(key);

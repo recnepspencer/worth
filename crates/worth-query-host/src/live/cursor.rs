@@ -61,7 +61,7 @@ pub(crate) struct LiveCursor {
     follows: Weak<Mutex<Standing>>,
     wake: Mutex<Option<Wake>>,
     /// What the handle reads; `None` for everything the reader observes.
-    footprint: Option<WatchFootprint>,
+    footprint: Option<Arc<Mutex<WatchFootprint>>>,
     /// Wakes delivered to the caller.
     wakes: Arc<AtomicU64>,
 }
@@ -88,10 +88,14 @@ impl LiveCursor {
     }
 
     /// Narrows the cursor to `footprint` from now on.
-    pub(crate) fn narrow(&mut self, footprint: WatchFootprint) -> Result<(), Error> {
+    pub(crate) fn narrow(
+        &mut self,
+        footprint: WatchFootprint,
+    ) -> Result<&Arc<Mutex<WatchFootprint>>, Error> {
         self.subscription()?.narrow(footprint.clone())?;
-        self.footprint = Some(footprint);
-        Ok(())
+        let watch = self.footprint.get_or_insert_with(Arc::default);
+        *watch.lock()? = footprint;
+        Ok(watch)
     }
 
     /// How many wakes the cursor delivered to its caller.
@@ -160,7 +164,9 @@ impl LiveCursor {
             return Ok(Moved::default());
         }
         self.core.open_view(branch, self.reader, None)?;
-        let subscription = subscribe(&self.core, (branch, self.reader), self.footprint.as_ref())?;
+        let footprint = self.footprint.as_ref().map(|w| w.lock()).transpose()?;
+        let subscription = subscribe(&self.core, (branch, self.reader), footprint.as_deref())?;
+        drop(footprint);
         if let Some(wake) = self.wake.lock()?.as_ref() {
             arm(&subscription, wake)?;
         }
@@ -193,6 +199,7 @@ impl LiveCursor {
     /// Releases the subscription; every later call refuses.
     pub(crate) fn close(&mut self) {
         self.subscription = None;
+        self.footprint = None;
     }
 
     fn subscription(&self) -> Result<&Subscription, Error> {

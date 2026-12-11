@@ -4,6 +4,7 @@
 //! may not see and a row that does not exist answer the same way.
 
 mod access;
+mod causal;
 mod fields;
 mod graph;
 mod memo;

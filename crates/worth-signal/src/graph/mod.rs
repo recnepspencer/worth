@@ -51,6 +51,7 @@ mod frontier;
 mod hot;
 mod hydrate;
 mod hydrated;
+mod impact;
 mod invariants;
 mod journal;
 mod layout;
@@ -83,6 +84,7 @@ use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
 pub use batch::{Batch, RowChange};
 pub use bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 pub use explain::{Cause, Explanation, Reading};
+pub use impact::{CausalBudget, Impact, ImpactSeed};
 pub use layout::SourceLayout;
 pub use node::{
     AsyncNode, Condition, EvaluationMode, FreshNode, HistoryNode, NodeId, NodeSpec, Settlement,

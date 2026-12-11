@@ -32,6 +32,9 @@ verus_items! {
     pub(crate) struct Cone {
         pub(crate) entered: Vec<usize>,
         pub(crate) fuel: ConeFuel,
+        /// Inspection only: exclusive ends of completed layers.
+        pub(crate) ends: Vec<usize>,
+        pub(crate) truncated: bool,
     }
 }
 
@@ -155,12 +158,15 @@ verus_loop_fn! {
     /// Extends the cone `marks` describes by `seeds` and everything
     /// downstream of them, seeds first, then breadth-first. `marks` must
     /// already be closed: a marked node's dependents are marked, so the walk
-    /// stops at the old cone's edge.
+    /// stops at the old cone's edge. Inspection takes a bounded prefix,
+    /// direct readers at depth one. Only seeing a further new node
+    /// certifies truncation. Invalidation always takes the full closure.
     pub(crate) fn extend_cone<S: NodeFlags, M: NodeFlags>(
         dependents: &Paged<Paged<usize>>,
         subscribed: &S,
         seeds: &[usize],
         marks: &mut M,
+        inspection: Option<(usize, usize)>,
     ) -> (cone: Cone);
     requires {
         paged(*dependents),
@@ -171,17 +177,20 @@ verus_loop_fn! {
         forall|i: int| 0 <= i < seeds@.len() ==> (#[trigger] seeds@[i]) < dependents@.len(),
     }
     ensures {
-        closed(final(marks)@, dependents@),
-        forall|i: int| 0 <= i < seeds@.len() ==> final(marks)@[(#[trigger] seeds@[i]) as int],
+        cone.truncated ==> inspection.is_some(),
+        inspection.is_some() ==> cone.entered@.len() <= inspection.unwrap().1,
+        !cone.truncated ==> closed(final(marks)@, dependents@),
+        !cone.truncated ==> forall|i: int| 0 <= i < seeds@.len() ==> final(marks)@[(#[trigger] seeds@[i]) as int],
         entered_exactly(cone.entered@, old(marks)@, final(marks)@),
-        cone.fuel.index as int == seeds@.len(),
+        !cone.truncated ==> cone.fuel.index as int == seeds@.len(),
         cone.fuel.nodes as int == cone.entered@.len(),
         cone.fuel.nodes <= dependents@.len(),
-        cone.fuel.edges as int == degree_sum(dependents@, cone.entered@),
+        !cone.truncated ==> cone.fuel.edges as int == degree_sum(dependents@, cone.entered@),
         cone.fuel.callbacks as int == subscribed_count(subscribed@, cone.entered@),
         cone.fuel.callbacks <= cone.fuel.nodes,
     }
     init {
+        let mut ends: Vec<usize> = Vec::new();
         let mut entered: Vec<usize> = Vec::new();
         let mut next: usize = 0;
         let mut head: usize = 0;
@@ -201,6 +210,7 @@ verus_loop_fn! {
         closed(old(marks)@, dependents@),
         forall|i: int| 0 <= i < seeds@.len() ==> (#[trigger] seeds@[i]) < dependents@.len(),
         entered_exactly(entered@, old(marks)@, marks@),
+        inspection.is_some() ==> entered@.len() <= inspection.unwrap().1,
         next <= seeds@.len(),
         forall|i: int| 0 <= i < next ==> marks@[(#[trigger] seeds@[i]) as int],
         next < seeds@.len() ==> head == 0 && edge == 0 && edges == 0,
@@ -221,6 +231,7 @@ verus_loop_fn! {
     }
     step {
         verified! {
+            lemma_subscribed_bound(subscribed@, entered@);
             lemma_count_true_bound(marks@);
             lemma_count_true_bound(old(marks)@);
             assert(entered@.len() <= dependents@.len());
@@ -229,6 +240,18 @@ verus_loop_fn! {
             // The loop runs this branch only below `seeds.len()`.
             let seed = seeds.get(next).copied().unwrap_or(0);
             if !marks.flag(seed) {
+                let limited = match inspection {
+                    Some((depth, nodes)) => depth == 0 || entered.len() >= nodes,
+                    None => false,
+                };
+                if limited {
+                    let nodes = u64::try_from(entered.len()).ok().unwrap_or(u64::MAX);
+                    let index = u64::try_from(next).ok().unwrap_or(u64::MAX);
+                    return Cone {
+                        entered, ends, truncated: true,
+                        fuel: ConeFuel { index, nodes, edges, callbacks },
+                    };
+                }
                 verified! {
                     lemma_enter_exact(entered@, old(marks)@, marks@, seed);
                     lemma_count_true_set(marks@, seed as int);
@@ -241,6 +264,10 @@ verus_loop_fn! {
             }
             next += 1;
         } else {
+            // Record the previous breadth-first wave before expanding it.
+            if inspection.is_some() && head == ends.last().copied().unwrap_or(0) {
+                ends.push(entered.len());
+            }
             // The loop runs this branch only below `entered.len()`.
             let node = entered.get(head).copied().unwrap_or(0);
             verified! {
@@ -258,6 +285,18 @@ verus_loop_fn! {
             if edge < paged_len(out) {
                 let target = paged_at(out, edge);
                 if !marks.flag(target) {
+                    let limited = match inspection {
+                        Some((depth, nodes)) => ends.len() >= depth || entered.len() >= nodes,
+                        None => false,
+                    };
+                    if limited {
+                        let nodes = u64::try_from(entered.len()).ok().unwrap_or(u64::MAX);
+                        let index = u64::try_from(next).ok().unwrap_or(u64::MAX);
+                        return Cone {
+                            entered, ends, truncated: true,
+                            fuel: ConeFuel { index, nodes, edges, callbacks },
+                        };
+                    }
                     verified! {
                         lemma_enter_exact(entered@, old(marks)@, marks@, target);
                     lemma_count_true_set(marks@, target as int);
@@ -296,7 +335,7 @@ verus_loop_fn! {
         let nodes = u64::try_from(entered.len()).ok().unwrap_or(u64::MAX);
         let index = u64::try_from(seeds.len()).ok().unwrap_or(u64::MAX);
         Cone {
-            entered,
+            entered, ends, truncated: false,
             fuel: ConeFuel { index, nodes, edges, callbacks },
         }
     }

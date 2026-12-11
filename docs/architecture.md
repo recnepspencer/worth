@@ -336,6 +336,31 @@ is projected once per batch. `PinnedSnapshot::rows_projected()` counts
 only rows disclosed to the reader. Physical work on hidden candidates
 remains private to the engine.
 
+### Causal inspection and persistent names
+
+A pinned snapshot opens a fenced read view at its commit. The view uses
+the selected derived graph or hydrates it from the same commit's rows.
+Inspection never publishes a revision or wakes subscribers.
+
+- `why_derived` follows the recorded reads from `Graph::explain` breadth
+  first. The result names each distinct input once, under its first
+  reader. A range contributes only disclosed fields within its bounds.
+- `impact` follows the reverse indexes through the same `extend_cone` used
+  for invalidation. It orders visible outputs by distance and field
+  coordinate. It also lists invariant declarations that read the subject
+  or a returned output, including declared follows, without looking up
+  neighboring rows.
+- Both take a finite `CausalBudget`. The subject is at depth zero and
+  costs no node. The view checks row and field disclosure and maps
+  formula sources and results to their declared field before charging
+  the caller. Only an omitted visible field sets `truncated`. The signal
+  walk has its own graph capacity bound so hidden readers cannot crowd
+  out a visible answer.
+- `lineage_of` reads the existing name index and returns the entity's
+  current name with its immediate visible parents and successors.
+  `LineageSource::visible` checks each name, including a retired holder's
+  last scopes. No operation tag, hidden peer count or placeholder escapes.
+
 ### One live primitive: `Session::live`
 
 - `session.live(query, pace)` returns a `Live` handle. Each `poll()` yields a
@@ -361,6 +386,10 @@ remains private to the engine.
   no change a view shows is missed, that deltas rebuild the fresh page,
   and that grouped folds match a fresh grouping touching at most two
   buckets per changed row, alike for withheld and absent fields.
+- `session.live_impact(field)` returns session-local `LiveId` values in
+  opening order. Weak references follow the current footprint through
+  a fold or grouping and expire on close or drop. A separate session
+  has its own list, even for the same principal.
 - `session.changes()` is the exact change stream. `on_dirty(cb)` wakes a host
   without polling.
 - Live handles follow their session. An undo, a redo or a switch of branch

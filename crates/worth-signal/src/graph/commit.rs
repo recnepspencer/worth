@@ -35,7 +35,7 @@ struct Marking<'g, K, V> {
 impl<K, V> Marking<'_, K, V> {
     /// Extends the dirty cone from `seeds` and reports it.
     fn mark(self, stamp: Stamp, seeds: &[usize], is_eager: impl Fn(usize) -> bool) -> Invalidation {
-        let cone = extend_cone(self.dependents, self.subscribed, seeds, self.marks);
+        let cone = extend_cone(self.dependents, self.subscribed, seeds, self.marks, None);
         self.eager_marked
             .extend(cone.entered.iter().copied().filter(|node| is_eager(*node)));
         let entered: Vec<NodeId> = cone
@@ -216,10 +216,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             });
             return;
         }
-        if let Some(readers) = state.readers_of(&key) {
-            seeds.extend(readers.iter());
-        }
-        let Ok(_entered) = state.ranges.stab(&key, |(node, _), _, _| seeds.push(*node));
+        state.readers_at(&key, |node, _| seeds.push(node));
     }
 
     /// Takes every wake due by the clock.

@@ -1,0 +1,274 @@
+//! Observations of real typed fields, both sides of a disclosure boundary.
+
+use worth_query_decl::{
+    worth_program, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, Scope, ScopeRows,
+    Violation, WorthAction, WorthInvariant, WorthNameRole, WorthNamingScheme, WorthQuery,
+    WorthSchema,
+};
+use worth_query_host::{
+    Acted, CausalBudget, CursorKey, FsMedia, Home, HomeConfig, Pace, RamDisk, RamMedia, Run,
+    Session,
+};
+
+use super::fixture::{clock, entrant, principal, EDITOR, HOME, VIEWER};
+
+#[derive(WorthSchema)]
+#[worth(entity = "trace.row")]
+pub struct Row {
+    pub x: i64,
+    #[worth(derived = "x + 1")]
+    pub y: i64,
+    #[worth(derived = "y + 1")]
+    pub z: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "trace.detail", disclosed_with = Row)]
+pub struct Detail {
+    pub parent: EntityRef<Row>,
+    #[worth(sensitive, derived = "parent.x + 1")]
+    pub hidden: i64,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "trace.write", writes(Row, Detail))]
+pub struct Write {}
+
+#[derive(WorthQuery)]
+#[worth(query = "trace.rows", from = Row, public, order_by(x))]
+pub struct Rows;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(namespace = "trace.roles")]
+#[repr(u16)]
+pub enum Role {
+    Main = 1,
+}
+
+#[derive(WorthNamingScheme)]
+#[worth(scheme = "trace.names", entity = Row, role = Role)]
+pub struct Names;
+
+pub struct Increasing;
+
+impl WorthInvariant for Increasing {
+    const NAME: &'static str = "trace.increasing";
+    type Entity = Row;
+
+    fn prepare_scope(key: ChangedKey<'_, Row>) -> Scope<Row> {
+        Scope::row(key.entity())
+    }
+
+    fn check(_: &Scope<Row>, rows: ScopeRows<'_, Row>) -> Result<(), Violation> {
+        for row in rows.iter() {
+            if row.get(Row::X)? >= row.get(Row::Z)? {
+                return Err(Violation::new("expected x < z"));
+            }
+        }
+        Ok(())
+    }
+}
+
+worth_program! {
+    pub struct Trace;
+    name: "trace.program",
+    entities: [Row, Detail],
+    queries: [Rows],
+    rules: [Increasing],
+    actions: [Write],
+    naming: [Names],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn config() -> HomeConfig {
+    HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
+}
+
+fn insert(session: &Session<Trace>) -> EntityRef<Row> {
+    session
+        .act::<Write, _>(Run::Fresh, session.principal(), None, |w| {
+            let row = w.insert(Row { x: 4, y: 0, z: 0 })?;
+            w.name_entity(row, "trace.names", b"first")?;
+            Ok(row)
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+}
+
+const BUDGET: CausalBudget = CausalBudget {
+    max_depth: 4,
+    max_nodes: 5,
+};
+
+fn add_private_readers(writer: &Session<Trace>, id: EntityRef<Row>) -> EntityRef<Detail> {
+    writer
+        .act::<Write, _>(Run::Fresh, writer.principal(), None, |w| {
+            let mut add = || {
+                w.insert(Detail {
+                    parent: id,
+                    hidden: 0,
+                })
+            };
+            for _ in 0..9 {
+                add()?;
+            }
+            add()
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+}
+
+#[test]
+fn hidden_fanout_cannot_consume_a_visible_budget_or_change_truncation() {
+    let home = Home::<Trace>::open(RamMedia::new(&RamDisk::new()), config())
+        .unwrap()
+        .0;
+    let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
+    let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
+    let id = insert(&writer);
+    let absent = reader.pin().unwrap();
+    let expected = absent.impact(id, Row::X, BUDGET).unwrap();
+    assert_eq!(
+        expected.derived,
+        [(id.id(), Row::Y.id()), (id.id(), Row::Z.id())]
+    );
+    assert!(!expected.truncated);
+    let detail = add_private_readers(&writer, id);
+    let hidden = reader.pin().unwrap();
+    assert_eq!(hidden.impact(id, Row::X, BUDGET).unwrap(), expected);
+    for max_nodes in [0, 1, 2] {
+        let budget = CausalBudget {
+            max_nodes,
+            ..BUDGET
+        };
+        let answer = hidden.impact(id, Row::X, budget).unwrap();
+        assert_eq!(answer, absent.impact(id, Row::X, budget).unwrap());
+        assert_eq!(answer.derived.len(), max_nodes);
+        assert_eq!(answer.truncated, max_nodes < 2);
+    }
+    assert_eq!(
+        hidden.why_derived(detail, Detail::HIDDEN, BUDGET).unwrap(),
+        None
+    );
+    let all = writer.pin().unwrap();
+    assert!(all
+        .why_derived(detail, Detail::HIDDEN, BUDGET)
+        .unwrap()
+        .is_some());
+    let full = all
+        .impact(
+            id,
+            Row::X,
+            CausalBudget {
+                max_nodes: 12,
+                ..BUDGET
+            },
+        )
+        .unwrap();
+    assert_eq!(full.derived.len(), 12);
+    assert!(!full.truncated);
+    let denied = home
+        .session(entrant(&home, "outsider"))
+        .unwrap()
+        .pin()
+        .unwrap();
+    assert!(denied.lineage_of(id).unwrap().is_none());
+    assert!(denied.why_derived(id, Row::Z, BUDGET).unwrap().is_none());
+    let none = denied.impact(id, Row::X, BUDGET).unwrap();
+    assert!(none.derived.is_empty() && none.invariants.is_empty() && !none.truncated);
+}
+
+fn check_truncation(pin: &worth_query_host::PinnedSnapshot<Trace>, id: EntityRef<Row>) {
+    let y = (id.id(), Row::Y.id());
+    let z = (id.id(), Row::Z.id());
+    let one = CausalBudget {
+        max_depth: 1,
+        ..BUDGET
+    };
+    let short = pin.why_derived(id, Row::Z, one).unwrap().unwrap();
+    assert_eq!(short.edges, [(z, y)]);
+    assert!(short.truncated);
+    let short = pin
+        .impact(
+            id,
+            Row::X,
+            CausalBudget {
+                max_nodes: 1,
+                ..BUDGET
+            },
+        )
+        .unwrap();
+    assert_eq!(short.derived, [y]);
+    assert!(short.truncated);
+}
+
+#[test]
+fn the_chain_in_both_directions_and_its_name_survive_a_directory_reopen() {
+    let dir = std::env::temp_dir().join(format!("worth-causal-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let open = || {
+        Home::<Trace>::open(FsMedia::open(&dir).unwrap(), config())
+            .unwrap()
+            .0
+    };
+    let (actor, id, before) = {
+        let home = open();
+        let actor = principal(&home, "writer", EDITOR);
+        let writer = home.session(actor).unwrap();
+        let id = insert(&writer);
+        let pin = writer.pin().unwrap();
+        let tree = pin.why_derived(id, Row::Z, BUDGET).unwrap().unwrap();
+        let (x, y, z) = (
+            (id.id(), Row::X.id()),
+            (id.id(), Row::Y.id()),
+            (id.id(), Row::Z.id()),
+        );
+        assert_eq!(tree.root, z);
+        assert_eq!(tree.edges, [(z, y), (y, x)]);
+        assert!(!tree.truncated);
+        let forward = pin.impact(id, Row::X, BUDGET).unwrap();
+        assert_eq!(forward.derived, [y, z]);
+        assert_eq!(forward.invariants, ["trace.increasing"]);
+        assert!(!forward.truncated);
+        check_truncation(&pin, id);
+        let lineage = pin.lineage_of(id).unwrap().unwrap();
+        assert_eq!(Some(lineage.name), pin.name_of(id.id()).unwrap());
+        drop((pin, writer));
+        home.close().unwrap();
+        (actor, id, (tree, forward, lineage))
+    };
+    let home = open();
+    let pin = home.session(actor).unwrap().pin().unwrap();
+    assert_eq!(pin.why_derived(id, Row::Z, BUDGET).unwrap(), Some(before.0));
+    assert_eq!(pin.impact(id, Row::X, BUDGET).unwrap(), before.1);
+    assert_eq!(pin.lineage_of(id).unwrap(), Some(before.2));
+    drop(pin);
+    home.close().unwrap();
+    drop(home);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn only_open_handles_of_the_calling_session_match_the_current_footprint() {
+    let home = Home::<Trace>::open(RamMedia::new(&RamDisk::new()), config())
+        .unwrap()
+        .0;
+    let a = home.session(principal(&home, "a", VIEWER)).unwrap();
+    let b = home.session(principal(&home, "b", VIEWER)).unwrap();
+    let other = home.session(a.principal()).unwrap();
+    let _theirs = b.live(Rows, Pace::immediate()).unwrap();
+    let _also_theirs = other.live(Rows, Pace::immediate()).unwrap();
+    assert!(a.live_impact(Row::X).unwrap().is_empty());
+    let mut mine = a.live(Rows, Pace::immediate()).unwrap();
+    let page = a.live(Rows, Pace::immediate()).unwrap();
+    assert_eq!(a.live_impact(Row::X).unwrap(), [mine.id(), page.id()]);
+    let groups = page.group_by(Row::Y).fold(Row::Z);
+    assert_eq!(a.live_impact(Row::X).unwrap(), [mine.id()]);
+    assert_eq!(a.live_impact(Row::Y).unwrap(), [mine.id(), groups.id()]);
+    mine.close();
+    assert_eq!(a.live_impact(Row::Y).unwrap(), [groups.id()]);
+    drop(groups);
+    assert!(a.live_impact(Row::Y).unwrap().is_empty());
+}
