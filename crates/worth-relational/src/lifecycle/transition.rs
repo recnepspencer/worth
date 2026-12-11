@@ -22,6 +22,9 @@
 //! | `Undo`, `Redo` | exempt | exempt | exempt | exempt | exempt | not merged |
 
 use super::commit_table::CommitLifecycle;
+use crate::git::ManualMerge;
+use crate::rows::RowKey;
+use std::collections::BTreeSet;
 use EdgeLaw as G;
 use Enforcement::{Enforce, Exempt};
 use ManualLaw as M;
@@ -127,6 +130,14 @@ pub(crate) struct TransitionLaws {
 }
 
 impl Transition {
+    /// Manual fields follow the same transition in publication and history.
+    pub(crate) fn manual_merge(self, blind: &BTreeSet<RowKey>) -> ManualMerge<'_> {
+        match self.laws().manual_fields {
+            ManualLaw::Escalate => ManualMerge::Escalate { blind },
+            ManualLaw::MergeAsAnyField | ManualLaw::NotMerged => ManualMerge::Off,
+        }
+    }
+
     /// The spine laws this transition obeys.
     pub(crate) const fn laws(self) -> TransitionLaws {
         match self {

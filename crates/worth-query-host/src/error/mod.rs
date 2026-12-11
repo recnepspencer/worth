@@ -55,6 +55,12 @@ pub enum Error {
         rule: &'static str,
         message: Box<str>,
     },
+    /// The branch no longer matches the supplied head token.
+    HeadMoved {
+        branch: BranchId,
+    },
+    /// Snapshots differ in home, principal or purpose.
+    ForeignView,
     /// The write kept losing the race for its branch head.
     Contended {
         attempts: u8,
@@ -156,6 +162,8 @@ impl fmt::Display for Error {
             Self::NotFound(entity) => write!(f, "{entity} does not exist on this branch or is not visible to this principal"),
             Self::Cursor(refusal) => write!(f, "pagination cursor refused ({refusal:?}); restart the query from its first page"),
             Self::Invariant { rule, message } => write!(f, "invariant `{rule}` refused the write: {message}"),
+            Self::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.fmt(f),
+            Self::ForeignView => worth_relational::Error::ForeignView.fmt(f),
             Self::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
             Self::NotExecuted { outcome } => write!(f, "the keyed write ran nothing on this call ({outcome}); match on Acted to read the outcome"),
             Self::UnknownBookmark => f.write_str("no bookmark has that name; list them with SessionUndo::bookmarks"),
@@ -195,6 +203,8 @@ impl Error {
             | Self::NotFound(_)
             | Self::Cursor(_)
             | Self::Invariant { .. }
+            | Self::HeadMoved { .. }
+            | Self::ForeignView
             | Self::Contended { .. }
             | Self::NotExecuted { .. }
             | Self::UnknownBookmark
@@ -225,6 +235,8 @@ impl From<worth_relational::Error> for Error {
         use worth_relational::Error as Rel;
         match error {
             Rel::Store(error @ worth_store::Error::LeaseMissing { .. }) => Self::from(error),
+            Rel::HeadMoved { branch } => Self::HeadMoved { branch },
+            Rel::ForeignView => Self::ForeignView,
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
             Rel::Producer(reason) => Self::ProducerRefused {
                 reason: reason.into(),
@@ -260,14 +272,12 @@ impl From<worth_relational::Error> for Error {
             | Rel::FollowBudget { .. }
             | Rel::StillReferencedByBranches { .. }
             | Rel::Conflict(_)
-            | Rel::HeadMoved { .. }
             | Rel::TagMoved
             | Rel::NothingToUndo
             | Rel::NothingToRedo
             | Rel::EffectAlreadySent { .. }
             | Rel::StaleClaim { .. }
             | Rel::EffectState { .. }
-            | Rel::ForeignView
             | Rel::EffectPinMismatch { .. }
             | Rel::GestureActive(_)
             | Rel::NotAGesture(_)

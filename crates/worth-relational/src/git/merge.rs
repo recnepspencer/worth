@@ -30,15 +30,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::AbilityId;
 use worth_id::{CommitId, EntityId, HomeId, SchemaAspectId};
-use worth_merge::{check_all_bases_agree, FieldOutcome, MergePlan};
+use worth_merge::MergePlan;
 use worth_value::encode_column;
 
-use super::laws::{agree, by_law, kept, law_of, Decision, Sides};
-use super::manual::{manual_escalation, ManualMerge};
-use super::placement::only_holder_scopes;
-use crate::naming::{is_lineage_row, resolve_lineage, NameResolution, Record};
-use crate::rows::{Atom, Cell, RowKey, RowSpace, Scope};
-use crate::schema::{AspectMerge, Schema};
+use super::manual::ManualMerge;
+use crate::rows::{Cell, RowKey, RowSpace, Scope};
+use crate::schema::Schema;
 use crate::Error;
 
 pub use super::conflict::{ConflictKind, MergeConflict};
@@ -170,27 +167,6 @@ pub(crate) struct MergeSides<'a> {
     pub(crate) single_parent: bool,
 }
 
-/// Whether the merge may leave the target's atom unwritten: the two sides
-/// hold one atom, or the source still holds every base's stamped atom
-/// (`FieldMerge.keepTarget`). A base and a source that both lack the key
-/// witness nothing: the source may have written and removed it since, at
-/// a stamp the target's atom shares, so only a held stamp counts.
-fn keeps_target(bases: &[Option<Atom>], target: &Option<Atom>, source: &Option<Atom>) -> bool {
-    let same = match (target, source) {
-        (Some(target), Some(source)) => target.same(source),
-        (None, None) => true,
-        (Some(_), None) | (None, Some(_)) => false,
-    };
-    same || bases.iter().all(|base| match (base, source) {
-        (Some(base), Some(source)) => base.stamp() == source.stamp(),
-        (None, None) | (Some(_), None) | (None, Some(_)) => false,
-    })
-}
-
-fn cell_of(side: &Option<Atom>) -> Option<Cell> {
-    side.as_ref().map(|atom| atom.cell().clone())
-}
-
 /// Merges `keys` (every key either side changed since a base). Each key is
 /// decided against every base; when the bases disagree on its outcome
 /// (worth-merge's verified [`check_all_bases_agree`]) it is a conflict, so
@@ -205,174 +181,13 @@ pub(crate) fn merge_rows(
     let moves =
         super::placement::Placements::decide(schema, sides, keys, resolutions, &mut outcome)?;
     for key in keys {
-        let read = |rows: &RowSpace| rows.get(key);
-        let (target, source) = (read(sides.target)?, read(sides.source)?);
-        let bases = (sides.bases.iter())
-            .map(|base| moves.base(base, key))
-            .collect::<Result<Vec<_>, _>>()?;
-        // Replay the directory move alone. Seal refreshes the receiving
-        // holder's scopes without authoring a name or rebuilding its index.
-        // Judge the incoming change against its base, not the target's name.
-        if sides.single_parent
-            && is_lineage_row(key)
-            && let [base] = bases.as_slice()
-            && only_holder_scopes(
-                base.as_ref().map(Atom::cell),
-                source.as_ref().map(Atom::cell),
-            )?
-        {
-            continue;
-        }
-        let keep = |outcome: &mut MergeOutcome| {
-            if let Some(cell) = cell_of(&target).filter(|_| !keeps_target(&bases, &target, &source))
-            {
-                outcome.writes.push((*key, Some(cell)));
-            }
-        };
-        let law = law_of(schema, key);
-        if agree(law, &bases, (&target, &source)) {
-            keep(&mut outcome);
-            continue;
-        }
-        if sides.manual.escalates() {
-            let cells: Vec<_> = bases.iter().map(cell_of).collect();
-            let three = (&cells[..], &cell_of(&target), &cell_of(&source));
-            if let Some(abilities) = manual_escalation(schema, key, sides.manual, three) {
-                match moves.choice(key).or_else(|| resolutions.choice(key)) {
-                    Some(side) => {
-                        let resolved = abilities.into_iter().map(|ability| (*key, ability));
-                        outcome.resolved.extend(resolved);
-                        match side {
-                            Side::Source => outcome.writes.push((*key, cell_of(&source))),
-                            Side::Target => keep(&mut outcome),
-                        }
-                    }
-                    None => outcome
-                        .conflicts
-                        .push(MergeConflict::new(*key, ConflictKind::Manual)),
-                }
-                continue;
-            }
-        }
-        if let Some(choice) = moves.choice(key) {
-            match choice {
-                Side::Source => outcome.writes.push((*key, cell_of(&source))),
-                Side::Target => keep(&mut outcome),
-            }
-            continue;
-        }
-        // Resolve disputed typed records together, after discovering all
-        // conflicts. Separate choices could mix children from two splits.
-        let mut choice = resolutions.choice(key);
-        if choice.is_some()
-            && is_lineage_row(key)
-            && let Some(row) = target.as_ref().or(source.as_ref())
-            && super::splits::typed(schema, row.cell())?
-        {
-            choice = None;
-        }
-        let mut decided = Vec::with_capacity(bases.len());
-        let mut outcomes = Vec::with_capacity(bases.len());
-        for base in &bases {
-            let lineage = sides.target_descends;
-            let sides = (base, &target, &source);
-            let (resolution, kernel) = decide((law, key), sides, (choice, lineage))?;
-            decided.push(resolution);
-            outcomes.push(kernel);
-        }
-        let source = cell_of(&source);
-        // Each base's own outcome, a law's as its kernel decided it (a
-        // counter's sum, a set's entries), so agreeing outcomes write one
-        // row.
-        let resolved = if check_all_bases_agree(&outcomes) {
-            decided.swap_remove(0)
-        } else {
-            match choice {
-                Some(Side::Target) => Ok(None),
-                Some(Side::Source) => Ok(Some(source)),
-                None => Err(ConflictKind::BasesDisagree),
-            }
-        };
-        match resolved {
+        let result = sides.resolve(schema, key, &moves, resolutions, &mut outcome.resolved)?;
+        match result.resolution {
             Ok(Some(written)) => outcome.writes.push((*key, written)),
-            Ok(None) => keep(&mut outcome),
+            Ok(None) => {}
             Err(kind) => outcome.conflicts.push(MergeConflict::new(*key, kind)),
         }
     }
     super::splits::settle_splits(schema, sides, keys, resolutions, &mut outcome)?;
     Ok(outcome)
-}
-
-/// One key against one base: unchanged on the source keeps the target's,
-/// unchanged on the target takes the source's, and both changed is the
-/// caller's choice, the aspect's law, or a conflict; with the outcome the
-/// bases must agree on.
-fn decide(
-    (law, key): (Option<AspectMerge>, &RowKey),
-    sides: Sides<'_>,
-    (choice, target_lineage): (Option<Side>, bool),
-) -> Result<Decision, Error> {
-    let (base, target, source) = sides;
-    let (kept_target, took_source) = (
-        (Ok(None), FieldOutcome::Target),
-        (Ok(Some(cell_of(source))), FieldOutcome::Source),
-    );
-    // Sides agreeing against this base keep the target's: against a base
-    // lacking a counter, equal counts are two equal creations.
-    if agree(law, std::slice::from_ref(base), (target, source)) {
-        return Ok(kept_target);
-    }
-    // The source is always one history with the base: a merge's or an
-    // adoption's descends from it, a pick's commit is its child, and a
-    // revert's parent is its parent.
-    if kept(law, base, source, true) {
-        return Ok(kept_target);
-    }
-    if kept(law, base, target, target_lineage) {
-        return Ok(took_source);
-    }
-    // A replay's base retirement may have landed at a different clock.
-    // Against a true ancestor a later retirement is a historical change.
-    if !target_lineage
-        && is_lineage_row(key)
-        && let (Some(base), Some(target)) = (base, target)
-        && Record::decode(target.cell())?.matches_landing(Record::decode(base.cell())?)
-    {
-        return Ok(took_source);
-    }
-    Ok(match choice {
-        Some(Side::Target) => kept_target,
-        Some(Side::Source) => took_source,
-        None => auto_resolve(law, key, sides)?,
-    })
-}
-
-fn auto_resolve(
-    law: Option<AspectMerge>,
-    key: &RowKey,
-    sides: Sides<'_>,
-) -> Result<Decision, Error> {
-    let (base, target, source) = sides;
-    let conflict = |kind| (Err(kind), FieldOutcome::BothModified);
-    if is_lineage_row(key) {
-        let (base, target, source) = (cell_of(base), cell_of(target), cell_of(source));
-        if only_holder_scopes(target.as_ref(), source.as_ref())? {
-            return Ok((Ok(None), FieldOutcome::Target));
-        }
-        return Ok(
-            match resolve_lineage(base.as_ref(), target.as_ref(), source.as_ref())? {
-                NameResolution::Target => (Ok(None), FieldOutcome::Target),
-                NameResolution::Source => (Ok(Some(source)), FieldOutcome::Source),
-                NameResolution::Conflict => conflict(ConflictKind::Naming),
-                NameResolution::OccurrenceCollision => conflict(ConflictKind::OccurrenceCollision),
-            },
-        );
-    }
-    if target.is_none() || source.is_none() {
-        return Ok(conflict(ConflictKind::ModifyDelete));
-    }
-    Ok(match law {
-        Some(law) => by_law(law, sides),
-        None => conflict(ConflictKind::BothModified),
-    })
 }

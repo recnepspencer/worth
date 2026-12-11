@@ -181,6 +181,11 @@ that owner; a second implementation is a review blocker. Paths are under
 | Reads | `worth-query-host/src/session/mod.rs::Session::pin` | `ReadView` through `Core::open_view`. |
 | Typed causal inspection | `worth-query-host/src/read/causal.rs::PinnedSnapshot` | `why_derived`, `impact` and `lineage_of` use the pin's fenced view and the program's field coordinates. |
 | Session watches | `worth-query-host/src/session/watches.rs::Session::live_impact` | Matches only the session's own open handles against their current `WatchFootprint`. |
+| Field revisions | `worth-query-host/src/read/history.rs::PinnedSnapshot::why_changed` | `ReadView::why_changed`, `commit_meta` and disclosed field cells. |
+| Snapshot differences | `worth-query-host/src/session/changes.rs::PinnedSnapshot::diff_from` | `ReadView::diff_from` and the field registry. |
+| Merge decisions | `worth-query-host/src/read/history.rs::PinnedSnapshot::why_merged` | `ReadView::why_merged` and `git/decision.rs::MergeSides::resolve` over all merge bases. |
+| Conditional actions | `worth-query-host/src/session/mod.rs::Session::expected_head` | `Home::expected_head` and the expected-head commit fence for `act_expected` and `try_act_expected`. |
+| Merge replay | `worth-query-host/src/session/merges.rs::SessionBranches::reapply_undone_merge` | `Home::reapply_undone_merge` and `CommitRecord::replayed_from`. |
 | Live queries | `worth-query-host/src/live/page.rs::Session::live` | `WatchFootprint`, `changed_rows_within`, `DensityAdaptive`. |
 | Merges | `worth-query-host/src/session/merges.rs::SessionBranches::merge_branch` | `Home::merge_branch`: `CommitGraph::advance`, `by_law`. |
 | Merge previews | `worth-query-host/src/session/merges.rs::SessionBranches::preview_merge` | `Home::review_merge` through `Home::reviewed`, disclosed per reader (S8). |

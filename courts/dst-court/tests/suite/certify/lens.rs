@@ -13,6 +13,7 @@
 //! folds.
 
 mod causal;
+mod field_history;
 
 use std::collections::BTreeMap;
 

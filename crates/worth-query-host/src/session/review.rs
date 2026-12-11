@@ -82,7 +82,7 @@ impl MergeReview {
         Some(
             (landed.changes.iter())
                 .filter(|change| change.row == E::NAME)
-                .copied()
+                .cloned()
                 .collect(),
         )
     }

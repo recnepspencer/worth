@@ -155,6 +155,24 @@
       "why": "reads a spine view or posture outside `Core::decide` (behind `Core::open_view`) and `Core::posture`; take the view and the posture it was disclosed under from the one read door"
     },
     {
+      "id": "host-field-history",
+      "crates": ["worth-query-host"],
+      "match": {"kind": "method", "names": ["why_changed", "why_merged", "diff_from"]},
+      "allow": [
+        {"file": "crates/worth-query-host/src/disclose/pinned.rs", "fn": "Pinned::revisions"},
+        {"file": "crates/worth-query-host/src/disclose/pinned.rs", "fn": "Pinned::field_merge"},
+        {"file": "crates/worth-query-host/src/disclose/pinned.rs", "fn": "Pinned::snapshot_diff"}
+      ],
+      "why": "reads field history or a snapshot diff outside Pinned, which fences each snapshot before reading"
+    },
+    {
+      "id": "host-qualified-field-history",
+      "crates": ["worth-query-host"],
+      "match": {"kind": "path", "paths": [["ReadView", "why_changed"], ["ReadView", "why_merged"], ["ReadView", "diff_from"]]},
+      "allow": [],
+      "why": "bypasses the pinned history methods through a qualified ReadView call"
+    },
+    {
       "id": "host-spine-write-doors",
       "crates": ["worth-query-host"],
       "match": {"kind": "method", "receivers": ["rel"], "names": ["begin"]},
@@ -203,8 +221,8 @@
       "id": "relational-manual-merge-by-law",
       "crates": ["worth-relational"],
       "match": {"kind": "construct", "type": "ManualMerge", "variants": ["Escalate", "Off"]},
-      "allow": [{"file": "crates/worth-relational/src/home/merging.rs", "fn": "Home::three_way_on"}],
-      "why": "decides how a three-way merge treats manual fields outside `Home::three_way_on`; only the transaction's transition decides it, from its registry row, so a replay or an adoption never escalates and a merge and its preview always do"
+      "allow": [{"file": "crates/worth-relational/src/lifecycle/transition.rs", "fn": "Transition::manual_merge"}],
+      "why": "decides manual fields outside the transition registry shared by merge publication, preview and field history"
     },
     {
       "id": "relational-stage-laws",

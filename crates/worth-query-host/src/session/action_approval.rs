@@ -99,7 +99,7 @@ impl<P> Session<P> {
             target,
             (subject, proof),
             Some((plan, expected.to_bytes())),
-            run,
+            write::ActionMode::Run(run),
             |draft| write(draft, &input),
         )
     }

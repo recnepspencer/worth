@@ -257,3 +257,22 @@ fn a_program_transition_refuses_when_the_head_moved() {
         Err(Error::HeadMoved { .. })
     ));
 }
+
+#[test]
+fn a_head_token_cannot_fence_a_different_branch_with_the_same_head() {
+    let home = home();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    let expected = home.expected_head(MAIN).unwrap();
+    let before = home.expected_head(fork).unwrap();
+    assert_eq!(before.head(), expected.head());
+    let mut tx = home.begin(fork, None).unwrap();
+    label(&mut tx, "foreign", 1);
+    let outcome = home.commit(tx, Some((expected, CommitKind::User)));
+    assert!(matches!(
+        outcome.into_result(),
+        Err(Error::HeadMoved { branch }) if branch == fork
+    ));
+    assert_eq!(home.expected_head(fork).unwrap(), before);
+}

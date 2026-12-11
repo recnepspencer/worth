@@ -10,7 +10,7 @@ use crate::Error;
 mod field_ref;
 mod view;
 
-pub use field_ref::{FieldId, FieldRef};
+pub use field_ref::{FieldId, FieldRef, RowField};
 pub use view::{disclosed_slot, Disclosed, Seal, Sealed, Shown, ViewSlots};
 
 /// One declared field: its name and its type's shape.

@@ -1,0 +1,161 @@
+//! The same decisions are available from resident and checkpointed parents.
+
+use worth_authz::{Ability, FieldPolicy, GrantTarget};
+use worth_id::{BranchId, EntityId, SchemaAspectId};
+use worth_relational::{
+    AspectDecl, AspectMerge, Home, MergeDecision, MergeOptions, NameInput, NameSpec, NamingBatch,
+    NamingScheme, OfEntity, Schema, Side, MAIN,
+};
+use worth_store::RamDisk;
+use worth_value::Value;
+
+use super::fixture::{clock, open, principal, NODE, SCOPE};
+use super::governed::{fork, grant};
+
+const SAME: SchemaAspectId = SchemaAspectId::new(1);
+const LOCAL: SchemaAspectId = SchemaAspectId::new(2);
+const INCOMING: SchemaAspectId = SchemaAspectId::new(3);
+const COUNT: SchemaAspectId = SchemaAspectId::new(4);
+const CHOICE: SchemaAspectId = SchemaAspectId::new(5);
+const REFERENCE: SchemaAspectId = SchemaAspectId::new(6);
+const TAGS: SchemaAspectId = SchemaAspectId::new(7);
+const READER: u64 = 7;
+
+fn schema() -> Schema {
+    let mut builder = Schema::builder().table(NODE).naming(NamingScheme::new(1));
+    for field in [SAME, LOCAL, INCOMING, CHOICE, REFERENCE] {
+        builder = builder.aspect(AspectDecl::field(field, NODE, FieldPolicy::Open));
+    }
+    builder
+        .aspect(AspectDecl::counter(COUNT, NODE, 0, 100))
+        .aspect(AspectDecl::field(TAGS, NODE, FieldPolicy::Open).merged(AspectMerge::AdditiveSet))
+        .build()
+        .unwrap()
+}
+
+fn allow(home: &Home, branch: BranchId) {
+    grant(
+        home,
+        READER,
+        &[Ability::Enter, Ability::Read],
+        GrantTarget::Branch(branch),
+    );
+}
+
+fn check(home: &Home, row: EntityId, branch: BranchId) {
+    let view = home.view(MAIN, principal(READER), None).unwrap();
+    use MergeDecision::*;
+    for (aspect, expected) in [
+        (SAME, Converged),
+        (LOCAL, KeptTarget),
+        (INCOMING, TookSource),
+        (
+            COUNT,
+            AutoLaw(AspectMerge::Counter {
+                minimum: 0,
+                maximum: 100,
+            }),
+        ),
+        (CHOICE, ManualResolution),
+        (REFERENCE, LineagePrecedence),
+    ] {
+        let found = view.why_merged(row, aspect).unwrap().unwrap();
+        assert_eq!(
+            (found.decision, found.source_branch),
+            (expected, Some(branch))
+        );
+    }
+    assert_eq!(view.why_merged(row, TAGS).unwrap(), None);
+    assert_eq!(
+        view.get(row, COUNT)
+            .unwrap()
+            .unwrap()
+            .field(0)
+            .unwrap()
+            .value(),
+        Some(&Value::Int(14))
+    );
+}
+
+#[test]
+fn all_field_decisions_survive_a_cold_checkpoint_reopen() {
+    let disk = RamDisk::new();
+    let home = open(&disk, schema(), &clock());
+    grant(&home, READER, &[Ability::Read], GrantTarget::Scope(SCOPE));
+    allow(&home, MAIN);
+    let ((row, name), _) = home
+        .act(MAIN, |tx| {
+            let row = tx.create(NODE, 0, SCOPE)?;
+            let holder = tx.create(NODE, 0, SCOPE)?;
+            let name = tx.name_entity(holder, &NameSpec::new(1, b"record"))?.0;
+            tx.put(row, REFERENCE, vec![Value::name(name.id())])?;
+            tx.put(row, COUNT, vec![Value::Int(10)])?;
+            Ok((row, name))
+        })
+        .unwrap();
+    let branch = fork(&home);
+    allow(&home, branch);
+    for (side, field, value) in [(MAIN, LOCAL, 1), (branch, INCOMING, 2)] {
+        home.act(side, |tx| {
+            tx.put(row, SAME, vec![Value::Int(3)])?;
+            tx.put(row, field, vec![Value::Int(value)])?;
+            tx.put(row, COUNT, vec![Value::Int(12)])?;
+            tx.put(row, CHOICE, vec![Value::Int(value)])?;
+            if side == branch {
+                let mut batch = NamingBatch::<OfEntity>::new();
+                batch.retire(NameInput::Existing(name));
+                tx.name(&batch)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+    let mut options = MergeOptions::default();
+    options.resolutions.choose_aspect(row, CHOICE, Side::Source);
+    home.merge_branch(MAIN, branch, &options, None).unwrap();
+    check(&home, row, branch);
+    home.checkpoint().unwrap();
+    drop(home);
+    check(&open(&disk, schema(), &clock()), row, branch);
+}
+
+#[test]
+fn a_law_required_by_either_base_is_reported_in_both_base_orders() {
+    let mut orders = [false; 2];
+    for seed in 1..=32 {
+        let home = open(&RamDisk::new(), schema(), &clock());
+        grant(&home, READER, &[Ability::Read], GrantTarget::Scope(SCOPE));
+        allow(&home, MAIN);
+        let row = home.act(MAIN, |tx| tx.create(NODE, 0, SCOPE)).unwrap().0;
+        let right = fork(&home);
+        let put = |branch, field, values| {
+            home.act(branch, |tx| tx.put(row, field, values))
+                .unwrap()
+                .1
+                .commit()
+                .unwrap()
+        };
+        let left_base = put(MAIN, TAGS, vec![Value::Int(1)]);
+        let left = fork(&home);
+        let right_base = put(right, LOCAL, vec![Value::Int(seed)]);
+        let merge = MergeOptions::default();
+        home.merge_branch(MAIN, right, &merge, None).unwrap();
+        home.merge_branch(right, left, &merge, None).unwrap();
+        put(right, TAGS, vec![Value::Int(1), Value::Int(2)]);
+        let bases = home.divergence((MAIN, right)).unwrap().bases;
+        assert_eq!(bases.len(), 2);
+        assert!(bases.contains(&left_base) && bases.contains(&right_base));
+        orders[usize::from(bases[0] == left_base)] = true;
+        home.merge_branch(MAIN, right, &merge, None).unwrap();
+        let view = home.view(MAIN, principal(READER), None).unwrap();
+        let result = view.why_merged(row, TAGS).unwrap().unwrap();
+        assert_eq!(
+            result.decision,
+            MergeDecision::AutoLaw(AspectMerge::AdditiveSet)
+        );
+        if orders == [true, true] {
+            break;
+        }
+    }
+    assert_eq!(orders, [true, true]);
+}

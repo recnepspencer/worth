@@ -319,6 +319,13 @@ live views at once.
 - `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one
   principal, immutable and shareable. `pin_at(commit)` and
   `diff_commits(from, to)` read history under the authority that holds today.
+- `pin.diff_from(&earlier)` compares two disclosed projections. The views
+  must share a home, principal and purpose. Each update carries the exact
+  `FieldId`s in declaration order. Commit diffs, previews and change streams
+  use the same table and field registries.
+- `pin.why_changed(id, field, limit)` follows first parents from the pinned
+  commit. The view filters writes by their disclosed effects. Branch read
+  authority gates commit metadata and branch `ReadSensitive` gates the actor.
 - `pin.get::<E>(id)` compiles only for `E: AllOpen`, meaning every field is
   open.
 - `pin.row::<E>(id)` returns the generated `<Entity>View`. Open fields appear
@@ -584,9 +591,20 @@ proofs are either inline or checked by executable vectors and traces.
   Worth-merge's Verus-proved `reconcile_field` decides every one of them
   against the common ancestor; the spine only reads each key's sides into
   the part its law reads.
+- `why_merged` reads one field of a merge commit from its immutable parent
+  snapshots and all maximal common ancestors. Publication and inspection
+  share `MergeSides::resolve`, including manual escalation, `by_law` and
+  `check_all_bases_agree`. When one base requires a law and another reaches
+  the same outcome directly, the result names the law in either order.
+  A conflict or an override of the automatic value identifies a manual
+  resolution. A redundant choice equal to the automatic result is
+  indistinguishable from it. Commit pages stay at v4 with no extra bytes.
 - A merge fast-forwards exactly when the target is an ancestor of the
   source through either parent, by worth-merge's proved `merge_advance`
   over the verified merge bases, in previews and merges alike.
+- Conditional actions use the home, branch, commit and movement generation
+  from `expected_head`. The commit fence compares the token with the
+  transaction branch under the writer lock. A mismatch publishes nothing.
 - Stamps follow a Lamport merge clock: a merge commit's clock is one past
   both parents', so along one history a rewrite always moves a stamp and an
   equal stamp is an `O(1)` skip (Lean `FieldMergeClock`).

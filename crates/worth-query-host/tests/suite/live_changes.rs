@@ -34,7 +34,11 @@ fn change_stream_reports_inserts_updates_and_removals() {
     };
     assert_eq!(inserted.len(), 1);
     assert_eq!(
-        (inserted[0].entity, inserted[0].row, inserted[0].kind),
+        (
+            inserted[0].entity,
+            inserted[0].row,
+            inserted[0].kind.clone()
+        ),
         (a.id(), "cad.part", ChangeKind::Inserted)
     );
     editor
@@ -49,7 +53,7 @@ fn change_stream_reports_inserts_updates_and_removals() {
     assert_eq!(
         updated[0].kind,
         ChangeKind::Updated {
-            aspect_mask: 1 << (Part::REVISIONS.index() + 1)
+            fields: vec![Part::REVISIONS.id()]
         }
     );
     editor

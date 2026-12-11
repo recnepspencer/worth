@@ -275,12 +275,11 @@ impl Home {
     ) -> CommitOutcome {
         let mut tx = tx;
         tx.kind = kind;
+        let branch = tx.branch();
         self.commit_checked(pass, tx, |root| {
-            match root.reference(expected.branch)?.token(root.home) == expected {
+            match root.reference(branch)?.token(root.home) == expected {
                 true => Ok(()),
-                false => Err(Error::HeadMoved {
-                    branch: expected.branch,
-                }),
+                false => Err(Error::HeadMoved { branch }),
             }
         })
     }

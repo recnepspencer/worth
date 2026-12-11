@@ -13,7 +13,9 @@ use std::collections::BTreeMap;
 use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
 
-use worth_query_decl::{EntityDecl, FieldDecl, Formula, ManualCondition, MergeLaw, SetMembers};
+use worth_query_decl::{
+    EntityDecl, FieldDecl, FieldId, Formula, ManualCondition, MergeLaw, SetMembers,
+};
 use worth_relational::{
     AspectDecl, AspectMerge, ManualField, ManualSides, RelationDecl, SchemaBuilder, UniqueDecl,
 };
@@ -58,7 +60,7 @@ pub(crate) struct EntityLayout {
     /// Each declared field's aspect, by field.
     pub(crate) slots: Vec<FieldSlot>,
     /// The field of each field aspect.
-    registry: BTreeMap<SchemaAspectId, usize>,
+    registry: BTreeMap<SchemaAspectId, FieldId>,
     pub(crate) uniques: Vec<UniqueKey>,
     pub(crate) owner: Option<Owner>,
     /// An identified edge's endpoints aspect, `[from, to]`.
@@ -116,7 +118,12 @@ impl EntityLayout {
         let (mut slots, mut registry) = (Vec::with_capacity(fields.len()), BTreeMap::new());
         for (index, field) in fields.iter().enumerate() {
             let aspect = field_aspect_id(name, field);
-            if registry.insert(aspect, index).is_some() {
+            let position = u16::try_from(index)
+                .map_err(|_| Error::unsupported(name, "field position exceeds u16"))?;
+            if registry
+                .insert(aspect, FieldId::new(name, position))
+                .is_some()
+            {
                 return Err(Error::unsupported(
                     field.name(),
                     "two fields of one row derive one aspect; rename one",
@@ -266,6 +273,10 @@ impl EntityLayout {
 
     /// The declared field stored in `aspect`, when it is a field aspect.
     pub(crate) fn field_of(&self, aspect: SchemaAspectId) -> Option<usize> {
+        self.field_id(aspect).map(FieldId::index)
+    }
+
+    pub(crate) fn field_id(&self, aspect: SchemaAspectId) -> Option<FieldId> {
         self.registry.get(&aspect).copied()
     }
 
