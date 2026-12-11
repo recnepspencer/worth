@@ -156,6 +156,11 @@ impl DerivedState {
         let Ok(nodes) = self.nodes.insert(target, node);
         let Ok(targets) = self.targets.insert(node, (target, output));
         (self.nodes, self.targets) = (nodes, targets);
+        // A declared target settles from its node, never from a deferred
+        // state.
+        if self.deferred.contains_key(&target) {
+            Arc::make_mut(&mut self.deferred).remove(&target);
+        }
         self.touch(target);
         Ok(node)
     }
@@ -216,12 +221,9 @@ impl DerivedState {
             return Vec::new();
         }
         let touched = |settled: &Settled| {
-            settled.reads.iter().any(|read| {
-                changes.iter().any(|change| match read {
-                    Read::Row { key, .. } | Read::Output { row: key, .. } => *key == change.key,
-                    Read::Range { low, high, .. } => (*low..=*high).contains(&change.key),
-                })
-            })
+            changes
+                .iter()
+                .any(|change| reads_touch(settled, &change.key))
         };
         let branch = |change: &&RowChange, entity: EntityId| {
             change.key.entity() == entity && change.key.scope() == Scope::Branch
@@ -264,6 +266,27 @@ impl DerivedState {
         declare
     }
 
+    /// Takes every deferred target whose reads `outputs`, rows the
+    /// settlement just produced, touch: a deferred reader of an output
+    /// settles in the pass that changed it.
+    pub(crate) fn wake_readers_of(&mut self, outputs: &[RowKey]) -> Vec<Target> {
+        if self.deferred.is_empty() || outputs.is_empty() {
+            return Vec::new();
+        }
+        let woken: Vec<Target> = self
+            .deferred
+            .iter()
+            .filter(|(_, settled)| outputs.iter().any(|key| reads_touch(settled, key)))
+            .map(|(target, _)| *target)
+            .collect();
+        let deferred = Arc::make_mut(&mut self.deferred);
+        woken
+            .iter()
+            .for_each(|target| drop(deferred.remove(target)));
+        woken.iter().for_each(|target| self.touch(*target));
+        woken
+    }
+
     /// Forgets `node` once a commit removed it from the graph; a node
     /// declared to replace it keeps its target.
     pub(crate) fn forget(&mut self, node: NodeId) {
@@ -278,6 +301,14 @@ impl DerivedState {
             self.nodes = nodes;
         }
     }
+}
+
+/// Whether a write to `key` changes what `settled` read.
+fn reads_touch(settled: &Settled, key: &RowKey) -> bool {
+    settled.reads.iter().any(|read| match read {
+        Read::Row { key: read, .. } | Read::Output { row: read, .. } => read == key,
+        Read::Range { low, high, .. } => (*low..=*high).contains(key),
+    })
 }
 
 /// The row an output's producer shows its readers: what its output aspect

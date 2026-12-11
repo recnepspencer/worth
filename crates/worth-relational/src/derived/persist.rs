@@ -5,7 +5,7 @@
 //! so a healthy head comes back with no producer run; parts the rows
 //! contradict are refused by the graph and its nodes simply settle again.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use worth_id::Stamp;
 use worth_signal::{EvaluationMode, NodeId};
@@ -140,25 +140,27 @@ impl DerivedState {
             }
         }
         // A settled target stands only on outputs that stand too; the rest
-        // settle again.
-        loop {
-            let standing: BTreeSet<Target> = kept.keys().copied().collect();
-            let fallen: Vec<Target> = kept
-                .iter()
-                .filter(|(_, settled)| {
-                    settled.reads.iter().any(|read| match read {
-                        Read::Output { target, .. } => !standing.contains(target),
-                        Read::Row { .. } | Read::Range { .. } => false,
-                    })
-                })
-                .map(|(target, _)| *target)
-                .collect();
-            if fallen.is_empty() {
-                break;
+        // settle again. Each output's kept readers are indexed once, and
+        // every target that falls takes its readers with it: O(K + reads).
+        let mut readers: BTreeMap<Target, Vec<Target>> = BTreeMap::new();
+        let mut fallen = Vec::new();
+        for (target, settled) in &kept {
+            for read in &settled.reads {
+                if let Read::Output {
+                    target: upstream, ..
+                } = read
+                {
+                    match kept.contains_key(upstream) {
+                        true => readers.entry(*upstream).or_default().push(*target),
+                        false => fallen.push(*target),
+                    }
+                }
             }
-            for target in fallen {
-                kept.remove(&target);
+        }
+        while let Some(target) = fallen.pop() {
+            if kept.remove(&target).is_some() {
                 unsettled.push(target);
+                fallen.extend(readers.remove(&target).unwrap_or_default());
             }
         }
         let mut nodes = Vec::with_capacity(kept.len());

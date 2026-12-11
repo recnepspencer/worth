@@ -30,6 +30,7 @@ mod suite {
     mod corrupt_blobs;
     mod criss_cross_merges;
     mod derived_chains;
+    mod derived_moves;
     mod derived_necessity;
     mod derived_rollups;
     mod disclosed_reads;

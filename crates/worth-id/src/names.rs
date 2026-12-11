@@ -32,7 +32,7 @@ nominal_u64!(
     ScopeKey
 );
 
-/// An interned `(schema, aspect)` pair; aspect masks are built from these.
+/// An interned `(schema, aspect)` pair.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct SchemaAspectId(u32);
 

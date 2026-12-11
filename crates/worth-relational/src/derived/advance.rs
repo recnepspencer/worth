@@ -12,7 +12,8 @@ use worth_signal::{Batch, NodeId, RowChange as Change};
 use super::fault::signal;
 use super::state::{decl_numbers, DerivedState, Target};
 use crate::rows::{
-    phase_stamp, RowChange, RowKey, RowSpace, Scope, SystemCluster, AUTHORED, RESERVED_CLUSTERS,
+    phase_stamp, DirectoryRow, RowChange, RowKey, RowSpace, Scope, SystemCluster, AUTHORED,
+    RESERVED_CLUSTERS,
 };
 use crate::schema::Schema;
 use crate::Error;
@@ -120,7 +121,7 @@ pub(super) fn advance_marking(
     Ok((state, marked))
 }
 
-/// The targets `changes` create, delete or overwrite.
+/// The targets `changes` create, delete, move or overwrite.
 fn target_changes(
     state: &DerivedState,
     schema: &Schema,
@@ -140,6 +141,18 @@ fn target_changes(
                         decl_numbers(decls).filter_map(|(decl, _)| state.node_of((decl, entity))),
                     );
                     deleted.insert(entity);
+                }
+                // An entity moved to another cluster has its outputs
+                // produced at its new placement, whether or not a row of
+                // them was materialized at the old one.
+                (Some(before), Some(after))
+                    if DirectoryRow::decode(before.cell())?.cluster
+                        != DirectoryRow::decode(after)?.cluster =>
+                {
+                    found.remove.extend(
+                        decl_numbers(decls).filter_map(|(decl, _)| state.node_of((decl, entity))),
+                    );
+                    created.push(entity);
                 }
                 _ => {}
             }

@@ -175,7 +175,10 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     /// read, so a rollup over one field never waits on the producers of
     /// another, its own output included. Every snapshot entry in the range
     /// is still yielded, holding other parts as the last commit left them;
-    /// the reader takes only `part`'s rows from it.
+    /// the reader takes only `part`'s rows from it, and an entry the
+    /// layout's `part` answers `None` for holds nothing of `part`. Under
+    /// [`SourceLayout::whole`](crate::SourceLayout::whole) every key is
+    /// alike, so this scans as [`Reads::scan`] does.
     pub fn scan_part(
         &mut self,
         source: SourceId,
