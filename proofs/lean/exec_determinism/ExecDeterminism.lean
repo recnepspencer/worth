@@ -9,8 +9,10 @@ Modeled Rust paths under crates/worth-exec/src
   speculate.rs::speculate fills only the slot claimed by that worker. Each
   input flag says whether that attempt was available. Completion order,
   early stopping and inline fallback can leave any subset of slots empty.
-  ordered.rs::Work::ordered_batch and Work::settle_in_order visit those slots
-  in input order, debit only the adopted attempt and stop on its first error.
+  ordered.rs::Work::ordered_batch visits slots in input order. work.rs::
+  Work::adopt debits the chosen attempt before apply and stops on its error.
+  Rust adopts the first slot directly, since retrying it would use the
+  identical base state and allowance even if a charge was refused.
   Work::speculate_ordered_waves divides the input into consecutive prefixes.
   Proving all divisions covers every readiness predicate, including singletons.
   Work::map_ordered has state-independent evaluation and appends its results.

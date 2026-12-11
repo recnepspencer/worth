@@ -198,6 +198,12 @@ LIVE_PLANTS = {
 }
 # Spellings a lexical rule could miss, planted into real files too.
 LIVE_SPELLINGS = [
+    ("exec-thread-import", "crates/worth-signal/src/lib.rs",
+     "use std as platform; use platform::thread as workers; fn run() { workers::spawn(|| ()); }"),
+    ("exec-thread-import", "crates/worth-store/src/store.rs", "use std::*; use thread::{spawn};"),
+    ("exec-worker-creation", "crates/worth-id/src/lib.rs", "fn run() { rayon::join(f, g); }"),
+    ("exec-worker-creation", "crates/worth-id/src/lib.rs", "fn run() { use rayon as pool; }"),
+    ("exec-worker-creation", "crates/worth-merge/src/lib.rs", "extern crate rayon as pool; fn run() {}"),
     ("exec-worker-creation", "crates/worth-relational/src/lib.rs", "fn bypass() { std::thread::scope(|_| ()); }"),
     ("exec-worker-creation", "crates/worth-id/src/lib.rs", "fn bypass() { std::thread::Builder::new(); }"),
     ("exec-worker-creation", "crates/worth-query-host/src/lib.rs", "use rayon::{prelude::*, join as fork};"),
@@ -232,6 +238,8 @@ LIVE_SPELLINGS = [
      "use sha2::{Digest as _, Sha256 as Hasher};"),
 ]
 LIVE_CONTROLS = [
+    ("a radius parameter is not a thread pool", "crates/worth-id/src/lib.rs",
+     "fn radius(rayon: u32) -> u32 { rayon }"),
     ("test threads stay outside production", "crates/worth-signal/src/lib.rs",
      "#[cfg(test)] mod tests { use std::thread; use rayon::join; fn run() { thread::spawn(|| ()); } }"),
     ("an ordered sync is not a full sync", "crates/worth-store/src/wal/group_commit.rs",

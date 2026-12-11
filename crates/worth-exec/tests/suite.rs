@@ -15,6 +15,7 @@ mod suite {
     mod fork_join;
     mod map_ordered;
     mod nested_budgets;
+    mod ordered_boundaries;
     mod reduce;
     mod reduction_prefix;
     mod reduction_tree;

@@ -125,6 +125,8 @@ Only `worth-exec` creates worker threads in core production code.
 `std::thread` and Rayon to that crate. Scoped workers borrow inputs and
 callbacks. A request shares one `WorkerLease` across maps, reductions,
 forks and waves. Nested work runs inline when the lease is full.
+Verus checks the reservation and return arithmetic in `kernel/lease.rs`.
+Rust supplies the atomic updates and returns each grant on guard drop.
 
 `Work::map_ordered` and `Work::speculate_ordered_waves` share one evaluator
 and one settlement loop. A wave evaluates a contiguous ready prefix against
@@ -137,11 +139,14 @@ and its charges unchanged.
 Settlement visits input indices in order. A conflicting item, a speculative
 error after prior writes, or an attempt whose charges may change under the
 remaining budget runs again against the current state. Later items see the
-replacement footprint. Only settled attempts count toward the ledger, with
-the longest span per wave. The first serial failure wins, including an
-evaluator unwind reported as `WorkerPanicked` with its original input index.
-Cancellation remains a cooperative request stop. The caller receives a
-new state only after the last wave succeeds.
+replacement footprint. Each child has shared access to its work. Settlement
+debits its accepted charges before applying the delta and counts only the
+longest span per wave. A speculative unwind cannot preempt an earlier error
+or refusal. A reached evaluator unwind preserves its charges and reports
+`WorkerPanicked` with its original input index. Settlement checks cancellation
+before admitting the next item. A stop observed inside a child still latches
+immediately there. The caller receives a new state only after the last wave
+succeeds.
 
 ## 3. The fail-closed front door
 

@@ -40,10 +40,8 @@ impl Work {
         let attempt = self
             .spawner()
             .within(ceilings)
-            .attempt(self.policy(), scoped, |work| piece(work));
-        let (result, spent) = self.adopt(attempt);
-        self.absorb(spent);
-        result
+            .attempt(self.policy(), scoped, piece);
+        self.adopt(attempt, &mut 0, None)
     }
 
     /// The nested ceiling a charge of `units` and `bytes` on top of `held`

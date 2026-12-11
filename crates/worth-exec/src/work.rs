@@ -157,30 +157,32 @@ impl Work {
         }
     }
 
-    /// Adds what settled pieces spent, after everything this work spent.
-    /// They were admitted against [`remaining`](Self::remaining), so the sum
-    /// stays within the budget.
-    pub(crate) fn absorb(&self, spent: WorkLedger) {
-        self.ledger.set(self.ledger.get().then(spent));
-    }
-
-    /// Settles one piece's answer and what it spent: a refusal it met marks
-    /// this work as answering differently under a smaller allowance too, and
-    /// a request stop it observed is latched here and replaces its answer.
+    /// Commit the serial piece before exposing its result to any caller.
+    /// A reached unwind carries its charges through forks and nested scopes
+    /// until the enclosing ordered operation can name its input index.
     pub(crate) fn adopt<R, E: From<Error>>(
         &self,
         attempt: Attempt<R, E>,
-    ) -> (Result<R, E>, WorkLedger) {
+        longest: &mut u64,
+        index: Option<usize>,
+    ) -> Result<R, E> {
+        self.ledger
+            .set(self.ledger.get().add_piece(attempt.spent, longest));
         if attempt.refused {
             self.refused.set(true);
         }
         let (latched, answered) = kernel::settle_stop(self.stopped.get(), attempt.stopped);
         self.stopped.set(latched);
-        let result = match answered {
-            Some(stop) => Err(E::from(stop)),
-            None => attempt.result,
-        };
-        (result, attempt.spent)
+        if let Some(stop) = answered {
+            return Err(E::from(stop));
+        }
+        match attempt.result {
+            Ok(result) => result,
+            Err(payload) => match index {
+                Some(index) => Err(Error::WorkerPanicked { index }.into()),
+                None => std::panic::resume_unwind(payload),
+            },
+        }
     }
 
     /// Latches `stop` unless an earlier stop is latched, and answers the
@@ -194,7 +196,7 @@ impl Work {
 
 /// One piece run under its own child work.
 pub(crate) struct Attempt<R, E> {
-    pub(crate) result: Result<R, E>,
+    pub(crate) result: std::thread::Result<Result<R, E>>,
     pub(crate) spent: WorkLedger,
     pub(crate) refused: bool,
     pub(crate) stopped: Option<Error>,
@@ -204,7 +206,7 @@ impl<R, E> Attempt<R, E> {
     /// Whether a serial run with `allowance` would have answered every charge
     /// of this attempt the same way.
     pub(crate) fn holds_under(&self, allowance: Allowance) -> bool {
-        !self.refused && allowance.admits(self.spent)
+        self.result.is_ok() && !self.refused && allowance.admits(self.spent)
     }
 }
 
@@ -234,10 +236,12 @@ impl Spawner {
         &self,
         policy: ExecutionRequestPolicy,
         allowance: Allowance,
-        piece: impl FnOnce(&mut Work) -> Result<R, E>,
+        piece: impl FnOnce(&Work) -> Result<R, E>,
     ) -> Attempt<R, E> {
-        let mut child = self.clone().child(policy, allowance);
-        let result = piece(&mut child);
+        let child = self.clone().child(policy, allowance);
+        // Capture inside the child lifetime. An unwound speculative piece
+        // cannot be reused, and a reached one still has a ledger to settle.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| piece(&child)));
         Attempt {
             result,
             spent: child.ledger.get(),

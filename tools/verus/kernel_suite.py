@@ -47,7 +47,7 @@ KERNELS: dict[str, tuple[str, int]] = {
     "signal": ("crates/worth-signal/src/kernel/mod.rs", 47),
     "store": ("crates/worth-store/src/kernel/mod.rs", 55),
     "relational": ("crates/worth-relational/src/kernel/mod.rs", 49),
-    "exec": ("crates/worth-exec/src/kernel/mod.rs", 40),
+    "exec": ("crates/worth-exec/src/kernel/mod.rs", 43),
     "authz": ("crates/worth-authz/src/kernel/mod.rs", 46),
     "query_host": ("crates/worth-query-host/src/kernel/mod.rs", 4),
 }
