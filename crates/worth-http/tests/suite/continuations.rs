@@ -254,7 +254,7 @@ fn a_commit_between_each_delivery_and_flush_cannot_starve_answers_or_pongs() -> 
 }
 
 #[test]
-fn revocation_before_or_during_drain_discards_stalled_answers() -> Test {
+fn revocation_before_or_during_drain_replaces_stalled_answers_with_only_a_4003_close() -> Test {
     for subscribed in [false, true] {
         for during in [false, true] {
             for suspend in [false, true] {
@@ -286,13 +286,67 @@ fn revocation_before_or_during_drain_discards_stalled_answers() -> Test {
                 }
                 let mut out = Vec::new();
                 let p = r.step(id, &[], &mut out)?;
-                assert!(
-                    p.closed && out.is_empty(),
-                    "subscribed={subscribed} during={during} suspend={suspend} {out:?}"
+                assert!(p.closed);
+                assert_eq!(
+                    out,
+                    [0x88, 2, 0x0f, 0xa3],
+                    "subscribed={subscribed} during={during} suspend={suspend}"
                 );
                 assert_eq!(w.home.census()?.total(), 0);
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_unsent_drain_close_yields_its_single_queue_slot_to_revocation() -> Test {
+    let w = world(
+        HttpLimits {
+            max_queued_frames: 1,
+            ..HttpLimits::default()
+        },
+        Pace::immediate(),
+        || {},
+    )?;
+    let mut r = w.server.reactor()?;
+    let (id, _) = ws(&mut r)?;
+    w.server.begin_drain();
+    let pending = r.step(id, &[], &mut Stalled)?;
+    assert_eq!((pending.queued_frames, pending.queued_bytes), (1, 4));
+    w.home.governance().deactivate_principal(w.clerk)?;
+    let replaced = r.step(id, &[], &mut Stalled)?;
+    assert!(!replaced.closed && replaced.wants_write);
+    assert_eq!((replaced.queued_frames, replaced.queued_bytes), (1, 4));
+    assert_eq!(w.home.census()?.total(), 0);
+    let mut out = Vec::new();
+    assert!(r.step(id, &[], &mut out)?.closed);
+    assert_eq!(out, [0x88, 2, 0x0f, 0xa3]);
+    Ok(())
+}
+
+#[test]
+fn a_started_drain_close_cannot_resume_or_be_spliced_after_revocation() -> Test {
+    for tls in [false, true] {
+        let w = open()?;
+        let mut r = w.server.reactor()?;
+        let id = if tls {
+            super::transport::tls_subscriber(&mut r)?
+        } else {
+            ws(&mut r)?.0
+        };
+        w.server.begin_drain();
+        let mut first = FirstByte {
+            world: None,
+            byte: None,
+        };
+        assert!(r.step(id, &[], &mut first)?.wants_write);
+        assert_eq!(first.byte, Some(if tls { 0x17 } else { 0x88 }));
+        w.home.governance().deactivate_principal(w.clerk)?;
+        let mut tail = Vec::new();
+        assert!(r.step(id, &[], &mut tail)?.closed);
+        assert!(tail.is_empty());
+        assert_eq!(w.home.census()?.total(), 0);
     }
     Ok(())
 }

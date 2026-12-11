@@ -1,6 +1,6 @@
 //! Control replies are never coalesced. A lagging peer replaces only
 //! *whole*, not yet started, live frames with the current shared reset.
-use super::{Mode, ParkedConn};
+use super::ParkedConn;
 use crate::{live::Peer, tls::Tls, BackpressurePolicy, Error, HttpLimits, WorthHttpServer};
 use bytes::{Buf, Bytes};
 use std::{
@@ -208,13 +208,7 @@ impl ParkedConn {
             if !matches!(result, Err(Error::Unauthorized)) {
                 return result;
             }
-            // A closing transport can only abort. Never resume a queued
-            // answer or append a second close after losing authority.
-            if matches!(self.mode, Mode::Closing(_)) {
-                self.abort = true;
-            } else {
-                self.finish(4003, server.limits);
-            }
+            self.revoke(server.limits);
         }
         Ok(())
     }

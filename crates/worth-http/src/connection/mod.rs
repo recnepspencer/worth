@@ -116,11 +116,11 @@ impl ParkedConn {
             return;
         }
         if server.draining() && self.request.is_none() {
-            if !self.mode.authorized(server, self.peer.as_ref(), now) {
-                self.abort = true;
-                return;
+            if self.mode.authorized(server, self.peer.as_ref(), now) {
+                self.finish(1001, limits);
+            } else {
+                self.close_revoked(None, limits);
             }
-            self.finish(1001, limits);
         } else if self.read_deadline.is_some_and(|at| now >= at) {
             self.abort = true;
         } else if self.peer.is_some() {
@@ -158,7 +158,7 @@ impl ParkedConn {
                 }
             }
             Ok(None) => {}
-            Err(_) => self.finish(4003, limits),
+            Err(_) => self.revoke(limits),
         }
     }
 
@@ -172,35 +172,51 @@ impl ParkedConn {
         }
     }
 
+    fn revoke(&mut self, limits: HttpLimits) {
+        // Once closing, only the close code may replace the drain reply.
+        let notice = match self.mode {
+            Mode::Socket(_) | Mode::Events => Encoded::new(&WorthFrame::Revoked)
+                .ok()
+                .map(|revoked| self.format(&revoked)),
+            Mode::Http | Mode::Closing(_) => None,
+        };
+        self.close_revoked(notice, limits);
+    }
+
+    fn close_revoked(&mut self, notice: Option<Bytes>, limits: HttpLimits) {
+        self.read_deadline = None;
+        self.keepalive = None;
+        self.peer = None;
+        let socket = matches!(self.mode, Mode::Socket(_) | Mode::Closing(Some(_)));
+        self.mode = Mode::Closing(None);
+        // Purge admitted answers and any unsent close first. A started
+        // frame or pending TLS record cannot be replaced on this stream.
+        if !self.out.purge(&self.tls) {
+            self.abort = true;
+            return;
+        }
+        if let Some(bytes) = notice
+            && self.out.push(bytes, None, limits).is_err()
+        {
+            self.abort = true;
+            return;
+        }
+        if socket {
+            self.abort = self.out.push(socket::close(4003), None, limits).is_err();
+        }
+    }
+
     fn finish(&mut self, code: u16, limits: HttpLimits) {
         self.read_deadline = None;
         self.keepalive = None;
-        if code == 4003 {
-            if !self.out.purge(&self.tls) {
-                self.abort = true;
-                return;
-            }
-            if let Ok(revoked) = Encoded::new(&WorthFrame::Revoked) {
-                self.abort = self.out.push(self.format(&revoked), None, limits).is_err();
-            }
-        } else {
-            self.out.discard_unstarted();
-        }
-        // On a full queue, close the transport after admitted answers.
-        // A revoked stream has no such replies left to drain.
-        if matches!(self.mode, Mode::Socket(_))
-            && self.out.push(socket::close(code), None, limits).is_err()
-            && code == 4003
-        {
-            self.abort = true;
-        }
-        // A graceful close keeps the same audience until its last byte.
-        if code == 4003 {
-            self.peer = None;
-            self.mode = Mode::Closing(None);
-        } else if let Mode::Socket(caller) = std::mem::replace(&mut self.mode, Mode::Closing(None))
-        {
+        self.out.discard_unstarted();
+        // Keep the caller until the last byte. If the queue is full,
+        // flush admitted answers and then close the transport.
+        if let Mode::Socket(caller) = std::mem::replace(&mut self.mode, Mode::Closing(None)) {
             self.mode = Mode::Closing(Some(caller));
+            if self.out.push(socket::close(code), None, limits).is_err() {
+                self.abort = self.out.empty();
+            }
         }
     }
 

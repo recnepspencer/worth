@@ -71,22 +71,22 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,227 | 1,500 | 118,208 |
-| `worth-value` | 4,016 | 12,000 | 87,261 |
-| `worth-expr` | 12,098 | 16,000 | 40,893 |
-| `worth-ptree` | 2,681 | 8,000 | 83,096 |
-| `worth-exec` | 3,009 | 7,000 | 67,304 |
-| `worth-merge` | 4,973 | 8,500 | 60,000 |
-| `worth-signal` | 9,268 | 20,000 | 64,295 |
-| `worth-store` | 9,678 | 42,000 | 64,705 |
-| `worth-authz` | 8,053 | 10,000 | 71,147 |
-| `worth-relational` | 34,299 | 58,000 | 55,027 |
-| `worth-macros` | 3,120 | 10,000 | 31,915 |
-| `worth-query-decl` | 8,067 | 10,000 | 28,795 |
-| `worth-query-host` | 14,738 | 24,000 | 20,728 |
-| `worth-http` | 3,038 | 8,000 | 3,038 |
+| `worth-id` | 1,259 | 1,500 | 123,967 |
+| `worth-value` | 4,081 | 12,000 | 92,319 |
+| `worth-expr` | 12,098 | 16,000 | 42,373 |
+| `worth-ptree` | 2,681 | 8,000 | 88,270 |
+| `worth-exec` | 3,164 | 7,000 | 71,857 |
+| `worth-merge` | 4,954 | 8,500 | 64,198 |
+| `worth-signal` | 9,449 | 20,000 | 68,693 |
+| `worth-store` | 10,103 | 42,000 | 69,347 |
+| `worth-authz` | 8,242 | 10,000 | 76,140 |
+| `worth-relational` | 37,623 | 58,000 | 59,244 |
+| `worth-macros` | 3,202 | 10,000 | 33,477 |
+| `worth-query-decl` | 8,654 | 10,000 | 30,275 |
+| `worth-query-host` | 15,621 | 24,000 | 21,621 |
+| `worth-http` | 3,048 | 8,000 | 3,048 |
 | `worth-devtools` | 2,952 | 7,000 | 2,952 |
-| **total** | **121,217** | 246,000 | |
+| **total** | **127,131** | 246,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -678,8 +678,8 @@ The engine publishes each authority change and the affected watches' new
 postures under the same lock. It runs wake callbacks after releasing the
 locks. Hidden relation edits leave delivery deadlines unchanged.
 Unsubscribing or draining preserves started frames and action answers
-while authorized. During drain, loss of standing or authority aborts
-the socket before another write.
+while authorized. During drain, loss of standing or authority replaces
+an unsent WebSocket close code `1001` with `4003`.
 Terminal frames share the queue's byte and frame limits. Revocation purges
 unsent frames. If a partial frame or encrypted record prevents a clean
 close, the reactor drops the connection immediately. Call `shutdown` from
