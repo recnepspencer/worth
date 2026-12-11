@@ -18,6 +18,9 @@ pub enum DerivedOutput {
     Inline(Vec<Value>),
     /// Stored in the home's blob store; the output aspect holds one `Blob` field.
     Blob(Vec<u8>),
+    /// No row: the output aspect is removed (a projection whose inputs are
+    /// incomplete).
+    Absent,
 }
 
 /// A pure producer: what it reads through [`DerivedReads`] is exactly what

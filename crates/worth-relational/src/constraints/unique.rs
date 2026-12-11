@@ -86,7 +86,27 @@ pub(crate) fn reclaim(
 
 /// One entity's fields on one aspect, at one placement: a claim to release
 /// or to take.
-type Held = (EntityId, DirectoryRow, SchemaAspectId, Option<Cell>);
+pub(crate) type Held = (EntityId, DirectoryRow, SchemaAspectId, Option<Cell>);
+
+/// Releases every claim of `released`, then takes every claim of `taken`,
+/// so values swapped between entities, within or across partitions, never
+/// collide; a value another entity still claims refuses.
+pub(crate) fn move_claims(
+    schema: &Schema,
+    draft: &mut Draft,
+    released: &[Held],
+    taken: &[Held],
+) -> Result<(), Error> {
+    for (entity, placement, aspect, before) in released {
+        let fields = (before.as_ref(), None);
+        reclaim(schema, draft, *entity, *placement, *aspect, fields)?;
+    }
+    for (entity, placement, aspect, after) in taken {
+        let fields = (None, after.as_ref());
+        reclaim(schema, draft, *entity, *placement, *aspect, fields)?;
+    }
+    Ok(())
+}
 
 /// Moves the unique claims of every entity a merge wrote from the rows as
 /// committed (the target head) to the merged rows in `draft`.
@@ -96,9 +116,8 @@ type Held = (EntityId, DirectoryRow, SchemaAspectId, Option<Cell>);
 /// and takes one for each of its merged rows under its new placement.
 /// Otherwise only the aspects the merge wrote move.
 ///
-/// Every release comes before every claim, so values swapped between
-/// entities, within or across partitions, never collide. Every row read is
-/// recorded, so the writer fence re-proves it.
+/// Every release comes before every claim ([`move_claims`]). Every row
+/// read is recorded, so the writer fence re-proves it.
 pub(crate) fn reclaim_merged(
     schema: &Schema,
     draft: &mut Draft,
@@ -147,13 +166,5 @@ pub(crate) fn reclaim_merged(
             })?;
         }
     }
-    for (entity, placement, aspect, before) in &released {
-        let fields = (before.as_ref(), None);
-        reclaim(schema, draft, *entity, *placement, *aspect, fields)?;
-    }
-    for (entity, placement, aspect, after) in &taken {
-        let fields = (None, after.as_ref());
-        reclaim(schema, draft, *entity, *placement, *aspect, fields)?;
-    }
-    Ok(())
+    move_claims(schema, draft, &released, &taken)
 }

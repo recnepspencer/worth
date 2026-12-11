@@ -35,6 +35,7 @@ pub(crate) use record::{sharing_fields, sharing_of, Advance, LoggedDelta, Move, 
 pub(crate) use root::DbRoot;
 pub use root::MAIN;
 pub(crate) use seal::{seal, Advancing};
+pub(crate) use settle::settle_unsealed;
 pub(crate) use splice::{resplice, splice, Staged, Step};
 pub(crate) use stage::{lanes_of, moves_relation, stage};
 pub use stages::CommitStage;

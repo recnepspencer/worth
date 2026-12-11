@@ -2,11 +2,11 @@
 //! own single-field aspect, identified by the entity's name, the field's
 //! name and its value kind, and merged by the field's own law: three-way,
 //! a counter's sum, last-writer-wins, an additive set's members, prefer-
-//! richer, or manual resolution. Beside the fields: one key aspect per
-//! uniqueness constraint, the owner aspect of an owned row, and the derived
-//! aspects only a composite index needs (joined text, an interval's two
-//! bounds, a box's grid corners). One reverse registry names the field of
-//! every field aspect, for conflicts, attribution and witnesses.
+//! richer, or manual resolution. Beside the fields: the owner aspect of an
+//! owned row, and one key aspect per uniqueness constraint, a projection
+//! the spine settles (as it does the aspects only a composite index needs).
+//! One reverse registry names the field of every field aspect, for
+//! conflicts, attribution and witnesses.
 
 use std::collections::BTreeMap;
 
@@ -20,18 +20,17 @@ use worth_relational::{
 use worth_value::{GraphLaw, ValueKind};
 
 use super::ids::{aspect_id, field_aspect_id};
+use super::projection::Projection;
 use crate::Error;
 use worth_id::name_id;
 
-/// A composite uniqueness constraint: the digest of its fields (and, for
-/// an owned key, the parent) lives in its own one-field aspect, which the
-/// relational unique constraint guards. A key with an empty field is not
-/// stored, so absent values never collide.
+/// A uniqueness constraint: its key's digest ([`Projection::Key`]) lives
+/// in its own one-field aspect, settled by the spine, which the relational
+/// unique constraint guards.
 #[derive(Clone, Debug)]
 pub(crate) struct UniqueKey {
-    pub(crate) fields: Vec<usize>,
-    pub(crate) with_parent: bool,
     pub(crate) aspect: SchemaAspectId,
+    pub(crate) key: Projection,
 }
 
 /// An owned row's parent: an owning edge parent → child, and the parent
@@ -40,34 +39,6 @@ pub(crate) struct UniqueKey {
 pub(crate) struct Owner {
     pub(crate) relation: u32,
     pub(crate) aspect: SchemaAspectId,
-}
-
-/// What a derived index aspect holds: only what no one field aspect is.
-#[derive(Clone, Debug)]
-pub(crate) enum Derived {
-    /// The text fields joined, for a text index over several fields.
-    Joined(Vec<usize>),
-    /// An interval index's two bound fields, side by side.
-    Interval { start: usize, end: usize },
-    /// A `SpatialBox` field of `axes` axes as six integer grid corners.
-    Corners { field: usize, axes: u8 },
-}
-
-impl Derived {
-    /// The fields the derived value is computed from.
-    pub(crate) fn inputs(&self) -> Vec<usize> {
-        match self {
-            Self::Joined(fields) => fields.clone(),
-            Self::Interval { start, end } => vec![*start, *end],
-            Self::Corners { field, .. } => vec![*field],
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct DerivedAspect {
-    pub(crate) aspect: SchemaAspectId,
-    pub(crate) source: Derived,
 }
 
 /// One declared field's aspect, and how its value is laid into it.
@@ -92,7 +63,6 @@ pub(crate) struct EntityLayout {
     pub(crate) owner: Option<Owner>,
     /// An identified edge's endpoints aspect, `[from, to]`.
     pub(crate) endpoints: Option<SchemaAspectId>,
-    pub(crate) derived: Vec<DerivedAspect>,
     /// Where the rows stand in a co-disclosure class, if in one.
     pub(crate) class: Option<super::ClassSide>,
     /// Each formula field's evaluated-value aspect, by field.
@@ -182,7 +152,6 @@ impl EntityLayout {
             uniques: Vec::new(),
             owner: None,
             endpoints: None,
-            derived: Vec::new(),
             class: None,
             evaluated: BTreeMap::new(),
             derivations: BTreeMap::new(),
@@ -211,44 +180,42 @@ impl EntityLayout {
         let (name, table, fields) = (decl.name(), decl.table(), decl.field_decls());
         let (mut layout, mut aspects) =
             Self::fields_of((name, table), fields, decl.is_partition_isolated())?;
+        let owner = decl.owner().map(|_| Owner {
+            relation: name_id("owned", name),
+            aspect: aspect_id(name, "owner", 0),
+        });
         let mut uniques = Vec::new();
         for (index, unique) in decl.unique_decls().iter().enumerate() {
             let keys: Vec<usize> = unique.fields().collect();
             let aspect = aspect_id(name, "unique", index);
             let policy = key_policy(name, fields, &keys)?;
             aspects.push(AspectDecl::field(aspect, table, policy));
-            uniques.push(UniqueKey {
-                fields: keys,
-                with_parent: false,
-                aspect,
-            });
+            let key = Projection::Key {
+                fields: layout.slots_of(&keys)?,
+                parent: None,
+            };
+            uniques.push(UniqueKey { aspect, key });
         }
-        let owner = match decl.owner() {
-            None => None,
-            Some(owner) => {
-                let aspect = aspect_id(name, "owner", 0);
-                aspects.push(AspectDecl::field(aspect, table, FieldPolicy::Open));
-                if let Some(key) = owner.key() {
-                    let unique = aspect_id(name, "owned-key", key);
-                    let policy = key_policy(name, fields, &[key])?;
-                    aspects.push(AspectDecl::field(unique, table, policy));
-                    uniques.push(UniqueKey {
-                        fields: vec![key],
-                        with_parent: true,
-                        aspect: unique,
-                    });
-                }
-                Some(Owner {
-                    relation: name_id("owned", name),
-                    aspect,
-                })
-            }
-        };
+        if let Some(owner) = owner {
+            aspects.push(AspectDecl::field(owner.aspect, table, FieldPolicy::Open));
+        }
+        let owned_key = decl.owner().and_then(|declared| declared.key());
+        if let (Some(owner), Some(key)) = (owner, owned_key) {
+            let aspect = aspect_id(name, "owned-key", key);
+            let policy = key_policy(name, fields, &[key])?;
+            aspects.push(AspectDecl::field(aspect, table, policy));
+            let key = Projection::Key {
+                fields: vec![layout.slot(key)?],
+                parent: Some(owner.aspect),
+            };
+            uniques.push(UniqueKey { aspect, key });
+        }
         (layout.uniques, layout.owner) = (uniques, owner);
         Ok((layout, aspects))
     }
 
-    /// Declares the layout's uniqueness and ownership on `builder`.
+    /// Declares the layout's uniqueness, each key settled by the spine, and
+    /// ownership on `builder`.
     pub(super) fn constrain(
         &self,
         decl: &EntityDecl,
@@ -263,6 +230,7 @@ impl EntityLayout {
         {
             let unique = UniqueDecl::new(key.aspect, 0);
             builder = builder.unique(if global { unique.global() } else { unique });
+            builder = builder.derived(key.key.clone().settled_into(key.aspect));
         }
         if let (Some(owner), Some(parent)) = (self.owner, parent) {
             let relation = RelationDecl::new(owner.relation, parent, self.table).laws(&[
@@ -278,14 +246,22 @@ impl EntityLayout {
         builder
     }
 
+    /// The slot field `field` is stored in.
+    pub(crate) fn slot(&self, field: usize) -> Result<FieldSlot, Error> {
+        self.slots.get(field).copied().ok_or(Error::unsupported(
+            self.name,
+            "a field past the entity's declared fields",
+        ))
+    }
+
     /// The aspect field `field` is stored in.
     pub(crate) fn aspect_of(&self, field: usize) -> Result<SchemaAspectId, Error> {
-        (self.slots.get(field))
-            .map(|slot| slot.aspect)
-            .ok_or(Error::unsupported(
-                self.name,
-                "a field past the entity's declared fields",
-            ))
+        Ok(self.slot(field)?.aspect)
+    }
+
+    /// The slots of `fields`, in order.
+    pub(crate) fn slots_of(&self, fields: &[usize]) -> Result<Vec<FieldSlot>, Error> {
+        fields.iter().map(|field| self.slot(*field)).collect()
     }
 
     /// The declared field stored in `aspect`, when it is a field aspect.

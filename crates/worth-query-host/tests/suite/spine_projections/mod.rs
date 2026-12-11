@@ -1,0 +1,161 @@
+//! Unique keys and composite index aspects are projections the spine
+//! settles from the fields each transition leaves: a merge, pick or
+//! revert joins only the fields, and the key, interval and joined text
+//! follow the merged fields, never a side's stale projection.
+
+mod composite_unique_merge;
+mod interval_and_text_merge;
+mod reopened_projections;
+mod replay_parity;
+mod undisclosed_projections;
+
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
+    WorthMultikeyIndex, WorthSchema,
+};
+use worth_query_host::{
+    Ability, Acted, BranchId, CommitId, ConflictKind, EntityId, Error, Home, HomeConfig, Probe,
+    RamDisk, RamMedia, Resolutions, Run, Session, Value, MAIN,
+};
+use worth_value::GraphBreach;
+
+use super::fixture::{clock, principal, text, EDITOR, HOME};
+
+/// A slot: an optional composite key, an interval and two texts.
+#[derive(WorthSchema)]
+#[worth(entity = "slate.slot", unique(a, b))]
+pub struct Slot {
+    pub a: Option<i64>,
+    pub b: Option<i64>,
+    pub start: i64,
+    pub end: i64,
+    pub title: BoundedString<32>,
+    pub body: BoundedString<64>,
+}
+
+/// A badge: a key whose second part only some readers see.
+#[derive(WorthSchema)]
+#[worth(entity = "slate.badge", unique(holder, code))]
+pub struct Badge {
+    pub holder: i64,
+    #[worth(sensitive)]
+    pub code: i64,
+    pub label: BoundedString<32>,
+}
+
+#[derive(worth_query_decl::WorthManagedIndex)]
+#[worth(index = "slate.spans", on = Slot, interval(start, end))]
+pub struct Spans;
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "slate.texts", on = Slot, bm25(title, body))]
+pub struct Texts;
+
+#[derive(WorthAction)]
+#[worth(action = "slate.edit", writes(Slot, Badge))]
+pub struct EditSlate {}
+
+worth_program! {
+    pub struct Slate;
+    name: "slate.core",
+    entities: [Slot, Badge],
+    indexes: [Spans, Texts],
+    actions: [EditSlate],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// A home and a session that may edit, read sensitive fields and merge.
+pub fn slate() -> (Home<Slate>, Session<Slate>) {
+    slate_on(&RamDisk::new(), "merger")
+}
+
+/// [`slate`] opened on `disk`, its session for a principal named `who`.
+pub fn slate_on(disk: &RamDisk, who: &str) -> (Home<Slate>, Session<Slate>) {
+    let config = HomeConfig::new(HOME, clock(), worth_query_host::CursorKey::new([7; 32]));
+    let (home, _) = Home::<Slate>::open(RamMedia::new(disk), config).unwrap();
+    let rights = [EDITOR, &[Ability::Merge]].concat();
+    let session = home.session(principal(&home, who, &rights)).unwrap();
+    (home, session)
+}
+
+pub fn slot(start: i64, end: i64, title: &str, body: &str) -> Slot {
+    Slot {
+        a: None,
+        b: None,
+        start,
+        end,
+        title: text(title),
+        body: text(body),
+    }
+}
+
+/// Runs `edit` as one committed action of `session`; answers its commit.
+pub fn edit<R>(
+    session: &Session<Slate>,
+    edit: impl Fn(&mut worth_query_host::Draft<'_, Slate, EditSlate>) -> Result<R, Error>,
+) -> Result<(R, CommitId), Error> {
+    let (answer, committed) = session
+        .act::<EditSlate, _>(Run::Fresh, session.principal(), None, edit)
+        .and_then(Acted::executed)?;
+    Ok((answer, committed.commit().unwrap()))
+}
+
+pub fn insert(session: &Session<Slate>, row: Slot) -> EntityRef<Slot> {
+    let row = std::cell::RefCell::new(Some(row));
+    edit(session, |w| w.insert(row.borrow_mut().take().unwrap()))
+        .unwrap()
+        .0
+}
+
+/// Forks `feature` off the session's branch; the session stays put.
+pub fn fork(session: &Session<Slate>) -> BranchId {
+    session.branches().create("feature").unwrap()
+}
+
+/// Runs `then` on `branch`, then returns the session to `MAIN`.
+pub fn on<R>(session: &Session<Slate>, branch: BranchId, then: impl FnOnce() -> R) -> R {
+    session.branches().switch(branch).unwrap();
+    let answer = then();
+    session.branches().switch(MAIN).unwrap();
+    answer
+}
+
+/// Previews merging `source` into the session's branch, then merges it
+/// as previewed: the preview's conflicts and the merge's outcome.
+pub fn merge(session: &Session<Slate>, source: BranchId) -> (Vec<ConflictKind>, Result<(), Error>) {
+    let review = session
+        .branches()
+        .preview_merge(source, &Resolutions::new())
+        .unwrap();
+    let conflicts = review.conflicts().iter().map(|c| c.kind()).collect();
+    let merged = session
+        .branches()
+        .merge_branch(source, &Resolutions::new(), Some(review.digest()), None)
+        .map(drop);
+    (conflicts, merged)
+}
+
+/// Whether `refused` is the uniqueness law's refusal.
+pub fn is_unique_refusal(refused: &Error) -> bool {
+    matches!(refused, Error::Relational(inner)
+        if matches!(&**inner, worth_relational::Error::Law { law: GraphBreach::Uniqueness, .. }))
+}
+
+/// The slots whose interval holds `point`.
+pub fn stabbed(session: &Session<Slate>, point: i64) -> Vec<EntityId> {
+    let found = session.pin().unwrap();
+    let found = found
+        .probe::<Spans>(&Probe::Stab(Value::Int(point)))
+        .unwrap();
+    let mut ids: Vec<_> = found.iter().map(|row| row.entity()).collect();
+    ids.sort();
+    ids
+}
+
+/// The slots whose joined title and body hold `term`.
+pub fn found(session: &Session<Slate>, term: &str) -> Vec<EntityId> {
+    let hits = session.pin().unwrap().search::<Texts>(&[term], 10).unwrap();
+    let mut ids: Vec<_> = hits.iter().map(|hit| hit.row().entity()).collect();
+    ids.sort();
+    ids
+}

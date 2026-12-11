@@ -36,7 +36,7 @@ pub(crate) use integrity::{check_referential_integrity, stands};
 pub(crate) use membership::MembershipClosure;
 pub(crate) use references::check_unreferenced;
 pub(crate) use rules::check_shape;
-pub(crate) use unique::{reclaim, reclaim_merged};
+pub(crate) use unique::{move_claims, reclaim, reclaim_merged, Held};
 
 use worth_id::EntityId;
 
