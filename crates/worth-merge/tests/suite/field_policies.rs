@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 use worth_merge::SignedDelta;
 use worth_merge::{
     check_all_bases_agree, reconcile_field, ComparatorVerdict, ConcurrentRule, CounterEvent,
-    CustomPolicyLaws, FieldOutcome, FieldSides, MergePolicy, TagPresence,
+    CustomPolicyLaws, FieldOutcome, FieldPresence, FieldSides, LwwWrite, MergePolicy, SetEntry,
+    TagPresence, Versions,
 };
 
 pub struct Seed(pub u64);
@@ -75,13 +76,65 @@ impl Seed {
             tags,
             verdict: self.verdict(),
             exchanged_verdict: self.verdict(),
+            writes: self.versions(Self::write),
+            presence: self.versions(Self::presence),
+            entries: self.versions(Self::entries),
         }
+    }
+
+    /// A part at the base, and on each side either the base's or a fresh one.
+    fn versions<T: Clone>(&mut self, mut draw: impl FnMut(&mut Self) -> T) -> Versions<T> {
+        let base = draw(self);
+        let mut side = |seed: &mut Self| match seed.coin() {
+            true => base.clone(),
+            false => draw(seed),
+        };
+        Versions {
+            target: side(self),
+            source: side(self),
+            base,
+        }
+    }
+
+    fn write(&mut self) -> LwwWrite {
+        LwwWrite {
+            stamp: self.below(3),
+            rank: self.below(2),
+            value: self.image().unwrap_or_default(),
+        }
+    }
+
+    fn presence(&mut self) -> FieldPresence {
+        match self.image() {
+            None if self.coin() => FieldPresence::Clear,
+            None => FieldPresence::Absent,
+            Some(bytes) => FieldPresence::Present(bytes),
+        }
+    }
+
+    /// Ascending adds, now and then listed out of order.
+    fn entries(&mut self) -> Vec<SetEntry> {
+        let mut entries: Vec<_> = (0..self.below(4))
+            .map(|_| SetEntry {
+                member: self.below(3),
+                tag: 0,
+            })
+            .collect();
+        entries.sort_by_key(|entry| entry.member);
+        entries.dedup();
+        if self.below(12) == 0 {
+            entries.reverse();
+        }
+        entries
     }
 }
 
-pub const POLICIES: [(&str, MergePolicy); 8] = [
+pub const POLICIES: [(&str, MergePolicy); 11] = [
     ("fail_on_conflict", MergePolicy::FailOnConflict),
     ("monotonic_counter", MergePolicy::MonotonicCounter),
+    ("last_writer_wins", MergePolicy::LastWriterWins),
+    ("prefer_richer", MergePolicy::PreferRicher),
+    ("additive_set", MergePolicy::AdditiveSet),
     ("union_only", MergePolicy::UnionOnlySet),
     (
         "set_conflict",
@@ -112,6 +165,7 @@ pub fn outcome(outcome: &FieldOutcome) -> &'static str {
         FieldOutcome::Source => "source",
         FieldOutcome::Count(_) => "count",
         FieldOutcome::Members(_) => "members",
+        FieldOutcome::Entries(_) => "entries",
         FieldOutcome::BothModified => "both_modified",
         FieldOutcome::ConcurrentAddRemove => "concurrent_add_remove",
         FieldOutcome::SetRemovalForbidden => "set_removal_forbidden",
@@ -150,6 +204,9 @@ fn every_policy_reaches_every_outcome_it_declares() {
             "monotonic_counter",
             vec!["count", "counter_out_of_range", "history_unavailable"],
         ),
+        ("last_writer_wins", vec!["target", "source"]),
+        ("prefer_richer", state.to_vec()),
+        ("additive_set", vec!["entries", "history_unavailable"]),
         ("union_only", vec!["members", "set_removal_forbidden"]),
         ("set_conflict", vec!["members", "concurrent_add_remove"]),
         ("set_add_wins", vec!["members"]),

@@ -6,8 +6,10 @@ use std::collections::BTreeMap;
 
 use worth_merge::{
     reconcile_field, ComparatorVerdict, ConcurrentRule, CounterEvent, CustomPolicyLaws,
-    FieldOutcome, FieldSides, MergePolicy, SignedDelta, TagPresence,
+    FieldOutcome, FieldPresence, FieldSides, MergePolicy, SignedDelta, TagPresence, Versions,
 };
+
+use super::law_oracle::{additive, last_writer, resolved, richer};
 
 /// The value a merge resolves to, with `Target`/`Source` replaced by the
 /// side's image so outcomes compare across a side exchange.
@@ -16,6 +18,11 @@ pub enum Resolved {
     Image(Option<Vec<u8>>),
     Count(i128),
     Members(Vec<u64>),
+    /// A last-writer-wins write: stamp, rank and value.
+    Write(u64, u64, Vec<u8>),
+    Presence(FieldPresence),
+    /// An additive set's `(member, tag)` entries.
+    Entries(Vec<(u64, u64)>),
     Refused(&'static str),
 }
 
@@ -25,6 +32,9 @@ pub fn resolve(sides: &FieldSides, outcome: &FieldOutcome) -> Resolved {
         FieldOutcome::Source => Resolved::Image(sides.source.clone()),
         FieldOutcome::Count(count) => Resolved::Count(count.to_i128().expect("in range")),
         FieldOutcome::Members(members) => Resolved::Members(members.clone()),
+        FieldOutcome::Entries(entries) => {
+            Resolved::Entries(entries.iter().map(|e| (e.member, e.tag)).collect())
+        }
         FieldOutcome::BothModified => Resolved::Refused("both modified"),
         FieldOutcome::ConcurrentAddRemove => Resolved::Refused("concurrent add/remove"),
         FieldOutcome::SetRemovalForbidden => Resolved::Refused("set removal forbidden"),
@@ -53,7 +63,26 @@ pub fn exchanged(sides: &FieldSides) -> FieldSides {
             .collect(),
         verdict: sides.exchanged_verdict,
         exchanged_verdict: sides.verdict,
+        writes: swapped(&sides.writes),
+        presence: swapped(&sides.presence),
+        entries: swapped(&sides.entries),
         ..sides.clone()
+    }
+}
+
+fn swapped<T: Clone>(versions: &Versions<T>) -> Versions<T> {
+    Versions {
+        base: versions.base.clone(),
+        target: versions.source.clone(),
+        source: versions.target.clone(),
+    }
+}
+
+/// `versions` with `source` on the source side.
+fn sourced<T: Clone>(versions: &Versions<T>, source: &T) -> Versions<T> {
+    Versions {
+        source: source.clone(),
+        ..versions.clone()
     }
 }
 
@@ -151,6 +180,9 @@ pub fn expected(policy: MergePolicy, sides: &FieldSides) -> Resolved {
     match policy {
         MergePolicy::FailOnConflict => plain_value(sides),
         MergePolicy::MonotonicCounter => counter(sides),
+        MergePolicy::LastWriterWins => last_writer(&sides.writes),
+        MergePolicy::PreferRicher => richer(&sides.presence),
+        MergePolicy::AdditiveSet => additive(&sides.entries),
         MergePolicy::UnionOnlySet => union_only(&sides.tags),
         MergePolicy::TombstonedSet(rule) => tombstoned(&sides.tags, rule),
         MergePolicy::Custom(CustomPolicyLaws::TargetBiased) => verdict(sides, sides.verdict),
@@ -181,8 +213,17 @@ pub(super) fn idempotence(sides: &FieldSides) {
                 ..*t
             })
             .collect(),
+        writes: sourced(&sides.writes, &sides.writes.target),
+        presence: sourced(&sides.presence, &sides.presence.target),
+        entries: sourced(&sides.entries, &sides.entries.target),
         ..sides.clone()
     };
+    laws_keep(
+        &same,
+        &same.writes.target,
+        &same.presence.target,
+        "merge(b, x, x) == x",
+    );
     let plain = reconcile_field(MergePolicy::FailOnConflict, &same);
     assert_eq!(
         resolve(&same, &plain),
@@ -240,8 +281,26 @@ pub(super) fn base_agreement(sides: &FieldSides) {
                 ..*t
             })
             .collect(),
+        writes: Versions {
+            target: sides.writes.base.clone(),
+            ..sides.writes.clone()
+        },
+        presence: Versions {
+            target: sides.presence.base.clone(),
+            ..sides.presence.clone()
+        },
+        entries: Versions {
+            target: sides.entries.base.clone(),
+            ..sides.entries.clone()
+        },
         ..sides.clone()
     };
+    laws_keep(
+        &unmoved,
+        &unmoved.writes.source,
+        &unmoved.presence.source,
+        "merge(b, b, x) == x",
+    );
     let plain = reconcile_field(MergePolicy::FailOnConflict, &unmoved);
     assert_eq!(
         resolve(&unmoved, &plain),
@@ -264,6 +323,41 @@ pub(super) fn base_agreement(sides: &FieldSides) {
             resolve(&unmoved, &set),
             Resolved::Members(live.clone()),
             "set merge(b, b, x) == x under {rule:?}"
+        );
+    }
+}
+
+/// The last-writer-wins and prefer-richer laws keep `write` and `presence`,
+/// and an ascending additive set keeps the source's entries, per `law`.
+fn laws_keep(
+    sides: &FieldSides,
+    write: &worth_merge::LwwWrite,
+    presence: &FieldPresence,
+    law: &str,
+) {
+    let lww = reconcile_field(MergePolicy::LastWriterWins, sides);
+    let kept = Resolved::Write(write.stamp, write.rank, write.value.clone());
+    assert_eq!(
+        resolved(MergePolicy::LastWriterWins, sides, &lww),
+        kept,
+        "LWW {law}"
+    );
+    let rich = reconcile_field(MergePolicy::PreferRicher, sides);
+    assert_eq!(
+        resolved(MergePolicy::PreferRicher, sides, &rich),
+        Resolved::Presence(presence.clone()),
+        "prefer-richer {law}"
+    );
+    let source: Vec<(u64, u64)> = (sides.entries.source.iter())
+        .map(|e| (e.member, e.tag))
+        .collect();
+    if let Resolved::Entries(merged) = additive(&sides.entries) {
+        assert_eq!(merged, source, "additive set {law}");
+        let set = reconcile_field(MergePolicy::AdditiveSet, sides);
+        assert_eq!(
+            resolve(sides, &set),
+            Resolved::Entries(source),
+            "additive set {law}"
         );
     }
 }

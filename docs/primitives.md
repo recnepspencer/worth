@@ -1,0 +1,143 @@
+# Canonical primitive registry
+
+One owner per primitive. Before writing a walk, a disclosure check, an id,
+a ref move, a merge rule, a budget or a codec, find its row here and call
+that owner; a second implementation is a review blocker. Paths are under
+`crates/`, as `file::item` or `file::Type::method`.
+
+## 1. Graph traversals and edge scans
+
+| Primitive | Canonical owner | Single-owner responsibility |
+|---|---|---|
+| Bounded breadth-first walk | `worth-relational/src/walks/mod.rs::breadth_first` | Every relation walk: depth and row limits, truncation, visit order. |
+| Adjacency seam | `worth-relational/src/walks/mod.rs::Adjacency` | What one walk step reads; each reader (view, derived, draft) implements it. |
+| Walk limits | `worth-relational/src/walks/mod.rs::WalkLimit` | The depth and row bound every walk takes. |
+| Disclosed walks | `worth-relational/src/view/walks.rs::ReadView::walk` | Walks, adjacency and reachability as one audience sees them. |
+| Law walks over a candidate | `worth-relational/src/walks/draft.rs::draft_reaches` | Reachability and bounded orbits the graph laws judge on a draft. |
+| Identified edge rows | `worth-relational/src/commit/identified.rs::follow_identified_edges` | Keeps each graph edge equal to its `RelationId` row before a seal. |
+| Typed graph reads | `worth-query-host/src/read/graph.rs::Walk` | The consumer's `walk`, `neighbors`, `edge` and `reaches`. |
+| Table-scoped scans | `worth-relational/src/rows/key.rs::RowKey::tables_range` | The key range of one table, so a scan never reads another's rows. |
+
+## 2. Authz, disclosure and capability probes
+
+| Primitive | Canonical owner | Single-owner responsibility |
+|---|---|---|
+| Field decision kernel | `worth-authz/src/kernel/field.rs::field_access` | Verus-proved bits that decide every field's access. |
+| Per-row disclosure | `worth-authz/src/disclosure/engine.rs::Disclosure` | Projects a row for one audience at one fenced head. |
+| Disclosed field | `worth-authz/src/disclosure/row.rs::DisclosedField` | The only form a gated field leaves authz in; constructed only there. |
+| ReBAC authorizer | `worth-authz/src/rebac/authorizer.rs::Authorizer` | Grants, delegation, inheritance and membership closures. |
+| Audience | `worth-authz/src/rebac/authorizer.rs::Audience` | Principal, branch, time and purpose of one read or write. |
+| Branch-right probe | `worth-relational/src/view/branch_rights.rs::ReadView::require_on_branch` | The one refusal for a missing branch ability. |
+| Branch authorization | `worth-authz/src/governance/branch.rs::BranchAuthorization` | Branch rules, merge and approval authority. |
+| Read lens | `worth-relational/src/view/mod.rs::ReadView` | The only way rows leave the spine: one pinned root, one audience. |
+| Host view door | `worth-query-host/src/home/fenced.rs::Fenced` | Every host read opens one fenced view through `Core::open_view`. |
+
+## 3. Reserved namespaces and id derivation
+
+| Primitive | Canonical owner | Single-owner responsibility |
+|---|---|---|
+| Derivation domains | `worth-id/src/derive.rs::Domain` | Every domain-separated digest label, pinned byte for byte. |
+| Derivation builder | `worth-id/src/derive.rs::Derivation` | Fixed and length-framed fields, words and slots of one digest. |
+| Name ids | `worth-id/src/derive.rs::name_id` | The 32-bit id a `(space, name)` pair derives. |
+| Reserved system tables | `worth-id/src/system_table.rs::SystemTable` | Every engine-owned table id, proved above `TableId::MAX_DERIVED`. |
+| Declared table ids | `worth-id/src/entity.rs::TableId::derive` | A declared table's id, folded out of the reserved band. |
+| Entity handle codec | `worth-id/src/entity.rs::EntityId::from_le_bytes` | The one decoder of a stored entity handle. |
+| Refusal specs | `worth-id/src/error_spec.rs::ErrorSpec::new` | Code, kind, retry, S8 safety, HTTP status and hint of each refusal. |
+| Table collisions | `worth-query-decl/src/program/tables.rs::claim_tables` | Refuses two tables, or a table and a system table, on one id. |
+
+## 4. State transitions and ref-moving doors
+
+| Primitive | Canonical owner | Single-owner responsibility |
+|---|---|---|
+| Operation admission | `worth-relational/src/lifecycle/pass.rs::admit` | One `GatePass` per operation; refused once the home closes. |
+| Writer fence | `worth-relational/src/commit/fence.rs::admit_prepared` | Publishes a prepared commit as sealed, or rebases it when the proved kernel shows its reads still hold. |
+| Commit seal | `worth-relational/src/commit/seal.rs::seal` | Turns a transaction into one prepared, sealed commit. |
+| Ref publication | `worth-relational/src/home/publish.rs::Home::publish` | Decides a delta under its lanes and moves heads behind the admitted operation's fence. |
+| Ref moves | `worth-relational/src/schema/policy.rs::RefMove` | How a head moves: commit, merge, fast-forward or rewind. |
+| Transitions | `worth-relational/src/lifecycle/transition.rs::Transition` | Every way a branch changes, and the one table of laws each obeys. |
+| Law reconciliation | `worth-relational/src/constraints/mod.rs::reconcile_by_law` | Re-runs every rule a movement can break before it lands. |
+| Host write door | `worth-query-host/src/home/mod.rs::Core::open_tx` | Every authenticated host transaction opens here. |
+| Declared actions | `worth-query-host/src/session/mod.rs::Session::act` | Typed, idempotent writes bounded by `Writes<E>`. |
+
+## 5. Query planning, indexes and row projection
+
+| Primitive | Canonical owner | Single-owner responsibility |
+|---|---|---|
+| Disclosed selection | `worth-relational/src/view/query.rs::Select` | Filter, order, page and aggregate after disclosure. |
+| Aspect rows | `worth-relational/src/view/query.rs::ReadView::aspect_rows` | The rows of one aspect, scanning only its table. |
+| Index set | `worth-relational/src/indexes/mod.rs::IndexSet` | Every index a head keeps, fed incrementally by row changes. |
+| Query matcher | `worth-query-host/src/query/matcher.rs::Matcher` | Which rows a declared query admits, the fields it reads, its footprint. |
+| Row space | `worth-relational/src/rows/space.rs::RowSpace` | The keyed rows of one head and their structural diff. |
+| Entity bundles | `worth-relational/src/rows/bundle.rs::EntityBundle` | All branch aspects of an entity in one tree entry. |
+| Typed reads | `worth-query-host/src/read/access.rs::PinnedSnapshot::query` | The consumer's query over one pinned snapshot. |
+
+## 6. Incremental graphs, cones and reductions
+
+| Primitive | Canonical owner | Single-owner responsibility |
+|---|---|---|
+| Reactive graph | `worth-signal/src/graph/mod.rs::Graph` | Glitch-free settlement with early cutoff over a head's rows. |
+| Structural tree diff | `worth-ptree/src/diff.rs::PTree::diff` | Diffs two roots in `O(k log N)`, skipping shared subtrees. |
+| Derived heads | `worth-relational/src/derived/heads.rs::DerivedHeads` | Each branch head's settled derived graph. |
+| Watch footprints | `worth-relational/src/view/footprint.rs::WatchFootprint` | The aspects a live reader depends on. |
+| Changed rows | `worth-relational/src/view/history.rs::ReadView::changed_rows_within` | The rows a reader sees change between two views. |
+| Rebuild budget | `worth-exec/src/reduction/density.rs::DensityAdaptive` | When an incremental update gives way to a rebuild. |
+| Live pages | `worth-query-host/src/live/page.rs::Live` | Frames, paces, folds and groups of one live query. |
+
+## 7. Merge laws, fast-forward, conflicts and approval quorums
+
+| Primitive | Canonical owner | Single-owner responsibility |
+|---|---|---|
+| Field merge laws | `worth-merge/src/algebra/reconciler/field.rs::reconcile_field` | Verus-proved decision of every field law against one base. |
+| Law adapter | `worth-relational/src/git/laws.rs::by_law` | Reads a key's sides into the law's part and writes the outcome back. |
+| Declared laws | `worth-relational/src/schema/aspect.rs::AspectMerge::policy` | The one map from a declared law to its `MergePolicy`. |
+| Criss-cross agreement | `worth-merge/src/algebra/reconciler/all_bases.rs::check_all_bases_agree` | Every merge base must reach one result. |
+| Merge bases | `worth-merge/src/history/lca_walker.rs::maximal_common_ancestors` | The exact maximal common ancestors of two commits. |
+| Fast-forward rule | `worth-merge/src/history/advance.rs::merge_advance` | Up to date, fast-forward (ancestry through either parent) or diverged. |
+| Commit ancestry | `worth-relational/src/git/history.rs::CommitGraph::advance` | Runs the walk and the rule over the retained graph. |
+| Generations | `worth-merge/src/history/merge_parents.rs::successor_generation` | A commit's generation: one past its newest parent. |
+| Conflict kinds | `worth-relational/src/git/merge.rs::ConflictKind` | Every reason a key does not merge. |
+| Plan digests | `worth-merge/src/plan.rs::MergePlan` | Names a merge's decisions, independent of build order. |
+| Naming precedence | `worth-merge/src/algebra/naming.rs::decide_naming` | How concurrent persistent names resolve. |
+| Effect custody | `worth-merge/src/algebra/custody_gate.rs::check_effect_rewind` | Refuses rewinding a commit that sent an external effect. |
+| Approval quorums | `worth-authz/src/governance/quorum.rs::quorum_progress` | Whether a merge's approvals meet its quorum. |
+| Branch protection | `worth-authz/src/governance/protection.rs::BranchProtection` | `forbid_merge_into` and distinct-approver rules. |
+| Approval rows | `worth-relational/src/constraints/approvals.rs::approvers` | The approvals recorded for one merge plan. |
+
+## 8. Execution authority, budgets and concurrency
+
+| Primitive | Canonical owner | Single-owner responsibility |
+|---|---|---|
+| Execution budgets | `worth-exec/src/budget.rs::ExecutionBudget` | Work units and bytes one request may spend. |
+| Work ledger | `worth-exec/src/ledger.rs::WorkLedger` | What a request has spent. |
+| Ordered parallelism | `worth-exec/src/ordered.rs::map_ordered` | Deterministic parallel map and reduce. |
+| Cancellation | `worth-exec/src/cancellation.rs::CancellationToken` | Cooperative stop and timeout. |
+| Home admission | `worth-relational/src/lifecycle/state.rs::Admission` | Which operations a home admits while open or closing. |
+| Host admission | `worth-query-host/src/lifecycle/mod.rs::FrontDoorOp` | Every front-door operation's lifecycle gate. |
+| Decode budgets | `worth-value/src/codec/budget.rs::DecodeBudget` | Bytes, depth and items any stored value may cost to decode. |
+
+## 9. Wire codecs, ordered keys and page formats
+
+| Primitive | Canonical owner | Single-owner responsibility |
+|---|---|---|
+| Column codec | `worth-value/src/codec/column.rs::encode_column` | The canonical, order-preserving bytes of a value. |
+| Admitted decode | `worth-value/src/codec/column.rs::decode_admitted` | The only decoder of stored values, under a `DecodeBudget`. |
+| Column writer | `worth-value/src/codec/column.rs::ColumnWriter` | Typed writes that refuse what no reader admits. |
+| Row keys | `worth-relational/src/rows/key.rs::RowKey` | Scope, cluster, entity and aspect order of every row. |
+| Clusters | `worth-relational/src/rows/key.rs::cluster_of` | The cluster a placement puts a row in. |
+| Page frames | `worth-relational/src/pages/body.rs::write_body` | Inline, chunked and chunk frames of a checkpoint page. |
+| Page security | `worth-relational/src/pages/security.rs::PageSecurity` | The key scope, tenant and authenticity header of every page. |
+| Page copies | `worth-relational/src/pages/body.rs::transplant` | Copies a page graph between stores, bounded in depth. |
+| Write-ahead log | `worth-store/src/wal/group_commit.rs::WalLog` | Group commit, sealing and recovery order of the journal. |
+
+## 10. Lower-layer → host wiring map
+
+| Host surface | Canonical owner | Lower owner it reaches |
+|---|---|---|
+| Writes | `worth-query-host/src/home/mod.rs::Core::open_tx` | `worth-relational` `Tx`, the commit fence and seal. |
+| Reads | `worth-query-host/src/session/mod.rs::Session::pin` | `ReadView` through `Core::open_view`. |
+| Live queries | `worth-query-host/src/live/page.rs::Session::live` | `WatchFootprint`, `changed_rows_within`, `DensityAdaptive`. |
+| Merges | `worth-query-host/src/session/merges.rs::SessionBranches::merge_branch` | `Home::merge_branch`: `CommitGraph::advance`, `by_law`. |
+| Merge previews | `worth-query-host/src/session/merges.rs::SessionBranches::preview_merge` | `Home::preview_merge`, disclosed per reader (S8). |
+| Approvals | `worth-query-host/src/session/approval.rs::MergeApproval` | `BranchAuthorization`, `quorum_progress`, approval rows. |
+| Graph reads | `worth-query-host/src/read/graph.rs::Walk` | `walks::breadth_first` through `ReadView`. |
+| Declarations | `worth-query-decl/src/program/assembled.rs::ProgramDecl` | `SchemaBuilder`, `claim_tables`, `AspectMerge`. |

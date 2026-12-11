@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_merge::MergePlanDigest;
+use worth_merge::{MergeAdvance, MergePlanDigest};
 
 use super::deleted::Deletions;
 use super::merge_policy::{authors_of, resolving, MergeEvidence};
@@ -18,7 +18,7 @@ use crate::git::{
     merge_rows, reconcile_holders, CommitKind, ManualMerge, MergeConflict, MergeSides, Resolutions,
 };
 use crate::lifecycle::{admit, CommitOp, GatePass, ManualLaw, MergeBranchOp, Transition};
-use crate::rows::{ClusterSpec, Draft, MergePolicy, RowKey, RowSpace, RESERVED_CLUSTERS};
+use crate::rows::{ClusterSpec, Draft, RowKey, RowMergeMode, RowSpace, RESERVED_CLUSTERS};
 use crate::schema::{GateLanding, RefMove};
 use crate::view::Reader;
 use crate::Error;
@@ -141,7 +141,7 @@ impl Home {
             // Claims and holder indexes are rebuilt from the merged rows;
             // derived outputs are recomputed by the seal.
             let output = key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect());
-            if ClusterSpec::of(key)?.merge == MergePolicy::Raw && !output {
+            if ClusterSpec::of(key)?.merge == RowMergeMode::Raw && !output {
                 merged.insert(*key);
             }
         }
@@ -202,19 +202,6 @@ impl Home {
         Ok((tx, conflicts))
     }
 
-    pub(super) fn plan(
-        &self,
-        root: &DbRoot,
-        target: BranchId,
-        source: BranchId,
-        resolutions: &Resolutions,
-    ) -> Result<(CommitId, CommitId, Vec<CommitId>, MergePlanDigest), Error> {
-        let (into, from) = (root.reference(target)?.head, root.reference(source)?.head);
-        let bases = root.graph.merge_bases(into, from)?;
-        let digest = resolutions.plan(root.home, into, from, &bases)?.digest();
-        Ok((into, from, bases, digest))
-    }
-
     /// Merges `source` into `target`: up to date, a fast-forward, or a
     /// merge commit. Refused with the conflict count when any remain, when
     /// the plan differs from the previewed one, and when `target` moved
@@ -244,13 +231,14 @@ impl Home {
         let rules = self.shared.schema.invariant_digest();
         // The rule set the merged source head carries, as planned.
         let carried = root.reference(source)?.reconciled;
-        let (into, from, bases, digest) = self.plan(&root, target, source, &options.resolutions)?;
+        let (into, from, (advance, bases), digest) =
+            self.plan(&root, target, source, &options.resolutions)?;
         if options.expected.is_some_and(|expected| expected != digest) {
             return Err(Error::MergePlanChanged);
         }
         let inputs = merge_inputs(&root, (into, from), &bases)?;
         let (keys, source_rows) = (&inputs.source_keys, &inputs.source);
-        if bases.contains(&from) {
+        if advance == MergeAdvance::UpToDate {
             self.admit_on_head(
                 &root,
                 (target, source),
@@ -273,7 +261,9 @@ impl Home {
             source_head: Some(from),
             bases: bases.clone(),
         };
-        if bases.contains(&into) && !self.lands_by_commit(&root, target, &inputs, keys)? {
+        if advance == MergeAdvance::FastForward
+            && !self.lands_by_commit(&root, target, &inputs, keys)?
+        {
             // The rows checked are `from`'s own — the commit the target
             // moves to — never the source's head, which may move on. A home
             // grant naming a co-disclosed row is never written under this

@@ -4,7 +4,8 @@ This document is for reviewers and new engineers. It covers what WORTH v2 is
 made of, how the pieces depend on each other, how the front door fails
 closed, and how correctness is checked. To build an application, read
 [Build an application](build-an-application.md). For contributor rules, read
-[AGENTS.md](../AGENTS.md).
+[AGENTS.md](../AGENTS.md). [Primitives](primitives.md) names the one owner of
+every walk, disclosure probe, id, ref move, merge law, budget and codec.
 
 ## 0. The design in one paragraph
 
@@ -291,9 +292,12 @@ proofs are either inline or checked by executable vectors and traces.
   every row when a branch reconciles the program's row rules.
 - Each field has a `MergeLaw`: `ThreeWay` by default, `DeltaSum` for
   `Counter` fields, or `LastWriterWins`, `AdditiveSet` or `PreferRicher`.
-  The Verus-proved kernels in `worth-merge` (`reconcile_counter`,
-  `reconcile_lww`, `reconcile_additive_set`, `reconcile_prefer_richer`)
-  decide every field against the common ancestor.
+  Worth-merge's Verus-proved `reconcile_field` decides every one of them
+  against the common ancestor; the spine only reads each key's sides into
+  the part its law reads.
+- A merge fast-forwards exactly when the target is an ancestor of the
+  source through either parent, by worth-merge's proved `merge_advance`
+  over the verified merge bases, in previews and merges alike.
 - Stamps follow a Lamport merge clock: a merge commit's clock is one past
   both parents', so along one history a rewrite always moves a stamp and an
   equal stamp is an `O(1)` skip (Lean `FieldMergeClock`).

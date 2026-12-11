@@ -14,7 +14,7 @@ use worth_id::{BranchId, EntityId};
 use super::Home;
 use crate::commit::DbRoot;
 use crate::rows::{
-    directory_key, ClusterSpec, DirectoryRow, MergePolicy, RowKey, RowSpace, Scope,
+    directory_key, ClusterSpec, DirectoryRow, RowKey, RowMergeMode, RowSpace, Scope,
     RESERVED_CLUSTERS,
 };
 use crate::view::{ReadView, Reader};
@@ -53,7 +53,7 @@ impl Home {
             let spec = ClusterSpec::of(key)?;
             // Cells, not versions: when the source wrote a row says nothing.
             let (before, after) = (rows.0.get(key)?, rows.1.get(key)?);
-            if spec.merge != MergePolicy::Raw
+            if spec.merge != RowMergeMode::Raw
                 || before.as_ref().map(|row| row.cell()) == after.as_ref().map(|row| row.cell())
             {
                 continue;

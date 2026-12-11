@@ -42,7 +42,7 @@ RESULT_RE = re.compile(r"verification results::\s*(\d+)\s+verified,\s*(\d+)\s+er
 # name -> (kernel root file, exact verified count)
 KERNELS: dict[str, tuple[str, int]] = {
     "value_codec": ("crates/worth-value/src/codec/kernel/mod.rs", 15),
-    "merge": ("crates/worth-merge/src/lib.rs", 175),
+    "merge": ("crates/worth-merge/src/lib.rs", 178),
     "ptree_plan": ("crates/worth-ptree/src/kernel/mod.rs", 33),
     "signal": ("crates/worth-signal/src/kernel/mod.rs", 47),
     "store": ("crates/worth-store/src/kernel/mod.rs", 55),

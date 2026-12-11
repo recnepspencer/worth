@@ -28,13 +28,31 @@ impl TableId {
     /// band and no name below it ever moved.
     pub fn derive(name: &str) -> Self {
         let [b0, b1, b2, b3, ..] = derive(Domain::Table, &[name.as_bytes()]);
-        let id = u32::from_le_bytes([b0, b1, b2, b3]) % (u32::MAX - 4) + 1;
-        match id > Self::MAX_DERIVED.0 {
-            true => Self(id - Self::MAX_DERIVED.0),
-            false => Self(id),
-        }
+        Self(folded(u32::from_le_bytes([b0, b1, b2, b3])))
     }
 }
+
+/// The table id a name's first digest word derives.
+const fn folded(word: u32) -> u32 {
+    let id = word % (u32::MAX - 4) + 1;
+    match id > TableId::MAX_DERIVED.0 {
+        true => id - TableId::MAX_DERIVED.0,
+        false => id,
+    }
+}
+
+// The fold's edge, checked by the compiler: the last word below the band
+// keeps its id, the three above it land on 1, 2 and 3, and the modulus
+// wraps the words past them back to the bottom.
+const _: () = {
+    assert!(folded(u32::MAX - 8) == TableId::MAX_DERIVED.0);
+    assert!(folded(u32::MAX - 7) == 1);
+    assert!(folded(u32::MAX - 6) == 2);
+    assert!(folded(u32::MAX - 5) == 3);
+    assert!(folded(u32::MAX - 4) == 1);
+    assert!(folded(u32::MAX) == 5);
+    assert!(folded(0) == 1);
+};
 
 /// An opaque generational handle `(table, slot, generation)`.
 ///

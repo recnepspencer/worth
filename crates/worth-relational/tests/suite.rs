@@ -55,6 +55,7 @@ mod suite {
     mod gesture_adoption;
     mod graph_laws;
     mod inherited_rights;
+    mod law_parity;
     mod live_and_naming;
     mod live_footprints;
     mod live_postures;

@@ -1,7 +1,7 @@
 //! Random commit DAGs with up to three live branches merging into each
 //! other (so criss-crosses arise), each commit carrying a small keyed
-//! state. Merge-base discovery, exclusive-commit walks and first-parent
-//! fast-forward checks are compared with a brute-force search of the whole
+//! state. Merge-base discovery, exclusive-commit walks and the fast-forward
+//! rule are compared with a brute-force search of the whole
 //! history, and every merge commit reconciles its state against all of its
 //! merge bases, in both directions.
 
@@ -9,12 +9,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use dst_court::{Rng, Trace};
 use worth_merge::{
-    check_all_bases_agree, exclusive_commits, maximal_common_ancestors, reconcile_field,
-    successor_generation, Error, FieldOutcome, FieldSides, FirstParentFastForward,
-    FirstParentRelation, MergePolicy, RetainedCommit, RetainedHistory,
+    check_all_bases_agree, exclusive_commits, maximal_common_ancestors, merge_advance,
+    reconcile_field, successor_generation, Error, FieldOutcome, FieldSides, MergeAdvance,
+    MergePolicy, RetainedCommit, RetainedHistory,
 };
 
-use super::{image, plain_sides};
+use super::image;
 
 type State = BTreeMap<u8, Vec<u8>>;
 const KEYS: u8 = 6;
@@ -99,7 +99,7 @@ impl History {
                         base: side(*base),
                         target: side(target),
                         source: side(source),
-                        ..plain_sides()
+                        ..FieldSides::default()
                     };
                     reconcile_field(MergePolicy::FailOnConflict, &sides)
                 })
@@ -224,20 +224,29 @@ fn probe_walks(history: &History, rng: &mut Rng) {
             want,
             "commits in {a} but not {b}"
         );
-        let relation = FirstParentFastForward::check(history, a, b, usize::MAX)
-            .expect("unbounded")
-            .relation;
-        let mut chain = vec![b];
-        while let Some(parent) = history.commits[chain.last().expect("non-empty")].mainline {
-            chain.push(parent);
-        }
-        let want = if a == b {
-            FirstParentRelation::Same
-        } else if chain.contains(&a) {
-            FirstParentRelation::FastForward
+        // Merging `b` into `a` is up to date when `a` reaches `b`, and a
+        // fast-forward when `b` reaches `a`, through either parent.
+        let (behind, ahead) = (
+            history.ancestry(a).contains(&b),
+            history.ancestry(b).contains(&a),
+        );
+        let want = if behind {
+            MergeAdvance::UpToDate
+        } else if ahead {
+            MergeAdvance::FastForward
         } else {
-            FirstParentRelation::NotFirstParent
+            MergeAdvance::Diverged
         };
-        assert_eq!(relation, want, "first-parent relation of {a} to {b}");
+        match maximal_common_ancestors(history, a, b, usize::MAX) {
+            Ok(bases) => assert_eq!(
+                merge_advance(history, &bases, a, b),
+                want,
+                "merging {b} into {a}"
+            ),
+            Err(error) => {
+                assert_eq!(error, Error::EmptyIntersection, "unbounded");
+                assert_eq!(want, MergeAdvance::Diverged, "unrelated commits diverge");
+            }
+        }
     }
 }

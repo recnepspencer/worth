@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation};
+use worth_merge::MergeAdvance;
 use worth_store::RootPin;
 
 use worth_authz::BranchProtection;
@@ -154,7 +155,7 @@ impl DbRoot {
             .into_iter()
             .flatten()
         {
-            if tip == id || self.graph.merge_bases(tip, id)? == [id] {
+            if tip == id || self.graph.advance(tip, id)?.0 == MergeAdvance::UpToDate {
                 return Ok(node);
             }
         }

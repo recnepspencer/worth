@@ -8,7 +8,8 @@ use std::ops::RangeInclusive;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use super::spec::{
-    ClusterSpec, DisclosureInput, MergePolicy, OnDelete, ReferentialRule, RowEndpoints, StorageTier,
+    ClusterSpec, DisclosureInput, OnDelete, ReferentialRule, RowEndpoints, RowMergeMode,
+    StorageTier,
 };
 
 /// Which lifecycle a row follows.
@@ -70,7 +71,7 @@ macro_rules! system_clusters {
                 match self {
                     $(Self::$name => ClusterSpec {
                         tier: StorageTier::$tier,
-                        merge: MergePolicy::$merge,
+                        merge: RowMergeMode::$merge,
                         on_delete: OnDelete::$delete,
                         referential: ReferentialRule::$referential,
                         endpoints: RowEndpoints::$endpoints,
