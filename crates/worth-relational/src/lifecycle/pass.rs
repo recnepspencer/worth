@@ -13,6 +13,7 @@ use super::commit_table::CommitLifecycle;
 use super::home_table::HomeOperation;
 use super::stage::Fence;
 use super::state::Admission;
+use super::transition::Transition;
 use crate::Error;
 
 mod sealed {
@@ -25,59 +26,83 @@ pub(crate) trait GatedOp: sealed::Sealed {
     const LIFECYCLE: Gated;
 }
 
+/// A marker naming one row of the commit table: an operation that
+/// publishes a commit or moves a branch, and so makes a [`Transition`].
+/// Only such an operation begins a transaction.
+pub(crate) trait CommitOp: GatedOp {
+    const ROW: CommitLifecycle;
+}
+
 macro_rules! gated_ops {
-    ($($marker:ident => $row:expr;)*) => {
+    (
+        commit { $($commit:ident => $row:ident;)* }
+        home { $($home:ident => $operation:ident;)* }
+    ) => {
         $(
-            pub(crate) struct $marker;
-            impl sealed::Sealed for $marker {}
-            impl GatedOp for $marker {
-                const LIFECYCLE: Gated = $row;
+            pub(crate) struct $commit;
+            impl sealed::Sealed for $commit {}
+            impl GatedOp for $commit {
+                const LIFECYCLE: Gated = Gated::Commit(CommitLifecycle::$row);
+            }
+            impl CommitOp for $commit {
+                const ROW: CommitLifecycle = CommitLifecycle::$row;
+            }
+        )*
+        $(
+            pub(crate) struct $home;
+            impl sealed::Sealed for $home {}
+            impl GatedOp for $home {
+                const LIFECYCLE: Gated = Gated::Home(HomeOperation::$operation);
             }
         )*
     };
 }
 
 gated_ops! {
-    ActOp => Gated::Commit(CommitLifecycle::Act);
-    ActAsPrincipalOp => Gated::Commit(CommitLifecycle::ActAsPrincipal);
-    CommitExpectedOp => Gated::Commit(CommitLifecycle::CommitExpected);
-    MergeBranchOp => Gated::Commit(CommitLifecycle::MergeBranch);
-    PreviewMergeOp => Gated::Commit(CommitLifecycle::PreviewMerge);
-    CherryPickOp => Gated::Commit(CommitLifecycle::CherryPick);
-    RevertCommitOp => Gated::Commit(CommitLifecycle::RevertCommit);
-    ReapplyMergeOp => Gated::Commit(CommitLifecycle::ReapplyMerge);
-    UndoOp => Gated::Commit(CommitLifecycle::Undo);
-    RedoOp => Gated::Commit(CommitLifecycle::Redo);
-    AdoptGestureOp => Gated::Commit(CommitLifecycle::AdoptGesture);
-    ProgramTransitionOp => Gated::Commit(CommitLifecycle::ProgramTransition);
-    KeyedRunOp => Gated::Commit(CommitLifecycle::KeyedRun);
-    FireScheduleOp => Gated::Commit(CommitLifecycle::FireSchedule);
-    ReconcileBranchOp => Gated::Commit(CommitLifecycle::ReconcileBranch);
-    OpenOp => Gated::Home(HomeOperation::Open);
-    HoldSessionOp => Gated::Home(HomeOperation::HoldSession);
-    PinSnapshotOp => Gated::Home(HomeOperation::PinSnapshot);
-    SubscribeOp => Gated::Home(HomeOperation::Subscribe);
-    StageBlobOp => Gated::Home(HomeOperation::StageBlob);
-    ForkOp => Gated::Home(HomeOperation::Fork);
-    ForkHistoryLineOp => Gated::Home(HomeOperation::ForkHistoryLine);
-    DeleteBranchOp => Gated::Home(HomeOperation::DeleteBranch);
-    SetSharingOp => Gated::Home(HomeOperation::SetSharing);
-    BeginGestureOp => Gated::Home(HomeOperation::BeginGesture);
-    CancelGestureOp => Gated::Home(HomeOperation::CancelGesture);
-    TagFrontierOp => Gated::Home(HomeOperation::TagFrontier);
-    MemoPutOp => Gated::Home(HomeOperation::MemoPut);
-    WriteRecordsOp => Gated::Home(HomeOperation::WriteRecords);
-    RecordApprovalOp => Gated::Home(HomeOperation::RecordApproval);
-    ClaimEffectOp => Gated::Home(HomeOperation::ClaimEffect);
-    SettleEffectOp => Gated::Home(HomeOperation::SettleEffect);
-    ReconcileEffectOp => Gated::Home(HomeOperation::ReconcileEffect);
-    CompleteEffectOp => Gated::Home(HomeOperation::CompleteEffect);
-    DriveEffectsOp => Gated::Home(HomeOperation::DriveEffects);
-    RetireKeyedRunsOp => Gated::Home(HomeOperation::RetireKeyedRuns);
-    SetEffectPostureOp => Gated::Home(HomeOperation::SetEffectPosture);
-    EnvironmentForkOp => Gated::Home(HomeOperation::EnvironmentFork);
-    CheckpointOp => Gated::Home(HomeOperation::Checkpoint);
-    CloseOp => Gated::Home(HomeOperation::Close);
+    commit {
+        ActOp => Act;
+        ActAsPrincipalOp => ActAsPrincipal;
+        CommitExpectedOp => CommitExpected;
+        MergeBranchOp => MergeBranch;
+        PreviewMergeOp => PreviewMerge;
+        CherryPickOp => CherryPick;
+        RevertCommitOp => RevertCommit;
+        ReapplyMergeOp => ReapplyMerge;
+        UndoOp => Undo;
+        RedoOp => Redo;
+        AdoptGestureOp => AdoptGesture;
+        ProgramTransitionOp => ProgramTransition;
+        KeyedRunOp => KeyedRun;
+        FireScheduleOp => FireSchedule;
+        ReconcileBranchOp => ReconcileBranch;
+    }
+    home {
+        OpenOp => Open;
+        HoldSessionOp => HoldSession;
+        PinSnapshotOp => PinSnapshot;
+        SubscribeOp => Subscribe;
+        StageBlobOp => StageBlob;
+        ForkOp => Fork;
+        ForkHistoryLineOp => ForkHistoryLine;
+        DeleteBranchOp => DeleteBranch;
+        SetSharingOp => SetSharing;
+        BeginGestureOp => BeginGesture;
+        CancelGestureOp => CancelGesture;
+        TagFrontierOp => TagFrontier;
+        MemoPutOp => MemoPut;
+        WriteRecordsOp => WriteRecords;
+        RecordApprovalOp => RecordApproval;
+        ClaimEffectOp => ClaimEffect;
+        SettleEffectOp => SettleEffect;
+        ReconcileEffectOp => ReconcileEffect;
+        CompleteEffectOp => CompleteEffect;
+        DriveEffectsOp => DriveEffects;
+        RetireKeyedRunsOp => RetireKeyedRuns;
+        SetEffectPostureOp => SetEffectPosture;
+        EnvironmentForkOp => EnvironmentFork;
+        CheckpointOp => Checkpoint;
+        CloseOp => Close;
+    }
 }
 
 /// Proof that `Op` was admitted by [`admit`]; it cannot be built
@@ -122,6 +147,13 @@ impl<Op: GatedOp> GatePass<Op> {
         reader: Audience,
     ) -> Result<(), Error> {
         Op::LIFECYCLE.source_read().clear(facts, policy, reader)
+    }
+}
+
+impl<Op: CommitOp> GatePass<Op> {
+    /// The transition a transaction the operation begins makes.
+    pub(crate) const fn transition(&self) -> Transition {
+        Op::ROW.transition()
     }
 }
 

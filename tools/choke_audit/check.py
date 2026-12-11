@@ -7,7 +7,10 @@ Two rule families, both exact over the token stream (so prose, strings and
             an import or a trait impl) appears only where an `allow` entry
             says it may: a crate, a directory, a file, or one function of
             a file. Every `allow` entry must still match something, so the
-            manifest cannot go stale silently.
+            manifest cannot go stale silently. A rule naming `files` looks
+            only there: a `catch_all` rule keeps an exhaustive table free
+            of `_`, of `..` (a rest pattern or a struct update) and of an
+            arm binding whatever is left.
   seal      a choke point's own visibility stays at most `max`; `rustc`
             then proves nobody outside that scope reaches it, which is the
             real compile-time guarantee this gate keeps from eroding.
@@ -64,10 +67,23 @@ def path_at(tokens, i: int, segs: list[str]) -> int:
     return i + 2 * len(segs) - 2
 
 
+def catch_all_at(tokens, i: int) -> bool:
+    """Whether token `i` lets a table row go undecided: a `_`, a `..` or
+    `..=`, or a lower-case binding written as a whole arm (`other =>`)."""
+    kind, text, _ = tokens[i]
+    if text in ("_", "..", "..="):
+        return True
+    return (kind == "id" and text[:1].islower() and text not in ("true", "false")
+            and i + 1 < len(tokens) and tokens[i + 1][1] == "=>"
+            and not (i > 0 and tokens[i - 1][1] in ("::", ".")))
+
+
 def hits(unit: Unit, m: dict) -> list[int]:
     """The token indexes (or, for imports and impls, lines) where `m` matches."""
     t, src, kind = unit.src.tokens, unit.src, m["kind"]
     out: list[int] = []
+    if kind == "catch_all":
+        return [i for i in range(len(t)) if src.live(i) and catch_all_at(t, i)]
     if kind == "use":
         want = m["path"]
         return [u.line for u in src.uses
@@ -119,10 +135,10 @@ def allowed(entry: dict, unit: Unit, fn_qual: str | None) -> bool:
 
 
 def check_confine(ws: Workspace, rule: dict, errors: list[str]) -> None:
-    crates = rule.get("crates")
+    crates, files = rule.get("crates"), rule.get("files")
     used = [0] * len(rule["allow"])
     for unit in ws.units:
-        if crates and unit.crate not in crates:
+        if crates and unit.crate not in crates or files and unit.rel not in files:
             continue
         line_kinds = rule["match"]["kind"] in ("use", "trait_impl")
         for h in hits(unit, rule["match"]):

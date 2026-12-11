@@ -73,6 +73,7 @@ mod suite {
     mod refusal_specs;
     mod reopen_recovery;
     mod replay_fencing;
+    mod replayed_laws;
     mod rule_rollout;
     mod schedule_firing;
     mod speculative_discard_lanes;

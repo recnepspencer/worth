@@ -24,7 +24,7 @@ use crate::constraints::{check_shape, check_stage, reclaim, Facts};
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY};
 use crate::indexes::IndexSet;
-use crate::lifecycle::Holder;
+use crate::lifecycle::{Holder, Transition};
 use crate::naming::PostureCheck;
 use crate::rows::{
     aspect_key, cell, directory_key, locate, presence_key, require, Committed, DirectoryRow, Draft,
@@ -61,9 +61,12 @@ pub struct Tx {
     pub(crate) postures: Vec<PostureCheck>,
     /// The session this transaction counts as until its commit is decided.
     pub(crate) held: Option<Holder>,
+    /// The transition this transaction makes, fixed by the operation that
+    /// began it: every spine law it obeys is read from its registry row.
+    pub(super) transition: Transition,
     /// Every row rule of the program was checked over the whole branch:
     /// the commit stamps the program's rule set even with no writes.
-    pub(crate) reconciles: bool,
+    pub(super) reconciles: bool,
     /// It records an audit: it commits on its branch even with no row
     /// writes, so the audit is in the branch's history and no rewind passes
     /// it.
@@ -86,7 +89,7 @@ impl Tx {
         base: Arc<DbRoot>,
         branch: BranchId,
         actor: Option<Audience>,
-        nonce: u64,
+        (transition, nonce): (Transition, u64),
     ) -> Result<Self, Error> {
         let reference = *base.reference(branch)?;
         let head = base.graph.get(reference.head)?;
@@ -118,6 +121,7 @@ impl Tx {
             budget: ExecutionBudget::new(None, None),
             postures: Vec::new(),
             held: None,
+            transition,
             reconciles: false,
             audits: false,
             unfollowed: false,
@@ -383,6 +387,7 @@ impl Tx {
     pub(crate) fn check(&mut self) -> Result<(), Error> {
         self.follow_written_edges()?;
         let changes = self.rows.changes()?;
-        check_stage(&self.schema, &mut self.rows, &changes)
+        let laws = self.transition.laws();
+        check_stage(&self.schema, &mut self.rows, &changes, laws)
     }
 }

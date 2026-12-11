@@ -22,7 +22,7 @@ use worth_merge::MergePlanDigest;
 use super::merging::{merge_advancing, merge_inputs, written, MergeInputs, MergePreview};
 use super::Home;
 use crate::commit::{follow_identified_edges, DbRoot, Tx};
-use crate::git::{ConflictKind, ManualMerge, MergeConflict, Resolutions, Side};
+use crate::git::{ConflictKind, MergeConflict, Resolutions, Side};
 use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
 use crate::rows::{directory_key, Draft, RowKey, RowSpace};
 use crate::schema::RefMove;
@@ -128,7 +128,7 @@ impl Home {
                     target: (target, from),
                     inputs: &inputs,
                     source: source_rows,
-                    manual: ManualMerge::Escalate { blind: &blind },
+                    blind: &blind,
                 };
                 let (conflicts, merged) = match (self.merged_on(&merge, resolutions)?, &views) {
                     (Ok(tx), _) => (Vec::new(), Some(tx)),
@@ -198,7 +198,7 @@ impl Home {
         let (target, from) = merge.target;
         let mut tx = self.begin_on(merge.pass, merge.root.clone(), target, None)?;
         tx.advancing = merge_advancing(from);
-        self.merged(tx, merge.inputs, (resolutions, merge.manual))
+        self.merged(tx, merge.inputs, (resolutions, merge.blind))
     }
 
     /// The transaction holding the three-way merge of `inputs` onto the
@@ -210,7 +210,7 @@ impl Home {
         &self,
         tx: Tx,
         inputs: &MergeInputs,
-        decided: (&Resolutions, ManualMerge<'_>),
+        decided: (&Resolutions, &BTreeSet<RowKey>),
     ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
         let rows = (&inputs.bases[..], &inputs.source);
         let (mut tx, conflicts) = match self.three_way_on(tx, rows, &inputs.keys, decided, true) {
@@ -240,8 +240,9 @@ pub(super) struct Merge<'m> {
     pub(super) inputs: &'m MergeInputs,
     /// The source head's rows.
     pub(super) source: &'m RowSpace,
-    /// How the merge treats manual fields.
-    pub(super) manual: ManualMerge<'m>,
+    /// The keys whose manual conditions the merge may not judge: rows its
+    /// reader may not read.
+    pub(super) blind: &'m BTreeSet<RowKey>,
 }
 
 /// A preview worked out on one root, with what readiness reads of it.
