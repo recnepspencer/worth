@@ -232,7 +232,8 @@ impl DerivedState {
         key: RowKey,
     ) -> impl Iterator<Item = (Target, &worth_store::Error)> {
         self.deferred.iter().filter_map(move |(target, held)| {
-            reads_touch(&held.settled, &key).then_some((*target, &held.fault))
+            reads_touch(&held.settled, &key, |part| part.aspect() == key.aspect())
+                .then_some((*target, &held.fault))
         })
     }
 
@@ -246,7 +247,7 @@ impl DerivedState {
         let touched = |settled: &Settled| {
             changes
                 .iter()
-                .any(|change| reads_touch(settled, &change.key))
+                .any(|change| reads_touch(settled, &change.key, |_| true))
         };
         let branch = |change: &&RowChange, entity: EntityId| {
             change.key.entity() == entity && change.key.scope() == Scope::Branch
@@ -299,7 +300,11 @@ impl DerivedState {
         let woken: Vec<Target> = self
             .deferred
             .iter()
-            .filter(|(_, held)| outputs.iter().any(|key| reads_touch(&held.settled, key)))
+            .filter(|(_, held)| {
+                outputs
+                    .iter()
+                    .any(|key| reads_touch(&held.settled, key, |_| true))
+            })
             .map(|(target, _)| *target)
             .collect();
         let deferred = Arc::make_mut(&mut self.deferred);
@@ -326,11 +331,14 @@ impl DerivedState {
     }
 }
 
-/// Whether a write to `key` changes what `settled` read.
-fn reads_touch(settled: &Settled, key: &RowKey) -> bool {
+/// Invalidation wakes every scan of the bundle. Inspection matches
+/// only the requested logical part, as the live graph does.
+fn reads_touch(settled: &Settled, key: &RowKey, matches_part: impl Fn(&RowKey) -> bool) -> bool {
     settled.reads.iter().any(|read| match read {
         Read::Row { key: read, .. } | Read::Output { row: read, .. } => read == key,
-        Read::Range { low, high, .. } => (*low..=*high).contains(key),
+        Read::Range {
+            low, high, part, ..
+        } => (*low..=*high).contains(key) && part.as_ref().is_none_or(&matches_part),
     })
 }
 

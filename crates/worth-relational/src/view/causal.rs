@@ -290,11 +290,12 @@ impl ReadView {
         names
     }
 
-    fn check_readers(
+    fn check_readers<F>(
         &self,
         state: &DerivedState,
         key: RowKey,
         disclosure: &Disclosure<'_>,
+        project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
     ) -> Result<(), Error> {
         for ((decl, entity), fault) in state.deferred_readers(key) {
             let output = self
@@ -303,7 +304,9 @@ impl ReadView {
                 .get(worth_id::u32_to_usize(decl))
                 .ok_or(Error::Schema("a deferred reader names no declaration"))?
                 .output();
-            if self.disclosed_key((entity, output), disclosure)?.is_some() {
+            if self.disclosed_key((entity, output), disclosure)?.is_some()
+                && project(entity.table(), output).is_some()
+            {
                 return Err(Error::Store(fault.clone()));
             }
         }
@@ -318,7 +321,7 @@ impl ReadView {
         project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
     ) -> Result<(Downstream<F>, bool), Error> {
         let state = self.causal_state()?;
-        self.check_readers(&state, key, disclosure)?;
+        self.check_readers(&state, key, disclosure, project)?;
         // A graph has at most u32::MAX slots. No smaller raw
         // cut can preserve the visible prefix under hidden fanout.
         // One further layer witnesses a visible depth cutoff.
@@ -336,6 +339,10 @@ impl ReadView {
             let Some(output) = state.output_of(node) else {
                 continue;
             };
+            // The intermediate can be hidden while its reader is visible.
+            if depth <= budget.max_depth {
+                self.check_readers(&state, output, disclosure, project)?;
+            }
             let cell = (output.entity(), output.aspect());
             if self.disclosed_key(cell, disclosure)? == Some(output)
                 && let Some(field) = project(cell.0.table(), cell.1)
@@ -343,7 +350,6 @@ impl ReadView {
                 if depth > budget.max_depth {
                     truncated = true;
                 } else {
-                    self.check_readers(&state, output, disclosure)?;
                     visible.insert((depth, (cell.0, field)));
                     if visible.len() > budget.max_nodes {
                         visible.pop_last();
