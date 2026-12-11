@@ -52,6 +52,11 @@ pub struct FiledIn;
 #[worth(query = "gov.items", from = Item, public, order_by(amount))]
 pub struct Items;
 
+/// The items three at a time.
+#[derive(WorthQuery)]
+#[worth(query = "gov.item_pages", from = Item, public, order_by(amount), limit = 3)]
+pub struct ItemPages;
+
 /// What a reader memoizes over items.
 #[derive(WorthProducer)]
 #[worth(producer = "gov.seen", evaluation = fresh, output = i64, reads(Item))]
@@ -97,7 +102,7 @@ worth_program! {
     version: 1,
     entities: [Item, Folder, Account, Debit],
     relations: [Linked, FiledIn],
-    queries: [Items],
+    queries: [Items, ItemPages],
     rules: [DebitCeiling],
     actions: [Edit],
     producers: [Seen],

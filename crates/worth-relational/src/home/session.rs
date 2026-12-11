@@ -14,7 +14,9 @@ use super::Home;
 use crate::commit::{admit_prepared, seal, CommitStage, DbRoot, Tx};
 use crate::constraints::class_grant;
 use crate::git::{CommitKind, ExpectedHeadToken};
-use crate::lifecycle::{admit, ActAsPrincipalOp, ActOp, CommitExpectedOp, GatePass, GatedOp, Role};
+use crate::lifecycle::{
+    admit, ActAsPrincipalOp, ActOp, CommitExpectedOp, CommitOp, GatePass, GatedOp, Role,
+};
 use crate::schema::RolloutPosture;
 use crate::Error;
 
@@ -22,7 +24,7 @@ impl Home {
     /// Opens a transaction on `branch`'s current head for the operation
     /// `pass` admitted, counted as a session (by `principal`, when one is
     /// bound, whose writes the branch's ReBAC policy admits at commit).
-    pub(crate) fn begin_tx<Op: GatedOp>(
+    pub(crate) fn begin_tx<Op: CommitOp>(
         &self,
         pass: &GatePass<Op>,
         branch: BranchId,
@@ -33,7 +35,7 @@ impl Home {
 
     /// [`Home::begin_tx`] on `root`, a snapshot the caller already reads,
     /// so what it decided and what the transaction reads are one state.
-    pub(super) fn begin_on<Op: GatedOp>(
+    pub(super) fn begin_on<Op: CommitOp>(
         &self,
         pass: &GatePass<Op>,
         root: Arc<DbRoot>,
@@ -50,7 +52,7 @@ impl Home {
             root,
             branch,
             actor,
-            self.shared.begun.fetch_add(1, Ordering::Relaxed),
+            (pass, self.shared.begun.fetch_add(1, Ordering::Relaxed)),
         )?;
         tx.held = Some(held);
         Ok(tx)
@@ -171,7 +173,7 @@ impl Home {
     fn rollout_admits(&self, tx: &mut Tx) -> Result<(), Error> {
         let schema = &self.shared.schema;
         let pending = match self.shared.config.rollout {
-            RolloutPosture::Strict if !tx.reconciles => {
+            RolloutPosture::Strict if !tx.reconciles() => {
                 !tx.reference.reconciled.covers(schema.invariant_digest())
                     || class_grant(schema, &mut tx.home)?.is_some()
             }

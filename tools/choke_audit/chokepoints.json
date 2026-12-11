@@ -105,9 +105,46 @@
       "match": {"kind": "method", "names": ["judged"]},
       "allow": [{"file": "crates/worth-relational/src/home/live.rs", "fn": "Home::notify_live"}],
       "why": "narrows a commit's changes by a subscription's footprint outside `Home::notify_live`; a footprint narrows only the program rows that reach the release fence there, so system rows still move postures and every posture move still wakes"
+    },
+    {
+      "id": "relational-transition-registry-exhaustive",
+      "files": ["crates/worth-relational/src/lifecycle/transition.rs"],
+      "match": {"kind": "catch_all"},
+      "allow": [],
+      "why": "lets a transition or a law column go undecided in the transition registry; every row names every transition and every field, so a new transition or column is a compile error until it is decided"
+    },
+    {
+      "id": "relational-manual-merge-by-law",
+      "crates": ["worth-relational"],
+      "match": {"kind": "construct", "type": "ManualMerge", "variants": ["Escalate", "Off"]},
+      "allow": [{"file": "crates/worth-relational/src/home/merging.rs", "fn": "Home::three_way_on"}],
+      "why": "decides how a three-way merge treats manual fields outside `Home::three_way_on`; only the transaction's transition decides it, from its registry row, so a replay or an adoption never escalates and a merge and its preview always do"
+    },
+    {
+      "id": "relational-stage-laws",
+      "crates": ["worth-relational"],
+      "match": {"kind": "path", "call": true, "paths": [["check_stage"]]},
+      "allow": [{"file": "crates/worth-relational/src/commit/tx.rs", "fn": "Tx::check"}],
+      "why": "runs the stage law checks outside `Tx::check`; the laws a stage checks are the registry row of the transition the transaction's operation fixed when it began"
+    },
+    {
+      "id": "relational-reconcile-by-law",
+      "crates": ["worth-relational"],
+      "match": {"kind": "path", "call": true, "paths": [["reconcile_by_law"]]},
+      "allow": [
+        {"file": "crates/worth-relational/src/commit/tx_laws.rs", "fn": "Tx::reconcile"},
+        {"file": "crates/worth-relational/src/home/merging.rs", "fn": "Home::merge_branch"}
+      ],
+      "why": "runs the whole-branch reconcile outside a transaction's own transition and the fast-forward that makes none; every other door reconciles through `Tx::reconcile`"
     }
   ],
   "seals": [
+    {"id": "tx-transition", "file": "crates/worth-relational/src/commit/tx.rs", "item": "Tx.transition", "max": "pub(super)",
+     "why": "a transaction's transition is fixed by the operation that began it; no door relabels it to borrow another row's laws"},
+    {"id": "tx-reconciles", "file": "crates/worth-relational/src/commit/tx.rs", "item": "Tx.reconciles", "max": "pub(super)",
+     "why": "a commit stamps the program's rule set only when `Tx::reconcile` ran the whole-branch check its transition demands"},
+    {"id": "whole-branch-check", "file": "crates/worth-relational/src/constraints/mod.rs", "item": "check_all", "max": "private",
+     "why": "the whole-branch law check runs only behind `reconcile_by_law`, as a transition's registry row decides"},
     {"id": "fused-raw-handle", "file": "crates/worth-store/src/media/fused.rs", "item": "FusedMedia.inner", "max": "private",
      "why": "only `FusedMedia` itself may reach the unfused device"},
     {"id": "fused-type", "file": "crates/worth-store/src/media/fused.rs", "item": "FusedMedia", "max": "pub(crate)",

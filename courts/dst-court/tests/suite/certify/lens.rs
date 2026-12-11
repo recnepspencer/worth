@@ -1,14 +1,26 @@
 //! One declared query a reader keeps live, judged by Fresh-View
 //! Equivalence after every step: a live page under every pace, rebuilt
-//! from the frames it delivers, and a live fold. A page that delivered a
-//! frame holds exactly the page a fresh query reads; one that delivered
-//! nothing is current when it is immediate, or when the reader's posture
-//! moved, which no pace holds back; the fold equals a fresh fold.
+//! from the frames it delivers, a live fold and a grouped fold. A page
+//! that delivered a frame holds exactly the page a fresh query reads; one
+//! that delivered nothing is current when it is immediate, or when the
+//! reader's posture moved, which no pace holds back; a fold equals a fresh
+//! fold, and the buckets a grouped fold built equal a fresh grouping.
+//!
+//! What a judgment saw ([`Seen`]) is all the reader observes of the query,
+//! entity ids aside: what every frame told, row by row and patch by patch,
+//! the query's pages walked by cursor, every surface's cost and wakes
+//! ([`LiveStats`]), when its authority next moves with no commit, and the
+//! folds.
+
+use std::collections::BTreeMap;
 
 use worth_query_decl::{Declares, FieldRef, WorthQuery};
 use worth_query_host::{
-    Aggregate, DisclosedEntity, Error, Folded, Frame, Live, Pace, Session, TickSpan,
+    Aggregate, DisclosedEntity, Error, Folded, Live, LiveStats, Pace, Session, TickSpan, Timestamp,
 };
+
+use super::grouped::{self, By, Groups};
+use super::told;
 
 /// The paces a lens holds a page under, by name.
 pub const PACES: [&str; 4] = [
@@ -41,6 +53,7 @@ pub struct Lens<P, Q: WorthQuery> {
     query: fn() -> Q,
     pages: Vec<Page<P, Q>>,
     fold: Option<(Live<P, Q, Folded>, FieldRef<Q::From, i64>)>,
+    groups: Option<Groups<P, Q>>,
 }
 
 /// What one judgment saw: the same in twins whose differences the reader
@@ -51,7 +64,16 @@ pub struct Seen {
     pub rows: usize,
     /// Per pace, the frame its poll delivered.
     pub frames: Vec<&'static str>,
+    /// Per pace, what that frame told.
+    pub told: Vec<Vec<String>>,
+    /// The query's pages, walked by cursor.
+    pub pages: Vec<Vec<String>>,
+    /// Every live surface's [`cost`]: each page's, then the fold's.
+    pub stats: Vec<LiveStats>,
+    /// When the reader's authority next moves with no commit.
+    pub boundary: Option<Timestamp>,
     pub fold: Option<Aggregate>,
+    pub grouped: Option<grouped::Buckets>,
 }
 
 impl Seen {
@@ -65,6 +87,16 @@ pub fn e(error: Error) -> String {
     format!("{} ({error})", error.spec().code)
 }
 
+/// What a live surface cost, as twins compare it. The fold's work is left
+/// out: its tree is shaped by the hashes of the entity ids of the rows it
+/// folds, which twins mint apart.
+pub fn cost(stats: LiveStats) -> LiveStats {
+    LiveStats {
+        fold_work: 0,
+        ..stats
+    }
+}
+
 /// The rows as the reader observes them, entity ids included.
 fn rendered<E>(rows: &[DisclosedEntity<E>]) -> Vec<String> {
     rows.iter().map(|row| format!("{row:?}")).collect()
@@ -74,8 +106,8 @@ impl<P, Q: WorthQuery> Lens<P, Q>
 where
     P: Declares<Q>,
 {
-    /// `query` held live by `reader` under every pace, and `fold`ed when
-    /// given.
+    /// `query` held live by `reader` under every pace, every wake counted,
+    /// and `fold`ed when given.
     pub fn open(
         reader: &Session<P>,
         query: fn() -> Q,
@@ -83,47 +115,44 @@ where
     ) -> Result<Self, String> {
         let pages = (0..PACES.len())
             .map(|index| {
-                Ok((
-                    reader.live(query(), pace(index)).map_err(e)?,
-                    Vec::new(),
-                    None,
-                ))
+                let live = reader.live(query(), pace(index)).map_err(e)?;
+                live.on_dirty(|| {}).map_err(e)?;
+                Ok((live, Vec::new(), None))
             })
             .collect::<Result<Vec<_>, String>>()?;
         let fold = match fold {
-            Some(field) => Some((
-                reader
-                    .live(query(), Pace::immediate())
-                    .map_err(e)?
-                    .fold(field),
-                field,
-            )),
+            Some(field) => {
+                let live = reader.live(query(), Pace::immediate()).map_err(e)?;
+                let live = live.fold(field);
+                live.on_dirty(|| {}).map_err(e)?;
+                Some((live, field))
+            }
             None => None,
         };
-        Ok(Self { query, pages, fold })
+        Ok(Self {
+            query,
+            pages,
+            fold,
+            groups: None,
+        })
+    }
+
+    /// Also keeps `query` folded per value of a key, as `by` names.
+    pub fn grouped(mut self, reader: &Session<P>, by: By<Q>) -> Result<Self, String> {
+        self.groups = Some(Groups::open(reader, (self.query)(), by)?);
+        Ok(self)
     }
 
     /// Polls every live surface once and judges it against a fresh read by
     /// `reader`, whose posture moved since the last judgment when
     /// `posture_moved`.
     pub fn judge(&mut self, reader: &Session<P>, posture_moved: bool) -> Result<Seen, String> {
-        let fresh = reader.pin().map_err(e)?.query((self.query)()).map_err(e)?;
-        let fresh = rendered(fresh.rows());
-        let mut frames = Vec::new();
+        let pin = reader.pin().map_err(e)?;
+        let fresh = rendered(pin.query((self.query)()).map_err(e)?.rows());
+        let (mut frames, mut said, mut stats) = (Vec::new(), Vec::new(), Vec::new());
         for (index, (live, rows, delivered)) in self.pages.iter_mut().enumerate() {
             let pace = PACES[index];
-            let frame = match live.poll().map_err(e)? {
-                Frame::Reset(page) => {
-                    *rows = page.into_rows();
-                    "reset"
-                }
-                Frame::Delta(deltas) => {
-                    deltas.into_iter().for_each(|delta| delta.apply(rows));
-                    "delta"
-                }
-                Frame::Pending { .. } => "pending",
-                Frame::Quiet => "quiet",
-            };
+            let (frame, told) = told::apply(live.poll().map_err(e)?, rows);
             if matches!(frame, "reset" | "delta") {
                 let page = rendered(rows);
                 if page != fresh {
@@ -136,16 +165,65 @@ where
                 return Err(format!("fresh view: the {pace} page serves a stale page"));
             }
             frames.push(frame);
+            said.push(told);
+            stats.push(cost(live.stats()));
         }
         let fold = match self.fold.as_mut() {
-            Some((live, field)) => Some(Self::fresh_fold(reader, self.query, (live, *field))?),
+            Some((live, field)) => {
+                let kept = Self::fresh_fold(reader, self.query, (live, *field))?;
+                stats.push(cost(live.stats()));
+                Some(kept)
+            }
             None => None,
         };
+        let grouped = match self.groups.as_mut() {
+            Some(groups) => Some(groups.judge(reader, (self.query)())?),
+            None => None,
+        };
+        let immediate = &self.pages[0].0;
         Ok(Seen {
             rows: fresh.len(),
             frames,
+            told: said,
+            pages: told::walk(&pin, self.query)?,
+            stats,
+            boundary: immediate.next_posture_boundary().map_err(e)?,
             fold,
+            grouped,
         })
+    }
+
+    /// The wakes each live surface delivered so far: each page's, the
+    /// fold's and the grouping's.
+    pub fn wakes(&self) -> Vec<u64> {
+        let pages = self.pages.iter().map(|(live, ..)| live.stats());
+        let fold = self.fold.iter().map(|(live, _)| live.stats());
+        let groups = self.groups.iter().map(Groups::stats);
+        (pages.chain(fold).chain(groups))
+            .map(|stats| stats.wakes_delivered)
+            .collect()
+    }
+
+    /// What `reader` reads afresh through the lens, entity ids included:
+    /// the query's pages, its fold and its grouping.
+    pub fn fresh(&self, reader: &Session<P>) -> Result<String, String> {
+        let pin = reader.pin().map_err(e)?;
+        let page = rendered(pin.query((self.query)()).map_err(e)?.rows());
+        let fold = match &self.fold {
+            Some((_, field)) => Some(Self::fold_of(
+                &mut reader
+                    .live((self.query)(), Pace::immediate())
+                    .map_err(e)?
+                    .fold(*field),
+            )?),
+            None => None,
+        };
+        let groups: Option<BTreeMap<i64, Aggregate>> = match &self.groups {
+            Some(groups) => Some(grouped::fresh(reader, (self.query)(), groups.by())?),
+            None => None,
+        };
+        let pages = told::walk(&pin, self.query)?;
+        Ok(format!("{page:?} {pages:?} {fold:?} {groups:?}"))
     }
 
     /// The live fold as of a poll now, after checking it equals a fresh one.
@@ -154,13 +232,8 @@ where
         query: fn() -> Q,
         (live, field): (&mut Live<P, Q, Folded>, FieldRef<Q::From, i64>),
     ) -> Result<Aggregate, String> {
-        let folded = |live: &mut Live<P, Q, Folded>| {
-            live.poll().map_err(e)?;
-            live.folded()
-                .ok_or_else(|| "fresh view: a polled fold holds no value".to_owned())
-        };
-        let kept = folded(live)?;
-        let fresh = folded(
+        let kept = Self::fold_of(live)?;
+        let fresh = Self::fold_of(
             &mut reader
                 .live(query(), Pace::immediate())
                 .map_err(e)?
@@ -172,5 +245,12 @@ where
                 "fresh view: the live fold is {kept:?}, a fresh one {fresh:?}"
             )),
         }
+    }
+
+    /// The fold `live` holds after polling it.
+    fn fold_of(live: &mut Live<P, Q, Folded>) -> Result<Aggregate, String> {
+        live.poll().map_err(e)?;
+        live.folded()
+            .ok_or_else(|| "fresh view: a polled fold holds no value".to_owned())
     }
 }

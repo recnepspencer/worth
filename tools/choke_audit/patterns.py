@@ -85,6 +85,13 @@ def pattern_token(tok) -> bool:
 
 def in_pattern(tokens, start: int, end: int) -> bool:
     """Whether the path `tokens[start:end]` is matched rather than built."""
+    return pattern_context(tokens, start, end) is not None
+
+
+def pattern_context(tokens, start: int, end: int) -> str | None:
+    """Where `tokens[start:end]` is matched: `"arm"` in a match arm's or a
+    `matches!` pattern, `"let"` in a `let` or `for` pattern, `None` where
+    it is built."""
     root_start, root_end, k = start, end, enclosing(tokens, start)
     while k >= 0:
         text = tokens[k][1]
@@ -96,9 +103,9 @@ def in_pattern(tokens, start: int, end: int) -> bool:
                 elif tokens[j][1] == ",":
                     commas += 1
                 elif commas and tokens[j][1] == "if" and tokens[j][0] == "id":
-                    return False  # the element is in the guard, an expression
+                    return None  # the element is in the guard, an expression
                 j += 1
-            return commas > 0
+            return "arm" if commas else None
         if text in ("(", "[") or text == "{" and struct_brace(tokens, k):
             root_start, root_end = k, matching(tokens, k) + 1
             k = enclosing(tokens, k)
@@ -113,11 +120,11 @@ def in_pattern(tokens, start: int, end: int) -> bool:
             j -= tokens[j][1] == "#" if j >= 0 and text == "]" else 0  # an attribute on the arm
             continue
         if text in ("let", "for") and kind == "id":
-            return True
+            return "let"
         if kind == "p" and text in (",", ";", "{", "}"):
             break
         if not pattern_token(tokens[j]):
-            return False
+            return None
         j -= 1
     j = root_end
     while j < len(tokens):
@@ -126,13 +133,13 @@ def in_pattern(tokens, start: int, end: int) -> bool:
             j = matching(tokens, j) + 1
             continue
         if text == "=>":
-            return True
+            return "arm"
         if text == "if" and kind == "id":
-            return guard_then_arm(tokens, j + 1)
+            return "arm" if guard_then_arm(tokens, j + 1) else None
         if not pattern_token(tokens[j]):
-            return False
+            return None
         j += 1
-    return False
+    return None
 
 
 def guard_then_arm(tokens, j: int) -> bool:

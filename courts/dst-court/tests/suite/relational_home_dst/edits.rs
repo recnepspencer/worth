@@ -330,6 +330,7 @@ pub(super) fn edit(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
     );
     let receipt = landed(sim.home().commit(tx, None), &after)?
         .unwrap_or_else(|error| panic!("edit refused: {error:?}"));
+    sim.tally.note("commit");
     assert_eq!(
         receipt.effects().len(),
         effects,

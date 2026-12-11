@@ -1,12 +1,15 @@
 //! An isolated aspect's entity references stay in their row's partition:
 //! a reference to an entity the branch does not place is refused, moving
-//! or deleting a referenced entity re-checks the rows naming it, and a
-//! branch written before the aspect was isolated is checked when it
-//! reconciles.
+//! or deleting a referenced entity re-checks the rows naming it, a merge
+//! or cherry-pick landing a reference next to its target's move is
+//! refused, and a branch written before the aspect was isolated is checked
+//! when it reconciles.
 
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId, ScopeKey};
-use worth_relational::{AspectDecl, Error, Home, Schema, MAIN};
+use worth_relational::{
+    no_note, AspectDecl, DurabilityPolicy, Error, Home, MergeOptions, Schema, MAIN,
+};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{GraphBreach, Value};
 
@@ -123,4 +126,48 @@ fn a_branch_written_before_isolation_is_checked_when_it_reconciles() {
     assert_eq!(pending, vec![MAIN], "isolating an aspect is a new row rule");
     let refused = home.reconcile_branch(MAIN);
     assert!(crosses(&refused), "{refused:?}");
+}
+
+/// Two unreferenced nodes in `NORTH` on `MAIN`; then, on a fork, the
+/// second names the first (lawful there), and on `MAIN` the first moves
+/// to `SOUTH` (lawful there: nothing names it). Answers the fork and the
+/// commit naming the node.
+fn named_and_moved_apart(home: &Home) -> (worth_id::BranchId, worth_id::CommitId) {
+    let (target, source) = home
+        .act(MAIN, |tx| {
+            Ok((tx.create(NODE, 0, NORTH)?, tx.create(NODE, 0, NORTH)?))
+        })
+        .unwrap()
+        .0;
+    let feature = (home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)).unwrap();
+    home.act(feature, |tx| {
+        tx.put(source, REF, vec![Value::Entity(target)])
+    })
+    .unwrap();
+    home.act(MAIN, |tx| {
+        tx.delete(target)?;
+        tx.insert(target, 0, SOUTH)
+    })
+    .unwrap();
+    (feature, home.branch(feature).unwrap().head())
+}
+
+#[test]
+fn a_merge_landing_a_reference_next_to_its_targets_move_away_is_refused() {
+    let home = open(&RamDisk::new(), true);
+    let (feature, _) = named_and_moved_apart(&home);
+    let head = home.branch(MAIN).unwrap().head();
+    let refused = home.merge_branch(MAIN, feature, &MergeOptions::default(), None);
+    assert!(crosses(&refused), "{refused:?}");
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+}
+
+#[test]
+fn a_cherry_pick_landing_a_reference_next_to_its_targets_move_away_is_refused() {
+    let home = open(&RamDisk::new(), true);
+    let (_, naming) = named_and_moved_apart(&home);
+    let head = home.branch(MAIN).unwrap().head();
+    let refused = home.cherry_pick(MAIN, naming, None, None);
+    assert!(crosses(&refused), "{refused:?}");
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
 }

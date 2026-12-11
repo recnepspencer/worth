@@ -182,6 +182,15 @@ LIVE_PLANTS = {
                                          "fn bypass(r: R, s: S, c: &C) { let _ = DerivedReads::new(r, s, OTHER, c); }"),
     "relational-live-footprint-door": ("crates/worth-relational/src/home/live/posture.rs",
                                        "impl Home { fn sneak(&self, n: &WatchFootprint, c: &[C]) { let _ = n.judged(c); } }"),
+    "relational-transition-registry-exhaustive": (
+        "crates/worth-relational/src/lifecycle/transition.rs",
+        "fn undecided(t: Transition) -> bool { match t { Transition::Commit => true, _ => false } }"),
+    "relational-manual-merge-by-law": ("crates/worth-relational/src/home/replay.rs",
+                                       "fn bypass<'a>(b: &'a K) -> ManualMerge<'a> { ManualMerge::Escalate { blind: b } }"),
+    "relational-stage-laws": ("crates/worth-relational/src/home/merge_preview.rs",
+                              "fn bypass(s: &S, d: &mut D, c: &[C]) { let _ = check_stage(s, d, c, Transition::Undo.laws()); }"),
+    "relational-reconcile-by-law": ("crates/worth-relational/src/home/transition.rs",
+                                    "fn bypass(s: &S, d: Ds) { let _ = reconcile_by_law(Transition::Commit, V, s, d); }"),
 }
 # Spellings a lexical rule could miss, planted into real files too.
 LIVE_SPELLINGS = [
@@ -197,12 +206,30 @@ LIVE_SPELLINGS = [
      'fn bypass(m: &dyn Media) { let _ = m.sync("x", crate::SyncStrength::Full); }'),
     ("authz-disclosed-field-construction", "crates/worth-devtools/src/field.rs",
      "fn bypass(c: bool) { take(DisclosedField::Withheld, if c { 1 } else { 2 }); }"),
+    ("relational-transition-registry-exhaustive", "crates/worth-relational/src/lifecycle/transition.rs",
+     "fn undecided(t: Transition) -> bool { match t { Transition::Commit => true, other => other.laws().invariants.enforced() } }"),
+    ("relational-transition-registry-exhaustive", "crates/worth-relational/src/lifecycle/transition.rs",
+     "const COPIED: TransitionLaws = TransitionLaws { manual_fields: ManualLaw::Escalate, ..Transition::Commit.laws() };"),
+    ("relational-transition-registry-exhaustive", "crates/worth-relational/src/lifecycle/transition.rs",
+     "fn undecided(t: Transition) -> bool { match t { Transition::Commit => true, _other => false } }"),
+    ("relational-transition-registry-exhaustive", "crates/worth-relational/src/lifecycle/transition.rs",
+     "fn undecided(t: Transition) -> bool { match t { Transition::Commit => true, x if x.laws().invariants.enforced() => true, Transition::Undo => false } }"),
+    ("relational-transition-registry-exhaustive", "crates/worth-relational/src/lifecycle/transition.rs",
+     "fn undecided(t: Transition) -> bool { match t { Transition::Commit => true, (other) => false } }"),
+    ("relational-transition-registry-exhaustive", "crates/worth-relational/src/lifecycle/transition.rs",
+     "fn undecided(t: Transition) -> bool { matches!(t, _other) }"),
+    ("relational-manual-merge-by-law", "crates/worth-relational/src/home/merge_preview.rs",
+     "fn bypass() -> ManualMerge<'static> { crate::git::ManualMerge::Off }"),
 ]
 LIVE_CONTROLS = [
     ("an ordered sync is not a full sync", "crates/worth-store/src/wal/group_commit.rs",
      'fn ordered(m: &dyn Media) { let _ = m.sync("x", SyncStrength::Barrier); }'),
     ("matching on a DisclosedField is not building one", "crates/worth-devtools/src/field.rs",
      "fn hidden(f: &DisclosedField) -> bool { matches!(f, DisclosedField::Withheld) }"),
+    ("a registry row matched by name is decided", "crates/worth-relational/src/lifecycle/transition.rs",
+     "const fn decided(t: Transition) -> bool { matches!(t, Transition::Commit | Transition::Revert) }"),
+    ("a `let` binding in the registry is no catch-all", "crates/worth-relational/src/lifecycle/transition.rs",
+     "const fn named(t: Transition) -> TransitionLaws { let laws = t.laws(); laws }"),
     ("comments, strings and cfg(test) never count", "crates/worth-store/src/store.rs",
      '// s.inner.remove("x")\nconst S: &str = "FusedMedia::new(m)";\n#[cfg(test)]\nmod t { fn f(s: &S) { s.inner.remove("x"); } }'),
 ]

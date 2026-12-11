@@ -212,6 +212,35 @@ fn a_merge_from_a_clean_pending_source_lands_and_leaves_the_target_reconciled() 
 }
 
 #[test]
+fn a_three_way_merge_from_a_clean_pending_source_stamps_a_pending_target_reconciled() {
+    let fleet = Fleet::before_the_rule(&[&[1], &[2]]);
+    let home = fleet.open(RolloutPosture::Ratchet, None);
+    let (target, source) = (fleet.branches[0], fleet.branches[1]);
+    home.merge_branch(target, source, &MergeOptions::default(), None)
+        .unwrap();
+    let stamp = home.branch(target).unwrap().reconciled_invariants();
+    assert_eq!(stamp, home.schema().invariant_digest());
+    assert_eq!(pending(&home), vec![source]);
+}
+
+#[test]
+fn a_merge_from_a_pending_source_is_refused_by_the_targets_own_unchecked_rows() {
+    let fleet = Fleet::before_the_rule(&[&[50], &[2]]);
+    let home = fleet.open(RolloutPosture::Ratchet, None);
+    let (target, source) = (fleet.branches[0], fleet.branches[1]);
+    let head = home.branch(target).unwrap().head();
+    let refused = home.merge_branch(target, source, &MergeOptions::default(), None);
+    assert!(matches!(
+        refused,
+        Err(Error::RuleViolated {
+            rule: "rank below ten",
+            ..
+        })
+    ));
+    assert_eq!(home.branch(target).unwrap().head(), head);
+}
+
+#[test]
 fn fast_forwarding_from_a_reconciled_branch_keeps_the_target_reconciled() {
     let fleet = Fleet::before_the_rule(&[&[1]]);
     let home = fleet.open(RolloutPosture::Strict, None);

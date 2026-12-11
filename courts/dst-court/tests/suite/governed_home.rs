@@ -14,7 +14,9 @@ use worth_query_host::{
 };
 
 pub use clock::SetClock;
-pub use program::{Account, Debit, Edit, FiledIn, Folder, Gov, Item, Items, Linked, Seen, CEILING};
+pub use program::{
+    Account, Debit, Edit, FiledIn, Folder, Gov, Item, ItemPages, Items, Linked, Seen, CEILING,
+};
 
 pub const HOME: HomeId = HomeId::from_bytes([0xD9; 16]);
 /// A scope the actor of a simulator may read and write.

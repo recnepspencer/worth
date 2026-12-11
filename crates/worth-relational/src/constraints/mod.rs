@@ -40,19 +40,25 @@ pub(crate) use unique::{reclaim, reclaim_merged};
 
 use worth_id::EntityId;
 
+use crate::lifecycle::{ReconcileLaw, Transition, TransitionLaws};
 use crate::rows::{
     locate, DirectoryRow, Draft, Edge, RowChange, Scope, SystemCluster, RECORD_REFERENCE,
     RESERVED_CLUSTERS,
 };
-use crate::schema::Schema;
+use crate::schema::{InvariantSetDigest, Schema};
 use crate::Error;
 
-/// Checks every law the stage's `changes` can affect.
+/// Checks every law of `spine` the stage's `changes` can affect.
 pub(crate) fn check_stage(
     schema: &Schema,
     draft: &mut Draft,
     changes: &[RowChange],
+    spine: TransitionLaws,
 ) -> Result<(), Error> {
+    let (invariants, isolation) = (
+        spine.invariants.enforced(),
+        spine.partition_isolation.enforced(),
+    );
     let mut entities = BTreeSet::new();
     let mut rows = BTreeSet::new();
     let mut added = Vec::new();
@@ -83,30 +89,39 @@ pub(crate) fn check_stage(
         } else if change.key.scope() == Scope::Branch && change.key.cluster() < RESERVED_CLUSTERS {
             entities.insert(change.key.entity());
             rows.insert(change.key.entity());
-            if let Some(cell) = &change.after {
+            if isolation && let Some(cell) = &change.after {
                 rules::check_isolated(schema, draft, &change.key, cell)?;
             }
         }
     }
-    for edge in &added {
-        laws::check_added_edge(schema, draft, *edge)?;
-    }
-    for edge in &removed {
-        laws::check_removed_edge(schema, draft, *edge)?;
-    }
-    for entity in &entities {
-        if let Some(placement) = locate(draft, *entity)? {
-            rules::check_entity(schema, draft, *entity, placement)?;
-            laws::check_reachability(schema, draft, *entity)?;
+    if invariants {
+        for edge in &added {
+            laws::check_added_edge(schema, draft, *edge)?;
+        }
+        for edge in &removed {
+            laws::check_removed_edge(schema, draft, *edge)?;
+        }
+        for entity in &entities {
+            if let Some(placement) = locate(draft, *entity)? {
+                rules::check_entity(schema, draft, *entity, placement)?;
+                laws::check_reachability(schema, draft, *entity)?;
+            }
         }
     }
-    rules::check_departed(schema, draft, &departed)?;
-    let placed = disclosure::Placed {
-        entities: &placed,
-        moved: &moved,
-        linked: &linked,
-    };
-    disclosure::check_classes(schema, draft, &placed)?;
+    if isolation {
+        rules::check_departed(schema, draft, &departed)?;
+    }
+    if spine.co_disclosure.enforced() {
+        let placed = disclosure::Placed {
+            entities: &placed,
+            moved: &moved,
+            linked: &linked,
+        };
+        disclosure::check_classes(schema, draft, &placed)?;
+    }
+    if !invariants {
+        return Ok(());
+    }
     let edges = [added, removed].concat();
     let touched = followed::Touched {
         rows: &rows,
@@ -115,22 +130,35 @@ pub(crate) fn check_stage(
     scoped::check_scoped(schema, draft, &touched)
 }
 
-/// Checks what stamping a branch reconciled to the program's rule set
-/// demands, as every door that stamps it does (a reconcile, a program
-/// transition, a fenced merge): every law and row rule over the branch's
-/// `rows`, and no grant or deny naming a co-disclosed row in `home`.
-pub(crate) fn check_reconciled(
+/// Runs the whole-branch check `transition`'s reconcile law demands of
+/// the `rows` it lands, whose rule-set stamp is `carried`, and answers
+/// whether it ran: a transition that ran it stamps the program's rule set.
+/// It is the one door to the whole-branch check, so no transition checks
+/// or skips it except as its registry row decides.
+pub(crate) fn reconcile_by_law(
+    transition: Transition,
+    carried: InvariantSetDigest,
     schema: &Schema,
-    rows: &mut Draft,
-    home: &mut Draft,
-) -> Result<(), Error> {
-    check_all(schema, rows)?;
-    check_class_grants(schema, home)
+    (rows, home): (&mut Draft, &mut Draft),
+) -> Result<bool, Error> {
+    let spine = transition.laws();
+    let checks = match spine.reconcile {
+        ReconcileLaw::Always => true,
+        ReconcileLaw::WhenSourceUnreconciled => !carried.covers(schema.invariant_digest()),
+        ReconcileLaw::KeepsBranchStamp | ReconcileLaw::Exempt => false,
+    };
+    if checks {
+        check_all(schema, rows, spine)?;
+        if spine.co_disclosure.enforced() {
+            check_class_grants(schema, home)?;
+        }
+    }
+    Ok(checks)
 }
 
-/// Checks every law and row rule over the whole branch: every entity's
-/// rules and reachability, and every edge as if it were added now.
-fn check_all(schema: &Schema, draft: &mut Draft) -> Result<(), Error> {
+/// Checks every law of `spine` over the whole branch: every entity's rules
+/// and reachability, and every edge as if it were added now.
+fn check_all(schema: &Schema, draft: &mut Draft, spine: TransitionLaws) -> Result<(), Error> {
     let mut entities = Vec::new();
     let directory = crate::rows::RowKey::cluster_range(
         Scope::Branch,
@@ -143,21 +171,31 @@ fn check_all(schema: &Schema, draft: &mut Draft) -> Result<(), Error> {
         crate::rows::SystemCluster::RelationOut.id(),
     );
     draft.scan(&out, |key, _| edges.extend(Edge::from_out_row(key)))?;
-    for edge in edges
-        .into_iter()
-        .filter(|edge| edge.kind != RECORD_REFERENCE)
-    {
-        laws::check_added_edge(schema, draft, edge)?;
-    }
-    for entity in &entities {
-        if let Some(placement) = locate(draft, *entity)? {
-            rules::check_entity(schema, draft, *entity, placement)?;
-            laws::check_reachability(schema, draft, *entity)?;
+    let invariants = spine.invariants.enforced();
+    if invariants {
+        for edge in edges
+            .into_iter()
+            .filter(|edge| edge.kind != RECORD_REFERENCE)
+        {
+            laws::check_added_edge(schema, draft, edge)?;
+        }
+        for entity in &entities {
+            if let Some(placement) = locate(draft, *entity)? {
+                rules::check_entity(schema, draft, *entity, placement)?;
+                laws::check_reachability(schema, draft, *entity)?;
+            }
         }
     }
-    disclosure::check_every_class(schema, draft, &entities)?;
-    rules::check_every_isolated(schema, draft)?;
-    scoped::check_every_scope(schema, draft)
+    if spine.co_disclosure.enforced() {
+        disclosure::check_every_class(schema, draft, &entities)?;
+    }
+    if spine.partition_isolation.enforced() {
+        rules::check_every_isolated(schema, draft)?;
+    }
+    match invariants {
+        true => scoped::check_every_scope(schema, draft),
+        false => Ok(()),
+    }
 }
 
 /// The entity whose directory row `change` writes: one placed or moved.

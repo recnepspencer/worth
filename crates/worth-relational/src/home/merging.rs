@@ -13,11 +13,11 @@ use super::merge_policy::{authors_of, resolving, MergeEvidence};
 use super::receipt::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
-use crate::constraints::{check_reconciled, reclaim_merged};
+use crate::constraints::{reclaim_merged, reconcile_by_law};
 use crate::git::{
     merge_rows, reconcile_holders, CommitKind, ManualMerge, MergeConflict, MergeSides, Resolutions,
 };
-use crate::lifecycle::{admit, GatePass, GatedOp, MergeBranchOp};
+use crate::lifecycle::{admit, CommitOp, GatePass, ManualLaw, MergeBranchOp, Transition};
 use crate::rows::{ClusterSpec, Draft, MergePolicy, RowKey, RowSpace, RESERVED_CLUSTERS};
 use crate::schema::{GateLanding, RefMove};
 use crate::view::Reader;
@@ -102,13 +102,13 @@ impl Home {
     /// outputs and unique claims are not merged: the seal recomputes the
     /// outputs, and each merged entity moves its own claims here,
     /// from its placement on the head to its merged placement.
-    pub(super) fn three_way<Op: GatedOp>(
+    pub(super) fn three_way<Op: CommitOp>(
         &self,
         pass: &GatePass<Op>,
         (target, from): (BranchId, CommitId),
         rows: (&[RowSpace], &RowSpace),
         keys: &BTreeSet<RowKey>,
-        decided: (&Resolutions, ManualMerge<'_>),
+        decided: (&Resolutions, &BTreeSet<RowKey>),
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
         let mut tx = self.begin_tx(pass, target, None)?;
         tx.advancing = merge_advancing(from);
@@ -116,18 +116,24 @@ impl Home {
     }
 
     /// [`Home::three_way`] onto the already begun `tx`: a session of the
-    /// target branch, an actor's when one is bound. Manual fields escalate
-    /// only as `manual` says: for a branch merge, never for a replay or an
-    /// adoption. `target_descends` says the target descends from every base
-    /// (a merge or an adoption, not a replay).
+    /// target branch, an actor's when one is bound. Manual fields merge as
+    /// `tx`'s transition decides: a branch merge escalates them, judging a
+    /// field's condition only outside `blind` (rows the merging actor may
+    /// not read); a replay or an adoption never does. `target_descends`
+    /// says the target descends from every base (a merge or an adoption,
+    /// not a replay).
     pub(super) fn three_way_on(
         &self,
         mut tx: Tx,
         rows: (&[RowSpace], &RowSpace),
         keys: &BTreeSet<RowKey>,
-        (resolutions, manual): (&Resolutions, ManualMerge<'_>),
+        (resolutions, blind): (&Resolutions, &BTreeSet<RowKey>),
         target_descends: bool,
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
+        let manual = match tx.transition().laws().manual_fields {
+            ManualLaw::Escalate => ManualMerge::Escalate { blind },
+            ManualLaw::MergeAsAnyField | ManualLaw::NotMerged => ManualMerge::Off,
+        };
         let schema = &self.shared.schema;
         let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output).collect();
         let mut merged = BTreeSet::new();
@@ -236,7 +242,8 @@ impl Home {
         let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;
         let rules = self.shared.schema.invariant_digest();
-        let fenced = !root.reference(source)?.reconciled.covers(rules);
+        // The rule set the merged source head carries, as planned.
+        let carried = root.reference(source)?.reconciled;
         let (into, from, bases, digest) = self.plan(&root, target, source, &options.resolutions)?;
         if options.expected.is_some_and(|expected| expected != digest) {
             return Err(Error::MergePlanChanged);
@@ -267,20 +274,18 @@ impl Home {
             bases: bases.clone(),
         };
         if bases.contains(&into) && !self.lands_by_commit(&root, target, &inputs, keys)? {
-            let reconciled = match fenced {
-                // The rows checked are `from`'s own — the commit the target
-                // moves to — never the source's head, which may move on.
-                true => {
-                    // A home grant naming a co-disclosed row is never
-                    // written under this program, so none lands meanwhile.
-                    let home = &mut Draft::new(root.home_rows.clone());
-                    let rows = &mut Draft::new(source_rows.clone());
-                    check_reconciled(&self.shared.schema, rows, home)?;
-                    rules
-                }
-                // An unfenced source already carries the rule set on its head.
-                false => root.reference(source)?.reconciled,
-            };
+            // The rows checked are `from`'s own — the commit the target
+            // moves to — never the source's head, which may move on. A home
+            // grant naming a co-disclosed row is never written under this
+            // program, so none lands meanwhile.
+            let drafts = (
+                &mut Draft::new(source_rows.clone()),
+                &mut Draft::new(root.home_rows.clone()),
+            );
+            // An unfenced source already carries the rule set on its head.
+            let schema = &self.shared.schema;
+            let fenced = reconcile_by_law(Transition::FastForward, carried, schema, drafts)?;
+            let reconciled = if fenced { rules } else { carried };
             let lanes = self.lanes(&[target, source])?;
             return self
                 .publish(&pass, &lanes, |now| {
@@ -319,13 +324,12 @@ impl Home {
             }
             None => BTreeSet::new(),
         };
-        let manual = ManualMerge::Escalate { blind: &blind };
         let (mut tx, conflicts) = self.three_way(
             &pass,
             (target, from),
             (&inputs.bases, source_rows),
             &inputs.keys,
-            (&options.resolutions, manual),
+            (&options.resolutions, &blind),
         )?;
         if tx.reference.head != into {
             return Err(Error::HeadMoved { branch: target });
@@ -377,10 +381,7 @@ impl Home {
         if let Some(note) = note {
             note(&mut tx)?;
         }
-        if fenced {
-            check_reconciled(&self.shared.schema, &mut tx.rows, &mut tx.home)?;
-            tx.reconciles = true;
-        }
+        tx.reconcile(carried)?;
         self.commit_with(&pass, tx, &[source], |_| Ok(()))
             .into_result()
     }

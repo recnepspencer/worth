@@ -53,6 +53,10 @@ SEAL_PIPE = rule("pipe", {"kind": "path", "call": True, "paths": [["seal"]]},
                  [{"file": f"{REL}/home/session.rs", "fn": "Home::commit_with"}])
 PIPE_DOOR = {f"{REL}/home/session.rs": "impl Home { fn commit_with(&self, tx: Tx) { seal(tx); } }\n"}
 IMPORT = rule("import", {"kind": "use", "path": ["media", "FusedMedia"]}, [{"file": f"{STORE}/store.rs"}])
+TABLE = f"{REL}/lifecycle/transition.rs"
+EXHAUSTIVE = {**rule("exhaustive", {"kind": "catch_all"}, []), "files": [TABLE]}
+TABLE_SRC = ("const fn laws(t: T) -> L {\n    match t {\n        T::A | T::B => L { x: X::On, y: Y::Off },\n"
+             "        T::C => L { x: X::Off, y: Y::On },\n    }\n}\n")
 
 CHECK_CASES = [
     ("method call, receiver-confined", READ,
@@ -109,6 +113,30 @@ CHECK_CASES = [
     ("construction before a trailing `- if` expression", BUILT,
      {**AUTHZ, "crates/worth-devtools/src/f.rs": "fn f(x: X) -> u8 { match x { DisclosedField::Value(v) if v.ok() => 1, _ => 0 } }\n"},
      {**AUTHZ, "crates/worth-devtools/src/f.rs": "fn f(c: bool) { g(); take(DisclosedField::Withheld) - if c { 1 } else { 0 }; }\n"}),
+    ("catch-all arm in the table", EXHAUSTIVE,
+     {TABLE: TABLE_SRC, f"{REL}/other.rs": "fn f(t: T) { let _ = t; match t { T::A => 1, _ => 2 }; }\n"},
+     {TABLE: TABLE_SRC.replace("T::C =>", "_ =>")}),
+    ("binding arm in the table", EXHAUSTIVE,
+     {TABLE: TABLE_SRC},
+     {TABLE: TABLE_SRC.replace("T::C =>", "rest =>")}),
+    ("underscore-led binding arm in the table", EXHAUSTIVE,
+     {TABLE: TABLE_SRC},
+     {TABLE: TABLE_SRC.replace("T::C =>", "_rest =>")}),
+    ("guarded binding arm in the table", EXHAUSTIVE,
+     {TABLE: TABLE_SRC},
+     {TABLE: TABLE_SRC.replace("T::C =>", "rest if rest.is_c() =>")}),
+    ("parenthesized binding arm in the table", EXHAUSTIVE,
+     {TABLE: TABLE_SRC},
+     {TABLE: TABLE_SRC.replace("T::C =>", "(rest) =>")}),
+    ("binding inside `matches!` in the table", EXHAUSTIVE,
+     {TABLE: TABLE_SRC + "const fn c(t: T) -> bool { matches!(t, T::C) }\n"},
+     {TABLE: TABLE_SRC + "const fn c(t: T) -> bool { matches!(t, _rest) }\n"}),
+    ("a `let` binding in the table is no catch-all", EXHAUSTIVE,
+     {TABLE: TABLE_SRC + "const fn c(t: T) -> L { let laws = laws(t); laws }\n"},
+     {TABLE: TABLE_SRC + "const fn c(t: T) -> L { let laws = laws(t); match t { other => laws } }\n"}),
+    ("struct update in the table", EXHAUSTIVE,
+     {TABLE: TABLE_SRC},
+     {TABLE: TABLE_SRC.replace("x: X::Off, y: Y::On", "x: X::Off, ..T::A.laws()")}),
     ("import", IMPORT,
      {f"{STORE}/store.rs": "use crate::media::FusedMedia;\n"},
      {f"{STORE}/store.rs": "use crate::media::FusedMedia;\n", f"{STORE}/wal.rs": "use crate::media::{FusedMedia};\n"}),

@@ -6,6 +6,7 @@
 //! cleared for the actor first, the commit must be in that branch's history, and
 //! the replayed writes are admitted on the target as the actor's own.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_authz::{Audience, BranchAuthorization};
@@ -18,9 +19,9 @@ use super::receipt::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Tx};
 use crate::effects::{effect_key, EffectRecord};
-use crate::git::{CommitKind, CommitNode, ManualMerge, Resolutions};
+use crate::git::{CommitKind, CommitNode, Resolutions};
 use crate::lifecycle::{
-    admit, AdoptGestureOp, CherryPickOp, GatePass, GatedOp, ReapplyMergeOp, RevertCommitOp,
+    admit, AdoptGestureOp, CherryPickOp, CommitOp, GatePass, ReapplyMergeOp, RevertCommitOp,
 };
 use crate::Error;
 
@@ -111,7 +112,7 @@ impl Home {
     /// transaction — before the commit is even looked up, so an actor who
     /// may not read the source learns nothing of its history — and the
     /// commit is then taken from `by.source`'s history only.
-    fn replay<Op: GatedOp>(
+    fn replay<Op: CommitOp>(
         &self,
         pass: &GatePass<Op>,
         (branch, commit): (BranchId, CommitId),
@@ -165,7 +166,7 @@ impl Home {
             tx,
             rows,
             &keys,
-            (&Resolutions::new(), ManualMerge::Off),
+            (&Resolutions::new(), &BTreeSet::new()),
             false,
         )?;
         if !conflicts.is_empty() {
@@ -265,13 +266,9 @@ impl Home {
             },
         );
         let rows = (&inputs.bases[..], &inputs.source);
-        let (mut tx, conflicts) = self.three_way_on(
-            tx,
-            rows,
-            &inputs.keys,
-            (&Resolutions::new(), ManualMerge::Off),
-            true,
-        )?;
+        let unjudged = BTreeSet::new();
+        let decided = (&Resolutions::new(), &unjudged);
+        let (mut tx, conflicts) = self.three_way_on(tx, rows, &inputs.keys, decided, true)?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),

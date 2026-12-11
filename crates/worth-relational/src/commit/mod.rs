@@ -22,6 +22,7 @@ mod tx;
 mod tx_class;
 mod tx_graph;
 mod tx_home;
+mod tx_laws;
 mod tx_naming;
 mod tx_scope;
 

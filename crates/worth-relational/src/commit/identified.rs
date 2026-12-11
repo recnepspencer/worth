@@ -16,6 +16,7 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
 
 use super::tx::Tx;
+use crate::lifecycle::EdgeLaw;
 use crate::rows::{
     aspect_key, cell, directory_key, locate, named, DirectoryRow, Draft, Edge, RowSpace, Scope,
     RESERVED_CLUSTERS,
@@ -50,8 +51,13 @@ impl Tx {
 }
 
 /// Settles the half edges of every identified row the commit touched:
-/// its endpoints written, or a half edge naming it written.
+/// its endpoints written, or a half edge naming it written, when the
+/// transaction's transition follows identified edges.
 pub(crate) fn follow_identified_edges(tx: &mut Tx) -> Result<(), Error> {
+    match tx.transition.laws().identified_edges {
+        EdgeLaw::Follow => {}
+        EdgeLaw::Exempt => return Ok(()),
+    }
     let aspects: BTreeMap<SchemaAspectId, u32> = (tx.schema.relations())
         .filter_map(|decl| decl.identified.map(|aspect| (aspect, decl.kind)))
         .collect();

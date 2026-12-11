@@ -16,7 +16,7 @@ use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
 use super::receipt::Receipt;
 use super::Home;
 use crate::commit::DbRoot;
-use crate::constraints::{check_class_grants, check_reconciled, class_grant};
+use crate::constraints::{check_class_grants, class_grant};
 use crate::git::{BranchRef, CommitKind};
 use crate::lifecycle::{admit, ReconcileBranchOp};
 use crate::rows::Draft;
@@ -178,9 +178,8 @@ impl Home {
             check_class_grants(&schema, &mut tx.home)?;
             return Ok(Receipt::unchanged());
         }
-        check_reconciled(&schema, &mut tx.rows, &mut tx.home)?;
+        tx.reconcile(tx.reference.reconciled)?;
         tx.kind = CommitKind::Reconcile;
-        tx.reconciles = true;
         self.commit_checked(&pass, tx, |_| Ok(())).into_result()
     }
 }
