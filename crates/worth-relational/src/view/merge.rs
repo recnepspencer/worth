@@ -27,7 +27,7 @@ enum MergeInputs {
     Branch(Vec<CommitId>),
     Replay {
         original: Arc<CommitNode>,
-        immediate: Arc<CommitNode>,
+        candidates: Vec<CommitId>,
     },
 }
 
@@ -71,18 +71,22 @@ impl ReadView {
             }
             MergeInputs::Replay {
                 original,
-                immediate,
+                candidates,
             } => {
-                let explain = |input| self.replay_decision(&target, input, &key, &cell);
-                let decision = explain(&original)?;
+                let explain =
+                    |input: &CommitNode| self.replay_decision(&target, input, &key, &cell);
+                let mut decision = explain(&original)?;
                 // A replay can add only a subset of the original additions.
-                // Prefer the original delta whenever it explains the stored value.
-                if decision == Some(MergeDecision::ManualResolution) && original.id != immediate.id
-                {
-                    explain(&immediate)?.or(decision)
-                } else {
-                    decision
+                // Prefer the original delta, then the newest matching input.
+                for id in candidates {
+                    if decision != Some(MergeDecision::ManualResolution) {
+                        break;
+                    }
+                    if id != original.id {
+                        decision = explain(self.root.commit(id)?.as_ref())?.or(decision);
+                    }
                 }
+                decision
             }
         };
         let Some(decision) = decision else {
@@ -130,7 +134,7 @@ impl ReadView {
     /// Explain the original merge delta, following recorded links and
     /// recovering any missing links from the first-parent history.
     fn merge_inputs(&self, source: &CommitNode) -> Result<MergeInputs, Error> {
-        let mut immediate = None;
+        let mut candidates = Vec::new();
         let mut origin = self.selected.clone();
         loop {
             if let Some(id) = origin.meta.as_ref().and_then(|meta| meta.replayed_from) {
@@ -138,7 +142,9 @@ impl ReadView {
                 if prior.ordinal >= origin.ordinal || prior.parents.get(1) != Some(&source.id) {
                     return Err(Error::Corrupt("invalid merge replay origin"));
                 }
-                immediate.get_or_insert_with(|| prior.clone());
+                if candidates.is_empty() {
+                    candidates.push(id);
+                }
                 origin = prior;
                 continue;
             }
@@ -147,37 +153,40 @@ impl ReadView {
             };
             let (advance, bases) = self.root.graph.advance(parent, source.id)?;
             if advance == MergeAdvance::UpToDate
-                && let Some(earlier) = self.first_merge(parent, source, &mut immediate)?
+                && let Some(earlier) = self.first_merge(parent, source, &mut candidates)?
             {
                 origin = earlier;
                 continue;
             }
-            return Ok(match immediate {
-                Some(immediate) => MergeInputs::Replay {
-                    original: origin,
-                    immediate,
-                },
-                None => MergeInputs::Branch(bases),
+            if candidates.is_empty() {
+                return Ok(MergeInputs::Branch(bases));
+            }
+            return Ok(MergeInputs::Replay {
+                original: origin,
+                candidates,
             });
         }
     }
 
     /// An ordinary merge makes no commit once the source is an ancestor.
     /// The earliest matching second parent identifies the merge that
-    /// introduced the source. Without a recorded input, the nearest
-    /// matching merge supplies a candidate for the immediate delta.
+    /// introduced the source. When the input is unknown, retain each
+    /// matching commit ID in first-parent order, newest first.
     fn first_merge(
         &self,
         target: CommitId,
         source: &CommitNode,
-        immediate: &mut Option<Arc<CommitNode>>,
+        candidates: &mut Vec<CommitId>,
     ) -> Result<Option<Arc<CommitNode>>, Error> {
+        let infer_input = candidates.is_empty();
         let mut original = None;
         let mut node = Some(self.root.commit(target)?);
         while let Some(commit) = node.filter(|c| c.generation > source.generation) {
             node = self.first_parent(&commit)?;
             if commit.kind == CommitKind::Merge && commit.parents.get(1) == Some(&source.id) {
-                immediate.get_or_insert_with(|| commit.clone());
+                if infer_input {
+                    candidates.push(commit.id);
+                }
                 original = Some(commit);
             }
         }

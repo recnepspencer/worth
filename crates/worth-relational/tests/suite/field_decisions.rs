@@ -296,58 +296,75 @@ fn counter_replay(accounts: [bool; 2], chained: bool) -> CommitId {
 #[test]
 fn chained_additive_set_replays_explain_only_the_additions_that_landed() {
     for accounts in [[true, true], [false, true], [true, false], [false, false]] {
-        let disk = RamDisk::new();
-        let home = open(&disk, schema(), &clock());
-        grant(&home, READER, &[Ability::Read], GrantTarget::Scope(SCOPE));
-        allow(&home, MAIN);
-        let row = home
-            .act(MAIN, |tx| {
-                let row = tx.create(NODE, 0, SCOPE)?;
-                tx.put(row, TAGS, vec![Value::Int(1)])?;
-                Ok(row)
-            })
-            .unwrap()
-            .0;
-        let source = fork(&home);
-        let tags = |values: &[i64]| values.iter().copied().map(Value::Int).collect::<Vec<_>>();
-        let put = |branch, values: &[i64]| {
-            home.act(branch, |tx| tx.put(row, TAGS, tags(values)))
-                .unwrap();
-        };
-        let read = |home: &Home| home.begin(MAIN, None).unwrap().get(row, TAGS).unwrap();
-        home.act(MAIN, |tx| tx.put(row, LOCAL, vec![Value::Int(7)]))
-            .unwrap();
-        put(source, &[1, 2, 3]);
-        home.merge_branch(MAIN, source, &MergeOptions::default(), None)
-            .unwrap();
-        let original = home.branch(MAIN).unwrap().head();
-        home.revert_commit(MAIN, original, None, None).unwrap();
-        put(MAIN, &[1, 2, 4]);
-        let first = reapply(&home, original, accounts[0]);
-        assert_eq!(read(&home), Some(tags(&[1, 2, 3, 4])));
-
-        // The first replay added only 3. Replaying it must leave 2 absent.
-        home.revert_commit(MAIN, first, None, None).unwrap();
-        put(MAIN, &[1, 4]);
-        reapply(&home, first, accounts[1]);
-        let decision = |home: &Home| {
-            assert_eq!(read(home), Some(tags(&[1, 3, 4])));
-            let view = home.view(MAIN, principal(READER), None).unwrap();
-            assert_eq!(
-                view.commit_meta().unwrap().and_then(|m| m.replayed_from),
-                accounts[1].then_some(first)
-            );
-            view.why_merged(row, TAGS).unwrap().unwrap().decision
-        };
-        let live = decision(&home);
-        home.checkpoint().unwrap();
-        drop(home);
-        let cold = decision(&open(&disk, schema(), &clock()));
-        let expected = MergeDecision::AutoLaw(AspectMerge::AdditiveSet);
-        assert_eq!(
-            (live, cold),
-            (expected, expected),
-            "accounts = {accounts:?}"
-        );
+        additive_set_replay(accounts, false);
     }
+}
+
+#[test]
+fn an_unrecorded_replay_can_match_an_earlier_delta_past_a_reverted_replay() {
+    additive_set_replay([false, false], true);
+}
+
+fn additive_set_replay(accounts: [bool; 2], interleaved: bool) {
+    let disk = RamDisk::new();
+    let home = open(&disk, schema(), &clock());
+    grant(&home, READER, &[Ability::Read], GrantTarget::Scope(SCOPE));
+    allow(&home, MAIN);
+    let row = home
+        .act(MAIN, |tx| {
+            let row = tx.create(NODE, 0, SCOPE)?;
+            tx.put(row, TAGS, vec![Value::Int(1)])?;
+            Ok(row)
+        })
+        .unwrap()
+        .0;
+    let source = fork(&home);
+    let tags = |values: &[i64]| values.iter().copied().map(Value::Int).collect::<Vec<_>>();
+    let put = |branch, values: &[i64]| {
+        home.act(branch, |tx| tx.put(row, TAGS, tags(values)))
+            .unwrap();
+    };
+    let read = |home: &Home| home.begin(MAIN, None).unwrap().get(row, TAGS).unwrap();
+    home.act(MAIN, |tx| tx.put(row, LOCAL, vec![Value::Int(7)]))
+        .unwrap();
+    put(source, &[1, 2, 3]);
+    home.merge_branch(MAIN, source, &MergeOptions::default(), None)
+        .unwrap();
+    let original = home.branch(MAIN).unwrap().head();
+    home.revert_commit(MAIN, original, None, None).unwrap();
+    put(MAIN, &[1, 2, 4]);
+    let first = reapply(&home, original, accounts[0]);
+    assert_eq!(read(&home), Some(tags(&[1, 2, 3, 4])));
+
+    // The first replay added only 3. Replaying it must leave 2 absent.
+    home.revert_commit(MAIN, first, None, None).unwrap();
+    if interleaved {
+        // The nearest replay added only 2, then its change was undone.
+        put(MAIN, &[1, 3, 4]);
+        let second = reapply(&home, original, false);
+        assert_eq!(read(&home), Some(tags(&[1, 2, 3, 4])));
+        home.revert_commit(MAIN, second, None, None).unwrap();
+        assert_eq!(read(&home), Some(tags(&[1, 3, 4])));
+    }
+    put(MAIN, &[1, 4]);
+    reapply(&home, first, accounts[1]);
+    let decision = |home: &Home| {
+        assert_eq!(read(home), Some(tags(&[1, 3, 4])));
+        let view = home.view(MAIN, principal(READER), None).unwrap();
+        assert_eq!(
+            view.commit_meta().unwrap().and_then(|m| m.replayed_from),
+            accounts[1].then_some(first)
+        );
+        view.why_merged(row, TAGS).unwrap().unwrap().decision
+    };
+    let live = decision(&home);
+    home.checkpoint().unwrap();
+    drop(home);
+    let cold = decision(&open(&disk, schema(), &clock()));
+    let expected = MergeDecision::AutoLaw(AspectMerge::AdditiveSet);
+    assert_eq!(
+        (live, cold),
+        (expected, expected),
+        "accounts = {accounts:?}"
+    );
 }
