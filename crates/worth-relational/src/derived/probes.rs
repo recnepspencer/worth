@@ -10,7 +10,7 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::Aabb;
 use worth_value::Value;
 
-use crate::indexes::{aabb_of, ordered_bytes};
+use crate::indexes::aabb_of;
 use crate::schema::{DerivedReads, Unproduced};
 
 impl DerivedReads<'_, '_> {
@@ -51,11 +51,11 @@ impl DerivedReads<'_, '_> {
         bounds: (usize, usize),
         point: &Value,
     ) -> Result<Vec<EntityId>, Unproduced> {
-        let Some(point) = ordered_bytes(point) else {
+        let Some(point) = Value::ordered_key(point) else {
             return Ok(Vec::new());
         };
         self.matching(cluster, aspect, |fields| {
-            let bound = |at: usize| fields.get(at).and_then(ordered_bytes);
+            let bound = |at: usize| fields.get(at).and_then(Value::ordered_key);
             match (bound(bounds.0), bound(bounds.1)) {
                 (Some(low), Some(high)) => {
                     low.first() == high.first() && low <= point && point <= high

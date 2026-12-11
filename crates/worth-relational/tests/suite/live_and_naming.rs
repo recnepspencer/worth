@@ -13,7 +13,7 @@ use worth_relational::{no_note, Error, Home, HomeConfig, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Clock, ManualClock, MonotonicInstant, Timestamp, Value};
 
-use super::fixture::{admit, home, labelled, principal, schema, text, LABEL, NODE, SCOPE};
+use super::fixture::{admit, home, labelled, principal, schema, text, told, LABEL, NODE, SCOPE};
 
 fn woken(subscription: &worth_relational::Subscription) -> Arc<AtomicUsize> {
     let count = Arc::new(AtomicUsize::new(0));
@@ -41,7 +41,7 @@ fn a_commit_touching_only_hidden_rows_wakes_no_subscriber() {
     assert_eq!(wakes.load(Ordering::SeqCst), 0);
     let node = labelled(&home, "visible", 1);
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
-    let (changes, missed) = subscription.poll().unwrap();
+    let (changes, missed) = told(&subscription);
     assert_eq!(missed, 0);
     assert!(changes[0].rows.iter().all(|row| row.entity() == node));
 }
@@ -109,7 +109,7 @@ fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
     clock.failing.store(true, Ordering::SeqCst);
     labelled(&home, "after expiry", 1);
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken to resynchronize");
-    let (changes, missed) = subscription.poll().unwrap();
+    let (changes, missed) = told(&subscription);
     assert!(changes.is_empty(), "the expired reader is told nothing");
     assert_eq!(
         missed, 2,
@@ -118,10 +118,10 @@ fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
     clock.failing.store(false, Ordering::SeqCst);
     labelled(&home, "still expired", 1);
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
-    let (changes, missed) = subscription.poll().unwrap();
+    let (changes, missed) = told(&subscription);
     assert!(changes.is_empty());
     assert_eq!(missed, 1, "the lapsed posture, decided at last, moved");
-    let (changes, missed) = subscription.poll().unwrap();
+    let (changes, missed) = told(&subscription);
     assert!(changes.is_empty() && missed == 0);
 }
 

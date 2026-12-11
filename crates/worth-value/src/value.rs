@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, Stamp};
 
-use crate::codec::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
+use crate::codec::{
+    encode_key, ColumnReader, ColumnWriter, OrderedKey, TypeFingerprint, WorthBinaryValue,
+};
 use crate::{
     BigInt, BlobRef, CanonicalF64, CivilDate, Decimal, Error, InlineBytes, PersistentNameId,
     SecretEnvelope, Timestamp,
@@ -158,6 +160,62 @@ impl Value {
             Self::Secret(_) => ValueKind::Secret,
             Self::Stamp(_) => ValueKind::Stamp,
         }
+    }
+}
+
+impl ValueKind {
+    /// Whether values of this kind have an ordered key
+    /// ([`Value::ordered_key`]), so an ordered, interval or multikey index
+    /// may key them. Floats, decimals and big integers have no key order
+    /// here, and blobs and secrets are references, never keys.
+    pub const fn is_ordered(self) -> bool {
+        match self {
+            Self::Bool
+            | Self::Int
+            | Self::UInt
+            | Self::Text
+            | Self::Bytes
+            | Self::Date
+            | Self::Timestamp
+            | Self::Entity
+            | Self::Name
+            | Self::Stamp => true,
+            Self::Float | Self::Decimal | Self::BigInt | Self::Blob | Self::Secret => false,
+        }
+    }
+}
+
+impl Value {
+    /// The value's ordered key: its kind's wire tag, then its
+    /// [`encode_key`] bytes, so two kinds never interleave and one kind's
+    /// keys sort as its values do; `None` exactly when its kind is not
+    /// [`ValueKind::is_ordered`].
+    pub fn ordered_key(&self) -> Option<Vec<u8>> {
+        fn tagged<T: OrderedKey>(tag: u8, value: &T) -> Vec<u8> {
+            let bytes = encode_key(value);
+            let mut key = Vec::with_capacity(bytes.as_bytes().len().saturating_add(1));
+            key.push(tag);
+            key.extend_from_slice(bytes.as_bytes());
+            key
+        }
+        let tag = self.kind().wire_tag();
+        Some(match self {
+            Self::Bool(value) => tagged(tag, value),
+            Self::Int(value) => tagged(tag, value),
+            Self::UInt(value) => tagged(tag, value),
+            Self::Text(value) => tagged(tag, value),
+            Self::Bytes(value) => tagged(tag, value),
+            Self::Date(value) => tagged(tag, value),
+            Self::Timestamp(value) => tagged(tag, value),
+            Self::Entity(value) => tagged(tag, value),
+            Self::Name(value) => tagged(tag, &**value),
+            Self::Stamp(value) => tagged(tag, value),
+            Self::Float(_)
+            | Self::Decimal(_)
+            | Self::BigInt(_)
+            | Self::Blob(_)
+            | Self::Secret(_) => return None,
+        })
     }
 }
 

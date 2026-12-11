@@ -37,7 +37,7 @@ impl BranchAuthorization {
     ) -> Result<WriteAdmission, Error> {
         let actor = self.active_access(facts, request.actor)?;
         let branch = request.actor.branch();
-        require_unprotected(request.protection, BranchOperation::DirectWrite, branch)?;
+        (request.protection).require(BranchOperation::DirectWrite, branch)?;
         require_on_branch(&actor, Ability::Commit, branch)?;
         require_on_rows(&actor, Ability::Write, request.rows)?;
         let mut abilities: Vec<Ability> = request.linked.iter().map(|&(_, a)| a).collect();
@@ -133,24 +133,6 @@ pub(crate) fn require_on_rows(
         });
     }
     Ok(())
-}
-
-/// Refuses `operation` on `branch` when its protection forbids it.
-pub(crate) fn require_unprotected(
-    protection: BranchProtection,
-    operation: BranchOperation,
-    branch: BranchId,
-) -> Result<(), Error> {
-    if protection.decide(operation).is_allowed() {
-        return Ok(());
-    }
-    Err(match operation {
-        BranchOperation::DirectWrite => Error::DirectWriteForbidden { branch },
-        BranchOperation::Delete => Error::DeleteForbidden { branch },
-        BranchOperation::MergeAsSource => Error::MergeAsSourceForbidden { branch },
-        BranchOperation::MergeInto => Error::MergeIntoForbidden { branch },
-        BranchOperation::BranchFrom => Error::BranchFromForbidden { branch },
-    })
 }
 
 /// A direct write: who writes, to which branch (the audience's) at which

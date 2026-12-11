@@ -6,7 +6,6 @@ use worth_id::EntityId;
 use worth_ptree::{Interval, IntervalIndex, IntervalSummary};
 use worth_value::Value;
 
-use super::ordered::ordered_bytes;
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
 use crate::Error;
 
@@ -17,8 +16,8 @@ pub(super) type Intervals = IntervalIndex<Bound, EntityId, IntervalStore>;
 /// The interval from field `low` to field `high` of `fields`, if both are
 /// orderable values of one kind and ascending.
 pub(super) fn interval_of(fields: &[Value], low: usize, high: usize) -> Option<(Bound, Bound)> {
-    let lower = ordered_bytes(fields.get(low)?)?;
-    let upper = ordered_bytes(fields.get(high)?)?;
+    let lower = Value::ordered_key(fields.get(low)?)?;
+    let upper = Value::ordered_key(fields.get(high)?)?;
     (lower.first() == upper.first() && lower <= upper).then_some((lower, upper))
 }
 
@@ -52,7 +51,7 @@ impl IntervalSlot {
 
     /// Entities whose interval contains `point`, in entity order.
     pub(super) fn stab(&self, point: &Value) -> Result<Vec<EntityId>, Error> {
-        let Some(point) = ordered_bytes(point) else {
+        let Some(point) = Value::ordered_key(point) else {
             return Ok(Vec::new());
         };
         let mut found = Vec::new();

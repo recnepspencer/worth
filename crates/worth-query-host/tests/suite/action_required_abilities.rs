@@ -1,16 +1,20 @@
 //! An action declared `requires` runs only for a holder of that ability on
 //! its subject: a subject it may not see refuses exactly as an absent one,
 //! a revoked holder replays no keyed receipt, a revocation landing
-//! mid-attempt refuses the commit with nothing written, and no schedule
+//! mid-attempt or a grant lapsing before the commit seals refuses the
+//! commit with nothing written, and no schedule
 //! may fire such an action, since a firing has no subject to decide it on.
 
+use std::time::Duration;
+
 use worth_query_host::{
-    Acted, CursorKey, Error, Home, HomeConfig, MissedTicks, RamDisk, RamMedia, Run, RunKey,
-    Temporal, TickSpan,
+    Acted, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, MissedTicks, RamDisk, RamMedia,
+    Rights, Run, RunKey, Temporal, TickSpan, Timestamp,
 };
 
 use super::fixture::shop::{
-    approving, catalogued, home, revoke_approval, ApprovePo, Curate, PurchaseOrder, Shop, CATALOG,
+    approving, catalogued, home, member, revoke_approval, ApprovePo, Curate, PurchaseOrder, Shop,
+    APPROVE_PO, CATALOG, FLOOR, WRITE,
 };
 use super::fixture::{clock, HOME};
 
@@ -63,6 +67,32 @@ fn a_revocation_landing_mid_attempt_refuses_the_approval_with_nothing_written() 
         );
         assert_eq!(attempts, 2, "{run:?}: the revocation reran the attempt");
     }
+}
+
+#[test]
+fn an_approval_whose_grant_lapses_before_the_commit_seals_is_refused_with_nothing_written() {
+    let clock = clock();
+    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]));
+    let (home, _) = Home::<Shop>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let approver = member(&home, "approver", (WRITE, &[]));
+    let governance = home.governance();
+    let id = governance.grant_id(b"approver until lapse");
+    let lapses = Timestamp::from_unix_micros(5_000_000);
+    let rights = Rights::of(&[APPROVE_PO]);
+    let window = Grant::allow(id, approver.principal(), rights, GrantTarget::Scope(FLOOR));
+    governance.grant(&window.expiring_at(lapses)).unwrap();
+    let (po, _) = approver
+        .act::<Curate, _>(Run::Fresh, approver.principal(), None, |w| {
+            w.insert(PurchaseOrder { approved: false })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let refused = approver.act::<ApprovePo, _>(Run::Fresh, po.id(), None, |w| {
+        clock.advance(Duration::from_secs(10)).unwrap();
+        w.set(po, PurchaseOrder::APPROVED, true)
+    });
+    assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+    assert!(!approver.pin().unwrap().row(po).unwrap().approved);
 }
 
 #[test]

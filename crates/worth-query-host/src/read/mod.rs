@@ -113,8 +113,10 @@ impl<P> PinnedSnapshot<P> {
         self.pinned.posture()
     }
 
-    /// How many stored rows reads through this snapshot projected so far.
-    pub fn rows_projected(&self) -> u64 {
-        self.pinned.rows_projected()
+    /// How many rows reads through this snapshot disclosed to its
+    /// principal so far: rows it may not see never count, so the count
+    /// tells nothing about them.
+    pub fn rows_disclosed(&self) -> u64 {
+        self.pinned.rows_disclosed()
     }
 }

@@ -240,7 +240,7 @@ fn a_prefix_runs_on_the_index_and_answers_exactly_what_a_scan_answers() {
     let page = pin.query(KeyedPrefix { operand: text("a") }).unwrap();
     let matching = rows_where(&editor, |stored| stored.starts_with('a')).len();
     assert_eq!(page.rows().len(), matching);
-    assert_eq!(pin.rows_projected(), u64::try_from(matching).unwrap());
+    assert_eq!(pin.rows_disclosed(), u64::try_from(matching).unwrap());
 }
 
 #[test]

@@ -24,8 +24,8 @@ use worth_value::Value;
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::indexes::{aabb_of, corpus_error, ordered_bytes, Arena, KeyRange};
-use crate::rows::{aspect_key, directory_key, Cell, DirectoryRow, RowKey, Scope, NO_ITEM};
+use crate::indexes::{aabb_of, corpus_error, Arena, KeyRange};
+use crate::rows::{aspect_key, directory_range, Cell, DirectoryRow, RowKey, Scope, NO_ITEM};
 use crate::Error;
 
 /// Which rows of one aspect a selection reads, and how it pages them.
@@ -90,10 +90,8 @@ impl ReadView {
         let table = self.schema.aspect(aspect)?.table();
         let mut found = Vec::new();
         let Some(cluster) = cluster else {
-            let first = directory_key(EntityId::new(table, 0, 0));
-            let last = directory_key(EntityId::new(table, u64::MAX, u32::MAX));
             let mut placed = Vec::new();
-            (self.rows()).scan(&(first..=last), |key, row| {
+            (self.rows()).scan(&directory_range(table), |key, row| {
                 placed.push((key.entity(), row.cell().clone()));
             })?;
             for (entity, placement) in placed {
@@ -126,7 +124,10 @@ impl ReadView {
                 disclosed.extend(disclosure.project(at.row(), shape, cell)?);
             }
         }
-        self.note_projected(rows.len());
+        // Only rows the audience observes count as disclosed: a row whose
+        // every field it may not read tells nothing, set or not.
+        let observed = disclosed.iter().filter(|row| row.observed()).count();
+        self.note_projected(rows.len(), observed);
         Ok(disclosed)
     }
 
@@ -207,8 +208,9 @@ impl ReadView {
                 let mut rows = Vec::with_capacity(candidates.len());
                 for entity in candidates {
                     let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
-                        // Judged hidden through disclosure: projected all the same.
-                        self.note_projected(1);
+                        // Judged hidden through disclosure: projected all
+                        // the same, and disclosed to no one.
+                        self.note_projected(1, 0);
                         continue;
                     };
                     if let Some(row) = self.stored(&at, aspect)? {
@@ -276,7 +278,7 @@ impl ReadView {
                 .first()
                 .copied()
                 .flatten()
-                .and_then(ordered_bytes)
+                .and_then(Value::ordered_key)
                 .filter(|key| range.contains(key)))
         })
     }

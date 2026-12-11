@@ -39,7 +39,7 @@ fn reopened_sharing(checkpointed: bool) -> Vec<(Sharing, Sharing)> {
             .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
             .unwrap();
         first
-            .set_sharing(fork, Sharing::Shared(protection))
+            .set_sharing(fork, Sharing::Shared(protection), None)
             .unwrap();
         forks.push((fork, first.branch(fork).unwrap().sharing()));
     }

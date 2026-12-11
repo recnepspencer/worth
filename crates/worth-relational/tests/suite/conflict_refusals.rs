@@ -44,7 +44,7 @@ fn rename(home: &Home, branch: BranchId, label: EntityId, name: &str) {
 }
 
 fn protect(home: &Home, branch: BranchId, protection: BranchProtection) {
-    home.set_sharing(branch, Sharing::Shared(protection))
+    home.set_sharing(branch, Sharing::Shared(protection), None)
         .unwrap();
 }
 

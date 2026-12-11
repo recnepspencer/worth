@@ -114,12 +114,12 @@ fn a_time_bounded_grant_admits_only_inside_its_window_and_cuts_off_a_live_reader
     let live = parts.home.subscribe(MAIN, BOB).unwrap();
     let bump = |value: i64| parts.act(|tx| tx.put(target, SHAPE, vec![Value::Int(value)]));
     bump(2);
-    assert_eq!(live.poll().unwrap().0.len(), 1);
+    assert_eq!(live.poll().unwrap().changes.len(), 1);
     parts.clock.advance(Duration::from_secs(2)).unwrap();
     assert!(!sees(&parts, BOB, target), "expired at the home's clock");
     bump(3);
     assert!(
-        live.poll().unwrap().0.is_empty(),
+        live.poll().unwrap().changes.is_empty(),
         "the live reader is cut off"
     );
 }

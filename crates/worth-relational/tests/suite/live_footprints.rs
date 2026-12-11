@@ -16,8 +16,8 @@ use worth_store::RamDisk;
 use worth_value::Value;
 
 use super::fixture::{
-    admit, clock, home, label, labelled, open, principal, schema_under, GUARDED, LABEL, NODE, NOTE,
-    OTHER, SCOPE,
+    admit, clock, home, label, labelled, open, principal, schema_under, told, GUARDED, LABEL, NODE,
+    NOTE, OTHER, SCOPE,
 };
 
 /// Reads every open field on `SCOPE`.
@@ -80,14 +80,14 @@ fn commits_to_unwatched_aspects_and_tables_never_wake_a_footprint() {
             Ok(())
         })
         .unwrap();
-        whole.poll().unwrap();
+        told(&whole);
     }
     assert_eq!(
         wakes.load(Ordering::SeqCst),
         0,
         "no unwatched commit wakes it"
     );
-    assert_eq!(narrowed.poll().unwrap(), (Vec::new(), 0), "nor is queued");
+    assert_eq!(told(&narrowed), (Vec::new(), 0), "nor is queued");
     assert!(
         whole_wakes.load(Ordering::SeqCst) > 0,
         "the same commits wake a subscription watching everything"
@@ -97,7 +97,7 @@ fn commits_to_unwatched_aspects_and_tables_never_wake_a_footprint() {
     })
     .unwrap();
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "a watched change wakes it");
-    let (told, missed) = narrowed.poll().unwrap();
+    let (told, missed) = told(&narrowed);
     assert_eq!((told.len(), missed), (1, 0));
     assert_eq!(told[0].rows.len(), 1);
     assert_eq!(told[0].rows[0].entity(), node);
@@ -116,7 +116,7 @@ fn guarded_wakes(reader: u64, sensitive: i64) -> usize {
         tx.put(node, GUARDED, vec![Value::Int(sensitive), Value::Int(1)])
     })
     .unwrap();
-    let (told, missed) = subscription.poll().unwrap();
+    let (told, missed) = told(&subscription);
     assert_eq!(missed, 0);
     assert_eq!(told.len(), wakes.load(Ordering::SeqCst));
     told.len()
@@ -153,7 +153,7 @@ fn a_row_born_by_a_commit_is_told_whatever_aspects_it_holds() {
         1,
         "a born row may enter its view"
     );
-    let (told, _) = subscription.poll().unwrap();
+    let (told, _) = told(&subscription);
     assert!(told[0].rows.iter().all(|row| row.entity() == born));
     home.act(MAIN, |tx| {
         label(tx, "labelled", 3);
@@ -173,7 +173,7 @@ fn a_revocation_wakes_a_footprint_whatever_it_watches() {
     home.act(MAIN, |tx| tx.revoke(GrantTarget::Scope(SCOPE), grant))
         .unwrap();
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken by the revocation");
-    let (told, missed) = subscription.poll().unwrap();
+    let (told, missed) = told(&subscription);
     assert!(told.is_empty());
     assert_eq!(missed, 1, "resynchronizes under the new authority");
 }
@@ -191,13 +191,13 @@ fn creating_or_deleting_only_unwatched_rows_reaches_no_disclosure() {
     let other = (home.act(MAIN, |tx| tx.create(OTHER, 0, SCOPE))).unwrap().0;
     home.act(MAIN, |tx| tx.delete(other)).unwrap();
     assert_eq!(
-        whole.poll().unwrap(),
+        told(&whole),
         (Vec::new(), 2),
         "both commits reach an unnarrowed fence"
     );
     assert_eq!(wakes.load(Ordering::SeqCst), 0);
     assert_eq!(
-        narrowed.poll().unwrap(),
+        told(&narrowed),
         (Vec::new(), 0),
         "neither reaches the footprint's"
     );
@@ -207,7 +207,7 @@ fn creating_or_deleting_only_unwatched_rows_reaches_no_disclosure() {
         1,
         "a watched row's removal does"
     );
-    assert_eq!(narrowed.poll().unwrap(), (Vec::new(), 1));
+    assert_eq!(told(&narrowed), (Vec::new(), 1));
 }
 
 /// The rows `reader` is told changed, watching `LABEL` and `GUARDED`,

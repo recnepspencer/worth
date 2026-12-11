@@ -76,11 +76,13 @@ impl AuthorizedDraft<'_> {
     }
 }
 
-/// Admits the actor's direct write to every entity row it changed, and
-/// every link it made or removed to a row of a relation naming a target
-/// ability. The facts are read through the tracked drafts, so a concurrent
+/// Admits every ability the draft [required](Tx::require) of its audience,
+/// the actor's direct write to every entity row it changed, and every link
+/// it made or removed to a row of a relation naming a target ability. The
+/// facts are read through the tracked drafts, so a concurrent
 /// revocation of what admitted the write refuses it at the fence.
 pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
+    tx.decide_required()?;
     let Some(actor) = tx.actor else {
         return Ok(AuthorizedDraft { tx });
     };

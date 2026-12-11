@@ -225,7 +225,7 @@ fn check_index(catalog: &Catalog<'_>, index: &IndexDecl) -> Result<(), Error> {
         IndexKind::Ordered { .. } | IndexKind::Interval { .. } => return Ok(()),
         IndexKind::Bm25 { fields: keys, .. } => keys.to_vec(),
         IndexKind::Postings { field, .. }
-        | IndexKind::Spatial { field, .. }
+        | IndexKind::Spatial { field }
         | IndexKind::Each { field, .. } => vec![field],
     };
     let policies = (sources.iter())

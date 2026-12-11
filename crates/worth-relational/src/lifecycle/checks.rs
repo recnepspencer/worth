@@ -76,16 +76,12 @@ impl ProtectionCheck {
     /// authorization and a merge by the merge gate, each with the actor's
     /// rights, so neither is decided here.
     pub(crate) fn clear(self, branch: BranchId, protection: BranchProtection) -> Result<(), Error> {
-        let refused = match self {
-            Self::None | Self::DirectWriteWithActor | Self::MergeIntoAndSource => None,
-            Self::Delete => protection
-                .forbids_delete()
-                .then_some(worth_authz::Error::DeleteForbidden { branch }),
-            Self::BranchFrom => protection
-                .forbids_branch_from()
-                .then_some(worth_authz::Error::BranchFromForbidden { branch }),
+        let operation = match self {
+            Self::None | Self::DirectWriteWithActor | Self::MergeIntoAndSource => return Ok(()),
+            Self::Delete => BranchOperation::Delete,
+            Self::BranchFrom => BranchOperation::BranchFrom,
         };
-        refused.map_or(Ok(()), |refused| Err(refused.into()))
+        Ok(protection.require(operation, branch)?)
     }
 }
 

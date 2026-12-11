@@ -14,7 +14,7 @@ use worth_value::Value;
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::rows::{RowKey, Scope, SystemCluster, PRESENCE};
+use crate::rows::{directory_range, RowKey, Scope, PRESENCE};
 use crate::Error;
 
 /// An entity's requested field cells as one audience observes them, with
@@ -102,19 +102,13 @@ impl ReadView {
     pub fn entities(&self, table: TableId, cluster: Option<u64>) -> Result<Vec<EntityId>, Error> {
         let candidates = match cluster {
             Some(cluster) => {
-                let range = RowKey::cluster_range(Scope::Branch, cluster);
-                let mut found = self.rows().entities_in(&range)?;
-                found.retain(|entity| entity.table() == table);
-                found
+                let range = RowKey::tables_range(Scope::Branch, cluster, [table, table]);
+                self.rows().entities_in(&range)?
             }
             None => {
-                let first = EntityId::new(table, 0, 0);
-                let last = EntityId::new(table, u64::MAX, u32::MAX);
-                let range = RowKey::system(SystemCluster::Directory, first, PRESENCE)
-                    ..=RowKey::system(SystemCluster::Directory, last, PRESENCE);
                 let mut found = Vec::new();
                 self.rows()
-                    .scan(&range, |key, _| found.push(key.entity()))?;
+                    .scan(&directory_range(table), |key, _| found.push(key.entity()))?;
                 found
             }
         };

@@ -19,6 +19,7 @@ use worth_exec::{CancellationSource, DensityAdaptive, ExecutionBudget, Work};
 use worth_id::{usize_to_u64, EntityId};
 
 use super::fold::FoldTree;
+use super::pacer::Moves;
 use super::ranked::Rows;
 use super::reduce::Aggregate;
 use crate::disclose::Pinned;
@@ -49,6 +50,9 @@ struct Reading<'r> {
 /// Every row a live query admits, and the fold over them.
 pub(super) struct Admitted {
     at: Option<Mark>,
+    /// The posture the principal moved to since `at` through nothing it
+    /// observes, while no move it observes came between.
+    adopted: Option<DisclosureFingerprint>,
     rows: Rows,
     plan: QueryPlan,
     fold: Option<FoldTree>,
@@ -61,6 +65,7 @@ impl Admitted {
     pub(super) fn new(ranked: bool, fold: Option<FoldTree>) -> Self {
         Self {
             at: None,
+            adopted: None,
             rows: Rows::new(ranked),
             plan: QueryPlan::Scan,
             fold,
@@ -96,6 +101,20 @@ impl Admitted {
 
     pub(super) fn touched(&self) -> Touched {
         self.touched
+    }
+
+    /// Notes what `moved` since the last poll: a move of the posture the
+    /// principal observes forgets any adoption, and one through nothing it
+    /// observes is taken as the posture the rows stand under, if the next
+    /// update reads under it. Rows decided under the posture before it
+    /// stand alike under that one, so no rebuild, and no count of it, tells
+    /// the principal of a move it may not see.
+    pub(super) fn adopt(&mut self, moved: &Moves) {
+        match (moved.posture, moved.adopted) {
+            (true, _) => self.adopted = None,
+            (false, Some(adopted)) => self.adopted = Some(adopted),
+            (false, None) => {}
+        }
     }
 
     /// Forgets where the rows stand, so the next update rebuilds: an
@@ -137,7 +156,12 @@ impl Admitted {
         if let Some(fold) = self.fold.as_mut() {
             fold.begin();
         }
-        let moved = match self.at.take() {
+        let adopted = self.adopted.take();
+        let at = (self.at.take()).map(|at| match adopted == Some(posture) {
+            true => Mark { posture, ..at },
+            false => at,
+        });
+        let moved = match at {
             Some(at) if at == now => Ok(()),
             Some(at) => match changed(&reading, at, self.rows.len()) {
                 Ok(Some(rows)) => self.apply(&reading, &rows),

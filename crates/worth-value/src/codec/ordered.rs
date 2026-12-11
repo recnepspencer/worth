@@ -3,6 +3,13 @@
 //! `encode_key(a) < encode_key(b)` exactly when `a < b`, so an ordered index
 //! compares raw bytes. This grammar shares no writer, reader or byte wrapper
 //! with the little-endian column codec, so the two cannot be mixed.
+//!
+//! A dynamic [`Value`](crate::Value) takes the same grammar through
+//! [`Value::ordered_key`](crate::Value::ordered_key), behind its kind's wire
+//! tag, for exactly the kinds
+//! [`ValueKind::is_ordered`](crate::ValueKind::is_ordered) names: the one
+//! contract a declaration admits keys by and every index of the spine
+//! encodes them by.
 
 use std::marker::PhantomData;
 use std::sync::Arc;

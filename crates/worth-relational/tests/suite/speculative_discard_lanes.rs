@@ -74,7 +74,8 @@ fn a_memory_only_fork_the_close_must_not_delete_keeps_its_lane() {
         .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
         .unwrap();
     let protection = BranchProtection::open().forbid_delete();
-    home.set_sharing(kept, Sharing::Shared(protection)).unwrap();
+    home.set_sharing(kept, Sharing::Shared(protection), None)
+        .unwrap();
     let lanes = home.branch_lanes();
     home.close(no_record).unwrap();
     assert!(home.branch(kept).is_ok(), "a protected fork outlives it");

@@ -183,6 +183,7 @@ fn history_line(home: &Home) -> Result<BranchId, Error> {
         durability: DurabilityPolicy::MemoryOnly,
         ceiling: ForkGrantCeiling::inherit_all(),
         protection: ForkProtection::HistoryLine,
+        by: None,
     };
     home.fork(MAIN, plan, no_note)
 }
@@ -251,9 +252,9 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
         HomeOperation::Fork => done(home.fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)),
         HomeOperation::ForkHistoryLine => done(history_line(&home)),
         HomeOperation::DeleteBranch => {
-            done(home.delete_branch(world.spare, |_| Ok::<_, worth_relational::Error>(())))
+            done(home.delete_branch(world.spare, None, |_| Ok::<_, worth_relational::Error>(())))
         }
-        HomeOperation::SetSharing => done(home.set_sharing(MAIN, Sharing::Private)),
+        HomeOperation::SetSharing => done(home.set_sharing(MAIN, Sharing::Private, None)),
         HomeOperation::BeginGesture => done(home.begin_gesture(world.feature)),
         HomeOperation::CancelGesture => done(home.cancel_gesture(world.gesture)),
         HomeOperation::TagFrontier => {

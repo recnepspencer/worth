@@ -120,7 +120,7 @@ fn shared_main(home: &Home) -> BranchId {
         let read = Rights::of(&[Ability::Read]);
         Grant::allow(id, principal(WRITER), read, GrantTarget::Branch(fork))
     });
-    home.set_sharing(MAIN, Sharing::Shared(BranchProtection::open()))
+    home.set_sharing(MAIN, Sharing::Shared(BranchProtection::open()), None)
         .unwrap();
     fork
 }

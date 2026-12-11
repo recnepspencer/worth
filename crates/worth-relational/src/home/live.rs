@@ -15,7 +15,7 @@ use worth_authz::{
     Audience, Authorizer, Disclosure, ReleaseFence, RowChange as Change, RowRef, RowShape,
 };
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
-use worth_signal::{Delivery, DeliveryWindow, SubscriberId, Wakes};
+use worth_signal::{DeliveryWindow, SubscriberId, Wakes};
 use worth_value::Value;
 
 use super::Home;
@@ -32,6 +32,7 @@ mod footprint;
 mod posture;
 mod range;
 
+pub use posture::Polled;
 pub(in crate::home) use posture::Touched;
 
 use range::FieldRange;
@@ -63,8 +64,9 @@ struct Watch {
     /// leaves the subscription lagged, so nothing decided under the old
     /// authority is delivered under the new.
     posture: AuthorityPosture,
-    /// Posture moves it adopted without a lag since its last poll.
-    readopted: u64,
+    /// The posture it last adopted since its last poll: a poll draining a
+    /// lag drops it.
+    readopted: Option<AuthorityPosture>,
 }
 
 #[derive(Default)]
@@ -156,7 +158,7 @@ impl Home {
                 lagged: 0,
                 dirty: None,
                 posture,
-                readopted: 0,
+                readopted: None,
             },
         );
         Ok(Subscription {
@@ -282,16 +284,20 @@ impl Home {
         let after = Disclosure::at_head(Authorizer::new(new_facts, policy).access(audience)?);
         let fence = ReleaseFence::new(&before, &after);
         let mut rows = Vec::new();
-        for change in changes.iter().filter(|change| {
-            change.key.cluster() < RESERVED_CLUSTERS && change.key.aspect() != PRESENCE
-        }) {
+        for change in (changes.iter()).filter(|change| change.key.cluster() < RESERVED_CLUSTERS) {
             let entity = change.key.entity();
             let Some(scope) =
                 scope_of(&new.snapshot.rows, entity)?.or(scope_of(&old.snapshot.rows, entity)?)
             else {
                 continue;
             };
-            let shape: RowShape = self.shared.schema.aspect(change.key.aspect())?.shape();
+            // A row's presence is a row of no fields: the fence tells its
+            // birth or removal wherever the row is visible, though every
+            // field be absent or withheld (`LiveFootprint.lean`).
+            let shape: RowShape = match change.key.aspect() == PRESENCE {
+                true => RowShape::new([]),
+                false => self.shared.schema.aspect(change.key.aspect())?.shape(),
+            };
             let reference = RowRef::new(entity, scope);
             let observed = match (&change.before, &change.after) {
                 (None, Some(after)) => Change::inserted(reference, &shape, after),
@@ -318,7 +324,11 @@ impl Home {
                     continue;
                 }
             }
-            rows.push(reference);
+            // An entity's rows are adjacent: its presence and fields tell
+            // it once.
+            if rows.last() != Some(&reference) {
+                rows.push(reference);
+            }
         }
         Ok(rows)
     }
@@ -348,24 +358,6 @@ impl Subscription {
             watch.window.on_dirty(watch.subscriber, move || wake())?;
             watch.dirty = Some(callback);
             Ok(())
-        })
-    }
-
-    /// The observable changes since the last poll, and how many it missed:
-    /// evicted before it read them, commits it could not be told about, or
-    /// a move of its audience's posture (a grant window opening or lapsing
-    /// with no commit included). Having missed any, it gets no changes and
-    /// must resynchronize.
-    pub fn poll(&self) -> Result<(Vec<Arc<LiveChange>>, u64), Error> {
-        let posture = self.home.posture(self.branch, self.reader);
-        self.with(|watch| {
-            watch.repost(posture.ok());
-            let lagged = std::mem::take(&mut watch.lagged);
-            Ok(match watch.window.poll(watch.subscriber)? {
-                Delivery::Items(items) if lagged == 0 => (items, 0),
-                Delivery::Items(_) => (Vec::new(), lagged),
-                Delivery::Lagged { missed } => (Vec::new(), missed + lagged),
-            })
         })
     }
 }
