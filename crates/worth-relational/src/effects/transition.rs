@@ -35,6 +35,21 @@ impl EffectClaim {
     pub fn generation(&self) -> u64 {
         self.claim
     }
+
+    /// A replacement claim's lease never extends this worker's right to send.
+    pub(crate) fn lease_until(self, state: EffectState) -> Option<u64> {
+        if let EffectState::InFlight {
+            incarnation,
+            claim,
+            lease_until,
+        } = state
+            && incarnation == self.incarnation
+            && claim == self.claim
+        {
+            return Some(lease_until);
+        }
+        None
+    }
 }
 
 /// What a provider reported.
@@ -107,11 +122,7 @@ pub(crate) fn settle(
     outcome: Option<DriverOutcome>,
 ) -> Result<EffectRecord, Error> {
     let current = match record.state {
-        EffectState::InFlight {
-            incarnation,
-            claim: generation,
-            ..
-        } => incarnation == claim.incarnation && generation == claim.claim,
+        EffectState::InFlight { .. } => claim.lease_until(record.state).is_some(),
         EffectState::Accepted => outcome.is_some() && record.claims == claim.claim,
         EffectState::Pending
         | EffectState::Completed

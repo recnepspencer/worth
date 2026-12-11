@@ -64,13 +64,17 @@ impl Home {
         record(&*self.root()?, id)
     }
 
+    fn effect_time(&self) -> Result<u64, Error> {
+        // A clock reading before the epoch counts as time zero.
+        Ok(u64::try_from(self.now()?.unix_micros()).unwrap_or(0))
+    }
+
     /// Claims effect `id` for this process. Returns only once the claim is
     /// power-loss durable. Refused with [`Error::EffectDispatchHeld`] while
     /// the home's effect posture holds the effect back.
     pub fn claim_effect(&self, id: u64) -> Result<EffectClaim, Error> {
         let pass = admit::<ClaimEffectOp>(&self.shared.admission)?;
-        // A clock reading before the epoch claims at time zero.
-        let now = u64::try_from(self.now()?.unix_micros()).unwrap_or(0);
+        let now = self.effect_time()?;
         let lease = now.saturating_add(self.shared.config.effect_lease_micros);
         let mut claimed = None;
         self.publish_home(&pass, &LaneSet::none(), |root| {
@@ -84,6 +88,18 @@ impl Home {
         })?
         .into_result()?;
         claimed.ok_or(Error::Poisoned)
+    }
+
+    /// Sync can outlast the lease. Check the attempt and posture together
+    /// at the root published after sampling the authority clock.
+    pub(super) fn may_dispatch(&self, claim: EffectClaim) -> Result<bool, Error> {
+        let now = self.effect_time()?;
+        let root = self.root()?;
+        let current = record(&root, claim.effect)?;
+        Ok(claim
+            .lease_until(current.state)
+            .is_some_and(|end| now < end)
+            && EffectPosture::of(&root.home_rows)?.admits(current.intent.destination))
     }
 
     /// Records the provider's outcome under `claim`.

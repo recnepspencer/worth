@@ -35,12 +35,13 @@ impl AdmittedDriver<'_> {
             Err(Error::EffectDispatchHeld { .. }) => return Ok(()),
             other => other?,
         };
+        let allowed = self.home.may_dispatch(granted);
+        if !matches!(allowed, Ok(true)) {
+            self.home.finish_claim(granted, None)?;
+            return allowed.map(drop);
+        }
         let intent = &pending.intent;
         let key = intent.key(granted.home_id());
-        if !self.home.effect_posture()?.admits(intent.destination) {
-            self.home.finish_claim(granted, None)?;
-            return Ok(());
-        }
         let outcome = self.driver.dispatch(&key, intent);
         self.home.settle_effect(granted, outcome)?;
         report.dispatched += 1;
