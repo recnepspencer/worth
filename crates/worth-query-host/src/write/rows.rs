@@ -1,7 +1,7 @@
 //! Typed row writes: inserts, replacements, single fields, counters,
 //! deletions and relation edges, each one the action declares.
 
-use worth_id::EntityId;
+use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::{
     Counter, Declares, EntityRef, FieldRef, FieldType, FormulaField, WorthEntity, WorthOwned,
     WorthPrincipal, WorthRelation, WritableField, Writes, WritesField,
@@ -248,6 +248,22 @@ impl<P, A> Draft<'_, P, A> {
             "the counter would overflow i64",
         ))?;
         self.tx.put(id.id(), aspect, vec![Value::Int(total)])?;
+        self.log.wrote(E::NAME);
+        Ok(())
+    }
+
+    /// Moves a row and its co-disclosed children under the same identities.
+    /// The writer must see the row and hold Write in both scopes.
+    pub fn move_scope<E: WorthEntity>(
+        &mut self,
+        entity: EntityRef<E>,
+        scope: ScopeKey,
+    ) -> Result<(), Error>
+    where
+        P: Declares<E>,
+        A: Writes<E>,
+    {
+        self.tx.move_scope(entity.id(), scope)?;
         self.log.wrote(E::NAME);
         Ok(())
     }

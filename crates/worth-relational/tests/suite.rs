@@ -90,6 +90,7 @@ mod suite {
     mod replayed_laws;
     mod rule_rollout;
     mod schedule_firing;
+    mod scope_move;
     mod speculative_discard_lanes;
     mod unknown_grant_abilities;
     mod withheld_changes;

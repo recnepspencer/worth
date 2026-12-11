@@ -494,7 +494,7 @@ Every execution of a quorum action goes through `act_approved`.
 
 **`Draft` methods.**
 
-- rows: `insert`, `insert_owned`, `reparent`, `put`, `set`, `clear`, `add`
+- rows: `insert`, `insert_owned`, `reparent`, `move_scope`, `put`, `set`, `clear`, `add`
   (for `Counter`), `delete`;
 - reads of the attempt's own writes: `get`, `row`, `field` (a field the
   writer may not observe refuses with `Error::Withheld`);
@@ -509,6 +509,15 @@ Every execution of a quorum action goes through `act_approved`.
 - secrets: `seal`, `rotate`;
 - effects and time: `send_effect`, `schedule`, `unschedule`;
 - commit metadata: `summary(..)`, `in_scope(..)`.
+
+**Moving a row.** Declare `#[worth(writes(Task))]` on the action and call
+`draft.move_scope(task, destination)?` with an `EntityRef<Task>` and a
+`ScopeKey`. The reference stays valid. The writer must see the row and
+hold `Write` in both scopes. A hidden row gives the same result as a
+missing row. Move a co-disclosure owner to move all its children (up to
+512). A direct child move fails the graph law. Move related rows together
+in the same action when their relation requires a shared scope. A grant,
+relation or uniqueness failure leaves the branch unchanged.
 
 **Concurrency.** Concurrent writers on one branch are rebased by the spine.
 A closure runs again only when another commit moved a row it read, or the

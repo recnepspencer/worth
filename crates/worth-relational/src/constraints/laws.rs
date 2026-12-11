@@ -31,17 +31,7 @@ pub(super) fn check_added_edge(
             });
         }
     }
-    let from = require(draft, edge.from)?;
-    let to = require(draft, edge.to)?;
-    if edge.from == edge.to && !decl.self_edges {
-        return Err(refuse(GraphBreach::SelfEdge, edge.from));
-    }
-    if from.scope != to.scope && !decl.cross_context {
-        return Err(refuse(GraphBreach::CrossContext, edge.from));
-    }
-    if decl.same_partition && from.cluster != to.cluster {
-        return Err(refuse(GraphBreach::SamePartition, edge.from));
-    }
+    check_placement(schema, draft, edge)?;
     check_cardinality(decl, draft, edge)?;
     if decl.symmetric && !draft.contains(&crate::rows::out_key(edge.to, edge.kind, edge.from))? {
         return Err(refuse(GraphBreach::Symmetry, edge.to));
@@ -56,6 +46,23 @@ pub(super) fn check_added_edge(
         && !draft_orbit_within(draft, edge.kind, edge.from, limit)?
     {
         return Err(refuse(GraphBreach::Orbit, edge.from));
+    }
+    Ok(())
+}
+
+/// Directory edits can invalidate an unchanged edge at either end.
+pub(super) fn check_placement(schema: &Schema, draft: &mut Draft, edge: Edge) -> Result<(), Error> {
+    let decl = schema.relation(edge.kind)?;
+    let from = require(draft, edge.from)?;
+    let to = require(draft, edge.to)?;
+    if edge.from == edge.to && !decl.self_edges {
+        return Err(refuse(GraphBreach::SelfEdge, edge.from));
+    }
+    if from.scope != to.scope && !decl.cross_context {
+        return Err(refuse(GraphBreach::CrossContext, edge.from));
+    }
+    if decl.same_partition && from.cluster != to.cluster {
+        return Err(refuse(GraphBreach::SamePartition, edge.from));
     }
     Ok(())
 }

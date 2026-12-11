@@ -77,6 +77,7 @@ pub(crate) fn seal(
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
     follow_identified_edges(&mut tx)?;
+    tx.refresh_scopes(&tx.rows.changes()?)?;
     stages.push(CommitStage::UpdateIndirectIndexKeysAndDerivedViews);
     let settled = settle_derived(&mut tx, &work, Some(blobs))?;
     stages.push(CommitStage::DiscoverUnopenedAffectedScopes);

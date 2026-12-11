@@ -6,3 +6,10 @@
 fn typed_operations_on_undeclared_rows_do_not_compile() {
     trybuild::TestCases::new().compile_fail("tests/suite/ui/undeclared_rows.rs");
 }
+
+#[test]
+fn moving_a_row_requires_an_entity_write_declaration() {
+    let cases = trybuild::TestCases::new();
+    cases.compile_fail("tests/suite/ui/move_scope_undeclared_write_entity.rs");
+    cases.pass("tests/suite/ui/move_scope_declared_write_entity.rs");
+}

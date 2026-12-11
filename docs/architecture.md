@@ -207,9 +207,23 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
 
 - **Declared actions only.** `A: WorthAction`, and the program must declare
   it (`P: Declares<A>`). Every `Draft` method (`insert`, `insert_owned`,
-  `reparent`, `put`, `set`, `clear`, `add`, `delete`, `relate`, `unrelate`) is
+  `reparent`, `move_scope`, `put`, `set`, `clear`, `add`, `delete`, `relate`, `unrelate`) is
   bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
   impls, so an undeclared write does not compile.
+- **Scope moves.** `Draft::move_scope` delegates to `Tx::move_scope`.
+  The directory records the new scope under the same identity. A class
+  owner and up to 512 co-disclosed children keep their shared cluster.
+  Other entities follow `cluster_of(scope)`. A cluster change moves presence
+  and authored fields together and the graph settles outputs at the new keys,
+  including composite index and unique projections. The commit checks both
+  write grants, incident edges and claims before publication. The live
+  release fence judges the old and new placements at their respective heads,
+  even when only the directory changed.
+- **Placement conflicts.** A move uses the ordinary commit and three-way
+  merge transitions. Equal moves share the original field base. A move
+  within a cluster merges with independent field edits. Divergent destinations
+  or a cluster change concurrent with an edit produce a directory
+  `PlacementConflict`. Choosing a side selects its placement and fields together.
 - **Idempotency.** `Run::Fresh` commits anew on every call.
   `Run::Keyed { key: RunKey, request }` commits at most once per principal
   and request. A retry replays the receipt (`Acted::Replayed`). Reusing a key

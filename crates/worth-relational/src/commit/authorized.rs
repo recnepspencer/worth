@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::{Ability, BranchAuthorization, RowRef, WriteRequest};
+use worth_authz::{Ability, Audience, BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::Work;
 use worth_id::EntityId;
 use worth_store::BlobStore;
@@ -124,15 +124,26 @@ pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
     }
     let rows: Vec<RowRef> = written.into_iter().collect();
     let linked: Vec<(RowRef, Ability)> = linked.into_iter().collect();
+    admit_writes(tx, actor, &rows, &linked)?;
+    Ok(AuthorizedDraft { tx })
+}
+
+/// A placement change must pass this check before probing destination
+/// claims, and the seal checks the complete write set again.
+pub(super) fn admit_writes(
+    tx: &mut Tx,
+    actor: Audience,
+    rows: &[RowRef],
+    linked: &[(RowRef, Ability)],
+) -> Result<(), Error> {
     let (policy, branch, sharing) = (tx.schema.policy().clone(), tx.branch, tx.reference.sharing);
-    tx.with_facts(|facts| {
+    Ok(tx.with_facts(|facts| {
         let protection = facts.protection(branch, sharing.protection());
-        let request = WriteRequest::new(actor, protection, &rows).linking(&linked);
+        let request = WriteRequest::new(actor, protection, rows).linking(linked);
         BranchAuthorization::all_from(policy)
             .authorize_write(facts, &request)
             .map(|_| ())
-    })??;
-    Ok(AuthorizedDraft { tx })
+    })??)
 }
 
 /// What a written half of `edge` needs on the row it is keyed by: write,

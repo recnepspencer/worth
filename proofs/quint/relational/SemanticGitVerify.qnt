@@ -251,3 +251,106 @@ module SemanticGitTrace {
   }
   def matches(o: State): bool = trace == o and Model::safe(model)
 }
+
+// Assumptions & Code-Path Map
+// Safe checks directory agreement with both physical clusters and the
+// outcome of a concurrent edit. One branch edits a field while the other
+// moves a row. Scopes 0 and 1 share cluster 0, scope 2 uses cluster 1.
+// Each nonempty bundle holds presence, one authored and one derived row.
+// Environment: one fork at base, no deletion, fixed schema and authority.
+// Tx::move_scope (commit/tx_scope.rs) removes every old row (LeavesOldRows).
+// Placements::decide (git/placement.rs) refuses a concurrent edit only
+// across clusters (IgnoresPlacement, RefusesLocalEdit). merge_rows in
+// git/merge.rs takes the source directory and keeps the target edit.
+// ScopeMoveTrace replays the observations of tests/suite/quint_traces/scope_move.rs.
+// Both merge witnesses and the move witness exercise these rules. The
+// model excludes manual resolutions, other field policies and recovery.
+module ScopeMoveVerify {
+  const CLEAR_OLD: bool
+  const CHECK_PLACEMENT: bool
+  const REFUSE_LOCAL: bool
+  type Bundle = { scope: int, left: int, right: int, value: int }
+  type Pair = { main: Bundle, fork: Bundle, outcome: str }
+  pure val base: Bundle = { scope: 0, left: 3, right: 0, value: 1 }
+  pure val initial: Pair = { main: base, fork: base, outcome: "open" }
+
+  pure def move(row: Bundle, dest: int): Bundle =
+    if (dest == 1) { ...row, scope: dest }
+    else { ...row, scope: dest, left: if (CLEAR_OLD) 0 else row.left, right: row.left }
+
+  pure def merge(st: Pair): Pair =
+    val rekey = st.fork.right != base.right
+    val edited = st.main.value != base.value
+    if (edited and ((rekey and CHECK_PLACEMENT) or (not(rekey) and REFUSE_LOCAL)))
+      { ...st, outcome: "PlacementConflict" }
+    else
+      val merged = if (rekey) st.fork else { ...st.main, scope: st.fork.scope }
+      { ...st, main: merged, outcome: "merged" }
+
+  pure def apply(st: Pair, op: str, dest: int): Pair =
+    if (op == "open") initial
+    else if (op == "MoveScope") { ...st, fork: move(st.fork, dest), outcome: "moved" }
+    else if (op == "edit") { ...st, main: { ...st.main, value: 2 }, outcome: "edited" }
+    else merge(st)
+
+  var s: Pair
+  action init = s' = initial
+  action MoveScope = {
+    nondet dest = Set(1, 2).oneOf()
+    all { s.fork.scope == 0, s' = apply(s, "MoveScope", dest) }
+  }
+  action step = any {
+    MoveScope,
+    all { s.main.value == 1, s' = apply(s, "edit", 0) },
+    all { s.fork.scope != 0, s.main.value == 2, s.outcome != "merged",
+          s' = apply(s, "merge", 0) },
+    init,
+  }
+  pure def placed(row: Bundle): bool =
+    if (row.scope == 2) row.left == 0 and row.right == 3
+    else row.left == 3 and row.right == 0
+  pure def safe(st: Pair): bool = all {
+    placed(st.main), placed(st.fork),
+    st.outcome == "merged" implies (st.fork.scope == 1 and st.main.scope == 1 and st.main.value == 2),
+    st.outcome == "PlacementConflict" implies (st.fork.scope == 2 and st.main.scope == 0 and st.main.value == 2),
+  }
+  val Safe = safe(s)
+  val witnessClusterRekey = s.fork.scope == 2 and s.fork.left == 0
+  val witnessLocalMerge = s.outcome == "merged"
+  val witnessPlacementConflict = s.outcome == "PlacementConflict"
+}
+
+module ScopeMove {
+  import ScopeMoveVerify(CLEAR_OLD = true, CHECK_PLACEMENT = true, REFUSE_LOCAL = false).*
+}
+module LeavesOldRows {
+  import ScopeMoveVerify(CLEAR_OLD = false, CHECK_PLACEMENT = true, REFUSE_LOCAL = false).*
+}
+module IgnoresPlacement {
+  import ScopeMoveVerify(CLEAR_OLD = true, CHECK_PLACEMENT = false, REFUSE_LOCAL = false).*
+}
+module RefusesLocalEdit {
+  import ScopeMoveVerify(CLEAR_OLD = true, CHECK_PLACEMENT = true, REFUSE_LOCAL = true).*
+}
+module ScopeMoveTrace {
+  import ScopeMoveVerify(CLEAR_OLD = true, CHECK_PLACEMENT = true, REFUSE_LOCAL = false) as Model
+  type State = { op: str, dest: int, outcome: str, scope: int, left: int, right: int, value: int,
+                 forkScope: int, forkLeft: int, forkRight: int, forkValue: int }
+  var model: Model::Pair
+  var trace: State
+  pure def observe(st: Model::Pair, op: str, dest: int): State = {
+    op: op, dest: dest, outcome: st.outcome, scope: st.main.scope, left: st.main.left,
+    right: st.main.right, value: st.main.value, forkScope: st.fork.scope,
+    forkLeft: st.fork.left, forkRight: st.fork.right, forkValue: st.fork.value,
+  }
+  action start = all {
+    model' = Model::initial, trace' = observe(Model::initial, "open", 0),
+  }
+  action init = start
+  action step = all { model' = model, trace' = trace }
+  action replay(o: State): bool = {
+    val after = Model::apply(model, o.op, o.dest)
+    all { model' = after, trace' = observe(after, o.op, o.dest) }
+  }
+  def matches(o: State): bool = trace == o and Model::safe(model)
+}

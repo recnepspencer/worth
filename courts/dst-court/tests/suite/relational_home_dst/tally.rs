@@ -6,8 +6,12 @@
 use std::collections::BTreeMap;
 
 /// Every outcome the matrix must reach at least once.
-const FLOORS: [&str; 21] = [
+const FLOORS: [&str; 25] = [
     "commit",
+    "MoveScope",
+    "move vs edit",
+    "move vs move",
+    "cold scope twins",
     "fast-forward",
     "three-way merge",
     "up-to-date merge",

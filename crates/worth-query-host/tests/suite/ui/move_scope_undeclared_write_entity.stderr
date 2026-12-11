@@ -1,0 +1,27 @@
+error[E0277]: action `Change` does not declare that it writes `_`
+  --> tests/suite/ui/move_scope_undeclared_write_entity.rs:25:30
+   |
+25 |     let _ = draft.move_scope(row, ScopeKey::new(2));
+   |                   ---------- ^^^ this write is outside the action's declaration
+   |                   |
+   |                   required by a bound introduced by this call
+   |
+help: the trait `Writes<_>` is not implemented for `Change`
+  --> tests/suite/ui/move_scope_undeclared_write_entity.rs:14:1
+   |
+14 | pub struct Change {}
+   | ^^^^^^^^^^^^^^^^^
+   = note: add `_` to the action's `#[worth(writes(..))]`, or run the write as an action that declares it
+help: the trait `Writes<T>` is implemented for `worth_query_host::Transition`
+  --> src/write/transition.rs
+   |
+   | impl<T: ?Sized> Writes<T> for Transition {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::move_scope`
+  --> src/write/rows.rs
+   |
+   |     pub fn move_scope<E: WorthEntity>(
+   |            ---------- required by a bound in this associated function
+...
+   |         A: Writes<E>,
+   |            ^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::move_scope`

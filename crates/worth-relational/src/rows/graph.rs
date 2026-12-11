@@ -11,7 +11,9 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use worth_value::Value;
 
-use super::{cell, Cell, DirectoryRow, Draft, RowKey, RowSpace, Scope, SystemCluster, PRESENCE};
+use super::{
+    cell, Cell, DirectoryRow, Draft, RowChange, RowKey, RowSpace, Scope, SystemCluster, PRESENCE,
+};
 use crate::Error;
 
 /// The relation kind that records a branch row's reference to a global record.
@@ -61,6 +63,34 @@ pub(crate) fn require(draft: &mut Draft, entity: EntityId) -> Result<DirectoryRo
     locate(draft, entity)?.ok_or(Error::UnknownEntity(entity))
 }
 
+impl Draft {
+    /// Write the placement and establish presence only on entry to a cluster.
+    pub(crate) fn place(
+        &mut self,
+        entity: EntityId,
+        old: Option<DirectoryRow>,
+        new: DirectoryRow,
+    ) -> Result<(), Error> {
+        self.put(directory_key(entity), new.cell())?;
+        if old.is_none_or(|row| row.cluster != new.cluster) {
+            self.put(presence_key(new, entity), cell(Vec::new()))?;
+        }
+        Ok(())
+    }
+
+    /// Snapshot the rows before removing or rekeying their cluster keys.
+    pub(crate) fn entity_rows(
+        &mut self,
+        entity: EntityId,
+        placement: DirectoryRow,
+    ) -> Result<Vec<(RowKey, Cell)>, Error> {
+        let range = RowKey::entity_range(Scope::Branch, placement.cluster, entity);
+        let mut rows = Vec::new();
+        self.scan(&range, |key, fields| rows.push((*key, fields.clone())))?;
+        Ok(rows)
+    }
+}
+
 fn relation_aspect(kind: u32) -> SchemaAspectId {
     SchemaAspectId::new(kind)
 }
@@ -87,6 +117,15 @@ pub(crate) fn all_edges(entity: EntityId) -> [RangeInclusive<RowKey>; 2] {
         RowKey::entity_range(Scope::Branch, SystemCluster::RelationOut.id(), entity),
         RowKey::entity_range(Scope::Branch, SystemCluster::RelationIn.id(), entity),
     ]
+}
+
+/// Every incident edge, read through the transaction's range fence.
+pub(crate) fn incident(draft: &mut Draft, entity: EntityId) -> Result<Vec<Edge>, Error> {
+    let mut edges = Vec::new();
+    for range in all_edges(entity) {
+        draft.scan(&range, |key, _| edges.extend(Edge::from_row(key)))?;
+    }
+    Ok(edges)
 }
 
 /// The targets of `from`'s `kind` edges.
@@ -182,4 +221,56 @@ impl Edge {
         draft.delete(out_key(self.from, self.kind, self.to))?;
         draft.delete(in_key(self.from, self.kind, self.to))
     }
+}
+
+impl RowChange {
+    /// A directory replacement that changes an existing placement.
+    pub(crate) fn relocation(&self) -> Result<Option<(DirectoryRow, DirectoryRow)>, Error> {
+        if self.key == directory_key(self.key.entity())
+            && let (Some(before), Some(after)) = (&self.before, &self.after)
+        {
+            let old = DirectoryRow::decode(before.cell())?;
+            let new = DirectoryRow::decode(after)?;
+            return Ok((old != new).then_some((old, new)));
+        }
+        Ok(None)
+    }
+}
+
+/// Unwritten aspects whose scope changed. A cluster rekey already
+/// supplies removals and insertions. Within one cluster only the
+/// directory changes, so scope-sensitive consumers need these rows too.
+pub(crate) fn scope_updates(
+    before: &RowSpace,
+    changes: &[RowChange],
+    watches: impl Fn(&RowKey) -> bool,
+) -> Result<Vec<RowChange>, Error> {
+    let mut extra = Vec::new();
+    let mut written = None;
+    for change in changes {
+        let Some((old, new)) = change.relocation()? else {
+            continue;
+        };
+        if old.cluster != new.cluster {
+            continue;
+        }
+        let keys = written.get_or_insert_with(|| {
+            changes
+                .iter()
+                .map(|change| change.key)
+                .collect::<std::collections::BTreeSet<_>>()
+        });
+        let range = RowKey::entity_range(Scope::Branch, old.cluster, change.key.entity());
+        before.scan(&range, |key, row| {
+            if watches(key) && !keys.contains(key) {
+                extra.push(RowChange {
+                    key: *key,
+                    before: Some(row.clone()),
+                    after: Some(row.cell().clone()),
+                    phase: change.phase,
+                });
+            }
+        })?;
+    }
+    Ok(extra)
 }

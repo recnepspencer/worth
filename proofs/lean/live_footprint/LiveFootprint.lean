@@ -34,6 +34,8 @@ System guarantees:
      `fold_touches_at_most_two_per_row`, `grouped_advance_touches`,
      `unchanged_row_touches_nothing`, `twin_groups_alike`,
      `undisclosed_joins_no_bucket`.
+  G4 Directory-only changes: `directory_visibility` and `directory_twins`
+     cover a watched table at a fixed cluster and unchanged posture.
 
 Assumptions (enforcing Rust symbol; production paths that could break it
 between two evaluations; the mutant negating it):
@@ -91,6 +93,14 @@ between two evaluations; the mutant negating it):
      upserted; each is touched. Mutants: a moved row stays in its old
      bucket; an unchanged row touches its bucket; a set touches a bucket it
      neither left nor joined.
+  A9 `Tx::move_scope` (commit/tx_scope.rs) replaces the directory while
+     leaving a same-cluster bundle intact. `WatchFootprint::judged`
+     (home/live/footprint.rs) retains the directory change and
+     `Home::observed_rows` (home/live/release.rs) discloses the departure
+     and arrival at their respective scopes.
+     The environment supplies visibility at each scope. The directory
+     mutant drops both halves. `directory_vector_conforms` reaches enter,
+     leave and silence in the Rust footprint vector suite.
   Reachability: `wake_vector_conforms`, `page_vector_conforms` and
   `group_vector_conforms` evaluate the model on concrete edits that reach
   every wake verdict, an update, a leave, an enter, a reordering reset, a
@@ -112,7 +122,7 @@ Unmodeled Rust paths: the page limit and cursors (`Paging`,
   `admit_page`, whose kernel is verified by Verus); `DensityAdaptive`'s
   choice to rebuild a dense batch (either path equals a fresh evaluation
   here); the reduction trees (`ReductionTree`, `Partial`): an `Aggregate`
-  is taken as a function of its bucket's rows; row-level visibility and
+  is taken as a function of its bucket's rows; row-level policy evaluation and
   branch moves, undo and redo (all reach the posture or reopen path, which
   rebuilds); incremental handling of born and removed rows (the model
   rebuilds; `fold_matches_scratch` holds for any changed set covering
@@ -1369,5 +1379,40 @@ def scopeVector : List Nat := [1,1,1,0]
 
 theorem scope_vector_conforms :
     scopeTrace true = scopeVector ∧ scopeTrace false = scopeVector := by decide
+
+/-! ## A watched row whose directory alone changes
+
+A fixed cluster has no physical presence delta. Expand a directory
+replacement into its two presence halves, then disclose each at its
+own scope. Frame codes are quiet (0), enter (1) and leave (2). -/
+def directoryWake (fp h : List Nat) (r : Row) (cluster oldCluster source destination : Nat)
+    (reads : Nat → Bool) : Bool :=
+  let judged := cluster != oldCluster || source != destination
+  let visible := fun scope => if reads scope then [r] else []
+  judged && (wakes fp h false (visible source) [] || wakes fp h false [] (visible destination))
+
+theorem directory_visibility (fp h : List Nat) (r : Row) (c oldC src dst : Nat) (reads : Nat → Bool)
+    (same : c = oldC) (changed : reads src ≠ reads dst) :
+    directoryWake fp h r c oldC src dst reads = true := by
+  have different : src ≠ dst := fun eq => changed (congrArg reads eq)
+  cases left : reads src <;> cases k : reads dst <;>
+    simp_all [directoryWake, wakes, seen]
+
+theorem directory_twins (fp h : List Nat) (r : Row) (c src dst : Nat) (reads : Nat → Bool)
+    (hidden : reads src = false) (still : reads dst = false) :
+    directoryWake fp h r c c src dst reads = false := by
+  simp [directoryWake, hidden, still, wakes, seen]
+
+def directoryTrace : List Nat :=
+  [0, 1, 2].flatMap fun scope =>
+    let reads := fun s : Nat => s == scope
+    let sent := directoryWake [] [] (Row.mk 1 []) 0 0 0 1 reads
+    let rows := fun s : Nat => if reads s then [Row.mk 1 []] else []
+    let changed := wakes [] [] false (rows 0) (rows 1)
+    [sent.toNat, if sent && changed then (if reads 1 then 1 else 2) else 0]
+
+def directoryVector : List Nat := [1, 2, 1, 1, 0, 0]
+
+theorem directory_vector_conforms : directoryTrace = directoryVector := by decide
 
 end LiveFootprint

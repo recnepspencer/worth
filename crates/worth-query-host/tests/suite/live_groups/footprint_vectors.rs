@@ -218,3 +218,47 @@ fn production_group_frames_exactly_as_the_fold_model_proves() {
     }
     assert_eq!(told, list("groupVector"));
 }
+
+#[test]
+fn scope_moves_wake_only_disclosed_footprints_and_deliver_enter_and_leave() {
+    use super::super::fixture::{entrant, grant, principal, EDITOR, VIEWER};
+    use worth_query_host::{GrantTarget, ScopeKey};
+    for dest in [ScopeKey::new(u64::MAX - 64), super::BRANCH_OFFICE] {
+        let World { home, editor, .. } = world();
+        let target = GrantTarget::Scope(dest);
+        grant(&home, ("move", editor.principal()), EDITOR, target);
+        let source = principal(&home, "source", VIEWER);
+        let destination = entrant(&home, "destination");
+        grant(&home, ("destination-read", destination), VIEWER, target);
+        let hidden = entrant(&home, "hidden");
+        let row = commit(&editor, |w| w.insert(account(7, 0, 1)));
+        let mut pages = [source, destination, hidden].map(|who| {
+            let reader = home.session(who).unwrap();
+            let (mut page, count) = watched(reader.live(OpenLabels, Pace::immediate()).unwrap());
+            let Frame::Reset(initial) = page.poll().unwrap() else {
+                panic!("initial page")
+            };
+            assert_eq!(initial.rows().len(), usize::from(who == source));
+            (page, count)
+        });
+        commit(&editor, |w| w.move_scope(row, dest));
+        let mut observed = Vec::new();
+        for (page, count) in &mut pages {
+            observed.push(count.load(Ordering::SeqCst));
+            let frame = match page.poll().unwrap() {
+                Frame::Quiet => 0,
+                Frame::Delta(changes) => match &changes[..] {
+                    [RowDelta::Enter {
+                        at: 0,
+                        row: entered,
+                    }] if entered.entity() == row.id() => 1,
+                    [RowDelta::Leave(left)] if *left == row.id() => 2,
+                    _ => panic!("unexpected scope delta"),
+                },
+                Frame::Reset(_) | Frame::Pending { .. } => panic!("expected a sparse frame"),
+            };
+            observed.push(frame);
+        }
+        assert_eq!(observed, list("directoryVector"));
+    }
+}

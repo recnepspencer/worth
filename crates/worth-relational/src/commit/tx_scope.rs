@@ -1,10 +1,12 @@
 //! Where a transaction stands: the clock its commit takes, the head it
 //! began on and the disclosure scope of one entity.
 
+use worth_authz::RowRef;
 use worth_id::{EntityId, ScopeKey};
 
 use super::tx::Tx;
-use crate::rows::locate;
+use crate::constraints::move_claims;
+use crate::rows::{aspect_key, cluster_of, directory_key, locate, require, DirectoryRow, PRESENCE};
 use crate::Error;
 
 impl Tx {
@@ -25,5 +27,68 @@ impl Tx {
     /// `None` when it does not exist on the branch.
     pub fn scope_of(&mut self, entity: EntityId) -> Result<Option<ScopeKey>, Error> {
         Ok(locate(&mut self.rows, entity)?.map(|placement| placement.scope))
+    }
+
+    /// Moves a placed entity and its co-disclosed children to `scope`.
+    /// A class keeps its identity-derived cluster. Other rows follow
+    /// the destination scope's cluster. Edges and identities survive.
+    pub fn move_scope(&mut self, entity: EntityId, scope: ScopeKey) -> Result<(), Error> {
+        let old = require(&mut self.rows, entity)?;
+        if (self.actor.is_some() || self.observer.is_some())
+            && self.rows.get_committed(&directory_key(entity))?.is_some()
+            && !self.visible(entity)?
+        {
+            return Err(Error::UnknownEntity(entity));
+        }
+        if let Some(actor) = self.actor {
+            let rows = [old.scope, scope].map(|at| RowRef::new(entity, at));
+            super::authorized::admit_writes(self, actor, &rows, &[])?;
+        }
+        let members = self.move_members(entity, old.scope != scope)?;
+        if old.scope == scope {
+            return self.rows.place(entity, Some(old), old);
+        }
+        let cluster = if self.schema.classes().class_of(entity.table()).is_some() {
+            old.cluster
+        } else {
+            cluster_of(scope)
+        };
+        let new = DirectoryRow { cluster, scope };
+        // Stage the entire class together. A caller may handle a claim
+        // refusal and continue writing in the same transaction.
+        let mut rows = self.rows.clone();
+        let (mut released, mut taken) = (Vec::new(), Vec::new());
+        for member in members {
+            rows.place(member, Some(old), new)?;
+            if old.cluster == cluster && self.schema.unique().is_empty() {
+                continue;
+            }
+            for (key, cell) in rows.entity_rows(member, old)? {
+                let aspect = key.aspect();
+                if old.cluster != cluster {
+                    rows.delete(key)?;
+                }
+                if aspect == PRESENCE {
+                    continue;
+                }
+                released.push((member, old, aspect, Some(cell.clone())));
+                if old.cluster != cluster {
+                    // Settlement declares each output at its new placement.
+                    if self
+                        .schema
+                        .derived()
+                        .iter()
+                        .any(|decl| decl.output == aspect)
+                    {
+                        continue;
+                    }
+                    rows.put(aspect_key(new, member, aspect), cell.clone())?;
+                }
+                taken.push((member, new, aspect, Some(cell)));
+            }
+        }
+        move_claims(&self.schema, &mut rows, (&released, &taken), None)?;
+        self.rows = rows;
+        Ok(())
     }
 }

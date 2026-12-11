@@ -35,6 +35,10 @@ pub(super) enum Act {
         entity: EntityId,
         aspect: SchemaAspectId,
     },
+    MoveScope {
+        entity: EntityId,
+        scope: ScopeKey,
+    },
     Delete {
         entity: EntityId,
     },
@@ -62,7 +66,12 @@ pub(super) fn apply(tx: &mut Tx, act: &Act) -> Result<(), Error> {
             scope,
             aspects,
         } => {
-            tx.insert(*entity, classes::cluster(*entity, *owner), *scope)?;
+            let cluster = if entity.table() == DOC {
+                worth_relational::cluster_of(*scope)
+            } else {
+                classes::cluster(*entity, *owner)
+            };
+            tx.insert(*entity, cluster, *scope)?;
             if let Some(owner) = owner {
                 classes::adopt(tx, *entity, *owner)?;
             }
@@ -76,6 +85,7 @@ pub(super) fn apply(tx: &mut Tx, act: &Act) -> Result<(), Error> {
             fields,
         } => tx.put(*entity, *aspect, fields.clone()),
         Act::Remove { entity, aspect } => tx.remove(*entity, *aspect),
+        Act::MoveScope { entity, scope } => tx.move_scope(*entity, *scope),
         Act::Delete { entity } => tx.delete(*entity).map(drop),
     }
 }
@@ -103,6 +113,9 @@ pub(super) fn apply_model(rows: &mut Rows, act: &Act) {
             fields,
         } => drop(rows.insert((*entity, aspect.get()), fields.clone())),
         Act::Remove { entity, aspect } => drop(rows.remove(&(*entity, aspect.get()))),
+        Act::MoveScope { entity, scope } => {
+            drop(rows.insert((*entity, DIR), int(scope.get() as i64)))
+        }
         Act::Delete { entity } => classes::delete(rows, *entity),
     }
 }
@@ -239,6 +252,7 @@ pub(super) fn random_act(sim: &mut Sim, rows: &mut Rows) -> Act {
         2,
         2,
         2,
+        3,
         if crowded { 8 } else { 2 },
     ]);
     let act = match choice {
@@ -278,6 +292,13 @@ pub(super) fn random_act(sim: &mut Sim, rows: &mut Rows) -> Act {
                 .rng
                 .pick(&[NOTE, TAGS, SPAN])
                 .expect("a pick from a non-empty pool"),
+        }),
+        9 => pick(sim, rows, DOC).map(|entity| {
+            let public = int_of(rows.get(&(entity, DIR)), 0) == Some(PUBLIC.get() as i64);
+            Act::MoveScope {
+                entity,
+                scope: if public { PRIVATE } else { PUBLIC },
+            }
         }),
         _ => {
             let table = *sim
@@ -331,6 +352,11 @@ pub(super) fn edit(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
     let receipt = landed(sim.home().commit(tx, None), &after)?
         .unwrap_or_else(|error| panic!("edit refused: {error:?}"));
     sim.tally.note("commit");
+    if acts.iter().any(|act| matches!(act, Act::MoveScope { entity, .. }
+        if sim.model.rows(branch).contains_key(&(*entity, DIR)) && rows.contains_key(&(*entity, DIR))
+        && sim.model.rows(branch).get(&(*entity, DIR)) != rows.get(&(*entity, DIR)))) {
+        sim.tally.note("MoveScope");
+    }
     assert_eq!(
         receipt.effects().len(),
         effects,
