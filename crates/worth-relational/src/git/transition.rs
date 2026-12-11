@@ -28,16 +28,6 @@ pub enum Movement {
     PinUpdate,
 }
 
-impl Movement {
-    /// Whether the movement touches only home or memo slices.
-    pub fn is_home_only(self) -> bool {
-        matches!(
-            self,
-            Self::MemoWrite | Self::EffectLedgerMaintenance | Self::PinUpdate
-        )
-    }
-}
-
 /// The reference after `movement`, or why it may not happen.
 pub fn transition(reference: &BranchRef, movement: Movement) -> Result<BranchRef, Error> {
     let mut next = *reference;

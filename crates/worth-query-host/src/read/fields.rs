@@ -77,7 +77,10 @@ fn project(
             None => None,
             Some(DisclosedField::Value(value)) => Some(value),
             Some(_) => {
-                let name = layout.fields.get(*field).map_or(layout.name, FieldDecl::name);
+                let name = layout
+                    .fields
+                    .get(*field)
+                    .map_or(layout.name, FieldDecl::name);
                 return Err(Error::Withheld { field: name });
             }
         });

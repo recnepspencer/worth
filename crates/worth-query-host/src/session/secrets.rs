@@ -9,7 +9,7 @@
 use worth_authz::{Ability, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights};
 use worth_id::{Derivation, Domain, EntityId};
 use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
-use worth_relational::{RevealRequest, StepUp, MAIN};
+use worth_relational::{RevealRequest, StepUp};
 use worth_value::{KeyProvider, KmsScope, RevealedSecret};
 
 use super::Session;
@@ -108,7 +108,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         let FreshAuthDecision::Allowed(admission) = decided else {
             return Err(Error::StepUpRequired(cell.entity));
         };
-        let mut tx = core.rel.begin(MAIN, None)?;
+        let mut tx = core.open_home_tx(FrontDoorOp::Secrets)?;
         let spent = tx
             .spend_fresh_auth(self.session.principal(), admission)
             .and_then(|()| core.rel.commit(tx, None).into_result());

@@ -8,7 +8,7 @@ use super::error::{Detail, Error, ExpressionResult};
 use super::functions::{ExpressionFunctionCatalog, InstalledExpressionFunction};
 use super::identity::{derive_identity, ExpressionProgramIdentity, IdentityInputs};
 use super::profile::ExpressionProfile;
-use super::program::{ExpressionProgram, Op};
+use super::program::ExpressionProgram;
 use super::source_map::ExpressionSourceMap;
 use super::types::{ExpressionSchema, ExpressionType};
 
@@ -143,15 +143,6 @@ impl AdmittedExpression {
 
     pub fn identity(&self) -> &ExpressionProgramIdentity {
         &self.identity
-    }
-
-    /// Whether the program binds a named intermediate with `let`.
-    /// Comprehension binders are not `let` bindings.
-    pub fn binds_let(&self) -> bool {
-        self.program
-            .nodes()
-            .iter()
-            .any(|node| matches!(node.op, Op::Let))
     }
 
     /// Canonical node origins in the authored draft.

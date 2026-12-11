@@ -40,7 +40,7 @@ pub(crate) struct RemainingBalance(ExecutionBudget);
 
 impl RemainingBalance {
     /// The whole of `budget`, before anything was spent.
-    pub(crate) fn whole(budget: ExecutionBudget) -> Self {
+    fn whole(budget: ExecutionBudget) -> Self {
         Self(budget)
     }
 

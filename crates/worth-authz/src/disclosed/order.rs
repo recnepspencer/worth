@@ -116,7 +116,7 @@ impl RowOrder {
     }
 
     /// How many sort-key fields precede the row.
-    pub(crate) fn width(&self) -> usize {
+    pub(super) fn width(&self) -> usize {
         self.keys.len()
     }
 

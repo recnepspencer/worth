@@ -225,8 +225,8 @@ fn readiness_reports_a_gate_verdict_only_to_a_reader_of_all_it_decides() {
     home.act(feature, |tx| item(tx, "good", 1)).unwrap();
     govern(&home, MAIN);
     let gates = |who: u64| {
-        let ready = home.merge_readiness(MAIN, feature, &Resolutions::new(), principal(who));
-        ready.unwrap().gates
+        let review = home.review_merge((MAIN, feature), &Resolutions::new(), principal(who).into());
+        review.unwrap().1.gates
     };
     assert_eq!(gates(ALICE), vec![(NO_BAD, GateReadiness::Pass)]);
     assert_eq!(gates(BOB), vec![(NO_BAD, GateReadiness::Unknown)]);

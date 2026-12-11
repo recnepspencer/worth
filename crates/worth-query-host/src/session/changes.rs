@@ -35,7 +35,7 @@ pub struct RowChange {
 
 /// The bit `aspect` takes in a change mask of `layout`, if it is one the
 /// mask reports.
-pub(crate) fn aspect_bit(layout: &EntityLayout, aspect: SchemaAspectId) -> Option<u32> {
+fn aspect_bit(layout: &EntityLayout, aspect: SchemaAspectId) -> Option<u32> {
     if aspect == PRESENCE {
         return Some(0);
     }
@@ -64,7 +64,7 @@ pub(crate) fn changes_between(
 
 /// The program rows a run of aspect-row diffs changed, as they accrue.
 #[derive(Default)]
-pub(crate) struct RowChanges(BTreeMap<EntityId, (&'static str, Option<ChangeKind>)>);
+pub(super) struct RowChanges(BTreeMap<EntityId, (&'static str, Option<ChangeKind>)>);
 
 impl RowChanges {
     /// Counts `diff` toward its row, unless it is no program row's
@@ -76,7 +76,7 @@ impl RowChanges {
 
     /// Counts a change of `aspect` of `entity`, disclosed before and after
     /// as `shown` says, toward its row.
-    pub(crate) fn note_row(
+    pub(super) fn note_row(
         &mut self,
         core: &Core,
         (entity, aspect): (EntityId, SchemaAspectId),
@@ -102,7 +102,7 @@ impl RowChanges {
     }
 
     /// Every row changed, in entity order.
-    pub(crate) fn into_changes(self) -> Vec<RowChange> {
+    pub(super) fn into_changes(self) -> Vec<RowChange> {
         (self.0.into_iter())
             .filter_map(|(entity, (row, kind))| kind.map(|kind| RowChange { entity, row, kind }))
             .collect()

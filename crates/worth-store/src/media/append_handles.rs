@@ -19,7 +19,7 @@ pub(crate) struct AppendHandle {
 /// `truncate`, `remove`) forgets its handle first, so a cached length never
 /// outlives the bytes it described.
 #[derive(Default)]
-pub(crate) struct ArtifactAppendHandleCache {
+pub(super) struct ArtifactAppendHandleCache {
     inner: Mutex<Handles>,
 }
 
@@ -37,7 +37,7 @@ impl ArtifactAppendHandleCache {
     }
 
     /// The cached handle for `name`, opening it with `open` on a miss.
-    pub(crate) fn get_or_open(
+    pub(super) fn get_or_open(
         &self,
         name: &str,
         open: impl FnOnce() -> std::io::Result<AppendHandle>,

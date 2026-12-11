@@ -152,7 +152,7 @@ pub(crate) fn seal(
 }
 
 /// Stores `bytes` and answers the reference a row holds for them.
-pub(crate) fn store_blob(blobs: &BlobStore, bytes: &[u8]) -> Result<BlobRef, Error> {
+pub(super) fn store_blob(blobs: &BlobStore, bytes: &[u8]) -> Result<BlobRef, Error> {
     let id = blobs.put(bytes)?;
     let content: [u8; 32] = Sha256::digest(bytes).into();
     Ok(BlobRef::new(

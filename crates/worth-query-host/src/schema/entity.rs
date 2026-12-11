@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use worth_authz::FieldPolicy;
-use worth_id::{derive, Domain, SchemaAspectId, TableId};
+use worth_id::{SchemaAspectId, TableId};
 
 use worth_query_decl::{EntityDecl, FieldDecl, ManualCondition, MergeLaw, SetMembers};
 use worth_relational::{
@@ -19,7 +19,7 @@ use worth_relational::{
 };
 use worth_value::{GraphLaw, ValueKind};
 
-use super::ids::{aspect_id, digest_u32, name_id};
+use super::ids::{aspect_id, field_aspect_id, name_id};
 use crate::Error;
 
 /// A composite uniqueness constraint: the digest of its fields (and, for
@@ -90,15 +90,6 @@ pub(crate) struct EntityLayout {
     pub(crate) uniques: Vec<UniqueKey>,
     pub(crate) owner: Option<Owner>,
     pub(crate) derived: Vec<DerivedAspect>,
-}
-
-/// The aspect of field `field` of entity (or relation) `owner`: derived
-/// from the names and the field's value kind alone, so renaming a Rust
-/// type never moves stored rows, and retyping a field starts a new aspect.
-pub(crate) fn field_aspect_id(owner: &str, field: &FieldDecl) -> SchemaAspectId {
-    let kind = [field.shape().kind().wire_tag()];
-    let parts: [&[u8]; 4] = [owner.as_bytes(), b"field", field.name().as_bytes(), &kind];
-    SchemaAspectId::new(digest_u32(&derive(Domain::Aspect, &parts)).max(1))
 }
 
 /// The aspect declaration of one field: its disclosure policy and its law.

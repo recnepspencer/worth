@@ -8,7 +8,7 @@ pub(crate) use crate::kernel::Tally;
 
 impl Tally {
     /// Allowed rights less denied and conflicted ones.
-    pub(crate) fn effective(self) -> Rights {
+    pub(super) fn effective(self) -> Rights {
         self.allow.without(self.deny).without(self.conflict)
     }
 
@@ -37,7 +37,7 @@ impl Tally {
 
     /// The tally with `rights` withheld by a conflict of interest.
     #[must_use]
-    pub(crate) fn with_conflict(self, rights: Rights) -> Self {
+    pub(super) fn with_conflict(self, rights: Rights) -> Self {
         Self {
             conflict: self.conflict.union(rights),
             ..self

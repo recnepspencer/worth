@@ -36,7 +36,7 @@ impl Hydrated {
     }
 
     /// Whether `node` was hydrated at `revision` with no commit since.
-    pub(crate) fn stands(&self, revision: Stamp, node: usize) -> bool {
+    pub(super) fn stands(&self, revision: Stamp, node: usize) -> bool {
         self.revision == Some(revision) && self.nodes.contains(&node)
     }
 }

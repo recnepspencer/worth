@@ -54,7 +54,7 @@ pub(crate) fn check_shape(
 }
 
 /// The entity holds at most one aspect of each exclusive group.
-pub(crate) fn check_entity(
+pub(super) fn check_entity(
     schema: &Schema,
     draft: &mut Draft,
     entity: EntityId,

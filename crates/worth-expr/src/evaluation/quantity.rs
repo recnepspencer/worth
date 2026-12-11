@@ -11,7 +11,7 @@ use crate::types::UnitScale;
 use super::conversion::odd_decompose;
 
 /// The magnitude of a canonical SI `quantity` expressed in a unit with `scale`.
-pub(crate) fn in_unit(quantity: f64, scale: UnitScale) -> ExpressionResult<f64> {
+pub(super) fn in_unit(quantity: f64, scale: UnitScale) -> ExpressionResult<f64> {
     let inverse = UnitScale {
         numerator: scale.denominator,
         denominator: scale.numerator,
@@ -21,7 +21,7 @@ pub(crate) fn in_unit(quantity: f64, scale: UnitScale) -> ExpressionResult<f64> 
 }
 
 /// The canonical SI magnitude of `value` authored in a unit with `scale`.
-pub(crate) fn to_canonical(value: f64, scale: UnitScale) -> ExpressionResult<f64> {
+pub(super) fn to_canonical(value: f64, scale: UnitScale) -> ExpressionResult<f64> {
     if value == 0.0 {
         return Ok(0.0);
     }

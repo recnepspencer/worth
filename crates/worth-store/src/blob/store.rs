@@ -123,7 +123,7 @@ impl BlobsState {
 }
 
 impl BlobStore {
-    pub(crate) fn assemble(
+    pub(super) fn assemble(
         media: Arc<dyn Media>,
         health: Health,
         epoch: u32,

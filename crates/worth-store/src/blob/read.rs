@@ -18,7 +18,7 @@ use crate::blob::{hex, BlobId, BlobReader, BlobStore, ChunkId, QUARANTINE_DIR};
 use crate::Error;
 
 /// What reading a frame the index names found.
-pub(crate) enum Checked<'a, T> {
+pub(super) enum Checked<'a, T> {
     /// It verifies.
     Sound(T),
     /// The index no longer names it.
@@ -69,7 +69,7 @@ impl BlobStore {
     /// fails or does not verify, again under it, where no compaction can
     /// move the frame. A read the media refuses under the lock is
     /// reported, never taken for a frame that fails to verify.
-    pub(crate) fn read_verified<T>(
+    pub(super) fn read_verified<T>(
         &self,
         locate: impl Fn(&BlobIndex) -> Option<Location>,
         verify: impl Fn(&[u8]) -> Option<T>,
@@ -104,7 +104,7 @@ impl BlobStore {
     }
 
     /// The object record at `at`, read under the blob state lock.
-    pub(crate) fn object_at(&self, blob: BlobId, at: Location) -> Result<ObjectRecord, Error> {
+    pub(super) fn object_at(&self, blob: BlobId, at: Location) -> Result<ObjectRecord, Error> {
         verified_object(&self.frame(at)?, blob).ok_or_else(|| unsound_object(blob))
     }
 
@@ -124,7 +124,7 @@ impl BlobStore {
 
     /// Copies a chunk's frame that fails to verify aside and drops its
     /// entry, so a later write of the same bytes heals it.
-    pub(crate) fn quarantine(
+    pub(super) fn quarantine(
         &self,
         state: &mut BlobsState,
         chunk: &ChunkId,

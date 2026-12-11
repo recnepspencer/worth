@@ -43,6 +43,13 @@
       "why": "writes or flushes an OS file outside the media devices; storage bytes reach a device only through the `Media` seam"
     },
     {
+      "id": "store-full-sync-gate",
+      "crates": ["worth-store"],
+      "match": {"kind": "path", "paths": [["SyncStrength", "Full"]]},
+      "allow": [{"dir": "crates/worth-store/src/media"}],
+      "why": "asks for a full sync outside the media module; every durability point outside it calls `sync_full`, which refuses a sync that reaches less than power-loss durability"
+    },
+    {
       "id": "media-devices",
       "match": {"kind": "trait_impl", "trait": "Media"},
       "allow": [
@@ -62,11 +69,14 @@
       "why": "reads a spine view or posture outside `Core::decide` (behind `Core::open_view`) and `Core::posture`; take the view and the posture it was disclosed under from the one read door"
     },
     {
-      "id": "host-authenticated-write-door",
+      "id": "host-spine-write-doors",
       "crates": ["worth-query-host"],
-      "match": {"kind": "method", "receivers": ["rel"], "names": ["begin"], "unless_arg": {"index": 1, "equals": ["None"]}},
-      "allow": [{"file": "crates/worth-query-host/src/home/mod.rs", "fn": "Core::open_tx"}],
-      "why": "opens a spine transaction whose principal is not the literal `None` outside `Core::open_tx`; every authenticated write takes the one write door"
+      "match": {"kind": "method", "receivers": ["rel"], "names": ["begin"]},
+      "allow": [
+        {"file": "crates/worth-query-host/src/home/mod.rs", "fn": "Core::open_tx"},
+        {"file": "crates/worth-query-host/src/home/mod.rs", "fn": "Core::open_home_tx"}
+      ],
+      "why": "opens a spine transaction outside the two write doors; an authenticated write takes `Core::open_tx`, a home-plane change bound to no principal takes `Core::open_home_tx`"
     },
     {
       "id": "authz-disclosed-field-construction",
@@ -98,6 +108,14 @@
      "why": "the posture door is the front door's own, never part of its public API"},
     {"id": "spine-write-door", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core::open_tx", "max": "pub(crate)",
      "why": "the write door is the front door's own, never part of its public API"},
+    {"id": "spine-home-write-door", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core::open_home_tx", "max": "pub(crate)",
+     "why": "the home-plane door is the front door's own, never part of its public API"},
+    {"id": "store-full-sync", "file": "crates/worth-store/src/media/seam.rs", "item": "sync_full", "max": "pub(crate)",
+     "why": "the full-sync gate is the store's own durability rule; no embedder reports durability through it"},
+    {"id": "host-branch-protection", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core::protect_as", "max": "private",
+     "why": "a branch takes the protection its program's rules declare only where the front door names it"},
+    {"id": "host-home-row-admission", "file": "crates/worth-query-host/src/session/records.rs", "item": "Session::admit_home", "max": "private",
+     "why": "a home-row read or write is admitted only by the records module that performs it"},
     {"id": "host-core", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core", "max": "pub(crate)",
      "why": "the spine handle behind both doors never leaves the front door"},
     {"id": "row-disclosure-visible", "file": "crates/worth-authz/src/disclosure/decision.rs", "item": "RowDisclosure.visible", "max": "private",
@@ -114,6 +132,10 @@
      "why": "a disclosed row's fields come only from `DisclosedRow::project`"},
     {"id": "commit-seal", "file": "crates/worth-relational/src/commit/seal.rs", "item": "seal", "max": "pub(crate)",
      "why": "sealing a transaction is the spine's own pipeline stage"},
+    {"id": "publish-decided", "file": "crates/worth-relational/src/home/publish.rs", "item": "Home::publish_decided", "max": "private",
+     "why": "a decided publication runs only behind `Home::publish` and its siblings in publish.rs"},
+    {"id": "merge-gate-verdict", "file": "crates/worth-relational/src/constraints/gates.rs", "item": "gate_holds", "max": "private",
+     "why": "a branch-policy gate's verdict is decided only by the gate checks of gates.rs"},
     {"id": "commit-admit", "file": "crates/worth-relational/src/commit/fence.rs", "item": "admit_prepared", "max": "pub(crate)",
      "why": "fence admission is the spine's own pipeline stage"}
   ]

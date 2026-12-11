@@ -12,10 +12,10 @@ pub(crate) use table::PageTable;
 
 pub(crate) use crate::cache::PAGE_SLOT_BYTES;
 /// The header in front of every page: generation, length and CRC32C.
-pub(crate) const PAGE_HEADER_BYTES: usize = 16;
+const PAGE_HEADER_BYTES: usize = 16;
 /// The largest page payload.
 pub const MAX_PAGE_BYTES: usize = PAGE_SLOT_BYTES - PAGE_HEADER_BYTES;
-pub(crate) const SLOTS_NAME: &str = "pages/slots.dat";
+const SLOTS_NAME: &str = "pages/slots.dat";
 
 /// One page: its slot and the generation the slot was allocated at.
 ///

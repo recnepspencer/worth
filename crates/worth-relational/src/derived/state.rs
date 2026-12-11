@@ -91,7 +91,7 @@ impl DerivedState {
     /// rows hold: nothing evaluates until the next settlement, which then
     /// evaluates them all. The reconstructive lane, taken when no settled
     /// state of the head survives.
-    pub(crate) fn rebuilt(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
+    pub(super) fn rebuilt(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
         let mut state = Self::fresh(schema, rows)?;
         for target in targets_of(schema, rows)? {
             state.declare(schema, target)?;
@@ -276,7 +276,7 @@ impl DerivedState {
 
 /// Every target `rows` hold: each declaration with each entity of its
 /// table, from the entity directory.
-pub(crate) fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>, Error> {
+fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>, Error> {
     let decls = schema.derived();
     let tables = decls
         .iter()

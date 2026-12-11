@@ -30,7 +30,7 @@ impl BlobStore {
     /// frames all verify, if any. A segment with a frame that no longer
     /// verifies is left to the scrubber and the readers, and the next
     /// deadest is tried, so one rotted frame never stalls compaction.
-    pub(crate) fn compact_one(&self, index: &mut BlobIndex) -> Result<bool, Error> {
+    pub(super) fn compact_one(&self, index: &mut BlobIndex) -> Result<bool, Error> {
         let percent = u64::from(self.inner.settings.compact_dead_percent);
         let mut victims: Vec<(u64, u64)> = index
             .sealed()
@@ -93,7 +93,7 @@ impl BlobStore {
     }
 
     /// Unlinks a sealed segment nothing live remains in, then its index.
-    pub(crate) fn unlink_segment(&self, index: &mut BlobIndex, segment: u64) -> Result<(), Error> {
+    pub(super) fn unlink_segment(&self, index: &mut BlobIndex, segment: u64) -> Result<(), Error> {
         let media = self.inner.media.as_ref();
         media.remove(&segment_name(segment))?;
         index.unlink(segment);

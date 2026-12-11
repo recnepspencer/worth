@@ -22,7 +22,7 @@ pub struct RowDisclosure {
 
 impl RowDisclosure {
     /// The disclosure `rights` earn over a row of `shape`.
-    pub(crate) fn from_rights(rights: Rights, shape: &RowShape) -> Self {
+    pub(super) fn from_rights(rights: Rights, shape: &RowShape) -> Self {
         let mut disclosed = FieldMask::clear(shape.len());
         let mut revealable = FieldMask::clear(shape.len());
         let mut sealed = FieldMask::clear(shape.len());

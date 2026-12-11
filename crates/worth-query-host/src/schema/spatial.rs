@@ -71,7 +71,7 @@ fn whole(value: f64) -> i64 {
 }
 
 /// The six `Int` corners the derived spatial aspect stores.
-pub(crate) fn corners(value: &Value, axes: u8) -> Option<Vec<Value>> {
+pub(super) fn corners(value: &Value, axes: u8) -> Option<Vec<Value>> {
     let grid = grid(bounds(value, axes)?)?;
     Some(
         grid.min()

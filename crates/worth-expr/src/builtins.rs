@@ -66,7 +66,7 @@ pub(crate) enum Builtin {
 /// Every single-segment callable name, including literal constructors.
 ///
 /// Let binders and installed functions cannot use these names.
-pub(crate) const RESERVED_CALLABLES: [&str; 55] = [
+const RESERVED_CALLABLES: [&str; 55] = [
     "min",
     "max",
     "abs",

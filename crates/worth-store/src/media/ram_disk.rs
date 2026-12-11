@@ -82,11 +82,11 @@ impl RamDisk {
 }
 
 impl DiskState {
-    pub(crate) fn crash_count(&self) -> u64 {
+    pub(super) fn crash_count(&self) -> u64 {
         self.crashes
     }
 
-    pub(crate) fn new_handle(&mut self) -> u64 {
+    pub(super) fn new_handle(&mut self) -> u64 {
         self.next_handle += 1;
         self.next_handle
     }
@@ -101,7 +101,7 @@ impl DiskState {
         }
     }
 
-    pub(crate) fn unlock(&mut self, handle: u64) {
+    pub(super) fn unlock(&mut self, handle: u64) {
         if self.lock_holder == Some(handle) {
             self.lock_holder = None;
         }

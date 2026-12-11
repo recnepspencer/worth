@@ -26,7 +26,7 @@ use worth_value::Value;
 
 /// What a merge commit lands with, beyond the gate's admission.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct MergeAdmitted {
+pub(super) struct MergeAdmitted {
     /// The merging actor as the gate judged it.
     pub(crate) mover: Option<Audience>,
     /// The recorded approvers the quorum counted.
@@ -149,7 +149,7 @@ fn triggers(
 /// exactly the quorums it is given; each rule whose quorum is unmet and
 /// which `actor` holds its bypass ability for on the target is dropped and
 /// recorded, and the merge judged again without it.
-pub(crate) fn with_bypass<A>(
+pub(super) fn with_bypass<A>(
     rules: &[&ApprovalDecl],
     (facts, policy, actor): (&dyn FactReader, &RebacPolicy, Audience),
     mut admit: impl FnMut(&[(RuleId, QuorumExpr)]) -> Result<A, Error>,

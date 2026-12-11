@@ -278,22 +278,6 @@ impl ExpressionValue {
         Some(&parts.items)
     }
 
-    /// Record fields only; lists and entries are not records.
-    pub fn record_fields(&self) -> Option<&[Self]> {
-        let Repr::Record(parts) = &self.0 else {
-            return None;
-        };
-        Some(&parts.items)
-    }
-    /// Map entries in canonical key order.
-    pub fn map_entries(&self) -> Option<impl ExactSizeIterator<Item = (&Self, &Self)>> {
-        let Repr::Map(parts) = &self.0 else {
-            return None;
-        };
-        let (pairs, _) = parts.items.as_chunks::<2>();
-        Some(pairs.iter().map(|[key, value]| (key, value)))
-    }
-
     /// `(width, limbs)` of a Bits value.
     pub fn as_bits(&self) -> Option<(u32, &[u64])> {
         let Repr::Bits { width, limbs } = &self.0 else {

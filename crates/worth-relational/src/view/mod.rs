@@ -5,7 +5,6 @@
 //! explicitly revealed with the `Reveal` ability.
 
 mod branch_rights;
-mod commit_facts;
 mod commit_meta;
 mod fields;
 mod fresh_auth;
@@ -35,7 +34,6 @@ use crate::rows::RowSpace;
 use crate::schema::Schema;
 use crate::Error;
 
-pub use commit_facts::CommitFacts;
 pub use commit_meta::{CommitLog, DisclosedCommit};
 pub use fresh_auth::StepUp;
 pub use history::RowDiff;
@@ -107,7 +105,7 @@ impl ReadView {
         self.projected.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn note_projected(&self, rows: usize) {
+    fn note_projected(&self, rows: usize) {
         self.projected
             .fetch_add(usize_to_u64(rows), Ordering::Relaxed);
     }
@@ -119,7 +117,7 @@ impl ReadView {
         self.entered.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn note_entered(&self, nodes: usize) {
+    fn note_entered(&self, nodes: usize) {
         self.entered
             .fetch_add(usize_to_u64(nodes), Ordering::Relaxed);
     }

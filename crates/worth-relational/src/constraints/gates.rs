@@ -14,11 +14,7 @@ use crate::Error;
 
 /// Whether `gate` holds over the rows `draft` holds for `landing`. A
 /// refusal of its scope choice or of its check is a refusal of the gate.
-pub(crate) fn gate_holds(
-    gate: &GateDecl,
-    landing: &GateLanding,
-    draft: &mut Draft,
-) -> Result<bool, Error> {
+fn gate_holds(gate: &GateDecl, landing: &GateLanding, draft: &mut Draft) -> Result<bool, Error> {
     let Some((scope, rows)) = gate_scope(gate, landing, draft)? else {
         return Ok(false);
     };

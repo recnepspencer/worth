@@ -35,7 +35,7 @@ impl ByteComparison {
     }
 
     /// Whether two equally long chunks match under this comparison.
-    pub(crate) fn chunks_match(self, a: &[u8], b: &[u8]) -> bool {
+    pub(super) fn chunks_match(self, a: &[u8], b: &[u8]) -> bool {
         match self {
             Self::Exact => a == b,
             Self::IgnoreAsciiCase => a.eq_ignore_ascii_case(b),
@@ -51,7 +51,7 @@ fn starts_scalar(byte: u8) -> bool {
 
 /// Counts the Unicode scalars of a String.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct ScalarCount {
+pub(super) struct ScalarCount {
     offset: usize,
     scalars: i128,
 }
@@ -74,7 +74,7 @@ impl ScalarCount {
 
 /// Finds the byte range of scalars `[low, high)`.
 #[derive(Debug, Clone)]
-pub(crate) struct ScalarRange {
+pub(super) struct ScalarRange {
     low: i128,
     high: i128,
     offset: usize,
@@ -122,7 +122,7 @@ impl ScalarRange {
 /// haystack, one word of the combined stream per step. Folding both sides
 /// per byte is KMP over the folded strings, so the table stays valid.
 #[derive(Debug, Clone)]
-pub(crate) struct Matcher {
+pub(super) struct Matcher {
     comparison: ByteComparison,
     table: Vec<usize>,
     /// Needle bytes processed into the table.
@@ -134,7 +134,7 @@ pub(crate) struct Matcher {
 
 impl Matcher {
     /// Scratch the failure table needs, in bytes.
-    pub(crate) fn table_bytes(needle: &[u8]) -> u64 {
+    pub(super) fn table_bytes(needle: &[u8]) -> u64 {
         usize_to_u64(needle.len()) * 8
     }
 

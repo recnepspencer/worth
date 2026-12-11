@@ -13,9 +13,6 @@
 use crate::error::{Error, ExpressionResult, Resource};
 use crate::profile::ExpressionProfile;
 
-/// The cost contract version bound into evaluation results.
-pub(crate) const COST_CONTRACT: &str = "worth-expression-cost-v1";
-
 /// One logically metered resource.
 #[derive(Debug, Clone, Copy)]
 enum Lane {

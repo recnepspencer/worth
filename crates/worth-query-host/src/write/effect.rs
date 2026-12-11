@@ -50,7 +50,7 @@ impl<P, A> Draft<'_, P, A> {
 }
 
 /// The schedule `name` names.
-pub(crate) fn schedule_id(name: &[u8]) -> EntityId {
+fn schedule_id(name: &[u8]) -> EntityId {
     let digest = derive(Domain::Action, &[b"worth.host.schedule.name", name]);
     let table = TableId::new(name_id("table", "worth.host.schedule.name"));
     EntityId::new(table, digest_u64(&digest) >> 1, 0)

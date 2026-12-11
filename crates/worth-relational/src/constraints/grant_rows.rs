@@ -24,7 +24,7 @@ fn target_slot(target: GrantTarget) -> (EntityId, u32) {
 }
 
 /// The branch the grant row at `key` targets, when it targets a branch.
-pub(crate) fn granted_branch(key: &RowKey) -> Option<BranchId> {
+pub(super) fn granted_branch(key: &RowKey) -> Option<BranchId> {
     let slot = key.entity();
     (slot.table() == BRANCH_TARGETS).then(|| BranchId::new(slot.slot()))
 }

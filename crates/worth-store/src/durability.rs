@@ -52,10 +52,6 @@ impl<T> DurablyCommitted<T> {
         &self.value
     }
 
-    pub fn into_value(self) -> T {
-        self.value
-    }
-
     pub fn lsn(&self) -> Lsn {
         self.lsn
     }

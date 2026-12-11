@@ -160,12 +160,12 @@ pub(crate) fn lines(core: &Core) -> Result<Vec<HistoryLine>, Error> {
     core.records().list()
 }
 
-pub(crate) fn line_of(core: &Core, line: BranchId) -> Result<Option<HistoryLine>, Error> {
+fn line_of(core: &Core, line: BranchId) -> Result<Option<HistoryLine>, Error> {
     core.records().get(&line_key(line))
 }
 
 /// Forgets `line`; `truncating` raises the truncation boundary to it.
-pub(crate) fn forget_in(
+pub(super) fn forget_in(
     records: &mut RecordTxn<'_, '_>,
     line: BranchId,
     truncating: bool,

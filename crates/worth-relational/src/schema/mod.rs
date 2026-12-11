@@ -44,7 +44,7 @@ use crate::Error;
 pub struct Schema(Arc<Catalog>);
 
 #[derive(Default)]
-pub(crate) struct Catalog {
+struct Catalog {
     tables: BTreeSet<TableId>,
     aspects: BTreeMap<SchemaAspectId, AspectDecl>,
     relations: BTreeMap<u32, RelationDecl>,
