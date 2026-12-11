@@ -542,8 +542,22 @@ rules. A conflict that remains unresolved prevents publication.
 
 Deleting a holder retires its name. `Retired { at_commit }` reports the
 branch clock of the retirement. If an intervening commit moves that clock,
-the host retries the action. Raw naming batches cannot change names under
-a typed split scheme.
+the host retries the action. A cherry-pick, revert or gesture adoption
+that newly retires a name uses the receiving commit's clock. This applies
+to explicit retirement, holder deletion and names consumed by a split
+or merge. Raw naming batches cannot change names under a typed split scheme.
+
+When both branches retire the same name identically, even independently,
+merging them keeps the target's retirement clock. Replaying the same
+retirement also keeps that clock. A later pick can therefore recognize
+the landed retirement as its base and undo it. Only the clock of a
+currently retired name may differ. The operation, last holder, disclosure
+scopes, parents, successors and every other field must agree.
+
+A live name retains its retirement history for comparison. A branch
+merge also compares each side with its common ancestor using the recorded
+history. If only the source restored a retired name and retired it again,
+the merge carries that later retirement.
 
 ## 6. Read through `Session::pin`
 

@@ -1,13 +1,12 @@
-//! How a lineage record both branches changed merges: structural lineage
-//! changes (split, merge, retire, restore) take precedence over amendments
-//! of the holder, and two different structural changes conflict. The
-//! decision is worth-merge's verified naming rule. Two branches that each
+//! How a lineage record both branches changed merges. The verified
+//! worth-merge naming rule decides whether to reconcile the fields.
+//! Different structural changes conflict. Two branches that each
 //! birthed one identity on different holders collide on the occurrence,
 //! which no precedence can settle.
 
 use worth_merge::{decide_naming, NamingVerdict};
 
-use super::record::{LineageOp, Record};
+use super::record::Record;
 use crate::rows::Cell;
 use crate::Error;
 
@@ -54,11 +53,17 @@ pub(crate) fn resolve_lineage(
 }
 
 impl Record {
-    /// A mint-new split retires its parent at the receiving branch's
-    /// clock. Compare every other field without rewriting either history.
+    /// Only a currently retired name has a landing clock. A live name
+    /// can still carry the history of an earlier retirement.
+    fn current_retirement(&self) -> Option<u64> {
+        (!self.state.is_live()).then_some(self.retired)
+    }
+
+    /// Across histories the same retirement can land at different clocks.
+    /// Compare the complete records after aligning only that clock.
     pub(crate) fn matches_landing(&self, mut other: Self) -> bool {
-        if self.op == LineageOp::Split && !self.state.is_live() {
-            other.retired = self.retired;
+        if let Some(clock) = self.current_retirement() {
+            other.retired = clock;
         }
         *self == other
     }
@@ -72,12 +77,13 @@ impl Record {
         clock: u64,
     ) -> Result<(), Error> {
         let mut record = Self::decode(cell)?;
-        if !record.state.is_live() {
+        if let Some(current) = record.current_retirement() {
             let prior = prior.map(Self::decode).transpose()?;
             let retired = prior
-                .filter(|old| !old.state.is_live())
-                .map_or(clock, |old| old.retired);
-            if record.retired != retired {
+                .as_ref()
+                .and_then(Self::current_retirement)
+                .unwrap_or(clock);
+            if current != retired {
                 record.retired = retired;
                 *cell = record.cell();
             }

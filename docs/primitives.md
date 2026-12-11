@@ -106,7 +106,8 @@ that owner; a second implementation is a review blocker. Paths are under
 | Persistent name grammar | `worth-relational/src/naming/name.rs::Grammar::mint` | Binds the kind, scheme, occurrence, roles, parents and finite or typed discriminator to one 32-byte name. |
 | Typed split label | `worth-relational/src/schema/naming.rs::NamingScheme::label` | Validates the declared role and type and frames the full fingerprint and bounded column for minting and selection. |
 | Split conflicts | `worth-relational/src/git/splits.rs::settle_splits` | Chooses a disputed subtree before holder reconciliation and checks that changed parent and child links agree. |
-| Naming precedence | `worth-merge/src/algebra/naming.rs::decide_naming` | How concurrent persistent names resolve. |
+| Naming precedence | `worth-merge/src/algebra/naming.rs::decide_naming` | Decides whether concurrent lineage changes can proceed to field reconciliation. |
+| Retirement clocks | `worth-relational/src/naming/precedence.rs::Record::current_retirement` | Only a currently retired name has a clock that replay can rewrite and cross-history comparison can disregard. All other fields must match. |
 | Effect custody | `worth-merge/src/algebra/custody_gate.rs::check_effect_rewind` | Refuses rewinding a commit that sent an external effect. |
 | Approval quorums | `worth-authz/src/governance/quorum.rs::quorum_progress` | Whether a merge's approvals meet its quorum. |
 | Branch protection | `worth-authz/src/governance/protection.rs::BranchProtection` | `forbid_merge_into` and distinct-approver rules. |

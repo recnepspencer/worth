@@ -314,8 +314,8 @@ fn decide(
     if kept(base, target, target_lineage) {
         return Ok(Ok(Some(cell_of(source))));
     }
-    // A prior pick may have landed the base split at a different clock.
-    // Recognize that unchanged target before judging competing edits.
+    // A replay's base retirement may have landed at a different clock.
+    // Against a true ancestor a later retirement is a historical change.
     if !target_lineage
         && is_lineage_row(key)
         && let (Some(base), Some(target)) = (base, target)
