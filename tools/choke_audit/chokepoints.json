@@ -50,8 +50,11 @@
       "match": {"kind": "ident", "names": ["fs", "File", "OpenOptions"]},
       "allow": [
         {"file": "crates/worth-store/src/media/fs_media.rs"},
+        {"file": "crates/worth-store/src/media/fs_media/windows_namespace.rs"},
+        {"file": "crates/worth-store/src/media/fs_media/windows_namespace/dos_path.rs"},
         {"file": "crates/worth-store/src/media/append_handles.rs"},
-        {"file": "crates/worth-store/src/media/os_synchronization.rs"}
+        {"file": "crates/worth-store/src/media/os_synchronization.rs"},
+        {"file": "crates/worth-store/src/media/os_synchronization_windows.rs"}
       ],
       "why": "touches the OS file system outside the media devices; storage bytes reach a device only through the `Media` seam"
     },

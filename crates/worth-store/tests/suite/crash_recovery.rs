@@ -13,7 +13,92 @@ use worth_store::{
 };
 
 use crate::suite::recovery_oracle::{crash_config, Oracle};
-use crate::{open_ram, scratch_dir, ScriptedMedia, Seed};
+use crate::{open_ram, scratch_dir, Landing, ScriptedMedia, Seed};
+
+/// Terminate without destructors on both sides of the manifest rename.
+/// The old checkpoint needs WAL replay, the new one must not replay it.
+#[test]
+fn process_exit_at_manifest_publication_keeps_the_checkpoint_and_wal_consistent() {
+    const CHILD: &str = "WORTH_CHECKPOINT_CHILD";
+    if let Some(dir) = std::env::var_os(CHILD) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        let armed = Arc::new(AtomicBool::new(false));
+        let publishing = armed.clone();
+        let point = std::env::var("WORTH_PUBLICATION").unwrap();
+        let media = ScriptedMedia::new(FsMedia::open(&dir).unwrap()).with_payload_hook(Box::new(
+            move |op, name, at, bytes| {
+                if publishing.load(Ordering::Acquire)
+                    && op == MediaOp::AtomicReplace
+                    && name == "manifest"
+                {
+                    match (point.as_str(), at) {
+                        ("before", Landing::Before) | ("after", Landing::After) => {
+                            std::process::exit(43);
+                        }
+                        ("renamed", Landing::Before) => {
+                            exit_after_rename(std::path::Path::new(&dir), bytes);
+                        }
+                        _ => {}
+                    }
+                }
+                Ok(())
+            },
+        ));
+        let (store, _) = Store::open(media, crash_config()).unwrap();
+        for value in [1, 2] {
+            let _ = store
+                .commit(&[value], worth_store::Durability::StrictFullSync, ())
+                .unwrap();
+            let root = store.pages().write(&[value], &[]).unwrap();
+            armed.store(value == 2, Ordering::Release);
+            store.checkpoint(&[root], store.last_lsn()).unwrap();
+        }
+        panic!("did not interrupt publication");
+    }
+
+    for (point, checkpoint) in [("before", 1_u8), ("renamed", 2), ("after", 2)] {
+        let dir = scratch_dir(&format!("checkpoint-{point}"));
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "suite::crash_recovery::process_exit_at_manifest_publication_keeps_the_checkpoint_and_wal_consistent"])
+            .env(CHILD, &dir)
+            .env("WORTH_PUBLICATION", point)
+            .status().unwrap();
+        assert_eq!(status.code(), Some(43));
+        let (store, recovery) = Store::open(FsMedia::open(&dir).unwrap(), crash_config()).unwrap();
+        assert_eq!(
+            recovery.report().checkpoint_lsn.get(),
+            u64::from(checkpoint)
+        );
+        assert_eq!(
+            &*store.pages().read(recovery.roots()[0]).unwrap(),
+            &[checkpoint]
+        );
+        assert_eq!(store.last_lsn().get(), 2);
+        if checkpoint == 1 {
+            assert_eq!(recovery.records().len(), 1);
+            assert_eq!(recovery.records()[0].payload(), &[2]);
+        } else {
+            assert!(recovery.records().is_empty());
+        }
+    }
+}
+
+/// Inject a crash inside the Media operation. Publish the actual checkpoint
+/// bytes with a file sync and a same-directory rename, stopping short of
+/// syncing the directory. This exercises recovery, not physical power loss.
+fn exit_after_rename(dir: &std::path::Path, bytes: &[u8]) -> ! {
+    use std::io::Write;
+
+    let staged = dir.join("manifest.crash.tmp");
+    let mut file = std::fs::File::create_new(&staged).unwrap();
+    file.write_all(bytes).unwrap();
+    file.sync_all().unwrap();
+    drop(file);
+    std::fs::rename(staged, dir.join("manifest")).unwrap();
+    std::process::exit(43);
+}
 
 const SEEDS: u64 = 256;
 const ROUNDS: usize = 3;
