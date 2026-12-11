@@ -45,6 +45,8 @@ use crate::Error;
 pub enum ConflictKind {
     /// Both sides changed the row to different values.
     BothModified,
+    /// Divergent placements, or a cluster change concurrent with an edit.
+    PlacementConflict,
     /// One side changed the row, the other deleted it.
     ModifyDelete,
     /// The counter's merged value leaves its declared range.
@@ -246,11 +248,13 @@ pub(crate) fn merge_rows(
     resolutions: &Resolutions,
 ) -> Result<MergeOutcome, Error> {
     let mut outcome = MergeOutcome::default();
+    let moves =
+        super::placement::Placements::decide(schema, sides, keys, resolutions, &mut outcome)?;
     for key in keys {
         let read = |rows: &RowSpace| rows.get(key);
         let (target, source) = (read(sides.target)?, read(sides.source)?);
         let bases = (sides.bases.iter())
-            .map(read)
+            .map(|base| moves.base(base, key))
             .collect::<Result<Vec<_>, _>>()?;
         let keep = |outcome: &mut MergeOutcome| {
             if let Some(cell) = cell_of(&target).filter(|_| !keeps_target(&bases, &target, &source))
@@ -267,7 +271,7 @@ pub(crate) fn merge_rows(
             let cells: Vec<_> = bases.iter().map(cell_of).collect();
             let three = (&cells[..], &cell_of(&target), &cell_of(&source));
             if let Some(abilities) = manual_escalation(schema, key, sides.manual, three) {
-                match resolutions.choice(key) {
+                match moves.choice(key).or_else(|| resolutions.choice(key)) {
                     Some(side) => {
                         let resolved = abilities.into_iter().map(|ability| (*key, ability));
                         outcome.resolved.extend(resolved);
@@ -283,6 +287,13 @@ pub(crate) fn merge_rows(
                 }
                 continue;
             }
+        }
+        if let Some(choice) = moves.choice(key) {
+            match choice {
+                Side::Source => outcome.writes.push((*key, cell_of(&source))),
+                Side::Target => keep(&mut outcome),
+            }
+            continue;
         }
         let mut decided = Vec::with_capacity(bases.len());
         let mut outcomes = Vec::with_capacity(bases.len());
@@ -358,6 +369,9 @@ fn auto_resolve(
     let (base, target, source) = sides;
     let conflict = |kind| (Err(kind), FieldOutcome::BothModified);
     if is_lineage_row(key) {
+        if super::placement::only_holder_scopes(target.as_ref(), source.as_ref())? {
+            return Ok((Ok(None), FieldOutcome::Target));
+        }
         let (base, target, source) = (cell_of(base), cell_of(target), cell_of(source));
         return Ok(
             match resolve_lineage(base.as_ref(), target.as_ref(), source.as_ref())? {

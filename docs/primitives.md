@@ -182,6 +182,10 @@ that owner; a second implementation is a review blocker. Paths are under
 | Action approvals | `worth-query-host/src/session/action_approval.rs::Session::act_approved` | `preview_action`, `approve_action` and `action_readiness_for` share one plan. Only `ActionRun::seal` spends it. |
 | Merge approvals | `worth-query-host/src/session/approval.rs::MergeApproval` | `BranchAuthorization`, `quorum_progress`, approval rows. |
 | Self-service governance | `worth-query-host/src/session/governance.rs::DelegatedGovernance` | `Tx::govern` on `MAIN`: `Authorizer::admits_delegation`, `Authorizer::grantor`, `Tx::allows_on_branch`, `Tx::permits`. |
+| Scope move | `worth-query-host/src/write/rows.rs::Draft::move_scope` | Requires the entity write declaration and calls `Tx::move_scope`. The directory, presence and field keys use the same placement and row operations as insertion and deletion. |
+| Class owner placement | `worth-relational/src/commit/tx_class.rs::Tx::move_members` | Counts incoming class edges across all child tables. The owner and up to 512 children retain their cluster. |
+| Placement conflict | `worth-relational/src/git/placement.rs::Placements::decide` | Checks directory changes against the merge bases before applying field laws. Divergent moves and concurrent edits across clusters require a placement choice. |
+| Directory wake | `worth-relational/src/home/live/release.rs::Home::observed_rows` | Presents departure and arrival to the release fence at their original and destination heads, including unchanged fields of a directory-only move. |
 | Principal placement | `worth-query-host/src/write/rows.rs::Draft::place_principal` | `Tx::insert` under the registered id, `Tx::principal_registered`, `Tx::visible`. |
 | Graph reads | `worth-query-host/src/read/graph.rs::Walk` | `walks::breadth_first` through `ReadView`. |
 | Declarations | `worth-query-decl/src/program/assembled.rs::ProgramDecl` | `SchemaBuilder`, `claim_tables`, `AspectMerge`. |

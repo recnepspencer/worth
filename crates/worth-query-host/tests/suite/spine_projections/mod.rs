@@ -173,3 +173,43 @@ pub fn found(session: &Session<Slate>, term: &str) -> Vec<EntityId> {
     ids.sort();
     ids
 }
+
+#[test]
+fn a_scope_move_transfers_composite_claims_and_indexes_at_both_cluster_distances() {
+    use super::fixture::{entrant, grant, VIEWER};
+    use worth_query_host::{GrantTarget, ScopeKey};
+    for scope in [ScopeKey::new(3), ScopeKey::new(u64::MAX - 64)] {
+        let (home, editor) = slate();
+        let target = GrantTarget::Scope(scope);
+        let who = entrant(&home, "destination");
+        grant(&home, ("read", who), VIEWER, target);
+        grant(&home, ("write", editor.principal()), EDITOR, target);
+        let reader = home.session(who).unwrap();
+        let row = insert(&editor, keyed(1, 2, "parcel"));
+        let (other, _) = edit(&editor, |w| {
+            w.in_scope(scope).insert(keyed(1, 2, "existing"))
+        })
+        .unwrap();
+        let refused = edit(&editor, |w| w.move_scope(row, scope)).unwrap_err();
+        assert!(is_unique_refusal(&refused), "{refused:?}");
+        assert!(found(&reader, "parcel").is_empty());
+        assert_eq!(stabbed(&reader, 0), [other.id()]);
+        edit(&editor, |w| w.delete(other)).unwrap();
+        let branch = fork(&editor);
+        on(&editor, branch, || {
+            edit(&editor, |w| w.move_scope(row, scope)).unwrap();
+        });
+        insert(&editor, keyed(8, 9, "other"));
+        let (conflicts, merged) = merge(&editor, branch);
+        assert!(conflicts.is_empty(), "{conflicts:?}");
+        merged.unwrap();
+        assert_eq!(found(&reader, "parcel"), [row.id()]);
+        assert_eq!(stabbed(&reader, 0), [row.id()]);
+        insert(&editor, keyed(1, 2, "released"));
+        let duplicate = edit(&editor, |w| {
+            w.in_scope(scope).insert(keyed(1, 2, "duplicate"))
+        })
+        .unwrap_err();
+        assert!(is_unique_refusal(&duplicate));
+    }
+}

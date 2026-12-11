@@ -1,7 +1,7 @@
 //! Conformance with the Quint models `proofs/quint/relational/`: a real
 //! home is driven through fixed scripts and its ITF traces must equal the
-//! files committed under `proofs/quint/conformance/`, which `run_quint.py
-//! trace` replays through `SemanticGitTrace` and `WorkspaceUndoTrace`. Set
+//! files committed under `proofs/quint/`, which `run_quint.py
+//! trace` replays through their trace modules. Set
 //! `WORTH_BLESS_TRACES=1` to rewrite them after an intended change.
 
 use worth_id::{BranchId, EntityId};
@@ -50,10 +50,7 @@ fn itf(states: &[Vec<(&str, String)>]) -> String {
 
 fn same_as_committed(name: &str, committed: &str, produced: &str) {
     if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
-        let path = format!(
-            "{}/../../proofs/quint/conformance/{name}",
-            env!("CARGO_MANIFEST_DIR")
-        );
+        let path = format!("{}/../../proofs/quint/{name}", env!("CARGO_MANIFEST_DIR"));
         std::fs::write(path, produced).expect("bless trace");
         return;
     }
@@ -205,7 +202,11 @@ fn semantic_git_history_matches_the_quint_trace() {
         let done = git.run(op, key, t);
         states.push(git.state(op, key, t, done));
     }
-    same_as_committed("semantic_git.itf.json", SEMANTIC_GIT, &itf(&states));
+    same_as_committed(
+        "conformance/semantic_git.itf.json",
+        SEMANTIC_GIT,
+        &itf(&states),
+    );
 }
 
 /// Completes everything it is sent.
@@ -312,5 +313,11 @@ fn workspace_undo_matches_the_quint_trace() {
         };
         states.push(undo_state(&home, &made, step, done));
     }
-    same_as_committed("workspace_undo.itf.json", WORKSPACE_UNDO, &itf(&states));
+    same_as_committed(
+        "conformance/workspace_undo.itf.json",
+        WORKSPACE_UNDO,
+        &itf(&states),
+    );
 }
+
+mod scope_move;

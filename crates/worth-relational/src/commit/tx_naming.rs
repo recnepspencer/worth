@@ -4,13 +4,17 @@
 //! tracked draft, so the fence re-proves what it relied on, and records
 //! the lineage posture the commit settles.
 
+use std::collections::BTreeSet;
+
 use worth_id::{EntityId, ScopeKey, TableId};
 
 use super::tx::Tx;
 use crate::naming::{
-    birth, Birth, EntityName, GroupName, GroupPart, Lineage, NameHolder, NameKind, NameSpec,
-    NameState, Naming, NamingBatch, OfEntity, PersistentName,
+    birth, held_by, is_lineage_row, Birth, EntityName, GroupName, GroupPart, Lineage, NameHolder,
+    NameKind, NameSpec, NameState, Naming, NamingBatch, OfEntity, PersistentName, Record,
+    RelationEdge,
 };
+use crate::rows::{incident, RowChange};
 use crate::Error;
 
 impl Tx {
@@ -21,6 +25,40 @@ impl Tx {
             clock: self.reference.clock + 1,
             checks: &mut self.postures,
         }
+    }
+
+    /// Refreshes the recorded scopes without changing the name or lineage.
+    /// A merge can bring a placement and its name from different parents.
+    pub(super) fn refresh_scopes(&mut self, changes: &[RowChange]) -> Result<(), Error> {
+        let mut names = BTreeSet::new();
+        for change in changes {
+            if is_lineage_row(&change.key)
+                && let Some(after) = &change.after
+            {
+                let record = Record::decode(after)?;
+                if record.state.is_live() {
+                    names.insert(record.name);
+                }
+            }
+            if let Some((old, new)) = change.relocation()?
+                && old.scope != new.scope
+            {
+                let entity = change.key.entity();
+                let edges = incident(&mut self.rows, entity)?;
+                let holders = edges.into_iter().map(|edge| {
+                    NameHolder::Relation(RelationEdge::new(edge.kind, edge.from, edge.to))
+                });
+                for holder in std::iter::once(NameHolder::Entity(entity)).chain(holders) {
+                    names.extend(held_by(&mut self.rows, holder)?);
+                }
+            }
+        }
+        let mut naming = self.naming();
+        for name in names {
+            let record = naming.record(name)?;
+            naming.write(&record)?;
+        }
+        Ok(())
     }
 
     /// Applies a naming batch in its verified mint order; answers each

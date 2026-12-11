@@ -30,6 +30,7 @@ mod plane;
 mod race;
 mod recovery;
 mod schedule;
+mod scope_move;
 mod tally;
 
 use std::cell::RefCell;
@@ -254,6 +255,7 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) -> Tally {
     }
     trace.op(steps, "final power loss and clean cold open");
     recovery::reopen_final(&mut sim, trace);
+    scope_move::concurrent(&mut sim, trace);
     sim.tally
 }
 

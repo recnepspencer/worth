@@ -35,6 +35,7 @@ mod suite {
     mod commit_accounts;
     mod config_refusals;
     mod crash_recovery;
+    mod daymark;
     mod delegated_grants;
     mod delegated_revocation;
     mod disclosure_twins;

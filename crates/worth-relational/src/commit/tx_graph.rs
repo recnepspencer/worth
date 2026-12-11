@@ -6,9 +6,7 @@ use worth_id::EntityId;
 use super::tx::Tx;
 use crate::constraints::{deletion_set, reclaim};
 use crate::naming::{NameHolder, RelationEdge};
-use crate::rows::{
-    all_edges, directory_key, locate, ClusterSpec, Edge, OnDelete, RowKey, Scope, PRESENCE,
-};
+use crate::rows::{directory_key, incident, locate, ClusterSpec, Edge, OnDelete, RowKey, PRESENCE};
 use crate::Error;
 
 /// Who wrote an edge half in a transaction: the action itself, relating
@@ -136,14 +134,7 @@ impl Tx {
         // A deleted holder's name retires while the holder is still placed,
         // so the record keeps the scope it is disclosed by.
         self.naming().orphan(NameHolder::Entity(entity))?;
-        let mut aspects = Vec::new();
-        self.rows.scan(
-            &RowKey::entity_range(Scope::Branch, placement.cluster, entity),
-            |key, fields| {
-                aspects.push((*key, fields.clone()));
-            },
-        )?;
-        for (key, before) in aspects {
+        for (key, before) in self.rows.entity_rows(entity, placement)? {
             authored(&key)?;
             self.note_endpoints(key.aspect());
             if key.aspect() != PRESENCE {
@@ -158,11 +149,7 @@ impl Tx {
             }
             self.rows.delete(key)?;
         }
-        let mut edges = Vec::new();
-        for range in all_edges(entity) {
-            self.rows
-                .scan(&range, |key, _| edges.extend(Edge::from_row(key)))?;
-        }
+        let edges = incident(&mut self.rows, entity)?;
         let mut followed = Vec::new();
         for edge in edges {
             // A record reference is an edge of no declared relation.

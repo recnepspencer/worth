@@ -7,7 +7,7 @@ use worth_id::ScopeKey;
 use super::tx::Tx;
 use crate::effects::{EffectIntent, AUDIT_DESTINATION};
 use crate::git::DurabilityPolicy;
-use crate::rows::{directory_key, DirectoryRow, RowKey, Scope, SystemCluster};
+use crate::rows::{all_edges, directory_key, DirectoryRow, Scope};
 use crate::Error;
 
 /// One stage of a commit, in pipeline order.
@@ -60,9 +60,7 @@ pub(super) fn discover_affected_scopes(tx: &mut Tx) -> Result<BTreeSet<ScopeKey>
     let mut opened = BTreeSet::new();
     let mut entities = BTreeSet::new();
     for change in &changes {
-        if change.key.scope() != Scope::Branch
-            || change.key.cluster() == SystemCluster::Directory.id()
-        {
+        if change.key.scope() != Scope::Branch {
             continue;
         }
         entities.insert(change.key.entity());
@@ -72,10 +70,7 @@ pub(super) fn discover_affected_scopes(tx: &mut Tx) -> Result<BTreeSet<ScopeKey>
         if let Some(cell) = tx.rows.get(&directory_key(*entity))? {
             opened.insert(DirectoryRow::decode(&cell)?.scope);
         }
-        for range in [
-            RowKey::entity_range(Scope::Branch, SystemCluster::RelationOut.id(), *entity),
-            RowKey::entity_range(Scope::Branch, SystemCluster::RelationIn.id(), *entity),
-        ] {
+        for range in all_edges(*entity) {
             tx.rows.scan(&range, |key, _| {
                 related.insert(key.item());
             })?;

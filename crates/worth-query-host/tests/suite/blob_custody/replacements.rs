@@ -62,3 +62,33 @@ fn replacing_a_withheld_blob_refuses_equal_and_unequal_guesses_identically() {
     assert_eq!(refused(vault), refused(other));
     assert_eq!(read_all(&editor, vault), b"one");
 }
+
+#[test]
+fn a_scope_move_keeps_blob_content_and_transfers_disclosure_without_another_upload() {
+    use super::super::fixture::{entrant, grant, EDITOR};
+    use worth_query_host::{GrantTarget, ScopeKey};
+    let (home, editor) = editor_home();
+    let scope = ScopeKey::new(5);
+    let destination = GrantTarget::Scope(scope);
+    grant(&home, ("move", editor.principal()), EDITOR, destination);
+    let reader = entrant(&home, "recipient");
+    grant(&home, ("destination", reader), EDITOR, destination);
+    let reader = home.session(reader).unwrap();
+    let old = home.session(principal(&home, "original", EDITOR)).unwrap();
+    let vault = vault_with(&editor, upload(&editor, b"retained"));
+    assert_eq!(read_all(&old, vault), b"retained");
+    assert!(!reader.pin().unwrap().exists(vault).unwrap());
+    editor
+        .act::<Edit, _>(Run::Fresh, vault.id(), None, |draft| {
+            draft.move_scope(vault, scope)
+        })
+        .unwrap()
+        .executed()
+        .unwrap();
+    super::sweep(&home);
+    assert!(matches!(
+        old.blobs().open(vault, Vault::DRAWING),
+        Err(super::Error::NotFound(_))
+    ));
+    assert_eq!(read_all(&reader, vault), b"retained");
+}

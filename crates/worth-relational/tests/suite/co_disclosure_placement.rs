@@ -42,3 +42,28 @@ fn the_placement_door_refuses_rows_of_no_class_and_children_of_another_table() {
     assert!(refused(&|tx| tx.create_child(SHEET, sheet).map(drop)));
     assert!(refused(&|tx| tx.create_child(LOOSE, sheet).map(drop)));
 }
+
+#[test]
+fn the_class_move_bound_includes_the_last_child_and_refuses_one_more_atomically() {
+    use super::co_disclosure_world::HIDDEN;
+    let world = World::new();
+    let (owner, mut children) = world.act(|tx| {
+        let owner = tx.create_owner(SHEET, SCOPE)?;
+        let children = (0..512)
+            .map(|_| tx.create_child(CELL, owner))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((owner, children))
+    });
+    world.act(|tx| tx.move_scope(owner, HIDDEN));
+    children.push(world.act(|tx| tx.create_child(CELL, owner)));
+    world.act(|tx| {
+        assert!(matches!(
+            tx.move_scope(owner, SCOPE),
+            Err(Error::Law { law: worth_value::GraphBreach::Cardinality, entity }) if entity == owner
+        ));
+        for member in children.into_iter().chain([owner]) {
+            assert_eq!(tx.scope_of(member)?, Some(HIDDEN));
+        }
+        Ok(())
+    });
+}

@@ -143,6 +143,11 @@ impl Home {
             let output = key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect());
             if ClusterSpec::of(key)?.merge == RowMergeMode::Raw && !output {
                 merged.insert(*key);
+                // A replay supplies only source keys. A target placement
+                // edit can conflict with a replayed field on its own.
+                if !target_descends && key.bundled() {
+                    merged.insert(crate::rows::directory_key(key.entity()));
+                }
             }
         }
         let keys = merged;
@@ -197,6 +202,7 @@ impl Home {
         // Claims are decided for a complete merge only; until every conflict
         // is resolved there is none to commit, only conflicts to report.
         if conflicts.is_empty() {
+            tx.remove_departed_outputs(&writes)?;
             reclaim_merged(&tx.schema, &mut tx.rows, &writes, tx.previewer.as_ref())?;
         }
         Ok((tx, conflicts))

@@ -9,6 +9,7 @@ mod holders;
 mod laws;
 mod manual;
 mod merge;
+mod placement;
 mod transition;
 
 pub use branch_ref::{BranchRef, DurabilityPolicy, ExpectedHeadToken, Sharing};

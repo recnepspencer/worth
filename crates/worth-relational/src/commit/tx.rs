@@ -26,8 +26,8 @@ use crate::indexes::IndexSet;
 use crate::lifecycle::{CommitOp, GatePass, Holder, Transition};
 use crate::naming::PostureCheck;
 use crate::rows::{
-    aspect_key, cell, directory_key, locate, presence_key, require, Committed, DirectoryRow, Draft,
-    RowKey, Scope, RESERVED_CLUSTERS,
+    aspect_key, cell, locate, require, Committed, DirectoryRow, Draft, RowKey, Scope,
+    RESERVED_CLUSTERS,
 };
 use crate::schema::Schema;
 use crate::Error;
@@ -238,9 +238,7 @@ impl Tx {
             return Err(Error::Schema("the entity already exists on this branch"));
         }
         let placement = DirectoryRow { cluster, scope };
-        self.rows.put(directory_key(entity), placement.cell())?;
-        self.rows
-            .put(presence_key(placement, entity), cell(Vec::new()))
+        self.rows.place(entity, None, placement)
     }
 
     /// How many rows `cluster` holds as this action sees it, answered from

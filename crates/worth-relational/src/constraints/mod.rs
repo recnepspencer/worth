@@ -97,6 +97,15 @@ pub(crate) fn check_stage(
         }
     }
     if invariants {
+        for entity in &moved {
+            for edge in crate::rows::incident(draft, *entity)? {
+                if edge.kind != RECORD_REFERENCE {
+                    laws::check_placement(schema, draft, edge)?;
+                }
+            }
+            rows.insert(*entity);
+            entities.insert(*entity);
+        }
         for edge in &added {
             laws::check_added_edge(schema, draft, *edge)?;
         }
