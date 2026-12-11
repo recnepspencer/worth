@@ -1,31 +1,51 @@
 //! Footprint subscriptions: a subscription narrowed to the aspects its
 //! consumer reads ([`WatchFootprint`]). A commit's changes to other
-//! aspects never reach the release fence for it, so a commit that touches
-//! none of them costs it no disclosure, no delivery and no wake.
+//! aspects never reach its release fence and never wake it.
 //!
 //! A footprint narrows only the program rows the fence could tell: every
-//! aspect of a watched table's row born or removed by the commit still
-//! reaches the fence exactly as it would unnarrowed, and the fence alone
-//! then decides what is observed, so a change to a watched field the
-//! audience may not see stays untold. System rows (placements, grants,
-//! branch state) are never told as rows; what they and the fields a path
-//! rule compares decide moves the audience's posture, which wakes the
-//! subscription through its own path, which no footprint narrows.
+//! aspect of a candidate born or removed by the commit, including its
+//! presence, still reaches the fence. The fence tells the birth or removal
+//! of a visible row even when none of its fields are disclosed.
+//! A changed scope also brings that table's presence to the fence, even
+//! if its physical key stayed put. System rows are never told as rows.
+//! Authority posture has its own wake path, which no footprint narrows.
 
 use std::collections::BTreeSet;
 
+use worth_authz::FieldPolicy;
 use worth_id::EntityId;
 
+use super::range::{FieldRange, RangeKey};
+use super::release::moved;
 use super::Subscription;
 use crate::rows::{RowChange, PRESENCE, RESERVED_CLUSTERS};
+use crate::schema::IndexDecl;
 use crate::view::WatchFootprint;
 use crate::Error;
 
 impl WatchFootprint {
+    /// Only the spine can establish that a raw key is open on every
+    /// visible row. Never let a withheld value decide a wake.
+    fn predicate(&self, subscription: &Subscription) -> Option<FieldRange> {
+        let schema = &subscription.home.shared.schema;
+        let (table, aspect, key) = self.equality()?;
+        let decl = schema.aspect(aspect).ok()?;
+        (decl.table() == table
+            && decl.policies() == [FieldPolicy::Open]
+            && schema
+                .indexes()
+                .contains(&IndexDecl::Ordered { aspect, field: 0 }))
+        .then_some(FieldRange {
+            key: RangeKey::Row(subscription.branch, subscription.reader, table, aspect),
+            low: key,
+            high: key,
+        })
+    }
+
     /// The changes the release fence judges for the subscription: those to
     /// a field of a program row whose aspect it watches, or of a watched
-    /// table's row the commit bore or removed. None else could tell it a
-    /// row it reads.
+    /// table's row the commit bore or removed, that row's presence
+    /// included. None else could tell it a row it reads.
     pub(super) fn judged(&self, changes: &[RowChange]) -> Vec<RowChange> {
         let born: BTreeSet<EntityId> = (changes.iter())
             .filter(|change| change.key.aspect() == PRESENCE && self.covers(&change.key))
@@ -34,9 +54,9 @@ impl WatchFootprint {
         (changes.iter())
             .filter(|change| {
                 let key = &change.key;
-                key.cluster() < RESERVED_CLUSTERS
-                    && key.aspect() != PRESENCE
-                    && (self.covers(key) || born.contains(&key.entity()))
+                (moved(change) && self.watches_table(key.entity().table()))
+                    || key.cluster() < RESERVED_CLUSTERS
+                        && (self.covers(key) || born.contains(&key.entity()))
             })
             .cloned()
             .collect()
@@ -49,9 +69,27 @@ impl Subscription {
     /// observes that change. Moves of the audience's posture are told
     /// whatever the footprint.
     pub fn narrow(&self, footprint: WatchFootprint) -> Result<(), Error> {
-        self.with(|watch| {
-            watch.footprint = Some(footprint);
-            Ok(())
-        })
+        let mut live = self.home.shared.live.lock().map_err(|_| Error::Poisoned)?;
+        let old = live.watches.get(&self.id).ok_or(Error::Poisoned)?.range;
+        // A subscription opened as an aspect range retains that restriction.
+        let next = match old {
+            Some(FieldRange {
+                key: RangeKey::Aspect(..),
+                ..
+            }) => old,
+            _ => footprint.predicate(self),
+        };
+        if old != next {
+            if let Some(range) = next {
+                live.register(self.id, range)?;
+            }
+            if let Some(range) = old {
+                live.unregister(self.id, range);
+            }
+        }
+        let watch = live.watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
+        watch.range = next;
+        watch.footprint = Some(footprint);
+        Ok(())
     }
 }

@@ -182,7 +182,10 @@ fn readiness_names_each_discarded_approval_with_its_reason() {
         .approve(MAIN, source, digest)
         .unwrap();
     assert_eq!(reasons(&desks.alice, source), [ApprovalDiscard::Lander]);
-    assert_eq!(reasons(&desks.auditor, source), [ApprovalDiscard::Author]);
+    assert_eq!(
+        reasons(&desks.auditor, source),
+        [ApprovalDiscard::AuthorCannotApprove]
+    );
     // A digest carried as text through a review UI round-trips.
     let carried: MergePlanDigest = digest.to_string().parse().unwrap();
     desks.bob.branches().approve(MAIN, source, carried).unwrap();

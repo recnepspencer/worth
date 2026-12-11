@@ -178,12 +178,17 @@ fn unknown_authors_leave_a_separating_clause_unmet_but_not_another() {
 
 #[test]
 fn every_approver_left_uncounted_is_named_with_its_reason() {
-    use ApprovalDiscard::{Author, AuthorsUnknown, LacksAbility, Lander, OutOfReach};
+    use ApprovalDiscard::{AuthorCannotApprove, AuthorsUnknown, LacksAbility, Lander, OutOfReach};
     let bob_wrote = AuthorSet::known([principal(2)]);
     let all = [1, 2, 3, 6, 7];
     assert_eq!(
         discarded(TWO_DISTINCT, &all, &bob_wrote),
-        [(1, Lander), (7, OutOfReach), (2, Author), (6, LacksAbility)]
+        [
+            (1, Lander),
+            (7, OutOfReach),
+            (2, AuthorCannotApprove),
+            (6, LacksAbility)
+        ]
     );
     assert_eq!(
         discarded(TWO_DISTINCT, &[2, 3], &AuthorSet::Unknown),

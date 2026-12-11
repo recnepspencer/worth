@@ -71,21 +71,26 @@ module PublishesUnsealed {
 }
 
 module Collects {
-  import BlobStagingGc(ABORT_DELETES_CHUNKS = false, HONOUR_LEASES = true, SPARE_YOUNG = true).*
+  import BlobStagingGc(HONOUR_PINS = true, ABORT_DELETES_CHUNKS = false, HONOUR_LEASES = true, SPARE_YOUNG = true).*
     from "./BlobStagingGc"
 }
 
 module AbortDeletesChunks {
-  import BlobStagingGc(ABORT_DELETES_CHUNKS = true, HONOUR_LEASES = true, SPARE_YOUNG = true).*
+  import BlobStagingGc(HONOUR_PINS = true, ABORT_DELETES_CHUNKS = true, HONOUR_LEASES = true, SPARE_YOUNG = true).*
     from "./BlobStagingGc"
 }
 
 module IgnoresLeases {
-  import BlobStagingGc(ABORT_DELETES_CHUNKS = false, HONOUR_LEASES = false, SPARE_YOUNG = true).*
+  import BlobStagingGc(HONOUR_PINS = true, ABORT_DELETES_CHUNKS = false, HONOUR_LEASES = false, SPARE_YOUNG = true).*
     from "./BlobStagingGc"
 }
 
 module CollectsYoungBlobs {
-  import BlobStagingGc(ABORT_DELETES_CHUNKS = false, HONOUR_LEASES = true, SPARE_YOUNG = false).*
+  import BlobStagingGc(HONOUR_PINS = true, ABORT_DELETES_CHUNKS = false, HONOUR_LEASES = true, SPARE_YOUNG = false).*
+    from "./BlobStagingGc"
+}
+
+module IgnoresReaders {
+  import BlobStagingGc(HONOUR_PINS = false, ABORT_DELETES_CHUNKS = false, HONOUR_LEASES = true, SPARE_YOUNG = true).*
     from "./BlobStagingGc"
 }

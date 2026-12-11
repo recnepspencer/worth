@@ -107,6 +107,8 @@ domains! {
     SecretKeyWrap => "worth.secret.key-wrap.v1",
     /// The canonical digest of a program's declared row rules.
     InvariantSet => "worth.invariant-set.v1",
+    /// A typed action on one stored subject.
+    ActionPlan => "worth.action-plan.v1",
 }
 
 /// A running domain-separated SHA-256 over one domain's input grammar.

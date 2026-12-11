@@ -33,7 +33,7 @@ work the same way for every table, including the engine's own system rows.
 | 2 | **Refs** | `worth-relational` | Branches are named pointers moved by one compare-and-swap. The same mechanism gives tags, gestures, undo/redo lines, bookmarks, review branches and environment forks. Each ref carries a `DurabilityPolicy` (`MemoryOnly` or `PowerLossDurable`) and a `BranchProtection`. |
 | 3 | **Rows in three scopes** | `worth-relational`, `worth-query-decl` | `RowScope::Branch` rows fork and rewind with undo. `Home` rows (principals, grants, the effect ledger, global records) never rewind. `Volatile` rows (presence, cursors) last only for the process. All three share one row space, so all three get logging, disclosure, watches and indexes. Every branch aspect of an entity lives in one `EntityBundle` entry (structure-of-arrays, keyed at the presence row, with per-aspect stamps), so an entity costs one tree entry plus its placement; signal reads stay per aspect, each aspect its own graph key inside the bundle entry, with no cap on how many a schema declares. |
 | 4 | **Constraints** | `worth-relational`, `worth-query-decl` | Pure validators run against the candidate root. They cover graph laws (cardinality, acyclicity, `no_self_edge`, uniqueness, block/cascade delete, `min_reachability`), partition isolation (an isolated aspect's entity references stay in its row's scope), `one_of` aspect groups, owned-row cascade, scoped `WorthInvariant`s (which may read along declared paths of one to four relations) and write authorization. |
-| 5 | **Derived nodes** | `worth-signal` | Each branch head's derived outputs form one reactive graph over that head's row tree. Producers (`fresh`, `history_dependent`), memoized readings (`MemoFootprint`), live queries and folds settle glitch-free with early cutoff. Async nodes are part of the same graph. `why_changed` explains any value. Each producer produces its output's row key, so a reader of an output reads its producer: chains of outputs of any depth settle in one pass, and a cycle through outputs refuses the commit. A cluster scan of one aspect reads only that aspect's producers, so a rollup may sit in the cluster it sums. An output is disclosed with its subject row, so its producer reads only rows every audience of that row sees: the row itself and its co-disclosure class (`SchemaBuilder::disclosed_with`), the owner row and the child rows pointing at it through one inherited, same-scope, same-cluster relation. Any other row, and any name it holds, reads exactly as one never written, and a cluster scan reads only a classed subject's own cluster, which commits keep to one owner's rows. The front door declares the class with `#[worth(disclosed_with = Owner)]` and places rows through the one placement door (`Tx::create_owner`, `Tx::create_child`): an owner in a cluster of its own, a child in its owner's. Derived fields (`#[worth(derived = "...")]`) and `FormulaField`s are outputs of this graph: a worth-expr formula admitted against the row's class, reading exactly the field aspects it names. Memoized readings key on the versions of `(row, field aspect)` cells their `MemoFootprint` names. Forking the head forks the graph in `O(1)` time. |
+| 5 | **Derived nodes** | `worth-signal` | Each branch head's derived outputs form one reactive graph over that head's row tree. Producers (`fresh`, `history_dependent`), memoized readings (`MemoFootprint`), live queries and folds settle glitch-free with early cutoff. Async nodes are part of the same graph. `why_changed` explains any value. Each producer produces its output's row key, so a reader of an output reads its producer: chains of outputs of any depth settle in one pass, and a cycle through outputs refuses the commit. A cluster scan of one aspect reads only that aspect's producers, so a rollup may sit in the cluster it sums. An output is disclosed with its subject row, so its producer reads only rows every audience of that row sees: the row itself and its co-disclosure class (`SchemaBuilder::disclosed_with`), the owner row and the child rows pointing at it through one inherited, same-scope, same-cluster relation. Any other row, and any name it holds, reads exactly as one never written, and a cluster scan reads only a classed subject's own cluster, which commits keep to one owner's rows. The front door declares the class with `#[worth(disclosed_with = Owner)]` and places rows through the one placement door (`Tx::create_owner`, `Tx::create_child`): an owner in a cluster of its own, a child in its owner's. Unique key digests and the aspects a composite index reads (joined texts, an interval's bounds, a box's grid corners) are outputs of this graph too, spine-owned projections of their row's fields. Derived fields (`#[worth(derived = "...")]`) and `FormulaField`s are outputs of this graph: a worth-expr formula admitted against the row's class, reading exactly the field aspects it names. Memoized readings key on the versions of `(row, field aspect)` cells their `MemoFootprint` names. Forking the head forks the graph in `O(1)` time. |
 | 6 | **Time as an input** | `worth-signal`, `worth-relational` | Time enters the engine as data. There are six combinators (`After`, `AtOrAfter`, `Debounce`, `Throttle`, `StaleAfter`, `Interval`) and a durable fire frontier for schedules, all driven by an injected `Clock`. The core uses no OS timer. |
 | 7 | **Effects** | `worth-relational`, `worth-query-host` | External effects are home rows with a state machine: `Pending` → `InFlight` → `Accepted` / `Completed` / `Uncertain` / `Failed`. An `EffectDriver` dispatches them outside the writer lock, and `HomeEffectLedger` claims, settles and reconciles them. |
 | 8 | **Read lens** | `worth-relational` + `worth-authz` | A `ReadView` is the only way rows leave the spine. It is one pinned root projected for one audience. The S8 disclosure rules apply per row and per field: secrets are redacted, a revocation is fenced at head time, and every filter, ordering, page and aggregate runs after disclosure. `diff_from(&earlier)` diffs two views of one principal, across branches too, disclosing each side through its own view and its own placement of each row; `disclosure_basis()` names the authority a view discloses under with its branch unnamed, so a consumer can tell when rows two branches hold alike are disclosed alike. Stored values decode only through `decode_admitted` under a `DecodeBudget` (bytes, nesting depth, variable-length collection items, with a sticky first-failure latch), invariants included; `ColumnWriter` refuses a value past the stored depth or items as it writes it. |
@@ -118,6 +118,36 @@ Rules the guard enforces across the core:
 - **Module DAG inside each crate:** a crate's top-level modules may not form
   a cycle.
 
+### Deterministic parallel compute
+
+Only `worth-exec` creates worker threads in core production code.
+`tools/choke_audit.py --check` confines thread creation, imports of
+`std::thread` and Rayon to that crate. Scoped workers borrow inputs and
+callbacks. A request shares one `WorkerLease` across maps, reductions,
+forks and waves. Nested work runs inline when the lease is full.
+Verus checks the reservation and return arithmetic in `kernel/lease.rs`.
+Rust supplies the atomic updates and returns each grant on guard drop.
+
+`Work::map_ordered` and `Work::speculate_ordered_waves` share one evaluator
+and one settlement loop. A wave evaluates a contiguous ready prefix against
+an immutable base. If the first item is unready, its evaluator runs alone
+and can report a missing dependency. The caller supplies a pure evaluator
+that returns a delta and its observed footprint. A negative conflict check
+must guarantee that applying the preceding deltas would leave that result
+and its charges unchanged.
+
+Settlement visits input indices in order. A conflicting item, a speculative
+error after prior writes, or an attempt whose charges may change under the
+remaining budget runs again against the current state. Later items see the
+replacement footprint. Each child has shared access to its work. Settlement
+debits its accepted charges before applying the delta and counts only the
+longest span per wave. A speculative unwind cannot preempt an earlier error
+or refusal. A reached evaluator unwind preserves its charges and reports
+`WorkerPanicked` with its original input index. Settlement checks cancellation
+before admitting the next item. A stop observed inside a child still latches
+immediately there. The caller receives a new state only after the last wave
+succeeds.
+
 ## 3. The fail-closed front door
 
 ### Principle #0
@@ -177,9 +207,23 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
 
 - **Declared actions only.** `A: WorthAction`, and the program must declare
   it (`P: Declares<A>`). Every `Draft` method (`insert`, `insert_owned`,
-  `reparent`, `put`, `set`, `clear`, `add`, `delete`, `relate`, `unrelate`) is
+  `reparent`, `move_scope`, `put`, `set`, `clear`, `add`, `delete`, `relate`, `unrelate`) is
   bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
   impls, so an undeclared write does not compile.
+- **Scope moves.** `Draft::move_scope` delegates to `Tx::move_scope`.
+  The directory records the new scope under the same identity. A class
+  owner and up to 512 co-disclosed children keep their shared cluster.
+  Other entities follow `cluster_of(scope)`. A cluster change moves presence
+  and authored fields together and the graph settles outputs at the new keys,
+  including composite index and unique projections. The commit checks both
+  write grants, incident edges and claims before publication. The live
+  release fence judges the old and new placements at their respective heads,
+  even when only the directory changed.
+- **Placement conflicts.** A move uses the ordinary commit and three-way
+  merge transitions. Equal moves share the original field base. A move
+  within a cluster merges with independent field edits. Divergent destinations
+  or a cluster change concurrent with an edit produce a directory
+  `PlacementConflict`. Choosing a side selects its placement and fields together.
 - **Idempotency.** `Run::Fresh` commits anew on every call.
   `Run::Keyed { key: RunKey, request }` commits at most once per principal
   and request. A retry replays the receipt (`Acted::Replayed`). Reusing a key
@@ -211,6 +255,32 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   branch keeps only its row and edges. Edges between placed principals move the branch's relation epoch
   like any other edge, so a path rule over them decides, and wakes live
   reads, on that branch alone.
+- **Action approvals.** A declared `quorum` uses the same `QuorumExpr`,
+  tally and bypass rules as a merge. The `ActionPlanDigest` binds the home,
+  branch, action name and version, subject id, canonical input and ordered
+  stored subject fields. Preview, approval and execution require complete
+  subject disclosure before digest comparison. A withheld field and an
+  absent subject both return `NotFound`. Execution rechecks disclosure at
+  commit time. Readiness returns `Unknown` when the subject is withheld or the
+  reader cannot see other principals. Hidden approvals never affect that
+  reader's counts or discards.
+- **Approval lifetime.** Home-tier `Approvals` holds one replaceable row per
+  branch, action, subject and approver in a separate key range from merges.
+  Before each write attempt, `ActionRun::seal` checks the digest and counts
+  active principals with current subject read access and clause abilities.
+  The commit repeats the tally at seal time to catch grants that expired
+  during execution. The publish fence covers these reads and the
+  single-use digest in `SpentNonces`. Rollback spends nothing.
+  Rewind leaves the spend intact. The commit records counted approvers or
+  the rule bypassed by an authorized executor.
+- **Distinct authors.** An action clause with `distinct_from_authors`
+  excludes the subject's creators and editors across both parents. For a
+  replayed merge, only source commits that changed the subject contribute
+  authors. Branch merge reviews retain their whole-merge scope. Each action
+  author walk shares a limit of 1,024 commit visits
+  (`MAX_AUTHOR_WALK_COMMITS`) across ordinary ancestry, replay origins and
+  replayed merge ranges. Exhaustion yields `AuthorSet::Unknown`, so a
+  separating clause cannot count approvals from a partial history.
 - **Step-up authentication.** `fresh_auth(..)` actions spend a single-use
   `FreshAuthProof` in their own commit.
 - **One code path.** The guard (rule F) requires every authenticated
@@ -257,6 +327,63 @@ live views at once.
   `Core::open_view`. Rule G requires that only `worth-authz` creates a
   `DisclosedField`.
 
+### Batch disclosure and query plans
+
+`ReadView::fields_many` sorts and deduplicates entity IDs. A batch shares
+one authorization context for the selected commit and the same head
+fence for every historical row. Visibility precedes bundle lookup. Each
+visible row contributes only the requested aspects in request order.
+`fields` uses the same path for one ID. The host decodes batches in
+`disclose` under the pinned view that selected the candidates.
+
+An ordered query uses a leading key bound and requires every declared
+index key to be open. The view projects the union of index candidates
+once. The matcher checks all predicates on disclosed values before
+ordering and paging. `QueryPage::plan()` reports `Scan` when no index
+can narrow the read. A declaration with `require_index` must have a
+usable path even when all optional parameters are absent.
+
+`project_many` applies a `WorthProjection` to the visible IDs.
+`neighbors_many` and `neighbors_in_many` reuse one-hop adjacency and
+count visible source-target pairs in canonical order. A shared target
+is projected once per batch. `PinnedSnapshot::rows_projected()` counts
+only rows disclosed to the reader. Physical work on hidden candidates
+remains private to the engine.
+
+### Causal inspection and persistent names
+
+A pinned snapshot opens a fenced read view at its commit. The view uses
+the selected derived graph or hydrates it from the same commit's rows.
+Inspection never publishes a revision or wakes subscribers.
+
+- `why_derived` follows the recorded reads from `Graph::explain` breadth
+  first. The result names each distinct input once, under its first
+  reader. A range contributes only disclosed fields within its bounds.
+  Formula admission reads stored expressions to rule out cycles. The
+  explanation follows evaluated values, while invariant matching uses
+  the declared field for both the stored expression and its value.
+- `impact` follows the reverse indexes through the same `extend_cone` used
+  for invalidation. It orders visible outputs by distance and field
+  coordinate. It also lists invariant declarations that read the subject
+  or a returned output, including declared follows, without looking up
+  neighboring rows.
+- Both take a finite `CausalBudget`. The subject is at depth zero and
+  costs no node. The view checks row and field disclosure and maps
+  formula sources and results to their declared field before charging
+  the caller. Only an omitted visible field sets `truncated`. The signal
+  walk has its own graph capacity bound so hidden readers cannot crowd
+  out a visible answer. Lean's `filter_causes_non_interference` proves
+  the node limit and truncation bit depend only on the ordered visible
+  subsequence. The host replays its vector against both twins.
+- A page fault can leave a materialized output readable with its producer
+  deferred. Inspection reports the retained fault when the explanation
+  needs that producer or impact reaches that disclosed reader. Unrelated
+  paths remain inspectable.
+- `lineage_of` reads the existing name index and returns the entity's
+  current name with its immediate visible parents and successors.
+  `LineageSource::visible` checks each name, including a retired holder's
+  last scopes. No operation tag, hidden peer count or placeholder escapes.
+
 ### One live primitive: `Session::live`
 
 - `session.live(query, pace)` returns a `Live` handle. Each `poll()` yields a
@@ -270,8 +397,9 @@ live views at once.
   reads only the query's filter and parameter fields, the key and the
   folded field, never what the query selects or orders by.
 - **Footprints.** A live handle narrows its worth-relational subscription
-  to a `WatchFootprint` of the aspects its evaluation reads, from the moment
-  it opens. The release fence judges only changes to them and tells only
+  to a `WatchFootprint` of the table and the aspects its evaluation reads,
+  from the moment it opens, so a row's birth or removal reaches it even when
+  its entity declares no field. The release fence judges only changes to them and tells only
   those the reader observes. An evaluation re-reads only rows whose read
   fields changed as the reader sees them (`ReadView::changed_rows_within`)
   and rebuilds when more than `DensityAdaptive::budget(N)`,
@@ -281,6 +409,10 @@ live views at once.
   no change a view shows is missed, that deltas rebuild the fresh page,
   and that grouped folds match a fresh grouping touching at most two
   buckets per changed row, alike for withheld and absent fields.
+- `session.live_impact(field)` returns session-local `LiveId` values in
+  opening order. Weak references follow the current footprint through
+  a fold or grouping and expire on close or drop. A separate session
+  has its own list, even for the same principal.
 - `session.changes()` is the exact change stream. `on_dirty(cb)` wakes a host
   without polling.
 - Live handles follow their session. An undo, a redo or a switch of branch
@@ -323,12 +455,60 @@ time. They cover raw floats, raw byte vectors, unbounded text, forged
 `evaluation`, programs without `authorization`, and whole reads of gated
 rows.
 
+### Blob custody, publication and collection
+
+`SessionBlobs` uses the home's existing content-addressed store. A
+`StagedBlobId` encodes the home, lease and deadline. The authoritative
+home row records its principal and, after upload completion, the exact
+object reference. A ticket can cross a process restart. Knowing its bytes
+alone grants no right to resume, attach or abort. A missing ticket and a
+ticket held by another principal receive the same refusal.
+
+`Draft::attach_blob` binds one ticket to one entity and declared field.
+A whole-row replacement can preserve a disclosed, unchanged blob slot.
+A withheld slot refuses matching and mismatching references alike. The
+writer registers an attachment only after the target write succeeds.
+Sealing checks the actor at the home clock, compares the settled field
+with the staged object and deletes custody in the same delta that publishes
+the field. The read fence rejects a competing spend. A refusal leaves
+custody intact, and the keyed receipt answers a retry before the action
+can try to spend its ticket again. Undo moves a branch without restoring
+spent custody.
+
+Whole 64 KiB chunks become durable after the segment and lease log sync.
+Resume rehashes one verified chunk at a time using constant additional
+memory over the resident digest index. A short tail remains volatile until
+completion. During the upload handoff the object frame has its own
+identity, so recovery keeps the original lease log until the finished
+ticket has been published durably. The close census counts attached
+writers and reader or publication pins. A parked log can survive close
+and reopen subject to the store's recovery-epoch limit (two epochs by
+default). Custody expires after 24 hours on the home clock. Each collection
+pass retires up to 64 expired tickets in deadline order.
+
+The spine checkpoints before collection so recovery never needs to replay
+a discarded branch's index extractor over reclaimed bytes. It marks home
+records (including effects, compute checkpoints and finished uploads),
+tags, branch heads, redo tips and pinned snapshots. A transaction pins
+its starting commit and home records. Its views share the pin through
+their last drop. A home-record snapshot keeps its own record root, even
+when a later publication deletes the record. Walking parent commits
+once per distinct commit covers undo and materialized producer outputs.
+Branch forks and deletions share history without updating individual blob
+counts. A separate environment copies retained bytes and omits upload
+custody. The store protects active readers through their last drop, even
+after deletion of the final branch. Object and chunk limits bound deletion.
+Tracing runs outside the writer lock. Before sweeping, the collector marks
+pending publications and all branch, home and effect references appended
+to the WAL since the checkpoint cut. Even a reference overwritten in that
+suffix survives until a later checkpoint covers its replay.
+
 ## 4. Four-layer verification
 
 | Layer | Mechanism | Scope on `master` |
 |---|---|---|
 | **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 9 kernels: `value_codec`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
-| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `signal_equiv`, `secret_custody`, `HostSoundness`, `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
+| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
 | **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, whole-system lifecycle |
 | **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, host session, governance |
 
@@ -364,6 +544,23 @@ proofs are either inline or checked by executable vectors and traces.
   (an action, a merge or a restore alike), so the two never disagree;
   a second edge on one pair of endpoints is refused, and deleting an
   endpoint deletes the rows of its edges.
+- Unique keys and composite index aspects are projections the spine
+  owns: tracked derived outputs of their source fields, never written by
+  an action and never merged themselves. Every commit, merge,
+  cherry-pick, revert and gesture adoption settles them from the fields
+  it leaves, before the unique claims and indexes that read them move
+  (each claim released before any is taken). Two branches each filling
+  one part of an empty composite key merge into the claimed key, and
+  editing an interval's two bounds, or two joined texts, on two branches
+  merges without a conflict on the projection. A merge preview settles
+  them the same way, storing nothing, so it reports a key the merge
+  would duplicate as a law conflict. A preview answers its reader
+  only from what that reader observes (S8): a key collision or producer
+  refusal it reports needs the reader to see the key on the claiming row
+  and on any row holding it (a hidden holder never hides a seen one), or
+  the output's row, and otherwise the merge alone refuses. A row restored
+  by resolving a modify/delete conflict restores its fields, never its
+  outputs, which the merge settles with every other key it moves.
 - An isolated aspect (a `partition_isolated` entity's references,
   sets of references included) names only entities placed in its row's
   partition, re-checked when a referenced entity moves partition and over

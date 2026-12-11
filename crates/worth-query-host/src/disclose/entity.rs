@@ -6,9 +6,9 @@ use std::marker::PhantomData;
 use worth_authz::{DisclosedField, DisclosedOptional, DisclosedRow, RowRef};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    Disclosed, EntityRef, FieldDecl, FieldRef, FieldType, WorthEntity, WorthRow,
+    Disclosed, EntityRef, FieldDecl, FieldRef, FieldType, WorthEntity, WorthProjection, WorthRow,
 };
-use worth_relational::ReadView;
+use worth_relational::{DisclosedFields, ReadView};
 use worth_value::Value;
 
 use crate::home::Core;
@@ -19,39 +19,98 @@ use crate::Error;
 /// absent, otherwise the field as disclosed.
 pub(crate) type Slots = Vec<Option<DisclosedField>>;
 
-/// The fields of `entity` as `view` discloses them, with the row they are
-/// disclosed on, or `None` when the entity is absent or invisible: the two
-/// are never told apart. One placement lookup and one bundle read answer
-/// every field; a field the reader may not observe is never read.
-pub(crate) fn disclose_row(
+/// All fields of the visible rows, in entity order.
+pub(crate) fn disclose_rows(
     view: &ReadView,
     layout: &EntityLayout,
-    entity: EntityId,
-) -> Result<Option<(RowRef, Slots)>, Error> {
-    let every: Vec<usize> = (0..layout.slots.len()).collect();
-    disclose_fields(view, (layout, &every), entity)
+    ids: &[EntityId],
+) -> Result<Vec<(RowRef, Slots)>, Error> {
+    let every: Vec<_> = (0..layout.slots.len()).collect();
+    disclose_fields(view, (layout, &every), ids)
 }
 
-/// [`disclose_row`] reading only the fields `reads` (ascending): every
-/// other slot is `None`, and its aspect is never read.
+/// Only the requested fields, in declaration slots.
 pub(crate) fn disclose_fields(
     view: &ReadView,
+    selection: (&EntityLayout, &[usize]),
+    ids: &[EntityId],
+) -> Result<Vec<(RowRef, Slots)>, Error> {
+    let aspects = aspects(selection)?;
+    let rows = view.fields_many(ids, &aspects)?;
+    decode(selection, rows)
+}
+
+pub(crate) fn disclose_scan(
+    view: &ReadView,
+    selection: (&EntityLayout, &[usize]),
+    cluster: Option<u64>,
+) -> Result<Vec<(RowRef, Slots)>, Error> {
+    let rows = view.scan_fields(selection.0.table, cluster, &aspects(selection)?)?;
+    decode(selection, rows)
+}
+
+pub(crate) fn disclose_ordered(
+    view: &ReadView,
+    selection: (&EntityLayout, &[usize]),
+    key: SchemaAspectId,
+    ranges: &[(std::ops::Bound<Value>, std::ops::Bound<Value>)],
+) -> Result<Option<Vec<(RowRef, Slots)>>, Error> {
+    let aspects = aspects(selection)?;
+    view.ordered_fields(key, ranges, &aspects)?
+        .map(|rows| decode(selection, rows))
+        .transpose()
+}
+
+fn aspects((layout, reads): (&EntityLayout, &[usize])) -> Result<Vec<SchemaAspectId>, Error> {
+    reads.iter().map(|field| layout.aspect_of(*field)).collect()
+}
+
+pub(super) fn decode(
     (layout, reads): (&EntityLayout, &[usize]),
-    entity: EntityId,
-) -> Result<Option<(RowRef, Slots)>, Error> {
-    let aspects = (reads.iter())
-        .map(|field| layout.aspect_of(*field))
-        .collect::<Result<Vec<_>, _>>()?;
-    let Some((row, verdicts)) = view.fields(entity, &aspects)? else {
-        return Ok(None);
-    };
-    let mut slots = vec![None; layout.slots.len()];
-    for (field, verdict) in reads.iter().zip(verdicts) {
-        if let (Some(slot), Some(at)) = (layout.slots.get(*field), slots.get_mut(*field)) {
-            *at = slot.disclosed(verdict)?;
-        }
-    }
-    Ok(Some((row, slots)))
+    rows: Vec<DisclosedFields>,
+) -> Result<Vec<(RowRef, Slots)>, Error> {
+    rows.into_iter()
+        .map(|(row, verdicts)| {
+            let mut slots = vec![None; layout.slots.len()];
+            for (&field, verdict) in reads.iter().zip(verdicts) {
+                if let Some(at) = slots.get_mut(field) {
+                    *at = layout.slot(field)?.disclosed(verdict)?;
+                }
+            }
+            Ok((row, slots))
+        })
+        .collect()
+}
+
+/// Decode a projection in its own field order without allocating slots
+/// for unrequested fields. Keep the entity reference for graph joins.
+pub(crate) fn projected<M: WorthProjection>(
+    view: &ReadView,
+    layout: &EntityLayout,
+    ids: &[EntityId],
+) -> Result<Vec<(EntityRef<M::Of>, M)>, Error> {
+    let aspects = aspects((layout, M::FIELDS))?;
+    let rows = view.fields_many(ids, &aspects)?;
+    let mut slots = Vec::with_capacity(M::FIELDS.len());
+    rows.into_iter()
+        .map(|(row, verdicts)| {
+            slots.clear();
+            for (&field, verdict) in M::FIELDS.iter().zip(verdicts) {
+                slots.push(match layout.slot(field)?.disclosed(verdict)? {
+                    None => None,
+                    Some(DisclosedField::Value(value)) => Some(value),
+                    Some(_) => {
+                        let name = layout
+                            .fields
+                            .get(field)
+                            .map_or(layout.name, FieldDecl::name);
+                        return Err(Error::Withheld { field: name });
+                    }
+                });
+            }
+            Ok((EntityRef::new(row.entity())?, M::from_slots(&slots)?))
+        })
+        .collect()
 }
 
 /// A field as the reader observes it, from its disclosed `slot`.

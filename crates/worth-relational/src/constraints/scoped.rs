@@ -16,7 +16,9 @@ use worth_id::{EntityId, ScopeKey, TableId};
 use worth_value::Value;
 
 use super::followed::{self, Touched};
-use crate::rows::{aspect_key, directory_key, locate, targets, DirectoryRow, Draft, RowKey};
+use crate::rows::{
+    aspect_key, directory_key, directory_range, locate, targets, DirectoryRow, Draft,
+};
 use crate::schema::{ChangedRow, InvariantDecl, InvariantScope, OwnerEdge, Schema, ScopedRow};
 use crate::Error;
 
@@ -212,14 +214,15 @@ pub(super) fn load_scope(
 /// tracked as a range, so a concurrent create, delete or move in the
 /// table refuses the commit that relied on it.
 fn table_rows(draft: &mut Draft, table: TableId) -> Result<Vec<(EntityId, ScopeKey)>, Error> {
-    let range: std::ops::RangeInclusive<RowKey> = directory_key(EntityId::new(table, 0, 0))
-        ..=directory_key(EntityId::new(table, u64::MAX, u32::MAX));
     let mut found = Vec::new();
     let mut corrupt = false;
-    draft.scan(&range, |key, cell| match DirectoryRow::decode(cell) {
-        Ok(placement) => found.push((key.entity(), placement.scope)),
-        Err(_) => corrupt = true,
-    })?;
+    draft.scan(
+        &directory_range(table),
+        |key, cell| match DirectoryRow::decode(cell) {
+            Ok(placement) => found.push((key.entity(), placement.scope)),
+            Err(_) => corrupt = true,
+        },
+    )?;
     match corrupt {
         true => Err(Error::Corrupt("entity directory row")),
         false => Ok(found),

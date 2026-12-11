@@ -8,11 +8,13 @@
 //! placements itself, and discloses every row it reports through the
 //! view's disclosure.
 
+use std::sync::Arc;
+
 use worth_authz::{DisclosedRow, Disclosure, RowRef, RowShape};
 use worth_id::{EntityId, SchemaAspectId};
 
 use super::ReadView;
-use crate::rows::{aspect_key, directory_key, Cell, DirectoryRow, RowKey};
+use crate::rows::{aspect_key, Cell, DirectoryRow, EntityBundle, RowKey, PRESENCE};
 use crate::Error;
 
 /// What a point lookup shows the audience.
@@ -46,20 +48,13 @@ impl Located {
 }
 
 impl ReadView {
-    fn placement(&self, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
-        self.rows()
-            .get(&directory_key(entity))?
-            .map(|row| DirectoryRow::decode(row.cell()))
-            .transpose()
-    }
-
     /// `entity` under a disclosure already open.
     pub(crate) fn locate_in(
         &self,
         entity: EntityId,
         disclosure: &Disclosure<'_>,
     ) -> Result<DisclosedLookup<Located>, Error> {
-        let Some(placement) = self.placement(entity)? else {
+        let Some(placement) = self.rows().placement(entity)? else {
             return Ok(DisclosedLookup::Hidden);
         };
         let located = Located { entity, placement };
@@ -84,17 +79,63 @@ impl ReadView {
         shape: &RowShape,
         disclosure: &Disclosure<'_>,
     ) -> Result<DisclosedLookup<DisclosedRow>, Error> {
-        let Some(placement) = self.placement(entity)? else {
-            return Ok(DisclosedLookup::Hidden);
+        Ok(
+            match self.projected_bundle(entity, aspect, shape, disclosure)? {
+                Some(DisclosedLookup::Visible((row, _))) => DisclosedLookup::Visible(row),
+                None | Some(DisclosedLookup::Hidden) => DisclosedLookup::Hidden,
+            },
+        )
+    }
+
+    /// Only visible rows reach the predicate. Physical work includes
+    /// hidden candidates, while a withheld aspect leaves no reader count.
+    pub(super) fn visit_projected(
+        &self,
+        ids: Vec<EntityId>,
+        aspect: SchemaAspectId,
+        shape: &RowShape,
+        disclosure: &Disclosure<'_>,
+        mut visit: impl FnMut(&DisclosedRow, &EntityBundle) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let (mut physical, mut observed) = (0, 0);
+        for entity in ids {
+            let Some(candidate) = self.projected_bundle(entity, aspect, shape, disclosure)? else {
+                continue;
+            };
+            physical += 1;
+            if let DisclosedLookup::Visible((row, bundle)) = candidate {
+                observed += usize::from(row.observed());
+                visit(&row, &bundle)?;
+            }
+        }
+        self.note_projected(physical, observed);
+        Ok(())
+    }
+
+    /// Keep the bundle with a visible projection for the other requested
+    /// fields. Only the physical count distinguishes a missing aspect
+    /// from a hidden one.
+    fn projected_bundle(
+        &self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+        shape: &RowShape,
+        disclosure: &Disclosure<'_>,
+    ) -> Result<Option<DisclosedLookup<(DisclosedRow, Arc<EntityBundle>)>>, Error> {
+        let Some(placement) = self.rows().placement(entity)? else {
+            return Ok(None);
         };
         let at = Located { entity, placement };
-        let Some(row) = self.rows().get(&at.key(aspect))? else {
-            return Ok(DisclosedLookup::Hidden);
+        let Some(bundle) = self.rows().bundle(&at.key(PRESENCE))? else {
+            return Ok(None);
         };
-        Ok(match disclosure.project(at.row(), shape, row.cell())? {
-            Some(row) => DisclosedLookup::Visible(row),
+        let Some(cell) = bundle.cell(aspect) else {
+            return Ok(None);
+        };
+        Ok(Some(match disclosure.project(at.row(), shape, cell)? {
+            Some(row) => DisclosedLookup::Visible((row, bundle)),
             None => DisclosedLookup::Hidden,
-        })
+        }))
     }
 
     /// The stored `aspect` row of a visible entity, before projection.

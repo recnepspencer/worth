@@ -4,15 +4,17 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, Error, Result};
 
-use crate::ability_expr::ability;
+use crate::ability_expr::{ability, domain_slot};
 use crate::attr::{Attrs, Value};
 use crate::fields::{emit_row, named_fields};
 
-const KEYS: &str = "action, version, writes(..), effect, fresh_auth(..), requires";
+const KEYS: &str =
+    "action, version, writes(..), effect, fresh_auth(..), requires, quorum, bypassable_by";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     let mut fields = named_fields(&input, "action")?;
+    attrs.expand_named("action")?;
     let name = attrs.name("action", "acme.open_account")?;
     let version = attrs.version()?;
     let writes = match attrs.take("writes")? {
@@ -43,6 +45,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     if let Some(entry) = attrs.take("requires")? {
         let required = ability(entry.path()?)?;
         posture.extend(quote!(.requires(#required)));
+    }
+    if let Some(entry) = attrs.take("quorum")? {
+        let quorum = entry.path()?;
+        posture.extend(quote!(.quorum(#quorum)));
+        if let Some(entry) = attrs.take("bypassable_by")? {
+            let bypass = domain_slot(entry.path()?)?;
+            posture.extend(quote!(.bypassable_by(#bypass)));
+        }
     }
     attrs.finish(KEYS)?;
     let ident = &input.ident;

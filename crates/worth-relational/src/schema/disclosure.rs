@@ -14,11 +14,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_authz::{Ability, PathEffect, RebacPolicy, RelationKind, Rights};
+use worth_authz::{
+    Ability, Audience, Authorizer, Disclosure, FactReader, FieldAccess, PathEffect, RebacPolicy,
+    RelationKind, Rights, RowRef, RowShape,
+};
 use worth_id::{SchemaAspectId, TableId};
 use worth_value::DeleteRule;
 
-use super::{AspectDecl, RelationDecl};
+use super::{AspectDecl, RelationDecl, Schema};
 use crate::Error;
 
 /// How a child table is disclosed with its owner.
@@ -207,4 +210,55 @@ fn discloses(rights: Rights) -> bool {
             Ability::Read | Ability::ReadSensitive | Ability::Reveal | Ability::Custom(_)
         )
     })
+}
+
+impl AspectDecl {
+    /// A stored aspect can influence a digest or stamp only when the
+    /// audience observes all its fields.
+    pub(crate) fn observed_by(
+        &self,
+        disclosure: &Disclosure<'_>,
+        row: RowRef,
+    ) -> Result<bool, Error> {
+        let seen = disclosure.row(row, &self.shape())?;
+        Ok((0..self.width()).all(|field| {
+            matches!(
+                seen.field_access(field),
+                FieldAccess::Observed | FieldAccess::Revealable
+            )
+        }))
+    }
+}
+
+impl Schema {
+    /// Check the declared shape, including absent optional fields, before
+    /// answering any question about the full subject digest.
+    pub(crate) fn observes_subject(
+        &self,
+        disclosure: &Disclosure<'_>,
+        row: RowRef,
+    ) -> Result<bool, Error> {
+        if !disclosure.row(row, &RowShape::new([]))?.is_visible() {
+            return Ok(false);
+        }
+        for aspect in self.0.aspects.values() {
+            if aspect.table() == row.entity().table() && !aspect.observed_by(disclosure, row)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn require_action_subject(
+        &self,
+        facts: &dyn FactReader,
+        actor: Audience,
+        row: RowRef,
+    ) -> Result<(), Error> {
+        let access = Authorizer::new(facts, self.policy()).access(actor)?;
+        if !self.observes_subject(&Disclosure::at_head(access), row)? {
+            return Err(Error::UnknownEntity(row.entity()));
+        }
+        Ok(())
+    }
 }

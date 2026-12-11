@@ -16,14 +16,15 @@ mod write;
 pub(crate) use bundle::EntityBundle;
 pub(crate) use cell::{cell, phase_stamp, Atom, Cell, RowVersion, AUTHORED, OUTPUTS, REPOINTED};
 pub(crate) use codec::{
-    ApprovalRow, BranchSharingRow, DirectoryRow, EffectRow, FrontierRow, GrantRow, KeyedReceiptRow,
-    LoggedWrite, NameHolderRow, PayloadCell, PrincipalRow, ReferenceMarkerRow, RetentionRow,
-    ScheduleRow, TagRow, UniqueClaimRow,
+    ApprovalRow, BranchSharingRow, CustodyRow, DirectoryRow, EffectRow, FrontierRow, GrantRow,
+    KeyedReceiptRow, LoggedWrite, NameHolderRow, PayloadCell, PrincipalRow, ReferenceMarkerRow,
+    RetentionRow, ScheduleRow, TagRow, UniqueClaimRow,
 };
 pub(crate) use draft::{Draft, ReadCheck, ReadSet};
 pub(crate) use graph::{
-    all_edges, aspect_key, directory_key, in_key, in_range, locate, named, out_key, out_range,
-    presence_key, require, sources, targets, Edge, RECORD_REFERENCE,
+    all_edges, aspect_key, directory_key, directory_range, in_key, in_range, incident, locate,
+    named, out_key, out_range, presence_key, require, scope_updates, sources, targets, Edge,
+    RECORD_REFERENCE,
 };
 pub use key::RESERVED_CLUSTERS;
 pub use key::{cluster_of, PRESENCE};

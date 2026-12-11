@@ -206,3 +206,54 @@ fn a_transaction_judges_visibility_on_the_root_it_began_on() {
     let unauthenticated = home.begin(MAIN, None).unwrap();
     assert!(matches!(unauthenticated.view(), Err(Error::Schema(_))));
 }
+
+#[test]
+fn a_matching_stamp_allows_an_authenticated_write_to_publish() {
+    let home = home();
+    let actor = principal(1);
+    admit(&home, actor, SCOPE, &[Ability::Read, Ability::Write]);
+    let node = labelled(&home, "observed", 1);
+    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let stamp = tx.view().unwrap().stamp(node).unwrap().unwrap();
+    tx.expect_stamp(node, Some(stamp));
+    tx.put(node, LABEL, vec![text("observed"), Value::Int(2)])
+        .unwrap();
+    let receipt = home.commit(tx, None).into_result().unwrap();
+    assert!(receipt.changed());
+    assert_eq!(home.census().unwrap().sessions, 0);
+    assert_eq!(home.census().unwrap().pinned_snapshots, 0);
+    assert_ne!(
+        home.view(MAIN, actor, None).unwrap().stamp(node).unwrap(),
+        Some(stamp)
+    );
+}
+
+#[test]
+fn a_stale_stamp_refuses_the_write_with_the_failed_entity() {
+    let home = home();
+    let actor = principal(1);
+    admit(&home, actor, SCOPE, &[Ability::Read, Ability::Write]);
+    let node = labelled(&home, "observed", 1);
+    let stamp = home
+        .view(MAIN, actor, None)
+        .unwrap()
+        .stamp(node)
+        .unwrap()
+        .unwrap();
+    home.act(MAIN, |tx| {
+        tx.put(node, LABEL, vec![text("observed"), Value::Int(2)])
+    })
+    .unwrap();
+    let head = home.branch(MAIN).unwrap().head();
+    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    tx.expect_stamp(node, Some(stamp));
+    tx.put(node, LABEL, vec![text("observed"), Value::Int(3)])
+        .unwrap();
+    let outcome = home.commit(tx, None);
+    assert!(
+        matches!(outcome, CommitOutcome::ProvenNoEffect(Error::ExpectationFailed { entity }) if entity == node),
+        "{outcome:?}"
+    );
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+    assert_eq!(home.census().unwrap().total(), 0);
+}

@@ -36,8 +36,9 @@ fn protections() -> [BranchProtection; 2] {
 fn lived(history: History, disk: &RamDisk) -> Home {
     let home = gate_home(disk);
     if let History::Unprotected(protection) = history {
-        home.set_sharing(MAIN, Sharing::Shared(protection)).unwrap();
-        home.set_sharing(MAIN, Sharing::Private).unwrap();
+        home.set_sharing(MAIN, Sharing::Shared(protection), None)
+            .unwrap();
+        home.set_sharing(MAIN, Sharing::Private, None).unwrap();
     }
     home
 }

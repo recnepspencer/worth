@@ -4,9 +4,13 @@
 
 mod entity;
 mod pinned;
+mod probe;
 
 pub use entity::DisclosedEntity;
 pub(crate) use entity::{
-    disclose_fields, disclose_row, disclosed_cell, observed, record_slots, Slots,
+    disclose_fields, disclose_ordered, disclose_rows, disclose_scan, disclosed_cell, observed,
+    projected, record_slots, Slots,
 };
 pub(crate) use pinned::Pinned;
+pub(crate) use probe::probe;
+pub use probe::Probe;

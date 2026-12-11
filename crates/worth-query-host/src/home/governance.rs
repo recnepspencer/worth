@@ -112,7 +112,7 @@ impl<'h> Governance<'h> {
     pub fn protect(&self, branch: BranchId, protection: BranchProtection) -> Result<(), Error> {
         self.core.admit(FrontDoorOp::Governance)?;
         let shared = Sharing::Shared(protection);
-        self.core.rel.set_sharing(branch, shared)?;
+        self.core.rel.set_sharing(branch, shared, None)?;
         Ok(())
     }
 

@@ -38,11 +38,13 @@ where
             let Some(item) = items.get(index) else {
                 return ran;
             };
-            if index > stop.load(Ordering::Acquire) || spawner.is_cancelled() {
+            if index > stop.load(Ordering::Acquire) || (index != 0 && spawner.is_cancelled()) {
                 return ran;
             }
             let attempt = spawner.attempt(policy, allowance, |work| map(work, item));
-            let failed = attempt.refused || attempt.result.is_err() || attempt.stopped.is_some();
+            let failed = attempt.refused
+                || !matches!(attempt.result, Ok(Ok(_)))
+                || attempt.stopped.is_some();
             let crossed = lock(&prefix).settle(index, attempt.spent, allowance);
             if let Some(at) = crossed.or(failed.then_some(index)) {
                 stop.fetch_min(at, Ordering::AcqRel);

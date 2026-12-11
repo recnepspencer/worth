@@ -6,10 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::{
-    Ability, AbilityId, Audience, AuthorSet, Authorizer, Bypass, FactReader, GateId, QuorumExpr,
-    RowRef, RuleId,
-};
+use worth_authz::{AbilityId, Audience, AuthorSet, GateId, RowRef};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
@@ -18,10 +15,10 @@ use super::merging::MergeInputs;
 use super::Home;
 use crate::commit::{DbRoot, Tx};
 use crate::constraints::Facts;
+use crate::git::CommitNode;
 use crate::rows::{RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::schema::{ApprovalDecl, ApprovalTouch, BranchPolicyDecl};
 use crate::Error;
-use worth_authz::RebacPolicy;
 
 /// What a merge commit lands with, beyond the gate's admission.
 #[derive(Clone, Debug, Default)]
@@ -55,48 +52,114 @@ pub(crate) fn authors_of(
     from: CommitId,
     bases: &[CommitId],
 ) -> Result<AuthorSet, Error> {
-    let mut pending = Vec::new();
-    for base in bases {
-        pending.extend(
-            root.graph
-                .exclusive(from, *base)?
-                .iter()
-                .map(|node| node.id),
-        );
+    let mut authors = CommitAuthors::default();
+    if !authors.record_range(root, from, bases)? {
+        return Ok(AuthorSet::Unknown);
     }
-    let (mut seen, mut authors) = (BTreeSet::new(), BTreeSet::new());
-    while let Some(commit) = pending.pop() {
-        if !seen.insert(commit) {
-            continue;
-        }
-        let Some(meta) = &root.commit(commit)?.meta else {
-            return Ok(AuthorSet::Unknown);
-        };
-        authors.insert(meta.actor);
-        if let Some(replayed) = meta.replayed_from {
-            pending.push(replayed);
-            pending.extend(merged_in(root, replayed)?);
-        }
-    }
-    Ok(AuthorSet::Known(authors))
+    authors.finish(root, None)
 }
 
-/// Every commit the merge commit `commit` brought in from its other parents:
-/// what each holds that no merge base with its first parent does. A
-/// replayed merge carries their changes, so their authors are its authors.
-fn merged_in(root: &DbRoot, commit: CommitId) -> Result<Vec<CommitId>, Error> {
-    let node = root.commit(commit)?;
-    let mut merged = Vec::new();
-    let Some((first, others)) = node.parents.split_first() else {
-        return Ok(merged);
-    };
-    for other in others {
-        for base in root.graph.merge_bases(*first, *other)? {
-            let exclusive = root.graph.exclusive(*other, base)?;
-            merged.extend(exclusive.iter().map(|node| node.id));
-        }
+/// Record the actor and follow each replay origin once. Merge reviews
+/// include whole contributions. Actions restrict them to one subject.
+#[derive(Default)]
+pub(super) struct CommitAuthors {
+    actors: BTreeSet<EntityId>,
+    replays: Vec<CommitId>,
+}
+
+impl CommitAuthors {
+    pub(super) fn record(&mut self, node: &CommitNode) -> bool {
+        let Some(meta) = &node.meta else {
+            return false;
+        };
+        self.actors.insert(meta.actor);
+        self.replays.extend(meta.replayed_from);
+        true
     }
-    Ok(merged)
+
+    fn record_range(
+        &mut self,
+        root: &DbRoot,
+        from: CommitId,
+        bases: &[CommitId],
+    ) -> Result<bool, Error> {
+        for base in bases {
+            for commit in root.graph.exclusive(from, *base)? {
+                if !self.record(&commit) {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// A replay applies the delta relative to the mainline parent.
+    /// Charge source ancestry to the same walk as the action subject.
+    fn record_contributions(
+        &mut self,
+        root: &DbRoot,
+        (first, other): (CommitId, CommitId),
+        subject: Option<&mut (EntityId, usize)>,
+    ) -> Result<bool, Error> {
+        let Some((entity, remaining)) = subject else {
+            let bases = root.graph.merge_bases(first, other)?;
+            return self.record_range(root, other, &bases);
+        };
+        if *remaining == 0 {
+            return Ok(false);
+        }
+        let range = root.graph.exclusive_with_budget(other, first, remaining);
+        let commits = match range {
+            Err(Error::Merge(worth_merge::Error::WalkBudgetExhausted)) => return Ok(false),
+            result => result?,
+        };
+        for commit in commits {
+            let touched = commit
+                .writes
+                .load()?
+                .iter()
+                .any(|write| write.key.bundled() && write.key.entity() == *entity);
+            if touched && !self.record(&commit) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    pub(super) fn finish(
+        mut self,
+        root: &DbRoot,
+        mut subject: Option<(EntityId, usize)>,
+    ) -> Result<AuthorSet, Error> {
+        if subject.is_some() && self.actors.is_empty() {
+            return Ok(AuthorSet::Unknown);
+        }
+        let mut seen = BTreeSet::new();
+        while let Some(id) = self.replays.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some((_, remaining)) = &mut subject {
+                if *remaining == 0 {
+                    return Ok(AuthorSet::Unknown);
+                }
+                *remaining -= 1;
+            }
+            let node = root.commit(id)?;
+            if !self.record(&node) {
+                return Ok(AuthorSet::Unknown);
+            }
+            let Some((first, others)) = node.parents.split_first() else {
+                continue;
+            };
+            for other in others {
+                if !self.record_contributions(root, (*first, *other), subject.as_mut())? {
+                    return Ok(AuthorSet::Unknown);
+                }
+            }
+        }
+        Ok(AuthorSet::Known(self.actors))
+    }
 }
 
 /// The rules of `policy` a merge writing `keys` triggers, each with its
@@ -141,53 +204,6 @@ fn triggers(
             changed
         }
     })
-}
-
-/// Decides `rules`' quorums through `admit`, which judges a merge demanding
-/// exactly the quorums it is given; each rule whose quorum is unmet and
-/// which `actor` holds its bypass ability for on the target is dropped and
-/// recorded, and the merge judged again without it.
-pub(super) fn with_bypass<A>(
-    rules: &[&ApprovalDecl],
-    (facts, policy, actor): (&dyn FactReader, &RebacPolicy, Audience),
-    mut admit: impl FnMut(&[(RuleId, QuorumExpr)]) -> Result<A, Error>,
-) -> Result<(A, Vec<GateId>), Error> {
-    let mut demanded: Vec<_> = rules
-        .iter()
-        .map(|rule| (rule.id(), rule.quorum()))
-        .collect();
-    let mut bypassed = Vec::new();
-    loop {
-        let unmet = match admit(&demanded) {
-            Ok(admitted) => return Ok((admitted, bypassed)),
-            Err(Error::Authz(worth_authz::Error::QuorumUnmet { rule, .. })) => rule,
-            Err(error) => return Err(error),
-        };
-        let bypass = rules
-            .iter()
-            .find(|decl| decl.id() == unmet)
-            .map_or(Bypass::Never, |decl| decl.bypass());
-        let Bypass::By(ability) = bypass else {
-            return Err(worth_authz::Error::QuorumUnmet {
-                branch: actor.branch(),
-                rule: unmet,
-            }
-            .into());
-        };
-        let access = Authorizer::new(facts, policy).access(actor)?;
-        if !access
-            .check_branch(Ability::Custom(ability), actor.branch())
-            .is_allowed()
-        {
-            return Err(worth_authz::Error::QuorumUnmet {
-                branch: actor.branch(),
-                rule: unmet,
-            }
-            .into());
-        }
-        demanded.retain(|(rule, _)| *rule != unmet);
-        bypassed.push(GateId::new(unmet.get()));
-    }
 }
 
 impl Home {

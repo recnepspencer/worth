@@ -12,10 +12,10 @@ use worth_authz::{
 };
 use worth_id::BranchId;
 
-use super::merge_policy::{triggered, with_bypass, MergeAdmitted, MergeEvidence};
+use super::merge_policy::{triggered, MergeAdmitted, MergeEvidence};
 use super::merging::MergeOptions;
 use super::Home;
-use crate::commit::{DbRoot, Tx};
+use crate::commit::{with_bypass, DbRoot, Tx};
 use crate::constraints::{require_gates, Facts};
 use crate::git::{BranchRef, Sharing};
 use crate::rows::{directory_key, ClusterSpec, DirectoryRow, RowKey, RowRead, RowSpace};
@@ -153,12 +153,7 @@ impl Home {
         // The source's protection binds whatever the target admits, actor
         // or not, so a sandbox that forbids merging out never lands.
         let source_protection = facts.protection(source.id, source.sharing.protection());
-        if !source_protection
-            .decide(BranchOperation::MergeAsSource)
-            .is_allowed()
-        {
-            return Err(worth_authz::Error::MergeAsSourceForbidden { branch: source.id }.into());
-        }
+        source_protection.require(BranchOperation::MergeAsSource, source.id)?;
         let protection = facts.protection(target.id, target.sharing.protection());
         let schema = &self.shared.schema;
         let policy = schema.branch_policy(protection.policy())?;
@@ -244,14 +239,7 @@ impl Home {
             // Refused as the merge itself would be: the source's protection
             // first, actor or not, then the gate in its own order.
             let source_protection = facts.protection(source.id, source.sharing.protection());
-            if !source_protection
-                .decide(BranchOperation::MergeAsSource)
-                .is_allowed()
-            {
-                return Err(
-                    worth_authz::Error::MergeAsSourceForbidden { branch: source.id }.into(),
-                );
-            }
+            source_protection.require(BranchOperation::MergeAsSource, source.id)?;
             let protection = facts.protection(target.id, target.sharing.protection());
             let Some(actor) = actor else {
                 return match MergeGovernance::of(protection, target.sharing) {

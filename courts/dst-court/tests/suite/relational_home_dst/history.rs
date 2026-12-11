@@ -55,6 +55,7 @@ pub(super) fn fork(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
                 durability: DurabilityPolicy::PowerLossDurable,
                 ceiling,
                 protection: worth_relational::ForkProtection::Inherit,
+                by: None,
             },
             no_note,
         ),
@@ -158,7 +159,16 @@ pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
             let doubled = merged
                 .conflicts
                 .iter()
-                .filter(|(_, aspect)| matches!(*aspect, DIR | OWNER))
+                .filter(|(entity, aspect)| {
+                    *aspect == OWNER
+                        || (*aspect == DIR && {
+                            let mut present = bases.iter().map(|base| {
+                                sim.model.commits[base].rows.contains_key(&(*entity, DIR))
+                            });
+                            let first = present.next();
+                            present.any(|exists| Some(exists) != first)
+                        })
+                })
                 .count();
             if merged.orphans == 0 {
                 assert_eq!(

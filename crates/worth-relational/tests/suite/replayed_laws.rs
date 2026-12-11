@@ -1,13 +1,16 @@
 //! A replay is judged by the laws of the branch it lands on, over what it
 //! lands there: a cherry-pick, a revert or a gesture adoption joining two
 //! lawful histories into an unlawful graph is refused, and the branch
-//! keeps its head. None escalates a manual field (see `manual_resolution`).
+//! keeps its head; a row the branch still holds as the replayed commit
+//! left it, the same write, replays under its law like any other. None
+//! escalates a manual field (see `manual_resolution`).
 
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{no_note, DurabilityPolicy, Error, Home, Receipt, MAIN};
 use worth_value::GraphBreach;
 
-use super::fixture::{home, label, OWNS};
+use super::fixture::{home, label, NODE, OWNS, SCOPE};
+use super::law_parity::{self, ints, put, FILLER, LATEST};
 
 /// Two nodes on `MAIN`.
 fn pair(home: &Home) -> (EntityId, EntityId) {
@@ -77,4 +80,37 @@ fn adopting_a_gesture_that_closes_a_cycle_with_its_branch_is_refused() {
     let head = owns(&home, MAIN, (b, a), true);
     let outcome = home.adopt_gesture(gesture, None, None);
     refused_as_a_cycle(&home, outcome, head);
+}
+
+/// A node on `MAIN` holding a last-writer-wins row, and the commit that
+/// wrote it.
+fn latest(home: &Home) -> (EntityId, CommitId) {
+    let node = home.act(MAIN, |tx| tx.create(NODE, 0, SCOPE)).unwrap().0;
+    put(home, MAIN, node, LATEST, ints(&[1]));
+    (node, home.branch(MAIN).unwrap().head())
+}
+
+fn holds_latest(home: &Home, node: EntityId) -> bool {
+    let row = home.begin(MAIN, None).unwrap().get(node, LATEST).unwrap();
+    row.is_some()
+}
+
+#[test]
+fn reverting_a_last_writer_wins_insert_removes_the_row_it_wrote() {
+    let home = law_parity::home();
+    let (node, inserted) = latest(&home);
+    put(&home, MAIN, node, FILLER, ints(&[1]));
+    home.revert_commit(MAIN, inserted, None, None).unwrap();
+    assert!(!holds_latest(&home, node));
+}
+
+#[test]
+fn cherry_picking_a_last_writer_wins_removal_removes_the_row_still_held() {
+    let home = law_parity::home();
+    let (node, _) = latest(&home);
+    let feature = fork(&home);
+    home.act(feature, |tx| tx.remove(node, LATEST)).unwrap();
+    let removed = home.branch(feature).unwrap().head();
+    home.cherry_pick(MAIN, removed, None, None).unwrap();
+    assert!(!holds_latest(&home, node));
 }

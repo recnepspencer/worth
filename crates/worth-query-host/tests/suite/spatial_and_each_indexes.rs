@@ -109,3 +109,39 @@ fn a_spatial_probe_never_matches_a_box_its_reader_may_not_see() {
         ["far", "plate"]
     );
 }
+
+#[test]
+fn a_probe_checks_the_pinned_posture_once_for_all_matching_entities() {
+    use super::fixture::{clock, config_at, open_on, EDITOR};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    use worth_query_host::{Clock, ManualClock, RamDisk, RamMedia, Timestamp};
+
+    struct Count(Arc<ManualClock>, AtomicUsize);
+    impl Clock for Count {
+        fn monotonic(&self) -> worth_value::MonotonicInstant {
+            self.0.monotonic()
+        }
+
+        fn wall(&self) -> Result<Timestamp, worth_value::Error> {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            self.0.wall()
+        }
+    }
+    let clock = Arc::new(Count(clock(), AtomicUsize::new(0)));
+    let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    for name in ["one", "two", "three"] {
+        region(&editor, name, ([0.0, 0.0], [1.0, 1.0]), &["steel"]);
+    }
+    let pin = editor.pin().unwrap();
+    clock.1.store(0, Ordering::Relaxed);
+    let rows = pin
+        .probe::<RegionsByTag>(&Probe::Exact(Value::text("steel")))
+        .unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(clock.1.load(Ordering::Relaxed), 1);
+    assert_eq!(pin.rows_projected(), 3);
+}

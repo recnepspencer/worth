@@ -14,9 +14,19 @@ use worth_signal::{AsyncNode, AsyncPolicy, Batch, Command, Completion, Condition
 use worth_signal::{Graph, NodeId, Serving, Temporal, Tick};
 
 use super::cursor::LiveCursor;
-use crate::home::Core;
+use crate::home::{Core, DisclosureFingerprint};
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
+
+/// What moved for a live query since its last poll.
+pub(super) struct Moves {
+    /// Something the principal observes changed.
+    pub(super) observed: bool,
+    /// The principal's posture moved in a way it observes.
+    pub(super) posture: bool,
+    /// The posture it moved to through nothing it observes alone.
+    pub(super) adopted: Option<DisclosureFingerprint>,
+}
 
 /// When and why one live query re-evaluates.
 pub(super) struct Pacer {
@@ -76,15 +86,21 @@ impl Pacer {
     /// Whether what the principal observes changed since the last call (a
     /// commit it may see, a lag, or its session's move to another branch),
     /// and whether its posture moved: a move of its authority arrives as a
-    /// lag, or as a silent re-adoption when it moved through nothing it
-    /// observes, and a move to another branch is one to the authority
-    /// there; either way the live query evaluates under the authority now,
-    /// whatever its pace holds back.
-    pub(super) fn moved(&mut self) -> Result<(bool, bool), Error> {
+    /// lag, and a move to another branch is one to the authority there;
+    /// either way the live query evaluates under the authority now,
+    /// whatever its pace holds back. A move through nothing it observes
+    /// (a hidden relation edit) is neither: it evaluates nothing and counts
+    /// nothing, and is answered as the posture it moved to, so the rows
+    /// kept under the posture before it stand under that one.
+    pub(super) fn moved(&mut self) -> Result<Moves, Error> {
         self.cursor.core().admit(FrontDoorOp::Live)?;
         let moved = self.cursor.poll()?;
-        let posture = moved.lagged > 0 || moved.readopted > 0 || moved.left.is_some();
-        Ok((moved.any(), posture))
+        let posture = moved.lagged > 0 || moved.left.is_some();
+        Ok(Moves {
+            observed: moved.any(),
+            posture,
+            adopted: moved.readopted.filter(|_| !posture),
+        })
     }
 
     /// Commits the clock (and a change, when `moved`) to the graph, then

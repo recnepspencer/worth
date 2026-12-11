@@ -143,6 +143,11 @@ impl Home {
             let output = key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect());
             if ClusterSpec::of(key)?.merge == RowMergeMode::Raw && !output {
                 merged.insert(*key);
+                // A replay supplies only source keys. A target placement
+                // edit can conflict with a replayed field on its own.
+                if !target_descends && key.bundled() {
+                    merged.insert(crate::rows::directory_key(key.entity()));
+                }
             }
         }
         let keys = merged;
@@ -159,12 +164,9 @@ impl Home {
         };
         let mut outcome = merge_rows(schema, &sides, &keys, resolutions)?;
         tx.governed.resolved = outcome.resolved;
-        // A merge commit makes the source's history its ancestry, so every
-        // key it writes takes the merge clock, even a cell the target
-        // already holds (`FieldMerge.keepTarget`; only a key the merge may
-        // keep is left out of the writes). That holds for a reapplied merge
-        // too, which joins its source again; a pick or revert has one
-        // parent, and a cell the target already holds stays as it is.
+        // Joining histories restamps even equal cells unless FieldMerge.keepTarget
+        // omitted the write. A reapplied merge joins its source again.
+        // Single-parent picks and reverts preserve equal cells.
         let joins = target_descends || tx.advancing.merge_source.is_some();
         let clock = tx.commit_clock()?;
         for (key, after) in &mut outcome.writes {
@@ -204,7 +206,8 @@ impl Home {
         // Claims are decided for a complete merge only; until every conflict
         // is resolved there is none to commit, only conflicts to report.
         if conflicts.is_empty() {
-            reclaim_merged(&tx.schema, &mut tx.rows, &writes)?;
+            tx.remove_departed_outputs(&writes)?;
+            reclaim_merged(&tx.schema, &mut tx.rows, &writes, tx.previewer.as_ref())?;
         }
         Ok((tx, conflicts))
     }

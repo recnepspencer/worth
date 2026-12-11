@@ -64,6 +64,7 @@ pub use compute::{JobContext, ManagedComputeJob};
 pub use config::{CursorKey, HomeConfig};
 pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
 pub use disclose::DisclosedEntity;
+pub use disclose::Probe;
 pub use effects::HomeEffectLedger;
 pub(crate) use error::Unknown;
 pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
@@ -77,15 +78,14 @@ pub use live::{
 };
 pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;
-pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
-pub use read::{Confined, PinnedSnapshot, Reading, Walk};
+pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
+pub use read::{Confined, NeighborBatch, PinnedSnapshot, Reading, Walk};
 pub use session::{
-    reveal_intent, BlobSlot, BlobUpload, ChangeKind, ChooseField, CommitLogPage, CommitRecord,
-    DelegatedGovernance, FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest,
-    MergeApproval, MergeReview, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets,
-    SessionUndo,
+    reveal_intent, ChangeKind, ChooseField, CommitLogPage, CommitRecord, DelegatedGovernance,
+    FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest, LiveId, MergeApproval,
+    MergeReview, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
 };
-pub use worth_query_decl::{Disclosed, FieldType, Seal, Sealed};
+pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed};
 pub use write::{action_intent, Acted, Committed, Draft, Run, RunKey, SecretSlot, Transition};
 
 pub use worth_authz::{
@@ -100,11 +100,14 @@ pub use worth_exec::{
 };
 pub use worth_id::{BranchId, CommitId, EntityId, HomeId, ScopeKey, Stamp, TableId};
 pub use worth_merge::MergePlanDigest;
-pub use worth_query_decl::ProgramDecl;
+pub use worth_query_decl::{ActionPlanDigest, ProgramDecl};
 /// The most rows an invariant's followed path may enter before a commit
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;
-pub use worth_relational::{ApprovalProgress, DerivedReport, GateReadiness, MergeReadiness};
+pub use worth_relational::{
+    ActionReadiness, ApprovalProgress, BlobUpload, CausalBudget, DerivedCauseTree, DerivedReport,
+    EntityLineage, GateReadiness, ImpactReport, MergeReadiness, StagedBlobId,
+};
 pub use worth_relational::{
     Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, Divergence,
     DurabilityPolicy, Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, MergeConflict,
@@ -122,8 +125,8 @@ pub use worth_relational::{
 };
 pub use worth_signal::{MissedTicks, Temporal, Tick, TickSpan};
 pub use worth_store::{
-    BlobReader, CacheStats, FsMedia, LeaseId, Media, MediaCounterSnapshot, RamDisk, RamMedia,
-    ReclaimLimits, ReclaimReport, ScrubReport, SharedCachePool, StorageBudgetEnvelope,
+    BlobReader, CacheStats, FsMedia, Media, MediaCounterSnapshot, RamDisk, RamMedia, ReclaimLimits,
+    ReclaimReport, ScrubReport, SharedCachePool, StorageBudgetEnvelope,
 };
 pub use worth_value::{
     BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,

@@ -1,3 +1,4 @@
 
 .grok/skills/GENERATED.md text eol=lf
 scripts/*.cmd text eol=crlf
+proofs/quint/store/*.itf.json text eol=lf

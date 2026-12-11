@@ -1,0 +1,162 @@
+//! A scope move can change visibility without changing a single program
+//! cell. Judge it once as a departure and arrival, with the reference of
+//! the side the reader may see.
+
+use std::collections::BTreeSet;
+
+use worth_authz::{Disclosure, ReleaseFence, RowChange as Change, RowRef, RowShape};
+use worth_id::EntityId;
+use worth_value::Value;
+
+use super::{scope_of, FieldRange, Home, RangeKey};
+use crate::git::CommitNode;
+use crate::rows::{
+    aspect_key, directory_key, DirectoryRow, RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS,
+};
+use crate::Error;
+
+/// Births, deletions and changes of physical cluster alone already have
+/// program row changes. A new scope must also reach the fence when the
+/// presence and every aspect retain their keys and values.
+pub(super) fn moved(change: &RowChange) -> bool {
+    if change.key != directory_key(change.key.entity()) {
+        return false;
+    }
+    let (Some(old), Some(new)) = (&change.before, &change.after) else {
+        return false;
+    };
+    match (DirectoryRow::decode(old.cell()), DirectoryRow::decode(new)) {
+        (Ok(was), Ok(now)) => was.scope != now.scope,
+        _ => true, // Re-read at the fence to report an undecidable placement as lag.
+    }
+}
+
+impl Home {
+    /// The changes this audience may observe across the two heads.
+    pub(super) fn observed_rows(
+        &self,
+        range: Option<FieldRange>,
+        (before, after): (&Disclosure<'_>, &Disclosure<'_>),
+        (old, new): (&CommitNode, &CommitNode),
+        changes: &[RowChange],
+    ) -> Result<Vec<RowRef>, Error> {
+        let mut rows = Vec::new();
+        let mut moves = BTreeSet::new();
+        for change in changes.iter().filter(|change| moved(change)) {
+            let entity = change.key.entity();
+            moves.insert(entity);
+            let was = self.moved_row(&old.snapshot.rows, entity, (before, after), range, true)?;
+            let now = self.moved_row(&new.snapshot.rows, entity, (before, after), range, false)?;
+            if let Some(reference) = now.or(was) {
+                rows.push(reference);
+            }
+        }
+        for change in changes
+            .iter()
+            .filter(|change| change.key.cluster() < RESERVED_CLUSTERS)
+        {
+            let entity = change.key.entity();
+            if moves.contains(&entity) {
+                continue;
+            }
+            // An update left the scope unchanged. A deletion has only
+            // the old placement, a birth only the new one.
+            let head = if change.after.is_some() { new } else { old };
+            let Some(scope) = scope_of(&head.snapshot.rows, entity)? else {
+                continue;
+            };
+            // A row's presence is a row of no fields: the fence tells its
+            // birth or removal wherever the row is visible, though every
+            // field be absent or withheld (`LiveFootprint.lean`).
+            let shape: RowShape = match change.key.aspect() == PRESENCE {
+                true => RowShape::new([]),
+                false => self.shared.schema.aspect(change.key.aspect())?.shape(),
+            };
+            let reference = RowRef::new(entity, scope);
+            let cells = (
+                change.before.as_ref().map(|row| row.cell().as_ref()),
+                change.after.as_deref(),
+            );
+            if !observed((before, after), reference, &shape, cells, range)? {
+                continue;
+            }
+            // An entity's rows are adjacent: its presence and fields tell
+            // it once.
+            if rows.last() != Some(&reference) {
+                rows.push(reference);
+            }
+        }
+        Ok(rows)
+    }
+
+    /// A footprint observes presence, even for a fieldless entity. An
+    /// aspect range instead observes just its disclosed key at this head.
+    fn moved_row(
+        &self,
+        rows: &RowSpace,
+        entity: EntityId,
+        disclosures: (&Disclosure<'_>, &Disclosure<'_>),
+        range: Option<FieldRange>,
+        leaving: bool,
+    ) -> Result<Option<RowRef>, Error> {
+        let Some(at) = rows.placement(entity)? else {
+            return Ok(None);
+        };
+        let reference = RowRef::new(entity, at.scope);
+        let tell = |shape: &RowShape, values: &[Value]| {
+            let cells = if leaving {
+                (Some(values), None)
+            } else {
+                (None, Some(values))
+            };
+            observed(disclosures, reference, shape, cells, range)
+        };
+        let shown = if let Some(range) = range
+            && let RangeKey::Aspect(aspect, _) = range.key
+        {
+            if aspect == PRESENCE {
+                return Ok(None);
+            }
+            let Some(cell) = rows.get(&aspect_key(at, entity, aspect))? else {
+                return Ok(None);
+            };
+            tell(&self.shared.schema.aspect(aspect)?.shape(), cell.cell())?
+        } else {
+            tell(&RowShape::new([]), &[])?
+        };
+        Ok(shown.then_some(reference))
+    }
+}
+
+/// Judge only cells held at this reference. Across scopes each side is
+/// a separate change, so neither can grant access to the other.
+fn observed(
+    (before, after): (&Disclosure<'_>, &Disclosure<'_>),
+    reference: RowRef,
+    shape: &RowShape,
+    (old, new): (Option<&[Value]>, Option<&[Value]>),
+    range: Option<FieldRange>,
+) -> Result<bool, Error> {
+    let change = match (old, new) {
+        (None, Some(now)) => Change::inserted(reference, shape, now),
+        (Some(was), Some(now)) => Change::updated(reference, shape, was, now),
+        (Some(was), None) => Change::deleted(reference, shape, was),
+        (None, None) => return Ok(false),
+    };
+    if !ReleaseFence::new(before, after).discloses(&change)? {
+        return Ok(false);
+    }
+    if let Some(range) = range
+        && let RangeKey::Aspect(_, field) = range.key
+    {
+        let matches = |disclosure: &Disclosure<'_>, cell: Option<&[Value]>| {
+            let row = cell
+                .map(|values| disclosure.project_observed(reference, shape, values))
+                .transpose()?
+                .flatten();
+            Ok::<_, Error>(range.holds(field, row.as_ref()))
+        };
+        return Ok(matches(before, old)? || matches(after, new)?);
+    }
+    Ok(true)
+}

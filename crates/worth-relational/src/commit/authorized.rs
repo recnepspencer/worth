@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::mem;
 
-use worth_authz::{Ability, BranchAuthorization, RowRef, WriteRequest};
+use worth_authz::{Ability, Audience, BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::Work;
 use worth_id::EntityId;
 use worth_store::BlobStore;
@@ -66,6 +66,7 @@ impl CheckedDraft {
     /// answers them with its home changes. The gate reads through the
     /// tracked draft, so the fence re-proves what it relied on.
     fn check(tx: &mut Tx) -> Result<Self, Error> {
+        tx.consume_blobs()?;
         let changes = tx.rows.changes()?;
         check_referential_integrity(&mut tx.rows, &changes)?;
         Ok(Self {
@@ -96,18 +97,24 @@ impl AuthorizedDraft<'_> {
         let tx = self.tx;
         let mut settled = settled;
         if tx.rows.changes()? != edited {
-            settled = settle_derived(tx, work, blobs)?.or(settled);
+            settled = settle_derived(tx, work, Some(blobs))?.or(settled);
             tx.check()?;
         }
         Ok((settled, CheckedDraft::check(tx)?))
     }
 }
 
-/// Admits the actor's direct write to every entity row it changed, and
-/// every link it made or removed to a row of a relation naming a target
-/// ability. The facts are read through the tracked drafts, so a concurrent
+/// Admits every ability the draft [required](Tx::require) of its audience,
+/// the actor's direct write to every entity row it changed, and every link
+/// it made or removed to a row of a relation naming a target ability. The
+/// facts are read through the tracked drafts, so a concurrent
 /// revocation of what admitted the write refuses it at the fence.
 pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
+    tx.decide_required()?;
+    if let Some(quorum) = tx.governed.action.take() {
+        tx.require_action_subject(quorum.row)?;
+        tx.decide_action_quorum(&quorum)?;
+    }
     let Some(actor) = tx.actor else {
         return Ok(AuthorizedDraft { tx });
     };
@@ -145,15 +152,26 @@ pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
     }
     let rows: Vec<RowRef> = written.into_iter().collect();
     let linked: Vec<(RowRef, Ability)> = linked.into_iter().collect();
+    admit_writes(tx, actor, &rows, &linked)?;
+    Ok(AuthorizedDraft { tx })
+}
+
+/// A placement change must pass this check before probing destination
+/// claims, and the seal checks the complete write set again.
+pub(super) fn admit_writes(
+    tx: &mut Tx,
+    actor: Audience,
+    rows: &[RowRef],
+    linked: &[(RowRef, Ability)],
+) -> Result<(), Error> {
     let (policy, branch, sharing) = (tx.schema.policy().clone(), tx.branch, tx.reference.sharing);
-    tx.with_facts(|facts| {
+    Ok(tx.with_facts(|facts| {
         let protection = facts.protection(branch, sharing.protection());
-        let request = WriteRequest::new(actor, protection, &rows).linking(&linked);
+        let request = WriteRequest::new(actor, protection, rows).linking(linked);
         BranchAuthorization::all_from(policy)
             .authorize_write(facts, &request)
             .map(|_| ())
-    })??;
-    Ok(AuthorizedDraft { tx })
+    })??)
 }
 
 fn row_needs(tx: &mut Tx, key: &RowKey) -> Result<Option<Ability>, Error> {

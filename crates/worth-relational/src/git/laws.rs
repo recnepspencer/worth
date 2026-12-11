@@ -16,8 +16,8 @@ use worth_merge::{
 use worth_value::{encode_column, Value};
 
 use super::merge::ConflictKind;
-use crate::rows::{cell, Atom, Cell};
-use crate::schema::AspectMerge;
+use crate::rows::{cell, Atom, Cell, RowKey, Scope, RESERVED_CLUSTERS};
+use crate::schema::{AspectMerge, Schema};
 
 /// A key both sides changed differently: `Ok(Some(row))` writes the row,
 /// `Ok(None)` keeps the target's, `Err` is a conflict.
@@ -29,11 +29,56 @@ pub(super) type Sides<'a> = (&'a Option<Atom>, &'a Option<Atom>, &'a Option<Atom
 /// Set members by the digest that names them, with their bytes and value.
 type Named = BTreeMap<u64, (Vec<u8>, Value)>;
 
+/// One key's decision against one base, with worth-merge's outcome for it:
+/// what the bases of a criss-cross must agree on.
+pub(super) type Decision = (Resolution, FieldOutcome);
+
 /// `merge`'s decision for a key both sides changed differently, both of
-/// them still holding it.
-pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>) -> Resolution {
+/// them still holding it, with the kernel's own outcome.
+pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>) -> Decision {
     let mut named = Named::new();
-    let field = match merge {
+    let field = match field_sides(merge, sides, &mut named) {
+        Ok(field) => field,
+        Err(kind) => return (Err(kind), FieldOutcome::BothModified),
+    };
+    let outcome = reconcile_field(merge.policy(), &field);
+    let resolution = match &outcome {
+        FieldOutcome::Target => Ok(None),
+        FieldOutcome::Source => Ok(Some(sides.2.as_ref().map(|atom| atom.cell().clone()))),
+        FieldOutcome::Count(merged) => (merged.to_i128())
+            .and_then(|value| i64::try_from(value).ok())
+            .ok_or(ConflictKind::CounterOutOfRange)
+            .map(|merged| Some(Some(cell(vec![Value::Int(merged)])))),
+        FieldOutcome::Entries(merged) => {
+            // A merged set equal to one side is that side, the outcome a
+            // base on which that side is unchanged decides: so the bases of
+            // a criss-cross agree on it.
+            return match additive_cell(merged, &named, sides.1) {
+                None => (Ok(None), FieldOutcome::Target),
+                Some(written) if written.as_ref() == sides.2.as_ref().map(Atom::cell) => {
+                    (Ok(Some(written)), FieldOutcome::Source)
+                }
+                Some(written) => (Ok(Some(written)), outcome),
+            };
+        }
+        FieldOutcome::CounterOutOfRange => Err(ConflictKind::CounterOutOfRange),
+        FieldOutcome::BothModified
+        | FieldOutcome::Members(_)
+        | FieldOutcome::ConcurrentAddRemove
+        | FieldOutcome::SetRemovalForbidden
+        | FieldOutcome::HistoryUnavailable
+        | FieldOutcome::AsymmetricComparator => Err(ConflictKind::BothModified),
+    };
+    (resolution, outcome)
+}
+
+/// The part of the field `merge` reads, from the three sides.
+fn field_sides(
+    merge: AspectMerge,
+    sides: Sides<'_>,
+    named: &mut Named,
+) -> Result<FieldSides, ConflictKind> {
+    Ok(match merge {
         AspectMerge::ThreeWay => {
             let images = versions(sides, |side| side.as_ref().map(image).transpose())?;
             FieldSides {
@@ -53,27 +98,62 @@ pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>) -> Resolution {
             ..FieldSides::default()
         },
         AspectMerge::AdditiveSet => FieldSides {
-            entries: versions(sides, |side| members(side, &mut named))?,
+            entries: versions(sides, |side| members(side, named))?,
             ..FieldSides::default()
         },
-    };
-    match reconcile_field(merge.policy(), &field) {
-        FieldOutcome::Target => Ok(None),
-        FieldOutcome::Source => Ok(Some(sides.2.as_ref().map(|atom| atom.cell().clone()))),
-        FieldOutcome::Count(merged) => {
-            let merged = (merged.to_i128())
-                .and_then(|value| i64::try_from(value).ok())
-                .ok_or(ConflictKind::CounterOutOfRange)?;
-            Ok(Some(Some(cell(vec![Value::Int(merged)]))))
+    })
+}
+
+/// The declared law of a key: an application aspect's; every other row
+/// merges three-way.
+pub(super) fn law_of(schema: &Schema, key: &RowKey) -> Option<AspectMerge> {
+    let declared = key.scope() == Scope::Branch && key.cluster() < RESERVED_CLUSTERS;
+    (declared.then(|| schema.aspect(key.aspect()).ok()))
+        .flatten()
+        .map(|decl| decl.merge())
+}
+
+/// Whether the target and source agree on a key, so the merge keeps the
+/// target's. A law decides before equality does: two counters holding one
+/// value moved by equal deltas, which add (two withdrawals of 20 from 100
+/// leave 60, not 80), so equal counts agree only where no base holds a
+/// count to move from; bases that differ on it each decide, a base
+/// lacking it taking equal counts as two equal creations.
+pub(super) fn agree(
+    law: Option<AspectMerge>,
+    bases: &[Option<Atom>],
+    sides: (&Option<Atom>, &Option<Atom>),
+) -> bool {
+    let (target, source) = sides;
+    target.as_ref().map(Atom::cell) == source.as_ref().map(Atom::cell)
+        && match law {
+            Some(AspectMerge::Counter { .. }) => {
+                target.is_none() || bases.iter().all(Option::is_none)
+            }
+            Some(_) | None => true,
         }
-        FieldOutcome::Entries(merged) => Ok(additive_cell(&merged, &named, sides.1)),
-        FieldOutcome::CounterOutOfRange => Err(ConflictKind::CounterOutOfRange),
-        FieldOutcome::BothModified
-        | FieldOutcome::Members(_)
-        | FieldOutcome::ConcurrentAddRemove
-        | FieldOutcome::SetRemovalForbidden
-        | FieldOutcome::HistoryUnavailable
-        | FieldOutcome::AsymmetricComparator => Err(ConflictKind::BothModified),
+}
+
+/// Whether `side` kept `base`'s version of a key: when they are one history
+/// (`lineage`), one stamp is one write and decides in O(1); otherwise, or
+/// on differing stamps, the cells decide, except under last-writer-wins,
+/// where a rewrite of the base's value at a newer stamp is a write of its
+/// own that only the law may weigh: there only the same write (one stamp,
+/// one cell) is kept.
+pub(super) fn kept(
+    law: Option<AspectMerge>,
+    base: &Option<Atom>,
+    side: &Option<Atom>,
+    lineage: bool,
+) -> bool {
+    let by_value = law != Some(AspectMerge::LastWriterWins);
+    match (base, side) {
+        (Some(base), Some(side)) => {
+            let stamped = base.stamp() == side.stamp();
+            (lineage && stamped) || ((by_value || stamped) && base.cell() == side.cell())
+        }
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
     }
 }
 
@@ -100,7 +180,7 @@ fn bytes(cell: &[Value]) -> Option<Vec<u8>> {
         .map(|bytes| bytes.into_vec())
 }
 
-pub(crate) fn count(cell: Option<&Cell>) -> Option<i64> {
+fn count(cell: Option<&Cell>) -> Option<i64> {
     match cell.map(|cell| &**cell) {
         Some([Value::Int(count)]) => Some(*count),
         _ => None,

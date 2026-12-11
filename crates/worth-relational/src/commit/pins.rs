@@ -1,0 +1,63 @@
+//! Roots still readable after publication moves on. Register under the
+//! published-root read lock. Cloned views share one registration.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use worth_id::CommitId;
+
+use super::DbRoot;
+use crate::Error;
+
+#[derive(Clone)]
+pub(crate) struct Retained {
+    pub(crate) commit: Option<CommitId>,
+    pub(crate) records: Option<Arc<DbRoot>>,
+}
+
+#[derive(Default)]
+struct Registry {
+    next: u64,
+    roots: BTreeMap<u64, Retained>,
+}
+
+#[derive(Default)]
+pub(crate) struct SnapshotPins(Mutex<Registry>);
+
+pub(crate) struct SnapshotPin {
+    pins: Arc<SnapshotPins>,
+    id: u64,
+}
+
+impl SnapshotPins {
+    pub(crate) fn retained(&self) -> Result<Vec<Retained>, Error> {
+        let registry = self.0.lock().map_err(|_| Error::Poisoned)?;
+        Ok(registry.roots.values().cloned().collect())
+    }
+
+    pub(crate) fn retain(
+        self: &Arc<Self>,
+        commit: Option<CommitId>,
+        records: Option<Arc<DbRoot>>,
+    ) -> Result<Arc<SnapshotPin>, Error> {
+        let mut registry = self.0.lock().map_err(|_| Error::Poisoned)?;
+        let id = registry.next;
+        registry.next = id.checked_add(1).ok_or(Error::Corrupt("snapshot count"))?;
+        registry.roots.insert(id, Retained { commit, records });
+        Ok(Arc::new(SnapshotPin {
+            pins: self.clone(),
+            id,
+        }))
+    }
+}
+
+impl Drop for SnapshotPin {
+    fn drop(&mut self) {
+        let mut registry = self
+            .pins
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        registry.roots.remove(&self.id);
+    }
+}

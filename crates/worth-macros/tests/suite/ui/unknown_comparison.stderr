@@ -1,4 +1,4 @@
-error: cmp is one of "==", "!=", "<", "<=", ">", ">=", "starts_with"
+error: cmp is one of "==", "!=", "<", "<=", ">", ">=", "in", "starts_with"
  --> tests/suite/ui/unknown_comparison.rs:4:28
   |
 4 |     #[worth(on = quantity, cmp = "=~")]

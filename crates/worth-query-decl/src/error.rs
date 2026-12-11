@@ -11,6 +11,8 @@ use worth_value::ValueKind;
 pub enum Error {
     /// A value failed its codec or schema check.
     Value(worth_value::Error),
+    /// The action plan digest has invalid length or hexadecimal digits.
+    InvalidPlanDigest,
     /// A declaration name is not a lowercase dotted identifier.
     InvalidName { name: String },
     /// Two declarations of one program share a name.
@@ -45,6 +47,8 @@ pub enum Error {
     /// A query filter does not admit as a boolean expression over the
     /// queried entity's fields.
     Filter { query: String, reason: String },
+    /// No open ordered index can serve every call of this query.
+    QueryRequiresIndex { query: &'static str },
     /// A declared invariant refused a candidate.
     RuleViolated { rule: &'static str, message: String },
 }
@@ -80,6 +84,7 @@ impl From<worth_value::Error> for Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidPlanDigest => f.write_str("expected a 32-byte action plan digest or 64 hexadecimal digits"),
             Self::Value(error) => error.fmt(f),
             Self::InvalidName { name } => write!(
                 f,
@@ -124,6 +129,7 @@ impl fmt::Display for Error {
                 found.get(),
                 expected.get()
             ),
+            Self::QueryRequiresIndex { query } => write!(f, "query `{query}` requires an ordered index with open keys and a required equality, membership, range or prefix parameter on its leading field"),
             Self::Filter { query, reason } => write!(
                 f,
                 "query `{query}` filter does not admit: {reason}; write a boolean expression over the queried entity's fields"

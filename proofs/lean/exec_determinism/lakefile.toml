@@ -1,0 +1,6 @@
+name = "exec_determinism"
+version = "0.1.0"
+defaultTargets = ["ExecDeterminism"]
+
+[[lean_lib]]
+name = "ExecDeterminism"

@@ -112,18 +112,7 @@ impl Core {
         branch: BranchId,
         operation: BranchOperation,
     ) -> Result<(), Error> {
-        let protection = self.rel.protection(branch)?;
-        if protection.decide(operation).is_allowed() {
-            return Ok(());
-        }
-        Err(match operation {
-            BranchOperation::DirectWrite => worth_authz::Error::DirectWriteForbidden { branch },
-            BranchOperation::Delete => worth_authz::Error::DeleteForbidden { branch },
-            BranchOperation::MergeAsSource => worth_authz::Error::MergeAsSourceForbidden { branch },
-            BranchOperation::MergeInto => worth_authz::Error::MergeIntoForbidden { branch },
-            BranchOperation::BranchFrom => worth_authz::Error::BranchFromForbidden { branch },
-        }
-        .into())
+        Ok(self.rel.protection(branch)?.require(operation, branch)?)
     }
 
     /// Gives a branch created as `name` the protection the program's
@@ -135,7 +124,7 @@ impl Core {
             false => Sharing::Shared(protection),
         };
         if self.rel.branch(branch)?.sharing() != sharing {
-            self.rel.set_sharing(branch, sharing)?;
+            self.rel.set_sharing(branch, sharing, None)?;
         }
         Ok(())
     }

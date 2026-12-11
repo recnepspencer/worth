@@ -1,12 +1,12 @@
 //! Declarations the host does not enforce yet refuse to open rather than
 //! open with the law silently dropped (assembly refuses the naming ones, so
 //! the home never lowers them): orbit relations, relation and group
-//! naming schemes, keep-parent postures and more than
-//! one continuity rule.
+//! naming schemes, keep-parent postures, more than
+//! one continuity rule and relation validity windows.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthNameDiscriminator,
-    WorthNameRole, WorthNamingScheme, WorthProgram, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, RebacPolicy, Timestamp,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProgram, WorthSchema,
 };
 use worth_query_host::{Error, Home, RamDisk, RamMedia};
 
@@ -38,6 +38,24 @@ pub struct Adjacent;
 #[derive(WorthSchema)]
 #[worth(relation = "lower.next", from = Face, to = Face, orbit)]
 pub struct Next;
+
+/// An identified edge valid only within a window, which no commit or read
+/// of the spine decides yet.
+#[derive(WorthSchema)]
+#[worth(relation = "lower.bordered", from = Face, to = Face, identifiable,
+        valid_from = since, expires_at = until)]
+pub struct Bordered {
+    pub since: Timestamp,
+    pub until: Option<Timestamp>,
+}
+
+/// The same edge without a window.
+#[derive(WorthSchema)]
+#[worth(relation = "lower.bordering", from = Face, to = Face, identifiable)]
+pub struct Bordering {
+    pub since: Timestamp,
+    pub until: Option<Timestamp>,
+}
 
 #[derive(WorthNamingScheme)]
 #[worth(scheme = "lower.plain", entity = Face, role = Role)]
@@ -81,6 +99,8 @@ program!(Kept, "lower.kept_program", [Adjacent], [KeptNames]);
 program!(Merged, "lower.merged_program", [Adjacent], [MergedNames]);
 program!(Seams, "lower.seams_program", [Adjacent], [SeamNames]);
 program!(Shells, "lower.shells_program", [Adjacent], [ShellNames]);
+program!(Windowed, "lower.windowed_program", [Bordered], []);
+program!(Unwindowed, "lower.unwindowed_program", [Bordering], []);
 
 fn open<P: WorthProgram>() -> Result<(), Error> {
     Home::<P>::open(RamMedia::new(&RamDisk::new()), config()).map(|_| ())
@@ -140,4 +160,17 @@ fn relation_and_group_naming_schemes_refuse_to_open() {
         assert_eq!(item, scheme);
         assert!(why.contains("only entity naming schemes"), "{why}");
     }
+}
+
+#[test]
+fn a_relation_validity_window_refuses_to_open_until_the_spine_decides_it() {
+    open::<Unwindowed>().expect("the same edge without a window opens");
+    let refusal = open::<Windowed>().expect_err("a validity window must refuse to open");
+    assert!(
+        matches!(
+            &refusal,
+            Error::Unsupported { item: "lower.bordered", why } if why.contains("validity window")
+        ),
+        "{refusal:?}"
+    );
 }

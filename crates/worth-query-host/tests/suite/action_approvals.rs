@@ -1,0 +1,366 @@
+//! A QMS release changes a stored revision under a two-of-three QA quorum.
+
+mod authors;
+mod currentness;
+
+use std::num::NonZeroU8;
+use std::sync::Barrier;
+
+use worth_query_decl::{
+    worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
+    WorthAbilities, WorthAction, WorthSchema,
+};
+use worth_query_host::{
+    Acted, ActionPlanDigest, ActionReadiness, ApprovalDiscard, CursorKey, Error, GateReadiness,
+    GrantTarget, Home, HomeConfig, RamDisk, RamMedia, RefusalKind, Run, RunKey, Session, MAIN,
+};
+
+use super::fixture::{clock, grant, principal, EDITOR, HOME, VIEWER};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
+#[worth(abilities = "qms.abilities")]
+#[repr(u8)]
+pub enum Role {
+    Qa = 1,
+    Override = 2,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "qms.eco")]
+pub struct Eco {
+    pub revision: i64,
+    pub released: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "qms.restricted")]
+pub struct Restricted {
+    #[worth(sensitive)]
+    pub revision: i64,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "qms.edit", writes(Eco, Restricted))]
+pub struct Edit {}
+
+const QA: Ability = Role::Qa.ability();
+const TWO: QuorumExpr = QuorumExpr::AtLeast {
+    count: NonZeroU8::new(2).unwrap(),
+    ability: QA,
+    distinct_from_authors: true,
+};
+
+#[derive(WorthAction, Clone, Copy)]
+#[worth(action(name = "qms.release", version = 2, writes(Eco), quorum = TWO))]
+pub struct ReleaseEco {
+    pub revision: i64,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "qms.override", writes(Eco), quorum = TWO, bypassable_by = Role::Override)]
+pub struct Override {}
+
+const INPUT: ReleaseEco = ReleaseEco { revision: 7 };
+const KEYED: Run = Run::Keyed {
+    key: RunKey::unbounded([5; 32]),
+    request: [3; 32],
+};
+
+worth_program! {
+    pub struct Qms;
+    name: "qms", entities: [Eco, Restricted], actions: [Edit, ReleaseEco, Override], abilities: [Role],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn open(disk: &RamDisk) -> Home<Qms> {
+    let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
+    Home::open(RamMedia::new(disk), config).unwrap().0
+}
+
+struct Review {
+    home: Home<Qms>,
+    author: Session<Qms>,
+    qa: [Session<Qms>; 3],
+    eco: EntityRef<Eco>,
+    plan: ActionPlanDigest,
+}
+
+impl Review {
+    fn new(disk: &RamDisk) -> Self {
+        Self::on(open(disk))
+    }
+
+    fn on(home: Home<Qms>) -> Self {
+        let author = home.session(principal(&home, "author", EDITOR)).unwrap();
+        let reviewer = |name| {
+            let id = principal(&home, name, VIEWER);
+            grant(
+                &home,
+                (&format!("{name}.qa"), id),
+                &[QA],
+                GrantTarget::Branch(MAIN),
+            );
+            home.session(id).unwrap()
+        };
+        let qa = ["one", "two", "three"].map(reviewer);
+        let (eco, _) = author
+            .act::<Edit, _>(Run::Fresh, author.principal(), None, |w| {
+                w.insert(Eco {
+                    revision: 7,
+                    released: 0,
+                })
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        let plan = author.preview_action(eco.id(), INPUT).unwrap();
+        Self {
+            home,
+            author,
+            qa,
+            eco,
+            plan,
+        }
+    }
+
+    fn approve(&self, index: usize) {
+        self.qa[index]
+            .approve_action(self.eco.id(), INPUT, self.plan)
+            .unwrap();
+    }
+
+    fn approve_pair(&self) {
+        self.approve(0);
+        self.approve(1);
+    }
+
+    fn readiness(&self) -> ActionReadiness {
+        self.author
+            .action_readiness_for(self.eco.id(), INPUT, self.plan)
+            .unwrap()
+    }
+
+    fn release(&self, run: Run) -> Result<Acted<()>, Error> {
+        self.author
+            .act_approved(run, self.eco.id(), INPUT, self.plan, None, |w, input| {
+                w.set(self.eco, Eco::RELEASED, input.revision)
+            })
+    }
+
+    fn revoke(&self) {
+        let governance = self.home.governance();
+        governance
+            .revoke(GrantTarget::Branch(MAIN), governance.grant_id(b"two.qa"))
+            .unwrap();
+    }
+}
+
+#[test]
+fn two_distinct_qa_principals_release_the_approved_revision_once() {
+    let r = Review::new(&RamDisk::new());
+    let id = r.eco.id();
+    let direct = r
+        .author
+        .act::<ReleaseEco, _>(Run::Fresh, id, None, |_| Ok(()));
+    assert_eq!(direct.unwrap_err().kind(), RefusalKind::Approval);
+    assert!(r.author.approve_action(id, INPUT, r.plan).is_err());
+    grant(
+        &r.home,
+        ("author.qa", r.author.principal()),
+        &[QA],
+        GrantTarget::Branch(MAIN),
+    );
+    r.author.approve_action(id, INPUT, r.plan).unwrap();
+    r.approve(0);
+    r.approve(0);
+    let readiness = r.readiness();
+    assert_eq!(readiness.approvers.len(), 1);
+    assert_eq!(
+        readiness.discarded[0].1,
+        ApprovalDiscard::AuthorCannotApprove
+    );
+    assert_eq!(readiness.verdict, GateReadiness::Fail);
+    assert_eq!(r.release(KEYED).unwrap_err().kind(), RefusalKind::Approval);
+    r.approve(1);
+    assert_eq!(r.readiness().verdict, GateReadiness::Pass);
+    assert!(matches!(r.release(KEYED).unwrap(), Acted::Executed(..)));
+    assert_eq!(r.author.pin().unwrap().row(r.eco).unwrap().released, 7);
+    let log = r.author.commit_log(None, 1).unwrap();
+    assert_eq!(log.records()[0].approvers().len(), 2);
+    assert!(matches!(r.release(KEYED).unwrap(), Acted::Replayed { .. }));
+    let changed = r.author.act_approved(
+        KEYED,
+        id,
+        ReleaseEco { revision: 8 },
+        r.plan,
+        None,
+        |_, _| Ok(()),
+    );
+    assert!(matches!(changed.unwrap(), Acted::Conflict));
+    r.author.history().undo().unwrap();
+    assert_eq!(r.author.preview_action(id, INPUT).unwrap(), r.plan);
+    assert_eq!(
+        r.release(Run::Fresh).unwrap_err().kind(),
+        RefusalKind::Approval
+    );
+}
+
+#[test]
+fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
+    let r = Review::new(&RamDisk::new());
+    r.approve_pair();
+    let id = r.eco.id();
+    let stale = |input| {
+        r.author
+            .act_approved(
+                Run::Fresh,
+                id,
+                input,
+                r.plan,
+                None,
+                |_, _| -> Result<(), Error> { panic!("stale input reached the write") },
+            )
+            .unwrap_err()
+    };
+    assert_eq!(
+        stale(ReleaseEco { revision: 8 }).kind(),
+        RefusalKind::StalePlan
+    );
+    r.author
+        .act::<Edit, _>(Run::Fresh, id, None, |w| w.set(r.eco, Eco::REVISION, 8))
+        .unwrap();
+    assert_eq!(stale(INPUT).kind(), RefusalKind::StalePlan);
+    let current = r.author.preview_action(id, INPUT).unwrap();
+    assert_ne!(current, r.plan);
+    assert_eq!(
+        r.qa[2]
+            .approve_action(id, INPUT, r.plan)
+            .unwrap_err()
+            .kind(),
+        RefusalKind::StalePlan
+    );
+    let progress = r.author.action_readiness_for(id, INPUT, current).unwrap();
+    assert_eq!(progress.discarded.len(), 2);
+    assert!(progress
+        .discarded
+        .iter()
+        .all(|(_, why)| *why == ApprovalDiscard::PlanChanged));
+}
+
+#[test]
+fn a_revocation_before_or_during_execution_removes_the_approval() {
+    for concurrent in [false, true] {
+        let r = Review::new(&RamDisk::new());
+        r.approve_pair();
+        if !concurrent {
+            r.revoke();
+        }
+        let mut calls = 0;
+        let refused = r
+            .author
+            .act_approved(Run::Fresh, r.eco.id(), INPUT, r.plan, None, |w, _| {
+                calls += 1;
+                if calls == 1 {
+                    r.revoke();
+                }
+                w.set(r.eco, Eco::RELEASED, 7)
+            });
+        assert_eq!(refused.unwrap_err().kind(), RefusalKind::Approval);
+        assert_eq!(calls, usize::from(concurrent));
+        assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::LacksAbility);
+        assert_eq!(r.author.pin().unwrap().row(r.eco).unwrap().released, 0);
+        r.approve(2);
+        r.release(Run::Fresh).unwrap();
+    }
+}
+
+#[test]
+fn concurrent_executors_spend_one_nonce_even_when_the_subject_is_unchanged() {
+    let r = Review::new(&RamDisk::new());
+    r.approve_pair();
+    let other = r.home.session(principal(&r.home, "other", EDITOR)).unwrap();
+    let barrier = Barrier::new(2);
+    let execute = |session: &Session<Qms>| {
+        let mut first = true;
+        session.act_approved(Run::Fresh, r.eco.id(), INPUT, r.plan, None, |_, _| {
+            if first {
+                first = false;
+                barrier.wait();
+            }
+            Ok(())
+        })
+    };
+    let results = std::thread::scope(|scope| {
+        let one = scope.spawn(|| execute(&other));
+        [execute(&r.author), one.join().unwrap()]
+    });
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| matches!(result, Ok(Acted::Executed(..))))
+            .count(),
+        1
+    );
+    assert_eq!(
+        results.into_iter().find_map(Result::err).unwrap().kind(),
+        RefusalKind::Approval
+    );
+    assert_eq!(r.readiness().verdict, GateReadiness::Fail);
+}
+
+#[test]
+fn rollback_preserves_approvals_and_recovery_preserves_the_spend() {
+    let disk = RamDisk::new();
+    let r = Review::new(&disk);
+    r.approve_pair();
+    let (id, plan, actor) = (r.eco.id(), r.plan, r.author.principal());
+    let refused = r.author.act_approved(
+        Run::Fresh,
+        id,
+        INPUT,
+        plan,
+        None,
+        |_, _| -> Result<(), Error> { Err(Error::NotFound(id)) },
+    );
+    assert!(matches!(refused, Err(Error::NotFound(_))));
+    r.home.checkpoint().unwrap();
+    drop(r);
+    let home = open(&disk);
+    let session = home.session(actor).unwrap();
+    session
+        .act_approved(Run::Fresh, id, INPUT, plan, None, |_, _| Ok(()))
+        .unwrap();
+    drop(session);
+    drop(home);
+    let home = open(&disk);
+    let repeated =
+        home.session(actor)
+            .unwrap()
+            .act_approved(Run::Fresh, id, INPUT, plan, None, |_, _| Ok(()));
+    assert_eq!(repeated.unwrap_err().kind(), RefusalKind::Approval);
+}
+
+#[test]
+fn a_declared_bypass_requires_its_branch_ability_and_records_the_rule() {
+    let r = Review::new(&RamDisk::new());
+    let id = r.eco.id();
+    let plan = r.author.preview_action(id, Override {}).unwrap();
+    assert_ne!(plan, r.plan);
+    let run = || {
+        r.author
+            .act_approved(Run::Fresh, id, Override {}, plan, None, |_, _| Ok(()))
+    };
+    assert_eq!(run().unwrap_err().kind(), RefusalKind::Approval);
+    grant(
+        &r.home,
+        ("override", r.author.principal()),
+        &[Role::Override.ability()],
+        GrantTarget::Branch(MAIN),
+    );
+    run().unwrap();
+    assert_eq!(
+        r.author.commit_log(None, 1).unwrap().records()[0]
+            .bypassed()
+            .len(),
+        1
+    );
+}

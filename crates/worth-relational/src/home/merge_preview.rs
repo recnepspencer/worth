@@ -5,8 +5,8 @@
 //! are checked against the graph laws and row rules exactly as the merge
 //! commit would be, so the preview reports as a conflict each refusal the
 //! merge itself would meet, and a clean preview is a merge the laws admit.
-//! The rows a clean merge would land are disclosed to one principal as
-//! the target would show them once they landed.
+//! The target, source and proposed target disclose their own values
+//! to the reviewing principal.
 //!
 //! A landing for one principal is a function of what it may see alone
 //! (S8): it lists only the conflicts on entities it may read on either
@@ -19,12 +19,14 @@ use std::sync::Arc;
 use worth_id::{BranchId, CommitId};
 use worth_merge::{MergeAdvance, MergePlanDigest};
 
+use super::blind::observing;
 use super::merging::{merge_advancing, merge_inputs, written, MergeInputs, MergePreview};
 use super::Home;
-use crate::commit::{follow_identified_edges, DbRoot, Tx};
+use crate::commit::{follow_identified_edges, settle_unsealed, DbRoot, Tx};
+use crate::constraints::Observes;
 use crate::git::{ConflictKind, MergeConflict, Resolutions, Side};
 use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
-use crate::rows::{directory_key, Draft, RowKey, RowSpace};
+use crate::rows::{directory_key, Draft, RowKey, OUTPUTS};
 use crate::schema::RefMove;
 use crate::view::{Landing, ReadView, Reader};
 use crate::Error;
@@ -39,11 +41,11 @@ pub struct MergeLanding {
     /// target or the source.
     pub preview: MergePreview,
     /// Every aspect row and relation edge the merge would change on the
-    /// target, disclosed as the target would show them to the principal
-    /// once landed, with every conflict it may not see kept on the target;
+    /// target, disclosed at each respective placement, with every
+    /// conflict the principal may not see kept on the target;
     /// `None` while a conflict it may see (or the laws) blocks the merge.
-    /// Derived outputs are recomputed by the merge commit's own seal, so
-    /// none is listed.
+    /// Derived outputs are settled as the merge commit's own seal settles
+    /// them, to judge the laws, but none is listed.
     pub landed: Option<Landing>,
 }
 
@@ -112,9 +114,9 @@ impl Home {
             }
             (false, true) => {
                 let shown = match &views {
-                    Some((view, _)) => {
+                    Some((view, source_view)) => {
                         let keys = written(root, from, into)?;
-                        Some(view.landing_onto(source_rows, source_rows, keys)?)
+                        Some(view.landing_onto(source_rows, source_view, keys)?)
                     }
                     None => None,
                 };
@@ -127,8 +129,8 @@ impl Home {
                     root,
                     target: (target, from),
                     inputs: &inputs,
-                    source: source_rows,
                     blind: &blind,
+                    observes: (views.as_ref()).map(|views| observing(views, (head, source_rows))),
                 };
                 let (conflicts, merged) = match (self.merged_on(&merge, resolutions)?, &views) {
                     (Ok(tx), _) => (Vec::new(), Some(tx)),
@@ -138,7 +140,7 @@ impl Home {
                     }
                 };
                 let shown = match (&merged, &views) {
-                    (Some(tx), Some((view, _))) => Some(landing(view, tx, &merge)?),
+                    (Some(tx), Some((view, source))) => Some(landing(view, tx, source)?),
                     _ => None,
                 };
                 (conflicts, shown, merged.map(|tx| (RefMove::Merge, tx.rows)))
@@ -221,6 +223,7 @@ impl Home {
         let (target, from) = merge.target;
         let mut tx = self.begin_on(merge.pass, merge.root.clone(), target, None)?;
         tx.advancing = merge_advancing(from);
+        tx.previewer = merge.observes.clone();
         self.merged(tx, merge.inputs, (resolutions, merge.blind))
     }
 
@@ -243,9 +246,14 @@ impl Home {
         if !conflicts.is_empty() {
             return Ok(Err(conflicts));
         }
-        // The identified edges follow the merged rows before the laws judge
-        // them, exactly as sealing the merge commit will.
-        let checked = follow_identified_edges(&mut tx).and_then(|()| tx.check());
+        // The identified edges follow the merged rows, and the derived
+        // outputs (unique keys and index projections among them) settle
+        // from them with the claims they move, before the laws judge them,
+        // exactly as sealing the merge commit will.
+        let workers = self.shared.config.workers;
+        let checked = follow_identified_edges(&mut tx)
+            .and_then(|()| settle_unsealed(&mut tx, workers))
+            .and_then(|()| tx.check());
         let broken = law_conflicts(checked)?;
         Ok(match broken.is_empty() {
             true => Ok(tx),
@@ -270,11 +278,12 @@ pub(super) struct Merge<'m> {
     /// The target branch and the source head merged into it.
     pub(super) target: (BranchId, CommitId),
     pub(super) inputs: &'m MergeInputs,
-    /// The source head's rows.
-    pub(super) source: &'m RowSpace,
     /// The keys whose manual conditions the merge may not judge: rows its
     /// reader may not read.
     pub(super) blind: &'m BTreeSet<RowKey>,
+    /// What its reader observes, when it has one: only those claim
+    /// collisions and producer refusals decide its answer.
+    pub(super) observes: Option<Observes>,
 }
 
 /// A preview worked out on one root, with what readiness reads of it.
@@ -295,10 +304,12 @@ pub(super) struct Reviewed {
 
 /// What the merge `tx` holds would land on `view`'s head, as its audience
 /// would see it there.
-fn landing(view: &ReadView, tx: &Tx, merge: &Merge<'_>) -> Result<Landing, Error> {
+fn landing(view: &ReadView, tx: &Tx, source: &ReadView) -> Result<Landing, Error> {
     let rows = tx.candidate(tx.commit_clock()?)?.rows;
-    let keys = tx.rows.changes()?.iter().map(|change| change.key).collect();
-    view.landing_onto(&rows, merge.source, keys)
+    let changes = tx.rows.changes()?;
+    let authored = changes.iter().filter(|change| change.phase != OUTPUTS);
+    let keys = authored.map(|change| change.key).collect();
+    view.landing_onto(&rows, source, keys)
 }
 
 /// A law or row-rule refusal of the merged rows as the one conflict it

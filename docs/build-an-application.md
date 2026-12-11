@@ -101,7 +101,7 @@ The declarations below all come from the crate test suites.
 | `WorthRecord` | an aspect of an entity, or a keyed global record | `#[worth(record = "x.released", aspect_of = Part)]`, `#[worth(record = "x.unit", key(code))]` |
 | `WorthSchema` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
 | `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
-| `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
+| `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `in` for a collection of values, `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
 | `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `each(tags)`, `bm25(notes)` |
 | `WorthProducer` | a derived value | `#[worth(producer = "x.count", evaluation = fresh, output = u64, reads(E))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
@@ -381,7 +381,16 @@ learns nothing about grants or groups it may not see.
 
 - `RamMedia` keeps the home in memory, for tests and previews.
 - `FsMedia::open(path)?` keeps it in a crash-safe directory. Its storage
-  refusals convert into `Error` with `?`.
+  refusals convert into `Error` with `?`. On Windows, use a local NTFS
+  volume with a volume GUID, an unambiguous drive-letter path, a writable
+  directory and a device that honors flushes. Network shares, GUID-only
+  volumes and other filesystems are unsupported. WORTH checks the opened
+  root and refuses reparse points (including links and junctions) beneath
+  it when resolving storage names. Both file sync
+  strengths and namespace sync use [FlushFileBuffers](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-flushfilebuffers)
+  on writable handles. Only NTFS implements the
+  [directory persistence guarantee](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/0de7dc40-9627-437e-a4df-c4696cdc3d02)
+  in [Windows behavior note 80](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/4e3695bd-7574-4f24-a223-b4679c065b63).
 - The `OpenReport` says whether this open `created` the home: the media held
   neither a checkpoint nor a journal.
 - Both run the same engine above the `Media` seam.
@@ -438,9 +447,54 @@ session.act::<Plan, _>(Run::Fresh, ada, None, |draft| draft.reparent(task, beta)
 - `subject`: the entity the action is about.
 - `proof`: the `FreshAuthProof` that `fresh_auth` actions require.
 
+**Pre-execution approvals.** Declare the quorum on the action and include
+the action and its ability set in the program. Here two of three principals
+with the `Role::Qa` branch ability must approve the same stored `Eco` revision.
+Each also needs `Read` on that row. Repeating an approval replaces that
+principal's earlier one for the same action, branch and subject.
+
+```rust
+const TWO: QuorumExpr = QuorumExpr::AtLeast {
+    count: std::num::NonZeroU8::new(2).unwrap(),
+    ability: Role::Qa.ability(),
+    distinct_from_authors: true,
+};
+
+#[derive(WorthAction, Clone, Copy)]
+#[worth(action(name = "qms.release", version = 2, writes(Eco), quorum = TWO))]
+pub struct ReleaseEco {
+    pub revision: i64,
+}
+
+let input = ReleaseEco { revision: 7 };
+let plan = session.preview_action(eco.id(), input)?;
+qa_one.approve_action(eco.id(), input, plan)?;
+qa_two.approve_action(eco.id(), input, plan)?;
+let readiness = session.action_readiness_for(eco.id(), input, plan)?;
+if readiness.verdict == GateReadiness::Pass {
+    session.act_approved(Run::Fresh, eco.id(), input, plan, None, |draft, approved| {
+        draft.set(eco, Eco::RELEASED, approved.revision)
+    })?.executed()?;
+}
+```
+
+Use the approved input in the closure. A different input or a change to
+any stored subject field returns `RefusalKind::StalePlan`. Preview again
+and collect approvals for the new digest. A keyed retry of a committed
+request returns its original receipt. A fresh attempt cannot spend the
+same plan twice, even after undo.
+
+Only a reader who can observe the complete subject can preview its digest.
+Readiness is advisory. It reports `Unknown` for an undisclosed subject or
+when branch accounts withhold other principals. Execution checks current
+grants again. With `distinct_from_authors`, a subject author can record an
+approval but the tally discards it as `AuthorCannotApprove`. To allow an
+audited bypass, add `bypassable_by = Role::Override` to the declaration.
+Every execution of a quorum action goes through `act_approved`.
+
 **`Draft` methods.**
 
-- rows: `insert`, `insert_owned`, `reparent`, `put`, `set`, `clear`, `add`
+- rows: `insert`, `insert_owned`, `reparent`, `move_scope`, `put`, `set`, `clear`, `add`
   (for `Counter`), `delete`;
 - reads of the attempt's own writes: `get`, `row`, `field` (a field the
   writer may not observe refuses with `Error::Withheld`);
@@ -456,6 +510,15 @@ session.act::<Plan, _>(Run::Fresh, ada, None, |draft| draft.reparent(task, beta)
 - effects and time: `send_effect`, `schedule`, `unschedule`;
 - commit metadata: `summary(..)`, `in_scope(..)`.
 
+**Moving a row.** Declare `#[worth(writes(Task))]` on the action and call
+`draft.move_scope(task, destination)?` with an `EntityRef<Task>` and a
+`ScopeKey`. The reference stays valid. The writer must see the row and
+hold `Write` in both scopes. A hidden row gives the same result as a
+missing row. Move a co-disclosure owner to move all its children (up to
+512). A direct child move fails the graph law. Move related rows together
+in the same action when their relation requires a shared scope. A grant,
+relation or uniqueness failure leaves the branch unchanged.
+
 **Concurrency.** Concurrent writers on one branch are rebased by the spine.
 A closure runs again only when another commit moved a row it read, or the
 scope of an invariant it touched.
@@ -470,7 +533,7 @@ closure refusing with its own error lands nothing, and the error reaches the
 caller unchanged; a keyed run is not recorded, so a retry runs again.
 
 **Refusals.** `Error::kind()` returns a `RefusalKind`: `Authz`, `Protection`,
-`Approval`, `Gate`, `Conflict`, `Stale`, `GraphLaw`, `NotFound`, `Validation`,
+`Approval`, `Gate`, `Conflict`, `Stale`, `StalePlan`, `GraphLaw`, `NotFound`, `Validation`,
 `Unavailable` or `Internal`. It is the `kind` of the refusal's `Error::spec()`
 row, beside its code and HTTP status, set where the refusal is owned. Branch on
 it instead of matching the error's text or nested variants. For a `Gate`
@@ -559,6 +622,34 @@ merge also compares each side with its common ancestor using the recorded
 history. If only the source restored a retired name and retired it again,
 the merge carries that later retirement.
 
+### Attach a blob
+
+For a row with an optional `drawing: Option<BlobField<Drawing>>`, insert
+it with `drawing: None` and attach in the same action, or attach to an
+existing row. Give the action write access to that field.
+
+```rust
+let mut upload = session.blobs().writer()?;
+upload.push(bytes)?;
+upload.flush()?;
+let durable = upload.durable_len();
+let staged = upload.commit()?;
+let outcome = session.act::<Edit, _>(run, vault.id(), None, |draft| {
+    draft.attach_blob(vault, Vault::DRAWING, staged)
+})?;
+```
+
+For a resumable transfer, save `upload.lease()` with `encode_column`
+before dropping the writer. Acknowledge only `durable_len()` after a
+successful flush. Resume with `session.blobs().resume(id)?` and send
+from the returned writer's durable offset, including any short tail.
+Completion leaves the ticket available to its principal until attachment,
+`session.blobs().abort_staged(id)?` or expiry. Retry a keyed action with
+the same key and request digest. Open the attached content with
+`session.blobs().open(vault, Vault::DRAWING)?` and drop the reader
+when done. For maintenance, pass only the deletion limits to
+`home.storage().reclaim_within_budget(limits)?`.
+
 ## 6. Read through `Session::pin`
 
 ```rust
@@ -579,6 +670,30 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 - **Hidden rows.** A hidden row answers exactly like an absent one:
   `Error::NotFound` from `get` and `row`, `false` from `exists`, and missing
   from every query, walk and page.
+- **Query plans.** `page.plan()` reports `QueryPlan::Ordered { index }`
+  when the index supplied the candidates and `QueryPlan::Scan` for a
+  scan, including a scan over a sensitive key. To require an index, put
+  `#[worth(index(ordered))]` on `Task::number` in the schema, add the
+  following query to the program's `queries` list, and pass a set of
+  task numbers in one call.
+
+  ```rust
+  #[derive(WorthQuery)]
+  #[worth(query(name = "pm.by_number", from = Task, public, require_index))]
+  pub struct ByNumber {
+      #[worth(on = number, cmp = "in")]
+      pub numbers: Vec<u32>,
+  }
+
+  let page = pin.query(ByNumber { numbers: vec![3, 7, 11] })?;
+  ```
+
+  The flag also fits the flat `#[worth(query = "..", from = Task, public,
+  require_index)]` form. Assembly returns `Error::QueryRequiresIndex`
+  unless an ordered index has open keys and a required equality,
+  membership, range or text prefix parameter on its first key.
+  An empty membership list matches no rows. The query's `limit` still
+  controls page size.
 - **More reads.** `query_after(cursor)` continues a page. `search` and
   `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
   aspects, stamps and names. `produce::<W>(Reading::of(b".."), |confined| ..)` returns a
@@ -586,6 +701,13 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   A producer declaring `memo(Account::BALANCE, ..)` reads only those
   fields, through `confined.field(id, Account::BALANCE)`; its memo is
   moved by edits of those fields alone (`Home::memo_stats`).
+- **Inspect a field.** Pass a `CausalBudget { max_depth, max_nodes }` to
+  `pin.why_derived(row, field, budget)` for the visible inputs of a
+  derived value, or `pin.impact(row, field, budget)` for downstream
+  fields and invariant names. Check `truncated` before treating either
+  list as complete. `pin.lineage_of(row)` returns the current name and
+  visible links when the row holds a name. Match the IDs returned by
+  `session.live_impact(field)` against `live.id()` in that session.
 - **Graph reads.** Each is typed by the relation's endpoints, so a
   `Part`-to-`Bin` relation's reads take and return the right row types,
   and a mismatch does not compile.
@@ -609,6 +731,29 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   self-loop. `reaches` asks whether any path joins two rows. A hidden row,
   or an identified edge whose own row is hidden, is never entered nor
   counted: it answers exactly like one that does not exist.
+- **Batch reads.** Derive `WorthProjection` on a struct with
+  `#[worth(of = Part)]` and the desired fields of `Part`. Given that
+  projection `PartSummary` and a projection `BinSummary` of `Bin`, two
+  hops use the distinct targets of the first hop directly.
+
+  ```rust
+  let bins = pin.neighbors_many::<StoredIn, BinSummary>(&parts, 500)?;
+  let contents = pin.neighbors_in_many::<StoredIn, PartSummary>(bins.unique_targets(), 500)?;
+  ```
+
+  `bins.for_source(part)` lists target references. `bins.target(id)`
+  borrows the projection shared by every source reaching that bin.
+  Each hop limits visible pairs across all distinct sources in source
+  then target ID order. Check `truncated()` on each batch for omitted
+  visible pairs. Hidden rows and edges consume no entries.
+
+  With references in hand, use `pin.project_many::<PartSummary>(&parts)?`.
+  The result contains one value per distinct visible row in entity ID
+  order. A withheld field refuses the projection. Use `pin.rows_projected()`
+  to count disclosed projections across reads. A memoized producer may
+  project its declared rows through `Confined`. Batched adjacency needs
+  the relation and both endpoint tables in `reads(..)` and a whole-table
+  footprint.
 - **Field-grain reads.** `pin.project::<M>(id)` reads only projection
   `M`'s fields' aspects; `pin.aspects_read()` counts the aspects read so
   far. `pin.partition::<E>(scope)` returns one disclosure scope's rows from
@@ -672,11 +817,33 @@ match live.poll()? {
   and for any field the query neither selects, compares, filters nor
   orders by: declare `select(title, number)` on the query to show and
   watch only those.
+- **Equality parameters.** A query with one bound integer equality on
+  the leading field of an ordered index can skip unrelated wakes when
+  that field is open. For example, a rank edit wakes a page for code 1
+  when the row has code 1. Moving that row to code 2 wakes both pages.
+  The same rule applies to grouped views and folds. Other filters still
+  run at evaluation. Unindexed or gated keys, uncertain reads, changes
+  in authority and history rewinds keep ordinary footprint delivery.
+  A scope move is judged at both heads, even when the row's fields
+  and physical keys stay the same. Leaving a readable scope removes
+  the row. Moving between two hidden scopes alone causes no data wake.
+  A branch switch rebinds the watch. Revocation always takes priority.
+- **Measuring fan-out.** Run
+  `cargo nextest run -p worth-query-host -E 'test(a_parameter_move_leaves)'`.
+  One viewer holds 2, 10 and 100 immediate pages for distinct codes
+  with only one matching the edited row. The test
+  counts callbacks, polls every page (including quiet ones) and compares
+  the change in `live.stats().evaluations`. Each rank edit costs one
+  wake, one evaluation and one field patch. The move costs two wakes
+  and two evaluations. These are delivery counts. Notification still
+  visits the branch's watches.
 - **Revocation.** When a reader's rights are revoked, their live views move
   on the next poll. Snapshots pinned before the revocation drop the revoked
   rows and fields at their next read.
 - **Change streams.** `session.changes()?` is the exact commit change stream
   (`Frame<u64, Vec<RowChange>>`). A stream that falls behind gets `Reset`.
+  That poll resumes at the head and rearms `on_dirty` for the next
+  observable edit. No extra poll is needed to drain older items.
 - **History moves.** Live pages, folds and change streams follow the
   session: after `history().undo()`, `redo()` or `branches().switch(b)`, the
   next poll delivers a `Delta` of what differs, not a `Reset`. A switch to
@@ -734,7 +901,7 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Readiness.** `review.readiness()` lists, for each approval rule, the
   approvers it counts and each approval it discards, with an
   `ApprovalDiscard` reason: `PlanChanged`, `Lander`, `Inactive`, `OutOfReach`,
-  `LacksAbility`, `Author` or `AuthorsUnknown`. Approvers are shown as a
+  `LacksAbility`, `AuthorCannotApprove` or `AuthorsUnknown`. Approvers are shown as a
   sensitive field is: a requester without `Read` and `ReadSensitive` on the
   target sees only its own discarded approval, never another's.
   `branches().readiness_for(source, resolutions, lander)` asks the same for

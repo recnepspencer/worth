@@ -140,14 +140,17 @@ system_clusters! {
     /// Relation edge -> the name it holds.
     EdgeNames = 18 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, EdgeHolderIndex, EntityAndItem, Inert;
-    /// Spent single-use fresh-authentication nonces.
+    /// Spent single-use authentication nonces and action plan digests.
     SpentNonces = 19 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
     /// The home's effect posture: which effects it may dispatch.
     EffectPosture = 20 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
-    /// Recorded merge approvals, never rewound with a branch.
+    /// Recorded merge and action approvals, never rewound with a branch.
     Approvals = 21 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// Expiring, principal-owned uploads in deadline order.
+    BlobCustody = 22 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
 }
 

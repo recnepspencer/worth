@@ -197,7 +197,7 @@ fn derivation_frames_each_field_after_the_terminated_label() {
 /// Every label is part of the identities derived under it, many of them
 /// persisted, so the table pins each spelling: a respelled label is a
 /// format change, never a cleanup.
-const LABELS: [&str; 34] = [
+const LABELS: [&str; 36] = [
     "worth.commit.v1",
     "worth.relational.commit",
     "worth.table.v1",
@@ -232,13 +232,14 @@ const LABELS: [&str; 34] = [
     "worth.reveal.v1",
     "worth.secret.digest.v1",
     "worth.secret.key-wrap.v1",
+    "worth.invariant-set.v1",
+    "worth.action-plan.v1",
 ];
 
 #[test]
 fn domain_labels_are_pinned_distinct_and_separate_digests() {
     let labels: Vec<_> = Domain::ALL.iter().map(|d| d.label()).collect();
-    assert_eq!(labels[..LABELS.len()], LABELS, "a label was respelled");
-    assert_eq!(labels[LABELS.len()..], ["worth.invariant-set.v1"]);
+    assert_eq!(labels, LABELS, "a label was respelled");
     let distinct: std::collections::BTreeSet<_> = labels.iter().collect();
     assert_eq!(distinct.len(), Domain::ALL.len(), "every label is distinct");
     for label in labels {

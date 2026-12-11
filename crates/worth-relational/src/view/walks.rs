@@ -5,6 +5,7 @@
 //! edge only when the audience may also see the row it follows: a hidden
 //! edge answers exactly as an absent one.
 
+use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
 use worth_authz::Disclosure;
@@ -101,6 +102,28 @@ impl ReadView {
     ) -> Result<Walked, Error> {
         self.over_relation(relation, |reader| {
             adjacent(reader, (relation, direction), from, rows)
+        })
+    }
+
+    /// Visible one-hop pairs in source then target order. Each distinct
+    /// source uses the remaining entry limit, including a zero limit to
+    /// determine whether another visible pair exists.
+    pub fn adjacent_many(
+        &self,
+        route: (u32, WalkDirection),
+        sources: &[EntityId],
+        rows: usize,
+    ) -> Result<(Vec<(EntityId, EntityId)>, bool), Error> {
+        self.over_relation(route.0, |reader| {
+            let mut pairs = Vec::new();
+            for from in sources.iter().copied().collect::<BTreeSet<_>>() {
+                let step = adjacent(reader, route, from, rows - pairs.len())?;
+                pairs.extend(step.steps().iter().map(|&(_, to)| (from, to)));
+                if step.truncated() {
+                    return Ok((pairs, true));
+                }
+            }
+            Ok((pairs, false))
         })
     }
 

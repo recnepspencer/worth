@@ -341,6 +341,7 @@ pub(super) fn three_way(
             _ => drop(conflicts.insert(*key)),
         }
     }
+    super::scope_move::placement_conflicts(bases, target, source, keys, &mut conflicts);
     let orphans = rows
         .keys()
         .filter(|(entity, aspect)| *aspect != DIR && !rows.contains_key(&(*entity, DIR)))

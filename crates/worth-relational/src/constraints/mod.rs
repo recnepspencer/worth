@@ -23,7 +23,9 @@ mod unique;
 
 use std::collections::BTreeSet;
 
-pub(crate) use approvals::{approval_key, approvals_of};
+pub(crate) use approvals::{
+    action_approval_key, action_nonce_key, approval_key, approvals_at, approvals_of,
+};
 pub(crate) use authority::{membership_key, nonce_key, principal_cell, principal_key, Facts};
 pub(crate) use authority_lanes::{AuthorityLanes, Lane, Lanes, Reach};
 pub use branch_plane::ForkGrantCeiling;
@@ -36,7 +38,7 @@ pub(crate) use integrity::{check_referential_integrity, stands};
 pub(crate) use membership::MembershipClosure;
 pub(crate) use references::check_unreferenced;
 pub(crate) use rules::check_shape;
-pub(crate) use unique::{reclaim, reclaim_merged};
+pub(crate) use unique::{move_claims, reclaim, reclaim_merged, Held, Observes};
 
 use worth_id::EntityId;
 
@@ -95,6 +97,15 @@ pub(crate) fn check_stage(
         }
     }
     if invariants {
+        for entity in &moved {
+            for edge in crate::rows::incident(draft, *entity)? {
+                if edge.kind != RECORD_REFERENCE {
+                    laws::check_placement(schema, draft, edge)?;
+                }
+            }
+            rows.insert(*entity);
+            entities.insert(*entity);
+        }
         for edge in &added {
             laws::check_added_edge(schema, draft, *edge)?;
         }

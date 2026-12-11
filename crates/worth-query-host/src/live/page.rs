@@ -18,9 +18,9 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{Declares, FieldRef, WorthQuery};
+use worth_query_decl::{Declares, FieldRef, QueryParam, WorthQuery};
 use worth_relational::Reader;
-use worth_value::{Timestamp, Value};
+use worth_value::Timestamp;
 
 use super::admitted::Admitted;
 use super::delta::{frame, RowDelta};
@@ -33,7 +33,7 @@ use crate::kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
 use crate::lifecycle::FrontDoorOp;
 use crate::query::{self, Matcher, Paging, QueryPage, Serves};
 use crate::read::PinnedSnapshot;
-use crate::session::Session;
+use crate::session::{LiveId, Session};
 use crate::Error;
 
 /// A live query that folds nothing.
@@ -66,8 +66,9 @@ pub(super) enum Held {
 
 /// One principal's live view of one declared query on one branch.
 pub struct Live<P, Q: WorthQuery, F = Unfolded> {
+    id: LiveId,
     pacer: Pacer,
-    params: Vec<Option<Value>>,
+    params: Vec<QueryParam>,
     held: Option<Held>,
     admitted: Admitted,
     /// Whether no poll has delivered the first page yet.
@@ -91,10 +92,18 @@ impl<P> Session<P> {
         self.core.admit(FrontDoorOp::Live)?;
         let audience = (self.branch()?, self.reader());
         let mut cursor = LiveCursor::open(&self.core, audience, self.standing())?;
-        cursor.narrow(query::footprint(&self.core, &Q::QUERY, Serves::Page(&[]))?)?;
+        let params = query.into_params()?;
+        let watch = cursor.narrow(query::footprint(
+            &self.core,
+            &Q::QUERY,
+            &params,
+            Serves::Page(&[]),
+        )?)?;
+        let id = self.track(watch)?;
         Ok(Live {
+            id,
             pacer: Pacer::open(cursor, pace.0)?,
-            params: query.into_params()?,
+            params,
             held: None,
             admitted: Admitted::new(true, None),
             fresh: true,
@@ -119,6 +128,7 @@ impl<P, Q: WorthQuery> Live<P, Q> {
     /// watching what it reads from now on; it starts afresh.
     pub(super) fn refold<G>(self, ranked: bool, fold: FoldTree) -> Live<P, Q, G> {
         let mut live = Live {
+            id: self.id,
             pacer: self.pacer,
             params: self.params,
             held: None,
@@ -171,12 +181,13 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
         if self.fresh {
             self.watch()?;
         }
-        let (moved, posture_moved) = self.pacer.moved()?;
+        let moved = self.pacer.moved()?;
+        self.admitted.adopt(&moved);
         let (first, retry) = (
             std::mem::take(&mut self.fresh),
             std::mem::take(&mut self.retry),
         );
-        let found = match plan_poll(first, retry, moved, posture_moved) {
+        let found = match plan_poll(first, retry, moved.observed, moved.posture) {
             PollPlan::Now => self.now(evaluate)?,
             PollPlan::Paced { changed } => self.step(changed, evaluate)?,
         };
@@ -190,6 +201,11 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
                 None => Frame::Quiet,
             }),
         }
+    }
+
+    /// The identifier returned by [`Session::live_impact`] for this handle.
+    pub fn id(&self) -> LiveId {
+        self.id
     }
 
     /// Calls `wake` whenever a commit the principal may observe lands on
@@ -263,8 +279,14 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
     fn watch(&mut self) -> Result<(), Error> {
         let core = self.pacer.cursor().core().clone();
         let folding = self.admitted.folding();
-        let footprint = query::footprint(&core, &Q::QUERY, self.admitted.serves(&folding))?;
-        self.pacer.cursor_mut().narrow(footprint)
+        let footprint = query::footprint(
+            &core,
+            &Q::QUERY,
+            &self.params,
+            self.admitted.serves(&folding),
+        )?;
+        self.pacer.cursor_mut().narrow(footprint)?;
+        Ok(())
     }
 
     fn split(&mut self) -> (&mut Pacer, State<'_>) {
@@ -281,7 +303,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
 /// What an evaluation reads and leaves behind, borrowed from the handle
 /// apart from its pacer.
 pub(super) struct State<'l> {
-    params: &'l [Option<Value>],
+    params: &'l [QueryParam],
     pub(super) held: &'l mut Option<Held>,
     pub(super) admitted: &'l mut Admitted,
     pub(super) retry: &'l mut bool,
@@ -293,7 +315,7 @@ pub(super) struct State<'l> {
 pub(super) fn advance<P, Q: WorthQuery, T>(
     (core, branch, reader): &(Arc<Core>, BranchId, Reader),
     state: &mut State<'_>,
-    then: impl FnOnce(&Pinned, &Matcher<'_>, &[Option<Value>]) -> Result<T, Error>,
+    then: impl FnOnce(&Pinned, &Matcher<'_>, &[QueryParam]) -> Result<T, Error>,
 ) -> Result<(PinnedSnapshot<P>, DisclosureFingerprint, T), Error> {
     let snapshot = PinnedSnapshot::<P>::head(core, *branch, *reader)?;
     let pinned = snapshot.pinned();

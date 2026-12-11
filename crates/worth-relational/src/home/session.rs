@@ -30,7 +30,9 @@ impl Home {
         branch: BranchId,
         principal: Option<EntityId>,
     ) -> Result<Tx, Error> {
-        self.begin_on(pass, self.root()?, branch, principal)
+        // Register the transaction before its branch can be retired.
+        let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
+        self.begin_on(pass, root.clone(), branch, principal)
     }
 
     /// [`Home::begin_tx`] on `root`, a snapshot the caller already reads,
@@ -47,15 +49,14 @@ impl Home {
             Some(principal) => Some(Audience::new(principal, branch, self.now()?)),
             None => None,
         };
-        let mut tx = Tx::new(
+        Tx::new(
             self.shared.schema.clone(),
             root,
             branch,
             actor,
             (pass, self.shared.begun.fetch_add(1, Ordering::Relaxed)),
-        )?;
-        tx.held = Some(held);
-        Ok(tx)
+            (held, &self.shared.pins),
+        )
     }
 
     /// Starts an action on `branch`'s current head: by `principal`, whose
@@ -117,9 +118,11 @@ impl Home {
         also: &[BranchId],
         check: impl Fn(&DbRoot) -> Result<(), Error>,
     ) -> CommitOutcome {
-        let _session = tx.held.take();
         if let Err(closed) = pass.recheck(&self.shared.admission) {
             return CommitOutcome::ProvenNoEffect(closed);
+        }
+        if tx.base.home != self.store().home() {
+            return CommitOutcome::ProvenNoEffect(Error::Corrupt("transaction home"));
         }
         if let Err(refused) = self.rollout_admits(&mut tx) {
             return CommitOutcome::ProvenNoEffect(refused);

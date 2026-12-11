@@ -321,3 +321,23 @@ fn a_commit_relying_on_an_edge_added_meanwhile_is_refused_to_run_again() {
         other => panic!("expected the new dependent to refuse the rebase, got {other:?}"),
     }
 }
+
+#[test]
+fn impact_names_followed_rules_without_probing_a_neighbor() {
+    let (home, decided) = home();
+    let reader = super::fixture::principal(1);
+    super::fixture::admit(&home, reader, SCOPE, &[worth_authz::Ability::Read]);
+    let (change, _) = home
+        .act(MAIN, |tx| Ok(row(tx, (CHANGE, OPEN), Value::Int(1))))
+        .unwrap();
+    let budget = worth_relational::CausalBudget {
+        max_depth: 1,
+        max_nodes: 1,
+    };
+    let view = home.view(MAIN, reader, None).unwrap();
+    assert_eq!(
+        view.impact(change, OPEN, budget).unwrap().invariants,
+        [CHANGES]
+    );
+    assert!(decided.lock().unwrap().is_empty());
+}

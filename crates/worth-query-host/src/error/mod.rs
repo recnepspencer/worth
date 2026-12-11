@@ -224,6 +224,7 @@ impl From<worth_relational::Error> for Error {
     fn from(error: worth_relational::Error) -> Self {
         use worth_relational::Error as Rel;
         match error {
+            Rel::Store(error @ worth_store::Error::LeaseMissing { .. }) => Self::from(error),
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
             Rel::Producer(reason) => Self::ProducerRefused {
                 reason: reason.into(),
@@ -272,6 +273,8 @@ impl From<worth_relational::Error> for Error {
             | Rel::NotAGesture(_)
             | Rel::MainBranch
             | Rel::MergeConflicts { .. }
+            | Rel::StalePlan
+            | Rel::ActionPlanSpent
             | Rel::MergePlanChanged
             | Rel::Stage { .. }
             | Rel::DerivedCycle { .. }
@@ -310,6 +313,7 @@ impl From<worth_query_decl::Error> for Error {
             },
             worth_query_decl::Error::Withheld { field } => Self::Withheld { field },
             other @ (worth_query_decl::Error::Value(_)
+            | worth_query_decl::Error::InvalidPlanDigest
             | worth_query_decl::Error::InvalidName { .. }
             | worth_query_decl::Error::DuplicateName { .. }
             | worth_query_decl::Error::Undeclared { .. }
@@ -318,6 +322,7 @@ impl From<worth_query_decl::Error> for Error {
             | worth_query_decl::Error::FieldKind { .. }
             | worth_query_decl::Error::MissingField { .. }
             | worth_query_decl::Error::WrongTable { .. }
+            | worth_query_decl::Error::QueryRequiresIndex { .. }
             | worth_query_decl::Error::Filter { .. }) => Self::Declaration(Box::new(other)),
         }
     }

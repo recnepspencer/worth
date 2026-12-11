@@ -8,12 +8,12 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::{Ability, Audience, Authorizer, Disclosure, RowRef, RowShape};
+use worth_authz::{Ability, Audience, Authorizer, Disclosure, GrantTarget, RowRef, RowShape};
 use worth_id::{EntityId, TableId};
 
 use super::ReadView;
 use crate::commit::Tx;
-use crate::rows::{directory_key, DirectoryRow, RowKey, Scope};
+use crate::rows::{directory_key, directory_range, DirectoryRow, RowKey, Scope};
 use crate::Error;
 
 impl Tx {
@@ -22,12 +22,15 @@ impl Tx {
     /// root it began on. Refused for any other unauthenticated
     /// transaction, which discloses to no one.
     pub fn view(&self) -> Result<ReadView, Error> {
-        ReadView::at(
+        let (session, pin) = &self.held;
+        let mut view = ReadView::at(
             self.schema.clone(),
             self.base.clone(),
             self.audience()?,
             Some(self.reference.head),
-        )
+        )?;
+        view.held = Some((session.snapshot(), pin.clone()));
+        Ok(view)
     }
 
     /// Whether `entity` exists on the head this transaction began on and
@@ -44,6 +47,13 @@ impl Tx {
         let row = RowRef::new(entity, DirectoryRow::decode(&placement)?.scope);
         self.decide_rows(&[row])
             .map(|visible| visible.first().copied().unwrap_or(false))
+    }
+
+    /// Track every disclosure fact before comparing an action digest.
+    pub(crate) fn require_action_subject(&mut self, row: RowRef) -> Result<(), Error> {
+        let schema = self.schema.clone();
+        let actor = self.audience()?;
+        self.with_facts(|facts| schema.require_action_subject(facts, actor, row))?
     }
 
     /// Whether the audience may exercise `ability` on `entity` at the head
@@ -67,6 +77,31 @@ impl Tx {
             )
         })?;
         Ok(decided?)
+    }
+
+    /// Requires the actor to hold `ability` on `entity`, a row it sees,
+    /// when this transaction's commit seals: decided as [`Tx::permits`]
+    /// decides it, but at the instant the commit is sealed, so a grant or
+    /// elevation that lapses after this call admits nothing, and through
+    /// the tracked drafts, so a revocation landing before the fence
+    /// refuses it there.
+    pub fn require(&mut self, ability: Ability, entity: EntityId) {
+        self.required.push((ability, entity));
+    }
+
+    /// Refuses the commit unless its audience, as of now, holds every
+    /// ability [`Tx::require`] recorded; an unseen row refuses alike.
+    pub(crate) fn decide_required(&mut self) -> Result<(), Error> {
+        for (ability, entity) in std::mem::take(&mut self.required) {
+            if !self.permits(ability, entity)? {
+                return Err(Error::Authz(worth_authz::Error::MissingRight {
+                    principal: self.audience()?.principal(),
+                    ability,
+                    target: GrantTarget::Entity(entity),
+                }));
+            }
+        }
+        Ok(())
     }
 
     /// Whether the audience holds `ability` on the transaction's branch
@@ -93,12 +128,11 @@ impl Tx {
     /// whose rows, or whose authority over them, it did not read. Costs
     /// one visibility decision per row of the table.
     pub fn read_table(&mut self, table: TableId) -> Result<(), Error> {
-        let first = directory_key(EntityId::new(table, 0, 0));
-        let last = directory_key(EntityId::new(table, u64::MAX, u32::MAX));
         let mut placed = Vec::new();
-        self.rows.scan_committed(&(first..=last), |key, cell| {
-            placed.push(DirectoryRow::decode(cell).map(|at| (key.entity(), at)));
-        })?;
+        self.rows
+            .scan_committed(&directory_range(table), |key, cell| {
+                placed.push(DirectoryRow::decode(cell).map(|at| (key.entity(), at)));
+            })?;
         let placed = placed.into_iter().collect::<Result<Vec<_>, _>>()?;
         let clusters: BTreeSet<_> = placed.iter().map(|(_, at)| at.cluster).collect();
         for cluster in clusters {

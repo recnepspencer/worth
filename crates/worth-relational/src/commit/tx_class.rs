@@ -4,10 +4,11 @@
 //! through the class's `via`. A placer that creates class rows only here
 //! never meets the laws' refusals.
 
-use worth_id::{Derivation, Domain, EntityId, ScopeKey, TableId};
+use worth_id::{usize_to_u64, Derivation, Domain, EntityId, ScopeKey, TableId};
+use worth_value::GraphBreach;
 
 use super::Tx;
-use crate::rows::{require, RESERVED_CLUSTERS};
+use crate::rows::{in_range, require, sources, RESERVED_CLUSTERS};
 use crate::Error;
 
 /// The cluster owner row `entity` is created in: derived from its identity
@@ -23,7 +24,39 @@ fn owner_cluster(entity: EntityId) -> u64 {
     half + word % half
 }
 
+const MAX_CLASS_MOVE_CHILDREN: u64 = 512;
+
 impl Tx {
+    /// Bound all incoming class relations together before staging any writes.
+    pub(super) fn move_members(
+        &mut self,
+        entity: EntityId,
+        moving: bool,
+    ) -> Result<Vec<EntityId>, Error> {
+        let classes = self.schema.classes();
+        if classes.child(entity.table()).is_some() {
+            return Err(Error::Law {
+                law: GraphBreach::CrossContext,
+                entity,
+            });
+        }
+        if !moving {
+            return Ok(Vec::new());
+        }
+        let mut members = vec![entity];
+        for via in classes.vias_into(entity.table()) {
+            let count = self.rows.count(&in_range(entity, via))?;
+            if count > MAX_CLASS_MOVE_CHILDREN - usize_to_u64(members.len() - 1) {
+                return Err(Error::Law {
+                    law: GraphBreach::Cardinality,
+                    entity,
+                });
+            }
+            members.extend(sources(&mut self.rows, entity, via)?);
+        }
+        Ok(members)
+    }
+
     /// Creates a row of `table`, the owner table of a co-disclosure class,
     /// in `scope`, in the cluster [`owner_cluster`] derives for it.
     pub fn create_owner(&mut self, table: TableId, scope: ScopeKey) -> Result<EntityId, Error> {

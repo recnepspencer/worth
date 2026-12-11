@@ -1,24 +1,33 @@
 //! Production [`Media`] over one directory of a real filesystem.
 
+#[cfg(windows)]
+mod windows_namespace;
+
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, Write};
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use cap_std::fs::{Dir, OpenOptions, OpenOptionsExt};
+use cap_std::fs::{Dir, OpenOptions};
 use worth_id::usize_to_u64;
 
 use crate::media::append_handles::{AppendHandle, ArtifactAppendHandleCache};
 use crate::media::counters::MediaCounters;
-use crate::media::os_synchronization::{flush_directory, flush_file};
-use crate::media::seam::{parent_of, validate_name};
+use crate::media::os_synchronization::{flush_directory, flush_file, read_exact_at, write_all_at};
+use crate::media::seam::parent_of;
 use crate::{AchievedDurability, Error, Media, MediaCounterObserver, MediaOp, SyncStrength};
 
 /// The artifact that carries the exclusive mutation lock.
 const LOCK_NAME: &str = "lock";
+
+fn validate_path(name: &str) -> Result<(), Error> {
+    super::seam::validate_name(name)?;
+    #[cfg(windows)]
+    windows_namespace::validate_components(name)?;
+    Ok(())
+}
 
 /// A directory on a real filesystem.
 ///
@@ -28,6 +37,11 @@ const LOCK_NAME: &str = "lock";
 /// name in them is published, removed, or created with a new parent
 /// directory. One handle at a time holds the `lock` artifact's exclusive
 /// lock, so a second writer on the same directory is refused.
+///
+/// Windows requires local NTFS with a volume GUID, an unambiguous DOS
+/// path and writable directories. Both strengths use `FlushFileBuffers`.
+/// Hardware must honor cache flushes. Device names, trailing dots and
+/// reparse points beneath the root are refused.
 pub struct FsMedia {
     root: Dir,
     lock: Mutex<Option<File>>,
@@ -50,6 +64,9 @@ impl FsMedia {
         std::fs::create_dir_all(path).map_err(|e| Error::io(MediaOp::Lock, &display, &e))?;
         let root = Dir::open_ambient_dir(path, cap_std::ambient_authority())
             .map_err(|e| Error::io(MediaOp::Lock, &display, &e))?;
+        #[cfg(windows)]
+        windows_namespace::require_local_ntfs(&root)
+            .map_err(|e| Error::io(MediaOp::SyncNamespace, &display, &namespace_error(e)))?;
         Ok(Self {
             root,
             lock: Mutex::new(None),
@@ -66,8 +83,19 @@ impl FsMedia {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    #[cfg(unix)]
+    fn directory(&self, dir: &str) -> io::Result<Dir> {
+        self.root.open_dir(if dir.is_empty() { "." } else { dir })
+    }
+
+    #[cfg(unix)]
     fn open_file(&self, name: &str, options: &OpenOptions) -> io::Result<File> {
         Ok(self.root.open_with(name, options)?.into_std())
+    }
+
+    #[cfg(not(windows))]
+    fn retained_file() -> OpenOptions {
+        Self::read_write(true)
     }
 
     fn read_write(create: bool) -> OpenOptions {
@@ -96,28 +124,23 @@ impl FsMedia {
             if Self::guard(&self.known_dirs).contains(&prefix) {
                 continue;
             }
-            match self.root.create_dir(&prefix) {
+            let dir = self.directory(&above)?;
+            match dir.create_dir(segment) {
                 Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    #[cfg(windows)]
+                    windows_namespace::require_directory(&dir, segment)?;
+                }
+                Err(e) => return Err(namespace_error(e)),
             }
-            self.flush_dir(&above)?;
+            self.flush_dir(&dir)?;
             Self::guard(&self.known_dirs).insert(prefix.clone());
         }
         Ok(())
     }
 
-    /// Syncs directory `dir` through a readable descriptor. `Dir::open_dir`
-    /// is not used: on Linux it opens with `O_PATH`, and `fsync` on an
-    /// `O_PATH` descriptor fails with `EBADF`. `O_DIRECTORY` still refuses a
-    /// name that is not a directory.
-    fn flush_dir(&self, dir: &str) -> io::Result<()> {
-        let mut options = OpenOptions::new();
-        options
-            .read(true)
-            .custom_flags(rustix::fs::OFlags::DIRECTORY.bits().cast_signed());
-        let handle = self.open_file(if dir.is_empty() { "." } else { dir }, &options)?;
-        flush_directory(&handle)?;
+    fn flush_dir(&self, dir: &Dir) -> io::Result<()> {
+        flush_directory(dir).map_err(namespace_error)?;
         self.counters.namespace_sync();
         Ok(())
     }
@@ -125,23 +148,24 @@ impl FsMedia {
     /// Writes and fully syncs a fresh staging file. A file of the same name
     /// can only be left over from a crashed process (this media holds the
     /// writer lock and numbers its own), so it is replaced.
-    fn stage(&self, staged: &str, bytes: &[u8]) -> io::Result<()> {
+    fn stage(dir: &Dir, staged: &str, bytes: &[u8]) -> io::Result<()> {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
-        let mut file = match self.open_file(staged, &options) {
+        let mut file = match dir.open_with(staged, &options) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                self.root.remove_file(staged)?;
-                self.open_file(staged, &options)?
+                dir.remove_file(staged)?;
+                dir.open_with(staged, &options)?
             }
             opened => opened?,
-        };
+        }
+        .into_std();
         file.write_all(bytes)?;
         flush_file(&file, SyncStrength::Full)?;
         Ok(())
     }
 
     fn check(&self, name: &str) -> Result<(), Error> {
-        validate_name(name)?;
+        validate_path(name)?;
         if name == LOCK_NAME {
             return Err(Error::InvalidName {
                 name: name.to_owned(),
@@ -159,7 +183,7 @@ impl Media for FsMedia {
             return Ok(());
         }
         let file = self
-            .open_file(LOCK_NAME, &Self::read_write(true))
+            .open_file(LOCK_NAME, &Self::retained_file())
             .map_err(|e| Error::io(MediaOp::Lock, LOCK_NAME, &e))?;
         match file.try_lock() {
             Ok(()) => {
@@ -178,7 +202,7 @@ impl Media for FsMedia {
             .open_file(name, OpenOptions::new().read(true))
             .map_err(|e| fail(&e))?;
         let mut bytes = vec![0; len];
-        file.read_exact_at(&mut bytes, offset).map_err(|e| {
+        read_exact_at(&file, &mut bytes, offset).map_err(|e| {
             if e.kind() == io::ErrorKind::UnexpectedEof {
                 Error::corrupt(name, offset, "read past the end")
             } else {
@@ -195,13 +219,13 @@ impl Media for FsMedia {
         self.ensure_parent(name).map_err(fail)?;
         if let Some(handle) = self.appends.get(name) {
             let mut handle = Self::guard(&handle);
-            handle.file.write_all_at(bytes, offset).map_err(fail)?;
+            write_all_at(&handle.file, bytes, offset).map_err(fail)?;
             handle.len = handle.len.max(offset + usize_to_u64(bytes.len()));
         } else {
             let file = self
                 .open_file(name, &Self::read_write(true))
                 .map_err(fail)?;
-            file.write_all_at(bytes, offset).map_err(fail)?;
+            write_all_at(&file, bytes, offset).map_err(fail)?;
         }
         self.counters.write(bytes.len());
         Ok(())
@@ -214,14 +238,14 @@ impl Media for FsMedia {
         let handle = self
             .appends
             .get_or_open(name, || {
-                let file = self.open_file(name, &Self::read_write(true))?;
+                let file = self.open_file(name, &Self::retained_file())?;
                 let len = file.metadata()?.len();
                 Ok(AppendHandle { file, len })
             })
             .map_err(fail)?;
         let mut handle = Self::guard(&handle);
         let offset = handle.len;
-        handle.file.write_all_at(bytes, offset).map_err(fail)?;
+        write_all_at(&handle.file, bytes, offset).map_err(fail)?;
         handle.len = offset + usize_to_u64(bytes.len());
         self.counters.write(bytes.len());
         Ok(offset)
@@ -234,7 +258,7 @@ impl Media for FsMedia {
             Some(handle) => flush_file(&Self::guard(&handle).file, strength).map_err(fail)?,
             None => {
                 let file = self
-                    .open_file(name, OpenOptions::new().read(true))
+                    .open_file(name, OpenOptions::new().read(true).write(cfg!(windows)))
                     .map_err(fail)?;
                 flush_file(&file, strength).map_err(fail)?
             }
@@ -245,9 +269,10 @@ impl Media for FsMedia {
 
     fn sync_namespace(&self, dir: &str) -> Result<(), Error> {
         if !dir.is_empty() {
-            validate_name(dir)?;
+            validate_path(dir)?;
         }
-        self.flush_dir(dir)
+        self.directory(dir)
+            .and_then(|pinned| self.flush_dir(&pinned))
             .map_err(|e| Error::io(MediaOp::SyncNamespace, dir, &e))
     }
 
@@ -256,21 +281,24 @@ impl Media for FsMedia {
         let fail = |e: io::Error| Error::io(MediaOp::AtomicReplace, name, &e);
         self.ensure_parent(name).map_err(fail)?;
         self.appends.forget(name);
+        let (parent, leaf) = name.rsplit_once('/').unwrap_or(("", name));
+        let dir = self.directory(parent).map_err(fail)?;
         let staged = format!(
-            "{name}.{}.tmp",
+            "{leaf}.{}.tmp",
             self.staging.fetch_add(1, Ordering::Relaxed)
         );
-        let published = self
-            .stage(&staged, bytes)
-            .and_then(|()| self.root.rename(&staged, &self.root, name));
+        #[cfg(windows)]
+        windows_namespace::check_publication(&dir, leaf, &staged).map_err(fail)?;
+        let published =
+            Self::stage(&dir, &staged, bytes).and_then(|()| dir.rename(&staged, &dir, leaf));
         if let Err(error) = published {
             // Best-effort cleanup: the publish error is the refusal reported,
             // and a staging file left behind is inert (only `stage` opens
             // `*.tmp` names, and it replaces a leftover).
-            drop(self.root.remove_file(&staged));
-            return Err(fail(error));
+            drop(dir.remove_file(&staged));
+            return Err(fail(namespace_error(error)));
         }
-        self.flush_dir(parent_of(name)).map_err(fail)?;
+        self.flush_dir(&dir).map_err(fail)?;
         self.counters.atomic_replace(bytes.len());
         Ok(())
     }
@@ -292,28 +320,39 @@ impl Media for FsMedia {
         self.check(name)?;
         let fail = |e: io::Error| Error::io(MediaOp::Remove, name, &e);
         self.appends.forget(name);
-        match self.root.remove_file(name) {
-            Ok(()) => {}
+        let (parent, leaf) = name.rsplit_once('/').unwrap_or(("", name));
+        let dir = match self.directory(parent) {
+            Ok(dir) => dir,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(fail(error)),
+        };
+        #[cfg(windows)]
+        if !windows_namespace::remove(&dir, leaf).map_err(fail)? {
+            return Ok(());
         }
-        self.flush_dir(parent_of(name)).map_err(fail)?;
+        #[cfg(unix)]
+        match dir.remove_file(leaf) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(fail(e)),
+        }
+        self.flush_dir(&dir).map_err(fail)?;
         self.counters.removal();
         Ok(())
     }
 
     fn list(&self, dir: &str) -> Result<Vec<String>, Error> {
         if !dir.is_empty() {
-            validate_name(dir)?;
+            validate_path(dir)?;
         }
-        let fail = |e: io::Error| Error::io(MediaOp::List, dir, &e);
-        let entries = match self.root.read_dir(if dir.is_empty() { "." } else { dir }) {
-            Ok(entries) => entries,
+        let fail = |e: io::Error| Error::io(MediaOp::List, dir, &namespace_error(e));
+        let directory = match self.directory(dir) {
+            Ok(directory) => directory,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(fail(error)),
         };
         let mut names = Vec::new();
-        for entry in entries {
+        for entry in directory.entries().map_err(fail)? {
             let entry = entry.map_err(fail)?;
             if let Some(name) = entry.file_name().to_str()
                 && name != LOCK_NAME
@@ -330,7 +369,11 @@ impl Media for FsMedia {
         if let Some(handle) = self.appends.get(name) {
             return Ok(Some(Self::guard(&handle).len));
         }
-        match self.root.metadata(name) {
+        #[cfg(windows)]
+        let metadata = self.artifact_metadata(name);
+        #[cfg(unix)]
+        let metadata = self.root.metadata(name);
+        match metadata {
             Ok(meta) => Ok(Some(meta.len())),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(Error::io(MediaOp::Stat, name, &error)),
@@ -340,4 +383,12 @@ impl Media for FsMedia {
     fn observer(&self) -> MediaCounterObserver {
         MediaCounterObserver::new(self.counters.clone())
     }
+}
+
+/// A path failure after opening the directory cannot establish absence.
+fn namespace_error(error: io::Error) -> io::Error {
+    if error.kind() == io::ErrorKind::NotFound {
+        return io::Error::other(error);
+    }
+    error
 }

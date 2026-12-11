@@ -73,6 +73,11 @@ impl Tx {
 
     /// Writes a home-global record every branch may reference.
     pub fn put_record(&mut self, record: EntityId, fields: Vec<Value>) -> Result<(), Error> {
+        if self.actor.or(self.observer).is_some()
+            && fields.iter().any(|v| matches!(v, Value::Blob(_)))
+        {
+            return Err(super::unavailable());
+        }
         self.home.put(record_key(record), cell(fields))
     }
 
@@ -179,11 +184,18 @@ impl Tx {
             return Ok(());
         };
         let key = crate::constraints::nonce_key(principal, nonce);
-        if self.home.get(&key)?.is_some() {
-            return Err(worth_authz::Error::FreshAuthRefused {
+        self.spend_nonce(
+            key,
+            worth_authz::Error::FreshAuthRefused {
                 refusal: worth_authz::FreshAuthRefusal::AlreadySpent,
             }
-            .into());
+            .into(),
+        )
+    }
+
+    pub(crate) fn spend_nonce(&mut self, key: RowKey, spent: Error) -> Result<(), Error> {
+        if self.home.get(&key)?.is_some() {
+            return Err(spent);
         }
         self.home.put(key, cell(Vec::new()))
     }

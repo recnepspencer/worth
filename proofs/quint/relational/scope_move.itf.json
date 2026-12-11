@@ -1,0 +1,14 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "open", "dest": { "#bigint": "0" }, "outcome": "open", "scope": { "#bigint": "0" }, "left": { "#bigint": "3" }, "right": { "#bigint": "0" }, "value": { "#bigint": "1" }, "forkScope": { "#bigint": "0" }, "forkLeft": { "#bigint": "3" }, "forkRight": { "#bigint": "0" }, "forkValue": { "#bigint": "1" } },
+    { "#meta": { "index": 1 }, "op": "MoveScope", "dest": { "#bigint": "1" }, "outcome": "moved", "scope": { "#bigint": "0" }, "left": { "#bigint": "3" }, "right": { "#bigint": "0" }, "value": { "#bigint": "1" }, "forkScope": { "#bigint": "1" }, "forkLeft": { "#bigint": "3" }, "forkRight": { "#bigint": "0" }, "forkValue": { "#bigint": "1" } },
+    { "#meta": { "index": 2 }, "op": "edit", "dest": { "#bigint": "0" }, "outcome": "edited", "scope": { "#bigint": "0" }, "left": { "#bigint": "3" }, "right": { "#bigint": "0" }, "value": { "#bigint": "2" }, "forkScope": { "#bigint": "1" }, "forkLeft": { "#bigint": "3" }, "forkRight": { "#bigint": "0" }, "forkValue": { "#bigint": "1" } },
+    { "#meta": { "index": 3 }, "op": "merge", "dest": { "#bigint": "0" }, "outcome": "merged", "scope": { "#bigint": "1" }, "left": { "#bigint": "3" }, "right": { "#bigint": "0" }, "value": { "#bigint": "2" }, "forkScope": { "#bigint": "1" }, "forkLeft": { "#bigint": "3" }, "forkRight": { "#bigint": "0" }, "forkValue": { "#bigint": "1" } },
+    { "#meta": { "index": 4 }, "op": "open", "dest": { "#bigint": "0" }, "outcome": "open", "scope": { "#bigint": "0" }, "left": { "#bigint": "3" }, "right": { "#bigint": "0" }, "value": { "#bigint": "1" }, "forkScope": { "#bigint": "0" }, "forkLeft": { "#bigint": "3" }, "forkRight": { "#bigint": "0" }, "forkValue": { "#bigint": "1" } },
+    { "#meta": { "index": 5 }, "op": "MoveScope", "dest": { "#bigint": "2" }, "outcome": "moved", "scope": { "#bigint": "0" }, "left": { "#bigint": "3" }, "right": { "#bigint": "0" }, "value": { "#bigint": "1" }, "forkScope": { "#bigint": "2" }, "forkLeft": { "#bigint": "0" }, "forkRight": { "#bigint": "3" }, "forkValue": { "#bigint": "1" } },
+    { "#meta": { "index": 6 }, "op": "edit", "dest": { "#bigint": "0" }, "outcome": "edited", "scope": { "#bigint": "0" }, "left": { "#bigint": "3" }, "right": { "#bigint": "0" }, "value": { "#bigint": "2" }, "forkScope": { "#bigint": "2" }, "forkLeft": { "#bigint": "0" }, "forkRight": { "#bigint": "3" }, "forkValue": { "#bigint": "1" } },
+    { "#meta": { "index": 7 }, "op": "merge", "dest": { "#bigint": "0" }, "outcome": "PlacementConflict", "scope": { "#bigint": "0" }, "left": { "#bigint": "3" }, "right": { "#bigint": "0" }, "value": { "#bigint": "2" }, "forkScope": { "#bigint": "2" }, "forkLeft": { "#bigint": "0" }, "forkRight": { "#bigint": "3" }, "forkValue": { "#bigint": "1" } }
+  ]
+}

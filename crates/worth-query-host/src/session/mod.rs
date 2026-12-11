@@ -5,6 +5,7 @@
 //! borrowed sub-handles. It never hands out the home: the root governance
 //! plane and closing stay with the home's owner.
 
+mod action_approval;
 mod approval;
 mod attributed;
 mod blobs;
@@ -18,6 +19,7 @@ mod records;
 mod review;
 mod secrets;
 mod undo;
+mod watches;
 
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, Weak};
@@ -29,7 +31,7 @@ use worth_relational::{Reader, SessionHold, MAIN};
 
 pub use approval::MergeApproval;
 pub use attributed::{ChooseField, FieldConflict, LandedEdge, LandedRow};
-pub use blobs::{BlobSlot, BlobUpload, SessionBlobs};
+pub use blobs::SessionBlobs;
 pub use branches::SessionBranches;
 pub(crate) use changes::changes_between;
 pub use changes::{ChangeKind, RowChange};
@@ -39,6 +41,7 @@ pub use log::{CommitLogPage, CommitRecord};
 pub use review::MergeReview;
 pub use secrets::{reveal_intent, SessionSecrets};
 pub use undo::SessionUndo;
+pub use watches::LiveId;
 
 use crate::home::{Core, Home, Standing};
 use crate::lifecycle::FrontDoorOp;
@@ -52,6 +55,7 @@ pub struct Session<P> {
     _hold: SessionHold,
     actor: Reader,
     standing: Arc<Mutex<Standing>>,
+    watches: Mutex<watches::Watches>,
     program: PhantomData<fn() -> P>,
 }
 
@@ -62,6 +66,7 @@ impl<P> Home<P> {
         self.core.admit(FrontDoorOp::OpenSession)?;
         let hold = self.core.rel.hold_session()?;
         Ok(Session {
+            watches: Mutex::default(),
             standing: Arc::new(Mutex::new(Standing::on(&self.core, MAIN))),
             core: self.core.clone(),
             _hold: hold,
@@ -149,7 +154,7 @@ impl<P> Session<P> {
         P: Declares<A>,
     {
         let target = (self.branch()?, self.actor);
-        crate::write::act(&self.core, target, (subject, proof), run, write)
+        crate::write::act(&self.core, target, (subject, proof), None, run, write)
     }
 
     /// [`Session::act`] whose writes may refuse with the application's own
@@ -168,7 +173,7 @@ impl<P> Session<P> {
         P: Declares<A>,
     {
         let target = (self.branch()?, self.actor);
-        crate::write::act(&self.core, target, (subject, proof), run, write)
+        crate::write::act(&self.core, target, (subject, proof), None, run, write)
     }
 
     /// The one read door: pins the session's branch head as the principal

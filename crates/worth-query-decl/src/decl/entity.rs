@@ -6,7 +6,7 @@ use worth_id::TableId;
 use worth_value::SchemaDescriptor;
 
 use super::index::IndexDecl;
-use crate::row::{lower, row_shape, FieldDecl, WorthRow};
+use crate::row::{lower, row_shape, FieldDecl, FieldId, WorthRow};
 use crate::Error;
 
 /// Where a row lives, which decides whether it forks and rewinds.
@@ -276,6 +276,12 @@ impl EntityDecl {
             ));
         }
         Ok(())
+    }
+
+    /// Recover the untyped coordinate at a declared field position.
+    pub fn field_id(&self, index: usize) -> Option<FieldId> {
+        self.fields.get(index)?;
+        Some(FieldId::new(self.name(), u16::try_from(index).ok()?))
     }
 
     pub const fn field_decls(&self) -> &'static [FieldDecl] {

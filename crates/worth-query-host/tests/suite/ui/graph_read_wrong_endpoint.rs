@@ -68,3 +68,28 @@ fn walk_across_types(pin: &PinnedSnapshot<Store>, part: EntityRef<Part>) {
 }
 
 fn main() {}
+
+#[derive(worth_query_decl::WorthProjection)]
+#[worth(of = Bin)]
+struct BinName {
+    name: BoundedString<8>,
+}
+
+#[derive(worth_query_decl::WorthProjection)]
+#[worth(of = Part)]
+struct PartName {
+    name: BoundedString<8>,
+}
+
+fn lawful_batch(pin: &PinnedSnapshot<Store>, part: EntityRef<Part>) -> Result<(), Error> {
+    let bins = pin.neighbors_many::<StoredIn, BinName>(&[part], 8)?;
+    pin.project_many::<BinName>(bins.unique_targets())?;
+    pin.neighbors_in_many::<StoredIn, PartName>(bins.unique_targets(), 8)?;
+    Ok(())
+}
+
+fn wrong_batch(pin: &PinnedSnapshot<Store>, part: EntityRef<Part>, bin: EntityRef<Bin>) {
+    let _ = pin.project_many::<BinName>(&[part]);
+    let _ = pin.neighbors_many::<StoredIn, PartName>(&[part], 8);
+    let _ = pin.neighbors_many::<StoredIn, BinName>(&[bin], 8);
+}

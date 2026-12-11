@@ -5,8 +5,8 @@
 //! gone. The records are edited against the root the movement publishes
 //! onto ([`RecordEdit`]).
 
-use worth_authz::BranchProtection;
-use worth_id::{BranchId, CommitId};
+use worth_authz::{Ability, Audience, BranchOperation, BranchProtection, ProtectionRule};
+use worth_id::{BranchId, CommitId, EntityId};
 
 use super::receipt::Receipt;
 use super::record_edit::RecordEdit;
@@ -16,6 +16,7 @@ use crate::constraints::{fork_plane, protection_key, ForkGrantCeiling};
 use crate::git::DurabilityPolicy;
 use crate::lifecycle::{admit, DeleteBranchOp, ForkHistoryLineOp, ForkOp, GatePass, GatedOp};
 use crate::rows::{BranchSharingRow, LoggedWrite};
+use crate::view::require_branch_right;
 use crate::Error;
 
 /// The protection a fork is born with.
@@ -27,7 +28,9 @@ pub enum ForkProtection {
     /// branching.
     Set(BranchProtection),
     /// A line of the source's own history: every branch grant and the
-    /// source's protection except `forbid_delete`, unclamped. It copies nothing the source does
+    /// source's protection, its governing policy included, except
+    /// `forbid_delete` (retention and bookmark removal must be able to
+    /// delete it), unclamped. It copies nothing the source does
     /// not already expose to the same principals, so a source that forbids
     /// branching still keeps its own history.
     HistoryLine,
@@ -40,57 +43,23 @@ pub struct ForkPlan {
     pub durability: DurabilityPolicy,
     pub ceiling: ForkGrantCeiling,
     pub protection: ForkProtection,
+    /// The principal forking, who must hold fork on the source as the
+    /// root the fork publishes onto holds it; `None` for a fork no
+    /// principal makes.
+    pub by: Option<EntityId>,
 }
 
 /// A fork of `durability` with every branch grant and the protection of
-/// its source.
+/// its source, made by no principal.
 impl From<DurabilityPolicy> for ForkPlan {
     fn from(durability: DurabilityPolicy) -> Self {
         Self {
             durability,
             ceiling: ForkGrantCeiling::inherit_all(),
             protection: ForkProtection::Inherit,
+            by: None,
         }
     }
-}
-
-/// `protection` without `forbid_delete`: a history line keeps every
-/// other setting of its source, but retention and bookmark removal must
-/// be able to delete it.
-fn releasable(protection: BranchProtection) -> BranchProtection {
-    let mut kept = BranchProtection::open();
-    let flags: [(bool, fn(BranchProtection) -> BranchProtection); 6] = [
-        (
-            protection.forbids_direct_writes(),
-            BranchProtection::forbid_direct_writes,
-        ),
-        (
-            protection.requires_distinct_approver(),
-            BranchProtection::require_distinct_approver,
-        ),
-        (
-            protection.forbids_merge_as_source(),
-            BranchProtection::forbid_merge_as_source,
-        ),
-        (
-            protection.forbids_merge_into(),
-            BranchProtection::forbid_merge_into,
-        ),
-        (
-            protection.forbids_branch_from(),
-            BranchProtection::forbid_branch_from,
-        ),
-        (
-            protection.shares_workspace(),
-            BranchProtection::share_workspace,
-        ),
-    ];
-    for (set, apply) in flags {
-        if set {
-            kept = apply(kept);
-        }
-    }
-    kept
 }
 
 impl Home {
@@ -103,6 +72,10 @@ impl Home {
     /// later changes to either branch's grants or protection, and any undo
     /// of either, never reach the other. A history line is its own
     /// lifecycle operation: no protection flag of its source refuses it.
+    /// A plan made [`by`](ForkPlan::by) a principal is refused unless it
+    /// holds fork on the source as the root the fork publishes onto holds
+    /// it, so no revocation slips between a front door's check and the
+    /// fork.
     pub fn fork<E: From<Error>>(
         &self,
         from: BranchId,
@@ -132,6 +105,7 @@ impl Home {
         let mut forked = None;
         self.moved_with(pass, &[from], |root| {
             pass.clear(from, root.protection(from)?)?;
+            self.require_right(root, (from, plan.by), Ability::Fork)?;
             let branch = BranchId::new(root.next_branch);
             let ceiling = match plan.protection {
                 ForkProtection::HistoryLine => ForkGrantCeiling::inherit_all(),
@@ -141,7 +115,10 @@ impl Home {
             let protection = match plan.protection {
                 ForkProtection::Inherit => None,
                 ForkProtection::Set(protection) => Some(protection),
-                ForkProtection::HistoryLine => Some(releasable(root.protection(from)?)),
+                ForkProtection::HistoryLine => Some(
+                    root.protection(from)?
+                        .without(ProtectionRule::Forbid(BranchOperation::Delete)),
+                ),
             };
             if let Some(protection) = protection {
                 let row = (protection != BranchProtection::open())
@@ -163,10 +140,13 @@ impl Home {
     }
 
     /// Deletes `branch`, writing the records `note` edits in the same
-    /// delta.
+    /// delta. Bound to a principal by `by`, it is refused unless that
+    /// principal holds delete on the branch as the root the deletion
+    /// publishes onto holds it.
     pub fn delete_branch<E: From<Error>>(
         &self,
         branch: BranchId,
+        by: Option<EntityId>,
         note: impl FnOnce(&mut RecordEdit<'_>) -> Result<(), E>,
     ) -> Result<Receipt, E> {
         let pass = admit::<DeleteBranchOp>(&self.shared.admission)?;
@@ -175,6 +155,7 @@ impl Home {
         let receipt = self.moved_with(&pass, &branches, |root| {
             deletable(root, branch)?;
             pass.clear(branch, root.protection(branch)?)?;
+            self.require_right(root, (branch, by), Ability::Delete)?;
             let mut records = RecordEdit::over(&root.home_rows);
             note(&mut records)?;
             Ok::<_, E>(RootDelta::Delete {
@@ -184,6 +165,22 @@ impl Home {
         })?;
         self.shared.lanes.retire(branch);
         Ok(receipt)
+    }
+
+    /// Refuses `by`, when a principal is bound, unless it holds `ability`
+    /// on `branch` as `root`, the root a movement publishes onto, holds it
+    /// now.
+    pub(super) fn require_right(
+        &self,
+        root: &DbRoot,
+        (branch, by): (BranchId, Option<EntityId>),
+        ability: Ability,
+    ) -> Result<(), Error> {
+        let actor = match by {
+            Some(by) => Some(Audience::new(by, branch, self.now()?)),
+            None => None,
+        };
+        require_branch_right(root, &self.shared.schema, actor, ability)
     }
 
     /// The commit an undo of `branch` would rewind it to.

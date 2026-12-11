@@ -10,7 +10,9 @@ use crate::Error;
 impl Work {
     /// Runs `piece` in a nested scope that may spend at most `ceilings`, on
     /// top of everything this work may still spend, and settles what it
-    /// spent into this work.
+    /// spent into this work. If the callback also charges this work directly,
+    /// those charges stand. The scope's debit must still fit in full when it
+    /// returns, or settlement refuses it without a partial debit.
     ///
     /// A charge passing one of the scope's own ceilings refuses with
     /// [`Error::NestedBudgetExceeded`] and leaves the request alone: its
@@ -41,9 +43,7 @@ impl Work {
             .spawner()
             .within(ceilings)
             .attempt(self.policy(), scoped, piece);
-        let (result, spent) = self.adopt(attempt);
-        self.absorb(spent);
-        result
+        self.adopt(attempt, &mut 0, None)
     }
 
     /// The nested ceiling a charge of `units` and `bytes` on top of `held`

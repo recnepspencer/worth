@@ -44,12 +44,17 @@ pub struct Bridge {
 #[worth(action = "graph.edit", writes(Node, Tag, Link, Tagged, Bridge))]
 pub struct EditGraph {}
 
+#[derive(worth_query_decl::WorthProducer)]
+#[worth(producer = "graph.degree", evaluation = fresh, output = u64, reads(Node, Link))]
+pub struct Degree;
+
 worth_program! {
     pub struct Graph;
     name: "graph.core",
     entities: [Node, Tag],
     relations: [Link, Tagged, Bridge],
     actions: [EditGraph],
+    producers: [Degree],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

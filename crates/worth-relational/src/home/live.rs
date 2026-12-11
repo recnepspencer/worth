@@ -11,12 +11,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_authz::{
-    Audience, Authorizer, Disclosure, ReleaseFence, RowChange as Change, RowRef, RowShape,
-};
+use worth_authz::{Audience, Authorizer, Disclosure, RowRef};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
-use worth_signal::{Delivery, DeliveryWindow, SubscriberId, Wakes};
-use worth_value::Value;
+use worth_signal::{DeliveryWindow, SubscriberId, Wakes};
 
 use super::Home;
 use crate::commit::DbRoot;
@@ -24,17 +21,19 @@ use crate::constraints::Facts;
 use crate::git::CommitNode;
 use crate::indexes::InversePredicates;
 use crate::lifecycle::{admit, SubscribeOp};
-use crate::rows::{directory_key, DirectoryRow, RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS};
+use crate::rows::{RowChange, RowSpace};
 use crate::view::{AuthorityPosture, Reader, WatchFootprint};
 use crate::Error;
 
 mod footprint;
 mod posture;
 mod range;
+mod release;
 
+pub use posture::Polled;
 pub(in crate::home) use posture::Touched;
 
-use range::FieldRange;
+use range::{FieldRange, RangeKey};
 
 /// The rows of one commit an audience can observe.
 // v2-guard: plain-data
@@ -48,8 +47,7 @@ struct Watch {
     branch: BranchId,
     /// Who observes, for the purpose it reads for.
     reader: Reader,
-    /// Only changes whose disclosed `Int` field of this aspect lies in the
-    /// range.
+    /// An aspect range or a row equality from the query footprint.
     range: Option<FieldRange>,
     /// Only changes to the program rows its consumer reads.
     footprint: Option<WatchFootprint>,
@@ -63,8 +61,9 @@ struct Watch {
     /// leaves the subscription lagged, so nothing decided under the old
     /// authority is delivered under the new.
     posture: AuthorityPosture,
-    /// Posture moves it adopted without a lag since its last poll.
-    readopted: u64,
+    /// The posture it last adopted since its last poll: a poll draining a
+    /// lag drops it.
+    readopted: Option<AuthorityPosture>,
 }
 
 #[derive(Default)]
@@ -72,7 +71,7 @@ pub(crate) struct Live {
     watches: BTreeMap<u64, Watch>,
     next: u64,
     /// Per watched field, the inverse predicate tree of subscription ranges.
-    ranges: BTreeMap<(SchemaAspectId, usize), InversePredicates>,
+    ranges: BTreeMap<RangeKey, InversePredicates>,
 }
 
 impl Live {
@@ -115,8 +114,7 @@ impl Home {
             branch,
             reader.into(),
             Some(FieldRange {
-                aspect,
-                field,
+                key: RangeKey::Aspect(aspect, field),
                 low: range.0,
                 high: range.1,
             }),
@@ -138,10 +136,7 @@ impl Home {
         let subscriber = window.subscribe();
         let id = live.next;
         if let Some(narrow) = range {
-            live.ranges
-                .entry((narrow.aspect, narrow.field))
-                .or_default()
-                .register(id, narrow.low, narrow.high)?;
+            live.register(id, narrow)?;
         }
         live.next += 1;
         live.watches.insert(
@@ -156,7 +151,7 @@ impl Home {
                 lagged: 0,
                 dirty: None,
                 posture,
-                readopted: 0,
+                readopted: None,
             },
         );
         Ok(Subscription {
@@ -180,23 +175,15 @@ impl Home {
         let mut lagged: Vec<Arc<dyn Fn() + Send + Sync>> = Vec::new();
         if let Ok(mut live) = self.shared.live.lock() {
             let at = self.now();
-            let matched = live.matched(changes);
+            let roots = (before, after);
+            let matched = live.matched(self, branch, roots, changes, at.as_ref().ok().copied());
             for (id, watch) in live
                 .watches
                 .iter_mut()
                 .filter(|(_, watch)| watch.branch == branch)
             {
-                let narrowed: Vec<RowChange>;
-                let relevant = match watch.range {
-                    None => changes,
-                    Some(_) => {
-                        // A hit is the position of one of `changes`.
-                        narrowed = matched.get(id).map_or_else(Vec::new, |hits| {
-                            hits.iter().flat_map(|&i| changes.get(i)).cloned().collect()
-                        });
-                        &narrowed
-                    }
-                };
+                let narrowed = matched.candidates(*id, watch, changes);
+                let relevant = narrowed.as_deref().unwrap_or(changes);
                 let watched: Vec<RowChange>;
                 let relevant = match &watch.footprint {
                     None => relevant,
@@ -237,6 +224,26 @@ impl Home {
         roots: (&DbRoot, &DbRoot),
         changes: &[RowChange],
     ) -> Result<Option<LiveChange>, Error> {
+        self.with_live_disclosures(audience, roots, |heads, disclosures| {
+            let rows = self.observed_rows(range, disclosures, heads, changes)?;
+            Ok((!rows.is_empty()).then_some(LiveChange {
+                commit: Some(heads.1.id),
+                rows,
+            }))
+        })
+    }
+
+    /// Use the same two authority decisions for predicate probes and the
+    /// release fence. A failed fact read must invalidate either result.
+    fn with_live_disclosures<T>(
+        &self,
+        audience: Audience,
+        roots: (&DbRoot, &DbRoot),
+        read: impl FnOnce(
+            (&CommitNode, &CommitNode),
+            (&Disclosure<'_>, &Disclosure<'_>),
+        ) -> Result<Option<T>, Error>,
+    ) -> Result<Option<T>, Error> {
         let (old, new) = match (
             roots.0.head(audience.branch()),
             roots.1.head(audience.branch()),
@@ -249,87 +256,20 @@ impl Home {
         };
         let old_facts = Facts::new(&roots.0.home_rows, &old.snapshot.rows);
         let new_facts = Facts::new(&roots.1.home_rows, &new.snapshot.rows);
-        let observed = self.observed_rows(
-            audience,
-            range,
-            (&old_facts, &new_facts),
-            (&old, &new),
-            changes,
-        );
+        let policy = self.shared.schema.policy();
+        let observed = (|| {
+            let before = Disclosure::at_head(Authorizer::new(&old_facts, policy).access(audience)?);
+            let after = Disclosure::at_head(Authorizer::new(&new_facts, policy).access(audience)?);
+            read((&old, &new), (&before, &after))
+        })();
         old_facts.settle()?;
         new_facts.settle()?;
-        let rows = observed?;
-        Ok((!rows.is_empty()).then(|| LiveChange {
-            commit: Some(new.id),
-            rows,
-        }))
-    }
-
-    /// The changed rows `audience` may observe across the two heads; with a
-    /// `range`, only those whose disclosed watched field lies in it.
-    fn observed_rows(
-        &self,
-        audience: Audience,
-        range: Option<FieldRange>,
-        facts: (&LiveFacts<'_>, &LiveFacts<'_>),
-        heads: (&CommitNode, &CommitNode),
-        changes: &[RowChange],
-    ) -> Result<Vec<RowRef>, Error> {
-        let (old, new) = heads;
-        let policy = self.shared.schema.policy();
-        let (old_facts, new_facts) = facts;
-        let before = Disclosure::at_head(Authorizer::new(old_facts, policy).access(audience)?);
-        let after = Disclosure::at_head(Authorizer::new(new_facts, policy).access(audience)?);
-        let fence = ReleaseFence::new(&before, &after);
-        let mut rows = Vec::new();
-        for change in changes.iter().filter(|change| {
-            change.key.cluster() < RESERVED_CLUSTERS && change.key.aspect() != PRESENCE
-        }) {
-            let entity = change.key.entity();
-            let Some(scope) =
-                scope_of(&new.snapshot.rows, entity)?.or(scope_of(&old.snapshot.rows, entity)?)
-            else {
-                continue;
-            };
-            let shape: RowShape = self.shared.schema.aspect(change.key.aspect())?.shape();
-            let reference = RowRef::new(entity, scope);
-            let observed = match (&change.before, &change.after) {
-                (None, Some(after)) => Change::inserted(reference, &shape, after),
-                (Some(before), Some(after)) => {
-                    Change::updated(reference, &shape, before.cell(), after)
-                }
-                (Some(before), None) => Change::deleted(reference, &shape, before.cell()),
-                (None, None) => continue,
-            };
-            if !fence.discloses(&observed)? {
-                continue;
-            }
-            if let Some(range) = range {
-                let seen = |disclosure: &Disclosure<'_>, cell: Option<&[Value]>| match cell {
-                    Some(cell) => disclosure.project_observed(reference, &shape, cell),
-                    None => Ok(None),
-                };
-                let was = seen(
-                    &before,
-                    change.before.as_ref().map(|row| row.cell().as_ref()),
-                )?;
-                let now = seen(&after, change.after.as_deref())?;
-                if !range.holds(was.as_ref()) && !range.holds(now.as_ref()) {
-                    continue;
-                }
-            }
-            rows.push(reference);
-        }
-        Ok(rows)
+        observed
     }
 }
 
-type LiveFacts<'a> = Facts<'a, RowSpace, RowSpace>;
-
 fn scope_of(rows: &RowSpace, entity: EntityId) -> Result<Option<worth_id::ScopeKey>, Error> {
-    rows.get(&directory_key(entity))?
-        .map(|row| DirectoryRow::decode(row.cell()).map(|found| found.scope))
-        .transpose()
+    Ok(rows.placement(entity)?.map(|found| found.scope))
 }
 
 impl Subscription {
@@ -350,24 +290,6 @@ impl Subscription {
             Ok(())
         })
     }
-
-    /// The observable changes since the last poll, and how many it missed:
-    /// evicted before it read them, commits it could not be told about, or
-    /// a move of its audience's posture (a grant window opening or lapsing
-    /// with no commit included). Having missed any, it gets no changes and
-    /// must resynchronize.
-    pub fn poll(&self) -> Result<(Vec<Arc<LiveChange>>, u64), Error> {
-        let posture = self.home.posture(self.branch, self.reader);
-        self.with(|watch| {
-            watch.repost(posture.ok());
-            let lagged = std::mem::take(&mut watch.lagged);
-            Ok(match watch.window.poll(watch.subscriber)? {
-                Delivery::Items(items) if lagged == 0 => (items, 0),
-                Delivery::Items(_) => (Vec::new(), lagged),
-                Delivery::Lagged { missed } => (Vec::new(), missed + lagged),
-            })
-        })
-    }
 }
 
 impl Drop for Subscription {
@@ -377,9 +299,8 @@ impl Drop for Subscription {
                 range: Some(narrow),
                 ..
             }) = live.watches.remove(&self.id)
-            && let Some(tree) = live.ranges.get_mut(&(narrow.aspect, narrow.field))
         {
-            tree.unregister(self.id, narrow.low);
+            live.unregister(self.id, narrow);
         }
     }
 }

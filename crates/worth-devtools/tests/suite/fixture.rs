@@ -297,20 +297,21 @@ pub fn closed_directory_home(dir: &TempDir) -> u64 {
         .map(|at| u8::try_from(at % 251).expect("a byte"))
         .collect();
     upload.push(&bytes).expect("pushes");
-    let blob = upload.commit().expect("commits the upload");
-    let attachment = Attachment {
-        name: text("sketch"),
-        file: Some(BlobField::new(blob)),
-    };
+    let length = upload.len();
+    let staged = upload.commit().expect("commits the upload");
     session
         .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
-            w.insert(attachment.clone())
+            let id = w.insert(Attachment {
+                name: text("sketch"),
+                file: None,
+            })?;
+            w.attach_blob(id, Attachment::FILE, staged)
         })
         .and_then(Acted::executed)
         .expect("attaches");
     drop(session);
     home.close().expect("the home closes cleanly");
-    blob.length()
+    length
 }
 
 /// Runs the CLI with `args`; returns its exit code and standard output.

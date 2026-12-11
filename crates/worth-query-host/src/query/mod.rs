@@ -1,9 +1,7 @@
-//! Declared queries, ranked search and index probes. A query runs on the
-//! best declared index its parameters can drive (an ordered index probed
-//! by an equality, a bound on either side or a text prefix on its first
-//! field) and falls back to a disclosed scan; either way it returns exactly the rows the reader may
-//! see that satisfy every parameter and the declared filter, in the
-//! declared order, one keyset page at a time.
+//! Declared queries, ranked search and index probes. An ordered index
+//! with open keys can narrow by equality, membership, range or prefix.
+//! The matcher checks all conditions after disclosure and the page
+//! reports the access path that supplied its candidates.
 
 mod cursor;
 mod matcher;
@@ -11,16 +9,16 @@ mod search;
 
 use worth_authz::{DisclosedField, PageCursor, RowOrder, RowRef, SortDirection, SortKey};
 use worth_id::EntityId;
-use worth_query_decl::{CompareOp, QueryDecl};
-use worth_value::{encode_column, Value};
+use worth_query_decl::{QueryDecl, QueryParam};
+use worth_value::encode_column;
 
 pub use cursor::Cursor;
 pub(crate) use matcher::{footprint, Matcher, Serves};
-pub(crate) use search::{probe, search};
-pub use search::{Probe, Ranked};
+pub(crate) use search::search;
+pub use search::Ranked;
 
 use self::cursor::Binding;
-use crate::disclose::{disclose_row, DisclosedEntity, Pinned, Slots};
+use crate::disclose::{disclose_rows, DisclosedEntity, Pinned, Slots};
 use crate::schema::EntityLayout;
 use crate::Error;
 
@@ -65,11 +63,9 @@ impl<E> QueryPage<E> {
 /// One call of a declared query.
 pub(crate) struct QueryCall<'q> {
     pub(crate) decl: &'q QueryDecl,
-    pub(crate) params: Vec<Option<Value>>,
+    pub(crate) params: Vec<QueryParam>,
     pub(crate) after: Option<&'q Cursor>,
 }
-
-pub(crate) type Condition = (usize, CompareOp, Value);
 
 pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E>, Error> {
     let matcher = Matcher::new(pinned, call.decl, &call.params)?;
@@ -78,7 +74,7 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
     let after = (call.after)
         .map(|presented| cursor::verify(secret, &paging.binding, &paging.order, presented))
         .transpose()?;
-    let (rows, plan) = matcher.candidates(pinned)?;
+    let (rows, plan) = matcher.candidates()?;
     let mut found = Vec::new();
     for (row, slots) in rows {
         if matcher.admits(&slots)? {
@@ -100,7 +96,7 @@ impl Paging {
     pub(crate) fn new(
         pinned: &Pinned,
         decl: &QueryDecl,
-        params: &[Option<Value>],
+        params: &[QueryParam],
     ) -> Result<Self, Error> {
         let keys = order_keys(decl);
         Ok(Self {
@@ -166,14 +162,23 @@ pub(crate) fn slot(slots: &[Option<DisclosedField>], field: usize) -> Option<&Di
 fn binding(
     pinned: &Pinned,
     decl: &QueryDecl,
-    params: &[Option<Value>],
+    params: &[QueryParam],
     order: &[(usize, SortDirection)],
 ) -> Result<Binding, Error> {
     let mut encoded = Vec::new();
     for param in params {
         match param {
-            Some(value) => encoded.extend_from_slice(encode_column(value)?.as_bytes()),
-            None => encoded.push(0xFF),
+            QueryParam::Scalar(Some(value)) => {
+                encoded.extend_from_slice(encode_column(value)?.as_bytes())
+            }
+            QueryParam::Scalar(None) => encoded.push(0xFF),
+            QueryParam::In(values) => {
+                encoded.push(0xFE);
+                encoded.extend_from_slice(&worth_id::usize_to_u64(values.len()).to_le_bytes());
+                for value in values {
+                    encoded.extend_from_slice(encode_column(value)?.as_bytes());
+                }
+            }
         }
     }
     let ordering: Vec<u8> = (order.iter())
@@ -186,7 +191,7 @@ fn binding(
         })
         .collect();
     let home = pinned.core.config.home.to_bytes();
-    let branch = pinned.view()?.branch().get().to_le_bytes();
+    let branch = pinned.branch().get().to_le_bytes();
     let filter = decl.filter_source().unwrap_or("").as_bytes();
     Ok(Binding::new(&[
         &home,
@@ -199,15 +204,12 @@ fn binding(
 }
 
 pub(crate) fn entities<E>(
-    pinned: &Pinned,
+    view: &worth_relational::ReadView,
     layout: &EntityLayout,
-    ids: Vec<EntityId>,
+    ids: &[EntityId],
 ) -> Result<Vec<DisclosedEntity<E>>, Error> {
-    let mut rows = Vec::with_capacity(ids.len());
-    for entity in ids {
-        if let Some((_, slots)) = disclose_row(&*pinned.view()?, layout, entity)? {
-            rows.push(DisclosedEntity::new(entity, slots));
-        }
-    }
-    Ok(rows)
+    Ok(disclose_rows(view, layout, ids)?
+        .into_iter()
+        .map(|(row, slots)| DisclosedEntity::new(row.entity(), slots))
+        .collect())
 }

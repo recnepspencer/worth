@@ -1,6 +1,6 @@
 //! The verified decisions of budgeted work: how nested ceilings narrow, what
 //! a settled prefix leaves and whether a spend fits it, how the ledger adds
-//! without overflow, how the first request stop latches, and the canonical
+//! without overflow, how leases conserve helpers, how stops latch, and the canonical
 //! treap order and shape a reduction tree is built on.
 //!
 //! `python3 tools/verus/run_verus.py check crates/worth-exec/src/kernel/mod.rs
@@ -26,12 +26,14 @@ mod verus_macros;
 mod cartesian;
 mod ceiling;
 mod latch;
+mod lease;
 mod shape_step;
 mod treap;
 
 pub(crate) use cartesian::{cartesian, Shape};
 pub(crate) use ceiling::{accrue, fits, fits_more, left_after, open_scope, tighter};
 pub(crate) use latch::{latch, settle_stop};
+pub(crate) use lease::reserve;
 pub(crate) use treap::{outranks, subtree_len};
 
 #[cfg(verus_keep_ghost)]

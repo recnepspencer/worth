@@ -74,6 +74,20 @@ impl Draft {
         }
     }
 
+    /// Roll back only pending writes on refusal. The caller can act on
+    /// the refusal, so every read that decided it still fences publication.
+    pub(crate) fn try_write(
+        &mut self,
+        write: impl FnOnce(&mut Self) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let saved = self.candidate.clone();
+        if let Err(error) = write(self) {
+            self.candidate = saved;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub(crate) fn get(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
         self.note_point(key)?;
         self.candidate.get(key)

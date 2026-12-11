@@ -10,13 +10,13 @@ use std::sync::Arc;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, Acted, BranchId, DurabilityPolicy, EntityId, Error, ForkGrantCeiling, GrantTarget,
-    Home, RamDisk, Resolutions, Run, Session, MAIN,
+    Ability, Acted, BranchId, DurabilityPolicy, EntityId, EntityName, Error, ForkGrantCeiling,
+    GrantTarget, Home, RamDisk, Resolutions, Run, Session, MAIN,
 };
 
 use super::super::super::governed_home::{
-    self, administer, administrator, allow, deny, enter, register, Account, Edit, Gov, SetClock,
-    OPEN, ROWS, SEALED, START,
+    self, administer, administrator, allow, deny, enter, register, Account, Chain, Edit, Gov,
+    SetClock, OPEN, READONLY, ROWS, SEALED, START,
 };
 
 /// What the world named once and keeps across every reopen.
@@ -30,6 +30,7 @@ pub struct Ids {
     pub review: BranchId,
     /// The account whose debits share a ceiling.
     pub account: EntityRef<Account>,
+    pub chain: (EntityRef<Chain>, EntityName),
 }
 
 /// The home as opened, and a session of each principal on it.
@@ -63,6 +64,13 @@ impl World {
         let rows = GrantTarget::Scope(OPEN);
         let read = &[Ability::Read, Ability::ReadSensitive];
         allow(&home, "reader open", reader, read, rows);
+        allow(
+            &home,
+            "reader chains",
+            reader,
+            read,
+            GrantTarget::Scope(READONLY),
+        );
         let main = &[Ability::Enter, Ability::Approve];
         allow(
             &home,
@@ -76,6 +84,7 @@ impl World {
         let session = home.session(admin).expect("a session opens");
         let account = write(&session, |w| w.in_scope(OPEN).insert(Account { label: 0 }))
             .expect("the account lands");
+        let chain = super::chains::seed(&session);
         let [feature, review] = ["feature", "review"].map(|name| {
             let durable = DurabilityPolicy::PowerLossDurable;
             let branch = (session.branches())
@@ -101,6 +110,7 @@ impl World {
             feature,
             review,
             account,
+            chain,
         };
         Self {
             open: Some(Open::on(home, ids)),

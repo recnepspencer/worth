@@ -26,7 +26,7 @@ mod world;
 use std::cell::RefCell;
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_query_host::{Clock, DisclosureFingerprint};
+use worth_query_host::Clock;
 
 use super::matrix_run::run_matrix;
 use coverage::Tally;
@@ -50,7 +50,7 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace, tally: &mut Tally) {
     let mut twins = vec![World::create(), World::create()];
     assert_eq!(twins[0].ids, twins[1].ids, "twins are set up alike");
     let mut plan = Plan::default();
-    let mut postures: [Option<DisclosureFingerprint>; 2] = [None, None];
+    let mut postures: [Option<observe::Last>; 2] = [None, None];
     for step in 0..steps {
         let op = Op::draw(&mut rng, &plan);
         trace.op(step, &op);
@@ -75,9 +75,7 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace, tally: &mut Tally) {
             trace.note(format!("hidden {hidden:?}: refused {refused:?}"));
         }
         let observed: Vec<_> = (twins.iter_mut().zip(postures.iter_mut()).enumerate())
-            .map(|(twin, (world, last))| {
-                observe::observe(world, (&plan, twin), (op.moves_clock(), last))
-            })
+            .map(|(twin, (world, last))| observe::observe(world, (&plan, twin), (&op, last)))
             .collect::<Result<_, _>>()
             .unwrap_or_else(|cause| panic!("{cause}"));
         assert_eq!(

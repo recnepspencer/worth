@@ -8,6 +8,7 @@ mod merge;
 mod policy;
 mod protection;
 mod quorum;
+mod subject;
 
 pub use branch::{BranchAuthorization, WriteAdmission, WriteRequest};
 pub use duty::require_distinct_recorded_actor;
@@ -16,3 +17,4 @@ pub use merge::{MergeAdmission, MergeRequest, RebacMergeGate};
 pub use policy::{BranchPolicyId, Bypass, GateId, RuleId};
 pub use protection::{BranchOperation, BranchProtection, ProtectionRule};
 pub use quorum::{ApprovalDiscard, AuthorSet, QuorumExpr, QuorumProgress};
+pub use subject::{ActionApprovalRequest, ApprovalSubject};

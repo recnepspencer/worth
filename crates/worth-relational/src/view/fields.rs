@@ -4,17 +4,17 @@
 //! placement lookup and one bundle lookup; only the requested aspects are
 //! disclosed, and only those the audience observes are ever read.
 
+use std::ops::Bound;
 use std::sync::atomic::Ordering;
-
 use std::sync::Arc;
 
-use worth_authz::{DisclosedOptional, FieldAccess, RowRef};
+use worth_authz::{DisclosedOptional, DisclosedRow, Disclosure, FieldAccess, RowRef, RowShape};
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId, Stamp, TableId};
 use worth_value::Value;
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::rows::{RowKey, Scope, SystemCluster, PRESENCE};
+use crate::rows::{directory_range, EntityBundle, RowKey, Scope, PRESENCE};
 use crate::Error;
 
 /// An entity's requested field cells as one audience observes them, with
@@ -32,26 +32,99 @@ impl ReadView {
         entity: EntityId,
         aspects: &[SchemaAspectId],
     ) -> Result<Option<DisclosedFields>, Error> {
-        let shapes = (aspects.iter())
-            .map(|aspect| self.shape(*aspect))
-            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self.fields_many(&[entity], aspects)?.pop())
+    }
+
+    /// Visible rows once each in entity order, with cells in request order.
+    /// Every row shares the selected access and, for history, its head fence.
+    pub fn fields_many(
+        &self,
+        entities: &[EntityId],
+        aspects: &[SchemaAspectId],
+    ) -> Result<Vec<DisclosedFields>, Error> {
+        self.batch_fields(entities.to_vec(), None, aspects)
+    }
+
+    /// Project a table or one cluster in a single disclosure pass.
+    pub fn scan_fields(
+        &self,
+        table: TableId,
+        cluster: Option<u64>,
+        aspects: &[SchemaAspectId],
+    ) -> Result<Vec<DisclosedFields>, Error> {
+        self.batch_fields(self.table_candidates(table, cluster)?, cluster, aspects)
+    }
+
+    fn batch_fields(
+        &self,
+        mut ids: Vec<EntityId>,
+        cluster: Option<u64>,
+        aspects: &[SchemaAspectId],
+    ) -> Result<Vec<DisclosedFields>, Error> {
+        let selection = self.selection(aspects)?;
+        ids.sort_unstable();
+        ids.dedup();
         self.disclose(|disclosure| {
-            let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
-                return Ok(None);
-            };
-            let bundle = self.rows().bundle(&at.key(PRESENCE))?;
-            let mut fields = Vec::with_capacity(aspects.len());
-            for (aspect, shape) in aspects.iter().zip(&shapes) {
-                let row = disclosure.row(at.row(), shape)?;
-                fields.push(row.optional(0, || {
-                    let cell = bundle.as_ref().and_then(|bundle| bundle.cell(*aspect));
-                    cell.filter(|cell| !cell.is_empty()).cloned()
-                }));
+            let mut rows = Vec::new();
+            for &entity in &ids {
+                let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
+                    continue;
+                };
+                if cluster.is_some_and(|id| at.cluster() != id) {
+                    continue;
+                }
+                let bundle = self.rows().bundle(&at.key(PRESENCE))?;
+                rows.push(selection.read(disclosure, at.row(), bundle.as_deref(), None)?);
             }
-            self.aspects_read
-                .fetch_add(usize_to_u64(aspects.len()), Ordering::Relaxed);
-            Ok(Some((at.row(), fields)))
+            self.note_projected(ids.len(), rows.len());
+            self.note_fields(rows.len(), aspects.len());
+            Ok(rows)
         })
+    }
+
+    pub(super) fn selection(&self, aspects: &[SchemaAspectId]) -> Result<Selection, Error> {
+        let fields = aspects
+            .iter()
+            .map(|&aspect| Ok((aspect, self.shape(aspect)?)))
+            .collect::<Result<_, Error>>()?;
+        Ok(Selection(fields))
+    }
+
+    pub(super) fn note_fields(&self, rows: usize, aspects: usize) {
+        self.aspects_read.fetch_add(
+            usize_to_u64(rows) * usize_to_u64(aspects),
+            Ordering::Relaxed,
+        );
+    }
+
+    /// Project the union of ordered ranges on a single-field aspect once.
+    /// Raw candidates stay inside the view. The caller tests its predicates
+    /// on the disclosed cells. None means the index could not narrow.
+    pub fn ordered_fields(
+        &self,
+        aspect: SchemaAspectId,
+        ranges: &[(Bound<Value>, Bound<Value>)],
+        aspects: &[SchemaAspectId],
+    ) -> Result<Option<Vec<DisclosedFields>>, Error> {
+        if !Self::narrows(&self.shape(aspect)?, &(0..1)) {
+            return Ok(None);
+        }
+        let mut ids = Vec::new();
+        for bounds in ranges {
+            if let Some(range) = crate::indexes::KeyRange::of(bounds) {
+                let Some(found) = self.selected.snapshot.indexes.ordered_range(
+                    &self.schema,
+                    aspect,
+                    0,
+                    &range,
+                )?
+                else {
+                    return Ok(None);
+                };
+                ids.extend(found);
+            }
+        }
+        self.batch_fields(ids, None, aspects).map(Some)
     }
 
     /// How many aspects field reads on this view (and its clones) have
@@ -75,20 +148,12 @@ impl ReadView {
             };
             let mut newest = None;
             for (aspect, atom) in bundle.atoms() {
-                let observed = match aspect == PRESENCE {
-                    true => true,
-                    false => {
-                        let decl = self.schema.aspect(aspect)?;
-                        let row = disclosure.row(at.row(), &decl.shape())?;
-                        (0..decl.width()).all(|field| {
-                            matches!(
-                                row.field_access(field),
-                                FieldAccess::Observed | FieldAccess::Revealable
-                            )
-                        })
-                    }
-                };
-                if observed {
+                if aspect == PRESENCE
+                    || self
+                        .schema
+                        .aspect(aspect)?
+                        .observed_by(disclosure, at.row())?
+                {
                     newest = newest.max(Some(atom.stamp()));
                 }
             }
@@ -100,24 +165,7 @@ impl ReadView {
     /// `cluster` alone when given, read as that cluster's one contiguous
     /// key range of bundles.
     pub fn entities(&self, table: TableId, cluster: Option<u64>) -> Result<Vec<EntityId>, Error> {
-        let candidates = match cluster {
-            Some(cluster) => {
-                let range = RowKey::cluster_range(Scope::Branch, cluster);
-                let mut found = self.rows().entities_in(&range)?;
-                found.retain(|entity| entity.table() == table);
-                found
-            }
-            None => {
-                let first = EntityId::new(table, 0, 0);
-                let last = EntityId::new(table, u64::MAX, u32::MAX);
-                let range = RowKey::system(SystemCluster::Directory, first, PRESENCE)
-                    ..=RowKey::system(SystemCluster::Directory, last, PRESENCE);
-                let mut found = Vec::new();
-                self.rows()
-                    .scan(&range, |key, _| found.push(key.entity()))?;
-                found
-            }
-        };
+        let candidates = self.table_candidates(table, cluster)?;
         self.disclose(|disclosure| {
             let mut visible = Vec::with_capacity(candidates.len());
             for entity in candidates {
@@ -129,5 +177,72 @@ impl ReadView {
             }
             Ok(visible)
         })
+    }
+
+    pub(super) fn table_candidates(
+        &self,
+        table: TableId,
+        cluster: Option<u64>,
+    ) -> Result<Vec<EntityId>, Error> {
+        Ok(match cluster {
+            Some(cluster) => {
+                let range = RowKey::tables_range(Scope::Branch, cluster, [table, table]);
+                self.rows().entities_in(&range)?
+            }
+            None => {
+                let mut found = Vec::new();
+                self.rows()
+                    .scan(&directory_range(table), |key, _| found.push(key.entity()))?;
+                found
+            }
+        })
+    }
+}
+
+pub(super) struct Selection(Vec<(SchemaAspectId, RowShape)>);
+
+impl Selection {
+    /// A probe on a requested single-field aspect supplies its own verdict.
+    pub(super) fn read(
+        &self,
+        disclosure: &Disclosure<'_>,
+        row: RowRef,
+        bundle: Option<&EntityBundle>,
+        probed: Option<(SchemaAspectId, &DisclosedRow)>,
+    ) -> Result<DisclosedFields, Error> {
+        let mut fields = Vec::with_capacity(self.0.len());
+        for &(aspect, ref shape) in &self.0 {
+            let cell = || {
+                bundle
+                    .and_then(|b| b.cell(aspect))
+                    .filter(|c| !c.is_empty())
+                    .cloned()
+            };
+            if let Some((key, projected)) = probed
+                && key == aspect
+                && shape.len() == 1
+            {
+                // A one-field aspect has one policy for all its members.
+                fields.push(if projected.observed() {
+                    cell().map_or(DisclosedOptional::Absent, DisclosedOptional::Present)
+                } else {
+                    DisclosedOptional::Withheld
+                });
+                continue;
+            }
+            let access = disclosure.row(row, shape)?;
+            // A multi-column cell can be returned only as a whole.
+            if (1..shape.len()).any(|i| {
+                matches!(
+                    access.field_access(i),
+                    FieldAccess::Withheld | FieldAccess::Sealed
+                )
+            }) {
+                fields.push(DisclosedOptional::Withheld);
+            } else {
+                fields.push(access.optional(0, cell));
+            }
+        }
+        Ok((row, fields))
     }
 }

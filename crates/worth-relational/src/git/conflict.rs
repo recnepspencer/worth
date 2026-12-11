@@ -12,6 +12,8 @@ use crate::Error;
 pub enum ConflictKind {
     /// Both sides changed the row to different values.
     BothModified,
+    /// Divergent placements, or a cluster change concurrent with an edit.
+    PlacementConflict,
     /// One side changed the row, the other deleted it.
     ModifyDelete,
     /// The counter's merged value leaves its declared range.

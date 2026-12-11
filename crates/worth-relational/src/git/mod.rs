@@ -10,6 +10,7 @@ mod holders;
 mod laws;
 mod manual;
 mod merge;
+mod placement;
 mod splits;
 mod transition;
 

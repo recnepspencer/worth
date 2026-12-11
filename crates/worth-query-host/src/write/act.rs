@@ -14,7 +14,7 @@ use std::sync::Arc;
 use worth_authz::FreshAuthProof;
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::WorthAction;
-use worth_relational::{CommitOutcome, ConflictReason, Reader, Receipt};
+use worth_relational::{ActionPlan, CommitOutcome, ConflictReason, Reader, Receipt};
 
 use super::action::{action_intent, ActionRun};
 use super::{keyed, Acted, Committed, Draft, Run};
@@ -33,14 +33,18 @@ pub(crate) fn act<P, A: WorthAction, R, E: From<Error>>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
     (subject, proof): (EntityId, Option<&FreshAuthProof>),
+    approved: Option<(ActionPlan, [u8; 32])>,
     run: Run,
     write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
 ) -> Result<Acted<R>, E> {
     let declared = (A::ACTION, subject, action_intent::<A>(subject));
-    let action = ActionRun::admit(core, (branch, actor), declared, proof)?;
+    let action = ActionRun::admit(core, (branch, actor), declared, proof, approved)?;
     match run {
         Run::Fresh => fresh(core, (branch, actor), &action, write),
         Run::Keyed { key, request } => {
+            let request = approved.map_or(request, |(plan, digest)| {
+                plan.keyed_request(request, digest)
+            });
             keyed::run(core, (branch, actor), (key, request), &action, write)
         }
     }
@@ -54,6 +58,7 @@ fn fresh<P, A, R, E: From<Error>>(
 ) -> Result<Acted<R>, E> {
     for attempts in 1..=ATTEMPTS {
         let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
+        action.seal(&mut tx)?;
         let (answer, summary) = super::write_in(core, &mut tx, Some(action.decl()), &mut write)?;
         action.fence(&mut tx, actor.principal())?;
         super::note(core, &mut tx, actor.principal(), summary)?;

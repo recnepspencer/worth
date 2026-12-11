@@ -3,7 +3,7 @@
 use worth_id::{BranchId, EntityId};
 
 use super::merge::require_on_branch;
-use super::{BranchOperation, BranchProtection, RebacMergeGate};
+use super::{BranchOperation, BranchProtection, QuorumExpr, RebacMergeGate, RuleId};
 use crate::facts::{Ability, FactReader, Rights, RowRef};
 use crate::rebac::{Access, Audience, Authorizer, RebacPolicy};
 use crate::Error;
@@ -37,7 +37,7 @@ impl BranchAuthorization {
     ) -> Result<WriteAdmission, Error> {
         let actor = self.active_access(facts, request.actor)?;
         let branch = request.actor.branch();
-        require_unprotected(request.protection, BranchOperation::DirectWrite, branch)?;
+        (request.protection).require(BranchOperation::DirectWrite, branch)?;
         require_on_branch(&actor, Ability::Commit, branch)?;
         require_on_rows(&actor, Ability::Write, request.rows)?;
         let mut abilities: Vec<Ability> = request.linked.iter().map(|&(_, a)| a).collect();
@@ -66,9 +66,40 @@ impl BranchAuthorization {
         reader: Audience,
         rows: &[RowRef],
     ) -> Result<(), Error> {
+        self.read_access(facts, reader, rows).map(drop)
+    }
+
+    fn read_access<'a>(
+        &'a self,
+        facts: &'a dyn FactReader,
+        reader: Audience,
+        rows: &[RowRef],
+    ) -> Result<Access<'a>, Error> {
         let access = self.active_access(facts, reader)?;
         require_on_branch(&access, Ability::Enter, reader.branch())?;
-        require_on_rows(&access, Ability::Read, rows)
+        require_on_rows(&access, Ability::Read, rows)?;
+        Ok(access)
+    }
+
+    /// Recording requires subject access and one clause's branch ability.
+    /// Author separation is evaluated when the approval is counted.
+    pub fn authorize_action_approval(
+        &self,
+        facts: &dyn FactReader,
+        actor: Audience,
+        row: RowRef,
+        (rule, quorum): (RuleId, QuorumExpr),
+    ) -> Result<(), Error> {
+        let access = self.read_access(facts, actor, &[row])?;
+        let branch = actor.branch();
+        if access
+            .rights_on_branch(branch)
+            .intersect(quorum.abilities())
+            .is_empty()
+        {
+            return Err(Error::QuorumUnmet { branch, rule });
+        }
+        Ok(())
     }
 
     /// Admits `approver` recording an approval of a merge from `source`
@@ -133,24 +164,6 @@ pub(crate) fn require_on_rows(
         });
     }
     Ok(())
-}
-
-/// Refuses `operation` on `branch` when its protection forbids it.
-pub(crate) fn require_unprotected(
-    protection: BranchProtection,
-    operation: BranchOperation,
-    branch: BranchId,
-) -> Result<(), Error> {
-    if protection.decide(operation).is_allowed() {
-        return Ok(());
-    }
-    Err(match operation {
-        BranchOperation::DirectWrite => Error::DirectWriteForbidden { branch },
-        BranchOperation::Delete => Error::DeleteForbidden { branch },
-        BranchOperation::MergeAsSource => Error::MergeAsSourceForbidden { branch },
-        BranchOperation::MergeInto => Error::MergeIntoForbidden { branch },
-        BranchOperation::BranchFrom => Error::BranchFromForbidden { branch },
-    })
 }
 
 /// A direct write: who writes, to which branch (the audience's) at which

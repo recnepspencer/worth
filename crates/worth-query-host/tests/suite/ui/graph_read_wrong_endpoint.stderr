@@ -63,3 +63,41 @@ note: required by a bound in `worth_query_host::read::graph::<impl PinnedSnapsho
 ...
    |         R: WorthRelation<To = <R as WorthRelation>::From>,
    |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::walk`
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:92:43
+   |
+92 |     let _ = pin.project_many::<BinName>(&[part]);
+   |                                           ^^^^ expected `EntityRef<Bin>`, found `EntityRef<Part>`
+   |
+   = note: expected struct `EntityRef<Bin>`
+              found struct `EntityRef<Part>`
+
+error[E0271]: type mismatch resolving `<PartName as WorthProjection>::Of == Bin`
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:93:44
+   |
+93 |     let _ = pin.neighbors_many::<StoredIn, PartName>(&[part], 8);
+   |                                            ^^^^^^^^ type mismatch resolving `<PartName as WorthProjection>::Of == Bin`
+   |
+note: expected this to be `Bin`
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:79:14
+   |
+79 | #[worth(of = Part)]
+   |              ^^^^
+note: required by a bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::neighbors_many`
+  --> src/read/graph.rs
+   |
+   |     pub fn neighbors_many<R, M>(
+   |            -------------- required by a bound in this associated function
+...
+   |         M: WorthProjection<Of = R::To>,
+   |                            ^^^^^^^^^^ required by this bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::neighbors_many`
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/graph_read_wrong_endpoint.rs:94:55
+   |
+94 |     let _ = pin.neighbors_many::<StoredIn, BinName>(&[bin], 8);
+   |                                                       ^^^ expected `EntityRef<Part>`, found `EntityRef<Bin>`
+   |
+   = note: expected struct `EntityRef<Part>`
+              found struct `EntityRef<Bin>`

@@ -95,3 +95,38 @@ fn closing_an_account_closes_its_sub_accounts() {
     act::<Teller, _>(&teller, |w| w.delete(ada.account)).unwrap();
     assert!(!teller.pin().unwrap().exists(sub).unwrap());
 }
+
+#[test]
+fn a_class_owner_moves_all_children_and_keeps_their_formula_dependencies() {
+    use super::program::SOUTH;
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let opened = open_account(&teller, NORTH, open_hub(&teller), "ada");
+    let children = (0..5)
+        .map(|_| sub_account(&teller, opened.account))
+        .collect::<Vec<_>>();
+    let refused = act::<Teller, _>(&teller, |w| w.move_scope(children[0], SOUTH));
+    assert_eq!(
+        refused.unwrap_err().kind(),
+        worth_query_host::RefusalKind::GraphLaw
+    );
+    let before = teller.pin().unwrap();
+    assert_eq!(before.partition::<SubAccount>(NORTH).unwrap().len(), 5);
+    act::<Teller, _>(&teller, |w| {
+        // The account's isolated customer reference moves in the same action.
+        w.move_scope(opened.customer, SOUTH)?;
+        w.move_scope(opened.account, SOUTH)?;
+        w.set(opened.account, Account::RATE, decimal("0.07"))
+    })
+    .unwrap();
+    let after = teller.pin().unwrap();
+    assert!(after.partition::<Account>(NORTH).unwrap().is_empty());
+    assert!(after.partition::<SubAccount>(NORTH).unwrap().is_empty());
+    assert_eq!(after.partition::<Account>(SOUTH).unwrap().len(), 1);
+    assert_eq!(after.partition::<SubAccount>(SOUTH).unwrap().len(), 5);
+    for child in children {
+        let row = after.row(child).unwrap();
+        assert_eq!(row.parent, opened.account);
+        assert_eq!(row.interest, decimal("70.00"));
+    }
+}

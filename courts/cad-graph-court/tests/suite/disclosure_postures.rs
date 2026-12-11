@@ -154,6 +154,7 @@ fn a_fork_clamped_to_nothing_moves_the_posture_but_never_the_rows() {
         durability: DurabilityPolicy::PowerLossDurable,
         ceiling: ForkGrantCeiling::nothing(),
         protection: ForkProtection::Inherit,
+        by: None,
     };
     let clamped = court.home.fork(MAIN, plan, no_note).unwrap();
     let on_main = seen(&court, (MAIN, LIMITED, None), face);

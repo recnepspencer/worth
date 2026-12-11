@@ -23,8 +23,8 @@ use worth_value::Value;
 pub use arena::Arena;
 pub(crate) use corpus::corpus_error;
 pub(crate) use inverse::InversePredicates;
-pub(crate) use ordered::{ordered_bytes, KeyRange};
-pub(crate) use probes::KeyProbe;
+pub(crate) use ordered::KeyRange;
+pub use probes::KeyProbe;
 pub(crate) use spatial::aabb_of;
 pub(crate) use wire::SlotWire;
 

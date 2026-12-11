@@ -243,11 +243,24 @@ impl CommitGraph {
         head: CommitId,
         below: CommitId,
     ) -> Result<Vec<Arc<CommitNode>>, Error> {
+        let mut remaining = WALK_BUDGET;
+        self.exclusive_with_budget(head, below, &mut remaining)
+    }
+
+    /// Charge the verified walk's visits against a caller's shared limit.
+    pub(crate) fn exclusive_with_budget(
+        &self,
+        head: CommitId,
+        below: CommitId,
+        remaining: &mut usize,
+    ) -> Result<Vec<Arc<CommitNode>>, Error> {
         let (head, below) = (self.ordinal(head)?, self.ordinal(below)?);
         let history = self.history();
-        let walked = exclusive_commits(&history, head, below, WALK_BUDGET);
+        let walked = exclusive_commits(&history, head, below, *remaining);
         history.settle()?;
-        let mut nodes = walked?
+        let walked = walked?;
+        *remaining -= walked.visited;
+        let mut nodes = walked
             .commits
             .iter()
             .map(|ordinal| {

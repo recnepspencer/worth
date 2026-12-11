@@ -1,7 +1,7 @@
 //! Typed row writes: inserts, replacements, single fields, counters,
 //! deletions and relation edges, each one the action declares.
 
-use worth_id::EntityId;
+use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::{
     Counter, Declares, EntityRef, FieldRef, FieldType, FormulaField, WorthEntity, WorthOwned,
     WorthPrincipal, WorthRelation, WritableField, Writes, WritesField,
@@ -152,6 +152,30 @@ impl<P, A> Draft<'_, P, A> {
         )
     }
 
+    /// Attaches this principal's finished upload to exactly one declared
+    /// blob field. Custody is spent only if this attempt publishes.
+    pub fn attach_blob<E: WorthEntity + WritableField<I>, F: crate::BlobSlot, const I: u16>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, F, I>,
+        staged: crate::StagedBlobId,
+    ) -> Result<(), Error>
+    where
+        P: Declares<E>,
+        A: WritesField<E, I>,
+    {
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        self.visible(id.id())?;
+        let aspect = layout.aspect_of(field.index())?;
+        let blob = self.tx.resolve_blob(id.id(), aspect, staged)?;
+        self.write_slot(
+            layout,
+            (id.id(), field.index()),
+            Some(Value::blob(blob)),
+            Written::Attachment(field.index(), staged),
+        )
+    }
+
     /// Sets one field of row `id`.
     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
         &mut self,
@@ -224,6 +248,22 @@ impl<P, A> Draft<'_, P, A> {
             "the counter would overflow i64",
         ))?;
         self.tx.put(id.id(), aspect, vec![Value::Int(total)])?;
+        self.log.wrote(E::NAME);
+        Ok(())
+    }
+
+    /// Moves a row and its co-disclosed children under the same identities.
+    /// The writer must see the row and hold Write in both scopes.
+    pub fn move_scope<E: WorthEntity>(
+        &mut self,
+        entity: EntityRef<E>,
+        scope: ScopeKey,
+    ) -> Result<(), Error>
+    where
+        P: Declares<E>,
+        A: Writes<E>,
+    {
+        self.tx.move_scope(entity.id(), scope)?;
         self.log.wrote(E::NAME);
         Ok(())
     }

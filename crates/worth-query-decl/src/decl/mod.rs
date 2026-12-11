@@ -2,6 +2,7 @@
 
 mod ability;
 mod action;
+mod approval;
 mod branch;
 mod entity;
 mod expression;
@@ -18,7 +19,10 @@ mod written;
 
 pub(crate) use ability::check_ability_sets;
 pub use ability::{custom_slot, AbilitySetDecl, WorthAbilities};
-pub use action::{ActionDecl, EffectPosture, WorthAction, WritableField, Writes, WritesField};
+pub use action::{
+    ActionDecl, ActionPlanDigest, EffectPosture, WorthAction, WritableField, Writes, WritesField,
+};
+pub use approval::{ApprovalRule, ApprovalTrigger};
 pub(crate) use branch::{check_branch_rules, protection_for};
 pub use branch::{BranchPattern, BranchRuleDecl, WorthBranch};
 pub use entity::{
@@ -32,7 +36,9 @@ pub use index::{IndexDecl, IndexKind, WorthIndex};
 pub use producer::{Evaluation, MemoFootprint, ProducerDecl, Reproducibility, WorthProducer};
 pub use projection::WorthProjection;
 pub(crate) use query::operand_type;
-pub use query::{CompareOp, OrderDecl, ParamDecl, QueryAuthority, QueryDecl, WorthQuery};
+pub use query::{
+    CompareOp, OrderDecl, ParamDecl, QueryAuthority, QueryDecl, QueryParam, WorthQuery,
+};
 pub use record::{RecordDecl, RecordPlacement, WorthAspect, WorthRecord};
 pub use relation::{IdentifiableRelation, RelationDecl, WorthRelation};
 pub use scheme::{

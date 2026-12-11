@@ -19,10 +19,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use worth_id::BranchId;
-use worth_relational::{Reader, Subscription, WatchFootprint};
+use worth_relational::{Polled, Reader, Subscription, WatchFootprint};
 use worth_value::Timestamp;
 
-use crate::home::{Core, Standing};
+use crate::home::{Core, DisclosureFingerprint, Standing};
 use crate::Error;
 
 /// What moved since a cursor's last poll.
@@ -34,9 +34,11 @@ pub(crate) struct Moved {
     /// could not be told about, or moves of the reader's posture. Any lag
     /// means re-reading from the head under the authority now.
     pub(crate) lagged: u64,
-    /// Moves of the reader's posture through nothing it observes: no lag,
-    /// yet its posture's fingerprint moved.
-    pub(crate) readopted: u64,
+    /// The posture the reader's moved to last through nothing it
+    /// observes, with no lag after it, drained in one poll with the
+    /// commits and the lag: nothing to evaluate, yet its posture's
+    /// fingerprint moved.
+    pub(crate) readopted: Option<DisclosureFingerprint>,
     /// The branch the cursor followed its session away from, if any.
     pub(crate) left: Option<BranchId>,
 }
@@ -59,7 +61,7 @@ pub(crate) struct LiveCursor {
     follows: Weak<Mutex<Standing>>,
     wake: Mutex<Option<Wake>>,
     /// What the handle reads; `None` for everything the reader observes.
-    footprint: Option<WatchFootprint>,
+    footprint: Option<Arc<Mutex<WatchFootprint>>>,
     /// Wakes delivered to the caller.
     wakes: Arc<AtomicU64>,
 }
@@ -86,10 +88,14 @@ impl LiveCursor {
     }
 
     /// Narrows the cursor to `footprint` from now on.
-    pub(crate) fn narrow(&mut self, footprint: WatchFootprint) -> Result<(), Error> {
+    pub(crate) fn narrow(
+        &mut self,
+        footprint: WatchFootprint,
+    ) -> Result<&Arc<Mutex<WatchFootprint>>, Error> {
         self.subscription()?.narrow(footprint.clone())?;
-        self.footprint = Some(footprint);
-        Ok(())
+        let watch = self.footprint.get_or_insert_with(Arc::default);
+        *watch.lock()? = footprint;
+        Ok(watch)
     }
 
     /// How many wakes the cursor delivered to its caller.
@@ -130,12 +136,15 @@ impl LiveCursor {
         let left = self.follow()?;
         let subscription = self.subscription()?;
         self.core.open_view(self.branch, self.reader, None)?;
-        let (commits, lagged) = subscription.poll()?;
-        let readopted = subscription.readopted()?;
+        let Polled {
+            changes,
+            lagged,
+            readopted,
+        } = subscription.poll()?;
         Ok(Moved {
-            commits: commits.len(),
+            commits: changes.len(),
             lagged: lagged + left.lagged,
-            readopted: readopted + left.readopted,
+            readopted: (readopted.map(DisclosureFingerprint::from)).or(left.readopted),
             left: left.left,
         })
     }
@@ -155,19 +164,22 @@ impl LiveCursor {
             return Ok(Moved::default());
         }
         self.core.open_view(branch, self.reader, None)?;
-        let subscription = subscribe(&self.core, (branch, self.reader), self.footprint.as_ref())?;
+        let footprint = self.footprint.as_ref().map(|w| w.lock()).transpose()?;
+        let subscription = subscribe(&self.core, (branch, self.reader), footprint.as_deref())?;
+        drop(footprint);
         if let Some(wake) = self.wake.lock()?.as_ref() {
             arm(&subscription, wake)?;
         }
         // Drained only once the branch followed opens, so a refused switch
         // leaves the lag for the branch the cursor stays on.
-        let (_, lagged) = held.poll()?;
-        let readopted = held.readopted()?;
+        let Polled {
+            lagged, readopted, ..
+        } = held.poll()?;
         self.subscription = Some(subscription);
         Ok(Moved {
             commits: 0,
             lagged,
-            readopted,
+            readopted: readopted.map(DisclosureFingerprint::from),
             left: Some(std::mem::replace(&mut self.branch, branch)),
         })
     }
@@ -187,6 +199,7 @@ impl LiveCursor {
     /// Releases the subscription; every later call refuses.
     pub(crate) fn close(&mut self) {
         self.subscription = None;
+        self.footprint = None;
     }
 
     fn subscription(&self) -> Result<&Subscription, Error> {

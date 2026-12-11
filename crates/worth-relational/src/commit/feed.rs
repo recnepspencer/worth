@@ -4,7 +4,7 @@ use worth_id::ScopeKey;
 
 use crate::indexes::{IndexSet, IndexedChange};
 use crate::rows::{directory_key, DirectoryRow, RowChange, RowSpace};
-use crate::schema::Schema;
+use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 
 /// The disclosure scope of the entity `change` belongs to, from whichever
@@ -29,7 +29,13 @@ pub(crate) fn feed_indexes(
     changes: &[RowChange],
 ) -> Result<IndexSet, Error> {
     let mut watched = Vec::new();
-    for change in changes {
+    let moved = crate::rows::scope_updates(rows.0, changes, |key| {
+        schema
+            .indexes()
+            .iter()
+            .any(|decl| matches!(decl, IndexDecl::Text { aspect, .. } if *aspect == key.aspect()))
+    })?;
+    for change in changes.iter().chain(&moved) {
         if !IndexSet::watches(schema, &change.key) {
             continue;
         }
@@ -40,6 +46,10 @@ pub(crate) fn feed_indexes(
             scope: scope_of(rows, change)?,
         });
     }
+    // A rekey has two physical rows but one posting per entity and
+    // value. Retire old keys before installing any destination keys,
+    // even when the destination cluster sorts first.
+    watched.sort_by_key(|change| change.after.is_some());
     indexes.apply(schema, &watched)?;
     Ok(indexes)
 }

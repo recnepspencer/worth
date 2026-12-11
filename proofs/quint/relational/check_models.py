@@ -39,6 +39,10 @@ SAMPLES, STEPS = "5000", "16"
 # (model file, module, must hold)
 RUNS: list[tuple[pathlib.Path, str, bool]] = [
     (GIT, "SemanticGit", True),
+    (GIT, "ScopeMove", True),
+    (GIT, "LeavesOldRows", False),
+    (GIT, "IgnoresPlacement", False),
+    (GIT, "RefusesLocalEdit", False),
     (GIT, "AdmitsStaleReads", False),
     (GIT, "IgnoresRewinds", False),
     (GIT, "MergesOverConflicts", False),
@@ -51,6 +55,9 @@ RUNS: list[tuple[pathlib.Path, str, bool]] = [
 
 # (model file, module, witness scenario)
 WITNESSES: list[tuple[pathlib.Path, str, str]] = [
+    (GIT, "ScopeMove", "witnessClusterRekey"),
+    (GIT, "ScopeMove", "witnessLocalMerge"),
+    (GIT, "ScopeMove", "witnessPlacementConflict"),
     (GIT, "SemanticGit", "witnessThreeWayMerge"),
     (GIT, "SemanticGit", "witnessMergeConflict"),
     (GIT, "SemanticGit", "witnessStaleCommitFenced"),
@@ -60,6 +67,7 @@ WITNESSES: list[tuple[pathlib.Path, str, str]] = [
 ]
 
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
+    (GIT, "ScopeMoveTrace", HERE / "scope_move.itf.json"),
     (GIT, "SemanticGitTrace", CONFORMANCE / "semantic_git.itf.json"),
     (UNDO, "WorkspaceUndoTrace", CONFORMANCE / "workspace_undo.itf.json"),
 ]

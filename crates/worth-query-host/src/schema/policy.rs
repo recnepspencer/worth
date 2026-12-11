@@ -137,7 +137,7 @@ fn gated(
     Ok(stored(layout, reads, row)?.with_prior(prior))
 }
 
-fn lower_approval(
+pub(super) fn lower_approval(
     rule: &ApprovalRule,
     layouts: &BTreeMap<TableId, EntityLayout>,
 ) -> Result<ApprovalDecl, Error> {

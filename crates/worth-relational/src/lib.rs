@@ -46,7 +46,7 @@ mod time;
 mod view;
 mod walks;
 
-pub use commit::{CommitStage, DelegatedChange, Tx, MAIN};
+pub use commit::{CommitStage, DelegatedChange, StagedBlobId, Tx, MAIN};
 pub use constraints::ForkGrantCeiling;
 pub use derived::DerivedReport;
 pub use effects::{
@@ -60,14 +60,15 @@ pub use git::{
     ExpectedHeadToken, MergeConflict, Movement, Resolutions, Sharing, Side, MAX_COMMIT_SUMMARY,
 };
 pub use home::{
-    no_note, no_record, ApprovalProgress, BreakGlassAudit, BreakGlassReason, BreakGlassRequest,
-    CommitNote, CommitOutcome, Divergence, DriveReport, Elevation, Fired, ForkPlan, ForkProtection,
-    GateReadiness, Home, HomeConfig, HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding,
-    MergeOptions, MergePreview, MergeReadiness, OpenReport, PostureChange, PostureWatch, Receipt,
-    ReconciliationStatus, ReconciliationWatch, RecordEdit, ReplayAs, SessionHold, Subscription,
-    MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    no_note, no_record, ActionPlan, ActionReadiness, ApprovalProgress, BlobUpload, BreakGlassAudit,
+    BreakGlassReason, BreakGlassRequest, CommitNote, CommitOutcome, Divergence, DriveReport,
+    Elevation, Fired, ForkPlan, ForkProtection, GateReadiness, Home, HomeConfig, HomeRecords,
+    KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview, MergeReadiness,
+    OpenReport, Polled, PostureChange, PostureWatch, Receipt, ReconciliationStatus,
+    ReconciliationWatch, RecordEdit, ReplayAs, SessionHold, Subscription, MAX_BREAK_GLASS_REASON,
+    MAX_BREAK_GLASS_TTL,
 };
-pub use indexes::Arena;
+pub use indexes::{Arena, KeyProbe};
 pub use lifecycle::{
     BranchPrecondition, CommitLifecycle, CommitStageSpec, ConflictSurface, EditConflict,
     EntityLifecycle, EntityStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,
@@ -91,8 +92,10 @@ pub use schema::{
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
-    AuthorityPosture, CommitLog, DisclosedCommit, LandedEdge, LandedRow, ReadView, Reader,
-    RevealRequest, RowDiff, Select, StepUp, WatchFootprint,
+    AuthorityPosture, CausalField, CommitLog, DerivedCauseTree, DisclosedCommit, DisclosedFields,
+    EntityLineage, ImpactReport, LandedEdge, LandedRow, ReadView, Reader, RevealRequest, RowDiff,
+    Select, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;
+pub use worth_signal::CausalBudget;

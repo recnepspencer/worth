@@ -98,7 +98,33 @@ fn check_query(catalog: &Catalog<'_>, query: &QueryDecl) -> Result<Option<RowFil
             ));
         }
     }
+    if query.requires_index() && !has_query_index(catalog, query, entity) {
+        return Err(Error::QueryRequiresIndex {
+            query: query.name(),
+        });
+    }
     query.admit_filter(entity)
+}
+
+/// A parameter has the type of its field. An optional parameter can be
+/// omitted, so it cannot guarantee an index for every call.
+fn has_query_index(catalog: &Catalog<'_>, query: &QueryDecl, entity: &EntityDecl) -> bool {
+    let fields = entity.field_decls();
+    let indexes = catalog
+        .parts
+        .indexes
+        .iter()
+        .chain(catalog.parts.declared_indexes());
+    indexes
+        .filter(|index| index.on() == query.from())
+        .filter_map(|index| index.open_leading_key(fields))
+        .any(|key| {
+            fields.get(key).is_some_and(|f| !f.shape().is_optional())
+                && query
+                    .param_decls()
+                    .iter()
+                    .any(|param| param.field().index() == key && param.op() != CompareOp::Ne)
+        })
 }
 
 /// The field of `query`'s entity that `field` addresses, refusing a field

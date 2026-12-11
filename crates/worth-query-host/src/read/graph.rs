@@ -5,12 +5,14 @@
 //! the reader observes them. A row, or an edge, the reader may not see is
 //! never entered nor counted: it answers exactly as one that is absent.
 
+use std::collections::BTreeMap;
+
 use worth_id::EntityId;
-use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthRelation};
+use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthProjection, WorthRelation};
 use worth_relational::{ReadView, WalkDirection, WalkLimit, Walked};
 
 use super::PinnedSnapshot;
-use crate::disclose::{disclose_row, DisclosedEntity};
+use crate::disclose::DisclosedEntity;
 use crate::Error;
 
 /// The rows a bounded graph read reached, as the reader observes them:
@@ -53,17 +55,115 @@ impl<E> Walk<E> {
         let (pin, view) = snapshot;
         let layout = pin.pinned().core.lowered.layout(E::ENTITY.table())?;
         let truncated = walked.truncated();
-        let mut steps = Vec::with_capacity(walked.steps().len());
+        let ids: Vec<_> = walked.steps().iter().map(|&(_, id)| id).collect();
+        let mut rows: BTreeMap<_, _> = crate::query::entities(view, layout, &ids)?
+            .into_iter()
+            .map(|row| (row.entity(), row))
+            .collect();
+        let mut steps = Vec::with_capacity(ids.len());
         for (distance, entity) in walked.into_steps() {
             // The walk entered only rows the view shows, so each discloses.
-            let (_, slots) = disclose_row(view, layout, entity)?.ok_or(Error::NotFound(entity))?;
-            steps.push((distance, DisclosedEntity::new(entity, slots)));
+            steps.push((
+                distance,
+                rows.remove(&entity).ok_or(Error::NotFound(entity))?,
+            ));
         }
         Ok(Self { steps, truncated })
     }
 }
 
+/// Disclosed adjacency lists sharing one projection per distinct target.
+pub struct NeighborBatch<Src, M: WorthProjection> {
+    by_source: BTreeMap<EntityRef<Src>, Vec<EntityRef<M::Of>>>,
+    targets: Vec<EntityRef<M::Of>>,
+    values: Vec<M>,
+    truncated: bool,
+}
+
+impl<Src, M: WorthProjection> NeighborBatch<Src, M> {
+    /// Targets of this source in entity order, empty for an unseen source.
+    pub fn for_source(&self, src: EntityRef<Src>) -> &[EntityRef<M::Of>] {
+        self.by_source.get(&src).map_or(&[], Vec::as_slice)
+    }
+
+    /// The sorted target references, ready for another hop.
+    pub fn unique_targets(&self) -> &[EntityRef<M::Of>] {
+        &self.targets
+    }
+
+    /// The projection shared by every source that reached this target.
+    pub fn target(&self, id: EntityRef<M::Of>) -> Option<&M> {
+        self.values.get(self.targets.binary_search(&id).ok()?)
+    }
+
+    /// Whether the bound omitted a visible source-target pair.
+    pub fn truncated(&self) -> bool {
+        self.truncated
+    }
+}
+
 impl<P> PinnedSnapshot<P> {
+    /// Outgoing adjacency in source then target order. The bound counts
+    /// disclosed pairs across all sources, including shared targets.
+    pub fn neighbors_many<R, M>(
+        &self,
+        sources: &[EntityRef<R::From>],
+        rows: usize,
+    ) -> Result<NeighborBatch<R::From, M>, Error>
+    where
+        R: WorthRelation,
+        M: WorthProjection<Of = R::To>,
+        P: Declares<R>,
+    {
+        self.batch::<R, _, M>(sources, WalkDirection::Out, rows)
+    }
+
+    /// Incoming adjacency with the same bound as [`Self::neighbors_many`].
+    pub fn neighbors_in_many<R, M>(
+        &self,
+        sources: &[EntityRef<R::To>],
+        rows: usize,
+    ) -> Result<NeighborBatch<R::To, M>, Error>
+    where
+        R: WorthRelation,
+        M: WorthProjection<Of = R::From>,
+        P: Declares<R>,
+    {
+        self.batch::<R, _, M>(sources, WalkDirection::In, rows)
+    }
+
+    fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
+        &self,
+        sources: &[EntityRef<S>],
+        direction: WalkDirection,
+        rows: usize,
+    ) -> Result<NeighborBatch<S, M>, Error> {
+        let pinned = self.pinned();
+        let relation = pinned.core.lowered.relation(R::RELATION.name())?;
+        let layout = pinned.core.lowered.layout(M::Of::ENTITY.table())?;
+        let view = pinned.view()?;
+        let sources: Vec<_> = sources.iter().map(|id| id.id()).collect();
+        let (pairs, truncated) = view.adjacent_many((relation, direction), &sources, rows)?;
+        let mut by_source = BTreeMap::new();
+        let mut ids = Vec::with_capacity(pairs.len());
+        for (from, to) in pairs {
+            by_source
+                .entry(EntityRef::new(from)?)
+                .or_insert_with(Vec::new)
+                .push(EntityRef::new(to)?);
+            ids.push(to);
+        }
+        let (targets, values) = crate::disclose::projected::<M>(&view, layout, &ids)?
+            .into_iter()
+            .unzip();
+        Ok(NeighborBatch {
+            by_source,
+            targets,
+            values,
+            truncated,
+        })
+    }
+
     /// The rows of `R`'s targets one edge out of `from`, `from` itself
     /// when it has an edge to itself, at most `rows` of them in `EntityId`
     /// order, each at distance 1. Empty when `from` is absent or invisible.

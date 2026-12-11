@@ -5,9 +5,11 @@
 //! own lane ([`lanes`]); the home lane is held only to splice a staged
 //! delta onto the newest root and append it to the WAL.
 
+mod action_plan;
 mod approval;
 mod authority_rows;
 mod blind;
+mod blob_gc;
 mod break_glass;
 mod checkpoint;
 mod close;
@@ -39,6 +41,7 @@ mod schedules;
 mod session;
 mod shown;
 mod transition;
+mod uploads;
 mod visible;
 mod volatile;
 
@@ -59,6 +62,7 @@ use crate::time::Occurrence;
 use crate::view::{ReadView, Reader};
 use crate::Error;
 
+pub use action_plan::{ActionPlan, ActionReadiness};
 pub use break_glass::{
     BreakGlassAudit, BreakGlassReason, BreakGlassRequest, Elevation, MAX_BREAK_GLASS_REASON,
     MAX_BREAK_GLASS_TTL,
@@ -69,7 +73,7 @@ pub use divergence::Divergence;
 pub use driving::DriveReport;
 pub use home_records::HomeRecords;
 pub use keyed::{KeyedOutcome, KeyedRun};
-pub use live::{LiveChange, Subscription};
+pub use live::{LiveChange, Polled, Subscription};
 pub use merge_preview::MergeLanding;
 pub use merging::{MergeOptions, MergePreview};
 pub use noted::{ForkPlan, ForkProtection};
@@ -81,6 +85,7 @@ pub use reconcile::{ReconciliationStatus, ReconciliationWatch};
 pub use record_edit::{no_note, no_record, RecordEdit};
 pub use replay::{CommitNote, ReplayAs};
 pub use schedules::Fired;
+pub use uploads::BlobUpload;
 
 /// An action a schedule runs when it fires.
 type Action = Arc<dyn Fn(&mut Tx, &Occurrence) -> Result<(), Error> + Send + Sync>;
@@ -133,6 +138,7 @@ pub(crate) struct Shared {
     pub(crate) keyed: keyed::InFlight,
     /// The close fence and the counts of sessions and snapshots.
     pub(crate) admission: Arc<Admission>,
+    pins: Arc<crate::commit::SnapshotPins>,
 }
 
 /// One open home. Cheap to clone; every clone shares the same store and
@@ -221,13 +227,11 @@ impl Home {
     ) -> Result<ReadView, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
         let held = self.hold(&pass, Role::PinnedSnapshot)?;
-        ReadView::at(
-            self.shared.schema.clone(),
-            self.root()?,
-            reader.into().on(branch, self.now()?),
-            at,
-        )
-        .map(|view| view.held(held))
+        let audience = reader.into().on(branch, self.now()?);
+        // Register the snapshot before a ref move can retire its root.
+        let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
+        ReadView::at(self.shared.schema.clone(), root.clone(), audience, at)
+            .and_then(|view| view.held(held, &self.shared.pins))
     }
 
     /// Registers what schedule action `id` does when it fires.

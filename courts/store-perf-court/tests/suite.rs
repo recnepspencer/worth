@@ -1,5 +1,6 @@
 //! Day-1 performance gates on worth-store, each counted from outside the core.
 mod suite {
+    mod bounded_resume;
     mod burst_reclaim;
     mod cold_reopen;
     mod steady_commits;

@@ -9,15 +9,17 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_authz::{Ability, GrantTarget, RebacPolicy};
+use worth_authz::{Ability, FieldPolicy, GrantTarget, RebacPolicy, RelationKind};
 use worth_id::EntityId;
-use worth_relational::{Home, Subscription, WatchFootprint, MAIN};
+use worth_relational::{
+    AspectDecl, Home, IndexDecl, RelationDecl, Schema, Subscription, WatchFootprint, MAIN,
+};
 use worth_store::RamDisk;
 use worth_value::Value;
 
 use super::fixture::{
-    admit, clock, home, label, labelled, open, principal, schema_under, GUARDED, LABEL, NODE, NOTE,
-    OTHER, SCOPE,
+    admit, clock, home, label, labelled, open, principal, schema_under, told, GUARDED, LABEL, NODE,
+    NOTE, OTHER, SCOPE,
 };
 
 /// Reads every open field on `SCOPE`.
@@ -80,14 +82,14 @@ fn commits_to_unwatched_aspects_and_tables_never_wake_a_footprint() {
             Ok(())
         })
         .unwrap();
-        whole.poll().unwrap();
+        told(&whole);
     }
     assert_eq!(
         wakes.load(Ordering::SeqCst),
         0,
         "no unwatched commit wakes it"
     );
-    assert_eq!(narrowed.poll().unwrap(), (Vec::new(), 0), "nor is queued");
+    assert_eq!(told(&narrowed), (Vec::new(), 0), "nor is queued");
     assert!(
         whole_wakes.load(Ordering::SeqCst) > 0,
         "the same commits wake a subscription watching everything"
@@ -97,7 +99,7 @@ fn commits_to_unwatched_aspects_and_tables_never_wake_a_footprint() {
     })
     .unwrap();
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "a watched change wakes it");
-    let (told, missed) = narrowed.poll().unwrap();
+    let (told, missed) = told(&narrowed);
     assert_eq!((told.len(), missed), (1, 0));
     assert_eq!(told[0].rows.len(), 1);
     assert_eq!(told[0].rows[0].entity(), node);
@@ -116,7 +118,7 @@ fn guarded_wakes(reader: u64, sensitive: i64) -> usize {
         tx.put(node, GUARDED, vec![Value::Int(sensitive), Value::Int(1)])
     })
     .unwrap();
-    let (told, missed) = subscription.poll().unwrap();
+    let (told, missed) = told(&subscription);
     assert_eq!(missed, 0);
     assert_eq!(told.len(), wakes.load(Ordering::SeqCst));
     told.len()
@@ -153,7 +155,7 @@ fn a_row_born_by_a_commit_is_told_whatever_aspects_it_holds() {
         1,
         "a born row may enter its view"
     );
-    let (told, _) = subscription.poll().unwrap();
+    let (told, _) = told(&subscription);
     assert!(told[0].rows.iter().all(|row| row.entity() == born));
     home.act(MAIN, |tx| {
         label(tx, "labelled", 3);
@@ -173,7 +175,7 @@ fn a_revocation_wakes_a_footprint_whatever_it_watches() {
     home.act(MAIN, |tx| tx.revoke(GrantTarget::Scope(SCOPE), grant))
         .unwrap();
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken by the revocation");
-    let (told, missed) = subscription.poll().unwrap();
+    let (told, missed) = told(&subscription);
     assert!(told.is_empty());
     assert_eq!(missed, 1, "resynchronizes under the new authority");
 }
@@ -191,13 +193,13 @@ fn creating_or_deleting_only_unwatched_rows_reaches_no_disclosure() {
     let other = (home.act(MAIN, |tx| tx.create(OTHER, 0, SCOPE))).unwrap().0;
     home.act(MAIN, |tx| tx.delete(other)).unwrap();
     assert_eq!(
-        whole.poll().unwrap(),
+        told(&whole),
         (Vec::new(), 2),
         "both commits reach an unnarrowed fence"
     );
     assert_eq!(wakes.load(Ordering::SeqCst), 0);
     assert_eq!(
-        narrowed.poll().unwrap(),
+        told(&narrowed),
         (Vec::new(), 0),
         "neither reaches the footprint's"
     );
@@ -207,7 +209,7 @@ fn creating_or_deleting_only_unwatched_rows_reaches_no_disclosure() {
         1,
         "a watched row's removal does"
     );
-    assert_eq!(narrowed.poll().unwrap(), (Vec::new(), 1));
+    assert_eq!(told(&narrowed), (Vec::new(), 1));
 }
 
 /// The rows `reader` is told changed, watching `LABEL` and `GUARDED`,
@@ -262,4 +264,133 @@ fn a_bounded_diff_counts_only_watched_rows_its_audience_sees_change() {
         changed_rows(SENSITIVE_READER, 2).map(|rows| rows.len()),
         Some(2)
     );
+}
+
+fn indexed(policy: RebacPolicy) -> (Home, EntityId) {
+    let schema = Schema::builder()
+        .table(NODE)
+        .table(OTHER)
+        .relation(RelationDecl::new(1, NODE, NODE))
+        .aspect(AspectDecl::field(LABEL, NODE, FieldPolicy::Open))
+        .aspect(AspectDecl::field(NOTE, NODE, FieldPolicy::Open))
+        .index(IndexDecl::Ordered {
+            aspect: LABEL,
+            field: 0,
+        })
+        .policy(policy)
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    admit(&home, principal(READER), SCOPE, &[Ability::Read]);
+    let node = home
+        .act(MAIN, |tx| {
+            let node = tx.create(NODE, 0, SCOPE)?;
+            tx.put(node, LABEL, vec![Value::Int(1)])?;
+            Ok(node)
+        })
+        .unwrap()
+        .0;
+    (home, node)
+}
+
+fn by_label(key: i64) -> WatchFootprint {
+    WatchFootprint::new()
+        .with(NODE, LABEL)
+        .with(NODE, NOTE)
+        .with_int_equality(LABEL, key)
+}
+
+/// If the fence cannot decide access, a guessed value must not decide
+/// whether a reader sees lag. Both subscriptions must resynchronize.
+#[test]
+fn undecidable_disclosure_lags_matching_and_nonmatching_keys_alike() {
+    let (home, node) = indexed(RebacPolicy::new().with_traversal_budget(0));
+    let pages = [1, 2].map(|key| {
+        let watch = home.subscribe(MAIN, principal(READER)).unwrap();
+        watch.narrow(by_label(key)).unwrap();
+        let wakes = woken(&watch);
+        (watch, wakes)
+    });
+    home.act(MAIN, |tx| tx.put(node, NOTE, vec![Value::Int(9)]))
+        .unwrap();
+    for (page, wakes) in pages {
+        let poll = page.poll().unwrap();
+        assert_eq!(poll.lagged, 1);
+        assert!(poll.changes.is_empty() && poll.readopted.is_none());
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[test]
+fn a_hidden_relation_in_the_same_commit_cannot_reveal_itself_by_a_nonmatch_wake() {
+    let (home, visible) = indexed(RebacPolicy::new().inherit_through(RelationKind::new(1)));
+    let (a, b) = home
+        .act(MAIN, |tx| {
+            let hidden = worth_id::ScopeKey::new(2);
+            Ok((tx.create(NODE, 0, hidden)?, tx.create(NODE, 0, hidden)?))
+        })
+        .unwrap()
+        .0;
+    let page = home.subscribe(MAIN, principal(READER)).unwrap();
+    page.narrow(by_label(2)).unwrap();
+    let wakes = woken(&page);
+    for value in [1, 2] {
+        home.act(MAIN, |tx| {
+            if value == 2 {
+                tx.relate(1, a, b)?;
+            }
+            tx.put(visible, NOTE, vec![Value::Int(value)])
+        })
+        .unwrap();
+        let poll = page.poll().unwrap();
+        assert_eq!(poll.readopted.is_some(), value == 2);
+        assert_eq!(
+            (
+                poll.changes.len(),
+                poll.lagged,
+                wakes.load(Ordering::SeqCst)
+            ),
+            (0, 0, 0)
+        );
+    }
+}
+
+#[test]
+fn renarrowing_replaces_the_old_key_and_preserves_table_only_presence() {
+    let (home, node) = indexed(RebacPolicy::new());
+    let page = home.subscribe(MAIN, principal(READER)).unwrap();
+    let write = |v| {
+        home.act(MAIN, |tx| tx.put(node, NOTE, vec![Value::Int(v)]))
+            .unwrap()
+    };
+    page.narrow(by_label(1)).unwrap();
+    write(1);
+    assert_eq!(told(&page).0.len(), 1);
+    page.narrow(by_label(2)).unwrap();
+    write(2);
+    assert_eq!(told(&page), (Vec::new(), 0));
+    page.narrow(by_label(2).table(OTHER)).unwrap();
+    let other = home.act(MAIN, |tx| tx.create(OTHER, 0, SCOPE)).unwrap().0;
+    assert_eq!(told(&page).0[0].rows[0].entity(), other);
+    write(3);
+    assert_eq!(told(&page).0.len(), 1);
+}
+
+#[test]
+fn an_absent_indexed_cell_keeps_the_other_watched_aspects_in_the_fence() {
+    let (home, node) = indexed(RebacPolicy::new());
+    home.act(MAIN, |tx| tx.remove(node, LABEL)).unwrap();
+    let page = home.subscribe(MAIN, principal(READER)).unwrap();
+    page.narrow(by_label(3)).unwrap();
+    let wakes = woken(&page);
+    for rank in [1, 2] {
+        home.act(MAIN, |tx| tx.put(node, NOTE, vec![Value::Int(rank)]))
+            .unwrap();
+    }
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    let (changes, lagged) = told(&page);
+    assert_eq!((changes.len(), lagged), (2, 0));
+    for change in changes {
+        assert_eq!(change.rows, [worth_authz::RowRef::new(node, SCOPE)]);
+    }
 }

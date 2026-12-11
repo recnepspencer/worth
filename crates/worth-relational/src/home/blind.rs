@@ -8,11 +8,12 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_authz::{RowRef, RowShape};
+use worth_authz::{DisclosedOptional, RowRef, RowShape};
 use worth_id::{BranchId, EntityId};
 
 use super::Home;
 use crate::commit::DbRoot;
+use crate::constraints::Observes;
 use crate::naming::{is_lineage_row, LineageSource, Record};
 use crate::rows::{
     directory_key, ClusterSpec, DirectoryRow, RowKey, RowMergeMode, RowSpace, Scope,
@@ -108,6 +109,36 @@ impl Home {
         }
         Ok(blind)
     }
+}
+
+/// What the audience of `views` observes of a merge of the source rows
+/// `rows.1` into the target head `rows.0`: `aspect` of `entity` where the
+/// entity stands on either side, never withheld there. A merge preview's
+/// claim collisions and producer refusals decide the audience's answer only
+/// where it observes them, so a key part or a producer input it may not see
+/// never turns its preview (S8).
+pub(super) fn observing(
+    (into, from): &(ReadView, ReadView),
+    (head, source): (&RowSpace, &RowSpace),
+) -> Observes {
+    let sides = [(into.clone(), head.clone()), (from.clone(), source.clone())];
+    Arc::new(move |entity, aspect| {
+        let mut stands = false;
+        for (view, rows) in &sides {
+            if rows.get(&directory_key(entity))?.is_none() {
+                continue;
+            }
+            stands = true;
+            match view.fields(entity, &[aspect])? {
+                Some((_, verdicts))
+                    if !verdicts
+                        .iter()
+                        .any(|verdict| matches!(verdict, DisclosedOptional::Withheld)) => {}
+                _ => return Ok(false),
+            }
+        }
+        Ok(stands)
+    })
 }
 
 /// Whether `view`'s audience reads `entity` where it stands on `rows`; an

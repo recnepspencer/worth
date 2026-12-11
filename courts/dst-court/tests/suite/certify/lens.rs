@@ -12,6 +12,8 @@
 //! ([`LiveStats`]), when its authority next moves with no commit, and the
 //! folds.
 
+mod causal;
+
 use std::collections::BTreeMap;
 
 use worth_query_decl::{Declares, FieldRef, WorthQuery};
@@ -54,6 +56,7 @@ pub struct Lens<P, Q: WorthQuery> {
     pages: Vec<Page<P, Q>>,
     fold: Option<(Live<P, Q, Folded>, FieldRef<Q::From, i64>)>,
     groups: Option<Groups<P, Q>>,
+    chain: Option<[FieldRef<Q::From, i64>; 2]>,
 }
 
 /// What one judgment saw: the same in twins whose differences the reader
@@ -62,6 +65,8 @@ pub struct Lens<P, Q: WorthQuery> {
 pub struct Seen {
     /// The rows a fresh query reads.
     pub rows: usize,
+    /// Lineage and field dependencies in page order, without local ids.
+    pub causal: Vec<String>,
     /// Per pace, the frame its poll delivered.
     pub frames: Vec<&'static str>,
     /// Per pace, what that frame told.
@@ -104,7 +109,7 @@ fn rendered<E>(rows: &[DisclosedEntity<E>]) -> Vec<String> {
 
 impl<P, Q: WorthQuery> Lens<P, Q>
 where
-    P: Declares<Q>,
+    P: Declares<Q> + Declares<Q::From>,
 {
     /// `query` held live by `reader` under every pace, every wake counted,
     /// and `fold`ed when given.
@@ -134,6 +139,7 @@ where
             pages,
             fold,
             groups: None,
+            chain: None,
         })
     }
 
@@ -148,7 +154,9 @@ where
     /// `posture_moved`.
     pub fn judge(&mut self, reader: &Session<P>, posture_moved: bool) -> Result<Seen, String> {
         let pin = reader.pin().map_err(e)?;
-        let fresh = rendered(pin.query((self.query)()).map_err(e)?.rows());
+        let page = pin.query((self.query)()).map_err(e)?;
+        let fresh = rendered(page.rows());
+        let causal = self.causal(&pin, page.rows())?;
         let (mut frames, mut said, mut stats) = (Vec::new(), Vec::new(), Vec::new());
         for (index, (live, rows, delivered)) in self.pages.iter_mut().enumerate() {
             let pace = PACES[index];
@@ -183,6 +191,7 @@ where
         let immediate = &self.pages[0].0;
         Ok(Seen {
             rows: fresh.len(),
+            causal,
             frames,
             told: said,
             pages: told::walk(&pin, self.query)?,
@@ -253,4 +262,94 @@ where
         live.folded()
             .ok_or_else(|| "fresh view: a polled fold holds no value".to_owned())
     }
+}
+
+/// A hidden suffix of the adjacency list must leave both the projection
+/// and the disclosure count unchanged, even across the row limit.
+#[test]
+fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
+    use super::super::governed_home::{
+        administrator, allow, enter, open, register, Edit, Item, Linked, SetClock, OPEN, START,
+    };
+    use std::sync::Arc;
+    use worth_query_host::{Ability, Acted, GrantTarget, RamDisk, Run, MAIN};
+
+    #[derive(worth_query_decl::WorthProjection)]
+    #[worth(of = Item)]
+    struct Amount {
+        amount: i64,
+    }
+
+    let observe = |hidden: i64| {
+        let home = open(&RamDisk::new(), &Arc::new(SetClock::at(START)));
+        let admin = administrator(&home, MAIN);
+        let writer = home
+            .session(admin)
+            .expect("the administrator session opens");
+        let reader = register(&home, "reader");
+        enter(&home, reader, MAIN);
+        let (visible, _) = writer
+            .act::<Edit, _>(Run::Fresh, admin, None, |w| {
+                let item = |amount| Item { amount, cost: 0 };
+                let source = w.in_scope(OPEN).insert(item(0))?;
+                let mut visible = vec![source];
+                for n in 1..=hidden + 2 {
+                    let target = w.in_scope(OPEN).insert(item(n))?;
+                    w.relate::<Linked>(source, target)?;
+                    if n <= 2 {
+                        visible.push(target);
+                    }
+                }
+                Ok(visible)
+            })
+            .and_then(Acted::executed)
+            .expect("the source and all linked targets commit");
+        for (n, id) in visible.iter().enumerate() {
+            allow(
+                &home,
+                &format!("visible_{n}"),
+                reader,
+                &[Ability::Read],
+                GrantTarget::Entity(id.id()),
+            );
+        }
+        let source = visible[0];
+        let all = writer
+            .pin()
+            .expect("the administrator pins the graph")
+            .neighbors::<Linked>(source, usize::MAX)
+            .expect("the administrator can read every neighbor");
+        assert_eq!(
+            all.steps().len(),
+            usize::try_from(hidden + 2).expect("the target count fits usize")
+        );
+        let pin = home
+            .session(reader)
+            .expect("the reader session opens")
+            .pin()
+            .expect("the reader pins the graph");
+        let batch = pin
+            .neighbors_many::<Linked, Amount>(&[source], 5)
+            .expect("the reader can project visible neighbors");
+        assert_eq!(batch.for_source(source), batch.unique_targets());
+        let values: Vec<_> = batch
+            .unique_targets()
+            .iter()
+            .map(|&id| {
+                (
+                    id,
+                    batch
+                        .target(id)
+                        .expect("every disclosed target has a projection")
+                        .amount,
+                )
+            })
+            .collect();
+        (values, batch.truncated(), pin.rows_projected())
+    };
+    let absent = observe(0);
+    assert_eq!(absent.0.len(), 2);
+    assert!(!absent.1);
+    assert_eq!(absent.2, 2);
+    assert_eq!(observe(20), absent);
 }

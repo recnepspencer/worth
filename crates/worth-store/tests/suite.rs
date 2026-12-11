@@ -96,7 +96,7 @@ pub enum Landing {
     After,
 }
 
-type MutationHook = Box<dyn Fn(MediaOp, &str, Landing) -> Result<(), Error> + Send + Sync>;
+type MutationHook = Box<dyn Fn(MediaOp, &str, Landing, &[u8]) -> Result<(), Error> + Send + Sync>;
 
 /// Where a [`ScriptedMedia`] stops: at its `n`-th operation of any kind,
 /// at its `n`-th operation of one kind, or at its `n`-th operation of one
@@ -213,7 +213,12 @@ impl<M: Media> ScriptedMedia<M> {
         mut self,
         hook: impl Fn(MediaOp, &str, Landing) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self {
-        self.hook = Some(Box::new(hook));
+        self.hook = Some(Box::new(move |op, name, at, _| hook(op, name, at)));
+        self
+    }
+
+    fn with_payload_hook(mut self, hook: MutationHook) -> Self {
+        self.hook = Some(hook);
         self
     }
 
@@ -222,14 +227,15 @@ impl<M: Media> ScriptedMedia<M> {
         &self,
         op: MediaOp,
         name: &str,
+        bytes: &[u8],
         mutate: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
         if let Some(hook) = &self.hook {
-            hook(op, name, Landing::Before)?;
+            hook(op, name, Landing::Before, bytes)?;
         }
         let done = mutate()?;
         if let Some(hook) = &self.hook {
-            hook(op, name, Landing::After)?;
+            hook(op, name, Landing::After, bytes)?;
         }
         Ok(done)
     }
@@ -314,7 +320,7 @@ impl<M: Media> Media for ScriptedMedia<M> {
 
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
         let torn = self.step(MediaOp::Write, name)?;
-        self.hooked(MediaOp::Write, name, || {
+        self.hooked(MediaOp::Write, name, bytes, || {
             self.landed(torn, bytes, |bytes| {
                 self.inner.write_at(name, offset, bytes)
             })
@@ -324,7 +330,7 @@ impl<M: Media> Media for ScriptedMedia<M> {
     fn append(&self, name: &str, bytes: &[u8]) -> Result<u64, Error> {
         let torn = self.step(MediaOp::Append, name)?;
         let mut at = 0;
-        self.hooked(MediaOp::Append, name, || {
+        self.hooked(MediaOp::Append, name, bytes, || {
             self.landed(torn, bytes, |bytes| {
                 self.inner.append(name, bytes).map(|offset| at = offset)
             })
@@ -350,7 +356,7 @@ impl<M: Media> Media for ScriptedMedia<M> {
 
     fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
         self.plain(MediaOp::AtomicReplace, name)?;
-        self.hooked(MediaOp::AtomicReplace, name, || {
+        self.hooked(MediaOp::AtomicReplace, name, bytes, || {
             self.inner.atomic_replace(name, bytes)
         })
     }
@@ -362,7 +368,7 @@ impl<M: Media> Media for ScriptedMedia<M> {
 
     fn remove(&self, name: &str) -> Result<(), Error> {
         self.plain(MediaOp::Remove, name)?;
-        self.hooked(MediaOp::Remove, name, || self.inner.remove(name))
+        self.hooked(MediaOp::Remove, name, &[], || self.inner.remove(name))
     }
 
     fn list(&self, dir: &str) -> Result<Vec<String>, Error> {

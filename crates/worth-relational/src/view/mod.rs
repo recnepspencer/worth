@@ -5,6 +5,7 @@
 //! explicitly revealed with the `Reveal` ability.
 
 mod branch_rights;
+mod causal;
 mod commit_meta;
 mod fields;
 mod footprint;
@@ -28,7 +29,7 @@ use std::sync::Arc;
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef, RowShape};
 use worth_id::{usize_to_u64, BranchId, CommitId, EntityId, SchemaAspectId, ScopeKey};
 
-use crate::commit::DbRoot;
+use crate::commit::{DbRoot, SnapshotPin, SnapshotPins};
 use crate::constraints::Facts;
 use crate::git::CommitNode;
 use crate::lifecycle::Holder;
@@ -36,12 +37,16 @@ use crate::rows::RowSpace;
 use crate::schema::Schema;
 use crate::Error;
 
+pub(crate) use branch_rights::require_branch_right;
+pub use causal::{CausalField, DerivedCauseTree, ImpactReport};
 pub use commit_meta::{CommitLog, DisclosedCommit};
+pub use fields::DisclosedFields;
 pub use footprint::WatchFootprint;
 pub use fresh_auth::StepUp;
 pub use history::RowDiff;
 pub use landing::{LandedEdge, LandedRow, Landing};
 pub(crate) use lookup::DisclosedLookup;
+pub use naming::EntityLineage;
 pub use posture::AuthorityPosture;
 pub(crate) use posture::{next_boundary, posture_of, relation_bound};
 
@@ -61,12 +66,14 @@ pub struct ReadView {
     pub(crate) audience: Audience,
     /// Rows this view and its clones have projected through disclosure.
     projected: Arc<AtomicU64>,
+    /// Rows of those its audience observes.
+    disclosed: Arc<AtomicU64>,
     /// Row-tree nodes diffs on this view and its clones have entered.
     entered: Arc<AtomicU64>,
     /// Aspects field reads on this view and its clones have disclosed.
     aspects_read: Arc<AtomicU64>,
     /// Counts the view (and each clone) as a pinned snapshot of its home.
-    held: Option<Holder>,
+    held: Option<(Holder, Arc<SnapshotPin>)>,
 }
 
 impl ReadView {
@@ -90,27 +97,39 @@ impl ReadView {
             head,
             audience,
             projected: Arc::default(),
+            disclosed: Arc::default(),
             entered: Arc::default(),
             aspects_read: Arc::default(),
             held: None,
         })
     }
 
-    pub(crate) fn held(mut self, holder: Holder) -> Self {
-        self.held = Some(holder);
-        self
+    pub(crate) fn held(mut self, holder: Holder, pins: &Arc<SnapshotPins>) -> Result<Self, Error> {
+        self.held = Some((holder, pins.retain(Some(self.commit()), None)?));
+        Ok(self)
     }
 
     /// How many rows queries on this view (and its clones) have projected
-    /// through disclosure. An indexed probe that narrows projects only its
-    /// candidates; one that falls back projects every row of the aspect.
+    /// through disclosure: physical work, hidden rows and index candidates
+    /// included, for an operator only. An indexed probe that narrows
+    /// projects only its candidates; one that falls back projects every row
+    /// of the aspect.
     pub fn rows_projected(&self) -> u64 {
         self.projected.load(Ordering::Relaxed)
     }
 
-    fn note_projected(&self, rows: usize) {
+    /// How many of [`Self::rows_projected`] the audience observes: the
+    /// only count a reader may be told, since it never moves with a row
+    /// the audience may not see.
+    pub fn rows_disclosed(&self) -> u64 {
+        self.disclosed.load(Ordering::Relaxed)
+    }
+
+    fn note_projected(&self, rows: usize, disclosed: usize) {
         self.projected
             .fetch_add(usize_to_u64(rows), Ordering::Relaxed);
+        self.disclosed
+            .fetch_add(usize_to_u64(disclosed), Ordering::Relaxed);
     }
 
     /// How many row-tree nodes diffs on this view (and its clones) have
@@ -164,9 +183,19 @@ impl ReadView {
         &self,
         read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        let selected = Facts::new(&self.root.home_rows, &self.selected.snapshot.rows);
+        self.disclose_commit(&self.selected, read)
+    }
+
+    /// A historical projection uses that commit's facts and still honors
+    /// revocations at the view's branch head.
+    fn disclose_commit<R>(
+        &self,
+        commit: &CommitNode,
+        read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let selected = Facts::new(&self.root.home_rows, &commit.snapshot.rows);
         let head = Facts::new(&self.root.home_rows, &self.head.snapshot.rows);
-        let fence = (self.selected.id != self.head.id).then_some(&head);
+        let fence = (commit.id != self.head.id).then_some(&head);
         let read = self.disclosed_by(&selected, fence, read);
         selected.settle()?;
         head.settle()?;

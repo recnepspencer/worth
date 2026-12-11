@@ -7,8 +7,8 @@
 //! the action.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
 use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
 use worth_id::{usize_to_u64, BranchId, CommitId};
 use worth_store::BlobStore;
@@ -23,6 +23,7 @@ use super::stages::{check_effect_posture, discover_affected_scopes, CommitStage}
 use super::tx::Tx;
 use crate::derived::{DerivedReport, Target};
 use crate::git::{BranchRef, Snapshot};
+use crate::lifecycle::Holder;
 use crate::naming::settle_postures;
 use crate::rows::ReadSet;
 use crate::schema::Schema;
@@ -30,6 +31,9 @@ use crate::Error;
 
 /// A sealed commit waiting for the fence.
 pub(crate) struct Prepared {
+    /// Keep the session and its snapshot through the publication decision.
+    _held: (Holder, Arc<super::SnapshotPin>),
+    _outputs: Vec<worth_store::BlobPin>,
     pub(crate) branch: BranchId,
     pub(crate) seen: BranchRef,
     /// `None` when the action changed nothing.
@@ -73,8 +77,9 @@ pub(crate) fn seal(
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
     follow_identified_edges(&mut tx)?;
+    tx.refresh_scopes(&tx.rows.changes()?)?;
     stages.push(CommitStage::UpdateIndirectIndexKeysAndDerivedViews);
-    let settled = settle_derived(&mut tx, &work, blobs)?;
+    let settled = settle_derived(&mut tx, &work, Some(blobs))?;
     stages.push(CommitStage::DiscoverUnopenedAffectedScopes);
     let affected = discover_affected_scopes(&mut tx)?;
     stages.push(CommitStage::RunConstraintsAndInvariants);
@@ -85,6 +90,7 @@ pub(crate) fn seal(
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     let (settled, checked) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
     let (writes, home) = checked.into_writes();
+    tx.retain_references(blobs, &writes, &home)?;
     let (state, report, settled) = match settled {
         Some((state, report, targets)) => (Some(state), report, targets),
         None => (None, DerivedReport::default(), BTreeSet::new()),
@@ -93,6 +99,8 @@ pub(crate) fn seal(
     let commits = !writes.is_empty()
         || tx.reconciles
         || tx.audits
+        || !tx.governed.approvers.is_empty()
+        || !tx.governed.bypassed.is_empty()
         || tx.advancing.merge_source.is_some()
         || tx.advancing.advance == Advance::GestureAdopt;
     let governs = !writes.is_empty()
@@ -138,6 +146,8 @@ pub(crate) fn seal(
         None
     };
     Ok(Prepared {
+        _held: tx.held,
+        _outputs: tx.blobs.outputs,
         branch: tx.branch,
         seen: tx.reference,
         delta,
@@ -154,9 +164,17 @@ pub(crate) fn seal(
 }
 
 /// Stores `bytes` and answers the reference a row holds for them.
-pub(super) fn store_blob(blobs: &BlobStore, bytes: &[u8]) -> Result<BlobRef, Error> {
-    let id = blobs.put(bytes)?;
-    let content: [u8; 32] = Sha256::digest(bytes).into();
+pub(super) fn store_blob(
+    blobs: &BlobStore,
+    bytes: &[u8],
+    pins: &mut Vec<worth_store::BlobPin>,
+) -> Result<BlobRef, Error> {
+    let mut writer = blobs.writer()?;
+    writer.push(bytes)?;
+    let pin = writer.commit_pinned()?;
+    let id = pin.id();
+    pins.push(pin);
+    let content = id.to_bytes();
     Ok(BlobRef::new(
         content,
         id.to_bytes(),

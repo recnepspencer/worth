@@ -155,3 +155,40 @@ fn a_manual_condition_that_is_not_boolean_is_refused() {
     let refused = refusal(&PARTS);
     assert!(refused.contains("price"), "{refused}");
 }
+
+#[test]
+fn action_quorums_and_bypasses_validate_every_custom_ability() {
+    use worth_query_decl::{custom_slot, ActionDecl, Error};
+    const UNKNOWN: QuorumExpr = QuorumExpr::AtLeast {
+        count: NonZeroU8::MIN,
+        ability: Ability::Custom(custom_slot::<9>()),
+        distinct_from_authors: false,
+    };
+    const EDIT: ActionDecl = ActionDecl::new("shop.edit", 1).writes(&["shop.item"]);
+    const NESTED: ActionDecl = EDIT.quorum(QuorumExpr::Any(&[TWO, UNKNOWN]));
+    const BYPASS: ActionDecl = EDIT.quorum(TWO).bypassable_by(custom_slot::<9>());
+    for parts in [ITEMS.actions(&[NESTED]), ITEMS.actions(&[BYPASS])] {
+        assert!(matches!(
+            ProgramDecl::assemble("shop", 1, &parts),
+            Err(Error::Undeclared { by, list: "abilities", .. }) if by == "shop.edit"
+        ));
+    }
+}
+
+#[test]
+fn action_plan_digest_accepts_only_full_bytes_or_hexadecimal_text() {
+    use worth_query_decl::{ActionPlanDigest, Error};
+    let digest = ActionPlanDigest::from_bytes([0xab; 32]);
+    assert_eq!(digest.to_string(), "ab".repeat(32));
+    assert_eq!("AB".repeat(32).parse(), Ok(digest));
+    assert_eq!(
+        ActionPlanDigest::try_from(&[1u8; 31][..]),
+        Err(Error::InvalidPlanDigest)
+    );
+    for invalid in ["ab".repeat(31), "ab".repeat(33), "0x".repeat(32)] {
+        assert_eq!(
+            invalid.parse::<ActionPlanDigest>(),
+            Err(Error::InvalidPlanDigest)
+        );
+    }
+}

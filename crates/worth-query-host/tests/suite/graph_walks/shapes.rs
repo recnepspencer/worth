@@ -131,3 +131,19 @@ fn the_depth_and_row_bounds_cut_the_walk_exactly_where_they_say() {
     let into = pin.neighbors_in::<Link>(n[3], usize::MAX).unwrap();
     assert_eq!(reached(&into), middle);
 }
+
+#[test]
+fn two_hops_of_a_diamond_project_the_shared_target_once() {
+    use super::batch::Label;
+    let (n, pin) = ladder(1);
+    let first = pin.neighbors_many::<Link, Label>(&[n[0]], 2).unwrap();
+    let second = pin
+        .neighbors_many::<Link, Label>(first.unique_targets(), 2)
+        .unwrap();
+    assert_eq!(first.unique_targets().len(), 2);
+    assert_eq!(second.for_source(n[1]), &[n[3]]);
+    assert_eq!(second.for_source(n[2]), &[n[3]]);
+    assert_eq!(second.unique_targets(), &[n[3]]);
+    assert_eq!(pin.rows_projected(), 3);
+    assert!(!second.truncated());
+}

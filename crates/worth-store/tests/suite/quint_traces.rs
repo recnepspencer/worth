@@ -237,6 +237,7 @@ struct Blobs {
     leases: [Option<LeaseId>; 2],
     ids: [Option<BlobId>; 2],
     live: Vec<u64>,
+    reader: Option<worth_store::BlobReader>,
 }
 
 impl Blobs {
@@ -286,6 +287,7 @@ impl Blobs {
 
     /// Power loss and reopen; every resumable lease is resumed at once.
     fn crash(&mut self) {
+        self.reader = None;
         self.writers = [None, None];
         drop(self.store.take());
         self.disk.crash();
@@ -331,6 +333,11 @@ impl Blobs {
                 let lease = self.leases[slot].take().unwrap();
                 self.store().blobs().abort_staged(lease).unwrap();
             }
+            "pin" => {
+                let id = self.ids[blob as usize - 1].unwrap();
+                self.reader = Some(self.store().blobs().reader(id).unwrap());
+            }
+            "release" => self.reader = None,
             "reference" => self.live.push(blob),
             "unreference" => self.live.retain(|&held| held != blob),
             "checkpoint" => {
@@ -365,10 +372,11 @@ fn blob_gc_trace_matches_the_committed_model_trace() {
         leases: [None, None],
         ids: [None, None],
         live: Vec::new(),
+        reader: None,
     };
     // Each step is `op:writer:chunk:blob`.
     let script = "stage:1:1:0 stage:1:2:0 commit:1:0:1 reference:0:0:1 stage:2:2:0 \
-        checkpoint:0:0:0 collect:0:0:0 unreference:0:0:1 collect:0:0:0 crash:0:0:0 \
+        checkpoint:0:0:0 collect:0:0:0 pin:0:0:1 unreference:0:0:1 collect:0:0:0 release:0:0:1 collect:0:0:0 crash:0:0:0 \
         stage:2:3:0 commit:2:0:2 collect:0:0:0 stage:1:1:0 abort:1:0:0 collect:0:0:0 \
         stage:1:1:0 crash:0:0:0 reap:1:0:0 collect:0:0:0";
     let mut states = vec![run.observe("open", 0, 0, 0)];

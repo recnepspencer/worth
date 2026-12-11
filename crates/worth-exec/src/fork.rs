@@ -23,25 +23,17 @@ impl Work {
     {
         self.checkpoint()?;
         let (left_attempt, speculated) = self.start_fork(&left, &right);
-        let (left, left_spent) = self.adopt(left_attempt);
-        let checked = left.and_then(|left| self.checkpoint().map(|()| left).map_err(E::from));
-        let left = match checked {
-            Ok(left) => left,
-            Err(error) => {
-                self.absorb(left_spent);
-                return Err(error);
-            }
-        };
-        let allowance = self.remaining().after(left_spent);
+        let mut longest = 0;
+        let left = self.adopt(left_attempt, &mut longest, None)?;
+        self.checkpoint()?;
+        let allowance = self.remaining();
         let right_attempt = match speculated {
             Some(attempt) if attempt.holds_under(allowance) => attempt,
             _ => self
                 .spawner()
-                .attempt(halves(self.policy()).1, allowance, &right),
+                .attempt(halves(self.policy()).1, allowance, right),
         };
-        let (right, right_spent) = self.adopt(right_attempt);
-        self.absorb(left_spent.alongside(right_spent));
-        Ok((left, right?))
+        Ok((left, self.adopt(right_attempt, &mut longest, None)?))
     }
 
     /// Runs `left` under everything this work may still spend, with `right`

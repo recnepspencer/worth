@@ -1,13 +1,14 @@
 //! Moving an entity between partitions needs the write right in the one it
 //! leaves and in the one it enters, for a direct write and for a merge.
 
-use worth_authz::Ability;
+use worth_authz::{Ability, RebacPolicy, RowRef};
 use worth_id::{EntityId, ScopeKey};
-use worth_relational::{CommitOutcome, Error, Home, Tx, MAIN};
+use worth_relational::{CommitOutcome, Error, Home, Tx, WatchFootprint, MAIN};
 use worth_value::Value;
 
 use super::fixture::{
-    admit, as_actor, home, on, principal, shared_main_with_fork, text, LABEL, NODE, SCOPE,
+    admit, as_actor, clock, home, on, open, principal, schema_under, shared_main_with_fork, text,
+    told, LABEL, NODE, SCOPE,
 };
 
 /// A partition no actor here holds a grant on.
@@ -70,6 +71,42 @@ fn a_merge_cannot_move_an_entity_into_a_forbidden_partition() {
             label_on_main(&home, node),
             Some(vec![text("kept"), Value::Int(1)])
         );
+    }
+}
+
+#[test]
+fn a_scope_move_tells_only_the_visible_reference_once_even_with_no_cell_edit() {
+    let home = open(
+        &worth_store::RamDisk::new(),
+        schema_under(RebacPolicy::new()),
+        &clock(),
+    );
+    let reader = principal(61);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let node = home.act(MAIN, |tx| tx.create(NODE, 0, SCOPE)).unwrap().0;
+    relabel_in(&home, node, SCOPE, "same");
+    let whole = home.subscribe(MAIN, reader).unwrap();
+    let presence = home.subscribe(MAIN, reader).unwrap();
+    presence.narrow(WatchFootprint::new().table(NODE)).unwrap();
+    let hits = home
+        .subscribe_range(MAIN, reader, LABEL, 1, (1, 1))
+        .unwrap();
+    let misses = home
+        .subscribe_range(MAIN, reader, LABEL, 1, (2, 2))
+        .unwrap();
+    for scope in [FORBIDDEN, ScopeKey::new(3), SCOPE] {
+        relabel_in(&home, node, scope, "same");
+        for watch in [&whole, &presence, &hits] {
+            let (changes, lag) = told(watch);
+            assert_eq!(lag, 0);
+            if scope == ScopeKey::new(3) {
+                assert!(changes.is_empty());
+            } else {
+                assert_eq!(changes.len(), 1);
+                assert_eq!(changes[0].rows, [RowRef::new(node, SCOPE)]);
+            }
+        }
+        assert_eq!(told(&misses), (Vec::new(), 0));
     }
 }
 
