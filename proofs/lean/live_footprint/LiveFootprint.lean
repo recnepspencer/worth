@@ -72,7 +72,7 @@ between two evaluations; the mutant negating it):
      every right the audience holds over what it observes stands.
      Paths: grants, revocations, placements, time-bounded authority and
      relation moves. Mutants: a posture move does not wake; a revocation
-     is applied incrementally; a readoption drained beside a lag.
+     is applied incrementally.
   A5 A withheld field discloses `Withheld` whatever it stores
      (`worth_authz::Disclosure::project`, `DisclosedField`); environment
      assumption, proved in proofs/lean/authz/FieldDisclosureNonInterference.

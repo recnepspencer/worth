@@ -1,7 +1,8 @@
 //! A criss-cross merge decides a lawful aspect against each best common
 //! ancestor, one holding the aspect and one predating it: the bases agree
-//! when the law lands one answer against both, and a law that would land
-//! another answer against one of them refuses rather than keep a side.
+//! when the law lands one answer against both (equal counts are two equal
+//! creations against the base lacking the counter), and a law that would
+//! land another answer against one of them refuses rather than keep a side.
 
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{
@@ -37,7 +38,7 @@ fn criss_cross(home: &Home, law: SchemaAspectId, first: &[i64]) -> (BranchId, En
 }
 
 #[test]
-fn equal_counts_over_bases_that_differ_on_the_counter_add_their_deltas() {
+fn equal_counts_over_bases_that_differ_on_the_counter_refuse_on_disagreement() {
     // Against L1 both sides add 3 to 5, overflowing the range at 11; only
     // against R1 are the 8s two equal creations.
     let home = home();
@@ -58,6 +59,17 @@ fn equal_counts_over_bases_that_differ_on_the_counter_add_their_deltas() {
         "{refused:?}"
     );
     assert_eq!(held(&home, MAIN, node, COUNT), Some(ints(&[8])));
+}
+
+#[test]
+fn a_counter_neither_side_moved_merges_over_bases_that_differ_on_it() {
+    // Against L1 both sides kept 5; against R1 they are two equal
+    // creations of 5: the bases agree.
+    let home = home();
+    let (right, node) = criss_cross(&home, COUNT, &[5]);
+    home.merge_branch(MAIN, right, &MergeOptions::default(), None)
+        .unwrap();
+    assert_eq!(held(&home, MAIN, node, COUNT), Some(ints(&[5])));
 }
 
 #[test]

@@ -329,6 +329,11 @@ fn decide(
         (Ok(None), FieldOutcome::Target),
         (Ok(Some(cell_of(source))), FieldOutcome::Source),
     );
+    // Sides agreeing against this base keep the target's: against a base
+    // lacking a counter, equal counts are two equal creations.
+    if agree(law, std::slice::from_ref(base), (target, source)) {
+        return Ok(kept_target);
+    }
     // The source is always one history with the base: a merge's or an
     // adoption's descends from it, a pick's commit is its child, and a
     // revert's parent is its parent.

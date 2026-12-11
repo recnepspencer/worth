@@ -117,7 +117,8 @@ pub(super) fn law_of(schema: &Schema, key: &RowKey) -> Option<AspectMerge> {
 /// target's. A law decides before equality does: two counters holding one
 /// value moved by equal deltas, which add (two withdrawals of 20 from 100
 /// leave 60, not 80), so equal counts agree only where no base holds a
-/// count to move from; bases that differ on it each decide.
+/// count to move from; bases that differ on it each decide, a base
+/// lacking it taking equal counts as two equal creations.
 pub(super) fn agree(
     law: Option<AspectMerge>,
     bases: &[Option<Atom>],
