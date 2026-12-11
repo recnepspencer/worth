@@ -185,7 +185,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// What `node` is declared as.
-    pub(crate) fn shape(&self, node: usize) -> SettledShape {
+    pub(super) fn shape(&self, node: usize) -> SettledShape {
         match self.schema.derived(node) {
             None => SettledShape::Input,
             Some(derived) => SettledShape::Derived {

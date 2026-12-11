@@ -8,13 +8,6 @@ use crate::rows::locate;
 use crate::Error;
 
 impl Tx {
-    /// The branch clock the commit takes when it lands on the head this
-    /// transaction began on; a commit replayed onto a moved head takes a
-    /// later one.
-    pub fn commit_clock(&self) -> u64 {
-        self.reference.clock + 1
-    }
-
     /// The head this transaction began on.
     pub fn base_head(&self) -> worth_id::CommitId {
         self.reference.head

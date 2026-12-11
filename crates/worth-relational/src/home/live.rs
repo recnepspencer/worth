@@ -163,7 +163,7 @@ impl Home {
 
     /// Delivers `changes` (from `before` to `after` on `branch`) to every
     /// subscription that can observe one of them.
-    pub(crate) fn notify_live(
+    pub(super) fn notify_live(
         &self,
         branch: BranchId,
         before: &DbRoot,

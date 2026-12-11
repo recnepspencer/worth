@@ -25,7 +25,7 @@ use crate::Error;
 /// Decides every scoped invariant over the scopes `touched` reaches: the
 /// rule's own rows it changed, and the rows whose followed edges or
 /// neighbours it changed. A rule nothing reaches is not evaluated.
-pub(crate) fn check_scoped(
+pub(super) fn check_scoped(
     schema: &Schema,
     draft: &mut Draft,
     touched: &Touched<'_>,
@@ -49,7 +49,7 @@ pub(crate) fn check_scoped(
 
 /// Decides every scoped invariant over every row of its table, as a
 /// branch reconciling to a program's rules must.
-pub(crate) fn check_every_scope(schema: &Schema, draft: &mut Draft) -> Result<(), Error> {
+pub(super) fn check_every_scope(schema: &Schema, draft: &mut Draft) -> Result<(), Error> {
     for invariant in schema.invariants() {
         let mut scopes = BTreeSet::new();
         for (entity, _) in table_rows(draft, invariant.table)? {
@@ -152,7 +152,7 @@ fn parent_of(cell: Option<Vec<Value>>) -> Option<EntityId> {
 /// What a scope check reads: the rows of one table, the aspects it reads of
 /// each, the owner edge a children scope follows, and the relations along
 /// which each row's neighbours are read (none for a gate).
-pub(crate) struct ScopeReading<'r> {
+pub(super) struct ScopeReading<'r> {
     pub(crate) table: TableId,
     pub(crate) reads: &'r [worth_id::SchemaAspectId],
     pub(crate) owner: Option<OwnerEdge>,
@@ -161,7 +161,7 @@ pub(crate) struct ScopeReading<'r> {
 
 /// The rows of `scope`, in id order, each with the aspects `invariant`
 /// reads and its followed neighbours; every read is tracked.
-pub(crate) fn load_scope(
+pub(super) fn load_scope(
     invariant: &ScopeReading<'_>,
     draft: &mut Draft,
     scope: InvariantScope,

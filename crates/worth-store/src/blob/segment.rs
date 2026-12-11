@@ -21,17 +21,17 @@ use crate::blob::{sha256, BlobId, ChunkId, LeaseId};
 use crate::little_endian::LeReader;
 use crate::Error;
 
-pub(crate) const SEGMENTS_DIR: &str = "blobs/segments";
+pub(super) const SEGMENTS_DIR: &str = "blobs/segments";
 const MAGIC: &[u8; 8] = b"WRSTSEG1";
 const KIND_HEADER: u8 = 1;
 const KIND_CHUNK: u8 = 2;
 const KIND_OBJECT: u8 = 3;
 
 /// The bytes of a segment's header frame.
-pub(crate) const HEADER_BYTES: u64 = FRAME_OVERHEAD + 1 + 8 + 8;
+pub(super) const HEADER_BYTES: u64 = FRAME_OVERHEAD + 1 + 8 + 8;
 
 /// The bytes a chunk frame adds around the chunk's own bytes.
-pub(crate) const CHUNK_FRAME_OVERHEAD: u64 = FRAME_OVERHEAD + 1 + 32;
+const CHUNK_FRAME_OVERHEAD: u64 = FRAME_OVERHEAD + 1 + 32;
 
 /// Where one frame lies: its segment, its offset and its whole length.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,7 +56,7 @@ pub(crate) fn index_name(segment: u64) -> String {
 }
 
 /// A segment file's id and whether it is the segment (not its index).
-pub(crate) fn parse_file(file: &str) -> Option<(u64, bool)> {
+pub(super) fn parse_file(file: &str) -> Option<(u64, bool)> {
     let (stem, extension) = file.split_once('.')?;
     let segment = (stem.len() == 16)
         .then(|| u64::from_str_radix(stem, 16).ok())
@@ -72,11 +72,11 @@ pub(crate) fn header_frame(segment: u64) -> Result<Vec<u8>, Error> {
     encode(KIND_HEADER, &[MAGIC, &segment.to_le_bytes()])
 }
 
-pub(crate) fn chunk_frame(id: &ChunkId, bytes: &[u8]) -> Result<Vec<u8>, Error> {
+pub(super) fn chunk_frame(id: &ChunkId, bytes: &[u8]) -> Result<Vec<u8>, Error> {
     encode(KIND_CHUNK, &[id, bytes])
 }
 
-pub(crate) fn object_frame(
+pub(super) fn object_frame(
     blob: BlobId,
     lease: LeaseId,
     record: &ObjectRecord,

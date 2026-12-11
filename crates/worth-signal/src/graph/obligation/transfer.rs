@@ -11,7 +11,10 @@ use crate::Error;
 
 impl<V: Clone> ObligationTable<V> {
     /// Every obligation in node order, naming nodes through `id_of`.
-    pub(crate) fn export(&self, id_of: impl Fn(usize) -> NodeId) -> Vec<ObligationParts<V>> {
+    pub(in crate::graph) fn export(
+        &self,
+        id_of: impl Fn(usize) -> NodeId,
+    ) -> Vec<ObligationParts<V>> {
         self.entries
             .iter()
             .map(|entry| {
@@ -34,12 +37,15 @@ impl<V: Clone> ObligationTable<V> {
     /// The most attempts a hydrated record may have issued. Far below
     /// `u64::MAX`, so a restored obligation can never run out of attempt
     /// ids however many attempts it starts after.
-    pub(crate) const HYDRATION_ATTEMPT_CEILING: u64 = u64::MAX / 2;
+    const HYDRATION_ATTEMPT_CEILING: u64 = u64::MAX / 2;
 
     /// The record `part` describes under its node's policy, refused if no
     /// sequence of transitions could have produced it or it has issued
     /// more than [`Self::HYDRATION_ATTEMPT_CEILING`] attempts.
-    pub(crate) fn restored<E>(&self, part: &ObligationParts<V>) -> Result<Record, Error<E>> {
+    pub(in crate::graph) fn restored<E>(
+        &self,
+        part: &ObligationParts<V>,
+    ) -> Result<Record, Error<E>> {
         let node = part.node;
         let obligation = self.get(node.index()).ok_or(Error::NotAsync { node })?;
         let waiters: BTreeSet<usize> = part.waiters.iter().map(|w| w.index()).collect();

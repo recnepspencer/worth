@@ -29,7 +29,7 @@ use crate::Error;
 /// fresh. A decision therefore equals a fresh access's and never depends on
 /// which decisions came before it.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct InheritedTallies {
+pub(super) struct InheritedTallies {
     by_ancestor: BTreeMap<EntityId, (Tally, usize)>,
 }
 

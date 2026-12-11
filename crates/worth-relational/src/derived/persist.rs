@@ -68,7 +68,7 @@ impl DerivedState {
     }
 
     /// Every target, with the settled state of each the graph can export.
-    pub(crate) fn export(&self) -> DerivedParts {
+    pub(super) fn export(&self) -> DerivedParts {
         let settled = self.settled_by_node();
         let mut nodes: Vec<_> = self
             .all_targets()

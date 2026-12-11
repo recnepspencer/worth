@@ -6,7 +6,7 @@ use crate::error::{Detail, Error, ExpressionResult};
 use crate::syntax::BinaryOp;
 use crate::types::IntegerType;
 
-pub(crate) fn fit(integer: IntegerType, value: Option<i128>) -> ExpressionResult<i128> {
+pub(super) fn fit(integer: IntegerType, value: Option<i128>) -> ExpressionResult<i128> {
     value
         .filter(|value| (integer.min()..=integer.max()).contains(value))
         .ok_or_else(|| {

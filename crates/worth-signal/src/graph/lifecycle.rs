@@ -77,7 +77,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     /// Refuses removals of nodes this graph does not have, or of one node
     /// twice.
-    pub(crate) fn admit_removals(&self, removals: &[NodeId]) -> Result<(), Error<N::Error>> {
+    pub(super) fn admit_removals(&self, removals: &[NodeId]) -> Result<(), Error<N::Error>> {
         let mut seen = BTreeSet::new();
         for node in removals {
             self.check(*node)?;

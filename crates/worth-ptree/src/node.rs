@@ -66,7 +66,7 @@ impl<K, V, S, H> Node<K, V, S, H> {
         self.body.len()
     }
 
-    pub(crate) fn first_key(&self) -> Option<&K> {
+    fn first_key(&self) -> Option<&K> {
         match &self.body {
             Body::Leaf(entries) => entries.first().map(|(key, _)| key),
             Body::Branch(children) => children.first().map(Child::first),

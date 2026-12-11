@@ -77,7 +77,7 @@ pub(crate) fn chain_ascends(chain: &[Segment]) -> bool {
 
 /// How many leading sealed segments hold only LSNs at or below `cutoff`;
 /// the active segment is never counted.
-pub(crate) fn retirable(sealed: &[Segment], active: Segment, cutoff: u64) -> usize {
+pub(super) fn retirable(sealed: &[Segment], active: Segment, cutoff: u64) -> usize {
     let firsts: Vec<u64> = sealed
         .iter()
         .chain(std::iter::once(&active))

@@ -33,7 +33,7 @@ impl Rounding {
     ];
 
     /// The mode declared at `index`; `None` for an index no variant has.
-    pub(crate) fn from_variant(index: u32) -> Option<Self> {
+    pub(super) fn from_variant(index: u32) -> Option<Self> {
         let index = usize::try_from(index).ok()?;
         Self::DECLARED.get(index).copied()
     }
@@ -118,7 +118,7 @@ pub(crate) fn add(a: Decimal, b: Decimal) -> ExpressionResult<Decimal> {
     narrow(signed_add(a, b), scale)
 }
 
-pub(crate) fn subtract(a: Decimal, b: Decimal) -> ExpressionResult<Decimal> {
+pub(super) fn subtract(a: Decimal, b: Decimal) -> ExpressionResult<Decimal> {
     add(a, negate(b)?)
 }
 
@@ -179,7 +179,7 @@ pub(crate) fn divide(
 }
 
 /// `a` rounded once to at most `scale` digits by `mode`.
-pub(crate) fn quantize(value: Decimal, scale: i128, mode: Rounding) -> ExpressionResult<Decimal> {
+pub(super) fn quantize(value: Decimal, scale: i128, mode: Rounding) -> ExpressionResult<Decimal> {
     let scale = check_scale(scale)?;
     let (ca, sa) = (value.coefficient(), value.scale());
     if u32::from(sa) <= scale {

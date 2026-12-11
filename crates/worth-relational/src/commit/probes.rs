@@ -21,7 +21,7 @@ pub(crate) struct SpatialProbe {
 
 /// The entities of the spatial `aspect` meeting `query` in `indexes`, in
 /// id order.
-pub(crate) fn spatial_answer(
+pub(super) fn spatial_answer(
     schema: &Schema,
     indexes: &IndexSet,
     aspect: SchemaAspectId,
@@ -34,7 +34,7 @@ pub(crate) fn spatial_answer(
 }
 
 /// Refuses when any probe answers differently on `now`.
-pub(crate) fn probes_hold(
+pub(super) fn probes_hold(
     schema: &Schema,
     probes: &[SpatialProbe],
     now: &IndexSet,

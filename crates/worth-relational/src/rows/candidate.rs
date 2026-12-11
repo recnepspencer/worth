@@ -14,7 +14,7 @@ use crate::Error;
 type Written = (Option<Cell>, Phase);
 
 #[derive(Clone)]
-pub(crate) struct RowCandidate {
+pub(super) struct RowCandidate {
     base: RowSpace,
     writes: BTreeMap<RowKey, Written>,
     /// The phase new writes take.

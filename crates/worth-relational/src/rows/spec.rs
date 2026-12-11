@@ -135,7 +135,7 @@ pub(crate) struct ClusterSpec {
 impl ClusterSpec {
     /// An application cluster: entity aspects, authored, merged raw and
     /// placed by their entity's directory row.
-    pub(crate) const APPLICATION: Self = Self {
+    const APPLICATION: Self = Self {
         tier: StorageTier::AuthoritativeBranch,
         merge: MergePolicy::Raw,
         on_delete: OnDelete::Authored,

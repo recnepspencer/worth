@@ -17,7 +17,7 @@ pub(crate) fn is_identifier(segment: &str) -> bool {
 }
 
 /// Denies text that is not `identifier {"::" identifier}`.
-pub(crate) fn check_qualified_name(text: &str) -> Result<(), Error> {
+pub(super) fn check_qualified_name(text: &str) -> Result<(), Error> {
     if text.split("::").all(is_identifier) {
         Ok(())
     } else {

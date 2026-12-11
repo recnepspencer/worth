@@ -51,7 +51,7 @@ impl<T: Ord + Clone> OrderedSet<T> {
     }
 
     /// Inserts every entry in one batch.
-    pub(crate) fn insert_all(&mut self, entries: impl IntoIterator<Item = T>) {
+    pub(super) fn insert_all(&mut self, entries: impl IntoIterator<Item = T>) {
         let Ok(inserted) = self
             .entries
             .edit_batch(entries.into_iter().map(|entry| Edit::Put(entry, ())));

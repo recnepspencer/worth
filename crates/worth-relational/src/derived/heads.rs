@@ -43,7 +43,7 @@ pub(crate) struct DerivedHeads {
 }
 
 impl DerivedHeads {
-    pub(crate) fn from_entries(
+    pub(super) fn from_entries(
         entries: impl IntoIterator<Item = (BranchId, BranchDerived)>,
     ) -> Self {
         Self {

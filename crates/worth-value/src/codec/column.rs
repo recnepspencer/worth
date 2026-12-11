@@ -88,7 +88,7 @@ impl ColumnWriter {
         self.bytes.extend_from_slice(bytes);
     }
 
-    pub(crate) fn put_u32(&mut self, value: u32) {
+    pub(super) fn put_u32(&mut self, value: u32) {
         let (b0, b1, b2, b3) = kernel::u32_to_le(value);
         self.bytes.extend_from_slice(&[b0, b1, b2, b3]);
     }
@@ -99,7 +99,7 @@ impl ColumnWriter {
 
     /// A `u32` count of collection items, spending them from the stored
     /// budget's items as [`ColumnReader`] does reading them back.
-    pub(crate) fn put_items(&mut self, count: usize) -> Result<(), Error> {
+    pub(super) fn put_items(&mut self, count: usize) -> Result<(), Error> {
         let spent = self.items.saturating_add(worth_id::usize_to_u64(count));
         let maximum = DecodeBudget::STORED.items();
         if spent > maximum {
@@ -113,7 +113,7 @@ impl ColumnWriter {
     }
 
     /// A `u32` count; larger counts refuse.
-    pub(crate) fn put_count(&mut self, count: usize) -> Result<(), Error> {
+    pub(super) fn put_count(&mut self, count: usize) -> Result<(), Error> {
         let count = u32::try_from(count).map_err(|_| Error::TooLarge {
             length: count,
             maximum: worth_id::u32_to_usize(u32::MAX),
@@ -199,13 +199,13 @@ impl<'a> ColumnReader<'a> {
         Ok(taken)
     }
 
-    pub(crate) fn take_array<const N: usize>(&mut self) -> Result<[u8; N], Error> {
+    pub(super) fn take_array<const N: usize>(&mut self) -> Result<[u8; N], Error> {
         let mut array = [0; N];
         array.copy_from_slice(self.take(N)?);
         Ok(array)
     }
 
-    pub(crate) fn take_u32(&mut self) -> Result<u32, Error> {
+    pub(super) fn take_u32(&mut self) -> Result<u32, Error> {
         let [b0, b1, b2, b3] = self.take_array()?;
         Ok(kernel::u32_from_le(b0, b1, b2, b3))
     }
@@ -220,14 +220,14 @@ impl<'a> ColumnReader<'a> {
 
     /// A `u32` length of a byte run, admitted only if it fits in what
     /// remains.
-    pub(crate) fn take_length(&mut self) -> Result<usize, Error> {
+    pub(super) fn take_length(&mut self) -> Result<usize, Error> {
         self.take_count(1)
     }
 
     /// A `u32` count of collection items that each need `min_wire_bytes`,
     /// admitted only if all of them fit in what remains and in the
     /// budget's items.
-    pub(crate) fn take_items(&mut self, min_wire_bytes: usize) -> Result<usize, Error> {
+    pub(super) fn take_items(&mut self, min_wire_bytes: usize) -> Result<usize, Error> {
         let count = self.take_count(min_wire_bytes)?;
         self.spend_items(count)?;
         Ok(count)
@@ -235,7 +235,7 @@ impl<'a> ColumnReader<'a> {
 
     /// A `u32` count of fixed-width words that each need `min_wire_bytes`,
     /// admitted only if all of them fit in what remains.
-    pub(crate) fn take_count(&mut self, min_wire_bytes: usize) -> Result<usize, Error> {
+    pub(super) fn take_count(&mut self, min_wire_bytes: usize) -> Result<usize, Error> {
         let count = self.take_u32()?;
         let remaining = self.remaining();
         match kernel::admit_count(count, remaining, min_wire_bytes.max(1)) {

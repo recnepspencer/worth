@@ -17,7 +17,7 @@ use crate::Error;
 
 /// One changed row, checked: which aspects the readers must see as
 /// written, and whether the row appeared or vanished.
-pub(crate) struct Staged<K> {
+pub(super) struct Staged<K> {
     pub(crate) source: usize,
     pub(crate) key: K,
     pub(crate) written: AspectMask,
@@ -34,7 +34,7 @@ struct Fate {
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
     /// The changed rows of `snapshots`, checked against the snapshot each
     /// source ends the commit with.
-    pub(crate) fn stage_rows(
+    pub(super) fn stage_rows(
         &self,
         stamp: Stamp,
         snapshots: &[Snapshot<K, R, N>],

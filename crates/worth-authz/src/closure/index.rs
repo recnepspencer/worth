@@ -126,7 +126,7 @@ impl ClosureIndex {
     }
 
     /// Recomputes the whole closure from the edges.
-    pub(crate) fn rebuild(&mut self) {
+    pub(super) fn rebuild(&mut self) {
         let mut sources: Vec<EntityId> = self.edges.iter().map(|Ok(((from, _), _))| from).collect();
         sources.dedup();
         let mut forward = Vec::new();
@@ -145,7 +145,7 @@ impl ClosureIndex {
 
     /// Every entity `source` reaches over the current edges, found by a walk
     /// of the edge tree (not the closure).
-    pub(crate) fn descendants(&self, source: EntityId) -> BTreeSet<EntityId> {
+    pub(super) fn descendants(&self, source: EntityId) -> BTreeSet<EntityId> {
         let mut reached = BTreeSet::new();
         let mut pending = vec![source];
         while let Some(entity) = pending.pop() {
@@ -161,7 +161,7 @@ impl ClosureIndex {
     /// The full structural invariant, checked in debug builds after every
     /// change: the two closure trees mirror each other, every edge is
     /// present, and the closure is closed under every edge.
-    pub(crate) fn debug_assert_structure(&self) {
+    pub(super) fn debug_assert_structure(&self) {
         if !cfg!(debug_assertions) {
             return;
         }

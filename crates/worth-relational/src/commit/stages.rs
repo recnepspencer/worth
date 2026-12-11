@@ -34,7 +34,7 @@ pub enum CommitStage {
 /// declared them: a memory-only branch or an open gesture. A gesture's
 /// effects are declared once it is adopted. Only an auditing operation
 /// may record to the audit destination.
-pub(crate) fn check_effect_posture(tx: &Tx) -> Result<(), Error> {
+pub(super) fn check_effect_posture(tx: &Tx) -> Result<(), Error> {
     if tx.effects.is_empty() {
         return Ok(());
     }
@@ -55,7 +55,7 @@ pub(crate) fn check_effect_posture(tx: &Tx) -> Result<(), Error> {
 /// changed, other than those the changes themselves are in. Each
 /// adjacency is read through the action's tracked rows, so an edge that a
 /// racing commit adds — even to an entity with none — refuses this one.
-pub(crate) fn discover_affected_scopes(tx: &mut Tx) -> Result<BTreeSet<ScopeKey>, Error> {
+pub(super) fn discover_affected_scopes(tx: &mut Tx) -> Result<BTreeSet<ScopeKey>, Error> {
     let changes = tx.rows.changes()?;
     let mut opened = BTreeSet::new();
     let mut entities = BTreeSet::new();

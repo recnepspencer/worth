@@ -71,7 +71,7 @@ impl ClosureUpdate {
 }
 
 /// A delta resolved against the current edge counts.
-pub(crate) struct EdgePlan {
+pub(super) struct EdgePlan {
     /// New counts of edges that were present before, `0` meaning removed.
     pub(crate) retained: Vec<(Pair, u32)>,
     /// Edges whose last occurrence goes away.
@@ -119,7 +119,7 @@ impl EdgePlan {
     }
 
     /// The edge-tree edits for every edge that was present before.
-    pub(crate) fn retained_edits(&self) -> impl Iterator<Item = Edit<Pair, u32>> + '_ {
+    pub(super) fn retained_edits(&self) -> impl Iterator<Item = Edit<Pair, u32>> + '_ {
         self.retained.iter().map(|&(edge, count)| match count {
             0 => Edit::Remove(edge),
             _ => Edit::Put(edge, count),
@@ -127,7 +127,7 @@ impl EdgePlan {
     }
 
     /// The edge-tree edits making every fresh edge present.
-    pub(crate) fn fresh_edits(&self) -> impl Iterator<Item = Edit<Pair, u32>> + '_ {
+    pub(super) fn fresh_edits(&self) -> impl Iterator<Item = Edit<Pair, u32>> + '_ {
         self.fresh
             .iter()
             .map(|&(edge, count)| Edit::Put(edge, count))

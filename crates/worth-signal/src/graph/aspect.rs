@@ -32,7 +32,7 @@ impl AspectMask {
         self.0 & other.0 != 0
     }
 
-    pub(crate) const fn from_bit(bit: u8) -> Self {
+    pub(super) const fn from_bit(bit: u8) -> Self {
         Self(1u128 << bit)
     }
 
@@ -61,7 +61,7 @@ pub(crate) struct AspectInterner {
 
 impl AspectInterner {
     /// How many distinct aspects one graph interns.
-    pub(crate) const CAPACITY: u8 = 128;
+    const CAPACITY: u8 = 128;
 
     /// The one-aspect mask of `aspect`, if it is interned.
     pub(crate) fn get(&self, aspect: SchemaAspectId) -> Option<AspectMask> {

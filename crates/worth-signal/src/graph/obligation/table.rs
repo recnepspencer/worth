@@ -93,7 +93,7 @@ pub(crate) struct Obligation<V> {
 impl<V> Obligation<V> {
     /// What may be served at `now`: a failure is the current request's,
     /// since a changed request leaves `Failed`.
-    pub(crate) fn view_at(&self, now: Tick) -> View {
+    pub(in crate::graph) fn view_at(&self, now: Tick) -> View {
         match self.record.freshness(now) {
             Freshness::Fresh => View::Ready,
             Freshness::Stale => View::Stale,
@@ -125,7 +125,7 @@ impl<V: Clone> ObligationTable<V> {
         }
     }
 
-    pub(crate) fn register(&mut self, id: NodeId, policy: AsyncPolicy) {
+    pub(in crate::graph) fn register(&mut self, id: NodeId, policy: AsyncPolicy) {
         let obligation = Obligation {
             id,
             record: Record::new(policy),
@@ -139,7 +139,7 @@ impl<V: Clone> ObligationTable<V> {
     /// Drops the obligation of `node`, a node leaving the graph: nothing
     /// waits on it any more, its unreported commands are dropped, and an
     /// attempt the host was told to start is cancelled.
-    pub(crate) fn unregister(&mut self, node: usize) {
+    pub(in crate::graph) fn unregister(&mut self, node: usize) {
         let Some(obligation) = self.get(node) else {
             return;
         };
@@ -179,7 +179,7 @@ impl<V: Clone> ObligationTable<V> {
     }
 
     /// Whether commands wait to be reported.
-    pub(crate) fn owes_commands(&self) -> bool {
+    pub(in crate::graph) fn owes_commands(&self) -> bool {
         !self.outbox.is_empty()
     }
 
@@ -208,7 +208,7 @@ impl<V: Clone> ObligationTable<V> {
     }
 
     /// Records that `waiter`'s waits are settled.
-    pub(crate) fn confirm(&mut self, waiter: usize) {
+    pub(in crate::graph) fn confirm(&mut self, waiter: usize) {
         self.unconfirmed.remove(&waiter);
     }
 
@@ -218,7 +218,7 @@ impl<V: Clone> ObligationTable<V> {
     }
 
     /// The async nodes `waiter` waits on.
-    pub(crate) fn awaited_by(&self, waiter: usize) -> BTreeSet<usize> {
+    pub(in crate::graph) fn awaited_by(&self, waiter: usize) -> BTreeSet<usize> {
         let Ok(found) = self.awaiting.get(&waiter);
         found
             .map(|nodes| BTreeSet::clone(&nodes))
@@ -326,7 +326,7 @@ impl<V: Clone> ObligationTable<V> {
 
     /// Asserts that only nodes `derived` accepts wait, only on obligations
     /// with a request, and that the index of who waits on what agrees.
-    pub(crate) fn assert_waiters(&self, derived: impl Fn(usize) -> bool) {
+    pub(in crate::graph) fn assert_waiters(&self, derived: impl Fn(usize) -> bool) {
         let mut pairs = 0;
         for entry in self.entries.iter() {
             let Ok((node, obligation)) = entry;
@@ -346,7 +346,7 @@ impl<V: Clone> ObligationTable<V> {
         assert_eq!(pairs, indexed);
     }
 
-    pub(crate) fn take_commands(&mut self) -> Vec<Command<V>> {
+    pub(in crate::graph) fn take_commands(&mut self) -> Vec<Command<V>> {
         std::mem::take(&mut self.outbox)
     }
 }

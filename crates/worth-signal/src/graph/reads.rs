@@ -59,7 +59,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     }
 
     /// The recorded reads, or the store error that refuses them.
-    pub(crate) fn finish(self) -> Result<Vec<Dep<K>>, N::Error> {
+    pub(super) fn finish(self) -> Result<Vec<Dep<K>>, N::Error> {
         match self.failure {
             Some(error) => Err(error),
             None => Ok(self.deps),

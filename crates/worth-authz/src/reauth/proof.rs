@@ -101,7 +101,7 @@ impl FreshAuthProof {
 
     /// Whether the proof covers `row` read on `branch`: its entity, its
     /// scope or the branch.
-    pub(crate) fn covers_row(&self, row: RowRef, branch: BranchId) -> bool {
+    pub(super) fn covers_row(&self, row: RowRef, branch: BranchId) -> bool {
         [
             GrantTarget::Entity(row.entity()),
             GrantTarget::Scope(row.scope()),

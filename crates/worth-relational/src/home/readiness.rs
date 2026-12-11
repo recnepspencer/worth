@@ -65,23 +65,10 @@ pub struct MergeReadiness {
 }
 
 impl Home {
-    /// How ready merging `source` into `target` by the plan `resolutions`
-    /// make is for `requester` to land now. A target under no policy is
-    /// ready with nothing to report.
-    pub fn merge_readiness(
-        &self,
-        target: BranchId,
-        source: BranchId,
-        resolutions: &Resolutions,
-        requester: impl Into<Reader>,
-    ) -> Result<MergeReadiness, Error> {
-        Ok(self
-            .review_merge((target, source), resolutions, requester.into())?
-            .1)
-    }
-
-    /// [`Home::preview_landing`] and [`Home::merge_readiness`] for one
-    /// requester, worked out together on one root.
+    /// What merging `source` into `target` by the plan `resolutions` would
+    /// land as `reader` observes it, and how ready it is for `reader` to
+    /// land now, worked out together on one root. A target under no policy
+    /// is ready with nothing to report.
     pub fn review_merge(
         &self,
         (target, source): (BranchId, BranchId),

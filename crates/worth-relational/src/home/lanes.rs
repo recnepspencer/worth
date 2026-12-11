@@ -67,7 +67,7 @@ impl Lanes {
     /// for each in turn. A branch it does not hold gets no lane, so the
     /// registry only ever holds lanes of branches that existed: no delta can
     /// move such a branch, and whatever decides one naming it refuses it.
-    pub(crate) fn acquire(&self, root: &DbRoot, branches: &[BranchId]) -> LaneSet {
+    pub(super) fn acquire(&self, root: &DbRoot, branches: &[BranchId]) -> LaneSet {
         let mut set = LaneSet { held: Vec::new() };
         for branch in lanes_of(branches) {
             if !root.branches.contains_key(&branch) {
