@@ -236,20 +236,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     false => invalid,
                 }
             }
-            SettledRead::Row {
-                source,
-                key,
-                present,
-                ..
-            } => {
+            SettledRead::Row { source, key, seen } => {
                 self.known_source(*source)?;
                 // A read of a row a node produces now would have been a
                 // read of that node.
                 if self.producer_of(source.index(), key).is_some() {
                     return invalid;
                 }
-                let now = self.row_at(source.index(), key)?.is_some();
-                match now == *present {
+                let now = self.row_stamp(source.index(), key)?;
+                match now == *seen {
                     true => Ok(()),
                     false => invalid,
                 }
@@ -260,6 +255,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 high,
                 count,
                 newest,
+                ..
             } => {
                 self.known_source(*source)?;
                 let summary = self.range_summary(source.index(), low, high)?;
@@ -286,11 +282,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         self.branch.hydrated.admit(revision, admitted);
         for settled in parts.nodes {
             let node = settled.node.index();
-            let deps = settled
-                .reads
-                .into_iter()
-                .map(|read| dep_of(read, revision))
-                .collect();
+            let deps = settled.reads.into_iter().map(dep_of).collect();
             self.relink(node, deps);
             // Admission checked every node, so its slot is always found.
             if let Some(slot) = self.branch.slots.get_mut(node) {
@@ -331,8 +323,8 @@ struct Standing<'a, K, V> {
     revision: Stamp,
 }
 
-/// The dependency `read` records, its row reads as of `revision`.
-fn dep_of<K>(read: SettledRead<K>, revision: Stamp) -> Dep<K> {
+/// The dependency `read` records.
+fn dep_of<K>(read: SettledRead<K>) -> Dep<K> {
     match read {
         SettledRead::Node {
             node,
@@ -343,28 +335,23 @@ fn dep_of<K>(read: SettledRead<K>, revision: Stamp) -> Dep<K> {
             seen,
             tolerant,
         },
-        SettledRead::Row {
-            source,
-            key,
-            aspects,
-            present,
-        } => Dep::Row {
+        SettledRead::Row { source, key, seen } => Dep::Row {
             source: source.index(),
             key,
-            aspects,
-            read_at: revision,
-            present,
+            seen,
         },
         SettledRead::Range {
             source,
             low,
             high,
+            part,
             count,
             newest,
         } => Dep::Range {
             source: source.index(),
             low,
             high,
+            part,
             seen: CountAndMaxStamp::new(count, newest),
         },
     }

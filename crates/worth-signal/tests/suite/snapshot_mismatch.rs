@@ -4,7 +4,7 @@
 //! disagrees is refused before anything is written.
 
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree};
-use worth_signal::{AspectMask, Batch, Error, RowChange};
+use worth_signal::{Batch, Error, RowChange};
 
 use crate::{over_cells, serial, stamp, Cell, CellGraph, Table};
 
@@ -17,13 +17,11 @@ fn settled() -> (CellGraph, Table) {
     let source = table.source;
     graph
         .add(over_cells(move |reads| {
-            Ok(reads
-                .row(source, &4, AspectMask::ALL)?
-                .map_or(-1, |row| row.value))
+            Ok(reads.row(source, &4)?.map_or(-1, |row| row.value))
         }))
         .expect("reader");
     for key in 0..10 {
-        table.put(key, key as i64, AspectMask::ALL);
+        table.put(key, key as i64);
     }
     table.commit(&mut graph, 1).expect("commit");
     graph.settle_eager(&serial()).expect("settle");
@@ -56,10 +54,7 @@ fn assert_refused(graph: &mut CellGraph, table: &Table, rows: Rows, changes: Vec
 }
 
 fn written(key: u64) -> RowChange<u64> {
-    RowChange::Written {
-        key,
-        aspects: AspectMask::ALL,
-    }
+    RowChange::Written { key }
 }
 
 #[test]

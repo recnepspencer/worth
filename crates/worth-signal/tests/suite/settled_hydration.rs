@@ -7,12 +7,11 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_id::SchemaAspectId;
-use worth_signal::{AspectMask, Batch, Error, Graph, NodeId, SettledParts, SettledRead};
+use worth_signal::{Batch, Error, Graph, NodeId, SettledParts, SettledRead};
 
 use crate::{over_cells, serial, stamp, CellGraph, Table};
 
-/// An input `price`, `name` reading one aspect of row 1, `whole` reading
+/// An input `price`, `name` reading row 1, `whole` reading
 /// all of row 2, `band` scanning rows 10 to 19, and `total` reading the
 /// three. `runs` counts every derived evaluation.
 struct Shop {
@@ -22,8 +21,6 @@ struct Shop {
     name: NodeId,
     band: NodeId,
     total: NodeId,
-    size: AspectMask,
-    name_aspect: AspectMask,
     runs: Arc<AtomicU64>,
 }
 
@@ -35,8 +32,6 @@ impl Shop {
     ) -> Self {
         let rows = Table::over(&mut graph, rows);
         let source = rows.source;
-        let name_aspect = graph.aspect(SchemaAspectId::new(1)).expect("aspect");
-        let size = graph.aspect(SchemaAspectId::new(2)).expect("aspect");
         let runs = Arc::new(AtomicU64::new(0));
         let price = graph.add_input(3).expect("price");
         let count = |runs: &Arc<AtomicU64>| {
@@ -47,18 +42,14 @@ impl Shop {
         let name = graph
             .add(over_cells(move |reads| {
                 tick();
-                Ok(reads
-                    .row(source, &1, name_aspect)?
-                    .map_or(-1, |row| row.value))
+                Ok(reads.row(source, &1)?.map_or(-1, |row| row.value))
             }))
             .expect("name");
         let tick = count(&runs);
         let whole = graph
             .add(over_cells(move |reads| {
                 tick();
-                Ok(reads
-                    .row(source, &2, AspectMask::ALL)?
-                    .map_or(-1, |row| row.value))
+                Ok(reads.row(source, &2)?.map_or(-1, |row| row.value))
             }))
             .expect("whole");
         let tick = count(&runs);
@@ -84,8 +75,6 @@ impl Shop {
             name,
             band,
             total,
-            size,
-            name_aspect,
             runs,
         }
     }
@@ -122,7 +111,7 @@ fn exporting() -> Shop {
         worth_ptree::PTree::new(worth_ptree::HeapNodeStore::new()),
     );
     for key in 0..30 {
-        shop.rows.put(key, key as i64, AspectMask::ALL);
+        shop.rows.put(key, key as i64);
     }
     shop.rows.commit(&mut shop.graph, 1).expect("rows");
     shop.commit(2, |shop, batch| {
@@ -156,22 +145,10 @@ fn a_hydrated_reopen_evaluates_nothing_until_a_read_changes() {
     // what the live one does.
     type Edit = fn(&mut Shop, &mut Batch<u64, i64, crate::Cell>);
     let steps: [(Edit, u64); 6] = [
-        (
-            |shop, batch| shop.rows.put(25, 1, AspectMask::ALL).stage(batch, 3),
-            0,
-        ),
-        (
-            |shop, batch| shop.rows.put(1, 1, shop.size).stage(batch, 4),
-            0,
-        ),
-        (
-            |shop, batch| shop.rows.put(1, 9, shop.name_aspect).stage(batch, 5),
-            2,
-        ),
-        (
-            |shop, batch| shop.rows.put(15, 70, AspectMask::ALL).stage(batch, 6),
-            2,
-        ),
+        (|shop, batch| shop.rows.put(25, 1).stage(batch, 3), 0),
+        (|shop, batch| shop.rows.put(30, 1).stage(batch, 4), 0),
+        (|shop, batch| shop.rows.put(1, 9).stage(batch, 5), 2),
+        (|shop, batch| shop.rows.put(15, 70).stage(batch, 6), 2),
         (|shop, batch| shop.rows.remove(2).stage(batch, 7), 2),
         (
             |shop, batch| {
@@ -192,7 +169,7 @@ fn a_hydrated_reopen_evaluates_nothing_until_a_read_changes() {
 fn export_leaves_out_nodes_not_up_to_date_and_everything_reading_them() {
     let mut shop = exporting();
     shop.rows
-        .put(15, 1, AspectMask::ALL)
+        .put(15, 1)
         .commit(&mut shop.graph, 3)
         .expect("rows");
     let exported: Vec<NodeId> = shop
@@ -279,8 +256,8 @@ fn malformed_parts_are_refused_with_nothing_changed() {
         (
             Box::new(move |p| {
                 reads(p, name, |read| {
-                    if let SettledRead::Row { present, .. } = read {
-                        *present = false
+                    if let SettledRead::Row { seen, .. } = read {
+                        *seen = None
                     }
                 })
             }),
@@ -366,13 +343,13 @@ fn parts_over_rows_that_moved_since_are_refused() {
     });
     assert_eq!(gone, Err(Error::InvalidSettled { node: live.name }));
     let rescanned = moved(|rows| {
-        rows.put(12, 0, AspectMask::ALL);
+        rows.put(12, 0);
     });
     assert_eq!(rescanned, Err(Error::InvalidSettled { node: live.band }));
     // A row nothing read may have moved.
     assert_eq!(
         moved(|rows| {
-            rows.put(27, 0, AspectMask::ALL);
+            rows.put(27, 0);
         }),
         Ok(())
     );

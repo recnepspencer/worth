@@ -6,7 +6,7 @@
 
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
 use worth_id::Stamp;
-use worth_signal::{AspectMask, Batch, Error, NodeId, SourceId};
+use worth_signal::{Batch, Error, NodeId, SourceId};
 
 use crate::{over_cells, policies, serial, stamp, Cell, CellGraph, Table};
 
@@ -25,9 +25,7 @@ fn read(
     source: SourceId,
     key: u64,
 ) -> Result<i64, worth_signal::Pending> {
-    Ok(reads
-        .row(source, &key, AspectMask::ALL)?
-        .map_or(0, |row| row.value))
+    Ok(reads.row(source, &key)?.map_or(0, |row| row.value))
 }
 
 /// A chain of `LINKS` producers over one source: link 0 produces key 0
@@ -157,7 +155,7 @@ fn producer_shadows_its_key_for_exactly_as_long_as_it_lives() {
     let mut graph = CellGraph::new();
     let mut rows = Table::new(&mut graph);
     let source = rows.source;
-    rows.put(5, 50, AspectMask::ALL);
+    rows.put(5, 50);
     rows.commit(&mut graph, 1).expect("rows");
     let reader = graph
         .add(over_cells(move |reads| read(reads, source, 5)))
@@ -205,7 +203,7 @@ fn scan_yields_produced_rows_in_key_order_in_place_of_the_snapshot() {
     let mut rows = Table::new(&mut graph);
     let source = rows.source;
     for key in 0..10 {
-        rows.put(key, 1, AspectMask::ALL);
+        rows.put(key, 1);
     }
     rows.commit(&mut graph, 1).expect("rows");
     let input = graph.add_input(100).expect("input");

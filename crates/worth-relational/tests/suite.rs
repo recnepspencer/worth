@@ -29,6 +29,9 @@ mod suite {
     mod conflict_refusals;
     mod corrupt_blobs;
     mod criss_cross_merges;
+    mod derived_chains;
+    mod derived_necessity;
+    mod derived_rollups;
     mod disclosed_reads;
     mod effect_ledger;
     mod elevation_confinement;

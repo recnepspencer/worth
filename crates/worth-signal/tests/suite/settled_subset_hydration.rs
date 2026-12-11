@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use worth_signal::{AspectMask, Batch, Error, NodeId, SettledParts, SettledRead, SettledShape};
+use worth_signal::{Batch, Error, NodeId, SettledParts, SettledRead, SettledShape};
 
 use crate::suite::plant::Plant;
 use crate::{serial, stamp, CellGraph};
@@ -67,12 +67,12 @@ fn hydrating_subsets_in_turn_starts_each_alone_and_then_invalidates_as_the_expor
             true,
         ),
         (
-            |plant, batch| plant.rows.put(1, 40, AspectMask::ALL).stage(batch, 4),
+            |plant, batch| plant.rows.put(1, 40).stage(batch, 4),
             2,
             true,
         ),
         (
-            |plant, batch| plant.rows.put(12, 9, AspectMask::ALL).stage(batch, 5),
+            |plant, batch| plant.rows.put(12, 9).stage(batch, 5),
             2,
             true,
         ),
@@ -186,7 +186,7 @@ fn refused_subsets_change_nothing() {
     let mut later = Plant::exporting();
     later
         .rows
-        .put(25, 0, AspectMask::ALL)
+        .put(25, 0)
         .commit(&mut later.graph, 3)
         .expect("rows");
     later.graph.settle_eager(&serial()).expect("settle");

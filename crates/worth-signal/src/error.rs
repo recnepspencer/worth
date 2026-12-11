@@ -37,9 +37,6 @@ pub enum Error<E = Infallible> {
     Cycle {
         node: NodeId,
     },
-    AspectLimit {
-        limit: u8,
-    },
     NodeLimit {
         limit: usize,
     },
@@ -111,9 +108,6 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
             ),
             Self::Cycle { node } => {
                 write!(formatter, "{node} depends on its own output; break the cycle through an input")
-            }
-            Self::AspectLimit { limit } => {
-                write!(formatter, "a graph interns at most {limit} schema aspects; read the whole row instead")
             }
             Self::NodeLimit { limit } => write!(formatter, "a graph holds at most {limit} nodes"),
             Self::Work(error) => write!(formatter, "settlement stopped: {error}"),

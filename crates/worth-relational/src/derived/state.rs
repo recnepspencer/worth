@@ -1,25 +1,28 @@
 //! One branch head's derived state: a long-lived `worth-signal` graph whose
 //! one row source is the head's own paged row tree, with one node per
 //! derived output target — a declaration and an entity of its table — and
-//! the maps between nodes and targets. Cloning forks it in O(1): the graph,
-//! its source tree and both maps are persistent and share every page until
-//! one side writes.
+//! the maps between nodes and targets. Each node produces its target's
+//! output row, so a producer reading another output reads its node.
+//! Cloning forks it in O(1): the graph, its source tree and both maps are
+//! persistent and share every page until one side writes.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_id::{u32_to_usize, EntityId, Stamp};
+use sha2::{Digest, Sha256};
+use worth_id::{u32_to_usize, usize_to_u64, EntityId, Stamp};
 use worth_ptree::{Count, HeapNodeStore, PTree};
 use worth_signal::{Batch, FreshNode, Graph, NodeId, Reads, SourceId};
+use worth_value::{BlobRef, Value};
 
 use super::fault::signal;
 use super::parts::{Dirty, PartsTree};
 use super::persist::{Base, Read, Settled};
 use crate::rows::{
-    DirectoryRow, RowChange, RowKey, RowSpace, RowVersion, Scope, SystemCluster, AUTHORED,
-    PRESENCE, RESERVED_CLUSTERS,
+    aspect_key, directory_key, DirectoryRow, RowChange, RowKey, RowSpace, RowVersion, Scope,
+    SystemCluster, AUTHORED, RESERVED_CLUSTERS,
 };
-use crate::schema::{AspectMasks, DerivedReads, Produced, RowStore, Schema};
+use crate::schema::{row_layout, DerivedOutput, DerivedReads, Produced, RowStore, Schema};
 use crate::Error;
 
 pub(crate) type DerivedGraph = Graph<RowKey, Produced, RowVersion, RowStore>;
@@ -34,14 +37,13 @@ pub(super) fn decl_numbers<T>(decls: &[T]) -> impl Iterator<Item = (u32, &T)> {
 }
 
 type NodesByTarget = PTree<Target, NodeId, Count, HeapNodeStore>;
-type TargetsByNode = PTree<NodeId, Target, Count, HeapNodeStore>;
+/// Each node's target and the output row it produces.
+type TargetsByNode = PTree<NodeId, (Target, RowKey), Count, HeapNodeStore>;
 
 #[derive(Clone)]
 pub(crate) struct DerivedState {
     pub(crate) graph: DerivedGraph,
     pub(crate) source: SourceId,
-    /// The mask each schema aspect is interned at, fixed at birth.
-    pub(crate) masks: Arc<AspectMasks>,
     nodes: NodesByTarget,
     targets: TargetsByNode,
     /// Settled targets a reopen could not check against unreadable pages:
@@ -54,31 +56,18 @@ pub(crate) struct DerivedState {
 }
 
 impl DerivedState {
-    /// A graph over `rows` with no node yet, at the rows' newest stamp,
-    /// every schema aspect interned in id order while the graph has room:
-    /// an aspect beyond it is read whole.
-    pub(crate) fn fresh(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
+    /// A graph over `rows` with no node yet, at the rows' newest stamp.
+    pub(crate) fn fresh(rows: &RowSpace) -> Result<Self, Error> {
         let mut graph = DerivedGraph::new();
         if let Some(newest) = rows.tree().summary().max_stamp() {
             graph.commit(newest, Batch::new()).map_err(signal)?;
         }
-        let source = graph.add_source(rows.tree().clone()).map_err(signal)?;
-        let mut masks = AspectMasks::default();
-        let mut aspects: Vec<_> = schema.aspect_ids().collect();
-        aspects.push(PRESENCE);
-        aspects.sort_unstable();
-        aspects.dedup();
-        for aspect in aspects {
-            match graph.aspect(aspect) {
-                Ok(mask) => masks.insert(aspect, mask),
-                Err(worth_signal::Error::AspectLimit { .. }) => break,
-                Err(error) => return Err(signal(error)),
-            }
-        }
+        let source = graph
+            .add_source_with(rows.tree().clone(), row_layout())
+            .map_err(signal)?;
         Ok(Self {
             graph,
             source,
-            masks: Arc::new(masks),
             nodes: PTree::new(HeapNodeStore::new()),
             targets: PTree::new(HeapNodeStore::new()),
             deferred: Arc::default(),
@@ -92,9 +81,9 @@ impl DerivedState {
     /// evaluates them all. The reconstructive lane, taken when no settled
     /// state of the head survives.
     pub(super) fn rebuilt(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
-        let mut state = Self::fresh(schema, rows)?;
+        let mut state = Self::fresh(rows)?;
         for target in targets_of(schema, rows)? {
-            state.declare(schema, target)?;
+            state.declare(schema, rows, target)?;
         }
         Ok(state)
     }
@@ -111,7 +100,13 @@ impl DerivedState {
 
     pub(crate) fn target_of(&self, node: NodeId) -> Option<Target> {
         let Ok(found) = self.targets.get(&node);
-        found.map(|target| *target)
+        found.map(|found| found.0)
+    }
+
+    /// The output row `node` produces.
+    pub(crate) fn output_of(&self, node: NodeId) -> Option<RowKey> {
+        let Ok(found) = self.targets.get(&node);
+        found.map(|found| found.1)
     }
 
     /// Every target, in target order, with its node.
@@ -127,28 +122,39 @@ impl DerivedState {
         all
     }
 
-    /// Declares the unsettled node computing `target`.
-    pub(crate) fn declare(&mut self, schema: &Schema, target: Target) -> Result<NodeId, Error> {
+    /// Declares the unsettled node computing `target`, the producer of its
+    /// output row: `rows` place the target's entity, which must exist.
+    pub(crate) fn declare(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        target: Target,
+    ) -> Result<NodeId, Error> {
         let (decl, entity) = target;
-        let producer = schema
+        let declared = schema
             .derived()
             .get(u32_to_usize(decl))
-            .ok_or(Error::Schema("a derived target names no declaration"))?
-            .producer
-            .clone();
-        let (source, masks) = (self.source, Arc::clone(&self.masks));
+            .ok_or(Error::Schema("a derived target names no declaration"))?;
+        let placement = rows
+            .get(&directory_key(entity))?
+            .map(|atom| DirectoryRow::decode(atom.cell()))
+            .transpose()?
+            .ok_or(Error::UnknownEntity(entity))?;
+        let output = aspect_key(placement, entity, declared.output);
+        let (producer, source) = (declared.producer.clone(), self.source);
+        let node = FreshNode::new(move |reads: &mut GraphReads<'_>| {
+            let mut tracked = DerivedReads::new(reads, source);
+            match producer(&mut tracked, entity) {
+                Ok(output) => Ok(Ok(output)),
+                Err(error) => error.into_output(),
+            }
+        });
         let node = self
             .graph
-            .add(FreshNode::new(move |reads: &mut GraphReads<'_>| {
-                let mut tracked = DerivedReads::new(reads, source, &masks);
-                match producer(&mut tracked, entity) {
-                    Ok(output) => Ok(Ok(output)),
-                    Err(error) => error.into_output(),
-                }
-            }))
+            .add(node.produces(source, output, output_row))
             .map_err(signal)?;
         let Ok(nodes) = self.nodes.insert(target, node);
-        let Ok(targets) = self.targets.insert(node, target);
+        let Ok(targets) = self.targets.insert(node, (target, output));
         (self.nodes, self.targets) = (nodes, targets);
         self.touch(target);
         Ok(node)
@@ -212,7 +218,7 @@ impl DerivedState {
         let touched = |settled: &Settled| {
             settled.reads.iter().any(|read| {
                 changes.iter().any(|change| match read {
-                    Read::Row { key, .. } => *key == change.key,
+                    Read::Row { key, .. } | Read::Output { row: key, .. } => *key == change.key,
                     Read::Range { low, high, .. } => (*low..=*high).contains(&change.key),
                 })
             })
@@ -274,6 +280,19 @@ impl DerivedState {
     }
 }
 
+/// The row an output's producer shows its readers: what its output aspect
+/// holds once materialized, or nothing while the producer refuses.
+fn output_row(produced: &Produced, stamp: Stamp) -> Option<RowVersion> {
+    let fields = match produced.as_ref().ok()? {
+        DerivedOutput::Inline(fields) => fields.clone(),
+        DerivedOutput::Blob(bytes) => vec![Value::blob(blob_ref(bytes))],
+    };
+    Some(RowVersion::Cell {
+        stamp,
+        cell: fields.into(),
+    })
+}
+
 /// Every target `rows` hold: each declaration with each entity of its
 /// table, from the entity directory.
 fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>, Error> {
@@ -300,4 +319,12 @@ fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>, Error> {
     }
     targets.sort_unstable();
     Ok(targets)
+}
+
+/// The reference the commit's blob store answers for `bytes` once it
+/// stores them, without storing them: a blob's id is the SHA-256 of its
+/// bytes.
+fn blob_ref(bytes: &[u8]) -> BlobRef {
+    let content: [u8; 32] = Sha256::digest(bytes).into();
+    BlobRef::new(content, content, usize_to_u64(bytes.len()))
 }

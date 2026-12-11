@@ -17,7 +17,6 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::graph::aspect::AspectMask;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::node::{NodeId, Produce};
 use crate::graph::settled::SettledRead;
@@ -86,7 +85,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             let Ok(produced) = state.produced.insert(produce.key.clone(), (node, ordinal));
             state.produced = produced;
             if let Some(readers) = state.readers_of(&produce.key) {
-                readers.visit(AspectMask::ALL, true, |reader| seeds.push(reader));
+                seeds.extend(readers.iter());
             }
             let Ok(_entered) = state
                 .ranges
@@ -122,16 +121,20 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
     }
 
-    /// Whether every key produced inside a range `reads` scans is also read
-    /// as its producer: a scan over a produced key reads that producer, so
-    /// settled reads without it were made before the producer existed. The
-    /// node reads it checks against are collected once, and only for a
-    /// range over produced keys.
+    /// Whether every key produced inside a range `reads` scans, of the part
+    /// it scans if it names one, is also read as its producer: a scan over
+    /// such a key reads that producer, so settled reads without it were
+    /// made before the producer existed. The node reads it checks against
+    /// are collected once, and only for a range over produced keys.
     pub(super) fn ranges_read_producers(&self, reads: &[SettledRead<K>]) -> bool {
         let mut nodes_read: Option<BTreeSet<NodeId>> = None;
         for read in reads {
             let SettledRead::Range {
-                source, low, high, ..
+                source,
+                low,
+                high,
+                part,
+                ..
             } = read
             else {
                 continue;
@@ -161,7 +164,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             let Ok(_entered) = state.produced.visit(
                 low..=high,
                 |_| true,
-                |_, (node, _)| all &= nodes_read.contains(&self.id(*node)),
+                |key, (node, _)| {
+                    let read = part
+                        .as_ref()
+                        .is_none_or(|part| state.layout.alike(part, key));
+                    all &= !read || nodes_read.contains(&self.id(*node));
+                },
             );
             if !all {
                 return false;

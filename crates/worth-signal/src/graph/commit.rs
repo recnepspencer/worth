@@ -16,8 +16,8 @@ use crate::graph::marks::Marks;
 use crate::graph::node::NodeId;
 use crate::graph::paged::Paged;
 use crate::graph::report::{Invalidation, InvalidationCost};
+use crate::graph::shadowed::Shadowed;
 use crate::graph::slot::Slot;
-use crate::graph::source::ReaderStage;
 use crate::graph::staging::Staged;
 use crate::graph::Graph;
 use crate::kernel::extend_cone;
@@ -144,17 +144,19 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         for (input, value) in batch.inputs {
             self.write_input(input.index(), value, seeds);
         }
+        let mut shadowed = Shadowed::new();
         for snapshot in batch.rows {
+            let source = snapshot.source.index();
             // Admission refused every source this graph does not have.
-            if let Some(state) = self.branch.sources.get_mut(snapshot.source.index()) {
-                state.rows = snapshot.rows;
+            if let Some(state) = self.branch.sources.get_mut(source) {
+                let before = std::mem::replace(&mut state.rows, snapshot.rows);
+                shadowed.replaced(source, before);
             }
         }
-        let mut stage = ReaderStage::new();
         for change in staged {
-            self.write_row(change, &mut stage, seeds);
+            self.write_row(change, seeds, &mut shadowed);
         }
-        stage.apply(&mut self.branch.sources);
+        self.resummarize(shadowed, seeds);
         if let Some(to) = batch.clock {
             self.branch.clock = to;
         }
@@ -193,27 +195,31 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         seeds.extend(self.branch.dependents.of(input));
     }
 
-    /// Seeds the nodes a row change may invalidate: readers that consumed a
-    /// written aspect (all of them if the row appeared or vanished), and
-    /// every scanned range containing the key. The key's readers record
-    /// the write, so a later check of their reads knows what it touched.
-    fn write_row(&mut self, change: Staged<K>, stage: &mut ReaderStage<K>, seeds: &mut Vec<usize>) {
-        let Staged {
-            source,
-            key,
-            written,
-            presence_changed,
-        } = change;
-        let revision = self.branch.revision;
-        let sources = &self.branch.sources;
-        if let Some(readers) = stage.existing(sources, source, &key) {
-            readers.visit(written, presence_changed, |node| seeds.push(node));
-            readers.record(written, presence_changed, revision);
-        }
+    /// Seeds the nodes a row change may invalidate: the key's readers and
+    /// every scanned range containing it. A produced key's row is shadowed
+    /// by its producer, which every reader of it reads instead, so writing
+    /// it seeds nothing; the ranges containing it are noted in `shadowed`.
+    fn write_row(
+        &self,
+        change: Staged<K>,
+        seeds: &mut Vec<usize>,
+        shadowed: &mut Shadowed<K, R, N>,
+    ) {
+        let Staged { source, key } = change;
         // Admission refused every source this graph does not have.
-        if let Some(state) = sources.get(source) {
-            let Ok(_entered) = state.ranges.stab(&key, |(node, _), _, _| seeds.push(*node));
+        let Some(state) = self.branch.sources.get(source) else {
+            return;
+        };
+        if state.producer_of(&key).is_some() {
+            let Ok(_entered) = state.ranges.stab(&key, |(node, ordinal), _, _| {
+                shadowed.fell_in(*node, *ordinal)
+            });
+            return;
         }
+        if let Some(readers) = state.readers_of(&key) {
+            seeds.extend(readers.iter());
+        }
+        let Ok(_entered) = state.ranges.stab(&key, |(node, _), _, _| seeds.push(*node));
     }
 
     /// Takes every wake due by the clock.

@@ -10,9 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_signal::{
-    AspectMask, Batch, Condition, Error, NodeId, SourceId, Temporal, Tick, TickSpan,
-};
+use worth_signal::{Batch, Condition, Error, NodeId, SourceId, Temporal, Tick, TickSpan};
 
 use crate::{over_cells, serial, stamp, Cell, CellGraph, Table};
 
@@ -28,17 +26,13 @@ fn source_of_fifty() -> (CellGraph, SourceId) {
     let mut graph = CellGraph::new();
     let mut rows = Table::new(&mut graph);
     let source = rows.source;
-    rows.put(5, 50, AspectMask::ALL);
+    rows.put(5, 50);
     rows.commit(&mut graph, 1).expect("rows");
     (graph, source)
 }
 
 fn row_reader(source: SourceId) -> worth_signal::FreshNode<u64, i64, Cell> {
-    over_cells(move |reads| {
-        Ok(reads
-            .row(source, &5, AspectMask::ALL)?
-            .map_or(0, |row| row.value))
-    })
+    over_cells(move |reads| Ok(reads.row(source, &5)?.map_or(0, |row| row.value)))
 }
 
 /// Declares a producer of key 5 with `value` and settles, between commits.
@@ -146,7 +140,7 @@ fn pending_debounce_restarts_its_quiet_span_when_a_producer_takes_its_key_over()
     let bump = graph.add_input(0).expect("bump");
     let debounce = Temporal::Debounce(TickSpan::new(5).expect("span"));
     let reader = over_cells(move |reads| {
-        let row = reads.row(source, &5, AspectMask::ALL)?;
+        let row = reads.row(source, &5)?;
         Ok(row.map_or(0, |row| row.value) + *reads.get(bump)?)
     });
     let reader = graph

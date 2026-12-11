@@ -96,7 +96,7 @@ pub(crate) fn rewound(
 /// Whether `settled` read a row of `changed` or a range holding one.
 fn reads_any(settled: &Settled, changed: &BTreeSet<RowKey>) -> bool {
     settled.reads.iter().any(|read| match read {
-        Read::Row { key, .. } => changed.contains(key),
+        Read::Row { key, .. } | Read::Output { row: key, .. } => changed.contains(key),
         Read::Range { low, high, .. } => changed.range(*low..=*high).next().is_some(),
     })
 }

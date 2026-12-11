@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
 use worth_ptree::{Edit, PTree};
-use worth_signal::{AspectMask, Batch, Error, NodeId, RowChange, SourceId};
+use worth_signal::{Batch, Error, NodeId, RowChange, SourceId};
 
 use super::storage_faults::{cold, fresh, value, Faulty, FaultyGraph, Injected, Rows};
 use crate::{policies, serial, stamp, Cell};
@@ -38,10 +38,7 @@ fn snapshot(
     );
     let rows = cold(&rows.edit_batch(vec![edit]).expect("edit"));
     let mut batch = Batch::new();
-    let written = RowChange::Written {
-        key: KEY,
-        aspects: AspectMask::ALL,
-    };
+    let written = RowChange::Written { key: KEY };
     batch.rows(source, rows.clone(), [written]);
     (rows, batch)
 }

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_signal::{AspectMask, Error, FreshNode, Graph, NodeId, Pending, Reads, SourceId};
+use worth_signal::{Error, FreshNode, Graph, NodeId, Pending, Reads, SourceId};
 
 use crate::{over_cells, serial, set_inputs, Cell, CellGraph, Table};
 
@@ -95,9 +95,7 @@ fn produced(
     source: SourceId,
     key: u64,
 ) -> Result<i64, Pending> {
-    Ok(reads
-        .row(source, &key, AspectMask::ALL)?
-        .map_or(0, |row| row.value))
+    Ok(reads.row(source, &key)?.map_or(0, |row| row.value))
 }
 
 #[test]

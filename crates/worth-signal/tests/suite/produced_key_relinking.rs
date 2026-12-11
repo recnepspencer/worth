@@ -5,8 +5,8 @@
 
 use worth_id::Stamp;
 use worth_signal::{
-    AspectMask, AsyncNode, AsyncPolicy, AttemptId, Batch, Command, Completion, Condition, Error,
-    NodeId, Reads, SettledRead, SourceId, Temporal, Tick, TickSpan,
+    AsyncNode, AsyncPolicy, AttemptId, Batch, Command, Completion, Condition, Error, NodeId, Reads,
+    SettledRead, SourceId, Temporal, Tick, TickSpan,
 };
 
 use crate::{over_cells, serial, shown, stamp, Cell, CellGraph, Table};
@@ -43,13 +43,9 @@ fn temporally_gated_readers_move_onto_a_new_producer_once_their_gate_lets_them_r
     let mut graph = CellGraph::new();
     let mut rows = Table::new(&mut graph);
     let source = rows.source;
-    rows.put(5, 50, AspectMask::ALL);
+    rows.put(5, 50);
     rows.commit(&mut graph, 1).expect("rows");
-    let row = over_cells(move |reads| {
-        Ok(reads
-            .row(source, &5, AspectMask::ALL)?
-            .map_or(0, |row| row.value))
-    });
+    let row = over_cells(move |reads| Ok(reads.row(source, &5)?.map_or(0, |row| row.value)));
     let row = graph.add(row.gated(after())).expect("row reader");
     let scan = graph.add(sum_of(source).gated(after())).expect("scan");
     let shown = |graph: &CellGraph| {
@@ -88,13 +84,9 @@ fn producer_declared_between_commits_reaches_readers_of_its_readers() {
     let mut graph = CellGraph::new();
     let mut rows = Table::new(&mut graph);
     let source = rows.source;
-    rows.put(5, 50, AspectMask::ALL);
+    rows.put(5, 50);
     rows.commit(&mut graph, 1).expect("rows");
-    let reader = over_cells(move |reads| {
-        Ok(reads
-            .row(source, &5, AspectMask::ALL)?
-            .map_or(0, |row| row.value))
-    });
+    let reader = over_cells(move |reads| Ok(reads.row(source, &5)?.map_or(0, |row| row.value)));
     let reader = graph.add(reader).expect("reader");
     let down = graph
         .add(over_cells(move |reads| Ok(*reads.get(reader)? + 1)))
@@ -135,14 +127,12 @@ fn async_request_retaken_between_commits_reaches_its_readers() {
     let mut graph = CellGraph::new();
     let mut rows = Table::new(&mut graph);
     let source = rows.source;
-    rows.put(5, 50, AspectMask::ALL);
+    rows.put(5, 50);
     rows.commit(&mut graph, 1).expect("rows");
     let fetch = AsyncNode::new(
         AsyncPolicy::once(),
         move |reads: &mut Reads<'_, u64, i64, Cell>| {
-            Ok(reads
-                .row(source, &5, AspectMask::ALL)?
-                .map_or(0, |row| row.value))
+            Ok(reads.row(source, &5)?.map_or(0, |row| row.value))
         },
     );
     let fetch = graph.add(fetch).expect("fetch");
@@ -177,7 +167,7 @@ fn hydration_refuses_a_settled_scan_that_does_not_read_a_producer_inside_its_ran
         let mut graph = CellGraph::new();
         let mut rows = Table::new(&mut graph);
         let source = rows.source;
-        rows.put(3, 30, AspectMask::ALL);
+        rows.put(3, 30);
         rows.commit(&mut graph, 1).expect("rows");
         let input = graph.add_input(7).expect("input");
         let producer = over_cells(move |reads| Ok(*reads.get(input)?));

@@ -89,7 +89,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .map(|derived| derived.mode()))
     }
 
-    /// A copy of the row at `key` of `source` in the committed snapshot.
+    /// A copy of the row at `key` of `source` in the committed snapshot:
+    /// the entry holding it, as the source's layout says.
     pub fn row(&self, source: SourceId, key: &K) -> Result<Option<R>, Error<N::Error>> {
         if source.index() >= self.branch.sources.len() {
             return Err(Error::UnknownSource { source });

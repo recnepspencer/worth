@@ -5,7 +5,7 @@
 //! though the write moves a watcher onto a new upstream node.
 
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree};
-use worth_signal::{AspectMask, Batch, FreshNode, RowChange, SourceId};
+use worth_signal::{Batch, FreshNode, RowChange, SourceId};
 
 use crate::{
     alone, before_persistent_indexes as before, optimized, per_run, serial, stamp, PerRun, Row,
@@ -31,9 +31,7 @@ impl Readers {
         let flag = graph.add_input(10).expect("flag");
         for key in 0..readers {
             let reader = FreshNode::new(move |reads: &mut RowReads| {
-                Ok(reads
-                    .row(source, &key, AspectMask::ALL)?
-                    .map_or(0, |row| row.value))
+                Ok(reads.row(source, &key)?.map_or(0, |row| row.value))
             });
             let reader = graph.add(reader).expect("reader");
             let watcher = FreshNode::new(move |reads: &mut RowReads| {
@@ -59,10 +57,7 @@ impl Readers {
             }))
             .expect("rows");
         let mut batch = Batch::new();
-        let changes = (0..readers).map(|key| RowChange::Written {
-            key,
-            aspects: AspectMask::ALL,
-        });
+        let changes = (0..readers).map(|key| RowChange::Written { key });
         batch.rows(source, rows.clone(), changes);
         graph.commit(at, batch).expect("rows");
         graph.settle_eager(&serial()).expect("first settle");
@@ -96,10 +91,7 @@ impl Readers {
         let write = per_run(rounds, |_| {
             let mut fork = self.graph.clone();
             let mut batch = Batch::new();
-            let change = RowChange::Written {
-                key,
-                aspects: AspectMask::ALL,
-            };
+            let change = RowChange::Written { key };
             batch.rows(self.source, written.clone(), [change]);
             fork.commit(stamp(2), batch).expect("commit");
             let report = fork.settle_eager(&work).expect("settle");

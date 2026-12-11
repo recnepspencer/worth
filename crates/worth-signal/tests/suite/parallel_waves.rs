@@ -4,7 +4,7 @@
 
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work, WorkLedger};
 use worth_ptree::Stamped;
-use worth_signal::{AspectMask, Batch, Error, Explanation, FreshNode, Graph, NodeId, SettleReport};
+use worth_signal::{Batch, Error, Explanation, FreshNode, Graph, NodeId, SettleReport};
 
 use crate::{over_cells, policies, set_inputs, work, CellGraph, Seed, Table};
 
@@ -255,9 +255,7 @@ fn every_kind_of_read_settles_bit_identically_under_every_policy() {
         for column in 0..24u64 {
             let node = over_cells(move |reads| {
                 let tolerant = *reads.get_within_tolerance(level)?;
-                let row = reads
-                    .row(rows, &column, AspectMask::ALL)?
-                    .map_or(0, |row| row.value);
+                let row = reads.row(rows, &column)?.map_or(0, |row| row.value);
                 let mut scanned = 0;
                 reads.scan(rows, &column..=&(column + 8), |_, row| scanned += row.value)?;
                 let revision = reads.revision().seq().get() as i64;
@@ -272,7 +270,7 @@ fn every_kind_of_read_settles_bit_identically_under_every_policy() {
                 let mut batch = Batch::new();
                 batch.set(input, seed.below(200) as i64);
                 for _ in 0..seed.below(4) {
-                    table.put(seed.below(32), seed.below(100) as i64, AspectMask::ALL);
+                    table.put(seed.below(32), seed.below(100) as i64);
                 }
                 if seed.below(3) == 0 {
                     table.remove(seed.below(32));

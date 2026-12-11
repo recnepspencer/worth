@@ -1,19 +1,25 @@
 //! What a producer reads through: the branch's one paged row tree, every
-//! read recorded by `worth-signal` as the exact dependency it creates. A
-//! point read depends on the entity's directory row and the one aspect it
-//! returns, present or absent: its entity's bundle entry, masked to that
-//! aspect, so a write to the entity's other aspects never wakes it and a
-//! pointer followed to another entity is tracked as precisely as a read of
-//! the producer's own entity. A cluster scan depends on the whole
-//! cluster's count and newest stamp, checked in O(log N) and found by key,
-//! so a write elsewhere never wakes it.
+//! read recorded by `worth-signal` as the exact dependency it creates. The
+//! graph keys rows logically: each aspect of an entity is its own key,
+//! though the entity's bundle holds them all in one tree entry. A point
+//! read depends on the entity's directory row and the one aspect it
+//! returns, present or absent, so a write to the entity's other aspects
+//! never wakes it, however many aspects the schema declares, and a pointer
+//! followed to another entity is tracked as precisely as a read of the
+//! producer's own entity. A cluster scan depends on the whole cluster's
+//! count and newest stamp, checked in O(log N) and found by key, so a
+//! write elsewhere never wakes it, and on the producers of the one aspect
+//! it scans.
+//!
+//! A derived output is a key its producer produces: reading it, by point
+//! or by scan, reads the producer's settled output, never the row an
+//! earlier settlement left, so a chain of outputs settles in one pass.
 
-use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use worth_id::{EntityId, SchemaAspectId};
-use worth_signal::{AspectMask, Pending, Reads, SourceId};
+use worth_id::{EntityId, SchemaAspectId, Stamp};
+use worth_signal::{Pending, Reads, SourceId, SourceLayout};
 use worth_value::Value;
 
 use worth_ptree::CountAndMaxStamp;
@@ -21,8 +27,8 @@ use worth_ptree::CountAndMaxStamp;
 use super::DerivedOutput;
 use crate::pages::PagedTreeStore;
 use crate::rows::{
-    aspect_key, aspect_of, directory_key, DirectoryRow, RowKey, RowVersion, Scope, NO_ITEM,
-    RESERVED_CLUSTERS,
+    aspect_key, aspect_of, directory_key, Cell, DirectoryRow, EntityBundle, RowKey, RowVersion,
+    Scope, NO_ITEM, RESERVED_CLUSTERS,
 };
 
 /// The paged row tree a producer reads.
@@ -68,42 +74,18 @@ impl From<Pending> for Unproduced {
     }
 }
 
-/// The aspect mask each schema aspect is interned at in one derived graph,
-/// both ways: a read of a bundled row consumes only its aspect's bit, and a
-/// settled read is persisted by the logical key its mask names.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct AspectMasks {
-    by_aspect: BTreeMap<SchemaAspectId, AspectMask>,
-    by_mask: BTreeMap<AspectMask, SchemaAspectId>,
+/// How the graph keys the row tree: each row by its logical key, an
+/// entity's aspects sharing its bundle entry, each stamped on its own.
+pub(crate) fn row_layout() -> SourceLayout<RowKey, RowVersion> {
+    SourceLayout::shared(RowKey::physical, part_stamp, |like, key| {
+        like.aspect() == key.aspect()
+    })
 }
 
-impl AspectMasks {
-    pub(crate) fn insert(&mut self, aspect: SchemaAspectId, mask: AspectMask) {
-        self.by_aspect.insert(aspect, mask);
-        self.by_mask.insert(mask, aspect);
-    }
-
-    /// The tree entry a read of the logical row `key` loads and the
-    /// aspects of it the read consumes: every aspect of an unbundled row,
-    /// and of a bundled aspect the graph did not intern.
-    pub(crate) fn physical(&self, key: &RowKey) -> (RowKey, AspectMask) {
-        let mask = match key.bundled() {
-            true => self.by_aspect.get(&key.aspect()).copied(),
-            false => None,
-        };
-        (key.physical(), mask.unwrap_or(AspectMask::ALL))
-    }
-
-    /// The logical row a read of `physical` consuming `mask` stands for,
-    /// if one does: a whole-bundle read names no one row.
-    pub(crate) fn logical(&self, physical: &RowKey, mask: AspectMask) -> Option<RowKey> {
-        match physical.bundled() {
-            true => (*physical == physical.physical())
-                .then(|| self.by_mask.get(&mask))
-                .flatten()
-                .map(|aspect| aspect_of(physical, *aspect)),
-            false => (mask == AspectMask::ALL).then_some(*physical),
-        }
+fn part_stamp(row: &RowVersion, key: &RowKey) -> Option<Stamp> {
+    match row {
+        RowVersion::Cell { stamp, .. } => Some(*stamp),
+        RowVersion::Bundle(bundle) => bundle.stamp_of(key.aspect()),
     }
 }
 
@@ -111,20 +93,11 @@ impl AspectMasks {
 pub struct DerivedReads<'r, 'g> {
     reads: &'r mut GraphReads<'g>,
     source: SourceId,
-    masks: &'r AspectMasks,
 }
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
-    pub(crate) fn new(
-        reads: &'r mut GraphReads<'g>,
-        source: SourceId,
-        masks: &'r AspectMasks,
-    ) -> Self {
-        Self {
-            reads,
-            source,
-            masks,
-        }
+    pub(crate) fn new(reads: &'r mut GraphReads<'g>, source: SourceId) -> Self {
+        Self { reads, source }
     }
 
     /// Where `entity` lives on the branch, or `None` if it does not exist.
@@ -180,27 +153,25 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         mut each: impl FnMut(&RowKey, &[Value]),
     ) -> Result<u64, Unproduced> {
         let start = range.start().physical();
-        Ok(self
+        let mut rows = LogicalRows::default();
+        let mut shown = |key: &RowKey, cell: &Cell| {
+            if range.contains(key) {
+                each(key, cell);
+            }
+        };
+        let count = self
             .reads
-            .scan(self.source, &start..=range.end(), |key, row| match row {
-                RowVersion::Cell { cell, .. } if range.contains(key) => each(key, cell),
-                RowVersion::Cell { .. } => {}
-                RowVersion::Bundle(bundle) => {
-                    for (aspect, atom) in bundle.atoms() {
-                        let logical = aspect_of(key, aspect);
-                        if range.contains(&logical) {
-                            each(&logical, atom.cell());
-                        }
-                    }
-                }
-            })?)
+            .scan(self.source, &start..=range.end(), |key, row| {
+                rows.push(key, row, &mut shown);
+            })?;
+        rows.flush(&mut shown);
+        Ok(count)
     }
 
     /// A tracked read of the logical row at `key`, present or absent,
     /// consuming only that row of its tree entry.
     pub(crate) fn tracked(&mut self, key: &RowKey) -> Result<Option<Arc<[Value]>>, Unproduced> {
-        let (physical, mask) = self.masks.physical(key);
-        let row = self.reads.row(self.source, &physical, mask)?;
+        let row = self.reads.row(self.source, key)?;
         Ok(row.and_then(|row| row.cell_of(key.aspect()).map(Arc::clone)))
     }
 
@@ -208,7 +179,9 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     /// entity order, and answers how many there were. The scan records one
     /// dependency on the whole cluster, however many rows it holds: a write
     /// inside the cluster re-evaluates the producer, a write outside it
-    /// never does, and checking it costs one O(log N) range summary.
+    /// never does, and checking it costs one O(log N) range summary. Of
+    /// the outputs produced in the cluster it reads only those of `aspect`,
+    /// so a producer may sum the cluster its own output sits in.
     pub fn scan_cluster(
         &mut self,
         cluster: u64,
@@ -221,17 +194,78 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             ));
         }
         let range = RowKey::cluster_range(Scope::Branch, cluster);
+        let part = RowKey::new(Scope::Branch, cluster, NO_ITEM, aspect);
         let mut matched = 0;
-        self.reads
-            .scan(self.source, range.start()..=range.end(), |key, row| {
-                if key.item() == NO_ITEM
-                    && let RowVersion::Bundle(bundle) = row
-                    && let Some(cell) = bundle.cell(aspect)
-                {
-                    matched += 1;
-                    each(key.entity(), cell);
-                }
-            })?;
+        let mut rows = LogicalRows::default();
+        let mut shown = |key: &RowKey, cell: &Cell| {
+            if key.item() == NO_ITEM && key.aspect() == aspect {
+                matched += 1;
+                each(key.entity(), cell);
+            }
+        };
+        self.reads.scan_part(
+            self.source,
+            range.start()..=range.end(),
+            &part,
+            |key, row| {
+                rows.push(key, row, &mut shown);
+            },
+        )?;
+        rows.flush(&mut shown);
         Ok(matched)
+    }
+}
+
+/// The logical rows of a scan in key order. A produced aspect of an entity
+/// follows the entity's bundle in the scan and stands in place of the
+/// bundle's own row of that aspect, so the bundle is held back until every
+/// aspect produced for its entity has been seen.
+#[derive(Default)]
+struct LogicalRows {
+    held: Option<(RowKey, Arc<EntityBundle>)>,
+    produced: Vec<(SchemaAspectId, Cell)>,
+}
+
+impl LogicalRows {
+    fn push(&mut self, key: &RowKey, row: &RowVersion, each: &mut dyn FnMut(&RowKey, &Cell)) {
+        match row {
+            RowVersion::Cell { cell, .. }
+                if key.bundled()
+                    && self
+                        .held
+                        .as_ref()
+                        .is_some_and(|(entry, _)| *entry == key.physical()) =>
+            {
+                self.produced.push((key.aspect(), Arc::clone(cell)));
+            }
+            RowVersion::Cell { cell, .. } => {
+                self.flush(each);
+                each(key, cell);
+            }
+            RowVersion::Bundle(bundle) => {
+                self.flush(each);
+                self.held = Some((*key, Arc::clone(bundle)));
+            }
+        }
+    }
+
+    /// Shows the held bundle's aspects, each produced one in its place.
+    fn flush(&mut self, each: &mut dyn FnMut(&RowKey, &Cell)) {
+        let Some((entry, bundle)) = self.held.take() else {
+            return;
+        };
+        let mut produced = std::mem::take(&mut self.produced).into_iter().peekable();
+        for (aspect, atom) in bundle.atoms() {
+            while let Some((made, cell)) = produced.next_if(|(made, _)| *made < aspect) {
+                each(&aspect_of(&entry, made), &cell);
+            }
+            match produced.next_if(|(made, _)| *made == aspect) {
+                Some((_, cell)) => each(&aspect_of(&entry, aspect), &cell),
+                None => each(&aspect_of(&entry, aspect), atom.cell()),
+            }
+        }
+        for (made, cell) in produced {
+            each(&aspect_of(&entry, made), &cell);
+        }
     }
 }

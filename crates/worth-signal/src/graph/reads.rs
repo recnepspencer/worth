@@ -12,7 +12,6 @@ use std::ops::{Deref, RangeInclusive};
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
 
-use crate::graph::aspect::AspectMask;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::node::NodeId;
@@ -109,33 +108,35 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
         slot.value.as_ref().ok_or(Pending(Wait::Unavailable))
     }
 
-    /// The row at `key`, if any, lent in place, consuming only `aspects`
-    /// of it: writes to its other aspects do not re-evaluate the reader.
+    /// The row at `key`, if any, lent in place: the whole entry holding
+    /// it, as the source's [`SourceLayout`](crate::SourceLayout) says, for
+    /// the reader to take its part from. The read depends on `key` alone:
+    /// writes to other keys of the same entry do not re-evaluate it.
     ///
     /// A key a node [produces](crate::FreshNode::produces) is read from
-    /// that node instead, whatever `aspects` says: the read waits while
-    /// the producer is dirty and re-evaluates the reader whenever its
-    /// output changes.
+    /// that node instead: the read waits while the producer is dirty and
+    /// re-evaluates the reader whenever its output changes.
     pub fn row(
         &mut self,
         source: SourceId,
         key: &K,
-        aspects: AspectMask,
     ) -> Result<Option<impl Deref<Target = R> + use<'g, K, V, R, N>>, Pending> {
         let state = self.source(source)?;
         if let Some(producer) = state.producer_of(key) {
             return Ok(self.produced(producer)?.map(RowRef::Produced));
         }
-        let rows = &state.rows;
-        let row = rows.get(key).map_err(|error| self.fail(error))?;
+        let layout = state.layout;
+        let entry = state
+            .rows
+            .get(&layout.entry(key))
+            .map_err(|error| self.fail(error))?;
+        let seen = entry.as_ref().and_then(|row| layout.part(row, key));
         self.deps.push(Dep::Row {
             source: source.index(),
             key: key.clone(),
-            aspects,
-            read_at: self.graph.branch.revision,
-            present: row.is_some(),
+            seen,
         });
-        Ok(row.map(RowRef::Stored))
+        Ok(entry.filter(|_| seen.is_some()).map(RowRef::Stored))
     }
 
     /// The row `producer` makes now, read as a dependency on it; blocked
@@ -162,29 +163,59 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
         &mut self,
         source: SourceId,
         range: RangeInclusive<&K>,
+        each: impl FnMut(&K, &R),
+    ) -> Result<u64, Pending> {
+        self.scan_of(source, range, None, each)
+    }
+
+    /// [`Reads::scan`] of one part of every entry in `range`, the part
+    /// `part` names in its own entry under the source's
+    /// [`SourceLayout`](crate::SourceLayout): only the produced keys alike
+    /// `part` yield their producers' rows, and only their producers are
+    /// read, so a rollup over one field never waits on the producers of
+    /// another, its own output included. Every snapshot entry in the range
+    /// is still yielded, holding other parts as the last commit left them;
+    /// the reader takes only `part`'s rows from it.
+    pub fn scan_part(
+        &mut self,
+        source: SourceId,
+        range: RangeInclusive<&K>,
+        part: &K,
+        each: impl FnMut(&K, &R),
+    ) -> Result<u64, Pending> {
+        self.scan_of(source, range, Some(part), each)
+    }
+
+    fn scan_of(
+        &mut self,
+        source: SourceId,
+        range: RangeInclusive<&K>,
+        part: Option<&K>,
         mut each: impl FnMut(&K, &R),
     ) -> Result<u64, Pending> {
         let state = self.source(source)?;
         let (low, high) = range.into_inner();
-        let produced = self.produced_in(state, low, high)?;
+        let produced = self.produced_in(state, (low, high), part)?;
         let (seen, count) = merge_rows(&state.rows, (low, high), &produced, &mut each)
             .map_err(|error| self.fail(error))?;
         self.deps.push(Dep::Range {
             source: source.index(),
             low: low.clone(),
             high: high.clone(),
+            part: part.cloned(),
             seen,
         });
         Ok(count)
     }
 
-    /// The produced rows in `low..=high`, in key order, each producer read
-    /// as a dependency; none, allocating nothing, where no key is produced.
+    /// The produced rows in `low..=high` alike `part` if one is named, in
+    /// key order, each producer read as a dependency; none, allocating
+    /// nothing, where no key is produced.
     fn produced_in(
         &mut self,
         state: &SourceState<K, R, N>,
-        low: &K,
-        high: &K,
+        (low, high): (&K, &K),
+        part: Option<&K>,
     ) -> Result<Vec<(K, Option<R>)>, Pending> {
         let mut producers = Vec::new();
         if state.produced.is_empty() || low > high {
@@ -194,7 +225,9 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
             low..=high,
             |_| true,
             |key, producer| {
-                producers.push((key.clone(), *producer));
+                if part.is_none_or(|part| state.layout.alike(part, key)) {
+                    producers.push((key.clone(), *producer));
+                }
             },
         );
         producers

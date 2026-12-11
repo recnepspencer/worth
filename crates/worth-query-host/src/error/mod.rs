@@ -259,6 +259,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::MergeConflicts { .. }
             | Rel::MergePlanChanged
             | Rel::Stage { .. }
+            | Rel::DerivedCycle { .. }
             | Rel::Naming(_)
             | Rel::DuplicateBirth { .. }
             | Rel::LineagePostureMismatch { .. }

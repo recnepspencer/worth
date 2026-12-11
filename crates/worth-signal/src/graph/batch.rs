@@ -5,7 +5,6 @@
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
 
-use crate::graph::aspect::AspectMask;
 use crate::graph::node::NodeId;
 use crate::graph::obligation::{AttemptId, Completion, ObligationParts};
 use crate::graph::source::SourceId;
@@ -14,10 +13,8 @@ use crate::time::Tick;
 /// One key a commit changed in a source's rows.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RowChange<K> {
-    /// The row at `key` was created or rewritten at the commit's stamp;
-    /// `aspects` names what the write changed, and [`AspectMask::ALL`], or
-    /// an empty mask, rewrites the whole row.
-    Written { key: K, aspects: AspectMask },
+    /// The row at `key` was created or rewritten at the commit's stamp.
+    Written { key: K },
     /// The row at `key` is gone.
     Removed { key: K },
 }
@@ -76,7 +73,8 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Batch<K, V, R, N> {
     /// cloned in O(1) and never copied: written rows must carry the commit
     /// stamp, removed rows must be gone, and rows the changes do not name
     /// must be as they were, which the commit checks for the keys named and
-    /// for the snapshot's newest stamp.
+    /// for the snapshot's newest stamp. Each change names one key, as the
+    /// source's [`SourceLayout`](crate::SourceLayout) lays keys out.
     pub fn rows(
         &mut self,
         source: SourceId,

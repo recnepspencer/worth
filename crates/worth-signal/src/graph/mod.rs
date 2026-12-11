@@ -36,7 +36,6 @@
 
 mod accessors;
 mod apply;
-mod aspect;
 mod asynchronous;
 mod batch;
 mod bounds;
@@ -54,7 +53,7 @@ mod hydrate;
 mod hydrated;
 mod invariants;
 mod journal;
-mod key_readers;
+mod layout;
 mod lifecycle;
 mod marks;
 mod narrow;
@@ -71,6 +70,7 @@ mod schema;
 mod settle;
 mod settled;
 mod settled_acyclic;
+mod shadowed;
 mod slot;
 mod source;
 mod staging;
@@ -80,10 +80,10 @@ use std::sync::Arc;
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
 
-pub use aspect::AspectMask;
 pub use batch::{Batch, RowChange};
 pub use bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 pub use explain::{Cause, Explanation, Reading};
+pub use layout::SourceLayout;
 pub use node::{
     AsyncNode, Condition, EvaluationMode, FreshNode, HistoryNode, NodeId, NodeSpec, Settlement,
 };
@@ -185,13 +185,24 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         Ok(node)
     }
 
-    /// Adds a keyed source whose rows are `rows` as they stand: the
-    /// caller's tree, shared, never copied. Later commits replace the
-    /// snapshot through [`Batch::rows`]. Refuses rows stamped after the
-    /// graph's revision; commit the rows' stamp first.
+    /// Adds a keyed source whose rows are `rows` as they stand, each key
+    /// its own entry: the caller's tree, shared, never copied. Later
+    /// commits replace the snapshot through [`Batch::rows`]. Refuses rows
+    /// stamped after the graph's revision; commit the rows' stamp first.
     pub fn add_source(
         &mut self,
         rows: PTree<K, R, CountAndMaxStamp, N>,
+    ) -> Result<SourceId, Error<N::Error>> {
+        self.add_source_with(rows, SourceLayout::whole())
+    }
+
+    /// [`Graph::add_source`] with keys sitting in the tree as `layout`
+    /// says: a read, a change and a produced key each name one key, and
+    /// several keys may share one entry.
+    pub fn add_source_with(
+        &mut self,
+        rows: PTree<K, R, CountAndMaxStamp, N>,
+        layout: SourceLayout<K, R>,
     ) -> Result<SourceId, Error<N::Error>> {
         let source = SourceId::new(self.schema.sources);
         if rows
@@ -202,19 +213,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             return Err(Error::SnapshotMismatch { source });
         }
         Arc::make_mut(&mut self.schema).sources += 1;
-        self.branch.sources.push(SourceState::new(rows));
+        self.branch.sources.push(SourceState::new(rows, layout));
         Ok(source)
-    }
-
-    /// The mask of one schema aspect, interning it on first sight.
-    pub fn aspect(
-        &mut self,
-        aspect: worth_id::SchemaAspectId,
-    ) -> Result<AspectMask, Error<N::Error>> {
-        match self.schema.aspects.get(aspect) {
-            Some(mask) => Ok(mask),
-            None => Arc::make_mut(&mut self.schema).intern(aspect),
-        }
     }
 
     /// The current output of `node`, settling it and whatever it reads

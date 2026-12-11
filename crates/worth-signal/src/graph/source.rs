@@ -1,7 +1,7 @@
 //! Keyed row sources: the row snapshot a branch last committed for each
-//! source, and the two reverse indexes that turn a row change into the
-//! nodes it may invalidate: exact readers by key and aspect, and scanned key
-//! ranges by inverse predicate.
+//! source, how its keys sit in the snapshot's entries, and the two reverse
+//! indexes that turn a row change into the nodes it may invalidate: exact
+//! readers by key, and scanned key ranges by inverse predicate.
 //!
 //! The rows are the caller's tree, shared by an O(1) clone: a source holds
 //! no copy of any row, only the snapshot root and who read what. Both
@@ -16,11 +16,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_id::Stamp;
 use worth_ptree::{Count, CountAndMaxStamp, Edit, HeapNodeStore, IntervalIndex, NodeStore, PTree};
 
-use crate::graph::key_readers::KeyReaders;
+use crate::graph::layout::SourceLayout;
 use crate::graph::narrow::low_u32;
+use crate::graph::ordered_set::OrderedSet;
 
 /// A keyed source of input rows in a [`Graph`](crate::Graph).
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -39,6 +39,10 @@ impl SourceId {
 /// The node at `.0` reads through its dependency numbered `.1`.
 type RangeReader = (usize, u32);
 
+/// The nodes that read one key, as a persistent set: adding or removing
+/// one reader of a key a thousand nodes read copies one path of it.
+pub(crate) type KeyReaders = OrderedSet<usize>;
+
 /// Who read each key of one source, by key.
 pub(crate) type ReaderIndex<K> = PTree<K, Arc<KeyReaders>, Count>;
 
@@ -55,7 +59,9 @@ where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
     pub(crate) rows: PTree<K, R, CountAndMaxStamp, N>,
-    /// Nodes that read a row by key, by the aspects they consumed.
+    /// Which entry of `rows` holds each key.
+    pub(crate) layout: SourceLayout<K, R>,
+    /// Nodes that read a row by key.
     pub(crate) readers: ReaderIndex<K>,
     /// Key ranges nodes scanned, found by the keys they contain.
     pub(crate) ranges: IntervalIndex<K, RangeReader>,
@@ -71,6 +77,7 @@ where
     fn clone(&self) -> Self {
         Self {
             rows: self.rows.clone(),
+            layout: self.layout,
             readers: self.readers.clone(),
             ranges: self.ranges.clone(),
             produced: self.produced.clone(),
@@ -79,9 +86,10 @@ where
 }
 
 impl<K: Ord + Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> SourceState<K, R, N> {
-    pub(crate) fn new(rows: PTree<K, R, CountAndMaxStamp, N>) -> Self {
+    pub(crate) fn new(rows: PTree<K, R, CountAndMaxStamp, N>, layout: SourceLayout<K, R>) -> Self {
         Self {
             rows,
+            layout,
             readers: PTree::new(HeapNodeStore::new()),
             ranges: IntervalIndex::new(HeapNodeStore::new()),
             produced: PTree::new(HeapNodeStore::new()),
@@ -117,15 +125,13 @@ impl<K: Ord + Clone> ReaderStage<K> {
         }
     }
 
-    /// The readers of `key` in `source` as staged, starting from the index
-    /// or, for a key no node reads yet, recording writes from `since`.
+    /// The readers of `key` in `source` as staged, starting from the index.
     /// Sources are never removed, so a staged source is always found.
     pub(crate) fn entry<R, N>(
         &mut self,
         sources: &[SourceState<K, R, N>],
         source: usize,
         key: &K,
-        since: Stamp,
     ) -> &mut KeyReaders
     where
         N: NodeStore<K, R, CountAndMaxStamp>,
@@ -135,7 +141,7 @@ impl<K: Ord + Clone> ReaderStage<K> {
             .or_insert_with(
                 || match sources.get(source).and_then(|state| state.readers_of(key)) {
                     Some(readers) => KeyReaders::clone(&readers),
-                    None => KeyReaders::since(since),
+                    None => KeyReaders::new(),
                 },
             )
     }

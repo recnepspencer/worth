@@ -30,7 +30,9 @@ struct TargetChanges {
 
 /// Commits `changes`, the keys of phase `stamp` of a commit, with `rows`
 /// the rows as of that phase. Answers the nodes that may need settling:
-/// those the commit marked and those it declared.
+/// those the commit marked and those it declared. Targets are declared
+/// once the nodes they replace are gone, so a new node takes over the
+/// output row its predecessor produced.
 pub(crate) fn commit_phase(
     state: &mut DerivedState,
     schema: &Schema,
@@ -42,22 +44,18 @@ pub(crate) fn commit_phase(
     targets.declare.extend(state.wake(schema, changes));
     targets.declare.sort_unstable();
     targets.declare.dedup();
-    let mut declared = Vec::with_capacity(targets.declare.len());
-    for target in &targets.declare {
-        declared.push(state.declare(schema, *target)?);
-    }
     let mut batch = Batch::new();
-    batch.rows(
-        state.source,
-        rows.tree().clone(),
-        entry_changes(state, rows, changes)?,
-    );
+    batch.rows(state.source, rows.tree().clone(), keyed(changes));
     for node in &targets.remove {
         batch.remove(*node);
     }
     let invalidation = state.graph.commit(stamp, batch).map_err(signal)?;
     for node in targets.remove {
         state.forget(node);
+    }
+    let mut declared = Vec::with_capacity(targets.declare.len());
+    for target in &targets.declare {
+        declared.push(state.declare(schema, rows, *target)?);
     }
     for node in invalidation.entered() {
         if let Some(target) = state.target_of(*node) {
@@ -68,27 +66,16 @@ pub(crate) fn commit_phase(
     Ok(declared)
 }
 
-/// What `changes` did to the tree entries of `rows`: a bundled row written
-/// or removed writes only its aspect of its entity's bundle, unless the
-/// bundle went with it.
-fn entry_changes(
-    state: &DerivedState,
-    rows: &RowSpace,
-    changes: &[&RowChange],
-) -> Result<Vec<Change<RowKey>>, Error> {
-    let mut entries = Vec::with_capacity(changes.len());
-    for change in changes {
-        let (key, aspects) = state.masks.physical(&change.key);
-        let present = match change.key.bundled() {
-            true => rows.tree().get(&key)?.is_some(),
-            false => change.after.is_some(),
-        };
-        entries.push(match present {
-            true => Change::Written { key, aspects },
-            false => Change::Removed { key },
-        });
-    }
-    Ok(entries)
+/// What `changes` did, each to its own logical row: the graph keys an
+/// entity's aspects apart though its bundle holds them in one entry.
+fn keyed(changes: &[&RowChange]) -> Vec<Change<RowKey>> {
+    changes
+        .iter()
+        .map(|change| match change.after {
+            Some(_) => Change::Written { key: change.key },
+            None => Change::Removed { key: change.key },
+        })
+        .collect()
 }
 
 /// `state` advanced over a commit at branch clock `clock` from `head`,

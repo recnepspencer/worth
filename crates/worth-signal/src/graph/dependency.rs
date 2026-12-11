@@ -3,7 +3,6 @@
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::CountAndMaxStamp;
 
-use crate::graph::aspect::AspectMask;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::source::{SourceId, SourceState};
 use crate::graph::Graph;
@@ -18,17 +17,19 @@ pub(crate) enum Dep<K> {
         seen: Stamp,
         tolerant: bool,
     },
+    /// The row at `key`, stamped `seen` when read; `None` if absent.
     Row {
         source: usize,
         key: K,
-        aspects: AspectMask,
-        read_at: Stamp,
-        present: bool,
+        seen: Option<Stamp>,
     },
+    /// The rows from `low` to `high`, summarized `seen` when read; of
+    /// their produced keys, only those alike `part` when it is named.
     Range {
         source: usize,
         low: K,
         high: K,
+        part: Option<K>,
         seen: CountAndMaxStamp,
     },
 }
@@ -62,32 +63,28 @@ impl<K> Dep<K> {
             ) => a == b && x == y,
             (
                 Self::Row {
-                    source: a,
-                    key: k,
-                    aspects: m,
-                    ..
+                    source: a, key: k, ..
                 },
                 Self::Row {
-                    source: b,
-                    key: l,
-                    aspects: n,
-                    ..
+                    source: b, key: l, ..
                 },
-            ) => a == b && k == l && m == n,
+            ) => a == b && k == l,
             (
                 Self::Range {
                     source: a,
                     low: x,
                     high: y,
+                    part: p,
                     ..
                 },
                 Self::Range {
                     source: b,
                     low: u,
                     high: v,
+                    part: q,
                     ..
                 },
-            ) => a == b && x == u && y == v,
+            ) => a == b && x == u && y == v && p == q,
             _ => false,
         }
     }
@@ -130,25 +127,16 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     now: pack(self.change_stamp(*node, *tolerant)),
                 }
             }
-            Dep::Row {
-                source,
-                key,
-                aspects,
-                read_at,
-                present,
-            } => {
-                let written = self.written_since(*source, key, *read_at)?;
-                Check::Row {
-                    consumed: aspects.bits(),
-                    written: written.map_or(0, AspectMask::bits),
-                    presence_changed: written.is_some() != *present,
-                }
-            }
+            Dep::Row { source, key, seen } => Check::Row {
+                seen: pack_newest(*seen),
+                now: pack_newest(self.row_stamp(*source, key)?),
+            },
             Dep::Range {
                 source,
                 low,
                 high,
                 seen,
+                ..
             } => {
                 let now = self.range_summary(*source, low, high)?;
                 Check::Range {
@@ -191,34 +179,34 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
     }
 
-    /// `None` if the row at `key` is absent now; otherwise the aspects of
-    /// it written after `read_at`.
-    pub(crate) fn written_since(
+    /// The stamp of the row at `key` in the committed snapshot; `None` if
+    /// it is absent.
+    pub(crate) fn row_stamp(
         &self,
         source: usize,
         key: &K,
-        read_at: Stamp,
-    ) -> Result<Option<AspectMask>, Error<N::Error>> {
+    ) -> Result<Option<Stamp>, Error<N::Error>> {
         let state = self.source_state(source)?;
-        let Some(row) = state.rows.get(key).map_err(Error::SourceRead)? else {
-            return Ok(None);
-        };
-        let stamp = row.stamp();
-        if stamp <= read_at {
-            return Ok(Some(AspectMask::EMPTY));
-        }
-        let written = match state.readers_of(key) {
-            Some(readers) => readers.written_since(read_at, stamp),
-            None => AspectMask::ALL,
-        };
-        Ok(Some(written))
+        let layout = state.layout;
+        let entry = state
+            .rows
+            .get(&layout.entry(key))
+            .map_err(Error::SourceRead)?;
+        Ok(entry.and_then(|row| layout.part(&row, key)))
     }
 
-    /// A copy of the row at `key` in the committed snapshot.
+    /// A copy of the entry holding `key` in the committed snapshot; `None`
+    /// if it holds no row for `key`.
     pub(crate) fn row_at(&self, source: usize, key: &K) -> Result<Option<R>, Error<N::Error>> {
-        let rows = &self.source_state(source)?.rows;
-        let row = rows.get(key).map_err(Error::SourceRead)?;
-        Ok(row.map(|row| R::clone(&row)))
+        let state = self.source_state(source)?;
+        let layout = state.layout;
+        let entry = state
+            .rows
+            .get(&layout.entry(key))
+            .map_err(Error::SourceRead)?;
+        Ok(entry
+            .filter(|row| layout.part(row, key).is_some())
+            .map(|row| R::clone(&row)))
     }
 
     pub(crate) fn range_summary(
@@ -239,29 +227,22 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 seen: self.change_stamp(*node, *tolerant),
                 tolerant: *tolerant,
             },
-            Dep::Row {
-                source,
-                key,
-                aspects,
-                ..
-            } => Dep::Row {
+            Dep::Row { source, key, .. } => Dep::Row {
                 source: *source,
                 key: key.clone(),
-                aspects: *aspects,
-                read_at: self.branch.revision,
-                present: self
-                    .source_state(*source)?
-                    .rows
-                    .get(key)
-                    .map_err(Error::SourceRead)?
-                    .is_some(),
+                seen: self.row_stamp(*source, key)?,
             },
             Dep::Range {
-                source, low, high, ..
+                source,
+                low,
+                high,
+                part,
+                ..
             } => Dep::Range {
                 source: *source,
                 low: low.clone(),
                 high: high.clone(),
+                part: part.clone(),
                 seen: self.range_summary(*source, low, high)?,
             },
         })

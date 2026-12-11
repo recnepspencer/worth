@@ -8,9 +8,7 @@ use std::sync::Arc;
 use worth_exec::ExecutionRequestPolicy;
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree, Stamped};
-use worth_signal::{
-    AspectMask, Batch, FreshNode, Graph, NodeId, Pending, Reads, RowChange, SourceId,
-};
+use worth_signal::{Batch, FreshNode, Graph, NodeId, Pending, Reads, RowChange, SourceId};
 
 use crate::{policies, stamp, work};
 
@@ -85,10 +83,7 @@ impl Store {
             .rows
             .edit_batch(edits.collect::<Vec<_>>())
             .expect("edit rows");
-        let changes = writes.iter().map(|&(key, _)| RowChange::Written {
-            key,
-            aspects: AspectMask::ALL,
-        });
+        let changes = writes.iter().map(|&(key, _)| RowChange::Written { key });
         batch.rows(self.source, self.rows.clone(), changes);
     }
 
@@ -109,11 +104,8 @@ fn graph() -> (CountedGraph, Store, NodeId, NodeId) {
         source,
     };
     for key in 0..READERS {
-        let reader = node(move |reads| {
-            Ok(reads
-                .row(source, &(key * 97), AspectMask::ALL)?
-                .map_or(0, |row| row.value))
-        });
+        let reader =
+            node(move |reads| Ok(reads.row(source, &(key * 97))?.map_or(0, |row| row.value)));
         graph.add(reader).expect("reader");
     }
     let width = ROWS / BANDS;
@@ -143,14 +135,7 @@ fn graph() -> (CountedGraph, Store, NodeId, NodeId) {
         }))
         .expect("total");
     let lazy = graph
-        .add(
-            node(move |reads| {
-                Ok(reads
-                    .row(source, &7, AspectMask::ALL)?
-                    .map_or(0, |row| row.value))
-            })
-            .lazy(),
-        )
+        .add(node(move |reads| Ok(reads.row(source, &7)?.map_or(0, |row| row.value))).lazy())
         .expect("lazy");
     let mut batch = Batch::new();
     let writes: Vec<(u64, i64)> = (0..ROWS).map(|key| (key, 1)).collect();

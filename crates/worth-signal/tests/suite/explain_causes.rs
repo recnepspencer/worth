@@ -1,6 +1,6 @@
 //! Explanations come from recorded reads and their change stamps alone.
 
-use worth_signal::{AspectMask, Cause, FreshNode, Graph, Reading};
+use worth_signal::{Cause, FreshNode, Graph, Reading};
 
 use crate::{over_cells, serial, set_inputs, stamp, CellGraph, Table};
 
@@ -47,9 +47,7 @@ fn why_changed_ends_at_the_row_or_range_that_moved() {
     let rows = table.source;
     let single = graph
         .add(over_cells(move |reads| {
-            Ok(reads
-                .row(rows, &3, AspectMask::ALL)?
-                .map_or(0, |row| row.value))
+            Ok(reads.row(rows, &3)?.map_or(0, |row| row.value))
         }))
         .expect("single");
     let total = graph
@@ -59,7 +57,7 @@ fn why_changed_ends_at_the_row_or_range_that_moved() {
             Ok(sum)
         }))
         .expect("total");
-    table.put(3, 1, AspectMask::ALL).put(15, 4, AspectMask::ALL);
+    table.put(3, 1).put(15, 4);
     table.commit(&mut graph, 1).expect("commit");
     graph.settle_eager(&serial()).expect("settle");
 

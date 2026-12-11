@@ -3,7 +3,6 @@
 
 use std::collections::BTreeSet;
 
-use crate::graph::aspect::AspectMask;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::edges::upstream_nodes;
@@ -24,8 +23,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 && self.schema.kinds.len() == count
                 && self.schema.sources == branch.sources.len()
         );
-        // Each reader sits once in each bucket it reads a key through: the
-        // whole row, its presence, or one bucket per aspect.
+        // Each reader sits once among the readers of each key it reads.
         let mut row_reads = BTreeSet::new();
         let mut range_reads = 0;
         for (node, slot) in branch.slots.iter().enumerate() {
@@ -46,20 +44,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     Dep::Node { .. } => {}
                     // One bucket entry per aspect read, or one for the whole row
                     // or its mere presence.
-                    Dep::Row {
-                        source,
-                        key,
-                        aspects,
-                        ..
-                    } => {
-                        let buckets: Vec<u16> = match *aspects {
-                            AspectMask::ALL => vec![u16::MAX],
-                            AspectMask::EMPTY => vec![u16::MAX - 1],
-                            some => some.positions().map(u16::from).collect(),
-                        };
-                        for bucket in buckets {
-                            row_reads.insert((*source, key.clone(), bucket, node));
-                        }
+                    Dep::Row { source, key, .. } => {
+                        row_reads.insert((*source, key.clone(), node));
                     }
                     Dep::Range { low, high, .. } => range_reads += usize::from(low <= high),
                 }

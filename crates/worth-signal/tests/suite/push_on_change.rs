@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
-use worth_signal::{AspectMask, Batch, Condition, Error, FreshNode, Graph, NodeId, Reading};
+use worth_signal::{Batch, Condition, Error, FreshNode, Graph, NodeId, Reading};
 
 use crate::{over_cells, serial, set_inputs, stamp, Cell, CellGraph, Table};
 
@@ -236,7 +236,7 @@ fn edges_flipping_direction_a_thousand_times_keep_heights_within_the_node_count(
             if *reads.get(flag)? != reads_when {
                 return Ok(*reads.get(base)?);
             }
-            let row = reads.row(source, &other, AspectMask::ALL)?;
+            let row = reads.row(source, &other)?;
             Ok(row.map_or(0, |row| row.value) + 1)
         });
         graph

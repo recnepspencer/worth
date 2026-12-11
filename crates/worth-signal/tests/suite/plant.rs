@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, PTree};
-use worth_signal::{AspectMask, AsyncNode, AsyncPolicy, Batch, Condition, NodeId, Reads};
+use worth_signal::{AsyncNode, AsyncPolicy, Batch, Condition, NodeId, Reads};
 
 use crate::{over_cells, serial, shown, stamp, Cell, CellGraph, Table};
 
@@ -46,7 +46,7 @@ impl Plant {
         let run = counted();
         let cell = graph
             .add(over_cells(move |reads| {
-                let row = reads.row(source, &1, AspectMask::ALL)?;
+                let row = reads.row(source, &1)?;
                 let value = row.map_or(0, |row| row.value) + reads.get(rate)?;
                 run();
                 Ok(value)
@@ -114,7 +114,7 @@ impl Plant {
     pub fn exporting() -> Self {
         let mut plant = Self::declare(CellGraph::new(), PTree::new(HeapNodeStore::new()));
         for key in 0..30 {
-            plant.rows.put(key, key as i64, AspectMask::ALL);
+            plant.rows.put(key, key as i64);
         }
         plant.rows.commit(&mut plant.graph, 1).expect("rows");
         plant.commit(2, |plant, batch| {

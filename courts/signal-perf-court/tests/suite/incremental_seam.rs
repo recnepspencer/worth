@@ -6,7 +6,7 @@
 //! grows with them.
 
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree};
-use worth_signal::{AspectMask, Batch, FreshNode, NodeId, RowChange, Settlement};
+use worth_signal::{Batch, FreshNode, NodeId, RowChange, Settlement};
 
 use crate::{alone, optimized, per_run, serial, stamp, PerRun, Row, RowGraph, RowReads};
 
@@ -33,7 +33,7 @@ impl Wide {
         let source = graph.add_source(empty.clone()).expect("source");
         let hot = graph.add_input(0).expect("hot");
         let target = FreshNode::new(move |reads: &mut RowReads| {
-            let row = reads.row(source, &7, AspectMask::ALL)?;
+            let row = reads.row(source, &7)?;
             Ok(reads.get(hot)? + row.map_or(0, |row| row.value))
         });
         let target = match settlement {
@@ -54,10 +54,7 @@ impl Wide {
         let rows = empty
             .edit_batch((0..64).map(|key| Edit::Put(key, row(key))))
             .expect("rows");
-        let changes = (0..64).map(|key| RowChange::Written {
-            key,
-            aspects: AspectMask::ALL,
-        });
+        let changes = (0..64).map(|key| RowChange::Written { key });
         let mut batch = Batch::new();
         batch.rows(source, rows, changes);
         graph.commit(at, batch).expect("rows");

@@ -100,6 +100,7 @@ impl Error {
             Self::IdentifiedEdge { .. } => row("REL_IDENTIFIED_EDGE", GraphLaw, FINAL, ORACLE, 409, "Write an identified edge through its row, one row per pair of endpoints."),
             Self::Corrupt(_) => row("REL_CORRUPT", Internal, FINAL, SAFE, 500, "Restore the home from a replica."),
             Self::Producer(_) => row("REL_PRODUCER", Validation, FINAL, ORACLE, 500, "Fix the derived output producer that refused."),
+            Self::DerivedCycle { .. } => row("REL_DERIVED_CYCLE", GraphLaw, FINAL, ORACLE, 422, "Break the cycle: no derived output may read itself through other outputs."),
             Self::ExpectationFailed { .. } => row("REL_EXPECTATION_FAILED", Stale, FINAL, ORACLE, 412, "Re-read the entity and state a precondition that holds."),
             Self::EffectPosture { .. } => row("REL_EFFECT_POSTURE", Validation, FINAL, SAFE, 422, "Adopt the branch before declaring effects on it."),
             Self::HomeClosed => row("REL_HOME_CLOSED", Unavailable, FINAL, SAFE, 503, "Reopen the home."),

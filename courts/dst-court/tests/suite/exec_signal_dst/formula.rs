@@ -7,7 +7,7 @@ use std::sync::Arc;
 use dst_court::{Fault, FaultNodeStore, Rng};
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, Stamped};
-use worth_signal::{AspectMask, FreshNode, NodeId, Reads, SourceId};
+use worth_signal::{FreshNode, NodeId, Reads, SourceId};
 
 pub const KEYS: u64 = 16;
 
@@ -157,7 +157,6 @@ struct SignalEnv<'r, 'g> {
     reads: &'r mut SignalReads<'g>,
     ids: &'r [NodeId],
     source: SourceId,
-    aspect: AspectMask,
 }
 
 impl Env for SignalEnv<'_, '_> {
@@ -166,10 +165,7 @@ impl Env for SignalEnv<'_, '_> {
         self.reads.get(self.ids[index]).copied()
     }
     fn row(&mut self, key: u64) -> Result<Option<i64>, Self::Stop> {
-        Ok(self
-            .reads
-            .row(self.source, &key, self.aspect)?
-            .map(|cell| cell.value))
+        Ok(self.reads.row(self.source, &key)?.map(|cell| cell.value))
     }
     fn scan(&mut self, low: u64, high: u64) -> Result<i64, Self::Stop> {
         let mut total = 0_i64;
@@ -185,7 +181,6 @@ pub fn node(
     formula: Formula,
     ids: Arc<Vec<NodeId>>,
     source: SourceId,
-    aspect: AspectMask,
 ) -> FreshNode<u64, i64, Cell, Store> {
     FreshNode::new(move |reads: &mut SignalReads<'_>| {
         eval(
@@ -194,7 +189,6 @@ pub fn node(
                 reads,
                 ids: &ids,
                 source,
-                aspect,
             },
         )
     })

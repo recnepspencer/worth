@@ -5,7 +5,7 @@
 //! so a healthy head comes back with no producer run; parts the rows
 //! contradict are refused by the graph and its nodes simply settle again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::Stamp;
 use worth_signal::{EvaluationMode, NodeId};
@@ -14,7 +14,7 @@ use worth_signal::{SettledNode, SettledParts, SettledRead, SettledShape};
 use super::parts::{Dirty, PartsTree};
 use super::state::{DerivedState, Target};
 use crate::rows::{RowKey, RowSpace};
-use crate::schema::{AspectMasks, Produced, Schema};
+use crate::schema::{Produced, Schema};
 use crate::Error;
 
 /// Every target of a head and the settled state of those that had one.
@@ -34,17 +34,25 @@ pub(crate) struct Settled {
 }
 
 /// One read a settled node made. A row read names the logical row it
-/// returned and whether its tree entry (an entity's bundle, for a bundled
-/// row) was present.
+/// returned and its stamp then, `None` if absent; a read of another output
+/// names that output's target and row, and the change stamp it saw; a
+/// range read names the aspect it scanned, if it scanned one.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Read {
     Row {
         key: RowKey,
-        present: bool,
+        seen: Option<Stamp>,
+    },
+    Output {
+        target: Target,
+        row: RowKey,
+        seen: Stamp,
+        tolerant: bool,
     },
     Range {
         low: RowKey,
         high: RowKey,
+        part: Option<RowKey>,
         count: u64,
         newest: Option<Stamp>,
     },
@@ -57,14 +65,14 @@ pub(super) type Base = Option<(PartsTree, Dirty)>;
 impl DerivedState {
     /// The settled state of every node the graph can export.
     pub(super) fn settled_by_node(&self) -> BTreeMap<NodeId, Settled> {
-        by_node(self.graph.export_settled(), &self.masks)
+        self.by_node(self.graph.export_settled())
     }
 
     /// The settled state of each of `nodes` the graph can export, judged
     /// by walking up only their own node reads: what a checkpoint that
     /// rewrites `k` dirty targets pays, whatever the graph's size.
     pub(super) fn settled_of(&self, nodes: Vec<NodeId>) -> BTreeMap<NodeId, Settled> {
-        by_node(self.graph.export_settled_nodes(nodes), &self.masks)
+        self.by_node(self.graph.export_settled_nodes(nodes))
     }
 
     /// Every target, with the settled state of each the graph can export.
@@ -115,21 +123,50 @@ impl DerivedState {
         base: Base,
         readable: impl Fn(&Settled) -> Result<bool, Error>,
     ) -> Result<Self, Error> {
-        let mut state = Self::fresh(schema, rows)?;
-        let (mut nodes, mut unsettled) = (Vec::new(), Vec::new());
+        let mut state = Self::fresh(rows)?;
+        let mut kept = BTreeMap::new();
+        let mut unsettled = Vec::new();
         for (target, settled) in &parts.nodes {
             match settled {
                 Some(settled) if !readable(settled)? => state.defer(*target, settled.clone()),
                 Some(settled) => {
-                    let node = state.declare(schema, *target)?;
-                    nodes.push(into_settled(node, settled, state.source, &state.masks));
+                    state.declare(schema, rows, *target)?;
+                    kept.insert(*target, settled);
                 }
                 None => {
-                    state.declare(schema, *target)?;
+                    state.declare(schema, rows, *target)?;
                     unsettled.push(*target);
                 }
             }
         }
+        // A settled target stands only on outputs that stand too; the rest
+        // settle again.
+        loop {
+            let standing: BTreeSet<Target> = kept.keys().copied().collect();
+            let fallen: Vec<Target> = kept
+                .iter()
+                .filter(|(_, settled)| {
+                    settled.reads.iter().any(|read| match read {
+                        Read::Output { target, .. } => !standing.contains(target),
+                        Read::Row { .. } | Read::Range { .. } => false,
+                    })
+                })
+                .map(|(target, _)| *target)
+                .collect();
+            if fallen.is_empty() {
+                break;
+            }
+            for target in fallen {
+                kept.remove(&target);
+                unsettled.push(target);
+            }
+        }
+        let mut nodes = Vec::with_capacity(kept.len());
+        for (target, settled) in &kept {
+            let node = state.node_of(*target);
+            nodes.extend(node.and_then(|node| state.settled_parts(node, settled)));
+        }
+        nodes.sort_unstable_by_key(|node| node.node);
         let settled = SettledParts {
             revision: parts.revision,
             nodes,
@@ -143,17 +180,112 @@ impl DerivedState {
         state.stand_on(admitted.then_some(base).flatten(), unsettled);
         Ok(state)
     }
-}
 
-fn by_node(
-    parts: SettledParts<RowKey, Produced>,
-    masks: &AspectMasks,
-) -> BTreeMap<NodeId, Settled> {
-    parts
-        .nodes
-        .iter()
-        .filter_map(|node| Some((node.node, of_settled(node, masks)?)))
-        .collect()
+    fn by_node(&self, parts: SettledParts<RowKey, Produced>) -> BTreeMap<NodeId, Settled> {
+        parts
+            .nodes
+            .iter()
+            .filter_map(|node| Some((node.node, self.of_settled(node)?)))
+            .collect()
+    }
+
+    /// A node's settled state, if every read is one this crate records: an
+    /// output it read is kept by that output's target.
+    fn of_settled(&self, node: &SettledNode<RowKey, Produced>) -> Option<Settled> {
+        let reads = node
+            .reads
+            .iter()
+            .map(|read| match read {
+                SettledRead::Row { key, seen, .. } => Some(Read::Row {
+                    key: *key,
+                    seen: *seen,
+                }),
+                SettledRead::Range {
+                    low,
+                    high,
+                    part,
+                    count,
+                    newest,
+                    ..
+                } => Some(Read::Range {
+                    low: *low,
+                    high: *high,
+                    part: *part,
+                    count: *count,
+                    newest: *newest,
+                }),
+                SettledRead::Node {
+                    node,
+                    seen,
+                    tolerant,
+                } => Some(Read::Output {
+                    target: self.target_of(*node)?,
+                    row: self.output_of(*node)?,
+                    seen: *seen,
+                    tolerant: *tolerant,
+                }),
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Settled {
+            value: node.value.clone()?,
+            changed: node.changed,
+            tolerant: node.changed_beyond_tolerance,
+            anchor: node.anchor.clone(),
+            reads,
+        })
+    }
+
+    /// `settled` as the parts of `node`, each output it read named by the
+    /// node now computing it; `None` if one has none.
+    fn settled_parts(
+        &self,
+        node: NodeId,
+        settled: &Settled,
+    ) -> Option<SettledNode<RowKey, Produced>> {
+        let source = self.source;
+        let reads = settled
+            .reads
+            .iter()
+            .map(|read| match *read {
+                Read::Row { key, seen } => Some(SettledRead::Row { source, key, seen }),
+                Read::Range {
+                    low,
+                    high,
+                    part,
+                    count,
+                    newest,
+                } => Some(SettledRead::Range {
+                    source,
+                    low,
+                    high,
+                    part,
+                    count,
+                    newest,
+                }),
+                Read::Output {
+                    target,
+                    seen,
+                    tolerant,
+                    ..
+                } => Some(SettledRead::Node {
+                    node: self.node_of(target)?,
+                    seen,
+                    tolerant,
+                }),
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(SettledNode {
+            node,
+            shape: SettledShape::Derived {
+                mode: EvaluationMode::Fresh,
+            },
+            value: Some(settled.value.clone()),
+            changed: settled.changed,
+            changed_beyond_tolerance: settled.tolerant,
+            anchor: settled.anchor.clone(),
+            reads,
+        })
+    }
 }
 
 /// Whether every row and range `settled` read can be loaded from `rows`;
@@ -163,6 +295,7 @@ fn readable(rows: &RowSpace, settled: &Settled) -> Result<bool, Error> {
         let loaded = match read {
             Read::Row { key, .. } => rows.get(key).map(drop),
             Read::Range { low, high, .. } => rows.range_stamp(&(*low..=*high)).map(drop),
+            Read::Output { .. } => Ok(()),
         };
         match loaded {
             Ok(()) => {}
@@ -171,90 +304,4 @@ fn readable(rows: &RowSpace, settled: &Settled) -> Result<bool, Error> {
         }
     }
     Ok(true)
-}
-
-/// A node's settled state, if every read is one this crate records: a
-/// row read is kept by the logical row its key and mask name.
-fn of_settled(node: &SettledNode<RowKey, Produced>, masks: &AspectMasks) -> Option<Settled> {
-    let reads = node
-        .reads
-        .iter()
-        .map(|read| match read {
-            SettledRead::Row {
-                key,
-                aspects,
-                present,
-                ..
-            } => Some(Read::Row {
-                key: masks.logical(key, *aspects)?,
-                present: *present,
-            }),
-            SettledRead::Range {
-                low,
-                high,
-                count,
-                newest,
-                ..
-            } => Some(Read::Range {
-                low: *low,
-                high: *high,
-                count: *count,
-                newest: *newest,
-            }),
-            SettledRead::Node { .. } => None,
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some(Settled {
-        value: node.value.clone()?,
-        changed: node.changed,
-        tolerant: node.changed_beyond_tolerance,
-        anchor: node.anchor.clone(),
-        reads,
-    })
-}
-
-fn into_settled(
-    node: NodeId,
-    settled: &Settled,
-    source: worth_signal::SourceId,
-    masks: &AspectMasks,
-) -> SettledNode<RowKey, Produced> {
-    let reads = settled
-        .reads
-        .iter()
-        .map(|read| match *read {
-            Read::Row { key, present } => {
-                let (key, aspects) = masks.physical(&key);
-                SettledRead::Row {
-                    source,
-                    key,
-                    aspects,
-                    present,
-                }
-            }
-            Read::Range {
-                low,
-                high,
-                count,
-                newest,
-            } => SettledRead::Range {
-                source,
-                low,
-                high,
-                count,
-                newest,
-            },
-        })
-        .collect();
-    SettledNode {
-        node,
-        shape: SettledShape::Derived {
-            mode: EvaluationMode::Fresh,
-        },
-        value: Some(settled.value.clone()),
-        changed: settled.changed,
-        changed_beyond_tolerance: settled.tolerant,
-        anchor: settled.anchor.clone(),
-        reads,
-    }
 }

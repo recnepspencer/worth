@@ -231,14 +231,12 @@ pub fn hydrated(fork: &mut Fork, step: usize, trace: &mut Trace) {
     }
     twin.commit(fork.graph.revision(), worth_signal::Batch::new())
         .expect("revision");
-    twin.aspect(worth_id::SchemaAspectId::new(1))
-        .expect("aspect");
     twin.add_source(fork.rows.clone()).expect("source");
     let ids = fork.ids();
     for (id, spec) in fork.nodes.iter().flatten() {
         if let Spec::Derived(formula) = spec {
             let declared = twin
-                .add(node(formula.clone(), ids.clone(), fork.source, fork.aspect))
+                .add(node(formula.clone(), ids.clone(), fork.source))
                 .expect("declare");
             assert_eq!(declared, *id, "declaration order reproduces ids");
         }

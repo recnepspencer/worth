@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use worth_exec::ExecutionRequestPolicy;
 use worth_ptree::{CountAndMaxStamp, Edit, Node, NodeStore, PTree};
 use worth_signal::{
-    AspectMask, AsyncNode, AsyncPolicy, Batch, Error, FreshNode, Graph, NodeId, Pending, Reads,
-    RowChange, SourceId,
+    AsyncNode, AsyncPolicy, Batch, Error, FreshNode, Graph, NodeId, Pending, Reads, RowChange,
+    SourceId,
 };
 
 use crate::{policies, stamp, work, Cell};
@@ -127,9 +127,7 @@ pub fn fresh(
 }
 
 pub fn value(reads: &mut FaultyReads<'_>, source: SourceId, key: u64) -> Result<i64, Pending> {
-    Ok(reads
-        .row(source, &key, AspectMask::ALL)?
-        .map_or(-1, |row| row.value))
+    Ok(reads.row(source, &key)?.map_or(-1, |row| row.value))
 }
 
 /// Exact and doubling readers, band scans, a sum over them, an async node
@@ -288,10 +286,7 @@ impl World {
 
 /// A batch handing over `rows` for `source` with `writes` changed.
 fn snapshot(source: SourceId, rows: &Rows, writes: &[(u64, i64)]) -> Batch<u64, i64, Cell, Faulty> {
-    let changes = writes.iter().map(|&(key, _)| RowChange::Written {
-        key,
-        aspects: AspectMask::ALL,
-    });
+    let changes = writes.iter().map(|&(key, _)| RowChange::Written { key });
     let mut batch = Batch::new();
     batch.rows(source, rows.clone(), changes);
     batch

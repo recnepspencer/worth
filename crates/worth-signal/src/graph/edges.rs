@@ -59,23 +59,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 self.branch.dependents.link(upstream, node);
             }
         }
-        let revision = self.branch.revision;
         let mut stage = ReaderStage::new();
         for (ordinal, dep) in deps.iter().enumerate() {
             match dep {
                 Dep::Node { .. } => {}
-                Dep::Row {
-                    source,
-                    key,
-                    aspects,
-                    ..
-                } => {
-                    // A key gaining its first reader starts recording writes
-                    // now: a read recorded earlier, put back by a refused
-                    // settlement, sees every aspect as written.
-                    stage
-                        .entry(&self.branch.sources, *source, key, revision)
-                        .add(node, *aspects);
+                Dep::Row { source, key, .. } => {
+                    stage.entry(&self.branch.sources, *source, key).insert(node);
                 }
                 Dep::Range {
                     source, low, high, ..
@@ -104,14 +93,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         for (ordinal, dep) in deps.iter().enumerate() {
             match dep {
                 Dep::Node { .. } => {}
-                Dep::Row {
-                    source,
-                    key,
-                    aspects,
-                    ..
-                } => {
+                Dep::Row { source, key, .. } => {
                     if let Some(entries) = stage.existing(&self.branch.sources, *source, key) {
-                        entries.remove(node, *aspects);
+                        entries.remove(node);
                     }
                 }
                 Dep::Range {

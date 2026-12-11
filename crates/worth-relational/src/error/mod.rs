@@ -171,6 +171,12 @@ pub enum Error {
     Corrupt(&'static str),
     /// A derived output producer refused.
     Producer(String),
+    /// The derived `output` of `entity` reads itself, through other
+    /// outputs or directly: no settlement order exists.
+    DerivedCycle {
+        entity: EntityId,
+        output: SchemaAspectId,
+    },
     /// A precondition the action stated about `entity` no longer holds.
     ExpectationFailed {
         entity: EntityId,
@@ -279,6 +285,7 @@ impl fmt::Display for Error {
             Self::IdentifiedEdge { entity, what } => write!(f, "an identified edge follows its row; refused {what} at {entity}"),
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
             Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
+            Self::DerivedCycle { entity, output } => write!(f, "derived output {} of {entity} reads itself through other derived outputs; break the cycle", output.get()),
             Self::ExpectationFailed { entity } => write!(f, "a precondition on {entity} no longer holds; re-read and retry"),
             Self::BreakGlass(why) => write!(f, "emergency elevation refused: {why}"),
             Self::EffectPosture { branch } => write!(f, "branch {} cannot declare effects: it is memory-only or an open gesture; adopt it first", branch.get()),

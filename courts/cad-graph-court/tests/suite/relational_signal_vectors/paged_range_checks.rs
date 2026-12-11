@@ -9,7 +9,7 @@ use worth_exec::{CancellationToken, ExecutionBudget, ExecutionRequestPolicy, Wor
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::{CountAndMaxStamp, Edit, PTree, Stamped};
 use worth_relational::{Error, Incoming, Outgoing, PageCodec, PagedTreeStore};
-use worth_signal::{AspectMask, Batch, FreshNode, Graph, RowChange};
+use worth_signal::{Batch, FreshNode, Graph, RowChange};
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 
 use super::vector;
@@ -113,10 +113,7 @@ fn range_vector_replays_through_a_signal_graph_over_store_pages() {
         batch.rows(
             source,
             before.clone(),
-            present.iter().map(|key| RowChange::Written {
-                key: *key,
-                aspects: AspectMask::ALL,
-            }),
+            present.iter().map(|key| RowChange::Written { key: *key }),
         );
         graph.commit(stamp(1), batch).unwrap();
         graph.settle_eager(&serial()).unwrap();
@@ -124,10 +121,7 @@ fn range_vector_replays_through_a_signal_graph_over_store_pages() {
         let after = committed(&before, 2, &written, &removed);
         let changes = written
             .iter()
-            .map(|key| RowChange::Written {
-                key: *key,
-                aspects: AspectMask::ALL,
-            })
+            .map(|key| RowChange::Written { key: *key })
             .chain(removed.iter().map(|key| RowChange::Removed { key: *key }));
         let mut batch = Batch::new();
         batch.rows(source, after.clone(), changes);

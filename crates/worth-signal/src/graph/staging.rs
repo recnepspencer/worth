@@ -1,33 +1,29 @@
 //! Checking a commit's row snapshots against the changes it names, before
 //! anything is applied. Each named key is looked up in the old and the new
-//! snapshot, so a commit learns whether the row appeared or vanished and
-//! refuses a snapshot that contradicts its changes. A failed lookup refuses
-//! the commit with nothing applied.
+//! snapshot, so a commit refuses a snapshot that contradicts its changes
+//! and skips a key that was absent before and after. A failed lookup
+//! refuses the commit with nothing applied.
 
 use std::collections::BTreeMap;
 
 use worth_id::Stamp;
+use worth_ptree::{CountAndMaxStamp, PTree};
 
-use crate::graph::aspect::AspectMask;
 use crate::graph::batch::{RowChange, Snapshot};
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
 use crate::Error;
 
-/// One changed row, checked: which aspects the readers must see as
-/// written, and whether the row appeared or vanished.
+/// One changed row, checked.
 pub(super) struct Staged<K> {
     pub(crate) source: usize,
     pub(crate) key: K,
-    pub(crate) written: AspectMask,
-    pub(crate) presence_changed: bool,
 }
 
-/// A key's changes within one commit, folded in order.
+/// Whether a key's changes within one commit, folded in order, leave its
+/// row present.
 struct Fate {
-    aspects: AspectMask,
-    removed: bool,
     present: bool,
 }
 
@@ -71,70 +67,47 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let mismatch = Error::SnapshotMismatch {
             source: SourceId::new(source),
         };
-        let (old, new) = (&self.source_state(source)?.rows, &snapshot.rows);
+        let state = self.source_state(source)?;
+        let (old, new) = (&state.rows, &snapshot.rows);
         let newest = new.summary().max_stamp();
         if newest.is_some_and(|newest| newest > stamp) {
             return Err(mismatch);
         }
-        let any_written = fates.values().any(|fate| fate.present);
-        if (fates.is_empty() && new.summary() != old.summary())
-            || (!any_written && newest == Some(stamp))
-        {
-            return Err(mismatch);
-        }
+        let layout = state.layout;
+        let entry_of = |rows: &PTree<K, R, CountAndMaxStamp, N>, key: &K| {
+            let entry = rows.get(&layout.entry(key)).map_err(Error::SourceRead)?;
+            Ok::<_, Error<N::Error>>(entry.map(|row| (row.stamp(), layout.part(&row, key))))
+        };
+        // A write stamps its entry; so does removing a part of an entry that
+        // stays.
+        let (named, mut stamped) = (!fates.is_empty(), false);
         for (key, fate) in fates {
-            let now = new.get(&key).map_err(Error::SourceRead)?;
-            let consistent = match &now {
-                Some(row) => fate.present && row.stamp() == stamp,
+            let now = entry_of(new, &key)?;
+            let part = now.and_then(|(_, part)| part);
+            let consistent = match part {
+                Some(written) => fate.present && written == stamp,
                 None => !fate.present,
             };
             if !consistent {
                 return Err(mismatch);
             }
-            let present = now.is_some();
-            let before = old.get(&key).map_err(Error::SourceRead)?.is_some();
-            if !before && !present {
+            stamped |= now.is_some_and(|(entry, _)| entry == stamp);
+            if part.is_none() && entry_of(old, &key)?.and_then(|(_, part)| part).is_none() {
                 continue;
             }
-            let presence_changed = before != present;
-            let written = if fate.removed || presence_changed {
-                AspectMask::ALL
-            } else {
-                fate.aspects
-            };
-            staged.push(Staged {
-                source,
-                key,
-                written,
-                presence_changed,
-            });
+            staged.push(Staged { source, key });
+        }
+        if (!named && new.summary() != old.summary()) || (!stamped && newest == Some(stamp)) {
+            return Err(mismatch);
         }
         Ok(())
     }
 }
 
 fn fold<K: Ord + Clone>(fates: &mut BTreeMap<K, Fate>, change: &RowChange<K>) {
-    let key = match change {
-        RowChange::Written { key, .. } | RowChange::Removed { key } => key,
+    let (key, present) = match change {
+        RowChange::Written { key } => (key, true),
+        RowChange::Removed { key } => (key, false),
     };
-    let fate = fates.entry(key.clone()).or_insert(Fate {
-        aspects: AspectMask::EMPTY,
-        removed: false,
-        present: false,
-    });
-    match change {
-        RowChange::Written { aspects, .. } => {
-            let aspects = if aspects.is_empty() {
-                AspectMask::ALL
-            } else {
-                *aspects
-            };
-            fate.aspects = fate.aspects.union(aspects);
-            fate.present = true;
-        }
-        RowChange::Removed { .. } => {
-            fate.removed = true;
-            fate.present = false;
-        }
-    }
+    fates.insert(key.clone(), Fate { present });
 }
