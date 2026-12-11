@@ -71,6 +71,7 @@ mod suite {
     mod merge_authority;
     mod merged_uniqueness;
     mod moved_uniqueness;
+    mod named_edge_authority;
     mod page_frames;
     mod page_security_headers;
     mod partition_isolation;

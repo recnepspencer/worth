@@ -10,7 +10,9 @@ inverse_heads checks snapshot selection. merge_exact excludes losing subtrees
 even with overlapping labels. no_inferred_singleton excludes automatic selection after
 disclosure. history_conforms pins the scenario vectors. index_preserved proves
 that releasing old claims and installing the winning claims keeps the
-inverse relation exact.
+inverse relation exact. nearest_shared proves that a one-sided conflict
+climbs precisely the missing chain. replay_clock distinguishes a new
+retirement from a historical one on a single-parent landing.
 
 Modeled Rust paths in crates/worth-relational/src:
   schema/naming.rs NamingScheme::label frames the program, scheme, role
@@ -22,6 +24,11 @@ Modeled Rust paths in crates/worth-relational/src:
   naming/resolve.rs resolve_raw selects one sibling before descendants walks
   the subtree. Mutants match a later label or pick the first visible holder.
   home/git.rs Home::undo and Home::redo switch saved heads. Mutant stays put.
+  git/splits.rs settle_splits climbs single parents while a disputed
+  record is absent from one side. Mutants stop early or pass a shared row.
+  home/merging.rs Home::three_way_on and naming/precedence.rs
+  Record::replay_retirement set a new retirement to the predicted clock.
+  Mutants copy the source clock or move an old retirement.
   git/splits.rs choose_lineages visits the union of disputed paths and
   replaces their proposed writes from one side. Mutants visit one side only
   or retain losing claims.
@@ -34,18 +41,23 @@ little-endian fields, including the schema digest and wire tag supplied by
 worth-value. The digest is deterministic (represented by a Nat in sort order).
 Identity after hashing assumes SHA-256 collision resistance. The host suite
 typed_splits replays splitVector against a real Draft::split_entity and
-observes historyVector, viewerVector, indexVector, overlapVector and
-mergeVector through host sessions.
+observes historyVector, viewerVector, indexVector, overlapVector,
+mergeVector, repeatVector and clockVector through host sessions.
 A live parent, fresh distinct siblings and writable holders are inputs to
 the split transition (Tx::split_entity and Naming::split_entity). The path
 model uses symbolic label ids and holder ids. Visibility is an input. Root
 occurrence and digest bytes are pinned as inputs, not modeled.
 An inverse step means one undoable group with its redo tip still held.
-Merge selection starts at a disputed root with a chosen side. Holder claims
-are those admitted by the collision rule. Unchanged paths agree on both sides.
+The conflict and its parent chain are inputs. Each node records presence
+on both heads (not live status). A collision enters at its parent.
+The retirement model takes the merged retired cell and target state as
+inputs. A joined history keeps its chosen cell. The fence supplies the
+landing clock. Holder claims are those admitted by the collision rule.
+Unchanged paths agree on both sides.
 Unmodeled Rust paths: authorization, holder availability, commit fencing,
-selection of merge bases and conflict roots, external holder collisions,
-proof that stored rows implement paths, recovery and SHA-256 itself.
+selection of merge bases, per-key conflicts, coalescing nested disputes,
+external holder collisions, proof that stored rows implement paths,
+recovery and SHA-256 itself.
 -/
 
 namespace TypedSplit
@@ -168,6 +180,27 @@ theorem inverse_heads (before after : Leaves) (p : Path) :
     reachable (undo (undo (before, after))).2 p = reachable after p := by
   exact ⟨rfl, rfl⟩
 
+/-- Nearest first, with a final root even if the other head lacks it. -/
+def disputeRoot (top : Nat) : List (Nat × Bool) → Nat
+  | [] => top
+  | (name, shared) :: rest => if shared then name else disputeRoot top rest
+
+theorem nearest_shared (missing : List Nat) (parent top : Nat) (above : List (Nat × Bool)) :
+    disputeRoot top (missing.map (fun n => (n, false)) ++ (parent, true) :: above) = parent := by
+  induction missing with
+  | nil => rfl
+  | cons _ _ ih => simpa [disputeRoot] using ih
+
+/-- The target contributes a clock only when it already held a retirement. -/
+def retirement (joins : Bool) (prior : Option Nat) (chosen landing : Nat) : Nat :=
+  if joins then chosen else prior.getD landing
+
+theorem replay_clock (chosen landing old : Nat) :
+    retirement false none chosen landing = landing ∧
+    retirement false (some old) chosen landing = old ∧
+    retirement true none chosen landing = chosen := by
+  exact ⟨rfl, rfl, rfl⟩
+
 /-- Consider the live claims under a single disputed root. Visit paths
     from both sides, replacing every losing entry at a visited path by
     the chosen side's entry, if any. Shared labels may differ in holder. -/
@@ -236,6 +269,15 @@ def observe (xs : Leaves) (p : Path) := answer (reachable xs p) (fun _ => true)
 def indexAfter (localSide otherSide : Leaves) : Bytes :=
   let idx := updateIndex (localSide.map Prod.swap) (localSide.map Prod.fst) otherSide
   [1, 2, 3, 4].map fun h => ((idx.lookup h).getD []).headD 0
+
+def changedFork := split other [8] [(17, 5), (91, 6)]
+def repeatVector : Bytes := [0, 4, 5, 6, 0, 1, 2]
+def clockVector : Bytes := [5, 2, 2]
+
+theorem replay_conforms :
+    ([disputeRoot 0 [(3, false)]] ++ reachable (merge changedFork firstSplit) [] ++
+     [disputeRoot 0 [(3, false)]] ++ reachable (merge firstSplit changedFork) []) = repeatVector ∧
+    [5, retirement false none 5 2, retirement false (some 2) 5 4] = clockVector := by decide
 
 def indexVector : Bytes := [0, 0, 8, 9, 17, 91, 0, 0]
 def historyVector : Bytes := [1, 1, 1, 3, 2, 3, 4, 0, 1, 3, 1, 1, 0]

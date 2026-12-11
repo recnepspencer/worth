@@ -32,26 +32,39 @@ pub(super) fn settle_splits(
     outcome: &mut MergeOutcome,
 ) -> Result<(), Error> {
     let mut disputes = BTreeMap::new();
+    let mut climbed = BTreeSet::new();
     for conflict in &outcome.conflicts {
-        let key = conflict.key;
-        if !is_lineage_row(&key) {
+        if !is_lineage_row(&conflict.key) {
             continue;
         }
-        let Some(row) = record(sides.target, &key)?.or(record(sides.source, &key)?) else {
-            continue;
-        };
-        if schema.scheme(row.scheme)?.entity_table().is_none() {
-            continue;
-        }
-        // Independently born copies of one child with different holders
-        // disagree about their parent's split, even for identical labels.
         let mut root = *conflict;
-        if conflict.kind == ConflictKind::OccurrenceCollision
-            && let [parent] = row.parents.as_slice()
-        {
-            root = MergeConflict::new(lineage_key(*parent), ConflictKind::Naming);
+        loop {
+            let target = record(sides.target, &root.key)?;
+            let source = record(sides.source, &root.key)?;
+            let Some(row) = target.as_ref().or(source.as_ref()) else {
+                break;
+            };
+            if schema.scheme(row.scheme)?.entity_table().is_none() {
+                break;
+            }
+            // A rejected child can change again on the other branch.
+            // Its incoming edge must be chosen with it. Climb missing
+            // parents to the first shared record, once per missing path.
+            // A collision on a shared child disputes its birth split too.
+            if (target.is_none()
+                || source.is_none()
+                || root.kind == ConflictKind::OccurrenceCollision)
+                && let [parent] = row.parents.as_slice()
+            {
+                if !climbed.insert(root.key) {
+                    break;
+                }
+                root = MergeConflict::new(lineage_key(*parent), ConflictKind::Naming);
+                continue;
+            }
+            disputes.insert(root.key, root);
+            break;
         }
-        disputes.insert(root.key, root);
     }
     if !disputes.is_empty() {
         choose_lineages(sides, keys, resolutions, outcome, disputes)?;

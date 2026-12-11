@@ -23,10 +23,7 @@ impl Tx {
         let clock = self.commit_clock()?;
         let audience = self.actor.or(self.observer);
         let schema = &self.schema;
-        let mut visible = |rows: &mut crate::rows::Draft, row: RowRef| {
-            let Some(reader) = audience else {
-                return Ok(true);
-            };
+        let mut visible = |rows: &mut crate::rows::Draft, reader, row: RowRef| {
             super::authorized::committed_facts(&mut self.home, rows, |facts| {
                 let access = Authorizer::new(facts, schema.policy()).access(reader)?;
                 Ok(Disclosure::at_head(access)
@@ -39,6 +36,8 @@ impl Tx {
             rows: &mut self.rows,
             clock,
             checks: &mut self.postures,
+            audience,
+            authored_edge: &mut |edge| super::tx_graph::authored_edge(&mut self.edges, edge.into()),
             visible: &mut visible,
         })
     }

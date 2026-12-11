@@ -3,11 +3,11 @@
 //! explicit posture, and retirement. Each keeps the holder index in step
 //! with the records and leaves a posture check the commit settles.
 
-use worth_authz::RowRef;
+use worth_authz::{Audience, RowRef};
 use worth_id::ScopeKey;
 use worth_value::PersistentNameId;
 
-use super::name::{Discriminator, Grammar, NameHolder};
+use super::name::{Discriminator, Grammar, NameHolder, RelationEdge};
 use super::posture::PostureCheck;
 use super::record::{held_by, holder_key, lineage_key, LineageOp, NameState, Record};
 use crate::rows::{locate, Draft, NameHolderRow};
@@ -33,7 +33,9 @@ pub(crate) struct Naming<'a> {
     pub(crate) rows: &'a mut Draft,
     /// The branch clock the commit lands at.
     pub(crate) clock: u64,
-    pub(crate) visible: &'a mut dyn FnMut(&mut Draft, RowRef) -> Result<bool, Error>,
+    pub(crate) audience: Option<Audience>,
+    pub(crate) authored_edge: &'a mut dyn FnMut(RelationEdge),
+    pub(crate) visible: &'a mut dyn FnMut(&mut Draft, Audience, RowRef) -> Result<bool, Error>,
     pub(crate) checks: &'a mut Vec<PostureCheck>,
 }
 
@@ -96,11 +98,13 @@ impl Naming<'_> {
             return Ok(());
         };
         let mut record = self.record(NameHolderRow::decode(&cell)?.name)?;
+        // This release follows the holder's own removal. Only explicit
+        // claims and releases count as naming an edge in the action.
         if record.state == (NameState::Live { holder }) {
-            self.retire_record(&mut record, holder, LineageOp::Retire, &[])
-        } else {
-            self.rows.delete(key)
+            record.retire(LineageOp::Retire, self.clock);
+            self.write(&record)?;
         }
+        self.rows.delete(key)
     }
 
     /// Points `holder`'s index row at `name`, refusing a holder that
@@ -119,6 +123,9 @@ impl Naming<'_> {
 
     fn claim(&mut self, holder: NameHolder, name: PersistentNameId) -> Result<(), Error> {
         if let Some(key) = holder_key(holder) {
+            if let NameHolder::Relation(edge) = holder {
+                (self.authored_edge)(edge);
+            }
             self.rows.put(key, NameHolderRow { name }.cell())?;
         }
         Ok(())
@@ -134,7 +141,12 @@ impl Naming<'_> {
             return Ok(());
         };
         match self.rows.get(&key)? {
-            Some(cell) if NameHolderRow::decode(&cell)?.name == name => self.rows.delete(key),
+            Some(cell) if NameHolderRow::decode(&cell)?.name == name => {
+                if let NameHolder::Relation(edge) = holder {
+                    (self.authored_edge)(edge);
+                }
+                self.rows.delete(key)
+            }
             _ => Ok(()),
         }
     }
@@ -153,22 +165,27 @@ impl Naming<'_> {
     /// Retired names retain their last placement. A group is disclosed
     /// through any visible live member, as in the public read view.
     pub(crate) fn require_disclosed(&mut self, old: &Record) -> Result<(), Error> {
+        // Trusted actions have no audience. In particular, reviving a
+        // dissolved group does not require a surviving former member.
+        let Some(reader) = self.audience else {
+            return Ok(());
+        };
         if old.state.holder() == NameHolder::Group {
             for name in &old.members {
                 if let Some(member) = self.read(*name)?
                     && member.state.is_live()
-                    && self.holder_visible(&member)?
+                    && self.holder_visible(reader, &member)?
                 {
                     return Ok(());
                 }
             }
-        } else if self.holder_visible(old)? {
+        } else if self.holder_visible(reader, old)? {
             return Ok(());
         }
         Err(Error::UnknownName(old.name))
     }
 
-    fn holder_visible(&mut self, record: &Record) -> Result<bool, Error> {
+    fn holder_visible(&mut self, reader: Audience, record: &Record) -> Result<bool, Error> {
         let holder = record.state.holder();
         let scopes = if record.state.is_live() {
             let Some(scopes) = self.placed(holder)? else {
@@ -183,7 +200,7 @@ impl Naming<'_> {
             return Ok(false);
         }
         for (entity, scope) in entities.into_iter().zip(scopes) {
-            if !(self.visible)(self.rows, RowRef::new(entity, scope))? {
+            if !(self.visible)(self.rows, reader, RowRef::new(entity, scope))? {
                 return Ok(false);
             }
         }

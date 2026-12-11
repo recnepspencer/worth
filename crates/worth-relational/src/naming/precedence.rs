@@ -57,3 +57,27 @@ pub(crate) fn resolve_lineage(
         NamingVerdict::ReconcileFields | NamingVerdict::Conflict => NameResolution::Conflict,
     })
 }
+
+impl Record {
+    /// A single-parent replay takes no history from the source. A new
+    /// retirement belongs to this landing. Rewriting an already retired
+    /// name leaves its historical clock alone.
+    pub(crate) fn replay_retirement(
+        cell: &mut Cell,
+        prior: Option<&Cell>,
+        clock: u64,
+    ) -> Result<(), Error> {
+        let mut record = Self::decode(cell)?;
+        if !record.state.is_live() {
+            let prior = prior.map(Self::decode).transpose()?;
+            let retired = prior
+                .filter(|old| !old.state.is_live())
+                .map_or(clock, |old| old.retired);
+            if record.retired != retired {
+                record.retired = retired;
+                *cell = record.cell();
+            }
+        }
+        Ok(())
+    }
+}

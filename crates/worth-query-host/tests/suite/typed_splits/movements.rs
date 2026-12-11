@@ -344,3 +344,5 @@ fn nested_split_replay_requires_its_parent_then_reverts_as_one_change() {
     assert_eq!(pin.name_of(b.id()).unwrap(), Some(children[1]));
     assert!(pin.verify_name(nested[1].id().to_bytes()).is_err());
 }
+
+mod retirement;

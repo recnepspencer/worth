@@ -21,8 +21,10 @@ use super::settle::{settle_derived, Settlement};
 use super::tx::Tx;
 use super::tx_graph::EdgeOrigin;
 use crate::constraints::{check_referential_integrity, Facts};
+use crate::naming::{NameHolder, Record};
 use crate::rows::{
     directory_key, Committed, DirectoryRow, Draft, Edge, LoggedWrite, RowChange, RowKey,
+    SystemCluster,
 };
 use crate::Error;
 
@@ -120,13 +122,10 @@ pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
     let (mut written, mut linked) = (BTreeSet::new(), BTreeSet::new());
     for key in tx.rows.written() {
         if crate::naming::is_lineage_row(&key) {
-            authorize_holders(&mut tx.rows, &key, &mut written, &mut linked)?;
+            authorize_holders(tx, &key, &mut written, &mut linked)?;
             continue;
         }
-        let needed = match Edge::from_row(&key) {
-            Some(edge) => edge_needs(tx, &key, edge)?,
-            None => Some(Ability::Write),
-        };
+        let needed = row_needs(tx, &key)?;
         let Some(needed) = needed else {
             continue;
         };
@@ -157,21 +156,58 @@ pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
     Ok(AuthorizedDraft { tx })
 }
 
+fn row_needs(tx: &mut Tx, key: &RowKey) -> Result<Option<Ability>, Error> {
+    Ok(match Edge::from_row(key) {
+        Some(edge) => edge_needs(tx, key, edge)?,
+        // An edge name is indexed on its source. Dropping that
+        // index with a detached edge is the same cleanup.
+        None if key.cluster() == SystemCluster::EdgeNames.id() => {
+            let edge = Edge {
+                kind: key.aspect().get(),
+                from: key.entity(),
+                to: key.item(),
+            };
+            let [forward, _] = edge.keys();
+            edge_needs(tx, &forward, edge)?
+        }
+        None => Some(Ability::Write),
+    })
+}
+
 /// A name is keyed by its digest. Check both holders, including the
 /// prior holder of a removal. A new placement has no committed audience.
 fn authorize_holders(
-    rows: &mut Draft,
+    tx: &mut Tx,
     key: &RowKey,
     written: &mut BTreeSet<RowRef>,
     linked: &mut BTreeSet<(RowRef, Ability)>,
 ) -> Result<(), Error> {
-    for cell in [rows.get_committed(key)?, rows.peek(key)?]
+    for cell in [tx.rows.get_committed(key)?, tx.rows.peek(key)?]
         .into_iter()
         .flatten()
     {
-        for row in crate::naming::Record::decode(&cell)?.holder_rows() {
-            written.insert(row);
-            if rows.get_committed(&directory_key(row.entity()))?.is_some() {
+        let record = Record::decode(&cell)?;
+        for (position, row) in record.holder_rows().enumerate() {
+            let mut needed = Ability::Write;
+            if let NameHolder::Relation(holder) = record.state.holder() {
+                let edge = Edge::from(holder);
+                let [forward, reverse] = edge.keys();
+                let half = if position == 0 { forward } else { reverse };
+                let Some(ability) = edge_needs(tx, &half, edge)? else {
+                    continue;
+                };
+                needed = ability;
+            }
+            if needed == Ability::Write {
+                written.insert(row);
+            } else {
+                linked.insert((row, needed));
+            }
+            if tx
+                .rows
+                .get_committed(&directory_key(row.entity()))?
+                .is_some()
+            {
                 linked.insert((row, Ability::Read));
             }
         }
@@ -182,8 +218,8 @@ fn authorize_holders(
 /// What a written half of `edge` needs on the row it is keyed by: write,
 /// unless its relation names a target ability. Then the source half needs
 /// write and the target half that ability. A half only the erase of a
-/// deleted endpoint removed, never one the action related or unrelated
-/// itself, needs nothing of its own: the endpoint's own rows are admitted
+/// deleted endpoint removed, never one the action related, unrelated
+/// or named itself, needs nothing of its own: the endpoint's own rows are admitted
 /// as its delete, so detaching a deleted target never reaches sources the
 /// deleter cannot see. Only a detaching target's delete, or a source's
 /// that its relation does not own, removes such a half.

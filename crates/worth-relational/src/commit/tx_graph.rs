@@ -11,8 +11,8 @@ use crate::rows::{
 };
 use crate::Error;
 
-/// Who wrote an edge half in a transaction: the action itself, relating
-/// or unrelating it, or only the erase of an endpoint it deleted. A half
+/// Who wrote an edge half in a transaction: the action itself, relating,
+/// unrelating or naming it, or only the erase of an endpoint. A half
 /// the action wrote stays its own even if an erase removes it later.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum EdgeOrigin {
@@ -20,14 +20,26 @@ pub(crate) enum EdgeOrigin {
     Cleanup,
 }
 
-impl Tx {
-    /// Records that the action itself wrote `edge`'s halves.
-    fn authored(&mut self, edge: Edge) {
-        for key in edge.keys() {
-            self.edges.insert(key, EdgeOrigin::Authored);
+impl From<RelationEdge> for Edge {
+    fn from(holder: RelationEdge) -> Self {
+        Self {
+            kind: holder.relation(),
+            from: holder.from(),
+            to: holder.to(),
         }
     }
+}
 
+pub(super) fn authored_edge(
+    edges: &mut std::collections::BTreeMap<RowKey, EdgeOrigin>,
+    edge: Edge,
+) {
+    for key in edge.keys() {
+        edges.insert(key, EdgeOrigin::Authored);
+    }
+}
+
+impl Tx {
     /// Adds the edge `from -[relation]-> to` (and its reverse, for a
     /// symmetric relation). Refused for an identified relation, whose
     /// edges follow their rows.
@@ -39,7 +51,7 @@ impl Tx {
             to,
         };
         edge.put(&mut self.rows)?;
-        self.authored(edge);
+        authored_edge(&mut self.edges, edge);
         if symmetric {
             let reverse = Edge {
                 from: to,
@@ -47,7 +59,7 @@ impl Tx {
                 ..edge
             };
             reverse.put(&mut self.rows)?;
-            self.authored(reverse);
+            authored_edge(&mut self.edges, reverse);
         }
         Ok(())
     }
@@ -63,7 +75,7 @@ impl Tx {
             to,
         };
         edge.delete(&mut self.rows)?;
-        self.authored(edge);
+        authored_edge(&mut self.edges, edge);
         self.orphan_edge(relation, from, to)?;
         if symmetric {
             let reverse = Edge {
@@ -72,7 +84,7 @@ impl Tx {
                 ..edge
             };
             reverse.delete(&mut self.rows)?;
-            self.authored(reverse);
+            authored_edge(&mut self.edges, reverse);
             self.orphan_edge(relation, to, from)?;
         }
         Ok(())

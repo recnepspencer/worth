@@ -332,3 +332,5 @@ fn overlapping_splits_are_one_choice_on_the_parent_holder() {
     }
     assert_eq!(observed, vector("overlapVector"));
 }
+
+mod repeat;

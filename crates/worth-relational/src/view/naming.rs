@@ -1,7 +1,6 @@
-//! Persistent names as an audience sees them. Every holder is checked
-//! against the view's disclosure before it can answer, decide a
-//! resolution or count as a candidate, so a withheld entity's name, its
-//! existence and its place in a lineage never show through.
+//! Persistent names as an audience sees them. Only disclosed holders
+//! appear in answers. A hidden live descendant can keep an exact lookup
+//! ambiguous without revealing its identity or placement.
 
 use worth_id::EntityId;
 use worth_value::PersistentNameId;
