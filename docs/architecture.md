@@ -377,7 +377,8 @@ proofs are either inline or checked by executable vectors and traces.
   them the same way, storing nothing, so it reports a key the merge
   would duplicate as a law conflict. A preview answers its reader
   only from what that reader observes (S8): a key collision or producer
-  refusal it reports needs the reader to see the key on both rows, or
+  refusal it reports needs the reader to see the key on the claiming row
+  and on any row holding it (a hidden holder never hides a seen one), or
   the output's row, and otherwise the merge alone refuses. A row restored
   by resolving a modify/delete conflict restores its fields, never its
   outputs, which the merge settles with every other key it moves.

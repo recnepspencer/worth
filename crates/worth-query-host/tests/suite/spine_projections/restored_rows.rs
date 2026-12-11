@@ -5,15 +5,7 @@
 
 use worth_query_host::{ConflictKind, Resolutions, Side};
 
-use super::{edit, fork, insert, is_unique_refusal, on, slate, slot, Slot};
-
-fn keyed(a: i64, b: i64, title: &str) -> Slot {
-    Slot {
-        a: Some(a),
-        b: Some(b),
-        ..slot(0, 1, title, "keyed")
-    }
-}
+use super::{edit, fork, insert, is_unique_refusal, keyed, on, slate, Slot};
 
 #[test]
 fn a_restored_row_reclaims_a_key_another_row_gives_up_in_the_same_merge() {
@@ -59,4 +51,6 @@ fn a_restored_row_reclaims_a_key_another_row_gives_up_in_the_same_merge() {
         let refused = edit(&session, |w| w.insert(keyed(a, b, "twin"))).unwrap_err();
         assert!(is_unique_refusal(&refused), "({a}, {b}): {refused}");
     }
+    // The key `second` gave up is free again.
+    edit(&session, |w| w.insert(keyed(1, 2, "freed"))).unwrap();
 }

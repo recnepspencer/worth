@@ -58,7 +58,7 @@ pub(crate) fn reclaim(
 }
 
 /// [`reclaim`], a collision refusing only where `observes` (a previewing
-/// reader's) observes the key on both entities.
+/// reader's) observes the key on the claiming entity and on any holder.
 fn claim(
     schema: &Schema,
     draft: &mut Draft,
@@ -83,19 +83,30 @@ fn claim(
         }
         if let Some(value) = new {
             let key = claim_key(rule, decl, scope, value)?;
-            let mut holder = None;
+            let mut holders = Vec::new();
             draft.scan(&key.items_range(), |claim, held| {
                 if claim.item() != entity
                     && UniqueClaimRow::decode(held) == Some(UniqueClaimRow { scope, value })
                 {
-                    holder.get_or_insert(claim.item());
+                    holders.push(claim.item());
                 }
             })?;
-            let told = match (holder, observes) {
-                (None, _) => false,
-                (Some(_), None) => true,
-                (Some(holder), Some(observes)) => {
-                    observes(entity, aspect)? && observes(holder, aspect)?
+            // Every holder counts: a preview's unobserved holder never
+            // hides an observed one behind it.
+            let told = match observes {
+                _ if holders.is_empty() => false,
+                None => true,
+                Some(observes) => {
+                    observes(entity, aspect)? && {
+                        let mut seen = false;
+                        for holder in holders {
+                            if observes(holder, aspect)? {
+                                seen = true;
+                                break;
+                            }
+                        }
+                        seen
+                    }
                 }
             };
             if told {
@@ -120,7 +131,7 @@ pub(crate) type Held = (EntityId, DirectoryRow, SchemaAspectId, Option<Cell>);
 /// Releases every claim of `released`, then takes every claim of `taken`,
 /// so values swapped between entities, within or across partitions, never
 /// collide; a value another entity still claims refuses, in a preview only
-/// where its reader `observes` the key on both entities.
+/// where its reader `observes` the key on the claimant and on any holder.
 pub(crate) fn move_claims(
     schema: &Schema,
     draft: &mut Draft,

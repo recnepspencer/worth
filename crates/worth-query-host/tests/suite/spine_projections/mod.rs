@@ -4,6 +4,7 @@
 //! follow the merged fields, never a side's stale projection.
 
 mod composite_unique_merge;
+mod hidden_key_holders;
 mod interval_and_text_merge;
 mod reopened_projections;
 mod replay_parity;
@@ -90,6 +91,15 @@ pub fn slot(start: i64, end: i64, title: &str, body: &str) -> Slot {
         end,
         title: text(title),
         body: text(body),
+    }
+}
+
+/// A slot keyed `(a, b)`.
+pub fn keyed(a: i64, b: i64, title: &str) -> Slot {
+    Slot {
+        a: Some(a),
+        b: Some(b),
+        ..slot(0, 1, title, "keyed")
     }
 }
 
