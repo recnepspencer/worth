@@ -104,6 +104,35 @@ impl OwnerDecl {
     }
 }
 
+/// How an entity is disclosed exactly with its owner's rows: each row
+/// points at one row of `owner` through its required field `via`, which
+/// never changes, sits in that row's scope, takes no grant or deny of its
+/// own, and is seen by exactly the audiences that see its owner. A tier-one
+/// output may then read its row's owner and the owner's other such rows.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DisclosedWith {
+    owner: &'static str,
+    table: TableId,
+    via: u16,
+}
+
+impl DisclosedWith {
+    /// The owner entity's persisted name.
+    pub const fn owner(&self) -> &'static str {
+        self.owner
+    }
+
+    /// The table of the owner's rows.
+    pub const fn table(&self) -> TableId {
+        self.table
+    }
+
+    /// The position of the field naming the owner row.
+    pub fn via(&self) -> usize {
+        usize::from(self.via)
+    }
+}
+
 /// The declaration of one entity table.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EntityDecl {
@@ -117,6 +146,7 @@ pub struct EntityDecl {
     owner: Option<OwnerDecl>,
     indexes: &'static [IndexDecl],
     isolated: bool,
+    disclosed: Option<DisclosedWith>,
 }
 
 impl EntityDecl {
@@ -145,7 +175,21 @@ impl EntityDecl {
             owner: None,
             indexes: &[],
             isolated: false,
+            disclosed: None,
         }
+    }
+
+    /// Discloses every row exactly with the row of `owner` (in `table`)
+    /// its field at `via` names.
+    pub const fn disclosed_with(self, owner: &'static str, table: TableId, via: u16) -> Self {
+        Self {
+            disclosed: Some(DisclosedWith { owner, table, via }),
+            ..self
+        }
+    }
+
+    pub const fn disclosure_owner(&self) -> Option<DisclosedWith> {
+        self.disclosed
     }
 
     /// Every entity reference a row holds names a row of its own disclosure

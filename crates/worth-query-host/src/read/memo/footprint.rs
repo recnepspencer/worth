@@ -2,10 +2,16 @@
 //! it: a reading declares what it reads (its producer's entities, or only
 //! the rows it names), and every read it makes outside that refuses. The
 //! memo key carries the versions of exactly that footprint, so a reading
-//! is reused precisely while what it may read is unchanged.
+//! is reused precisely while what it may read is unchanged. A producer
+//! declaring a field footprint (`memo(Entity::FIELD, ..)`) reads only
+//! those fields, through [`Confined::field`]; its key carries their
+//! versions alone, so an edit of any other field never moves it.
 
 use worth_id::EntityId;
-use worth_query_decl::{AllOpen, Declares, EntityRef, WorthEntity, WorthQuery};
+use worth_query_decl::{
+    disclosed_slot, AllOpen, Declares, Disclosed, EntityRef, FieldId, FieldRef, FieldType,
+    WorthEntity, WorthQuery,
+};
 
 use crate::query::QueryPage;
 use crate::read::PinnedSnapshot;
@@ -54,12 +60,25 @@ pub struct Confined<'s, P> {
     pub(super) reading: &'static str,
     pub(super) reads: &'static [&'static str],
     pub(super) rows: Option<&'s [EntityId]>,
+    /// The fields of a declared field footprint, the only ones it reads.
+    pub(super) fields: Option<&'static [FieldId]>,
 }
 
 impl<P> Confined<'_, P> {
     /// Refuses a read of `row` outside the footprint: an entity the
-    /// producer does not declare, or a row the reading did not name.
+    /// producer does not declare, a row the reading did not name, or a
+    /// read of more than one field under a declared field footprint.
     fn admit(&self, row: &'static str, entity: Option<EntityId>) -> Result<(), Error> {
+        if self.fields.is_some() {
+            return Err(Error::OutsideFootprint {
+                reading: self.reading,
+                row,
+            });
+        }
+        self.admit_row(row, entity)
+    }
+
+    fn admit_row(&self, row: &'static str, entity: Option<EntityId>) -> Result<(), Error> {
         let declared = self.reads.contains(&row);
         let named = match (self.rows, entity) {
             (None, _) => true,
@@ -108,5 +127,28 @@ impl<P> Confined<'_, P> {
     {
         self.admit(Q::QUERY.from(), None)?;
         self.snapshot.query(query)
+    }
+
+    /// Field `field` of row `id` as the reader is disclosed it: one field
+    /// aspect read. Under a declared field footprint only its fields are
+    /// read, and the memo moves only when they change. A row that does not
+    /// exist, or that the reader may not see, reads every field as absent.
+    pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
+        &self,
+        id: EntityRef<E>,
+        field: FieldRef<E, T, I>,
+    ) -> Result<Disclosed<T>, Error>
+    where
+        P: Declares<E>,
+    {
+        self.admit_row(E::NAME, Some(id.id()))?;
+        if (self.fields).is_some_and(|fields| !fields.contains(&field.id())) {
+            return Err(Error::OutsideFootprint {
+                reading: self.reading,
+                row: E::NAME,
+            });
+        }
+        let slot = self.snapshot.disclosed_field(id, field.index())?;
+        Ok(disclosed_slot(slot.as_ref(), field.name())?)
     }
 }

@@ -11,5 +11,5 @@ error[E0308]: mismatched types
 note: method defined here
   --> src/write/rows.rs
    |
-   |     pub fn clear<E: WorthEntity, T: FieldType, const I: u16>(
+   |     pub fn clear<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
    |            ^^^^^

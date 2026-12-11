@@ -8,4 +8,4 @@ mod versions;
 
 pub(crate) use store::MemoStore;
 pub use store::{MemoBudget, MemoStats};
-pub(crate) use versions::{FootprintClock, Versions};
+pub(crate) use versions::{Cell, FootprintClock, Versions};

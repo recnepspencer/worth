@@ -101,21 +101,27 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn panel(reads: &mut ProducerReads<'_, '_, '_>, id: EntityRef<Panel>) -> Result<Panel, Unproduced> {
-    reads
-        .get(id)?
-        .ok_or_else(|| Unproduced::refused("the panel is gone"))
+/// A panel's width and height: two tracked field reads, so an edit of its
+/// cost alone never re-evaluates what reads only these.
+fn extent(
+    reads: &mut ProducerReads<'_, '_, '_>,
+    id: EntityRef<Panel>,
+) -> Result<(i64, i64), Unproduced> {
+    Ok((
+        reads.field(id, Panel::WIDTH)?,
+        reads.field(id, Panel::HEIGHT)?,
+    ))
 }
 
 pub(super) fn builder() -> HomeBuilder<Sheet> {
     Home::<Sheet>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<Area, Panel>(|reads, id| {
-            let panel = panel(reads, id)?;
-            Ok(panel.width * panel.height)
+            let (width, height) = extent(reads, id)?;
+            Ok(width * height)
         })
         .produce::<Perimeter, Panel>(|reads, id| {
-            let panel = panel(reads, id)?;
-            match 2 * (panel.width + panel.height) {
+            let (width, height) = extent(reads, id)?;
+            match 2 * (width + height) {
                 perimeter if perimeter < 0 => Err(Unproduced::refused("a negative perimeter")),
                 perimeter => Ok(perimeter),
             }
@@ -124,10 +130,10 @@ pub(super) fn builder() -> HomeBuilder<Sheet> {
 
 pub(super) fn complete() -> HomeBuilder<Sheet> {
     builder().produce::<UnitPrice, Panel>(|reads, id| {
-        let panel = panel(reads, id)?;
-        match panel.width * panel.height {
+        let (width, height) = extent(reads, id)?;
+        match width * height {
             0 => Err(Unproduced::refused("an empty panel has no unit price")),
-            area => Ok(panel.cost / area),
+            area => Ok(reads.field(id, Panel::COST)? / area),
         }
     })
 }
@@ -322,7 +328,7 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
     // would be disclosed with the panel, under the panel's scope alone.
     let media = RamMedia::new(&RamDisk::new());
     let refused = (Home::<Priced>::builder(media, config()))
-        .produce::<ListPrice, Panel>(|reads, id| Ok(panel(reads, id)?.width))
+        .produce::<ListPrice, Panel>(|reads, id| reads.field(id, Panel::WIDTH))
         .open()
         .err()
         .unwrap();
@@ -343,7 +349,7 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
         let other = EntityId::new(subject.table(), subject.slot() ^ 1, 0);
         let other =
             EntityRef::<Panel>::new(other).map_err(|e| Unproduced::refused(e.to_string()))?;
-        Ok(reads.get(other)?.map_or(0, |panel| panel.cost))
+        reads.field(other, Panel::COST)
     });
     let (home, _) = neighbour.open().unwrap();
     let editor = principal(&home, "editor", EDITOR);
@@ -376,7 +382,7 @@ fn a_producer_reading_a_secret_field_never_registers() {
     );
     let media = RamMedia::new(&RamDisk::new());
     let opened = (Home::<Lockers>::builder(media, config()))
-        .produce::<Locked, Locker>(|reads, id| Ok(i64::from(reads.get(id)?.is_some())))
+        .produce::<Locked, Locker>(|reads, id| Ok(i64::from(reads.exists(id)?)))
         .open()
         .map(|_| ())
         .unwrap_err();
@@ -384,4 +390,9 @@ fn a_producer_reading_a_secret_field_never_registers() {
         matches!(&opened, Error::Declaration(inner) if **inner == refused),
         "{opened}"
     );
+}
+
+#[test]
+fn reading_a_field_of_another_entity_than_the_row_does_not_compile() {
+    trybuild::TestCases::new().compile_fail("tests/suite/ui/producer_field_wrong_entity.rs");
 }

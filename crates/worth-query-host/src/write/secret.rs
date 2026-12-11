@@ -4,7 +4,9 @@
 //! to the host.
 
 use worth_authz::FieldPolicy;
-use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity, WritesField};
+use worth_query_decl::{
+    Declares, EntityRef, FieldRef, FieldType, WorthEntity, WritableField, WritesField,
+};
 use worth_value::{
     rotate_secret, seal_secret, KeyProvider, KeyVersion, KmsScope, SecretBinding, SecretField,
     SecretInput, Value, WorthBinaryValue,
@@ -61,7 +63,7 @@ pub(crate) fn secret_binding<'a, E: WorthEntity>(
 impl<P, A> Draft<'_, P, A> {
     /// Seals `value` into secret `field` of `id` under the caller's key
     /// custody.
-    pub fn seal<E: WorthEntity, S: SecretSlot, const I: u16>(
+    pub fn seal<E: WorthEntity + WritableField<I>, S: SecretSlot, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,
@@ -81,7 +83,7 @@ impl<P, A> Draft<'_, P, A> {
 
     /// Re-wraps secret `field` of `id` under key `version`; `false` when
     /// it already was.
-    pub fn rotate<E: WorthEntity, S: SecretSlot, const I: u16>(
+    pub fn rotate<E: WorthEntity + WritableField<I>, S: SecretSlot, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,

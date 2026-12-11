@@ -6,6 +6,7 @@ mod blob;
 mod bounded;
 mod collections;
 mod delta;
+mod formula;
 mod scalars;
 mod spatial;
 
@@ -13,6 +14,7 @@ pub use blob::BlobField;
 pub use bounded::{BoundedString, InlineBytes};
 pub use collections::{ElementKeys, MultikeyField, SetField, SetMembers};
 pub use delta::{Counter, DeltaSum, Summand};
+pub use formula::FormulaField;
 pub use spatial::SpatialBox;
 
 use worth_authz::{AbilityId, FieldPolicy};
@@ -228,6 +230,8 @@ pub trait FieldType: Sized {
     ///
     /// [`FieldRef`]: crate::FieldRef
     const IDENTITY: TypeFingerprint;
+    /// The kind a formula field evaluates to; `None` for every other type.
+    const FORMULA: Option<ValueKind> = None;
 
     fn to_value(self) -> Result<Value, Error>;
 

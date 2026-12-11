@@ -12,7 +12,7 @@ use worth_value::Value;
 
 use super::WriteLog;
 use crate::home::Core;
-use crate::schema::{EntityLayout, RowState};
+use crate::schema::{check_written, ClassSide, EntityLayout, RowState};
 use crate::Error;
 
 /// One attempt of action `A`'s writes on program `P`'s rows. It writes
@@ -84,6 +84,17 @@ impl<'a, P, A> Draft<'a, P, A> {
         before: RowState<'_>,
         after: RowState<'_>,
     ) -> Result<(), Error> {
+        // A stored child row names its owner; creating one names it first.
+        if let Some(ClassSide::Child { via }) = layout.class
+            && matches!(before.0.get(via), Some(Some(_)))
+            && before.0.get(via) != after.0.get(via)
+        {
+            return Err(Error::unsupported(
+                layout.name,
+                "a row disclosed with an owner keeps the owner it was created under",
+            ));
+        }
+        check_written(&self.core.program, layout, (before.0, after.0))?;
         let values = |slots: &[Option<Value>]| slots.iter().flatten().cloned().collect::<Vec<_>>();
         self.reference_homes(entity, &values(before.0), &values(after.0))?;
         for (aspect, cell) in layout.writes(before, after)? {
@@ -103,7 +114,21 @@ impl<'a, P, A> Draft<'a, P, A> {
         slots: Vec<Option<Value>>,
         parent: Option<EntityId>,
     ) -> Result<EntityId, Error> {
-        let entity = (self.tx).create(layout.table, cluster_of(self.scope), self.scope)?;
+        let entity = match layout.class {
+            None => (self.tx).create(layout.table, cluster_of(self.scope), self.scope)?,
+            Some(ClassSide::Owner) => self.tx.create_owner(layout.table, self.scope)?,
+            // The owner's partition is the row's: it is disclosed with it.
+            Some(ClassSide::Child { via }) => {
+                let Some(Some(Value::Entity(owner))) = slots.get(via) else {
+                    return Err(Error::unsupported(
+                        layout.name,
+                        "a row disclosed with an owner names it",
+                    ));
+                };
+                self.visible(*owner)?;
+                self.tx.create_child(layout.table, *owner)?
+            }
+        };
         self.log.created.insert(entity);
         let empty = vec![None; layout.fields.len()];
         self.store(layout, entity, (&empty, None), (&slots, parent))?;

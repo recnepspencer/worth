@@ -1,6 +1,7 @@
 //! Footprint versions: for one audience (a posture on a branch, over the
-//! commits of one relation epoch), the identity of what each table and
-//! each row discloses at a commit. A version is the commit at which the
+//! commits of one relation epoch), the identity of what each table, each
+//! row, each field of a table and each field of a row discloses at a
+//! commit. A version is the commit at which the
 //! content was last seen to change, so two equal versions name equal
 //! disclosed content. Versions advance from the audience's previous commit
 //! by the disclosed rows that differ since it, so a commit costs what it
@@ -12,22 +13,28 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitId, EntityId, TableId};
+use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
 
 use crate::Error;
 
-/// How many changed rows one audience tracks before it restarts.
+/// How many changed row fields one audience tracks before it restarts.
 const ROW_CAP: usize = 4096;
 /// How many commits' versions one audience keeps.
 const COMMITS_KEPT: usize = 64;
 /// How many audiences the clock follows.
 const AUDIENCES_KEPT: usize = 256;
 
-/// The disclosed content identity of every table and row at one commit.
+/// One field aspect of one row: the grain a field footprint reads at.
+pub(crate) type Cell = (EntityId, SchemaAspectId);
+
+/// The disclosed content identity of every table, row and field at one
+/// commit.
 pub(crate) struct Versions {
     base: CommitId,
     tables: BTreeMap<TableId, CommitId>,
     rows: BTreeMap<EntityId, CommitId>,
+    fields: BTreeMap<(TableId, SchemaAspectId), CommitId>,
+    cells: BTreeMap<Cell, CommitId>,
 }
 
 impl Versions {
@@ -36,6 +43,8 @@ impl Versions {
             base,
             tables: BTreeMap::new(),
             rows: BTreeMap::new(),
+            fields: BTreeMap::new(),
+            cells: BTreeMap::new(),
         }
     }
 
@@ -47,18 +56,39 @@ impl Versions {
         self.rows.get(&entity).copied().unwrap_or(self.base)
     }
 
-    /// These versions moved to `commit`, at which `changed` differ.
-    fn advanced(&self, commit: CommitId, changed: &BTreeSet<EntityId>) -> Self {
-        let (mut tables, mut rows) = (self.tables.clone(), self.rows.clone());
-        for entity in changed {
-            rows.insert(*entity, commit);
-            tables.insert(entity.table(), commit);
-        }
-        Self {
+    /// The version of field aspect `aspect` across every row of `table`.
+    pub(crate) fn field(&self, table: TableId, aspect: SchemaAspectId) -> CommitId {
+        self.fields
+            .get(&(table, aspect))
+            .copied()
+            .unwrap_or(self.base)
+    }
+
+    /// The version of field aspect `aspect` of row `entity` alone.
+    pub(crate) fn cell(&self, entity: EntityId, aspect: SchemaAspectId) -> CommitId {
+        self.cells
+            .get(&(entity, aspect))
+            .copied()
+            .unwrap_or(self.base)
+    }
+
+    /// These versions moved to `commit`, at which the `changed` row fields
+    /// differ.
+    fn advanced(&self, commit: CommitId, changed: &BTreeSet<Cell>) -> Self {
+        let mut next = Self {
             base: self.base,
-            tables,
-            rows,
+            tables: self.tables.clone(),
+            rows: self.rows.clone(),
+            fields: self.fields.clone(),
+            cells: self.cells.clone(),
+        };
+        for &(entity, aspect) in changed {
+            next.rows.insert(entity, commit);
+            next.tables.insert(entity.table(), commit);
+            next.fields.insert((entity.table(), aspect), commit);
+            next.cells.insert((entity, aspect), commit);
         }
+        next
     }
 }
 
@@ -86,10 +116,10 @@ pub(crate) struct FootprintClock {
     restarts: u64,
 }
 
-/// The disclosed rows that differ between a previous commit and the one
-/// asked about; `None` when the two cannot be diffed within the bound.
+/// The disclosed row fields that differ between a previous commit and the
+/// one asked about; `None` when the two cannot be diffed within the bound.
 pub(crate) type ChangedSince<'d> =
-    &'d mut dyn FnMut(CommitId) -> Result<Option<BTreeSet<EntityId>>, Error>;
+    &'d mut dyn FnMut(CommitId) -> Result<Option<BTreeSet<Cell>>, Error>;
 
 impl FootprintClock {
     /// The versions `audience` sees at `commit`, advanced from the latest
@@ -113,7 +143,7 @@ impl FootprintClock {
         let followed = previous.is_some();
         let advanced = match previous {
             Some((latest, versions)) => match changed_since(latest)? {
-                Some(changed) if versions.rows.len() + changed.len() <= ROW_CAP => {
+                Some(changed) if versions.cells.len() + changed.len() <= ROW_CAP => {
                     Some(versions.advanced(commit, &changed))
                 }
                 Some(_) | None => None,

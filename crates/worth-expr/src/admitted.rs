@@ -1,5 +1,6 @@
 //! Admission of a top-level expression into sealed, typed, canonical meaning.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use super::admission::{check_tree, AdmissionContext, Scope};
@@ -8,7 +9,7 @@ use super::error::{Detail, Error, ExpressionResult};
 use super::functions::{ExpressionFunctionCatalog, InstalledExpressionFunction};
 use super::identity::{derive_identity, ExpressionProgramIdentity, IdentityInputs};
 use super::profile::ExpressionProfile;
-use super::program::ExpressionProgram;
+use super::program::{ExpressionProgram, Op};
 use super::source_map::ExpressionSourceMap;
 use super::types::{ExpressionSchema, ExpressionType};
 
@@ -139,6 +140,37 @@ impl AdmittedExpression {
     /// indices in the program refer to this order.
     pub fn slots(&self) -> impl ExactSizeIterator<Item = (&str, &ExpressionType)> {
         self.slots.iter().map(|(name, ty)| (&**name, ty))
+    }
+
+    /// The fields, by schema index, that the program reads of record
+    /// operand `slot`, when it reads that operand only through direct
+    /// field access (`slot.field`), so a host binding the operand may read
+    /// exactly those fields. `None` when the program reads the record
+    /// whole, or does not use `slot`.
+    pub fn operand_fields(&self, slot: &str) -> Option<Vec<u32>> {
+        let at = self.slots.iter().position(|(name, _)| &**name == slot)?;
+        let operand = Op::Operand(u32::try_from(at).ok()?);
+        let nodes = self.program.nodes();
+        let is_operand = |child: &u32| {
+            let node = usize::try_from(*child)
+                .ok()
+                .and_then(|child| nodes.get(child));
+            node.is_some_and(|node| node.op == operand)
+        };
+        if nodes.last().is_some_and(|root| root.op == operand) {
+            return None;
+        }
+        let mut fields = BTreeSet::new();
+        for node in nodes {
+            if !node.children.iter().any(is_operand) {
+                continue;
+            }
+            let Op::Field(field) = node.op else {
+                return None;
+            };
+            fields.insert(field);
+        }
+        Some(fields.into_iter().collect())
     }
 
     pub fn identity(&self) -> &ExpressionProgramIdentity {

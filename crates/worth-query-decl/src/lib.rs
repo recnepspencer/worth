@@ -47,19 +47,21 @@ mod program;
 mod row;
 
 pub use decl::{
-    custom_slot, AbilitySetDecl, ActionDecl, AllOpen, BranchPattern, BranchRuleDecl, CompareOp,
-    EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, IdentifiableRelation,
-    IndexDecl, IndexKind, LineagePosture, ManualCondition, MemoFootprint, NamedKind,
-    NamingSchemeDecl, OneOfDecl, Openness, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl,
-    QueryAuthority, QueryDecl, RankOrder, RecordDecl, RecordPlacement, RelationDecl,
-    Reproducibility, RowScope, SplitRule, UniqueDecl, WorthAbilities, WorthAction, WorthAspect,
-    WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned,
-    WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthRelation, Writes, WritesField,
+    admit_written, custom_slot, reads_itself, AbilitySetDecl, ActionDecl, AllOpen, BranchPattern,
+    BranchRuleDecl, CompareOp, DisclosedWith, EffectPosture, EntityDecl, Evaluation, ExtractFn,
+    ExtractorDecl, Formula, FormulaRead, FormulaRefusal, IdentifiableRelation, IndexDecl,
+    IndexKind, LineagePosture, ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl,
+    OneOfDecl, Openness, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl,
+    RankOrder, RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule,
+    UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor,
+    WorthIndex, WorthNamingScheme, WorthOwned, WorthProducer, WorthProjection, WorthQuery,
+    WorthRecord, WorthRelation, WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
     decode_atomic, encode_atomic, BlobField, BoundedString, Counter, DeltaSum, ElementKeys,
-    FieldShape, FieldType, InlineBytes, MultikeyField, SetField, SetMembers, SpatialBox, Summand,
+    FieldShape, FieldType, FormulaField, InlineBytes, MultikeyField, SetField, SetMembers,
+    SpatialBox, Summand,
 };
 pub use filter::ExpressionFilter;
 pub use handles::{EntityRef, IndexRef, RelationId, RelationRef};
@@ -73,7 +75,8 @@ pub use names::name_digest;
 pub use naming::{NameKey, WorthNameDiscriminator, WorthNameRole};
 pub use program::{Declares, ProgramDecl, ProgramParts, WorthProgram};
 pub use row::{
-    Disclosed, FieldDecl, FieldId, FieldRef, RowSlots, Seal, Sealed, Shown, ViewSlots, WorthRow,
+    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowSlots, Seal, Sealed, Shown,
+    ViewSlots, WorthRow,
 };
 
 pub use worth_authz::{

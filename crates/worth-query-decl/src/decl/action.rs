@@ -136,3 +136,15 @@ pub trait Writes<T: ?Sized>: 'static {}
 )]
 // v2-guard: law-trait
 pub trait WritesField<E: ?Sized, const F: u16>: 'static {}
+
+/// Field `F` of a row is written by writes: every declared field but a
+/// derived one (`#[worth(derived = "...")]`), which the commit computes.
+/// `#[derive(WorthSchema)]` implements it per writable field, so a
+/// `Draft::set` of a derived field does not compile.
+#[diagnostic::on_unimplemented(
+    message = "field {F} of `{Self}` is derived: the commit computes it, and no write sets it",
+    label = "this field is derived",
+    note = "write the fields its `#[worth(derived = \"...\")]` expression reads instead"
+)]
+// v2-guard: law-trait
+pub trait WritableField<const F: u16> {}

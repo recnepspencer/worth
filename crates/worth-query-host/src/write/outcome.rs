@@ -4,7 +4,7 @@
 //! first run's receipt. Either may leave its outcome to recovery.
 
 use worth_id::{BranchId, CommitId, Stamp};
-use worth_relational::{EffectRecord, Receipt};
+use worth_relational::{DerivedReport, EffectRecord, Receipt};
 use worth_value::Timestamp;
 
 use super::RunKey;
@@ -60,6 +60,13 @@ impl Committed {
     /// row it read alone; more when a commit moved a row it read first.
     pub fn attempts(&self) -> u8 {
         self.attempts
+    }
+
+    /// What settling the commit's derived values did: how many outputs
+    /// (required producers, derived and formula fields) it evaluated, and
+    /// how many came out unchanged and stopped there.
+    pub fn derived(&self) -> DerivedReport {
+        self.receipt.derived()
     }
 
     /// The ledger ids of the effects the commit sent.

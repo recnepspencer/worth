@@ -1,0 +1,131 @@
+//! A memoized risk report reads accounts field by field: declaring the
+//! fields it reads (`memo(Account::BALANCE, Account::CREDIT_LIMIT)`)
+//! keys its memo by their versions alone, so relabelling an account
+//! re-runs nothing while a limit change re-runs exactly that account's
+//! reading; the same report with no field footprint re-runs on any edit.
+
+use worth_query_decl::{EntityRef, WorthProducer};
+use worth_query_host::{Confined, Disclosed, Error, PinnedSnapshot, Reading};
+
+use super::super::fixture::text;
+use super::program::{
+    act, home, member, open_account, open_hub, Account, Bank, Headroom, HeadroomAnyField, Teller,
+    NORTH, TELLER,
+};
+
+/// An account's credit limit less its balance, as the reader is disclosed
+/// them, read one field at a time.
+fn headroom(reads: &Confined<'_, Bank>, account: EntityRef<Account>) -> Result<i64, Error> {
+    let limit = match reads.field(account, Account::CREDIT_LIMIT)? {
+        Disclosed::Present(limit) => limit,
+        Disclosed::Absent | Disclosed::Withheld => 0,
+    };
+    let balance = match reads.field(account, Account::BALANCE)? {
+        Disclosed::Present(balance) => balance.total(),
+        Disclosed::Absent | Disclosed::Withheld => 0,
+    };
+    Ok(limit - balance)
+}
+
+/// The report over `accounts`, one reading per account.
+fn report<W: WorthProducer<Output = i64>>(
+    pinned: &PinnedSnapshot<Bank>,
+    accounts: &[EntityRef<Account>],
+) -> Vec<i64>
+where
+    Bank: worth_query_decl::Declares<W>,
+{
+    (accounts.iter())
+        .map(|account| {
+            let rows = [account.id()];
+            let reading = Reading::of(b"headroom").rows(&rows);
+            pinned
+                .produce::<W>(reading, |reads| headroom(reads, *account))
+                .unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn a_field_footprint_memo_is_moved_only_by_its_fields() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let (ada, bea) = (
+        open_account(&teller, NORTH, hub, "ada").account,
+        open_account(&teller, NORTH, hub, "bea").account,
+    );
+    let accounts = [ada, bea];
+    assert_eq!(
+        report::<Headroom>(&teller.pin().unwrap(), &accounts),
+        [400, 400]
+    );
+    assert_eq!(
+        report::<HeadroomAnyField>(&teller.pin().unwrap(), &accounts),
+        [400, 400]
+    );
+
+    act::<Teller, _>(&teller, |w| w.set(ada, Account::LABEL, text("ada prime"))).unwrap();
+    let before = home.memo_stats().unwrap();
+    assert_eq!(
+        report::<Headroom>(&teller.pin().unwrap(), &accounts),
+        [400, 400]
+    );
+    let after = home.memo_stats().unwrap();
+    assert_eq!(
+        (after.hits - before.hits, after.misses - before.misses),
+        (2, 0),
+        "a relabel invalidates no reading of a balance-and-limit footprint"
+    );
+    // The twin without a field footprint: the relabelled account's row
+    // moved, so its reading re-runs.
+    let before = home.memo_stats().unwrap();
+    report::<HeadroomAnyField>(&teller.pin().unwrap(), &accounts);
+    let after = home.memo_stats().unwrap();
+    assert_eq!(
+        (after.hits - before.hits, after.misses - before.misses),
+        (1, 1)
+    );
+
+    act::<Teller, _>(&teller, |w| w.set(bea, Account::CREDIT_LIMIT, 900)).unwrap();
+    let before = home.memo_stats().unwrap();
+    assert_eq!(
+        report::<Headroom>(&teller.pin().unwrap(), &accounts),
+        [400, 800]
+    );
+    let after = home.memo_stats().unwrap();
+    assert_eq!(
+        (after.hits - before.hits, after.misses - before.misses),
+        (1, 1),
+        "a limit change re-runs exactly that account's reading"
+    );
+    act::<Teller, _>(&teller, |w| w.add(ada, Account::BALANCE, 50)).unwrap();
+    assert_eq!(
+        report::<Headroom>(&teller.pin().unwrap(), &accounts),
+        [350, 800]
+    );
+}
+
+#[test]
+fn a_field_footprint_memo_reads_nothing_beyond_its_fields() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let ada = open_account(&teller, NORTH, hub, "ada").account;
+    let pinned = teller.pin().unwrap();
+    let rows = [ada.id()];
+    let label = pinned.produce::<Headroom>(Reading::of(b"label").rows(&rows), |reads| {
+        reads.field(ada, Account::LABEL).map(|_| 0)
+    });
+    assert!(
+        matches!(label, Err(Error::OutsideFootprint { .. })),
+        "{label:?}"
+    );
+    let whole = pinned.produce::<Headroom>(Reading::of(b"whole").rows(&rows), |reads| {
+        reads.row(ada).map(|_| 0)
+    });
+    assert!(
+        matches!(whole, Err(Error::OutsideFootprint { .. })),
+        "{whole:?}"
+    );
+}

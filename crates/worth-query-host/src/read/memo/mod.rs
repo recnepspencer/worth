@@ -3,16 +3,17 @@
 //! (producer, version and output schema), the same inputs and seed, the
 //! same disclosure posture, and the same versions of exactly the
 //! footprint it may read. Its comparator is digest equality; its
-//! invalidation basis is the disclosed rows that changed since the
+//! invalidation basis is the disclosed row fields that changed since the
 //! audience's previous commit, so an edit moves only the readings whose
-//! footprint it touched. An observational producer, or one declaring
+//! footprint it touched; a producer declaring `memo(Entity::FIELD, ..)`
+//! is moved by edits of those fields alone. An observational producer, or one declaring
 //! `require_fresh_occurrence`, runs afresh and records its output.
 
 mod footprint;
 
 use std::collections::BTreeSet;
 
-use worth_id::{Derivation, Domain, EntityId};
+use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
     decode_atomic, encode_atomic, Declares, Evaluation, ProducerDecl, Reproducibility,
     WorthProducer,
@@ -25,7 +26,7 @@ pub use footprint::{Confined, Reading};
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
-use crate::memo::Versions;
+use crate::memo::{Cell, Versions};
 use crate::Error;
 
 /// How many written rows a footprint advance diffs before restarting.
@@ -55,6 +56,7 @@ impl<P> PinnedSnapshot<P> {
             reading: decl.name(),
             reads: decl.read_set(),
             rows: reading.rows,
+            fields: decl.memo_footprint().map(|footprint| footprint.fields()),
         };
         let output = produce(&confined)?;
         remember(self.pinned(), key, encode_atomic(&output)?)?;
@@ -130,21 +132,46 @@ fn memo_key(
         .u64(seed)
         .fixed(&posture.bytes());
     Ok((
-        footprint(pinned, decl, reading, &versions, key).finish(),
+        footprint(pinned, decl, reading, &versions, key)?.finish(),
         posture,
     ))
 }
 
 /// `key` extended with the versions of the reading's footprint: each row
-/// it names, or each entity table its producer reads.
+/// it names, or each entity table its producer reads; under a declared
+/// field footprint, only those fields of those rows or tables.
 fn footprint(
     pinned: &Pinned,
     decl: ProducerDecl,
     reading: &Reading<'_>,
     versions: &Versions,
     key: Derivation,
-) -> Derivation {
-    match reading.rows {
+) -> Result<Derivation, Error> {
+    if let Some(footprint) = decl.memo_footprint() {
+        let mut fields = BTreeSet::new();
+        for field in footprint.fields() {
+            fields.insert(field_aspect(pinned, field.row(), field.index())?);
+        }
+        return Ok(match reading.rows {
+            Some(rows) => {
+                let rows: BTreeSet<EntityId> = rows.iter().copied().collect();
+                let cells = (rows.into_iter()).flat_map(|row| {
+                    let fields = fields.iter().filter(move |(t, _)| *t == row.table());
+                    fields.map(move |&(_, aspect)| (row, aspect))
+                });
+                cells.fold(key.u64(2), |key, (row, aspect)| {
+                    key.fixed(&row.to_le_bytes())
+                        .u64(u64::from(aspect.get()))
+                        .fixed(&versions.cell(row, aspect).to_bytes())
+                })
+            }
+            None => (fields.into_iter()).fold(key.u64(3), |key, (table, aspect)| {
+                key.u64(u64::from(aspect.get()))
+                    .fixed(&versions.field(table, aspect).to_bytes())
+            }),
+        });
+    }
+    Ok(match reading.rows {
         Some(rows) => {
             let rows: BTreeSet<EntityId> = rows.iter().copied().collect();
             (rows.into_iter()).fold(key.u64(1), |key, row| {
@@ -162,17 +189,31 @@ fn footprint(
                     .fixed(&versions.table(table).to_bytes())
             })
         }
-    }
+    })
 }
 
-/// The rows `view` discloses differently from commit `from` of its
+/// The table and aspect of field `index` of entity `row`.
+fn field_aspect(
+    pinned: &Pinned,
+    row: &'static str,
+    index: usize,
+) -> Result<(TableId, SchemaAspectId), Error> {
+    let entity = (pinned.core.program.entity(row)).ok_or(Error::unsupported(
+        row,
+        "a memo footprint names fields of declared entities",
+    ))?;
+    let layout = pinned.core.lowered.layout(entity.table())?;
+    Ok((layout.table, layout.aspect_of(index)?))
+}
+
+/// The row fields `view` discloses differently from commit `from` of its
 /// branch; `None` when `from` left the branch or more than the bound
 /// changed since.
 fn changed_since(
     pinned: &Pinned,
     view: &ReadView,
     from: worth_id::CommitId,
-) -> Result<Option<BTreeSet<EntityId>>, Error> {
+) -> Result<Option<BTreeSet<Cell>>, Error> {
     // Footprints are kept per posture, so `from` was read under this one.
     let opened = pinned
         .core
@@ -182,7 +223,7 @@ fn changed_since(
     };
     let mut changed = BTreeSet::new();
     let within = view.diff_from_within(&reopened.view, DIFF_LIMIT, &mut |diff| {
-        changed.insert(diff.entity);
+        changed.insert((diff.entity, diff.aspect));
         Ok(())
     })?;
     Ok(within.then_some(changed))

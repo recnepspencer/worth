@@ -219,7 +219,7 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
     if fields.contains(&2) {
         let media = RamMedia::new(&RamDisk::new());
         let refused = (Home::<Lockers>::builder(media, config()))
-            .produce::<Locked, Locker>(|reads, id| Ok(i64::from(reads.get(id)?.is_some())))
+            .produce::<Locked, Locker>(|reads, id| Ok(i64::from(reads.exists(id)?)))
             .open();
         assert!(matches!(refused, Err(Error::Declaration(_))));
         return (false, Some(2));
@@ -230,7 +230,7 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
             let other = EntityId::new(id.table(), id.slot() ^ 1, 0);
             let other =
                 EntityRef::<Panel>::new(other).map_err(|e| Unproduced::refused(e.to_string()))?;
-            Ok(reads.get(other)?.map_or(0, |panel| panel.cost))
+            reads.field(other, Panel::COST)
         });
         let (home, _) = neighbour.open().unwrap();
         let editor = principal(&home, "editor", EDITOR);

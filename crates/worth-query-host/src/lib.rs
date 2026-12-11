@@ -97,7 +97,7 @@ pub use worth_exec::{
 pub use worth_id::{BranchId, CommitId, EntityId, HomeId, ScopeKey, Stamp, TableId};
 pub use worth_merge::MergePlanDigest;
 pub use worth_query_decl::ProgramDecl;
-pub use worth_relational::{ApprovalProgress, GateReadiness, MergeReadiness};
+pub use worth_relational::{ApprovalProgress, DerivedReport, GateReadiness, MergeReadiness};
 pub use worth_relational::{
     Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, Divergence,
     DurabilityPolicy, Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, MergeConflict,

@@ -3,8 +3,8 @@
 
 use worth_id::EntityId;
 use worth_query_decl::{
-    Counter, Declares, EntityRef, FieldRef, FieldType, WorthEntity, WorthOwned, WorthRelation,
-    Writes, WritesField,
+    Counter, Declares, EntityRef, FieldRef, FieldType, FormulaField, WorthEntity, WorthOwned,
+    WorthRelation, WritableField, Writes, WritesField,
 };
 use worth_value::Value;
 
@@ -109,7 +109,7 @@ impl<P, A> Draft<'_, P, A> {
     }
 
     /// Sets one field of row `id`.
-    pub fn set<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -123,10 +123,27 @@ impl<P, A> Draft<'_, P, A> {
         self.set_slot(layout, (id.id(), field.index()), value.write_slot()?)
     }
 
+    /// Writes formula `source` to formula field `field` of row `id`: refused
+    /// with [`Error::Formula`] when it does not admit over the row, and
+    /// otherwise evaluated in the commit, readable with
+    /// [`PinnedSnapshot::evaluated`](crate::PinnedSnapshot::evaluated).
+    pub fn set_formula<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, FormulaField<T>, I>,
+        source: &str,
+    ) -> Result<(), Error>
+    where
+        P: Declares<E>,
+        A: WritesField<E, I>,
+    {
+        self.set(id, field, FormulaField::new(source))
+    }
+
     /// Clears optional field `field` of row `id`: an explicit clear, which a
     /// merge keeps apart from a field never written. Only an `Option` field
     /// may be cleared.
-    pub fn clear<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn clear<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, Option<T>, I>,
@@ -141,7 +158,7 @@ impl<P, A> Draft<'_, P, A> {
 
     /// Adds `delta` to counter `field` of row `id`. Concurrent additions on
     /// two branches merge by summing.
-    pub fn add<E: WorthEntity, const I: u16>(
+    pub fn add<E: WorthEntity + WritableField<I>, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, Counter, I>,

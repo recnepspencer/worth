@@ -19,6 +19,7 @@ mod suite {
     mod expression_filters;
     mod field_indexes;
     mod field_types;
+    mod formula_assembly;
     mod governance_declarations;
     mod invariant_scopes;
     mod ledger_program;

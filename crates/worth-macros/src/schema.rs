@@ -10,7 +10,7 @@ use crate::attr::{Attrs, Entry, Value};
 use crate::field_index::{self, FieldIndexes};
 use crate::fields::{emit_row, named_fields, persisted, position, Field};
 
-const ENTITY_KEYS: &str = "entity, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated";
+const ENTITY_KEYS: &str = "entity, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, disclosed_with, via";
 const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, orbit, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), valid_from, expires_at, identifiable";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
@@ -141,6 +141,7 @@ fn entity(
         }
         None => (TokenStream::new(), TokenStream::new()),
     };
+    let (disclosed, class_check) = crate::class::disclosed_with(ident, attrs, fields)?;
     let isolated = match attrs.flag("partition_isolated")? {
         true => quote!(.partition_isolated()),
         false => TokenStream::new(),
@@ -159,11 +160,13 @@ fn entity(
             .one_of(&[#(#groups),*])
             #field_indexes
             #owned_by
-            #isolated;
+            #isolated
+            #disclosed;
             #view_items
         }
         #view
         #owned
+        #class_check
         const _: fn() = || {
             fn aspect_of<A: ::worth_query_decl::WorthAspect<Of = #ident>>() {}
             #(aspect_of::<#members>();)*

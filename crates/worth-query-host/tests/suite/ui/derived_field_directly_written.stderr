@@ -1,0 +1,26 @@
+error[E0277]: field 2 of `Account` is derived: the commit computes it, and no write sets it
+  --> tests/suite/ui/derived_field_directly_written.rs:34:11
+   |
+34 |     draft.set(id, Account::HEADROOM, 20)
+   |           ^^^ this field is derived
+   |
+help: the trait `WritableField<2>` is not implemented for `Account`
+  --> tests/suite/ui/derived_field_directly_written.rs:8:1
+   |
+ 8 | pub struct Account {
+   | ^^^^^^^^^^^^^^^^^^
+   = note: write the fields its `#[worth(derived = "...")]` expression reads instead
+help: `Account` implements trait `WritableField<F>`
+  --> tests/suite/ui/derived_field_directly_written.rs:6:10
+   |
+ 6 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^
+   |          |
+   |          `WritableField<0>`
+   |          `WritableField<1>`
+note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
+  --> src/write/rows.rs
+   |
+   |     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+   |                                 ^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

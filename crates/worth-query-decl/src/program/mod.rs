@@ -3,6 +3,8 @@
 
 mod assemble;
 mod assembled;
+mod classes;
+mod formulas;
 mod governance;
 mod parts;
 mod policy;

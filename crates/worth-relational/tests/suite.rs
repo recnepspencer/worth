@@ -28,6 +28,7 @@ mod suite {
     mod branch_scoped_history;
     mod co_disclosure_fields;
     mod co_disclosure_laws;
+    mod co_disclosure_placement;
     mod co_disclosure_reads;
     mod co_disclosure_rollout;
     mod co_disclosure_schemas;

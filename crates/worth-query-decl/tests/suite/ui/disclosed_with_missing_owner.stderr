@@ -1,0 +1,5 @@
+error: name the field holding the owner: add `via = field`, a field of type `EntityRef<Account>`
+  --> tests/suite/ui/disclosed_with_missing_owner.rs:19:31
+   |
+19 | #[worth(entity = "acme.memo", disclosed_with = Account)]
+   |                               ^^^^^^^^^^^^^^
