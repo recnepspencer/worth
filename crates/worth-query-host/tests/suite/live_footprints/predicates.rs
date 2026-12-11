@@ -58,16 +58,19 @@ fn births_edits_moves_and_deletes_follow_the_proved_wake_vector() {
     commit(&editor, |w| w.delete(row));
     observe();
 
+    assert_eq!(actual, wake_vector("predicateVector"));
+}
+
+pub(super) fn wake_vector(name: &str) -> Vec<u64> {
     let model = include_str!("../../../../../proofs/lean/live_footprint/LiveFootprint.lean");
     let (_, vector) = model
-        .split_once("def predicateVector : List Nat := [")
+        .split_once(&format!("def {name} : List Nat := ["))
         .unwrap();
     let (values, _) = vector.split_once(']').unwrap();
-    let expected: Vec<u64> = values
+    values
         .split(',')
         .map(|n| n.trim().parse().unwrap())
-        .collect();
-    assert_eq!(actual, expected);
+        .collect()
 }
 
 fn hidden_batch(hidden_code: i64) -> (Seen, LiveStats, u64) {

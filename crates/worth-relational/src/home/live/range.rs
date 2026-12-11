@@ -8,6 +8,7 @@ use worth_authz::{DisclosedRow, Disclosure, FieldAccess, RowRef, RowShape};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_value::{Timestamp, Value};
 
+use super::release::moved;
 use super::{Home, Live, Touched, Watch};
 use crate::commit::DbRoot;
 use crate::indexes::InversePredicates;
@@ -53,6 +54,7 @@ fn int_at(fields: Option<&[Value]>, field: usize) -> Option<i64> {
 /// Positions in this delta, never raw values or cross-reader deliveries.
 #[derive(Default)]
 pub(super) struct Matches {
+    moves: Vec<usize>,
     stable: BTreeMap<RangeKey, AuthorityPosture>,
     by_watch: BTreeMap<u64, Vec<usize>>,
     uncertain: BTreeMap<RangeKey, Vec<usize>>,
@@ -90,7 +92,10 @@ impl Matches {
             return None;
         }
         let hits = self.by_watch.get(&id);
-        let fallback = self.uncertain.get(&range.key);
+        let fallback = match range.key {
+            RangeKey::Aspect(..) => Some(&self.moves),
+            RangeKey::Row(..) => self.uncertain.get(&range.key),
+        };
         Some(
             hits.into_iter()
                 .chain(fallback)
@@ -162,7 +167,11 @@ impl Live {
                 );
             }
             let entity = change.key.entity();
-            if change.key.cluster() < RESERVED_CLUSTERS
+            let placement = moved(change);
+            if placement {
+                hits.moves.push(pos);
+            }
+            if (change.key.cluster() < RESERVED_CLUSTERS || placement)
                 && let Some(rows) = tables.get_mut(&entity.table())
             {
                 rows.entry(entity).or_default().push(pos);

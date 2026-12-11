@@ -11,12 +11,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_authz::{
-    Audience, Authorizer, Disclosure, ReleaseFence, RowChange as Change, RowRef, RowShape,
-};
+use worth_authz::{Audience, Authorizer, Disclosure, RowRef};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_signal::{DeliveryWindow, SubscriberId, Wakes};
-use worth_value::Value;
 
 use super::Home;
 use crate::commit::DbRoot;
@@ -24,13 +21,14 @@ use crate::constraints::Facts;
 use crate::git::CommitNode;
 use crate::indexes::InversePredicates;
 use crate::lifecycle::{admit, SubscribeOp};
-use crate::rows::{RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS};
+use crate::rows::{RowChange, RowSpace};
 use crate::view::{AuthorityPosture, Reader, WatchFootprint};
 use crate::Error;
 
 mod footprint;
 mod posture;
 mod range;
+mod release;
 
 pub use posture::Polled;
 pub(in crate::home) use posture::Touched;
@@ -267,67 +265,6 @@ impl Home {
         old_facts.settle()?;
         new_facts.settle()?;
         observed
-    }
-
-    /// The changes this audience may observe across the two heads.
-    fn observed_rows(
-        &self,
-        range: Option<FieldRange>,
-        (before, after): (&Disclosure<'_>, &Disclosure<'_>),
-        (old, new): (&CommitNode, &CommitNode),
-        changes: &[RowChange],
-    ) -> Result<Vec<RowRef>, Error> {
-        let fence = ReleaseFence::new(before, after);
-        let mut rows = Vec::new();
-        for change in (changes.iter()).filter(|change| change.key.cluster() < RESERVED_CLUSTERS) {
-            let entity = change.key.entity();
-            let Some(scope) =
-                scope_of(&new.snapshot.rows, entity)?.or(scope_of(&old.snapshot.rows, entity)?)
-            else {
-                continue;
-            };
-            // A row's presence is a row of no fields: the fence tells its
-            // birth or removal wherever the row is visible, though every
-            // field be absent or withheld (`LiveFootprint.lean`).
-            let shape: RowShape = match change.key.aspect() == PRESENCE {
-                true => RowShape::new([]),
-                false => self.shared.schema.aspect(change.key.aspect())?.shape(),
-            };
-            let reference = RowRef::new(entity, scope);
-            let observed = match (&change.before, &change.after) {
-                (None, Some(after)) => Change::inserted(reference, &shape, after),
-                (Some(before), Some(after)) => {
-                    Change::updated(reference, &shape, before.cell(), after)
-                }
-                (Some(before), None) => Change::deleted(reference, &shape, before.cell()),
-                (None, None) => continue,
-            };
-            if !fence.discloses(&observed)? {
-                continue;
-            }
-            if let Some(range) = range
-                && let RangeKey::Aspect(_, field) = range.key
-            {
-                let seen = |disclosure: &Disclosure<'_>, cell: Option<&[Value]>| match cell {
-                    Some(cell) => disclosure.project_observed(reference, &shape, cell),
-                    None => Ok(None),
-                };
-                let was = seen(
-                    before,
-                    change.before.as_ref().map(|row| row.cell().as_ref()),
-                )?;
-                let now = seen(after, change.after.as_deref())?;
-                if !range.holds(field, was.as_ref()) && !range.holds(field, now.as_ref()) {
-                    continue;
-                }
-            }
-            // An entity's rows are adjacent: its presence and fields tell
-            // it once.
-            if rows.last() != Some(&reference) {
-                rows.push(reference);
-            }
-        }
-        Ok(rows)
     }
 }
 

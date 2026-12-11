@@ -6,10 +6,9 @@
 //! aspect of a candidate born or removed by the commit, including its
 //! presence, still reaches the fence. The fence tells the birth or removal
 //! of a visible row even when none of its fields are disclosed.
-//! System rows (placements, grants,
-//! branch state) are never told as rows; what they and the fields a path
-//! rule compares decide moves the audience's posture, which wakes the
-//! subscription through its own path, which no footprint narrows.
+//! A changed scope also brings that table's presence to the fence, even
+//! if its physical key stayed put. System rows are never told as rows.
+//! Authority posture has its own wake path, which no footprint narrows.
 
 use std::collections::BTreeSet;
 
@@ -17,6 +16,7 @@ use worth_authz::FieldPolicy;
 use worth_id::EntityId;
 
 use super::range::{FieldRange, RangeKey};
+use super::release::moved;
 use super::Subscription;
 use crate::rows::{RowChange, PRESENCE, RESERVED_CLUSTERS};
 use crate::schema::IndexDecl;
@@ -54,8 +54,9 @@ impl WatchFootprint {
         (changes.iter())
             .filter(|change| {
                 let key = &change.key;
-                key.cluster() < RESERVED_CLUSTERS
-                    && (self.covers(key) || born.contains(&key.entity()))
+                (moved(change) && self.watches_table(key.entity().table()))
+                    || key.cluster() < RESERVED_CLUSTERS
+                        && (self.covers(key) || born.contains(&key.entity()))
             })
             .cloned()
             .collect()

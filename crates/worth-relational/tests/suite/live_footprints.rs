@@ -375,3 +375,22 @@ fn renarrowing_replaces_the_old_key_and_preserves_table_only_presence() {
     write(3);
     assert_eq!(told(&page).0.len(), 1);
 }
+
+#[test]
+fn an_absent_indexed_cell_keeps_the_other_watched_aspects_in_the_fence() {
+    let (home, node) = indexed(RebacPolicy::new());
+    home.act(MAIN, |tx| tx.remove(node, LABEL)).unwrap();
+    let page = home.subscribe(MAIN, principal(READER)).unwrap();
+    page.narrow(by_label(3)).unwrap();
+    let wakes = woken(&page);
+    for rank in [1, 2] {
+        home.act(MAIN, |tx| tx.put(node, NOTE, vec![Value::Int(rank)]))
+            .unwrap();
+    }
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    let (changes, lagged) = told(&page);
+    assert_eq!((changes.len(), lagged), (2, 0));
+    for change in changes {
+        assert_eq!(change.rows, [worth_authz::RowRef::new(node, SCOPE)]);
+    }
+}

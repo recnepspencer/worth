@@ -1,6 +1,8 @@
 {
   "imports": ["LiveFootprint"],
   "theorems": [
+    {"name": "LiveFootprint.scope_move_disclosure", "type": "∀ (visible : Nat → Bool) (src dst : Nat) (presenceChanged : Bool), src ≠ dst → LiveFootprint.scopeWake visible src dst presenceChanged = (visible src || visible dst)"},
+    {"name": "LiveFootprint.scope_vector_conforms", "type": "LiveFootprint.scopeTrace true = LiveFootprint.scopeVector ∧ LiveFootprint.scopeTrace false = LiveFootprint.scopeVector"},
     {"name": "LiveFootprint.predicate_change_wakes", "type": "∀ (key : Int) (fallback : Bool) (old new : LiveFootprint.Endpoint), LiveFootprint.contribution key old ≠ LiveFootprint.contribution key new → LiveFootprint.routed key fallback old new = true"},
     {"name": "LiveFootprint.predicate_batch_wakes", "type": "∀ (key : Int) (fallback : Bool) (batch : List (LiveFootprint.Endpoint × LiveFootprint.Endpoint)), (∃ pair ∈ batch, LiveFootprint.contribution key pair.1 ≠ LiveFootprint.contribution key pair.2) → batch.any (fun pair => LiveFootprint.routed key fallback pair.1 pair.2) = true"},
     {"name": "LiveFootprint.predicate_vector_conforms", "type": "LiveFootprint.predicateTrace = LiveFootprint.predicateVector"},

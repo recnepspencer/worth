@@ -11,6 +11,7 @@
 mod density;
 mod folds;
 mod patches;
+mod placements;
 mod predicates;
 mod revocation;
 mod wakes;
@@ -105,8 +106,25 @@ pub struct Titles;
 #[worth(query = "ledger.labels", from = Account, public, order_by(label), select(label))]
 pub struct Labels;
 
+#[derive(WorthSchema)]
+#[worth(entity = "ledger.member", principal)]
+pub struct Member {
+    pub code: i64,
+    pub rank: i64,
+}
+
+#[derive(WorthQuery)]
+#[worth(query = "ledger.members_by_code", from = Member, public, select(rank))]
+pub struct MembersByCode {
+    pub code: i64,
+}
+
+#[derive(worth_query_decl::WorthManagedIndex)]
+#[worth(index = "ledger.member_code", on = Member, ordered(code))]
+pub struct MemberCode;
+
 #[derive(WorthAction)]
-#[worth(action = "ledger.edit", writes(Account, Customer, Sheet))]
+#[worth(action = "ledger.edit", writes(Account, Customer, Sheet, Member))]
 pub struct Edit {}
 
 #[derive(worth_query_decl::WorthManagedIndex)]
@@ -133,9 +151,9 @@ worth_program! {
     pub struct Ledger;
     name: "ledger.core",
     version: 1,
-    entities: [Account, Customer, Sheet],
-    queries: [TopAccounts, OpenByCode, Labels, Titles, ByRank, AtRisk],
-    indexes: [ByCode, ByRisk],
+    entities: [Account, Customer, Sheet, Member],
+    queries: [TopAccounts, OpenByCode, Labels, Titles, ByRank, AtRisk, MembersByCode],
+    indexes: [ByCode, ByRisk, MemberCode],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

@@ -597,10 +597,14 @@ match live.poll()? {
   The same rule applies to grouped views and folds. Other filters still
   run at evaluation. Unindexed or gated keys, uncertain reads, changes
   in authority and history rewinds keep ordinary footprint delivery.
+  A scope move is judged at both heads, even when the row's fields
+  and physical keys stay the same. Leaving a readable scope removes
+  the row. Moving between two hidden scopes alone causes no data wake.
   A branch switch rebinds the watch. Revocation always takes priority.
 - **Measuring fan-out.** Run
   `cargo nextest run -p worth-query-host -E 'test(a_parameter_move_leaves)'`.
-  The test holds 2, 10 and 100 immediate pages for distinct codes,
+  One viewer holds 2, 10 and 100 immediate pages for distinct codes
+  with only one matching the edited row. The test
   counts callbacks, polls every page (including quiet ones) and compares
   the change in `live.stats().evaluations`. Each rank edit costs one
   wake, one evaluation and one field patch. The move costs two wakes

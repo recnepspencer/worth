@@ -54,6 +54,10 @@ impl WatchFootprint {
             .then_some((table, aspect, key))
     }
 
+    pub(crate) fn watches_table(&self, table: TableId) -> bool {
+        self.tables.contains(&table)
+    }
+
     /// Whether a change to row `key` may tell the consumer a row it reads:
     /// a watched aspect of a program row, or the presence of a row of a
     /// table it watches, which a row's birth or removal changes.
@@ -61,7 +65,7 @@ impl WatchFootprint {
         let (table, aspect) = (key.entity().table(), key.aspect());
         key.cluster() < RESERVED_CLUSTERS
             && match aspect == PRESENCE {
-                true => self.tables.contains(&table),
+                true => self.watches_table(table),
                 false => self.aspects.contains(&(table, aspect)),
             }
     }

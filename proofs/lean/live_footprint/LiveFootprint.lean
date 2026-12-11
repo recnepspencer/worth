@@ -1294,9 +1294,17 @@ Assumptions & Code-Path Map
   moves readopted by live_postures_moved preserve the reader's disclosed
   inputs (Home::sees_any in home/live/posture.rs, environment assumption).
 * predicate_vector_conforms reaches insert, rank-only edit, move, delete,
-  an unrelated code and fallback. live_footprints/predicates.rs replays
-  those observations. Tree representation, placements, grouping changes
-  into entities, callback scheduling and races are outside this lemma.
+  an unrelated code and ordinary delivery for an unindexed query (fourth
+  column). live_footprints/predicates.rs replays those observations.
+* scope_move_disclosure covers the uncertain placement case: a directory
+  move reaches the footprint even without a physical presence change
+  (Matches::route, WatchFootprint::judged), and Home::observed_rows
+  in home/live/release.rs checks presence at each head's own scope.
+  scope_vector_conforms reaches exit, entry, exit and a hidden move,
+  replayed by live_footprints/placements.rs in both cluster layouts.
+  Mutants confuse scopes, omit directory moves or disclose a hidden move.
+  The visibility decision at each scope, tree representation, grouping
+  changes into entities, callback scheduling and races are assumptions.
 -/
 
 abbrev Endpoint := Option (Int × List Slot)
@@ -1340,5 +1348,26 @@ def predicateTrace : List Nat :=
 def predicateVector : List Nat := [1,0,0,1, 1,0,0,1, 1,1,0,1, 0,1,0,1]
 
 theorem predicate_vector_conforms : predicateTrace = predicateVector := by decide
+
+/-- An existing entity changes disclosure scope. Its program presence
+key may change too. Visibility is evaluated at the respective heads. -/
+def scopeWake (visible : Nat → Bool) (src dst : Nat) (presenceChanged : Bool) : Bool :=
+  (presenceChanged || src != dst) && (visible src || visible dst)
+
+theorem scope_move_disclosure (visible : Nat → Bool) (src dst : Nat) (presenceChanged : Bool)
+    (move : src ≠ dst) :
+    scopeWake visible src dst presenceChanged = (visible src || visible dst) := by
+  simp [scopeWake, move]
+
+def scopeTrace (crossCluster : Bool) : List Nat :=
+  let visible := fun n : Nat => n == 0 || n == 3
+  let back := if crossCluster then 3 else 0
+  [scopeWake visible 0 1 crossCluster, scopeWake visible 1 back crossCluster,
+   scopeWake visible back 1 crossCluster, scopeWake visible 1 2 true].map Bool.toNat
+
+def scopeVector : List Nat := [1,1,1,0]
+
+theorem scope_vector_conforms :
+    scopeTrace true = scopeVector ∧ scopeTrace false = scopeVector := by decide
 
 end LiveFootprint

@@ -22,6 +22,10 @@ MODEL = "LiveFootprint.lean"
 
 # (label, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str]] = [
+    ("the old row uses the destination scope", "&& (visible src || visible dst)", "&& visible dst"),
+    ("the new row uses the source scope", "&& (visible src || visible dst)", "&& visible src"),
+    ("only physical presence moves count", "(presenceChanged || src != dst)", "presenceChanged"),
+    ("a hidden move wakes", "&& (visible src || visible dst)", "&& true"),
     ("only new members are routed", "fallback || hit key old || hit key new", "fallback || hit key new"),
     ("only old members are routed", "fallback || hit key old || hit key new", "fallback || hit key old"),
     ("only edits of the predicate itself are routed", "&& old != new",
