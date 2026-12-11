@@ -477,6 +477,56 @@ it instead of matching the error's text or nested variants. For a `Gate`
 refusal, `Error::gate()` names the gate: compare it with `MyGate::DECL.id()`. A
 row withheld from the reader and a row that never existed are both `NotFound`.
 
+### Persistent entity names and typed splits
+
+A branch entity can have a persistent name. List its scheme in the program's
+`naming` list. Each split role declares one discriminator type and accepts
+many values of that type. For example, a program with a `Parcel` entity can
+declare a numbered side.
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(namespace = "lot.roles")]
+#[repr(u16)]
+pub enum Role { Side = 7 }
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
+#[worth(namespace = "lot.ordinal", role = Role)]
+pub struct Ordinal { pub index: u128 }
+
+#[derive(WorthNamingScheme)]
+#[worth(scheme = "lot.names", entity = Parcel, role = Role, split(Side = Ordinal))]
+pub struct Names;
+```
+
+In an action declaring `writes(Parcel)`, give the original row a stable
+occurrence key. Split it now or in a later action using its `EntityName`.
+
+```rust
+let (parent, _) = draft.name_entity(original, "lot.names", b"plan-42")?;
+let parts = [(Ordinal { index: 1 }, west), (Ordinal { index: 2 }, east)];
+let children = draft.split_entity::<Names, _>(parent, Role::Side, &parts)?;
+```
+
+The default `mint_new` posture retires the parent name and leaves its row
+in place. Supply at least two distinct labels and distinct live, unnamed
+holders other than the original. Each committed holder, including the
+parent, must be visible and writable. Rows created by the action can also
+hold names. A refusal leaves the split unapplied. Each discriminator's
+complete `encode_column` result, including its wire tag, must fit in 4096
+bytes. The returned names follow the input order. Reordering the pairs
+preserves the identity of each side.
+
+On a pinned snapshot, `pin.resolve_name(parent, NameSelection::Exact)?`
+reports `Ambiguous` when multiple live descendants are visible.
+`NameSelection::AllDescendants` follows nested splits. To select by the
+live descendant's role and label, call
+`pin.resolve_side::<Names, _>(parent, Role::Side, &Ordinal { index: 2 })?`.
+A side without a unique match reports the visible candidates as ambiguous.
+Deleting a holder retires its name. Undo, redo, merge and recovery carry
+the lineage and holder index with the branch. Raw naming batches cannot
+change names under a typed split scheme.
+
 ## 6. Read through `Session::pin`
 
 ```rust

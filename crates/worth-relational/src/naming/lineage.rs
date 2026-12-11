@@ -2,7 +2,7 @@
 
 use std::marker::PhantomData;
 
-use super::name::{EntityName, NameKind, PersistentName};
+use super::name::{Discriminator, EntityName, NameKind, PersistentName};
 use super::record::{LineageOp, Record};
 
 /// One name's lineage as a branch records it.
@@ -55,8 +55,12 @@ impl<K: NameKind> Lineage<K> {
             .collect()
     }
 
-    pub fn discriminator(&self) -> u64 {
-        self.record.discriminator
+    /// The finite discriminator, absent for a typed side.
+    pub fn discriminator(&self) -> Option<u64> {
+        match self.record.discriminator {
+            Discriminator::Finite(word) => Some(word),
+            Discriminator::Typed(_) => None,
+        }
     }
 
     /// A group's member entity names, ascending; empty for other kinds.

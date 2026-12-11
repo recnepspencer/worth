@@ -6,9 +6,9 @@
 use worth_id::ScopeKey;
 use worth_value::PersistentNameId;
 
-use super::name::{Grammar, NameHolder};
-use super::posture::{PostureCheck, SplitPosture};
-use super::record::{holder_key, lineage_key, LineageOp, NameState, Record};
+use super::name::{Discriminator, Grammar, NameHolder};
+use super::posture::PostureCheck;
+use super::record::{held_by, holder_key, lineage_key, LineageOp, NameState, Record};
 use crate::rows::{locate, Draft, NameHolderRow};
 use crate::schema::Schema;
 use crate::Error;
@@ -60,10 +60,15 @@ impl Naming<'_> {
     /// placed in now.
     pub(crate) fn write(&mut self, record: &Record) -> Result<(), Error> {
         let mut record = record.clone();
+        self.place(&mut record)?;
+        self.rows.put(lineage_key(record.name), record.cell())
+    }
+
+    fn place(&mut self, record: &mut Record) -> Result<(), Error> {
         if let Some(scopes) = self.placed(record.state.holder())? {
             record.scopes = scopes;
         }
-        self.rows.put(lineage_key(record.name), record.cell())
+        Ok(())
     }
 
     /// The scopes of `holder`'s entities, when every one of them exists.
@@ -98,22 +103,31 @@ impl Naming<'_> {
 
     /// Points `holder`'s index row at `name`, refusing a holder that
     /// already holds another live name.
-    fn hold(&mut self, holder: NameHolder, name: PersistentNameId) -> Result<(), Error> {
-        let Some(key) = holder_key(holder) else {
-            return Ok(());
-        };
-        if let Some(cell) = self.rows.get(&key)? {
-            let other = NameHolderRow::decode(&cell)?.name;
-            let holds = |held: Record| held.state == NameState::Live { holder };
-            if other != name && self.read(other)?.is_some_and(holds) {
-                return Err(Error::Naming("the holder already holds another live name"));
-            }
+    pub(super) fn hold(&mut self, holder: NameHolder, name: PersistentNameId) -> Result<(), Error> {
+        self.check_holder(holder, name)?;
+        self.claim(holder, name)
+    }
+
+    fn check_holder(&mut self, holder: NameHolder, name: PersistentNameId) -> Result<(), Error> {
+        if held_by(self.rows, holder)?.is_some_and(|other| other != name) {
+            return Err(Error::Naming("the holder already holds another live name"));
         }
-        self.rows.put(key, NameHolderRow { name }.cell())
+        Ok(())
+    }
+
+    fn claim(&mut self, holder: NameHolder, name: PersistentNameId) -> Result<(), Error> {
+        if let Some(key) = holder_key(holder) {
+            self.rows.put(key, NameHolderRow { name }.cell())?;
+        }
+        Ok(())
     }
 
     /// Clears `holder`'s index row if it still points at `name`.
-    fn release(&mut self, holder: NameHolder, name: PersistentNameId) -> Result<(), Error> {
+    pub(super) fn release(
+        &mut self,
+        holder: NameHolder,
+        name: PersistentNameId,
+    ) -> Result<(), Error> {
         let Some(key) = holder_key(holder) else {
             return Ok(());
         };
@@ -128,12 +142,29 @@ impl Naming<'_> {
     /// in this commit is preserved; one an earlier commit retired is
     /// restored into its lineage row, on its recorded holder.
     pub(crate) fn birth(&mut self, mut new: Record) -> Result<Birth, Error> {
+        let birth = self.prepare_birth(&mut new)?;
+        self.install_birth(&new)?;
+        Ok(birth)
+    }
+
+    /// All reads, including both destination keys, precede publication.
+    /// A typed split prepares every child before installing any of them.
+    pub(super) fn prepare_birth(&mut self, new: &mut Record) -> Result<Birth, Error> {
         let holder = new.state.holder();
+        self.place(new)?;
+        self.check_holder(holder, new.name)?;
         let Some(old) = self.read(new.name)? else {
-            self.write(&new)?;
-            self.hold(holder, new.name)?;
             return Ok(Birth::Fresh);
         };
+        if self.schema.scheme(new.scheme)?.entity_table().is_some()
+            && (matches!(new.discriminator, Discriminator::Typed(_)) || !old.successors.is_empty())
+        {
+            // Replaying a root birth must not make a split parent live
+            // alongside the children that consumed it.
+            return Err(Error::Naming(
+                "a typed split needs fresh names and consumes its parent",
+            ));
+        }
         let last_holder = match old.state {
             NameState::Live { holder: first } => {
                 return Err(Error::DuplicateBirth {
@@ -160,13 +191,17 @@ impl Naming<'_> {
             LineageOp::Preserve
         };
         (new.successors, new.retired) = (old.successors, old.retired);
-        self.write(&new)?;
-        self.hold(holder, new.name)?;
         Ok(if restored {
             Birth::Restored
         } else {
             Birth::Preserved
         })
+    }
+
+    /// Both puts use the point dependencies recorded by `prepare_birth`.
+    pub(super) fn install_birth(&mut self, new: &Record) -> Result<(), Error> {
+        self.claim(new.state.holder(), new.name)?;
+        self.rows.put(lineage_key(new.name), new.cell())
     }
 
     /// A fresh live record of `kind`, minted from `grammar`.
@@ -183,7 +218,7 @@ impl Naming<'_> {
             scheme: grammar.scheme,
             occurrence: *grammar.occurrence,
             roles: grammar.roles.to_vec(),
-            discriminator: grammar.discriminator,
+            discriminator: grammar.discriminator.clone(),
             parents: grammar.parents.to_vec(),
             successors: Vec::new(),
             retired: 0,
@@ -212,84 +247,18 @@ impl Naming<'_> {
     }
 
     /// Retires `record`, live on `holder`, and drops its index row.
-    fn retire_record(
+    pub(super) fn retire_record(
         &mut self,
         record: &mut Record,
         holder: NameHolder,
         op: LineageOp,
         successors: &[PersistentNameId],
     ) -> Result<(), Error> {
+        self.place(record)?;
         self.release(holder, record.name)?;
         record.retire(op, self.clock);
         record.successors.extend_from_slice(successors);
-        self.write(record)
-    }
-
-    /// Splits a live name into `parts` (discriminator and holder each).
-    /// Answers the parts' names in order; under `KeepParent` the kept part
-    /// is the parent's own name.
-    pub(crate) fn split(
-        &mut self,
-        name: PersistentNameId,
-        posture: SplitPosture,
-        parts: &[(u64, NameHolder)],
-    ) -> Result<Vec<PersistentNameId>, Error> {
-        let (mut parent, prior) = self.live(name)?;
-        let scheme = self.schema.scheme(parent.scheme)?;
-        for (discriminator, _) in parts {
-            scheme.admits_split(*discriminator)?;
-        }
-        // The kept part's position and holder.
-        let keep = match posture {
-            SplitPosture::KeepParent { keep } => match parts.get(keep) {
-                Some((_, holder)) => Some((keep, *holder)),
-                None => return Err(Error::Naming("the kept part is not one of the parts")),
-            },
-            SplitPosture::MintNew => None,
-        };
-        let mut names = Vec::with_capacity(parts.len());
-        let mut minted = Vec::new();
-        if keep.is_none() {
-            self.release(prior, name)?;
-        }
-        for (at, (discriminator, holder)) in parts.iter().enumerate() {
-            if keep.is_some_and(|(kept, _)| kept == at) {
-                names.push(name);
-                continue;
-            }
-            let grammar = Grammar {
-                kind: parent.kind,
-                scheme: parent.scheme,
-                occurrence: &parent.occurrence,
-                roles: &parent.roles,
-                parents: &[name],
-                discriminator: *discriminator,
-            };
-            let child = Self::born(&grammar, *holder);
-            names.push(child.name);
-            minted.push(child.name);
-            self.birth(child)?;
-        }
-        match keep {
-            Some((_, kept_holder)) => {
-                self.release(prior, name)?;
-                parent.op = LineageOp::Split;
-                parent.state = NameState::Live {
-                    holder: kept_holder,
-                };
-                parent.successors.extend_from_slice(&minted);
-                self.write(&parent)?;
-                self.hold(kept_holder, name)?;
-            }
-            None => self.retire_record(&mut parent, prior, LineageOp::Split, &minted)?,
-        }
-        self.checks.push(PostureCheck {
-            identity: name,
-            keep: keep.map(|(_, kept_holder)| kept_holder),
-            prior: vec![prior],
-            results: parts.iter().map(|(_, holder)| *holder).collect(),
-        });
-        Ok(names)
+        self.rows.put(lineage_key(record.name), record.cell())
     }
 
     /// Merges live names into one held by `holder`: into `keeper`'s
@@ -323,7 +292,7 @@ impl Naming<'_> {
                 occurrence: &first.occurrence,
                 roles: &first.roles,
                 parents: &parents,
-                discriminator: 0,
+                discriminator: Discriminator::Finite(0),
             }
             .mint(),
         };
@@ -345,7 +314,7 @@ impl Naming<'_> {
                     occurrence: &first.occurrence,
                     roles: &first.roles,
                     parents: &parents,
-                    discriminator: 0,
+                    discriminator: Discriminator::Finite(0),
                 },
                 holder,
             );

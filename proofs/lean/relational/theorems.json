@@ -1,6 +1,14 @@
 {
-  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock"],
+  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "TypedSplit"],
   "theorems": [
+    {"name": "TypedSplit.column_exact",
+     "type": "∀ (base parent ctx a b : TypedSplit.Bytes), TypedSplit.child base parent ctx a = TypedSplit.child base parent ctx b → a = b"},
+    {"name": "TypedSplit.payload_bound",
+     "type": "∀ (base parent ctx col : TypedSplit.Bytes), TypedSplit.allowed col.length = true → (TypedSplit.child base parent ctx col).length ≤ base.length + parent.length + ctx.length + 4113"},
+    {"name": "TypedSplit.successors_independent",
+     "type": "∀ (mint : TypedSplit.Bytes → Nat) (xs ys : List TypedSplit.Bytes), xs.Perm ys → TypedSplit.successors mint xs = TypedSplit.successors mint ys"},
+    {"name": "TypedSplit.split_vector_conforms",
+     "type": "TypedSplit.child TypedSplit.baseBytes TypedSplit.parentBytes TypedSplit.exampleContext TypedSplit.exampleColumn = TypedSplit.splitVector ∧ TypedSplit.allowed 4096 = true ∧ TypedSplit.allowed 4097 = false"},
     {"name": "CommitExactness.summary_exact",
      "type": "∀ {s : CommitExactness.State}, CommitExactness.WF s → ∀ (ops : List CommitExactness.Op) (lo hi : Nat), CommitExactness.summary (CommitExactness.run s ops) lo hi = CommitExactness.summary s lo hi → ∀ (r : CommitExactness.Row), r ∈ CommitExactness.slice (CommitExactness.run s ops) lo hi ↔ r ∈ CommitExactness.slice s lo hi"},
     {"name": "CommitExactness.survivor",

@@ -15,6 +15,7 @@ mod posture;
 mod precedence;
 mod record;
 mod resolve;
+mod split;
 
 pub use batch::{MergePosture, NameInput, NamingBatch};
 pub use groups::GroupPart;

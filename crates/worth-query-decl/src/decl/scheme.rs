@@ -149,8 +149,7 @@ impl NamingSchemeDecl {
 }
 
 /// A naming scheme over rows of [`WorthNamingScheme::Target`]; derive it
-/// with `#[derive(WorthNamingScheme)]`. The host mints its typed
-/// `PersistentName<Self>` values.
+/// with `#[derive(WorthNamingScheme)]`. The host checks its target and split roles.
 // v2-guard: law-trait
 pub trait WorthNamingScheme: 'static {
     /// The entity, or the relation whose edges or groups are named.
@@ -158,3 +157,8 @@ pub trait WorthNamingScheme: 'static {
     type Role: WorthNameRole;
     const SCHEME: NamingSchemeDecl;
 }
+
+/// Scheme `Self` declares discriminator type `D` for at least one role.
+/// The role value selects the exact rule at the call site.
+// v2-guard: law-trait
+pub trait SplitsWith<D>: WorthNamingScheme {}

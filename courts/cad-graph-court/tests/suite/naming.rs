@@ -93,7 +93,7 @@ fn a_sixty_four_deep_split_chain_mints_thirty_two_byte_names_and_resolves_every_
     let lineage = parts.act(|tx| tx.lineage(last));
     assert_eq!(
         (lineage.op(), lineage.discriminator()),
-        (LineageOp::Split, 0)
+        (LineageOp::Split, Some(0))
     );
     assert_eq!(lineage.parents().len(), 1);
 }
@@ -340,3 +340,5 @@ fn a_producer_resolving_a_name_reevaluates_only_when_that_lineage_moves() {
     assert_eq!(parts.calls(), before + 1);
     assert_eq!(parts.shown(label), 3);
 }
+
+mod scaling;

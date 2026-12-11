@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use worth_id::EntityId;
 use worth_value::PersistentNameId;
 
-use super::name::{NameHolder, NameKind};
+use super::name::{Discriminator, NameHolder, NameKind};
 use super::record::{NameState, Record};
 use crate::Error;
 
@@ -28,6 +28,8 @@ pub enum NameSelection<'a> {
     /// The descendant minted with split discriminator `side`; exactly one,
     /// or `Ambiguous`.
     KeepSide(u64),
+    /// Select by the complete declared role, type and column bytes.
+    TypedSide(&'a crate::schema::SplitLabel),
 }
 
 /// What a held name resolves to.
@@ -72,10 +74,16 @@ pub(crate) fn resolve_raw<S: LineageSource>(
     let Some(record) = source.record(held)? else {
         return Ok(None);
     };
-    if record.kind != kind || !source.visible(&record)? {
+    if record.kind != kind
+        || !source.visible(&record)?
+        || matches!(selection, NameSelection::TypedSide(label) if label.scheme != record.scheme)
+    {
         return Ok(None);
     }
     if record.state.is_live() {
+        if matches!(selection, NameSelection::TypedSide(_)) {
+            return select(source, selection, vec![(held, record)]).map(Some);
+        }
         return Ok(Some(ResolvedName::Exact((held, record))));
     }
     let retired = record.retired;
@@ -102,24 +110,37 @@ pub(crate) fn resolve_raw<S: LineageSource>(
     if candidates.is_empty() {
         return Ok((!withheld).then_some(ResolvedName::Retired { at_commit: retired }));
     }
+    select(source, selection, candidates).map(Some)
+}
+
+/// Select only among disclosed candidates. A typed label must match even
+/// when the caller already holds a live child's name.
+fn select<S: LineageSource>(
+    source: &mut S,
+    selection: NameSelection<'_>,
+    candidates: Vec<Candidate>,
+) -> Result<ResolvedName<Candidate>, S::Fault> {
     let mut chosen: Vec<Candidate> = Vec::new();
     for candidate in &candidates {
         let selected = match selection {
             NameSelection::Exact | NameSelection::AllDescendants => true,
             NameSelection::BoundedByCarriers(carriers) => touches(source, &candidate.1, carriers)?,
-            NameSelection::KeepSide(side) => candidate.1.discriminator == side,
+            NameSelection::KeepSide(side) => {
+                candidate.1.discriminator == Discriminator::Finite(side)
+            }
+            NameSelection::TypedSide(label) => {
+                matches!(&candidate.1.discriminator, Discriminator::Typed(actual) if actual == label)
+            }
         };
         if selected {
             chosen.push(candidate.clone());
         }
     }
-    Ok(Some(
-        match (selection, <[Candidate; 1]>::try_from(chosen)) {
-            (_, Ok([only])) => ResolvedName::Exact(only),
-            (NameSelection::AllDescendants, Err(chosen)) => ResolvedName::Plural(chosen),
-            _ => ResolvedName::Ambiguous { candidates },
-        },
-    ))
+    Ok(match (selection, <[Candidate; 1]>::try_from(chosen)) {
+        (_, Ok([only])) => ResolvedName::Exact(only),
+        (NameSelection::AllDescendants, Err(chosen)) => ResolvedName::Plural(chosen),
+        _ => ResolvedName::Ambiguous { candidates },
+    })
 }
 
 /// Whether a candidate's holder is, or touches, one of `carriers`: an

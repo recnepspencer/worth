@@ -7,7 +7,7 @@
 
 use worth_merge::{decide_naming, NamingVerdict};
 
-use super::record::Record;
+use super::record::{LineageOp, Record};
 use crate::rows::Cell;
 use crate::Error;
 
@@ -30,7 +30,7 @@ pub(crate) fn resolve_lineage(
     let (Some(target), Some(source)) = (target, source) else {
         return Ok(NameResolution::Conflict);
     };
-    let (target, source) = (Record::decode(target)?, Record::decode(source)?);
+    let (target, mut source) = (Record::decode(target)?, Record::decode(source)?);
     if base.is_none() && target.state.holder() != source.state.holder() {
         return Ok(NameResolution::OccurrenceCollision);
     }
@@ -38,6 +38,11 @@ pub(crate) fn resolve_lineage(
         && target.state.is_live() == source.state.is_live()
         && target.parents == source.parents
         && target.successors == source.successors;
+    // The same mint-new split may land at different branch clocks.
+    // Retain the target's retirement time if every other field agrees.
+    if same_lineage && target.op == LineageOp::Split && !target.state.is_live() {
+        source.retired = target.retired;
+    }
     let verdict = decide_naming(
         target.op.is_structural(),
         source.op.is_structural(),

@@ -4,7 +4,9 @@
 //! tracked draft, so the fence re-proves what it relied on, and records
 //! the lineage posture the commit settles.
 
+use worth_authz::Ability;
 use worth_id::{EntityId, ScopeKey, TableId};
+use worth_value::WorthBinaryValue;
 
 use super::tx::Tx;
 use crate::naming::{
@@ -34,6 +36,52 @@ impl Tx {
             .into_iter()
             .map(|names| names.into_iter().map(PersistentName::minted).collect())
             .collect())
+    }
+
+    /// Split one live entity name under its declared typed rule. Read the
+    /// parent's authority before exposing anything about its lineage.
+    pub fn split_entity<D: WorthBinaryValue + Eq>(
+        &mut self,
+        parent: EntityName,
+        scheme: u32,
+        role: u16,
+        parts: &[(&D, EntityId)],
+    ) -> Result<Vec<EntityName>, Error> {
+        let record = self.naming().record(parent.id())?;
+        let unknown = Error::UnknownName(parent.id());
+        let NameState::Live {
+            holder: NameHolder::Entity(owner),
+        } = record.state
+        else {
+            return Err(unknown);
+        };
+        if record.kind != OfEntity::TAG
+            || record.scheme != scheme
+            || self.schema.scheme(scheme)?.entity_table() != Some(owner.table())
+            || !self.naming_writer(owner)?
+            || crate::naming::held_by(&mut self.rows, record.state.holder())? != Some(parent.id())
+        {
+            return Err(unknown);
+        }
+        for &(_, entity) in parts {
+            if entity.table() != owner.table() || !self.naming_writer(entity)? {
+                return Err(Error::UnknownEntity(entity));
+            }
+        }
+        let names = self.naming().split_entity(record, role, parts)?;
+        Ok(names.into_iter().map(PersistentName::minted).collect())
+    }
+
+    /// New placements have no committed audience yet. Their creation,
+    /// like every holder-index change, is authorized at seal.
+    fn naming_writer(&mut self, entity: EntityId) -> Result<bool, Error> {
+        Ok(self.exists(entity)?
+            && ((self.actor.is_none() && self.observer.is_none())
+                || self
+                    .rows
+                    .get_committed(&crate::rows::directory_key(entity))?
+                    .is_none()
+                || self.permits(Ability::Write, entity)?))
     }
 
     /// The lineage of `name` on this branch as this action sees it.
@@ -76,6 +124,11 @@ impl Tx {
         entity: EntityId,
         spec: &NameSpec,
     ) -> Result<(EntityName, Birth), Error> {
+        if self.schema.scheme(spec.scheme)?.entity_table().is_some()
+            && !self.naming_writer(entity)?
+        {
+            return Err(Error::UnknownEntity(entity));
+        }
         let mut naming = self.naming();
         let name = birth(&mut naming, OfEntity::TAG, spec, NameHolder::Entity(entity))?;
         let record = naming.record(name)?;

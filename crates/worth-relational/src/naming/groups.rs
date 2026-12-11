@@ -14,7 +14,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_value::PersistentNameId;
 
-use super::name::{EntityName, Grammar, NameHolder, NameKind, NameSpec, OfEntity, OfGroup};
+use super::name::{
+    Discriminator, EntityName, Grammar, NameHolder, NameKind, NameSpec, OfEntity, OfGroup,
+};
 use super::ops::{Birth, Naming};
 use super::record::{LineageOp, Record};
 use crate::Error;
@@ -57,7 +59,9 @@ impl Naming<'_> {
         if !spec.authored {
             return Err(Error::Naming("an authored occurrence key is mandatory"));
         }
-        self.schema.scheme(spec.scheme)?;
+        if self.schema.scheme(spec.scheme)?.entity_table().is_some() {
+            return Err(Error::Naming("an entity scheme cannot name groups"));
+        }
         let mut record = Self::born(
             &Grammar {
                 kind: OfGroup::TAG,
@@ -65,7 +69,7 @@ impl Naming<'_> {
                 occurrence: &spec.occurrence,
                 roles: &spec.roles,
                 parents: &[],
-                discriminator: spec.discriminator,
+                discriminator: Discriminator::Finite(spec.discriminator),
             },
             NameHolder::Group,
         );
@@ -156,7 +160,7 @@ impl Naming<'_> {
                     occurrence: &first.occurrence,
                     roles: &[part.role],
                     parents: &parents,
-                    discriminator: least_member(set),
+                    discriminator: Discriminator::Finite(least_member(set)),
                 },
                 NameHolder::Group,
             );

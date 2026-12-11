@@ -89,6 +89,7 @@ mod suite {
     mod tier_one_producers;
     mod transition_gates;
     mod typed_batches;
+    mod typed_splits;
     mod undeclared_rows;
     mod whole_reads;
     mod wide_rows;

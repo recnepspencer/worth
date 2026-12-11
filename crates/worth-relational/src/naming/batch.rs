@@ -9,7 +9,7 @@ use std::marker::PhantomData;
 use worth_id::u32_to_usize;
 use worth_value::PersistentNameId;
 
-use super::name::{Grammar, NameHolder, NameKind, NameSpec, PersistentName};
+use super::name::{Discriminator, Grammar, NameHolder, NameKind, NameSpec, PersistentName};
 use super::ops::Naming;
 use super::posture::SplitPosture;
 use crate::kernel::{check_order, kahn, MAX_BATCH};
@@ -260,13 +260,25 @@ fn run(
         }
     };
     let check_kind = |naming: &mut Naming<'_>, name| -> Result<PersistentNameId, Error> {
-        match naming.record(name)?.kind == kind {
+        let record = naming.record(name)?;
+        match record.kind == kind
+            && naming
+                .schema
+                .scheme(record.scheme)?
+                .entity_table()
+                .is_none()
+        {
             true => Ok(name),
             false => Err(Error::UnknownName(name)),
         }
     };
     Ok(match step {
-        Step::Birth { holder, spec } => vec![birth(naming, kind, spec, *holder)?],
+        Step::Birth { holder, spec } => {
+            if naming.schema.scheme(spec.scheme)?.entity_table().is_some() {
+                return Err(Error::Naming("use the declared entity naming operations"));
+            }
+            vec![birth(naming, kind, spec, *holder)?]
+        }
         Step::Preserve { name, holder } => {
             let name = check_kind(naming, resolve(name)?)?;
             naming.preserve(name, *holder)?;
@@ -278,7 +290,14 @@ fn run(
             parts,
         } => {
             let name = check_kind(naming, resolve(name)?)?;
-            naming.split(name, *posture, parts)?
+            let (parent, _) = naming.live(name)?;
+            let scheme = naming.schema.scheme(parent.scheme)?;
+            let mut inputs = Vec::with_capacity(parts.len());
+            for &(word, holder) in parts {
+                scheme.admits_split(word)?;
+                inputs.push((Discriminator::Finite(word), holder));
+            }
+            naming.split(parent, *posture, &inputs)?
         }
         Step::Merge {
             names,
@@ -310,7 +329,13 @@ pub(crate) fn birth(
     if !spec.authored {
         return Err(Error::Naming("an authored occurrence key is mandatory"));
     }
-    naming.schema.scheme(spec.scheme)?;
+    if let Some(table) = naming.schema.scheme(spec.scheme)?.entity_table()
+        && !matches!(holder, NameHolder::Entity(entity) if entity.table() == table)
+    {
+        return Err(Error::Naming(
+            "a typed scheme names only its declared entity",
+        ));
+    }
     let record = Naming::born(&grammar_of(kind, spec), holder);
     let name = record.name;
     naming.birth(record)?;
@@ -325,6 +350,6 @@ pub(crate) fn grammar_of(kind: u8, spec: &NameSpec) -> Grammar<'_> {
         occurrence: &spec.occurrence,
         roles: &spec.roles,
         parents: &[],
-        discriminator: spec.discriminator,
+        discriminator: Discriminator::Finite(spec.discriminator),
     }
 }
