@@ -66,7 +66,7 @@ pub use home::{
     GateReadiness, Home, HomeConfig, HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding,
     MergeOptions, MergePreview, MergeReadiness, OpenReport, PostureChange, PostureWatch, Receipt,
     ReconciliationStatus, ReconciliationWatch, RecordEdit, ReplayAs, SessionHold, Subscription,
-    MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    WatchFootprint, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::Arena;
 pub use lifecycle::{

@@ -98,6 +98,7 @@ pub struct QueryDecl {
     params: &'static [ParamDecl],
     filter: Option<&'static str>,
     order: &'static [OrderDecl],
+    select: &'static [FieldId],
     limit: Option<u32>,
 }
 
@@ -110,6 +111,7 @@ impl QueryDecl {
             params: &[],
             filter: None,
             order: &[],
+            select: &[],
             limit: None,
         }
     }
@@ -147,6 +149,12 @@ impl QueryDecl {
         Self { order, ..self }
     }
 
+    /// Rows show only these fields and those the query compares, filters
+    /// or orders by; with none selected, every field.
+    pub const fn select(self, select: &'static [FieldId]) -> Self {
+        Self { select, ..self }
+    }
+
     pub const fn limit(self, limit: u32) -> Self {
         Self {
             limit: Some(limit),
@@ -174,6 +182,10 @@ impl QueryDecl {
 
     pub const fn order_decls(&self) -> &'static [OrderDecl] {
         self.order
+    }
+
+    pub const fn selected(&self) -> &'static [FieldId] {
+        self.select
     }
 
     pub const fn filter_source(&self) -> Option<&'static str> {

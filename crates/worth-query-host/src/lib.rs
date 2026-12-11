@@ -71,7 +71,10 @@ pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{DisclosureFingerprint, Governance, Home, HomeStorage, PrincipalId};
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
-pub use live::{Aggregate, Changes, Folded, Frame, Live, Pace, PageFrame, RowDelta, Unfolded};
+pub use live::{
+    Aggregate, Changes, FieldPatch, Folded, Frame, Live, LiveStats, Pace, PageFrame, RowDelta,
+    Unfolded,
+};
 pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;
 pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};

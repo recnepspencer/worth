@@ -50,7 +50,7 @@ fn rows(frame: worth_query_host::PageFrame<Part>) -> Vec<(char, EntityId)> {
     (deltas.into_iter())
         .map(|delta| match delta {
             worth_query_host::RowDelta::Enter { row, .. } => ('+', row.entity()),
-            worth_query_host::RowDelta::Update(row) => ('~', row.entity()),
+            worth_query_host::RowDelta::Update { entity, .. } => ('~', entity),
             worth_query_host::RowDelta::Leave(entity) => ('-', entity),
         })
         .collect()
@@ -145,8 +145,8 @@ fn a_live_page_delivers_undo_redo_and_a_branch_switch_as_deltas() {
     );
     assert_eq!(live.folded().unwrap().sum, 5);
     assert!(
-        live.fold_work() < FILLERS / 2,
+        live.stats().fold_work < FILLERS / 2,
         "the fold re-reduced only the two rows the heads differ in, not all {FILLERS}: {}",
-        live.fold_work()
+        live.stats().fold_work
     );
 }

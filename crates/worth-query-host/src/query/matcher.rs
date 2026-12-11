@@ -1,15 +1,20 @@
-//! Which rows a declared query admits: its authority, its parameters'
-//! conditions and its declared filter, judged once per call and then row
-//! by row, so a page, a live page and a live fold admit exactly the same
-//! rows.
+//! Which rows a declared query admits and which of their fields it reads:
+//! its authority, its parameters' conditions and its declared filter,
+//! judged once per call and then row by row, so a page, a live page and a
+//! live fold admit exactly the same rows. The fields read are the ones it
+//! selects (every field when it selects none) and every field it compares,
+//! filters or orders by; no other field of a row is read, and a live
+//! query watches exactly their aspects.
 
 use worth_authz::{GrantTarget, RowFilter, RowRef};
 use worth_id::EntityId;
 use worth_query_decl::{CompareOp, QueryAuthority, QueryDecl};
+use worth_relational::WatchFootprint;
 use worth_value::Value;
 
 use super::{slot, Condition, QueryPlan};
-use crate::disclose::{disclose_row, Pinned, Slots};
+use crate::disclose::{disclose_fields, Pinned, Slots};
+use crate::home::Core;
 use crate::schema::{EntityLayout, IndexPlan};
 use crate::Error;
 
@@ -17,8 +22,51 @@ use crate::Error;
 pub(crate) struct Matcher<'p> {
     pub(crate) decl: &'p QueryDecl,
     pub(crate) layout: &'p EntityLayout,
+    /// The fields read of each row, ascending.
+    reads: Vec<usize>,
     conditions: Vec<Condition>,
     filter: Option<&'p RowFilter>,
+}
+
+/// The program's declaration of the query named as `called`, with the
+/// layout of its entity and the fields it reads of each row, ascending,
+/// and also `also` when given.
+pub(crate) fn reads<'c>(
+    core: &'c Core,
+    called: &QueryDecl,
+    also: Option<usize>,
+) -> Result<(&'c QueryDecl, &'c EntityLayout, Vec<usize>), Error> {
+    let decl = (core.program.parts().queries.iter())
+        .find(|query| query.name() == called.name())
+        .ok_or(Error::Undeclared {
+            name: called.name(),
+        })?;
+    let layout = core.lowered.query_layout(&core.program, decl)?;
+    let mut fields: Vec<usize> = match decl.selected() {
+        [] => (0..layout.slots.len()).collect(),
+        selected => selected.iter().map(|field| field.index()).collect(),
+    };
+    fields.extend(decl.param_decls().iter().map(|p| p.field().index()));
+    fields.extend(decl.order_decls().iter().map(|o| o.field().index()));
+    let filter = core.program.query_filter(decl.name());
+    fields.extend(filter.map(RowFilter::reads).unwrap_or_default());
+    fields.extend(also);
+    fields.sort_unstable();
+    fields.dedup();
+    Ok((decl, layout, fields))
+}
+
+/// The footprint a live run of the query named as `called` watches: the
+/// aspect of every field it reads of its entity's rows, and of `also`.
+pub(crate) fn footprint(
+    core: &Core,
+    called: &QueryDecl,
+    also: Option<usize>,
+) -> Result<WatchFootprint, Error> {
+    let (_, layout, fields) = reads(core, called, also)?;
+    (fields.iter()).try_fold(WatchFootprint::new(), |footprint, field| {
+        Ok(footprint.with(layout.table, layout.aspect_of(*field)?))
+    })
 }
 
 impl<'p> Matcher<'p> {
@@ -30,14 +78,19 @@ impl<'p> Matcher<'p> {
         called: &QueryDecl,
         params: &[Option<Value>],
     ) -> Result<Self, Error> {
+        Self::reading(pinned, called, params, None)
+    }
+
+    /// [`Matcher::new`], also reading field `also` of each row.
+    pub(crate) fn reading(
+        pinned: &'p Pinned,
+        called: &QueryDecl,
+        params: &[Option<Value>],
+        also: Option<usize>,
+    ) -> Result<Self, Error> {
         let core = &*pinned.core;
-        let decl = (core.program.parts().queries.iter())
-            .find(|query| query.name() == called.name())
-            .ok_or(Error::Undeclared {
-                name: called.name(),
-            })?;
+        let (decl, layout, reads) = reads(core, called, also)?;
         authorize(pinned, decl.authority())?;
-        let layout = core.lowered.query_layout(&core.program, decl)?;
         let conditions = (decl.param_decls().iter().zip(params))
             .filter_map(|(param, value)| {
                 value
@@ -48,6 +101,7 @@ impl<'p> Matcher<'p> {
         Ok(Self {
             decl,
             layout,
+            reads,
             conditions,
             filter: core.program.query_filter(decl.name()),
         })
@@ -69,13 +123,25 @@ impl<'p> Matcher<'p> {
             })
     }
 
-    /// Row `entity` as the reader observes it, when it exists, is visible
-    /// and is admitted.
-    pub(crate) fn row(&self, pinned: &Pinned, entity: EntityId) -> Result<Option<Slots>, Error> {
-        match disclose_row(&*pinned.view()?, self.layout, entity)? {
-            Some((_, slots)) if self.admits(&slots)? => Ok(Some(slots)),
+    /// Row `entity` as the reader observes it, with the row it is
+    /// disclosed on, when it exists, is visible and is admitted.
+    pub(crate) fn row(
+        &self,
+        pinned: &Pinned,
+        entity: EntityId,
+    ) -> Result<Option<(RowRef, Slots)>, Error> {
+        match disclose_fields(&*pinned.view()?, (self.layout, &self.reads), entity)? {
+            Some((row, slots)) if self.admits(&slots)? => Ok(Some((row, slots))),
             Some(_) | None => Ok(None),
         }
+    }
+
+    /// Whether a row update whose changed fields `mask` names (bit `1 + i`
+    /// for field `i`, the last bit shared by every field past 61) may
+    /// change what the query reads of it.
+    pub(crate) fn reads_any(&self, mask: u64) -> bool {
+        let bit = |field: usize| u32::try_from(field + 1).map_or(63, |bit| bit.min(63));
+        (self.reads.iter()).any(|field| mask & (1 << bit(*field)) != 0)
     }
 
     /// The rows the query reads before its conditions: an ordered index's
@@ -84,7 +150,7 @@ impl<'p> Matcher<'p> {
         &self,
         pinned: &Pinned,
     ) -> Result<(Vec<(RowRef, Slots)>, QueryPlan), Error> {
-        candidates(pinned, self.layout, &self.conditions)
+        candidates(pinned, (self.layout, &self.reads), &self.conditions)
     }
 }
 
@@ -110,7 +176,7 @@ fn authorize(pinned: &Pinned, authority: Option<QueryAuthority>) -> Result<(), E
 /// candidates when one is driven by the parameters, else every row.
 fn candidates(
     pinned: &Pinned,
-    layout: &EntityLayout,
+    (layout, reads): (&EntityLayout, &[usize]),
     conditions: &[Condition],
 ) -> Result<(Vec<(RowRef, Slots)>, QueryPlan), Error> {
     let view = &*pinned.view()?;
@@ -127,13 +193,13 @@ fn candidates(
         let mut rows = Vec::new();
         let aspect = layout.aspect_of(usize::from(first))?;
         for entity in view.ordered(aspect, 0, low, high)? {
-            rows.extend(disclose_row(view, layout, entity)?);
+            rows.extend(disclose_fields(view, (layout, reads), entity)?);
         }
         return Ok((rows, QueryPlan::Ordered { index: name }));
     }
     let mut rows = Vec::new();
     for entity in view.entities(layout.table, None)? {
-        rows.extend(disclose_row(view, layout, entity)?);
+        rows.extend(disclose_fields(view, (layout, reads), entity)?);
     }
     Ok((rows, QueryPlan::Scan))
 }

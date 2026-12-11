@@ -69,7 +69,7 @@ fn a_revocation_before_the_first_poll_is_never_served_from_before_it() {
         insert(&editor, "visible");
         let mut page = live(&reader, pace);
         assert_eq!(
-            page.evaluations(),
+            page.stats().evaluations,
             0,
             "opening a live query evaluates nothing"
         );
@@ -110,13 +110,13 @@ fn a_revocation_inside_a_held_window_evaluates_at_once() {
         assert!(page.poll() == Seen::Pending, "{pace:?} holds the change");
         clock.advance(Duration::from_millis(100)).unwrap();
         deny(&home, &reader);
-        let before = page.evaluations();
+        let before = page.stats().evaluations;
         assert!(
             page.poll() == Seen::Pending,
             "{pace:?}: the denial finds nothing new to deliver; the held change still waits"
         );
         assert_eq!(
-            page.evaluations(),
+            page.stats().evaluations,
             before + 1,
             "{pace:?}: it evaluated at once"
         );
@@ -162,7 +162,7 @@ fn a_trailing_throttle_holds_every_change_to_the_end_of_its_window() {
         page.poll() == Seen::Pending,
         "even the first change waits for the window's end"
     );
-    let before = page.evaluations();
+    let before = page.stats().evaluations;
     insert(&editor, "b");
     clock.advance(Duration::from_millis(500)).unwrap();
     assert!(page.poll() == Seen::Pending);
@@ -171,5 +171,5 @@ fn a_trailing_throttle_holds_every_change_to_the_end_of_its_window() {
         page.poll() == Seen::Rows(2),
         "both changes pass together at the window's end"
     );
-    assert_eq!(page.evaluations(), before + 1, "in one evaluation");
+    assert_eq!(page.stats().evaluations, before + 1, "in one evaluation");
 }

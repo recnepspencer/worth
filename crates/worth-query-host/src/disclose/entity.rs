@@ -28,14 +28,41 @@ pub(crate) fn disclose_row(
     layout: &EntityLayout,
     entity: EntityId,
 ) -> Result<Option<(RowRef, Slots)>, Error> {
-    let Some((row, verdicts)) = view.fields(entity, &layout.field_aspects())? else {
+    let every: Vec<usize> = (0..layout.slots.len()).collect();
+    disclose_fields(view, (layout, &every), entity)
+}
+
+/// [`disclose_row`] reading only the fields `reads` (ascending): every
+/// other slot is `None`, and its aspect is never read.
+pub(crate) fn disclose_fields(
+    view: &ReadView,
+    (layout, reads): (&EntityLayout, &[usize]),
+    entity: EntityId,
+) -> Result<Option<(RowRef, Slots)>, Error> {
+    let aspects = (reads.iter())
+        .map(|field| layout.aspect_of(*field))
+        .collect::<Result<Vec<_>, _>>()?;
+    let Some((row, verdicts)) = view.fields(entity, &aspects)? else {
         return Ok(None);
     };
-    let mut slots = Vec::with_capacity(layout.slots.len());
-    for (slot, verdict) in layout.slots.iter().zip(verdicts) {
-        slots.push(slot.disclosed(verdict)?);
+    let mut slots = vec![None; layout.slots.len()];
+    for (field, verdict) in reads.iter().zip(verdicts) {
+        if let (Some(slot), Some(at)) = (layout.slots.get(*field), slots.get_mut(*field)) {
+            *at = slot.disclosed(verdict)?;
+        }
     }
     Ok(Some((row, slots)))
+}
+
+/// A field as the reader observes it, from its disclosed `slot`.
+pub(crate) fn observed<T: FieldType>(slot: Option<&DisclosedField>) -> Result<Disclosed<T>, Error> {
+    Ok(match slot {
+        None => Disclosed::Absent,
+        Some(DisclosedField::Value(value)) => Disclosed::Present(T::from_value(value)?),
+        Some(
+            DisclosedField::Withheld | DisclosedField::Redacted(_) | DisclosedField::Revealable(_),
+        ) => Disclosed::Withheld,
+    })
 }
 
 /// The declared fields of a disclosed aspect record, which keeps every
@@ -112,6 +139,10 @@ impl<E> DisclosedEntity<E> {
     pub(crate) fn slots(&self) -> &Slots {
         &self.slots
     }
+
+    pub(crate) fn slots_mut(&mut self) -> &mut Slots {
+        &mut self.slots
+    }
 }
 
 impl<E: WorthEntity> DisclosedEntity<E> {
@@ -140,15 +171,7 @@ impl<E: WorthRow> DisclosedEntity<E> {
         &self,
         field: FieldRef<E, T, I>,
     ) -> Result<Disclosed<T>, Error> {
-        Ok(match self.field(field) {
-            None => Disclosed::Absent,
-            Some(DisclosedField::Value(value)) => Disclosed::Present(T::from_value(value)?),
-            Some(
-                DisclosedField::Withheld
-                | DisclosedField::Redacted(_)
-                | DisclosedField::Revealable(_),
-            ) => Disclosed::Withheld,
-        })
+        observed(self.field(field))
     }
 
     /// The whole row, when every present field is disclosed in full (a

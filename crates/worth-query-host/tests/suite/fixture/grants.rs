@@ -4,13 +4,13 @@
 
 use worth_query_host::{Ability, EntityId, Grant, GrantTarget, Home, Rights, ScopeKey, MAIN};
 
-use super::{Cad, SCOPE};
+use super::SCOPE;
 
 /// Registers principal `name` holding `abilities` on the shared scope's
 /// rows and on the main branch itself, with the branch lifecycle rights
 /// they go with there: a reader may enter and fork `MAIN`, a writer may
 /// also commit to it. Rights on the branch never stand in for the rows'.
-pub fn principal(home: &Home<Cad>, name: &str, abilities: &[Ability]) -> EntityId {
+pub fn principal<P>(home: &Home<P>, name: &str, abilities: &[Ability]) -> EntityId {
     let who = home
         .governance()
         .register_principal(name.as_bytes())

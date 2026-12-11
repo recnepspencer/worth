@@ -50,6 +50,9 @@ pub(super) fn check_uses(
 
 fn check_query(catalog: &Catalog<'_>, query: &QueryDecl) -> Result<Option<RowFilter>, Error> {
     let entity = catalog.entity(query.name(), query.from())?;
+    for field in query.selected() {
+        query_field(query, entity, *field, "a selected field")?;
+    }
     for key in query.order_decls() {
         let shape = query_field(query, entity, key.field(), "a sort key")?.shape();
         if shape.policy() == FieldPolicy::Secret {

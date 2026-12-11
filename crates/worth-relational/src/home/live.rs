@@ -5,6 +5,8 @@
 //! delivered after every lock is released. A commit whose disclosure cannot
 //! be decided (the clock or a fact failed) delivers nothing and leaves the
 //! subscriber lagged, so it resynchronizes instead of missing a change.
+//! A subscription narrowed to a [`WatchFootprint`] is told nothing of a
+//! commit that changes none of what it reads.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -26,11 +28,14 @@ use crate::rows::{directory_key, DirectoryRow, RowChange, RowSpace, PRESENCE, RE
 use crate::view::{AuthorityPosture, Reader};
 use crate::Error;
 
+mod footprint;
 mod posture;
 mod range;
 
+pub use footprint::WatchFootprint;
 pub(in crate::home) use posture::Touched;
 
+use footprint::Narrowed;
 use range::FieldRange;
 
 /// The rows of one commit an audience can observe.
@@ -48,6 +53,8 @@ struct Watch {
     /// Only changes whose disclosed `Int` field of this aspect lies in the
     /// range.
     range: Option<FieldRange>,
+    /// Only changes its consumer reads, or that decide what it observes.
+    footprint: Option<Narrowed>,
     window: DeliveryWindow<LiveChange>,
     subscriber: SubscriberId,
     /// Commits it could not be told about since its last poll.
@@ -145,6 +152,7 @@ impl Home {
                 branch,
                 reader,
                 range,
+                footprint: None,
                 window,
                 subscriber,
                 lagged: 0,
@@ -189,6 +197,17 @@ impl Home {
                             hits.iter().flat_map(|&i| changes.get(i)).cloned().collect()
                         });
                         &narrowed
+                    }
+                };
+                let watched: Vec<RowChange>;
+                let relevant = match &watch.footprint {
+                    None => relevant,
+                    Some(footprint) => {
+                        watched = footprint.judged(relevant);
+                        if watched.is_empty() {
+                            continue;
+                        }
+                        &watched
                     }
                 };
                 let observed = at.clone().and_then(|at| {

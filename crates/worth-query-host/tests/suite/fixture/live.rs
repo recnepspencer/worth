@@ -73,7 +73,10 @@ impl<P, Q: WorthQuery, F> Held<P, Q, F> {
                 !held(row.entity()) && *at <= self.rows.len(),
                 "a row enters a page lacking it, at a place the page has"
             ),
-            RowDelta::Update(row) => assert!(held(row.entity()), "an update names a held row"),
+            RowDelta::Update { entity, fields } => assert!(
+                held(*entity) && !fields.is_empty(),
+                "an update names a held row and a field that changed"
+            ),
         }
         delta.apply(&mut self.rows);
     }

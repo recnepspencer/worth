@@ -1,0 +1,176 @@
+//! A subscription narrowed to a footprint is told only of commits that
+//! change what it watches, and then only what its audience observes: a
+//! commit touching only other aspects or tables never wakes it, a change
+//! to a watched field the audience may not read stays untold, a row born
+//! by a commit is told whatever aspects it holds, and a revocation wakes it
+//! whatever it watches.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use worth_authz::{Ability, GrantTarget};
+use worth_id::EntityId;
+use worth_relational::{Home, Subscription, WatchFootprint, MAIN};
+use worth_value::Value;
+
+use super::fixture::{
+    admit, home, label, labelled, principal, GUARDED, LABEL, NODE, NOTE, OTHER, SCOPE,
+};
+
+/// Reads every open field on `SCOPE`.
+const READER: u64 = 30;
+/// Also reads sensitive fields on `SCOPE`.
+const SENSITIVE_READER: u64 = 31;
+
+fn woken(subscription: &Subscription) -> Arc<AtomicUsize> {
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = count.clone();
+    subscription
+        .on_dirty(move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap();
+    count
+}
+
+/// A home with both readers admitted and one labelled node.
+fn world() -> (Home, EntityId) {
+    let home = home();
+    admit(&home, principal(READER), SCOPE, &[Ability::Read]);
+    admit(
+        &home,
+        principal(SENSITIVE_READER),
+        SCOPE,
+        &[Ability::Read, Ability::ReadSensitive],
+    );
+    let node = labelled(&home, "watched", 1);
+    (home, node)
+}
+
+/// A subscription of `reader` watching `aspect` of nodes, with its wakes.
+fn watching(
+    home: &Home,
+    reader: u64,
+    aspect: worth_id::SchemaAspectId,
+) -> (Subscription, Arc<AtomicUsize>) {
+    let subscription = home.subscribe(MAIN, principal(reader)).unwrap();
+    subscription
+        .narrow(WatchFootprint::new().with(NODE, aspect))
+        .unwrap();
+    let wakes = woken(&subscription);
+    (subscription, wakes)
+}
+
+#[test]
+fn commits_to_unwatched_aspects_and_tables_never_wake_a_footprint() {
+    let (home, node) = world();
+    let (narrowed, wakes) = watching(&home, READER, LABEL);
+    let whole = home.subscribe(MAIN, principal(READER)).unwrap();
+    let whole_wakes = woken(&whole);
+    for at in 0..50_i64 {
+        home.act(MAIN, |tx| {
+            tx.put(node, NOTE, vec![Value::text(format!("n{at}"))])
+        })
+        .unwrap();
+        home.act(MAIN, |tx| {
+            tx.create(OTHER, 0, SCOPE)?;
+            Ok(())
+        })
+        .unwrap();
+        whole.poll().unwrap();
+    }
+    assert_eq!(
+        wakes.load(Ordering::SeqCst),
+        0,
+        "no unwatched commit wakes it"
+    );
+    assert_eq!(narrowed.poll().unwrap(), (Vec::new(), 0), "nor is queued");
+    assert!(
+        whole_wakes.load(Ordering::SeqCst) > 0,
+        "the same commits wake a subscription watching everything"
+    );
+    home.act(MAIN, |tx| {
+        tx.put(node, LABEL, vec![Value::text("moved"), Value::Int(2)])
+    })
+    .unwrap();
+    assert_eq!(wakes.load(Ordering::SeqCst), 1, "a watched change wakes it");
+    let (told, missed) = narrowed.poll().unwrap();
+    assert_eq!((told.len(), missed), (1, 0));
+    assert_eq!(told[0].rows.len(), 1);
+    assert_eq!(told[0].rows[0].entity(), node);
+}
+
+/// The wakes of `reader`'s subscription watching `GUARDED` when only its
+/// sensitive field moves to `sensitive`.
+fn guarded_wakes(reader: u64, sensitive: i64) -> usize {
+    let (home, node) = world();
+    home.act(MAIN, |tx| {
+        tx.put(node, GUARDED, vec![Value::Int(50), Value::Int(1)])
+    })
+    .unwrap();
+    let (subscription, wakes) = watching(&home, reader, GUARDED);
+    home.act(MAIN, |tx| {
+        tx.put(node, GUARDED, vec![Value::Int(sensitive), Value::Int(1)])
+    })
+    .unwrap();
+    let (told, missed) = subscription.poll().unwrap();
+    assert_eq!(missed, 0);
+    assert_eq!(told.len(), wakes.load(Ordering::SeqCst));
+    told.len()
+}
+
+#[test]
+fn a_watched_field_the_audience_may_not_read_never_wakes_it() {
+    assert_eq!(
+        (guarded_wakes(READER, 60), guarded_wakes(READER, 50)),
+        (0, 0),
+        "an edit to the withheld field is indistinguishable from none"
+    );
+    assert_eq!(
+        guarded_wakes(SENSITIVE_READER, 60),
+        1,
+        "a reader of the field is told"
+    );
+}
+
+#[test]
+fn a_row_born_by_a_commit_is_told_whatever_aspects_it_holds() {
+    let (home, _) = world();
+    let (subscription, wakes) = watching(&home, READER, LABEL);
+    let born = home
+        .act(MAIN, |tx| {
+            let node = tx.create(NODE, 0, SCOPE)?;
+            tx.put(node, NOTE, vec![Value::text("unlabelled")])?;
+            Ok(node)
+        })
+        .unwrap()
+        .0;
+    assert_eq!(
+        wakes.load(Ordering::SeqCst),
+        1,
+        "a born row may enter its view"
+    );
+    let (told, _) = subscription.poll().unwrap();
+    assert!(told[0].rows.iter().all(|row| row.entity() == born));
+    home.act(MAIN, |tx| {
+        label(tx, "labelled", 3);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(wakes.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_revocation_wakes_a_footprint_whatever_it_watches() {
+    let home = home();
+    let reader = principal(READER);
+    let grant = admit(&home, reader, SCOPE, &[Ability::Read]);
+    labelled(&home, "watched", 1);
+    let (subscription, wakes) = watching(&home, READER, LABEL);
+    home.act(MAIN, |tx| tx.revoke(GrantTarget::Scope(SCOPE), grant))
+        .unwrap();
+    assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken by the revocation");
+    let (told, missed) = subscription.poll().unwrap();
+    assert!(told.is_empty());
+    assert_eq!(missed, 1, "resynchronizes under the new authority");
+}

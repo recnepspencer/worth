@@ -10,11 +10,16 @@
 //! or one of its grant windows opening or lapsing (with no commit at all)
 //! arrives as a lag: the handle resynchronizes under the authority that
 //! stands now and never serves a row decided under the old.
+//!
+//! A cursor narrowed to a footprint keeps every subscription it follows
+//! its session through narrowed alike, so a commit changing nothing its
+//! handle reads wakes it on no branch. It counts the wakes it delivers.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use worth_id::BranchId;
-use worth_relational::{Reader, Subscription};
+use worth_relational::{Reader, Subscription, WatchFootprint};
 use worth_value::Timestamp;
 
 use crate::home::{Core, Standing};
@@ -53,6 +58,10 @@ pub(crate) struct LiveCursor {
     reader: Reader,
     follows: Weak<Mutex<Standing>>,
     wake: Mutex<Option<Wake>>,
+    /// What the handle reads; `None` for everything the reader observes.
+    footprint: Option<WatchFootprint>,
+    /// Wakes delivered to the caller.
+    wakes: Arc<AtomicU64>,
 }
 
 impl LiveCursor {
@@ -71,7 +80,21 @@ impl LiveCursor {
             reader,
             follows,
             wake: Mutex::new(None),
+            footprint: None,
+            wakes: Arc::new(AtomicU64::new(0)),
         })
+    }
+
+    /// Narrows the cursor to `footprint` from now on.
+    pub(crate) fn narrow(&mut self, footprint: WatchFootprint) -> Result<(), Error> {
+        self.subscription()?.narrow(footprint.clone())?;
+        self.footprint = Some(footprint);
+        Ok(())
+    }
+
+    /// How many wakes the cursor delivered to its caller.
+    pub(crate) fn wakes(&self) -> u64 {
+        self.wakes.load(Ordering::Relaxed)
     }
 
     pub(crate) fn core(&self) -> &Arc<Core> {
@@ -89,7 +112,11 @@ impl LiveCursor {
     /// Calls `wake` whenever something the reader may observe lands, or
     /// its posture moves; `wake` should only schedule a poll.
     pub(crate) fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
-        let wake: Wake = Arc::new(wake);
+        let wakes = self.wakes.clone();
+        let wake: Wake = Arc::new(move || {
+            wakes.fetch_add(1, Ordering::Relaxed);
+            wake();
+        });
         arm(self.subscription()?, &wake)?;
         *self.wake.lock()? = Some(wake);
         Ok(())
@@ -128,7 +155,7 @@ impl LiveCursor {
             return Ok(Moved::default());
         }
         self.core.open_view(branch, self.reader, None)?;
-        let subscription = self.core.rel.subscribe(branch, self.reader)?;
+        let subscription = subscribe(&self.core, (branch, self.reader), self.footprint.as_ref())?;
         if let Some(wake) = self.wake.lock()?.as_ref() {
             arm(&subscription, wake)?;
         }
@@ -165,6 +192,19 @@ impl LiveCursor {
     fn subscription(&self) -> Result<&Subscription, Error> {
         self.subscription.as_ref().ok_or(Error::LiveClosed)
     }
+}
+
+/// A subscription for `reader` on `branch`, narrowed to `footprint`.
+fn subscribe(
+    core: &Core,
+    (branch, reader): (BranchId, Reader),
+    footprint: Option<&WatchFootprint>,
+) -> Result<Subscription, Error> {
+    let subscription = core.rel.subscribe(branch, reader)?;
+    if let Some(footprint) = footprint {
+        subscription.narrow(footprint.clone())?;
+    }
+    Ok(subscription)
 }
 
 /// Calls `wake` whenever `subscription` has something to poll.

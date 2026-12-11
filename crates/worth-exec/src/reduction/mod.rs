@@ -3,15 +3,17 @@
 
 mod build;
 mod canonical;
+mod density;
 mod edit;
 mod node;
 
 use std::fmt;
 
 pub use canonical::{CanonicalBytes, PartitionId};
+pub use density::DensityAdaptive;
 
 use edit::{apply, Edit};
-use node::{Entry, Link};
+use node::{Entry, Link, Node};
 
 use crate::{Error, Work};
 
@@ -114,6 +116,27 @@ where
             };
         }
         None
+    }
+
+    /// The first `limit` entries in key order. Only the left spine down to
+    /// the least key and the entries returned are visited: `O(limit + log P)`
+    /// nodes, however many partitions follow.
+    pub fn prefix(&self, limit: usize) -> Vec<(&K, &V)> {
+        let mut first = Vec::with_capacity(limit.min(self.len()));
+        let mut spine: Vec<&Node<K, V, A>> = Vec::new();
+        let mut link = self.root.as_deref();
+        while first.len() < limit {
+            while let Some(node) = link {
+                spine.push(node);
+                link = node.left.as_deref();
+            }
+            let Some(node) = spine.pop() else {
+                break;
+            };
+            first.push((&node.entry.key, &node.entry.value));
+            link = node.right.as_deref();
+        }
+        first
     }
 
     /// Inserts `value` at `key`, replacing any value there.
