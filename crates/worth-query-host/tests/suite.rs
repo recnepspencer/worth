@@ -79,6 +79,7 @@ mod suite {
     mod secret_reveal;
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;
+    mod target_and_action_abilities;
     mod tier_one_producers;
     mod typed_batches;
     mod undeclared_rows;

@@ -285,8 +285,11 @@ fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<Relation
         )),
         None => Err(Error::Undeclared { name }),
     };
-    let lowered = RelationDecl::new(decl.kind().get(), table(decl.from())?, table(decl.to())?)
+    let mut lowered = RelationDecl::new(decl.kind().get(), table(decl.from())?, table(decl.to())?)
         .laws(decl.graph_laws());
+    if let Some(ability) = decl.target_ability() {
+        lowered = lowered.target_ability(ability);
+    }
     Ok(match decl.is_identifiable() {
         true => lowered.identified_by(entity::endpoints_aspect(decl.name())),
         false => lowered,

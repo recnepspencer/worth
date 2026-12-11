@@ -1,0 +1,5 @@
+error: `ApprovePo` is not an ability: use a built-in one (Read, ReadSensitive, Reveal, Write, Merge, Approve, Enter, Commit, Fork, Protect, BreakGlass, Delete) or a #[derive(WorthAbilities)] variant such as `AcmeAbility::Publish`
+  --> tests/suite/ui/action_requires_not_an_ability.rs:12:69
+   |
+12 | #[worth(action = "fence.approve", writes(PurchaseOrder), requires = ApprovePo)]
+   |                                                                     ^^^^^^^^^

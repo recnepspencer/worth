@@ -107,6 +107,7 @@ The declarations below all come from the crate test suites.
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
 | `WorthInvariant` | a scoped rule the spine enforces | see below |
 | `WorthAbilities` | domain abilities | `#[worth(abilities = "x.abilities")]` on a `#[repr(u8)]` enum |
+| `WorthSchema` linking relation | relating needs a named ability on the target instead of write (write on the source still), and the target in sight | `#[worth(relation = "x.uses", from = Order, to = Part, on_delete = detach, target_ability = Shop::Link)]`; any built-in or `WorthAbilities` ability. Not with `symmetric`, `on_delete = cascade`, `identifiable` or a co-disclosure class at either end |
 | `WorthSchema` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(relation = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
 | `WorthSchema` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
 | `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names the entity's field and must have its type |
@@ -268,6 +269,11 @@ it.
   fields that witness it, and the refusal reports them.
 - `effect = external` allows `draft.send_effect`.
 - `fresh_auth(max_age_secs = 60, single_use)` requires a step-up proof.
+- `requires = Shop::ApprovePo` (any built-in or `WorthAbilities` ability)
+  runs the action only for a holder of that ability on its subject row,
+  which it must see. It is decided before a keyed run replays its receipt
+  and again inside the commit, so a revocation stops both. A step-up then
+  asks for that ability instead of `Write`.
 
 **Authorization.** `RebacPolicy::new().inherit_through(Rel::RELATION.kind())`
 makes grants flow along a relation. For example, a grant on a folder covers

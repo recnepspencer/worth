@@ -1,0 +1,5 @@
+error: `Relate` is not an ability: use a built-in one (Read, ReadSensitive, Reveal, Write, Merge, Approve, Enter, Commit, Fork, Protect, BreakGlass, Delete) or a #[derive(WorthAbilities)] variant such as `AcmeAbility::Publish`
+  --> tests/suite/ui/target_ability_not_an_ability.rs:18:76
+   |
+18 | #[worth(relation = "fence.uses", from = Order, to = Part, target_ability = Relate)]
+   |                                                                            ^^^^^^

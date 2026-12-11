@@ -1,13 +1,14 @@
 //! Program assembly, part three: authority and lineage. Every query states
 //! who may run it, every domain ability a declaration (or a capability
-//! field) names is declared,
-//! conflict-of-interest and validity rules name real payload fields, and
-//! naming schemes name declared rows with unambiguous split rules.
+//! field) names is declared, a relation linking by a target ability
+//! declares no law reaching past the link, conflict-of-interest and
+//! validity rules name real payload fields, and naming schemes name
+//! declared rows with unambiguous split rules.
 
 use std::collections::BTreeSet;
 
 use worth_authz::{Ability, FieldPolicy, Rights};
-use worth_value::ValueKind;
+use worth_value::{DeleteRule, GraphLaw, ValueKind};
 
 use super::assemble::Catalog;
 use crate::decl::{check_ability_sets, check_branch_rules};
@@ -43,6 +44,11 @@ pub(super) fn check_governance(catalog: &Catalog<'_>) -> Result<Rights, Error> {
     for relation in parts.relations {
         require_declared(relation.name(), declared, relation.denied_rights())?;
         check_validity(relation)?;
+        check_target_ability(catalog, relation, declared)?;
+    }
+    for action in parts.actions {
+        let required = action.required_ability().map(|a| Rights::NONE.with(a));
+        require_declared(action.name(), declared, required.unwrap_or(Rights::NONE))?;
     }
     for scheme in parts.naming {
         check_scheme(catalog, scheme)?;
@@ -75,6 +81,43 @@ pub(super) fn require_declared(by: &str, declared: Rights, used: Rights) -> Resu
             list: "abilities",
         }),
     }
+}
+
+/// A relation linking by a target ability declares it and no law that
+/// reaches past the link: a symmetric edge writes the target's own half, a
+/// cascade deletes sources the target's deleter may not see, an identified
+/// edge is a row of its own, and a co-disclosure class's rows are written
+/// and disclosed with their owner.
+fn check_target_ability(
+    catalog: &Catalog<'_>,
+    relation: &RelationDecl,
+    declared: Rights,
+) -> Result<(), Error> {
+    let Some(ability) = relation.target_ability() else {
+        return Ok(());
+    };
+    require_declared(relation.name(), declared, Rights::NONE.with(ability))?;
+    let classed = |name: &'static str| {
+        let entity = catalog.entity(relation.name(), name)?;
+        let owner = |child: &crate::EntityDecl| {
+            (child.disclosure_owner()).is_some_and(|class| class.owner() == name)
+        };
+        Ok::<_, Error>(
+            entity.disclosure_owner().is_some() || catalog.parts.entities.iter().any(owner),
+        )
+    };
+    let refused = if relation.has(GraphLaw::Symmetric) {
+        "a symmetric relation writes both ends' halves; target_ability links one way"
+    } else if relation.on_delete() == DeleteRule::Cascade {
+        "on_delete = cascade would delete sources the target's deleter may not see; use detach or block with target_ability"
+    } else if relation.is_identifiable() {
+        "an identifiable relation's edge is a row of its own; target_ability links anonymous edges"
+    } else if classed(relation.from())? || classed(relation.to())? {
+        "a co-disclosure class's rows are written and disclosed with their owner; target_ability links rows outside classes"
+    } else {
+        return Ok(());
+    };
+    Err(Error::invalid(relation.name(), refused))
 }
 
 fn check_validity(relation: &RelationDecl) -> Result<(), Error> {

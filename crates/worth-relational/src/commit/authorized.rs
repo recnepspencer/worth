@@ -9,14 +9,15 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::{BranchAuthorization, RowRef, WriteRequest};
+use worth_authz::{Ability, BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::Work;
+use worth_id::EntityId;
 use worth_store::BlobStore;
 
 use super::settle::{settle_derived, Settlement};
 use super::tx::Tx;
 use crate::constraints::check_referential_integrity;
-use crate::rows::{directory_key, DirectoryRow, LoggedWrite, RowChange};
+use crate::rows::{directory_key, DirectoryRow, Edge, LoggedWrite, RowChange, RowKey};
 use crate::Error;
 
 /// A draft whose every attempted entity write the actor was admitted for.
@@ -73,9 +74,10 @@ impl AuthorizedDraft<'_> {
     }
 }
 
-/// Admits the actor's direct write to every entity row it changed. The
-/// facts are read through the tracked drafts, so a concurrent revocation
-/// of what admitted the write refuses it at the fence.
+/// Admits the actor's direct write to every entity row it changed, and
+/// every link it made or removed to a row of a relation naming a target
+/// ability. The facts are read through the tracked drafts, so a concurrent
+/// revocation of what admitted the write refuses it at the fence.
 pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
     let Some(actor) = tx.actor else {
         return Ok(AuthorizedDraft { tx });
@@ -83,26 +85,65 @@ pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
     // Every attempted write is judged, not only the effective changes: a
     // write of a row's own value must refuse exactly as any other write
     // would, or its silent success would confirm a guessed value.
-    let mut touched = BTreeSet::new();
+    let (mut written, mut linked) = (BTreeSet::new(), BTreeSet::new());
     for key in tx.rows.written() {
+        let needed = match Edge::from_row(&key) {
+            Some(edge) => edge_needs(tx, &key, edge)?,
+            None => Some(Ability::Write),
+        };
+        let Some(needed) = needed else {
+            continue;
+        };
         let entity = key.entity();
         let key = directory_key(entity);
         // An entity moved across partitions needs the write right in the
         // one it leaves and the one it enters.
         let committed = tx.rows.base().get(&key)?.map(|row| row.cell().clone());
         for found in [committed, tx.rows.peek(&key)?].into_iter().flatten() {
-            touched.insert(RowRef::new(entity, DirectoryRow::decode(&found)?.scope));
+            let row = RowRef::new(entity, DirectoryRow::decode(&found)?.scope);
+            if needed == Ability::Write {
+                written.insert(row);
+            } else {
+                linked.insert((row, needed));
+            }
         }
     }
-    let rows: Vec<RowRef> = touched.into_iter().collect();
+    let rows: Vec<RowRef> = written.into_iter().collect();
+    let linked: Vec<(RowRef, Ability)> = linked.into_iter().collect();
     let (policy, branch, sharing) = (tx.schema.policy().clone(), tx.branch, tx.reference.sharing);
     tx.with_facts(|facts| {
         let protection = facts.protection(branch, sharing.protection());
+        let request = WriteRequest::new(actor, protection, &rows).linking(&linked);
         BranchAuthorization::all_from(policy)
-            .authorize_write(facts, &WriteRequest::new(actor, protection, &rows))
+            .authorize_write(facts, &request)
             .map(|_| ())
     })??;
     Ok(AuthorizedDraft { tx })
+}
+
+/// What a written half of `edge` needs on the row it is keyed by: write,
+/// unless its relation names a target ability. Then the source half needs
+/// write and the target half that ability; a half removed with a deleted
+/// endpoint needs nothing of its own, since the endpoint's own rows are
+/// admitted as its delete, so detaching never reaches the other end.
+fn edge_needs(tx: &mut Tx, key: &RowKey, edge: Edge) -> Result<Option<Ability>, Error> {
+    let target_ability = (tx.schema.relation(edge.kind).ok()).and_then(|decl| decl.target_ability);
+    let Some(ability) = target_ability else {
+        return Ok(Some(Ability::Write));
+    };
+    if tx.rows.peek(key)?.is_none() && (deleted(tx, edge.from)? || deleted(tx, edge.to)?) {
+        return Ok(None);
+    }
+    Ok(Some(match Edge::from_out_row(key) {
+        Some(_) => Ability::Write,
+        None => ability,
+    }))
+}
+
+/// Whether the draft deletes committed entity `entity`.
+fn deleted(tx: &mut Tx, entity: EntityId) -> Result<bool, Error> {
+    let key = directory_key(entity);
+    Ok(tx.rows.base().get(&key)?.is_some() && tx.rows.peek(&key)?.is_none())
 }
 
 fn logged(changes: &[crate::rows::RowChange]) -> Vec<LoggedWrite> {

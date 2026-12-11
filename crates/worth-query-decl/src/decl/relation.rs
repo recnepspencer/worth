@@ -1,6 +1,6 @@
 //! Relations: typed edges between entities and the graph laws they obey.
 
-use worth_authz::{RebacPolicy, RelationKind, Rights};
+use worth_authz::{Ability, RebacPolicy, RelationKind, Rights};
 use worth_value::{DeleteRule, GraphLaw, SchemaDescriptor};
 
 use super::entity::WorthEntity;
@@ -24,6 +24,7 @@ pub struct RelationDecl {
     valid_from: Option<u16>,
     expires_at: Option<u16>,
     identified: bool,
+    target_ability: Option<Ability>,
 }
 
 impl RelationDecl {
@@ -44,6 +45,7 @@ impl RelationDecl {
             valid_from: None,
             expires_at: None,
             identified: false,
+            target_ability: None,
         }
     }
 
@@ -56,6 +58,22 @@ impl RelationDecl {
             identified: true,
             ..self
         }
+    }
+
+    /// Relating an edge needs `ability` on its target instead of write
+    /// (write on its source still): a part catalog's readers may link to
+    /// a part they may not edit. Relating also needs the target in sight,
+    /// so a target the writer may not read answers as absent.
+    pub const fn requires_on_target(self, ability: Ability) -> Self {
+        Self {
+            target_ability: Some(ability),
+            ..self
+        }
+    }
+
+    /// The ability relating needs on the target in place of write, if any.
+    pub const fn target_ability(&self) -> Option<Ability> {
+        self.target_ability
     }
 
     /// A conflict-of-interest rule: `rights` are withheld on a `from` row

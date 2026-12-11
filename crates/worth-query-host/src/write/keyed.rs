@@ -116,7 +116,7 @@ pub(super) fn run<P, A, R, E: From<Error>>(
         attempts = attempts.saturating_add(1);
         let written = super::write_in(core, tx, Some(action.decl()), &mut write);
         let (answer, summary) = written.map_err(Refused::Caller)?;
-        action.spend(tx, principal)?;
+        action.fence(tx, principal)?;
         super::note(core, tx, principal, summary)?;
         Ok::<_, Refused<E>>(answer)
     });
