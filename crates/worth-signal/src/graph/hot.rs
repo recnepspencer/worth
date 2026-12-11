@@ -70,8 +70,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     /// Raises `node` above `upstream`, which it was found waiting on. A
     /// refused settlement puts the height back with the rest of the node.
+    /// No acyclic graph needs a height past its node count, so heights stop
+    /// there: edges that flip direction back and forth cannot raise them
+    /// without bound.
     pub(super) fn raise_height(&mut self, node: usize, upstream: usize) {
-        let floor = self.height(upstream).saturating_add(1);
+        let ceiling = u32::try_from(self.branch.slots.len()).unwrap_or(u32::MAX);
+        let floor = self.height(upstream).saturating_add(1).min(ceiling);
         if self.height(node) >= floor {
             return;
         }

@@ -150,9 +150,11 @@ fn mutually_producing_nodes_refuse_at_the_lean_cycle_vector_node() {
 
 #[test]
 fn recreated_edge_replay_matches_the_lean_resubscribe_vector() {
-    let expected: Vec<i64> = numbers(body("resubscribeVector"))
-        .into_iter()
-        .map(|value| i64::try_from(value).expect("value"))
+    // `[(value, recomputed), ...]`: the output after each settle and
+    // whether that settle evaluated the node.
+    let expected: Vec<(i64, u64)> = numbers(body("resubscribeVector"))
+        .chunks(2)
+        .map(|pair| (i64::try_from(pair[0]).expect("value"), pair[1]))
         .collect();
     let steps: Vec<[i64; 3]> = body("resubscribeSteps")
         .split("inputsOf")
@@ -162,24 +164,35 @@ fn recreated_edge_replay_matches_the_lean_resubscribe_vector() {
             [values[0], values[1], values[2]].map(|value| i64::try_from(value).expect("input"))
         })
         .collect();
-    assert_eq!(steps.len(), 3, "the model's commits were not all parsed");
+    assert_eq!(steps.len(), 4, "the model's commits were not all parsed");
 
     let mut graph: Graph<u64, i64> = Graph::new();
     let flag = graph.add_input(1).expect("flag");
     let x = graph.add_input(7).expect("x");
     let y = graph.add_input(7).expect("y");
+    let runs = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&runs);
     let chosen = graph
-        .add(FreshNode::new(move |reads| match *reads.get(flag)? {
-            1 => Ok(*reads.get(x)?),
-            _ => Ok(*reads.get(y)?),
+        .add(FreshNode::new(move |reads| {
+            counted.fetch_add(1, Ordering::Relaxed);
+            match *reads.get(flag)? {
+                1 => Ok(*reads.get(x)?),
+                _ => Ok(*reads.get(y)?),
+            }
         }))
         .expect("chosen");
+    let observe = |graph: &Graph<u64, i64>| {
+        let value = *graph.peek(chosen).expect("peek").expect("value");
+        (value, runs.swap(0, Ordering::Relaxed))
+    };
     graph.settle_eager(&serial()).expect("settle");
-    let mut observed = vec![*graph.peek(chosen).expect("peek").expect("value")];
+    let mut observed = vec![observe(&graph)];
     for (seq, [f, a, b]) in steps.into_iter().enumerate() {
         set_inputs(&mut graph, seq as u64 + 1, &[(flag, f), (x, a), (y, b)]);
+        // Debug builds also check every clean edge is bound to its
+        // upstream's current change stamp after each settle.
         graph.settle_eager(&serial()).expect("settle");
-        observed.push(*graph.peek(chosen).expect("peek").expect("value"));
+        observed.push(observe(&graph));
     }
     assert_eq!(observed, expected);
 }

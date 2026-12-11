@@ -93,7 +93,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// Puts every dirty reader of `node`, whose output just moved, on the
     /// frontier. A dirty node's readers are all dirty, so this pushes each
     /// reader once.
-    pub(crate) fn push_dependents(&mut self, node: usize) {
+    pub(super) fn push_dependents(&mut self, node: usize) {
         let branch = &mut self.branch;
         for reader in branch.dependents.of(node) {
             if branch.marks[reader] {

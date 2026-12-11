@@ -36,8 +36,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// a node named twice, change stamps after the revision or out of
     /// order, a read of a node not in the parts or seen at another stamp
     /// than its output's, node reads in a cycle, a `When` gate the parts do
-    /// not show open and read first, or a row or range read that the
-    /// snapshot does not show.
+    /// not show open and read first, a row or range read that the snapshot
+    /// does not show, or a range read over a produced key whose producer
+    /// the node does not also read.
     pub fn hydrate_settled(&mut self, parts: SettledParts<K, V>) -> Result<(), Error<N::Error>> {
         self.hydrate(parts, Upstream::Parts)
     }
@@ -107,6 +108,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             self.admit_gate(settled, &standing)?;
             for read in &settled.reads {
                 self.admit_read(settled.node, read, &standing)?;
+            }
+            if !self.ranges_read_producers(&settled.reads) {
+                return Err(Error::InvalidSettled { node: settled.node });
             }
         }
         acyclic(&parts.nodes)

@@ -1,5 +1,5 @@
-//! The push-on-change frontier and the advisory height buckets eager
-//! settlement drains it through.
+//! The push-on-change frontier and the advisory height order eager
+//! settlement drains it in.
 //!
 //! The frontier lists the dirty nodes some change has actually reached: a
 //! node a commit invalidated directly, a node just declared, and each dirty
@@ -12,6 +12,9 @@
 //! name one that settled since; visiting either is a no-op. A commit
 //! compacts it once it passes twice the dirty nodes and a page, so it stays
 //! within a constant factor of them however long eager settlement waits.
+
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 use crate::graph::marks::Marks;
 use crate::kernel::PAGE;
@@ -66,53 +69,50 @@ impl Frontier {
     }
 }
 
-/// Frontier nodes bucketed by advisory height, drained lowest first. A
+/// Frontier nodes ordered by advisory height, drained lowest first. A
 /// node pushed below the level being drained joins that level: heights
 /// only order the work, a low one costs a pull, never a wrong output. The
-/// buckets keep their capacity, so a warm settlement allocates none.
+/// heap holds only the nodes pushed, so draining costs nothing per height
+/// level, and it keeps its capacity, so a warm settlement allocates none.
 #[derive(Default)]
 pub(super) struct Levels {
-    buckets: Vec<Vec<usize>>,
-    /// No bucket below this one holds a node.
-    lowest: usize,
+    heap: BinaryHeap<Reverse<(u32, usize)>>,
+    /// The level being drained: nothing lower is left.
+    lowest: u32,
 }
 
 impl Levels {
     pub(super) fn push(&mut self, height: u32, node: usize) {
-        let level = worth_id::u32_to_usize(height).max(self.lowest);
-        if self.buckets.len() <= level {
-            self.buckets.resize_with(level + 1, Vec::new);
-        }
-        if let Some(bucket) = self.buckets.get_mut(level) {
-            bucket.push(node);
-        }
+        self.heap.push(Reverse((height.max(self.lowest), node)));
     }
 
-    /// Moves the lowest non-empty bucket into `ready`, sorted and each node
-    /// once; `false` once every bucket is empty.
+    /// Moves every node of the lowest level into `ready`, sorted and each
+    /// node once; `false` once none is left.
     pub(super) fn pop(&mut self, ready: &mut Vec<usize>) -> bool {
-        while let Some(bucket) = self.buckets.get_mut(self.lowest) {
-            if bucket.is_empty() {
-                self.lowest += 1;
-                continue;
-            }
-            ready.append(bucket);
-            ready.sort_unstable();
-            ready.dedup();
-            return true;
+        let Some(&Reverse((level, _))) = self.heap.peek() else {
+            self.lowest = 0;
+            return false;
+        };
+        self.lowest = level;
+        while let Some(&Reverse((at, node))) = self.heap.peek()
+            && at == level
+        {
+            self.heap.pop();
+            ready.push(node);
         }
-        self.lowest = 0;
-        false
+        ready.sort_unstable();
+        ready.dedup();
+        true
     }
 
-    /// Every node still bucketed, emptying the buckets.
+    /// Every node still queued, emptying the queue.
     pub(super) fn drain(&mut self) -> impl Iterator<Item = usize> + '_ {
         self.lowest = 0;
-        self.buckets.iter_mut().flat_map(|bucket| bucket.drain(..))
+        self.heap.drain().map(|Reverse((_, node))| node)
     }
 
     pub(super) fn clear(&mut self) {
         self.lowest = 0;
-        self.buckets.iter_mut().for_each(Vec::clear);
+        self.heap.clear();
     }
 }

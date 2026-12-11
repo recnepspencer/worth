@@ -87,6 +87,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             branch.frontier.iter().all(|node| node < count),
             "frontier names a node past the end"
         );
+        assert!(
+            (0..count).all(|node| worth_id::u32_to_usize(self.height(node)) <= count),
+            "a height passed the node count"
+        );
         assert!(branch.marks.log_agrees(), "marked log drifted");
         for (upstream, dependents) in branch.dependents.iter().enumerate() {
             for dependent in dependents.iter() {

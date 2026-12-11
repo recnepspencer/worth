@@ -21,6 +21,7 @@ use crate::graph::evaluate::Interrupt;
 use crate::graph::frontier::Levels;
 use crate::graph::report::SettleReport;
 use crate::graph::Graph;
+use crate::time::TemporalState;
 use crate::Error;
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
@@ -147,7 +148,13 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             let Some(slot) = branch.slots.get(node) else {
                 continue;
             };
-            debug_assert!(slot.evaluated, "swept {node}, which never evaluated");
+            // Every node is reached once when declared, so a swept node has
+            // settled before: computed, or held back by its gate (a closed
+            // `When`, or a temporal gate that has decided).
+            debug_assert!(
+                slot.evaluated || slot.held || slot.timing != TemporalState::default(),
+                "swept {node}, which never settled"
+            );
             for dep in slot.deps.iter() {
                 if let Dep::Node { node: upstream, .. } = dep
                     && branch.marks[*upstream]

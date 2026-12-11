@@ -24,6 +24,7 @@ mod suite {
     mod node_lifecycle;
     mod parallel_waves;
     pub(crate) mod plant;
+    mod produced_key_relinking;
     mod produced_keys;
     mod push_on_change;
     mod quint_traces;

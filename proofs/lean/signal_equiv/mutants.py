@@ -52,9 +52,16 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("a producer already being pulled is not a cycle", F,
      "        if p ∈ s.stack then { s with stack := [], cycle := some p }",
      "        if False then { s with stack := [], cycle := some p }"),
-    ("a recreated edge skips the revision re-check", F,
-     "def rebind (_dropped : Trace) (env : Env) : Env := env",
-     "def rebind (_dropped : Trace) (env : Env) : Env := fun key => (List.lookup key _dropped).getD (env key)"),
+    ("a recreated edge reads the stale value under the current stamp", F,
+     "def rebind (c : Comp) (rev : Rev) (_dropped : List (Key × (Nat × Nat))) : Bound := bindAt c rev",
+     "def rebind (c : Comp) (rev : Rev) (_dropped : List (Key × (Nat × Nat))) : Bound := "
+     "bindAt c (fun key => match _dropped.lookup key with "
+     "| some seen => (seen.1, (rev key).2) | none => rev key)"),
+    ("a recreated edge keeps the dropped edge's stale stamp", F,
+     "def rebind (c : Comp) (rev : Rev) (_dropped : List (Key × (Nat × Nat))) : Bound := bindAt c rev",
+     "def rebind (c : Comp) (rev : Rev) (_dropped : List (Key × (Nat × Nat))) : Bound := "
+     "let b := bindAt c rev; "
+     "⟨b.value, b.edges.map (fun edge => (edge.1, ((_dropped.lookup edge.1).map Prod.snd).getD edge.2))⟩"),
 ]
 
 

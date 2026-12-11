@@ -32,8 +32,10 @@ it does not reach keeps its memo (`swept_keeps_memo`). Produced keys
 (`produced_settle_sound`, `acyclic_never_cycles`): a read of a dirty
 producer's key waits on it and pulls it first, so a chain of producers of any
 depth settles in one pass and only a cycle through produced keys is refused.
-Dynamic edges (`recreated_edges_read_current`): an edge recreated by a
-recomputation is bound to the revision it read, never to a dropped one.
+Dynamic edges (`recreated_edges_read_current`, `recreated_edges_stay_clean`):
+verified by change stamp, an edge a recomputation recreates is bound to the
+upstream's value and stamp now, never to what the dropped edge saw, so the
+node is never clean over a missed write and never recomputes needlessly.
 
 Conformance: `branchSwitchVector` is the output sequence production must
 produce for the branch-switch scenario; the Rust suite
@@ -66,9 +68,11 @@ Assumptions:
      pulls it first and refuses a producer already on the pull stack as a
      cycle (graph/settle.rs `pull_stack`). Advisory heights only order the
      frontier and are not modeled: they change cost, never results.
-  A6 A recomputation records each read with the change stamp it saw, and a
-     clean node's every edge matches its upstream's current stamp (checked
-     by graph/invariants.rs in debug builds).
+  A6 A recomputation records each read with the change stamp it saw, read
+     together with the value (graph/reads.rs `Reads::get`), and a clean
+     node's every edge matches its upstream's current stamp (checked by
+     graph/invariants.rs in debug builds). Stamps are honest (`Honest`): an
+     output whose stamp did not move kept its value (graph/hot.rs).
   Reachability: `branch_switch_vector` is a concrete branch-switch run
   replayed by crates/worth-signal/tests/suite/lean_vectors.rs;
   `cutoff_vector`, `produced_chain_vector`, `produced_cycle_vector` and
@@ -82,8 +86,13 @@ Unmodeled Rust paths: async obligations and temporal gates (Quint
   AsyncAndTemporalLifecycle.qnt), effect delivery (crates/worth-signal/src/
   delivery/**), range dependencies over the shared tree
   (composition/relational_signal), concurrency of settlement, the advisory
-  height buckets (graph/frontier.rs) and the hot/cold slot split
-  (graph/hot.rs), which carry no semantics of their own.
+  height order (graph/frontier.rs) and the hot/cold slot split
+  (graph/hot.rs), which carry no semantics of their own. Lazy nodes are not
+  modeled either: a dirty lazy node the frontier reaches is not evaluated
+  but forwards its dirtiness to its readers once and stays dirty until
+  read (graph/schedule.rs `visit`), and the sweep clears an unreached lazy
+  mark only above an eager node it clears (`sweep`), so the dirty cone
+  stays closed under readers.
 -/
 
 namespace SignalEquiv
@@ -757,47 +766,131 @@ theorem produced_cycle_vector :
 
 /-! ## Recreated edges bind to the current revision
 
-A node whose branch switch drops an edge misses every later write through
-it; when a later switch recreates the edge, production reads the upstream's
-value and change stamp now, together (`Reads::get`), so the node never looks
-clean over the write it missed. -/
+Production verifies an edge by change stamp, not by value: `Dep::Node.seen`
+against the upstream's change stamp now (`still_holds`). A node whose branch
+switch drops an edge misses every later write through it. When a later
+switch recreates the edge, the recomputation reads the upstream's value and
+change stamp now, together (`Reads::get`), and binds the edge to that stamp,
+whatever the dropped edge was bound to. Two production defects break this.
+Binding the stale value under the current stamp leaves the node looking
+clean over the write it missed, for good. Binding the dropped edge's stale
+stamp makes it recompute again although nothing it reads moved.
 
-/-- A settled node and the reads it made one evaluation earlier. -/
+The model carries both: a revision gives each key a value and a change
+stamp, `dropped` is what each edge the node made before last saw, and the
+correct `rebind` reads the revision alone. -/
+
+/-- A revision: each key's value and change stamp. -/
+abbrev Rev := Key → Nat × Nat
+
+/-- Change stamps are honest: a key whose stamp did not move kept its value
+(production stamps every change of an output, `ChangeStamps::at`). -/
+def Honest (old new : Rev) : Prop := ∀ key, (new key).2 = (old key).2 → (new key).1 = (old key).1
+
+/-- A settled node: its output and each edge with the stamp it is bound to. -/
 structure Bound where
-  memo : Memo
-  dropped : Trace
+  value : Nat
+  edges : List (Key × Nat)
+  deriving DecidableEq, Repr
 
-/-- What a re-evaluation reads through each edge it (re)creates. -/
-def rebind (_dropped : Trace) (env : Env) : Env := env
+/-- Runs `c`, binding each edge to the upstream's value and stamp in `rev`. -/
+def bindAt : Comp → Rev → Bound
+  | .ret value, _ => ⟨value, []⟩
+  | .read key next, rev =>
+    let rest := bindAt (next (rev key).1) rev
+    ⟨rest.value, (key, (rev key).2) :: rest.edges⟩
 
-def refreshBound (c : Comp) (env : Env) (b : Bound) : Bound :=
-  if holds env b.memo.trace then b else ⟨run c (rebind b.dropped env), b.memo.trace⟩
+/-- Every edge is bound to its upstream's current stamp (`still_holds`). -/
+def bound (rev : Rev) : List (Key × Nat) → Bool
+  | [] => true
+  | (key, seen) :: rest => (rev key).2 == seen && bound rev rest
 
-/-- Whatever was missed while an edge was dropped, refreshing yields the
-evaluation against the current revision. -/
-theorem recreated_edges_read_current (c : Comp) (env₀ env₁ : Env) (dropped : Trace) :
-    (refreshBound c env₁ ⟨run c env₀, dropped⟩).memo = run c env₁ := by
+/-- A recomputation at `rev`: every edge it (re)creates reads the revision,
+whatever `dropped`, the value and stamp each earlier edge saw, says. -/
+def rebind (c : Comp) (rev : Rev) (_dropped : List (Key × (Nat × Nat))) : Bound := bindAt c rev
+
+/-- Production settlement of one node: clean while every edge is bound,
+otherwise recomputed. -/
+def refreshBound (c : Comp) (rev : Rev) (dropped : List (Key × (Nat × Nat))) (b : Bound) : Bound :=
+  if bound rev b.edges then b else rebind c rev dropped
+
+theorem bindAt_stable (c : Comp) (old new : Rev) (honest : Honest old new)
+    (h : bound new (bindAt c old).edges = true) : bindAt c new = bindAt c old := by
+  induction c with
+  | ret value => rfl
+  | read key next ih =>
+    simp only [bindAt, bound, Bool.and_eq_true, beq_iff_eq] at h ⊢
+    rw [honest key h.1, ih (old key).1 h.2, h.1]
+
+theorem bound_congr (rev₁ rev₂ : Rev) (same : ∀ key, (rev₂ key).2 = (rev₁ key).2)
+    (edges : List (Key × Nat)) : bound rev₂ edges = bound rev₁ edges := by
+  induction edges with
+  | nil => rfl
+  | cons edge rest ih => simp only [bound, same, ih]
+
+theorem bound_fresh (c : Comp) (rev : Rev) : bound rev (bindAt c rev).edges = true := by
+  induction c with
+  | ret value => rfl
+  | read key next ih => simp [bindAt, bound, ih]
+
+/-- Whatever was missed while an edge was dropped, and whatever the dropped
+edge saw, settling at the current revision yields the evaluation there,
+edges bound to the current stamps. -/
+theorem recreated_edges_read_current (c : Comp) (rev₀ rev₁ : Rev) (honest : Honest rev₀ rev₁)
+    (dropped : List (Key × (Nat × Nat))) :
+    refreshBound c rev₁ dropped (bindAt c rev₀) = bindAt c rev₁ := by
   unfold refreshBound
   split
-  · next h => exact (run_stable c env₀ env₁ h).symm
+  · next h => exact (bindAt_stable c rev₀ rev₁ honest h).symm
   · rfl
 
-def envOf (inputs : Nat → Nat) : Env
-  | .input n => inputs n
-  | .node _ => 0
+/-- After it, a revision that moves no stamp leaves the node clean: no
+recomputation. -/
+theorem recreated_edges_stay_clean (c : Comp) (rev₀ rev₁ rev₂ : Rev) (honest : Honest rev₀ rev₁)
+    (same : ∀ key, (rev₂ key).2 = (rev₁ key).2) (dropped dropped' : List (Key × (Nat × Nat))) :
+    refreshBound c rev₂ dropped' (refreshBound c rev₁ dropped (bindAt c rev₀))
+      = bindAt c rev₁ := by
+  rw [recreated_edges_read_current c rev₀ rev₁ honest dropped]
+  unfold refreshBound
+  rw [bound_congr rev₁ rev₂ same, bound_fresh, ite_eq_left rfl]
 
-/-- `chosen` drops `x` (flag 0), misses a write to it, then recreates it. -/
-def resubscribeSteps : List (Nat → Nat) := [inputsOf 0 7 7, inputsOf 0 9 7, inputsOf 1 9 7]
+/-- The revision after commit `stamp` sets `inputs`: an input that changed
+value takes the commit's stamp. -/
+def advance (rev : Rev) (stamp : Nat) (inputs : Nat → Nat) : Rev := fun key =>
+  match key with
+  | .input n => if inputs n = (rev (.input n)).1 then rev (.input n) else (inputs n, stamp)
+  | .node n => rev (.node n)
 
-def resubscribeReplay : List Nat :=
-  let start : Bound := ⟨run (scenario 0) (envOf (inputsOf 1 7 7)), []⟩
-  let step := fun (acc : List Nat × Bound) (inputs : Nat → Nat) =>
-    let next := refreshBound (scenario 0) (envOf inputs) acc.2
-    (acc.1 ++ [next.memo.value], next)
-  (resubscribeSteps.foldl step ([start.memo.value], start)).1
+/-- `chosen` drops `x` (flag 0), misses a write to it, recreates it, then
+sees a write to `y`, which it no longer reads. -/
+def resubscribeSteps : List (Nat → Nat) :=
+  [inputsOf 0 7 7, inputsOf 0 9 7, inputsOf 1 9 7, inputsOf 1 9 8]
 
-/-- `chosen` after the initial settle and each commit. -/
-def resubscribeVector : List Nat := [7, 7, 7, 9]
+/-- One commit of the replay: the revision, the node, what each edge it
+ever made last saw, and the outputs so far with whether each recomputed. -/
+structure Replay where
+  rev : Rev
+  node : Bound
+  seen : List (Key × (Nat × Nat))
+  out : List (Nat × Nat)
+
+def replayStep (acc : Replay × Nat) (inputs : Nat → Nat) : Replay × Nat :=
+  let (r, stamp) := acc
+  let rev := advance r.rev (stamp + 1) inputs
+  let clean := bound rev r.node.edges
+  let node := refreshBound (scenario 0) rev r.seen r.node
+  let seen := node.edges.map (fun edge => (edge.1, rev edge.1)) ++ r.seen
+  (⟨rev, node, seen, r.out ++ [(node.value, if clean then 0 else 1)]⟩, stamp + 1)
+
+def resubscribeReplay : List (Nat × Nat) :=
+  let rev := advance (fun _ => (0, 0)) 0 (inputsOf 1 7 7)
+  let node := bindAt (scenario 0) rev
+  let start : Replay := ⟨rev, node, node.edges.map (fun edge => (edge.1, rev edge.1)), [(node.value, 1)]⟩
+  (resubscribeSteps.foldl replayStep (start, 0)).1.out
+
+/-- `chosen` after the initial settle and each commit, and whether it
+recomputed (1) or stayed clean (0). -/
+def resubscribeVector : List (Nat × Nat) := [(7, 1), (7, 1), (7, 0), (9, 1), (9, 0)]
 
 theorem resubscribe_vector : resubscribeReplay = resubscribeVector := by decide
 

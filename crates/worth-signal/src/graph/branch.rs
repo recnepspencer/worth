@@ -135,8 +135,6 @@ impl<K, V> Default for Scratch<K, V> {
 pub(crate) struct Buffers {
     /// The level of the frontier being evaluated.
     pub(crate) ready: Vec<usize>,
-    /// The nodes the last level settled.
-    pub(crate) settled: Vec<usize>,
     /// The nodes being pulled, or being swept.
     pub(crate) stack: Vec<usize>,
     pub(super) levels: Levels,
@@ -145,7 +143,6 @@ pub(crate) struct Buffers {
 impl Buffers {
     pub(crate) fn clear(&mut self) {
         self.ready.clear();
-        self.settled.clear();
         self.stack.clear();
         self.levels.clear();
     }

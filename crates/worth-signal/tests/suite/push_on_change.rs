@@ -1,15 +1,16 @@
 //! Push-on-change settlement: only a change pushed past early cutoff
 //! reaches a node, everything else in the dirty cone is swept unevaluated,
 //! a dropped and recreated edge binds to the current change, and settling
-//! that stops early or pulls on demand loses no pushed change.
+//! that stops early or pulls on demand loses no pushed change. Neither a
+//! gate holding a node back nor edges flipping direction trip it up.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
-use worth_signal::{Batch, Error, FreshNode, Graph, NodeId, Reading};
+use worth_signal::{AspectMask, Batch, Condition, Error, FreshNode, Graph, NodeId, Reading};
 
-use crate::{serial, set_inputs, stamp};
+use crate::{over_cells, serial, set_inputs, stamp, Cell, CellGraph, Table};
 
 type Counted = (
     Graph<u64, i64>,
@@ -183,4 +184,91 @@ fn change_pulled_on_demand_still_reaches_eager_readers_at_the_next_settlement() 
     assert_eq!(report.swept(), 0);
     assert_eq!(graph.peek(eager).expect("peek"), Some(&90));
     assert!(!graph.has_marked());
+}
+
+#[test]
+fn closed_when_gates_behind_a_cut_off_predicate_are_swept_eager_and_lazy() {
+    for lazy in [false, true] {
+        let mut graph: Graph<u64, i64> = Graph::new();
+        let level = graph.add_input(1).expect("level");
+        let value = graph.add_input(5).expect("value");
+        let open = FreshNode::new(move |reads| Ok(i64::from(*reads.get(level)? > 100)));
+        let open = graph.add(open).expect("open");
+        let gated =
+            FreshNode::new(move |reads| Ok(*reads.get(value)? * 10)).gated(Condition::When {
+                node: open,
+                holds: |open| *open == 1,
+            });
+        let gated = graph
+            .add(if lazy { gated.lazy() } else { gated })
+            .expect("gated");
+        // A lazy gated node is settled only through an eager reader.
+        let reader = graph
+            .add(FreshNode::new(move |reads| Ok(*reads.get(gated)? + 1)))
+            .expect("reader");
+        graph.settle_eager(&serial()).expect("settle");
+        assert!(graph.explain(gated).expect("explain").held, "lazy: {lazy}");
+
+        // `open` stays 0: the gated node, held and never computed, is swept.
+        set_inputs(&mut graph, 1, &[(level, 2)]);
+        let report = graph.settle_eager(&serial()).expect("cut off");
+        assert_eq!((report.evaluated(), report.swept()), (1, 2), "lazy: {lazy}");
+        assert_eq!(graph.peek(reader).expect("peek"), None);
+
+        set_inputs(&mut graph, 2, &[(level, 200)]);
+        graph.settle_eager(&serial()).expect("open");
+        assert_eq!(graph.peek(reader).expect("peek"), Some(&51), "lazy: {lazy}");
+    }
+}
+
+#[test]
+fn edges_flipping_direction_a_thousand_times_keep_heights_within_the_node_count() {
+    // `a` produces key 1 and reads key 2 while `flag` is 1; `b` produces
+    // key 2 and reads key 1 while it is 0. Each flip finds one waiting on
+    // the other; debug builds check after every settle that no height
+    // passed the node count.
+    let mut graph = CellGraph::new();
+    let source = Table::new(&mut graph).source;
+    let flag = graph.add_input(1).expect("flag");
+    let base = graph.add_input(3).expect("base");
+    let mut flipping = |own: u64, other: u64, reads_when: i64| {
+        let node = over_cells(move |reads| {
+            if *reads.get(flag)? != reads_when {
+                return Ok(*reads.get(base)?);
+            }
+            let row = reads.row(source, &other, AspectMask::ALL)?;
+            Ok(row.map_or(0, |row| row.value) + 1)
+        });
+        graph
+            .add(node.produces(source, own, |value: &i64, stamp| {
+                Some(Cell {
+                    value: *value,
+                    stamp,
+                })
+            }))
+            .expect("producer")
+    };
+    let a = flipping(1, 2, 1);
+    let b = flipping(2, 1, 0);
+    graph.settle_eager(&serial()).expect("settle");
+    for flip in 1..=1_000_u64 {
+        let on = i64::from(flip % 2 == 0);
+        set_inputs(&mut graph, flip, &[(flag, on)]);
+        let report = graph.settle_eager(&serial()).expect("flip");
+        assert!(
+            report.evaluated() <= 3,
+            "flip {flip}: {}",
+            report.evaluated()
+        );
+        let shown = (
+            graph.peek(a).expect("a").copied(),
+            graph.peek(b).expect("b").copied(),
+        );
+        let expected = if on == 1 {
+            (Some(4), Some(3))
+        } else {
+            (Some(3), Some(4))
+        };
+        assert_eq!(shown, expected, "flip {flip}");
+    }
 }

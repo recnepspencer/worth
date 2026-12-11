@@ -19,6 +19,7 @@ use std::sync::Arc;
 use crate::graph::aspect::AspectMask;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::node::Produce;
+use crate::graph::settled::SettledRead;
 use crate::graph::source::Producer;
 use crate::graph::Graph;
 use crate::Error;
@@ -113,6 +114,39 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 state.produced = produced;
             }
         }
+    }
+
+    /// Whether every key produced inside a range `reads` scans is also read
+    /// as its producer: a scan over a produced key reads that producer, so
+    /// settled reads without it were made before the producer existed.
+    pub(super) fn ranges_read_producers(&self, reads: &[SettledRead<K>]) -> bool {
+        let reads_producer = |node: usize| {
+            let id = self.id(node);
+            reads.iter().any(|read| {
+                matches!(read, SettledRead::Node { node, tolerant: false, .. } if *node == id)
+            })
+        };
+        reads.iter().all(|read| {
+            let SettledRead::Range {
+                source, low, high, ..
+            } = read
+            else {
+                return true;
+            };
+            let Some(state) = self.branch.sources.get(source.index()) else {
+                return true;
+            };
+            if state.produced.is_empty() || low > high {
+                return true;
+            }
+            let mut all = true;
+            let Ok(_entered) = state.produced.visit(
+                low..=high,
+                |_| true,
+                |_, (node, _)| all &= reads_producer(*node),
+            );
+            all
+        })
     }
 
     /// Whether every produced key maps to a live producer declaring it, and
