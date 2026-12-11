@@ -169,8 +169,7 @@ pub(crate) fn reinstate(mut record: EffectRecord) -> EffectRecord {
 /// An effect an environment fork inherits: kept for inspection, never
 /// dispatched by the fork.
 pub(crate) fn inherit(mut record: EffectRecord) -> EffectRecord {
-    if !record.state.is_terminal() {
-        record.dispatchable = false;
-    }
+    // Even a terminal cancellation can return to Pending through redo.
+    record.dispatchable = false;
     record
 }

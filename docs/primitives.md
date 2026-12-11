@@ -177,6 +177,11 @@ that owner; a second implementation is a review blocker. Paths are under
 | Typed causal inspection | `worth-query-host/src/read/causal.rs::PinnedSnapshot` | `why_derived`, `impact` and `lineage_of` use the pin's fenced view and the program's field coordinates. |
 | Session watches | `worth-query-host/src/session/watches.rs::Session::live_impact` | Matches only the session's own open handles against their current `WatchFootprint`. |
 | Live queries | `worth-query-host/src/live/page.rs::Session::live` | `WatchFootprint`, `changed_rows_within`, `DensityAdaptive`. |
+| Live evaluation budget | `worth-query-host/src/live/admitted.rs::Admitted::update` | One `worth-exec` `Work` per evaluation under `HomeConfig::execution_budget`, shared by candidate projection and reduction trees. |
+| Trusted effect driver | `worth-query-host/src/effects.rs::HomeEffectLedger::drive_effects` | `worth-relational/src/home/driving.rs::Home::drive_effects` claims, dispatches, settles and reconciles. |
+| Environment forks | `worth-query-host/src/home/mod.rs::Home::environment_fork` | `worth-relational/src/home/effects.rs::Home::environment_fork` seeds an inert home with inherited effects held. |
+| Branch tags | `worth-query-host/src/session/tags.rs::SessionBranches::{tag, change_tag}` | `ReadView::branch_tag` and `Home::change_branch_tag` in `worth-relational/src/home/tags.rs` use branch history and the tag CAS. |
+| Persisted readings | `worth-query-host/src/read/memo/persisted.rs::Home::produce_persisted` | `Home::memo` and `Home::memo_put` in `worth-relational/src/home/git.rs`, validated with the producer footprint and `ReadView::diff_from_within`. |
 | Merges | `worth-query-host/src/session/merges.rs::SessionBranches::merge_branch` | `Home::merge_branch`: `CommitGraph::advance`, `by_law`. |
 | Merge previews | `worth-query-host/src/session/merges.rs::SessionBranches::preview_merge` | `Home::review_merge` through `Home::reviewed`, disclosed per reader (S8). |
 | Action approvals | `worth-query-host/src/session/action_approval.rs::Session::act_approved` | `preview_action`, `approve_action` and `action_readiness_for` share one plan. Only `ActionRun::seal` spends it. |

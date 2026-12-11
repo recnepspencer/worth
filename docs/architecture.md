@@ -391,10 +391,36 @@ Inspection never publishes a revision or wakes subscribers.
   `LineageSource::visible` checks each name, including a retired holder's
   last scopes. No operation tag, hidden peer count or placeholder escapes.
 
+### Tags, persisted readings and the trusted home
+
+- `SessionBranches::tag` opens a fenced branch view. A slot is local to one
+  branch, and only a target reachable through that branch's history is
+  visible. `change_tag` compares that same visible value under the writer
+  fence. The spine checks entry for the reader, direct-write authority for
+  the principal without a purpose, and the new target's reachability before
+  changing the home tag row. A stale comparison reveals no competing id.
+- `Home::produce_persisted` explicitly persists a reusable producer reading
+  for a snapshot of that home. The spine memo row binds the full recipe,
+  program version, disclosure posture, relation epoch and footprint to the
+  producing commit and output. After reopen, the same disclosed diff and
+  footprint versions used by the resident memo decide reuse. Losing the
+  base commit or exceeding the diff limit costs a recomputation. Ordinary
+  `PinnedSnapshot::produce` remains a read with a resident cache.
+- Only the home owner can drive providers or fork the environment. The
+  spine claims before dispatch and reconciles uncertain or orphaned claims
+  by key. An environment fork shares the lowered program and binds schedule
+  handlers to its own core. Its distinct home id separates provider keys.
+  Only newly enqueued effects can dispatch after opt-in.
+
 ### One live primitive: `Session::live`
 
 - `session.live(query, pace)` returns a `Live` handle. Each `poll()` yields a
   `Frame`: `Reset`, `Delta`, `Pending { until }` or `Quiet`.
+- `HomeConfig::execution_budget` bounds one evaluation. The work ledger
+  charges each disclosed candidate and its fixed projection slots before
+  projection, then each tree node reduced for ranking and folding. The
+  spine enumerates visible ids before this accounting. A budget refusal
+  leaves the last delivered frame intact and the next poll rebuilds.
 - `Pace` is `immediate`, `debounce` or `throttle`, all on the home's clock.
 - `.fold(field)` keeps a `count`/`sum`/`min`/`max` `Aggregate` of an integer
   or counter field current. Each changed row costs `O(log N)` to re-reduce.

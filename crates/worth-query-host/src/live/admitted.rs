@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use worth_authz::RowOrder;
-use worth_exec::{CancellationSource, DensityAdaptive, ExecutionBudget, Work};
+use worth_exec::{CancellationSource, DensityAdaptive, Work};
 use worth_id::{usize_to_u64, EntityId};
 
 use super::fold::FoldTree;
@@ -43,8 +43,7 @@ struct Reading<'r> {
     pinned: &'r Pinned,
     matcher: &'r Matcher<'r>,
     order: Arc<RowOrder>,
-    rows: Work,
-    fold: Work,
+    work: Work,
 }
 
 /// Every row a live query admits, and the fold over them.
@@ -132,20 +131,15 @@ impl Admitted {
         matcher: &Matcher<'_>,
         posture: DisclosureFingerprint,
     ) -> Result<(), Error> {
-        let work = || {
-            let budget = ExecutionBudget::new(None, None);
-            Work::new(
-                pinned.core.config.workers,
-                budget,
-                CancellationSource::new().token(),
-            )
-        };
         let reading = Reading {
             pinned,
             matcher,
             order: Arc::new(query::order(matcher.decl)),
-            rows: work(),
-            fold: work(),
+            work: Work::new(
+                pinned.core.config.workers,
+                pinned.core.config.execution_budget,
+                CancellationSource::new().token(),
+            ),
         };
         let now = Mark {
             branch: pinned.branch(),
@@ -172,7 +166,6 @@ impl Admitted {
         };
         moved?;
         if let Some(fold) = self.fold.as_mut() {
-            fold.charged(&reading.fold);
             self.touched.buckets = fold.buckets_touched();
         }
         self.at = Some(now);
@@ -189,7 +182,7 @@ impl Admitted {
     fn apply(&mut self, reading: &Reading<'_>, changed: &[EntityId]) -> Result<(), Error> {
         let mut rows = reading
             .matcher
-            .changed_rows(changed)?
+            .changed_rows(changed, &reading.work)?
             .into_iter()
             .peekable();
         for &entity in changed {
@@ -197,10 +190,10 @@ impl Admitted {
                 Some((row, slots)) if reading.matcher.admits(&slots)? => Some((row, slots)),
                 Some(_) | None => None,
             };
-            self.rows.remove(&reading.rows, entity)?;
+            self.rows.remove(&reading.work, entity)?;
             if let Some(fold) = self.fold.as_mut() {
                 fold.set(
-                    &reading.fold,
+                    &reading.work,
                     entity,
                     found.as_ref().map(|(_, slots)| slots),
                 )?;
@@ -208,7 +201,7 @@ impl Admitted {
             if let Some((row, mut slots)) = found {
                 reading.matcher.show(&mut slots);
                 self.rows
-                    .insert(&reading.rows, &reading.order, (row, slots))?;
+                    .insert(&reading.work, &reading.order, (row, slots))?;
             }
         }
         self.touched.rows = usize_to_u64(changed.len());
@@ -216,7 +209,7 @@ impl Admitted {
     }
 
     fn rebuild(&mut self, reading: &Reading<'_>) -> Result<(), Error> {
-        let (rows, plan) = reading.matcher.candidates()?;
+        let (rows, plan) = reading.matcher.candidates(Some(&reading.work))?;
         let mut admitted = Vec::new();
         for (row, slots) in rows {
             if reading.matcher.admits(&slots)? {
@@ -225,14 +218,14 @@ impl Admitted {
         }
         if let Some(fold) = self.fold.as_mut() {
             let rows = (admitted.iter()).map(|(row, slots)| (row.entity(), slots));
-            fold.rebuild(&reading.fold, rows)?;
+            fold.rebuild(&reading.work, rows)?;
         }
         for (_, slots) in &mut admitted {
             reading.matcher.show(slots);
         }
         self.touched.rows = usize_to_u64(admitted.len());
         self.touched.rebuilt = true;
-        self.rows.rebuild(&reading.rows, &reading.order, admitted)?;
+        self.rows.rebuild(&reading.work, &reading.order, admitted)?;
         self.plan = plan;
         Ok(())
     }

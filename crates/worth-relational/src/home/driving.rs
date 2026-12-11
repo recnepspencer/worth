@@ -5,7 +5,9 @@
 //! dispatched and settled at once, so it drains.
 
 use super::Home;
-use crate::effects::{DriverOutcome, EffectDriver, EffectIntent, EffectState};
+use crate::effects::{
+    DriverOutcome, EffectDriver, EffectIntent, EffectPosture, EffectRecord, EffectState,
+};
 use crate::lifecycle::{admit, DriveEffectsOp, GatePass};
 use crate::Error;
 
@@ -47,7 +49,33 @@ impl AdmittedDriver<'_> {
     }
 }
 
+fn due<'a>(
+    ledger: &'a [EffectRecord],
+    posture: &'a EffectPosture,
+    limit: usize,
+) -> impl Iterator<Item = &'a EffectRecord> {
+    ledger
+        .iter()
+        .filter(|record| record.dispatchable && record.state == EffectState::Pending)
+        .filter(|record| posture.admits(record.intent.destination))
+        .take(limit)
+}
+
 impl Home {
+    /// Pending, dispatchable effects admitted by the posture at the same root.
+    pub fn due_effects(&self, limit: usize) -> Result<Vec<EffectRecord>, Error> {
+        let (ledger, posture) = self.drive_snapshot()?;
+        Ok(due(&ledger, &posture, limit).cloned().collect())
+    }
+
+    fn drive_snapshot(&self) -> Result<(Vec<EffectRecord>, EffectPosture), Error> {
+        let root = self.root()?;
+        Ok((
+            super::effects::effects_in(&root)?,
+            EffectPosture::of(&root.home_rows)?,
+        ))
+    }
+
     /// Dispatches every pending effect the home's effect posture admits
     /// through `driver` (the rest stay pending) and reconciles every
     /// uncertain one it admits, and every claim a dead incarnation left in
@@ -65,14 +93,8 @@ impl Home {
             pass,
         };
         let mut report = DriveReport::default();
-        let ledger = self.effects()?;
-        let posture = self.effect_posture()?;
-        for pending in ledger
-            .iter()
-            .filter(|record| record.dispatchable && record.state == EffectState::Pending)
-            .filter(|record| posture.admits(record.intent.destination))
-            .take(limit)
-        {
+        let (ledger, posture) = self.drive_snapshot()?;
+        for pending in due(&ledger, &posture, limit) {
             let outcome = admitted.dispatch(pending.id, &pending.intent)?;
             report.dispatched += 1;
             report.uncertain += usize::from(outcome == DriverOutcome::Uncertain);

@@ -13,9 +13,8 @@ use worth_relational::{Occurrence, OpenReport, Unproduced};
 use worth_store::Media;
 
 use crate::config::HomeConfig;
-use crate::home::Home;
+use crate::home::{Home, ScheduleRegistry};
 use crate::produce::{ProducerReads, ProducerRegistry};
-use crate::schedule::ScheduleRegistry;
 use crate::write::Draft;
 use crate::Error;
 
@@ -102,8 +101,6 @@ impl<P: WorthProgram> HomeBuilder<P> {
     /// ability or a step-up.
     pub fn open(self) -> Result<(Home<P>, OpenReport), Error> {
         self.schedules.admit()?;
-        let (home, report) = Home::open_with(self.media, self.config, &self.producers)?;
-        self.schedules.install(&home.core)?;
-        Ok((home, report))
+        Home::open_with(self.media, self.config, &self.producers, self.schedules)
     }
 }

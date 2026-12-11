@@ -29,6 +29,7 @@ mod suite {
     mod branch_pins;
     mod branch_policies;
     mod branch_probes;
+    mod branch_tags;
     mod budgeted_decoding;
     mod capability_probes;
     mod causal_inspection;
@@ -39,6 +40,7 @@ mod suite {
     mod delegated_grants;
     mod delegated_revocation;
     mod disclosure_twins;
+    mod effect_dispatch;
     mod effects_and_schedules;
     mod emergency_elevation;
     mod error_and_firewall;

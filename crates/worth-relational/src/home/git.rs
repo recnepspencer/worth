@@ -1,7 +1,7 @@
 //! Branch movements: forks, gestures, undo and redo (with their effects),
-//! sharing, deletion, compare-and-set program transitions, tags and memo
+//! sharing, deletion, compare-and-set program transitions and memo
 //! writes. Each is one root delta decided under the lanes of the branches
-//! it moves; tags and memo writes move none.
+//! it moves; memo writes move none.
 
 use worth_authz::Ability;
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
@@ -15,24 +15,13 @@ use crate::effects::{cancel, effect_key, reinstate, EffectRecord, EffectState};
 use crate::git::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
 use crate::lifecycle::{
     admit, BeginGestureOp, CancelGestureOp, GatePass, GatedOp, MemoPutOp, RedoOp, SetSharingOp,
-    TagFrontierOp, UndoOp,
+    UndoOp,
 };
-use crate::rows::{cell, BranchSharingRow, LoggedWrite, RowKey, SystemCluster, TagRow, PRESENCE};
+use crate::rows::{cell, BranchSharingRow, LoggedWrite, RowKey, SystemCluster};
 use crate::Error;
-
-fn tag_key(tag: EntityId) -> RowKey {
-    RowKey::system(SystemCluster::Tags, tag, PRESENCE)
-}
 
 fn memo_key(key: EntityId, aspect: SchemaAspectId) -> RowKey {
     RowKey::system(SystemCluster::Memo, key, aspect)
-}
-
-fn tagged(root: &DbRoot, tag: EntityId) -> Result<Option<CommitId>, Error> {
-    root.home_rows
-        .get(&tag_key(tag))?
-        .map(|row| TagRow::decode(row.cell()).map(|TagRow { commit }| commit))
-        .transpose()
 }
 
 /// The commits an undo of `branch` rewinds: its head's undo group, newest
@@ -283,31 +272,6 @@ impl Home {
                 }),
             }
         })
-    }
-
-    /// Points `tag` at `commit` if it currently points at `expected`.
-    pub fn tag_frontier_expected(
-        &self,
-        tag: EntityId,
-        expected: Option<CommitId>,
-        commit: CommitId,
-    ) -> Result<Receipt, Error> {
-        let pass = admit::<TagFrontierOp>(&self.shared.admission)?;
-        self.moved(&pass, &[], |root| {
-            root.commit(commit)?;
-            if tagged(root, tag)? != expected {
-                return Err(Error::TagMoved);
-            }
-            let after = TagRow { commit }.cell();
-            Ok(RootDelta::Home {
-                writes: vec![LoggedWrite::authored(tag_key(tag), Some(after))],
-                effects: Vec::new(),
-            })
-        })
-    }
-
-    pub fn tag(&self, tag: EntityId) -> Result<Option<CommitId>, Error> {
-        tagged(&*self.root()?, tag)
     }
 
     /// Writes a tier-two memo row. It reads nothing, so it never conflicts

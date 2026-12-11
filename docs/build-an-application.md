@@ -400,7 +400,7 @@ learns nothing about grants or groups it may not see.
 
 **Configuration.** `HomeConfig::desktop_default` and `server_default` choose
 production clocks and budgets. Builder methods tune the config further:
-`workers`, `storage_budget`, `live_capacity`, `fresh_auth`, `memo_budget`,
+`workers`, `storage_budget`, `execution_budget`, `live_capacity`, `fresh_auth`, `memo_budget`,
 `rollout`.
 
 **Lifecycle rights.** `Enter`, `Commit`, `Fork`, `Merge`, `Approve`,
@@ -629,6 +629,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   A producer declaring `memo(Account::BALANCE, ..)` reads only those
   fields, through `confined.field(id, Account::BALANCE)`; its memo is
   moved by edits of those fields alone (`Home::memo_stats`).
+  To reuse a result across reopen, the home owner can call
+  `home.produce_persisted::<W>(&pin, reading, produce)?` for a reusable
+  fresh producer. Bump the program version when changing disclosure rules
+  and the producer version when changing its computation.
 - **Inspect a field.** Pass a `CausalBudget { max_depth, max_nodes }` to
   `pin.why_derived(row, field, budget)` for the visible inputs of a
   derived value, or `pin.impact(row, field, budget)` for downstream
@@ -715,6 +719,10 @@ match live.poll()? {
 }
 ```
 
+- **Evaluation limits.** Set `HomeConfig::execution_budget` to bound live
+  projection and reduction work per evaluation. The default is unlimited.
+  When `poll()` refuses with `error.stop() == Some(ExecutionStop::BudgetExceeded)`,
+  the last delivered frame remains valid and the next poll retries.
 - **Pace.** `Pace::debounce(span)` and `Pace::throttle(window, leading)`
   run on the home's clock. A burst of commits costs one evaluation.
 - **Frames.** `Frame::Reset` replaces the whole view, and `Frame::Delta`
@@ -809,6 +817,11 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   outside world. A clean `Home::close` discards every memory-only branch whose
   protection does not forbid deleting it, with its name and any history line
   or bookmark it is, so each name is free again; a protected one is kept.
+- **Tags.** Read a branch-local `u32` slot with `branches().tag(branch, slot)`.
+  Pass `TagChange::Create(commit)`, `Move { expected, to }` or
+  `Delete { expected }` to `branches().change_tag(branch, slot, change)`.
+  Reads require entry. Changes also require direct commit authority.
+  Re-read after `REL_TAG_MOVED`.
 - **Divergence.** `branches().divergence(other)` returns the merge bases and
   how many commits the current branch is `ahead` of `other` and `behind` it.
 - **Gestures.** `session.begin_gesture()?` gives a `WorkspaceGesture`: an
@@ -866,11 +879,15 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Sending.** An `effect = external` action calls `draft.send_effect(intent)`.
   The effect becomes a pending row of the home effect ledger in the same
   commit, and is dispatched only once that commit is durable.
-- **Dispatching.** A driver works through the ledger:
-  `home.effects().due_effects(n)`, then `claim_effect(id)`, then
-  `complete_effect`, `settle_effect` or `reconcile_effect`.
-  `set_effect_posture` turns dispatch on for a fork. Environment forks start
-  inert.
+- **Dispatching.** Implement `EffectDriver` and call
+  `home.effects().drive_effects(&driver, n)?` for up to `n` dispatches and
+  `n` reconciliations. For manual delivery, use `due_effects`, `claim_effect`
+  and `settle_effect`. Report `ReconcileOutcome::ProvenNotExecuted` through
+  `reconcile_effect` to retry an uncertain send. `Failed` is terminal.
+- **Environments.** Call `home.environment_fork(media, config)?` with fresh
+  media, a different home id and the same program transition policy.
+  A fork starts inert. Calling `fork.effects().set_effect_posture(...)`
+  can enable delivery of effects created in the fork alone.
 - **Schedules.** `draft.schedule::<A>(name, Temporal::..)` defines a
   schedule on the branch. `HomeBuilder::on_schedule::<A>(..)` registers what
   it does. `home.tick_schedules(branch)` fires everything due by the home's
