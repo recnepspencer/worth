@@ -9,10 +9,12 @@ use crate::InlineBytes;
 /// Every limit is checked before the work it bounds: input past `bytes` is
 /// refused unread, a value nested past `depth` is refused before its
 /// decoder runs, and a collection whose count would pass `items` is
-/// refused before anything is reserved for it. The budget bounds what a
-/// reader spends on bytes it does not trust, not what a writer may encode:
-/// a value beyond it is refused, with [`Error::OverBudget`](crate::Error::OverBudget),
-/// wherever it is read.
+/// refused before anything is reserved for it. Items count the elements of
+/// variable-length collections; a fixed-width array's elements and a
+/// big integer's limbs are bounded by their bytes alone. A value beyond
+/// the budget is refused, with [`Error::OverBudget`](crate::Error::OverBudget),
+/// wherever it is read; [`ColumnWriter`](super::ColumnWriter) refuses to
+/// write one beyond [`Self::STORED`]'s depth and items.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DecodeBudget {
     bytes: usize,

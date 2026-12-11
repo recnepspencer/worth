@@ -52,13 +52,16 @@ impl PageSecurity {
     };
 
     pub(super) fn put(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.wire());
+    }
+
+    /// The header's seven bytes.
+    pub(super) fn wire(self) -> [u8; Self::WIRE_BYTES] {
         let KeyScope::Plaintext = self.key_scope;
         let TenantScope::Local = self.tenant;
         let AuthenticityClass::Local = self.authenticity;
-        out.push(0);
-        out.extend_from_slice(&self.key_version.get().to_le_bytes());
-        out.push(0);
-        out.push(0);
+        let [v0, v1, v2, v3] = self.key_version.get().to_le_bytes();
+        [0, v0, v1, v2, v3, 0, 0]
     }
 
     /// The header `bytes` start with, and the bytes after it; refused

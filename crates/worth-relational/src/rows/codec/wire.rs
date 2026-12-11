@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use worth_id::{u32_to_usize, EntityId, SchemaAspectId, Stamp};
+use worth_id::{EntityId, SchemaAspectId, Stamp};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
 use super::super::bundle::EntityBundle;
@@ -75,6 +75,8 @@ impl WorthBinaryValue for LoggedWrite {
         .field("after", Option::<Vec<Value>>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = RowKey::MIN_WIRE_BYTES + 2 + 1;
 
+    /// `after` is laid out as the `Option<Vec<Value>>` it decodes as,
+    /// written from the shared cell without copying it into a vector.
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.key)?;
         out.write(&self.phase)?;
@@ -93,16 +95,7 @@ impl WorthBinaryValue for LoggedWrite {
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         let key = input.read()?;
         let phase = input.read()?;
-        let after = if input.read::<bool>()? {
-            let count: u32 = input.read()?;
-            let mut fields = Vec::with_capacity(u32_to_usize(count).min(64));
-            for _ in 0..count {
-                fields.push(input.read::<Value>()?);
-            }
-            Some(cell(fields))
-        } else {
-            None
-        };
+        let after = input.read::<Option<Vec<Value>>>()?.map(cell);
         Ok(Self { key, after, phase })
     }
 }

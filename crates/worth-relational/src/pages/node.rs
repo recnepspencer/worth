@@ -12,6 +12,7 @@ use worth_value::{
 
 use super::body::{read_body, write_body};
 use super::codec::{Incoming, Outgoing, PageCodec};
+use super::security::PageSecurity;
 use super::Pages;
 use crate::Error;
 
@@ -150,8 +151,11 @@ where
     Ok((node, body.len()))
 }
 
+/// What names a page's content within a checkpoint: the security header
+/// [`write_body`] frames it under, its body and its links.
 pub(super) fn digest(body: &[u8], links: &[PageRef]) -> [u8; 32] {
     let mut hash = crate::digest::tagged("worth.relational.page");
+    hash.update(PageSecurity::LOCAL.wire());
     hash.update(usize_to_u64(body.len()).to_le_bytes());
     hash.update(body);
     for link in links {

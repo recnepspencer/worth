@@ -1,9 +1,12 @@
 //! A decode spends a budget of input bytes, nesting depth and collection
 //! items: past any of them it is refused before the work it would cost,
-//! and its first refusal sticks however a decoder treats it.
+//! and its first refusal sticks however a decoder treats it. Items count
+//! the elements of variable-length collections alone, and a writer refuses
+//! a value past the stored depth or items as it writes it, so whatever it
+//! writes reads back within the stored budget.
 
 use worth_value::{
-    decode_admitted, encode_column, ColumnReader, ColumnWriter, DecodeBudget, Error,
+    decode_admitted, encode_column, BigInt, ColumnReader, ColumnWriter, DecodeBudget, Error,
     TypeFingerprint, WorthBinaryValue,
 };
 
@@ -67,13 +70,14 @@ fn nesting_past_the_depth_budget_is_refused_before_its_decoder_runs() {
         Ok(Nest(63)),
         "64 levels fit the stored budget"
     );
-    let past = encode_column(&Nest(64)).unwrap();
+    let mut past = vec![1; 64];
+    past.push(0);
     let refused = Err(Error::OverBudget {
         what: "depth",
         maximum: 64,
     });
     assert_eq!(
-        decode_admitted::<Nest>(past.as_bytes(), DecodeBudget::STORED),
+        decode_admitted::<Nest>(&column::<Nest>(&past), DecodeBudget::STORED),
         refused
     );
     // A million levels would overflow the stack if each were entered.
@@ -131,5 +135,52 @@ fn the_first_refusal_sticks_when_a_decoder_ignores_it() {
             available: 1
         }),
         "the read after the ignored one answers the same refusal"
+    );
+}
+
+#[test]
+fn a_writer_refuses_a_value_past_the_stored_depth_or_items_as_it_writes_it() {
+    let refused = Err(Error::OverBudget {
+        what: "depth",
+        maximum: 64,
+    });
+    assert_eq!(encode_column(&Nest(64)).map(|_| ()), refused);
+    assert_eq!(
+        encode_column(&Nest(1_000_000)).map(|_| ()),
+        refused,
+        "refused before a million levels would overflow the stack"
+    );
+    let items = usize::try_from(DecodeBudget::STORED.items()).unwrap();
+    let most = encode_column(&vec![0u8; items]).unwrap();
+    assert_eq!(
+        decode_admitted::<Vec<u8>>(most.as_bytes(), DecodeBudget::STORED).map(|bytes| bytes.len()),
+        Ok(items)
+    );
+    assert_eq!(
+        encode_column(&vec![vec![0u8; items], vec![0u8]]).map(|_| ()),
+        Err(Error::OverBudget {
+            what: "items",
+            maximum: DecodeBudget::STORED.items()
+        }),
+        "items count across nested collections"
+    );
+}
+
+#[test]
+fn fixed_width_arrays_and_big_integer_limbs_spend_no_items() {
+    let digests = vec![[7u8; 32]; 32_768];
+    let column = encode_column(&digests).unwrap();
+    assert_eq!(
+        decode_admitted::<Vec<[u8; 32]>>(column.as_bytes(), DecodeBudget::STORED),
+        Ok(digests),
+        "32768 items, not 32 more for each digest's bytes"
+    );
+    let limbs = usize::try_from(DecodeBudget::STORED.items()).unwrap() + 1;
+    let wide = BigInt::from_limbs(false, vec![u32::MAX; limbs]).unwrap();
+    let column = encode_column(&wide).unwrap();
+    assert_eq!(
+        decode_admitted::<BigInt>(column.as_bytes(), DecodeBudget::STORED),
+        Ok(wide),
+        "a big integer's limbs are bounded by its bytes"
     );
 }

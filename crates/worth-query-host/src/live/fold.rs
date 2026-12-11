@@ -16,7 +16,7 @@ use worth_value::Value;
 
 use super::reduce::{Aggregate, Partial, Row};
 use crate::disclose::{Pinned, Slots};
-use crate::home::{DisclosureFingerprint, Mark};
+use crate::home::{discloses_alike, DisclosureFingerprint, Mark};
 use crate::query::Matcher;
 use crate::session::changes_between;
 use crate::{Error, Unknown};
@@ -53,7 +53,8 @@ impl FoldTree {
     /// The rows of the query's entity changed since `at`, on its branch or
     /// the one the live query followed its session to; `None` when too
     /// many changed, or `at` can no longer be read under the posture it was
-    /// folded under, so the fold rebuilds.
+    /// folded under, or other authority decides the branch it is on now,
+    /// so the fold rebuilds.
     fn changes(
         pinned: &Pinned,
         matcher: &Matcher<'_>,
@@ -61,10 +62,13 @@ impl FoldTree {
     ) -> Result<Option<Vec<EntityId>>, Error> {
         let table = matcher.layout.table;
         let reopened = pinned.core.reopen(at, pinned.reader)?;
+        let view = pinned.view()?;
         let Some(from) = reopened.filter(|from| from.posture == at.posture) else {
             return Ok(None);
         };
-        let view = pinned.view()?;
+        if !discloses_alike(&from.view, &view)? {
+            return Ok(None);
+        }
         let between = changes_between(&pinned.core, &view, &from.view, REBUILD_PAST);
         let changes = Unknown::Commit.absent(between)?;
         Ok(changes.flatten().map(|changes| {

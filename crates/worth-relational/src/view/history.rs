@@ -9,7 +9,9 @@ use worth_id::{CommitId, EntityId, SchemaAspectId};
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::rows::{directory_key, DirectoryRow, RowKey, RowSpace, PRESENCE, RESERVED_CLUSTERS};
+use crate::rows::{
+    directory_key, DirectoryRow, RowKey, RowSpace, Scope, PRESENCE, RESERVED_CLUSTERS,
+};
 use crate::Error;
 
 /// One visible aspect row that differs between two commits.
@@ -114,10 +116,18 @@ impl ReadView {
         let (old, new) = (from.rows(), self.rows());
         let (rows, entered) = old.diff(new)?;
         self.note_entered(entered);
-        let keys: BTreeSet<RowKey> = (rows.into_iter())
-            .map(|row| row.key)
-            .filter(|key| key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE)
-            .collect();
+        let mut keys = BTreeSet::new();
+        for row in rows {
+            let key = row.key;
+            if key == directory_key(key.entity()) {
+                // A move re-decides every aspect of the entity, written or not.
+                for rows in [old, new] {
+                    aspects_of(rows, key.entity(), &mut keys)?;
+                }
+            } else if key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE {
+                keys.insert(key);
+            }
+        }
         let mut disclosed = Vec::new();
         let flow = from.disclose(|before| {
             self.disclose(|after| {
@@ -139,7 +149,10 @@ impl ReadView {
 
     /// Hands `visit` each aspect row of `keys` whose projection differs
     /// from `rows.0` through `disclosures.0` to `rows.1` through
-    /// `disclosures.1`, until it breaks.
+    /// `disclosures.1`, until it breaks. Each side is projected where the
+    /// entity is placed on that side, so a row that moved partitions is
+    /// told as its audience saw it before and sees it now, never one
+    /// through the other's placement.
     fn visit_diffs(
         &self,
         (disclose_old, disclose_new): (&Disclosure<'_>, &Disclosure<'_>),
@@ -147,33 +160,27 @@ impl ReadView {
         keys: BTreeSet<RowKey>,
         visit: &mut dyn FnMut(RowDiff) -> Result<ControlFlow<()>, Error>,
     ) -> Result<ControlFlow<()>, Error> {
-        let placement = |rows: &RowSpace, entity| {
-            rows.get(&directory_key(entity))?
-                .map(|row| DirectoryRow::decode(row.cell()))
-                .transpose()
-        };
         for key in keys {
+            let entity = key.entity();
             let (before, after) = (old.get(&key)?, new.get(&key)?);
-            if before.as_ref().map(|row| row.cell()) == after.as_ref().map(|row| row.cell()) {
+            let (was, is) = (placement(old, entity)?, placement(new, entity)?);
+            let cells = (
+                before.as_ref().map(|row| &**row.cell()),
+                after.as_ref().map(|row| &**row.cell()),
+            );
+            if cells.0 == cells.1 && was.map(|at| at.scope) == is.map(|at| at.scope) {
                 continue;
             }
-            let entity = key.entity();
-            let Some(scope) = placement(new, entity)?
-                .or(placement(old, entity)?)
-                .map(|found| found.scope)
-            else {
-                continue;
-            };
             let shape = self.shape(key.aspect())?;
-            let reference = RowRef::new(entity, scope);
-            let before = before
-                .map(|row| disclose_old.project(reference, &shape, row.cell()))
-                .transpose()?
-                .flatten();
-            let after = after
-                .map(|row| disclose_new.project(reference, &shape, row.cell()))
-                .transpose()?
-                .flatten();
+            let shown =
+                |disclosure: &Disclosure<'_>, at: Option<DirectoryRow>, cell| match (at, cell) {
+                    (Some(at), Some(cell)) => {
+                        disclosure.project(RowRef::new(entity, at.scope), &shape, cell)
+                    }
+                    _ => Ok(None),
+                };
+            let before = shown(disclose_old, was, cells.0)?;
+            let after = shown(disclose_new, is, cells.1)?;
             if before != after {
                 let diff = RowDiff {
                     entity,
@@ -188,4 +195,24 @@ impl ReadView {
         }
         Ok(ControlFlow::Continue(()))
     }
+}
+
+/// Where `entity` is placed in `rows`, if it lives there.
+fn placement(rows: &RowSpace, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
+    (rows.get(&directory_key(entity))?)
+        .map(|row| DirectoryRow::decode(row.cell()))
+        .transpose()
+}
+
+/// Adds to `keys` every aspect row `entity` holds in `rows`.
+fn aspects_of(rows: &RowSpace, entity: EntityId, keys: &mut BTreeSet<RowKey>) -> Result<(), Error> {
+    let Some(at) = placement(rows, entity)? else {
+        return Ok(());
+    };
+    let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);
+    rows.scan(&range, |key, _| {
+        if key.aspect() != PRESENCE {
+            keys.insert(*key);
+        }
+    })
 }

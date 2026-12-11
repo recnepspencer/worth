@@ -104,32 +104,43 @@ impl LiveCursor {
         let subscription = self.subscription()?;
         self.core.open_view(self.branch, self.reader, None)?;
         let (commits, lagged) = subscription.poll()?;
+        let readopted = subscription.readopted()?;
         Ok(Moved {
             commits: commits.len(),
-            lagged,
-            readopted: subscription.readopted()?,
-            left,
+            lagged: lagged + left.lagged,
+            readopted: readopted + left.readopted,
+            left: left.left,
         })
     }
 
     /// Re-subscribes on the branch the session stands on, when it moved
-    /// off the cursor's; the branch it left.
-    fn follow(&mut self) -> Result<Option<BranchId>, Error> {
-        self.subscription()?;
+    /// off the cursor's: the branch it left, and what the subscription it
+    /// drops still held of a lag or a move of the reader's posture there,
+    /// so a revocation that landed before the switch is never dropped
+    /// with it.
+    fn follow(&mut self) -> Result<Moved, Error> {
+        let held = self.subscription()?;
         let Some(standing) = self.follows.upgrade() else {
-            return Ok(None);
+            return Ok(Moved::default());
         };
         let branch = standing.lock()?.branch();
         if branch == self.branch {
-            return Ok(None);
+            return Ok(Moved::default());
         }
+        let (_, lagged) = held.poll()?;
+        let readopted = held.readopted()?;
         self.core.open_view(branch, self.reader, None)?;
         let subscription = self.core.rel.subscribe(branch, self.reader)?;
         if let Some(wake) = self.wake.lock()?.as_ref() {
             arm(&subscription, wake)?;
         }
         self.subscription = Some(subscription);
-        Ok(Some(std::mem::replace(&mut self.branch, branch)))
+        Ok(Moved {
+            commits: 0,
+            lagged,
+            readopted,
+            left: Some(std::mem::replace(&mut self.branch, branch)),
+        })
     }
 
     /// The first instant after now at which the reader's posture moves

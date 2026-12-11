@@ -46,6 +46,7 @@ mod suite {
     mod live_postures;
     mod live_queries;
     mod live_revocation;
+    mod live_switch_disclosure;
     mod lowering_refusals;
     mod merge_preview_and_log;
     mod merged_invariants;

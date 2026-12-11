@@ -28,7 +28,10 @@ pub trait WorthBinaryValue: Sized {
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error>;
 }
 
-/// Accumulates one value's column bytes.
+/// Accumulates one value's column bytes, within the depth and collection
+/// items of [`DecodeBudget::STORED`]: a value nested deeper, or holding
+/// more items, is refused with [`Error::OverBudget`] as it is written, so
+/// every value [`encode_column`] admits decodes within that budget.
 ///
 /// A type that could encode to no bytes at all does not build, so no length
 /// prefix can claim unbounded work over an empty input:
@@ -47,6 +50,8 @@ pub trait WorthBinaryValue: Sized {
 #[derive(Debug, Default)]
 pub struct ColumnWriter {
     bytes: Vec<u8>,
+    depth: u16,
+    items: u64,
 }
 
 impl ColumnWriter {
@@ -57,7 +62,18 @@ impl ColumnWriter {
                 "WorthBinaryValue types must encode to at least one byte"
             )
         };
-        value.encode(self)
+        let maximum = DecodeBudget::STORED.depth();
+        if self.depth >= maximum {
+            let maximum = u64::from(maximum);
+            return Err(Error::OverBudget {
+                what: "depth",
+                maximum,
+            });
+        }
+        self.depth += 1;
+        let written = value.encode(self);
+        self.depth -= 1;
+        written
     }
 
     pub fn write_tag_u8(&mut self, tag: u8) {
@@ -81,7 +97,22 @@ impl ColumnWriter {
         self.bytes.push(kernel::bool_to_byte(value));
     }
 
-    /// A `u32` element count; larger collections refuse.
+    /// A `u32` count of collection items, spending them from the stored
+    /// budget's items as [`ColumnReader`] does reading them back.
+    pub(crate) fn put_items(&mut self, count: usize) -> Result<(), Error> {
+        let spent = self.items.saturating_add(worth_id::usize_to_u64(count));
+        let maximum = DecodeBudget::STORED.items();
+        if spent > maximum {
+            return Err(Error::OverBudget {
+                what: "items",
+                maximum,
+            });
+        }
+        self.items = spent;
+        self.put_count(count)
+    }
+
+    /// A `u32` count; larger counts refuse.
     pub(crate) fn put_count(&mut self, count: usize) -> Result<(), Error> {
         let count = u32::try_from(count).map_err(|_| Error::TooLarge {
             length: count,
@@ -190,10 +221,25 @@ impl<'a> ColumnReader<'a> {
     /// A `u32` length of a byte run, admitted only if it fits in what
     /// remains.
     pub(crate) fn take_length(&mut self) -> Result<usize, Error> {
+        self.take_count(1)
+    }
+
+    /// A `u32` count of collection items that each need `min_wire_bytes`,
+    /// admitted only if all of them fit in what remains and in the
+    /// budget's items.
+    pub(crate) fn take_items(&mut self, min_wire_bytes: usize) -> Result<usize, Error> {
+        let count = self.take_count(min_wire_bytes)?;
+        self.spend_items(count)?;
+        Ok(count)
+    }
+
+    /// A `u32` count of fixed-width words that each need `min_wire_bytes`,
+    /// admitted only if all of them fit in what remains.
+    pub(crate) fn take_count(&mut self, min_wire_bytes: usize) -> Result<usize, Error> {
         let count = self.take_u32()?;
         let remaining = self.remaining();
-        match kernel::admit_count(count, remaining, 1) {
-            Some(length) => Ok(length),
+        match kernel::admit_count(count, remaining, min_wire_bytes.max(1)) {
+            Some(count) => Ok(count),
             None => Err(self.fail(Error::CountExceedsInput {
                 count: u64::from(count),
                 remaining,
@@ -201,24 +247,8 @@ impl<'a> ColumnReader<'a> {
         }
     }
 
-    /// A `u32` count of collection items that each need `min_wire_bytes`,
-    /// admitted only if all of them fit in what remains and in the
-    /// budget's items.
-    pub(crate) fn take_count(&mut self, min_wire_bytes: usize) -> Result<usize, Error> {
-        let count = self.take_u32()?;
-        let remaining = self.remaining();
-        let Some(count) = kernel::admit_count(count, remaining, min_wire_bytes.max(1)) else {
-            return Err(self.fail(Error::CountExceedsInput {
-                count: u64::from(count),
-                remaining,
-            }));
-        };
-        self.spend_items(count)?;
-        Ok(count)
-    }
-
     /// Spends `count` of the budget's collection items.
-    pub(crate) fn spend_items(&mut self, count: usize) -> Result<(), Error> {
+    fn spend_items(&mut self, count: usize) -> Result<(), Error> {
         let spent = self.items.saturating_add(worth_id::usize_to_u64(count));
         if spent > self.budget.items() {
             let maximum = self.budget.items();

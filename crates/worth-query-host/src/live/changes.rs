@@ -12,7 +12,7 @@ use worth_id::BranchId;
 use worth_value::Timestamp;
 
 use super::{Frame, LiveCursor};
-use crate::home::Mark;
+use crate::home::{discloses_alike, Mark};
 use crate::lifecycle::FrontDoorOp;
 use crate::session::{changes_between, RowChange, Session};
 use crate::{Error, Unknown};
@@ -55,7 +55,9 @@ impl Changes {
     /// behind and resumed from the head: re-read what it shows. An undo, a
     /// redo or a switch of the session's branch is a `Delta` of the rows
     /// that differ between the commit last delivered and the head now, each
-    /// disclosed as the principal observes it now.
+    /// disclosed as the principal observes it now; a switch to a branch
+    /// where other authority decides what it sees resets instead, since
+    /// rows both branches hold alike may be disclosed apart.
     pub fn poll(&mut self) -> Result<Frame<u64, Vec<RowChange>>, Error> {
         let moved = self.cursor.poll()?;
         let (core, reader) = (self.cursor.core().clone(), self.cursor.reader());
@@ -78,6 +80,9 @@ impl Changes {
         let Some(from) = core.reopen(self.seen, reader)? else {
             return self.resync(branch, moved.commits);
         };
+        if !discloses_alike(&from.view, &fenced.view)? {
+            return self.resync(branch, moved.commits);
+        }
         let changed = changes_between(&core, &fenced.view, &from.view, limit);
         let Some(changes) = Unknown::Commit.absent(changed)?.flatten() else {
             return self.resync(branch, moved.commits);

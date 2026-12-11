@@ -106,6 +106,22 @@ pub(crate) struct Mark {
     pub(crate) posture: DisclosureFingerprint,
 }
 
+/// Whether a diff from `from` to `to` tells every row the two disclose
+/// apart: always on one branch; across two only when one authority basis
+/// decides both (no branch-scoped authority that differs, and a policy
+/// that reads no relation edges), since a row both hold alike is never
+/// visited. Decided from the reader's own authority and the policy alone,
+/// never from rows it may not see, so answering it tells nothing hidden.
+pub(crate) fn discloses_alike(from: &ReadView, to: &ReadView) -> Result<bool, Error> {
+    if from.branch() == to.branch() {
+        return Ok(true);
+    }
+    Ok(match (from.disclosure_basis()?, to.disclosure_basis()?) {
+        (Some(from), Some(to)) => from == to,
+        (None, _) | (_, None) => false,
+    })
+}
+
 impl Core {
     /// `actor`'s view of `mark`'s commit on its branch, with the posture
     /// it discloses under now, when `actor` may still read it there;
