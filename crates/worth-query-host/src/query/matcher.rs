@@ -3,14 +3,13 @@
 //! by row, so a page, a live page and a live fold admit exactly the same
 //! rows.
 
-use worth_authz::{DisclosedRow, GrantTarget, RowFilter};
+use worth_authz::{GrantTarget, RowFilter, RowRef};
 use worth_id::EntityId;
 use worth_query_decl::{CompareOp, QueryAuthority, QueryDecl};
-use worth_relational::Select;
 use worth_value::Value;
 
 use super::{slot, Condition, QueryPlan};
-use crate::disclose::{disclose_row, slots_of, Pinned, Slots};
+use crate::disclose::{disclose_row, Pinned, Slots};
 use crate::schema::{EntityLayout, IndexPlan};
 use crate::Error;
 
@@ -54,17 +53,17 @@ impl<'p> Matcher<'p> {
         })
     }
 
-    /// Whether the disclosed `row` satisfies every condition and the
+    /// Whether the disclosed row `slots` satisfies every condition and the
     /// declared filter; a filter reading a field the reader is not
     /// disclosed never admits the row.
-    pub(crate) fn admits(&self, row: &DisclosedRow, slots: &Slots) -> Result<bool, Error> {
+    pub(crate) fn admits(&self, slots: &Slots) -> Result<bool, Error> {
         let conditions = (self.conditions.iter())
             .all(|(field, op, value)| op.admits(slot(slots, *field), value));
         Ok(conditions
             && match self.filter {
                 Some(filter) => {
                     (filter.reads().iter()).all(|f| slots.get(*f).is_some_and(Option::is_some))
-                        && filter.matches(row)?
+                        && filter.matches_fields(|field| slot(slots, field))?
                 }
                 None => true,
             })
@@ -74,7 +73,7 @@ impl<'p> Matcher<'p> {
     /// and is admitted.
     pub(crate) fn row(&self, pinned: &Pinned, entity: EntityId) -> Result<Option<Slots>, Error> {
         match disclose_row(&*pinned.view()?, self.layout, entity)? {
-            Some((row, slots)) if self.admits(&row, &slots)? => Ok(Some(slots)),
+            Some((_, slots)) if self.admits(&slots)? => Ok(Some(slots)),
             Some(_) | None => Ok(None),
         }
     }
@@ -84,7 +83,7 @@ impl<'p> Matcher<'p> {
     pub(crate) fn candidates(
         &self,
         pinned: &Pinned,
-    ) -> Result<(Vec<(DisclosedRow, Slots)>, QueryPlan), Error> {
+    ) -> Result<(Vec<(RowRef, Slots)>, QueryPlan), Error> {
         candidates(pinned, self.layout, &self.conditions)
     }
 }
@@ -113,7 +112,7 @@ fn candidates(
     pinned: &Pinned,
     layout: &EntityLayout,
     conditions: &[Condition],
-) -> Result<(Vec<(DisclosedRow, Slots)>, QueryPlan), Error> {
+) -> Result<(Vec<(RowRef, Slots)>, QueryPlan), Error> {
     let view = &*pinned.view()?;
     for (name, index) in pinned.core.lowered.indexes_on(layout.table) {
         let IndexPlan::Ordered { fields } = index.plan else {
@@ -126,15 +125,16 @@ fn candidates(
             continue;
         };
         let mut rows = Vec::new();
-        for entity in view.ordered(layout.row, usize::from(first), low, high)? {
+        let aspect = layout.aspect_of(usize::from(first))?;
+        for entity in view.ordered(aspect, 0, low, high)? {
             rows.extend(disclose_row(view, layout, entity)?);
         }
         return Ok((rows, QueryPlan::Ordered { index: name }));
     }
-    let page = view.select(&Select::new(layout.row).page(usize::MAX - 1, None))?;
-    let rows = (page.into_rows().into_iter())
-        .map(|row| slots_of(view, layout, &row).map(|slots| (row, slots)))
-        .collect::<Result<_, _>>()?;
+    let mut rows = Vec::new();
+    for entity in view.entities(layout.table, None)? {
+        rows.extend(disclose_row(view, layout, entity)?);
+    }
     Ok((rows, QueryPlan::Scan))
 }
 

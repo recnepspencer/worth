@@ -1,10 +1,11 @@
-//! Declared indexes lowered to relational indexes. Ordered and interval
-//! indexes key the row aspect's declared fields; BM25, postings, `each`
-//! and spatial indexes read a derived aspect the host keeps beside the
-//! row: through the declared extractor, the collection's own element keys,
-//! or a box's integer grid corners.
+//! Declared indexes lowered to relational indexes. An index over one field
+//! keys that field's own aspect directly (ordered, single-field BM25,
+//! postings and `each`), so an edit of another field never touches it;
+//! only a composite index reads a derived aspect the host keeps beside the
+//! fields: several texts joined, an interval's two bounds, or a box's
+//! integer grid corners. One field feeds at most one extractor.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
@@ -19,20 +20,18 @@ use crate::Error;
 /// How the host answers through one declared index.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum IndexPlan {
-    /// Probes the row aspect's ordered index on the first key field.
-    Ordered {
-        fields: &'static [u16],
-    },
-    Interval,
-    /// BM25 over the derived text aspect, in relevance order.
+    /// Probes the first key field's ordered index.
+    Ordered { fields: &'static [u16] },
+    /// Stabs the derived interval aspect.
+    Interval { aspect: SchemaAspectId },
+    /// BM25 over a text field's aspect (or the joined texts), in
+    /// relevance order.
     Text {
         aspect: SchemaAspectId,
         rank: RankOrder,
     },
     /// Exact, all-of, any-of and range probes of extracted keys.
-    Postings {
-        aspect: SchemaAspectId,
-    },
+    Postings { aspect: SchemaAspectId },
     /// Grid candidates of the derived corner aspect, narrowed by the exact
     /// box test on `field`.
     Spatial {
@@ -55,6 +54,7 @@ pub(super) fn lower_indexes(
     mut builder: SchemaBuilder,
 ) -> Result<(SchemaBuilder, BTreeMap<&'static str, LoweredIndex>), Error> {
     let mut plans = BTreeMap::new();
+    let mut extracted = BTreeSet::new();
     for (position, index) in declared.iter().enumerate() {
         let layout = layouts
             .get_mut(&TableId::derive(index.on()))
@@ -62,7 +62,17 @@ pub(super) fn lower_indexes(
                 index.name(),
                 "indexes over records are not lowered yet; index an entity",
             ))?;
-        let (row, table) = (layout.row, layout.table);
+        let table = layout.table;
+        let mut extract =
+            |aspect: SchemaAspectId, extractor: Extractor, builder: SchemaBuilder| match extracted
+                .insert(aspect)
+            {
+                true => Ok(builder.extract(aspect, extractor)),
+                false => Err(Error::unsupported(
+                    index.name(),
+                    "a field feeds one extracting index",
+                )),
+            };
         let plan = match index.kind() {
             IndexKind::Ordered { fields } => {
                 let Some(&first) = fields.first() else {
@@ -72,19 +82,25 @@ pub(super) fn lower_indexes(
                     ));
                 };
                 builder = builder.index(IndexDecl::Ordered {
-                    aspect: row,
-                    field: usize::from(first),
+                    aspect: layout.aspect_of(usize::from(first))?,
+                    field: 0,
                 });
                 IndexPlan::Ordered { fields }
             }
             IndexKind::Interval { start, end } => {
-                let (low, high) = (usize::from(start), usize::from(end));
-                builder = builder.index(IndexDecl::Interval {
-                    aspect: row,
-                    low,
-                    high,
-                });
-                IndexPlan::Interval
+                let (start, end) = (usize::from(start), usize::from(end));
+                let aspect = aspect_id(layout.name, "interval", position);
+                let policy = derived_policy(index, layout, &[start, end])?;
+                builder = builder
+                    .aspect(AspectDecl::fields(aspect, table, &[policy; 2]))
+                    .index(IndexDecl::Interval {
+                        aspect,
+                        low: 0,
+                        high: 1,
+                    });
+                let source = Derived::Interval { start, end };
+                layout.derived.push(DerivedAspect { aspect, source });
+                IndexPlan::Interval { aspect }
             }
             IndexKind::Bm25 {
                 fields,
@@ -92,10 +108,16 @@ pub(super) fn lower_indexes(
                 rank,
             } => {
                 let fields: Vec<usize> = fields.iter().map(|f| usize::from(*f)).collect();
-                let aspect = aspect_id(layout.name, "text", position);
-                let source = match (extractor, &fields[..]) {
-                    (None, _) => Derived::Joined(fields.clone()),
-                    (Some(_), [field]) => Derived::Field(*field),
+                let policy = derived_policy(index, layout, &fields)?;
+                let aspect = match (extractor, &fields[..]) {
+                    (_, [field]) => layout.aspect_of(*field)?,
+                    (None, _) => {
+                        let aspect = aspect_id(layout.name, "text", position);
+                        builder = builder.aspect(AspectDecl::fields(aspect, table, &[policy]));
+                        let source = Derived::Joined(fields.clone());
+                        layout.derived.push(DerivedAspect { aspect, source });
+                        aspect
+                    }
                     (Some(_), _) => {
                         return Err(Error::unsupported(
                             index.name(),
@@ -103,34 +125,18 @@ pub(super) fn lower_indexes(
                         ))
                     }
                 };
-                builder = builder
-                    .aspect(AspectDecl::fields(
-                        aspect,
-                        table,
-                        &[derived_policy(index, layout, &fields)?],
-                    ))
-                    .index(IndexDecl::Text { aspect, field: 0 });
+                builder = builder.index(IndexDecl::Text { aspect, field: 0 });
                 if let Some(extractor) = extractor {
-                    builder = builder.extract(aspect, extracting(extractor));
+                    builder = extract(aspect, extracting(extractor), builder)?;
                 }
-                layout.derived.push(DerivedAspect { aspect, source });
                 IndexPlan::Text { aspect, rank }
             }
             IndexKind::Postings { field, extractor } => {
                 let field = usize::from(field);
-                let aspect = aspect_id(layout.name, "postings", position);
-                builder = builder
-                    .aspect(AspectDecl::fields(
-                        aspect,
-                        table,
-                        &[derived_policy(index, layout, &[field])?],
-                    ))
-                    .index(IndexDecl::Multikey { aspect })
-                    .extract(aspect, extracting(extractor));
-                layout.derived.push(DerivedAspect {
-                    aspect,
-                    source: Derived::Field(field),
-                });
+                derived_policy(index, layout, &[field])?;
+                let aspect = layout.aspect_of(field)?;
+                builder = builder.index(IndexDecl::Multikey { aspect });
+                builder = extract(aspect, extracting(extractor), builder)?;
                 IndexPlan::Postings { aspect }
             }
             IndexKind::Spatial { field, .. } => {
@@ -156,14 +162,16 @@ pub(super) fn lower_indexes(
             }
             IndexKind::Each { field, keys } => {
                 let field = usize::from(field);
-                let aspect = aspect_id(layout.name, "each", position);
-                let policy = derived_policy(index, layout, &[field])?;
-                builder = builder
-                    .aspect(AspectDecl::fields(aspect, table, &[policy]))
-                    .index(IndexDecl::Multikey { aspect })
-                    .extract(aspect, elements(keys));
-                let source = Derived::Field(field);
-                layout.derived.push(DerivedAspect { aspect, source });
+                derived_policy(index, layout, &[field])?;
+                let aspect = layout.aspect_of(field)?;
+                // An additive set's cell already holds one value per member.
+                let members = layout.slots.get(field).and_then(|slot| slot.members);
+                let posted = match members {
+                    Some(_) => Extractor::new(|input| Ok(input.fields().to_vec())),
+                    None => elements(keys),
+                };
+                builder = builder.index(IndexDecl::Multikey { aspect });
+                builder = extract(aspect, posted, builder)?;
                 IndexPlan::Postings { aspect }
             }
         };

@@ -89,7 +89,8 @@ impl<P, A> Draft<'_, P, A> {
         let slots = self.stored_slots(layout, id.id())?;
         self.tx.unrelate(owner.relation, old, id.id())?;
         self.tx.relate(owner.relation, parent.id(), id.id())?;
-        self.store(layout, id.id(), &slots, Some(parent.id()))
+        let moved = (&slots[..], Some(parent.id()));
+        self.store(layout, id.id(), (&slots, Some(old)), moved)
     }
 
     /// Replaces every field of row `id` with `row`'s.
@@ -101,7 +102,9 @@ impl<P, A> Draft<'_, P, A> {
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let parent = self.parent_of(layout, id.id())?;
-        self.store(layout, id.id(), &row.into_slots()?, parent)
+        let before = self.stored_slots(layout, id.id())?;
+        let after = row.into_slots()?;
+        self.store(layout, id.id(), (&before, parent), (&after, parent))
     }
 
     /// Sets one field of row `id`.
@@ -147,9 +150,7 @@ impl<P, A> Draft<'_, P, A> {
     {
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let aspect = layout
-            .side_of(field.index())
-            .ok_or(Error::Undeclared { name: field.name() })?;
+        let aspect = layout.aspect_of(field.index())?;
         let total = match self.tx.get(id.id(), aspect)?.as_deref() {
             Some([Value::Int(total)]) => *total,
             _ => 0,

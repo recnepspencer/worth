@@ -1,8 +1,7 @@
 //! Declared branch policies lowered onto the spine: each gate becomes a
-//! relational gate reading its entity's row and side aspects, its scope
-//! and check translated exactly as an invariant's are; each approval rule
-//! becomes the spine's approval rule, a field trigger naming the field's
-//! position in the entity's row aspect. The spine decides gates on every
+//! relational gate reading its entity's field aspects, its scope and check
+//! translated exactly as an invariant's are; each approval rule becomes
+//! the spine's approval rule, a field trigger naming the field's aspect. The spine decides gates on every
 //! ref movement and quorums on every merge; the host only translates.
 
 use std::collections::BTreeMap;
@@ -49,8 +48,7 @@ pub(super) fn lower_policy(
 }
 
 fn lower_gate(decl: &BranchGateDecl, gate: LoweredGate, layout: &EntityLayout) -> GateDecl {
-    let mut reads = vec![layout.row];
-    reads.extend(layout.sides.iter().map(|(_, aspect)| *aspect));
+    let reads = layout.field_aspects();
     let rows = Arc::new((layout.clone(), reads.clone()));
     let gate = Arc::new(gate);
     let checked = Arc::clone(&gate);
@@ -129,18 +127,10 @@ fn lower_approval(
                 rule.name(),
                 "a field trigger names a branch entity's field",
             ))?;
-            // A counter (or any field kept in its own side aspect) changes
-            // there, as that aspect's one field; every other field is the
-            // row aspect's field at its declared position.
-            match layout.side_of(usize::from(field)) {
-                Some(side) => ApprovalTouch::Field {
-                    aspect: side,
-                    field: 0,
-                },
-                None => ApprovalTouch::Field {
-                    aspect: layout.row,
-                    field: u32::from(field),
-                },
+            // Every field changes in its own aspect, as its one field.
+            ApprovalTouch::Field {
+                aspect: layout.aspect_of(usize::from(field))?,
+                field: 0,
             }
         }
     };

@@ -208,7 +208,12 @@ impl ReadView {
         read(&disclosure)
     }
 
+    /// The disclosure shape of `aspect`; presence has no fields, so it
+    /// discloses exactly whether the audience sees the entity.
     pub(crate) fn shape(&self, aspect: SchemaAspectId) -> Result<RowShape, Error> {
+        if aspect == crate::rows::PRESENCE {
+            return Ok(RowShape::new([]));
+        }
         Ok(self.schema.aspect(aspect)?.shape())
     }
 

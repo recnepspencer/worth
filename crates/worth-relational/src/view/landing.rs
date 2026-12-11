@@ -13,7 +13,7 @@ use worth_id::{EntityId, SchemaAspectId};
 
 use super::ReadView;
 use crate::rows::{
-    directory_key, DirectoryRow, RowKey, RowSpace, SystemCluster, PRESENCE, RESERVED_CLUSTERS,
+    directory_key, DirectoryRow, RowKey, RowSpace, SystemCluster, RESERVED_CLUSTERS,
 };
 use crate::Error;
 
@@ -87,7 +87,7 @@ impl ReadView {
                     }
                     continue;
                 }
-                if key.cluster() >= RESERVED_CLUSTERS || key.aspect() == PRESENCE {
+                if key.cluster() >= RESERVED_CLUSTERS {
                     continue;
                 }
                 let entity = key.entity();

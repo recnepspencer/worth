@@ -118,7 +118,7 @@ pub(crate) fn probe<E>(
         (IndexPlan::Postings { aspect }, Probe::Range(low, high)) => {
             view.probe_range(aspect, low, high)?
         }
-        (IndexPlan::Interval, Probe::Stab(point)) => view.stab(layout.row, point)?,
+        (IndexPlan::Interval { aspect }, Probe::Stab(point)) => view.stab(aspect, point)?,
         (
             IndexPlan::Spatial {
                 aspect,

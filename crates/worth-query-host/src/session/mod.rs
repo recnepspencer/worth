@@ -5,6 +5,7 @@
 //! hands out the home: governance and closing stay with the home's owner.
 
 mod approval;
+mod attributed;
 mod blobs;
 mod branches;
 mod changes;
@@ -24,6 +25,7 @@ use worth_query_decl::{Declares, WorthAction};
 use worth_relational::{Reader, SessionHold, MAIN};
 
 pub use approval::MergeApproval;
+pub use attributed::{ChooseField, FieldConflict, LandedEdge, LandedRow};
 pub use blobs::{BlobSlot, BlobUpload, SessionBlobs};
 pub use branches::SessionBranches;
 pub(crate) use changes::changes_between;

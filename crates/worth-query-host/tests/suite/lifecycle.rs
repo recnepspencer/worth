@@ -178,7 +178,9 @@ fn diff_commits_names_inserted_updated_and_removed_rows() {
     };
     assert_eq!(
         kind(keep.id()),
-        Some(ChangeKind::Updated { aspect_mask: 1 })
+        Some(ChangeKind::Updated {
+            aspect_mask: 1 << (Part::X.index() + 1)
+        })
     );
     assert_eq!(kind(gone.id()), Some(ChangeKind::Removed));
     assert_eq!(kind(added.id()), Some(ChangeKind::Inserted));

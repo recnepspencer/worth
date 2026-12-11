@@ -9,12 +9,12 @@ use worth_id::{CommitId, EntityId, SchemaAspectId};
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::rows::{
-    directory_key, DirectoryRow, RowKey, RowSpace, Scope, PRESENCE, RESERVED_CLUSTERS,
-};
+use crate::rows::{directory_key, DirectoryRow, RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::Error;
 
-/// One visible aspect row that differs between two commits.
+/// One visible aspect row that differs between two commits; the presence
+/// aspect ([`PRESENCE`](crate::PRESENCE), no fields) differs exactly where
+/// the entity was inserted or removed as the audience sees it.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RowDiff {
@@ -124,7 +124,7 @@ impl ReadView {
                 for rows in [old, new] {
                     aspects_of(rows, key.entity(), &mut keys)?;
                 }
-            } else if key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE {
+            } else if key.cluster() < RESERVED_CLUSTERS {
                 keys.insert(key);
             }
         }
@@ -211,8 +211,6 @@ fn aspects_of(rows: &RowSpace, entity: EntityId, keys: &mut BTreeSet<RowKey>) ->
     };
     let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);
     rows.scan(&range, |key, _| {
-        if key.aspect() != PRESENCE {
-            keys.insert(*key);
-        }
+        keys.insert(*key);
     })
 }

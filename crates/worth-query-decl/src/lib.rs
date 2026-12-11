@@ -58,7 +58,7 @@ pub use decl::{
 pub use error::Error;
 pub use field::{
     decode_atomic, encode_atomic, BlobField, BoundedString, Counter, DeltaSum, ElementKeys,
-    FieldShape, FieldType, InlineBytes, MultikeyField, SpatialBox, Summand,
+    FieldShape, FieldType, InlineBytes, MultikeyField, SetField, SetMembers, SpatialBox, Summand,
 };
 pub use filter::ExpressionFilter;
 pub use handles::{EntityRef, IndexRef, RelationRef};

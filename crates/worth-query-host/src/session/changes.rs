@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use worth_id::{EntityId, SchemaAspectId};
-use worth_relational::{ReadView, RowDiff};
+use worth_relational::{ReadView, RowDiff, PRESENCE};
 
 use crate::home::Core;
 use crate::schema::EntityLayout;
@@ -15,8 +15,8 @@ use crate::Error;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChangeKind {
     Inserted,
-    /// Bit 0: the declared fields; bit `1 + i`: the `i`th counter or secret
-    /// field, in declaration order.
+    /// Bit `1 + i`: the `i`th declared field changed (bit 0, the row's
+    /// presence, marks only an insert or removal).
     Updated {
         aspect_mask: u64,
     },
@@ -36,11 +36,12 @@ pub struct RowChange {
 /// The bit `aspect` takes in a change mask of `layout`, if it is one the
 /// mask reports.
 pub(crate) fn aspect_bit(layout: &EntityLayout, aspect: SchemaAspectId) -> Option<u32> {
-    if aspect == layout.row {
+    if aspect == PRESENCE {
         return Some(0);
     }
-    (layout.sides.iter().position(|(_, side)| *side == aspect))
-        .and_then(|index| u32::try_from(index + 1).ok())
+    (layout.field_of(aspect))
+        .and_then(|field| u32::try_from(field + 1).ok())
+        .filter(|bit| *bit < u64::BITS)
 }
 
 /// The program rows `view` shows changed since the view `from` of the same

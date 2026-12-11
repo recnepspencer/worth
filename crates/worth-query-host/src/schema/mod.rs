@@ -2,6 +2,7 @@
 //! the program's governed authorization, plus the layouts the front door
 //! reads and writes typed rows through.
 
+mod cells;
 mod entity;
 mod ids;
 mod index;
@@ -19,7 +20,8 @@ use worth_query_decl::{
 };
 use worth_relational::{AspectDecl, DerivedDecl, NamingScheme, RelationDecl, Schema};
 
-pub(crate) use entity::EntityLayout;
+pub(crate) use cells::RowState;
+pub(crate) use entity::{field_aspect_id, EntityLayout};
 pub(crate) use ids::{aspect_id, digest_u32_after_u64, digest_u64, empty_slot, holds, name_id};
 pub(crate) use index::{IndexPlan, LoweredIndex};
 pub(crate) use record::{AspectLayout, HomeLayout};
@@ -199,6 +201,17 @@ impl Lowered {
         self.layouts.values()
     }
 
+    /// The declared relation of kind `kind`, or for an owner edge the
+    /// owned entity.
+    pub(crate) fn relation_name(&self, kind: u32) -> Option<&'static str> {
+        let declared = self.relations.iter().find(|(_, k)| **k == kind);
+        declared.map(|(name, _)| *name).or_else(|| {
+            (self.layouts.values())
+                .find(|layout| layout.owner.is_some_and(|owner| owner.relation == kind))
+                .map(|layout| layout.name)
+        })
+    }
+
     pub(crate) fn relation(&self, name: &'static str) -> Result<u32, Error> {
         self.relations
             .get(name)
@@ -255,16 +268,12 @@ fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<Relation
 
 impl Lowered {
     /// The aspect and position holding declared field `field` of the entity
-    /// in `table`: its counter aspect for a counter, else its row-aspect slot.
+    /// in `table`: the field's own aspect, whose one field it is.
     pub(crate) fn field_cell(
         &self,
         table: TableId,
         field: usize,
     ) -> Result<(worth_id::SchemaAspectId, usize), Error> {
-        let layout = self.layout(table)?;
-        Ok(match layout.side_of(field) {
-            Some(aspect) => (aspect, 0),
-            None => (layout.row, field),
-        })
+        Ok((self.layout(table)?.aspect_of(field)?, 0))
     }
 }

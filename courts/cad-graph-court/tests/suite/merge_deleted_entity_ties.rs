@@ -1,7 +1,8 @@
 //! An entity a merge or a replay deletes takes everything tied to it: its
 //! derived outputs go with it, and an aspect, an edge (from either end) or
 //! a name the other side still gives it is a conflict, never a row left on
-//! a dead entity, whichever keys the replayed commit wrote.
+//! a dead entity, whichever keys the replayed commit wrote. Resolving that
+//! conflict toward the modifying side restores the entity whole.
 
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
@@ -195,7 +196,7 @@ fn a_name_given_to_a_merged_in_delete_conflicts_and_retires() {
 }
 
 #[test]
-fn keeping_the_deleting_sides_absence_is_the_only_resolution() {
+fn keeping_the_modifying_side_restores_the_deleted_entity() {
     let parts = Parts::new(blank());
     let [doomed] = parts.parts(1)[..] else {
         unreachable!()
@@ -210,9 +211,15 @@ fn keeping_the_deleting_sides_absence_is_the_only_resolution() {
         resolutions,
         ..MergeOptions::default()
     };
-    let kept = parts.home.merge_branch(MAIN, side, &options, None);
+    parts.home.merge_branch(MAIN, side, &options, None).unwrap();
+    let mut view = parts.home.begin(MAIN, None).unwrap();
     assert!(
-        matches!(kept, Err(Error::MergeConflicts { conflicts: 1 })),
-        "keeping the aspect kept it on a deleted entity: {kept:?}"
+        view.exists(doomed).unwrap(),
+        "the modified entity is restored"
+    );
+    assert_eq!(
+        view.get(doomed, BOX).unwrap(),
+        Some(vec![Value::Int(0); 6]),
+        "with the edit that kept it"
     );
 }

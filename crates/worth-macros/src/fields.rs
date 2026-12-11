@@ -173,10 +173,33 @@ pub(crate) fn declared_index(index: usize, span: proc_macro2::Span) -> Result<u1
     })
 }
 
-/// The manual-merge calls a field's `manual`, `manual_when = "..."` and
+/// The merge calls a field's `merge = "lww" | "additive_set" |
+/// "prefer_richer"`, `manual`, `manual_when = "..."` and
 /// `resolved_by = Abilities::Variant` attributes ask for.
-fn manual(attrs: &mut Attrs) -> Result<TokenStream> {
+fn manual(attrs: &mut Attrs, field_ty: &syn::Type) -> Result<TokenStream> {
     let mut calls = TokenStream::new();
+    if let Some(entry) = attrs.take("merge")? {
+        let (law, span) = (entry.str()?, entry.span());
+        calls.extend(match law.as_str() {
+            "lww" => quote!(.merged(::worth_query_decl::MergeLaw::LastWriterWins)),
+            "prefer_richer" => quote!(.merged(::worth_query_decl::MergeLaw::PreferRicher)),
+            "additive_set" => quote_spanned! {field_ty.span()=>
+                .additive_set(::worth_query_decl::SetMembers::of::<#field_ty>())
+            },
+            _ => {
+                return Err(Error::new(
+                    span,
+                    "merge is `lww`, `additive_set` or `prefer_richer`",
+                ))
+            }
+        });
+        if attrs.has("manual") || attrs.has("manual_when") || attrs.has("resolved_by") {
+            return Err(Error::new(
+                span,
+                "a field merges by one law: either `merge = ..` or manual resolution",
+            ));
+        }
+    }
     if attrs.flag("manual")? {
         calls.extend(quote!(.manual()));
     }
@@ -204,10 +227,10 @@ pub(crate) fn emit_row(
     for (index, field) in fields.iter_mut().enumerate() {
         let sensitive = field.attrs.flag("sensitive")?;
         let capability = field.attrs.take("capability")?;
-        let merging = manual(&mut field.attrs)?;
+        let merging = manual(&mut field.attrs, &field.ty)?;
         let attrs = std::mem::replace(&mut field.attrs, Attrs::empty(field.ident.span()));
         attrs.finish(
-            "sensitive, capability = Abilities::Variant, manual, manual_when = \"expression\", resolved_by = Abilities::Variant",
+            "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant",
         )?;
         let (field_ty, field_name) = (&field.ty, persisted(&field.ident));
         let disclosure = match (sensitive, capability) {

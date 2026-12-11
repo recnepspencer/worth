@@ -75,9 +75,9 @@ pub use produce::ProducerReads;
 pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
 pub use read::{Confined, PinnedSnapshot, Reading};
 pub use session::{
-    reveal_intent, BlobSlot, BlobUpload, ChangeKind, CommitLogPage, CommitRecord, LandingOutcome,
-    LandingRequest, MergeApproval, MergeReview, RowChange, Session, SessionBlobs, SessionBranches,
-    SessionSecrets, SessionUndo,
+    reveal_intent, BlobSlot, BlobUpload, ChangeKind, ChooseField, CommitLogPage, CommitRecord,
+    FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest, MergeApproval,
+    MergeReview, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
 };
 pub use worth_query_decl::{Disclosed, FieldType, Seal, Sealed};
 pub use write::{action_intent, Acted, Committed, Draft, Run, RunKey, SecretSlot, Transition};
@@ -97,10 +97,10 @@ pub use worth_query_decl::ProgramDecl;
 pub use worth_relational::{ApprovalProgress, GateReadiness, MergeReadiness};
 pub use worth_relational::{
     Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, DurabilityPolicy,
-    Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, LandedEdge, LandedRow,
-    MergeConflict, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, OpenReport,
-    PrincipalPolicy, Receipt, Resolutions, ResolvedName, Side, SplitPosture, Unproduced,
-    WalkDirection, AUDIT_DESTINATION, MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, MergeConflict, MergePosture,
+    NameInput, NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy, Receipt,
+    Resolutions, ResolvedName, Side, SplitPosture, Unproduced, WalkDirection, AUDIT_DESTINATION,
+    MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_relational::{
     DriverOutcome, EffectClaim, EffectIntent, EffectPayload, EffectPin, EffectPosture,

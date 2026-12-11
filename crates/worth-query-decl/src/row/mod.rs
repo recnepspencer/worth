@@ -2,9 +2,9 @@
 //! action input, lowered to the one schema descriptor.
 
 use worth_authz::{AbilityId, FieldPolicy, RowShape};
-use worth_value::{FieldDescriptor, SchemaDescriptor, TypeFingerprint, Value};
+use worth_value::{FieldDescriptor, MergeLaw, SchemaDescriptor, TypeFingerprint, Value};
 
-use crate::field::{FieldShape, FieldType};
+use crate::field::{FieldShape, FieldType, SetMembers};
 use crate::Error;
 
 mod field_ref;
@@ -19,6 +19,7 @@ pub struct FieldDecl {
     name: &'static str,
     shape: FieldShape,
     identity: TypeFingerprint,
+    members: Option<SetMembers>,
 }
 
 impl FieldDecl {
@@ -28,7 +29,35 @@ impl FieldDecl {
             name,
             shape: T::SHAPE,
             identity: T::IDENTITY,
+            members: None,
         }
+    }
+
+    /// Merges concurrent changes by `law` (last-writer-wins or
+    /// prefer-richer). A counter merges by summing and takes no law.
+    pub const fn merged(self, law: MergeLaw) -> Self {
+        assert!(
+            !matches!(self.shape.merge(), MergeLaw::DeltaSum),
+            "a counter merges by summing; it takes no merge law"
+        );
+        Self {
+            shape: self.shape.merged(law),
+            ..self
+        }
+    }
+
+    /// Merges the set field as an additive set of `members`: concurrent
+    /// additions both land.
+    pub const fn additive_set(self, members: SetMembers) -> Self {
+        Self {
+            members: Some(members),
+            ..self.merged(MergeLaw::AdditiveSet)
+        }
+    }
+
+    /// How an additive-set field splits into members, when it is one.
+    pub const fn members(&self) -> Option<SetMembers> {
+        self.members
     }
 
     /// Discloses the field only to audiences that may read sensitive fields.

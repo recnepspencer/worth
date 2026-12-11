@@ -103,11 +103,11 @@ impl FoldTree {
         let (rows, _) = matcher.candidates(pinned)?;
         let mut entries = Vec::new();
         for (row, slots) in rows {
-            if !matcher.admits(&row, &slots)? {
+            if !matcher.admits(&slots)? {
                 continue;
             }
             if let Some(value) = self.value_in(&slots) {
-                entries.push((Row(row.row().entity()), value));
+                entries.push((Row(row.entity()), value));
             }
         }
         self.tree = ReductionTree::build(work, entries)?;

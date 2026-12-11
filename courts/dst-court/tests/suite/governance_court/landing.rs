@@ -11,8 +11,8 @@
 use std::sync::Arc;
 
 use worth_query_host::{
-    Ability, Acted, DisclosedField, DisclosedRow, EntityId, GrantTarget, LandedEdge, LandedRow,
-    RamDisk, Resolutions, Run, Value, MAIN,
+    Ability, Acted, DisclosedField, EntityId, GrantTarget, LandedEdge, LandedRow, RamDisk,
+    Resolutions, Run, Value, MAIN,
 };
 
 use super::super::governed_home::{
@@ -44,19 +44,24 @@ fn a_preview_lands_disclosed_values_and_edges_both_of_whose_ends_it_reads() {
         account,
         debit,
     } = landed.public;
-    let amount = |row: Option<&DisclosedRow>| {
-        row.and_then(|row| row.field(0))
-            .and_then(DisclosedField::value)
-            .cloned()
-    };
+    let amount = |field: Option<&DisclosedField>| field.and_then(DisclosedField::value).cloned();
     let item = (landed.rows.iter())
-        .find(|row| row.entity == edited)
-        .expect("the edited item lands");
+        .find(|row| (row.entity, row.field) == (edited, "amount"))
+        .expect("the edited item's amount lands");
     assert_eq!(amount(item.before.as_ref()), Some(Value::Int(1)));
     assert_eq!(amount(item.source.as_ref()), Some(Value::Int(5)));
     assert_eq!(amount(item.after.as_ref()), Some(Value::Int(5)));
-    let cost = item.after.as_ref().and_then(|row| row.field(1));
-    assert_eq!(cost, Some(&DisclosedField::Withheld), "cost is sensitive");
+    let costs = (landed.rows.iter()).filter(|row| row.field == "cost");
+    let withheld = |side: &Option<DisclosedField>| {
+        side.as_ref()
+            .is_none_or(|field| *field == DisclosedField::Withheld)
+    };
+    assert!(
+        costs
+            .into_iter()
+            .all(|row| withheld(&row.before) && withheld(&row.source) && withheld(&row.after)),
+        "cost is sensitive"
+    );
     let opened = (landed.rows.iter())
         .find(|row| row.entity == debit)
         .expect("the debit lands");

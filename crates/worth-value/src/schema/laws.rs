@@ -159,4 +159,12 @@ pub enum MergeLaw {
     /// Never merged automatically: a change the source brings, one-sided
     /// or not, escalates to an explicit resolution.
     Manual,
+    /// Two changes keep the later logical write (the higher stamp).
+    LastWriterWins,
+    /// A set: concurrent additions both land; a member leaves only when a
+    /// side removed it and the other kept it.
+    AdditiveSet,
+    /// A value beats a clear and a clear beats absence; two different
+    /// values conflict.
+    PreferRicher,
 }

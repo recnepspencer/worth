@@ -155,7 +155,7 @@ impl SystemCluster {
 pub(crate) const NO_ITEM: EntityId = EntityId::new(TableId::new(0), 0, 0);
 const LAST_ENTITY: EntityId = EntityId::new(TableId::new(u32::MAX), u64::MAX, u32::MAX);
 /// The aspect that records an entity's existence.
-pub(crate) const PRESENCE: SchemaAspectId = SchemaAspectId::new(0);
+pub const PRESENCE: SchemaAspectId = SchemaAspectId::new(0);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct RowKey {
