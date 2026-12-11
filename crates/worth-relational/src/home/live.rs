@@ -289,7 +289,7 @@ impl Home {
             }
             if let Some(range) = range {
                 let seen = |disclosure: &Disclosure<'_>, cell: Option<&[Value]>| match cell {
-                    Some(cell) => disclosure.project(reference, &shape, cell),
+                    Some(cell) => disclosure.project_observed(reference, &shape, cell),
                     None => Ok(None),
                 };
                 let was = seen(

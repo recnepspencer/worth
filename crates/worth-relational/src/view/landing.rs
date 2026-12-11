@@ -12,7 +12,6 @@ use std::collections::BTreeSet;
 use worth_authz::{Ability, DisclosedRow, Disclosure, RowRef};
 use worth_id::{EntityId, SchemaAspectId};
 
-use super::fields::project_observed;
 use super::ReadView;
 use crate::rows::{
     directory_key, DirectoryRow, RowKey, RowSpace, SystemCluster, RESERVED_CLUSTERS,
@@ -98,7 +97,7 @@ impl ReadView {
                 };
                 let (shape, reference) = (self.shape(key.aspect())?, RowRef::new(entity, scope));
                 let project = |cell: Option<&[worth_value::Value]>| match cell {
-                    Some(cell) => project_observed(disclosure, reference, &shape, cell),
+                    Some(cell) => disclosure.project_observed(reference, &shape, cell),
                     None => Ok(None),
                 };
                 let before = project(before.as_ref().map(|row| row.cell().as_ref()))?;
