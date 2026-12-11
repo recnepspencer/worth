@@ -8,7 +8,7 @@ use worth_authz::{DisclosedRow, Disclosure, FieldAccess, RowRef, RowShape};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_value::{Timestamp, Value};
 
-use super::{Home, Live, Watch};
+use super::{Home, Live, Touched, Watch};
 use crate::commit::DbRoot;
 use crate::indexes::InversePredicates;
 use crate::rows::{aspect_key, DirectoryRow, RowChange, RowSpace, RESERVED_CLUSTERS};
@@ -174,7 +174,7 @@ impl Live {
                     continue;
                 };
                 if let Some(rows) = tables.get(&table).filter(|rows| !rows.is_empty()) {
-                    hits.route(home, roots, at, key, tree, rows);
+                    hits.route(home, roots, at, (key, tree), rows, changes);
                 }
             }
         }
@@ -190,9 +190,9 @@ impl Matches {
         home: &Home,
         roots: (&DbRoot, &DbRoot),
         at: Timestamp,
-        key: RangeKey,
-        tree: &InversePredicates,
+        (key, tree): (RangeKey, &InversePredicates),
         rows: &ChangedRows,
+        changes: &[RowChange],
     ) {
         let RangeKey::Row(branch, reader, _, aspect) = key else {
             return;
@@ -201,10 +201,21 @@ impl Matches {
         let policy = home.shared.schema.policy();
         let result = home.with_live_disclosures(audience, roots, |(old, new), (before, after)| {
             let posture = posture_of(roots.0, policy, audience, old)?;
-            if posture != posture_of(roots.1, policy, audience, new)?
-                || roots.0.reference(branch)?.rewinds != roots.1.reference(branch)?.rewinds
-            {
+            if roots.0.reference(branch)?.rewinds != roots.1.reference(branch)?.rewinds {
                 return Ok(None);
+            }
+            if posture != posture_of(roots.1, policy, audience, new)? {
+                // A hidden edge beside an unrelated visible edit must not
+                // turn that edit into a wake. Hold the epoch fixed to rule
+                // out a simultaneous authority change, then apply the same
+                // affected-entity test as silent posture adoption.
+                if posture != posture_of(roots.1, policy, audience, old)? {
+                    return Ok(None);
+                }
+                let touched = Touched::from_changes(&home.shared.schema, Some(branch), changes);
+                if home.sees_any(audience, roots, &touched)? {
+                    return Ok(None);
+                }
             }
             let shape = home.shared.schema.aspect(aspect)?.shape();
             let left = Probe {

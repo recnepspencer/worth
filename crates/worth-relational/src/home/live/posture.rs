@@ -26,7 +26,7 @@ use super::{scope_of, LiveChange, Subscription, Watch};
 use crate::commit::{moves_relation, DbRoot, Staged};
 use crate::constraints::Facts;
 use crate::home::{Home, PostureChange};
-use crate::rows::NO_ITEM;
+use crate::rows::{RowChange, NO_ITEM};
 use crate::schema::Schema;
 use crate::view::{posture_of, AuthorityPosture};
 use crate::Error;
@@ -41,9 +41,17 @@ pub(in crate::home) struct Touched {
 
 impl Touched {
     pub(in crate::home) fn of(schema: &Schema, staged: &Staged) -> Self {
+        Self::from_changes(schema, staged.branch, &staged.changes)
+    }
+
+    pub(super) fn from_changes(
+        schema: &Schema,
+        branch: Option<BranchId>,
+        changes: &[RowChange],
+    ) -> Self {
         let compared = schema.policy().deciding_aspects();
         let mut entities = Vec::new();
-        for change in (staged.changes.iter()).filter(|change| moves_relation(&compared, change)) {
+        for change in (changes.iter()).filter(|change| moves_relation(&compared, change)) {
             entities.push(change.key.entity());
             if change.key.item() != NO_ITEM {
                 entities.push(change.key.item());
@@ -51,10 +59,7 @@ impl Touched {
         }
         entities.sort_unstable();
         entities.dedup();
-        Self {
-            branch: staged.branch,
-            entities,
-        }
+        Self { branch, entities }
     }
 }
 
@@ -126,7 +131,7 @@ impl Home {
 
     /// Whether `audience` may read, before or after the delta, any entity
     /// whose rights `touched` may decide; `true` past the traversal budget.
-    fn sees_any(
+    pub(super) fn sees_any(
         &self,
         audience: Audience,
         roots: (&DbRoot, &DbRoot),

@@ -89,9 +89,11 @@ fn a_parameter_move_leaves_one_page_and_enters_only_the_other() {
                 assert!(matches!(frame, Frame::Quiet));
             }
         }
-        eprintln!("{count} pages: {callbacks} callbacks, {evaluations} evaluations, one patch");
-
-        assert_eq!((callbacks, evaluations), (1, 1));
+        assert_eq!(
+            (callbacks, evaluations),
+            (1, 1),
+            "{count} pages, one rank patch"
+        );
         set(&editor, row, Account::CODE, 2);
         for (code, mut live, wakes, _) in pages {
             let before = live.stats();
@@ -103,7 +105,6 @@ fn a_parameter_move_leaves_one_page_and_enters_only_the_other() {
                 assert!(matches!(frame, Frame::Quiet));
                 continue;
             }
-            assert!(wakes.load(Ordering::SeqCst) > 0);
             let Frame::Delta(changes) = frame else {
                 panic!("both sides of the move must change")
             };

@@ -590,6 +590,22 @@ match live.poll()? {
   and for any field the query neither selects, compares, filters nor
   orders by: declare `select(title, number)` on the query to show and
   watch only those.
+- **Equality parameters.** A query with one bound integer equality on
+  the leading field of an ordered index can skip unrelated wakes when
+  that field is open. For example, a rank edit wakes a page for code 1
+  when the row has code 1. Moving that row to code 2 wakes both pages.
+  The same rule applies to grouped views and folds. Other filters still
+  run at evaluation. Unindexed or gated keys, uncertain reads, changes
+  in authority and history rewinds keep ordinary footprint delivery.
+  A branch switch rebinds the watch. Revocation always takes priority.
+- **Measuring fan-out.** Run
+  `cargo nextest run -p worth-query-host -E 'test(a_parameter_move_leaves)'`.
+  The test holds 2, 10 and 100 immediate pages for distinct codes,
+  counts callbacks, polls every page (including quiet ones) and compares
+  the change in `live.stats().evaluations`. Each rank edit costs one
+  wake, one evaluation and one field patch. The move costs two wakes
+  and two evaluations. These are delivery counts. Notification still
+  visits the branch's watches.
 - **Revocation.** When a reader's rights are revoked, their live views move
   on the next poll. Snapshots pinned before the revocation drop the revoked
   rows and fields at their next read.

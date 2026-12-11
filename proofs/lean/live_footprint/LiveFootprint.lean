@@ -1275,7 +1275,8 @@ theorem group_vector_conforms :
 Assumptions & Code-Path Map
 * System guarantee: predicate_change_wakes. At one entity, losing a disclosed
   row, gaining one, or changing any of its read fields while it matches
-  cannot be suppressed. A batch takes the union of such candidates.
+  cannot be suppressed. predicate_batch_wakes lifts this to the union
+  of candidates across any number of entity changes.
 * At fixed authority, on an open single-field ordered aspect, the code of
   a visible row is its stored Int. Equality is necessary for admission
   (worth-query-host/src/query/matcher.rs, footprint and Matcher::admits).
@@ -1283,12 +1284,15 @@ Assumptions & Code-Path Map
   filter and fold inputs. Absent and invisible rows both contribute none.
 * worth-relational/src/home/live/range.rs, Live::matched: an inverse tree
   point stab returns every registration for that value (assumed index law).
-  The probes read both immutable heads for every changed entity. Mutants
-  drop either head or require the predicate field itself to change.
+  Matches::route and probes read both immutable heads for each changed
+  entity, guarded by Disclosure::row and Home::with_live_disclosures.
+  Mutants drop either head or require the predicate field itself to change.
 * Home::notify_live (home/live.rs) retains footprint judgment and the
   release fence (A3). The model compares the disclosed read tuple, at
   fixed authority. Uncertain reads and rewinds bypass suppression (mutant
-  drops fallback). A4 handles posture independently.
+  drops fallback). A4 handles posture independently. Hidden relation
+  moves readopted by live_postures_moved preserve the reader's disclosed
+  inputs (Home::sees_any in home/live/posture.rs, environment assumption).
 * predicate_vector_conforms reaches insert, rank-only edit, move, delete,
   an unrelated code and fallback. live_footprints/predicates.rs replays
   those observations. Tree representation, placements, grouping changes
@@ -1318,6 +1322,12 @@ theorem predicate_change_wakes (key : Int) (fallback : Bool) (old new : Endpoint
   · simp [routed, ne, b]
   exact (changed ((miss old (by simpa using a)).trans
     (miss new (by simpa using b)).symm)).elim
+
+theorem predicate_batch_wakes (key : Int) (fallback : Bool) (batch : List (Endpoint × Endpoint))
+    (changed : ∃ pair ∈ batch, contribution key pair.1 ≠ contribution key pair.2) :
+    batch.any (fun pair => routed key fallback pair.1 pair.2) = true := by
+  obtain ⟨pair, mem, diff⟩ := changed
+  exact List.any_eq_true.mpr ⟨pair, mem, predicate_change_wakes key fallback _ _ diff⟩
 
 def predicateTrace : List Nat :=
   let a : Endpoint := some (1, [.value 3])

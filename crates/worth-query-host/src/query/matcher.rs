@@ -104,7 +104,7 @@ pub(crate) fn footprint(
 ) -> Result<WatchFootprint, Error> {
     let (decl, layout, fields, _) = reads(core, called, serves)?;
     let footprint = watching(layout, &fields)?;
-    // Only a bound equality is necessary for admission. The spine checks
+    // An equality must hold on every admitted row. The spine checks
     // the actual aspect policy and ordered index before registering it.
     if let ([param], [Some(Value::Int(key))]) = (decl.param_decls(), params)
         && param.op() == CompareOp::Eq

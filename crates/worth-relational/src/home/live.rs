@@ -228,7 +228,7 @@ impl Home {
     ) -> Result<Option<LiveChange>, Error> {
         self.with_live_disclosures(audience, roots, |heads, disclosures| {
             let rows = self.observed_rows(range, disclosures, heads, changes)?;
-            Ok((!rows.is_empty()).then(|| LiveChange {
+            Ok((!rows.is_empty()).then_some(LiveChange {
                 commit: Some(heads.1.id),
                 rows,
             }))
