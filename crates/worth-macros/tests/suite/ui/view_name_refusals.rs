@@ -16,4 +16,22 @@ pub struct Ledger {
     pub balance: u32,
 }
 
+#[derive(worth_macros::WorthSchema)]
+#[worth(entity = "acme.spaced", view = " SpacedRow ")]
+pub struct Spaced {
+    pub width: u32,
+}
+
+#[derive(worth_macros::WorthSchema)]
+#[worth(entity = "acme.noted", view = "NotedRow // the row")]
+pub struct Noted {
+    pub width: u32,
+}
+
+#[derive(worth_macros::WorthSchema)]
+#[worth(entity = "acme.raw", view = "r#RawRow")]
+pub struct Raw {
+    pub width: u32,
+}
+
 fn main() {}

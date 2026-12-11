@@ -186,8 +186,8 @@ impl<P> Session<P> {
 
     /// Whether the principal may exercise `ability` on `target` now, for
     /// drawing a control enabled; each door still decides when it runs. A
-    /// branch target is decided by its branch grants, as the branch
-    /// operations decide it; a row or scope target on the session's
+    /// branch target is decided by its branch grants and the protection
+    /// and preconditions its door also checks; a row or scope target on the session's
     /// branch by the row grants, once the principal may enter the branch
     /// to read or commit to it to change rows (a write also needing the
     /// branch open to direct writes). The

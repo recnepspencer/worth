@@ -21,6 +21,10 @@ use crate::{Error, Unknown};
 pub(crate) struct Pinned {
     pub(crate) core: Arc<Core>,
     pub(crate) reader: Reader,
+    /// Whether a posture moved at the head discloses the commit afresh;
+    /// never inside a write attempt, which answers under the authority it
+    /// began with and is fenced by the transaction instead.
+    follows_head: bool,
     current: Mutex<Disclosed>,
     /// Rows projected by views this snapshot let go of.
     projected_before: AtomicU64,
@@ -33,12 +37,25 @@ struct Disclosed {
 }
 
 impl Pinned {
-    /// Pins the view `fenced` holds, disclosed under its posture.
+    /// Pins the view `fenced` holds, disclosed under its posture until
+    /// the principal's posture at the head moves.
     pub(crate) fn new(core: Arc<Core>, fenced: Fenced, reader: Reader) -> Self {
+        Self::fenced_by(core, fenced, reader, true)
+    }
+
+    /// Pins a write attempt's view of the head it began on, disclosed
+    /// under the authority the attempt began with for as long as it lives:
+    /// the attempt's transaction, not the head, fences that authority.
+    pub(crate) fn in_attempt(core: Arc<Core>, fenced: Fenced, reader: Reader) -> Self {
+        Self::fenced_by(core, fenced, reader, false)
+    }
+
+    fn fenced_by(core: Arc<Core>, fenced: Fenced, reader: Reader, follows_head: bool) -> Self {
         let Fenced { posture, view } = fenced;
         Self {
             core,
             reader,
+            follows_head,
             current: Mutex::new(Disclosed {
                 posture,
                 view: Arc::new(view),
@@ -68,6 +85,10 @@ impl Pinned {
     /// when the policy reads relation edges, since the head's edges fence
     /// the pinned commit. A deleted branch leaves nothing to fence it by.
     pub(crate) fn posture(&self) -> Result<DisclosureFingerprint, Error> {
+        if !self.follows_head {
+            let current = self.current.lock()?;
+            return Ok(current.posture);
+        }
         let posture = Unknown::Branch.absent(self.core.posture(self.reader, self.branch()))?;
         posture.ok_or(Error::SnapshotStale {
             commit: self.commit(),

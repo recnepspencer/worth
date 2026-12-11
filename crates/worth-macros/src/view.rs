@@ -18,8 +18,13 @@ pub(crate) fn view_name(ident: &Ident, attrs: &mut Attrs) -> Result<Ident> {
     };
     let name = entry.str()?;
     let refuse = |why: &str| Error::new(entry.span(), format!("`view = \"{name}\"` {why}"));
-    let view: Ident = syn::parse_str(&name)
-        .map_err(|_| refuse("is not a Rust type name: give one such as \"TaskRow\""))?;
+    // Exactly one plain identifier: no surrounding space, comment or raw
+    // `r#` prefix, any of which the parser would accept around one.
+    let invalid = || refuse("is not a Rust type name: give one such as \"TaskRow\"");
+    let view: Ident = syn::parse_str(&name).map_err(|_| invalid())?;
+    if view != name || name.starts_with("r#") {
+        return Err(invalid());
+    }
     match view == *ident {
         true => Err(refuse("names the entity itself; its view is another type")),
         false => Ok(Ident::new(&name, entry.span())),

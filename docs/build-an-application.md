@@ -450,8 +450,12 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   enter exactly as it refuses one that does not exist.
 - **Asking first.** `session.can(ability, target)` answers whether an
   attempt needing `ability` on a row, scope or branch would be allowed, for
-  enabling a button before trying. A row or branch the session may not see
-  answers `false`, as an absent one does.
+  enabling a button before trying. On a branch it also applies the
+  branch's protection and preconditions: no commit to a branch closed to
+  direct writes, no fork of one closed to branching, no merge into one
+  closed to merges, and no delete of `MAIN`, of a branch under an open
+  gesture or of one the session may not enter. A row or branch the
+  session may not see answers `false`, as an absent one does.
 - **History.** `session.pin_at(commit)` and
   `session.diff_commits(from, to)` read history, disclosed under today's
   authority. `session.commit_log(after, limit)` and `commit_info(commit)`
@@ -588,11 +592,15 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   clock, each firing as its own commit made as the defining principal, and
   `home.next_wake(branch)` says when to tick next. Nothing in the core
   sleeps. A handler reads with `draft.query(Q)`, which returns the rows the
-  definer may see as they stood when the firing began, and writes in the
-  same draft: a recurring task copies its template rows. The query's whole
-  table joins the attempt's read set, so a commit to that table landing
-  before the firing's own reruns the firing on the new head. Any action's
-  draft can query the same way.
+  definer may see as they stood when the firing began, under the authority
+  it began with, and writes in the same draft: a recurring task copies its
+  template rows. The query refuses a definer that may not enter the
+  branch. The query's whole table, and every grant deciding who sees its
+  rows, joins the attempt's read set: when a commit changes either before
+  the firing lands, `tick_schedules` returns that `Conflict` and leaves
+  the occurrence due, so the next tick fires it again on the new head.
+  Any action's draft can query the same way; `Session::act` runs such an
+  attempt again by itself.
 
 ## 10. Inspect and certify
 

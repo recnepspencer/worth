@@ -15,3 +15,21 @@ error: `view = "Ledger"` names the entity itself; its view is another type
    |
 14 | #[worth(entity = "acme.ledger", view = "Ledger")]
    |                                 ^^^^
+
+error: `view = " SpacedRow "` is not a Rust type name: give one such as "TaskRow"
+  --> tests/suite/ui/view_name_refusals.rs:20:33
+   |
+20 | #[worth(entity = "acme.spaced", view = " SpacedRow ")]
+   |                                 ^^^^
+
+error: `view = "NotedRow // the row"` is not a Rust type name: give one such as "TaskRow"
+  --> tests/suite/ui/view_name_refusals.rs:26:32
+   |
+26 | #[worth(entity = "acme.noted", view = "NotedRow // the row")]
+   |                                ^^^^
+
+error: `view = "r#RawRow"` is not a Rust type name: give one such as "TaskRow"
+  --> tests/suite/ui/view_name_refusals.rs:32:30
+   |
+32 | #[worth(entity = "acme.raw", view = "r#RawRow")]
+   |                              ^^^^

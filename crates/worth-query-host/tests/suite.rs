@@ -15,6 +15,7 @@ mod suite {
 
     mod actions_and_producers;
     mod atomic_branch_records;
+    mod attempt_queries;
     mod bank_world;
     mod blob_custody;
     mod bookmark_races;
@@ -25,6 +26,7 @@ mod suite {
     mod branch_lifecycle_rights;
     mod branch_pins;
     mod branch_policies;
+    mod branch_probes;
     mod budgeted_decoding;
     mod capability_probes;
     mod commit_accounts;

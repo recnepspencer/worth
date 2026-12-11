@@ -7,7 +7,7 @@
 //! as its formula evaluates over the cells it names as the attempt leaves
 //! them, each read as the writer may read it.
 
-use worth_authz::DisclosedOptional;
+use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
     Declares, EntityRef, FieldRef, FieldType, FormulaRead, WorthEntity, WorthQuery,
@@ -65,34 +65,39 @@ impl<P, A> Draft<'_, P, A> {
     /// The first page of declared query `query`, run as
     /// [`PinnedSnapshot::query`](crate::PinnedSnapshot::query) runs it on
     /// the head this attempt began on, disclosed to the writer under the
-    /// query's own authority: what a scheduled handler finds its rows by.
-    /// The attempt's own writes are not among its rows. Every row of the
-    /// query's entity joins the attempt's read set, and each row it
-    /// returns is judged visible as [`Draft::get`] judges one, so a commit
-    /// that adds, moves, changes or hides one since refuses this attempt at
-    /// the fence instead of letting it rebase.
+    /// authority the attempt began with and the query's own: what a
+    /// scheduled handler finds its rows by. The attempt's own writes are
+    /// not among its rows. Refused unless the writer may enter the branch.
+    /// That right, every row of the query's entity and every fact deciding
+    /// whether the writer sees each join the attempt's read set, so a
+    /// commit that changes any of them since refuses this attempt at the
+    /// fence instead of letting it rebase.
     pub fn query<Q: WorthQuery>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error>
     where
         P: Declares<Q>,
     {
-        self.tx.read_table(Q::From::ENTITY.table())?;
         let audience = self.view.audience();
+        if !self.tx.allows_on_branch(Ability::Enter)? {
+            return Err(worth_authz::Error::MissingRight {
+                principal: audience.principal(),
+                ability: Ability::Enter,
+                target: GrantTarget::Branch(self.view.branch()),
+            }
+            .into());
+        }
+        self.tx.read_table(Q::From::ENTITY.table())?;
         let reader = Reader::new(audience.principal()).for_purpose(audience.purpose());
         let fenced = Fenced {
             posture: self.view.posture()?.into(),
             view: self.view.clone(),
         };
-        let pinned = Pinned::new(self.core.clone(), fenced, reader);
+        let pinned = Pinned::in_attempt(self.core.clone(), fenced, reader);
         let call = QueryCall {
             decl: &Q::QUERY,
             params: query.into_params()?,
             after: None,
         };
-        let page = query::run(&pinned, call)?;
-        for row in page.rows() {
-            self.visible(row.entity())?;
-        }
-        Ok(page)
+        query::run(&pinned, call)
     }
 
     /// The slots of `fields` of row `id` of `table`, in order, each
