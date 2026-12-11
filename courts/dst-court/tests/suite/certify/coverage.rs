@@ -30,14 +30,16 @@ pub struct Tally {
 
 impl Tally {
     /// Notes a step of `kind` that answered `said`, and what its reader saw.
-    /// A workload step the home refused is told apart from one that landed,
-    /// so a floor on a step is met only by one that landed.
+    /// A workload step the home refused, or that changed nothing, is told
+    /// apart from one that landed, so a floor on a step is met only by one
+    /// that landed a change.
     pub fn note(&mut self, kind: Kind, said: &str, seen: &[Seen]) {
         let first = |at: char| said.split(at).next().unwrap_or(said).to_owned();
         let class = match kind {
             Kind::Workload if said.contains("refused") || said.contains("Err(") => {
                 format!("{} refused", first(' '))
             }
+            Kind::Workload if said.ends_with(" idle") => format!("{} idle", first(' ')),
             Kind::Workload => first(' '),
             Kind::Refusal => first(':'),
             Kind::Reopen => "reopen".to_owned(),

@@ -78,10 +78,14 @@ impl Governed {
         let feature = self.world.ids.feature;
         let branches = self.world.admin().branches();
         let none = Resolutions::new();
-        let merged = (branches.preview_merge(feature, &none))
-            .and_then(|review| branches.merge_branch(feature, &none, Some(review.digest()), None));
+        let merged = (branches.preview_merge(feature, &none)).and_then(|review| {
+            let idle = review.up_to_date();
+            (branches.merge_branch(feature, &none, Some(review.digest()), None)).map(|_| idle)
+        });
         match merged {
-            Ok(_) => {
+            // Nothing to merge: a merge that lands no change.
+            Ok(true) => "merge idle".to_owned(),
+            Ok(false) => {
                 // An insert the feature undid did not land.
                 let pin = self.world.admin().pin().expect("pins");
                 let (landed, undone): (Vec<_>, Vec<_>) = (self.pending.iter())
@@ -214,7 +218,7 @@ impl Certifiable for Governed {
         said
     }
 
-    fn refuse(&mut self, rng: &mut Rng) -> String {
+    fn refuse(&mut self, rng: &mut Rng) -> Result<String, String> {
         let (amount, gone) = (rng.range(0, 50) as i64, rng.next_u64());
         let (admin, reader) = (self.world.admin(), self.world.reader());
         let account = self.world.ids.account;

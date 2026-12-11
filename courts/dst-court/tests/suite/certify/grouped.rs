@@ -32,8 +32,10 @@ pub struct Groups<P, Q: WorthQuery> {
 
 impl<P: Declares<Q>, Q: WorthQuery> Groups<P, Q> {
     pub fn open(reader: &Session<P>, query: Q, by: By<Q>) -> Result<Self, String> {
+        let live = grouped(reader, query, by)?;
+        live.on_dirty(|| {}).map_err(e)?;
         Ok(Self {
-            live: grouped(reader, query, by)?,
+            live,
             held: BTreeMap::new(),
             by,
         })
@@ -41,6 +43,10 @@ impl<P: Declares<Q>, Q: WorthQuery> Groups<P, Q> {
 
     pub fn by(&self) -> By<Q> {
         self.by
+    }
+
+    pub fn stats(&self) -> LiveStats {
+        self.live.stats()
     }
 
     /// Polls once and judges the buckets held against a fresh grouping.

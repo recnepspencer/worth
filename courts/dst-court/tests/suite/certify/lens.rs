@@ -121,13 +121,12 @@ where
             })
             .collect::<Result<Vec<_>, String>>()?;
         let fold = match fold {
-            Some(field) => Some((
-                reader
-                    .live(query(), Pace::immediate())
-                    .map_err(e)?
-                    .fold(field),
-                field,
-            )),
+            Some(field) => {
+                let live = reader.live(query(), Pace::immediate()).map_err(e)?;
+                let live = live.fold(field);
+                live.on_dirty(|| {}).map_err(e)?;
+                Some((live, field))
+            }
             None => None,
         };
         Ok(Self {
@@ -192,6 +191,17 @@ where
             fold,
             grouped,
         })
+    }
+
+    /// The wakes each live surface delivered so far: each page's, the
+    /// fold's and the grouping's.
+    pub fn wakes(&self) -> Vec<u64> {
+        let pages = self.pages.iter().map(|(live, ..)| live.stats());
+        let fold = self.fold.iter().map(|(live, _)| live.stats());
+        let groups = self.groups.iter().map(Groups::stats);
+        (pages.chain(fold).chain(groups))
+            .map(|stats| stats.wakes_delivered)
+            .collect()
     }
 
     /// What `reader` reads afresh through the lens, entity ids included:

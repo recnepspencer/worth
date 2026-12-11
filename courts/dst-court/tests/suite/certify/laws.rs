@@ -1,8 +1,8 @@
 //! The laws a refusal and a cold reopen answer to.
 //!
-//! - Refusal Cleanliness: a refused write, action or merge moves no
-//!   durable byte, no head and nothing the reader reads, its posture
-//!   included; and a cold reopen after it still reproduces the state
+//! - Refusal Cleanliness: an action the home must refuse is refused, and
+//!   moves no durable byte, no head, no wake of a live surface and nothing
+//!   the reader reads, its posture included; and a cold reopen after it still reproduces the state
 //!   before it, so nothing it left in memory alone was ever told.
 //! - Cold Reopen Parity: closing the home and opening it cold from its
 //!   media reproduces exactly what the reader read before through every
@@ -37,16 +37,20 @@ fn rest<W: Certifiable>(twin: &Twin<W>) -> Result<Rest, String> {
     })
 }
 
-/// What a refusal must leave as it was.
-fn at_rest<W: Certifiable>(twin: &Twin<W>) -> Result<(MediaCounterSnapshot, Rest), String> {
-    Ok((writes(twin.world.home()), rest(twin)?))
+/// What a refusal must leave as it was: beyond what the reader reads at
+/// rest, the durable writes and every wake its open lenses delivered.
+fn at_rest<W: Certifiable>(
+    twin: &Twin<W>,
+) -> Result<(MediaCounterSnapshot, Vec<Vec<u64>>, Rest), String> {
+    let wakes = twin.lenses.iter().map(|lens| lens.wakes()).collect();
+    Ok((writes(twin.world.home()), wakes, rest(twin)?))
 }
 
 /// Attempts a refused action drawn from `rng` in `twin`, then reopens it
 /// cold: what was refused, and how.
 pub(super) fn refused<W: Certifiable>(twin: &mut Twin<W>, rng: &mut Rng) -> Result<String, String> {
     let before = at_rest(twin)?;
-    let said = twin.world.refuse(rng);
+    let said = twin.world.refuse(rng)?;
     let after = at_rest(twin)?;
     if after != before {
         return Err(format!(
@@ -55,11 +59,11 @@ pub(super) fn refused<W: Certifiable>(twin: &mut Twin<W>, rng: &mut Rng) -> Resu
     }
     reopen(twin)?;
     let reopened = rest(twin)?;
-    match reopened == before.1 {
+    match reopened == before.2 {
         true => Ok(said),
         false => Err(format!(
             "refusal cleanliness: {said}, reopened cold, reads {reopened:?}, not {:?}",
-            before.1
+            before.2
         )),
     }
 }

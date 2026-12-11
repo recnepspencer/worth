@@ -220,11 +220,14 @@ pub fn write<R>(
         .map_err(|refused| refused.spec().code)
 }
 
-/// How an attempt of `class` answered: its refusal's code.
-pub fn code<R>(class: &str, attempted: Result<R, &'static str>) -> String {
+/// How an attempt of `class` the home must refuse answered: its refusal's
+/// code; an attempt that landed breaks Refusal Cleanliness.
+pub fn code<R>(class: &str, attempted: Result<R, &'static str>) -> Result<String, String> {
     match attempted {
-        Ok(_) => format!("{class}: landed"),
-        Err(code) => format!("{class}: {code}"),
+        Ok(_) => Err(format!(
+            "refusal cleanliness: {class} landed instead of being refused"
+        )),
+        Err(code) => Ok(format!("{class}: {code}")),
     }
 }
 

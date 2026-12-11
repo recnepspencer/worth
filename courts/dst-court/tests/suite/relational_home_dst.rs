@@ -326,8 +326,8 @@ fn act(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash>
         17 => schedule::fire(sim, step, trace),
         18 => {
             trace.op(step, "checkpoint");
-            sim.tally.note("checkpoint");
             must(sim.home().checkpoint(), "checkpoint")?;
+            sim.tally.note("checkpoint");
             Ok(MAIN)
         }
         _ => {

@@ -44,6 +44,9 @@ pub trait Judge<P> {
 
     /// What the reader reads afresh through it.
     fn fresh(&self, reader: &Session<P>) -> Result<String, String>;
+
+    /// The wakes each of its live surfaces delivered so far.
+    fn wakes(&self) -> Vec<u64>;
 }
 
 impl<P: Declares<Q>, Q: WorthQuery> Judge<P> for Lens<P, Q> {
@@ -53,6 +56,10 @@ impl<P: Declares<Q>, Q: WorthQuery> Judge<P> for Lens<P, Q> {
 
     fn fresh(&self, reader: &Session<P>) -> Result<String, String> {
         Lens::fresh(self, reader)
+    }
+
+    fn wakes(&self) -> Vec<u64> {
+        Lens::wakes(self)
     }
 }
 
@@ -78,8 +85,9 @@ pub trait Certifiable: Sized {
     fn step(&mut self, rng: &mut Rng, hidden: bool) -> String;
 
     /// Attempts a write, action or merge drawn from `rng` that the home
-    /// refuses: which, and how it was refused, by code.
-    fn refuse(&mut self, rng: &mut Rng) -> String;
+    /// must refuse: which, and how it was refused, by code; an error when
+    /// it landed instead.
+    fn refuse(&mut self, rng: &mut Rng) -> Result<String, String>;
 
     /// Closes the home and opens it again cold from its media, with every
     /// session.
