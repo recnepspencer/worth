@@ -2,16 +2,19 @@
 //! revision they last changed at, so their change stamps cannot move. The
 //! readers of what moved recompute anyway, and only those: an output the
 //! recomputation leaves equal is still cut off, a move within tolerance
-//! still spares tolerant readers, and no node hydration started stands for
-//! a later subset hydration once anything changed.
+//! still spares tolerant readers, a pending debounce restarts its quiet
+//! span, and no node hydration started stands for a later subset hydration
+//! once anything changed.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_signal::{AspectMask, Condition, Error, NodeId, SourceId, Temporal, TickSpan};
+use worth_signal::{
+    AspectMask, Batch, Condition, Error, NodeId, SourceId, Temporal, Tick, TickSpan,
+};
 
-use crate::{over_cells, serial, Cell, CellGraph, Table};
+use crate::{over_cells, serial, stamp, Cell, CellGraph, Table};
 
 fn cell(value: &i64, stamp: Stamp) -> Option<Cell> {
     Some(Cell {
@@ -124,6 +127,47 @@ fn producer_of_the_value_already_read_leaves_its_readers_cut_off() {
     );
     assert_eq!(runs.load(Ordering::Relaxed), 0, "below re-evaluated");
     assert_eq!(graph.peek(below).expect("peek"), Some(&51));
+}
+
+/// Commits `writes` at revision `seq` with the clock at `now`, and settles.
+fn tick(graph: &mut CellGraph, seq: u64, now: u64, writes: &[(NodeId, i64)]) {
+    let mut batch = Batch::new();
+    for (input, value) in writes {
+        batch.set(*input, *value);
+    }
+    batch.advance_clock(Tick::new(now));
+    graph.commit(stamp(seq), batch).expect("commit");
+    graph.settle_eager(&serial()).expect("settle");
+}
+
+#[test]
+fn pending_debounce_restarts_its_quiet_span_when_a_producer_takes_its_key_over() {
+    let (mut graph, source) = source_of_fifty();
+    let bump = graph.add_input(0).expect("bump");
+    let debounce = Temporal::Debounce(TickSpan::new(5).expect("span"));
+    let reader = over_cells(move |reads| {
+        let row = reads.row(source, &5, AspectMask::ALL)?;
+        Ok(row.map_or(0, |row| row.value) + *reads.get(bump)?)
+    });
+    let reader = graph
+        .add(reader.gated(Condition::Temporal(debounce)))
+        .expect("reader");
+    graph.settle_eager(&serial()).expect("settle");
+    tick(&mut graph, 2, 5, &[]);
+    let shown = |graph: &CellGraph| graph.peek(reader).expect("peek").copied();
+    assert_eq!(shown(&graph), Some(50));
+
+    // A change at tick 6 is pending until 11; at tick 9 a producer takes
+    // key 5 over, a second change, so quiet must last until 14.
+    tick(&mut graph, 3, 6, &[(bump, 1)]);
+    assert_eq!(graph.next_wake(), Some(Tick::new(11)));
+    tick(&mut graph, 4, 9, &[]);
+    produce(&mut graph, source, 52);
+    assert_eq!(graph.next_wake(), Some(Tick::new(14)));
+    tick(&mut graph, 5, 11, &[]);
+    assert_eq!(shown(&graph), Some(50), "fired before the quiet span");
+    tick(&mut graph, 6, 14, &[]);
+    assert_eq!(shown(&graph), Some(53));
 }
 
 #[test]
