@@ -26,8 +26,8 @@ pub use derived::{DerivedDecl, DerivedOutput, Producer};
 pub(crate) use disclosure::CoDisclosure;
 pub use index::{ExtractInput, Extractor, IndexDecl};
 pub use invariant::{
-    ChangedRow, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope, OwnerEdge,
-    ScopedRow,
+    ChangedRow, FollowHop, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
+    OwnerEdge, RowBefore, ScopedRow, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
 pub use manual::{ManualField, ManualSides};
 pub use naming::NamingScheme;

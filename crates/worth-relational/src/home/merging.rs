@@ -258,6 +258,7 @@ impl Home {
         let landing = GateLanding {
             target,
             movement: RefMove::FastForward,
+            actor: options.actor,
             source_head: Some(from),
             bases: bases.clone(),
         };

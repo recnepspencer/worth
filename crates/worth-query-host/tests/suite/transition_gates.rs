@@ -1,0 +1,226 @@
+//! Gates that judge a movement itself, over only the rows it changes: an
+//! approved document never returns to draft on a commit or a merge, yet a
+//! revert or an undo may take its approval back; and a document is
+//! approved only by another principal than the one its own row names as
+//! its submitter. Twin worlds that differ only in sensitive data refuse
+//! alike, naming the gate alone (S8).
+
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
+    Landing, LandingMove, Principal, RebacPolicy, Scope, ScopeRows, Violation, WorthAction,
+    WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
+};
+use worth_query_host::{
+    Ability, Acted, Error, GrantTarget, Home, RefusalKind, Resolutions, Run, Session, MAIN,
+};
+
+use super::fixture::{config, grant, text, SCOPE};
+
+#[derive(WorthSchema)]
+#[worth(entity = "review.doc")]
+pub struct Doc {
+    pub title: BoundedString<32>,
+    pub state: i64,
+    pub submitted_by: Principal,
+    #[worth(sensitive)]
+    pub budget: i64,
+}
+
+const SUBMITTED: i64 = 1;
+const APPROVED: i64 = 2;
+const DRAFT: i64 = 0;
+
+/// An approved document stays approved, unless a revert or an undo takes
+/// the approval back.
+pub struct StaysApproved;
+
+impl WorthGate for StaysApproved {
+    const NAME: &'static str = "review.stays_approved";
+    type Entity = Doc;
+
+    fn prepare_scope(_: &Landing) -> Scope<Doc> {
+        Scope::changed()
+    }
+
+    fn check(landing: &Landing, _: &Scope<Doc>, docs: ScopeRows<'_, Doc>) -> Result<(), Violation> {
+        if matches!(landing.movement, LandingMove::Revert | LandingMove::Rewind) {
+            return Ok(());
+        }
+        for doc in docs.iter() {
+            let was = doc.before()?.map(|was| was.get(Doc::STATE)).transpose()?;
+            if was == Some(APPROVED) && doc.get(Doc::STATE)? != APPROVED {
+                return Err(Violation::new("an approved document stays approved"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// No principal approves a document it submitted.
+pub struct FourEyes;
+
+impl WorthGate for FourEyes {
+    const NAME: &'static str = "review.four_eyes";
+    type Entity = Doc;
+
+    fn prepare_scope(_: &Landing) -> Scope<Doc> {
+        Scope::changed()
+    }
+
+    fn check(landing: &Landing, _: &Scope<Doc>, docs: ScopeRows<'_, Doc>) -> Result<(), Violation> {
+        for doc in docs.iter() {
+            let was = doc.before()?.map(|was| was.get(Doc::STATE)).transpose()?;
+            let approves = doc.get(Doc::STATE)? == APPROVED && was != Some(APPROVED);
+            if approves && landing.actor == Some(doc.get(Doc::SUBMITTED_BY)?) {
+                return Err(Violation::new("its submitter approves a document"));
+            }
+        }
+        Ok(())
+    }
+}
+
+const STAYS: BranchGateDecl = BranchGateDecl::of::<StaysApproved>();
+const FOUR_EYES: BranchGateDecl = BranchGateDecl::of::<FourEyes>();
+
+pub struct Reviewed;
+
+impl WorthBranchPolicy for Reviewed {
+    const POLICY: BranchPolicyDecl =
+        BranchPolicyDecl::new("review.reviewed", &[STAYS, FOUR_EYES], &[]);
+}
+
+#[derive(WorthBranch)]
+#[worth(branch = "main", policy = Reviewed)]
+pub struct Main;
+
+#[derive(WorthAction)]
+#[worth(action = "review.edit", writes(Doc))]
+pub struct ReviewEdit {}
+
+worth_program! {
+    pub struct Reviews;
+    name: "review", entities: [Doc], actions: [ReviewEdit],
+    branches: [Main], policies: [Reviewed],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// Writes rows and merges, but never reads a sensitive field.
+const AUTHOR: &[Ability] = &[Ability::Read, Ability::Write, Ability::Merge];
+const AUDITOR: &[Ability] = &[Ability::Read, Ability::ReadSensitive, Ability::Write];
+
+fn home() -> Home<Reviews> {
+    let media = worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new());
+    Home::<Reviews>::open(media, config()).unwrap().0
+}
+
+fn member(home: &Home<Reviews>, name: &str, abilities: &[Ability]) -> Session<Reviews> {
+    let who = home
+        .governance()
+        .register_principal(name.as_bytes())
+        .unwrap();
+    grant(home, (name, who), abilities, GrantTarget::Scope(SCOPE));
+    let main = format!("{name}@main");
+    grant(home, (&main, who), abilities, GrantTarget::Branch(MAIN));
+    home.session(who).unwrap()
+}
+
+fn edit<R>(
+    session: &Session<Reviews>,
+    write: impl FnMut(&mut worth_query_host::Draft<'_, Reviews, ReviewEdit>) -> Result<R, Error>,
+) -> Result<R, Error> {
+    session
+        .act::<ReviewEdit, _>(Run::Fresh, session.principal(), None, write)
+        .and_then(Acted::executed)
+        .map(|(answer, _)| answer)
+}
+
+/// A document `session` submits, with a sensitive budget the author
+/// never reads.
+fn submit(session: &Session<Reviews>, budget: i64) -> EntityRef<Doc> {
+    let submitted_by = Principal::new(session.principal());
+    edit(session, |w| {
+        w.insert(Doc {
+            title: text("spec"),
+            state: SUBMITTED,
+            submitted_by,
+            budget,
+        })
+    })
+    .unwrap()
+}
+
+fn set_state(session: &Session<Reviews>, doc: EntityRef<Doc>, state: i64) -> Result<(), Error> {
+    edit(session, |w| w.set(doc, Doc::STATE, state))
+}
+
+/// The refusal `outcome` ends in: by `gate`, as text naming only it.
+fn refused_by<T: std::fmt::Debug>(outcome: Result<T, Error>, gate: BranchGateDecl) -> String {
+    let refusal = outcome.map(drop).unwrap_err();
+    assert_eq!(
+        (refusal.kind(), refusal.gate()),
+        (RefusalKind::Gate, Some(gate.id())),
+        "{refusal:?}"
+    );
+    format!("{refusal} | {refusal:?}")
+}
+
+#[test]
+fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
+    let home = home();
+    let (alice, bob) = (member(&home, "alice", AUTHOR), member(&home, "bob", AUTHOR));
+    let doc = submit(&alice, 10);
+    set_state(&bob, doc, APPROVED).unwrap();
+    let approval = bob.pin().unwrap().commit();
+    refused_by(set_state(&alice, doc, DRAFT), STAYS);
+    // A title edit leaves the state as it stood: the gate lets it land.
+    edit(&alice, |w| w.set(doc, Doc::TITLE, text("spec v2"))).unwrap();
+    let feature = alice.branches().create("feature").unwrap();
+    alice.branches().switch(feature).unwrap();
+    set_state(&alice, doc, DRAFT).unwrap();
+    alice.branches().switch(MAIN).unwrap();
+    let merged = (alice.branches()).merge_branch(feature, &Resolutions::new(), None, None);
+    refused_by(merged, STAYS);
+    alice.branches().revert_commit(approval).unwrap();
+    assert_eq!(alice.pin().unwrap().row(doc).unwrap().state, SUBMITTED);
+    set_state(&bob, doc, APPROVED).unwrap();
+    bob.history().undo().unwrap();
+    assert_eq!(bob.pin().unwrap().row(doc).unwrap().state, SUBMITTED);
+}
+
+#[test]
+fn a_document_is_approved_only_by_another_than_its_submitter() {
+    let home = home();
+    let (alice, bob) = (member(&home, "alice", AUTHOR), member(&home, "bob", AUTHOR));
+    let doc = submit(&alice, 10);
+    refused_by(set_state(&alice, doc, APPROVED), FOUR_EYES);
+    set_state(&bob, doc, APPROVED).unwrap();
+    // Approved already: the submitter's later edit approves nothing.
+    edit(&alice, |w| w.set(doc, Doc::TITLE, text("spec v2"))).unwrap();
+    // Bob's own submission, approved by alice, lands.
+    let own = submit(&bob, 10);
+    set_state(&alice, own, APPROVED).unwrap();
+}
+
+/// Alice's refused self-approval and refused reopen, in a world where an
+/// auditor keeps an unrelated document of `budget` and hers of `own`.
+fn refusals_beside(budget: i64, own: i64) -> (String, String) {
+    let home = home();
+    let auditor = member(&home, "auditor", AUDITOR);
+    let (alice, bob) = (member(&home, "alice", AUTHOR), member(&home, "bob", AUTHOR));
+    submit(&auditor, budget);
+    let doc = submit(&alice, own);
+    let approving = refused_by(set_state(&alice, doc, APPROVED), FOUR_EYES);
+    set_state(&bob, doc, APPROVED).unwrap();
+    let reopening = refused_by(set_state(&alice, doc, DRAFT), STAYS);
+    (approving, reopening)
+}
+
+#[test]
+fn twins_differing_only_in_sensitive_budgets_refuse_alike() {
+    let (low, high) = (refusals_beside(3, 4), refusals_beside(9_876_543, 5_432_109));
+    assert_eq!(low, high, "twin worlds refuse alike");
+    let shown = format!("{} {}", high.0, high.1);
+    for hidden in ["9876543", "5432109", "alice", "bob", "submitter approves"] {
+        assert!(!shown.contains(hidden), "`{hidden}` leaks into `{shown}`");
+    }
+}

@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, ConflictReason, Error, Home, InvariantDecl, InvariantFollow, InvariantRefusal,
-    InvariantScope, RelationDecl, Schema, ScopedRow, Tx, WalkDirection, MAIN,
+    AspectDecl, ConflictReason, Error, FollowHop, Home, InvariantDecl, InvariantFollow,
+    InvariantRefusal, InvariantScope, RelationDecl, Schema, ScopedRow, Tx, WalkDirection, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{DeleteRule, GraphLaw, Value};
@@ -68,9 +68,11 @@ fn rule(
         },
     )
     .follows(InvariantFollow {
-        relation,
-        direction,
-        table,
+        hops: vec![FollowHop {
+            relation,
+            direction,
+            table,
+        }],
         reads: vec![read],
     })
 }

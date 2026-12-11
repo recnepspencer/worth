@@ -17,7 +17,6 @@ use super::Home;
 use crate::commit::DbRoot;
 use crate::constraints::{require_gates, Facts};
 use crate::git::CommitNode;
-use crate::rows::Draft;
 use crate::schema::{GateLanding, RefMove};
 use crate::Error;
 
@@ -57,9 +56,10 @@ impl Home {
         let landing = GateLanding {
             target: branch,
             movement: RefMove::Rewind,
+            actor: by,
             source_head: None,
             bases: Vec::new(),
         };
-        require_gates(policy, &landing, &mut Draft::new(destination.clone()))
+        require_gates(policy, &landing, (head, destination))
     }
 }

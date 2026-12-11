@@ -1,7 +1,7 @@
 //! What the target branch's policy decides as a commit seals, and the
 //! account the commit records of it. Every gate of the policy the branch's
 //! protection names is decided over the sealed rows through the tracked
-//! draft; a refused gate passes only for a principal holding its bypass
+//! draft, against the rows the commit began on; a refused gate passes only for a principal holding its bypass
 //! ability on the branch then, and every gate so bypassed is recorded on
 //! the commit, as are the approvers a merge counted and the commit a
 //! replay replays. A commit bound to a principal always records an
@@ -11,8 +11,9 @@ use worth_authz::{Ability, AbilityId, Audience, Authorizer, Bypass, GateId};
 use worth_id::{CommitId, EntityId};
 
 use super::tx::Tx;
-use crate::constraints::refused_gates;
+use crate::constraints::{refused_gates, Moved};
 use crate::git::CommitMeta;
+use crate::lifecycle::Transition;
 use crate::rows::RowKey;
 use crate::schema::{GateLanding, RefMove};
 use crate::Error;
@@ -43,15 +44,18 @@ impl Tx {
         self.actor.or(self.governed.mover)
     }
 
-    /// The movement the target's gates decide.
+    /// The movement the target's gates decide, made by the commit's
+    /// principal.
     fn landing(&self) -> GateLanding {
         let (movement, source_head, bases) = match &self.governed.landing {
             Some((head, bases)) => (RefMove::Merge, Some(*head), bases.clone()),
+            None if self.transition == Transition::Revert => (RefMove::Revert, None, Vec::new()),
             None => (RefMove::Commit, None, Vec::new()),
         };
         GateLanding {
             target: self.branch,
             movement,
+            actor: self.principal().map(|audience| audience.principal()),
             source_head,
             bases,
         }
@@ -70,7 +74,7 @@ impl Tx {
             return Ok(());
         };
         let landing = self.landing();
-        let refused = refused_gates(policy, &landing, &mut self.rows)?;
+        let refused = refused_gates(policy, &landing, &mut self.rows, Moved::of_draft)?;
         let mut bypassed = Vec::with_capacity(refused.len());
         for (gate, bypass) in refused {
             match bypass {

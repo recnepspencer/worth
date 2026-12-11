@@ -53,6 +53,7 @@ impl Error {
             Self::OneOf { .. } => ErrorSpec::new("REL_ONE_OF", Validation, FINAL, ORACLE, 422, "Remove the other aspect of the exclusive group first."),
             Self::Invariant { .. } => ErrorSpec::new("REL_INVARIANT", Validation, FINAL, ORACLE, 422, "Change the row so the declared invariant holds."),
             Self::RuleViolated { .. } => ErrorSpec::new("REL_RULE_VIOLATED", Validation, FINAL, ORACLE, 409, "Change the movement so the declared invariant holds over the rows it leaves."),
+            Self::FollowBudget { .. } => ErrorSpec::new("REL_FOLLOW_BUDGET", Validation, FINAL, ORACLE, 422, "Keep each followed path within its row budget: follow fewer or shorter paths, or split the graph it walks."),
             Self::StillReferencedByBranches { .. } => ErrorSpec::new("REL_STILL_REFERENCED", GraphLaw, FINAL, ORACLE, 409, "Remove the references on the other branches first."),
             Self::Conflict(ConflictReason::ReadSetChanged) => ErrorSpec::new("REL_CONFLICT_READ_SET", Conflict, RETRY, ORACLE, 409, "Re-run the action against the current head."),
             Self::Conflict(ConflictReason::WriteWrite) => ErrorSpec::new("REL_CONFLICT_WRITE_WRITE", Conflict, RETRY, ORACLE, 409, "Re-run the action against the current head."),

@@ -120,7 +120,7 @@ impl RelationDecl {
 
 /// Which way a walk, or an invariant reading along a relation, follows
 /// the relation's edges.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum WalkDirection {
     /// From an edge's source to its target.
     Out,

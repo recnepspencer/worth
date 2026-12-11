@@ -3,19 +3,35 @@
 use worth_id::{EntityId, ScopeKey};
 use worth_value::Value;
 
-use super::follow::{Follow, FollowDirection};
+use super::follow::{Follow, FollowDecl};
 use crate::field::FieldType;
 use crate::{EntityRef, Error, FieldRef, WorthEntity};
 
 /// One stored row, as the platform hands it to a rule check: its identity,
-/// its disclosure scope, one slot per declared field and, for each
-/// relation the rule follows, the neighbour rows it reaches there.
+/// its disclosure scope, one slot per declared field, for each path the
+/// rule follows the rows it reaches at the path's end and, for a gate, how
+/// it stood before the movement.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StoredRow {
     entity: EntityId,
     scope: ScopeKey,
     values: Vec<Option<Value>>,
     neighbors: Vec<Vec<StoredRow>>,
+    prior: Prior,
+}
+
+/// How a row a gate reads stood on the head before the movement it
+/// decides.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Prior {
+    /// Not read: an invariant decides only the rows a movement leaves.
+    Unread,
+    /// The movement left the row as it was.
+    Unchanged,
+    /// The row did not stand before: the movement created it.
+    Absent,
+    /// The row as it stood, one slot per declared field.
+    Stood(Box<StoredRow>),
 }
 
 impl StoredRow {
@@ -25,14 +41,25 @@ impl StoredRow {
             scope,
             values,
             neighbors: Vec::new(),
+            prior: Prior::Unread,
         }
     }
 
-    /// The row with its neighbours: one list per followed relation, in the
+    /// The row with what it reaches: one list per followed path, in the
     /// order the rule lists them.
     #[must_use]
     pub fn with_neighbors(self, neighbors: Vec<Vec<StoredRow>>) -> Self {
         Self { neighbors, ..self }
+    }
+
+    /// The row with how it stood before the movement a gate decides.
+    #[must_use]
+    pub fn with_prior(self, prior: Prior) -> Self {
+        Self { prior, ..self }
+    }
+
+    pub fn prior(&self) -> &Prior {
+        &self.prior
     }
 
     pub fn neighbors(&self) -> &[Vec<StoredRow>] {
@@ -78,35 +105,53 @@ impl<'a, E: WorthEntity> Row<'a, E> {
         T::read_slot(slot, field.name()).map_err(|error| error.for_field(field.name()))
     }
 
-    /// The neighbours the rule follows `relation` to in `direction`, as
-    /// rows of `N`; refused, closed, unless the rule follows it so into
-    /// `N` itself: a relation of the same name reaching another entity
-    /// never reads the rows the rule's follow admitted.
+    /// The row as it stood on the head before the movement a gate
+    /// decides: itself when the movement left it unchanged, `None` when the
+    /// movement created it. Refused for an invariant's row, which decides
+    /// only the rows a movement leaves.
+    pub fn before(&self) -> Result<Option<Row<'a, E>>, Error> {
+        match &self.row.prior {
+            Prior::Unread => Err(Error::invalid(
+                E::NAME,
+                "only a `WorthGate` reads a row as it stood before the movement; an invariant decides the rows a movement leaves",
+            )),
+            Prior::Unchanged => Ok(Some(Row {
+                row: self.row,
+                follows: self.follows,
+            })),
+            Prior::Absent => Ok(None),
+            Prior::Stood(row) => Ok(Some(Row { row, follows: &[] })),
+        }
+    }
+
+    /// The rows the rule reaches at the end of `path`, as rows of `N`;
+    /// refused, closed, unless the rule follows exactly that path into `N`
+    /// itself: a path of the same relations reaching another entity never
+    /// reads the rows the rule's follow admitted.
     pub(super) fn followed<N: WorthEntity>(
         &self,
-        relation: &'static str,
-        direction: FollowDirection,
+        path: FollowDecl,
     ) -> Result<ScopeRows<'a, N>, Error> {
         let at = (self.follows.iter()).position(|follow| {
-            let decl = follow.decl();
-            decl.relation() == relation
-                && decl.direction() == direction
-                && decl.neighbor() == N::NAME
-                && decl.neighbor_table() == N::ENTITY.table()
-                && decl.neighbor_fields() == N::FIELDS.len()
+            follow.decl() == path
+                && path.neighbor() == N::NAME
+                && path.neighbor_table() == N::ENTITY.table()
         });
         let rows = at.and_then(|at| self.row.neighbors.get(at)).ok_or_else(|| {
+            let hops: Vec<String> = (path.hops())
+                .map(|hop| format!("`{}` {:?}", hop.relation(), hop.direction()))
+                .collect();
             Error::invalid(
                 E::NAME,
-                format!("a rule reads relation `{relation}` {direction:?} without following it; list it in `WorthInvariant::FOLLOWS`"),
+                format!("a rule reads relation {} without following it; list the path in `WorthInvariant::FOLLOWS`", hops.join(", then ")),
             )
         })?;
         Ok(ScopeRows { rows, follows: &[] })
     }
 }
 
-/// The rows of `E` in one rule scope, each read once; or the neighbours
-/// one row reaches along a followed relation, which follow nothing.
+/// The rows of `E` in one rule scope, each read once; or the rows one row
+/// reaches at the end of a followed path, read as following nothing.
 pub struct ScopeRows<'a, E> {
     rows: &'a [StoredRow],
     follows: &'a [Follow<E>],
@@ -114,9 +159,10 @@ pub struct ScopeRows<'a, E> {
 
 impl<'a, E: WorthEntity> ScopeRows<'a, E> {
     /// Admits `rows` as rows of `E` following `follows`: each from `E`'s
-    /// table with one slot per declared field, and one neighbour list per
-    /// follow, each neighbour from its table with its own arity and no
-    /// neighbours of its own.
+    /// table with one slot per declared field, as it stood before too when
+    /// it carries that, and one list of reached rows per followed path,
+    /// each from the path's end table at its arity: the rows a path
+    /// reaches are its end rows alone, whatever its length.
     pub(crate) fn admit(rows: &'a [StoredRow], follows: &'a [Follow<E>]) -> Result<Self, Error> {
         let mismatch = |field: &str, reason| {
             Error::Value(worth_value::Error::SchemaMismatch {
@@ -126,7 +172,14 @@ impl<'a, E: WorthEntity> ScopeRows<'a, E> {
         };
         for row in rows {
             EntityRef::<E>::new(row.entity)?;
-            if row.values.len() != E::FIELDS.len() {
+            let before = match &row.prior {
+                Prior::Stood(before) => Some(before),
+                Prior::Unread | Prior::Unchanged | Prior::Absent => None,
+            };
+            let arity = |row: &StoredRow| row.values.len() == E::FIELDS.len();
+            if !arity(row)
+                || before.is_some_and(|before| before.entity != row.entity || !arity(before))
+            {
                 return Err(mismatch(
                     E::NAME,
                     "row arity differs from the entity's field count",
@@ -135,7 +188,7 @@ impl<'a, E: WorthEntity> ScopeRows<'a, E> {
             if row.neighbors.len() != follows.len() {
                 return Err(mismatch(
                     E::NAME,
-                    "a row carries one neighbour list per followed relation",
+                    "a row carries one list of reached rows per followed path",
                 ));
             }
             for (follow, reached) in follows.iter().zip(&row.neighbors) {
@@ -146,8 +199,8 @@ impl<'a, E: WorthEntity> ScopeRows<'a, E> {
                         || !neighbor.neighbors.is_empty()
                     {
                         return Err(mismatch(
-                            decl.relation(),
-                            "a neighbour is a row of the followed entity, at its arity, following nothing",
+                            decl.neighbor(),
+                            "a reached row is a row of the path's end entity, at its arity, carrying no rows of its own",
                         ));
                     }
                 }

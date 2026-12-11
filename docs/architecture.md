@@ -32,7 +32,7 @@ work the same way for every table, including the engine's own system rows.
 | 1 | **One root, one CoW tree** | `worth-ptree`, `worth-store` | One parameterized B+tree, `PTree<K, V, S>`, with a monoidal summary `S`. It is used for tables, ordered/spatial/BM25 indexes, postings and inverse predicates. Cloning takes `O(1)` time, and the length and summary are also `O(1)`. `PTree::diff` walks two trees together and skips every subtree they share (the same resident node or store handle), so two roots `k` entries apart diff in `O(k log N)`; undo/redo, merges, change streams, memo footprints and folds all diff this way. Nodes are `Resident` (built by an edit) or `Cold` (a `NodeStore` handle), so a home can be larger than RAM, and one checkpoint covers everything. |
 | 2 | **Refs** | `worth-relational` | Branches are named pointers moved by one compare-and-swap. The same mechanism gives tags, gestures, undo/redo lines, bookmarks, review branches and environment forks. Each ref carries a `DurabilityPolicy` (`MemoryOnly` or `PowerLossDurable`) and a `BranchProtection`. |
 | 3 | **Rows in three scopes** | `worth-relational`, `worth-query-decl` | `RowScope::Branch` rows fork and rewind with undo. `Home` rows (principals, grants, the effect ledger, global records) never rewind. `Volatile` rows (presence, cursors) last only for the process. All three share one row space, so all three get logging, disclosure, watches and indexes. Every branch aspect of an entity lives in one `EntityBundle` entry (structure-of-arrays, keyed at the presence row, with per-aspect stamps), so an entity costs one tree entry plus its placement; signal reads stay per aspect, each aspect its own graph key inside the bundle entry, with no cap on how many a schema declares. |
-| 4 | **Constraints** | `worth-relational`, `worth-query-decl` | Pure validators run against the candidate root. They cover graph laws (cardinality, acyclicity, `no_self_edge`, uniqueness, block/cascade delete, `min_reachability`), partition isolation (an isolated aspect's entity references stay in its row's scope), `one_of` aspect groups, owned-row cascade, scoped `WorthInvariant`s (which may read one hop along declared relations) and write authorization. |
+| 4 | **Constraints** | `worth-relational`, `worth-query-decl` | Pure validators run against the candidate root. They cover graph laws (cardinality, acyclicity, `no_self_edge`, uniqueness, block/cascade delete, `min_reachability`), partition isolation (an isolated aspect's entity references stay in its row's scope), `one_of` aspect groups, owned-row cascade, scoped `WorthInvariant`s (which may read along declared paths of one to four relations) and write authorization. |
 | 5 | **Derived nodes** | `worth-signal` | Each branch head's derived outputs form one reactive graph over that head's row tree. Producers (`fresh`, `history_dependent`), memoized readings (`MemoFootprint`), live queries and folds settle glitch-free with early cutoff. Async nodes are part of the same graph. `why_changed` explains any value. Each producer produces its output's row key, so a reader of an output reads its producer: chains of outputs of any depth settle in one pass, and a cycle through outputs refuses the commit. A cluster scan of one aspect reads only that aspect's producers, so a rollup may sit in the cluster it sums. An output is disclosed with its subject row, so its producer reads only rows every audience of that row sees: the row itself and its co-disclosure class (`SchemaBuilder::disclosed_with`), the owner row and the child rows pointing at it through one inherited, same-scope, same-cluster relation. Any other row, and any name it holds, reads exactly as one never written, and a cluster scan reads only a classed subject's own cluster, which commits keep to one owner's rows. The front door declares the class with `#[worth(disclosed_with = Owner)]` and places rows through the one placement door (`Tx::create_owner`, `Tx::create_child`): an owner in a cluster of its own, a child in its owner's. Derived fields (`#[worth(derived = "...")]`) and `FormulaField`s are outputs of this graph: a worth-expr formula admitted against the row's class, reading exactly the field aspects it names. Memoized readings key on the versions of `(row, field aspect)` cells their `MemoFootprint` names. Forking the head forks the graph in `O(1)` time. |
 | 6 | **Time as an input** | `worth-signal`, `worth-relational` | Time enters the engine as data. There are six combinators (`After`, `AtOrAfter`, `Debounce`, `Throttle`, `StaleAfter`, `Interval`) and a durable fire frontier for schedules, all driven by an injected `Clock`. The core uses no OS timer. |
 | 7 | **Effects** | `worth-relational`, `worth-query-host` | External effects are home rows with a state machine: `Pending` → `InFlight` → `Accepted` / `Completed` / `Uncertain` / `Failed`. An `EffectDriver` dispatches them outside the writer lock, and `HomeEffectLedger` claims, settles and reconciles them. |
@@ -128,18 +128,36 @@ Rules the guard enforces across the core:
 Scoped invariants (`Scope::row`, `children_of`, `partition`, `table`) are
 lowered into the `worth-relational` commit and merge fence. Every movement
 of a head enforces every declared invariant: a write, merge, cherry-pick,
-revert or gesture adoption. A rule may follow declared relations
-(`WorthInvariant::FOLLOWS`) and read each row's neighbours one hop away.
-The spine then decides a row again when it changes, when one of its
-followed edges is added or removed, and when a neighbour changes, over the
-graph both before and after the movement. Rows and edges no rule follows
-do not run it. Because the spine owns the check, it can rebase same-branch
-writers safely:
+revert or gesture adoption. A rule may follow declared paths
+(`WorthInvariant::FOLLOWS`) of one to four relations (`MAX_FOLLOW_HOPS`),
+each hop joining the entity the path stands on, checked when the program
+assembles, and read the rows each path reaches at its end. The spine walks
+a path with `walks::breadth_first` over the draft, registering every edge
+it reads, so a concurrent change to any hop runs the commit again; a cycle
+re-enters a row only on a later hop. A path entering more than
+`MAX_FOLLOW_NODES` rows refuses the commit with `FollowBudget`; it is never
+cut short. The spine decides a row again when it changes, when an edge on
+any hop of its path is added or removed, and when a row at a path's end
+changes, walking back from the change over the graph the movement leaves.
+Rows and edges no rule follows do not run it. Because the
+spine owns the check, it can rebase same-branch writers safely:
 
 - A commit whose reads (row visibility and every invariant's scope) were not
   touched by a concurrent commit lands on the first attempt.
 - A commit whose reads were moved runs its write closure again on the new
   head.
+
+A branch policy's gates (`WorthGate`) decide every movement of a governed
+branch's ref, undo and redo included, in the same fence. Unlike an
+invariant, a gate judges the movement itself: `Landing::movement` tells a
+commit, merge, fast-forward, revert and undo or redo apart, and
+`Landing::actor` names the principal moving the ref, to compare with a
+`Principal` field the rows disclose rather than with a commit log.
+`Scope::changed()` reads only the rows the movement changes, each with how
+it stood before (`Row::before`); which rows those are is the movement's own,
+so it stays out of the rule digest, and a merge's readiness reports such a
+gate `Unknown` until the merge itself decides it. A refusal names only the
+gate (`GateRefused`), never a row or the actor.
 
 The host owns only the typed projection of the program, approved application
 metadata, and caches that can be dropped (memos and live controllers).

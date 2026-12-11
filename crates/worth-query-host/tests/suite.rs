@@ -38,6 +38,7 @@ mod suite {
     mod emergency_elevation;
     mod error_and_firewall;
     mod field_merge;
+    mod followed_path_invariants;
     mod footprint_memo;
     mod front_door_security;
     mod gestures_and_media;
@@ -82,6 +83,7 @@ mod suite {
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;
     mod tier_one_producers;
+    mod transition_gates;
     mod typed_batches;
     mod undeclared_rows;
     mod whole_reads;

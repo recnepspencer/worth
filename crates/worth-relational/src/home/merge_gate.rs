@@ -17,7 +17,7 @@ use super::Home;
 use crate::commit::{DbRoot, Tx};
 use crate::constraints::{require_gates, Facts};
 use crate::git::{BranchRef, Sharing};
-use crate::rows::{directory_key, ClusterSpec, DirectoryRow, Draft, RowKey, RowRead, RowSpace};
+use crate::rows::{directory_key, ClusterSpec, DirectoryRow, RowKey, RowRead, RowSpace};
 use crate::schema::GateLanding;
 use crate::Error;
 
@@ -262,7 +262,7 @@ impl Home {
             judged.1,
             self.shared.schema.branch_policy(protection.policy())?,
         ) {
-            require_gates(policy, landing, &mut Draft::new(source_rows.clone()))?;
+            require_gates(policy, landing, (head, source_rows))?;
         }
         Ok(())
     }

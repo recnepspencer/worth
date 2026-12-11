@@ -1,6 +1,7 @@
 //! Declared branch policies lowered onto the spine: each gate becomes a
 //! relational gate reading its entity's field aspects, its scope and check
-//! translated exactly as an invariant's are; each approval rule becomes
+//! translated exactly as an invariant's are, each row with how it stood
+//! before the movement and the movement with the principal making it; each approval rule becomes
 //! the spine's approval rule, a field trigger naming the field's aspect. The spine decides gates on every
 //! ref movement and quorums on every merge; the host only translates.
 
@@ -11,14 +12,14 @@ use worth_authz::Bypass;
 use worth_id::TableId;
 use worth_query_decl::{
     ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl as DeclaredPolicy, EntityDecl,
-    Landing, LandingMove, LoweredGate, ScopeSelect,
+    Landing, LandingMove, LoweredGate, Principal, Prior, StoredRow,
 };
 use worth_relational::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, InvariantRefusal,
-    InvariantScope, OwnerEdge, RefMove, ScopedRow,
+    InvariantScope, OwnerEdge, RefMove, RowBefore, ScopedRow,
 };
 
-use super::rule::{refusal, stored};
+use super::rule::{declared_scope, refusal, spine_scope, stored};
 use super::EntityLayout;
 use crate::Error;
 
@@ -80,19 +81,16 @@ fn landing(landing: &GateLanding) -> Landing {
             RefMove::Merge => LandingMove::Merge,
             RefMove::FastForward => LandingMove::FastForward,
             RefMove::Rewind => LandingMove::Rewind,
+            RefMove::Revert => LandingMove::Revert,
         },
+        actor: landing.actor.map(Principal::new),
         source_head: landing.source_head,
         bases: landing.bases.clone(),
     }
 }
 
 fn prepare(gate: &LoweredGate, at: &GateLanding) -> Result<InvariantScope, InvariantRefusal> {
-    Ok(match gate.prepare(&landing(at)).map_err(refusal)? {
-        ScopeSelect::Row(entity) => InvariantScope::Row(entity),
-        ScopeSelect::ChildrenOf(parent) => InvariantScope::ChildrenOf(parent),
-        ScopeSelect::Partition(scope) => InvariantScope::Partition(scope),
-        ScopeSelect::Table => InvariantScope::Table,
-    })
+    Ok(spine_scope(gate.prepare(&landing(at)).map_err(refusal)?))
 }
 
 fn check(
@@ -101,17 +99,36 @@ fn check(
     (at, scope): (&GateLanding, InvariantScope),
     scoped: &[ScopedRow],
 ) -> Result<(), InvariantRefusal> {
-    let select = match scope {
-        InvariantScope::Row(entity) => ScopeSelect::Row(entity),
-        InvariantScope::ChildrenOf(parent) => ScopeSelect::ChildrenOf(parent),
-        InvariantScope::Partition(scope) => ScopeSelect::Partition(scope),
-        InvariantScope::Table => ScopeSelect::Table,
-    };
     let rows = (scoped.iter())
-        .map(|row| stored(layout, reads, row))
+        .map(|row| gated(layout, reads, row))
         .collect::<Result<Vec<_>, Error>>()
         .map_err(|error| InvariantRefusal(error.to_string()))?;
+    let select = declared_scope(scope);
     gate.check(&landing(at), select, &rows).map_err(refusal)
+}
+
+/// One row of a gate's scope with how it stood before the movement.
+fn gated(
+    layout: &EntityLayout,
+    reads: &[worth_id::SchemaAspectId],
+    row: &ScopedRow,
+) -> Result<StoredRow, Error> {
+    let prior = match &row.before {
+        None => Prior::Unread,
+        Some(RowBefore::Unchanged) => Prior::Unchanged,
+        Some(RowBefore::Absent) => Prior::Absent,
+        Some(RowBefore::Stood { scope, aspects }) => {
+            let stood = ScopedRow {
+                entity: row.entity,
+                scope: *scope,
+                aspects: aspects.clone(),
+                neighbors: Vec::new(),
+                before: None,
+            };
+            Prior::Stood(Box::new(stored(layout, reads, &stood)?))
+        }
+    };
+    Ok(stored(layout, reads, row)?.with_prior(prior))
 }
 
 fn lower_approval(

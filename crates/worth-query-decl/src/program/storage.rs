@@ -12,9 +12,9 @@ use worth_value::{MergeLaw, ValueKind};
 
 use super::assemble::Catalog;
 use crate::{
-    EntityDecl, Error, Evaluation, FieldDecl, FollowDirection, IndexDecl, IndexKind,
+    EntityDecl, Error, Evaluation, FieldDecl, FollowDirection, FollowHop, IndexDecl, IndexKind,
     LineagePosture, NamedKind, NamingSchemeDecl, ProducerDecl, QueryDecl, RecordPlacement,
-    RowScope, RuleDecl,
+    RowScope, RuleDecl, MAX_FOLLOW_HOPS,
 };
 
 /// Checks the storage laws and returns the disclosure policy of each
@@ -79,62 +79,89 @@ pub(super) fn check_storage(
     Ok(produced)
 }
 
-/// Each relation a rule follows is declared by the program, joins the
-/// rule's entity to the neighbours' the way it is followed, reaches branch
-/// rows only, and is followed at most once each way: a rule never reads
-/// along an edge the spine does not store, nor into home or volatile rows.
+/// Each path a rule follows takes 1 to [`MAX_FOLLOW_HOPS`] hops, each
+/// along a relation the program declares that joins the entity the path
+/// stands on to the next the way it is followed, into branch rows of the
+/// table the program declares; and no path is followed twice. A rule never
+/// reads along an edge the spine does not store, nor into home or volatile
+/// rows.
 fn check_follows(catalog: &Catalog<'_>, rule: &RuleDecl) -> Result<(), Error> {
     let mut followed = Vec::new();
     for follow in rule.follows() {
-        let relation = (catalog.parts.relations.iter())
-            .find(|relation| relation.name() == follow.relation())
-            .ok_or_else(|| Error::Undeclared {
-                by: rule.name().to_owned(),
-                missing: follow.relation().to_owned(),
-                list: "relations",
-            })?;
-        let joins = match follow.direction() {
-            FollowDirection::Targets => (relation.from(), relation.to()),
-            FollowDirection::Sources => (relation.to(), relation.from()),
-        };
-        if joins != (rule.entity(), follow.neighbor()) {
+        if !(1..=MAX_FOLLOW_HOPS).contains(&follow.depth()) {
             return Err(Error::invalid(
                 rule.name(),
-                format!(
-                    "relation `{}` does not join `{}` to `{}` the way the rule follows it",
-                    relation.name(),
-                    rule.entity(),
-                    follow.neighbor()
-                ),
+                format!("a followed path takes 1 to {MAX_FOLLOW_HOPS} hops; this one takes more"),
             ));
         }
-        let neighbor = catalog.entity(rule.name(), follow.neighbor())?;
-        if neighbor.table() != follow.neighbor_table() {
-            return Err(Error::invalid(
-                rule.name(),
-                format!(
-                    "the rule reaches `{}` rows in another table than the program declares",
-                    follow.neighbor()
-                ),
-            ));
+        let mut from = rule.entity();
+        for hop in follow.hops() {
+            check_hop(catalog, rule, (from, hop))?;
+            from = hop.neighbor();
         }
-        if neighbor.scope() != RowScope::Branch {
-            return Err(Error::invalid(
-                rule.name(),
-                "an invariant follows relations into branch rows only; home and volatile rows never rewind with the branch it decides",
-            ));
-        }
-        let key = (follow.relation(), follow.direction());
+        let key: Vec<_> = (follow.hops())
+            .map(|hop| (hop.relation(), hop.direction()))
+            .collect();
         if followed.contains(&key) {
             return Err(Error::invalid(
                 rule.name(),
                 format!(
-                    "relation `{}` is followed the same way twice",
-                    relation.name()
+                    "the path along `{}` is followed the same way twice",
+                    follow
+                        .hops()
+                        .map(|hop| hop.relation())
+                        .collect::<Vec<_>>()
+                        .join(" -> ")
                 ),
             ));
         }
         followed.push(key);
+    }
+    Ok(())
+}
+
+/// One hop of a followed path, from rows of `from`.
+fn check_hop(
+    catalog: &Catalog<'_>,
+    rule: &RuleDecl,
+    (from, hop): (&'static str, FollowHop),
+) -> Result<(), Error> {
+    let relation = (catalog.parts.relations.iter())
+        .find(|relation| relation.name() == hop.relation())
+        .ok_or_else(|| Error::Undeclared {
+            by: rule.name().to_owned(),
+            missing: hop.relation().to_owned(),
+            list: "relations",
+        })?;
+    let joins = match hop.direction() {
+        FollowDirection::Targets => (relation.from(), relation.to()),
+        FollowDirection::Sources => (relation.to(), relation.from()),
+    };
+    if joins != (from, hop.neighbor()) {
+        return Err(Error::invalid(
+            rule.name(),
+            format!(
+                "relation `{}` does not join `{from}` to `{}` the way the rule follows it",
+                relation.name(),
+                hop.neighbor()
+            ),
+        ));
+    }
+    let neighbor = catalog.entity(rule.name(), hop.neighbor())?;
+    if neighbor.table() != hop.neighbor_table() {
+        return Err(Error::invalid(
+            rule.name(),
+            format!(
+                "the rule reaches `{}` rows in another table than the program declares",
+                hop.neighbor()
+            ),
+        ));
+    }
+    if neighbor.scope() != RowScope::Branch {
+        return Err(Error::invalid(
+            rule.name(),
+            "an invariant follows relations into branch rows only; home and volatile rows never rewind with the branch it decides",
+        ));
     }
     Ok(())
 }

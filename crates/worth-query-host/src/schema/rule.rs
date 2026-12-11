@@ -1,10 +1,11 @@
 //! A declared [`WorthInvariant`](worth_query_decl::WorthInvariant) lowered
 //! onto the spine: the rows it reads are the entity's field aspects, its
 //! scopes are the spine's, its owner edge lets the spine name a changed
-//! row's parent and load a parent's children, and each relation it follows
-//! becomes a spine follow reading the neighbours' field aspects. The spine decides it on every movement and re-decides
-//! a row when its followed edges or neighbours move; the host only
-//! translates rows.
+//! row's parent and load a parent's children, and each path it follows
+//! becomes a spine follow, hop for hop, reading the field aspects of the
+//! rows it reaches. The spine decides it on every movement and re-decides a
+//! row when an edge of a path it follows or a row it reaches moves; the
+//! host only translates rows.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -12,9 +13,12 @@ use std::sync::Arc;
 use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{FollowDirection, KeyChange, RuleDecl, ScopeSelect, StoredRow};
 use worth_relational::{
-    ChangedRow, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope, OwnerEdge,
-    ScopedRow, WalkDirection,
+    ChangedRow, FollowHop, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
+    OwnerEdge, ScopedRow, WalkDirection,
 };
+
+// A path the declaration admits is one the spine decides.
+const _: () = assert!(worth_query_decl::MAX_FOLLOW_HOPS == worth_relational::MAX_FOLLOW_HOPS);
 
 use super::EntityLayout;
 use crate::Error;
@@ -37,21 +41,31 @@ pub(super) fn lower_rule(
     let mut follows = Vec::new();
     let mut followed = Vec::new();
     for follow in rule.follows() {
-        let relation = (kinds.get(follow.relation())).ok_or(Error::Undeclared {
-            name: follow.relation(),
-        })?;
+        let mut hops = Vec::with_capacity(follow.depth());
+        for hop in follow.hops() {
+            let relation = (kinds.get(hop.relation())).ok_or(Error::Undeclared {
+                name: hop.relation(),
+            })?;
+            let reached = (layouts.get(&hop.neighbor_table())).ok_or(Error::unsupported(
+                rule.name(),
+                "an invariant follows relations into branch rows only",
+            ))?;
+            hops.push(FollowHop {
+                relation: *relation,
+                direction: match hop.direction() {
+                    FollowDirection::Targets => WalkDirection::Out,
+                    FollowDirection::Sources => WalkDirection::In,
+                },
+                table: reached.table,
+            });
+        }
         let neighbor = (layouts.get(&follow.neighbor_table())).ok_or(Error::unsupported(
             rule.name(),
             "an invariant follows relations into branch rows only",
         ))?;
         let read = reading(neighbor);
         follows.push(InvariantFollow {
-            relation: *relation,
-            direction: match follow.direction() {
-                FollowDirection::Targets => WalkDirection::Out,
-                FollowDirection::Sources => WalkDirection::In,
-            },
-            table: neighbor.table,
+            hops,
             reads: read.1.clone(),
         });
         followed.push(read);
@@ -83,12 +97,29 @@ fn reading(layout: &EntityLayout) -> Reading {
 fn prepare(rule: RuleDecl, changed: ChangedRow) -> Result<InvariantScope, InvariantRefusal> {
     let key = KeyChange::new(changed.entity, changed.scope);
     let key = changed.parent.map_or(key, |parent| key.with_parent(parent));
-    Ok(match rule.prepare(&key).map_err(refusal)? {
+    Ok(spine_scope(rule.prepare(&key).map_err(refusal)?))
+}
+
+/// A declared scope as the spine loads it.
+pub(super) fn spine_scope(select: ScopeSelect) -> InvariantScope {
+    match select {
         ScopeSelect::Row(entity) => InvariantScope::Row(entity),
         ScopeSelect::ChildrenOf(parent) => InvariantScope::ChildrenOf(parent),
         ScopeSelect::Partition(scope) => InvariantScope::Partition(scope),
         ScopeSelect::Table => InvariantScope::Table,
-    })
+        ScopeSelect::Changed => InvariantScope::Changed,
+    }
+}
+
+/// A spine scope as a declared check reads it.
+pub(super) fn declared_scope(scope: InvariantScope) -> ScopeSelect {
+    match scope {
+        InvariantScope::Row(entity) => ScopeSelect::Row(entity),
+        InvariantScope::ChildrenOf(parent) => ScopeSelect::ChildrenOf(parent),
+        InvariantScope::Partition(scope) => ScopeSelect::Partition(scope),
+        InvariantScope::Table => ScopeSelect::Table,
+        InvariantScope::Changed => ScopeSelect::Changed,
+    }
 }
 
 /// Decides one scope: `readings` holds the subject's reading, then one per
@@ -99,17 +130,11 @@ fn check(
     scope: InvariantScope,
     scoped: &[ScopedRow],
 ) -> Result<(), InvariantRefusal> {
-    let select = match scope {
-        InvariantScope::Row(entity) => ScopeSelect::Row(entity),
-        InvariantScope::ChildrenOf(parent) => ScopeSelect::ChildrenOf(parent),
-        InvariantScope::Partition(scope) => ScopeSelect::Partition(scope),
-        InvariantScope::Table => ScopeSelect::Table,
-    };
     let rows = (scoped.iter())
         .map(|row| subject(readings, row))
         .collect::<Result<Vec<_>, Error>>()
         .map_err(|error| InvariantRefusal(error.to_string()))?;
-    rule.check(select, &rows).map_err(refusal)
+    rule.check(declared_scope(scope), &rows).map_err(refusal)
 }
 
 /// One scoped row with its neighbours, each read through its own layout.

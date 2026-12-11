@@ -49,9 +49,11 @@ mod suite {
     mod field_merge_vectors;
     mod field_merges;
     mod followed_invariants;
+    mod followed_paths;
     mod followed_schema;
     mod fork_grants;
     mod formal_vectors;
+    mod gate_transitions;
     mod gesture_adoption;
     mod graph_laws;
     mod inherited_rights;
