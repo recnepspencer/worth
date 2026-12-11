@@ -16,9 +16,9 @@ mod write;
 pub(crate) use bundle::EntityBundle;
 pub(crate) use cell::{cell, phase_stamp, Atom, Cell, RowVersion, AUTHORED, OUTPUTS, REPOINTED};
 pub(crate) use codec::{
-    ApprovalRow, BranchSharingRow, DirectoryRow, EffectRow, FrontierRow, GrantRow, KeyedReceiptRow,
-    LoggedWrite, NameHolderRow, PayloadCell, PrincipalRow, ReferenceMarkerRow, RetentionRow,
-    ScheduleRow, TagRow, UniqueClaimRow,
+    ApprovalRow, BranchSharingRow, CustodyRow, DirectoryRow, EffectRow, FrontierRow, GrantRow,
+    KeyedReceiptRow, LoggedWrite, NameHolderRow, PayloadCell, PrincipalRow, ReferenceMarkerRow,
+    RetentionRow, ScheduleRow, TagRow, UniqueClaimRow,
 };
 pub(crate) use draft::{Draft, ReadCheck, ReadSet};
 pub(crate) use graph::{

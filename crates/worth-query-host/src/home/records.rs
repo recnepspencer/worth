@@ -1,5 +1,5 @@
 //! Home records: the host's own (branch names, history lines, bookmarks,
-//! compute checkpoints and blob custody) and the program's
+//! compute checkpoints) and the program's
 //! keyed records and home entities. Each is a home row of the spine's
 //! records cluster — authoritative, durable, never rewound by undo or
 //! checkout and never evicted like a tier-two memo. A volatile record is

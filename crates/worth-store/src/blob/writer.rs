@@ -109,15 +109,26 @@ impl BlobWriter {
     pub(crate) fn resume(
         store: BlobStore,
         attachment: Attachment,
-        durable_len: u64,
-        chunks: Vec<Vec<u8>>,
-    ) -> Self {
+        count: usize,
+    ) -> Result<Self, Error> {
         let mut writer = Self::start(store, attachment);
-        for chunk in &chunks {
-            writer.hasher.update(chunk);
+        // Copy one digest out of the lease at a time. Never clone the
+        // growing log or hold its mutex during verified chunk I/O.
+        for at in 0..count {
+            let id = writer
+                .store
+                .inner
+                .state()?
+                .leases
+                .get(&writer.lease())
+                .and_then(|open| open.record.chunks.get(at))
+                .copied()
+                .ok_or_else(|| writer.missing())?;
+            let chunk = writer.store.read_chunk(&id)?;
+            writer.hasher.update(&chunk);
+            writer.durable_len += usize_to_u64(chunk.len());
         }
-        writer.durable_len = durable_len;
-        writer
+        Ok(writer)
     }
 
     pub fn lease(&self) -> LeaseId {
@@ -169,11 +180,22 @@ impl BlobWriter {
     /// stays buffered until more bytes or the commit complete it): one
     /// segment sync, then one lease-log sync.
     pub fn flush(&mut self) -> Result<(), Error> {
-        if self.batch.is_empty() {
-            return Ok(());
-        }
         let inner = self.store.inner.clone();
         let media = inner.media.as_ref();
+        if self.batch.is_empty() {
+            // A client acknowledging offset zero must also be able to
+            // resume after a restart. Persist just the lease header.
+            let mut state = inner.state()?;
+            let open = state
+                .leases
+                .get_mut(&self.lease())
+                .ok_or_else(|| self.missing())?;
+            if open.log == LeaseLog::NeedsRewrite {
+                media.atomic_replace(&lease_name(self.lease()), &open.record.compacted(&[])?)?;
+                open.log = LeaseLog::Current;
+            }
+            return Ok(());
+        }
         let ids: Vec<ChunkId> = self.batch.iter().map(|(id, _)| *id).collect();
         let plan = {
             let mut state = inner.state()?;
@@ -241,12 +263,39 @@ impl BlobWriter {
     /// the same hold of the blob state lock that indexes the object, so
     /// collection sees either the open lease (whose chunks it must keep) or
     /// the young blob that now holds them.
-    pub fn commit(mut self) -> Result<BlobId, Error> {
+    pub fn commit(self) -> Result<BlobId, Error> {
+        Ok(self.commit_pinned()?.id())
+    }
+
+    /// Holds the object across the gap between durable storage and its
+    /// caller publishing a reference, even if a checkpoint intervenes.
+    pub fn commit_pinned(mut self) -> Result<super::BlobPin, Error> {
+        self.seal_object(self.lease())
+    }
+
+    /// A governed upload keeps its durable prefix until the home has
+    /// published the finished ticket. Recovery retires logs named by
+    /// object frames, so the frame needs its own fresh identity.
+    pub fn publish_staged<E: From<Error>>(
+        mut self,
+        publish: impl FnOnce(BlobId) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let inner = &self.store.inner;
+        let frame = inner.state()?.issue_lease(inner.epoch)?;
+        let pin = self.seal_object(frame)?;
+        publish(pin.id())?;
+        // The durable home row now owns the object. Any leftover log
+        // after a crash is harmless and expires under the lease policy.
+        drop(self.store.abort_staged(self.lease()));
+        Ok(())
+    }
+
+    fn seal_object(&mut self, frame: LeaseId) -> Result<super::BlobPin, Error> {
         let tail = std::mem::take(&mut self.buffer);
         self.hasher.update(&tail);
         let blob = BlobId::from_bytes(self.hasher.clone().finalize().into());
         let inner = self.store.inner.clone();
-        let (plan, open, previous) = {
+        let (plan, open, previous, pin) = {
             let mut state = inner.state()?;
             let BlobsState {
                 leases,
@@ -269,33 +318,39 @@ impl BlobWriter {
                 len: self.len() + usize_to_u64(tail.len()),
                 chunks: ids,
             };
-            let object = Some((blob, self.lease(), &record));
+            let object = Some((blob, frame, &record));
             let previous = index.object(&blob);
             let plan = append_frames(index, inner.media.as_ref(), &chunks, object)?;
             young.insert(blob);
-            let open = leases.remove(&self.lease()).ok_or_else(|| self.missing())?;
-            (plan, open, previous)
+            let open = if frame == self.lease() {
+                leases.remove(&self.lease())
+            } else {
+                None
+            };
+            (plan, open, previous, self.store.pin(&mut state, blob))
         };
         if let Err(error) = self.store.sync_segments(&plan) {
             // The object is not durable: unindex it, and the upload stays
             // resumable from its last flush (after a reopen, if the media failed).
             let mut state = inner.state_unchecked();
-            if state.index.object(&blob).map(|e| e.lease) == Some(self.lease()) {
+            if state.index.object(&blob).map(|e| e.lease) == Some(frame) {
                 state.index.remove_object(blob);
                 if let Some(previous) = previous {
                     state.index.insert_object(blob, previous);
                 }
             }
-            state.leases.insert(self.lease(), open);
+            if let Some(open) = open {
+                state.leases.insert(self.lease(), open);
+            }
             return Err(error);
         }
         self.closed = true;
-        if open.log == LeaseLog::Current {
+        if open.is_some_and(|lease| lease.log == LeaseLog::Current) {
             // The object frame names this lease, so a log a failed removal
             // leaves behind is retired at the next open.
             drop(inner.media.remove(&lease_name(self.lease())));
         }
-        Ok(blob)
+        Ok(pin)
     }
 
     /// Abandons the upload: drops its lease, never its chunks.
@@ -322,7 +377,7 @@ impl Drop for BlobWriter {
     /// resumes from them (the attachment detaches it next). A failed flush
     /// only shortens what a resume finds.
     fn drop(&mut self) {
-        if !self.closed {
+        if !self.closed && !self.batch.is_empty() {
             drop(self.flush());
         }
     }

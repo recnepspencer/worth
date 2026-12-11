@@ -109,6 +109,24 @@ impl<'a, P, A> Draft<'a, P, A> {
                 || (view.fields(entity, &[layout.aspect_of(field)?])?)
                     .is_some_and(|(_, v)| !v.contains(&DisclosedOptional::Withheld)))
         };
+        let attachment = if let Written::Attachment(index, staged) = written {
+            Some((layout.aspect_of(index)?, staged))
+        } else {
+            for (index, slot) in after.0.iter().enumerate() {
+                if written.contains(index)
+                    && let Some(Value::Blob(blob)) = slot
+                {
+                    // Check disclosure first. Matching a withheld value must
+                    // have exactly the same outcome as guessing it wrong.
+                    let unchanged_slot = disclosed(index)? && before.0.get(index) == Some(slot);
+                    if !unchanged_slot {
+                        self.tx
+                            .check_blob_field(entity, layout.aspect_of(index)?, **blob)?;
+                    }
+                }
+            }
+            None
+        };
         check_written(
             &self.core.program,
             layout,
@@ -118,11 +136,17 @@ impl<'a, P, A> Draft<'a, P, A> {
         let values = |slots: &[Option<Value>]| slots.iter().flatten().cloned().collect::<Vec<_>>();
         self.reference_homes(entity, &values(before.0), &values(after.0))?;
         for (aspect, cell) in layout.writes(before, after)? {
+            if attachment.is_some_and(|(target, _)| target == aspect) {
+                continue;
+            }
             match cell {
                 Some(cell) => self.tx.put(entity, aspect, cell)?,
                 None if self.tx.get(entity, aspect)?.is_some() => self.tx.remove(entity, aspect)?,
                 None => {}
             }
+        }
+        if let Some((aspect, staged)) = attachment {
+            self.tx.bind_blob(entity, aspect, staged)?;
         }
         // Only a write that landed makes its formulas the writer's own.
         let formula = |field: &usize| {
@@ -201,6 +225,16 @@ impl<'a, P, A> Draft<'a, P, A> {
         value: Option<Value>,
     ) -> Result<(), Error> {
         self.visible(entity)?;
+        self.write_slot(layout, (entity, field), value, Written::One(field))
+    }
+
+    pub(super) fn write_slot(
+        &mut self,
+        layout: &EntityLayout,
+        (entity, field): (EntityId, usize),
+        value: Option<Value>,
+        written: Written,
+    ) -> Result<(), Error> {
         let before = self.stored_slots(layout, entity)?;
         let mut after = before.clone();
         let Some(slot) = after.get_mut(field) else {
@@ -211,7 +245,6 @@ impl<'a, P, A> Draft<'a, P, A> {
         };
         *slot = value;
         let parent = self.parent_of(layout, entity)?;
-        let written = Written::One(field);
         self.store(
             (layout, entity),
             (&before, parent),

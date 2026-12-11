@@ -5,11 +5,13 @@
 
 mod apply;
 mod authorized;
+mod blobs;
 mod expect;
 mod feed;
 mod fence;
 mod governed;
 mod identified;
+mod pins;
 mod probes;
 mod record;
 mod root;
@@ -28,9 +30,12 @@ mod tx_naming;
 mod tx_scope;
 
 pub(crate) use apply::{apply, LogPosition};
+pub(crate) use blobs::unavailable;
+pub use blobs::StagedBlobId;
 pub(crate) use expect::{expectation_digest, Expectation};
 pub(crate) use fence::admit_prepared;
 pub(crate) use identified::follow_identified_edges;
+pub(crate) use pins::{SnapshotPin, SnapshotPins};
 pub(crate) use record::{sharing_fields, sharing_of, Advance, LoggedDelta, Move, RootDelta};
 pub(crate) use root::DbRoot;
 pub use root::MAIN;

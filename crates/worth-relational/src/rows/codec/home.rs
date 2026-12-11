@@ -1,8 +1,8 @@
 //! Home-ledger rows a branch movement or a transaction reads back: a tag's
 //! commit and a branch's count of references to a global record.
 
-use worth_id::CommitId;
-use worth_value::{InlineBytes, Value};
+use worth_id::{CommitId, EntityId};
+use worth_value::{BlobRef, InlineBytes, Value};
 
 use super::super::cell::{cell, Cell};
 use crate::Error;
@@ -52,5 +52,28 @@ impl ReferenceMarkerRow {
             [Value::UInt(taken)] => Ok(Self { taken }),
             _ => Err(Error::Corrupt("reference marker row")),
         }
+    }
+}
+
+/// Custody before and after finishing an upload.
+pub(crate) struct CustodyRow {
+    pub(crate) owner: EntityId,
+    pub(crate) blob: Option<BlobRef>,
+}
+
+impl CustodyRow {
+    pub(crate) fn cell(self) -> Cell {
+        let mut fields = vec![Value::Entity(self.owner)];
+        fields.extend(self.blob.map(Value::blob));
+        cell(fields)
+    }
+
+    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+        let (owner, blob) = match fields {
+            [Value::Entity(owner)] => (*owner, None),
+            [Value::Entity(owner), Value::Blob(blob)] => (*owner, Some(**blob)),
+            _ => return Err(Error::Corrupt("blob custody row")),
+        };
+        Ok(Self { owner, blob })
     }
 }

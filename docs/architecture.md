@@ -354,6 +354,54 @@ time. They cover raw floats, raw byte vectors, unbounded text, forged
 `evaluation`, programs without `authorization`, and whole reads of gated
 rows.
 
+### Blob custody, publication and collection
+
+`SessionBlobs` uses the home's existing content-addressed store. A
+`StagedBlobId` encodes the home, lease and deadline. The authoritative
+home row records its principal and, after upload completion, the exact
+object reference. A ticket can cross a process restart. Knowing its bytes
+alone grants no right to resume, attach or abort. A missing ticket and a
+ticket held by another principal receive the same refusal.
+
+`Draft::attach_blob` binds one ticket to one entity and declared field.
+A whole-row replacement can preserve a disclosed, unchanged blob slot.
+A withheld slot refuses matching and mismatching references alike. The
+writer registers an attachment only after the target write succeeds.
+Sealing checks the actor at the home clock, compares the settled field
+with the staged object and deletes custody in the same delta that publishes
+the field. The read fence rejects a competing spend. A refusal leaves
+custody intact, and the keyed receipt answers a retry before the action
+can try to spend its ticket again. Undo moves a branch without restoring
+spent custody.
+
+Whole 64 KiB chunks become durable after the segment and lease log sync.
+Resume rehashes one verified chunk at a time using constant additional
+memory over the resident digest index. A short tail remains volatile until
+completion. During the upload handoff the object frame has its own
+identity, so recovery keeps the original lease log until the finished
+ticket has been published durably. The close census counts attached
+writers and reader or publication pins. A parked log can survive close
+and reopen subject to the store's recovery-epoch limit (two epochs by
+default). Custody expires after 24 hours on the home clock. Each collection
+pass retires up to 64 expired tickets in deadline order.
+
+The spine checkpoints before collection so recovery never needs to replay
+a discarded branch's index extractor over reclaimed bytes. It marks home
+records (including effects, compute checkpoints and finished uploads),
+tags, branch heads, redo tips and pinned snapshots. A transaction pins
+its starting commit and home records. Its views share the pin through
+their last drop. A home-record snapshot keeps its own record root, even
+when a later publication deletes the record. Walking parent commits
+once per distinct commit covers undo and materialized producer outputs.
+Branch forks and deletions share history without updating individual blob
+counts. A separate environment copies retained bytes and omits upload
+custody. The store protects active readers through their last drop, even
+after deletion of the final branch. Object and chunk limits bound deletion.
+Tracing runs outside the writer lock. Before sweeping, the collector marks
+pending publications and all branch, home and effect references appended
+to the WAL since the checkpoint cut. Even a reference overwritten in that
+suffix survives until a later checkpoint covers its replay.
+
 ## 4. Four-layer verification
 
 | Layer | Mechanism | Scope on `master` |

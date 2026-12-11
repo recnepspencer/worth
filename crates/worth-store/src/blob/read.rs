@@ -39,12 +39,14 @@ impl BlobStore {
 
     /// A seekable reader over the blob.
     pub fn reader(&self, blob: BlobId) -> Result<BlobReader, Error> {
+        let pin = self.pin(&mut *self.inner.state()?, blob);
         let record = self.object(blob)?;
-        Ok(BlobReader::new(self.clone(), record.len, record.chunks))
+        Ok(BlobReader::new(pin, record.len, record.chunks))
     }
 
     /// The whole blob.
     pub fn read_all(&self, blob: BlobId) -> Result<Vec<u8>, Error> {
+        let _pin = self.pin(&mut *self.inner.state()?, blob);
         let record = self.object(blob)?;
         // The recorded length only sizes the buffer up front.
         let mut bytes = Vec::with_capacity(usize::try_from(record.len).unwrap_or(0));

@@ -249,7 +249,11 @@ fn materialize(
             DerivedOutput::Inline(fields) if current.as_deref() == Some(&fields[..]) => continue,
             DerivedOutput::Inline(fields) => Some(fields),
             DerivedOutput::Blob(bytes) if holds_blob(current.as_deref(), &bytes) => continue,
-            DerivedOutput::Blob(bytes) => Some(vec![Value::blob(stored(blobs, &bytes)?)]),
+            DerivedOutput::Blob(bytes) => Some(vec![Value::blob(stored(
+                blobs,
+                &bytes,
+                &mut tx.blobs.outputs,
+            )?)]),
             DerivedOutput::Absent if current.is_none() => continue,
             DerivedOutput::Absent => None,
         };
@@ -275,9 +279,13 @@ fn materialize(
 
 /// The reference `bytes` are stored under: stored in `blobs`, or only
 /// named, as the store would name them, when there is none.
-fn stored(blobs: Option<&BlobStore>, bytes: &[u8]) -> Result<BlobRef, Error> {
+fn stored(
+    blobs: Option<&BlobStore>,
+    bytes: &[u8],
+    pins: &mut Vec<worth_store::BlobPin>,
+) -> Result<BlobRef, Error> {
     match blobs {
-        Some(blobs) => store_blob(blobs, bytes),
+        Some(blobs) => store_blob(blobs, bytes, pins),
         None => Ok(blob_ref(bytes)),
     }
 }

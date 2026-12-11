@@ -19,7 +19,7 @@ pub struct BlobField<T> {
 }
 
 impl<T> BlobField<T> {
-    pub const fn new(blob: BlobRef) -> Self {
+    const fn new(blob: BlobRef) -> Self {
         Self {
             blob,
             content: PhantomData,
@@ -83,3 +83,17 @@ impl<T: FieldType + WorthBinaryValue> FieldType for BlobField<T> {
         Ok(Self::new(**blob))
     }
 }
+
+mod sealed {
+    // v2-guard: law-trait
+    pub trait Slot {}
+}
+
+/// A declared blob field, required or optional.
+// v2-guard: law-trait
+pub trait BlobSlot: FieldType + sealed::Slot {}
+
+impl<T> sealed::Slot for BlobField<T> {}
+impl<T> sealed::Slot for Option<BlobField<T>> {}
+impl<T: FieldType + WorthBinaryValue> BlobSlot for BlobField<T> {}
+impl<T: FieldType + WorthBinaryValue> BlobSlot for Option<BlobField<T>> {}

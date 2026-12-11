@@ -68,7 +68,6 @@
       "allow": [
         {"dir": "crates/worth-id/src"},
         {"dir": "crates/worth-store/src/blob"},
-        {"file": "crates/worth-relational/src/commit/seal.rs"},
         {"file": "crates/worth-relational/src/commit/settle.rs"},
         {"file": "crates/worth-relational/src/derived/state.rs"}
       ],

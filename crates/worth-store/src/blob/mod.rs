@@ -33,7 +33,7 @@ mod writer;
 
 pub use gc::{ReclaimLimits, ReclaimReport};
 pub use inventory::BlobInventory;
-pub use reader::BlobReader;
+pub use reader::{BlobPin, BlobReader};
 pub use scrub::ScrubReport;
 pub(crate) use store::BlobSettings;
 pub use store::BlobStore;

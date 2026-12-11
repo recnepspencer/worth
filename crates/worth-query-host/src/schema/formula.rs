@@ -225,6 +225,7 @@ pub(super) fn refused(error: impl std::fmt::Display) -> Unproduced {
 pub(crate) enum Written {
     None,
     One(usize),
+    Attachment(usize, worth_relational::StagedBlobId),
     All,
 }
 
@@ -232,7 +233,7 @@ impl Written {
     pub(crate) fn contains(self, field: usize) -> bool {
         match self {
             Self::None => false,
-            Self::One(named) => named == field,
+            Self::One(named) | Self::Attachment(named, _) => named == field,
             Self::All => true,
         }
     }

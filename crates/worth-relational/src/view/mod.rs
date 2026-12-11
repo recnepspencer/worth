@@ -28,7 +28,7 @@ use std::sync::Arc;
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef, RowShape};
 use worth_id::{usize_to_u64, BranchId, CommitId, EntityId, SchemaAspectId, ScopeKey};
 
-use crate::commit::DbRoot;
+use crate::commit::{DbRoot, SnapshotPin, SnapshotPins};
 use crate::constraints::Facts;
 use crate::git::CommitNode;
 use crate::lifecycle::Holder;
@@ -69,7 +69,7 @@ pub struct ReadView {
     /// Aspects field reads on this view and its clones have disclosed.
     aspects_read: Arc<AtomicU64>,
     /// Counts the view (and each clone) as a pinned snapshot of its home.
-    held: Option<Holder>,
+    held: Option<(Holder, Arc<SnapshotPin>)>,
 }
 
 impl ReadView {
@@ -100,9 +100,9 @@ impl ReadView {
         })
     }
 
-    pub(crate) fn held(mut self, holder: Holder) -> Self {
-        self.held = Some(holder);
-        self
+    pub(crate) fn held(mut self, holder: Holder, pins: &Arc<SnapshotPins>) -> Result<Self, Error> {
+        self.held = Some((holder, pins.retain(Some(self.commit()), None)?));
+        Ok(self)
     }
 
     /// How many rows queries on this view (and its clones) have projected

@@ -1,8 +1,8 @@
 //! Graceful close: an admission fence, a census of every live holder by
 //! role, and a final checkpoint once the census drains. Sessions and pinned
 //! snapshots count themselves through a refcounted `Holder` that the
-//! drop of the transaction or view returns; gestures, subscriptions, blob
-//! staging leases and in-flight effects are counted where they already
+//! drop of the transaction or view returns. Gestures, subscriptions, active
+//! blob holders and in-flight effects are counted where they already
 //! live, so the census never keeps a second ledger of them. A memory-only
 //! branch is speculative: none outlives a clean close.
 
@@ -92,7 +92,7 @@ impl Home {
             pinned_snapshots: admission.holders(Role::PinnedSnapshot),
             workspace_gestures: usize_to_u64(gestures),
             live_subscriptions: usize_to_u64(subscriptions),
-            blob_staging_leases: usize_to_u64(self.shared.store.blobs().open_leases()),
+            blob_staging_leases: usize_to_u64(self.shared.store.blobs().active_holders()),
             in_flight_effects: usize_to_u64(in_flight),
         })
     }
@@ -197,8 +197,8 @@ impl Home {
         self.lifecycle() >= HomeLifecycle::Closing
     }
 
-    /// Stages a blob upload under a lease the census counts until it is
-    /// committed or aborted.
+    /// Counts an active upload until commit, abort or drop. A parked log
+    /// survives independently of the close census.
     pub fn stage_blob(&self) -> Result<BlobWriter, Error> {
         // The lease exists before the fence is checked, as a holder is
         // counted first: a close either counts it or this aborts it.

@@ -8,7 +8,7 @@ use worth_id::EntityId;
 use worth_value::Value;
 
 use super::Home;
-use crate::commit::{record_key, DbRoot};
+use crate::commit::{record_key, DbRoot, SnapshotPin};
 use crate::lifecycle::{admit, Holder, PinSnapshotOp, Role};
 use crate::Error;
 
@@ -16,6 +16,7 @@ use crate::Error;
 pub struct HomeRecords {
     root: Arc<DbRoot>,
     _held: Holder,
+    _pin: Arc<SnapshotPin>,
 }
 
 impl HomeRecords {
@@ -36,8 +37,10 @@ impl Home {
     pub fn home_records(&self) -> Result<HomeRecords, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
         let held = self.hold(&pass, Role::PinnedSnapshot)?;
+        let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
         Ok(HomeRecords {
-            root: self.root()?,
+            root: root.clone(),
+            _pin: self.shared.pins.retain(None, Some(root.clone()))?,
             _held: held,
         })
     }
