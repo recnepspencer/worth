@@ -218,28 +218,49 @@ fn refused(error: impl std::fmt::Display) -> Unproduced {
     Unproduced::refused(error.to_string())
 }
 
-/// Refuses a write of `layout`'s row from `before` to `after` that writes
-/// a formula field a formula that does not admit over the row as written.
-/// Another formula field's source takes part only when this write moved
-/// it or `disclosed` says the writer may read it; a formula reading one
-/// the writer may not is refused alike, whatever that one holds.
+/// The fields a write names: what its writer supplied, whatever the row
+/// held, so nothing judged of it compares against a value the writer may
+/// not read.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Written {
+    None,
+    One(usize),
+    All,
+}
+
+impl Written {
+    pub(crate) fn contains(self, field: usize) -> bool {
+        match self {
+            Self::None => false,
+            Self::One(named) => named == field,
+            Self::All => true,
+        }
+    }
+}
+
+/// Refuses a write of `layout`'s row to `after`, naming the fields
+/// `written`, that writes a formula field a formula that does not admit
+/// over the row as written. Another formula field's source takes part
+/// only when the write names it or `disclosed` says the writer may read
+/// it; a formula reading one the writer may not is refused alike,
+/// whatever that one holds.
 pub(crate) fn check_written(
     program: &ProgramDecl,
     layout: &EntityLayout,
-    (before, after): (&[Option<Value>], &[Option<Value>]),
+    (after, written): (&[Option<Value>], Written),
     disclosed: &mut dyn FnMut(usize) -> Result<bool, Error>,
 ) -> Result<(), Error> {
-    let written = |index: &usize| {
+    let written_formula = |index: &usize| {
         let field = layout.fields.get(*index);
-        field.is_some_and(|f| f.formula().is_some()) && before.get(*index) != after.get(*index)
+        field.is_some_and(|f| f.formula().is_some()) && written.contains(*index)
     };
     let Some(entity) = program.entity(layout.name) else {
         return Ok(());
     };
-    for index in (0..layout.fields.len()).filter(written) {
+    for index in (0..layout.fields.len()).filter(written_formula) {
         let (mut failed, mut withheld) = (None, false);
         let mut source = |other: usize| {
-            let seen = before.get(other) != after.get(other)
+            let seen = written.contains(other)
                 || disclosed(other).unwrap_or_else(|error| {
                     failed = Some(error);
                     false

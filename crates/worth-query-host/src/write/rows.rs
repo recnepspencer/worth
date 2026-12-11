@@ -9,6 +9,7 @@ use worth_query_decl::{
 use worth_value::Value;
 
 use super::Draft;
+use crate::schema::Written;
 use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
@@ -91,7 +92,7 @@ impl<P, A> Draft<'_, P, A> {
         self.tx.unrelate(owner.relation, old, id.id())?;
         self.tx.relate(owner.relation, parent.id(), id.id())?;
         let moved = (&slots[..], Some(parent.id()));
-        self.store(layout, id.id(), (&slots, Some(old)), moved)
+        self.store((layout, id.id()), (&slots, Some(old)), moved, Written::None)
     }
 
     /// Replaces every field of row `id` with `row`'s.
@@ -105,7 +106,13 @@ impl<P, A> Draft<'_, P, A> {
         let parent = self.parent_of(layout, id.id())?;
         let before = self.stored_slots(layout, id.id())?;
         let after = row.into_slots()?;
-        self.store(layout, id.id(), (&before, parent), (&after, parent))
+        let written = Written::All;
+        self.store(
+            (layout, id.id()),
+            (&before, parent),
+            (&after, parent),
+            written,
+        )
     }
 
     /// Sets one field of row `id`.
