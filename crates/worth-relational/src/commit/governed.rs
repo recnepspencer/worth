@@ -39,9 +39,10 @@ pub(crate) struct Governed {
 
 impl Tx {
     /// The principal this commit is made for: its bound actor, else the
-    /// mover a merge names.
+    /// mover a merge names, else the principal a program transition was
+    /// authorized for.
     fn principal(&self) -> Option<Audience> {
-        self.actor.or(self.governed.mover)
+        self.actor.or(self.governed.mover).or(self.observer)
     }
 
     /// The movement the target's gates decide, made by the commit's

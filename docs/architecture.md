@@ -153,11 +153,17 @@ invariant, a gate judges the movement itself: `Landing::movement` tells a
 commit, merge, fast-forward, revert and undo or redo apart, and
 `Landing::actor` names the principal moving the ref, to compare with a
 `Principal` field the rows disclose rather than with a commit log.
-`Scope::changed()` reads only the rows the movement changes, each with how
-it stood before (`Row::before`); which rows those are is the movement's own,
+`Scope::changed()` reads only the rows the movement changes, deletions
+included, each with how it stood before (`Row::before`; a deleted row has
+no value after, `Row::exists` is false); which rows those are is the movement's own,
 so it stays out of the rule digest, and a merge's readiness reports such a
-gate `Unknown` until the merge itself decides it. A refusal names only the
-gate (`GateRefused`), never a row or the actor.
+gate `Unknown` until the merge itself decides it. A partition scope reads
+only its partition, before as after: a row brought in from another
+partition stood nowhere in it (`Absent`), as a created row did not, so a
+reader of the partition is told the same readiness whatever the other
+partition held. A program transition moves the ref as the principal it
+was authorized for. A refusal names only the gate (`GateRefused`), never a
+row or the actor.
 
 The host owns only the typed projection of the program, approved application
 metadata, and caches that can be dropped (memos and live controllers).

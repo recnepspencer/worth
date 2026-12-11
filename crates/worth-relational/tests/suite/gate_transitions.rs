@@ -1,12 +1,15 @@
 //! A gate may judge the movement itself: who moves the ref, how — a
 //! revert told apart from a commit — and how each row it reads stood
 //! before. Over the changed-rows scope it reads only the rows the movement
-//! changed, never one it left alone, so a concurrent edit of another row
-//! leaves its commit to land where a whole-table gate's is run again.
+//! changed, deletions included, never one it left alone, so a concurrent
+//! edit of another row leaves its commit to land where a whole-table
+//! gate's is run again. A program transition moves the ref as the
+//! principal it was authorized for, who may bypass a gate it holds the
+//! bypass of.
 
 use std::sync::{Arc, Mutex};
 
-use worth_authz::{Ability, GrantTarget};
+use worth_authz::{Ability, Bypass, GrantTarget, RebacPolicy};
 use worth_id::EntityId;
 use worth_relational::{
     BranchPolicyDecl, CommitOutcome, ConflictReason, Error, GateDecl, GateLanding, Home,
@@ -15,10 +18,13 @@ use worth_relational::{
 use worth_value::Value;
 
 use super::fixture::{principal, NODE, SCOPE};
-use super::governed::{govern, grant, home, item, schema, ALICE, NAME, NO_BAD, POLICY};
+use super::governed::{
+    builder, govern, grant, home, item, newest, schema, ALICE, NAME, NO_BAD, OVERRIDE, POLICY,
+};
 
 /// Every movement the gate decided: how and by whom it moved, and each
-/// row it was handed as `(row, name before, name after)`.
+/// row it was handed as `(row, name before, name after)`; a deleted row
+/// has no name after.
 type Seen = Arc<Mutex<Vec<(GateLanding, Vec<Decided>)>>>;
 type Decided = (EntityId, Option<RowBefore>, Option<Vec<Value>>);
 
@@ -27,7 +33,11 @@ fn recording(scope: InvariantScope, seen: &Seen) -> GateDecl {
     let seen = Arc::clone(seen);
     let check = move |landing: &GateLanding, _: InvariantScope, rows: &[ScopedRow]| {
         let decided = (rows.iter())
-            .map(|row| (row.entity, row.before.clone(), row.aspects[0].clone()))
+            .map(|row| {
+                let after = row.aspects.first().cloned().flatten();
+                assert_eq!(after.is_none(), row.deleted, "{row:?}");
+                (row.entity, row.before.clone(), after)
+            })
             .collect();
         seen.lock().unwrap().push((landing.clone(), decided));
         Ok(())
@@ -156,4 +166,53 @@ fn a_gate_learns_who_moves_the_ref_and_tells_a_revert_from_a_commit_and_an_undo(
             (RefMove::Rewind, alice)
         ]
     );
+}
+
+#[test]
+fn a_changed_rows_gate_reads_a_deleted_row_as_it_stood() {
+    let (home, seen, items) = world(InvariantScope::Changed);
+    let mut tx = home.begin(MAIN, Some(principal(ALICE))).unwrap();
+    tx.delete(items[4]).unwrap();
+    home.commit(tx, None).into_result().unwrap();
+    let stood = RowBefore::Stood {
+        scope: SCOPE,
+        aspects: vec![text("item 4")],
+    };
+    let decided = seen.lock().unwrap().clone();
+    assert_eq!(decided[0].1, vec![(items[4], Some(stood), None)]);
+}
+
+/// A gate recording who moved the ref, refusing every movement unless
+/// its bypass holder makes it.
+fn refusing(seen: &Seen) -> GateDecl {
+    let seen = Arc::clone(seen);
+    let check = move |landing: &GateLanding, _: InvariantScope, _: &[ScopedRow]| {
+        seen.lock().unwrap().push((landing.clone(), Vec::new()));
+        Err(worth_relational::InvariantRefusal("refused".into()))
+    };
+    GateDecl::new(
+        (NO_BAD, NODE),
+        &[NAME],
+        |_| Ok(InvariantScope::Changed),
+        check,
+    )
+    .bypassable_by(Bypass::By(OVERRIDE))
+}
+
+#[test]
+fn a_program_transition_moves_the_ref_as_its_authorized_principal() {
+    let seen = Seen::default();
+    let policy = BranchPolicyDecl::new(POLICY).gate(refusing(&seen));
+    let migrating = builder(policy, None, &[]).program_transitions(Ability::Approve);
+    let home = home(migrating.policy(RebacPolicy::new()).build().unwrap());
+    let item = home.act(MAIN, |tx| item(tx, "item", 1)).unwrap().0;
+    govern(&home, MAIN);
+    let rights = [Ability::Approve, Ability::Custom(OVERRIDE)];
+    grant(&home, ALICE, &rights, GrantTarget::Branch(MAIN));
+    let rename = |tx: &mut worth_relational::Tx| tx.put(item, NAME, vec![Value::text("moved")]);
+    home.with_program_transition(principal(ALICE), MAIN, rename)
+        .unwrap();
+    let landed = seen.lock().unwrap().clone();
+    assert_eq!(landed[0].0.actor, Some(principal(ALICE)));
+    assert_eq!(newest(&home, MAIN).bypassed, vec![NO_BAD]);
 }

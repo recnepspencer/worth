@@ -10,7 +10,7 @@ use crate::{EntityRef, Error, FieldRef, WorthEntity};
 /// One stored row, as the platform hands it to a rule check: its identity,
 /// its disclosure scope, one slot per declared field, for each path the
 /// rule follows the rows it reaches at the path's end and, for a gate, how
-/// it stood before the movement.
+/// it stood before the movement, or that the movement deleted it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StoredRow {
     entity: EntityId,
@@ -18,6 +18,7 @@ pub struct StoredRow {
     values: Vec<Option<Value>>,
     neighbors: Vec<Vec<StoredRow>>,
     prior: Prior,
+    deleted: bool,
 }
 
 /// How a row a gate reads stood on the head before the movement it
@@ -42,7 +43,25 @@ impl StoredRow {
             values,
             neighbors: Vec::new(),
             prior: Prior::Unread,
+            deleted: false,
         }
+    }
+
+    /// A row a movement deleted, as a gate's changed-rows scope hands it:
+    /// no values after the movement, and `stood`, how it stood before.
+    pub fn deleted(stood: StoredRow) -> Self {
+        Self {
+            entity: stood.entity,
+            scope: stood.scope,
+            values: Vec::new(),
+            neighbors: Vec::new(),
+            prior: Prior::Stood(Box::new(stood)),
+            deleted: true,
+        }
+    }
+
+    pub fn is_deleted(&self) -> bool {
+        self.deleted
     }
 
     /// The row with what it reaches: one list per followed path, in the
@@ -94,15 +113,37 @@ impl<'a, E: WorthEntity> Row<'a, E> {
         self.row.scope
     }
 
-    /// The whole row as its declared type.
+    /// Whether the row stands after the movement: `false` only for a row
+    /// a gate's [`Scope::changed`](crate::Scope::changed) reads because
+    /// the movement deleted it, which holds no value but
+    /// [`before`](Self::before).
+    pub fn exists(&self) -> bool {
+        !self.row.deleted
+    }
+
+    /// The whole row as its declared type; refused for a deleted row.
     pub fn decode(&self) -> Result<E, Error> {
+        self.standing()?;
         E::from_slots(&self.row.values)
     }
 
-    /// The value of `field`, decoded as its declared type.
+    /// The value of `field`, decoded as its declared type; refused for a
+    /// deleted row, so a gate that never asks [`exists`](Self::exists)
+    /// refuses a deletion rather than judge it as some other change.
     pub fn get<T: FieldType, const I: u16>(&self, field: FieldRef<E, T, I>) -> Result<T, Error> {
+        self.standing()?;
         let slot = self.row.values.get(field.index()).and_then(Option::as_ref);
         T::read_slot(slot, field.name()).map_err(|error| error.for_field(field.name()))
+    }
+
+    fn standing(&self) -> Result<(), Error> {
+        match self.row.deleted {
+            false => Ok(()),
+            true => Err(Error::invalid(
+                E::NAME,
+                "the movement deleted this row, which holds no value after it; ask `exists()` and read how it stood with `before()`",
+            )),
+        }
     }
 
     /// The row as it stood on the head before the movement a gate
@@ -176,9 +217,14 @@ impl<'a, E: WorthEntity> ScopeRows<'a, E> {
                 Prior::Stood(before) => Some(before),
                 Prior::Unread | Prior::Unchanged | Prior::Absent => None,
             };
-            let arity = |row: &StoredRow| row.values.len() == E::FIELDS.len();
-            if !arity(row)
-                || before.is_some_and(|before| before.entity != row.entity || !arity(before))
+            // A deleted row holds no value after the movement, only how it
+            // stood; a row as it stood is never itself deleted.
+            let arity = |row: &StoredRow| row.values.len() == E::FIELDS.len() && !row.deleted;
+            let after = match row.deleted {
+                true => row.values.is_empty() && before.is_some(),
+                false => arity(row),
+            };
+            if !after || before.is_some_and(|before| before.entity != row.entity || !arity(before))
             {
                 return Err(mismatch(
                     E::NAME,

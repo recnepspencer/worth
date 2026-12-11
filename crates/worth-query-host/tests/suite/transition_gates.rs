@@ -1,14 +1,15 @@
 //! Gates that judge a movement itself, over only the rows it changes: an
-//! approved document never returns to draft on a commit or a merge, yet a
-//! revert or an undo may take its approval back; and a document is
+//! approved document never returns to draft, nor is deleted, on a commit
+//! or a merge, yet a revert or an undo may take its approval back; and a
+//! document is
 //! approved only by another principal than the one its own row names as
 //! its submitter. Twin worlds that differ only in sensitive data refuse
 //! alike, naming the gate alone (S8).
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
-    Landing, LandingMove, Principal, RebacPolicy, Scope, ScopeRows, Violation, WorthAction,
-    WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
+    Landing, LandingMove, Principal, RebacPolicy, Scope, ScopeRows, ScopeSelect, Violation,
+    WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, Error, GrantTarget, Home, RefusalKind, Resolutions, Run, Session, MAIN,
@@ -30,8 +31,8 @@ const SUBMITTED: i64 = 1;
 const APPROVED: i64 = 2;
 const DRAFT: i64 = 0;
 
-/// An approved document stays approved, unless a revert or an undo takes
-/// the approval back.
+/// An approved document stays approved, and stands, unless a revert or an
+/// undo takes the approval back.
 pub struct StaysApproved;
 
 impl WorthGate for StaysApproved {
@@ -48,7 +49,8 @@ impl WorthGate for StaysApproved {
         }
         for doc in docs.iter() {
             let was = doc.before()?.map(|was| was.get(Doc::STATE)).transpose()?;
-            if was == Some(APPROVED) && doc.get(Doc::STATE)? != APPROVED {
+            let now = doc.exists().then(|| doc.get(Doc::STATE)).transpose()?;
+            if was == Some(APPROVED) && now != Some(APPROVED) {
                 return Err(Violation::new("an approved document stays approved"));
             }
         }
@@ -68,7 +70,8 @@ impl WorthGate for FourEyes {
     }
 
     fn check(landing: &Landing, _: &Scope<Doc>, docs: ScopeRows<'_, Doc>) -> Result<(), Violation> {
-        for doc in docs.iter() {
+        // A deletion approves nothing.
+        for doc in docs.iter().filter(|doc| doc.exists()) {
             let was = doc.before()?.map(|was| was.get(Doc::STATE)).transpose()?;
             let approves = doc.get(Doc::STATE)? == APPROVED && was != Some(APPROVED);
             if approves && landing.actor == Some(doc.get(Doc::SUBMITTED_BY)?) {
@@ -82,11 +85,20 @@ impl WorthGate for FourEyes {
 const STAYS: BranchGateDecl = BranchGateDecl::of::<StaysApproved>();
 const FOUR_EYES: BranchGateDecl = BranchGateDecl::of::<FourEyes>();
 
+fn changed(_: &Landing) -> ScopeSelect {
+    ScopeSelect::Changed
+}
+
+/// Every document a movement leaves has a known state; one it deletes
+/// stands nowhere to hold one.
+const KNOWN: BranchGateDecl =
+    BranchGateDecl::expression::<Doc>("review.known_state", changed, "state >= 0");
+
 pub struct Reviewed;
 
 impl WorthBranchPolicy for Reviewed {
     const POLICY: BranchPolicyDecl =
-        BranchPolicyDecl::new("review.reviewed", &[STAYS, FOUR_EYES], &[]);
+        BranchPolicyDecl::new("review.reviewed", &[STAYS, FOUR_EYES, KNOWN], &[]);
 }
 
 #[derive(WorthBranch)]
@@ -185,6 +197,38 @@ fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
     set_state(&bob, doc, APPROVED).unwrap();
     bob.history().undo().unwrap();
     assert_eq!(bob.pin().unwrap().row(doc).unwrap().state, SUBMITTED);
+}
+
+#[test]
+fn an_approved_document_is_deleted_only_by_an_undo() {
+    let home = home();
+    let (alice, bob) = (member(&home, "alice", AUTHOR), member(&home, "bob", AUTHOR));
+    let doc = submit(&alice, 10);
+    set_state(&bob, doc, APPROVED).unwrap();
+    refused_by(edit(&alice, |w| w.delete(doc)), STAYS);
+    assert!(alice.pin().unwrap().exists(doc).unwrap());
+    // A document never approved is deleted freely, by every gate.
+    let unapproved = submit(&alice, 10);
+    edit(&alice, |w| w.delete(unapproved)).unwrap();
+    // Alice files a document Bob submitted, approved; her undo deletes it.
+    let filed = Doc {
+        title: text("filed"),
+        state: APPROVED,
+        submitted_by: Principal::new(bob.principal()),
+        budget: 0,
+    };
+    let filed = edit(&alice, |w| w.insert(filed.clone_doc())).unwrap();
+    alice.history().undo().unwrap();
+    assert!(!alice.pin().unwrap().exists(filed).unwrap());
+}
+
+impl Doc {
+    fn clone_doc(&self) -> Self {
+        Self {
+            title: self.title.clone(),
+            ..*self
+        }
+    }
 }
 
 #[test]

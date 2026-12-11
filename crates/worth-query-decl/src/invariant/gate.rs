@@ -80,8 +80,8 @@ enum Prepare {
 #[derive(Clone, Copy, Debug)]
 enum Decide {
     Typed(fn(&Landing, ScopeSelect, &[StoredRow]) -> Result<(), Error>),
-    /// Every row of the scope satisfies the boolean expression over the
-    /// entity's fields.
+    /// Every row of the scope standing after the movement satisfies the
+    /// boolean expression over the entity's fields.
     Expression(&'static str),
 }
 
@@ -196,7 +196,8 @@ impl LoweredGate {
         match (self.decl.decide, &self.filter) {
             (Decide::Typed(check), _) => check(landing, scope, rows),
             (Decide::Expression(_), Some(filter)) => {
-                for row in rows {
+                // A row the movement deleted stands nowhere to hold it.
+                for row in rows.iter().filter(|row| !row.is_deleted()) {
                     if !filter.matches(row.values())? {
                         return Err(Error::RuleViolated {
                             rule: self.decl.name,

@@ -68,6 +68,31 @@ impl Moved {
             aspects,
         })
     }
+
+    /// The rows of `table` the movement deleted, each as it stood, every
+    /// one of `standing` (the changed rows standing after) left out.
+    fn deleted(
+        &self,
+        (table, reads): (worth_id::TableId, &[SchemaAspectId]),
+        standing: &[ScopedRow],
+    ) -> Result<Vec<ScopedRow>, Error> {
+        let stands = |entity: &EntityId| standing.iter().any(|row| row.entity == *entity);
+        let mut deleted = Vec::new();
+        for entity in (self.changed.iter()).filter(|e| e.table() == table && !stands(e)) {
+            let before = self.before(*entity, reads)?;
+            if let RowBefore::Stood { scope, .. } = &before {
+                deleted.push(ScopedRow {
+                    entity: *entity,
+                    scope: *scope,
+                    aspects: Vec::new(),
+                    neighbors: Vec::new(),
+                    before: Some(before.clone()),
+                    deleted: true,
+                });
+            }
+        }
+        Ok(deleted)
+    }
 }
 
 /// The entities whose application or directory rows `keys` name.
@@ -94,7 +119,9 @@ fn gate_holds(
 
 /// The scope `gate` reads for `landing` and its rows standing after the
 /// movement in id order, each with how it stood before, every read of the
-/// draft tracked; `None` when the gate refused to choose one.
+/// draft tracked; `None` when the gate refused to choose one. The
+/// changed-rows scope also holds each row the movement deleted, as it
+/// stood: a transition gate judges a deletion like any other change.
 pub(crate) fn gate_scope(
     gate: &GateDecl,
     landing: &GateLanding,
@@ -111,9 +138,31 @@ pub(crate) fn gate_scope(
     };
     let mut rows = load_scope(&reading, draft, scope)?;
     for row in &mut rows {
-        row.before = Some(moved.before(row.entity, &gate.reads)?);
+        row.before = Some(within(scope, moved.before(row.entity, &gate.reads)?));
+    }
+    if scope == InvariantScope::Changed {
+        let deleted = moved.deleted((gate.table, &gate.reads), &rows)?;
+        rows.extend(deleted);
+        rows.sort_by_key(|row| row.entity);
     }
     Ok(Some((scope, rows)))
+}
+
+/// How a row stood as `scope` reads it. A partition scope reads only its
+/// partition, before as after: a row the movement brings in from another
+/// partition did not stand in it, as a row it creates there did not, so a
+/// partition gate — and the readiness a reader of that partition alone is
+/// told of it — never learns what another partition held, nor that the row
+/// stood there at all.
+fn within(scope: InvariantScope, before: RowBefore) -> RowBefore {
+    match (scope, before) {
+        (InvariantScope::Partition(partition), RowBefore::Stood { scope, .. })
+            if scope != partition =>
+        {
+            RowBefore::Absent
+        }
+        (_, before) => before,
+    }
 }
 
 /// Every gate of `policy` that refuses `landing` over `draft`, in

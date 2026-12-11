@@ -107,7 +107,8 @@ fn check(
     gate.check(&landing(at), select, &rows).map_err(refusal)
 }
 
-/// One row of a gate's scope with how it stood before the movement.
+/// One row of a gate's scope with how it stood before the movement, or
+/// as it stood alone when the movement deleted it.
 fn gated(
     layout: &EntityLayout,
     reads: &[worth_id::SchemaAspectId],
@@ -124,8 +125,13 @@ fn gated(
                 aspects: aspects.clone(),
                 neighbors: Vec::new(),
                 before: None,
+                deleted: false,
             };
-            Prior::Stood(Box::new(stored(layout, reads, &stood)?))
+            let stood = stored(layout, reads, &stood)?;
+            if row.deleted {
+                return Ok(StoredRow::deleted(stood));
+            }
+            Prior::Stood(Box::new(stood))
         }
     };
     Ok(stored(layout, reads, row)?.with_prior(prior))

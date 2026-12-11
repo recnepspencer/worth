@@ -67,6 +67,10 @@ pub struct ScopedRow {
     /// How a gate's row stood before the movement; `None` for an
     /// invariant's row, which decides only the rows a movement leaves.
     pub before: Option<RowBefore>,
+    /// The movement deleted the row: a gate's changed-rows scope reads it
+    /// as it stood (`before`), with no `aspects` after. Never set on an
+    /// invariant's row.
+    pub deleted: bool,
 }
 
 /// How a row a gate reads stood on the head before the movement.
@@ -75,7 +79,8 @@ pub struct ScopedRow {
 pub enum RowBefore {
     /// The movement left the row as it was.
     Unchanged,
-    /// The row did not stand before: the movement created it.
+    /// The row did not stand before: the movement created it, or, for a
+    /// partition scope, brought it in from another partition.
     Absent,
     /// The row as it stood: its disclosure scope and the aspects read.
     Stood {

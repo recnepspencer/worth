@@ -113,6 +113,7 @@ pub(super) fn read_row(
         aspects,
         neighbors: Vec::new(),
         before: None,
+        deleted: false,
     }))
 }
 

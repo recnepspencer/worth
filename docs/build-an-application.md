@@ -625,6 +625,10 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   ref, undo and redo included. `prepare_scope(&landing)` may return
   `Scope::changed()`: only the rows the movement changes, each readable as
   it stood before with `row.before()?` (`None` for a row it creates).
+  A row the movement deletes is there too: `row.exists()` is `false`, and
+  `row.get` refuses it, so a gate that never asks refuses deletions. Over
+  `Scope::partition(p)`, a row brought into `p` from another partition
+  reads as created: a partition gate judges only its partition.
   `landing.movement` is a `LandingMove`: `Commit`, `Merge`, `FastForward`,
   `Rewind` (undo or redo) or `Revert`, so a gate may let a revert take back
   what it refuses a commit. `landing.actor` is the `Principal` moving the
