@@ -23,7 +23,9 @@ mod signed_delta;
 pub use custody_gate::{check_effect_rewind, CustodyVerdict};
 pub use naming::{decide_naming, NamingVerdict};
 pub use reconciler::{
-    check_all_bases_agree, reconcile_counter, reconcile_field, ComparatorVerdict, ConcurrentRule,
-    CounterEvent, CustomPolicyLaws, FieldOutcome, FieldSides, MergePolicy, TagPresence,
+    check_all_bases_agree, reconcile_additive_set, reconcile_counter, reconcile_field,
+    reconcile_lww, reconcile_prefer_richer, ComparatorVerdict, ConcurrentRule, CounterEvent,
+    CustomPolicyLaws, FieldOutcome, FieldPresence, FieldSides, LwwWrite, MergePolicy,
+    RicherOutcome, SetEntry, TagPresence, Winner,
 };
 pub use signed_delta::{Sign, SignedDelta};
