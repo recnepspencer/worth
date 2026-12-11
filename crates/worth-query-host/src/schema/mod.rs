@@ -25,7 +25,7 @@ use worth_relational::{AspectDecl, DerivedDecl, NamingScheme, RelationDecl, Sche
 pub(crate) use cells::RowState;
 pub(crate) use class::ClassSide;
 pub(crate) use entity::{EntityLayout, FieldSlot};
-pub(crate) use formula::check_written;
+pub(crate) use formula::{check_written, evaluate};
 pub(crate) use ids::{
     aspect_id, digest_u32_after_u64, digest_u64, empty_slot, field_aspect_id, holds, name_id,
 };

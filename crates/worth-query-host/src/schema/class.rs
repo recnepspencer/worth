@@ -21,8 +21,9 @@ use super::{name_id, EntityLayout};
 pub(crate) enum ClassSide {
     /// Some entity is disclosed with this one's rows.
     Owner,
-    /// Each row is disclosed with the owner row its field `via` names.
-    Child { via: usize },
+    /// Each row is disclosed with the row of table `owner` its field
+    /// `via` names.
+    Child { via: usize, owner: TableId },
 }
 
 /// The relation a child entity's rows point at their owner through.
@@ -62,7 +63,10 @@ pub(super) fn lower_classes(
         let relation = RelationDecl::new(kind, child.table(), class.table()).laws(&laws);
         builder = (builder.relation(relation)).disclosed_with(child.table(), class.table(), kind);
         if let Some(layout) = layouts.get_mut(&child.table()) {
-            layout.class = Some(ClassSide::Child { via: class.via() });
+            layout.class = Some(ClassSide::Child {
+                via: class.via(),
+                owner: class.table(),
+            });
         }
         if let Some(layout) = layouts.get_mut(&class.table()) {
             layout.class = Some(ClassSide::Owner);

@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
 
-use worth_query_decl::{EntityDecl, FieldDecl, ManualCondition, MergeLaw, SetMembers};
+use worth_query_decl::{EntityDecl, FieldDecl, Formula, ManualCondition, MergeLaw, SetMembers};
 use worth_relational::{
     AspectDecl, AspectMerge, ManualField, ManualSides, RelationDecl, SchemaBuilder, UniqueDecl,
 };
@@ -96,6 +96,8 @@ pub(crate) struct EntityLayout {
     pub(crate) class: Option<super::ClassSide>,
     /// Each formula field's evaluated-value aspect, by field.
     pub(crate) evaluated: BTreeMap<usize, SchemaAspectId>,
+    /// Each derived field's admitted formula, by field.
+    pub(crate) derivations: BTreeMap<usize, Formula>,
 }
 
 /// The aspect declaration of one field: its disclosure policy and its law.
@@ -182,6 +184,7 @@ impl EntityLayout {
             derived: Vec::new(),
             class: None,
             evaluated: BTreeMap::new(),
+            derivations: BTreeMap::new(),
         };
         Ok((layout, aspects))
     }

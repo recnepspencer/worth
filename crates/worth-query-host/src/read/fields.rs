@@ -44,7 +44,8 @@ impl<P> PinnedSnapshot<P> {
 
     /// The value formula field `field` of row `id` evaluates to, as the
     /// reader is disclosed it: disclosed exactly as the formula's source.
-    /// Absent until the commit writing the formula settles it.
+    /// Absent until the commit writing the formula settles it, and when it
+    /// fails to evaluate.
     pub fn evaluated<E: WorthEntity, T: FieldType, const I: u16>(
         &self,
         id: EntityRef<E>,

@@ -5,8 +5,10 @@
 //! settlement pass, reading exactly the field aspects its formula names:
 //! the row's, and its owner's through the field naming it. A value that
 //! comes out equal stops there. A formula that no longer admits (a merge
-//! may join two edits that close a cycle) or fails to evaluate refuses
-//! the commit.
+//! may join two edits that close a cycle) refuses the commit, as does a
+//! derived field that fails to evaluate; a formula field that fails to
+//! evaluate (dividing by zero, say) settles absent, so its writer never
+//! learns what it read by whether the commit lands.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -58,6 +60,8 @@ pub(super) fn lower_formulas(
         let cells = Arc::new(row_cells(entities, entity, layouts)?);
         for (index, field) in entity.field_decls().iter().enumerate() {
             let cells = Arc::clone(&cells);
+            let aspect = cells.values.get(index).map(|slot| slot.aspect);
+            let aspect = aspect.ok_or(Error::unsupported(field.name(), "a declared field"));
             if let Some(source) = field.derivation() {
                 let formula = Formula::admit(entities, entity, index, source).map_err(|_| {
                     Error::unsupported(
@@ -65,21 +69,20 @@ pub(super) fn lower_formulas(
                         "a derived field's expression admits at assembly",
                     )
                 })?;
-                let aspect = cells.values.get(index).map(|slot| slot.aspect);
-                let aspect = aspect.ok_or(Error::unsupported(field.name(), "a declared field"))?;
-                builder = builder.derived(DerivedDecl::tracked(aspect, move |reads, row| {
-                    Ok(DerivedOutput::Inline(vec![evaluate(
-                        reads, row, &formula, &cells,
-                    )?]))
+                if let Some(layout) = layouts.get_mut(&entity.table()) {
+                    layout.derivations.insert(index, formula.clone());
+                }
+                builder = builder.derived(DerivedDecl::tracked(aspect?, move |reads, row| {
+                    let value = settle(reads, row, &formula, &cells)?;
+                    Ok(DerivedOutput::Inline(vec![
+                        value.map_err(Unproduced::refused)?
+                    ]))
                 }));
             } else if field.formula().is_some() {
-                let aspect = cells.values.get(index).map(|slot| slot.aspect);
-                let aspect = aspect.ok_or(Error::unsupported(field.name(), "a declared field"))?;
-                builder = builder.derived(DerivedDecl::tracked(aspect, move |reads, row| {
+                builder = builder.derived(DerivedDecl::tracked(aspect?, move |reads, row| {
                     let formula = written(reads, row, (entities, entity, index), &cells)?;
-                    Ok(DerivedOutput::Inline(vec![evaluate(
-                        reads, row, &formula, &cells,
-                    )?]))
+                    let value = settle(reads, row, &formula, &cells)?;
+                    Ok(DerivedOutput::Inline(value.into_iter().collect()))
                 }));
             }
         }
@@ -141,33 +144,40 @@ fn value(
         .map_err(refused)
 }
 
+/// `formula`'s value over the operands `operand` reads, each once, in the
+/// order it names them; `Ok(Err(reason))` when it fails to evaluate. The
+/// commit's settlement and an attempt's own reads both evaluate here.
+pub(crate) fn evaluate<E>(
+    formula: &Formula,
+    operand: impl FnMut(FormulaRead) -> Result<Option<Value>, E>,
+) -> Result<Result<Value, String>, E> {
+    let values = formula.reads().iter().copied().map(operand);
+    Ok(formula.evaluate(&values.collect::<Result<Vec<_>, E>>()?))
+}
+
 /// `formula`'s value on `row`, reading exactly the cells it names.
-fn evaluate(
+fn settle(
     reads: &mut DerivedReads<'_, '_>,
     row: EntityId,
     formula: &Formula,
     cells: &RowCells,
-) -> Result<Value, Unproduced> {
+) -> Result<Result<Value, String>, Unproduced> {
     let mut owner = None;
-    let mut values = Vec::with_capacity(formula.reads().len());
-    for read in formula.reads() {
-        values.push(match *read {
-            FormulaRead::Own(index) => value(reads, row, cells.values.get(index))?,
-            FormulaRead::Owner(index) => {
-                if owner.is_none() {
-                    owner = Some(match value(reads, row, cells.via.as_ref())? {
-                        Some(Value::Entity(owner)) => Some(owner),
-                        _ => None,
-                    });
-                }
-                match owner.flatten() {
-                    Some(owner) => value(reads, owner, cells.owner.get(index))?,
-                    None => None,
-                }
+    evaluate(formula, |read| match read {
+        FormulaRead::Own(index) => value(reads, row, cells.values.get(index)),
+        FormulaRead::Owner(index) => {
+            if owner.is_none() {
+                owner = Some(match value(reads, row, cells.via.as_ref())? {
+                    Some(Value::Entity(owner)) => Some(owner),
+                    _ => None,
+                });
             }
-        });
-    }
-    formula.evaluate(&values).map_err(Unproduced::refused)
+            match owner.flatten() {
+                Some(owner) => value(reads, owner, cells.owner.get(index)),
+                None => Ok(None),
+            }
+        }
+    })
 }
 
 /// The formula stored in field `field` of `row`, admitted as it was when
@@ -210,10 +220,14 @@ fn refused(error: impl std::fmt::Display) -> Unproduced {
 
 /// Refuses a write of `layout`'s row from `before` to `after` that writes
 /// a formula field a formula that does not admit over the row as written.
+/// Another formula field's source takes part only when this write moved
+/// it or `disclosed` says the writer may read it; a formula reading one
+/// the writer may not is refused alike, whatever that one holds.
 pub(crate) fn check_written(
     program: &ProgramDecl,
     layout: &EntityLayout,
     (before, after): (&[Option<Value>], &[Option<Value>]),
+    disclosed: &mut dyn FnMut(usize) -> Result<bool, Error>,
 ) -> Result<(), Error> {
     let written = |index: &usize| {
         let field = layout.fields.get(*index);
@@ -223,17 +237,38 @@ pub(crate) fn check_written(
         return Ok(());
     };
     for index in (0..layout.fields.len()).filter(written) {
-        let mut source = |index: usize| match after.get(index) {
-            Some(Some(Value::Text(source))) => Some(Arc::clone(source)),
-            _ => None,
+        let (mut failed, mut withheld) = (None, false);
+        let mut source = |other: usize| {
+            let seen = before.get(other) != after.get(other)
+                || disclosed(other).unwrap_or_else(|error| {
+                    failed = Some(error);
+                    false
+                });
+            withheld |= !seen;
+            match after.get(other) {
+                Some(Some(Value::Text(source))) if seen => Some(Arc::clone(source)),
+                _ => None,
+            }
         };
-        let entities = program.parts().entities;
-        admit_written(entities, entity, index, &mut source).map_err(|error| Error::Formula {
+        let admitted = admit_written(program.parts().entities, entity, index, &mut source);
+        if let Some(error) = failed {
+            return Err(error);
+        }
+        let (span, reason) = match admitted {
+            Err(error) => (error.span(), error.reason().into()),
+            Ok(_) if withheld => (
+                None,
+                "a formula reads no formula field withheld from its writer".into(),
+            ),
+            Ok(_) => continue,
+        };
+        let field = layout.fields.get(index).map_or("", |f| f.name());
+        return Err(Error::Formula {
             entity: layout.name,
-            field: layout.fields.get(index).map_or("", |f| f.name()),
-            span: error.span(),
-            reason: error.reason().into(),
-        })?;
+            field,
+            span,
+            reason,
+        });
     }
     Ok(())
 }

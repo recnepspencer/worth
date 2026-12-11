@@ -11,8 +11,8 @@ use worth_query_host::{
 
 use super::super::fixture::text;
 use super::program::{
-    decimal, home, member, open_account, open_hub, Account, Bank, Relabel, SubAccount, Teller,
-    NORTH, SOUTH, TELLER,
+    account, act, decimal, home, member, open_account, open_hub, Account, Bank, Relabel,
+    SubAccount, Teller, NORTH, SOUTH, TELLER,
 };
 
 /// Runs `A` once and answers what its commit's settlement did.
@@ -64,6 +64,35 @@ fn available_credit_follows_its_limit_and_balance_and_nothing_else() {
         "a relabel reads into no derived field: {report:?}"
     );
     assert_eq!(available(), 750);
+}
+
+/// An attempt reads a derived field as its own writes leave what it
+/// reads, on a row it creates and on one it edits, through the owner too.
+#[test]
+fn an_attempt_reads_derived_fields_as_its_writes_leave_them() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let ada = open_account(&teller, NORTH, hub, "ada");
+    let read = act::<Teller, _>(&teller, |w| {
+        w.in_scope(NORTH);
+        let id = w.insert(account(ada.customer, hub, "bo"))?;
+        let inserted = w.row(id)?.available_credit;
+        w.set(id, Account::CREDIT_LIMIT, 900)?;
+        w.add(id, Account::BALANCE, 50)?;
+        let edited = w.field(id, Account::AVAILABLE_CREDIT)?;
+        let sub = w.insert(SubAccount {
+            parent: id,
+            principal: decimal("1000"),
+            interest: decimal("0"),
+        })?;
+        w.set(id, Account::RATE, decimal("0.07"))?;
+        let interest = w.row(sub)?.interest;
+        w.set(ada.account, Account::CREDIT_LIMIT, 1000)?;
+        let stored = w.row(ada.account)?.available_credit;
+        Ok((inserted, edited, interest, stored))
+    });
+    assert_eq!(read.unwrap(), (400, Some(750), decimal("70.00"), 900));
 }
 
 #[test]

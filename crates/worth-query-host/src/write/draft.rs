@@ -6,6 +6,7 @@
 
 use std::marker::PhantomData;
 
+use worth_authz::DisclosedOptional;
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{cluster_of, ReadView, Tx};
 use worth_value::Value;
@@ -85,7 +86,7 @@ impl<'a, P, A> Draft<'a, P, A> {
         after: RowState<'_>,
     ) -> Result<(), Error> {
         // A stored child row names its owner; creating one names it first.
-        if let Some(ClassSide::Child { via }) = layout.class
+        if let Some(ClassSide::Child { via, .. }) = layout.class
             && matches!(before.0.get(via), Some(Some(_)))
             && before.0.get(via) != after.0.get(via)
         {
@@ -94,7 +95,19 @@ impl<'a, P, A> Draft<'a, P, A> {
                 "a row disclosed with an owner keeps the owner it was created under",
             ));
         }
-        check_written(&self.core.program, layout, (before.0, after.0))?;
+        let (created, view) = (self.log.created.contains(&entity), self.view);
+        // Whether the writer may read `field` of the row as it began.
+        let mut disclosed = |field: usize| -> Result<bool, Error> {
+            Ok(created
+                || (view.fields(entity, &[layout.aspect_of(field)?])?)
+                    .is_some_and(|(_, v)| !v.contains(&DisclosedOptional::Withheld)))
+        };
+        check_written(
+            &self.core.program,
+            layout,
+            (before.0, after.0),
+            &mut disclosed,
+        )?;
         let values = |slots: &[Option<Value>]| slots.iter().flatten().cloned().collect::<Vec<_>>();
         self.reference_homes(entity, &values(before.0), &values(after.0))?;
         for (aspect, cell) in layout.writes(before, after)? {
@@ -118,7 +131,7 @@ impl<'a, P, A> Draft<'a, P, A> {
             None => (self.tx).create(layout.table, cluster_of(self.scope), self.scope)?,
             Some(ClassSide::Owner) => self.tx.create_owner(layout.table, self.scope)?,
             // The owner's partition is the row's: it is disclosed with it.
-            Some(ClassSide::Child { via }) => {
+            Some(ClassSide::Child { via, .. }) => {
                 let Some(Some(Value::Entity(owner))) = slots.get(via) else {
                     return Err(Error::unsupported(
                         layout.name,

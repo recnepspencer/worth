@@ -113,14 +113,20 @@ formula's source read required scalar fields of the row by name and, for
 a row `disclosed_with` an owner, the owner's fields through the field
 naming it (`parent.rate`). Assembly refuses an unknown or mistyped name,
 a read of the owner whole, a field disclosed more widely than one it
-reads, a cycle, and a derived field reading a formula field. The commit
+reads, a cycle, a derived field reading a formula field, and a derived field
+that is a counter or keys a uniqueness constraint, the owned key or an
+interval, spatial or multi-field BM25 index. The commit
 settles each in one pass, reading exactly the fields it names: an edit of
 any other field evaluates nothing (`Committed::derived()` reports what it
 evaluated and what came out unchanged), and a `quantize` that rounds an
 edit away stops it at the field. `Draft::set` of a derived field does not
-compile. Writing a formula that does not admit refuses the write with
+compile; reading one in the draft evaluates it over the attempt's own
+writes. Writing a formula that does not admit refuses the write with
 `Error::Formula { entity, field, span, reason }`, the byte span counted in
-the source as written; its value is absent until its commit settles it.
+the source as written, as does one reading a formula field withheld from
+its writer, whatever that field holds. A formula's value is absent until
+its commit settles it, and settles absent when it fails to evaluate
+(dividing by zero, say), so the commit lands whatever the values it read.
 A required producer (`ProducerReads::field`) may also read fields of rows
 disclosed with its subject's owner, when its `reads(..)` names them.
 

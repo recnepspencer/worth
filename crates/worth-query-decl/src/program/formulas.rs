@@ -6,7 +6,10 @@
 //! field, so every cycle a written formula could close passes through
 //! formula fields alone, and the write that would close one is refused.
 
-use crate::{reads_itself, EntityDecl, Error, Formula, FormulaRead, RowScope, UniqueDecl};
+use crate::{
+    reads_itself, EntityDecl, Error, Formula, FormulaRead, IndexKind, MergeLaw, RowScope,
+    UniqueDecl,
+};
 
 use super::assemble::Catalog;
 
@@ -48,14 +51,24 @@ pub(super) fn check_formulas(catalog: &Catalog<'_>) -> Result<(), Error> {
             let Some(source) = field.derivation() else {
                 continue;
             };
-            if field.shape().is_optional() || field.members().is_some() || field.formula().is_some()
+            if field.shape().is_optional()
+                || field.members().is_some()
+                || field.formula().is_some()
+                || field.shape().merge() == MergeLaw::DeltaSum
             {
-                return Err(refuse("a derived field is a required scalar".to_owned()));
+                return Err(refuse(
+                    "a derived field is a required scalar, not a counter".to_owned(),
+                ));
             }
             let keyed = |unique: &UniqueDecl| unique.fields().any(|f| f == index);
-            if entity.unique_decls().iter().any(keyed) {
+            if entity.unique_decls().iter().any(keyed)
+                || entity.owner().and_then(|owner| owner.key()) == Some(index)
+                || (parts.indexes.iter().chain(parts.declared_indexes()))
+                    .any(|decl| decl.on() == entity.name() && composite(decl.kind(), index))
+            {
                 return Err(refuse(
-                    "a derived field keys no uniqueness constraint; key the fields it reads"
+                    "a derived field keys no uniqueness constraint, owned key or composite \
+                     index; key the fields it reads"
                         .to_owned(),
                 ));
             }
@@ -100,4 +113,16 @@ fn reads_formula(entities: &[EntityDecl], entity: &EntityDecl, read: FormulaRead
     };
     decl.and_then(|decl| decl.field_decls().get(index))
         .is_some_and(|field| field.formula().is_some())
+}
+
+/// Whether `kind` keys `field` in a composite the host derives from the
+/// written row, which a derived field's settled value never reaches.
+fn composite(kind: IndexKind, field: usize) -> bool {
+    let keys = |fields: &[u16]| fields.iter().any(|f| usize::from(*f) == field);
+    match kind {
+        IndexKind::Interval { start, end } => keys(&[start, end]),
+        IndexKind::Spatial { field: key, .. } => keys(&[key]),
+        IndexKind::Bm25 { fields, .. } => fields.len() > 1 && keys(fields),
+        IndexKind::Ordered { .. } | IndexKind::Each { .. } | IndexKind::Postings { .. } => false,
+    }
 }

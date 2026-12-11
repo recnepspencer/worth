@@ -81,6 +81,20 @@ pub struct SubAccount {
     pub interest: Decimal,
 }
 
+/// A risk assessment staff write as formulas over a sensitive score, each
+/// formula as sensitive as the score it may read.
+#[derive(WorthSchema)]
+#[worth(entity = "bank.assessment")]
+pub struct Assessment {
+    pub base: i64,
+    #[worth(sensitive)]
+    pub score: i64,
+    #[worth(sensitive)]
+    pub probe: FormulaField<i64>,
+    #[worth(sensitive)]
+    pub hidden: FormulaField<i64>,
+}
+
 /// A customer's guarantee on an account, up to `cap`: an edge with an id,
 /// so it is rewired and its cap edited in place. A customer guarantees one
 /// account at most.
@@ -134,7 +148,7 @@ pub struct AccountSummary {
 #[derive(WorthAction)]
 #[worth(
     action = "bank.teller",
-    writes(Customer, ClearingHub, Account, SubAccount, Guarantees)
+    writes(Customer, ClearingHub, Account, SubAccount, Assessment, Guarantees)
 )]
 pub struct Teller {}
 
@@ -160,7 +174,7 @@ worth_program! {
     pub struct Bank;
     name: "bank",
     version: 1,
-    entities: [Customer, ClearingHub, Account, SubAccount],
+    entities: [Customer, ClearingHub, Account, SubAccount, Assessment],
     relations: [Guarantees],
     indexes: [ByCreditLimit],
     rules: [CreditFloor],

@@ -9,6 +9,7 @@ mod program;
 mod consumer_masks;
 mod derived_fields;
 mod field_merges;
+mod formula_disclosure;
 mod formula_fields;
 mod identified_edges;
 mod partitions;

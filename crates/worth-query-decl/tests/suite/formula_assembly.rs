@@ -4,7 +4,8 @@
 //! never itself; each refusal names the declaration at fault.
 
 use worth_query_decl::{
-    Decimal, EntityRef, Error, FormulaField, ProgramDecl, ProgramParts, WorthEntity, WorthSchema,
+    Counter, Decimal, EntityRef, Error, FormulaField, ProgramDecl, ProgramParts, WorthEntity,
+    WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -77,6 +78,33 @@ pub struct WholeOwner {
     pub same: bool,
 }
 
+/// A derived interval bound: the host derives the interval from the
+/// written row, which never holds the settled value.
+#[derive(WorthSchema)]
+#[worth(entity = "formula.span")]
+pub struct Span {
+    #[worth(index(interval = end))]
+    pub start: i64,
+    #[worth(derived = "start + 1")]
+    pub end: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "formula.slot", owned_by = Account, key = slot)]
+pub struct Slot {
+    pub base: u32,
+    #[worth(derived = "base")]
+    pub slot: u32,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "formula.tally")]
+pub struct Tally {
+    pub base: i64,
+    #[worth(derived = "base + 1")]
+    pub visits: Counter,
+}
+
 fn refused_as(entities: &'static [worth_query_decl::EntityDecl], item: &str, reason: &str) {
     let parts = ProgramParts::new().entities(entities);
     match ProgramDecl::assemble("formula.program", 1, &parts) {
@@ -131,4 +159,15 @@ fn assembly_refuses_a_derived_field_reading_outside_what_it_may() {
         "formula.whole_owner",
         "never the owner whole",
     );
+}
+
+#[test]
+fn assembly_refuses_a_derived_field_the_written_row_would_key() {
+    refused_as(&[Span::ENTITY], "formula.span", "composite index");
+    refused_as(
+        &[Account::ENTITY, Slot::ENTITY],
+        "formula.slot",
+        "owned key",
+    );
+    refused_as(&[Tally::ENTITY], "formula.tally", "not a counter");
 }
