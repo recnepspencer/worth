@@ -21,7 +21,7 @@ use worth_merge::MergePlanDigest;
 
 use super::merging::{merge_advancing, merge_inputs, written, MergeInputs, MergePreview};
 use super::Home;
-use crate::commit::{DbRoot, Tx};
+use crate::commit::{follow_identified_edges, DbRoot, Tx};
 use crate::git::{ConflictKind, ManualMerge, MergeConflict, Resolutions, Side};
 use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
 use crate::rows::{directory_key, Draft, RowKey, RowSpace};
@@ -220,7 +220,10 @@ impl Home {
         if !conflicts.is_empty() {
             return Ok(Err(conflicts));
         }
-        let broken = law_conflicts(tx.check())?;
+        // The identified edges follow the merged rows before the laws judge
+        // them, exactly as sealing the merge commit will.
+        let checked = follow_identified_edges(&mut tx).and_then(|()| tx.check());
+        let broken = law_conflicts(checked)?;
         Ok(match broken.is_empty() {
             true => Ok(tx),
             false => Err(broken),
@@ -271,7 +274,10 @@ fn law_conflicts(checked: Result<(), Error>) -> Result<Vec<MergeConflict>, Error
     let entity = match checked {
         Ok(()) => return Ok(Vec::new()),
         Err(
-            Error::Law { entity, .. } | Error::OneOf { entity } | Error::Invariant { entity, .. },
+            Error::Law { entity, .. }
+            | Error::OneOf { entity }
+            | Error::Invariant { entity, .. }
+            | Error::IdentifiedEdge { entity, .. },
         ) => entity,
         Err(other) => return Err(other),
     };

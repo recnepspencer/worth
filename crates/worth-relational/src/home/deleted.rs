@@ -4,7 +4,8 @@
 //! presence row of the dead entity goes; an authored row, an edge (owned
 //! by both its endpoints) or a live name that one side still gives it is a
 //! [`ConflictKind::ModifyDelete`] on that row. Choosing the side that
-//! lacks it removes it (an edge's two halves together); choosing the side
+//! lacks it removes it (an edge's two halves together, and the row an
+//! identified edge follows); choosing the side
 //! that modified it keeps the entity: its placement and every row that
 //! side gives it come back, so the delete is undone rather than the edit
 //! lost. Every name record the merge touched is held by a live holder
@@ -107,8 +108,14 @@ impl Deletions<'_> {
                         continue;
                     }
                     if self.removable(&key, &mut found)? {
+                        // An identified edge's row goes with it, as an
+                        // action's delete of the endpoint takes it.
+                        let followed = edge.row(rows)?;
                         edge.delete(rows)?;
                         removed.push((key, None));
+                        if let Some(row) = followed {
+                            removed.extend(self.drop_row(rows, row, &mut found)?);
+                        }
                     }
                     // Its name is settled whether or not the edge is, so
                     // one preview shows every conflict the delete meets.
@@ -175,6 +182,27 @@ impl Deletions<'_> {
             }
         }
         Ok(None)
+    }
+
+    /// Removes `entity`'s placement and every row of its entity range, and
+    /// settles the name it held.
+    fn drop_row(
+        &self,
+        rows: &mut Draft,
+        entity: EntityId,
+        found: &mut Found,
+    ) -> Result<Vec<(RowKey, Option<Cell>)>, Error> {
+        let Some(placement) = locate(rows, entity)? else {
+            return Ok(Vec::new());
+        };
+        self.holder(rows, NameHolder::Entity(entity), found)?;
+        let mut keys = vec![directory_key(entity)];
+        let range = RowKey::entity_range(Scope::Branch, placement.cluster, entity);
+        rows.scan(&range, |key, _| keys.push(*key))?;
+        for key in &keys {
+            rows.delete(*key)?;
+        }
+        Ok(keys.into_iter().map(|key| (key, None)).collect())
     }
 
     /// Whether `key`, which one side gives a dead entity, leaves: only when

@@ -112,40 +112,59 @@ pub(super) fn check_isolated(
     Ok(())
 }
 
-/// Re-checks every isolated row naming an entity of `moved`, each now
-/// placed in another scope than its base placement: a reference written
-/// beside its target must not be left across a partition by the move.
-pub(super) fn check_referrers(
+/// Re-checks the isolated rows a departure from a scope can leave across
+/// a partition: each entity of `departed` deleted or placed in another
+/// scope than its base placement. A moved entity's own rows must name only
+/// entities of its new scope, and no row may still name a departed entity
+/// from the scope it left (a deleted entity is placed nowhere).
+pub(super) fn check_departed(
     schema: &Schema,
     draft: &mut Draft,
-    moved: &BTreeSet<EntityId>,
+    departed: &BTreeSet<EntityId>,
 ) -> Result<(), Error> {
-    if moved.is_empty() {
+    if departed.is_empty() {
         return Ok(());
     }
+    let isolated = isolated_aspects(schema);
+    if isolated.is_empty() {
+        return Ok(());
+    }
+    for entity in departed {
+        if let Some(placement) = locate(draft, *entity)? {
+            check_rows_of(schema, draft, (*entity, placement), &isolated, |_| true)?;
+        }
+    }
     let names = |cell: &[Value]| {
-        (cell.iter()).any(|value| matches!(value, Value::Entity(target) if moved.contains(target)))
+        (cell.iter())
+            .any(|value| matches!(value, Value::Entity(target) if departed.contains(target)))
     };
-    check_isolated_rows(schema, draft, names)
+    check_isolated_rows(schema, draft, &isolated, names)
 }
 
 /// Checks every isolated row of the branch, as a program transition must.
 pub(super) fn check_every_isolated(schema: &Schema, draft: &mut Draft) -> Result<(), Error> {
-    check_isolated_rows(schema, draft, |_| true)
+    let isolated = isolated_aspects(schema);
+    check_isolated_rows(schema, draft, &isolated, |_| true)
 }
 
-/// Checks each isolated row of every placed entity whose cell `chosen`
-/// picks. A full scan: only a scope move or a program transition pays it.
-fn check_isolated_rows(
-    schema: &Schema,
-    draft: &mut Draft,
-    chosen: impl Fn(&[Value]) -> bool,
-) -> Result<(), Error> {
-    let isolated: Vec<(SchemaAspectId, TableId)> = (schema.aspect_ids())
+/// The isolated aspects the schema declares, each with its table.
+fn isolated_aspects(schema: &Schema) -> Vec<(SchemaAspectId, TableId)> {
+    (schema.aspect_ids())
         .filter_map(|aspect| schema.aspect(aspect).ok())
         .filter(|decl| decl.partition() == PartitionRule::Isolated)
         .map(|decl| (decl.id(), decl.table()))
-        .collect();
+        .collect()
+}
+
+/// Checks each isolated row of every placed entity whose cell `chosen`
+/// picks. A full scan: only a departure from a scope or a program
+/// transition pays it.
+fn check_isolated_rows(
+    schema: &Schema,
+    draft: &mut Draft,
+    isolated: &[(SchemaAspectId, TableId)],
+    chosen: impl Fn(&[Value]) -> bool,
+) -> Result<(), Error> {
     if isolated.is_empty() {
         return Ok(());
     }
@@ -156,16 +175,28 @@ fn check_isolated_rows(
     })?;
     for (entity, directory) in placed {
         let placement = DirectoryRow::decode(&directory)?;
-        for (aspect, table) in &isolated {
-            if *table != entity.table() {
-                continue;
-            }
-            let key = aspect_key(placement, entity, *aspect);
-            if let Some(cell) = draft.get(&key)?
-                && chosen(&cell)
-            {
-                check_isolated(schema, draft, &key, &cell)?;
-            }
+        check_rows_of(schema, draft, (entity, placement), isolated, &chosen)?;
+    }
+    Ok(())
+}
+
+/// Checks each isolated row of one placed entity whose cell `chosen` picks.
+fn check_rows_of(
+    schema: &Schema,
+    draft: &mut Draft,
+    (entity, placement): (EntityId, DirectoryRow),
+    isolated: &[(SchemaAspectId, TableId)],
+    chosen: impl Fn(&[Value]) -> bool,
+) -> Result<(), Error> {
+    for (aspect, table) in isolated {
+        if *table != entity.table() {
+            continue;
+        }
+        let key = aspect_key(placement, entity, *aspect);
+        if let Some(cell) = draft.get(&key)?
+            && chosen(&cell)
+        {
+            check_isolated(schema, draft, &key, &cell)?;
         }
     }
     Ok(())

@@ -1,12 +1,17 @@
 //! A precondition on a set field compares the whole set, every member:
-//! the tags an account holds, none, or a guess that misses one.
+//! the tags an account holds, none, or a guess that misses one. A set a
+//! merge assembled holds its members in the one order every writer
+//! stores, so the same set expected or written again matches it.
 
 use std::collections::BTreeSet;
 
 use worth_query_decl::BoundedString;
 
 use super::super::fixture::text;
-use super::program::{act, home, member, open_account, open_hub, Account, Teller, NORTH, TELLER};
+use super::program::{
+    act, diverge, home, member, merge, open_account, open_hub, Account, Teller, NORTH, TELLER,
+};
+use worth_query_host::Resolutions;
 
 type Tags = BTreeSet<BoundedString<16>>;
 
@@ -32,4 +37,49 @@ fn a_precondition_on_a_set_holds_only_for_every_member() {
     act::<Teller, _>(&teller, |w| w.set(account, Account::TAGS, Tags::new())).unwrap();
     expect(Some(Tags::new())).unwrap();
     expect(None).unwrap();
+}
+
+#[test]
+fn a_merged_set_matches_the_same_set_expected_or_written_again() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let account = open_account(&teller, NORTH, hub, "north").account;
+    let (fork, review) = diverge(
+        &teller,
+        |w| {
+            w.set(
+                account,
+                Account::TAGS,
+                Tags::from([text("retail"), text("zeta")]),
+            )
+        },
+        |w| {
+            w.set(
+                account,
+                Account::TAGS,
+                Tags::from([text("mid"), text("retail")]),
+            )
+        },
+    );
+    assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
+    merge(&teller, fork, &Resolutions::new());
+    let pin = teller.pin().unwrap();
+    let read = pin.row(account).unwrap().tags;
+    assert_eq!(
+        read,
+        Tags::from([text("mid"), text("retail"), text("zeta")])
+    );
+    let stamp = pin.stamp(account).unwrap();
+    drop(pin);
+    act::<Teller, _>(&teller, |w| {
+        w.expect_field(account, Account::TAGS, Some(read.clone()))?;
+        w.set(account, Account::TAGS, read.clone())
+    })
+    .expect("the merged set is the set read");
+    let rewritten = teller.pin().unwrap().stamp(account).unwrap();
+    assert_eq!(
+        rewritten, stamp,
+        "the same set written again changes nothing"
+    );
 }

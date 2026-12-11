@@ -1,11 +1,14 @@
 //! A field withheld from a reader never tells it whether the field is set
-//! (S8): a clerk who may not read social security numbers observes an
-//! account whose number is first written exactly as its twin whose number
-//! never is, on the change stream, in a commit diff, in a merge preview's
-//! landed values and in the account's stamp.
+//! (S8): a clerk who may not read social security numbers nor reveal PINs
+//! observes an account whose number is first written (and its unique key
+//! first derived), or whose PIN is first sealed, exactly as its twin whose
+//! number and PIN never are: on the change stream, in a commit diff, in a
+//! merge preview's landed values and in the account's stamp.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, ChangeKind, Frame, Resolutions, Stamp, MAIN};
+use worth_query_host::{
+    Ability, ChangeKind, Frame, KmsScope, LocalKmsProvider, Resolutions, Stamp, MAIN,
+};
 
 use super::super::fixture::text;
 use super::program::{act, home, member, open_account, open_hub, Account, Teller, NORTH, TELLER};
@@ -22,9 +25,17 @@ struct Observed {
     stamp: Stamp,
 }
 
+/// What the relabel also writes that the clerk may not observe.
+#[derive(Clone, Copy)]
+enum Hidden {
+    Nothing,
+    Number,
+    Pin,
+}
+
 /// The clerk's observations of a relabel on a fork, merged into main,
-/// which also writes the account's number when `ssn` says so.
-fn observed(ssn: bool) -> Observed {
+/// which also writes `hidden`.
+fn observed(hidden: Hidden) -> Observed {
     let home = home();
     let teller = member(&home, "teller", TELLER);
     let clerk = member(&home, "clerk", CLERK);
@@ -37,10 +48,15 @@ fn observed(ssn: bool) -> Observed {
     teller.branches().switch(fork).unwrap();
     act::<Teller, _>(&teller, |w| {
         w.set(north, Account::LABEL, text("renamed"))?;
-        if ssn {
-            w.set(north, Account::SSN, Some(text("078-05-1120")))?;
+        match hidden {
+            Hidden::Nothing => Ok(()),
+            Hidden::Number => w.set(north, Account::SSN, Some(text("078-05-1120"))),
+            Hidden::Pin => {
+                let keys = LocalKmsProvider::from_master_key([9; 32]);
+                let kms = KmsScope::new("bank.account").unwrap();
+                w.seal(north, Account::PIN, &text("1234"), (&keys, &kms))
+            }
         }
-        Ok(())
     })
     .unwrap();
     teller.branches().switch(MAIN).unwrap();
@@ -73,10 +89,15 @@ fn observed(ssn: bool) -> Observed {
 
 #[test]
 fn a_clerk_cannot_tell_a_first_written_number_from_none() {
-    let written = observed(true);
-    assert_eq!(written, observed(false));
+    let written = observed(Hidden::Number);
+    assert_eq!(written, observed(Hidden::Nothing));
     let relabelled = ChangeKind::Updated {
         aspect_mask: 1 << (Account::LABEL.index() + 1),
     };
     assert_eq!(written.streamed, vec![("bank.account", relabelled)]);
+}
+
+#[test]
+fn a_clerk_cannot_tell_a_first_sealed_pin_from_none() {
+    assert_eq!(observed(Hidden::Pin), observed(Hidden::Nothing));
 }

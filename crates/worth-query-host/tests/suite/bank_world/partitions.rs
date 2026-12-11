@@ -1,7 +1,7 @@
 //! Each bank's accounts are partition-isolated: an account may name only
 //! a customer of its own bank, whether it is opened that way or later
 //! moved there, singly or in a set of signers, and never one the branch no
-//! longer holds, while its declared cross-partition clearing hub lives in a
+//! longer holds (nor may the branch delete one an account still names), while its declared cross-partition clearing hub lives in a
 //! partition of its own. A partition's rows are placed in one cluster and
 //! read back by one scan of it.
 
@@ -11,7 +11,8 @@ use worth_query_host::Error;
 
 use super::super::fixture::text;
 use super::program::{
-    account, act, home, member, open_account, open_hub, Account, Teller, NORTH, SOUTH, TELLER,
+    account, act, home, member, open_account, open_hub, Account, Customer, Teller, NORTH, SOUTH,
+    TELLER,
 };
 
 #[test]
@@ -94,8 +95,24 @@ fn an_account_naming_a_deleted_customer_is_refused() {
     let teller = member(&home, "teller", TELLER);
     let hub = open_hub(&teller);
     let north = open_account(&teller, NORTH, hub, "north");
-    let gone = open_account(&teller, NORTH, hub, "gone").customer;
+    let gone = act::<Teller, _>(&teller, |w| {
+        w.in_scope(NORTH);
+        w.insert(Customer { name: text("gone") })
+    })
+    .unwrap();
     act::<Teller, _>(&teller, |w| w.delete(gone)).unwrap();
     let refused = act::<Teller, _>(&teller, |w| w.set(north.account, Account::OWNER, gone));
     assert!(matches!(refused, Err(Error::Relational(_))), "{refused:?}");
+}
+
+#[test]
+fn deleting_a_customer_an_account_still_names_is_refused() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let north = open_account(&teller, NORTH, hub, "north");
+    let refused = act::<Teller, _>(&teller, |w| w.delete(north.customer));
+    assert!(matches!(refused, Err(Error::Relational(_))), "{refused:?}");
+    let pin = teller.pin().unwrap();
+    assert_eq!(pin.row(north.account).unwrap().owner, north.customer);
 }

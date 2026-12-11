@@ -2,8 +2,9 @@
 //! place. The graph laws judge the edge a rewire adds exactly as they
 //! judge any other, and a rewire on one branch and a cap edit on another
 //! touch different fields of the edge, so they merge without a conflict.
-//! The edge follows its row through every merge, restore and delete: the
-//! graph never holds an edge its row does not, nor the reverse.
+//! The edge follows its row through every merge, restore and delete, and
+//! within one action before it next deletes: the graph never holds an edge
+//! its row does not, nor the reverse.
 
 use worth_query_decl::{EntityRef, RelationId};
 use worth_query_host::{ConflictKind, Error, Resolutions, Session, Side};
@@ -248,4 +249,106 @@ fn keeping_an_edge_edited_against_its_endpoints_delete_is_refused() {
     merge(&world.teller, fork, &drop);
     assert_eq!(edge(&world), None);
     assert!(!reaches(&world, world.guarantor));
+}
+
+#[test]
+fn a_preview_lands_only_the_rewire_kept_and_judges_the_laws_on_it() {
+    let world = world();
+    let (id, guarantor) = (world.guarantee, world.guarantor);
+    let first = open_account(&world.teller, NORTH, world.hub, "first").account;
+    let second = open_account(&world.teller, NORTH, world.hub, "second").account;
+    let (fork, review) = diverge(
+        &world.teller,
+        |w| w.rewire(id, guarantor, first),
+        |w| w.rewire(id, guarantor, second),
+    );
+    let keep = toward(review.conflicts(), Side::Source);
+    let preview = world.teller.branches().preview_merge(fork, &keep).unwrap();
+    // One guarantee per customer holds of the merged graph: the rewire
+    // main made leaves as the fork's lands, and nothing else moves.
+    assert!(preview.conflicts().is_empty(), "{:?}", preview.conflicts());
+    let edges: Vec<_> = (preview.landed_edges().unwrap().iter())
+        .map(|edge| (edge.from, edge.to, edge.added))
+        .collect();
+    let mut expected = vec![
+        (guarantor.id(), first.id(), true),
+        (guarantor.id(), second.id(), false),
+    ];
+    expected.sort();
+    let mut edges = edges;
+    edges.sort();
+    assert_eq!(edges, expected);
+    merge(&world.teller, fork, &keep);
+    assert_eq!(edge(&world), Some((guarantor, first, 1_000)));
+}
+
+#[test]
+fn a_merge_keeps_an_endpoints_delete_against_a_concurrent_edge_to_it() {
+    let world = world();
+    let (id, guarantor) = (world.guarantee, world.guarantor);
+    let doomed = open_account(&world.teller, NORTH, world.hub, "doomed").account;
+    let (fork, review) = diverge(
+        &world.teller,
+        |w| w.rewire(id, guarantor, doomed),
+        |w| w.delete(doomed),
+    );
+    assert!(
+        !review.conflicts().is_empty(),
+        "the edge names a deleted end"
+    );
+    merge(
+        &world.teller,
+        fork,
+        &toward(review.conflicts(), Side::Target),
+    );
+    let pin = world.teller.pin().unwrap();
+    assert!(!pin.exists(doomed).unwrap());
+    assert_eq!(edge(&world), None, "the edge's row left with its end");
+}
+
+#[test]
+fn a_delete_after_a_rewire_in_one_action_sees_the_rewired_edge() {
+    let world = world();
+    let (id, owner, account) = (world.guarantee, world.north.customer, world.north.account);
+    act::<Teller, _>(&world.teller, |w| {
+        w.rewire(id, owner, account)?;
+        w.delete(world.guarantor)
+    })
+    .unwrap();
+    // The guarantor no longer holds the edge, so its delete leaves it.
+    assert_eq!(edge(&world), Some((owner, account, 1_000)));
+    assert!(reaches(&world, owner));
+}
+
+#[test]
+fn a_delete_after_an_unrelate_in_one_action_is_not_blocked_by_the_edge() {
+    let world = world();
+    let account = world.north.account;
+    act::<Teller, _>(&world.teller, |w| {
+        w.unrelate_identified(world.guarantee)?;
+        w.delete(account)
+    })
+    .unwrap();
+    let pin = world.teller.pin().unwrap();
+    assert!(!pin.exists(account).unwrap());
+    assert_eq!(edge(&world), None);
+}
+
+#[test]
+fn a_delete_after_a_relate_in_one_action_takes_the_new_edges_row() {
+    let world = world();
+    let account = world.north.account;
+    let (customer, id) = act::<Teller, _>(&world.teller, |w| {
+        w.in_scope(NORTH);
+        let customer = w.insert(Customer {
+            name: text("brief"),
+        })?;
+        let id = w.relate_identified(customer, account, Guarantees { cap: 5 })?;
+        w.delete(customer)?;
+        Ok((customer, id))
+    })
+    .unwrap();
+    let read = act::<Teller, _>(&world.teller, |w| w.edge(id)).unwrap();
+    assert!(read.is_none(), "the edge's row left with its end");
+    assert!(!reaches_to(&world, customer, account));
 }

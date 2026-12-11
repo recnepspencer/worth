@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 
 use std::sync::Arc;
 
-use worth_authz::{DisclosedOptional, FieldAccess, RowRef};
+use worth_authz::{DisclosedOptional, DisclosedRow, Disclosure, FieldAccess, RowRef, RowShape};
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId, Stamp, TableId};
 use worth_value::Value;
 
@@ -130,4 +130,30 @@ impl ReadView {
             Ok(visible)
         })
     }
+}
+
+/// `cell` of `row` as `disclosure` shows it: `None` where the row is
+/// hidden, and where the audience observes none of the aspect's fields (a
+/// withheld field, or a secret seen only as its summary), present or not,
+/// so whether such an aspect is set never shows (S8), as
+/// [`ReadView::stamp`] judges it.
+pub(super) fn project_observed(
+    disclosure: &Disclosure<'_>,
+    row: RowRef,
+    shape: &RowShape,
+    cell: &[Value],
+) -> Result<Option<DisclosedRow>, Error> {
+    if !shape.is_empty() {
+        let decided = disclosure.row(row, shape)?;
+        let observed = (0..shape.len()).any(|field| {
+            matches!(
+                decided.field_access(field),
+                FieldAccess::Observed | FieldAccess::Revealable
+            )
+        });
+        if !observed {
+            return Ok(None);
+        }
+    }
+    Ok(disclosure.project(row, shape, cell)?)
 }

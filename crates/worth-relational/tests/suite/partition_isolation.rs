@@ -1,7 +1,7 @@
 //! An isolated aspect's entity references stay in their row's partition:
 //! a reference to an entity the branch does not place is refused, moving
-//! a referenced entity to another partition re-checks the rows naming it,
-//! and a branch written before the aspect was isolated is checked when it
+//! or deleting a referenced entity re-checks the rows naming it, and a
+//! branch written before the aspect was isolated is checked when it
 //! reconciles.
 
 use worth_authz::FieldPolicy;
@@ -61,13 +61,28 @@ fn crosses(refused: &Result<impl std::fmt::Debug, Error>) -> bool {
 #[test]
 fn a_reference_to_an_entity_the_branch_does_not_place_is_refused() {
     let home = open(&RamDisk::new(), true);
-    let (target, _) = referred(&home, (NORTH, NORTH));
+    let target = home.act(MAIN, |tx| tx.create(NODE, 0, NORTH)).unwrap().0;
     home.act(MAIN, |tx| tx.delete(target)).unwrap();
     let refused = home.act(MAIN, |tx| {
         let source = tx.create(NODE, 0, NORTH)?;
         tx.put(source, REF, vec![Value::Entity(target)])
     });
     assert!(crosses(&refused), "{refused:?}");
+}
+
+#[test]
+fn deleting_a_referenced_entity_is_refused_unless_its_referrer_goes_too() {
+    let home = open(&RamDisk::new(), true);
+    let (target, source) = referred(&home, (NORTH, NORTH));
+    let refused = home.act(MAIN, |tx| tx.delete(target));
+    assert!(crosses(&refused), "{refused:?}");
+    let scope = home.act(MAIN, |tx| tx.scope_of(target)).unwrap().0;
+    assert_eq!(scope, Some(NORTH));
+    home.act(MAIN, |tx| {
+        tx.delete(source)?;
+        tx.delete(target)
+    })
+    .unwrap();
 }
 
 #[test]

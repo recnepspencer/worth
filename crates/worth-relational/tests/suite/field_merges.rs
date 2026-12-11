@@ -246,3 +246,27 @@ fn a_merge_restamps_a_kept_target_the_source_wrote_and_removed_since_the_base() 
     let conflict = preview.conflicts.iter().find(|c| c.aspect() == MEMO);
     assert_eq!(conflict.map(|c| c.kind()), Some(ConflictKind::BothModified));
 }
+
+#[test]
+fn a_reapplied_merge_restamps_a_kept_target_as_the_merge_did() {
+    let home = home();
+    let node = node(&home);
+    let writer = fork(&home);
+    put(&home, writer, node, MEMO, vec![int(5)]);
+    let later = (home.fork(writer, DurabilityPolicy::PowerLossDurable, no_note)).unwrap();
+    home.act(writer, |tx| tx.remove(node, MEMO)).unwrap();
+    put(&home, MAIN, node, MEMO, vec![int(9)]);
+    merge(&home, writer, Resolutions::new());
+    let merged = home.branch(MAIN).unwrap().head();
+    home.undo(MAIN, None).unwrap();
+    home.reapply_undone_merge(MAIN, merged, None, None).unwrap();
+    assert_eq!(read(&home, node, MEMO), Some(vec![int(9)]));
+    // The reapplied merge joins the writer's history again: against the
+    // remembered [5], main's [9] is still a change, not the base.
+    put(&home, later, node, MEMO, vec![int(7)]);
+    let preview = home
+        .preview_merge(MAIN, later, &Resolutions::new())
+        .unwrap();
+    let conflict = preview.conflicts.iter().find(|c| c.aspect() == MEMO);
+    assert_eq!(conflict.map(|c| c.kind()), Some(ConflictKind::BothModified));
+}

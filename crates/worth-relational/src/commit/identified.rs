@@ -5,7 +5,10 @@
 //! half edges are settled here as the commit seals: each half names the
 //! row, a half naming a row that no longer holds it goes, and a second row
 //! holding one pair of endpoints is refused. One owner for the pair, so a
-//! merge can never leave a row and its edge apart.
+//! merge can never leave a row and its edge apart. An action's own writes
+//! settle sooner too, before it next reads the graph (a delete, a target
+//! read, a stage's laws), so it never acts on an edge its rows no longer
+//! hold nor misses one they now do.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,9 +30,28 @@ struct Followed {
     row: EntityId,
 }
 
+impl Tx {
+    /// Notes a write to `aspect` of a row: an identified relation's
+    /// endpoints leave their half edges to settle before the graph is read.
+    pub(super) fn note_endpoints(&mut self, aspect: SchemaAspectId) {
+        if (self.schema.relations()).any(|decl| decl.identified == Some(aspect)) {
+            self.unfollowed = true;
+        }
+    }
+
+    /// Settles the half edges of the identified rows this action wrote
+    /// since they were last settled.
+    pub(super) fn follow_written_edges(&mut self) -> Result<(), Error> {
+        match self.unfollowed {
+            true => follow_identified_edges(self),
+            false => Ok(()),
+        }
+    }
+}
+
 /// Settles the half edges of every identified row the commit touched:
 /// its endpoints written, or a half edge naming it written.
-pub(super) fn follow_identified_edges(tx: &mut Tx) -> Result<(), Error> {
+pub(crate) fn follow_identified_edges(tx: &mut Tx) -> Result<(), Error> {
     let aspects: BTreeMap<SchemaAspectId, u32> = (tx.schema.relations())
         .filter_map(|decl| decl.identified.map(|aspect| (aspect, decl.kind)))
         .collect();
@@ -92,6 +114,7 @@ pub(super) fn follow_identified_edges(tx: &mut Tx) -> Result<(), Error> {
             _ => edge.put_cell(&mut tx.rows, cell(vec![Value::Entity(row)]))?,
         }
     }
+    tx.unfollowed = false;
     Ok(())
 }
 

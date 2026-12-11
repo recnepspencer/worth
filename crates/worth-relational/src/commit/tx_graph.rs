@@ -86,6 +86,7 @@ impl Tx {
 
     /// The targets of `from`'s `relation` edges.
     pub fn targets(&mut self, relation: u32, from: EntityId) -> Result<Vec<EntityId>, Error> {
+        self.follow_written_edges()?;
         crate::rows::targets(&mut self.rows, from, relation)
     }
 
@@ -93,6 +94,7 @@ impl Tx {
     /// the row each identified edge of a deleted entity follows; returns
     /// the deleted entities, `entity` first.
     pub fn delete(&mut self, entity: EntityId) -> Result<Vec<EntityId>, Error> {
+        self.follow_written_edges()?;
         let mut doomed = deletion_set(&self.schema, &mut self.rows, entity)?;
         let mut at = 0;
         while let Some(member) = doomed.get(at).copied() {
@@ -123,6 +125,7 @@ impl Tx {
         )?;
         for (key, before) in aspects {
             authored(&key)?;
+            self.note_endpoints(key.aspect());
             if key.aspect() != PRESENCE {
                 reclaim(
                     &self.schema,

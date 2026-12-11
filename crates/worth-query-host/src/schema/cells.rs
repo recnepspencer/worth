@@ -20,13 +20,20 @@ pub(crate) type AspectWrite = (SchemaAspectId, Option<Vec<Value>>);
 pub(crate) type RowState<'a> = (&'a [Option<Value>], Option<EntityId>);
 
 impl FieldSlot {
-    /// The cell holding `value`: its members for an additive set, else the
+    /// The cell holding `value`: its members for an additive set, in the
+    /// ascending canonical byte order an additive-set merge keeps (so a
+    /// merged set and the same set written again are one cell), else the
     /// one value.
     pub(crate) fn cell(&self, value: &Value) -> Result<Vec<Value>, Error> {
-        match self.members {
-            Some(members) => Ok(members.members(value)?),
-            None => Ok(vec![value.clone()]),
+        let Some(members) = self.members else {
+            return Ok(vec![value.clone()]);
+        };
+        let mut keyed = Vec::new();
+        for member in members.members(value)? {
+            keyed.push((encode_column(&vec![member.clone()])?, member));
         }
+        keyed.sort_by(|left, right| left.0.as_bytes().cmp(right.0.as_bytes()));
+        Ok(keyed.into_iter().map(|(_, member)| member).collect())
     }
 
     /// The value a stored cell holds: `None` for the clear tombstone (an

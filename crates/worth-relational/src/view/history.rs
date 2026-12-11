@@ -7,6 +7,7 @@ use std::ops::ControlFlow;
 use worth_authz::{DisclosedRow, Disclosure, RowRef};
 use worth_id::{CommitId, EntityId, SchemaAspectId};
 
+use super::fields::project_observed;
 use super::lookup::DisclosedLookup;
 use super::ReadView;
 use crate::rows::{directory_key, DirectoryRow, RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
@@ -27,7 +28,8 @@ pub struct RowDiff {
 impl ReadView {
     /// The commits on this view's first-parent history whose write changed
     /// `aspect` of `entity` as the audience sees it, newest first, at most
-    /// `limit`. A write that changes only withheld fields is not listed.
+    /// `limit`. A write that changes only withheld fields is not listed,
+    /// nor one that only sets or clears them.
     pub fn why_changed(
         &self,
         entity: EntityId,
@@ -44,7 +46,7 @@ impl ReadView {
             let projected = |rows: &RowSpace| -> Result<Option<DisclosedRow>, Error> {
                 Ok(rows
                     .get(&key)?
-                    .map(|row| disclosure.project(reference, &shape, row.cell()))
+                    .map(|row| project_observed(disclosure, reference, &shape, row.cell()))
                     .transpose()?
                     .flatten())
             };
@@ -175,7 +177,7 @@ impl ReadView {
             let shown =
                 |disclosure: &Disclosure<'_>, at: Option<DirectoryRow>, cell| match (at, cell) {
                     (Some(at), Some(cell)) => {
-                        disclosure.project(RowRef::new(entity, at.scope), &shape, cell)
+                        project_observed(disclosure, RowRef::new(entity, at.scope), &shape, cell)
                     }
                     _ => Ok(None),
                 };

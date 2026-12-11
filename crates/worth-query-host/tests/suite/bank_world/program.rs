@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 use worth_query_decl::Declares;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, EntityRef, RebacPolicy,
-    Scope, ScopeRows, Violation, WorthAction, WorthInvariant, WorthManagedIndex, WorthProjection,
-    WorthSchema,
+    Scope, ScopeRows, SecretField, Violation, WorthAction, WorthInvariant, WorthManagedIndex,
+    WorthProjection, WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, BranchId, Draft, EntityId, Error, GrantTarget, Home, HomeConfig, MergeReview,
@@ -33,7 +33,7 @@ pub struct ClearingHub {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "bank.account", partition_isolated)]
+#[worth(entity = "bank.account", partition_isolated, unique(ssn))]
 pub struct Account {
     pub owner: EntityRef<Customer>,
     #[worth(cross_partition)]
@@ -50,17 +50,27 @@ pub struct Account {
     pub signers: BTreeSet<EntityRef<Customer>>,
     #[worth(sensitive)]
     pub tax_id: BoundedString<16>,
-    /// Set only once the customer supplies it, and never shown to a clerk.
+    /// Set only once the customer supplies it, one account per number, and
+    /// never shown to a clerk.
     #[worth(sensitive)]
     pub ssn: Option<BoundedString<16>>,
+    /// Sealed once the customer chooses one; only its holder reveals it.
+    pub pin: Option<SecretField<BoundedString<16>>>,
     #[worth(merge = "prefer_richer")]
     pub note: Option<BoundedString<64>>,
 }
 
 /// A customer's guarantee on an account, up to `cap`: an edge with an id,
-/// so it is rewired and its cap edited in place.
+/// so it is rewired and its cap edited in place. A customer guarantees one
+/// account at most.
 #[derive(WorthSchema)]
-#[worth(relation = "bank.guarantees", from = Customer, to = Account, identifiable)]
+#[worth(
+    relation = "bank.guarantees",
+    from = Customer,
+    to = Account,
+    max_out = 1,
+    identifiable
+)]
 pub struct Guarantees {
     pub cap: i64,
 }
@@ -129,9 +139,11 @@ pub const NORTH: ScopeKey = ScopeKey::new(10);
 pub const SOUTH: ScopeKey = ScopeKey::new(11);
 pub const HUB: ScopeKey = ScopeKey::new(12);
 
+/// A teller reads every field, a customer's sealed PIN included.
 pub const TELLER: &[Ability] = &[
     Ability::Read,
     Ability::ReadSensitive,
+    Ability::Reveal,
     Ability::Write,
     Ability::Merge,
 ];
@@ -170,6 +182,7 @@ pub fn account(owner: EntityRef<Customer>, hub: EntityRef<ClearingHub>, label: &
         signers: BTreeSet::from([owner]),
         tax_id: text("TX-1"),
         ssn: None,
+        pin: None,
         note: None,
     }
 }

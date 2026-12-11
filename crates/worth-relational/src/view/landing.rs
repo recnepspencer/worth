@@ -3,7 +3,8 @@
 //! before, at the source head and merged, and each relation edge (an
 //! owner's included) it adds or removes. Everything is disclosed by the
 //! merged rows' own authority, one disclosure for all of it; a row whose
-//! change is hidden is not listed, and an edge is listed only when the
+//! change is hidden is not listed (nor one whose fields are all withheld,
+//! set or not), and an edge is listed only when the
 //! audience may read both of its ends.
 
 use std::collections::BTreeSet;
@@ -11,6 +12,7 @@ use std::collections::BTreeSet;
 use worth_authz::{Ability, DisclosedRow, Disclosure, RowRef};
 use worth_id::{EntityId, SchemaAspectId};
 
+use super::fields::project_observed;
 use super::ReadView;
 use crate::rows::{
     directory_key, DirectoryRow, RowKey, RowSpace, SystemCluster, RESERVED_CLUSTERS,
@@ -96,7 +98,7 @@ impl ReadView {
                 };
                 let (shape, reference) = (self.shape(key.aspect())?, RowRef::new(entity, scope));
                 let project = |cell: Option<&[worth_value::Value]>| match cell {
-                    Some(cell) => disclosure.project(reference, &shape, cell),
+                    Some(cell) => project_observed(disclosure, reference, &shape, cell),
                     None => Ok(None),
                 };
                 let before = project(before.as_ref().map(|row| row.cell().as_ref()))?;
