@@ -122,10 +122,10 @@ impl Lowered {
             let lowered = lower_relation(program, decl)?;
             kinds.insert(decl.name(), lowered.kind());
             builder = builder.relation(lowered);
-            if let Some(fields) = decl.identity_fields() {
+            if decl.is_identifiable() {
                 let table = decl.table();
                 let (layout, aspects) =
-                    EntityLayout::fields_of((decl.name(), table), fields, false)?;
+                    EntityLayout::edge_of((decl.name(), table), decl.field_decls())?;
                 builder = aspects
                     .into_iter()
                     .fold(builder.table(table), |b, a| b.aspect(a));
@@ -264,7 +264,7 @@ impl Lowered {
 }
 
 fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<RelationDecl, Error> {
-    if !decl.field_decls().is_empty() && decl.identity_fields().is_none() {
+    if !decl.field_decls().is_empty() && !decl.is_identifiable() {
         return Err(Error::unsupported(
             decl.name(),
             "an edge payload lives on an identified edge: declare the relation `identifiable`",
@@ -278,10 +278,12 @@ fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<Relation
         )),
         None => Err(Error::Undeclared { name }),
     };
-    Ok(
-        RelationDecl::new(decl.kind().get(), table(decl.from())?, table(decl.to())?)
-            .laws(decl.graph_laws()),
-    )
+    let lowered = RelationDecl::new(decl.kind().get(), table(decl.from())?, table(decl.to())?)
+        .laws(decl.graph_laws());
+    Ok(match decl.is_identifiable() {
+        true => lowered.identified_by(entity::endpoints_aspect(decl.name())),
+        false => lowered,
+    })
 }
 
 impl Lowered {

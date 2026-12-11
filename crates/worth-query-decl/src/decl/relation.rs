@@ -23,7 +23,7 @@ pub struct RelationDecl {
     deny: Rights,
     valid_from: Option<u16>,
     expires_at: Option<u16>,
-    identity: Option<&'static [FieldDecl]>,
+    identified: bool,
 }
 
 impl RelationDecl {
@@ -43,50 +43,19 @@ impl RelationDecl {
             deny: Rights::NONE,
             valid_from: None,
             expires_at: None,
-            identity: None,
+            identified: false,
         }
     }
 
     /// Mints a [`crate::RelationId`] per edge: each edge is a row of its
-    /// own whose fields are `identity`, the two endpoints `from` and `to`
-    /// followed by the payload fields ([`RelationDecl::identity`]), so a
-    /// rewire and a payload edit touch different fields and merge apart.
-    pub const fn identifiable(self, identity: &'static [FieldDecl]) -> Self {
-        assert!(
-            identity.len() == self.fields.len() + 2,
-            "an identified edge's fields are its two endpoints and its payload; declare `fields` first"
-        );
+    /// own, holding its two endpoints in one aspect and each payload field
+    /// in its own, so a rewire and a payload edit merge apart while two
+    /// concurrent rewires conflict. The edge follows its row.
+    pub const fn identifiable(self) -> Self {
         Self {
-            identity: Some(identity),
+            identified: true,
             ..self
         }
-    }
-
-    /// The fields of an identified edge: `endpoints` then `payload`.
-    pub const fn identity<const N: usize>(
-        endpoints: [FieldDecl; 2],
-        payload: &[FieldDecl],
-    ) -> [FieldDecl; N] {
-        assert!(N == payload.len() + 2, "two endpoints and the payload");
-        let [from, to] = endpoints;
-        let mut fields = [from; N];
-        let (mut slots, mut rest): (&mut [FieldDecl], _) = (&mut fields, payload);
-        let mut written = 0_usize;
-        while let [slot, tail @ ..] = slots {
-            *slot = match (written, rest.split_first()) {
-                (0, _) => from,
-                (1, _) => to,
-                (_, Some((field, more))) => {
-                    rest = more;
-                    *field
-                }
-                // The assertion above leaves no slot past the payload.
-                (_, None) => from,
-            };
-            written += 1;
-            slots = tail;
-        }
-        fields
     }
 
     /// A conflict-of-interest rule: `rights` are withheld on a `from` row
@@ -174,10 +143,9 @@ impl RelationDecl {
         self.fields
     }
 
-    /// The fields of each identified edge (endpoints, then payload), when
-    /// the relation is identifiable.
-    pub const fn identity_fields(&self) -> Option<&'static [FieldDecl]> {
-        self.identity
+    /// Whether each edge is a row of its own with a [`crate::RelationId`].
+    pub const fn is_identifiable(&self) -> bool {
+        self.identified
     }
 
     /// The table an identifiable relation's edge rows live in, derived from

@@ -9,6 +9,7 @@ mod expect;
 mod feed;
 mod fence;
 mod governed;
+mod identified;
 mod probes;
 mod record;
 mod root;

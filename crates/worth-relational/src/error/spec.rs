@@ -90,6 +90,7 @@ impl Error {
             Self::InvalidMergeKeeper { .. } => row("REL_INVALID_MERGE_KEEPER", FINAL, SAFE, 422, "Keep one of the names being merged."),
             Self::UnknownName(_) => row("REL_UNKNOWN_NAME", FINAL, SAFE, 404, "Name a persistent name born on this branch."),
             Self::DanglingReference { .. } => row("REL_DANGLING_REFERENCE", FINAL, ORACLE, 422, "Keep every referenced entity, edge and name holder in the commit."),
+            Self::IdentifiedEdge { .. } => row("REL_IDENTIFIED_EDGE", FINAL, ORACLE, 409, "Write an identified edge through its row, one row per pair of endpoints."),
             Self::Corrupt(_) => row("REL_CORRUPT", FINAL, SAFE, 500, "Restore the home from a replica."),
             Self::Producer(_) => row("REL_PRODUCER", FINAL, ORACLE, 500, "Fix the derived output producer that refused."),
             Self::ExpectationFailed { .. } => row("REL_EXPECTATION_FAILED", FINAL, ORACLE, 412, "Re-read the entity and state a precondition that holds."),

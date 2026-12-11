@@ -72,19 +72,18 @@ impl KeyedRun {
         self
     }
 
-    /// Commits only if `field` of `aspect` of `entity` holds `expected`, as
-    /// [`Tx::expect_field`] states it; part of what the key is bound to.
-    pub fn expect_field(
+    /// Commits only if `aspect` of `entity` holds exactly the cell
+    /// `expected`, as [`Tx::expect_cell`] states it; part of what the key
+    /// is bound to.
+    pub fn expect_cell(
         mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
-        field: usize,
-        expected: Option<Value>,
+        expected: Vec<Value>,
     ) -> Self {
-        self.expectations.push(Expectation::Field {
+        self.expectations.push(Expectation::Cell {
             entity,
             aspect,
-            field,
             expected,
         });
         self

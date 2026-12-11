@@ -248,21 +248,25 @@ fn restore(
             kept.push((*key, atom.cell().clone()));
         },
     )?;
+    // An edge comes back as the keeper holds it: an identified edge still
+    // naming the row it follows.
     let mut edges = Vec::new();
     for range in all_edges(entity) {
-        keeper.scan(&range, |key, _| edges.extend(Edge::from_row(key)))?;
+        keeper.scan(&range, |key, atom| {
+            edges.extend(Edge::from_row(key).map(|edge| (edge, atom.cell().clone())));
+        })?;
     }
     for (key, cell) in &kept {
         rows.put(*key, cell.clone())?;
     }
-    for edge in edges {
+    for (edge, fields) in edges {
         let other = if edge.from == entity {
             edge.to
         } else {
             edge.from
         };
         if locate(rows, other)?.is_some() {
-            edge.put(rows)?;
+            edge.put_cell(rows, fields)?;
         }
     }
     Ok(kept

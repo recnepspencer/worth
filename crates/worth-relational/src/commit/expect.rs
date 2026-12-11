@@ -19,11 +19,10 @@ pub(crate) enum Expectation {
         entity: EntityId,
         stamp: Option<Stamp>,
     },
-    Field {
+    Cell {
         entity: EntityId,
         aspect: SchemaAspectId,
-        field: usize,
-        expected: Option<Value>,
+        expected: Vec<Value>,
     },
 }
 
@@ -37,19 +36,19 @@ impl Tx {
         self
     }
 
-    /// Commits only if field `field` of `aspect` of `entity` on the head
-    /// this action read holds `expected` (`None`: absent).
-    pub fn expect_field(
+    /// Commits only if `aspect` of `entity` on the head this action read
+    /// holds exactly the cell `expected`: every field, an additive set's
+    /// every member. An absent aspect holds the empty cell, as a cleared
+    /// field does.
+    pub fn expect_cell(
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
-        field: usize,
-        expected: Option<Value>,
+        expected: Vec<Value>,
     ) -> &mut Self {
-        self.expectations.push(Expectation::Field {
+        self.expectations.push(Expectation::Cell {
             entity,
             aspect,
-            field,
             expected,
         });
         self
@@ -60,20 +59,18 @@ impl Tx {
         for expectation in self.expectations.clone() {
             let (entity, holds) = match expectation {
                 Expectation::Stamp { entity, stamp } => (entity, self.stamp_of(entity)? == stamp),
-                Expectation::Field {
+                Expectation::Cell {
                     entity,
                     aspect,
-                    field,
                     expected,
                 } => {
                     let found = match self.committed_placement(entity)? {
                         Some(placement) => self
                             .rows
-                            .get_committed(&aspect_key(placement, entity, aspect))?
-                            .and_then(|fields| fields.get(field).cloned()),
+                            .get_committed(&aspect_key(placement, entity, aspect))?,
                         None => None,
                     };
-                    (entity, found == expected)
+                    (entity, found.as_deref().unwrap_or_default() == expected)
                 }
             };
             if !holds {
@@ -117,21 +114,19 @@ pub(crate) fn expectation_digest(expectations: &[Expectation]) -> Result<[u8; 32
                     stamp.map_or(Value::Bool(false), Value::Stamp),
                 ],
             ),
-            Expectation::Field {
+            Expectation::Cell {
                 entity,
                 aspect,
-                field,
                 expected,
-            } => (
-                1,
-                vec![
+            } => {
+                let mut fields = vec![
                     Value::Entity(*entity),
                     Value::UInt(u64::from(aspect.get())),
-                    Value::UInt(usize_to_u64(*field)),
-                    expected.clone().unwrap_or(Value::Bool(false)),
-                    Value::Bool(expected.is_some()),
-                ],
-            ),
+                    Value::UInt(usize_to_u64(expected.len())),
+                ];
+                fields.extend(expected.iter().cloned());
+                (2u8, fields)
+            }
         };
         hash.update([tag]);
         hash.update(encode_column(&fields)?.as_bytes());

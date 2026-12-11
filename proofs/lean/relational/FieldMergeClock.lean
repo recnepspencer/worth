@@ -58,11 +58,11 @@ Assumptions:
   A3 A merge commit writes every merged key at its own clock except where
      `FieldMerge.keepTarget` keeps the target's atom: the merged cell is the
      target's and the source holds the same atom or kept the base's stamp.
-     crates/worth-relational/src/git/merge.rs (`merge_rows`) currently
-     keeps the target's atom whenever the merged cell is the target's;
-     `naive_keep_breaks_lamport` shows that rule breaks the guarantee, and
-     the mutants that restore it or compare the target's and the source's
-     stamps are killed.
+     crates/worth-relational/src/git/merge.rs (`keeps_target`) follows
+     that rule; `naive_keep_breaks_lamport` shows the naive rule (keep
+     whenever the merged cell is the target's) breaks the guarantee, and
+     the mutants that restore it, compare the target's and the source's
+     stamps, or count two absent atoms as unchanged are killed.
   A4 The stamp skip is taken only between a base and a side it descends
      from (`kept` in crates/worth-relational/src/git/merge.rs); target and
      source are compared by value, because concurrent commits share stamps

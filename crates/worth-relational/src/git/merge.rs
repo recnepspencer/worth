@@ -224,7 +224,10 @@ fn kept(base: &Option<Atom>, side: &Option<Atom>, lineage: bool) -> bool {
 }
 
 /// Whether the merge may leave the target's atom unwritten: the two sides
-/// hold one atom, or the source still holds every base's stamped atom.
+/// hold one atom, or the source still holds every base's stamped atom
+/// (`FieldMerge.keepTarget`). A base and a source that both lack the key
+/// witness nothing: the source may have written and removed it since, at
+/// a stamp the target's atom shares, so only a held stamp counts.
 fn keeps_target(bases: &[Option<Atom>], target: &Option<Atom>, source: &Option<Atom>) -> bool {
     let same = match (target, source) {
         (Some(target), Some(source)) => target.same(source),
@@ -233,8 +236,7 @@ fn keeps_target(bases: &[Option<Atom>], target: &Option<Atom>, source: &Option<A
     };
     same || bases.iter().all(|base| match (base, source) {
         (Some(base), Some(source)) => base.stamp() == source.stamp(),
-        (None, None) => true,
-        (Some(_), None) | (None, Some(_)) => false,
+        (None, None) | (Some(_), None) | (None, Some(_)) => false,
     })
 }
 

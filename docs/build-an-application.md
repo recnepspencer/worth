@@ -334,12 +334,14 @@ session.act::<Plan, _>(Run::Fresh, ada, None, |draft| draft.reparent(task, beta)
   (for `Counter`), `delete`;
 - reads of the attempt's own writes: `get`, `row`, `field` (a field the
   writer may not observe refuses with `Error::Withheld`);
-- relations: `relate`, `unrelate`; for an identifiable relation
+- relations: `relate`, `unrelate`; for an identifiable relation, whose
+  edges follow their rows (`relate` and `unrelate` refuse it),
   `relate_identified` (returns its `RelationId`), `rewire`, `set_payload`,
-  `unrelate_identified` and `edge`;
+  `clear_payload`, `unrelate_identified` and `edge`;
 - aspects and records: `attach`, `detach`, `put_record`, `delete_record`;
 - home rows: `insert_home`, `put_home`, `delete_home`;
-- preconditions: `expect_stamp`, `expect_field`;
+- preconditions: `expect_stamp`, `expect_field` (the whole field: every
+  member of a set);
 - secrets: `seal`, `rotate`;
 - effects and time: `send_effect`, `schedule`, `unschedule`;
 - commit metadata: `summary(..)`, `in_scope(..)`.

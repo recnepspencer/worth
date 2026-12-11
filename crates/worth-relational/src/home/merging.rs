@@ -153,8 +153,14 @@ impl Home {
         };
         let outcome = merge_rows(schema, &sides, &keys, resolutions)?;
         tx.governed.resolved = outcome.resolved;
+        // A merge makes the source's history the merge commit's ancestry, so
+        // every key it writes takes the merge clock, even a cell the target
+        // already holds (`FieldMerge.keepTarget`; only a key the merge may
+        // keep is left out of the writes). A replay has one parent: a cell
+        // the target already holds stays as it is.
         for (key, after) in &outcome.writes {
             match after {
+                Some(fields) if target_descends => tx.rows.restamp(*key, fields.clone())?,
                 Some(fields) => tx.rows.put(*key, fields.clone())?,
                 None => tx.rows.delete(*key)?,
             }

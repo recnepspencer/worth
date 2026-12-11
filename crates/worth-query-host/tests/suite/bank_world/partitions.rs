@@ -1,8 +1,11 @@
 //! Each bank's accounts are partition-isolated: an account may name only
 //! a customer of its own bank, whether it is opened that way or later
-//! moved there, while its declared cross-partition clearing hub lives in a
+//! moved there, singly or in a set of signers, and never one the branch no
+//! longer holds, while its declared cross-partition clearing hub lives in a
 //! partition of its own. A partition's rows are placed in one cluster and
 //! read back by one scan of it.
+
+use std::collections::BTreeSet;
 
 use worth_query_host::Error;
 
@@ -66,4 +69,33 @@ fn a_partition_read_answers_exactly_its_own_rows() {
         .collect();
     assert_eq!(labels, vec![south.id()]);
     assert_eq!(pin.row(south).unwrap().label, text("south"));
+}
+
+#[test]
+fn a_signer_from_another_partition_is_refused() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let north = open_account(&teller, NORTH, hub, "north");
+    let south = open_account(&teller, SOUTH, hub, "south");
+    let signers = BTreeSet::from([south.customer, north.customer]);
+    let refused = act::<Teller, _>(&teller, |w| {
+        w.set(south.account, Account::SIGNERS, signers.clone())
+    });
+    assert!(matches!(refused, Err(Error::Relational(_))), "{refused:?}");
+    let pin = teller.pin().unwrap();
+    let kept = pin.row(south.account).unwrap().signers;
+    assert_eq!(kept, BTreeSet::from([south.customer]));
+}
+
+#[test]
+fn an_account_naming_a_deleted_customer_is_refused() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let north = open_account(&teller, NORTH, hub, "north");
+    let gone = open_account(&teller, NORTH, hub, "gone").customer;
+    act::<Teller, _>(&teller, |w| w.delete(gone)).unwrap();
+    let refused = act::<Teller, _>(&teller, |w| w.set(north.account, Account::OWNER, gone));
+    assert!(matches!(refused, Err(Error::Relational(_))), "{refused:?}");
 }

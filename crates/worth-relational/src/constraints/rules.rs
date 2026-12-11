@@ -1,10 +1,12 @@
 //! Row rules: declared shapes, exclusive aspect groups and partition
 //! isolation.
 
-use worth_id::{EntityId, SchemaAspectId};
+use std::collections::BTreeSet;
+
+use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{GraphBreach, Value};
 
-use crate::rows::{aspect_key, locate, DirectoryRow, Draft, RowKey};
+use crate::rows::{aspect_key, locate, DirectoryRow, Draft, RowKey, Scope, SystemCluster};
 use crate::schema::{AspectMerge, PartitionRule, Schema};
 use crate::Error;
 
@@ -76,8 +78,9 @@ pub(super) fn check_entity(
 
 /// A written row of an isolated aspect names only entities placed in its
 /// own entity's disclosure scope. Each placement is read through the
-/// draft, so the fence re-proves it; a reference to an entity the branch
-/// does not hold is left to referential integrity.
+/// draft, so the fence re-proves it. A reference to an entity the branch
+/// does not place is refused too: it shares no partition, and an insert
+/// could later place it in any.
 pub(super) fn check_isolated(
     schema: &Schema,
     draft: &mut Draft,
@@ -96,13 +99,73 @@ pub(super) fn check_isolated(
         let Value::Entity(target) = value else {
             continue;
         };
-        if let Some(at) = locate(draft, *target)?
-            && at.scope != own.scope
-        {
-            return Err(Error::Law {
-                law: GraphBreach::CrossContext,
-                entity: key.entity(),
-            });
+        match locate(draft, *target)? {
+            Some(at) if at.scope == own.scope => {}
+            _ => {
+                return Err(Error::Law {
+                    law: GraphBreach::CrossContext,
+                    entity: key.entity(),
+                })
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Re-checks every isolated row naming an entity of `moved`, each now
+/// placed in another scope than its base placement: a reference written
+/// beside its target must not be left across a partition by the move.
+pub(super) fn check_referrers(
+    schema: &Schema,
+    draft: &mut Draft,
+    moved: &BTreeSet<EntityId>,
+) -> Result<(), Error> {
+    if moved.is_empty() {
+        return Ok(());
+    }
+    let names = |cell: &[Value]| {
+        (cell.iter()).any(|value| matches!(value, Value::Entity(target) if moved.contains(target)))
+    };
+    check_isolated_rows(schema, draft, names)
+}
+
+/// Checks every isolated row of the branch, as a program transition must.
+pub(super) fn check_every_isolated(schema: &Schema, draft: &mut Draft) -> Result<(), Error> {
+    check_isolated_rows(schema, draft, |_| true)
+}
+
+/// Checks each isolated row of every placed entity whose cell `chosen`
+/// picks. A full scan: only a scope move or a program transition pays it.
+fn check_isolated_rows(
+    schema: &Schema,
+    draft: &mut Draft,
+    chosen: impl Fn(&[Value]) -> bool,
+) -> Result<(), Error> {
+    let isolated: Vec<(SchemaAspectId, TableId)> = (schema.aspect_ids())
+        .filter_map(|aspect| schema.aspect(aspect).ok())
+        .filter(|decl| decl.partition() == PartitionRule::Isolated)
+        .map(|decl| (decl.id(), decl.table()))
+        .collect();
+    if isolated.is_empty() {
+        return Ok(());
+    }
+    let mut placed = Vec::new();
+    let directory = RowKey::cluster_range(Scope::Branch, SystemCluster::Directory.id());
+    draft.scan(&directory, |key, cell| {
+        placed.push((key.entity(), cell.clone()))
+    })?;
+    for (entity, directory) in placed {
+        let placement = DirectoryRow::decode(&directory)?;
+        for (aspect, table) in &isolated {
+            if *table != entity.table() {
+                continue;
+            }
+            let key = aspect_key(placement, entity, *aspect);
+            if let Some(cell) = draft.get(&key)?
+                && chosen(&cell)
+            {
+                check_isolated(schema, draft, &key, &cell)?;
+            }
         }
     }
     Ok(())

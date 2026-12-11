@@ -45,8 +45,14 @@ pub struct Account {
     pub credit_limit: i64,
     #[worth(merge = "additive_set")]
     pub tags: BTreeSet<BoundedString<16>>,
+    /// Who may sign for the account: customers of its own bank.
+    #[worth(merge = "additive_set")]
+    pub signers: BTreeSet<EntityRef<Customer>>,
     #[worth(sensitive)]
     pub tax_id: BoundedString<16>,
+    /// Set only once the customer supplies it, and never shown to a clerk.
+    #[worth(sensitive)]
+    pub ssn: Option<BoundedString<16>>,
     #[worth(merge = "prefer_richer")]
     pub note: Option<BoundedString<64>>,
 }
@@ -161,7 +167,9 @@ pub fn account(owner: EntityRef<Customer>, hub: EntityRef<ClearingHub>, label: &
         balance: Counter::new(100),
         credit_limit: 500,
         tags: BTreeSet::from([text("retail")]),
+        signers: BTreeSet::from([owner]),
         tax_id: text("TX-1"),
+        ssn: None,
         note: None,
     }
 }

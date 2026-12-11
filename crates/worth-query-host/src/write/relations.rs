@@ -1,9 +1,11 @@
 //! Identified edges: each edge of an identifiable relation is a row of its
-//! own ([`RelationId`]) whose fields are its endpoints, then its payload,
-//! beside the edge the graph laws judge. A rewire moves the endpoints and
-//! the edge together; a payload edit writes one payload field; the two
-//! touch different fields, so concurrent ones merge without conflict.
+//! own ([`RelationId`]) holding its endpoints in one aspect and each
+//! payload field in its own. The edge the graph laws judge follows that
+//! row as the commit seals, so a merge never leaves them apart: a rewire
+//! writes the endpoints, a payload edit one payload field, and the two
+//! merge apart, while two concurrent rewires of one edge conflict.
 
+use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
     Declares, EntityRef, FieldRef, FieldType, IdentifiableRelation, RelationId, WorthRelation,
     Writes, WritesField,
@@ -13,9 +15,6 @@ use worth_value::Value;
 use super::Draft;
 use crate::Error;
 
-/// The slots of an identified edge before its payload: `from`, `to`.
-const ENDPOINTS: usize = 2;
-
 /// An identified edge's endpoints, as typed references.
 type Ends<R> = (
     EntityRef<<R as WorthRelation>::From>,
@@ -24,6 +23,7 @@ type Ends<R> = (
 
 impl<P, A> Draft<'_, P, A> {
     /// Adds the `R` edge `from` → `to` carrying `payload`, and mints its id.
+    /// Refused at commit when another edge of `R` joins `from` to `to`.
     pub fn relate_identified<R: IdentifiableRelation>(
         &mut self,
         from: EntityRef<R::From>,
@@ -34,17 +34,17 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<R>,
         A: Writes<R>,
     {
-        self.relate::<R>(from, to)?;
+        self.visible(from.id())?;
+        self.visible(to.id())?;
         let layout = self.core.lowered.layout(R::RELATION.table())?;
-        let mut slots = vec![Some(Value::Entity(from.id())), Some(Value::Entity(to.id()))];
-        slots.extend(payload.into_slots()?);
-        let edge = self.create(layout, slots, None)?;
+        let edge = self.create(layout, payload.into_slots()?, None)?;
+        self.place::<R>(edge, (from.id(), to.id()))?;
         Ok(RelationId::new(edge)?)
     }
 
-    /// Moves edge `id` to `from` → `to`: the old edge leaves, the new one
-    /// is judged by the relation's graph laws and the writer's rights on
-    /// both new endpoints, and the endpoint fields move; the payload stays.
+    /// Moves edge `id` to `from` → `to`, judged at commit by the relation's
+    /// graph laws and the writer's rights on both new endpoints; the
+    /// payload stays.
     pub fn rewire<R: IdentifiableRelation>(
         &mut self,
         id: RelationId<R>,
@@ -55,22 +55,10 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<R>,
         A: Writes<R>,
     {
-        let (old_from, old_to) = self.endpoints(id)?;
-        // An endpoint the writer may not see answers as the edge being
-        // absent, never naming the endpoint.
-        match self.unrelate::<R>(old_from, old_to) {
-            Err(Error::NotFound(_)) => return Err(Error::NotFound(id.id())),
-            unrelated => unrelated?,
-        }
-        self.relate::<R>(from, to)?;
-        let layout = self.core.lowered.layout(R::RELATION.table())?;
-        let before = self.stored_slots(layout, id.id())?;
-        let mut after = before.clone();
-        after.splice(
-            ..ENDPOINTS,
-            [Some(Value::Entity(from.id())), Some(Value::Entity(to.id()))],
-        );
-        self.store(layout, id.id(), (&before, None), (&after, None))
+        self.endpoints(id)?;
+        self.visible(from.id())?;
+        self.visible(to.id())?;
+        self.place::<R>(id.id(), (from.id(), to.id()))
     }
 
     /// Sets payload field `field` of edge `id`.
@@ -85,11 +73,25 @@ impl<P, A> Draft<'_, P, A> {
         A: WritesField<R, I>,
     {
         let layout = self.core.lowered.layout(R::RELATION.table())?;
-        let slot = ENDPOINTS + field.index();
-        self.set_slot(layout, (id.id(), slot), Some(value.to_value()?))
+        self.set_slot(layout, (id.id(), field.index()), value.write_slot()?)
     }
 
-    /// Removes edge `id`: its edge and its row.
+    /// Clears optional payload field `field` of edge `id`: an explicit
+    /// clear, which a merge keeps apart from a field never written.
+    pub fn clear_payload<R: IdentifiableRelation, T: FieldType, const I: u16>(
+        &mut self,
+        id: RelationId<R>,
+        field: FieldRef<R, Option<T>, I>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<R>,
+        A: WritesField<R, I>,
+    {
+        let layout = self.core.lowered.layout(R::RELATION.table())?;
+        self.set_slot(layout, (id.id(), field.index()), None)
+    }
+
+    /// Removes edge `id`: its row, and with it its edge.
     pub fn unrelate_identified<R: IdentifiableRelation>(
         &mut self,
         id: RelationId<R>,
@@ -98,8 +100,8 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<R>,
         A: Writes<R>,
     {
-        let (from, to) = self.endpoints(id)?;
-        self.unrelate::<R>(from, to)?;
+        self.endpoints(id)?;
+        self.log.wrote(R::RELATION.name());
         self.tx.delete(id.id())?;
         Ok(())
     }
@@ -114,28 +116,56 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<R>,
     {
-        let fields: Vec<usize> = (0..ENDPOINTS + R::FIELDS.len()).collect();
-        let Some(slots) = self.read_slots((R::RELATION.table(), id.id()), &fields)? else {
+        let fields: Vec<usize> = (0..R::FIELDS.len()).collect();
+        let Some(payload) = self.read_slots((R::RELATION.table(), id.id()), &fields)? else {
             return Ok(None);
         };
-        let (ends, payload) = slots.split_at(ENDPOINTS);
-        let [Some(from), Some(to)] = ends else {
-            return Err(Error::NotFound(id.id()));
-        };
-        let (from, to) = (EntityRef::from_value(from)?, EntityRef::from_value(to)?);
-        Ok(Some((from, to, R::from_slots(payload)?)))
+        let (from, to) = self.stored_ends::<R>(id.id())?;
+        Ok(Some((from, to, R::from_slots(&payload)?)))
     }
 
-    /// The stored endpoints of edge `id`, which the writer must see.
+    /// The endpoints of edge `id`, which the writer must see with both its
+    /// endpoints: an endpoint it may not see answers as the edge being
+    /// absent, never naming the endpoint.
     fn endpoints<R: IdentifiableRelation>(&mut self, id: RelationId<R>) -> Result<Ends<R>, Error> {
         self.visible(id.id())?;
-        let layout = self.core.lowered.layout(R::RELATION.table())?;
-        let slots = self.stored_slots(layout, id.id())?;
-        match slots.get(..ENDPOINTS) {
-            Some([Some(from), Some(to)]) => {
-                Ok((EntityRef::from_value(from)?, EntityRef::from_value(to)?))
+        let (from, to) = self.stored_ends::<R>(id.id())?;
+        for end in [from.id(), to.id()] {
+            match self.visible(end) {
+                Err(Error::NotFound(_)) => return Err(Error::NotFound(id.id())),
+                seen => seen?,
             }
-            _ => Err(Error::NotFound(id.id())),
         }
+        Ok((from, to))
+    }
+
+    /// The endpoints row `edge` holds.
+    fn stored_ends<R: IdentifiableRelation>(&mut self, edge: EntityId) -> Result<Ends<R>, Error> {
+        let aspect = self.endpoints_aspect::<R>()?;
+        match self.tx.get(edge, aspect)?.as_deref() {
+            Some([from, to]) => Ok((EntityRef::from_value(from)?, EntityRef::from_value(to)?)),
+            _ => Err(Error::NotFound(edge)),
+        }
+    }
+
+    /// Writes `ends` into row `edge`'s endpoints aspect.
+    fn place<R: IdentifiableRelation>(
+        &mut self,
+        edge: EntityId,
+        (from, to): (EntityId, EntityId),
+    ) -> Result<(), Error> {
+        let aspect = self.endpoints_aspect::<R>()?;
+        let ends = vec![Value::Entity(from), Value::Entity(to)];
+        self.tx.put(edge, aspect, ends)?;
+        self.log.wrote(R::RELATION.name());
+        Ok(())
+    }
+
+    fn endpoints_aspect<R: IdentifiableRelation>(&self) -> Result<SchemaAspectId, Error> {
+        let layout = self.core.lowered.layout(R::RELATION.table())?;
+        layout.endpoints.ok_or(Error::unsupported(
+            R::RELATION.name(),
+            "the relation is not identifiable",
+        ))
     }
 }

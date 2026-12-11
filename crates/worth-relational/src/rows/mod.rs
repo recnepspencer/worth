@@ -21,7 +21,7 @@ pub(crate) use codec::{
 };
 pub(crate) use draft::{Draft, ReadCheck, ReadSet};
 pub(crate) use graph::{
-    all_edges, aspect_key, directory_key, in_key, in_range, locate, out_key, out_range,
+    all_edges, aspect_key, directory_key, in_key, in_range, locate, named, out_key, out_range,
     presence_key, require, sources, targets, Edge, RECORD_REFERENCE,
 };
 pub use key::RESERVED_CLUSTERS;

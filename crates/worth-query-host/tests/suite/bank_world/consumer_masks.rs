@@ -99,3 +99,8 @@ fn a_rule_refusal_names_the_field_that_witnesses_it() {
     assert!(message.contains("bank.account.credit_limit"), "{message}");
     assert_eq!(teller.pin().unwrap().row(north).unwrap().credit_limit, 500);
 }
+
+#[test]
+fn clearing_a_required_field_does_not_compile() {
+    trybuild::TestCases::new().compile_fail("tests/suite/ui/clear_required_field.rs");
+}

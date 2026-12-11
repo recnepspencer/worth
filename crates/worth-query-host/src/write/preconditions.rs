@@ -25,9 +25,11 @@ impl<P, A> Draft<'_, P, A> {
         Ok(self)
     }
 
-    /// Commits only if `field` of row `id` still holds `expected`. The
-    /// field must be disclosed to the writer in full, so a precondition can
-    /// never confirm a guess at a withheld value ([`Error::Withheld`]).
+    /// Commits only if `field` of row `id` still holds `expected` (`None`:
+    /// absent or cleared), the whole field: an additive set's every
+    /// member. The field must be disclosed to the writer in full, so a
+    /// precondition can never confirm a guess at a withheld value
+    /// ([`Error::Withheld`]).
     pub fn expect_field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
@@ -37,7 +39,10 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<E>,
     {
-        let expected = expected.map(T::to_value).transpose()?;
+        let expected = match expected {
+            Some(value) => value.write_slot()?,
+            None => None,
+        };
         self.expect_cell(id.id(), field.index(), expected)?;
         Ok(self)
     }
@@ -55,9 +60,16 @@ impl<P, A> Draft<'_, P, A> {
         expected: Option<worth_value::Value>,
     ) -> Result<(), Error> {
         self.visible(entity)?;
-        let (aspect, position) =
-            crate::disclose::disclosed_cell(self.core, self.view, entity, field)?;
-        self.tx.expect_field(entity, aspect, position, expected);
+        let (aspect, _) = crate::disclose::disclosed_cell(self.core, self.view, entity, field)?;
+        let layout = self.core.lowered.layout(entity.table())?;
+        let slot = (layout.slots.get(field)).ok_or(Error::unsupported(
+            layout.name,
+            "a field past the entity's declared fields",
+        ))?;
+        // The cell the field is stored as; nothing is the empty cell.
+        let cell = expected.map(|value| slot.cell(&value)).transpose()?;
+        self.tx
+            .expect_cell(entity, aspect, cell.unwrap_or_default());
         Ok(())
     }
 

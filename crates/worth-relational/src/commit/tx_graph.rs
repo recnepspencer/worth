@@ -13,10 +13,10 @@ use crate::Error;
 
 impl Tx {
     /// Adds the edge `from -[relation]-> to` (and its reverse, for a
-    /// symmetric relation).
+    /// symmetric relation). Refused for an identified relation, whose
+    /// edges follow their rows.
     pub fn relate(&mut self, relation: u32, from: EntityId, to: EntityId) -> Result<(), Error> {
-        let decl = self.schema.relation(relation)?;
-        let symmetric = decl.symmetric;
+        let symmetric = self.unidentified(relation, from, "relating it directly")?;
         Edge {
             kind: relation,
             from,
@@ -34,8 +34,11 @@ impl Tx {
         Ok(())
     }
 
+    /// Removes the edge `from -[relation]-> to` (and its reverse, for a
+    /// symmetric relation). Refused for an identified relation, whose
+    /// edges follow their rows.
     pub fn unrelate(&mut self, relation: u32, from: EntityId, to: EntityId) -> Result<(), Error> {
-        let symmetric = self.schema.relation(relation)?.symmetric;
+        let symmetric = self.unidentified(relation, from, "unrelating it directly")?;
         Edge {
             kind: relation,
             from,
@@ -55,6 +58,26 @@ impl Tx {
         Ok(())
     }
 
+    /// Whether `relation` is symmetric; refused when it is identified.
+    fn unidentified(
+        &self,
+        relation: u32,
+        from: EntityId,
+        what: &'static str,
+    ) -> Result<bool, Error> {
+        let decl = self.schema.relation(relation)?;
+        match decl.identified {
+            Some(_) => Err(Error::IdentifiedEdge { entity: from, what }),
+            None => Ok(decl.symmetric),
+        }
+    }
+
+    /// Removes `edge`, both halves, and retires the name it held.
+    pub(super) fn drop_edge(&mut self, edge: Edge) -> Result<(), Error> {
+        edge.delete(&mut self.rows)?;
+        self.orphan_edge(edge.kind, edge.from, edge.to)
+    }
+
     /// Retires the name a removed edge held.
     fn orphan_edge(&mut self, relation: u32, from: EntityId, to: EntityId) -> Result<(), Error> {
         let edge = RelationEdge::new(relation, from, to);
@@ -66,19 +89,27 @@ impl Tx {
         crate::rows::targets(&mut self.rows, from, relation)
     }
 
-    /// Deletes `entity` with everything its delete rules take along; returns
+    /// Deletes `entity` with everything its delete rules take along, and
+    /// the row each identified edge of a deleted entity follows; returns
     /// the deleted entities, `entity` first.
     pub fn delete(&mut self, entity: EntityId) -> Result<Vec<EntityId>, Error> {
-        let doomed = deletion_set(&self.schema, &mut self.rows, entity)?;
-        for member in &doomed {
-            self.erase(*member)?;
+        let mut doomed = deletion_set(&self.schema, &mut self.rows, entity)?;
+        let mut at = 0;
+        while let Some(member) = doomed.get(at).copied() {
+            for row in self.erase(member)? {
+                if !doomed.contains(&row) {
+                    doomed.push(row);
+                }
+            }
+            at += 1;
         }
         Ok(doomed)
     }
 
-    pub(super) fn erase(&mut self, entity: EntityId) -> Result<(), Error> {
+    /// Erases `entity`; answers the rows its identified edges followed.
+    fn erase(&mut self, entity: EntityId) -> Result<Vec<EntityId>, Error> {
         let Some(placement) = locate(&mut self.rows, entity)? else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         // A deleted holder's name retires while the holder is still placed,
         // so the record keeps the scope it is disclosed by.
@@ -109,13 +140,20 @@ impl Tx {
             self.rows
                 .scan(&range, |key, _| edges.extend(Edge::from_row(key)))?;
         }
+        let mut followed = Vec::new();
         for edge in edges {
+            // A record reference is an edge of no declared relation.
+            let identified = self.schema.relation(edge.kind).ok();
+            if identified.is_some_and(|decl| decl.identified.is_some()) {
+                followed.extend(edge.row(&mut self.rows)?);
+            }
             self.orphan_edge(edge.kind, edge.from, edge.to)?;
             edge.delete(&mut self.rows)?;
         }
         let directory = directory_key(entity);
         authored(&directory)?;
-        self.rows.delete(directory)
+        self.rows.delete(directory)?;
+        Ok(followed)
     }
 }
 

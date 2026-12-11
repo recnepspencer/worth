@@ -69,9 +69,11 @@ Assumptions:
      cell is the target's and either both sides hold the same atom or the
      source kept the base's stamp (`keepTarget`); every other merged key is
      written with the merge commit's stamp. This is what makes the stamp
-     skip sound (`FieldMergeClock.lamport_sound`); production's current
-     rule, keep whenever the merged cell is the target's, is refuted there
-     by `naive_keep_breaks_lamport`.
+     skip sound (`FieldMergeClock.lamport_sound`); the naive rule, keep
+     whenever the merged cell is the target's, is refuted there by
+     `naive_keep_breaks_lamport`. A base and a source that both lack the
+     key are not `unchanged`: the source may have written and removed the
+     key since (crates/worth-relational/src/git/merge.rs `keeps_target`).
   Reachability: `merge_vector_conforms` evaluates the model by `decide` on
   concrete rows covering one-sided edits, equal edits, Clear against an
   untouched side, Absent-versus-Clear conflicts and refusal.

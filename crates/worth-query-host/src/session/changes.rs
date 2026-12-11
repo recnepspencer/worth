@@ -16,7 +16,9 @@ use crate::Error;
 pub enum ChangeKind {
     Inserted,
     /// Bit `1 + i`: the `i`th declared field changed (bit 0, the row's
-    /// presence, marks only an insert or removal).
+    /// presence, marks only an insert or removal). Bit 63 is shared by
+    /// every field from index 62 on and by an identified edge's endpoints,
+    /// so no change of a row goes unreported.
     Updated {
         aspect_mask: u64,
     },
@@ -34,14 +36,18 @@ pub struct RowChange {
 }
 
 /// The bit `aspect` takes in a change mask of `layout`, if it is one the
-/// mask reports.
+/// mask reports: presence, a declared field, or an identified edge's
+/// endpoints, saturating into the last bit.
 fn aspect_bit(layout: &EntityLayout, aspect: SchemaAspectId) -> Option<u32> {
+    const LAST: u32 = u64::BITS - 1;
     if aspect == PRESENCE {
         return Some(0);
     }
-    (layout.field_of(aspect))
-        .and_then(|field| u32::try_from(field + 1).ok())
-        .filter(|bit| *bit < u64::BITS)
+    if layout.endpoints == Some(aspect) {
+        return Some(LAST);
+    }
+    let field = layout.field_of(aspect)?;
+    Some(u32::try_from(field + 1).map_or(LAST, |bit| bit.min(LAST)))
 }
 
 /// The program rows `view` shows changed since the view `from` of the same

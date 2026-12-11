@@ -125,8 +125,9 @@ pub enum ApprovalTouch {
     Table(TableId),
     /// A merge changing any row placed in the disclosure scope.
     Scope(ScopeKey),
-    /// A merge changing field `field` of aspect `aspect` on any row.
-    Field { aspect: SchemaAspectId, field: u32 },
+    /// A merge changing aspect `aspect` on any row: any field of its cell,
+    /// any member of an additive set.
+    Aspect(SchemaAspectId),
 }
 
 /// One approval rule: when it triggers, and the quorum it then demands.
@@ -256,13 +257,8 @@ pub(super) fn validate_policies<'a>(
                 ApprovalTouch::Table(table) if !table_declared(table) => {
                     return Err(Error::UnknownTable(table))
                 }
-                ApprovalTouch::Field { aspect: id, field } => {
-                    let width = aspect(&id)?.width();
-                    if usize::try_from(field).map_or(true, |field| field >= width) {
-                        return Err(Error::Schema(
-                            "an approval rule watches a field its aspect does not have",
-                        ));
-                    }
+                ApprovalTouch::Aspect(id) => {
+                    aspect(&id)?;
                 }
                 ApprovalTouch::Always | ApprovalTouch::Table(_) | ApprovalTouch::Scope(_) => {}
             }

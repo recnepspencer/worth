@@ -2,7 +2,7 @@
 //! writes; dropping the candidate is the whole rollback, in O(1). Each write
 //! remembers the commit phase that made it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Bound, RangeInclusive};
 
 use super::cell::{Cell, Phase, AUTHORED};
@@ -17,6 +17,9 @@ type Written = (Option<Cell>, Phase);
 pub(super) struct RowCandidate {
     base: RowSpace,
     writes: BTreeMap<RowKey, Written>,
+    /// Keys written to take this commit's stamp even where the cell is the
+    /// base's: a merge's writes ([`Self::restamp`]).
+    restamped: BTreeSet<RowKey>,
     /// The phase new writes take.
     phase: Phase,
 }
@@ -26,6 +29,7 @@ impl RowCandidate {
         Self {
             base,
             writes: BTreeMap::new(),
+            restamped: BTreeSet::new(),
             phase: AUTHORED,
         }
     }
@@ -58,7 +62,16 @@ impl RowCandidate {
     }
 
     pub(crate) fn delete(&mut self, key: RowKey) {
+        self.restamped.remove(&key);
         self.writes.insert(key, (None, self.phase));
+    }
+
+    /// Writes `cell` at `key` as a change even when it is the base's cell,
+    /// so the row takes this commit's stamp: a merge writes every key it
+    /// decides at the merge clock unless it may keep the target's atom.
+    pub(crate) fn restamp(&mut self, key: RowKey, cell: Cell) {
+        self.restamped.insert(key);
+        self.put(key, cell);
     }
 
     /// The rows of `range` as the candidate sees them, in key order.
@@ -109,7 +122,7 @@ impl RowCandidate {
 
     /// The effective changes against the base. An authored write that
     /// leaves a row's canonical value as it was is no change at all, so it
-    /// never bumps the row's stamp. A later phase writes only what differs
+    /// never bumps the row's stamp, unless it is a restamp. A later phase writes only what differs
     /// from the phase before it, so its writes all stand, even one that
     /// returns a row to its base value.
     pub(crate) fn changes(&self) -> Result<Vec<RowChange>, Error> {
@@ -121,7 +134,7 @@ impl RowCandidate {
                 (None, None) => true,
                 _ => false,
             };
-            if !same || *phase != AUTHORED {
+            if !same || *phase != AUTHORED || self.restamped.contains(key) {
                 changes.push(RowChange {
                     key: *key,
                     before,

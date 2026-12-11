@@ -245,20 +245,8 @@ fn relation(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenS
     let identity = match attrs.flag("identifiable")? {
         false => TokenStream::new(),
         true => {
-            governance.extend(quote!(.identifiable(&#ident::EDGE_FIELDS)));
+            governance.extend(quote!(.identifiable()));
             quote! {
-                #[allow(dead_code)]
-                impl #ident {
-                    /// The fields of each identified edge: its endpoints, then its payload.
-                    const EDGE_FIELDS: [::worth_query_decl::FieldDecl; <#ident as ::worth_query_decl::WorthRow>::FIELDS.len() + 2] =
-                        ::worth_query_decl::RelationDecl::identity(
-                            [
-                                ::worth_query_decl::FieldDecl::of::<::worth_query_decl::EntityRef<#from>>("from"),
-                                ::worth_query_decl::FieldDecl::of::<::worth_query_decl::EntityRef<#to>>("to"),
-                            ],
-                            <#ident as ::worth_query_decl::WorthRow>::FIELDS,
-                        );
-                }
                 impl ::worth_query_decl::IdentifiableRelation for #ident {}
             }
         }

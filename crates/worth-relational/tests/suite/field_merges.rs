@@ -21,6 +21,7 @@ const RANK: SchemaAspectId = SchemaAspectId::new(2);
 const LATEST: SchemaAspectId = SchemaAspectId::new(3);
 const TAGS: SchemaAspectId = SchemaAspectId::new(4);
 const NOTE: SchemaAspectId = SchemaAspectId::new(5);
+const MEMO: SchemaAspectId = SchemaAspectId::new(6);
 
 fn home() -> Home {
     let field = |id, merge| AspectDecl::fields(id, NODE, &[FieldPolicy::Open]).merged(merge);
@@ -33,6 +34,7 @@ fn home() -> Home {
             AspectDecl::fields(TAGS, NODE, &[FieldPolicy::Open]).merged(AspectMerge::AdditiveSet),
         )
         .aspect(field(NOTE, AspectMerge::PreferRicher))
+        .aspect(field(MEMO, AspectMerge::ThreeWay))
         .build()
         .expect("the schema is valid");
     open(&RamDisk::new(), schema, &clock())
@@ -221,4 +223,26 @@ fn a_merge_commit_takes_a_clock_past_both_parents() {
     merge(&home, fork, Resolutions::new());
     let main_clock = home.begin(MAIN, None).unwrap().commit_clock().unwrap();
     assert_eq!(main_clock, fork_clock + 1);
+}
+
+#[test]
+fn a_merge_restamps_a_kept_target_the_source_wrote_and_removed_since_the_base() {
+    let home = home();
+    let node = node(&home);
+    let writer = fork(&home);
+    put(&home, writer, node, MEMO, vec![int(5)]);
+    // A second fork remembers the writer's [5], then the writer removes it.
+    let later = (home.fork(writer, DurabilityPolicy::PowerLossDurable, no_note)).unwrap();
+    home.act(writer, |tx| tx.remove(node, MEMO)).unwrap();
+    // Main writes [9] at the clock the writer's [5] was stamped with.
+    put(&home, MAIN, node, MEMO, vec![int(9)]);
+    merge(&home, writer, Resolutions::new());
+    assert_eq!(read(&home, node, MEMO), Some(vec![int(9)]));
+    // Against the remembered [5], main's [9] is a change, not the base.
+    put(&home, later, node, MEMO, vec![int(7)]);
+    let preview = home
+        .preview_merge(MAIN, later, &Resolutions::new())
+        .unwrap();
+    let conflict = preview.conflicts.iter().find(|c| c.aspect() == MEMO);
+    assert_eq!(conflict.map(|c| c.kind()), Some(ConflictKind::BothModified));
 }

@@ -9,7 +9,9 @@ use std::ops::RangeInclusive;
 
 use worth_id::{EntityId, SchemaAspectId};
 
-use super::{cell, DirectoryRow, Draft, RowKey, Scope, SystemCluster, PRESENCE};
+use worth_value::Value;
+
+use super::{cell, Cell, DirectoryRow, Draft, RowKey, Scope, SystemCluster, PRESENCE};
 use crate::Error;
 
 /// The relation kind that records a branch row's reference to a global record.
@@ -88,6 +90,14 @@ pub(crate) fn sources(draft: &mut Draft, to: EntityId, kind: u32) -> Result<Vec<
     Ok(found)
 }
 
+/// The row an identified edge's half names in `fields`, if any.
+pub(crate) fn named(fields: &[Value]) -> Option<EntityId> {
+    match fields {
+        [Value::Entity(row)] => Some(*row),
+        _ => None,
+    }
+}
+
 /// One decoded edge row.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Edge {
@@ -125,8 +135,22 @@ impl Edge {
     }
 
     pub(crate) fn put(self, draft: &mut Draft) -> Result<(), Error> {
-        draft.put(out_key(self.from, self.kind, self.to), cell(Vec::new()))?;
-        draft.put(in_key(self.from, self.kind, self.to), cell(Vec::new()))
+        self.put_cell(draft, cell(Vec::new()))
+    }
+
+    /// Puts both halves holding `fields`: empty, or the one row an
+    /// identified edge follows.
+    pub(crate) fn put_cell(self, draft: &mut Draft, fields: Cell) -> Result<(), Error> {
+        draft.put(out_key(self.from, self.kind, self.to), fields.clone())?;
+        draft.put(in_key(self.from, self.kind, self.to), fields)
+    }
+
+    /// The row an identified edge follows, as its forward half names it;
+    /// `None` when the edge is absent or names no row.
+    pub(crate) fn row(self, draft: &mut Draft) -> Result<Option<EntityId>, Error> {
+        Ok(draft
+            .get(&out_key(self.from, self.kind, self.to))?
+            .and_then(|fields| named(&fields)))
     }
 
     pub(crate) fn delete(self, draft: &mut Draft) -> Result<(), Error> {

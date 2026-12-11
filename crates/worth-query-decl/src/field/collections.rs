@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use worth_value::{OrderedKey, TypeFingerprint, Value, WorthBinaryValue};
+use worth_value::{OrderedKey, TypeFingerprint, Value, ValueKind, WorthBinaryValue};
 
 use super::{decode_atomic, encode_atomic, FieldShape, FieldType};
 use crate::Error;
@@ -40,11 +40,16 @@ where
 /// members, rebuilt from them on read.
 // v2-guard: law-trait
 pub trait SetField: MultikeyField {
+    /// The kind of value each member is stored as.
+    const MEMBER: ValueKind;
+
     /// The set holding exactly `members`.
     fn from_members(members: &[Value]) -> Result<Value, Error>;
 }
 
 impl<T: FieldType + WorthBinaryValue + OrderedKey> SetField for BTreeSet<T> {
+    const MEMBER: ValueKind = T::SHAPE.kind();
+
     fn from_members(members: &[Value]) -> Result<Value, Error> {
         let set: Self = (members.iter())
             .map(T::from_value)
@@ -58,6 +63,7 @@ impl<T: FieldType + WorthBinaryValue + OrderedKey> SetField for BTreeSet<T> {
 #[derive(Clone, Copy)]
 pub struct SetMembers {
     identity: TypeFingerprint,
+    member: ValueKind,
     members: fn(&Value) -> Result<Vec<Value>, Error>,
     rebuild: fn(&[Value]) -> Result<Value, Error>,
 }
@@ -66,9 +72,15 @@ impl SetMembers {
     pub const fn of<T: SetField>() -> Self {
         Self {
             identity: T::IDENTITY,
+            member: T::MEMBER,
             members: T::element_keys,
             rebuild: T::from_members,
         }
+    }
+
+    /// The kind of value each member is stored as.
+    pub const fn member(&self) -> ValueKind {
+        self.member
     }
 
     /// The members of a stored set value.

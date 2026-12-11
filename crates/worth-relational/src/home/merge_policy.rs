@@ -22,7 +22,6 @@ use crate::rows::{RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::schema::{ApprovalDecl, ApprovalTouch, BranchPolicyDecl};
 use crate::Error;
 use worth_authz::RebacPolicy;
-use worth_value::Value;
 
 /// What a merge commit lands with, beyond the gate's admission.
 #[derive(Clone, Debug, Default)]
@@ -127,11 +126,10 @@ fn triggers(
         ApprovalTouch::Always => !keys.is_empty(),
         ApprovalTouch::Table(table) => keys.iter().any(|key| key.entity().table() == table),
         ApprovalTouch::Scope(scope) => touched.iter().any(|row| row.scope() == scope),
-        ApprovalTouch::Field { aspect, field } => {
-            let index = usize::try_from(field).unwrap_or(usize::MAX);
-            // A user aspect's row, positional by its schema: no system row.
+        ApprovalTouch::Aspect(aspect) => {
+            // The whole cell: an additive set's members, every field.
             let value = |rows: &RowSpace, key: &RowKey| -> Result<_, Error> {
-                Ok(rows.get(key)?.and_then(|row| field_at(row.cell(), index)))
+                Ok(rows.get(key)?.map(|row| row.cell().clone()))
             };
             let mut changed = false;
             for key in keys.iter().filter(|key| key.aspect() == aspect) {
@@ -245,9 +243,4 @@ pub(crate) fn resolving(tx: &Tx, source: &RowSpace) -> Result<Vec<(RowRef, Abili
         }
     }
     Ok(rows)
-}
-
-/// Field `index` of a fields aspect's row.
-fn field_at(fields: &[Value], index: usize) -> Option<Value> {
-    fields.get(index).cloned()
 }

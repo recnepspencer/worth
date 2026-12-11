@@ -101,14 +101,14 @@ fn an_expected_field_refuses_a_commit_when_the_field_holds_another_value() {
     let court = Court::new();
     let face = court.face(1);
     let mut wrong = court.home.begin(MAIN, None).unwrap();
-    wrong.expect_field(face, TAG, 0, Some(Value::Int(7)));
+    wrong.expect_cell(face, TAG, vec![Value::Int(7)]);
     tagged(&mut wrong, face, 2).unwrap();
     assert!(matches!(
         court.home.commit(wrong, None).into_result(),
         Err(Error::ExpectationFailed { .. })
     ));
     let mut right = court.home.begin(MAIN, None).unwrap();
-    right.expect_field(face, TAG, 0, Some(Value::Int(1)));
+    right.expect_cell(face, TAG, vec![Value::Int(1)]);
     tagged(&mut right, face, 2).unwrap();
     court
         .home

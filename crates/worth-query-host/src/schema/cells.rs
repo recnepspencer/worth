@@ -22,7 +22,7 @@ pub(crate) type RowState<'a> = (&'a [Option<Value>], Option<EntityId>);
 impl FieldSlot {
     /// The cell holding `value`: its members for an additive set, else the
     /// one value.
-    fn cell(&self, value: &Value) -> Result<Vec<Value>, Error> {
+    pub(crate) fn cell(&self, value: &Value) -> Result<Vec<Value>, Error> {
         match self.members {
             Some(members) => Ok(members.members(value)?),
             None => Ok(vec![value.clone()]),

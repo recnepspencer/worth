@@ -89,6 +89,8 @@ pub(crate) struct EntityLayout {
     registry: BTreeMap<SchemaAspectId, usize>,
     pub(crate) uniques: Vec<UniqueKey>,
     pub(crate) owner: Option<Owner>,
+    /// An identified edge's endpoints aspect, `[from, to]`.
+    pub(crate) endpoints: Option<SchemaAspectId>,
     pub(crate) derived: Vec<DerivedAspect>,
 }
 
@@ -126,8 +128,8 @@ fn field_aspect(
 impl EntityLayout {
     /// The layout of rows of `table` holding `fields`, one aspect each,
     /// with no key, owner or derived aspect: an entity's fields, or an
-    /// identified edge's endpoints and payload. An `isolated` row keeps its
-    /// entity references inside its partition.
+    /// identified edge's payload. An `isolated` row keeps its entity
+    /// references inside its partition.
     pub(super) fn fields_of(
         (name, table): (&'static str, TableId),
         fields: &'static [FieldDecl],
@@ -143,9 +145,12 @@ impl EntityLayout {
                     "two fields of one row derive one aspect; rename one",
                 ));
             }
-            let isolated = isolated
-                && field.shape().kind() == ValueKind::Entity
-                && !field.is_cross_partition();
+            // A reference, or a set of them, stays in its row's partition.
+            let refers = field.shape().kind() == ValueKind::Entity
+                || field
+                    .members()
+                    .is_some_and(|set| set.member() == ValueKind::Entity);
+            let isolated = isolated && refers && !field.is_cross_partition();
             let lowered = field_aspect(table, aspect, field)?;
             aspects.push(if isolated {
                 lowered.isolated()
@@ -165,8 +170,26 @@ impl EntityLayout {
             registry,
             uniques: Vec::new(),
             owner: None,
+            endpoints: None,
             derived: Vec::new(),
         };
+        Ok((layout, aspects))
+    }
+
+    /// The layout of an identified edge's rows: its payload fields, and
+    /// its endpoints in one two-field three-way aspect the edge follows.
+    pub(super) fn edge_of(
+        (name, table): (&'static str, TableId),
+        payload: &'static [FieldDecl],
+    ) -> Result<(Self, Vec<AspectDecl>), Error> {
+        let (mut layout, mut aspects) = Self::fields_of((name, table), payload, false)?;
+        let endpoints = endpoints_aspect(name);
+        aspects.push(AspectDecl::fields(
+            endpoints,
+            table,
+            &[FieldPolicy::Open, FieldPolicy::Open],
+        ));
+        layout.endpoints = Some(endpoints);
         Ok((layout, aspects))
     }
 
@@ -260,6 +283,11 @@ impl EntityLayout {
     pub(crate) fn field_aspects(&self) -> Vec<SchemaAspectId> {
         self.slots.iter().map(|slot| slot.aspect).collect()
     }
+}
+
+/// The endpoints aspect of identified relation `name`'s edge rows.
+pub(super) fn endpoints_aspect(name: &'static str) -> SchemaAspectId {
+    aspect_id(name, "endpoints", 0)
 }
 
 /// A key aspect over sensitive fields is itself sensitive, and one over a

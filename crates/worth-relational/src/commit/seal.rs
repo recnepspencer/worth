@@ -15,6 +15,7 @@ use worth_store::BlobStore;
 use worth_value::BlobRef;
 
 use super::authorized::authorize;
+use super::identified::follow_identified_edges;
 use super::probes::SpatialProbe;
 use super::record::{Advance, CommitRecord, RootDelta};
 use super::settle::settle_derived;
@@ -71,6 +72,7 @@ pub(crate) fn seal(
     let mut stages = vec![CommitStage::ApplyEdits];
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
+    follow_identified_edges(&mut tx)?;
     stages.push(CommitStage::UpdateIndirectIndexKeysAndDerivedViews);
     let settled = settle_derived(&mut tx, &work, blobs)?;
     stages.push(CommitStage::DiscoverUnopenedAffectedScopes);

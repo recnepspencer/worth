@@ -67,5 +67,6 @@ mod suite {
     mod typed_batches;
     mod undeclared_rows;
     mod whole_reads;
+    mod wide_rows;
     mod write_preconditions;
 }

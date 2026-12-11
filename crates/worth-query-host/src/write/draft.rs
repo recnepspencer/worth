@@ -6,6 +6,7 @@
 
 use std::marker::PhantomData;
 
+use worth_authz::FieldPolicy;
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{cluster_of, ReadView, Tx};
 use worth_value::Value;
@@ -107,6 +108,14 @@ impl<'a, P, A> Draft<'a, P, A> {
         self.log.created.insert(entity);
         let empty = vec![None; layout.fields.len()];
         self.store(layout, entity, (&empty, None), (&slots, parent))?;
+        // A field some reader may be denied holds the clear tombstone from
+        // birth: setting it later then changes a cell that was always
+        // there, so a reader denied it never learns it was ever unset.
+        for ((slot, field), value) in layout.slots.iter().zip(layout.fields).zip(&slots) {
+            if value.is_none() && field.shape().policy() != FieldPolicy::Open {
+                self.tx.put(entity, slot.aspect, Vec::new())?;
+            }
+        }
         Ok(entity)
     }
 

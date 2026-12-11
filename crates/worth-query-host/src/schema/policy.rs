@@ -127,11 +127,8 @@ fn lower_approval(
                 rule.name(),
                 "a field trigger names a branch entity's field",
             ))?;
-            // Every field changes in its own aspect, as its one field.
-            ApprovalTouch::Field {
-                aspect: layout.aspect_of(usize::from(field))?,
-                field: 0,
-            }
+            // Every field changes in its own aspect: its whole cell.
+            ApprovalTouch::Aspect(layout.aspect_of(usize::from(field))?)
         }
     };
     Ok(ApprovalDecl::new(rule.id(), touch, rule.quorum()).bypassable_by(rule.bypass()))

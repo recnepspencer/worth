@@ -253,7 +253,20 @@ proofs are either inline or checked by executable vectors and traces.
   the entity, field name and type), so merge keys are field-grained:
   edits of different fields never meet, and resolving one field's
   conflict never touches a sibling. An explicit clear is an empty
-  tombstone, distinct from a field never written.
+  tombstone, distinct from a field never written; a field some reader
+  may be denied holds that tombstone from its row's birth, so a reader
+  denied it never learns whether it was ever set (S8).
+- An identifiable relation's edge is a row (`RelationId`) holding its
+  endpoints in one two-field three-way aspect and each payload field in
+  its own: a rewire and a payload edit merge apart, two concurrent
+  rewires conflict. The graph edge follows that row as each commit seals
+  (an action, a merge or a restore alike), so the two never disagree;
+  a second edge on one pair of endpoints is refused, and deleting an
+  endpoint deletes the rows of its edges.
+- An isolated aspect (a `partition_isolated` entity's references,
+  sets of references included) names only entities placed in its row's
+  partition, re-checked when a referenced entity moves partition and over
+  every row when a branch reconciles the program's row rules.
 - Each field has a `MergeLaw`: `ThreeWay` by default, `DeltaSum` for
   `Counter` fields, or `LastWriterWins`, `AdditiveSet` or `PreferRicher`.
   The Verus-proved kernels in `worth-merge` (`reconcile_counter`,
