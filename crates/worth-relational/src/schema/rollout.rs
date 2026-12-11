@@ -41,12 +41,13 @@ impl InvariantSetDigest {
         self == target || self == Self::VACUOUS
     }
 
-    /// The digest of `invariants`, `unique` and `one_of`, independent of
-    /// declaration order.
+    /// The digest of `invariants`, `unique`, `one_of` and the `isolated`
+    /// aspects, independent of declaration order.
     pub(crate) fn of(
         invariants: &[InvariantDecl],
         unique: &[UniqueDecl],
         one_of: &[Vec<SchemaAspectId>],
+        isolated: &[SchemaAspectId],
     ) -> Self {
         let mut rules = BTreeSet::new();
         for invariant in invariants {
@@ -97,6 +98,14 @@ impl InvariantSetDigest {
             let members: BTreeSet<u32> = group.iter().map(|aspect| aspect.get()).collect();
             let bytes: Vec<u8> = members.iter().flat_map(|id| id.to_le_bytes()).collect();
             rules.insert(derive(Domain::InvariantSet, &[b"one-of", &bytes]));
+        }
+        // An isolated aspect is a row rule too: rows written before it was
+        // isolated are checked when their branch reconciles.
+        for aspect in isolated {
+            rules.insert(derive(
+                Domain::InvariantSet,
+                &[b"isolated", &aspect.get().to_le_bytes()],
+            ));
         }
         let set = rules
             .iter()

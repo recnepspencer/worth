@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use worth_id::{EntityId, SchemaAspectId};
-use worth_relational::{ReadView, RowDiff};
+use worth_relational::{ReadView, RowDiff, PRESENCE};
 
 use crate::home::Core;
 use crate::schema::EntityLayout;
@@ -15,8 +15,10 @@ use crate::Error;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChangeKind {
     Inserted,
-    /// Bit 0: the declared fields; bit `1 + i`: the `i`th counter or secret
-    /// field, in declaration order.
+    /// Bit `1 + i`: the `i`th declared field changed (bit 0, the row's
+    /// presence, marks only an insert or removal). Bit 63 is shared by
+    /// every field from index 62 on and by an identified edge's endpoints,
+    /// so no change of a row goes unreported.
     Updated {
         aspect_mask: u64,
     },
@@ -34,13 +36,18 @@ pub struct RowChange {
 }
 
 /// The bit `aspect` takes in a change mask of `layout`, if it is one the
-/// mask reports.
+/// mask reports: presence, a declared field, or an identified edge's
+/// endpoints, saturating into the last bit.
 fn aspect_bit(layout: &EntityLayout, aspect: SchemaAspectId) -> Option<u32> {
-    if aspect == layout.row {
+    const LAST: u32 = u64::BITS - 1;
+    if aspect == PRESENCE {
         return Some(0);
     }
-    (layout.sides.iter().position(|(_, side)| *side == aspect))
-        .and_then(|index| u32::try_from(index + 1).ok())
+    if layout.endpoints == Some(aspect) {
+        return Some(LAST);
+    }
+    let field = layout.field_of(aspect)?;
+    Some(u32::try_from(field + 1).map_or(LAST, |bit| bit.min(LAST)))
 }
 
 /// The program rows `view` shows changed since the view `from` of the same

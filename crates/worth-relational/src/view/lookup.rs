@@ -12,7 +12,7 @@ use worth_authz::{DisclosedRow, Disclosure, RowRef, RowShape};
 use worth_id::{EntityId, SchemaAspectId};
 
 use super::ReadView;
-use crate::rows::{aspect_key, directory_key, Cell, DirectoryRow, RowKey, Scope};
+use crate::rows::{aspect_key, directory_key, Cell, DirectoryRow, RowKey};
 use crate::Error;
 
 /// What a point lookup shows the audience.
@@ -34,14 +34,14 @@ impl Located {
         RowRef::new(self.entity, self.placement.scope)
     }
 
+    /// The cluster the entity is placed in.
+    pub(crate) fn cluster(&self) -> u64 {
+        self.placement.cluster
+    }
+
     /// The key of the entity's `aspect` row.
     pub(crate) fn key(&self, aspect: SchemaAspectId) -> RowKey {
         aspect_key(self.placement, self.entity, aspect)
-    }
-
-    /// Every row of the entity.
-    pub(crate) fn range(&self) -> std::ops::RangeInclusive<RowKey> {
-        RowKey::entity_range(Scope::Branch, self.placement.cluster, self.entity)
     }
 }
 

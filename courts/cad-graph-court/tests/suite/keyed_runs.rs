@@ -79,7 +79,7 @@ fn a_stated_precondition_is_part_of_the_request_a_key_is_bound_to() {
     court.admit(ALICE, &[Ability::Read, Ability::Write]);
     let face = court.face(1);
     let with_field = |expected: i64| {
-        let keyed = run(ALICE, 3, 1, 10).expect_field(face, TAG, 0, Some(Value::Int(expected)));
+        let keyed = run(ALICE, 3, 1, 10).expect_cell(face, TAG, vec![Value::Int(expected)]);
         court
             .home
             .run_with_key(keyed, |tx| {
@@ -183,7 +183,7 @@ fn an_identical_retry_of_a_fixed_id_insert_under_a_precondition_replays() {
     court.admit(ALICE, &[Ability::Read, Ability::Write]);
     let face = court.face(1);
     let fixed = EntityId::new(cad_graph_court::FACE, 777, 0);
-    let keyed = || run(ALICE, 11, 1, 10).expect_field(face, TAG, 0, Some(Value::Int(1)));
+    let keyed = || run(ALICE, 11, 1, 10).expect_cell(face, TAG, vec![Value::Int(1)]);
     let insert = |tx: &mut worth_relational::Tx| {
         tx.insert(fixed, 0, cad_graph_court::SCOPE)?;
         tx.put(fixed, TAG, vec![Value::Int(5)])?;

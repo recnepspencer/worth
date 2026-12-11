@@ -1,0 +1,257 @@
+//! The bank program the world runs: customers and their accounts kept in
+//! one partition per bank, a clearing hub every bank may name, and an
+//! identifiable guarantee a customer gives on an account. Every account
+//! field declares how it merges, so two tellers' concurrent edits land
+//! field by field.
+
+use std::collections::BTreeSet;
+
+use worth_query_decl::Declares;
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, EntityRef, RebacPolicy,
+    Scope, ScopeRows, SecretField, Violation, WorthAction, WorthInvariant, WorthManagedIndex,
+    WorthProjection, WorthSchema,
+};
+use worth_query_host::{
+    Ability, Acted, BranchId, Draft, EntityId, Error, GrantTarget, Home, HomeConfig, MergeReview,
+    RamDisk, RamMedia, Resolutions, Run, ScopeKey, Session, MAIN,
+};
+
+use super::super::fixture::{clock, grant, text, HOME};
+
+#[derive(WorthSchema)]
+#[worth(entity = "bank.customer")]
+pub struct Customer {
+    pub name: BoundedString<32>,
+}
+
+/// A clearing house every bank's accounts may settle through.
+#[derive(WorthSchema)]
+#[worth(entity = "bank.hub")]
+pub struct ClearingHub {
+    pub code: BoundedString<8>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "bank.account", partition_isolated, unique(ssn))]
+pub struct Account {
+    pub owner: EntityRef<Customer>,
+    #[worth(cross_partition)]
+    pub clearing_hub: EntityRef<ClearingHub>,
+    #[worth(merge = "lww")]
+    pub label: BoundedString<32>,
+    pub balance: Counter,
+    #[worth(manual_when = "theirs < ours")]
+    pub credit_limit: i64,
+    #[worth(merge = "additive_set")]
+    pub tags: BTreeSet<BoundedString<16>>,
+    /// Who may sign for the account: customers of its own bank.
+    #[worth(merge = "additive_set")]
+    pub signers: BTreeSet<EntityRef<Customer>>,
+    #[worth(sensitive)]
+    pub tax_id: BoundedString<16>,
+    /// Set only once the customer supplies it, one account per number, and
+    /// never shown to a clerk.
+    #[worth(sensitive)]
+    pub ssn: Option<BoundedString<16>>,
+    /// Sealed once the customer chooses one; only its holder reveals it.
+    pub pin: Option<SecretField<BoundedString<16>>>,
+    #[worth(merge = "prefer_richer")]
+    pub note: Option<BoundedString<64>>,
+}
+
+/// A customer's guarantee on an account, up to `cap`: an edge with an id,
+/// so it is rewired and its cap edited in place. A customer guarantees one
+/// account at most.
+#[derive(WorthSchema)]
+#[worth(
+    relation = "bank.guarantees",
+    from = Customer,
+    to = Account,
+    max_out = 1,
+    identifiable
+)]
+pub struct Guarantees {
+    pub cap: i64,
+}
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "bank.by_credit_limit", on = Account, ordered(credit_limit))]
+pub struct ByCreditLimit;
+
+/// No account's credit limit is negative; a refusal names the field.
+pub struct CreditFloor;
+
+impl WorthInvariant for CreditFloor {
+    const NAME: &'static str = "bank.credit_floor";
+    type Entity = Account;
+
+    fn prepare_scope(changed: ChangedKey<'_, Account>) -> Scope<Account> {
+        Scope::row(changed.entity())
+    }
+
+    fn check(_: &Scope<Account>, rows: ScopeRows<'_, Account>) -> Result<(), Violation> {
+        for row in rows.iter() {
+            if row.get(Account::CREDIT_LIMIT)? < 0 {
+                let violation = Violation::new("a credit limit is negative");
+                return Err(violation.witness(Account::CREDIT_LIMIT));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What a statement shows: never the tax id or the note.
+#[derive(Debug, Eq, PartialEq, WorthProjection)]
+#[worth(of = Account)]
+pub struct AccountSummary {
+    pub label: BoundedString<32>,
+    pub balance: Counter,
+}
+
+/// A teller opens, edits and closes anything at the bank.
+#[derive(WorthAction)]
+#[worth(
+    action = "bank.teller",
+    writes(Customer, ClearingHub, Account, Guarantees)
+)]
+pub struct Teller {}
+
+/// Renames an account and annotates it, and writes nothing else.
+#[derive(WorthAction)]
+#[worth(action = "bank.relabel", writes(Account::LABEL, Account::NOTE))]
+pub struct Relabel {}
+
+worth_program! {
+    pub struct Bank;
+    name: "bank",
+    version: 1,
+    entities: [Customer, ClearingHub, Account],
+    relations: [Guarantees],
+    indexes: [ByCreditLimit],
+    rules: [CreditFloor],
+    actions: [Teller, Relabel],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// Each bank's partition, and the clearing hub's own.
+pub const NORTH: ScopeKey = ScopeKey::new(10);
+pub const SOUTH: ScopeKey = ScopeKey::new(11);
+pub const HUB: ScopeKey = ScopeKey::new(12);
+
+/// A teller reads every field, a customer's sealed PIN included.
+pub const TELLER: &[Ability] = &[
+    Ability::Read,
+    Ability::ReadSensitive,
+    Ability::Reveal,
+    Ability::Write,
+    Ability::Merge,
+];
+/// A clerk reads accounts but never their sensitive fields.
+pub const CLERK: &[Ability] = &[Ability::Read];
+
+pub fn home() -> Home<Bank> {
+    let config = HomeConfig::new(HOME, clock(), worth_query_host::CursorKey::new([7; 32]));
+    Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config)
+        .expect("the bank home opens")
+        .0
+}
+
+/// Registers `name` holding `rights` on every partition and on `main`.
+pub fn member(home: &Home<Bank>, name: &str, rights: &[Ability]) -> Session<Bank> {
+    let who: EntityId = (home.governance())
+        .register_principal(name.as_bytes())
+        .unwrap();
+    for scope in [NORTH, SOUTH, HUB] {
+        let label = format!("{name}@{}", scope.get());
+        grant(home, (&label, who), rights, GrantTarget::Scope(scope));
+    }
+    let main = GrantTarget::Branch(MAIN);
+    grant(home, (&format!("{name}@main"), who), rights, main);
+    home.session(who).unwrap()
+}
+
+pub fn account(owner: EntityRef<Customer>, hub: EntityRef<ClearingHub>, label: &str) -> Account {
+    Account {
+        owner,
+        clearing_hub: hub,
+        label: text(label),
+        balance: Counter::new(100),
+        credit_limit: 500,
+        tags: BTreeSet::from([text("retail")]),
+        signers: BTreeSet::from([owner]),
+        tax_id: text("TX-1"),
+        ssn: None,
+        pin: None,
+        note: None,
+    }
+}
+
+/// One bank's opening rows: a customer and their account in `scope`,
+/// settling through `hub`.
+pub struct Opened {
+    pub customer: EntityRef<Customer>,
+    pub account: EntityRef<Account>,
+}
+
+/// The clearing hub, opened in its own partition.
+pub fn open_hub(teller: &Session<Bank>) -> EntityRef<ClearingHub> {
+    act::<Teller, _>(teller, |w| {
+        w.in_scope(HUB);
+        w.insert(ClearingHub { code: text("CHX") })
+    })
+    .unwrap()
+}
+
+/// A customer and their account, both in partition `scope`.
+pub fn open_account(
+    teller: &Session<Bank>,
+    scope: ScopeKey,
+    hub: EntityRef<ClearingHub>,
+    label: &str,
+) -> Opened {
+    act::<Teller, _>(teller, |w| {
+        w.in_scope(scope);
+        let customer = w.insert(Customer { name: text(label) })?;
+        let account = w.insert(account(customer, hub, label))?;
+        Ok(Opened { customer, account })
+    })
+    .unwrap()
+}
+
+/// Runs action `A` once as the session's own principal and commits it.
+pub fn act<A: WorthAction, R>(
+    session: &Session<Bank>,
+    write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<R, Error>,
+) -> Result<R, Error>
+where
+    Bank: Declares<A>,
+{
+    (session.act::<A, _>(Run::Fresh, session.principal(), None, write))
+        .and_then(Acted::executed)
+        .map(|(answer, _)| answer)
+}
+
+/// Writes `theirs` as a teller on a fork of `main` and then `ours` on
+/// `main`, and leaves the session on `main` with the fork's review.
+pub fn diverge(
+    teller: &Session<Bank>,
+    theirs: impl FnMut(&mut Draft<'_, Bank, Teller>) -> Result<(), Error>,
+    ours: impl FnMut(&mut Draft<'_, Bank, Teller>) -> Result<(), Error>,
+) -> (BranchId, MergeReview) {
+    let fork = teller.branches().create("fork").unwrap();
+    teller.branches().switch(fork).unwrap();
+    act::<Teller, _>(teller, theirs).unwrap();
+    teller.branches().switch(MAIN).unwrap();
+    act::<Teller, _>(teller, ours).unwrap();
+    let review = teller.branches().preview_merge(fork, &Resolutions::new());
+    (fork, review.unwrap())
+}
+
+/// Merges `fork` into the session's branch under `resolutions`, sealed by
+/// the plan it previews now.
+pub fn merge(teller: &Session<Bank>, fork: BranchId, resolutions: &Resolutions) {
+    let branches = teller.branches();
+    let digest = branches.preview_merge(fork, resolutions).unwrap().digest();
+    (branches.merge_branch(fork, resolutions, Some(digest), None)).unwrap();
+}

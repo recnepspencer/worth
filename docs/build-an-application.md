@@ -63,8 +63,16 @@ pub struct Task {
   `Timestamp`, `CanonicalF64`, `EntityRef<E>`, `BlobField<T>`,
   `SpatialBox<D>`, `BTreeSet<..>` and `Option<..>`. Raw `f64`, `String` and
   `Vec<u8>` fields are refused at compile time.
-- **Merge laws.** `Counter` fields merge by summing concurrent increments
-  (`MergeLaw::DeltaSum`). Every other field merges three-way.
+- **Merge laws.** Every field is stored as its own aspect, so edits of
+  different fields of one row on two branches both land. `Counter` fields
+  merge by summing concurrent increments (`MergeLaw::DeltaSum`). A field may
+  declare `#[worth(merge = "lww")]` (the later logical write wins),
+  `merge = "additive_set"` on a `BTreeSet` (concurrent adds and one-sided
+  removals both stay) or `merge = "prefer_richer"` on an `Option` (a value
+  beats a clear, which beats never set). `manual` and
+  `manual_when = "theirs < ours"` hold a field for an explicit resolution.
+  Every other field merges three-way. `draft.clear` stores an explicit clear,
+  which a merge keeps apart from a field the other side never touched.
 
 ### Field policies
 
@@ -93,6 +101,9 @@ The declarations below all come from the crate test suites.
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
 | `WorthInvariant` | a scoped rule the spine enforces | see below |
 | `WorthAbilities` | domain abilities | `#[worth(abilities = "x.abilities")]` on a `#[repr(u8)]` enum |
+| `WorthSchema` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(relation = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
+| `WorthSchema` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
+| `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names the entity's field and must have its type |
 
 ## 3. Declare invariants, actions, queries and the program
 
@@ -219,7 +230,11 @@ it.
 
 - `writes(..)` is the action's whole write-set. The derive implements
   `Writes<E>` for exactly those tables, so a draft cannot write anything
-  else.
+  else. `writes(Account::LABEL, Account::NOTE)` declares single fields
+  instead: the action may `set`, `clear` or `add` exactly those
+  (`WritesField<E, F>`), and a write of any other field does not compile.
+- A rule's `Violation::new(..).witness(Account::CREDIT_LIMIT)` names the
+  fields that witness it, and the refusal reports them.
 - `effect = external` allows `draft.send_effect`.
 - `fresh_auth(max_age_secs = 60, single_use)` requires a step-up proof.
 
@@ -317,10 +332,16 @@ session.act::<Plan, _>(Run::Fresh, ada, None, |draft| draft.reparent(task, beta)
 
 - rows: `insert`, `insert_owned`, `reparent`, `put`, `set`, `clear`, `add`
   (for `Counter`), `delete`;
-- relations: `relate`, `unrelate`;
+- reads of the attempt's own writes: `get`, `row`, `field` (a field the
+  writer may not observe refuses with `Error::Withheld`);
+- relations: `relate`, `unrelate`; for an identifiable relation, whose
+  edges follow their rows (`relate` and `unrelate` refuse it),
+  `relate_identified` (returns its `RelationId`), `rewire`, `set_payload`,
+  `clear_payload`, `unrelate_identified` and `edge`;
 - aspects and records: `attach`, `detach`, `put_record`, `delete_record`;
 - home rows: `insert_home`, `put_home`, `delete_home`;
-- preconditions: `expect_stamp`, `expect_field`;
+- preconditions: `expect_stamp`, `expect_field` (the whole field: every
+  member of a set);
 - secrets: `seal`, `rotate`;
 - effects and time: `send_effect`, `schedule`, `unschedule`;
 - commit metadata: `summary(..)`, `in_scope(..)`.
@@ -358,6 +379,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `aspect`, `stamp` and `name_of`/`resolve_name` read aspects, stamps and
   names. `produce::<W>(Reading::of(b".."), |confined| ..)` returns a
   memoized producer output, confined to the producer's declared read set.
+- **Field-grain reads.** `pin.project::<M>(id)` reads only projection
+  `M`'s fields' aspects; `pin.aspects_read()` counts the aspects read so
+  far. `pin.partition::<E>(scope)` returns one disclosure scope's rows from
+  one contiguous scan: rows are placed in a cluster derived from their
+  scope. A row's `stamp` moves only with fields the reader may observe.
 - **History.** `session.pin_at(commit)` and
   `session.diff_commits(from, to)` read history, disclosed under today's
   authority. `session.commit_log(after, limit)` and `commit_info(commit)`
@@ -425,7 +451,11 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Review.** `preview_merge` works out the whole three-way merge in memory.
   It returns conflicts, landed rows and edges, and a `MergePlanDigest`.
   Settle conflicts with `Resolutions`, then land with `merge_branch`, which
-  compares and swaps on the digest.
+  compares and swaps on the digest. `field_conflicts()` names each
+  conflict's entity and field, and `choose_field(id, Account::CREDIT_LIMIT, side)`
+  (`ChooseField`) resolves one field without touching its siblings.
+  `landed_values()` names each landed field. An edit against a delete
+  resolves toward either side: the edit keeps the row.
 - **Protected targets.** On a target with `require_distinct_approver`, the
   approver's own session mints a `MergeApproval` with
   `branches().approve(target, source, digest)`.

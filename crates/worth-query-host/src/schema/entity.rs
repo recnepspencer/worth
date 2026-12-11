@@ -1,22 +1,25 @@
-//! One entity lowered to relational aspects. The row aspect keeps every
-//! declared field in declaration order, so query filters and orders read
-//! the declared field positions directly. Beside it: one side aspect per
-//! `Counter` field (merged additively) and per secret field (absent when
-//! the field is), one key aspect per composite uniqueness constraint, the
-//! owner aspect of an owned row, and the derived aspects that feed text
-//! and postings indexes. A field kept in a side aspect holds only a
-//! placeholder in the row aspect.
+//! One entity lowered to relational aspects. Every declared field is its
+//! own single-field aspect, identified by the entity's name, the field's
+//! name and its value kind, and merged by the field's own law: three-way,
+//! a counter's sum, last-writer-wins, an additive set's members, prefer-
+//! richer, or manual resolution. Beside the fields: one key aspect per
+//! uniqueness constraint, the owner aspect of an owned row, and the derived
+//! aspects only a composite index needs (joined text, an interval's two
+//! bounds, a box's grid corners). One reverse registry names the field of
+//! every field aspect, for conflicts, attribution and witnesses.
+
+use std::collections::BTreeMap;
 
 use worth_authz::FieldPolicy;
-use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
+use worth_id::{SchemaAspectId, TableId};
 
-use worth_query_decl::{EntityDecl, FieldDecl, ManualCondition, MergeLaw};
+use worth_query_decl::{EntityDecl, FieldDecl, ManualCondition, MergeLaw, SetMembers};
 use worth_relational::{
-    AspectDecl, ManualField, ManualSides, RelationDecl, SchemaBuilder, UniqueDecl,
+    AspectDecl, AspectMerge, ManualField, ManualSides, RelationDecl, SchemaBuilder, UniqueDecl,
 };
-use worth_value::{encode_column, GraphLaw, InlineBytes, Value};
+use worth_value::{GraphLaw, ValueKind};
 
-use super::ids::{aspect_id, empty_slot, holds, name_id};
+use super::ids::{aspect_id, field_aspect_id, name_id};
 use crate::Error;
 
 /// A composite uniqueness constraint: the digest of its fields (and, for
@@ -38,15 +41,26 @@ pub(crate) struct Owner {
     pub(crate) aspect: SchemaAspectId,
 }
 
-/// What a derived index aspect holds.
+/// What a derived index aspect holds: only what no one field aspect is.
 #[derive(Clone, Debug)]
 pub(crate) enum Derived {
-    /// The text fields joined, for a text index without an extractor.
+    /// The text fields joined, for a text index over several fields.
     Joined(Vec<usize>),
-    /// One field's value as stored, for an extractor to read.
-    Field(usize),
+    /// An interval index's two bound fields, side by side.
+    Interval { start: usize, end: usize },
     /// A `SpatialBox` field of `axes` axes as six integer grid corners.
     Corners { field: usize, axes: u8 },
+}
+
+impl Derived {
+    /// The fields the derived value is computed from.
+    pub(crate) fn inputs(&self) -> Vec<usize> {
+        match self {
+            Self::Joined(fields) => fields.clone(),
+            Self::Interval { start, end } => vec![*start, *end],
+            Self::Corners { field, .. } => vec![*field],
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -55,113 +69,160 @@ pub(crate) struct DerivedAspect {
     pub(crate) source: Derived,
 }
 
+/// One declared field's aspect, and how its value is laid into it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FieldSlot {
+    pub(crate) aspect: SchemaAspectId,
+    /// An additive set's members codec: the cell holds one value per member.
+    pub(crate) members: Option<SetMembers>,
+}
+
 /// The aspects one entity's rows are stored in.
 #[derive(Clone, Debug)]
 pub(crate) struct EntityLayout {
     pub(crate) name: &'static str,
     pub(crate) table: TableId,
     pub(crate) fields: &'static [FieldDecl],
-    pub(crate) row: SchemaAspectId,
-    /// The side aspect of each counter and secret field, by field.
-    pub(crate) sides: Vec<(usize, SchemaAspectId)>,
+    /// Each declared field's aspect, by field.
+    pub(crate) slots: Vec<FieldSlot>,
+    /// The field of each field aspect.
+    registry: BTreeMap<SchemaAspectId, usize>,
     pub(crate) uniques: Vec<UniqueKey>,
     pub(crate) owner: Option<Owner>,
+    /// An identified edge's endpoints aspect, `[from, to]`.
+    pub(crate) endpoints: Option<SchemaAspectId>,
     pub(crate) derived: Vec<DerivedAspect>,
 }
 
-/// The row aspect `aspect` with every manual field of `fields` marked, its
-/// condition compiled into the closure the spine evaluates.
-fn manual_fields(mut aspect: AspectDecl, fields: &[FieldDecl]) -> Result<AspectDecl, Error> {
-    for (index, field) in fields.iter().enumerate() {
-        let shape = field.shape();
-        if shape.merge() != MergeLaw::Manual {
-            continue;
+/// The aspect declaration of one field: its disclosure policy and its law.
+fn field_aspect(
+    table: TableId,
+    aspect: SchemaAspectId,
+    field: &FieldDecl,
+) -> Result<AspectDecl, Error> {
+    let shape = field.shape();
+    let decl = AspectDecl::field(aspect, table, shape.policy());
+    Ok(match shape.merge() {
+        MergeLaw::ThreeWay => decl,
+        // Assembly admits only an open Int counter.
+        MergeLaw::DeltaSum => AspectDecl::counter(aspect, table, i64::MIN, i64::MAX),
+        MergeLaw::LastWriterWins => decl.merged(AspectMerge::LastWriterWins),
+        MergeLaw::AdditiveSet => decl.merged(AspectMerge::AdditiveSet),
+        MergeLaw::PreferRicher => decl.merged(AspectMerge::PreferRicher),
+        MergeLaw::Manual => {
+            let mut manual = ManualField::new();
+            if let Some(source) = shape.manual_condition() {
+                let condition = ManualCondition::admit(field.name(), shape.kind(), source)?;
+                manual = manual.when(move |sides: ManualSides<'_>| {
+                    condition.escalates([sides.base, sides.ours, sides.theirs])
+                });
+            }
+            if let Some(ability) = shape.resolution_ability() {
+                manual = manual.resolved_by(ability);
+            }
+            decl.manual(manual)
         }
-        let at = u32::try_from(index)
-            .map_err(|_| Error::unsupported(field.name(), "a field past 2^32"))?;
-        let mut manual = ManualField::new(at);
-        if let Some(source) = shape.manual_condition() {
-            let condition = ManualCondition::admit(field.name(), shape.kind(), source)?;
-            manual = manual.when(move |sides: ManualSides<'_>| {
-                condition.escalates([sides.base, sides.ours, sides.theirs])
-            });
-        }
-        if let Some(ability) = shape.resolution_ability() {
-            manual = manual.resolved_by(ability);
-        }
-        aspect = aspect.manual(manual);
-    }
-    Ok(aspect)
+    })
 }
 
-/// One aspect write: `Some` puts the fields, `None` removes the aspect.
-type AspectWrite = (SchemaAspectId, Option<Vec<Value>>);
-
 impl EntityLayout {
+    /// The layout of rows of `table` holding `fields`, one aspect each,
+    /// with no key, owner or derived aspect: an entity's fields, or an
+    /// identified edge's payload. An `isolated` row keeps its entity
+    /// references inside its partition.
+    pub(super) fn fields_of(
+        (name, table): (&'static str, TableId),
+        fields: &'static [FieldDecl],
+        isolated: bool,
+    ) -> Result<(Self, Vec<AspectDecl>), Error> {
+        let mut aspects = Vec::with_capacity(fields.len());
+        let (mut slots, mut registry) = (Vec::with_capacity(fields.len()), BTreeMap::new());
+        for (index, field) in fields.iter().enumerate() {
+            let aspect = field_aspect_id(name, field);
+            if registry.insert(aspect, index).is_some() {
+                return Err(Error::unsupported(
+                    field.name(),
+                    "two fields of one row derive one aspect; rename one",
+                ));
+            }
+            // A reference, or a set of them, stays in its row's partition.
+            let refers = field.shape().kind() == ValueKind::Entity
+                || field
+                    .members()
+                    .is_some_and(|set| set.member() == ValueKind::Entity);
+            let isolated = isolated && refers && !field.is_cross_partition();
+            let lowered = field_aspect(table, aspect, field)?;
+            aspects.push(if isolated {
+                lowered.isolated()
+            } else {
+                lowered
+            });
+            slots.push(FieldSlot {
+                aspect,
+                members: field.members(),
+            });
+        }
+        let layout = Self {
+            name,
+            table,
+            fields,
+            slots,
+            registry,
+            uniques: Vec::new(),
+            owner: None,
+            endpoints: None,
+            derived: Vec::new(),
+        };
+        Ok((layout, aspects))
+    }
+
+    /// The layout of an identified edge's rows: its payload fields, and
+    /// its endpoints in one two-field three-way aspect the edge follows.
+    pub(super) fn edge_of(
+        (name, table): (&'static str, TableId),
+        payload: &'static [FieldDecl],
+    ) -> Result<(Self, Vec<AspectDecl>), Error> {
+        let (mut layout, mut aspects) = Self::fields_of((name, table), payload, false)?;
+        let endpoints = endpoints_aspect(name);
+        aspects.push(AspectDecl::fields(
+            endpoints,
+            table,
+            &[FieldPolicy::Open, FieldPolicy::Open],
+        ));
+        layout.endpoints = Some(endpoints);
+        Ok((layout, aspects))
+    }
+
     pub(super) fn lower(decl: &EntityDecl) -> Result<(Self, Vec<AspectDecl>), Error> {
         let (name, table, fields) = (decl.name(), decl.table(), decl.field_decls());
-        let row = aspect_id(name, "row", 0);
-        let policies: Vec<FieldPolicy> = (fields.iter())
-            .map(|f| match f.shape().policy() {
-                FieldPolicy::Secret => FieldPolicy::Open,
-                policy @ (FieldPolicy::Open
-                | FieldPolicy::Sensitive
-                | FieldPolicy::Capability(_)) => policy,
-            })
-            .collect();
-        let mut aspects = vec![manual_fields(
-            AspectDecl::fields(row, table, &policies),
-            fields,
-        )?];
-        let mut sides = Vec::new();
-        for (index, field) in fields.iter().enumerate() {
-            if field.shape().policy() == FieldPolicy::Secret {
-                let aspect = aspect_id(name, "secret", index);
-                aspects.push(AspectDecl::fields(aspect, table, &[FieldPolicy::Secret]));
-                sides.push((index, aspect));
-                continue;
-            }
-            if field.shape().merge() != MergeLaw::DeltaSum {
-                continue;
-            }
-            // Assembly admits only an open Int counter.
-            let aspect = aspect_id(name, "counter", index);
-            aspects.push(AspectDecl::counter(aspect, table, i64::MIN, i64::MAX));
-            sides.push((index, aspect));
-        }
+        let (mut layout, mut aspects) =
+            Self::fields_of((name, table), fields, decl.is_partition_isolated())?;
         let mut uniques = Vec::new();
         for (index, unique) in decl.unique_decls().iter().enumerate() {
             let keys: Vec<usize> = unique.fields().collect();
             let aspect = aspect_id(name, "unique", index);
             let policy = key_policy(name, fields, &keys)?;
-            aspects.push(AspectDecl::fields(aspect, table, &[policy]));
-            uniques.push((
-                UniqueKey {
-                    fields: keys,
-                    with_parent: false,
-                    aspect,
-                },
-                unique.is_global(),
-            ));
+            aspects.push(AspectDecl::field(aspect, table, policy));
+            uniques.push(UniqueKey {
+                fields: keys,
+                with_parent: false,
+                aspect,
+            });
         }
         let owner = match decl.owner() {
             None => None,
             Some(owner) => {
                 let aspect = aspect_id(name, "owner", 0);
-                aspects.push(AspectDecl::fields(aspect, table, &[FieldPolicy::Open]));
+                aspects.push(AspectDecl::field(aspect, table, FieldPolicy::Open));
                 if let Some(key) = owner.key() {
                     let unique = aspect_id(name, "owned-key", key);
-                    aspects.push(AspectDecl::fields(
-                        unique,
-                        table,
-                        &[key_policy(name, fields, &[key])?],
-                    ));
-                    let key = UniqueKey {
+                    let policy = key_policy(name, fields, &[key])?;
+                    aspects.push(AspectDecl::field(unique, table, policy));
+                    uniques.push(UniqueKey {
                         fields: vec![key],
                         with_parent: true,
                         aspect: unique,
-                    };
-                    uniques.push((key, false));
+                    });
                 }
                 Some(Owner {
                     relation: name_id("owned", name),
@@ -169,16 +230,7 @@ impl EntityLayout {
                 })
             }
         };
-        let layout = Self {
-            name,
-            table,
-            fields,
-            row,
-            sides,
-            uniques: uniques.iter().map(|(key, _)| key.clone()).collect(),
-            owner,
-            derived: Vec::new(),
-        };
+        (layout.uniques, layout.owner) = (uniques, owner);
         Ok((layout, aspects))
     }
 
@@ -212,73 +264,30 @@ impl EntityLayout {
         builder
     }
 
-    /// The side aspect a counter or secret field is kept in.
-    pub(crate) fn side_of(&self, field: usize) -> Option<SchemaAspectId> {
-        self.sides
-            .iter()
-            .find(|(f, _)| *f == field)
-            .map(|(_, aspect)| *aspect)
-    }
-
-    /// The aspect writes storing `slots` (one per declared field) on a row
-    /// whose owner, when it is owned, is `parent`.
-    pub(crate) fn writes(
-        &self,
-        slots: &[Option<Value>],
-        parent: Option<EntityId>,
-    ) -> Result<Vec<AspectWrite>, Error> {
-        if slots.len() != self.fields.len() {
-            return Err(Error::unsupported(
+    /// The aspect field `field` is stored in.
+    pub(crate) fn aspect_of(&self, field: usize) -> Result<SchemaAspectId, Error> {
+        (self.slots.get(field))
+            .map(|slot| slot.aspect)
+            .ok_or(Error::unsupported(
                 self.name,
-                "a row has one slot per declared field",
-            ));
-        }
-        let row = (self.fields.iter().zip(slots).enumerate())
-            .map(|(index, (field, slot))| match (slot, self.side_of(index)) {
-                (Some(value), None) => value.clone(),
-                _ => empty_slot(field.shape().kind()),
-            })
-            .collect();
-        let mut writes = vec![(self.row, Some(row))];
-        for (field, aspect) in &self.sides {
-            // `slots` holds one slot per declared field (checked above), and
-            // every side aspect's field is declared.
-            let slot = slots.get(*field).cloned().flatten();
-            writes.push((*aspect, slot.map(|value| vec![value])));
-        }
-        for key in &self.uniques {
-            writes.push((
-                key.aspect,
-                unique_digest(key, slots, parent)?.map(|d| vec![d]),
-            ));
-        }
-        if let (Some(owner), Some(parent)) = (self.owner, parent) {
-            writes.push((owner.aspect, Some(vec![Value::Entity(parent)])));
-        }
-        for derived in &self.derived {
-            writes.push((derived.aspect, derived_value(&derived.source, slots)));
-        }
-        Ok(writes)
+                "a field past the entity's declared fields",
+            ))
     }
 
-    /// The declared slots of a stored row aspect, with each side field read
-    /// by `side`.
-    pub(crate) fn slots(
-        &self,
-        row: &[Value],
-        mut side: impl FnMut(SchemaAspectId) -> Result<Option<Value>, Error>,
-    ) -> Result<Vec<Option<Value>>, Error> {
-        let mut slots = Vec::with_capacity(self.fields.len());
-        for (index, field) in self.fields.iter().enumerate() {
-            let slot = match (self.side_of(index), row.get(index)) {
-                (Some(aspect), _) => side(aspect)?,
-                (None, Some(value)) if holds(field.shape().kind(), value) => Some(value.clone()),
-                _ => None,
-            };
-            slots.push(slot);
-        }
-        Ok(slots)
+    /// The declared field stored in `aspect`, when it is a field aspect.
+    pub(crate) fn field_of(&self, aspect: SchemaAspectId) -> Option<usize> {
+        self.registry.get(&aspect).copied()
     }
+
+    /// Every field aspect, in declaration order.
+    pub(crate) fn field_aspects(&self) -> Vec<SchemaAspectId> {
+        self.slots.iter().map(|slot| slot.aspect).collect()
+    }
+}
+
+/// The endpoints aspect of identified relation `name`'s edge rows.
+pub(super) fn endpoints_aspect(name: &'static str) -> SchemaAspectId {
+    aspect_id(name, "endpoints", 0)
 }
 
 /// A key aspect over sensitive fields is itself sensitive, and one over a
@@ -300,50 +309,4 @@ fn key_policy(
             "a key over fields gated differently (sensitive and a capability, or two capabilities) has no one disclosure",
         )
     })
-}
-
-fn unique_digest(
-    key: &UniqueKey,
-    slots: &[Option<Value>],
-    parent: Option<EntityId>,
-) -> Result<Option<Value>, Error> {
-    let mut hash = Derivation::new(Domain::Unique);
-    if key.with_parent {
-        let Some(parent) = parent else {
-            return Ok(None);
-        };
-        hash = hash.framed(encode_column(&Value::Entity(parent))?.as_bytes());
-    }
-    for field in &key.fields {
-        let Some(Some(value)) = slots.get(*field) else {
-            return Ok(None);
-        };
-        hash = hash.framed(encode_column(value)?.as_bytes());
-    }
-    let digest = InlineBytes::from_array(&hash.finish());
-    Ok(Some(Value::Bytes(digest)))
-}
-
-fn derived_value(source: &Derived, slots: &[Option<Value>]) -> Option<Vec<Value>> {
-    match source {
-        Derived::Field(field) => slots
-            .get(*field)
-            .cloned()
-            .flatten()
-            .map(|value| vec![value]),
-        Derived::Corners { field, axes } => slots
-            .get(*field)
-            .and_then(Option::as_ref)
-            .and_then(|value| super::spatial::corners(value, *axes)),
-        Derived::Joined(fields) => {
-            let texts: Vec<&str> = fields
-                .iter()
-                .filter_map(|field| match slots.get(*field) {
-                    Some(Some(Value::Text(text))) => Some(&**text),
-                    _ => None,
-                })
-                .collect();
-            (!texts.is_empty()).then(|| vec![Value::text(texts.join("\n"))])
-        }
-    }
 }

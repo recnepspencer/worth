@@ -35,6 +35,14 @@ impl Scope {
 /// Application clusters lie below this; relational's own rows above it.
 pub const RESERVED_CLUSTERS: u64 = u64::MAX - 64;
 
+/// The application cluster rows of disclosure scope `scope` are placed in:
+/// deterministic and below [`RESERVED_CLUSTERS`], so every row a placer
+/// puts by it shares one contiguous key range per partition, which
+/// [`ReadView::entities`](crate::ReadView::entities) scans alone.
+pub const fn cluster_of(scope: worth_id::ScopeKey) -> u64 {
+    scope.get() % RESERVED_CLUSTERS
+}
+
 /// Declares the reserved clusters once: the enum, each one's id, its laws
 /// and the list of all of them, so neither the list nor any law can miss
 /// one.
@@ -155,7 +163,7 @@ impl SystemCluster {
 pub(crate) const NO_ITEM: EntityId = EntityId::new(TableId::new(0), 0, 0);
 const LAST_ENTITY: EntityId = EntityId::new(TableId::new(u32::MAX), u64::MAX, u32::MAX);
 /// The aspect that records an entity's existence.
-pub(crate) const PRESENCE: SchemaAspectId = SchemaAspectId::new(0);
+pub const PRESENCE: SchemaAspectId = SchemaAspectId::new(0);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct RowKey {

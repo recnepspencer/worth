@@ -8,18 +8,30 @@ use std::marker::PhantomData;
 use crate::field::{ElementKeys, FieldType, MultikeyField};
 use crate::row::{FieldDecl, WorthRow};
 
-/// Field `index` of row type `R`, holding a `T`. Each declared field gets
-/// one as an associated constant (`Account::BALANCE`), so a field of one
-/// table can never address another table's rows.
-pub struct FieldRef<R, T> {
+/// The position of a field handle that names no one declared field in its
+/// type: it may be passed wherever a field is read, but never written
+/// through a field-scoped action.
+pub const UNPLACED: u16 = u16::MAX;
+
+/// Field `index` of row type `R`, holding a `T`, at declared position `F`.
+/// Each declared field gets one as an associated constant
+/// (`Account::BALANCE`), its position in its type, so a field of one table
+/// can never address another table's rows and an action declaring
+/// `writes(Account::LABEL)` writes no other field.
+pub struct FieldRef<R, T, const F: u16 = UNPLACED> {
     index: u16,
     field: PhantomData<fn() -> (R, T)>,
 }
 
-impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
+impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
     /// Refuses, at compile time when used in a constant, an index past `R`'s
-    /// fields or a `T` other than the declared field's Rust type.
+    /// fields, a `T` other than the declared field's Rust type, or a
+    /// placed position other than `index`.
     pub const fn new(index: u16) -> Self {
+        assert!(
+            F == UNPLACED || F == index,
+            "FieldRef position differs from its index; use the generated field constant"
+        );
         let declared = declared_field::<R>(index);
         assert!(
             declared.is_some(),
@@ -53,6 +65,16 @@ impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
         }
     }
 
+    /// The same field with its position forgotten, to keep handles of
+    /// different fields side by side: it still reads its field, but only an
+    /// action writing the whole row may write through it.
+    pub const fn unplaced(self) -> FieldRef<R, T> {
+        FieldRef {
+            index: self.index,
+            field: PhantomData,
+        }
+    }
+
     /// The untyped coordinate a declaration records (a memo footprint, an
     /// index key); reading still requires the typed handle.
     pub const fn id(self) -> FieldId {
@@ -63,7 +85,7 @@ impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
     }
 }
 
-impl<R, T: MultikeyField> FieldRef<R, T> {
+impl<R, T: MultikeyField, const F: u16> FieldRef<R, T, F> {
     /// How an `each` index over this collection field reads its element
     /// keys.
     pub const fn element_keys(self) -> ElementKeys {
@@ -71,15 +93,15 @@ impl<R, T: MultikeyField> FieldRef<R, T> {
     }
 }
 
-impl<R, T> Clone for FieldRef<R, T> {
+impl<R, T, const F: u16> Clone for FieldRef<R, T, F> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<R, T> Copy for FieldRef<R, T> {}
+impl<R, T, const F: u16> Copy for FieldRef<R, T, F> {}
 
-impl<R: WorthRow, T: FieldType> fmt::Debug for FieldRef<R, T> {
+impl<R: WorthRow, T: FieldType, const F: u16> fmt::Debug for FieldRef<R, T, F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "FieldRef({}.{})", R::NAME, self.name())
     }

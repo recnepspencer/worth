@@ -3,9 +3,12 @@
 //! (a bypass holder's landing is recorded on the commit), its approval
 //! rule holds a merge until an approver who did not author it approved
 //! exactly the plan, and its manual field holds a price cut for an
-//! explicit resolution by a holder of the pricing ability. A session tries
-//! to land a merge and is told why it is not ready yet.
+//! explicit resolution by a holder of the pricing ability. A second
+//! approval rule watches the item's labels, a set: any member a merge adds
+//! triggers it. A session tries to land a merge and is told why it is not
+//! ready yet.
 
+use std::collections::BTreeSet;
 use std::num::NonZeroU8;
 
 use worth_query_decl::{
@@ -35,6 +38,8 @@ pub struct Item {
     pub name: BoundedString<32>,
     #[worth(manual_when = "theirs < ours", resolved_by = ShopAbility::Pricing)]
     pub price: i64,
+    #[worth(merge = "additive_set")]
+    pub labels: BTreeSet<BoundedString<16>>,
 }
 
 #[derive(WorthAction)]
@@ -58,10 +63,21 @@ const REVIEWED: ApprovalRule = ApprovalRule::new(
     },
 );
 
+const LABELLED: ApprovalRule = ApprovalRule::new(
+    "shop.labelled",
+    ApprovalTrigger::field(Item::LABELS),
+    QuorumExpr::AtLeast {
+        count: NonZeroU8::MIN,
+        ability: Ability::Approve,
+        distinct_from_authors: true,
+    },
+);
+
 pub struct Release;
 
 impl WorthBranchPolicy for Release {
-    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("shop.release", &[PRICED], &[REVIEWED]);
+    const POLICY: BranchPolicyDecl =
+        BranchPolicyDecl::new("shop.release", &[PRICED], &[REVIEWED, LABELLED]);
 }
 
 #[derive(WorthBranch)]
@@ -106,6 +122,7 @@ fn stock(session: &Session<Shop>, name: &str, price: i64) -> Result<EntityRef<It
     let item = Item {
         name: text(name),
         price,
+        labels: BTreeSet::from([text("alpha")]),
     };
     let acted = session.act::<Stock, _>(Run::Fresh, session.principal(), None, |w| {
         w.insert(item.clone_item())
@@ -118,6 +135,7 @@ impl Item {
         Self {
             name: self.name.clone(),
             price: self.price,
+            labels: self.labels.clone(),
         }
     }
 }
@@ -244,4 +262,28 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
     let outcome = carol.branches().try_land(&request).unwrap();
     assert!(matches!(outcome, LandingOutcome::Landed(_)), "{outcome:?}");
     assert_eq!(carol.pin().unwrap().get(bolt).unwrap().price, 3);
+}
+
+#[test]
+fn a_label_added_beside_the_first_triggers_the_label_rule() {
+    let home = home();
+    let alice = member(&home, "alice", STOCKER, STOCKER);
+    let bolt = stock(&alice, "bolt", 5).unwrap();
+    let labels = BTreeSet::from([text("alpha"), text("zeta")]);
+    let source = feature(&alice, |alice| {
+        alice
+            .act::<Stock, _>(Run::Fresh, alice.principal(), None, |w| {
+                w.set(bolt, Item::LABELS, labels.clone())
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+    });
+    let request = landing(source, Resolutions::new());
+    let LandingOutcome::NotReady(review) = alice.branches().try_land(&request).unwrap() else {
+        panic!("no approval was recorded yet");
+    };
+    let rules: Vec<_> = (review.readiness().approvals.iter())
+        .map(|(rule, _)| *rule)
+        .collect();
+    assert_eq!(rules, vec![REVIEWED.id(), LABELLED.id()]);
 }

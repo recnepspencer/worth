@@ -131,10 +131,10 @@ impl<'s, P> SessionBlobs<'s, P> {
     /// Reads the blob `field` of `id` references (`Read + Seek`): `None`
     /// when the field holds none; a row the reader may not see refuses as
     /// absent and a field it may not observe as withheld.
-    pub fn open<E: WorthEntity + WorthRow, F: BlobSlot>(
+    pub fn open<E: WorthEntity + WorthRow, F: BlobSlot, const I: u16>(
         &self,
         id: EntityRef<E>,
-        field: FieldRef<E, F>,
+        field: FieldRef<E, F, I>,
     ) -> Result<Option<BlobReader>, Error>
     where
         P: Declares<E>,

@@ -160,6 +160,13 @@ pub enum Error {
         entity: EntityId,
         what: &'static str,
     },
+    /// An identified relation's edge was written apart from its row, at
+    /// `entity`: related or unrelated directly, or a second row holding
+    /// one pair of endpoints.
+    IdentifiedEdge {
+        entity: EntityId,
+        what: &'static str,
+    },
     /// A durable image failed to decode.
     Corrupt(&'static str),
     /// A derived output producer refused.
@@ -269,6 +276,7 @@ impl fmt::Display for Error {
             Self::InvalidMergeKeeper { keeper } => write!(f, "merge keeper {} is not one of the merged names", Name(*keeper)),
             Self::UnknownName(name) => write!(f, "name {} was never born on this branch", Name(*name)),
             Self::DanglingReference { entity, what } => write!(f, "referential integrity refused the commit: it would leave {what} at {entity}"),
+            Self::IdentifiedEdge { entity, what } => write!(f, "an identified edge follows its row; refused {what} at {entity}"),
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
             Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
             Self::ExpectationFailed { entity } => write!(f, "a precondition on {entity} no longer holds; re-read and retry"),

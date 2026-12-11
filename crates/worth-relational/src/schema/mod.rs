@@ -19,6 +19,7 @@ use std::sync::Arc;
 use worth_authz::{Ability, BranchPolicyId, FieldPolicy, Hop, RebacPolicy};
 use worth_id::{SchemaAspectId, TableId};
 
+pub(crate) use aspect::PartitionRule;
 pub use aspect::{AspectDecl, AspectMerge};
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
 pub use index::{ExtractInput, Extractor, IndexDecl};
@@ -59,7 +60,8 @@ struct Catalog {
     policies: BTreeMap<BranchPolicyId, BranchPolicyDecl>,
     /// The ability a program transition demands, when one is declared.
     transition: Option<Ability>,
-    /// The digest of `invariants`, `unique` and `one_of`, set by `build`.
+    /// The digest of `invariants`, `unique`, `one_of` and the isolated
+    /// aspects, set by `build`.
     rules: Option<InvariantSetDigest>,
 }
 
@@ -241,10 +243,15 @@ impl SchemaBuilder {
     pub fn build(self) -> Result<Schema, Error> {
         let mut catalog = self.0;
         validate(&catalog)?;
+        let isolated: Vec<SchemaAspectId> = (catalog.aspects.values())
+            .filter(|decl| decl.partition() == PartitionRule::Isolated)
+            .map(AspectDecl::id)
+            .collect();
         catalog.rules = Some(InvariantSetDigest::of(
             &catalog.invariants,
             &catalog.unique,
             &catalog.one_of,
+            &isolated,
         ));
         Ok(Schema(Arc::new(catalog)))
     }
@@ -260,12 +267,21 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
         if !catalog.tables.contains(&decl.table()) {
             return Err(Error::UnknownTable(decl.table()));
         }
-        for field in decl.manual_fields() {
-            if decl.merge() != AspectMerge::Fields || decl.field_policy(field.index()).is_none() {
-                return Err(Error::Schema(
-                    "a manual field is a field of a fields aspect",
-                ));
-            }
+        if decl.manual_rule().is_some()
+            && (decl.width() != 1 || decl.merge() != AspectMerge::ThreeWay)
+        {
+            return Err(Error::Schema(
+                "a manual field is a single-field aspect merged three-way",
+            ));
+        }
+        let single = matches!(
+            decl.merge(),
+            AspectMerge::Counter { .. } | AspectMerge::LastWriterWins | AspectMerge::PreferRicher
+        );
+        if single && decl.width() != 1 {
+            return Err(Error::Schema(
+                "a counter, last-writer-wins or prefer-richer aspect holds one field",
+            ));
         }
     }
     for relation in catalog.relations.values() {
@@ -283,6 +299,14 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
             return Err(Error::Schema(
                 "a symmetric relation joins one table to itself",
             ));
+        }
+        if let Some(endpoints) = relation.identified {
+            let decl = aspect(&endpoints)?;
+            if decl.width() != 2 || decl.merge() != AspectMerge::ThreeWay || relation.symmetric {
+                return Err(Error::Schema(
+                    "an identified relation is directed, its endpoints one two-field three-way aspect",
+                ));
+            }
         }
     }
     for invariant in &catalog.invariants {

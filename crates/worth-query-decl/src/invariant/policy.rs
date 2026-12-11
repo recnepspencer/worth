@@ -32,7 +32,9 @@ impl ApprovalTrigger {
 
     /// A merge changing field `field` of any row of `E`, which must be
     /// disclosed whenever its row is.
-    pub const fn field<E: WorthEntity, T: FieldType>(field: FieldRef<E, T>) -> Self {
+    pub const fn field<E: WorthEntity, T: FieldType, const I: u16>(
+        field: FieldRef<E, T, I>,
+    ) -> Self {
         Self::TouchedOpenField {
             table: E::ENTITY.table(),
             field: field.position(),

@@ -25,8 +25,10 @@ use super::fixture::{clock, open, principal, NODE, SCOPE};
 pub(crate) const NAME: SchemaAspectId = SchemaAspectId::new(1);
 /// `[price: Int]`, merged manually as the schema says.
 pub(crate) const PRICE: SchemaAspectId = SchemaAspectId::new(2);
-/// `[net: Int, discount: Int]`, for two manual fields of one row.
+/// `[net: Int]`, one of two manual fields of one row.
 pub(crate) const TERMS: SchemaAspectId = SchemaAspectId::new(3);
+/// `[discount: Int]`, the other manual field of the row.
+pub(crate) const DISCOUNT: SchemaAspectId = SchemaAspectId::new(4);
 /// A partition the suites grant no principal anything in, unless a test
 /// says so.
 pub(crate) const HIDDEN: ScopeKey = ScopeKey::new(2);
@@ -104,7 +106,8 @@ pub(crate) fn schema(policy: BranchPolicyDecl, price: Option<ManualField>) -> Sc
     schema_with(policy, price, &[])
 }
 
-/// [`schema`], with the two fields of `TERMS` merged as `terms` say.
+/// [`schema`], with `TERMS` and `DISCOUNT` merged as `terms` say, in that
+/// order.
 pub(crate) fn schema_with(
     policy: BranchPolicyDecl,
     price: Option<ManualField>,
@@ -124,10 +127,13 @@ pub(crate) fn builder(
 ) -> SchemaBuilder {
     let open = FieldPolicy::Open;
     let prices = AspectDecl::fields(PRICE, NODE, &[open]);
-    let terms = (terms.iter().cloned()).fold(
-        AspectDecl::fields(TERMS, NODE, &[open, open]),
-        AspectDecl::manual,
-    );
+    let manual = |aspect, field: Option<&ManualField>| {
+        let decl = AspectDecl::fields(aspect, NODE, &[open]);
+        match field {
+            Some(field) => decl.manual(field.clone()),
+            None => decl,
+        }
+    };
     Schema::builder()
         .table(NODE)
         .aspect(AspectDecl::fields(NAME, NODE, &[open]))
@@ -135,7 +141,8 @@ pub(crate) fn builder(
             Some(manual) => prices.manual(manual),
             None => prices,
         })
-        .aspect(terms)
+        .aspect(manual(TERMS, terms.first()))
+        .aspect(manual(DISCOUNT, terms.get(1)))
         .branch_policy(policy)
 }
 

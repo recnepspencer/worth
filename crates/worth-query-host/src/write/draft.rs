@@ -7,12 +7,12 @@
 use std::marker::PhantomData;
 
 use worth_id::{EntityId, ScopeKey};
-use worth_relational::{ReadView, Tx};
+use worth_relational::{cluster_of, ReadView, Tx};
 use worth_value::Value;
 
 use super::WriteLog;
 use crate::home::Core;
-use crate::schema::EntityLayout;
+use crate::schema::{EntityLayout, RowState};
 use crate::Error;
 
 /// One attempt of action `A`'s writes on program `P`'s rows. It writes
@@ -75,19 +75,20 @@ impl<'a, P, A> Draft<'a, P, A> {
         }
     }
 
+    /// Writes `entity` from the stored `before` row to `after`: only the
+    /// aspects whose value moved.
     pub(super) fn store(
         &mut self,
         layout: &EntityLayout,
         entity: EntityId,
-        slots: &[Option<Value>],
-        parent: Option<EntityId>,
+        before: RowState<'_>,
+        after: RowState<'_>,
     ) -> Result<(), Error> {
-        let before = self.tx.get(entity, layout.row)?.unwrap_or_default();
-        let after: Vec<_> = slots.iter().flatten().cloned().collect();
-        self.reference_homes(entity, &before, &after)?;
-        for (aspect, fields) in layout.writes(slots, parent)? {
-            match fields {
-                Some(fields) => self.tx.put(entity, aspect, fields)?,
+        let values = |slots: &[Option<Value>]| slots.iter().flatten().cloned().collect::<Vec<_>>();
+        self.reference_homes(entity, &values(before.0), &values(after.0))?;
+        for (aspect, cell) in layout.writes(before, after)? {
+            match cell {
+                Some(cell) => self.tx.put(entity, aspect, cell)?,
                 None if self.tx.get(entity, aspect)?.is_some() => self.tx.remove(entity, aspect)?,
                 None => {}
             }
@@ -102,9 +103,10 @@ impl<'a, P, A> Draft<'a, P, A> {
         slots: Vec<Option<Value>>,
         parent: Option<EntityId>,
     ) -> Result<EntityId, Error> {
-        let entity = self.tx.create(layout.table, 0, self.scope)?;
+        let entity = (self.tx).create(layout.table, cluster_of(self.scope), self.scope)?;
         self.log.created.insert(entity);
-        self.store(layout, entity, &slots, parent)?;
+        let empty = vec![None; layout.fields.len()];
+        self.store(layout, entity, (&empty, None), (&slots, parent))?;
         Ok(entity)
     }
 
@@ -130,8 +132,9 @@ impl<'a, P, A> Draft<'a, P, A> {
         value: Option<Value>,
     ) -> Result<(), Error> {
         self.visible(entity)?;
-        let mut slots = self.stored_slots(layout, entity)?;
-        let Some(slot) = slots.get_mut(field) else {
+        let before = self.stored_slots(layout, entity)?;
+        let mut after = before.clone();
+        let Some(slot) = after.get_mut(field) else {
             return Err(Error::unsupported(
                 layout.name,
                 "a row has one slot per declared field",
@@ -139,7 +142,7 @@ impl<'a, P, A> Draft<'a, P, A> {
         };
         *slot = value;
         let parent = self.parent_of(layout, entity)?;
-        self.store(layout, entity, &slots, parent)
+        self.store(layout, entity, (&before, parent), (&after, parent))
     }
 
     pub(super) fn stored_slots(
@@ -147,10 +150,7 @@ impl<'a, P, A> Draft<'a, P, A> {
         layout: &EntityLayout,
         entity: EntityId,
     ) -> Result<Vec<Option<Value>>, Error> {
-        let row = self.tx.get(entity, layout.row)?.unwrap_or_default();
         let tx = &mut *self.tx;
-        layout.slots(&row, |aspect| {
-            Ok(tx.get(entity, aspect)?.and_then(|mut total| total.pop()))
-        })
+        layout.slots(|aspect| Ok(tx.get(entity, aspect)?))
     }
 }

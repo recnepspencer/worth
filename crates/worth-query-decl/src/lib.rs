@@ -48,20 +48,21 @@ mod row;
 
 pub use decl::{
     custom_slot, AbilitySetDecl, ActionDecl, AllOpen, BranchPattern, BranchRuleDecl, CompareOp,
-    EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, IndexDecl, IndexKind,
-    LineagePosture, ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl,
-    Openness, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, RankOrder,
-    RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, UniqueDecl,
-    WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
-    WorthNamingScheme, WorthOwned, WorthProducer, WorthQuery, WorthRecord, WorthRelation, Writes,
+    EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, IdentifiableRelation,
+    IndexDecl, IndexKind, LineagePosture, ManualCondition, MemoFootprint, NamedKind,
+    NamingSchemeDecl, OneOfDecl, Openness, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl,
+    QueryAuthority, QueryDecl, RankOrder, RecordDecl, RecordPlacement, RelationDecl,
+    Reproducibility, RowScope, SplitRule, UniqueDecl, WorthAbilities, WorthAction, WorthAspect,
+    WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned,
+    WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthRelation, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
     decode_atomic, encode_atomic, BlobField, BoundedString, Counter, DeltaSum, ElementKeys,
-    FieldShape, FieldType, InlineBytes, MultikeyField, SpatialBox, Summand,
+    FieldShape, FieldType, InlineBytes, MultikeyField, SetField, SetMembers, SpatialBox, Summand,
 };
 pub use filter::ExpressionFilter;
-pub use handles::{EntityRef, IndexRef, RelationRef};
+pub use handles::{EntityRef, IndexRef, RelationId, RelationRef};
 pub use invariant::{
     ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, ChangedKey, Follow,
     FollowDecl, FollowDirection, KeyChange, Landing, LandingMove, LoweredGate, Row,
@@ -85,7 +86,7 @@ pub use worth_id::{EntityId, ScopeKey, TableId};
 pub use worth_macros::{
     worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch, WorthManagedIndex,
     WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer,
-    WorthQuery, WorthRecord, WorthSchema,
+    WorthProjection, WorthQuery, WorthRecord, WorthSchema,
 };
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;

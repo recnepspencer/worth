@@ -50,7 +50,7 @@ pub(crate) fn settle_derived(
         .base
         .derived
         .state_at(&schema, tx.branch, tx.reference.head, &base)?;
-    let clock = tx.reference.clock + 1;
+    let clock = tx.commit_clock()?;
     // One phase per round of outputs; a chain of outputs settles within one
     // round per declaration, so more rounds mean outputs that never settle.
     let last = Phase::try_from(schema.derived().len() + 1).unwrap_or(Phase::MAX - 1);

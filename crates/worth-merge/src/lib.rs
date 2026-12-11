@@ -41,9 +41,11 @@ mod history;
 mod plan;
 
 pub use algebra::{
-    check_all_bases_agree, check_effect_rewind, decide_naming, reconcile_counter, reconcile_field,
-    ComparatorVerdict, ConcurrentRule, CounterEvent, CustodyVerdict, CustomPolicyLaws,
-    FieldOutcome, FieldSides, MergePolicy, NamingVerdict, Sign, SignedDelta, TagPresence,
+    check_all_bases_agree, check_effect_rewind, decide_naming, reconcile_additive_set,
+    reconcile_counter, reconcile_field, reconcile_lww, reconcile_prefer_richer, ComparatorVerdict,
+    ConcurrentRule, CounterEvent, CustodyVerdict, CustomPolicyLaws, FieldOutcome, FieldPresence,
+    FieldSides, LwwWrite, MergePolicy, NamingVerdict, RicherOutcome, SetEntry, Sign, SignedDelta,
+    TagPresence, Winner,
 };
 pub use error::Error;
 pub use history::{

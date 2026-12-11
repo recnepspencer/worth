@@ -23,6 +23,7 @@ pub struct RelationDecl {
     deny: Rights,
     valid_from: Option<u16>,
     expires_at: Option<u16>,
+    identified: bool,
 }
 
 impl RelationDecl {
@@ -42,6 +43,18 @@ impl RelationDecl {
             deny: Rights::NONE,
             valid_from: None,
             expires_at: None,
+            identified: false,
+        }
+    }
+
+    /// Mints a [`crate::RelationId`] per edge: each edge is a row of its
+    /// own, holding its two endpoints in one aspect and each payload field
+    /// in its own, so a rewire and a payload edit merge apart while two
+    /// concurrent rewires conflict. The edge follows its row.
+    pub const fn identifiable(self) -> Self {
+        Self {
+            identified: true,
+            ..self
         }
     }
 
@@ -130,10 +143,21 @@ impl RelationDecl {
         self.fields
     }
 
+    /// Whether each edge is a row of its own with a [`crate::RelationId`].
+    pub const fn is_identifiable(&self) -> bool {
+        self.identified
+    }
+
+    /// The table an identifiable relation's edge rows live in, derived from
+    /// the persisted name.
+    pub fn table(&self) -> worth_id::TableId {
+        worth_id::TableId::derive(self.name)
+    }
+
     /// The relationship kind authorization records edges of this relation
     /// under, derived from the persisted name.
     pub fn kind(&self) -> RelationKind {
-        RelationKind::new(worth_id::TableId::derive(self.name).get())
+        RelationKind::new(self.table().get())
     }
 
     /// The abilities a conflict-of-interest rule withholds; empty when none.
@@ -195,3 +219,14 @@ pub trait WorthRelation: WorthRow {
     type To: WorthEntity;
     const RELATION: RelationDecl;
 }
+
+/// A relation whose every edge is a row of its own with a
+/// [`crate::RelationId`]: rewired in place, its payload edited field by
+/// field.
+#[diagnostic::on_unimplemented(
+    message = "relation `{Self}` is not identifiable: its edges have no id to rewire or edit",
+    label = "this relation's edges are keyed by their endpoints alone",
+    note = "declare `#[worth(relation = .., identifiable)]` to mint a RelationId for each edge"
+)]
+// v2-guard: law-trait
+pub trait IdentifiableRelation: WorthRelation {}

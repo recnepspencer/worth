@@ -60,7 +60,9 @@ fn rows(frame: worth_query_host::PageFrame<Part>) -> Vec<(char, EntityId)> {
 /// to the fold.
 const FILLERS: u64 = 64;
 
-const MOVED_X: ChangeKind = ChangeKind::Updated { aspect_mask: 0b1 };
+const MOVED_X: ChangeKind = ChangeKind::Updated {
+    aspect_mask: 1 << (Part::X.index() + 1),
+};
 
 #[test]
 fn a_change_stream_delivers_undo_redo_and_a_branch_switch_as_deltas() {

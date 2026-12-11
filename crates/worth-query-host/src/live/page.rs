@@ -119,7 +119,7 @@ impl<P> Session<P> {
 impl<P, Q: WorthQuery> Live<P, Q> {
     /// Also folds `field` over every row the query admits; the next poll
     /// delivers a `Reset` with the fold as of it ([`Live::folded`]).
-    pub fn fold(self, field: FieldRef<Q::From, i64>) -> Live<P, Q, Folded> {
+    pub fn fold<const I: u16>(self, field: FieldRef<Q::From, i64, I>) -> Live<P, Q, Folded> {
         Live {
             pacer: self.pacer,
             params: self.params,

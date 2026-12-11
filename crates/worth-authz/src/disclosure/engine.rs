@@ -6,6 +6,7 @@ use worth_value::Value;
 
 use super::{DisclosedRow, RowDisclosure, RowShape};
 use crate::facts::{effective_rights, Rights, RowRef};
+use crate::kernel::FieldAccess;
 use crate::rebac::{Access, Audience, PartitionAccess};
 use crate::Error;
 
@@ -85,6 +86,31 @@ impl<'a> Disclosure<'a> {
         values: &[Value],
     ) -> Result<Option<DisclosedRow>, Error> {
         DisclosedRow::project(row, shape, &self.row(row, shape)?, values)
+    }
+
+    /// The row as the audience observes it for change detection: `None`
+    /// when it is hidden, and when the audience observes none of its fields
+    /// (each withheld, or a secret seen only as its summary), present or
+    /// not, so a diff, a landing or a wake never tells whether such a row
+    /// is set (S8). A row of no fields (an entity's presence) is observed
+    /// wherever it is visible.
+    pub fn project_observed(
+        &self,
+        row: RowRef,
+        shape: &RowShape,
+        values: &[Value],
+    ) -> Result<Option<DisclosedRow>, Error> {
+        let decided = self.row(row, shape)?;
+        let observed = (0..shape.len()).any(|field| {
+            matches!(
+                decided.field_access(field),
+                FieldAccess::Observed | FieldAccess::Revealable
+            )
+        });
+        if !shape.is_empty() && !observed {
+            return Ok(None);
+        }
+        DisclosedRow::project(row, shape, &decided, values)
     }
 
     /// How the rows of `scope` look when each needs `needs`, at both the

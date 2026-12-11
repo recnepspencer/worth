@@ -6,6 +6,7 @@
 
 mod branch_rights;
 mod commit_meta;
+mod fields;
 mod fresh_auth;
 mod history;
 mod landing;
@@ -59,6 +60,8 @@ pub struct ReadView {
     projected: Arc<AtomicU64>,
     /// Row-tree nodes diffs on this view and its clones have entered.
     entered: Arc<AtomicU64>,
+    /// Aspects field reads on this view and its clones have disclosed.
+    aspects_read: Arc<AtomicU64>,
     /// Counts the view (and each clone) as a pinned snapshot of its home.
     held: Option<Holder>,
 }
@@ -85,6 +88,7 @@ impl ReadView {
             audience,
             projected: Arc::default(),
             entered: Arc::default(),
+            aspects_read: Arc::default(),
             held: None,
         })
     }
@@ -201,7 +205,12 @@ impl ReadView {
         read(&disclosure)
     }
 
+    /// The disclosure shape of `aspect`; presence has no fields, so it
+    /// discloses exactly whether the audience sees the entity.
     pub(crate) fn shape(&self, aspect: SchemaAspectId) -> Result<RowShape, Error> {
+        if aspect == crate::rows::PRESENCE {
+            return Ok(RowShape::new([]));
+        }
         Ok(self.schema.aspect(aspect)?.shape())
     }
 
@@ -219,16 +228,6 @@ impl ReadView {
                 .row(RowRef::new(entity, scope), &shape)?
                 .is_visible())
         })
-    }
-
-    /// The newest stamp of any row of `entity` at the selected commit, for
-    /// [`Tx::expect_stamp`](crate::Tx::expect_stamp); `None` when absent or
-    /// hidden.
-    pub fn stamp(&self, entity: EntityId) -> Result<Option<worth_id::Stamp>, Error> {
-        let DisclosedLookup::Visible(at) = self.locate(entity)? else {
-            return Ok(None);
-        };
-        Ok(self.rows().range_stamp(&at.range())?.newest)
     }
 
     /// `aspect` of `entity` as the audience sees it; `None` when absent or

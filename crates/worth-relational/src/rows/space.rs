@@ -255,6 +255,32 @@ impl RowSpace {
         corrupt.map_or(Ok((found, entered)), Err)
     }
 
+    /// The bundle of every application aspect of the entity whose presence
+    /// key is `presence`, read in one lookup; `None` when it holds none.
+    pub(crate) fn bundle(&self, presence: &RowKey) -> Result<Option<Arc<EntityBundle>>, Error> {
+        let row = self.0.get(&presence.physical())?;
+        Ok(as_bundle(row.as_deref())?.cloned())
+    }
+
+    /// The entity of every bundle in `range`, in key order: one entry per
+    /// entity, its aspects never expanded.
+    pub(crate) fn entities_in(
+        &self,
+        range: &RangeInclusive<RowKey>,
+    ) -> Result<Vec<worth_id::EntityId>, Error> {
+        let mut found = Vec::new();
+        self.0.visit(
+            range.clone(),
+            |_| true,
+            |key, row| {
+                if key.bundled() && matches!(row, RowVersion::Bundle(_)) {
+                    found.push(key.entity());
+                }
+            },
+        )?;
+        Ok(found)
+    }
+
     /// How many entries the tree holds: one per entity's bundle of
     /// branch aspects, one per other row.
     pub(crate) fn entries(&self) -> usize {

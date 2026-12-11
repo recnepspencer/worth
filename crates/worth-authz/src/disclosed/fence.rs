@@ -58,9 +58,10 @@ impl<'a> RowChange<'a> {
 /// released, whether a commit changed what an audience observes.
 ///
 /// Each changed row is projected through the disclosure before the commit and
-/// the disclosure after it; the audience is woken only if some projection
-/// differs. A commit that touched only hidden rows or withheld fields wakes
-/// no one: it releases zero bits.
+/// the disclosure after it, as [`Disclosure::project_observed`] sees it; the
+/// audience is woken only if some projection differs. A commit that touched
+/// only hidden rows or withheld fields, setting or clearing them, wakes no
+/// one: it releases zero bits.
 #[derive(Clone, Copy, Debug)]
 pub struct ReleaseFence<'a> {
     before: &'a Disclosure<'a>,
@@ -82,11 +83,15 @@ impl<'a> ReleaseFence<'a> {
     /// Whether `change` changed what the audience observes.
     pub fn discloses(&self, change: &RowChange<'_>) -> Result<bool, Error> {
         let before = match change.before {
-            Some(values) => self.before.project(change.row, change.shape, values)?,
+            Some(values) => self
+                .before
+                .project_observed(change.row, change.shape, values)?,
             None => None,
         };
         let after = match change.after {
-            Some(values) => self.after.project(change.row, change.shape, values)?,
+            Some(values) => self
+                .after
+                .project_observed(change.row, change.shape, values)?,
             None => None,
         };
         Ok(before != after)

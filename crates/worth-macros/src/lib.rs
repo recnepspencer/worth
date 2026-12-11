@@ -52,6 +52,7 @@ mod index;
 mod naming;
 mod producer;
 mod program;
+mod projection;
 mod query;
 mod record;
 mod schema;
@@ -88,6 +89,13 @@ pub fn worth_record(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(WorthAction, attributes(worth))]
 pub fn worth_action(input: TokenStream) -> TokenStream {
     emit(action::derive(parse_macro_input!(input as DeriveInput)))
+}
+
+/// A typed projection: `#[worth(of = Entity)]` over a subset of the
+/// entity's fields, each of the same name and type.
+#[proc_macro_derive(WorthProjection, attributes(worth))]
+pub fn worth_projection(input: TokenStream) -> TokenStream {
+    emit(projection::derive(parse_macro_input!(input as DeriveInput)))
 }
 
 /// A query over one entity; its fields are parameters.

@@ -1,9 +1,10 @@
 //! Typed row writes: inserts, replacements, single fields, counters,
 //! deletions and relation edges, each one the action declares.
 
+use worth_id::EntityId;
 use worth_query_decl::{
     Counter, Declares, EntityRef, FieldRef, FieldType, WorthEntity, WorthOwned, WorthRelation,
-    Writes,
+    Writes, WritesField,
 };
 use worth_value::Value;
 
@@ -89,7 +90,8 @@ impl<P, A> Draft<'_, P, A> {
         let slots = self.stored_slots(layout, id.id())?;
         self.tx.unrelate(owner.relation, old, id.id())?;
         self.tx.relate(owner.relation, parent.id(), id.id())?;
-        self.store(layout, id.id(), &slots, Some(parent.id()))
+        let moved = (&slots[..], Some(parent.id()));
+        self.store(layout, id.id(), (&slots, Some(old)), moved)
     }
 
     /// Replaces every field of row `id` with `row`'s.
@@ -101,33 +103,37 @@ impl<P, A> Draft<'_, P, A> {
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let parent = self.parent_of(layout, id.id())?;
-        self.store(layout, id.id(), &row.into_slots()?, parent)
+        let before = self.stored_slots(layout, id.id())?;
+        let after = row.into_slots()?;
+        self.store(layout, id.id(), (&before, parent), (&after, parent))
     }
 
     /// Sets one field of row `id`.
-    pub fn set<E: WorthEntity, T: FieldType>(
+    pub fn set<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
-        field: FieldRef<E, T>,
+        field: FieldRef<E, T, I>,
         value: T,
     ) -> Result<(), Error>
     where
         P: Declares<E>,
-        A: Writes<E>,
+        A: WritesField<E, I>,
     {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        self.set_slot(layout, (id.id(), field.index()), Some(value.to_value()?))
+        self.set_slot(layout, (id.id(), field.index()), value.write_slot()?)
     }
 
-    /// Clears optional field `field` of row `id`.
-    pub fn clear<E: WorthEntity, T: FieldType>(
+    /// Clears optional field `field` of row `id`: an explicit clear, which a
+    /// merge keeps apart from a field never written. Only an `Option` field
+    /// may be cleared.
+    pub fn clear<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
-        field: FieldRef<E, T>,
+        field: FieldRef<E, Option<T>, I>,
     ) -> Result<(), Error>
     where
         P: Declares<E>,
-        A: Writes<E>,
+        A: WritesField<E, I>,
     {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         self.set_slot(layout, (id.id(), field.index()), None)
@@ -135,21 +141,19 @@ impl<P, A> Draft<'_, P, A> {
 
     /// Adds `delta` to counter `field` of row `id`. Concurrent additions on
     /// two branches merge by summing.
-    pub fn add<E: WorthEntity>(
+    pub fn add<E: WorthEntity, const I: u16>(
         &mut self,
         id: EntityRef<E>,
-        field: FieldRef<E, Counter>,
+        field: FieldRef<E, Counter, I>,
         delta: i64,
     ) -> Result<(), Error>
     where
         P: Declares<E>,
-        A: Writes<E>,
+        A: WritesField<E, I>,
     {
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let aspect = layout
-            .side_of(field.index())
-            .ok_or(Error::Undeclared { name: field.name() })?;
+        let aspect = layout.aspect_of(field.index())?;
         let total = match self.tx.get(id.id(), aspect)?.as_deref() {
             Some([Value::Int(total)]) => *total,
             _ => 0,
@@ -175,7 +179,9 @@ impl<P, A> Draft<'_, P, A> {
         Ok(())
     }
 
-    /// Adds the `R` edge `from` → `to`.
+    /// Adds the `R` edge `from` → `to`. Refused for an identifiable
+    /// relation, whose edges are written through their rows
+    /// ([`Draft::relate_identified`]).
     pub fn relate<R: WorthRelation>(
         &mut self,
         from: EntityRef<R::From>,
@@ -185,14 +191,14 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<R>,
         A: Writes<R>,
     {
-        self.visible(from.id())?;
-        self.visible(to.id())?;
-        let relation = self.core.lowered.relation(R::RELATION.name())?;
-        self.log.wrote(R::RELATION.name());
+        let relation = self.anonymous_edge::<R>((from.id(), to.id()))?;
         Ok(self.tx.relate(relation, from.id(), to.id())?)
     }
 
     /// Removes the `R` edge `from` → `to`.
+    /// Removes the `R` edge `from` → `to`. Refused for an identifiable
+    /// relation, whose edges leave with their rows
+    /// ([`Draft::unrelate_identified`]).
     pub fn unrelate<R: WorthRelation>(
         &mut self,
         from: EntityRef<R::From>,
@@ -202,10 +208,25 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<R>,
         A: Writes<R>,
     {
-        self.visible(from.id())?;
-        self.visible(to.id())?;
-        let relation = self.core.lowered.relation(R::RELATION.name())?;
-        self.log.wrote(R::RELATION.name());
+        let relation = self.anonymous_edge::<R>((from.id(), to.id()))?;
         Ok(self.tx.unrelate(relation, from.id(), to.id())?)
+    }
+
+    /// The kind of `R`, an edge keyed by its endpoints alone, both of
+    /// which the writer must see.
+    fn anonymous_edge<R: WorthRelation>(
+        &mut self,
+        (from, to): (EntityId, EntityId),
+    ) -> Result<u32, Error> {
+        if R::RELATION.is_identifiable() {
+            return Err(Error::unsupported(
+                R::RELATION.name(),
+                "an identified edge follows its row: write it with relate_identified, rewire or unrelate_identified",
+            ));
+        }
+        self.visible(from)?;
+        self.visible(to)?;
+        self.log.wrote(R::RELATION.name());
+        self.core.lowered.relation(R::RELATION.name())
     }
 }

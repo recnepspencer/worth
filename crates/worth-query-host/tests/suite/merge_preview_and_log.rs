@@ -5,7 +5,7 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, Acted, BranchProtection, ChangeKind, DisclosedRow, Grant, GrantTarget, Home,
+    Ability, Acted, BranchProtection, ChangeKind, DisclosedField, Grant, GrantTarget, Home,
     Resolutions, Rights, Run, Session, Value, MAIN,
 };
 
@@ -64,9 +64,10 @@ fn a_merge_preview_names_the_rows_it_would_land_without_landing_them() {
     let kinds: Vec<_> = landed.iter().map(|change| change.kind).collect();
     assert_eq!(kinds.len(), 2, "{landed:?}");
     assert!(kinds.contains(&ChangeKind::Inserted));
-    assert!(kinds
-        .iter()
-        .any(|kind| matches!(kind, ChangeKind::Updated { aspect_mask: 1 })));
+    let moved_x = 1 << (Part::X.index() + 1);
+    assert!(kinds.contains(&ChangeKind::Updated {
+        aspect_mask: moved_x
+    }));
     assert_eq!(
         main.pin().unwrap().commit(),
         head,
@@ -154,15 +155,19 @@ fn a_preview_shows_each_landed_field_before_at_the_source_and_merged() {
         .preview_merge(feature, &Resolutions::default())
         .unwrap();
     let values = review.landed_values().unwrap();
-    let row = values.iter().find(|row| row.entity == kept.id()).unwrap();
-    let xy = |row: &Option<DisclosedRow>| {
-        let field = |index| row.as_ref()?.field(index)?.value().cloned();
-        (field(1), field(2))
-    };
-    let int = |x, y| (Some(Value::Int(x)), Some(Value::Int(y)));
-    assert_eq!(xy(&row.before), int(1, 4), "the target's own edit");
-    assert_eq!(xy(&row.source), int(9, 1), "the source head");
-    assert_eq!(xy(&row.after), int(9, 4), "both, merged");
+    let row = values
+        .iter()
+        .find(|row| (row.entity, row.row, row.field) == (kept.id(), "cad.part", "x"))
+        .unwrap();
+    let x = |side: &Option<DisclosedField>| side.as_ref()?.value().cloned();
+    let int = |x| Some(Value::Int(x));
+    assert_eq!(x(&row.before), int(1), "the target's own edit");
+    assert_eq!(x(&row.source), int(9), "the source head");
+    assert_eq!(x(&row.after), int(9), "both, merged");
+    let y = values
+        .iter()
+        .any(|row| (row.entity, row.field) == (kept.id(), "y"));
+    assert!(!y, "the target's own edit of y is no landing");
     let mut entities: Vec<_> = values.iter().map(|row| row.entity).collect();
     entities.dedup();
     assert_eq!(entities.len(), 2, "the update and the insert: {values:?}");

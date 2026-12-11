@@ -9,12 +9,12 @@ use worth_id::{CommitId, EntityId, SchemaAspectId};
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::rows::{
-    directory_key, DirectoryRow, RowKey, RowSpace, Scope, PRESENCE, RESERVED_CLUSTERS,
-};
+use crate::rows::{directory_key, DirectoryRow, RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::Error;
 
-/// One visible aspect row that differs between two commits.
+/// One visible aspect row that differs between two commits; the presence
+/// aspect ([`PRESENCE`](crate::PRESENCE), no fields) differs exactly where
+/// the entity was inserted or removed as the audience sees it.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RowDiff {
@@ -27,7 +27,8 @@ pub struct RowDiff {
 impl ReadView {
     /// The commits on this view's first-parent history whose write changed
     /// `aspect` of `entity` as the audience sees it, newest first, at most
-    /// `limit`. A write that changes only withheld fields is not listed.
+    /// `limit`. A write that changes only withheld fields is not listed,
+    /// nor one that only sets or clears them.
     pub fn why_changed(
         &self,
         entity: EntityId,
@@ -44,7 +45,7 @@ impl ReadView {
             let projected = |rows: &RowSpace| -> Result<Option<DisclosedRow>, Error> {
                 Ok(rows
                     .get(&key)?
-                    .map(|row| disclosure.project(reference, &shape, row.cell()))
+                    .map(|row| disclosure.project_observed(reference, &shape, row.cell()))
                     .transpose()?
                     .flatten())
             };
@@ -124,7 +125,7 @@ impl ReadView {
                 for rows in [old, new] {
                     aspects_of(rows, key.entity(), &mut keys)?;
                 }
-            } else if key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE {
+            } else if key.cluster() < RESERVED_CLUSTERS {
                 keys.insert(key);
             }
         }
@@ -175,7 +176,7 @@ impl ReadView {
             let shown =
                 |disclosure: &Disclosure<'_>, at: Option<DirectoryRow>, cell| match (at, cell) {
                     (Some(at), Some(cell)) => {
-                        disclosure.project(RowRef::new(entity, at.scope), &shape, cell)
+                        disclosure.project_observed(RowRef::new(entity, at.scope), &shape, cell)
                     }
                     _ => Ok(None),
                 };
@@ -211,8 +212,6 @@ fn aspects_of(rows: &RowSpace, entity: EntityId, keys: &mut BTreeSet<RowKey>) ->
     };
     let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);
     rows.scan(&range, |key, _| {
-        if key.aspect() != PRESENCE {
-            keys.insert(*key);
-        }
+        keys.insert(*key);
     })
 }

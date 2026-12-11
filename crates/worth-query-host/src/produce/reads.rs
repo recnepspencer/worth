@@ -61,21 +61,21 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         self.reads.exists(id.id())
     }
 
-    /// The subject row `id`, or `None` when it does not exist. Its row
-    /// aspect and every side aspect are tracked reads; no producer reading
-    /// a secret field is ever registered.
+    /// The subject row `id`, or `None` when it does not exist. Every field
+    /// aspect is a tracked read; no producer reading a secret field is ever
+    /// registered.
     pub fn get<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Unproduced> {
         let layout = self.layout(id)?;
-        let Some(row) = self.reads.get(id.id(), layout.row)? else {
+        if !self.reads.exists(id.id())? {
             return Ok(None);
-        };
-        let mut sides: BTreeMap<SchemaAspectId, Option<Value>> = BTreeMap::new();
-        for (_, aspect) in &layout.sides {
-            let cell = self.reads.get(id.id(), *aspect)?;
-            sides.insert(*aspect, cell.and_then(|cell| cell.first().cloned()));
+        }
+        let mut cells: BTreeMap<SchemaAspectId, Option<Vec<Value>>> = BTreeMap::new();
+        for aspect in layout.field_aspects() {
+            let cell = self.reads.get(id.id(), aspect)?;
+            cells.insert(aspect, cell.map(|cell| cell.to_vec()));
         }
         let slots = layout
-            .slots(&row, |aspect| Ok(sides.get(&aspect).cloned().flatten()))
+            .slots(|aspect| Ok(cells.remove(&aspect).flatten()))
             .map_err(|error| Unproduced::refused(error.to_string()))?;
         E::from_slots(&slots)
             .map(Some)
