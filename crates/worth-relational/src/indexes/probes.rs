@@ -15,7 +15,7 @@ use crate::Error;
 
 /// One multikey probe.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum KeyProbe<'a> {
+pub enum KeyProbe<'a> {
     Exact(&'a Value),
     All(&'a [Value]),
     Any(&'a [Value]),

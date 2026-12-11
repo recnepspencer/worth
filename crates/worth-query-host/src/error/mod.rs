@@ -322,6 +322,7 @@ impl From<worth_query_decl::Error> for Error {
             | worth_query_decl::Error::FieldKind { .. }
             | worth_query_decl::Error::MissingField { .. }
             | worth_query_decl::Error::WrongTable { .. }
+            | worth_query_decl::Error::QueryRequiresIndex { .. }
             | worth_query_decl::Error::Filter { .. }) => Self::Declaration(Box::new(other)),
         }
     }

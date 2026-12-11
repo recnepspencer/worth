@@ -24,7 +24,7 @@ use crate::Error;
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum IndexPlan {
     /// Probes the first key field's ordered index.
-    Ordered { fields: &'static [u16] },
+    Ordered { leading: Option<usize> },
     /// Stabs the derived interval aspect.
     Interval { aspect: SchemaAspectId },
     /// BM25 over a text field's aspect (or the joined texts), in
@@ -88,7 +88,9 @@ pub(super) fn lower_indexes(
                     aspect: layout.aspect_of(usize::from(first))?,
                     field: 0,
                 });
-                IndexPlan::Ordered { fields }
+                IndexPlan::Ordered {
+                    leading: index.open_leading_key(layout.fields),
+                }
             }
             IndexKind::Interval { start, end } => {
                 let (start, end) = (usize::from(start), usize::from(end));

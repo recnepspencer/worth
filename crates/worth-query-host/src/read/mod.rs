@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, EntityId};
 
-pub use graph::Walk;
+pub use graph::{NeighborBatch, Walk};
 pub use memo::{Confined, Reading};
 
 use worth_authz::PurposeId;
@@ -116,7 +116,7 @@ impl<P> PinnedSnapshot<P> {
     /// How many rows reads through this snapshot disclosed to its
     /// principal so far: rows it may not see never count, so the count
     /// tells nothing about them.
-    pub fn rows_disclosed(&self) -> u64 {
+    pub fn rows_projected(&self) -> u64 {
         self.pinned.rows_disclosed()
     }
 }

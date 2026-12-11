@@ -1,0 +1,152 @@
+//! One projection per distinct visible target, with per-source attribution.
+use worth_query_decl::{BoundedString, WorthProjection};
+use worth_query_host::{Error, Reading, ScopeKey};
+
+use super::program::{edit, graph_home, nodes, Degree, Link, Node, HIDDEN};
+
+const SHARED: ScopeKey = ScopeKey::new(0);
+
+#[derive(Debug, Eq, PartialEq, WorthProjection)]
+#[worth(of = Node)]
+pub(super) struct Label {
+    label: BoundedString<16>,
+}
+
+#[derive(WorthProjection)]
+#[worth(of = Node)]
+struct Weight {
+    weight: i64,
+}
+
+#[test]
+fn fifty_sources_project_their_three_shared_targets_once() {
+    let (_home, editor, reader) = graph_home();
+    let (mut sources, targets) = edit(&editor, |w| {
+        let sources = nodes(w, SHARED, 50)?;
+        let targets = nodes(w, SHARED, 3)?;
+        for (i, &from) in sources.iter().enumerate() {
+            w.relate::<Link>(from, targets[i % 3])?;
+        }
+        Ok((sources, targets))
+    });
+    let pin = reader.pin().unwrap();
+    sources.reverse();
+    sources.push(sources[0]);
+    let batch = pin.neighbors_many::<Link, Label>(&sources, 50).unwrap();
+    assert!(!batch.truncated());
+    assert_eq!(batch.unique_targets().len(), 3);
+    assert_eq!(pin.rows_projected(), 3);
+    assert_eq!(pin.aspects_read().unwrap(), 3);
+    for (i, &from) in sources[..50].iter().rev().enumerate() {
+        let to = targets[i % 3];
+        assert_eq!(batch.for_source(from), &[to]);
+        assert_eq!(
+            batch.target(to).unwrap().label.as_str(),
+            format!("n{}", i % 3)
+        );
+    }
+    assert!(batch.target(sources[0]).is_none());
+    let limited = pin.neighbors_many::<Link, Label>(&sources, 49).unwrap();
+    assert!(limited.truncated());
+    sources.sort();
+    sources.dedup();
+    assert!(limited.for_source(sources[49]).is_empty());
+    assert!(sources[..49]
+        .iter()
+        .all(|&s| limited.for_source(s).len() == 1));
+    let incoming = pin.neighbors_in_many::<Link, Label>(&targets, 50).unwrap();
+    assert_eq!(incoming.unique_targets(), sources);
+    assert!(!incoming.truncated());
+    for &source in &sources {
+        let to = batch.for_source(source)[0];
+        assert!(incoming.for_source(to).contains(&source));
+    }
+}
+
+#[test]
+fn hidden_neighbors_leave_the_visible_limit_and_projection_count_unchanged() {
+    let observe = |hidden| {
+        let (_home, editor, reader) = graph_home();
+        let (v, h) = edit(&editor, |w| {
+            let v = nodes(w, SHARED, 3)?;
+            let h = nodes(w, HIDDEN, hidden)?;
+            for &to in v[1..].iter().chain(&h) {
+                w.relate::<Link>(v[0], to)?;
+            }
+            Ok((v, h))
+        });
+        let pin = reader.pin().unwrap();
+        let mut answer = Vec::new();
+        for rows in [0, 1, 2, 5] {
+            let before = pin.rows_projected();
+            let batch = pin.neighbors_many::<Link, Label>(&[v[0]], rows).unwrap();
+            let count = pin.rows_projected() - before;
+            let walk = pin.neighbors::<Link>(v[0], rows).unwrap();
+            let ids: Vec<_> = walk.rows().map(|r| r.id().unwrap()).collect();
+            assert_eq!(batch.for_source(v[0]), ids);
+            assert_eq!(batch.unique_targets(), ids);
+            assert_eq!(batch.truncated(), rows < 2);
+            assert_eq!(batch.truncated(), walk.truncated());
+            assert_eq!(count, u64::try_from(rows.min(2)).unwrap());
+            let labels: Vec<_> = ids
+                .iter()
+                .map(|&id| batch.target(id).unwrap().label.clone())
+                .collect();
+            answer.push((ids, labels, count, batch.truncated()));
+        }
+        let mut refs = vec![v[2], v[1], v[2]];
+        let weights = editor.pin().unwrap().project_many::<Weight>(&refs).unwrap();
+        let mut ordered = [v[1], v[2]];
+        ordered.sort();
+        let expected = ordered.map(|id| if id == v[1] { 10 } else { 20 });
+        assert_eq!(
+            weights
+                .into_iter()
+                .map(|row| row.weight)
+                .collect::<Vec<_>>(),
+            expected
+        );
+        refs.extend(h);
+        let before = pin.rows_projected();
+        let labels = pin.project_many::<Label>(&refs).unwrap();
+        assert_eq!(pin.rows_projected() - before, 2);
+        assert!(matches!(
+            pin.project_many::<Weight>(&refs),
+            Err(Error::Withheld { field: "weight" })
+        ));
+        (answer, labels)
+    };
+    assert_eq!(observe(20), observe(0));
+}
+
+#[test]
+fn confined_batches_respect_named_rows_and_refresh_on_edge_changes() {
+    let (_home, editor, reader) = graph_home();
+    let v = edit(&editor, |w| nodes(w, SHARED, 2));
+    let degree = || {
+        reader
+            .pin()
+            .unwrap()
+            .produce::<Degree>(Reading::of(b"degree"), |c| {
+                let batch = c.neighbors_many::<Link, Label>(&[v[0]], 5)?;
+                Ok(u64::try_from(c.project_many::<Label>(batch.unique_targets())?.len()).unwrap())
+            })
+            .unwrap()
+    };
+    assert_eq!(degree(), 0);
+    edit(&editor, |w| w.relate::<Link>(v[0], v[1]));
+    assert_eq!(degree(), 1);
+    let pin = reader.pin().unwrap();
+    let rows = [v[0].id()];
+    let limited = Reading::of(b"named").rows(&rows);
+    let refused = pin.produce::<Degree>(limited, |c| {
+        c.project_many::<Label>(&v)?;
+        Ok(0)
+    });
+    assert!(matches!(refused, Err(Error::OutsideFootprint { .. })));
+    let refused = pin.produce::<Degree>(limited, |c| {
+        c.neighbors_in_many::<Link, Label>(&[v[0]], 1)?;
+        Ok(0)
+    });
+    assert!(matches!(refused, Err(Error::OutsideFootprint { .. })));
+}

@@ -101,7 +101,7 @@ The declarations below all come from the crate test suites.
 | `WorthRecord` | an aspect of an entity, or a keyed global record | `#[worth(record = "x.released", aspect_of = Part)]`, `#[worth(record = "x.unit", key(code))]` |
 | `WorthSchema` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
 | `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
-| `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
+| `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `in` for a collection of values, `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
 | `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `each(tags)`, `bm25(notes)` |
 | `WorthProducer` | a derived value | `#[worth(producer = "x.count", evaluation = fresh, output = u64, reads(E))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
@@ -579,6 +579,30 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 - **Hidden rows.** A hidden row answers exactly like an absent one:
   `Error::NotFound` from `get` and `row`, `false` from `exists`, and missing
   from every query, walk and page.
+- **Query plans.** `page.plan()` reports `QueryPlan::Ordered { index }`
+  when the index supplied the candidates and `QueryPlan::Scan` for a
+  scan, including a scan over a sensitive key. To require an index, put
+  `#[worth(index(ordered))]` on `Task::number` in the schema, add the
+  following query to the program's `queries` list, and pass a set of
+  task numbers in one call.
+
+  ```rust
+  #[derive(WorthQuery)]
+  #[worth(query(name = "pm.by_number", from = Task, public, require_index))]
+  pub struct ByNumber {
+      #[worth(on = number, cmp = "in")]
+      pub numbers: Vec<u32>,
+  }
+
+  let page = pin.query(ByNumber { numbers: vec![3, 7, 11] })?;
+  ```
+
+  The flag also fits the flat `#[worth(query = "..", from = Task, public,
+  require_index)]` form. Assembly returns `Error::QueryRequiresIndex`
+  unless an ordered index has open keys and a required equality,
+  membership, range or text prefix parameter on its first key.
+  An empty membership list matches no rows. The query's `limit` still
+  controls page size.
 - **More reads.** `query_after(cursor)` continues a page. `search` and
   `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
   aspects, stamps and names. `produce::<W>(Reading::of(b".."), |confined| ..)` returns a
@@ -609,6 +633,29 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   self-loop. `reaches` asks whether any path joins two rows. A hidden row,
   or an identified edge whose own row is hidden, is never entered nor
   counted: it answers exactly like one that does not exist.
+- **Batch reads.** Derive `WorthProjection` on a struct with
+  `#[worth(of = Part)]` and the desired fields of `Part`. Given that
+  projection `PartSummary` and a projection `BinSummary` of `Bin`, two
+  hops use the distinct targets of the first hop directly.
+
+  ```rust
+  let bins = pin.neighbors_many::<StoredIn, BinSummary>(&parts, 500)?;
+  let contents = pin.neighbors_in_many::<StoredIn, PartSummary>(bins.unique_targets(), 500)?;
+  ```
+
+  `bins.for_source(part)` lists target references. `bins.target(id)`
+  borrows the projection shared by every source reaching that bin.
+  Each hop limits visible pairs across all distinct sources in source
+  then target ID order. Check `truncated()` on each batch for omitted
+  visible pairs. Hidden rows and edges consume no entries.
+
+  With references in hand, use `pin.project_many::<PartSummary>(&parts)?`.
+  The result contains one value per distinct visible row in entity ID
+  order. A withheld field refuses the projection. Use `pin.rows_projected()`
+  to count disclosed projections across reads. A memoized producer may
+  project its declared rows through `Confined`. Batched adjacency needs
+  the relation and both endpoint tables in `reads(..)` and a whole-table
+  footprint.
 - **Field-grain reads.** `pin.project::<M>(id)` reads only projection
   `M`'s fields' aspects; `pin.aspects_read()` counts the aspects read so
   far. `pin.partition::<E>(scope)` returns one disclosure scope's rows from

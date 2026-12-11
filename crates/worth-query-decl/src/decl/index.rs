@@ -79,6 +79,21 @@ impl IndexDecl {
         self.kind
     }
 
+    /// The leading key usable for ordered reads across all audiences.
+    pub fn open_leading_key(&self, row: &[FieldDecl]) -> Option<usize> {
+        let IndexKind::Ordered { fields } = self.kind else {
+            return None;
+        };
+        let first = usize::from(*fields.first()?);
+        fields
+            .iter()
+            .all(|&i| {
+                row.get(usize::from(i))
+                    .is_some_and(|f| f.shape().policy() == FieldPolicy::Open)
+            })
+            .then_some(first)
+    }
+
     /// Checks every key field against the shape its index kind needs.
     pub(crate) fn validate(&self, fields: &[FieldDecl]) -> Result<(), Error> {
         let field = |index: u16| {

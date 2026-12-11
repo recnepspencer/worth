@@ -64,6 +64,7 @@ pub use compute::{JobContext, ManagedComputeJob};
 pub use config::{CursorKey, HomeConfig};
 pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
 pub use disclose::DisclosedEntity;
+pub use disclose::Probe;
 pub use effects::HomeEffectLedger;
 pub(crate) use error::Unknown;
 pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
@@ -77,8 +78,8 @@ pub use live::{
 };
 pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;
-pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
-pub use read::{Confined, PinnedSnapshot, Reading, Walk};
+pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
+pub use read::{Confined, NeighborBatch, PinnedSnapshot, Reading, Walk};
 pub use session::{
     reveal_intent, ChangeKind, ChooseField, CommitLogPage, CommitRecord, DelegatedGovernance,
     FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest, MergeApproval,

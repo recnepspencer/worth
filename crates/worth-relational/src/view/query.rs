@@ -23,7 +23,7 @@ use worth_ptree::Aabb;
 use worth_value::Value;
 
 use super::lookup::DisclosedLookup;
-use super::ReadView;
+use super::{DisclosedFields, ReadView};
 use crate::indexes::{aabb_of, corpus_error, Arena, KeyRange};
 use crate::rows::{aspect_key, directory_range, Cell, DirectoryRow, RowKey, Scope, NO_ITEM};
 use crate::Error;
@@ -181,72 +181,74 @@ impl ReadView {
     /// indexed field is [`FieldPolicy::Open`], so which rows are candidates
     /// cannot depend on a field any audience may have withheld. Decided from
     /// the schema alone, never from the candidates themselves.
-    fn narrows(shape: &RowShape, fields: &Range<usize>) -> bool {
+    pub(super) fn narrows(shape: &RowShape, fields: &Range<usize>) -> bool {
         fields
             .clone()
             .all(|field| shape.policy(field) == Some(FieldPolicy::Open))
     }
 
-    /// The visible entities of `aspect` whose disclosed `fields` satisfy
-    /// `matches`, which gives each match's sort key. `candidates` loads an
-    /// index's answer (`None` without an index), only when it may narrow.
+    /// Project the probed aspect once per candidate and read the requested
+    /// fields of each match from the same bundle under the same disclosure.
     pub(super) fn probe<K: Ord>(
         &self,
         aspect: SchemaAspectId,
         fields: Range<usize>,
+        aspects: &[SchemaAspectId],
         candidates: impl FnOnce() -> Result<Option<Vec<EntityId>>, Error>,
         matches: impl Fn(&[Option<&Value>]) -> Result<Option<K>, Error>,
-    ) -> Result<Vec<EntityId>, Error> {
+    ) -> Result<Vec<DisclosedFields>, Error> {
         let shape = self.shape(aspect)?;
-        // The index is not even loaded unless its candidates may decide.
+        let selection = self.selection(aspects)?;
         let candidates = match Self::narrows(&shape, &fields) {
             true => candidates()?,
             false => None,
         };
-        let rows = match candidates {
-            Some(candidates) => self.disclose(|disclosure| {
-                let mut rows = Vec::with_capacity(candidates.len());
-                for entity in candidates {
-                    let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
-                        // Judged hidden through disclosure: projected all
-                        // the same, and disclosed to no one.
-                        self.note_projected(1, 0);
-                        continue;
-                    };
-                    if let Some(row) = self.stored(&at, aspect)? {
-                        rows.push((entity, row));
-                    }
-                }
-                Ok(rows)
-            })?,
-            _ => self.aspect_rows(aspect, None)?,
+        let ids = match candidates {
+            Some(ids) => ids,
+            None => self.table_candidates(self.schema.aspect(aspect)?.table(), None)?,
         };
         self.disclose(|disclosure| {
             let mut found = Vec::new();
-            for row in self.project(disclosure, &shape, &rows)? {
-                let values: Vec<Option<&Value>> = fields
+            self.visit_projected(ids, aspect, &shape, disclosure, |row, bundle| {
+                let values: Vec<_> = fields
                     .clone()
                     .map(|field| row.field(field).and_then(DisclosedField::value))
                     .collect();
                 if let Some(key) = matches(&values)? {
-                    found.push((key, row.row().entity()));
+                    let projected =
+                        selection.read(disclosure, row.row(), Some(bundle), Some((aspect, row)))?;
+                    found.push((key, projected));
                 }
-            }
-            found.sort_unstable();
-            Ok(found.into_iter().map(|(_, entity)| entity).collect())
+                Ok(())
+            })?;
+            self.note_fields(found.len(), aspects.len());
+            found.sort_unstable_by(|(a, left), (b, right)| {
+                (a, left.0.entity()).cmp(&(b, right.0.entity()))
+            });
+            Ok(found.into_iter().map(|(_, row)| row).collect())
         })
     }
 
     /// Visible entities whose disclosed `aspect` box meets `query`, in
     /// entity order.
     pub fn spatial(&self, aspect: SchemaAspectId, query: &Aabb) -> Result<Vec<EntityId>, Error> {
+        self.spatial_fields(aspect, query, &[]).map(entity_ids)
+    }
+
+    /// Requested fields of the rows whose disclosed box meets the query.
+    pub fn spatial_fields(
+        &self,
+        aspect: SchemaAspectId,
+        query: &Aabb,
+        aspects: &[SchemaAspectId],
+    ) -> Result<Vec<DisclosedFields>, Error> {
         let candidates = || {
             self.selected
                 .snapshot
                 .indexes
                 .spatial(&self.schema, aspect, query)
         };
-        self.probe(aspect, 0..6, candidates, |corners| {
+        self.probe(aspect, 0..6, aspects, candidates, |corners| {
             let Some(corners) = disclosed(corners) else {
                 return Ok(None);
             };
@@ -273,7 +275,7 @@ impl ReadView {
                 .indexes
                 .ordered_range(&self.schema, aspect, field, &range)
         };
-        self.probe(aspect, field..field + 1, candidates, |value| {
+        self.probe(aspect, field..field + 1, &[], candidates, |value| {
             Ok(value
                 .first()
                 .copied()
@@ -281,6 +283,7 @@ impl ReadView {
                 .and_then(Value::ordered_key)
                 .filter(|key| range.contains(key)))
         })
+        .map(entity_ids)
     }
 
     /// The dense arena of `aspect` in `cluster`, holding only the visible
@@ -323,4 +326,8 @@ impl ReadView {
 /// Every value of `values`, when each was disclosed.
 pub(super) fn disclosed(values: &[Option<&Value>]) -> Option<Vec<Value>> {
     values.iter().map(|value| value.cloned()).collect()
+}
+
+pub(super) fn entity_ids(rows: Vec<DisclosedFields>) -> Vec<EntityId> {
+    rows.into_iter().map(|(row, _)| row.entity()).collect()
 }

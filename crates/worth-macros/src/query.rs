@@ -9,13 +9,20 @@ use crate::ability_expr::ability;
 use crate::attr::{Attrs, Entry, Value};
 use crate::fields::{constant, named_fields, persisted, Field};
 
-const KEYS: &str = "query, from, ability, public, filter, order_by(..), select(..), limit";
+const KEYS: &str =
+    "query, from, ability, public, filter, order_by(..), select(..), limit, require_index";
 const FIELD_KEYS: &str = "on, cmp";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     let fields = named_fields(&input, "query")?;
-    let name = attrs.name("query", "acme.accounts_by_owner")?;
+    let name = if let Some(group) = attrs.group("query")? {
+        attrs.finish("query(..)")?;
+        attrs = group;
+        attrs.name("name", "acme.accounts_by_owner")?
+    } else {
+        attrs.name("query", "acme.accounts_by_owner")?
+    };
     let from = match attrs.take("from")? {
         Some(entry) => entry.path()?.clone(),
         None => {
@@ -45,11 +52,12 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
     };
     let mut decl = quote!(::worth_query_decl::QueryDecl::new(#name, <#from as ::worth_query_decl::WorthRow>::NAME) #authority);
-    let idents: Vec<_> = fields.iter().map(|field| field.ident.clone()).collect();
-    let params = fields
+    let (params, values): (Vec<_>, Vec<_>) = fields
         .into_iter()
         .map(|field| param(field, &from))
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .unzip();
     decl.extend(quote!(.params(&[#(#params),*])));
     if let Some(entry) = attrs.take("filter")? {
         let source = entry.str()?;
@@ -67,14 +75,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let limit: u32 = entry.int()?;
         decl.extend(quote!(.limit(#limit)));
     }
+    if attrs.flag("require_index")? {
+        decl.extend(quote!(.require_index()));
+    }
     attrs.finish(KEYS)?;
     let ident = &input.ident;
     Ok(quote! {
         impl ::worth_query_decl::WorthQuery for #ident {
             type From = #from;
             const QUERY: ::worth_query_decl::QueryDecl = #decl;
-            fn into_params(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
-                ::core::result::Result::Ok(::std::vec![#(::worth_query_decl::FieldType::write_slot(self.#idents)?),*])
+            fn into_params(self) -> ::core::result::Result<::std::vec::Vec<::worth_query_decl::QueryParam>, ::worth_query_decl::Error> {
+                ::core::result::Result::Ok(::std::vec![#(#values),*])
             }
         }
     })
@@ -83,7 +94,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 /// One parameter: the field it compares with (`on`, default its own name)
 /// and the comparison (`cmp`, default `==`; `starts_with` for a text
 /// prefix).
-fn param(mut field: Field, from: &Path) -> Result<TokenStream> {
+fn param(mut field: Field, from: &Path) -> Result<(TokenStream, TokenStream)> {
     let target = match field.attrs.take("on")? {
         Some(entry) => constant(
             entry
@@ -93,10 +104,15 @@ fn param(mut field: Field, from: &Path) -> Result<TokenStream> {
         ),
         None => constant(&field.ident),
     };
+    let mut membership = false;
     let op =
         match field.attrs.take("cmp")? {
             None => quote!(Eq),
             Some(entry) => match entry.str()?.as_str() {
+                "in" => {
+                    membership = true;
+                    quote!(Eq)
+                }
                 "==" => quote!(Eq),
                 "!=" => quote!(Ne),
                 "<" => quote!(Lt),
@@ -106,15 +122,30 @@ fn param(mut field: Field, from: &Path) -> Result<TokenStream> {
                 "starts_with" => quote!(StartsWith),
                 _ => return Err(Error::new(
                     entry.span(),
-                    "cmp is one of \"==\", \"!=\", \"<\", \"<=\", \">\", \">=\", \"starts_with\"",
+                    "cmp is one of \"==\", \"!=\", \"<\", \"<=\", \">\", \">=\", \"in\", \"starts_with\"",
                 )),
             },
         };
     field.attrs.finish(FIELD_KEYS)?;
-    let (ty, name) = (&field.ty, persisted(&field.ident));
-    Ok(quote! {
+    let (ty, ident, name) = (&field.ty, &field.ident, persisted(&field.ident));
+    let (ty, value) = if membership {
+        (
+            quote!(<#ty as ::core::iter::IntoIterator>::Item),
+            quote! {
+                ::worth_query_decl::QueryParam::In(::core::iter::IntoIterator::into_iter(self.#ident)
+                    .map(::worth_query_decl::FieldType::to_value).collect::<::core::result::Result<_,_>>()?)
+            },
+        )
+    } else {
+        (
+            quote!(#ty),
+            quote!(::worth_query_decl::QueryParam::Scalar(::worth_query_decl::FieldType::write_slot(self.#ident)?)),
+        )
+    };
+    let param = quote! {
         ::worth_query_decl::ParamDecl::new::<#from, #ty, _>(#name, <#from>::#target, ::worth_query_decl::CompareOp::#op)
-    })
+    };
+    Ok((param, value))
 }
 
 /// The sort keys of `order_by(field, other = desc)`.

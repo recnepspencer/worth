@@ -4,6 +4,7 @@
 
 mod program;
 
+mod batch;
 mod disclosure;
 mod shapes;
 

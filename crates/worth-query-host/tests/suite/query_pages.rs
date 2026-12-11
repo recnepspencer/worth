@@ -204,3 +204,27 @@ fn bm25_search_ranks_only_rows_the_reader_may_see() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn a_scan_and_a_ranked_search_each_project_three_matches_once() {
+    let (_home, editor) = editor_home();
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            for name in ["a", "b", "c"] {
+                w.insert(part(name, 1, 1))?;
+            }
+            Ok(())
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let scan = editor.pin().unwrap();
+    let page = scan.query(Costly { at_least: 10 }).unwrap();
+    assert_eq!(page.plan(), QueryPlan::Scan);
+    assert_eq!((page.rows().len(), scan.rows_projected()), (3, 3));
+
+    let search = editor.pin().unwrap();
+    let hits = search
+        .search::<super::fixture::PartNotes>(&["steel"], 3)
+        .unwrap();
+    assert_eq!((hits.len(), search.rows_projected()), (3, 3));
+}

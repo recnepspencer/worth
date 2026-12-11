@@ -266,3 +266,44 @@ fn why_changed_and_diff_report_visible_history() {
         .iter()
         .any(|row| row.entity == node && row.aspect == LABEL));
 }
+
+#[test]
+fn batch_disclosure_preserves_requested_cells_and_omits_hidden_and_absent_rows() {
+    use super::fixture::GUARDED;
+    use worth_authz::DisclosedOptional;
+    let home = home();
+    let reader = principal(1);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let ((a, b, hidden), _) = home
+        .act(MAIN, |tx| {
+            let a = tx.create(NODE, 0, SCOPE)?;
+            let b = tx.create(NODE, 0, SCOPE)?;
+            tx.put(a, NOTE, vec![text("a")])?;
+            let hidden = tx.create(NODE, 0, ELSEWHERE)?;
+            Ok((a, b, hidden))
+        })
+        .unwrap();
+    let view = home.view(MAIN, reader, None).unwrap();
+    let absent = worth_id::EntityId::new(NODE, u64::MAX, 0);
+    let aspects = [GUARDED, NOTE, NOTE];
+    let mut ids = [a, b];
+    ids.sort();
+    let batch = view
+        .fields_many(&[ids[1], hidden, absent, ids[0], b], &aspects)
+        .unwrap();
+    assert_eq!(view.aspects_read(), 6);
+    assert_eq!(view.rows_disclosed(), 2);
+    let expected = ids.map(|id| view.fields(id, &aspects).unwrap().unwrap());
+    assert_eq!(batch, expected);
+    for (row, cells) in batch {
+        assert_eq!(cells[0], DisclosedOptional::Withheld);
+        assert_eq!(cells[1], cells[2]);
+        if row.entity() == a {
+            assert_eq!(cells[1], DisclosedOptional::Present(vec![text("a")].into()));
+        } else {
+            assert_eq!(cells[1], DisclosedOptional::Absent);
+        }
+    }
+    assert!(view.fields_many(&[], &aspects).unwrap().is_empty());
+    assert_eq!(view.fields_many(&[a, b], &[]).unwrap().len(), 2);
+}

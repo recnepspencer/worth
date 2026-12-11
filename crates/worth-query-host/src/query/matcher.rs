@@ -10,15 +10,16 @@
 //! exactly the aspects of the fields it reads.
 
 use std::ops::Bound;
+use std::sync::Arc;
 
 use worth_authz::{RowFilter, RowRef};
 use worth_id::EntityId;
-use worth_query_decl::{CompareOp, QueryAuthority, QueryDecl};
-use worth_relational::WatchFootprint;
+use worth_query_decl::{CompareOp, QueryAuthority, QueryDecl, QueryParam};
+use worth_relational::{ReadView, WatchFootprint};
 use worth_value::Value;
 
-use super::{slot, Condition, QueryPlan};
-use crate::disclose::{disclose_fields, Pinned, Slots};
+use super::{slot, QueryPlan};
+use crate::disclose::{disclose_fields, disclose_ordered, disclose_scan, Pinned, Slots};
 use crate::home::Core;
 use crate::schema::{EntityLayout, IndexPlan};
 use crate::Error;
@@ -34,8 +35,41 @@ pub(crate) enum Serves<'a> {
     Groups(&'a [usize]),
 }
 
+type Condition = (usize, CompareOp, QueryParam);
+
+/// Sort membership operands once so each key drives one range and a
+/// disclosed row needs only a binary search through the alternatives.
+fn conditions(decl: &QueryDecl, params: &[QueryParam]) -> Result<Vec<Condition>, Error> {
+    let mut bound = Vec::new();
+    for (param, value) in decl.param_decls().iter().zip(params) {
+        let mut value = value.clone();
+        match &mut value {
+            QueryParam::Scalar(None) => continue,
+            QueryParam::Scalar(Some(_)) => {}
+            QueryParam::In(values) => {
+                if param.op() != CompareOp::Eq {
+                    return Err(Error::unsupported(
+                        decl.name(),
+                        "membership requires equality",
+                    ));
+                }
+                values.sort_unstable_by(|a, b| {
+                    a.kind()
+                        .cmp(&b.kind())
+                        .then_with(|| CompareOp::Gt.holds(a, b).cmp(&CompareOp::Lt.holds(a, b)))
+                });
+                values.dedup();
+            }
+        }
+        bound.push((param.field().index(), param.op(), value));
+    }
+    Ok(bound)
+}
+
 /// One call's admission of rows.
 pub(crate) struct Matcher<'p> {
+    core: &'p Core,
+    view: Arc<ReadView>,
     pub(crate) decl: &'p QueryDecl,
     pub(crate) layout: &'p EntityLayout,
     /// The fields read of each row, ascending.
@@ -99,14 +133,14 @@ fn reads<'c>(
 pub(crate) fn footprint(
     core: &Core,
     called: &QueryDecl,
-    params: &[Option<Value>],
+    params: &[QueryParam],
     serves: Serves<'_>,
 ) -> Result<WatchFootprint, Error> {
     let (decl, layout, fields, _) = reads(core, called, serves)?;
     let footprint = watching(layout, &fields)?;
     // An equality must hold on every admitted row. The spine checks
     // the actual aspect policy and ordered index before registering it.
-    if let ([param], [Some(Value::Int(key))]) = (decl.param_decls(), params)
+    if let ([param], [QueryParam::Scalar(Some(Value::Int(key)))]) = (decl.param_decls(), params)
         && param.op() == CompareOp::Eq
     {
         return Ok(footprint.with_int_equality(layout.aspect_of(param.field().index())?, *key));
@@ -133,7 +167,7 @@ impl<'p> Matcher<'p> {
     pub(crate) fn new(
         pinned: &'p Pinned,
         called: &QueryDecl,
-        params: &[Option<Value>],
+        params: &[QueryParam],
     ) -> Result<Self, Error> {
         Self::reading(pinned, called, params, Serves::Page(&[]))
     }
@@ -143,21 +177,20 @@ impl<'p> Matcher<'p> {
     pub(crate) fn reading(
         pinned: &'p Pinned,
         called: &QueryDecl,
-        params: &[Option<Value>],
+        params: &[QueryParam],
         serves: Serves<'_>,
     ) -> Result<Self, Error> {
         let core = &*pinned.core;
         let (decl, layout, reads, unshown) = reads(core, called, serves)?;
-        authorize(pinned, decl.authority())?;
+        let view = pinned.view()?;
+        if let Some(QueryAuthority::Requires(ability)) = decl.authority() {
+            view.require_on_branch(ability)?;
+        }
         let footprint = watching(layout, &reads)?;
-        let conditions = (decl.param_decls().iter().zip(params))
-            .filter_map(|(param, value)| {
-                value
-                    .clone()
-                    .map(|value| (param.field().index(), param.op(), value))
-            })
-            .collect();
+        let conditions = conditions(decl, params)?;
         Ok(Self {
+            core,
+            view,
             decl,
             layout,
             reads,
@@ -172,8 +205,16 @@ impl<'p> Matcher<'p> {
     /// declared filter; a filter reading a field the reader is not
     /// disclosed never admits the row.
     pub(crate) fn admits(&self, slots: &Slots) -> Result<bool, Error> {
-        let conditions = (self.conditions.iter())
-            .all(|(field, op, value)| op.admits(slot(slots, *field), value));
+        let conditions = (self.conditions.iter()).all(|(field, op, value)| {
+            let cell = slot(slots, *field);
+            match value {
+                QueryParam::Scalar(value) => value.as_ref().is_none_or(|v| op.admits(cell, v)),
+                QueryParam::In(values) => {
+                    let at = values.partition_point(|v| CompareOp::Gt.admits(cell, v));
+                    values.get(at).is_some_and(|v| op.admits(cell, v))
+                }
+            }
+        });
         Ok(conditions
             && match self.filter {
                 Some(filter) => {
@@ -184,17 +225,9 @@ impl<'p> Matcher<'p> {
             })
     }
 
-    /// Row `entity` as the reader observes it, with the row it is
-    /// disclosed on, when it exists, is visible and is admitted.
-    pub(crate) fn row(
-        &self,
-        pinned: &Pinned,
-        entity: EntityId,
-    ) -> Result<Option<(RowRef, Slots)>, Error> {
-        match disclose_fields(&*pinned.view()?, (self.layout, &self.reads), entity)? {
-            Some((row, slots)) if self.admits(&slots)? => Ok(Some((row, slots))),
-            Some(_) | None => Ok(None),
-        }
+    /// The visible rows in a changed set, in entity order.
+    pub(crate) fn changed_rows(&self, ids: &[EntityId]) -> Result<Vec<(RowRef, Slots)>, Error> {
+        disclose_fields(&self.view, (self.layout, &self.reads), ids)
     }
 
     /// The aspects of every field read of each row.
@@ -214,55 +247,34 @@ impl<'p> Matcher<'p> {
 
     /// The rows the query reads before its conditions: an ordered index's
     /// candidates when one is driven by the parameters, else every row.
-    pub(crate) fn candidates(
-        &self,
-        pinned: &Pinned,
-    ) -> Result<(Vec<(RowRef, Slots)>, QueryPlan), Error> {
-        candidates(pinned, (self.layout, &self.reads), &self.conditions)
-    }
-}
-
-/// Refuses a call the declared authority does not admit: a query that
-/// requires an ability runs only for a caller holding it on the branch it
-/// reads, before any row is scanned or projected (DX-040).
-fn authorize(pinned: &Pinned, authority: Option<QueryAuthority>) -> Result<(), Error> {
-    let Some(QueryAuthority::Requires(ability)) = authority else {
-        return Ok(());
-    };
-    Ok(pinned.view()?.require_on_branch(ability)?)
-}
-
-/// The rows a query reads before its conditions: an ordered index's
-/// candidates when one is driven by the parameters, else every row.
-fn candidates(
-    pinned: &Pinned,
-    (layout, reads): (&EntityLayout, &[usize]),
-    conditions: &[Condition],
-) -> Result<(Vec<(RowRef, Slots)>, QueryPlan), Error> {
-    let view = &*pinned.view()?;
-    for (name, index) in pinned.core.lowered.indexes_on(layout.table) {
-        let IndexPlan::Ordered { fields } = index.plan else {
-            continue;
-        };
-        let Some(&first) = fields.first() else {
-            continue;
-        };
-        let Some(range) = range_on(usize::from(first), conditions) else {
-            continue;
-        };
-        let mut rows = Vec::new();
-        let aspect = layout.aspect_of(usize::from(first))?;
-        let bounds = (range.0.as_ref(), range.1.as_ref());
-        for entity in view.ordered(aspect, 0, bounds)? {
-            rows.extend(disclose_fields(view, (layout, reads), entity)?);
+    pub(crate) fn candidates(&self) -> Result<(Vec<(RowRef, Slots)>, QueryPlan), Error> {
+        let view = &self.view;
+        let layout = self.layout;
+        let reads = self.reads.as_slice();
+        for (name, index) in self.core.lowered.indexes_on(layout.table) {
+            let IndexPlan::Ordered {
+                leading: Some(first),
+            } = index.plan
+            else {
+                continue;
+            };
+            let Some(ranges) = ranges_on(first, &self.conditions) else {
+                continue;
+            };
+            if let Some(rows) =
+                disclose_ordered(view, (layout, reads), layout.aspect_of(first)?, &ranges)?
+            {
+                return Ok((rows, QueryPlan::Ordered { index: name }));
+            }
         }
-        return Ok((rows, QueryPlan::Ordered { index: name }));
+        if self.decl.requires_index() {
+            return Err(worth_query_decl::Error::QueryRequiresIndex {
+                query: self.decl.name(),
+            }
+            .into());
+        }
+        Ok((disclose_scan(view, (layout, reads), None)?, QueryPlan::Scan))
     }
-    let mut rows = Vec::new();
-    for entity in view.entities(layout.table, None)? {
-        rows.extend(disclose_fields(view, (layout, reads), entity)?);
-    }
-    Ok((rows, QueryPlan::Scan))
 }
 
 /// The range of `field`'s values the conditions confine every admitted
@@ -270,9 +282,21 @@ fn candidates(
 /// both, an order comparison on its side, a prefix from the prefix to the
 /// first text past every text it begins. Every admitted row lies in it;
 /// the conditions still decide each row.
-fn range_on(field: usize, conditions: &[Condition]) -> Option<(Bound<Value>, Bound<Value>)> {
+fn ranges_on(field: usize, conditions: &[Condition]) -> Option<Vec<(Bound<Value>, Bound<Value>)>> {
     let mut range = (Bound::Unbounded, Bound::Unbounded);
     for (_, op, value) in conditions.iter().filter(|(f, _, _)| *f == field) {
+        let value = match value {
+            QueryParam::Scalar(Some(v)) => v,
+            QueryParam::Scalar(None) => continue,
+            QueryParam::In(values) => {
+                return Some(
+                    values
+                        .iter()
+                        .map(|v| (Bound::Included(v.clone()), Bound::Included(v.clone())))
+                        .collect(),
+                )
+            }
+        };
         let (low, high) = match op {
             CompareOp::Eq => (Bound::Included(value), Bound::Included(value)),
             CompareOp::Gt => (Bound::Excluded(value), Bound::Unbounded),
@@ -294,7 +318,7 @@ fn range_on(field: usize, conditions: &[Condition]) -> Option<(Bound<Value>, Bou
     }
     match range {
         (Bound::Unbounded, Bound::Unbounded) => None,
-        bounded => Some(bounded),
+        bounded => Some(vec![bounded]),
     }
 }
 

@@ -100,6 +100,7 @@ pub struct QueryDecl {
     order: &'static [OrderDecl],
     select: &'static [FieldId],
     limit: Option<u32>,
+    require_index: bool,
 }
 
 impl QueryDecl {
@@ -113,6 +114,7 @@ impl QueryDecl {
             order: &[],
             select: &[],
             limit: None,
+            require_index: false,
         }
     }
 
@@ -153,6 +155,18 @@ impl QueryDecl {
     /// or orders by; with none selected, every field.
     pub const fn select(self, select: &'static [FieldId]) -> Self {
         Self { select, ..self }
+    }
+
+    /// Refuse assembly unless every call has an open ordered access path.
+    pub const fn require_index(self) -> Self {
+        Self {
+            require_index: true,
+            ..self
+        }
+    }
+
+    pub const fn requires_index(&self) -> bool {
+        self.require_index
     }
 
     pub const fn limit(self, limit: u32) -> Self {
@@ -240,6 +254,14 @@ pub(crate) fn operand_type(kind: ValueKind) -> Option<ExpressionType> {
     })
 }
 
+/// A scalar comparison operand or a set of equality alternatives.
+/// An omitted scalar skips the condition. An empty set matches no row.
+#[derive(Clone, Debug)]
+pub enum QueryParam {
+    Scalar(Option<Value>),
+    In(Vec<Value>),
+}
+
 /// A query type; its fields are the query's parameters.
 // v2-guard: law-trait
 pub trait WorthQuery: 'static {
@@ -247,5 +269,5 @@ pub trait WorthQuery: 'static {
     const QUERY: QueryDecl;
 
     /// The parameter values, in [`QueryDecl::param_decls`] order.
-    fn into_params(self) -> Result<Vec<Option<Value>>, Error>;
+    fn into_params(self) -> Result<Vec<QueryParam>, Error>;
 }

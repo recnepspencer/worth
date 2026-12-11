@@ -47,6 +47,8 @@ pub enum Error {
     /// A query filter does not admit as a boolean expression over the
     /// queried entity's fields.
     Filter { query: String, reason: String },
+    /// No open ordered index can serve every call of this query.
+    QueryRequiresIndex { query: &'static str },
     /// A declared invariant refused a candidate.
     RuleViolated { rule: &'static str, message: String },
 }
@@ -127,6 +129,7 @@ impl fmt::Display for Error {
                 found.get(),
                 expected.get()
             ),
+            Self::QueryRequiresIndex { query } => write!(f, "query `{query}` requires an ordered index with open keys and a required equality, membership, range or prefix parameter on its leading field"),
             Self::Filter { query, reason } => write!(
                 f,
                 "query `{query}` filter does not admit: {reason}; write a boolean expression over the queried entity's fields"

@@ -68,7 +68,7 @@ pub use home::{
     ReconciliationWatch, RecordEdit, ReplayAs, SessionHold, Subscription, MAX_BREAK_GLASS_REASON,
     MAX_BREAK_GLASS_TTL,
 };
-pub use indexes::Arena;
+pub use indexes::{Arena, KeyProbe};
 pub use lifecycle::{
     BranchPrecondition, CommitLifecycle, CommitStageSpec, ConflictSurface, EditConflict,
     EntityLifecycle, EntityStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,
@@ -92,8 +92,8 @@ pub use schema::{
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
-    AuthorityPosture, CommitLog, DisclosedCommit, LandedEdge, LandedRow, ReadView, Reader,
-    RevealRequest, RowDiff, Select, StepUp, WatchFootprint,
+    AuthorityPosture, CommitLog, DisclosedCommit, DisclosedFields, LandedEdge, LandedRow, ReadView,
+    Reader, RevealRequest, RowDiff, Select, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;

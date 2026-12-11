@@ -113,7 +113,7 @@ fn rows_disclosed_with(hidden: usize) -> u64 {
     let pin = viewer.pin().unwrap();
     assert_eq!(pin.query(PartsByName).unwrap().rows().len(), 2);
     assert_eq!(pin.query(PartsAtX { x: 3 }).unwrap().rows().len(), 1);
-    pin.rows_disclosed()
+    pin.rows_projected()
 }
 
 #[test]

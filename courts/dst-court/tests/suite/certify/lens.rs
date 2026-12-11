@@ -254,3 +254,93 @@ where
             .ok_or_else(|| "fresh view: a polled fold holds no value".to_owned())
     }
 }
+
+/// A hidden suffix of the adjacency list must leave both the projection
+/// and the disclosure count unchanged, even across the row limit.
+#[test]
+fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
+    use super::super::governed_home::{
+        administrator, allow, enter, open, register, Edit, Item, Linked, SetClock, OPEN, START,
+    };
+    use std::sync::Arc;
+    use worth_query_host::{Ability, Acted, GrantTarget, RamDisk, Run, MAIN};
+
+    #[derive(worth_query_decl::WorthProjection)]
+    #[worth(of = Item)]
+    struct Amount {
+        amount: i64,
+    }
+
+    let observe = |hidden: i64| {
+        let home = open(&RamDisk::new(), &Arc::new(SetClock::at(START)));
+        let admin = administrator(&home, MAIN);
+        let writer = home
+            .session(admin)
+            .expect("the administrator session opens");
+        let reader = register(&home, "reader");
+        enter(&home, reader, MAIN);
+        let (visible, _) = writer
+            .act::<Edit, _>(Run::Fresh, admin, None, |w| {
+                let item = |amount| Item { amount, cost: 0 };
+                let source = w.in_scope(OPEN).insert(item(0))?;
+                let mut visible = vec![source];
+                for n in 1..=hidden + 2 {
+                    let target = w.in_scope(OPEN).insert(item(n))?;
+                    w.relate::<Linked>(source, target)?;
+                    if n <= 2 {
+                        visible.push(target);
+                    }
+                }
+                Ok(visible)
+            })
+            .and_then(Acted::executed)
+            .expect("the source and all linked targets commit");
+        for (n, id) in visible.iter().enumerate() {
+            allow(
+                &home,
+                &format!("visible_{n}"),
+                reader,
+                &[Ability::Read],
+                GrantTarget::Entity(id.id()),
+            );
+        }
+        let source = visible[0];
+        let all = writer
+            .pin()
+            .expect("the administrator pins the graph")
+            .neighbors::<Linked>(source, usize::MAX)
+            .expect("the administrator can read every neighbor");
+        assert_eq!(
+            all.steps().len(),
+            usize::try_from(hidden + 2).expect("the target count fits usize")
+        );
+        let pin = home
+            .session(reader)
+            .expect("the reader session opens")
+            .pin()
+            .expect("the reader pins the graph");
+        let batch = pin
+            .neighbors_many::<Linked, Amount>(&[source], 5)
+            .expect("the reader can project visible neighbors");
+        assert_eq!(batch.for_source(source), batch.unique_targets());
+        let values: Vec<_> = batch
+            .unique_targets()
+            .iter()
+            .map(|&id| {
+                (
+                    id,
+                    batch
+                        .target(id)
+                        .expect("every disclosed target has a projection")
+                        .amount,
+                )
+            })
+            .collect();
+        (values, batch.truncated(), pin.rows_projected())
+    };
+    let absent = observe(0);
+    assert_eq!(absent.0.len(), 2);
+    assert!(!absent.1);
+    assert_eq!(absent.2, 2);
+    assert_eq!(observe(20), absent);
+}
