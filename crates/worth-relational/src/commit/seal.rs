@@ -8,7 +8,6 @@
 
 use std::collections::BTreeSet;
 
-use sha2::{Digest, Sha256};
 use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
 use worth_id::{usize_to_u64, BranchId, CommitId};
 use worth_store::BlobStore;
@@ -30,6 +29,7 @@ use crate::Error;
 
 /// A sealed commit waiting for the fence.
 pub(crate) struct Prepared {
+    _outputs: Vec<worth_store::BlobPin>,
     pub(crate) branch: BranchId,
     pub(crate) seen: BranchRef,
     /// `None` when the action changed nothing.
@@ -85,6 +85,7 @@ pub(crate) fn seal(
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     let (settled, checked) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
     let (writes, home) = checked.into_writes();
+    tx.retain_references(blobs, &writes, &home)?;
     let (state, report, settled) = match settled {
         Some((state, report, targets)) => (Some(state), report, targets),
         None => (None, DerivedReport::default(), BTreeSet::new()),
@@ -138,6 +139,7 @@ pub(crate) fn seal(
         None
     };
     Ok(Prepared {
+        _outputs: tx.blobs.outputs,
         branch: tx.branch,
         seen: tx.reference,
         delta,
@@ -154,9 +156,17 @@ pub(crate) fn seal(
 }
 
 /// Stores `bytes` and answers the reference a row holds for them.
-pub(super) fn store_blob(blobs: &BlobStore, bytes: &[u8]) -> Result<BlobRef, Error> {
-    let id = blobs.put(bytes)?;
-    let content: [u8; 32] = Sha256::digest(bytes).into();
+pub(super) fn store_blob(
+    blobs: &BlobStore,
+    bytes: &[u8],
+    pins: &mut Vec<worth_store::BlobPin>,
+) -> Result<BlobRef, Error> {
+    let mut writer = blobs.writer()?;
+    writer.push(bytes)?;
+    let pin = writer.commit_pinned()?;
+    let id = pin.id();
+    pins.push(pin);
+    let content = id.to_bytes();
     Ok(BlobRef::new(
         content,
         id.to_bytes(),

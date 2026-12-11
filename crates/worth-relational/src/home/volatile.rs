@@ -23,6 +23,9 @@ impl Home {
         aspect: SchemaAspectId,
         fields: Option<Vec<Value>>,
     ) -> Result<u64, Error> {
+        if fields.iter().flatten().any(|v| matches!(v, Value::Blob(_))) {
+            return Err(crate::commit::unavailable());
+        }
         let mut volatile = self.shared.volatile.write().map_err(|_| Error::Poisoned)?;
         volatile.1 += 1;
         let sequence = volatile.1;

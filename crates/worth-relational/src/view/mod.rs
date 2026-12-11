@@ -14,6 +14,8 @@ mod landing;
 mod lookup;
 mod naming;
 mod optional;
+mod pins;
+pub(crate) use pins::SnapshotPins;
 mod posture;
 mod probe;
 mod query;
@@ -69,7 +71,7 @@ pub struct ReadView {
     /// Aspects field reads on this view and its clones have disclosed.
     aspects_read: Arc<AtomicU64>,
     /// Counts the view (and each clone) as a pinned snapshot of its home.
-    held: Option<Holder>,
+    held: Option<(Holder, Arc<pins::SnapshotPin>)>,
 }
 
 impl ReadView {
@@ -100,9 +102,9 @@ impl ReadView {
         })
     }
 
-    pub(crate) fn held(mut self, holder: Holder) -> Self {
-        self.held = Some(holder);
-        self
+    pub(crate) fn held(mut self, holder: Holder, pins: &Arc<SnapshotPins>) -> Result<Self, Error> {
+        self.held = Some((holder, pins.retain(self.commit())?));
+        Ok(self)
     }
 
     /// How many rows queries on this view (and its clones) have projected

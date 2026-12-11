@@ -1,0 +1,225 @@
+//! A staging ticket is a lookup key, never authority. The home row holds
+//! the principal and, once finished, the only reference an upload may
+//! introduce. Its tracked deletion is part of the attaching commit.
+
+use worth_id::{EntityId, HomeId, SchemaAspectId, TableId};
+use worth_store::{BlobId, BlobPin, BlobStore, LeaseId};
+use worth_value::{
+    BlobRef, ColumnReader, ColumnWriter, Timestamp, TypeFingerprint, Value, WorthBinaryValue,
+};
+
+use super::Tx;
+use crate::effects::EffectPayload;
+use crate::rows::{CustodyRow, LoggedWrite, RowKey, SystemCluster, PRESENCE};
+use crate::Error;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StagedBlobId {
+    pub(crate) home: HomeId,
+    pub(crate) lease: LeaseId,
+    pub(crate) expires: Timestamp,
+}
+
+pub(crate) fn unavailable() -> Error {
+    // Never disclose even the number of a different principal's lease.
+    worth_store::Error::LeaseMissing { lease: 0 }.into()
+}
+
+impl StagedBlobId {
+    pub fn expires_at(self) -> Timestamp {
+        self.expires
+    }
+
+    /// Expiry order lets maintenance bound the number of rows it visits.
+    pub(crate) fn key(self) -> RowKey {
+        let ordered = self.expires.unix_micros().cast_unsigned() ^ (1 << 63);
+        let entity = EntityId::new(TableId::new(0), ordered, 0);
+        RowKey::system(SystemCluster::BlobCustody, entity, PRESENCE).with_item(EntityId::new(
+            TableId::new(0),
+            self.lease.get(),
+            0,
+        ))
+    }
+
+    pub(crate) fn held(
+        self,
+        home: HomeId,
+        owner: EntityId,
+        now: Timestamp,
+        fields: Option<&[Value]>,
+    ) -> Result<Option<BlobRef>, Error> {
+        if self.home != home || now >= self.expires {
+            return Err(unavailable());
+        }
+        let row = CustodyRow::decode(fields.ok_or_else(unavailable)?)?;
+        if row.owner != owner {
+            return Err(unavailable());
+        }
+        Ok(row.blob)
+    }
+}
+
+/// Decoding recovers a lookup key. Authority always comes from the
+/// current home row and the principal at seal.
+impl WorthBinaryValue for StagedBlobId {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.staged_blob_id", 1)
+        .field("home", <[u8; 16]>::FINGERPRINT)
+        .field("lease", u64::FINGERPRINT)
+        .field("expires", Timestamp::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 16 + 8 + 8;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
+        out.write(&self.home.to_bytes())?;
+        out.write(&self.lease.get())?;
+        out.write(&self.expires)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, worth_value::Error> {
+        Ok(Self {
+            home: HomeId::from_bytes(input.read()?),
+            lease: LeaseId::new(input.read()?),
+            expires: input.read()?,
+        })
+    }
+}
+
+type Target = (EntityId, SchemaAspectId);
+
+#[derive(Default)]
+pub(super) struct Attachments {
+    pending: Vec<(Target, StagedBlobId, BlobRef)>,
+    pub(super) outputs: Vec<BlobPin>,
+}
+
+impl Tx {
+    /// Writes `aspect` of `entity`.
+    pub fn put(
+        &mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+        fields: Vec<Value>,
+    ) -> Result<(), Error> {
+        if self.actor.or(self.observer).is_some()
+            && fields.iter().any(|v| matches!(v, Value::Blob(_)))
+        {
+            let [Value::Blob(blob)] = fields.as_slice() else {
+                return Err(unavailable());
+            };
+            self.check_blob_field(entity, aspect, **blob)?;
+        }
+        self.put_cell(entity, aspect, fields)
+    }
+
+    fn staged(&mut self, id: StagedBlobId) -> Result<BlobRef, Error> {
+        let actor = self.actor.or(self.observer).ok_or_else(unavailable)?;
+        let fields = self.home.get(&id.key())?;
+        id.held(
+            self.base.home,
+            actor.principal(),
+            actor.at(),
+            fields.as_deref(),
+        )?
+        .ok_or_else(unavailable)
+    }
+
+    /// Bind a ticket to one typed field. The caller lowers the returned
+    /// value through its normal field write, including dependent indexes.
+    pub fn bind_blob(
+        &mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+        id: StagedBlobId,
+    ) -> Result<BlobRef, Error> {
+        let target = (entity, aspect);
+        if self
+            .blobs
+            .pending
+            .iter()
+            .any(|(at, used, _)| *at == target || *used == id)
+        {
+            return Err(unavailable());
+        }
+        let blob = self.staged(id)?;
+        // The typed row writer suppresses equal slots. Even identical
+        // content must enter the attempted writes judged by authorization.
+        let fields = vec![Value::blob(blob)];
+        if self.get(entity, aspect)?.as_ref() == Some(&fields) {
+            self.put_cell(entity, aspect, fields)?;
+        }
+        self.blobs.pending.push((target, id, blob));
+        Ok(blob)
+    }
+
+    /// Also called before typed no-op suppression, so a guessed digest
+    /// cannot be tested for equality against a withheld field.
+    pub fn check_blob_field(
+        &self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+        blob: BlobRef,
+    ) -> Result<(), Error> {
+        if self
+            .blobs
+            .pending
+            .iter()
+            .any(|(at, _, held)| *at == (entity, aspect) && *held == blob)
+        {
+            return Ok(());
+        }
+        Err(unavailable())
+    }
+
+    /// No further branch writes are possible. Check the settled target and
+    /// spend its ticket in the same tracked delta as the row.
+    pub(super) fn consume_blobs(&mut self) -> Result<(), Error> {
+        for ((entity, aspect), id, blob) in std::mem::take(&mut self.blobs.pending) {
+            if self.staged(id)? != blob
+                || self.get(entity, aspect)?.as_deref() != Some(&[Value::blob(blob)])
+            {
+                return Err(unavailable());
+            }
+            self.home.delete(id.key())?;
+        }
+        Ok(())
+    }
+
+    /// Internal merges, producers and system actions may also introduce
+    /// references. Verify their storage and bridge the gap to publication.
+    pub(super) fn retain_references(
+        &mut self,
+        store: &BlobStore,
+        writes: &[LoggedWrite],
+        home: &[LoggedWrite],
+    ) -> Result<(), Error> {
+        for write in writes.iter().chain(home) {
+            for field in write.after.as_deref().unwrap_or_default() {
+                if let Value::Blob(blob) = field {
+                    self.blobs.retain(store, **blob)?;
+                }
+            }
+        }
+        for effect in &self.effects {
+            if let EffectPayload::Blob(blob) = effect.payload {
+                if self.actor.or(self.observer).is_some() {
+                    return Err(unavailable());
+                }
+                self.blobs.retain(store, blob)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Attachments {
+    fn retain(&mut self, store: &BlobStore, blob: BlobRef) -> Result<(), Error> {
+        if blob.content_digest() != blob.chunk_root() {
+            return Err(unavailable());
+        }
+        let reader = store.reader(BlobId::from_bytes(blob.chunk_root()))?;
+        if reader.len() != blob.length() {
+            return Err(unavailable());
+        }
+        self.outputs.push(reader.into_pin());
+        Ok(())
+    }
+}

@@ -24,7 +24,6 @@ const KIND_HEADER: u8 = 1;
 const KIND_REFS: u8 = 2;
 
 /// A lease's durable progress: the whole chunks its log records, in order.
-#[derive(Clone)]
 pub(crate) struct LeaseRecord {
     pub(crate) lease: LeaseId,
     /// The recovery epoch the lease was opened in.

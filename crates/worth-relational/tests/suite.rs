@@ -21,6 +21,7 @@ mod suite {
     mod approval_evidence;
     mod authority_clock;
     mod authority_posture;
+    mod blob_reachability;
     mod branch_admin_rights;
     mod branch_and_data_rights;
     mod branch_history;

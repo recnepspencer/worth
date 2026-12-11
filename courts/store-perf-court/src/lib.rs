@@ -8,5 +8,5 @@
 mod allocations;
 mod tallied_media;
 
-pub use allocations::allocations_during;
+pub use allocations::{allocations_during, peak_bytes_during};
 pub use tallied_media::{MediaTally, TalliedMedia};

@@ -119,7 +119,11 @@ impl BlobStore {
             more: false,
         };
         let mut report = ReclaimReport::default();
-        let live_keys: BTreeSet<u64> = live.iter().map(|blob| span_key(&blob.to_bytes())).collect();
+        let live_keys: BTreeSet<u64> = live
+            .iter()
+            .chain(state.pins.keys())
+            .map(|blob| span_key(&blob.to_bytes()))
+            .collect();
 
         let mut kept_chunks = BTreeSet::new();
         let objects: Vec<_> = state.index.objects().map(|(b, e)| (b, e.at)).collect();

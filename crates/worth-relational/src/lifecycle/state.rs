@@ -62,7 +62,7 @@ pub struct HolderCensus {
     /// Memory-only gesture branches not yet adopted or cancelled.
     pub workspace_gestures: u64,
     pub live_subscriptions: u64,
-    /// Blob uploads staged and neither committed nor aborted.
+    /// In-process blob writers and pins, excluding parked uploads.
     pub blob_staging_leases: u64,
     /// Effects claimed by this incarnation and not yet settled.
     pub in_flight_effects: u64,

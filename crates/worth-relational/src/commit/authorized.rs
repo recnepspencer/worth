@@ -39,6 +39,7 @@ impl CheckedDraft {
     /// answers them with its home changes. The gate reads through the
     /// tracked draft, so the fence re-proves what it relied on.
     fn check(tx: &mut Tx) -> Result<Self, Error> {
+        tx.consume_blobs()?;
         let changes = tx.rows.changes()?;
         check_referential_integrity(&mut tx.rows, &changes)?;
         Ok(Self {

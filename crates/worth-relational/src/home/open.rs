@@ -102,6 +102,7 @@ impl Home {
             volatile: RwLock::new((RowSpace::new(&pages), 0)),
             keyed: Default::default(),
             admission: Default::default(),
+            pins: Default::default(),
             store,
         };
         let home = Self {

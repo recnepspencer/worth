@@ -5,6 +5,7 @@
 
 mod apply;
 mod authorized;
+mod blobs;
 mod expect;
 mod feed;
 mod fence;
@@ -28,6 +29,8 @@ mod tx_naming;
 mod tx_scope;
 
 pub(crate) use apply::{apply, LogPosition};
+pub(crate) use blobs::unavailable;
+pub use blobs::StagedBlobId;
 pub(crate) use expect::{expectation_digest, Expectation};
 pub(crate) use fence::admit_prepared;
 pub(crate) use identified::follow_identified_edges;

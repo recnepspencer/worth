@@ -173,7 +173,10 @@ impl<P> JobContext<'_, P> {
         self.work.checkpoint()?;
         let core = &self.job.core;
         core.admit(FrontDoorOp::Compute)?;
-        let id = core.rel.store().blobs().put(state)?;
+        let mut writer = core.rel.stage_blob()?;
+        writer.push(state)?;
+        let pin = writer.commit_pinned()?;
+        let id = pin.id();
         let blob = BlobRef::new(
             id.to_bytes(),
             id.to_bytes(),

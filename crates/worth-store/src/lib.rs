@@ -51,7 +51,7 @@ mod store;
 mod wal;
 
 pub use blob::{
-    BlobId, BlobInventory, BlobReader, BlobStore, BlobWriter, LeaseId, ReclaimLimits,
+    BlobId, BlobInventory, BlobPin, BlobReader, BlobStore, BlobWriter, LeaseId, ReclaimLimits,
     ReclaimReport, ScrubReport,
 };
 pub use cache::{

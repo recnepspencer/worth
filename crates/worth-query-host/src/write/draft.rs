@@ -86,6 +86,14 @@ impl<'a, P, A> Draft<'a, P, A> {
         after: RowState<'_>,
         written: Written,
     ) -> Result<(), Error> {
+        for (index, slot) in after.0.iter().enumerate() {
+            if written.contains(index)
+                && let Some(Value::Blob(blob)) = slot
+            {
+                self.tx
+                    .check_blob_field(entity, layout.aspect_of(index)?, **blob)?;
+            }
+        }
         // A stored child row names its owner; creating one names it first.
         if let Some(ClassSide::Child { via, .. }) = layout.class
             && matches!(before.0.get(via), Some(Some(_)))

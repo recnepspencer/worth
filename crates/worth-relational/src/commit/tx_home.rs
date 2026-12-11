@@ -73,6 +73,11 @@ impl Tx {
 
     /// Writes a home-global record every branch may reference.
     pub fn put_record(&mut self, record: EntityId, fields: Vec<Value>) -> Result<(), Error> {
+        if self.actor.or(self.observer).is_some()
+            && fields.iter().any(|v| matches!(v, Value::Blob(_)))
+        {
+            return Err(super::unavailable());
+        }
         self.home.put(record_key(record), cell(fields))
     }
 

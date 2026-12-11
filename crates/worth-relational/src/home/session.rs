@@ -121,6 +121,9 @@ impl Home {
         if let Err(closed) = pass.recheck(&self.shared.admission) {
             return CommitOutcome::ProvenNoEffect(closed);
         }
+        if tx.base.home != self.store().home() {
+            return CommitOutcome::ProvenNoEffect(Error::Corrupt("transaction home"));
+        }
         if let Err(refused) = self.rollout_admits(&mut tx) {
             return CommitOutcome::ProvenNoEffect(refused);
         }

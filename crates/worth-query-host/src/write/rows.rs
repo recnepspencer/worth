@@ -152,6 +152,25 @@ impl<P, A> Draft<'_, P, A> {
         )
     }
 
+    /// Attaches this principal's finished upload to exactly one declared
+    /// blob field. Custody is spent only if this attempt publishes.
+    pub fn attach_blob<E: WorthEntity + WritableField<I>, F: crate::BlobSlot, const I: u16>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, F, I>,
+        staged: crate::StagedBlobId,
+    ) -> Result<(), Error>
+    where
+        P: Declares<E>,
+        A: WritesField<E, I>,
+    {
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        self.visible(id.id())?;
+        let aspect = layout.aspect_of(field.index())?;
+        let blob = self.tx.bind_blob(id.id(), aspect, staged)?;
+        self.set_slot(layout, (id.id(), field.index()), Some(Value::blob(blob)))
+    }
+
     /// Sets one field of row `id`.
     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
         &mut self,

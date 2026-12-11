@@ -84,6 +84,7 @@ pub struct Tx {
     pub(crate) required: Vec<(Ability, EntityId)>,
     /// A merge preview's reader: only what it observes refuses (S8).
     pub(crate) previewer: Option<Observes>,
+    pub(super) blobs: super::blobs::Attachments,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
@@ -134,6 +135,7 @@ impl Tx {
             delegated: Vec::new(),
             required: Vec::new(),
             previewer: None,
+            blobs: Default::default(),
             nonce,
             created: 0,
             base,
@@ -258,7 +260,7 @@ impl Tx {
     }
 
     /// Writes `aspect` of `entity`.
-    pub fn put(
+    pub(super) fn put_cell(
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,

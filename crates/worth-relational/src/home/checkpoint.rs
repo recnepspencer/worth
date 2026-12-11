@@ -247,8 +247,10 @@ pub(super) fn seed(
     config: &super::HomeConfig,
     (root, clock): (&DbRoot, i64),
     floor: worth_id::Stamp,
+    blobs: &worth_store::BlobStore,
 ) -> Result<(), Error> {
     let (store, _) = Store::open_above(media, config.store(), floor)?;
+    super::blob_gc::seed_blobs(root, blobs, store.blobs())?;
     let (body, links) = flush(root, clock)?;
     let mut copied = BTreeMap::new();
     let links = links
@@ -278,11 +280,16 @@ impl Home {
 
     /// [`Home::checkpoint`] past the admission fence, for a close.
     pub(super) fn checkpoint_unlocked(&self) -> Result<u64, Error> {
-        let one = self
+        let _one = self
             .shared
             .checkpointing
             .lock()
             .map_err(|_| Error::Poisoned)?;
+        self.checkpoint_locked()
+    }
+
+    /// The caller holds the checkpoint lane through the operation relying on this cut.
+    pub(super) fn checkpoint_locked(&self) -> Result<u64, Error> {
         let (base, lsn) = {
             let mut writer = self.writer()?;
             writer.since_checkpoint = Some(Vec::new());
@@ -300,7 +307,6 @@ impl Home {
             *self.shared.published.write().map_err(|_| Error::Poisoned)? = Arc::clone(&writer.root);
         }
         drop(writer);
-        drop(one);
         Ok(lsn.get())
     }
 
