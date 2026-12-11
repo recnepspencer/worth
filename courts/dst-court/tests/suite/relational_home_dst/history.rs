@@ -8,6 +8,7 @@ use worth_authz::{Ability, BranchProtection, Rights};
 use worth_id::{BranchId, CommitId};
 use worth_relational::{no_note, DurabilityPolicy, Error, ForkGrantCeiling, MergeOptions, Sharing};
 
+use super::classes::OWNER;
 use super::model::{changed, three_way, Branch, Effect, DIR, READ};
 use super::{attempt_after, commit_of, edits, Crash, Sim, UNSEEN, UNSEEN_BRANCH};
 
@@ -146,16 +147,17 @@ pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
             if !up_to_date && !fast_forward && !merged.conflicts.is_empty() =>
         {
             // An entity whose existence the bases disagree on conflicts on
-            // its DIR row and again on its system directory row.
-            let directory = merged
+            // its DIR row and again on its system directory row; a class
+            // child's one OWNER row stands for its edge's out and in rows.
+            let doubled = merged
                 .conflicts
                 .iter()
-                .filter(|(_, aspect)| *aspect == DIR)
+                .filter(|(_, aspect)| matches!(*aspect, DIR | OWNER))
                 .count();
             if merged.orphans == 0 {
                 assert_eq!(
                     conflicts,
-                    merged.conflicts.len() + directory,
+                    merged.conflicts.len() + doubled,
                     "merge conflicts: model {:?}",
                     merged.conflicts
                 );
