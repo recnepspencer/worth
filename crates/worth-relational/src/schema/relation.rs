@@ -2,6 +2,7 @@
 //! named in the one shared vocabulary ([`GraphLaw`]) a declaration lowers
 //! into unchanged.
 
+use worth_authz::Ability;
 use worth_id::{SchemaAspectId, TableId};
 use worth_value::{DeleteRule, GraphLaw};
 
@@ -27,6 +28,9 @@ pub struct RelationDecl {
     /// An identified relation's endpoints aspect: each edge follows the
     /// row holding it.
     pub(crate) identified: Option<SchemaAspectId>,
+    /// The ability relating to or from a target needs on the target in
+    /// place of write; `None` needs write on both ends.
+    pub(crate) target_ability: Option<Ability>,
 }
 
 impl RelationDecl {
@@ -52,6 +56,7 @@ impl RelationDecl {
             reach_from: None,
             min_in: None,
             identified: None,
+            target_ability: None,
         }
     }
 
@@ -95,6 +100,16 @@ impl RelationDecl {
     #[must_use]
     pub fn identified_by(mut self, endpoints: SchemaAspectId) -> Self {
         self.identified = Some(endpoints);
+        self
+    }
+
+    /// Relating an edge needs `ability` on its target instead of write:
+    /// the source half is the writer's own row, the target half is a link
+    /// the target's holders allow. A half removed with a deleted endpoint
+    /// is that endpoint's cleanup and needs nothing of the other.
+    #[must_use]
+    pub fn target_ability(mut self, ability: Ability) -> Self {
+        self.target_ability = Some(ability);
         self
     }
 

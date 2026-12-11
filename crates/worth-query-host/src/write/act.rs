@@ -1,11 +1,13 @@
 //! The one write door: `session.act::<A, _>(run, subject, proof, |d| ..)`.
-//! An action is admitted once (its effect posture on the branch, then the
-//! step-up it demands), and each attempt opens a transaction on the
-//! branch head, runs the action's writes, spends the admitted proof and
-//! notes the commit's account. The spine rebases a commit onto a head
-//! that moved meanwhile while every row it read stayed as it read it; a
-//! commit that moved one runs the writes again on the new head. The
-//! session never holds a lock across the caller's closure.
+//! An action is admitted once (its effect posture on the branch, the
+//! ability it requires on its subject, then the step-up it demands), and
+//! each attempt opens a transaction on the branch head, runs the action's
+//! writes, decides the required ability again through the transaction,
+//! spends the admitted proof and notes the commit's account. The spine
+//! rebases a commit onto a head that moved meanwhile while every row it
+//! read stayed as it read it; a commit that moved one runs the writes
+//! again on the new head. The session never holds a lock across the
+//! caller's closure.
 
 use std::sync::Arc;
 
@@ -53,7 +55,7 @@ fn fresh<P, A, R, E: From<Error>>(
     for attempts in 1..=ATTEMPTS {
         let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
         let (answer, summary) = super::write_in(core, &mut tx, Some(action.decl()), &mut write)?;
-        action.spend(&mut tx, actor.principal())?;
+        action.fence(&mut tx, actor.principal())?;
         super::note(core, &mut tx, actor.principal(), summary)?;
         match core.rel.commit(tx, None) {
             CommitOutcome::Committed(receipt) => {

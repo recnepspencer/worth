@@ -27,6 +27,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Disclosed field | `worth-authz/src/disclosure/row.rs::DisclosedField` | The only form a gated field leaves authz in; constructed only there. |
 | ReBAC authorizer | `worth-authz/src/rebac/authorizer.rs::Authorizer` | Grants, delegation, inheritance and membership closures. |
 | Audience | `worth-authz/src/rebac/authorizer.rs::Audience` | Principal, branch, time and purpose of one read or write. |
+| Write authorization | `worth-relational/src/commit/authorized.rs::authorize` | Judges every attempted row write, and every link needing a relation's target ability, through the tracked facts. |
 | Branch-right probe | `worth-relational/src/view/branch_rights.rs::ReadView::require_on_branch` | The one refusal for a missing branch ability. |
 | Branch authorization | `worth-authz/src/governance/branch.rs::BranchAuthorization` | Branch rules, merge and approval authority. |
 | Read lens | `worth-relational/src/view/mod.rs::ReadView` | The only way rows leave the spine: one pinned root, one audience. |

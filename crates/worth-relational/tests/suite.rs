@@ -79,5 +79,6 @@ mod suite {
     mod rule_rollout;
     mod schedule_firing;
     mod speculative_discard_lanes;
+    mod unknown_grant_abilities;
     mod withheld_changes;
 }

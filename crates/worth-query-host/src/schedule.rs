@@ -9,13 +9,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::BranchId;
-use worth_query_decl::WorthAction;
+use worth_query_decl::{ActionDecl, WorthAction};
 use worth_relational::{Fired, Occurrence, Tx};
 use worth_signal::Tick;
 
 use crate::home::{Core, Home};
 use crate::lifecycle::FrontDoorOp;
-use crate::write::{action_id, write_in, Draft};
+use crate::write::{action_id, schedulable, write_in, Draft};
 use crate::Error;
 
 /// A schedule handler, its program erased.
@@ -24,7 +24,7 @@ type Handler = Arc<dyn Fn(&Arc<Core>, &mut Tx, &Occurrence) -> Result<(), Error>
 /// The schedule handlers a home is opened with, by spine action id.
 #[derive(Default)]
 pub(crate) struct ScheduleRegistry {
-    handlers: BTreeMap<u64, Handler>,
+    handlers: BTreeMap<u64, (ActionDecl, Handler)>,
 }
 
 impl ScheduleRegistry {
@@ -42,13 +42,19 @@ impl ScheduleRegistry {
             // discloses to it.
             write_in(core, tx, Some(&decl), |d| handler(d, occurrence)).map(|_| ())
         });
-        self.handlers.insert(action_id(&decl), run);
+        self.handlers.insert(action_id(&decl), (decl, run));
+    }
+
+    /// Refuses a handler for an action no schedule may fire
+    /// ([`schedulable`]), before the home opens.
+    pub(crate) fn admit(&self) -> Result<(), Error> {
+        (self.handlers.values()).try_for_each(|(decl, _)| schedulable(decl))
     }
 
     /// Gives the spine every handler, each reaching the home weakly so the
     /// home's own registry never keeps it open.
     pub(crate) fn install(self, core: &Arc<Core>) -> Result<(), Error> {
-        for (id, handler) in self.handlers {
+        for (id, (_, handler)) in self.handlers {
             let home = Arc::downgrade(core);
             core.rel.register_action(id, move |tx, occurrence| {
                 let core = home.upgrade().ok_or(worth_relational::Error::HomeClosed)?;

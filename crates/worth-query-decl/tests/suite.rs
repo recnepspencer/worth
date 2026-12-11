@@ -31,4 +31,5 @@ mod suite {
     mod spatial_graph_program;
     mod storage_laws;
     mod table_collisions;
+    mod target_and_action_abilities;
 }
