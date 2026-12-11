@@ -14,6 +14,7 @@ mod suite {
     mod map_ordered;
     mod nested_budgets;
     mod reduce;
+    mod reduction_prefix;
     mod reduction_tree;
     mod span_accounting;
     mod worker_lease;

@@ -8,7 +8,7 @@ use worth_authz::{DisclosedRow, Disclosure, RowRef};
 use worth_id::{CommitId, EntityId, SchemaAspectId};
 
 use super::lookup::DisclosedLookup;
-use super::ReadView;
+use super::{ReadView, WatchFootprint};
 use crate::rows::{directory_key, DirectoryRow, RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::Error;
 
@@ -107,28 +107,8 @@ impl ReadView {
         limit: usize,
         visit: &mut dyn FnMut(RowDiff) -> Result<(), Error>,
     ) -> Result<bool, Error> {
-        let (ours, theirs) = (self.audience, from.audience);
-        if self.root.home != from.root.home
-            || ours.principal() != theirs.principal()
-            || ours.purpose() != theirs.purpose()
-        {
-            return Err(Error::ForeignView);
-        }
+        let keys = self.differing(from)?;
         let (old, new) = (from.rows(), self.rows());
-        let (rows, entered) = old.diff(new)?;
-        self.note_entered(entered);
-        let mut keys = BTreeSet::new();
-        for row in rows {
-            let key = row.key;
-            if key == directory_key(key.entity()) {
-                // A move re-decides every aspect of the entity, written or not.
-                for rows in [old, new] {
-                    aspects_of(rows, key.entity(), &mut keys)?;
-                }
-            } else if key.cluster() < RESERVED_CLUSTERS {
-                keys.insert(key);
-            }
-        }
         let mut disclosed = Vec::new();
         let flow = from.disclose(|before| {
             self.disclose(|after| {
@@ -146,6 +126,68 @@ impl ReadView {
         }
         disclosed.into_iter().try_for_each(visit)?;
         Ok(true)
+    }
+
+    /// The entities with a row [`Self::diff_from`] answers that
+    /// `footprint` covers, ascending, unless more than `limit` of them
+    /// differ: then `None`. Rows it does not cover are neither disclosed
+    /// nor counted, so neither another table's rows nor an unwatched field
+    /// costs anything, and an entity counts once however many of its
+    /// aspects differ. Only disclosed diffs count, so how much was written
+    /// to rows the audience may not see never decides whether the bound is
+    /// crossed (S8). Refused as [`Self::diff_from`] is.
+    pub fn changed_rows_within(
+        &self,
+        from: &ReadView,
+        footprint: &WatchFootprint,
+        limit: usize,
+    ) -> Result<Option<Vec<EntityId>>, Error> {
+        let mut keys = self.differing(from)?;
+        keys.retain(|key| footprint.covers(key));
+        let (old, new) = (from.rows(), self.rows());
+        let mut entities = BTreeSet::new();
+        let flow = from.disclose(|before| {
+            self.disclose(|after| {
+                self.visit_diffs((before, after), (old, new), keys, &mut |diff| {
+                    entities.insert(diff.entity);
+                    Ok(match entities.len() > limit {
+                        true => ControlFlow::Break(()),
+                        false => ControlFlow::Continue(()),
+                    })
+                })
+            })
+        })?;
+        Ok(flow.is_continue().then(|| entities.into_iter().collect()))
+    }
+
+    /// The program rows that may differ from the view `from` to this one:
+    /// every one written between them, and every aspect of an entity that
+    /// moved, whose move re-decides them all, written or not. Refused
+    /// unless `from` is of this home and of this view's principal and
+    /// purpose.
+    fn differing(&self, from: &ReadView) -> Result<BTreeSet<RowKey>, Error> {
+        let (ours, theirs) = (self.audience, from.audience);
+        if self.root.home != from.root.home
+            || ours.principal() != theirs.principal()
+            || ours.purpose() != theirs.purpose()
+        {
+            return Err(Error::ForeignView);
+        }
+        let (old, new) = (from.rows(), self.rows());
+        let (rows, entered) = old.diff(new)?;
+        self.note_entered(entered);
+        let mut keys = BTreeSet::new();
+        for row in rows {
+            let key = row.key;
+            if key == directory_key(key.entity()) {
+                for rows in [old, new] {
+                    aspects_of(rows, key.entity(), &mut keys)?;
+                }
+            } else if key.cluster() < RESERVED_CLUSTERS {
+                keys.insert(key);
+            }
+        }
+        Ok(keys)
     }
 
     /// Hands `visit` each aspect row of `keys` whose projection differs

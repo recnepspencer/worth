@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/suite/ui/group_by_wrong_entity_field.rs:28:19
+   |
+28 |     live.group_by(Customer::COUNTRY)
+   |          -------- ^^^^^^^^^^^^^^^^^ expected `FieldRef<Account, BoundedString<8>, _>`, found `FieldRef<Customer, BoundedString<8>, 0>`
+   |          |
+   |          arguments to this method are incorrect
+   |
+   = note: expected struct `FieldRef<Account, BoundedString<8>, _>`
+              found struct `FieldRef<Customer, BoundedString<8>, 0>`
+note: method defined here
+  --> src/live/grouped.rs
+   |
+   |     pub fn group_by<K: FieldType + Ord, const I: u16>(
+   |            ^^^^^^^^

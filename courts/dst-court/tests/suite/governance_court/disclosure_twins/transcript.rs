@@ -116,7 +116,7 @@ impl Reader {
                 "aggregate cold {}/{} live {}/{}",
                 cold.count, cold.sum, live.count, live.sum
             ),
-            format!("live fold work {}", self.total.fold_work()),
+            format!("live fold work {}", self.total.stats().fold_work),
             format!("diff {diff:?}"),
             format!("preview conflicts {conflicts:?}"),
             format!(

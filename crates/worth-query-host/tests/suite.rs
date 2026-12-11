@@ -43,7 +43,9 @@ mod suite {
     mod lean_vectors;
     mod lifecycle;
     mod live_changes;
+    mod live_footprints;
     mod live_frames;
+    mod live_groups;
     mod live_history_moves;
     mod live_postures;
     mod live_queries;

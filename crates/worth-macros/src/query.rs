@@ -1,5 +1,5 @@
 //! `#[derive(WorthQuery)]`: parameters bound to the fields they compare
-//! with, a filter, an order and a limit.
+//! with, a filter, an order, the fields its rows show and a limit.
 
 use proc_macro2::TokenStream;
 use quote::quote;
@@ -9,7 +9,7 @@ use crate::ability_expr::ability;
 use crate::attr::{Attrs, Entry, Value};
 use crate::fields::{constant, named_fields, persisted, Field};
 
-const KEYS: &str = "query, from, ability, public, filter, order_by(..), limit";
+const KEYS: &str = "query, from, ability, public, filter, order_by(..), select(..), limit";
 const FIELD_KEYS: &str = "on, cmp";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
@@ -58,6 +58,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     if let Some(entry) = attrs.take("order_by")? {
         let order = order(&entry, &from)?;
         decl.extend(quote!(.order(&[#(#order),*])));
+    }
+    if let Some(entry) = attrs.take("select")? {
+        let fields = select(&entry, &from)?;
+        decl.extend(quote!(.select(&[#(#fields),*])));
     }
     if let Some(entry) = attrs.take("limit")? {
         let limit: u32 = entry.int()?;
@@ -133,6 +137,21 @@ fn order(entry: &Entry, from: &Path) -> Result<Vec<TokenStream>> {
                     .ok_or_else(|| Error::new(key.span(), "order by one field name"))?,
             );
             Ok(quote!(::worth_query_decl::OrderDecl::new(<#from>::#field, ::worth_query_decl::SortDirection::#direction)))
+        })
+        .collect()
+}
+
+/// The selected fields of `select(field, other)`.
+fn select(entry: &Entry, from: &Path) -> Result<Vec<TokenStream>> {
+    (entry.list("select(field, other)")?.iter())
+        .map(|key| {
+            let field = key
+                .path
+                .get_ident()
+                .filter(|_| matches!(key.value, Value::Flag));
+            let field = field.ok_or_else(|| Error::new(key.span(), "select field names"))?;
+            let field = constant(field);
+            Ok(quote!(<#from>::#field.id()))
         })
         .collect()
 }

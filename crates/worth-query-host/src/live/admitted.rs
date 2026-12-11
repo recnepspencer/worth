@@ -1,0 +1,234 @@
+//! The rows a live query admits, kept current incrementally ([`Rows`]):
+//! in its order for a page, or only which they are for a fold. An
+//! evaluation reads only the rows the
+//! branch changed since the last one, as the principal's view discloses
+//! them, and moves each one's position, `O(k log N)` for `k` rows, on its
+//! branch or across an undo, a redo or a move of its session to another
+//! branch; a batch denser than [`DensityAdaptive`] allows, a change of the
+//! principal's authority, or other authority deciding the branch it is on
+//! now rebuilds every row instead, `O(N)`, so a revoked row or field
+//! leaves at once. Density counts the distinct rows of the query's entity
+//! whose read fields changed, never another table's rows or an unread
+//! field. The fold, when there is one, moves with the same rows, and reads
+//! its fields of them even when the query does not show them.
+
+use std::sync::Arc;
+
+use worth_authz::RowOrder;
+use worth_exec::{CancellationSource, DensityAdaptive, ExecutionBudget, Work};
+use worth_id::{usize_to_u64, EntityId};
+
+use super::fold::FoldTree;
+use super::ranked::Rows;
+use super::reduce::Aggregate;
+use crate::disclose::Pinned;
+use crate::home::{discloses_alike, DisclosureFingerprint, Mark};
+use crate::query::{self, Matcher, Paging, QueryPage, QueryPlan, Serves};
+use crate::{Error, Unknown};
+
+/// What the last evaluation did to the admitted rows.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Touched {
+    /// Rows it re-read: the changed ones, or every one when it rebuilt.
+    pub(super) rows: u64,
+    pub(super) rebuilt: bool,
+    /// Buckets of a grouped fold it changed.
+    pub(super) buckets: u64,
+}
+
+/// One evaluation's reading of the branch: the snapshot, the query's
+/// admission and order.
+struct Reading<'r> {
+    pinned: &'r Pinned,
+    matcher: &'r Matcher<'r>,
+    order: Arc<RowOrder>,
+    rows: Work,
+    fold: Work,
+}
+
+/// Every row a live query admits, and the fold over them.
+pub(super) struct Admitted {
+    at: Option<Mark>,
+    rows: Rows,
+    plan: QueryPlan,
+    fold: Option<FoldTree>,
+    touched: Touched,
+}
+
+impl Admitted {
+    /// No rows yet: kept in order for a page when `ranked`, and folded
+    /// by `fold`.
+    pub(super) fn new(ranked: bool, fold: Option<FoldTree>) -> Self {
+        Self {
+            at: None,
+            rows: Rows::new(ranked),
+            plan: QueryPlan::Scan,
+            fold,
+            touched: Touched::default(),
+        }
+    }
+
+    /// The fields the fold reads, if any.
+    pub(super) fn folding(&self) -> Vec<usize> {
+        self.fold.as_ref().map(FoldTree::fields).unwrap_or_default()
+    }
+
+    /// What an evaluation serves of the rows, also reading `folding`: the
+    /// query's page when the rows are kept in order, else only groups.
+    pub(super) fn serves<'f>(&self, folding: &'f [usize]) -> Serves<'f> {
+        match self.rows.ranked() {
+            true => Serves::Page(folding),
+            false => Serves::Groups(folding),
+        }
+    }
+
+    pub(super) fn folded(&self) -> Option<Aggregate> {
+        self.fold.as_ref().map(FoldTree::answer)
+    }
+
+    pub(super) fn fold(&self) -> Option<&FoldTree> {
+        self.fold.as_ref()
+    }
+
+    pub(super) fn fold_work(&self) -> u64 {
+        self.fold.as_ref().map_or(0, FoldTree::work)
+    }
+
+    pub(super) fn touched(&self) -> Touched {
+        self.touched
+    }
+
+    /// Forgets where the rows stand, so the next update rebuilds: an
+    /// evaluation the posture moved under may have read some rows under
+    /// another posture than the one it recorded.
+    pub(super) fn invalidate(&mut self) {
+        self.at = None;
+    }
+
+    /// Brings the rows to the commit `pinned` shows under `posture`. A
+    /// refused update leaves them to be rebuilt.
+    pub(super) fn update(
+        &mut self,
+        pinned: &Pinned,
+        matcher: &Matcher<'_>,
+        posture: DisclosureFingerprint,
+    ) -> Result<(), Error> {
+        let work = || {
+            let budget = ExecutionBudget::new(None, None);
+            Work::new(
+                pinned.core.config.workers,
+                budget,
+                CancellationSource::new().token(),
+            )
+        };
+        let reading = Reading {
+            pinned,
+            matcher,
+            order: Arc::new(query::order(matcher.decl)),
+            rows: work(),
+            fold: work(),
+        };
+        let now = Mark {
+            branch: pinned.branch(),
+            commit: pinned.commit(),
+            posture,
+        };
+        self.touched = Touched::default();
+        if let Some(fold) = self.fold.as_mut() {
+            fold.begin();
+        }
+        let moved = match self.at.take() {
+            Some(at) if at == now => Ok(()),
+            Some(at) => match changed(&reading, at, self.rows.len()) {
+                Ok(Some(rows)) => self.apply(&reading, &rows),
+                Ok(None) => self.rebuild(&reading),
+                Err(refused) => Err(refused),
+            },
+            None => self.rebuild(&reading),
+        };
+        moved?;
+        if let Some(fold) = self.fold.as_mut() {
+            fold.charged(&reading.fold);
+            self.touched.buckets = fold.buckets_touched();
+        }
+        self.at = Some(now);
+        Ok(())
+    }
+
+    /// The first page of the admitted rows: one row past the page is
+    /// listed so the page knows whether another follows.
+    pub(super) fn page<E>(&self, pinned: &Pinned, paging: &Paging) -> Result<QueryPage<E>, Error> {
+        let found = self.rows.prefix(paging.limit().saturating_add(1));
+        paging.page(pinned, (found, None), self.plan)
+    }
+
+    fn apply(&mut self, reading: &Reading<'_>, changed: &[EntityId]) -> Result<(), Error> {
+        for &entity in changed {
+            let found = reading.matcher.row(reading.pinned, entity)?;
+            self.rows.remove(&reading.rows, entity)?;
+            if let Some(fold) = self.fold.as_mut() {
+                fold.set(
+                    &reading.fold,
+                    entity,
+                    found.as_ref().map(|(_, slots)| slots),
+                )?;
+            }
+            if let Some((row, mut slots)) = found {
+                reading.matcher.show(&mut slots);
+                self.rows
+                    .insert(&reading.rows, &reading.order, (row, slots))?;
+            }
+        }
+        self.touched.rows = usize_to_u64(changed.len());
+        Ok(())
+    }
+
+    fn rebuild(&mut self, reading: &Reading<'_>) -> Result<(), Error> {
+        let (rows, plan) = reading.matcher.candidates(reading.pinned)?;
+        let mut admitted = Vec::new();
+        for (row, slots) in rows {
+            if reading.matcher.admits(&slots)? {
+                admitted.push((row, slots));
+            }
+        }
+        if let Some(fold) = self.fold.as_mut() {
+            let rows = (admitted.iter()).map(|(row, slots)| (row.entity(), slots));
+            fold.rebuild(&reading.fold, rows)?;
+        }
+        for (_, slots) in &mut admitted {
+            reading.matcher.show(slots);
+        }
+        self.touched.rows = usize_to_u64(admitted.len());
+        self.touched.rebuilt = true;
+        self.rows.rebuild(&reading.rows, &reading.order, admitted)?;
+        self.plan = plan;
+        Ok(())
+    }
+}
+
+/// The rows of the query's entity whose read fields changed since `at`,
+/// on its branch or the one the live query followed its session to;
+/// `None` when more of them changed than [`DensityAdaptive`] allows among
+/// `admitted` rows, or `at` can no longer be read under the posture it
+/// was evaluated under, or other authority decides the branch it is on
+/// now, so the rows are rebuilt. No other row is disclosed or counted.
+fn changed(
+    reading: &Reading<'_>,
+    at: Mark,
+    admitted: usize,
+) -> Result<Option<Vec<EntityId>>, Error> {
+    let (pinned, matcher) = (reading.pinned, reading.matcher);
+    let reopened = pinned.core.reopen(at, pinned.reader)?;
+    let view = pinned.view()?;
+    let Some(from) = reopened.filter(|from| from.posture == at.posture) else {
+        return Ok(None);
+    };
+    if !discloses_alike(&from.view, &view)? {
+        return Ok(None);
+    }
+    let budget = DensityAdaptive::budget(admitted);
+    let between = view.changed_rows_within(&from.view, matcher.footprint(), budget);
+    Ok(Unknown::Commit
+        .absent(between.map_err(Error::from))?
+        .flatten())
+}

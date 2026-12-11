@@ -7,6 +7,7 @@
 mod branch_rights;
 mod commit_meta;
 mod fields;
+mod footprint;
 mod fresh_auth;
 mod history;
 mod landing;
@@ -35,6 +36,7 @@ use crate::schema::Schema;
 use crate::Error;
 
 pub use commit_meta::{CommitLog, DisclosedCommit};
+pub use footprint::WatchFootprint;
 pub use fresh_auth::StepUp;
 pub use history::RowDiff;
 pub use landing::{LandedEdge, LandedRow, Landing};

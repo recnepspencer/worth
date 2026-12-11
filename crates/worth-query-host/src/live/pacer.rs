@@ -69,6 +69,10 @@ impl Pacer {
         &self.cursor
     }
 
+    pub(super) fn cursor_mut(&mut self) -> &mut LiveCursor {
+        &mut self.cursor
+    }
+
     /// Whether what the principal observes changed since the last call (a
     /// commit it may see, a lag, or its session's move to another branch),
     /// and whether its posture moved: a move of its authority arrives as a

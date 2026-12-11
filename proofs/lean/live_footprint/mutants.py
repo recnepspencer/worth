@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Kill the live footprint model's mutants.
+
+Usage: python3 proofs/lean/live_footprint/mutants.py
+
+Each mutant copies this project to a temporary directory, changes one
+modelled rule there, and requires `lake build` to fail: a theorem or a
+conformance vector must notice. The checkout is never edited.
+"""
+
+from __future__ import annotations
+
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
+MODEL = "LiveFootprint.lean"
+
+# (label, production text (exactly once), mutant text)
+MUTANTS: list[tuple[str, str, str]] = [
+    ("a page's footprint omits the field it filters by",
+     "def pageReads (q : Query) : List Nat := q.filter :: q.order :: q.selected",
+     "def pageReads (q : Query) : List Nat := q.order :: q.selected"),
+    ("a grouped view's footprint omits the field it filters by",
+     "def groupReads (g : Grouping) : List Nat := [g.filter, g.key, g.value]",
+     "def groupReads (g : Grouping) : List Nat := [g.key, g.value]"),
+    ("the fence tells a raw storage change of a withheld field",
+     "(fun f => fp.contains f && disclose h r f != disclose h r' f) ||",
+     "(fun f => fp.contains f && r.stored f != r'.stored f) ||"),
+    ("a page row carries a withheld field as stored, so an update tells it",
+     "(List.range width).map fun f => if f ∈ pageReads q then disclose h r f else .absent",
+     "(List.range width).map fun f => if f ∈ pageReads q then"
+     " (match r.stored f with | none => .absent | some v => .value v) else .absent"),
+    ("a move of the audience's posture does not wake",
+     "  moved || w.map Row.id != w'.map Row.id || seen fp h w w'",
+     "  w.map Row.id != w'.map Row.id || seen fp h w w'"),
+    ("a patch carries fields whose disclosure did not change",
+     "  | k, b :: bs, a :: as => (if b = a then [] else [(k, a)]) ++ betweenFrom (k + 1) bs as",
+     "  | k, b :: bs, a :: as => [(k, a)] ++ betweenFrom (k + 1) bs as"),
+    ("a frame skips the order check and patches reordered rows",
+     "  if kept last now ≠ kept now last then .reset now",
+     "  if False then .reset now"),
+    ("a row moved between buckets is not removed from its old one",
+     "          buckets := if now.map Prod.fst = some b then s.buckets else clear s.buckets b e",
+     "          buckets := s.buckets"),
+    ("a row whose bucket and value are unchanged touches its bucket",
+     "  if s.rows e = now then s\n  else",
+     "  if False then s\n  else"),
+    ("a set touches a bucket it neither left nor joined",
+     "      { left with rows := upd left.rows e now, buckets := put left.buckets b e v,\n"
+     "                  touched := touch b left.touched }",
+     "      { left with rows := upd left.rows e now, buckets := put left.buckets b e v,\n"
+     "                  touched := touch b (touch (b + 1) left.touched) }"),
+    ("a revocation is applied incrementally instead of rebuilding",
+     "  if h ≠ h' ∨ w.map Row.id ≠ w'.map Row.id then rebuild g h' w'",
+     "  if w.map Row.id ≠ w'.map Row.id then rebuild g h' w'"),
+    ("the wake vector is wrong",
+     "def wakeVector : List Nat := [1, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0]",
+     "def wakeVector : List Nat := [1, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0]"),
+]
+
+
+def build(project: pathlib.Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([str(LAKE), "build"], cwd=project, capture_output=True, text=True)
+
+
+def kill(label: str, production: str, mutant: str) -> bool:
+    source = (HERE / MODEL).read_text()
+    if source.count(production) != 1:
+        print(f"| {label} | stale: production text occurs {source.count(production)} times |")
+        return False
+    with tempfile.TemporaryDirectory() as scratch:
+        project = pathlib.Path(scratch) / HERE.name
+        shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake", "mutants.py"))
+        (project / MODEL).write_text(source.replace(production, mutant))
+        result = build(project)
+    errors = (result.stdout + result.stderr).count("error:")
+    killed = result.returncode != 0 and errors > 0
+    print(f"| {label} | {'killed' if killed else 'SURVIVED'} | {errors} |")
+    return killed
+
+
+def main() -> int:
+    if build(HERE).returncode != 0:
+        print("the unmutated project does not build", file=sys.stderr)
+        return 1
+    print("| Mutant | Result | Lean errors |\n|---|---|---|")
+    survivors = [m[0] for m in MUTANTS if not kill(*m)]
+    for label in survivors:
+        print(f"survived: {label}", file=sys.stderr)
+    return 1 if survivors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

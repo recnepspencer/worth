@@ -100,7 +100,7 @@ fn pace(code: i64) -> Pace {
 /// frames built, and how many times the live page has evaluated.
 fn poll<P, Q: WorthQuery>(live: &mut Held<P, Q>) -> Answer {
     let seen = live.poll();
-    let evaluations = i64::try_from(live.evaluations()).unwrap();
+    let evaluations = i64::try_from(live.stats().evaluations).unwrap();
     match seen {
         Seen::Rows(rows) => ("changed", i64::try_from(rows).unwrap(), evaluations),
         Seen::Pending => ("pending", 0, evaluations),

@@ -80,7 +80,7 @@ fn a_debounced_live_query_coalesces_a_burst_of_commits_into_one_evaluation() {
         None,
         "an unchanged result is never redelivered"
     );
-    let before = page.evaluations();
+    let before = page.stats().evaluations;
     for i in 0..5 {
         insert(&editor, &format!("b{i}"), 2);
         clock.advance(Duration::from_millis(100)).unwrap();
@@ -90,7 +90,7 @@ fn a_debounced_live_query_coalesces_a_burst_of_commits_into_one_evaluation() {
         );
     }
     assert_eq!(
-        page.evaluations(),
+        page.stats().evaluations,
         before,
         "nothing evaluates inside the burst"
     );
@@ -101,7 +101,7 @@ fn a_debounced_live_query_coalesces_a_burst_of_commits_into_one_evaluation() {
         "the page holds the first two parts by name"
     );
     assert_eq!(
-        page.evaluations(),
+        page.stats().evaluations,
         before + 1,
         "five commits, one evaluation"
     );
@@ -122,10 +122,14 @@ fn an_immediate_live_query_follows_only_what_its_principal_observes() {
     let reader = home.session(reader).unwrap();
     let mut page = live(&reader, Pace::immediate());
     assert_eq!(page.delivered(), Some(0));
-    let evaluations = page.evaluations();
+    let evaluations = page.stats().evaluations;
     insert(&editor, "hidden", 1);
     assert!(page.poll() == Seen::Quiet, "a hidden insert is no change");
-    assert_eq!(page.evaluations(), evaluations, "and costs no evaluation");
+    assert_eq!(
+        page.stats().evaluations,
+        evaluations,
+        "and costs no evaluation"
+    );
     // Lifting the denial moves the reader's authority: the page follows.
     governance
         .revoke(
@@ -177,7 +181,7 @@ fn a_fold_re_reduces_one_tree_path_per_changed_row() {
         (value.count, value.sum, value.min, value.max),
         (1024, 1023 * 512, Some(0), Some(1023))
     );
-    let built = live.fold_work();
+    let built = live.stats().fold_work;
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.set(ids[7], Part::X, 5000)
@@ -186,7 +190,7 @@ fn a_fold_re_reduces_one_tree_path_per_changed_row() {
         .unwrap();
     let value = refresh(&mut live);
     assert_eq!((value.sum, value.max), (1023 * 512 - 7 + 5000, Some(5000)));
-    let edit = live.fold_work();
+    let edit = live.stats().fold_work;
     assert!(
         edit > 0 && edit <= 4 * 11,
         "one O(log N) path: {edit} units"
@@ -200,12 +204,12 @@ fn a_fold_re_reduces_one_tree_path_per_changed_row() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(refresh(&mut live).count, 1023);
-    let evaluations = live.evaluations();
+    let evaluations = live.stats().evaluations;
     assert!(
         matches!(live.poll().unwrap(), Frame::Quiet),
         "an idle poll changes nothing"
     );
-    assert_eq!(live.evaluations(), evaluations, "and folds nothing");
+    assert_eq!(live.stats().evaluations, evaluations, "and folds nothing");
     assert_eq!(live.folded().unwrap().count, 1023);
 }
 

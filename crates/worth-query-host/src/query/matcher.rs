@@ -1,24 +1,116 @@
-//! Which rows a declared query admits: its authority, its parameters'
-//! conditions and its declared filter, judged once per call and then row
-//! by row, so a page, a live page and a live fold admit exactly the same
-//! rows.
+//! Which rows a declared query admits and which of their fields it reads:
+//! its authority, its parameters' conditions and its declared filter,
+//! judged once per call and then row by row, so a page, a live page and a
+//! grouped live view admit exactly the same rows. A call serving the
+//! query's rows ([`Serves::Page`]) reads the fields it selects (every field
+//! when it selects none) and every field it compares, filters or orders by;
+//! one serving groups of them ([`Serves::Groups`]) reads only the fields it
+//! compares or filters by. No other field of a row is read but the
+//! caller's own, never shown on the query's rows, and a live query watches
+//! exactly the aspects of the fields it reads.
 
 use worth_authz::{GrantTarget, RowFilter, RowRef};
 use worth_id::EntityId;
 use worth_query_decl::{CompareOp, QueryAuthority, QueryDecl};
+use worth_relational::WatchFootprint;
 use worth_value::Value;
 
 use super::{slot, Condition, QueryPlan};
-use crate::disclose::{disclose_row, Pinned, Slots};
+use crate::disclose::{disclose_fields, Pinned, Slots};
+use crate::home::Core;
 use crate::schema::{EntityLayout, IndexPlan};
 use crate::Error;
+
+/// What a call serves of the rows it admits, and so reads of them besides
+/// what admits them.
+#[derive(Clone, Copy)]
+pub(crate) enum Serves<'a> {
+    /// The query's rows: the fields it selects and orders by, and the
+    /// caller's fields, read but never shown on them.
+    Page(&'a [usize]),
+    /// No row, only the caller's fields of each, for its groups.
+    Groups(&'a [usize]),
+}
 
 /// One call's admission of rows.
 pub(crate) struct Matcher<'p> {
     pub(crate) decl: &'p QueryDecl,
     pub(crate) layout: &'p EntityLayout,
+    /// The fields read of each row, ascending.
+    reads: Vec<usize>,
+    /// The fields read only for the caller, which the query does not show.
+    unshown: Vec<usize>,
+    /// The aspects of the fields read.
+    footprint: WatchFootprint,
     conditions: Vec<Condition>,
     filter: Option<&'p RowFilter>,
+}
+
+/// The program's declaration of the query named as `called`, with the
+/// layout of its entity, the fields a call serving `serves` reads of each
+/// row, ascending, and those of them read only for the caller, ascending.
+fn reads<'c>(
+    core: &'c Core,
+    called: &QueryDecl,
+    serves: Serves<'_>,
+) -> Result<(&'c QueryDecl, &'c EntityLayout, Vec<usize>, Vec<usize>), Error> {
+    let decl = (core.program.parts().queries.iter())
+        .find(|query| query.name() == called.name())
+        .ok_or(Error::Undeclared {
+            name: called.name(),
+        })?;
+    let layout = core.lowered.query_layout(&core.program, decl)?;
+    let mut fields: Vec<usize> = (decl.param_decls().iter())
+        .map(|param| param.field().index())
+        .collect();
+    let filter = core.program.query_filter(decl.name());
+    fields.extend(filter.map(RowFilter::reads).unwrap_or_default());
+    let also = match serves {
+        Serves::Page(also) => {
+            match decl.selected() {
+                [] => fields.extend(0..layout.slots.len()),
+                selected => fields.extend(selected.iter().map(|field| field.index())),
+            }
+            fields.extend(decl.order_decls().iter().map(|o| o.field().index()));
+            also
+        }
+        Serves::Groups(also) => also,
+    };
+    fields.sort_unstable();
+    fields.dedup();
+    let mut unshown: Vec<usize> = (also.iter().copied())
+        .filter(|field| fields.binary_search(field).is_err())
+        .collect();
+    unshown.sort_unstable();
+    unshown.dedup();
+    fields.extend(&unshown);
+    fields.sort_unstable();
+    if let Serves::Groups(_) = serves {
+        unshown.clear();
+    }
+    Ok((decl, layout, fields, unshown))
+}
+
+/// The footprint a live run of the query named as `called` watches: the
+/// aspect of every field a call serving `serves` reads of its entity's
+/// rows.
+pub(crate) fn footprint(
+    core: &Core,
+    called: &QueryDecl,
+    serves: Serves<'_>,
+) -> Result<WatchFootprint, Error> {
+    let (_, layout, fields, _) = reads(core, called, serves)?;
+    watching(layout, &fields)
+}
+
+/// The footprint watching `fields` of `layout`'s rows.
+fn watching<'f>(
+    layout: &EntityLayout,
+    fields: impl IntoIterator<Item = &'f usize>,
+) -> Result<WatchFootprint, Error> {
+    (fields.into_iter()).try_fold(WatchFootprint::new(), |footprint, field| {
+        Ok(footprint.with(layout.table, layout.aspect_of(*field)?))
+    })
 }
 
 impl<'p> Matcher<'p> {
@@ -30,14 +122,21 @@ impl<'p> Matcher<'p> {
         called: &QueryDecl,
         params: &[Option<Value>],
     ) -> Result<Self, Error> {
+        Self::reading(pinned, called, params, Serves::Page(&[]))
+    }
+
+    /// [`Matcher::new`] for a call serving `serves`; the caller's fields
+    /// are cleared by [`Matcher::show`] unless the query reads them itself.
+    pub(crate) fn reading(
+        pinned: &'p Pinned,
+        called: &QueryDecl,
+        params: &[Option<Value>],
+        serves: Serves<'_>,
+    ) -> Result<Self, Error> {
         let core = &*pinned.core;
-        let decl = (core.program.parts().queries.iter())
-            .find(|query| query.name() == called.name())
-            .ok_or(Error::Undeclared {
-                name: called.name(),
-            })?;
+        let (decl, layout, reads, unshown) = reads(core, called, serves)?;
         authorize(pinned, decl.authority())?;
-        let layout = core.lowered.query_layout(&core.program, decl)?;
+        let footprint = watching(layout, &reads)?;
         let conditions = (decl.param_decls().iter().zip(params))
             .filter_map(|(param, value)| {
                 value
@@ -48,6 +147,9 @@ impl<'p> Matcher<'p> {
         Ok(Self {
             decl,
             layout,
+            reads,
+            unshown,
+            footprint,
             conditions,
             filter: core.program.query_filter(decl.name()),
         })
@@ -69,12 +171,31 @@ impl<'p> Matcher<'p> {
             })
     }
 
-    /// Row `entity` as the reader observes it, when it exists, is visible
-    /// and is admitted.
-    pub(crate) fn row(&self, pinned: &Pinned, entity: EntityId) -> Result<Option<Slots>, Error> {
-        match disclose_row(&*pinned.view()?, self.layout, entity)? {
-            Some((_, slots)) if self.admits(&slots)? => Ok(Some(slots)),
+    /// Row `entity` as the reader observes it, with the row it is
+    /// disclosed on, when it exists, is visible and is admitted.
+    pub(crate) fn row(
+        &self,
+        pinned: &Pinned,
+        entity: EntityId,
+    ) -> Result<Option<(RowRef, Slots)>, Error> {
+        match disclose_fields(&*pinned.view()?, (self.layout, &self.reads), entity)? {
+            Some((row, slots)) if self.admits(&slots)? => Ok(Some((row, slots))),
             Some(_) | None => Ok(None),
+        }
+    }
+
+    /// The aspects of every field read of each row.
+    pub(crate) fn footprint(&self) -> &WatchFootprint {
+        &self.footprint
+    }
+
+    /// Clears from the read row `slots` the fields read only for the
+    /// caller, so the row is the one the query itself shows.
+    pub(crate) fn show(&self, slots: &mut Slots) {
+        for field in &self.unshown {
+            if let Some(slot) = slots.get_mut(*field) {
+                *slot = None;
+            }
         }
     }
 
@@ -84,7 +205,7 @@ impl<'p> Matcher<'p> {
         &self,
         pinned: &Pinned,
     ) -> Result<(Vec<(RowRef, Slots)>, QueryPlan), Error> {
-        candidates(pinned, self.layout, &self.conditions)
+        candidates(pinned, (self.layout, &self.reads), &self.conditions)
     }
 }
 
@@ -110,7 +231,7 @@ fn authorize(pinned: &Pinned, authority: Option<QueryAuthority>) -> Result<(), E
 /// candidates when one is driven by the parameters, else every row.
 fn candidates(
     pinned: &Pinned,
-    layout: &EntityLayout,
+    (layout, reads): (&EntityLayout, &[usize]),
     conditions: &[Condition],
 ) -> Result<(Vec<(RowRef, Slots)>, QueryPlan), Error> {
     let view = &*pinned.view()?;
@@ -127,13 +248,13 @@ fn candidates(
         let mut rows = Vec::new();
         let aspect = layout.aspect_of(usize::from(first))?;
         for entity in view.ordered(aspect, 0, low, high)? {
-            rows.extend(disclose_row(view, layout, entity)?);
+            rows.extend(disclose_fields(view, (layout, reads), entity)?);
         }
         return Ok((rows, QueryPlan::Ordered { index: name }));
     }
     let mut rows = Vec::new();
     for entity in view.entities(layout.table, None)? {
-        rows.extend(disclose_row(view, layout, entity)?);
+        rows.extend(disclose_fields(view, (layout, reads), entity)?);
     }
     Ok((rows, QueryPlan::Scan))
 }

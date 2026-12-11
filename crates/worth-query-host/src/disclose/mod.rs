@@ -6,5 +6,7 @@ mod entity;
 mod pinned;
 
 pub use entity::DisclosedEntity;
-pub(crate) use entity::{disclose_row, disclosed_cell, record_slots, Slots};
+pub(crate) use entity::{
+    disclose_fields, disclose_row, disclosed_cell, observed, record_slots, Slots,
+};
 pub(crate) use pinned::Pinned;

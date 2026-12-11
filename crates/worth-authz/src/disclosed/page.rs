@@ -31,19 +31,7 @@ impl PageCursor {
     /// hands the bytes out binds the order and presents it again to
     /// [`PageCursor::from_bytes`].
     pub fn to_bytes(&self) -> Result<Vec<u8>, worth_value::Error> {
-        let mut bytes = Vec::new();
-        put_length(&mut bytes, self.key.fields.len());
-        for field in &self.key.fields {
-            bytes.push(field.rank());
-            if let KeyField::Value(value) = field {
-                let encoded = encode_column(value)?;
-                put_length(&mut bytes, encoded.as_bytes().len());
-                bytes.extend_from_slice(encoded.as_bytes());
-            }
-        }
-        bytes.extend_from_slice(&self.key.row.scope().get().to_le_bytes());
-        bytes.extend_from_slice(&self.key.row.entity().to_le_bytes());
-        Ok(bytes)
+        self.key.to_bytes()
     }
 
     /// The cursor of `order` that `bytes` encode, or `None` when they encode
@@ -77,6 +65,26 @@ impl PageCursor {
                 row: RowRef::new(entity, scope),
             },
         })
+    }
+}
+
+impl SortKey {
+    /// The position as bytes: two keys of one order encode alike exactly
+    /// when they are the same position.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, worth_value::Error> {
+        let mut bytes = Vec::new();
+        put_length(&mut bytes, self.fields.len());
+        for field in &self.fields {
+            bytes.push(field.rank());
+            if let KeyField::Value(value) = field {
+                let encoded = encode_column(value)?;
+                put_length(&mut bytes, encoded.as_bytes().len());
+                bytes.extend_from_slice(encoded.as_bytes());
+            }
+        }
+        bytes.extend_from_slice(&self.row.scope().get().to_le_bytes());
+        bytes.extend_from_slice(&self.row.entity().to_le_bytes());
+        Ok(bytes)
     }
 }
 

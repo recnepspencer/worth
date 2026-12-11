@@ -64,8 +64,6 @@ domains! {
     Memo => "worth.memo.v1",
     /// An effect intent's idempotency key.
     Effect => "worth.effect.v1",
-    /// A content-addressed tree page.
-    Page => "worth.page.v1",
     /// A merge plan's identity.
     MergePlan => "worth.merge-plan.v1",
     /// A principal's entity slot from its registration key.

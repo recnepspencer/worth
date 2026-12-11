@@ -98,6 +98,13 @@
       "match": {"kind": "path", "call": true, "paths": [["DerivedReads", "new"]]},
       "allow": [{"file": "crates/worth-relational/src/derived/state.rs", "fn": "DerivedState::declare"}],
       "why": "builds a producer's reads outside `DerivedState::declare`; a producer's reads take their subject from the target being declared, so its co-disclosure guard admits rows disclosed with that subject alone"
+    },
+    {
+      "id": "relational-live-footprint-door",
+      "crates": ["worth-relational"],
+      "match": {"kind": "method", "names": ["judged"]},
+      "allow": [{"file": "crates/worth-relational/src/home/live.rs", "fn": "Home::notify_live"}],
+      "why": "narrows a commit's changes by a subscription's footprint outside `Home::notify_live`; a footprint narrows only the program rows that reach the release fence there, so system rows still move postures and every posture move still wakes"
     }
   ],
   "seals": [
@@ -150,6 +157,12 @@
     {"id": "derived-reads-output", "file": "crates/worth-relational/src/schema/producer_reads/mod.rs", "item": "DerivedReads.output", "max": "private",
      "why": "the output aspect whose field policies bound a producer's reads is fixed when its reads are built"},
     {"id": "commit-admit", "file": "crates/worth-relational/src/commit/fence.rs", "item": "admit_prepared", "max": "pub(crate)",
-     "why": "fence admission is the spine's own pipeline stage"}
+     "why": "fence admission is the spine's own pipeline stage"},
+    {"id": "live-footprint-aspects", "file": "crates/worth-relational/src/view/footprint.rs", "item": "WatchFootprint.aspects", "max": "private",
+     "why": "a footprint watches only what `WatchFootprint::with` added; no caller reads or rewrites its set around it"},
+    {"id": "live-footprint-judged", "file": "crates/worth-relational/src/home/live/footprint.rs", "item": "WatchFootprint::judged", "max": "pub(super)",
+     "why": "a footprint narrows a commit's changes only inside the live module, ahead of its release fence"},
+    {"id": "live-watch-footprint", "file": "crates/worth-relational/src/home/live.rs", "item": "Watch.footprint", "max": "private",
+     "why": "a watch's footprint is set only by `Subscription::narrow`"}
   ]
 }

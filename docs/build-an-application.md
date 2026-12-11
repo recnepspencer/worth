@@ -95,7 +95,7 @@ The declarations below all come from the crate test suites.
 | `WorthSchema` (relation) | a typed edge with graph laws | `#[worth(relation = "x.attached", from = A, to = A, acyclic, no_self_edge)]` |
 | `WorthRecord` | an aspect of an entity, or a keyed global record | `#[worth(record = "x.released", aspect_of = Part)]`, `#[worth(record = "x.unit", key(code))]` |
 | `WorthSchema` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
-| `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), limit = 50)]`, or `public` |
+| `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
 | `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `each(tags)`, `bm25(notes)` |
 | `WorthProducer` | a derived value | `#[worth(producer = "x.count", evaluation = fresh, output = u64, reads(E))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
@@ -452,11 +452,33 @@ match live.poll()? {
 - **Pace.** `Pace::debounce(span)` and `Pace::throttle(window, leading)`
   run on the home's clock. A burst of commits costs one evaluation.
 - **Frames.** `Frame::Reset` replaces the whole view, and `Frame::Delta`
-  carries `RowDelta`s to apply. A fold keeps `Aggregate { count, sum, min,
-  max }` over the values this reader may see, and re-reduces `O(log N)` per
-  changed row (`fold_work()` reports the cost).
-- **Waking.** `live.on_dirty(cb)` wakes a host instead of polling, and stays
-  silent for edits this reader cannot see.
+  carries `RowDelta`s to apply: `Update { entity, fields }` holds a
+  `FieldPatch` of only the fields whose disclosed value changed
+  (`fields.get(Task::TITLE)?`). The page moves only the changed rows,
+  `O(k log N)`, and rebuilds when more than `min(N / 4, 4096)` rows of its
+  entity had a read field change as this reader sees them, for `N` rows
+  admitted; other tables' rows and unread fields never count. A fold
+  keeps `Aggregate { count, sum, min, max }` over the values this reader
+  may see, and re-reduces `O(log N)` per changed row; a folded field the
+  query does not select stays off its rows. Counters fold their totals.
+  `live.stats()` returns `LiveStats`: evaluations, wakes delivered, rows
+  touched, `last_buckets_touched`, fold work and whether the last
+  evaluation rebuilt, each counting only what this reader observes.
+- **Groups.** `session.live(Accounts, pace)?.group_by(Account::REGION)
+  .fold(Account::BALANCE)` keeps an `Aggregate` per region: `Reset` holds
+  every region, and `Delta` holds `GroupDelta::Upsert { key, aggregate }`
+  or `Remove { key }` for only the regions whose fold changed, in key
+  order. A row moving between regions touches those two alone; a row
+  whose key or value this reader may not see joins no region, exactly as
+  one with no key. The key must be a field of the query's own entity. A
+  grouped view reads and watches only the query's filter and parameter
+  fields, the key and the folded field: editing a field the query only
+  selects or orders by never wakes it or counts toward a rebuild.
+- **Waking.** `live.on_dirty(cb)` wakes a host instead of polling, from the
+  moment the view opens. It stays silent for edits this reader cannot see,
+  and for any field the query neither selects, compares, filters nor
+  orders by: declare `select(title, number)` on the query to show and
+  watch only those.
 - **Revocation.** When a reader's rights are revoked, their live views move
   on the next poll. Snapshots pinned before the revocation drop the revoked
   rows and fields at their next read.

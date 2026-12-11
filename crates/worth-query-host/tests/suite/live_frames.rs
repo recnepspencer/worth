@@ -6,7 +6,7 @@
 //! delivers an empty delta beside its new value. Every live handle is
 //! `Send`, so a consumer may poll it from another thread.
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Disclosed, EntityRef};
 use worth_query_host::{
     Acted, Changes, EntityId, Folded, Frame, Live, Pace, RowDelta, Run, Session,
 };
@@ -63,7 +63,7 @@ fn said(deltas: &[RowDelta<Part>]) -> Vec<Said> {
     (deltas.iter())
         .map(|delta| match delta {
             RowDelta::Enter { at, row } => Said::Enter(*at, row.entity()),
-            RowDelta::Update(row) => Said::Update(row.entity()),
+            RowDelta::Update { entity, .. } => Said::Update(*entity),
             RowDelta::Leave(entity) => Said::Leave(*entity),
         })
         .collect()
@@ -96,10 +96,15 @@ fn a_live_page_delivers_rows_entering_changing_and_leaving_as_deltas() {
         panic!("an edit is a delta")
     };
     assert_eq!(said(&deltas), [Said::Update(b.id())]);
-    let RowDelta::Update(row) = &deltas[0] else {
+    let RowDelta::Update { fields, .. } = &deltas[0] else {
         unreachable!()
     };
-    assert_eq!(row.decode().unwrap().x, 7, "an update carries the row now");
+    assert_eq!(
+        fields.len(),
+        1,
+        "an update carries only the field that changed"
+    );
+    assert_eq!(fields.get(Part::X).unwrap(), Some(Disclosed::Present(7)));
 
     edit(&editor, d, Part::X, 9);
     assert!(
