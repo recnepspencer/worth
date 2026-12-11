@@ -5,19 +5,21 @@
 //! edit of another row leaves its commit to land where a whole-table
 //! gate's is run again. A program transition moves the ref as the
 //! principal it was authorized for, who may bypass a gate it holds the
-//! bypass of.
+//! bypass of at the instant the transition commits.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use worth_authz::{Ability, Bypass, GrantTarget, RebacPolicy};
-use worth_id::EntityId;
+use worth_authz::{Ability, Bypass, Grant, GrantTarget, RebacPolicy, Rights};
+use worth_id::{EntityId, TableId};
 use worth_relational::{
     BranchPolicyDecl, CommitOutcome, ConflictReason, Error, GateDecl, GateLanding, Home,
     InvariantScope, RefMove, RowBefore, ScopedRow, MAIN,
 };
-use worth_value::Value;
+use worth_store::RamDisk;
+use worth_value::{Timestamp, Value};
 
-use super::fixture::{principal, NODE, SCOPE};
+use super::fixture::{clock, open, principal, NODE, SCOPE};
 use super::governed::{
     builder, govern, grant, home, item, newest, schema, ALICE, NAME, NO_BAD, OVERRIDE, POLICY,
 };
@@ -215,4 +217,42 @@ fn a_program_transition_moves_the_ref_as_its_authorized_principal() {
     let landed = seen.lock().unwrap().clone();
     assert_eq!(landed[0].0.actor, Some(principal(ALICE)));
     assert_eq!(newest(&home, MAIN).bypassed, vec![NO_BAD]);
+}
+
+/// Runs a program transition for Alice, whose bypass of the refusing gate
+/// lapses one second in, the clock passing that instant mid-migration
+/// when `lapsing`.
+fn transition_bypassing(lapsing: bool) -> Result<(), Error> {
+    let policy = BranchPolicyDecl::new(POLICY).gate(refusing(&Seen::default()));
+    let migrating = builder(policy, None, &[]).program_transitions(Ability::Approve);
+    let clock = clock();
+    let schema = migrating.policy(RebacPolicy::new()).build().unwrap();
+    let home = open(&RamDisk::new(), schema, &clock);
+    let item = home.act(MAIN, |tx| item(tx, "item", 1)).unwrap().0;
+    govern(&home, MAIN);
+    grant(&home, ALICE, &[Ability::Approve], GrantTarget::Branch(MAIN));
+    let id = EntityId::new(TableId::new(93), 777, 0);
+    let rights = Rights::of(&[Ability::Custom(OVERRIDE)]);
+    let lapses = Timestamp::from_unix_micros(2_000_000);
+    let bypass = Grant::allow(id, principal(ALICE), rights, GrantTarget::Branch(MAIN));
+    home.act(MAIN, |tx| tx.grant(&bypass.expiring_at(lapses)))
+        .unwrap();
+    let migrate = |tx: &mut worth_relational::Tx| {
+        if lapsing {
+            clock.advance(Duration::from_secs(2)).unwrap();
+        }
+        tx.put(item, NAME, vec![Value::text("moved")])
+    };
+    home.with_program_transition(principal(ALICE), MAIN, migrate)
+        .map(drop)
+}
+
+#[test]
+fn a_program_transition_bypasses_a_gate_only_while_the_bypass_holds_as_it_commits() {
+    transition_bypassing(false).unwrap();
+    let lapsed = transition_bypassing(true);
+    assert!(
+        matches!(lapsed, Err(Error::GateRefused { gate: NO_BAD })),
+        "{lapsed:?}"
+    );
 }

@@ -60,6 +60,8 @@ impl StoredRow {
         }
     }
 
+    /// Whether the movement deleted the row: it then holds no values,
+    /// only how it stood ([`Prior::Stood`]).
     pub fn is_deleted(&self) -> bool {
         self.deleted
     }
