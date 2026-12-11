@@ -43,6 +43,18 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("the branch-switch vector is wrong", F,
      "def branchSwitchVector : List (List Nat) := [[7, 70], [7, 70], [8, 80], [8, 80]]",
      "def branchSwitchVector : List (List Nat) := [[7, 70], [7, 70], [8, 80], [100, 1000]]"),
+    ("the early-cutoff gate is dropped before enqueue", F,
+     "      if memo.value = (pass.memos count).value then pass.written else .node count :: pass.written⟩",
+     "      .node count :: pass.written⟩"),
+    ("a dirty producer's key reads the stale snapshot row", F,
+     "    | none => .blocked j",
+     "    | none => resolve inputs settled (next 0)"),
+    ("a producer already being pulled is not a cycle", F,
+     "        if p ∈ s.stack then { s with stack := [], cycle := some p }",
+     "        if False then { s with stack := [], cycle := some p }"),
+    ("a recreated edge skips the revision re-check", F,
+     "def rebind (_dropped : Trace) (env : Env) : Env := env",
+     "def rebind (_dropped : Trace) (env : Env) : Env := fun key => (List.lookup key _dropped).getD (env key)"),
 ]
 
 

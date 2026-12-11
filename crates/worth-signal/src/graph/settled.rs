@@ -222,8 +222,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             node: self.id(node),
             shape: self.shape(node),
             value: slot.value.clone(),
-            changed: slot.stamps.exact,
-            changed_beyond_tolerance: slot.stamps.tolerant,
+            changed: self.stamps(node).exact,
+            changed_beyond_tolerance: self.stamps(node).tolerant,
             anchor: slot.anchor.clone(),
             reads,
         })

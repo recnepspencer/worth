@@ -15,6 +15,7 @@ use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore};
 use crate::graph::narrow::low_u32;
 use crate::graph::obligation::AsyncPolicy;
 use crate::graph::reads::{Pending, Reads};
+use crate::graph::source::SourceId;
 use crate::time::Temporal;
 
 /// A node of a [`Graph`](crate::Graph): an input or a derived value.
@@ -124,6 +125,14 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Compute<K, V, R, N
     }
 }
 
+/// A row a derived node produces: the row at `key` of `source` is `row`
+/// made from the node's settled output and the stamp it last changed at.
+pub(crate) struct Produce<K, V, R> {
+    pub(crate) source: SourceId,
+    pub(crate) key: K,
+    pub(crate) row: fn(&V, Stamp) -> Option<R>,
+}
+
 /// Everything a derived node is declared with.
 pub(crate) struct Derived<K, V, R, N>
 where
@@ -135,6 +144,8 @@ where
     pub(crate) condition: Option<Condition<V>>,
     /// The policy of an async node, whose computation makes its request.
     pub(crate) asynchronous: Option<AsyncPolicy>,
+    /// The rows this node produces, shared by every fork of the schema.
+    pub(crate) produces: Arc<Vec<Produce<K, V, R>>>,
 }
 
 impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Derived<K, V, R, N> {
@@ -145,6 +156,7 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Derived<K, V, R, N
             within: self.within,
             condition: self.condition,
             asynchronous: self.asynchronous,
+            produces: Arc::clone(&self.produces),
         }
     }
 }
@@ -205,6 +217,28 @@ macro_rules! node_builder {
                 self.0.condition = Some(condition);
                 self
             }
+
+            /// Produces the row at `key` of `source`: `row` makes it from
+            /// this node's settled output and the stamp that output last
+            /// changed at, `None` for no row. Every read of that key, by
+            /// [`Reads::row`] or within a [`Reads::scan`], reads this node
+            /// instead of the source's snapshot: it waits while this node
+            /// is dirty and sees its output the moment it settles, so a
+            /// chain of producers of any depth settles in one pass. Adding
+            /// the node refuses a key another node already produces with
+            /// [`Error::DuplicateObligation`](crate::Error::DuplicateObligation).
+            pub fn produces(
+                mut self,
+                source: SourceId,
+                key: K,
+                row: fn(&V, Stamp) -> Option<R>,
+            ) -> Self {
+                // A builder owns its declaration alone until it is added.
+                if let Some(produces) = Arc::get_mut(&mut self.0.produces) {
+                    produces.push(Produce { source, key, row });
+                }
+                self
+            }
         }
 
         impl<K, V, R, N> From<$builder<K, V, R, N>> for NodeSpec<K, V, R, N>
@@ -231,6 +265,7 @@ where
         within: None,
         condition: None,
         asynchronous: None,
+        produces: Arc::new(Vec::new()),
     }
 }
 

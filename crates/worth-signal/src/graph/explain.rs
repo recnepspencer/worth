@@ -100,8 +100,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             node,
             input: self.schema.is_input(node.index()),
             current: !self.branch.marks[node.index()],
-            changed_at: slot.stamps.exact,
-            tolerant_changed_at: slot.stamps.tolerant,
+            changed_at: self.stamps(node.index()).exact,
+            tolerant_changed_at: self.stamps(node.index()).tolerant,
             held: slot.held,
             readings,
         })
@@ -134,7 +134,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .slots
             .get(node)
             .ok_or(Error::UnknownNode { node: id })?;
-        let at = slot.stamps.exact;
+        let at = self.stamps(node).exact;
         if self.schema.is_input(node) {
             chain.push(Cause::Input { node: id, at });
             return Ok(None);

@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
+use crate::graph::hot::Hot;
 use crate::graph::node::NodeId;
 use crate::graph::schema::Kind;
 use crate::graph::slot::Slot;
@@ -28,6 +29,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         NodeId::new(node, generation)
     }
 
+    /// The id the next node declared will take.
+    pub(crate) fn next_id(&self) -> NodeId {
+        match self.branch.free.first() {
+            Some(node) => self.id(node),
+            None => NodeId::new(self.branch.slots.len(), 0),
+        }
+    }
+
     /// Refuses a node this graph does not have: one it never returned, or
     /// one it has since removed.
     pub(crate) fn check(&self, node: NodeId) -> Result<(), Error<N::Error>> {
@@ -45,10 +54,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         mut slot: Slot<K, V>,
     ) -> Result<NodeId, Error<N::Error>> {
         let eager = kind.is_eager();
+        let hot = Hot::new(self.branch.revision);
         let node = match self.branch.free.first() {
             Some(node) => {
                 self.branch.free.remove(node);
                 self.branch.marks.declare(node, eager);
+                if let Some(vacated) = self.branch.hot.get_mut(node) {
+                    *vacated = hot;
+                }
                 // A free slot is a vacated one: its slot and kind exist.
                 if let Some(vacated) = self.branch.slots.get_mut(node) {
                     slot.generation = vacated.generation;
@@ -65,6 +78,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 }
                 Arc::make_mut(&mut self.schema).kinds.push(kind);
                 self.branch.slots.push(slot);
+                self.branch.hot.push(hot);
                 self.branch.dependents.push_node();
                 self.branch.subscribed.push(false);
                 self.branch.marks.push(eager);
@@ -99,6 +113,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             seeds.push(*reader);
         }
         self.forget_reads(node);
+        self.unregister_produces(node);
         self.settle_waits(node);
         if !self.branch.obligations.is_empty() {
             Arc::make_mut(&mut self.branch.obligations).unregister(node);
@@ -109,9 +124,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         self.branch.subscribed.set(node, false);
         // The admitted node is live: its slot and kind exist.
         let revision = self.branch.revision;
+        if let Some(hot) = self.branch.hot.get_mut(node) {
+            *hot = Hot::new(revision);
+        }
         if let Some(slot) = self.branch.slots.get_mut(node) {
             let generation = slot.generation;
-            let mut vacated = Slot::new(None, false, revision);
+            let mut vacated = Slot::new(None, false);
             vacated.generation = generation.saturating_add(1);
             vacated.vacated = true;
             *slot = vacated;

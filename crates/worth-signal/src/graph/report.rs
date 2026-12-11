@@ -78,6 +78,7 @@ impl Invalidation {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SettleReport<V> {
     pub(crate) verified: u64,
+    pub(crate) swept: u64,
     pub(crate) evaluated: u64,
     pub(crate) cut_off: u64,
     pub(crate) held: u64,
@@ -90,6 +91,7 @@ impl<V> Default for SettleReport<V> {
     fn default() -> Self {
         Self {
             verified: 0,
+            swept: 0,
             evaluated: 0,
             cut_off: 0,
             held: 0,
@@ -101,9 +103,17 @@ impl<V> Default for SettleReport<V> {
 }
 
 impl<V> SettleReport<V> {
-    /// Nodes found clean without evaluating: every dependency held.
+    /// Nodes a change reached that were found clean without evaluating:
+    /// every dependency held.
     pub fn verified(&self) -> u64 {
         self.verified
+    }
+
+    /// Dirty nodes no change reached, cleared without evaluating: every
+    /// node they read settled unchanged, so nothing about them was looked
+    /// at again.
+    pub fn swept(&self) -> u64 {
+        self.swept
     }
 
     /// Nodes whose computation ran.

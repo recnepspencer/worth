@@ -14,7 +14,25 @@
     {"name": "SignalEquiv.keeping_old_reads_on_cut_off_diverges",
      "type": "SignalEquiv.replay SignalEquiv.refreshKeepingReads ≠ SignalEquiv.branchSwitchVector"},
     {"name": "SignalEquiv.unreported_write_is_missed",
-     "type": "(SignalEquiv.settleWith SignalEquiv.refresh SignalEquiv.scenario (SignalEquiv.inputsOf 1 9 7) (SignalEquiv.scratch SignalEquiv.scenario (SignalEquiv.inputsOf 1 7 7) 2) [] 2).memos 0 ≠ SignalEquiv.scratch SignalEquiv.scenario (SignalEquiv.inputsOf 1 9 7) 2 0"}
+     "type": "(SignalEquiv.settleWith SignalEquiv.refresh SignalEquiv.scenario (SignalEquiv.inputsOf 1 9 7) (SignalEquiv.scratch SignalEquiv.scenario (SignalEquiv.inputsOf 1 7 7) 2) [] 2).memos 0 ≠ SignalEquiv.scratch SignalEquiv.scenario (SignalEquiv.inputsOf 1 9 7) 2 0"},
+    {"name": "SignalEquiv.evaluated_necessary",
+     "type": "∀ (nodes : Nat → SignalEquiv.Comp) (inputs₀ inputs₁ : Nat → Nat) (written : List SignalEquiv.Key) (total : Nat), (∀ (n : Nat), inputs₁ n ≠ inputs₀ n → SignalEquiv.Key.input n ∈ written) → (∀ (key : SignalEquiv.Key), key ∈ written → SignalEquiv.moved nodes inputs₀ inputs₁ total key) → ∀ (count : Nat), count ≤ total → ∀ (i : Nat), i ∈ SignalEquiv.evaluatedWith SignalEquiv.refresh nodes inputs₁ (SignalEquiv.scratch nodes inputs₀ total) written count → ∃ (read : SignalEquiv.Key × Nat), read ∈ (SignalEquiv.scratch nodes inputs₀ total i).trace ∧ SignalEquiv.moved nodes inputs₀ inputs₁ total read.fst"},
+    {"name": "SignalEquiv.swept_keeps_memo",
+     "type": "∀ (nodes : Nat → SignalEquiv.Comp) (inputs : Nat → Nat) (old : Nat → SignalEquiv.Memo) (written : List SignalEquiv.Key) (count i : Nat), i < count → ¬i ∈ SignalEquiv.evaluatedWith SignalEquiv.refresh nodes inputs old written count → (SignalEquiv.settleWith SignalEquiv.refresh nodes inputs old written count).memos i = old i"},
+    {"name": "SignalEquiv.cutoff_vector",
+     "type": "List.map (fun (x : Nat × List Nat) => (x.fst, SignalEquiv.cutoffEvaluated x.fst)) SignalEquiv.cutoffVector = SignalEquiv.cutoffVector"},
+    {"name": "SignalEquiv.produced_settle_sound",
+     "type": "∀ (nodes : Nat → SignalEquiv.Comp) (inputs : Nat → Nat), (∀ (i : Nat), SignalEquiv.ReadsBelow i (nodes i)) → ∀ (fuel : Nat) (order : List Nat), SignalEquiv.Sound nodes inputs (SignalEquiv.settlePulled nodes inputs fuel order SignalEquiv.unsettled).settled"},
+    {"name": "SignalEquiv.acyclic_never_cycles",
+     "type": "∀ (nodes : Nat → SignalEquiv.Comp) (inputs : Nat → Nat), (∀ (i : Nat), SignalEquiv.ReadsBelow i (nodes i)) → ∀ (fuel : Nat) (order : List Nat), (SignalEquiv.settlePulled nodes inputs fuel order SignalEquiv.unsettled).cycle = Option.none"},
+    {"name": "SignalEquiv.produced_chain_vector",
+     "type": "List.map (SignalEquiv.settlePulled SignalEquiv.producedChain (fun (x : Nat) => 1) 40 [7] SignalEquiv.unsettled).settled (List.range 8) = List.map Option.some SignalEquiv.producedChainVector"},
+    {"name": "SignalEquiv.produced_cycle_vector",
+     "type": "(SignalEquiv.settlePulled SignalEquiv.producedCycle (fun (x : Nat) => 0) 10 [0, 1] SignalEquiv.unsettled).cycle = SignalEquiv.producedCycleVector"},
+    {"name": "SignalEquiv.recreated_edges_read_current",
+     "type": "∀ (c : SignalEquiv.Comp) (env₀ env₁ : SignalEquiv.Env) (dropped : SignalEquiv.Trace), (SignalEquiv.refreshBound c env₁ { memo := SignalEquiv.run c env₀, dropped := dropped }).memo = SignalEquiv.run c env₁"},
+    {"name": "SignalEquiv.resubscribe_vector",
+     "type": "SignalEquiv.resubscribeReplay = SignalEquiv.resubscribeVector"}
   ],
   "allowed_axioms": []
 }

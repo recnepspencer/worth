@@ -3,19 +3,21 @@
 //!
 //! Rows are read straight out of the committed snapshot: a row read lends
 //! the row in place and a scan hands each row by reference, so a
-//! computation copies a row only if it chooses to.
+//! computation copies a row only if it chooses to. A produced key is the
+//! exception: its row is made from its producer's settled output, and
+//! reading it is reading the producer.
 
 use std::ops::{Deref, RangeInclusive};
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore};
+use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
 
 use crate::graph::aspect::AspectMask;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::node::NodeId;
 use crate::graph::obligation::Serving;
-use crate::graph::source::{SourceId, SourceState};
+use crate::graph::source::{Producer, SourceId, SourceState};
 use crate::graph::Graph;
 
 /// Why a read could not answer now. Return it with `?`: the graph settles
@@ -109,13 +111,22 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
 
     /// The row at `key`, if any, lent in place, consuming only `aspects`
     /// of it: writes to its other aspects do not re-evaluate the reader.
+    ///
+    /// A key a node [produces](crate::FreshNode::produces) is read from
+    /// that node instead, whatever `aspects` says: the read waits while
+    /// the producer is dirty and re-evaluates the reader whenever its
+    /// output changes.
     pub fn row(
         &mut self,
         source: SourceId,
         key: &K,
         aspects: AspectMask,
     ) -> Result<Option<impl Deref<Target = R> + use<'g, K, V, R, N>>, Pending> {
-        let rows = &self.source(source)?.rows;
+        let state = self.source(source)?;
+        if let Some(producer) = state.producer_of(key) {
+            return Ok(self.produced(producer)?.map(RowRef::Produced));
+        }
+        let rows = &state.rows;
         let row = rows.get(key).map_err(|error| self.fail(error))?;
         self.deps.push(Dep::Row {
             source: source.index(),
@@ -124,22 +135,39 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
             read_at: self.graph.branch.revision,
             present: row.is_some(),
         });
-        Ok(row)
+        Ok(row.map(RowRef::Stored))
+    }
+
+    /// The row `producer` makes now, read as a dependency on it; blocked
+    /// while it is dirty, so a stale row is never read.
+    fn produced(&mut self, producer: Producer) -> Result<Option<R>, Pending> {
+        let (node, _) = producer;
+        let graph = self.graph;
+        if graph.branch.marks[node] {
+            return Err(Pending(Wait::Blocked(node)));
+        }
+        self.deps.push(Dep::Node {
+            node,
+            seen: graph.change_stamp(node, false),
+            tolerant: false,
+        });
+        Ok(graph.produced_row(producer))
     }
 
     /// Calls `each` for every row in `range`, in key order, recording one
     /// range dependency however many rows it holds. Returns the row count.
+    /// A produced key in the range yields its producer's row in place of
+    /// the snapshot's, and its producer is read as by [`Reads::row`].
     pub fn scan(
         &mut self,
         source: SourceId,
         range: RangeInclusive<&K>,
-        each: impl FnMut(&K, &R),
+        mut each: impl FnMut(&K, &R),
     ) -> Result<u64, Pending> {
-        let rows = &self.source(source)?.rows;
+        let state = self.source(source)?;
         let (low, high) = range.into_inner();
-        let seen = rows
-            .range_summary(low..=high)
-            .and_then(|seen| rows.visit(low..=high, |_| true, each).map(|_| seen))
+        let produced = self.produced_in(state, low, high)?;
+        let (seen, count) = merge_rows(&state.rows, (low, high), &produced, &mut each)
             .map_err(|error| self.fail(error))?;
         self.deps.push(Dep::Range {
             source: source.index(),
@@ -147,7 +175,32 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
             high: high.clone(),
             seen,
         });
-        Ok(seen.count())
+        Ok(count)
+    }
+
+    /// The produced rows in `low..=high`, in key order, each producer read
+    /// as a dependency; none, allocating nothing, where no key is produced.
+    fn produced_in(
+        &mut self,
+        state: &SourceState<K, R, N>,
+        low: &K,
+        high: &K,
+    ) -> Result<Vec<(K, Option<R>)>, Pending> {
+        let mut producers = Vec::new();
+        if state.produced.is_empty() || low > high {
+            return Ok(Vec::new());
+        }
+        let Ok(_entered) = state.produced.visit(
+            low..=high,
+            |_| true,
+            |key, producer| {
+                producers.push((key.clone(), *producer));
+            },
+        );
+        producers
+            .into_iter()
+            .map(|(key, producer)| Ok((key, self.produced(producer)?)))
+            .collect()
     }
 
     fn source(&self, source: SourceId) -> Result<&'g SourceState<K, R, N>, Pending> {
@@ -170,5 +223,62 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     /// The revision the reads answer at.
     pub fn revision(&self) -> Stamp {
         self.graph.branch.revision
+    }
+}
+
+/// Calls `each` for every snapshot row in `low..=high` merged in key order
+/// with the `produced` rows, which shadow the snapshot's at their keys.
+/// Returns the snapshot range's summary and the number of rows yielded.
+fn merge_rows<K: GraphKey, R: GraphRow, N: GraphStore<K, R>>(
+    rows: &PTree<K, R, CountAndMaxStamp, N>,
+    (low, high): (&K, &K),
+    produced: &[(K, Option<R>)],
+    each: &mut dyn FnMut(&K, &R),
+) -> Result<(CountAndMaxStamp, u64), N::Error> {
+    let mut count = 0;
+    let mut next = produced.iter().peekable();
+    let mut emit = |key: &K, row: &R| {
+        count += 1;
+        each(key, row);
+    };
+    let seen = rows.range_summary(low..=high)?;
+    rows.visit(
+        low..=high,
+        |_| true,
+        |key, row| {
+            let mut shadowed = false;
+            while let Some((at, made)) = next.next_if(|(at, _)| at <= key) {
+                if let Some(made) = made {
+                    emit(at, made);
+                }
+                shadowed |= at == key;
+            }
+            if !shadowed {
+                emit(key, row);
+            }
+        },
+    )?;
+    for (at, made) in next {
+        if let Some(made) = made {
+            emit(at, made);
+        }
+    }
+    Ok((seen, count))
+}
+
+/// A row read: lent from the snapshot, or made by its producer.
+enum RowRef<B, R> {
+    Stored(B),
+    Produced(R),
+}
+
+impl<B: Deref<Target = R>, R> Deref for RowRef<B, R> {
+    type Target = R;
+
+    fn deref(&self) -> &R {
+        match self {
+            Self::Stored(row) => row,
+            Self::Produced(row) => row,
+        }
     }
 }

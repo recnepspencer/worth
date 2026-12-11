@@ -18,6 +18,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let count = branch.slots.len();
         assert!(
             branch.dependents.len() == count
+                && branch.hot.len() == count
                 && branch.subscribed.len() == count
                 && branch.marks.len() == count
                 && self.schema.kinds.len() == count
@@ -39,6 +40,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     "dirty {upstream} has clean reader {node}"
                 );
             }
+            self.assert_bound(node, &slot.deps);
             for dep in slot.deps.iter() {
                 match dep {
                     Dep::Node { .. } => {}
@@ -80,6 +82,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             }
         }
         assert!(branch.dependents.places_agree(), "dependent places drifted");
+        assert!(self.produced_agree(), "produced keys drifted");
+        assert!(
+            branch.frontier.iter().all(|node| node < count),
+            "frontier names a node past the end"
+        );
         assert!(branch.marks.log_agrees(), "marked log drifted");
         for (upstream, dependents) in branch.dependents.iter().enumerate() {
             for dependent in dependents.iter() {
@@ -114,6 +121,31 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         branch
             .obligations
             .assert_waiters(|waiter| waiter < count && self.schema.derived(waiter).is_some());
+    }
+
+    /// Revision binding: a clean node's every node read is bound to the
+    /// change its upstream node last made, so a clean node never looks
+    /// clean over a change it missed, however often its edges were dropped
+    /// and recreated. A forwarded node is dirty; only dirty nodes forward.
+    fn assert_bound(&self, node: usize, deps: &[Dep<K>]) {
+        if self.branch.marks[node] {
+            return;
+        }
+        assert!(!self.forwarded(node), "clean {node} is forwarded");
+        for dep in deps {
+            if let Dep::Node {
+                node: upstream,
+                seen,
+                tolerant,
+            } = dep
+            {
+                assert_eq!(
+                    *seen,
+                    self.change_stamp(*upstream, *tolerant),
+                    "clean {node} reads {upstream} bound to a stale change"
+                );
+            }
+        }
     }
 
     /// A removed node's slot reads nothing, is read by nothing, is neither

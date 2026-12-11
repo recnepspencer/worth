@@ -87,7 +87,7 @@ fn scan_of_65536_rows_is_one_dependency_and_ignores_unrelated_edits() {
 }
 
 #[test]
-fn marked_scan_with_unchanged_range_is_verified_by_summary_without_rescanning() {
+fn marked_scan_behind_a_cut_off_is_swept_without_rescanning_or_checking_its_range() {
     let Scanned {
         mut graph,
         parity_input,
@@ -104,10 +104,11 @@ fn marked_scan_with_unchanged_range_is_verified_by_summary_without_rescanning() 
     let report = graph.settle_eager(&serial()).expect("settle");
     assert_eq!(
         (report.evaluated(), report.cut_off(), report.verified()),
-        (1, 1, 1)
+        (1, 1, 0)
     );
-    assert_eq!(report.range_checks(), 1);
+    assert_eq!((report.swept(), report.range_checks()), (1, 0));
     assert_eq!(visits.load(Ordering::Relaxed), scanned_once);
+    assert!(graph.is_current(total).expect("current"));
 }
 
 #[test]

@@ -2,6 +2,10 @@
 //! time, in a fixed order, whatever evaluated them. An async node's
 //! computation makes its request, not its output: what it serves is settled
 //! from its obligation instead. Applying reads no row, so it cannot fail.
+//!
+//! Applying is where change is pushed: only an output whose stamps move
+//! past early cutoff puts its dirty readers on the frontier. A reader no
+//! change reaches is never evaluated; settlement sweeps its mark.
 
 use worth_id::Stamp;
 
@@ -10,9 +14,10 @@ use crate::graph::branch::Scratch;
 use crate::graph::dependency::{pack, unpack};
 use crate::graph::edges::replace_reads;
 use crate::graph::evaluate::{Outcome, Verdict};
+use crate::graph::hot::{ChangeStamps, Hot};
 use crate::graph::node::NodeId;
 use crate::graph::report::SettleReport;
-use crate::graph::slot::{ChangeStamps, Slot};
+use crate::graph::slot::Slot;
 use crate::graph::Graph;
 use crate::kernel::{settle_stamps, Stamps};
 use crate::time::Tick;
@@ -62,20 +67,39 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     within: self.schema.derived(node).and_then(|derived| derived.within),
                 };
                 let branch = &mut self.branch;
-                if let Some(slot) = branch.slots.get_mut(node) {
+                let mut changed = false;
+                if let (Some(slot), Some(hot)) =
+                    (branch.slots.get_mut(node), branch.hot.get_mut(node))
+                {
                     if let Some(value) = output {
-                        change.settle(slot, &mut branch.scratch, value, report);
+                        changed = change.settle(slot, hot, &mut branch.scratch, value, report);
                     }
                     replace_reads(slot, &mut branch.scratch, node, deps);
                     slot.evaluated = true;
                     slot.held = false;
                 }
+                if changed {
+                    self.push_dependents(node);
+                }
             }
         }
         self.branch.marks.set(node, false);
         self.branch.eager_marked.remove(&node);
+        self.set_forwarded(node, false);
         self.settle_waits(node);
         self.settle_async(node, request_changed, report);
+    }
+
+    /// Puts every dirty reader of `node`, whose output just moved, on the
+    /// frontier. A dirty node's readers are all dirty, so this pushes each
+    /// reader once.
+    pub(crate) fn push_dependents(&mut self, node: usize) {
+        let branch = &mut self.branch;
+        for reader in branch.dependents.of(node) {
+            if branch.marks[reader] {
+                branch.frontier.push(reader);
+            }
+        }
     }
 
     /// Moves the node's pending wake to `wake`. Only live nodes are
@@ -102,17 +126,19 @@ struct Change<V> {
 }
 
 impl<V: Clone + PartialEq> Change<V> {
-    /// Takes the output into `slot`. An equal output is cut off: its change
-    /// stamps stand, so nothing that read it re-evaluates. A change within
-    /// the node's tolerance moves only the exact stamp, so exact readers see
-    /// it and tolerant ones do not.
+    /// Takes the output into `slot` and its stamps into `hot`; whether the
+    /// output moved. An equal output is cut off: its change stamps stand,
+    /// so nothing that read it re-evaluates. A change within the node's
+    /// tolerance moves only the exact stamp, so exact readers see it and
+    /// tolerant ones do not.
     fn settle<K>(
         &self,
         slot: &mut Slot<K, V>,
+        hot: &mut Hot,
         journal: &mut Scratch<K, V>,
         value: Option<V>,
         report: &mut SettleReport<V>,
-    ) {
+    ) -> bool {
         let equal = slot.evaluated && slot.value == value;
         let within_tolerance = !equal
             && match (self.within, &slot.anchor, &value) {
@@ -120,17 +146,17 @@ impl<V: Clone + PartialEq> Change<V> {
                 _ => false,
             };
         let previous = Stamps {
-            exact: pack(slot.stamps.exact),
-            tolerant: pack(slot.stamps.tolerant),
+            exact: pack(hot.stamps.exact),
+            tolerant: pack(hot.stamps.tolerant),
         };
         let next = settle_stamps(previous, equal, within_tolerance, pack(self.now));
-        slot.stamps = ChangeStamps {
+        hot.stamps = ChangeStamps {
             exact: unpack(next.exact),
             tolerant: unpack(next.tolerant),
         };
         if equal {
             report.cut_off += 1;
-            return;
+            return false;
         }
         if self.within.is_some() && !within_tolerance {
             let old = std::mem::replace(&mut slot.anchor, value.clone());
@@ -143,5 +169,6 @@ impl<V: Clone + PartialEq> Change<V> {
             journal.keep_value(self.node, old);
         }
         report.changed.push(NodeId::new(self.node, slot.generation));
+        true
     }
 }

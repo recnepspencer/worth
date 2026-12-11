@@ -1,5 +1,6 @@
-//! An unchanged output stops re-evaluation below it, and a cut-off node
-//! still follows the reads its last evaluation made.
+//! An unchanged output stops re-evaluation below it: its readers are swept
+//! without being evaluated or even verified. A cut-off node still follows
+//! the reads its last evaluation made.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -38,8 +39,9 @@ fn branch_switch_to_an_equal_value_still_refreshes_recorded_reads() {
     let report = graph.settle_eager(&serial()).expect("settle");
     assert_eq!(
         (report.evaluated(), report.cut_off(), report.verified()),
-        (1, 1, 1)
+        (1, 1, 0)
     );
+    assert_eq!(report.swept(), 1);
     assert_eq!(
         runs.load(Ordering::Relaxed),
         0,
@@ -61,7 +63,7 @@ fn branch_switch_to_an_equal_value_still_refreshes_recorded_reads() {
 }
 
 #[test]
-fn cut_off_node_verifies_its_100_readers_without_running_them() {
+fn cut_off_node_sweeps_its_100_readers_without_evaluating_them() {
     let mut graph: Graph<u64, i64> = Graph::new();
     let input = graph.add_input(20).expect("input");
     let clamped = graph
@@ -88,8 +90,10 @@ fn cut_off_node_verifies_its_100_readers_without_running_them() {
     let report = graph.settle_eager(&serial()).expect("settle");
     assert_eq!(
         (report.evaluated(), report.cut_off(), report.verified()),
-        (1, 1, 100)
+        (1, 1, 0)
     );
+    assert_eq!(report.swept(), 100);
     assert_eq!(runs.load(Ordering::Relaxed), 0);
+    assert!(!graph.has_marked());
     assert_eq!(graph.peek(previous).expect("peek"), Some(&110));
 }

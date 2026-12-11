@@ -11,11 +11,12 @@ use crate::graph::asynchronous::AsyncWrites;
 use crate::graph::batch::Batch;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::flags::Flags;
+use crate::graph::hot::ChangeStamps;
 use crate::graph::marks::Marks;
 use crate::graph::node::NodeId;
 use crate::graph::paged::Paged;
 use crate::graph::report::{Invalidation, InvalidationCost};
-use crate::graph::slot::{ChangeStamps, Slot};
+use crate::graph::slot::Slot;
 use crate::graph::source::ReaderStage;
 use crate::graph::staging::Staged;
 use crate::graph::Graph;
@@ -76,6 +77,17 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         self.branch.hydrated.forget();
         let mut seeds = std::mem::take(&mut self.branch.scratch.seeds);
         self.write(batch, staged, &mut seeds);
+        let invalidation = self.mark_seeds(stamp, &seeds);
+        seeds.clear();
+        self.branch.scratch.seeds = seeds;
+        self.assert_structure();
+        Ok(invalidation)
+    }
+
+    /// Extends the dirty cone from `seeds`, which a write reached directly,
+    /// and puts each of them on the frontier: the rest of the cone only
+    /// may have changed, and is reached by a change or swept.
+    pub(crate) fn mark_seeds(&mut self, stamp: Stamp, seeds: &[usize]) -> Invalidation {
         let schema = &self.schema;
         let branch = &mut self.branch;
         let marking = Marking {
@@ -85,11 +97,16 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             marks: &mut branch.marks,
             eager_marked: &mut branch.eager_marked,
         };
-        let invalidation = marking.mark(stamp, &seeds, |node| schema.is_eager(node));
-        seeds.clear();
-        self.branch.scratch.seeds = seeds;
-        self.assert_structure();
-        Ok(invalidation)
+        let invalidation = marking.mark(stamp, seeds, |node| schema.is_eager(node));
+        for &seed in seeds {
+            if branch.marks[seed] {
+                branch.frontier.push(seed);
+            }
+        }
+        let hot = &branch.hot;
+        let forwarded = |node: usize| hot.get(node).is_some_and(|hot| hot.forwarded);
+        branch.frontier.bound(&branch.marks, forwarded);
+        invalidation
     }
 
     fn admit(
@@ -170,10 +187,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             return;
         };
         slot.value = Some(value);
-        slot.stamps = ChangeStamps {
-            exact: revision,
-            tolerant: revision,
-        };
+        if let Some(hot) = self.branch.hot.get_mut(input) {
+            hot.stamps = ChangeStamps::at(revision);
+        }
         seeds.extend(self.branch.dependents.of(input));
     }
 

@@ -181,12 +181,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// sees it.
     pub(crate) fn change_stamp(&self, node: usize, tolerant: bool) -> Stamp {
         // Slots are vacated, never dropped, so every node a dependency names
-        // has one. Were one missing, reading it as changed now would only
-        // make its readers evaluate again.
-        let Some(slot) = self.branch.slots.get(node) else {
-            return self.branch.revision;
-        };
-        let stamps = slot.stamps;
+        // has its stamps. Were they missing, reading them as changed now
+        // would only make its readers evaluate again.
+        let stamps = self.stamps(node);
         if tolerant {
             stamps.tolerant
         } else {

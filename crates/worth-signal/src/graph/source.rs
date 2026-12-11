@@ -7,6 +7,11 @@
 //! no copy of any row, only the snapshot root and who read what. Both
 //! reverse indexes are persistent trees too, so a fork shares them whole
 //! and an edit on either side copies only the path to the keys it touches.
+//!
+//! Beside them, the keys derived nodes produce: a persistent map from each
+//! produced key to its producer, shared whole by a fork. A read of a
+//! produced key is a read of its producer's settled output, never of the
+//! snapshot's row at that key.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -37,6 +42,12 @@ pub(crate) type RangeReader = (usize, u32);
 /// Who read each key of one source, by key.
 pub(crate) type ReaderIndex<K> = PTree<K, Arc<KeyReaders>, Count>;
 
+/// A produced key's producer slot, and which of its produced rows it is.
+pub(crate) type Producer = (usize, u32);
+
+/// The producer of each produced key of one source.
+pub(crate) type ProducedKeys<K> = PTree<K, Producer, Count>;
+
 /// One source on one branch: the committed row snapshot and who reads it.
 /// Cloning shares the snapshot, both indexes and every row.
 pub(crate) struct SourceState<K, R, N>
@@ -48,6 +59,8 @@ where
     pub(crate) readers: ReaderIndex<K>,
     /// Key ranges nodes scanned, found by the keys they contain.
     pub(crate) ranges: IntervalIndex<K, RangeReader>,
+    /// The keys derived nodes produce, to their producers.
+    pub(crate) produced: ProducedKeys<K>,
 }
 
 impl<K, R, N> Clone for SourceState<K, R, N>
@@ -60,6 +73,7 @@ where
             rows: self.rows.clone(),
             readers: self.readers.clone(),
             ranges: self.ranges.clone(),
+            produced: self.produced.clone(),
         }
     }
 }
@@ -70,7 +84,17 @@ impl<K: Ord + Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> SourceState<K, R, 
             rows,
             readers: PTree::new(HeapNodeStore::new()),
             ranges: IntervalIndex::new(HeapNodeStore::new()),
+            produced: PTree::new(HeapNodeStore::new()),
         }
+    }
+
+    /// The producer of `key`, if a derived node produces it.
+    pub(crate) fn producer_of(&self, key: &K) -> Option<Producer> {
+        if self.produced.is_empty() {
+            return None;
+        }
+        let Ok(found) = self.produced.get(key);
+        found.map(|producer| *producer)
     }
 
     /// Who read `key`, shared with the index.

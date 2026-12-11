@@ -54,7 +54,9 @@ pub enum Error<E = Infallible> {
     NotAsync {
         node: NodeId,
     },
-    /// One hydration carried two records for `node`.
+    /// One hydration carried two records for `node`, or a declared node
+    /// would produce a key `node` already produces (or, naming its own
+    /// next id, a key its declaration names twice).
     DuplicateObligation {
         node: NodeId,
     },
@@ -122,9 +124,10 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
             Self::NotAsync { node } => {
                 write!(formatter, "{node} is not an async node; complete or hydrate only async nodes")
             }
-            Self::DuplicateObligation { node } => {
-                write!(formatter, "the obligation of {node} was given twice; hydrate each node once")
-            }
+            Self::DuplicateObligation { node } => write!(
+                formatter,
+                "{node} was given one obligation twice, a record or a produced key; hydrate each node and produce each key once",
+            ),
             Self::InvalidRecord { node } => write!(
                 formatter,
                 "the obligation record of {node} contradicts itself or the graph; hydrate only exported records",

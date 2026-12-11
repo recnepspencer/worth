@@ -1,10 +1,11 @@
 //! The state one branch of a graph owns: everything that diverges when a
-//! graph is forked, and a fork copies none of it whole. Per-node slots,
-//! flags and each node's dependents live in shared pages, copied a page, a
-//! table and the directory at a time; row snapshots, both reverse indexes,
-//! obligations, wakes and free slots live in persistent trees copied a path
-//! at a time. Only the set of dirty eager nodes is copied by a fork, and it
-//! is empty once a branch has settled.
+//! graph is forked, and a fork copies none of it whole. Per-node slots, hot
+//! scheduling state, flags and each node's dependents live in shared pages,
+//! copied a page, a table and the directory at a time; row snapshots, the
+//! produced-key maps, both reverse indexes, obligations, wakes and free
+//! slots live in persistent trees copied a path at a time. Only the set of
+//! dirty eager nodes and the frontier are copied by a fork, and both are
+//! empty once a branch has settled.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -14,6 +15,8 @@ use worth_ptree::{CountAndMaxStamp, NodeStore};
 
 use crate::graph::dependents::Dependents;
 use crate::graph::flags::Flags;
+use crate::graph::frontier::{Frontier, Levels};
+use crate::graph::hot::Hot;
 use crate::graph::hydrated::Hydrated;
 use crate::graph::journal::Undo;
 use crate::graph::marks::Marks;
@@ -30,12 +33,16 @@ where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
     pub(crate) slots: Paged<Slot<K, V>>,
+    /// Each node's change stamps and scheduling state, apart from its slot.
+    pub(crate) hot: Paged<Hot>,
     /// For each node, the nodes whose last evaluation read it, once each.
     pub(crate) dependents: Dependents,
     pub(crate) subscribed: Flags,
     /// The dirty cone: nodes that may have changed since they settled.
     pub(crate) marks: Marks,
     pub(crate) eager_marked: BTreeSet<usize>,
+    /// Dirty nodes a change has reached since the last eager settlement.
+    pub(crate) frontier: Frontier,
     pub(crate) sources: Vec<SourceState<K, R, N>>,
     pub(crate) revision: Stamp,
     pub(crate) clock: Tick,
@@ -58,10 +65,12 @@ where
     fn clone(&self) -> Self {
         Self {
             slots: self.slots.clone(),
+            hot: self.hot.clone(),
             dependents: self.dependents.clone(),
             subscribed: self.subscribed.clone(),
             marks: self.marks.clone(),
             eager_marked: self.eager_marked.clone(),
+            frontier: self.frontier.clone(),
             sources: self.sources.clone(),
             revision: self.revision,
             clock: self.clock,
@@ -79,10 +88,12 @@ impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
     pub(crate) fn new() -> Self {
         Self {
             slots: Paged::default(),
+            hot: Paged::default(),
             dependents: Dependents::default(),
             subscribed: Flags::default(),
             marks: Marks::default(),
             eager_marked: BTreeSet::new(),
+            frontier: Frontier::default(),
             sources: Vec::new(),
             revision: Stamp::ZERO,
             clock: Tick::ZERO,
@@ -96,13 +107,11 @@ impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
     }
 }
 
-/// Buffers settlement reuses from call to call, empty between calls. A
-/// fork starts with its own empty buffers.
+/// What settlement keeps from call to call. A fork starts with its own
+/// empty scratch.
 pub(crate) struct Scratch<K, V> {
     pub(crate) seeds: Vec<usize>,
-    pub(crate) ready: Vec<usize>,
-    pub(crate) settled: Vec<usize>,
-    pub(crate) stack: Vec<usize>,
+    pub(crate) buffers: Buffers,
     /// While a settlement runs: each node as it stood before the
     /// settlement first changed it, in change order.
     pub(crate) undo: Vec<Undo<K, V>>,
@@ -113,11 +122,31 @@ impl<K, V> Default for Scratch<K, V> {
     fn default() -> Self {
         Self {
             seeds: Vec::new(),
-            ready: Vec::new(),
-            settled: Vec::new(),
-            stack: Vec::new(),
+            buffers: Buffers::default(),
             undo: Vec::new(),
             journaling: false,
         }
+    }
+}
+
+/// The buffers one settlement works in, empty between settlements and
+/// keeping their capacity, so a warm settlement allocates none of them.
+#[derive(Default)]
+pub(crate) struct Buffers {
+    /// The level of the frontier being evaluated.
+    pub(crate) ready: Vec<usize>,
+    /// The nodes the last level settled.
+    pub(crate) settled: Vec<usize>,
+    /// The nodes being pulled, or being swept.
+    pub(crate) stack: Vec<usize>,
+    pub(crate) levels: Levels,
+}
+
+impl Buffers {
+    pub(crate) fn clear(&mut self) {
+        self.ready.clear();
+        self.settled.clear();
+        self.stack.clear();
+        self.levels.clear();
     }
 }

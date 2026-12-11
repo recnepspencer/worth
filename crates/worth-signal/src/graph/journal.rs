@@ -14,8 +14,8 @@ use std::sync::Arc;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Scratch;
 use crate::graph::dependency::Dep;
+use crate::graph::hot::Hot;
 use crate::graph::obligation::ObligationTable;
-use crate::graph::slot::ChangeStamps;
 use crate::graph::Graph;
 use crate::time::{TemporalState, Tick};
 use crate::Error;
@@ -24,7 +24,7 @@ use crate::Error;
 /// anchor and reads are kept once replaced; `None` means not replaced.
 pub(crate) struct Undo<K, V> {
     node: usize,
-    stamps: ChangeStamps,
+    hot: Option<Hot>,
     evaluated: bool,
     held: bool,
     timing: TemporalState,
@@ -42,9 +42,12 @@ pub(crate) enum Prior<K> {
     Shared(Arc<Vec<Dep<K>>>),
 }
 
-/// What a refused settlement restores besides its journaled nodes.
+/// What a refused settlement restores besides its journaled nodes: the
+/// obligations, and the frontier as it stood, since a settlement only
+/// appends to it.
 pub(crate) struct Savepoint<V> {
     obligations: Arc<ObligationTable<V>>,
+    frontier: usize,
 }
 
 impl<K, V> Scratch<K, V> {
@@ -78,6 +81,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         self.branch.scratch.journaling = true;
         Savepoint {
             obligations: Arc::clone(&self.branch.obligations),
+            frontier: self.branch.frontier.len(),
         }
     }
 
@@ -92,7 +96,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         };
         let undo = Undo {
             node,
-            stamps: slot.stamps,
+            hot: self.branch.hot.get(node).copied(),
             evaluated: slot.evaluated,
             held: slot.held,
             timing: slot.timing,
@@ -119,6 +123,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 self.restore(entry);
             }
             self.branch.obligations = savepoint.obligations;
+            self.branch.frontier.truncate(savepoint.frontier);
         }
         undo.clear();
         self.branch.scratch.undo = undo;
@@ -146,8 +151,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             }
         }
         self.retime(node, undo.wake);
+        if let (Some(hot), Some(prior)) = (self.branch.hot.get_mut(node), undo.hot) {
+            *hot = prior;
+        }
         if let Some(slot) = self.branch.slots.get_mut(node) {
-            slot.stamps = undo.stamps;
             slot.evaluated = undo.evaluated;
             slot.held = undo.held;
             slot.timing = undo.timing;

@@ -10,10 +10,10 @@ use worth_ptree::CountAndMaxStamp;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
+use crate::graph::hot::ChangeStamps;
 use crate::graph::node::{Condition, EvaluationMode, NodeId};
 use crate::graph::settled::{SettledNode, SettledParts, SettledRead};
 use crate::graph::settled_acyclic::acyclic;
-use crate::graph::slot::ChangeStamps;
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
 use crate::Error;
@@ -134,7 +134,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
         let stands = self.branch.hydrated.stands(standing.revision, node.index());
         let slot = self.branch.slots.get(node.index())?;
-        (stands && !self.branch.marks[node.index()]).then_some((slot.value.as_ref(), slot.stamps))
+        let stamps = self.stamps(node.index());
+        (stands && !self.branch.marks[node.index()]).then_some((slot.value.as_ref(), stamps))
     }
 
     fn admit_node(
@@ -238,6 +239,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 ..
             } => {
                 self.known_source(*source)?;
+                // A read of a row a node produces now would have been a
+                // read of that node.
+                if self.producer_of(source.index(), key).is_some() {
+                    return invalid;
+                }
                 let now = self.row_at(source.index(), key)?.is_some();
                 match now == *present {
                     true => Ok(()),
@@ -286,12 +292,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             if let Some(slot) = self.branch.slots.get_mut(node) {
                 slot.value = settled.value;
                 slot.anchor = settled.anchor;
-                slot.stamps = ChangeStamps {
+                slot.evaluated = true;
+                slot.held = false;
+            }
+            if let Some(hot) = self.branch.hot.get_mut(node) {
+                hot.stamps = ChangeStamps {
                     exact: settled.changed,
                     tolerant: settled.changed_beyond_tolerance,
                 };
-                slot.evaluated = true;
-                slot.held = false;
+                hot.forwarded = false;
             }
             self.branch.marks.set(node, false);
             self.branch.eager_marked.remove(&node);

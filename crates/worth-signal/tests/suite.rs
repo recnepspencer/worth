@@ -17,11 +17,15 @@ mod suite {
     mod dirty_cone;
     mod early_cutoff;
     mod explain_causes;
+    mod field_keys;
+    mod lean_scheduler_vectors;
     mod lean_vectors;
     mod marked_nodes;
     mod node_lifecycle;
     mod parallel_waves;
     pub(crate) mod plant;
+    mod produced_keys;
+    mod push_on_change;
     mod quint_traces;
     mod range_scan;
     mod row_sharing;

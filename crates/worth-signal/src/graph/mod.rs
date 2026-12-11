@@ -48,6 +48,8 @@ mod edges;
 mod evaluate;
 mod explain;
 mod flags;
+mod frontier;
+mod hot;
 mod hydrate;
 mod hydrated;
 mod invariants;
@@ -60,9 +62,11 @@ mod node;
 mod obligation;
 mod ordered_set;
 mod paged;
+mod produced;
 mod reads;
 mod rebind;
 mod report;
+mod schedule;
 mod schema;
 mod settle;
 mod settled;
@@ -147,7 +151,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     pub fn add_input(&mut self, value: V) -> Result<NodeId, Error<N::Error>> {
-        let slot = Slot::new(Some(value), true, self.branch.revision);
+        let slot = Slot::new(Some(value), true);
         self.push(Kind::Input, slot)
     }
 
@@ -163,17 +167,21 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         if let Some(Condition::When { node, .. }) = derived.condition {
             self.check(node)?;
         }
+        self.admit_produces(&derived.produces)?;
+        let produces = Arc::clone(&derived.produces);
         let eager = derived.settlement == Settlement::Eager;
         let policy = derived.asynchronous;
-        let slot = Slot::new(None, false, self.branch.revision);
+        let slot = Slot::new(None, false);
         let node = self.push(Kind::Derived(derived), slot)?;
         if let Some(policy) = policy {
             Arc::make_mut(&mut self.branch.obligations).register(node, policy);
         }
         self.branch.marks.set(node.index(), true);
+        self.branch.frontier.push(node.index());
         if eager {
             self.branch.eager_marked.insert(node.index());
         }
+        self.register_produces(node.index(), &produces);
         Ok(node)
     }
 
@@ -220,12 +228,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     ) -> Result<Option<&V>, Error<N::Error>> {
         self.check(node)?;
         let mut report = SettleReport::default();
-        let mut settled = std::mem::take(&mut self.branch.scratch.settled);
         let savepoint = self.savepoint();
-        let result = self.pull(node.index(), work, &mut report, &mut settled);
+        let result = self.with_scratch(|graph, buffers| {
+            graph.pull(node.index(), work, &mut report, &mut buffers.stack)
+        });
         let result = self.conclude(savepoint, result);
-        settled.clear();
-        self.branch.scratch.settled = settled;
         result?;
         self.assert_structure();
         let slot = self.branch.slots.get(node.index());

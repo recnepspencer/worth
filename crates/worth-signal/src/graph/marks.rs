@@ -69,6 +69,11 @@ impl Marks {
         self.nodes.get(node).is_some_and(|mark| mark.eager)
     }
 
+    /// How many nodes are marked.
+    pub(crate) fn count(&self) -> usize {
+        self.counts.marked
+    }
+
     /// Whether any node is marked.
     pub(crate) fn any(&self) -> bool {
         any_marked(self.counts)
