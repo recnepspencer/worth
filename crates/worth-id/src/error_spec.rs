@@ -68,6 +68,8 @@ pub enum RefusalKind {
     /// What the caller planned against moved: a merge plan, a branch
     /// head, a pinned snapshot or a stated precondition. Read it again.
     Stale,
+    /// The action input or stored subject differs from the approved plan.
+    StalePlan,
     /// A relation's declared law, or a reference a write would leave
     /// dangling.
     GraphLaw,

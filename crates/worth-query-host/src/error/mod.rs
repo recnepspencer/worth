@@ -273,6 +273,8 @@ impl From<worth_relational::Error> for Error {
             | Rel::NotAGesture(_)
             | Rel::MainBranch
             | Rel::MergeConflicts { .. }
+            | Rel::StalePlan
+            | Rel::ActionPlanSpent
             | Rel::MergePlanChanged
             | Rel::Stage { .. }
             | Rel::DerivedCycle { .. }
@@ -311,6 +313,7 @@ impl From<worth_query_decl::Error> for Error {
             },
             worth_query_decl::Error::Withheld { field } => Self::Withheld { field },
             other @ (worth_query_decl::Error::Value(_)
+            | worth_query_decl::Error::InvalidPlanDigest
             | worth_query_decl::Error::InvalidName { .. }
             | worth_query_decl::Error::DuplicateName { .. }
             | worth_query_decl::Error::Undeclared { .. }

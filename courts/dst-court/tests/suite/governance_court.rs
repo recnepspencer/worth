@@ -2,6 +2,7 @@
 //! replayable scenarios over the public host and relational surfaces, one
 //! file per governance property.
 
+mod action_readiness;
 mod aggregate_conservation;
 mod delegation_revocation;
 mod disclosure_twins;

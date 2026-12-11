@@ -184,11 +184,18 @@ impl Tx {
             return Ok(());
         };
         let key = crate::constraints::nonce_key(principal, nonce);
-        if self.home.get(&key)?.is_some() {
-            return Err(worth_authz::Error::FreshAuthRefused {
+        self.spend_nonce(
+            key,
+            worth_authz::Error::FreshAuthRefused {
                 refusal: worth_authz::FreshAuthRefusal::AlreadySpent,
             }
-            .into());
+            .into(),
+        )
+    }
+
+    pub(crate) fn spend_nonce(&mut self, key: RowKey, spent: Error) -> Result<(), Error> {
+        if self.home.get(&key)?.is_some() {
+            return Err(spent);
         }
         self.home.put(key, cell(Vec::new()))
     }

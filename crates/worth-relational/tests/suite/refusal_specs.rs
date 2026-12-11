@@ -78,6 +78,8 @@ every_variant! {
     Error::NotAGesture(_) => Error::NotAGesture(BranchId::new(2)),
     Error::MainBranch => Error::MainBranch,
     Error::MergeConflicts { .. } => Error::MergeConflicts { conflicts: 2 },
+    Error::StalePlan => Error::StalePlan,
+    Error::ActionPlanSpent => Error::ActionPlanSpent,
     Error::MergePlanChanged => Error::MergePlanChanged,
     Error::Stage { .. } => Error::Stage { stage: 1, cause: Box::new(Error::OneOf { entity: entity() }) },
     Error::Naming(_) => Error::Naming("a merge needs a name"),

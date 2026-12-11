@@ -15,7 +15,8 @@ use worth_query_host::{
 
 pub use clock::SetClock;
 pub use program::{
-    Account, Debit, Edit, FiledIn, Folder, Gov, Item, ItemPages, Items, Linked, Seen, CEILING,
+    Account, Debit, Edit, FiledIn, Folder, Gov, Item, ItemPages, Items, Linked, Revise, Seen,
+    CEILING,
 };
 
 pub const HOME: HomeId = HomeId::from_bytes([0xD9; 16]);

@@ -55,10 +55,13 @@ impl<P, A> Draft<'_, P, A> {
 /// a step-up: a firing has no subject and no proof, so it could decide
 /// neither, and running it anyway would skip both.
 pub(crate) fn schedulable(decl: &ActionDecl) -> Result<(), Error> {
-    if decl.required_ability().is_some() || decl.fresh_auth_policy().is_some() {
+    if decl.required_ability().is_some()
+        || decl.fresh_auth_policy().is_some()
+        || decl.approval_rule().is_some()
+    {
         return Err(Error::unsupported(
             decl.name(),
-            "a schedule fires with no subject and no step-up proof; an action declaring `requires` or `fresh_auth` runs only through Session::act",
+            "a schedule has no subject, step-up proof or approval plan for a protected action",
         ));
     }
     Ok(())

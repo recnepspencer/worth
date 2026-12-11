@@ -264,7 +264,7 @@ fn landed(draft: &Draft) -> Result<RowSpace, Error> {
 /// it may see, and its own. Why an approver it may not see was discarded
 /// (an older plan, a deactivation, a missing right, an authorship) would
 /// tell it about that approver, so such an approval is left out whole.
-fn disclosed_discards(
+pub(super) fn disclosed_discards(
     view: &ReadView,
     reader: EntityId,
     discards: &[(EntityId, ApprovalDiscard)],

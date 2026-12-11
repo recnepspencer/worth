@@ -9,6 +9,7 @@
 use worth_authz::{Audience, BranchAuthorization};
 use worth_id::{BranchId, EntityId};
 use worth_merge::MergePlanDigest;
+use worth_value::Timestamp;
 
 use super::merge_gate::touched_rows;
 use super::merging::merge_inputs;
@@ -18,7 +19,7 @@ use crate::commit::RootDelta;
 use crate::constraints::{approval_key, Facts};
 use crate::git::Resolutions;
 use crate::lifecycle::{admit, RecordApprovalOp};
-use crate::rows::{ApprovalRow, LoggedWrite};
+use crate::rows::{ApprovalRow, LoggedWrite, RowKey};
 use crate::Error;
 
 impl Home {
@@ -57,14 +58,15 @@ impl Home {
             at_source.settle()?;
             facts.settle()?;
             admitted?;
-            let row = ApprovalRow {
-                digest: expected.to_bytes(),
-                at,
-            };
-            Ok(RootDelta::Home {
-                writes: vec![LoggedWrite::authored(key, Some(row.cell()))],
-                effects: Vec::new(),
-            })
+            Ok(recorded(key, expected.to_bytes(), at))
         })
+    }
+}
+
+pub(super) fn recorded(key: RowKey, digest: [u8; 32], at: Timestamp) -> RootDelta {
+    let row = ApprovalRow { digest, at };
+    RootDelta::Home {
+        writes: vec![LoggedWrite::authored(key, Some(row.cell()))],
+        effects: Vec::new(),
     }
 }

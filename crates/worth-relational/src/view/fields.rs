@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 
 use std::sync::Arc;
 
-use worth_authz::{DisclosedOptional, FieldAccess, RowRef};
+use worth_authz::{DisclosedOptional, RowRef};
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId, Stamp, TableId};
 use worth_value::Value;
 
@@ -75,20 +75,12 @@ impl ReadView {
             };
             let mut newest = None;
             for (aspect, atom) in bundle.atoms() {
-                let observed = match aspect == PRESENCE {
-                    true => true,
-                    false => {
-                        let decl = self.schema.aspect(aspect)?;
-                        let row = disclosure.row(at.row(), &decl.shape())?;
-                        (0..decl.width()).all(|field| {
-                            matches!(
-                                row.field_access(field),
-                                FieldAccess::Observed | FieldAccess::Revealable
-                            )
-                        })
-                    }
-                };
-                if observed {
+                if aspect == PRESENCE
+                    || self
+                        .schema
+                        .aspect(aspect)?
+                        .observed_by(disclosure, at.row())?
+                {
                     newest = newest.max(Some(atom.stamp()));
                 }
             }

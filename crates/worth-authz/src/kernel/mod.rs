@@ -32,7 +32,7 @@ pub use field::{FieldAccess, FieldPolicy};
 pub(crate) use policy_fold::{feed, strictest, Feed, PolicyFold};
 pub(crate) use rights::{rights_none, rights_union, READ_BIT, READ_SENSITIVE_BIT, REVEAL_BIT};
 pub use rights::{AbilityId, Rights};
-pub(crate) use tally::{branch_row_share, tally_union, Tally};
+pub(crate) use tally::{approval_holds, branch_row_share, quorum_tally, tally_union, Tally};
 
 #[cfg(verus_keep_ghost)]
 verus! {

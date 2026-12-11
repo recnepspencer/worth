@@ -5,6 +5,7 @@
 //! borrowed sub-handles. It never hands out the home: the root governance
 //! plane and closing stay with the home's owner.
 
+mod action_approval;
 mod approval;
 mod attributed;
 mod blobs;
@@ -149,7 +150,7 @@ impl<P> Session<P> {
         P: Declares<A>,
     {
         let target = (self.branch()?, self.actor);
-        crate::write::act(&self.core, target, (subject, proof), run, write)
+        crate::write::act(&self.core, target, (subject, proof), None, run, write)
     }
 
     /// [`Session::act`] whose writes may refuse with the application's own
@@ -168,7 +169,7 @@ impl<P> Session<P> {
         P: Declares<A>,
     {
         let target = (self.branch()?, self.actor);
-        crate::write::act(&self.core, target, (subject, proof), run, write)
+        crate::write::act(&self.core, target, (subject, proof), None, run, write)
     }
 
     /// The one read door: pins the session's branch head as the principal

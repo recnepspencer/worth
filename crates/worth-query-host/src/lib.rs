@@ -99,12 +99,13 @@ pub use worth_exec::{
 };
 pub use worth_id::{BranchId, CommitId, EntityId, HomeId, ScopeKey, Stamp, TableId};
 pub use worth_merge::MergePlanDigest;
-pub use worth_query_decl::ProgramDecl;
+pub use worth_query_decl::{ActionPlanDigest, ProgramDecl};
 /// The most rows an invariant's followed path may enter before a commit
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;
 pub use worth_relational::{
-    ApprovalProgress, BlobUpload, DerivedReport, GateReadiness, MergeReadiness, StagedBlobId,
+    ActionReadiness, ApprovalProgress, BlobUpload, DerivedReport, GateReadiness, MergeReadiness,
+    StagedBlobId,
 };
 pub use worth_relational::{
     Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, Divergence,

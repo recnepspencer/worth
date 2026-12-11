@@ -15,6 +15,13 @@
       "why": "imports the thread module outside worth-exec; use the ordered operations on Work"
     },
     {
+      "id": "action-approval-spend",
+      "crates": ["worth-query-host"],
+      "match": {"kind": "ident", "names": ["spend_action_approval"]},
+      "allow": [{"file": "crates/worth-query-host/src/write/action.rs", "fn": "ActionRun::seal"}],
+      "why": "spends an action approval outside the transaction fence shared by fresh and keyed runs"
+    },
+    {
       "id": "store-raw-media-mutation",
       "crates": ["worth-store"],
       "match": {"kind": "method", "receivers": ["inner"],

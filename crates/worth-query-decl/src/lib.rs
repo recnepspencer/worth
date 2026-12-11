@@ -47,15 +47,16 @@ mod program;
 mod row;
 
 pub use decl::{
-    admit_written, custom_slot, reads_itself, AbilitySetDecl, ActionDecl, AllOpen, BranchPattern,
-    BranchRuleDecl, CompareOp, DisclosedWith, EffectPosture, EntityDecl, Evaluation, ExtractFn,
-    ExtractorDecl, Formula, FormulaRead, FormulaRefusal, IdentifiableRelation, IndexDecl,
-    IndexKind, LineagePosture, ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl,
-    OneOfDecl, Openness, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl,
-    RankOrder, RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule,
-    UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor,
-    WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection,
-    WorthQuery, WorthRecord, WorthRelation, WritableField, Writes, WritesField,
+    admit_written, custom_slot, reads_itself, AbilitySetDecl, ActionDecl, ActionPlanDigest,
+    AllOpen, ApprovalRule, ApprovalTrigger, BranchPattern, BranchRuleDecl, CompareOp,
+    DisclosedWith, EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, Formula,
+    FormulaRead, FormulaRefusal, IdentifiableRelation, IndexDecl, IndexKind, LineagePosture,
+    ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, Openness, OrderDecl,
+    OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, RankOrder, RecordDecl,
+    RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, UniqueDecl,
+    WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
+    WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery,
+    WorthRecord, WorthRelation, WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
@@ -66,10 +67,10 @@ pub use field::{
 pub use filter::ExpressionFilter;
 pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};
 pub use invariant::{
-    ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, ChangedKey, Follow,
-    FollowDecl, FollowDirection, FollowHop, FollowPath, KeyChange, Landing, LandingMove,
-    LoweredGate, Prior, Row, RowsAreReadInCheck, RuleDecl, Scope, ScopeRows, ScopeSelect,
-    StoredRow, Violation, WorthBranchPolicy, WorthGate, WorthInvariant, MAX_FOLLOW_HOPS,
+    BranchGateDecl, BranchPolicyDecl, ChangedKey, Follow, FollowDecl, FollowDirection, FollowHop,
+    FollowPath, KeyChange, Landing, LandingMove, LoweredGate, Prior, Row, RowsAreReadInCheck,
+    RuleDecl, Scope, ScopeRows, ScopeSelect, StoredRow, Violation, WorthBranchPolicy, WorthGate,
+    WorthInvariant, MAX_FOLLOW_HOPS,
 };
 pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};

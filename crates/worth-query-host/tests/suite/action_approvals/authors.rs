@@ -1,0 +1,174 @@
+//! Subject authors across ordinary history and replayed merges.
+
+use worth_query_host::{
+    Ability, Acted, ApprovalDiscard, BranchId, CommitId, GateReadiness, GrantTarget, RamDisk,
+    RefusalKind, Resolutions, Run, Value, MAIN,
+};
+
+use super::super::fixture::{grant, SCOPE};
+use super::{Eco, Edit, Review, INPUT};
+
+fn allow_edits(r: &Review) {
+    grant(
+        &r.home,
+        ("merge", r.author.principal()),
+        &[Ability::Merge],
+        GrantTarget::Branch(MAIN),
+    );
+    for (name, editor) in [("other", &r.qa[0]), ("subject", &r.qa[2])] {
+        grant(
+            &r.home,
+            (name, editor.principal()),
+            &[Ability::Write],
+            GrantTarget::Scope(SCOPE),
+        );
+        grant(
+            &r.home,
+            (&format!("{name}.branch"), editor.principal()),
+            &[Ability::Write],
+            GrantTarget::Branch(MAIN),
+        );
+    }
+}
+
+fn merged_revisions(unrelated_edits: i64) -> (Review, CommitId, BranchId) {
+    let r = Review::new(&RamDisk::new());
+    allow_edits(&r);
+    let source = r.author.branches().create("source").unwrap();
+    let replay = r.author.branches().create("replay").unwrap();
+    let id = r.eco.id();
+    r.qa[0].branches().switch(source).unwrap();
+    let (other, _) = r.qa[0]
+        .act::<Edit, _>(Run::Fresh, id, None, |w| {
+            w.insert(Eco {
+                revision: 0,
+                released: 0,
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    for revision in 1..=unrelated_edits {
+        r.qa[0]
+            .act::<Edit, _>(Run::Fresh, other.id(), None, |w| {
+                w.set(other, Eco::REVISION, revision)
+            })
+            .unwrap();
+    }
+    r.qa[2].branches().switch(source).unwrap();
+    r.qa[2]
+        .act::<Edit, _>(Run::Fresh, id, None, |w| w.set(r.eco, Eco::REVISION, 8))
+        .unwrap();
+    // Diverge the target so the merge has two parents.
+    r.author
+        .act::<Edit, _>(Run::Fresh, id, None, |w| {
+            w.insert(Eco {
+                revision: 2,
+                released: 0,
+            })
+        })
+        .unwrap();
+    r.author
+        .branches()
+        .merge_branch(source, &Resolutions::new(), None, None)
+        .unwrap();
+    let merged = r.author.pin().unwrap().commit();
+    (r, merged, replay)
+}
+
+#[test]
+fn unrelated_row_editor_on_replayed_merge() {
+    let (r, merged, replay) = merged_revisions(0);
+    let id = r.eco.id();
+    let check = |branch| {
+        let plan = r.author.preview_action(id, INPUT).unwrap();
+        for qa in &r.qa {
+            qa.branches().switch(branch).unwrap();
+            qa.approve_action(id, INPUT, plan).unwrap();
+        }
+        let readiness = r.author.action_readiness_for(id, INPUT, plan).unwrap();
+        assert_eq!(
+            readiness.verdict,
+            GateReadiness::Pass,
+            "{branch:?} {readiness:?}"
+        );
+        assert_eq!(readiness.approvers.len(), 2);
+        let unrelated = Value::Entity(r.qa[0].principal());
+        assert!(readiness
+            .approvers
+            .iter()
+            .any(|field| field.value() == Some(&unrelated)));
+        assert_eq!(readiness.discarded.len(), 1);
+        assert_eq!(
+            readiness.discarded[0].0.value(),
+            Some(&Value::Entity(r.qa[2].principal()))
+        );
+        assert_eq!(
+            readiness.discarded[0].1,
+            ApprovalDiscard::AuthorCannotApprove
+        );
+    };
+    check(MAIN);
+    r.author.branches().switch(replay).unwrap();
+    r.author.branches().cherry_pick(merged).unwrap();
+    check(replay);
+}
+
+#[test]
+fn missing_author_evidence_beyond_the_walk_limit_refuses_the_quorum() {
+    let r = Review::new(&RamDisk::new());
+    r.approve_pair();
+    let (other, _) = r
+        .author
+        .act::<Edit, _>(Run::Fresh, r.eco.id(), None, |w| {
+            w.insert(Eco {
+                revision: 0,
+                released: 0,
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let edit = |revision| {
+        r.author
+            .act::<Edit, _>(Run::Fresh, other.id(), None, |w| {
+                w.set(other, Eco::REVISION, revision)
+            })
+            .unwrap();
+    };
+    // The empty root and both inserts already occupy three visits.
+    for revision in 1..=1021 {
+        edit(revision);
+    }
+    assert_eq!(r.readiness().verdict, GateReadiness::Pass);
+    edit(1022);
+    let readiness = r.readiness();
+    assert_eq!(readiness.verdict, GateReadiness::Fail);
+    assert_eq!(readiness.discarded.len(), 2);
+    assert!(readiness
+        .discarded
+        .iter()
+        .all(|(_, why)| *why == ApprovalDiscard::AuthorsUnknown));
+    assert_eq!(
+        r.release(Run::Fresh).unwrap_err().kind(),
+        RefusalKind::Approval
+    );
+}
+
+#[test]
+fn a_short_branch_cannot_exceed_the_author_limit_through_a_replayed_merge() {
+    let (r, merged, replay) = merged_revisions(1024);
+    r.author.branches().switch(replay).unwrap();
+    r.author.branches().cherry_pick(merged).unwrap();
+    let id = r.eco.id();
+    let plan = r.author.preview_action(id, INPUT).unwrap();
+    for qa in &r.qa[..2] {
+        qa.branches().switch(replay).unwrap();
+        qa.approve_action(id, INPUT, plan).unwrap();
+    }
+    let readiness = r.author.action_readiness_for(id, INPUT, plan).unwrap();
+    assert_eq!(readiness.verdict, GateReadiness::Fail);
+    assert_eq!(readiness.discarded.len(), 2);
+    assert!(readiness
+        .discarded
+        .iter()
+        .all(|(_, why)| *why == ApprovalDiscard::AuthorsUnknown));
+}

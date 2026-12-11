@@ -49,6 +49,13 @@ impl Tx {
             .map(|visible| visible.first().copied().unwrap_or(false))
     }
 
+    /// Track every disclosure fact before comparing an action digest.
+    pub(crate) fn require_action_subject(&mut self, row: RowRef) -> Result<(), Error> {
+        let schema = self.schema.clone();
+        let actor = self.audience()?;
+        self.with_facts(|facts| schema.require_action_subject(facts, actor, row))?
+    }
+
     /// Whether the audience may exercise `ability` on `entity` at the head
     /// this transaction began on: it sees the row and holds the ability
     /// there. A row it may not see answers `false` exactly as one that does

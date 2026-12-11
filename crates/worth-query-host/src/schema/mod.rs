@@ -304,6 +304,13 @@ fn lower_relation(
 }
 
 impl Lowered {
+    pub(crate) fn approval(
+        &self,
+        rule: &worth_query_decl::ApprovalRule,
+    ) -> Result<worth_relational::ApprovalDecl, Error> {
+        policy::lower_approval(rule, &self.layouts)
+    }
+
     /// The aspect and position holding declared field `field` of the entity
     /// in `table`: the field's own aspect, whose one field it is.
     pub(crate) fn field_cell(

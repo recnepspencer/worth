@@ -105,33 +105,14 @@ impl std::str::FromStr for MergePlanDigest {
     type Err = Error;
 
     fn from_str(text: &str) -> Result<Self, Error> {
-        let (pairs, []) = text.as_bytes().as_chunks::<2>() else {
-            return Err(Error::MalformedPlanDigest);
-        };
-        let mut bytes = [0u8; 32];
-        if pairs.len() != bytes.len() {
-            return Err(Error::MalformedPlanDigest);
-        }
-        for (byte, [high, low]) in bytes.iter_mut().zip(pairs) {
-            *byte = (nibble(*high)? << 4) | nibble(*low)?;
-        }
-        Ok(Self(bytes))
-    }
-}
-
-fn nibble(digit: u8) -> Result<u8, Error> {
-    match digit {
-        b'0'..=b'9' => Ok(digit - b'0'),
-        b'a'..=b'f' => Ok(digit - b'a' + 10),
-        b'A'..=b'F' => Ok(digit - b'A' + 10),
-        _ => Err(Error::MalformedPlanDigest),
+        worth_id::parse_digest(text)
+            .map(Self)
+            .ok_or(Error::MalformedPlanDigest)
     }
 }
 
 impl fmt::Display for MergePlanDigest {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0
-            .iter()
-            .try_for_each(|byte| write!(formatter, "{byte:02x}"))
+        worth_id::fmt_digest(&self.0, formatter)
     }
 }

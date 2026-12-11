@@ -89,3 +89,41 @@ verus_fn! {
         share
     }
 }
+
+verus_fn! {
+    /// One approval subject's clause decision after current access checks.
+    /// An unknown author set cannot satisfy a separating clause.
+    pub(crate) fn approval_holds(allowed: bool, separate: bool, excluded: Option<bool>) -> (verdict: Option<bool>);
+    ensures {
+        verdict == Some(true) <==> allowed && (!separate || excluded == Some(true)),
+        verdict == None <==> allowed && separate && excluded == None,
+    }
+    body {
+        if !allowed {
+            Some(false)
+        } else if separate {
+            excluded
+        } else {
+            Some(true)
+        }
+    }
+}
+
+verus_fn! {
+    /// Count only distinct eligible principals. Missing author evidence
+    /// cannot change a satisfied threshold or supply a missing approval.
+    pub(crate) fn quorum_tally(holding: usize, needed: usize, unknown: bool) -> (met: Option<bool>);
+    ensures {
+        met == Some(true) <==> holding >= needed,
+        met == None <==> holding < needed && unknown,
+    }
+    body {
+        if holding >= needed {
+            Some(true)
+        } else if unknown {
+            None
+        } else {
+            Some(false)
+        }
+    }
+}
