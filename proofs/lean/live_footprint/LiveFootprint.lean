@@ -1,0 +1,1267 @@
+/-
+Why a live view narrowed to the fields it reads misses no change it shows,
+why its sparse row deltas rebuild exactly the page a fresh evaluation
+discloses, and why a grouped fold kept incrementally is exactly a fresh
+grouping, touching at most two buckets per changed row; and why none of it
+depends on a field withheld from the audience.
+
+A live view (`Session::live`, `Live::fold`, `Live::group_by`) watches the
+aspects of the fields its evaluation reads (`query::footprint`), so the
+release fence judges only changes to them, and tells only those the
+audience observes. An evaluation reads only rows whose read fields'
+disclosure changed (`ReadView::changed_rows_within`), sets each in the
+fold (`FoldTree::set`) and the page, and delivers a frame comparing
+disclosures (`delta::frame`, `FieldPatch::between`); a moved posture
+rebuilds.
+
+The model is one entity of `width` fields, each stored as an optional
+integer and disclosed as absent, withheld or a value; an audience is the
+fields withheld from it. A query admits rows whose filter field discloses
+a positive value, orders by one field and shows the fields it reads; a
+grouped view folds one field's value per disclosed key.
+-/
+
+/- Assumptions & Code-Path Map
+System guarantees:
+  G1 Wake necessity and footprint soundness: `unjudged_commit_never_wakes`,
+     `unwoken_commit_leaves_page`, `page_change_wakes`,
+     `unwoken_commit_leaves_groups`, `posture_move_wakes`.
+  G2 Sparse patch equivalence and S8 non-interference: `patch_between`,
+     `patch_is_sparse`, `delta_rebuilds_page`, `poll_delta_rebuilds_page`,
+     `withheld_edit_never_wakes`, `twin_polls_alike`, `withheld_edit_is_quiet`.
+  G3 Grouped fold equivalence and the bucket-touch bound:
+     `fold_matches_scratch`, `grouped_advance_matches_scratch`,
+     `fold_touches_at_most_two_per_row`, `grouped_advance_touches`,
+     `unchanged_row_touches_nothing`, `twin_groups_alike`,
+     `undisclosed_joins_no_bucket`.
+
+Assumptions (enforcing Rust symbol; production paths that could break it
+between two evaluations; the mutant negating it):
+  A1 Each field is stored in its own aspect, so a footprint of aspects is a
+     footprint of fields: `EntityLayout::aspect_of` / `field_of`
+     (crates/worth-query-host/src/schema/entity.rs), built once at lowering.
+     Paths: none at runtime (the layout is fixed per opened program).
+  A2 The footprint is exactly what an evaluation reads: a page reads what
+     its query filters, compares, orders and selects; a grouped view what
+     admits a row, its key and folded field (`Serves::Page`,
+     `Serves::Groups`, `query::footprint`, `Matcher::reading` in
+     crates/worth-query-host/src/query/matcher.rs). Paths: `Session::live`
+     narrows on open; `Live::refold` (`fold`, `group_by`) re-narrows, and a
+     fresh view narrows again at its first poll (`Live::watch`, `drive` in
+     live/page.rs) through `LiveCursor::narrow` and `Subscription::narrow`.
+     Mutants: a page's / a grouped view's footprint omits its filter field.
+  A3 The fence tells a change only when a watched field of a program row
+     changed and the audience observes it change: `WatchFootprint::covers`
+     (crates/worth-relational/src/view/footprint.rs),
+     `WatchFootprint::judged` (home/live/footprint.rs), then
+     `Home::notify_live` and its disclosed comparison (home/live.rs).
+     Paths: every commit on the branch (`Home::notify_live` per landing).
+     A row born or removed on a watched table is judged in every aspect;
+     the model wakes on it unconditionally, which only adds wakes.
+     Mutant: the fence tells a raw storage change of a withheld field.
+  A4 A move of the audience's posture always wakes and rebuilds, whatever
+     the footprint: the posture path (`live_postures_moved`,
+     crates/worth-relational/src/home/live/posture.rs), which no footprint
+     narrows, and `Admitted::update` rebuilding when the reopened posture
+     differs (crates/worth-query-host/src/live/admitted.rs).
+     Paths: grants, revocations, placements and time-bounded authority.
+     Mutants: a posture move does not wake; a revocation is applied
+     incrementally.
+  A5 A withheld field discloses `Withheld` whatever it stores
+     (`worth_authz::Disclosure::project`, `DisclosedField`); environment
+     assumption, proved in proofs/lean/authz/FieldDisclosureNonInterference.
+     Mutant: a page row carries a withheld field as stored.
+  A6 Every page row has the entity's width of slots and a distinct entity
+     id (`disclose_fields` over `EntityLayout`,
+     crates/worth-query-host/src/disclose/entity.rs); stated as hypotheses
+     of `delta_rebuilds_page` and established for pages by `page_width` and
+     `page_unique`.
+  A7 A frame compares disclosures field by field and resets on reordered
+     rows: `delta::frame`, `FieldPatch::between`, `RowDelta::apply`
+     (crates/worth-query-host/src/live/delta.rs). Mutants: a patch carries
+     unchanged fields; a frame skips the order check.
+  A8 A set mirrors `FoldTree::set` (live/fold.rs): an unchanged row returns
+     at once; a row leaving its bucket leaves it; the bucket it joins is
+     upserted; each is touched. Mutants: a moved row stays in its old
+     bucket; an unchanged row touches its bucket; a set touches a bucket it
+     neither left nor joined.
+  Reachability: `wake_vector_conforms`, `page_vector_conforms` and
+  `group_vector_conforms` evaluate the model on concrete edits that reach
+  every wake verdict, an update, a leave, an enter, a reordering reset, a
+  withheld edit's `Quiet`, a bucket move, a no-op, a removed bucket and its
+  return; crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs
+  makes the same edits in a real home and requires production to tell
+  exactly these vectors.
+
+Modeled Rust paths: worth-relational `WatchFootprint::covers`,
+  `WatchFootprint::judged`, `Home::notify_live`,
+  `ReadView::changed_rows_within`; worth-query-host `query::footprint`,
+  `Matcher::reading`, `Admitted::update` (`apply`, `rebuild`),
+  `FoldTree::set`, `FoldTree::rebuild`, `delta::frame`,
+  `FieldPatch::between`, `RowDelta::apply`, `Live::poll`.
+
+Unmodeled Rust paths: the page limit and cursors (`Paging`,
+  `RowOrder::page_keyed`); the order among withheld, absent or equal keys
+  (the model ranks by value, then id); pacing (`Pacer`, `plan_poll`, and
+  `admit_page`, whose kernel is verified by Verus); `DensityAdaptive`'s
+  choice to rebuild a dense batch (either path equals a fresh evaluation
+  here); the reduction trees (`ReductionTree`, `Partial`): an `Aggregate`
+  is taken as a function of its bucket's rows; row-level visibility and
+  branch moves, undo and redo (all reach the posture or reopen path, which
+  rebuilds); incremental handling of born and removed rows (the model
+  rebuilds; `fold_matches_scratch` holds for any changed set covering
+  them); counters (a `Counter` folds its total like an integer); the
+  concurrency of wake delivery.
+-/
+
+namespace LiveFootprint
+
+/-! ## Rows and their disclosure -/
+
+/-- A field as stored: `none` where an optional field holds nothing. -/
+abbrev Stored := Option Int
+
+/-- A field as the audience observes it: `DisclosedField`, or nothing. -/
+inductive Slot where
+  | absent
+  | withheld
+  | value (v : Int)
+  deriving DecidableEq, Repr
+
+structure Row where
+  id : Nat
+  fields : List Stored
+  deriving DecidableEq, Repr
+
+/-- Field `f` of `r` as stored; past the row's fields, nothing. -/
+def Row.stored (r : Row) (f : Nat) : Stored := (r.fields[f]?).join
+
+/-- Field `f` of `r` as an audience withheld the fields `hidden` observes
+it: withheld whatever it stores, else absent or its value. -/
+def disclose (hidden : List Nat) (r : Row) (f : Nat) : Slot :=
+  if f ∈ hidden then .withheld
+  else match r.stored f with
+    | none => .absent
+    | some v => .value v
+
+theorem disclose_eq_of_stored {h : List Nat} {r r' : Row} {f : Nat}
+    (same : r.stored f = r'.stored f) : disclose h r f = disclose h r' f := by
+  simp only [disclose, same]
+
+/-! ## Queries, pages and groups, as a fresh evaluation reads them -/
+
+/-- A declared query of one entity, as lowered: it admits a row whose
+disclosed field `filter` is a positive value (`filter = "open > 0"`),
+orders by field `order`, and selects `selected` (every field when the
+declaration selects none). -/
+structure Query where
+  filter : Nat
+  order : Nat
+  selected : List Nat
+  deriving DecidableEq
+
+/-- How many fields the entity declares: every row's slots are this wide. -/
+def width : Nat := 8
+
+/-- The fields a live page of `q` reads of each row: what it filters,
+orders and selects by. Their aspects are its footprint. -/
+def pageReads (q : Query) : List Nat := q.filter :: q.order :: q.selected
+
+def admits (filter : Nat) (h : List Nat) (r : Row) : Bool :=
+  match disclose h r filter with
+  | .value v => decide (0 < v)
+  | _ => false
+
+/-- A row's position under the order: its disclosed order field. -/
+def rank : Slot → Int
+  | .value v => v
+  | _ => -1
+
+/-- The slots of a row on the page: the fields the query reads, disclosed,
+and nothing elsewhere. -/
+def slotsOf (q : Query) (h : List Nat) (r : Row) : List Slot :=
+  (List.range width).map fun f => if f ∈ pageReads q then disclose h r f else .absent
+
+abbrev PageRow := Nat × List Slot
+abbrev Entry := Int × Nat × List Slot
+
+def entry (q : Query) (h : List Nat) (r : Row) : Option Entry :=
+  if admits q.filter h r then some (rank (disclose h r q.order), r.id, slotsOf q h r) else none
+
+def precedes (a b : Entry) : Bool := a.1 < b.1 || (a.1 == b.1 && a.2.1 < b.2.1)
+
+def insertSorted (x : Entry) : List Entry → List Entry
+  | [] => [x]
+  | y :: ys => if precedes x y then x :: y :: ys else y :: insertSorted x ys
+
+def sortEntries : List Entry → List Entry
+  | [] => []
+  | x :: xs => insertSorted x (sortEntries xs)
+
+/-- The page a fresh evaluation of `q` discloses over the rows `w`. -/
+def page (q : Query) (h : List Nat) (w : List Row) : List PageRow :=
+  (sortEntries (w.filterMap (entry q h))).map fun e => (e.2.1, e.2.2)
+
+/-- A grouped view: rows the filter admits, folded by `value` per `key`. -/
+structure Grouping where
+  filter : Nat
+  key : Nat
+  value : Nat
+  deriving DecidableEq
+
+/-- The fields a grouped view reads: what admits a row, its key and value. -/
+def groupReads (g : Grouping) : List Nat := [g.filter, g.key, g.value]
+
+/-- `FoldTree::placed`: the bucket and value of an admitted row when both
+are disclosed values; a withheld or absent key or value joins no bucket. -/
+def placement (g : Grouping) (h : List Nat) (r : Row) : Option (Int × Int) :=
+  if admits g.filter h r then
+    match disclose h r g.key, disclose h r g.value with
+    | .value k, .value v => some (k, v)
+    | _, _ => none
+  else none
+
+/-- Where a fresh grouping over `w` places entity `e`. -/
+def scratchRows (g : Grouping) (h : List Nat) (w : List Row) (e : Nat) : Option (Int × Int) :=
+  match w.find? (fun r => r.id == e) with
+  | some r => placement g h r
+  | none => none
+
+/-- Rows `w` and `w'` pair up by id and disclose alike every field `P`
+names. -/
+def Agree (P : Nat → Prop) (h : List Nat) : List Row → List Row → Prop
+  | [], [] => True
+  | r :: rs, r' :: rs' =>
+    r.id = r'.id ∧ (∀ f, P f → disclose h r f = disclose h r' f) ∧ Agree P h rs rs'
+  | _, _ => False
+
+theorem entry_congr {q : Query} {h : List Nat} {r r' : Row} (same : r.id = r'.id)
+    (seen : ∀ f, f ∈ pageReads q → disclose h r f = disclose h r' f) :
+    entry q h r = entry q h r' := by
+  have filter := seen q.filter (by simp [pageReads])
+  have order := seen q.order (by simp [pageReads])
+  have slots : slotsOf q h r = slotsOf q h r' := by
+    unfold slotsOf
+    apply List.map_congr_left
+    intro f _
+    split
+    · exact seen f (by assumption)
+    · rfl
+  unfold entry admits
+  rw [filter, order, slots, same]
+
+theorem entries_congr (q : Query) (h : List Nat) :
+    ∀ (w w' : List Row), Agree (· ∈ pageReads q) h w w' →
+      w.filterMap (entry q h) = w'.filterMap (entry q h)
+  | [], [], _ => rfl
+  | r :: rs, r' :: rs', ⟨same, seen, rest⟩ => by
+    rw [List.filterMap_cons, List.filterMap_cons, entry_congr same seen,
+      entries_congr q h rs rs' rest]
+  | [], _ :: _, a => a.elim
+  | _ :: _, [], a => a.elim
+
+theorem page_congr {q : Query} {h : List Nat} {w w' : List Row}
+    (agree : Agree (· ∈ pageReads q) h w w') : page q h w = page q h w' := by
+  unfold page
+  rw [entries_congr q h w w' agree]
+
+theorem placement_congr {g : Grouping} {h : List Nat} {r r' : Row}
+    (seen : ∀ f, f ∈ groupReads g → disclose h r f = disclose h r' f) :
+    placement g h r = placement g h r' := by
+  have filter := seen g.filter (by simp [groupReads])
+  have key := seen g.key (by simp [groupReads])
+  have value := seen g.value (by simp [groupReads])
+  unfold placement admits
+  rw [filter, key, value]
+
+theorem scratch_congr (g : Grouping) (h : List Nat) :
+    ∀ (w w' : List Row), Agree (· ∈ groupReads g) h w w' →
+      ∀ e, scratchRows g h w e = scratchRows g h w' e
+  | [], [], _, _ => rfl
+  | r :: rs, r' :: rs', ⟨same, seen, rest⟩, e => by
+    have ih := scratch_congr g h rs rs' rest e
+    unfold scratchRows at ih ⊢
+    cases hit : (r'.id == e)
+    · simp only [List.find?_cons, same, hit]
+      exact ih
+    · simp only [List.find?_cons, same, hit]
+      exact placement_congr seen
+  | [], _ :: _, a, _ => a.elim
+  | _ :: _, [], a, _ => a.elim
+
+/-! ## Wakes: the footprint, then the release fence -/
+
+/-- The fields a commit rewrote in row `r`, now `r'`: the keys it changed. -/
+def changedFields (r r' : Row) : List Nat :=
+  (List.range (max r.fields.length r'.fields.length)).filter fun f => r.stored f != r'.stored f
+
+/-- Every field a commit changed of the rows `w`, now `w'`. -/
+def changes : List Row → List Row → List Nat
+  | r :: rs, r' :: rs' => changedFields r r' ++ changes rs rs'
+  | _, _ => []
+
+/-- `WatchFootprint::judged`, then the release fence (`Home::notify_live`):
+a changed field of a row is told when the footprint `fp` watches it and
+the audience observes it change. -/
+def seen (fp h : List Nat) : List Row → List Row → Bool
+  | r :: rs, r' :: rs' =>
+    (changedFields r r').any (fun f => fp.contains f && disclose h r f != disclose h r' f) ||
+      seen fp h rs rs'
+  | _, _ => false
+
+/-- Whether a commit from `w` to `w'` wakes a subscription narrowed to `fp`:
+a move of the audience's posture always does, as does a row born or
+removed; otherwise only a change the fence tells. -/
+def wakes (fp h : List Nat) (moved : Bool) (w w' : List Row) : Bool :=
+  moved || w.map Row.id != w'.map Row.id || seen fp h w w'
+
+theorem stored_eq_of_unchanged {r r' : Row} {f : Nat} (kept : f ∉ changedFields r r') :
+    r.stored f = r'.stored f := by
+  by_cases inside : f < max r.fields.length r'.fields.length
+  · by_cases same : r.stored f = r'.stored f
+    · exact same
+    · exact absurd (by simp [changedFields, inside, same]) kept
+  · have left : r.fields[f]? = none := List.getElem?_eq_none (by omega)
+    have right : r'.fields[f]? = none := List.getElem?_eq_none (by omega)
+    simp [Row.stored, left, right]
+
+theorem changed_of_disclosed {h : List Nat} {r r' : Row} {f : Nat}
+    (differs : disclose h r f ≠ disclose h r' f) : f ∈ changedFields r r' :=
+  Classical.byContradiction fun kept => differs (disclose_eq_of_stored (stored_eq_of_unchanged kept))
+
+/-- The fence tells exactly a watched field whose disclosure changed. -/
+theorem told_iff {fp h : List Nat} {r r' : Row} :
+    (changedFields r r').any (fun f => fp.contains f && disclose h r f != disclose h r' f) = true ↔
+      ∃ f, f ∈ fp ∧ disclose h r f ≠ disclose h r' f := by
+  simp only [List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem, bne_iff_ne, ne_eq]
+  constructor
+  · intro ⟨f, _, watched, differs⟩
+    exact ⟨f, watched, differs⟩
+  · intro ⟨f, watched, differs⟩
+    exact ⟨f, changed_of_disclosed differs, watched, differs⟩
+
+theorem ids_length {w w' : List Row} (ids : w.map Row.id = w'.map Row.id) : w.length = w'.length := by
+  simpa using congrArg List.length ids
+
+theorem unseen_agree (fp h : List Nat) :
+    ∀ (w w' : List Row), w.map Row.id = w'.map Row.id → seen fp h w w' = false →
+      Agree (· ∈ fp) h w w'
+  | [], [], _, _ => trivial
+  | r :: rs, r' :: rs', ids, quiet => by
+    simp only [List.map_cons, List.cons.injEq] at ids
+    simp only [seen, Bool.or_eq_false_iff] at quiet
+    refine ⟨ids.1, fun f watched => ?_, unseen_agree fp h rs rs' ids.2 quiet.2⟩
+    exact Classical.byContradiction fun differs =>
+      Bool.false_ne_true (quiet.1 ▸ told_iff.mpr ⟨f, watched, differs⟩)
+  | [], _ :: _, ids, _ => absurd (ids_length ids) (by simp)
+  | _ :: _, [], ids, _ => absurd (ids_length ids) (by simp)
+
+/-- **Wake necessity.** A commit changing no field the footprint watches,
+under an unmoved posture, with no row born or removed, wakes nothing. -/
+theorem unjudged_commit_never_wakes (fp h : List Nat) :
+    ∀ (w w' : List Row), w.map Row.id = w'.map Row.id → (∀ f, f ∈ changes w w' → f ∉ fp) →
+      wakes fp h false w w' = false
+  | [], [], _, _ => by simp [wakes, seen]
+  | r :: rs, r' :: rs', ids, unwatched => by
+    have rest := unjudged_commit_never_wakes fp h rs rs'
+      (by simp only [List.map_cons, List.cons.injEq] at ids; exact ids.2)
+      (fun f c => unwatched f (by simp [changes, c]))
+    simp only [wakes, Bool.false_or, Bool.or_eq_false_iff, bne_eq_false_iff_eq] at rest ⊢
+    refine ⟨ids, ?_⟩
+    simp only [seen, Bool.or_eq_false_iff, rest.2, and_true]
+    rw [Bool.eq_false_iff]
+    intro told
+    have ⟨f, watched, differs⟩ := told_iff.mp told
+    exact unwatched f (by simp [changes, changed_of_disclosed differs]) watched
+  | [], _ :: _, ids, _ => absurd (ids_length ids) (by simp)
+  | _ :: _, [], ids, _ => absurd (ids_length ids) (by simp)
+
+theorem unwoken_agree {fp h : List Nat} {w w' : List Row}
+    (quiet : wakes fp h false w w' = false) : Agree (· ∈ fp) h w w' := by
+  simp only [wakes, Bool.false_or, Bool.or_eq_false_iff, bne_eq_false_iff_eq] at quiet
+  exact unseen_agree fp h w w' quiet.1 quiet.2
+
+/-- **Footprint soundness (pages).** A commit that wakes no live page of
+`q` leaves the page a fresh evaluation discloses as it was, so `Quiet` is
+its exact answer. -/
+theorem unwoken_commit_leaves_page (q : Query) (h : List Nat) (w w' : List Row)
+    (quiet : wakes (pageReads q) h false w w' = false) : page q h w = page q h w' :=
+  page_congr (unwoken_agree quiet)
+
+/-- **Footprint soundness (pages), converse.** A commit changing the
+disclosed page, its membership, order or any field it shows, wakes it. -/
+theorem page_change_wakes (q : Query) (h : List Nat) (w w' : List Row)
+    (moved : page q h w ≠ page q h w') : wakes (pageReads q) h false w w' = true := by
+  cases quiet : wakes (pageReads q) h false w w'
+  · exact absurd (unwoken_commit_leaves_page q h w w' quiet) moved
+  · rfl
+
+/-- **Footprint soundness (groups).** A commit that wakes no grouped view
+leaves where a fresh grouping places every row as it was. -/
+theorem unwoken_commit_leaves_groups (g : Grouping) (h : List Nat) (w w' : List Row)
+    (quiet : wakes (groupReads g) h false w w' = false) :
+    scratchRows g h w = scratchRows g h w' :=
+  funext (scratch_congr g h w w' (unwoken_agree quiet))
+
+/-- A move of the audience's posture always wakes, whatever the footprint. -/
+theorem posture_move_wakes (fp h : List Nat) (w w' : List Row) : wakes fp h true w w' = true := by
+  simp [wakes]
+
+/-! ## S8: worlds differing only in withheld fields -/
+
+/-- Rows `w` and `w'` pair up by id and store alike every field the
+audience is not withheld. -/
+def Twins (h : List Nat) : List Row → List Row → Prop
+  | [], [] => True
+  | r :: rs, r' :: rs' => r.id = r'.id ∧ (∀ f, f ∉ h → r.stored f = r'.stored f) ∧ Twins h rs rs'
+  | _, _ => False
+
+theorem twins_agree (P : Nat → Prop) (h : List Nat) :
+    ∀ (w w' : List Row), Twins h w w' → Agree P h w w'
+  | [], [], _ => trivial
+  | r :: rs, r' :: rs', ⟨same, stored, rest⟩ => by
+    refine ⟨same, fun f _ => ?_, twins_agree P h rs rs' rest⟩
+    by_cases hidden : f ∈ h
+    · simp [disclose, hidden]
+    · exact disclose_eq_of_stored (stored f hidden)
+  | [], _ :: _, t => t.elim
+  | _ :: _, [], t => t.elim
+
+theorem twins_ids (h : List Nat) :
+    ∀ (w w' : List Row), Twins h w w' → w.map Row.id = w'.map Row.id
+  | [], [], _ => rfl
+  | _ :: rs, _ :: rs', ⟨same, _, rest⟩ => by simp [same, twins_ids h rs rs' rest]
+  | [], _ :: _, t => t.elim
+  | _ :: _, [], t => t.elim
+
+/-- **S8.** A commit changing only fields withheld from the audience
+wakes nothing, whatever the footprint. -/
+theorem withheld_edit_never_wakes (fp h : List Nat) (w w' : List Row) (twins : Twins h w w') :
+    wakes fp h false w w' = false := by
+  have agree := twins_agree (· ∈ fp) h w w' twins
+  have ids := twins_ids h w w' twins
+  suffices quiet : seen fp h w w' = false by simp [wakes, ids, quiet]
+  clear twins ids
+  induction w generalizing w' with
+  | nil => cases w' <;> simp [seen]
+  | cons r rs ih =>
+    cases w' with
+    | nil => simp [seen]
+    | cons r' rs' =>
+      have ⟨_, same, rest⟩ := agree
+      simp only [seen, Bool.or_eq_false_iff, ih rs' rest, and_true]
+      rw [Bool.eq_false_iff]
+      intro told
+      have ⟨f, watched, differs⟩ := told_iff.mp told
+      exact differs (same f watched)
+
+/-! ## Sparse patches and frames -/
+
+/-- `FieldPatch::between` from field `k` on: each field whose disclosure
+differs, as disclosed now. -/
+def betweenFrom : Nat → List Slot → List Slot → List (Nat × Slot)
+  | k, b :: bs, a :: as => (if b = a then [] else [(k, a)]) ++ betweenFrom (k + 1) bs as
+  | _, _, _ => []
+
+def between (before after : List Slot) : List (Nat × Slot) := betweenFrom 0 before after
+
+/-- `FieldPatch::apply`. -/
+def patch (fields : List (Nat × Slot)) (slots : List Slot) : List Slot :=
+  fields.foldl (fun s p => s.set p.1 p.2) slots
+
+/-- `RowDelta`. -/
+inductive Delta where
+  | leave (e : Nat)
+  | enter (at_ : Nat) (row : PageRow)
+  | update (e : Nat) (fields : List (Nat × Slot))
+  deriving DecidableEq
+
+/-- `Frame` of a live page. -/
+inductive Frame where
+  | reset (rows : List PageRow)
+  | delta (ds : List Delta)
+  | quiet
+  deriving DecidableEq
+
+/-- `Vec::insert` at `at.min(len)`. -/
+def insertAt : Nat → PageRow → List PageRow → List PageRow
+  | 0, x, l => x :: l
+  | _ + 1, x, [] => [x]
+  | n + 1, x, y :: l => y :: insertAt n x l
+
+/-- Patches the first row of id `e`. -/
+def patchRow (e : Nat) (fields : List (Nat × Slot)) : List PageRow → List PageRow
+  | [] => []
+  | r :: rs => if r.1 = e then (r.1, patch fields r.2) :: rs else r :: patchRow e fields rs
+
+/-- `RowDelta::apply`. -/
+def applyDelta (rows : List PageRow) : Delta → List PageRow
+  | .leave e => rows.filter fun r => r.1 != e
+  | .enter at_ row => insertAt at_ row rows
+  | .update e fields => patchRow e fields rows
+
+def holds (rows : List PageRow) (e : Nat) : Bool := rows.any fun r => r.1 == e
+
+/-- The ids of `rows` that `other` also holds, in order. -/
+def kept (rows other : List PageRow) : List Nat := (rows.filter fun r => holds other r.1).map (·.1)
+
+/-- Each row of the page now, from position `at_`: entered, or updated by
+exactly the fields whose disclosure changed. -/
+def entering (last : List PageRow) : Nat → List PageRow → List Delta
+  | _, [] => []
+  | at_, r :: rs =>
+    (match last.find? (fun l => l.1 == r.1) with
+      | none => [.enter at_ r]
+      | some seen => if between seen.2 r.2 = [] then [] else [.update r.1 (between seen.2 r.2)]) ++
+    entering last (at_ + 1) rs
+
+/-- `delta::frame`: `Reset` when rows both hold changed order, else every
+row that left, then every row that entered or changed, in order. -/
+def frame (last now : List PageRow) : Frame :=
+  if kept last now ≠ kept now last then .reset now
+  else .delta ((last.filter fun r => !holds now r.1).map (fun r => .leave r.1) ++ entering last 0 now)
+
+/-- One poll of a live page after a commit from `w` to `w'`: nothing
+unless woken; when woken, nothing if the page repeats, else its frame. -/
+def poll (q : Query) (h : List Nat) (moved : Bool) (w w' : List Row) : Frame :=
+  if wakes (pageReads q) h moved w w' then
+    if page q h w = page q h w' then .quiet else frame (page q h w) (page q h w')
+  else .quiet
+
+theorem patch_append (xs ys : List (Nat × Slot)) (s : List Slot) :
+    patch (xs ++ ys) s = patch ys (patch xs s) := by
+  simp [patch, List.foldl_append]
+
+theorem patch_between_from :
+    ∀ (bs as pre : List Slot), bs.length = as.length →
+      patch (betweenFrom pre.length bs as) (pre ++ bs) = pre ++ as
+  | [], [], _, _ => by simp [betweenFrom, patch]
+  | b :: bs, a :: as, pre, len => by
+    have ih := patch_between_from bs as (pre ++ [a]) (by simpa using len)
+    simp only [List.length_append, List.length_singleton] at ih
+    rw [betweenFrom, patch_append]
+    have head : patch (if b = a then [] else [(pre.length, a)]) (pre ++ b :: bs) = pre ++ a :: bs := by
+      split
+      · subst b; rfl
+      · simp [patch]
+    rw [head, show pre ++ a :: bs = (pre ++ [a]) ++ bs by simp, ih]
+    simp
+  | [], _ :: _, _, len => absurd len (by simp)
+  | _ :: _, [], _, len => absurd len (by simp)
+
+/-- **Sparse patch exactness.** A patch applied to the row last delivered
+gives the row now. -/
+theorem patch_between (before after : List Slot) (len : before.length = after.length) :
+    patch (between before after) before = after := by
+  simpa [between] using patch_between_from before after [] len
+
+theorem between_from_nil :
+    ∀ (bs as : List Slot) (k : Nat), bs.length = as.length → betweenFrom k bs as = [] → bs = as
+  | [], [], _, _, _ => rfl
+  | b :: bs, a :: as, k, len, empty => by
+    rw [betweenFrom] at empty
+    split at empty
+    · subst b
+      rw [between_from_nil bs as (k + 1) (by simpa using len) (by simpa using empty)]
+    · simp at empty
+  | [], _ :: _, _, len, _ => absurd len (by simp)
+  | _ :: _, [], _, len, _ => absurd len (by simp)
+
+theorem between_from_sparse :
+    ∀ (bs as : List Slot) (k : Nat) (p : Nat × Slot), p ∈ betweenFrom k bs as →
+      ∃ i, p.1 = k + i ∧ bs[i]? ≠ some p.2 ∧ as[i]? = some p.2
+  | b :: bs, a :: as, k, p, mem => by
+    rw [betweenFrom, List.mem_append] at mem
+    rcases mem with here | there
+    · split at here
+      · simp at here
+      · rename_i differs
+        simp only [List.mem_singleton] at here
+        subst here
+        exact ⟨0, by simp, by simpa using differs, by simp⟩
+    · have ⟨i, at_, old, new⟩ := between_from_sparse bs as (k + 1) p there
+      exact ⟨i + 1, by omega, by simpa using old, by simpa using new⟩
+  | [], _, _, _, mem => by simp [betweenFrom] at mem
+  | _ :: _, [], _, _, mem => by simp [betweenFrom] at mem
+
+/-- **Sparse patch minimality.** A patch carries only fields whose
+disclosure changed, each as disclosed now. -/
+theorem patch_is_sparse (before after : List Slot) (p : Nat × Slot) (mem : p ∈ between before after) :
+    before[p.1]? ≠ some p.2 ∧ after[p.1]? = some p.2 := by
+  have ⟨i, at_, old, new⟩ := between_from_sparse before after 0 p mem
+  rw [at_, Nat.zero_add]
+  exact ⟨old, new⟩
+
+theorem leaves_filter :
+    ∀ (gone rows : List PageRow), (gone.map fun r => Delta.leave r.1).foldl applyDelta rows =
+      rows.filter fun r => !(gone.map (·.1)).contains r.1
+  | [], rows => (List.filter_eq_self.mpr fun _ _ => rfl).symm
+  | g :: gs, rows => by
+    simp only [List.map_cons, List.foldl_cons, applyDelta]
+    rw [leaves_filter gs, List.filter_filter]
+    apply List.filter_congr
+    intro r _
+    simp only [List.contains_cons, bne]
+    generalize (gs.map (·.1)).contains r.1 = c
+    generalize (r.1 == g.1) = b
+    cases b <;> cases c <;> rfl
+
+theorem left_rows (last now : List PageRow) :
+    last.filter (fun r => !((last.filter fun l => !holds now l.1).map (·.1)).contains r.1) =
+      last.filter fun r => holds now r.1 := by
+  apply List.filter_congr
+  intro r mem
+  cases held : holds now r.1
+  · have gone : r.1 ∈ (last.filter fun l => !holds now l.1).map (·.1) :=
+      List.mem_map_of_mem (List.mem_filter.mpr ⟨mem, by simp [held]⟩)
+    rw [List.contains_iff_mem.mpr gone]
+    rfl
+  · rw [Bool.not_eq_true']
+    rw [Bool.eq_false_iff]
+    intro contains
+    have ⟨l, kept, same⟩ := List.mem_map.mp (List.contains_iff_mem.mp contains)
+    have := (List.mem_filter.mp kept).2
+    rw [same, held] at this
+    simp at this
+
+theorem find_unique :
+    ∀ (l : List PageRow) (k : PageRow), (l.map (·.1)).Nodup → k ∈ l →
+      l.find? (fun x => x.1 == k.1) = some k
+  | x :: xs, k, nd, mem => by
+    rw [List.map_cons, List.nodup_cons] at nd
+    by_cases same : x.1 = k.1
+    · rcases List.mem_cons.mp mem with here | there
+      · subst here
+        simp
+      · exact absurd (same ▸ List.mem_map_of_mem there) nd.1
+    · have there : k ∈ xs := by
+        rcases List.mem_cons.mp mem with here | there
+        · exact absurd (here ▸ rfl) same
+        · exact there
+      have miss : (x.1 == k.1) = false := by simpa using same
+      simp only [List.find?_cons, miss]
+      exact find_unique xs k nd.2 there
+
+theorem insert_at_length (pre l : List PageRow) (x : PageRow) :
+    insertAt pre.length x (pre ++ l) = pre ++ x :: l := by
+  induction pre with
+  | nil => rfl
+  | cons y ys ih => simp [insertAt, ih]
+
+theorem patch_row_at (fields : List (Nat × Slot)) (k : PageRow) (rest : List PageRow) :
+    ∀ (pre : List PageRow), k.1 ∉ pre.map (·.1) →
+      patchRow k.1 fields (pre ++ k :: rest) = pre ++ (k.1, patch fields k.2) :: rest
+  | [], _ => by simp [patchRow]
+  | y :: ys, fresh => by
+    have other : y.1 ≠ k.1 := fun same => fresh (by simp [same])
+    simp only [List.cons_append, patchRow, other, ↓reduceIte]
+    rw [patch_row_at fields k rest ys (fun mem => fresh (by simp_all))]
+
+theorem fresh_of_nodup {r : PageRow} :
+    ∀ {pre rest : List PageRow}, ((pre ++ r :: rest).map (·.1)).Nodup → r.1 ∉ pre.map (·.1)
+  | [], _, _ => by simp
+  | x :: xs, rest, nd => by
+    rw [List.cons_append, List.map_cons, List.nodup_cons] at nd
+    intro mem
+    rcases List.mem_cons.mp mem with here | there
+    · exact nd.1 (by simp [← here])
+    · exact fresh_of_nodup nd.2 there
+
+theorem entering_rebuilds (last : List PageRow) (unique : (last.map (·.1)).Nodup) :
+    ∀ (rest pre kr : List PageRow),
+      ((pre ++ rest).map (·.1)).Nodup →
+      kr.map (·.1) = (rest.filter fun r => holds last r.1).map (·.1) →
+      (∀ k ∈ kr, k ∈ last) →
+      (∀ k ∈ kr, ∀ r ∈ rest, k.1 = r.1 → k.2.length = r.2.length) →
+      (entering last pre.length rest).foldl applyDelta (pre ++ kr) = pre ++ rest
+  | [], pre, kr, _, ids, _, _ => by
+    have : kr = [] := by simpa using ids
+    simp [entering, this]
+  | r :: rs, pre, kr, nd, ids, sub, widths => by
+    have fresh := fresh_of_nodup nd
+    have nd' : (((pre ++ [r]) ++ rs).map (·.1)).Nodup := by simpa using nd
+    have step := entering_rebuilds last unique rs (pre ++ [r])
+    simp only [List.length_append, List.length_singleton] at step
+    rw [entering, List.foldl_append]
+    cases found : last.find? (fun l => l.1 == r.1) with
+    | none =>
+      have absent : holds last r.1 = false := by
+        rw [List.find?_eq_none] at found
+        simpa [holds] using found
+      simp only [List.filter_cons, absent] at ids
+      simp only [List.foldl_cons, List.foldl_nil, applyDelta, insert_at_length]
+      have := step kr nd' ids sub (fun k mem r' mem' => widths k mem r' (by simp [mem']))
+      simpa using this
+    | some seen =>
+      have present : holds last r.1 = true := by
+        have := List.find?_some found
+        have mem := List.mem_of_find?_eq_some found
+        simp only [holds, List.any_eq_true]
+        exact ⟨seen, mem, this⟩
+      simp only [List.filter_cons, present, ↓reduceIte, List.map_cons] at ids
+      cases kr with
+      | nil => simp at ids
+      | cons k kr' =>
+        simp only [List.map_cons, List.cons.injEq] at ids
+        have inLast := sub k (by simp)
+        have isSeen : seen = k := by
+          have := find_unique last k unique inLast
+          rw [ids.1] at this
+          rw [this] at found
+          exact (Option.some.inj found).symm
+        subst isSeen
+        have len := widths seen (by simp) r (by simp) ids.1
+        have sub' : ∀ k ∈ kr', k ∈ last := fun k mem => sub k (by simp [mem])
+        have widths' : ∀ k ∈ kr', ∀ r' ∈ rs, k.1 = r'.1 → k.2.length = r'.2.length :=
+          fun k mem r' mem' => widths k (by simp [mem]) r' (by simp [mem'])
+        by_cases empty : between seen.2 r.2 = []
+        · have same : seen = r :=
+            Prod.ext ids.1 (between_from_nil _ _ 0 len (by simpa [between] using empty))
+          subst same
+          simp only [empty, ↓reduceIte, List.foldl_nil]
+          have := step kr' nd' ids.2 sub' widths'
+          simpa using this
+        · simp only [empty, ↓reduceIte, List.foldl_cons, List.foldl_nil, applyDelta]
+          rw [← ids.1, patch_row_at _ seen kr' pre (ids.1 ▸ fresh), patch_between _ _ len,
+            ids.1, show (r.1, r.2) = r from rfl]
+          have := step kr' nd' ids.2 sub' widths'
+          simpa using this
+
+/-- **Sparse patch equivalence.** A `Delta` frame's row deltas, applied in
+turn to the page last delivered (`RowDelta::apply`), rebuild exactly the
+page now. -/
+theorem delta_rebuilds_page (last now : List PageRow)
+    (lastUnique : (last.map (·.1)).Nodup) (nowUnique : (now.map (·.1)).Nodup)
+    (widths : ∀ l ∈ last, ∀ r ∈ now, l.1 = r.1 → l.2.length = r.2.length)
+    (ds : List Delta) (framed : frame last now = .delta ds) :
+    ds.foldl applyDelta last = now := by
+  unfold frame at framed
+  split at framed
+  · cases framed
+  · rename_i ordered
+    have ordered : kept last now = kept now last := Classical.byContradiction ordered
+    cases framed
+    rw [List.foldl_append, leaves_filter, left_rows]
+    have := entering_rebuilds last lastUnique now [] (last.filter fun r => holds now r.1)
+      (by simpa using nowUnique) ordered (fun k mem => (List.mem_filter.mp mem).1)
+      (fun k mem r mem' same => widths k (List.mem_filter.mp mem).1 r mem' same)
+    simpa using this
+
+theorem insert_perm (x : Entry) : ∀ (l : List Entry), (insertSorted x l).Perm (x :: l)
+  | [] => List.Perm.refl _
+  | y :: ys => by
+    unfold insertSorted
+    split
+    · exact List.Perm.refl _
+    · exact ((insert_perm x ys).cons y).trans (List.Perm.swap x y ys)
+
+theorem sort_perm : ∀ (l : List Entry), (sortEntries l).Perm l
+  | [] => List.Perm.refl _
+  | x :: xs => (insert_perm x _).trans ((sort_perm xs).cons x)
+
+theorem entry_shape {q : Query} {h : List Nat} {r : Row} {e : Entry} (found : entry q h r = some e) :
+    e.2.1 = r.id ∧ e.2.2 = slotsOf q h r := by
+  unfold entry at found
+  split at found
+  · cases found; exact ⟨rfl, rfl⟩
+  · cases found
+
+theorem entry_ids (q : Query) (h : List Nat) :
+    ∀ (w : List Row), ((w.filterMap (entry q h)).map (·.2.1)).Sublist (w.map Row.id)
+  | [] => by simp
+  | r :: rs => by
+    rw [List.filterMap_cons, List.map_cons]
+    cases found : entry q h r with
+    | none => exact (entry_ids q h rs).cons r.id
+    | some e =>
+      rw [List.map_cons, (entry_shape found).1]
+      exact (entry_ids q h rs).cons_cons r.id
+
+theorem page_unique (q : Query) (h : List Nat) (w : List Row) (unique : (w.map Row.id).Nodup) :
+    ((page q h w).map (·.1)).Nodup := by
+  unfold page
+  rw [List.map_map]
+  have : ((sortEntries (w.filterMap (entry q h))).map (·.2.1)).Perm
+      ((w.filterMap (entry q h)).map (·.2.1)) := (sort_perm _).map _
+  exact this.nodup_iff.mpr (unique.sublist (entry_ids q h w))
+
+theorem page_width (q : Query) (h : List Nat) (w : List Row) :
+    ∀ p ∈ page q h w, p.2.length = width := by
+  intro p mem
+  unfold page at mem
+  have ⟨e, sorted, shaped⟩ := List.mem_map.mp mem
+  have ⟨r, _, found⟩ := List.mem_filterMap.mp ((sort_perm _).mem_iff.mp sorted)
+  rw [← shaped, (entry_shape found).2]
+  simp [slotsOf]
+
+/-- **Sparse patch equivalence (live pages).** Over rows of distinct ids,
+a poll's `Delta`, applied to the page last delivered, rebuilds exactly
+the page a fresh evaluation discloses now. -/
+theorem poll_delta_rebuilds_page (q : Query) (h : List Nat) (moved : Bool) (w w' : List Row)
+    (unique : (w.map Row.id).Nodup) (unique' : (w'.map Row.id).Nodup) (ds : List Delta)
+    (polled : poll q h moved w w' = .delta ds) : ds.foldl applyDelta (page q h w) = page q h w' := by
+  unfold poll at polled
+  split at polled
+  · split at polled
+    · cases polled
+    · exact delta_rebuilds_page _ _ (page_unique q h w unique) (page_unique q h w' unique')
+        (fun l mem r mem' _ => by rw [page_width q h w l mem, page_width q h w' r mem'])
+        ds polled
+  · cases polled
+
+theorem twin_disclose {h : List Nat} {r r' : Row} (stored : ∀ f, f ∉ h → r.stored f = r'.stored f)
+    (f : Nat) : disclose h r f = disclose h r' f := by
+  by_cases hidden : f ∈ h
+  · simp [disclose, hidden]
+  · exact disclose_eq_of_stored (stored f hidden)
+
+theorem seen_twins (fp h : List Nat) :
+    ∀ (a a' b b' : List Row), Twins h a b → Twins h a' b' → seen fp h a a' = seen fp h b b'
+  | [], _, [], _, _, _ => by simp [seen]
+  | _ :: _, [], _ :: _, [], _, _ => by simp [seen]
+  | r :: rs, r' :: rs', s :: ss, s' :: ss', ⟨_, t, ts⟩, ⟨_, t', ts'⟩ => by
+    simp only [seen]
+    rw [seen_twins fp h rs rs' ss ss' ts ts']
+    congr 1
+    apply Bool.eq_iff_iff.mpr
+    rw [told_iff, told_iff]
+    simp only [twin_disclose t, twin_disclose t']
+  | [], _, _ :: _, _, t, _ => t.elim
+  | _ :: _, _, [], _, t, _ => t.elim
+  | _ :: _, [], _ :: _, _ :: _, _, t' => t'.elim
+  | _ :: _, _ :: _, _ :: _, [], _, t' => t'.elim
+
+/-- **S8 non-interference (live pages).** Worlds that differ only in
+fields withheld from the audience, before and after a commit, poll to the
+same frame. -/
+theorem twin_polls_alike (q : Query) (h : List Nat) (moved : Bool) (w₁ w₁' w₂ w₂' : List Row)
+    (before : Twins h w₁ w₂) (after : Twins h w₁' w₂') :
+    poll q h moved w₁ w₁' = poll q h moved w₂ w₂' := by
+  have p := page_congr (twins_agree (· ∈ pageReads q) h _ _ before)
+  have p' := page_congr (twins_agree (· ∈ pageReads q) h _ _ after)
+  unfold poll wakes
+  rw [p, p', twins_ids h _ _ before, twins_ids h _ _ after,
+    seen_twins (pageReads q) h _ _ _ _ before after]
+
+/-- **S8 non-interference (live pages).** A commit changing only fields
+withheld from the audience polls `Quiet`. -/
+theorem withheld_edit_is_quiet (q : Query) (h : List Nat) (w w' : List Row) (twins : Twins h w w') :
+    poll q h false w w' = .quiet := by
+  simp [poll, withheld_edit_never_wakes (pageReads q) h w w' twins]
+
+/-! ## Grouped folds: `FoldTree::set` -/
+
+/-- A grouped fold's state: where each folded row is, with the value it
+contributes (`FoldTree::rows`); each bucket's rows and values
+(`FoldTree::buckets`); and the buckets the evaluation changed. -/
+structure Fold where
+  rows : Nat → Option (Int × Int)
+  buckets : Int → Nat → Option Int
+  touched : List Int
+
+def upd (rows : Nat → Option (Int × Int)) (e : Nat) (now : Option (Int × Int)) :
+    Nat → Option (Int × Int) :=
+  fun e' => if e' = e then now else rows e'
+
+/-- The bucket store without row `e` of bucket `b` (`FoldTree::leave`). -/
+def clear (buckets : Int → Nat → Option Int) (b : Int) (e : Nat) : Int → Nat → Option Int :=
+  fun b' e' => if b' = b ∧ e' = e then none else buckets b' e'
+
+/-- The bucket store with row `e` of bucket `b` holding `v`. -/
+def put (buckets : Int → Nat → Option Int) (b : Int) (e : Nat) (v : Int) : Int → Nat → Option Int :=
+  fun b' e' => if b' = b ∧ e' = e then some v else buckets b' e'
+
+def touch (b : Int) (touched : List Int) : List Int := if b ∈ touched then touched else b :: touched
+
+/-- `FoldTree::set`: row `e` now placed at `now`, or folded no longer. A
+row whose bucket and value are as they were touches nothing; a row
+leaving its bucket leaves it, and the bucket it joins is touched. -/
+def Fold.set (s : Fold) (e : Nat) (now : Option (Int × Int)) : Fold :=
+  if s.rows e = now then s
+  else
+    let left : Fold := match s.rows e with
+      | some (b, _) =>
+        { s with
+          buckets := if now.map Prod.fst = some b then s.buckets else clear s.buckets b e
+          touched := touch b s.touched }
+      | none => s
+    match now with
+    | some (b, v) =>
+      { left with rows := upd left.rows e now, buckets := put left.buckets b e v,
+                  touched := touch b left.touched }
+    | none => { left with rows := upd left.rows e now }
+
+/-- The bucket store a placement of every row determines. -/
+def bucketOf (rows : Nat → Option (Int × Int)) (b : Int) (e : Nat) : Option Int :=
+  match rows e with
+  | some (b', v) => if b' = b then some v else none
+  | none => none
+
+/-- Each bucket holds exactly the rows placed in it, with their values. -/
+def Consistent (s : Fold) : Prop := ∀ b e, s.buckets b e = bucketOf s.rows b e
+
+theorem set_rows (s : Fold) (e : Nat) (now : Option (Int × Int)) :
+    (s.set e now).rows = upd s.rows e now := by
+  unfold Fold.set
+  by_cases same : s.rows e = now
+  · rw [ite_eq_left same]
+    funext e'
+    by_cases at_ : e' = e <;> simp [upd, at_, same]
+  · rw [ite_eq_right same]
+    cases hw : s.rows e with
+    | none => cases now <;> rfl
+    | some p => cases now <;> rfl
+
+theorem set_consistent (s : Fold) (e : Nat) (now : Option (Int × Int)) (cons : Consistent s) :
+    Consistent (s.set e now) := by
+  obtain ⟨rows, buckets, touched⟩ := s
+  have stored : buckets = fun b e => bucketOf rows b e := funext fun b => funext fun e => cons b e
+  subst stored
+  intro b e'
+  rw [set_rows]
+  unfold Fold.set
+  by_cases same : rows e = now
+  · rw [ite_eq_left same]
+    have : upd rows e now = rows := by
+      funext x
+      by_cases hx : x = e <;> simp [upd, hx, same]
+    rw [this]
+  · rw [ite_eq_right same]
+    by_cases at_ : e' = e
+    · subst at_
+      cases hw : rows e' with
+      | none =>
+        cases now with
+        | none => exact absurd hw same
+        | some p =>
+          obtain ⟨nb, nv⟩ := p
+          by_cases hb : nb = b <;> simp_all [put, upd, bucketOf, eq_comm]
+      | some p =>
+        obtain ⟨ob, ov⟩ := p
+        cases now with
+        | none => by_cases hb : ob = b <;> simp_all [clear, upd, bucketOf, eq_comm]
+        | some p =>
+          obtain ⟨nb, nv⟩ := p
+          by_cases hb : nb = b <;> by_cases ho : ob = b <;> by_cases hn : ob = nb <;>
+            simp_all [put, clear, upd, bucketOf, eq_comm]
+    · have other : ∀ (x : Option (Int × Int)), (upd rows e x) e' = rows e' := by
+        intro x; simp [upd, at_]
+      cases hw : rows e with
+      | none =>
+        cases now with
+        | none => exact absurd hw same
+        | some p =>
+          obtain ⟨nb, nv⟩ := p
+          simp [hw, put, bucketOf, other, at_]
+      | some p =>
+        obtain ⟨ob, ov⟩ := p
+        cases now with
+        | none => simp [hw, clear, bucketOf, other, at_]
+        | some p =>
+          obtain ⟨nb, nv⟩ := p
+          by_cases hn : nb = ob <;> simp [hw, put, clear, bucketOf, other, at_, hn]
+
+/-- **No-op row.** A row whose bucket and value are as they were touches
+nothing. -/
+theorem unchanged_row_touches_nothing (s : Fold) (e : Nat) (now : Option (Int × Int))
+    (same : s.rows e = now) : s.set e now = s := by
+  simp [Fold.set, same]
+
+theorem touch_length (b : Int) (t : List Int) : (touch b t).length ≤ t.length + 1 := by
+  unfold touch; split <;> simp
+
+theorem set_touches (s : Fold) (e : Nat) (now : Option (Int × Int)) :
+    (s.set e now).touched.length ≤ s.touched.length + 2 := by
+  unfold Fold.set
+  by_cases same : s.rows e = now
+  · rw [ite_eq_left same]; omega
+  · rw [ite_eq_right same]
+    cases hw : s.rows e with
+    | none =>
+      cases now with
+      | none => simp
+      | some p =>
+        obtain ⟨nb, nv⟩ := p
+        have := touch_length nb s.touched
+        simp only; omega
+    | some p =>
+      obtain ⟨ob, ov⟩ := p
+      have once := touch_length ob s.touched
+      cases now with
+      | none => simp only; omega
+      | some p =>
+        obtain ⟨nb, nv⟩ := p
+        have twice := touch_length nb (touch ob s.touched)
+        simp only; omega
+
+/-- `k` changed rows, each set in turn. -/
+def advanceFold (s : Fold) (changed : List Nat) (now : Nat → Option (Int × Int)) : Fold :=
+  changed.foldl (fun s e => s.set e (now e)) s
+
+/-- **Bucket-touch bound.** `k` changed rows touch at most `2k` buckets. -/
+theorem fold_touches_at_most_two_per_row (now : Nat → Option (Int × Int)) :
+    ∀ (changed : List Nat) (s : Fold),
+      (advanceFold s changed now).touched.length ≤ s.touched.length + 2 * changed.length
+  | [], s => by simp [advanceFold]
+  | e :: es, s => by
+    have rest := fold_touches_at_most_two_per_row now es (s.set e (now e))
+    have one := set_touches s e (now e)
+    simp only [advanceFold, List.foldl_cons, List.length_cons] at rest ⊢
+    omega
+
+theorem advance_matches (now : Nat → Option (Int × Int)) :
+    ∀ (changed : List Nat) (s : Fold), Consistent s → (∀ e, s.rows e ≠ now e → e ∈ changed) →
+      (advanceFold s changed now).rows = now ∧ Consistent (advanceFold s changed now)
+  | [], s, cons, covers => by
+    refine ⟨funext fun e => ?_, cons⟩
+    exact Classical.byContradiction fun differs => by simpa using covers e differs
+  | e :: es, s, cons, covers => by
+    apply advance_matches now es (s.set e (now e)) (set_consistent s e (now e) cons)
+    intro e' differs
+    rw [set_rows] at differs
+    by_cases at_ : e' = e
+    · simp [upd, at_] at differs
+    · have := covers e' (by simpa [upd, at_] using differs)
+      simpa [at_] using this
+
+/-- **Grouped fold equivalence.** From a fold consistent with where it
+placed every row, setting each row whose placement changed rebuilds
+exactly the fold a fresh grouping makes: every row placed as it is placed
+now, and every bucket holding exactly its rows. -/
+theorem fold_matches_scratch (s : Fold) (changed : List Nat) (now : Nat → Option (Int × Int))
+    (cons : Consistent s) (covers : ∀ e, s.rows e ≠ now e → e ∈ changed) :
+    (advanceFold s changed now).rows = now ∧
+      ∀ b e, (advanceFold s changed now).buckets b e = bucketOf now b e := by
+  have ⟨rows, cons'⟩ := advance_matches now changed s cons covers
+  refine ⟨rows, fun b e => ?_⟩
+  rw [cons' b e, rows]
+
+/-! ## A grouped view's evaluation: `Admitted::update` -/
+
+/-- `ReadView::changed_rows_within`: the rows whose watched fields'
+disclosure changed. -/
+def changedIds (fp h : List Nat) : List Row → List Row → List Nat
+  | r :: rs, r' :: rs' =>
+    (if fp.any (fun f => disclose h r f != disclose h r' f) then [r.id] else []) ++
+      changedIds fp h rs rs'
+  | _, _ => []
+
+/-- A rebuild: every row placed afresh (the bucket-touch bound is about
+incremental sets; a rebuild touches every bucket). -/
+def rebuild (g : Grouping) (h : List Nat) (w : List Row) : Fold :=
+  { rows := scratchRows g h w, buckets := bucketOf (scratchRows g h w), touched := [] }
+
+/-- `Admitted::update` for a grouped view, from the fold over `w` under the
+audience's posture `h` to the rows `w'` under `h'`: a moved posture (a
+grant or revocation) or a row born or removed rebuilds; otherwise each
+row whose watched fields' disclosure changed is set in turn. -/
+def advance (g : Grouping) (h h' : List Nat) (w w' : List Row) (s : Fold) : Fold :=
+  if h ≠ h' ∨ w.map Row.id ≠ w'.map Row.id then rebuild g h' w'
+  else advanceFold { s with touched := [] } (changedIds (groupReads g) h w w') (scratchRows g h w')
+
+theorem changed_covers (g : Grouping) (h : List Nat) :
+    ∀ (w w' : List Row), w.map Row.id = w'.map Row.id → ∀ e,
+      scratchRows g h w e ≠ scratchRows g h w' e → e ∈ changedIds (groupReads g) h w w'
+  | [], [], _, _, differs => absurd rfl differs
+  | r :: rs, r' :: rs', ids, e, differs => by
+    simp only [List.map_cons, List.cons.injEq] at ids
+    unfold scratchRows at differs
+    simp only [changedIds, List.mem_append]
+    cases hit : (r.id == e)
+    · have hit' : (r'.id == e) = false := by rw [← ids.1]; exact hit
+      simp only [List.find?_cons, hit, hit'] at differs
+      exact Or.inr (changed_covers g h rs rs' ids.2 e differs)
+    · have hit' : (r'.id == e) = true := by rw [← ids.1]; exact hit
+      simp only [List.find?_cons, hit, hit'] at differs
+      left
+      have told : (groupReads g).any (fun f => disclose h r f != disclose h r' f) = true := by
+        rw [List.any_eq_true]
+        exact Classical.byContradiction fun quiet => differs (placement_congr fun f mem =>
+          Classical.byContradiction fun ne => quiet ⟨f, mem, by simpa using ne⟩)
+      simp only [told, ↓reduceIte, List.mem_singleton]
+      exact (beq_iff_eq.mp hit).symm
+  | [], _ :: _, ids, _, _ => absurd (ids_length ids) (by simp)
+  | _ :: _, [], ids, _, _ => absurd (ids_length ids) (by simp)
+
+/-- **Grouped fold equivalence (live).** From a fold matching a fresh
+grouping of `w` under `h`, an evaluation at `w'` under `h'` (inserts,
+updates, deletes, bucket moves, revocations) matches a fresh grouping of
+`w'` under `h'`: every row placed as it is now, every bucket holding
+exactly its rows. A withheld or absent key or value joins no bucket. -/
+theorem grouped_advance_matches_scratch (g : Grouping) (h h' : List Nat) (w w' : List Row)
+    (s : Fold) (cons : Consistent s) (start : s.rows = scratchRows g h w) :
+    (advance g h h' w w' s).rows = scratchRows g h' w' ∧
+      ∀ b e, (advance g h h' w w' s).buckets b e = bucketOf (scratchRows g h' w') b e := by
+  unfold advance
+  split
+  · exact ⟨rfl, fun _ _ => rfl⟩
+  · rename_i kept
+    have same : h = h' := Classical.byContradiction fun moved => kept (Or.inl moved)
+    have ids : w.map Row.id = w'.map Row.id :=
+      Classical.byContradiction fun moved => kept (Or.inr moved)
+    subst same
+    exact fold_matches_scratch { s with touched := [] } _ _ cons fun e differs =>
+      changed_covers g h w w' ids e (start ▸ differs)
+
+/-- **Bucket-touch bound (live).** An incremental evaluation touches at
+most two buckets per row whose watched fields' disclosure changed. -/
+theorem grouped_advance_touches (g : Grouping) (h : List Nat) (w w' : List Row) (s : Fold)
+    (ids : w.map Row.id = w'.map Row.id) :
+    (advance g h h w w' s).touched.length ≤ 2 * (changedIds (groupReads g) h w w').length := by
+  unfold advance
+  rw [ite_eq_right (by simp [ids])]
+  have := fold_touches_at_most_two_per_row (scratchRows g h w') (changedIds (groupReads g) h w w')
+    { s with touched := [] }
+  simpa using this
+
+/-- **S8 (groups).** Worlds differing only in withheld fields group alike. -/
+theorem twin_groups_alike (g : Grouping) (h : List Nat) (w w' : List Row) (twins : Twins h w w') :
+    scratchRows g h w = scratchRows g h w' :=
+  funext (scratch_congr g h w w' (twins_agree _ h w w' twins))
+
+/-- **S8 (groups).** A row whose key or value is withheld joins no bucket,
+exactly as one whose key or value is absent. -/
+theorem undisclosed_joins_no_bucket (g : Grouping) (h : List Nat) (r : Row)
+    (undisclosed : disclose h r g.key = .withheld ∨ disclose h r g.key = .absent ∨
+      disclose h r g.value = .withheld ∨ disclose h r g.value = .absent) :
+    placement g h r = none := by
+  unfold placement
+  split
+  · rcases undisclosed with u | u | u | u <;> rw [u] <;> split <;> simp_all
+  · rfl
+
+/-! ## Conformance vectors
+
+`crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs`
+reads every `Edits` and `Vector` definition below from this file, makes
+the same edits to the same accounts in a real home, and requires
+production's wakes and frames to be exactly the vectors these theorems
+compute. -/
+
+/-- An account's fields: label, region, balance, credits, note, open,
+desk (optional, sensitive) and exposure (sensitive). -/
+def account (label region balance : Nat) : List Stored :=
+  [some ↑label, some ↑region, some ↑balance, some 0, some 0, some 1, none, some 0]
+
+/-- Eight open accounts: the `i`-th labelled `10 + i`, in region `i % 3`,
+holding `i + 1`. -/
+def desk : List Row := (List.range 8).map fun i => ⟨i, account (10 + i) (i % 3) (i + 1)⟩
+
+/-- Sets field `field` of row `row` to `value`; field 8 inserts row `row`
+labelled `value` in region 0 holding 1. -/
+def edit (w : List Row) (row field value : Nat) : List Row :=
+  if field = 8 then w ++ [⟨row, account value 0 1⟩]
+  else w.map fun r => if r.id = row then { r with fields := r.fields.set field (some ↑value) } else r
+
+def triples : List Nat → List (Nat × Nat × Nat)
+  | a :: b :: c :: rest => (a, b, c) :: triples rest
+  | _ => []
+
+/-- The viewer: every field but the sensitive desk and exposure. -/
+def viewer : List Nat := [6, 7]
+
+/-- `desk.open_labels`: open accounts' labels, by label. -/
+def openLabels : Query := ⟨5, 0, [0]⟩
+/-- `desk.open_accounts`: every field of open accounts, by label. -/
+def openAccounts : Query := ⟨5, 0, List.range 8⟩
+/-- The open accounts' balances by region. -/
+def regions : Grouping := ⟨5, 1, 2⟩
+
+def bit (b : Bool) : Nat := if b then 1 else 0
+
+/-- Per edit: whether it wakes the open labels' page, the open accounts'
+page, and the region board. -/
+def wakeTrace : List Row → List (Nat × Nat × Nat) → List Nat
+  | _, [] => []
+  | w, (r, f, v) :: rest =>
+    let w' := edit w r f v
+    [bit (wakes (pageReads openLabels) viewer false w w'),
+      bit (wakes (pageReads openAccounts) viewer false w w'),
+      bit (wakes (groupReads regions) viewer false w w')] ++ wakeTrace w' rest
+
+def deltaCode : Delta → List Nat
+  | .leave e => [0, e]
+  | .enter at_ row => [1, at_, row.1]
+  | .update e fields => [2, e, fields.length] ++ fields.map (·.1)
+
+def frameCode : Frame → List Nat
+  | .reset rows => [1, rows.length] ++ rows.map (·.1)
+  | .delta ds => [2, ds.length] ++ ds.flatMap deltaCode
+  | .quiet => [0]
+
+/-- The first frame of a page, then each poll's after each edit. -/
+def pageTrace (q : Query) (h : List Nat) : List Row → List (Nat × Nat × Nat) → List Nat
+  | _, [] => []
+  | w, (r, f, v) :: rest =>
+    let w' := edit w r f v
+    frameCode (poll q h false w w') ++ pageTrace q h w' rest
+
+/-- The fold of bucket `b`: how many rows, and their sum. -/
+def aggregate (s : Fold) (b : Int) : Nat × Int :=
+  let vs := (List.range 16).filterMap (s.buckets b)
+  (vs.length, vs.foldl (· + ·) 0)
+
+def regionKeys : List Int := [0, 1, 2]
+
+def bucketCode (s : Fold) (k : Int) : List Nat :=
+  [k.toNat, (aggregate s k).1, (aggregate s k).2.toNat]
+
+/-- `Reset` with every bucket holding a row, by key. -/
+def resetCode (s : Fold) : List Nat :=
+  let held := regionKeys.filter fun k => (aggregate s k).1 ≠ 0
+  [1, held.length] ++ held.flatMap (bucketCode s)
+
+/-- The buckets an evaluation touched whose fold changed, by key: `Quiet`
+when none did. -/
+def groupCode (last s : Fold) : List Nat :=
+  let moved := regionKeys.filter fun k => k ∈ s.touched ∧ aggregate last k ≠ aggregate s k
+  if moved = [] then [0]
+  else [2, moved.length] ++ moved.flatMap fun k =>
+    if (aggregate s k).1 = 0 then [0, k.toNat] else [1] ++ bucketCode s k
+
+/-- Each poll's frame after each edit, then the buckets the last
+evaluation touched. -/
+def groupTrace (g : Grouping) (h : List Nat) : Fold → List Row → List (Nat × Nat × Nat) → List Nat
+  | _, _, [] => []
+  | s, w, (r, f, v) :: rest =>
+    let w' := edit w r f v
+    if wakes (groupReads g) h false w w' then
+      let s' := advance g h h w w' s
+      groupCode s s' ++ [s'.touched.length] ++ groupTrace g h s' w' rest
+    else [0, s.touched.length] ++ groupTrace g h s w' rest
+
+def wakeEdits : List Nat := [0, 0, 50, 0, 1, 1, 0, 2, 99, 0, 4, 1, 0, 5, 2, 0, 6, 1, 0, 7, 1]
+
+def pageEdits : List Nat := [2, 2, 50, 3, 7, 9, 4, 6, 5, 1, 5, 0, 5, 0, 5, 8, 8, 40, 6, 4, 3, 1, 5, 2]
+
+def groupEdits : List Nat := [0, 1, 2, 4, 2, 20, 2, 5, 2, 1, 0, 60, 3, 5, 0, 6, 5, 0, 5, 7, 3, 6, 5, 1]
+
+/-- A first frame: `Reset` with every bucket, which the rebuild touched. -/
+def groupStart (s : Fold) : List Nat :=
+  resetCode s ++ [(regionKeys.filter fun k => (aggregate s k).1 ≠ 0).length]
+
+def wakeVector : List Nat := [1, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0]
+
+theorem wake_vector_conforms : wakeTrace desk (triples wakeEdits) = wakeVector := by
+  decide
+
+def pageVector : List Nat :=
+  [1, 8, 0, 1, 2, 3, 4, 5, 6, 7, 2, 1, 2, 2, 1, 2, 0, 0, 2, 1, 0, 1, 1, 7, 5, 0, 2, 3, 4, 6, 7,
+    2, 1, 1, 7, 8, 2, 1, 2, 6, 1, 4, 2, 1, 1, 2, 1]
+
+theorem page_vector_conforms :
+    frameCode (.reset (page openAccounts viewer desk)) ++
+      pageTrace openAccounts viewer desk (triples pageEdits) = pageVector := by
+  decide
+
+def groupVector : List Nat :=
+  [1, 3, 0, 3, 12, 1, 3, 15, 2, 2, 9, 3, 2, 2, 1, 0, 2, 11, 1, 2, 3, 10, 2, 2, 1, 1, 1, 3, 30, 1,
+    0, 0, 0, 0, 2, 1, 1, 0, 1, 7, 1, 2, 1, 0, 0, 1, 0, 1, 2, 1, 1, 0, 1, 7, 1]
+
+theorem group_vector_conforms :
+    groupStart (rebuild regions viewer desk) ++
+      groupTrace regions viewer (rebuild regions viewer desk) desk (triples groupEdits) =
+        groupVector := by
+  decide
+
+end LiveFootprint

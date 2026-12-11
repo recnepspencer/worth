@@ -7,6 +7,7 @@
 //! and a revocation reaches it at once.
 
 mod buckets;
+mod footprint_vectors;
 mod oracle;
 mod s8;
 mod scale;

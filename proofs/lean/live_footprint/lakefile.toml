@@ -1,0 +1,6 @@
+name = "live_footprint"
+version = "0.1.0"
+defaultTargets = ["LiveFootprint"]
+
+[[lean_lib]]
+name = "LiveFootprint"

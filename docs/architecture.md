@@ -194,6 +194,18 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   `GroupDelta::Upsert`/`Remove` for the buckets whose fold changed. It
   reads only the query's filter and parameter fields, the key and the
   folded field, never what the query selects or orders by.
+- **Footprints.** A live handle narrows its worth-relational subscription
+  to a `WatchFootprint` of the aspects its evaluation reads, from the moment
+  it opens. The release fence judges only changes to them and tells only
+  those the reader observes. An evaluation re-reads only rows whose read
+  fields changed as the reader sees them (`ReadView::changed_rows_within`)
+  and rebuilds when more than `DensityAdaptive::budget(N)`,
+  `min(N / 4, 4096)`, did. A `RowDelta::Update` carries a sparse
+  `FieldPatch` of the fields whose disclosure changed. `LiveStats` counts
+  only what the reader observes. `proofs/lean/live_footprint` proves that
+  no change a view shows is missed, that deltas rebuild the fresh page,
+  and that grouped folds match a fresh grouping touching at most two
+  buckets per changed row, alike for withheld and absent fields.
 - `session.changes()` is the exact change stream. `on_dirty(cb)` wakes a host
   without polling.
 - Live handles follow their session. An undo, a redo or a switch of branch
@@ -232,7 +244,7 @@ rows.
 | Layer | Mechanism | Scope on `master` |
 |---|---|---|
 | **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 9 kernels: `value_codec`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
-| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `signal_equiv`, `secret_custody`, `HostSoundness`, `composition/*` |
+| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `signal_equiv`, `secret_custody`, `HostSoundness`, `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
 | **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, whole-system lifecycle |
 | **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, host session, governance |
 

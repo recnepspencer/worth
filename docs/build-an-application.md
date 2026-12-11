@@ -461,8 +461,9 @@ match live.poll()? {
   keeps `Aggregate { count, sum, min, max }` over the values this reader
   may see, and re-reduces `O(log N)` per changed row; a folded field the
   query does not select stays off its rows. Counters fold their totals.
-  `live.stats()` reports evaluations, wakes, rows touched, buckets
-  touched, fold work and rebuilds.
+  `live.stats()` returns `LiveStats`: evaluations, wakes delivered, rows
+  touched, `last_buckets_touched`, fold work and whether the last
+  evaluation rebuilt, each counting only what this reader observes.
 - **Groups.** `session.live(Accounts, pace)?.group_by(Account::REGION)
   .fold(Account::BALANCE)` keeps an `Aggregate` per region: `Reset` holds
   every region, and `Delta` holds `GroupDelta::Upsert { key, aggregate }`
