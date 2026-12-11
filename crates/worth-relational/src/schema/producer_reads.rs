@@ -1,12 +1,14 @@
 //! What a producer reads through: the branch's one paged row tree, every
 //! read recorded by `worth-signal` as the exact dependency it creates. A
-//! point read depends on the entity's directory row and the one aspect row
-//! it returns, present or absent, so a pointer followed to another entity
-//! is tracked as precisely as a read of the producer's own entity; a
-//! cluster scan depends on the whole cluster's count and newest stamp,
-//! checked in O(log N) and found by key, so a write elsewhere never wakes
-//! it.
+//! point read depends on the entity's directory row and the one aspect it
+//! returns, present or absent: its entity's bundle entry, masked to that
+//! aspect, so a write to the entity's other aspects never wakes it and a
+//! pointer followed to another entity is tracked as precisely as a read of
+//! the producer's own entity. A cluster scan depends on the whole
+//! cluster's count and newest stamp, checked in O(log N) and found by key,
+//! so a write elsewhere never wakes it.
 
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
@@ -19,7 +21,8 @@ use worth_ptree::CountAndMaxStamp;
 use super::DerivedOutput;
 use crate::pages::PagedTreeStore;
 use crate::rows::{
-    aspect_key, directory_key, DirectoryRow, RowKey, RowVersion, Scope, NO_ITEM, RESERVED_CLUSTERS,
+    aspect_key, aspect_of, directory_key, DirectoryRow, RowKey, RowVersion, Scope, NO_ITEM,
+    RESERVED_CLUSTERS,
 };
 
 /// The paged row tree a producer reads.
@@ -65,23 +68,69 @@ impl From<Pending> for Unproduced {
     }
 }
 
+/// The aspect mask each schema aspect is interned at in one derived graph,
+/// both ways: a read of a bundled row consumes only its aspect's bit, and a
+/// settled read is persisted by the logical key its mask names.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct AspectMasks {
+    by_aspect: BTreeMap<SchemaAspectId, AspectMask>,
+    by_mask: BTreeMap<AspectMask, SchemaAspectId>,
+}
+
+impl AspectMasks {
+    pub(crate) fn insert(&mut self, aspect: SchemaAspectId, mask: AspectMask) {
+        self.by_aspect.insert(aspect, mask);
+        self.by_mask.insert(mask, aspect);
+    }
+
+    /// The tree entry a read of the logical row `key` loads and the
+    /// aspects of it the read consumes: every aspect of an unbundled row,
+    /// and of a bundled aspect the graph did not intern.
+    pub(crate) fn physical(&self, key: &RowKey) -> (RowKey, AspectMask) {
+        let mask = match key.bundled() {
+            true => self.by_aspect.get(&key.aspect()).copied(),
+            false => None,
+        };
+        (key.physical(), mask.unwrap_or(AspectMask::ALL))
+    }
+
+    /// The logical row a read of `physical` consuming `mask` stands for,
+    /// if one does: a whole-bundle read names no one row.
+    pub(crate) fn logical(&self, physical: &RowKey, mask: AspectMask) -> Option<RowKey> {
+        match physical.bundled() {
+            true => (*physical == physical.physical())
+                .then(|| self.by_mask.get(&mask))
+                .flatten()
+                .map(|aspect| aspect_of(physical, *aspect)),
+            false => (mask == AspectMask::ALL).then_some(*physical),
+        }
+    }
+}
+
 /// The tracked reads of one producer evaluation.
 pub struct DerivedReads<'r, 'g> {
     reads: &'r mut GraphReads<'g>,
     source: SourceId,
+    masks: &'r AspectMasks,
 }
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
-    pub(crate) fn new(reads: &'r mut GraphReads<'g>, source: SourceId) -> Self {
-        Self { reads, source }
+    pub(crate) fn new(
+        reads: &'r mut GraphReads<'g>,
+        source: SourceId,
+        masks: &'r AspectMasks,
+    ) -> Self {
+        Self {
+            reads,
+            source,
+            masks,
+        }
     }
 
     /// Where `entity` lives on the branch, or `None` if it does not exist.
     fn placement(&mut self, entity: EntityId) -> Result<Option<DirectoryRow>, Unproduced> {
-        let row = self
-            .reads
-            .row(self.source, &directory_key(entity), AspectMask::ALL)?;
-        row.map(|row| DirectoryRow::decode(row.cell()))
+        self.tracked(&directory_key(entity))?
+            .map(|cell| DirectoryRow::decode(&cell))
             .transpose()
             .map_err(|_| Unproduced::refused("an entity directory row does not decode"))
     }
@@ -103,12 +152,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         let Some(placement) = self.placement(entity)? else {
             return Ok(None);
         };
-        let row = self.reads.row(
-            self.source,
-            &aspect_key(placement, entity, aspect),
-            AspectMask::ALL,
-        )?;
-        Ok(row.map(|row| Arc::clone(row.cell())))
+        self.tracked(&aspect_key(placement, entity, aspect))
     }
 
     /// The entity `aspect` of `entity` points to through its field
@@ -135,17 +179,29 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         range: &RangeInclusive<RowKey>,
         mut each: impl FnMut(&RowKey, &[Value]),
     ) -> Result<u64, Unproduced> {
+        let start = range.start().physical();
         Ok(self
             .reads
-            .scan(self.source, range.start()..=range.end(), |key, row| {
-                each(key, row.cell())
+            .scan(self.source, &start..=range.end(), |key, row| match row {
+                RowVersion::Cell { cell, .. } if range.contains(key) => each(key, cell),
+                RowVersion::Cell { .. } => {}
+                RowVersion::Bundle(bundle) => {
+                    for (aspect, atom) in bundle.atoms() {
+                        let logical = aspect_of(key, aspect);
+                        if range.contains(&logical) {
+                            each(&logical, atom.cell());
+                        }
+                    }
+                }
             })?)
     }
 
-    /// A tracked read of the row at `key`, present or absent.
+    /// A tracked read of the logical row at `key`, present or absent,
+    /// consuming only that row of its tree entry.
     pub(crate) fn tracked(&mut self, key: &RowKey) -> Result<Option<Arc<[Value]>>, Unproduced> {
-        let row = self.reads.row(self.source, key, AspectMask::ALL)?;
-        Ok(row.map(|row| Arc::clone(row.cell())))
+        let (physical, mask) = self.masks.physical(key);
+        let row = self.reads.row(self.source, &physical, mask)?;
+        Ok(row.and_then(|row| row.cell_of(key.aspect()).map(Arc::clone)))
     }
 
     /// Calls `each` with every entity of `cluster` holding `aspect`, in
@@ -168,9 +224,12 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         let mut matched = 0;
         self.reads
             .scan(self.source, range.start()..=range.end(), |key, row| {
-                if key.aspect() == aspect && key.item() == NO_ITEM {
+                if key.item() == NO_ITEM
+                    && let RowVersion::Bundle(bundle) = row
+                    && let Some(cell) = bundle.cell(aspect)
+                {
                     matched += 1;
-                    each(key.entity(), row.cell());
+                    each(key.entity(), cell);
                 }
             })?;
         Ok(matched)

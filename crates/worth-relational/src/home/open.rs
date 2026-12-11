@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicI64, AtomicU64};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 
 use worth_store::{Media, Store};
-use worth_value::decode_column;
+use worth_value::{decode_admitted, DecodeBudget};
 
 use super::checkpoint::load;
 use super::lanes::LaneSet;
@@ -64,7 +64,7 @@ impl Home {
         };
         let records = recovery.into_records();
         for record in &records {
-            let logged: LoggedDelta = decode_column(record.payload())?;
+            let logged: LoggedDelta = decode_admitted(record.payload(), DecodeBudget::STORED)?;
             clock = clock.max(logged.clock);
             let at = LogPosition {
                 lsn: record.lsn().get(),

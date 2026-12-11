@@ -59,6 +59,8 @@ pub struct ReadView {
     pub(crate) audience: Audience,
     /// Rows this view and its clones have projected through disclosure.
     projected: Arc<AtomicU64>,
+    /// Row-tree nodes diffs on this view and its clones have entered.
+    entered: Arc<AtomicU64>,
     /// Counts the view (and each clone) as a pinned snapshot of its home.
     held: Option<Holder>,
 }
@@ -84,6 +86,7 @@ impl ReadView {
             head,
             audience,
             projected: Arc::default(),
+            entered: Arc::default(),
             held: None,
         })
     }
@@ -103,6 +106,25 @@ impl ReadView {
     pub(crate) fn note_projected(&self, rows: usize) {
         self.projected
             .fetch_add(usize_to_u64(rows), Ordering::Relaxed);
+    }
+
+    /// How many row-tree nodes diffs on this view (and its clones) have
+    /// entered: a diff skips every subtree its two commits share, so two
+    /// commits `k` rows apart cost O(k log N) whatever the rows they share.
+    pub fn nodes_entered(&self) -> u64 {
+        self.entered.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn note_entered(&self, nodes: usize) {
+        self.entered
+            .fetch_add(usize_to_u64(nodes), Ordering::Relaxed);
+    }
+
+    /// How many entries the commit's row tree holds: one per entity for
+    /// all its branch aspects together, one per other row (placements,
+    /// relation edges, indexes and the home's own rows).
+    pub fn row_entries(&self) -> usize {
+        self.rows().entries()
     }
 
     pub fn branch(&self) -> BranchId {

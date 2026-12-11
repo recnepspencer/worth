@@ -26,21 +26,16 @@ use worth_value::Value;
 const WIDE: TableId = TableId::new(20);
 /// The input the action writes.
 const WRITTEN: SchemaAspectId = SchemaAspectId::new(100);
-/// Aspects on either side of the other input: more rows than a leaf
-/// holds, so that input lives on a page of fillers alone, which the action
-/// never loads.
-const FILLERS: u32 = 60;
+/// The entity whose [`READ`] the product reads, when not its own.
+const LINK: SchemaAspectId = SchemaAspectId::new(101);
 /// The input only settlement reads.
-const READ: SchemaAspectId = SchemaAspectId::new(101 + FILLERS);
+const READ: SchemaAspectId = SchemaAspectId::new(102);
 /// Derived: the product of both inputs.
-const PRODUCT: SchemaAspectId = SchemaAspectId::new(102 + 2 * FILLERS);
-
-/// Every filler aspect, before and after [`READ`].
-fn fillers() -> impl Iterator<Item = SchemaAspectId> {
-    (101..101 + FILLERS)
-        .chain(102 + FILLERS..102 + 2 * FILLERS)
-        .map(SchemaAspectId::new)
-}
+const PRODUCT: SchemaAspectId = SchemaAspectId::new(103);
+/// Entities between a product's own and the one it links to: more tree
+/// entries than a leaf holds, so the linked input lives on a page of
+/// fillers alone, which the action never loads.
+const FILLERS: usize = 40;
 
 fn directory(name: &str) -> PathBuf {
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -64,25 +59,20 @@ fn int_of(fields: Option<&[Value]>) -> i64 {
 
 fn wide_schema(calls: Arc<AtomicUsize>) -> Schema {
     let open = [FieldPolicy::Open];
-    fillers()
-        .fold(
-            Schema::builder()
-                .table(WIDE)
-                .aspect(AspectDecl::fields(WRITTEN, WIDE, &open)),
-            |schema, filler| schema.aspect(AspectDecl::fields(filler, WIDE, &open)),
-        )
+    Schema::builder()
+        .table(WIDE)
+        .aspect(AspectDecl::fields(WRITTEN, WIDE, &open))
+        .aspect(AspectDecl::fields(LINK, WIDE, &open))
         .aspect(AspectDecl::fields(READ, WIDE, &open))
         .aspect(AspectDecl::fields(PRODUCT, WIDE, &open))
-        .derived(DerivedDecl::new(
-            PRODUCT,
-            &[WRITTEN, READ],
-            move |_, inputs| {
-                calls.fetch_add(1, Ordering::SeqCst);
-                Ok(DerivedOutput::Inline(int(
-                    int_of(inputs[0]) * int_of(inputs[1])
-                )))
-            },
-        ))
+        .derived(DerivedDecl::tracked(PRODUCT, move |reads, entity| {
+            let written = int_of(reads.get(entity, WRITTEN)?.as_deref());
+            let source = reads.follow(entity, LINK, 0)?.unwrap_or(entity);
+            let read = int_of(reads.get(source, READ)?.as_deref());
+            // Counted once every read is in: a run cut short read nothing.
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(DerivedOutput::Inline(int(written * read)))
+        }))
         .build()
         .expect("the wide schema is valid")
 }
@@ -117,27 +107,30 @@ fn is_corrupt(error: &Error) -> bool {
 fn a_page_failing_its_check_during_derived_settlement_refuses_the_commit_and_keeps_every_output() {
     let directory = directory("damaged-input-page");
     let calls = Arc::new(AtomicUsize::new(0));
-    let entity = {
+    let (entity, source) = {
         let home = open_wide(&directory, &calls).unwrap();
         home.act(MAIN, reader).unwrap();
-        let (entity, _) = home
+        let (pair, _) = home
             .act(MAIN, |tx| {
                 let entity = tx.create(WIDE, 1, SCOPE)?;
                 tx.put(entity, WRITTEN, int(1))?;
-                for filler in fillers() {
-                    tx.put(entity, filler, int(0))?;
+                for _ in 0..FILLERS {
+                    let filler = tx.create(WIDE, 1, SCOPE)?;
+                    tx.put(filler, WRITTEN, int(0))?;
                 }
-                tx.put(entity, READ, int(10))?;
-                Ok(entity)
+                let source = tx.create(WIDE, 1, SCOPE)?;
+                tx.put(source, READ, int(10))?;
+                tx.put(entity, LINK, vec![Value::Entity(source)])?;
+                Ok((entity, source))
             })
             .unwrap();
         home.checkpoint().unwrap();
-        entity
+        pair
     };
     let damaged = slot_where(&directory, || {
         open_wide(&directory, &calls).is_ok_and(|home| {
             read(&home, MAIN, entity, WRITTEN).is_ok()
-                && read(&home, MAIN, entity, READ).is_err_and(|error| is_corrupt(&error))
+                && read(&home, MAIN, source, READ).is_err_and(|error| is_corrupt(&error))
         })
     })
     .expect("a page holds the settlement-only input and not the written one");

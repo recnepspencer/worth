@@ -55,9 +55,10 @@ fn commit_with(home: &Home, node: EntityId, sensitive: i64) {
 }
 
 fn diff(home: &Home, reader: u64, from: CommitId) -> Vec<RowDiff> {
+    let from = home.view(MAIN, principal(reader), Some(from)).unwrap();
     home.view(MAIN, principal(reader), None)
         .unwrap()
-        .diff_from(from)
+        .diff_from(&from)
         .unwrap()
 }
 
@@ -154,11 +155,11 @@ fn bounded_diff(hidden: usize, limit: usize) -> (bool, Vec<RowDiff>) {
         Ok(())
     })
     .unwrap();
-    let mut seen = Vec::new();
+    let (mut seen, from) = (Vec::new(), home.view(MAIN, principal(READER), Some(from)));
     let within = home
         .view(MAIN, principal(READER), None)
         .unwrap()
-        .diff_from_within(from, limit, &mut |diff| {
+        .diff_from_within(&from.unwrap(), limit, &mut |diff| {
             seen.push(diff);
             Ok(())
         })

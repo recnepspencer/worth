@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 use worth_id::{BranchId, EntityId, SchemaAspectId, Stamp, TableId};
 use worth_value::{Timestamp, Value};
 
@@ -165,7 +165,7 @@ impl InFlight {
 }
 
 fn run_key(branch: BranchId, key: [u8; 32]) -> RowKey {
-    let digest: [u8; 32] = Sha256::new()
+    let digest: [u8; 32] = crate::digest::tagged("worth.relational.keyed_run")
         .chain_update(branch.get().to_le_bytes())
         .chain_update(key)
         .finalize()
@@ -185,7 +185,7 @@ fn watermark_key() -> RowKey {
 /// The digest a receipt binds: the principal, the caller's request digest
 /// and every precondition the run states.
 fn bound(run: &KeyedRun) -> Result<[u8; 32], Error> {
-    Ok(Sha256::new()
+    Ok(crate::digest::tagged("worth.relational.keyed_receipt")
         .chain_update(run.principal.table().get().to_le_bytes())
         .chain_update(run.principal.slot().to_le_bytes())
         .chain_update(run.principal.generation().to_le_bytes())

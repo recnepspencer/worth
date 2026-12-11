@@ -103,6 +103,7 @@ impl<T: WorthBinaryValue, const N: usize> WorthBinaryValue for [T; N] {
                 available: input.remaining(),
             });
         }
+        input.spend_items(N)?;
         let mut items: Vec<T> = ColumnReader::reserve(N)?;
         for _ in 0..N {
             items.push(input.read()?);

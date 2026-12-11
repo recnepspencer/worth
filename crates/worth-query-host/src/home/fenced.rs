@@ -54,6 +54,15 @@ pub(crate) struct Fenced {
 }
 
 impl Fenced {
+    /// Where this view stands, to diff from later.
+    pub(crate) fn mark(&self) -> Mark {
+        Mark {
+            branch: self.view.branch(),
+            commit: self.view.commit(),
+            posture: self.posture,
+        }
+    }
+
     /// Refuses unless the view's audience holds `ability` on its branch
     /// itself, decided on the root the view already reads.
     pub(crate) fn require(&self, ability: Ability) -> Result<(), Error> {
@@ -87,7 +96,27 @@ fn missing(principal: worth_id::EntityId, ability: Ability, branch: BranchId) ->
     .into()
 }
 
+/// A commit a front door last answered from, on the branch it read it
+/// on, and the posture it was disclosed under then: what a later answer
+/// diffs from, on that branch or on any other the reader moved to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Mark {
+    pub(crate) branch: BranchId,
+    pub(crate) commit: CommitId,
+    pub(crate) posture: DisclosureFingerprint,
+}
+
 impl Core {
+    /// `actor`'s view of `mark`'s commit on its branch, with the posture
+    /// it discloses under now, when `actor` may still read it there;
+    /// `None` otherwise. What answers from it decides whether that posture
+    /// must still be `mark`'s: a fold or memo that skips rows no write
+    /// touched must, while a change stream, which learns of authority
+    /// moves as lags, must not, or a hidden relation move would reset it.
+    pub(crate) fn reopen(&self, mark: Mark, actor: Reader) -> Result<Option<Fenced>, Error> {
+        self.try_open_view(mark.branch, actor, Some(mark.commit))
+    }
+
     /// The one read door: `actor`'s view of `branch`, at its head or at
     /// `at` fenced by the head's rights, with the posture it was disclosed
     /// under, refused unless `actor` may enter the branch. Entering

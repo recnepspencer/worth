@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, HomeId, TableId};
 use worth_value::{
-    decode_column, encode_column, encode_key, seal_secret, BigInt, BlobRef, Decimal, InlineBytes,
-    KmsScope, LocalKmsProvider, PersistentNameId, SecretBinding, SecretInput, Value,
+    decode_admitted, encode_column, encode_key, seal_secret, BigInt, BlobRef, Decimal,
+    DecodeBudget, InlineBytes, KmsScope, LocalKmsProvider, PersistentNameId, SecretBinding,
+    SecretInput, Value,
 };
 
 fn sealed() -> Value {
@@ -75,7 +76,7 @@ fn a_shared_clone_keeps_equality_and_canonical_bytes() {
         assert_eq!(copy, original);
         let bytes = encode_column(&original).unwrap();
         assert_eq!(encode_column(&copy).unwrap().as_bytes(), bytes.as_bytes());
-        let decoded: Value = decode_column(bytes.as_bytes()).unwrap();
+        let decoded: Value = decode_admitted(bytes.as_bytes(), DecodeBudget::STORED).unwrap();
         assert_eq!(decoded, original);
         assert!(!shares_payload(&original, &decoded));
     }

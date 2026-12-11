@@ -50,6 +50,15 @@ impl<K, V, S> Clone for HeapPage<K, V, S> {
     }
 }
 
+/// One flushed node is one page: handles are equal when they share it.
+impl<K, V, S> PartialEq for HeapPage<K, V, S> {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl<K, V, S> Eq for HeapPage<K, V, S> {}
+
 impl<K, V, S> fmt::Debug for HeapPage<K, V, S> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "HeapPage({:p})", Arc::as_ptr(&self.0))

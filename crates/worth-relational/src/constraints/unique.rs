@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{encode_column, Value};
 
@@ -19,8 +19,7 @@ use worth_value::GraphBreach;
 use crate::Error;
 
 fn claim_key(rule: usize, decl: &UniqueDecl, scope: u64, value: &Value) -> Result<RowKey, Error> {
-    let mut hash = Sha256::new();
-    hash.update(b"worth.relational.unique\0");
+    let mut hash = crate::digest::tagged("worth.relational.unique");
     hash.update(scope.to_le_bytes());
     hash.update(encode_column(value)?.as_bytes());
     let digest: [u8; 32] = hash.finalize().into();

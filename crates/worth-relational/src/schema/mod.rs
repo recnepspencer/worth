@@ -29,8 +29,8 @@ pub use invariant::{
 pub use manual::{ManualField, ManualSides};
 pub use naming::NamingScheme;
 pub use policy::{ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, RefMove};
+pub(crate) use producer_reads::{AspectMasks, Produced, RowStore};
 pub use producer_reads::{DerivedReads, Unproduced};
-pub(crate) use producer_reads::{Produced, RowStore};
 pub use relation::{RelationDecl, WalkDirection};
 pub use rollout::{InvariantSetDigest, RolloutPosture};
 pub use rules::UniqueDecl;
@@ -74,6 +74,11 @@ impl Schema {
 
     pub(crate) fn aspect(&self, id: SchemaAspectId) -> Result<&AspectDecl, Error> {
         self.0.aspects.get(&id).ok_or(Error::UnknownAspect(id))
+    }
+
+    /// Every declared aspect, in id order.
+    pub(crate) fn aspect_ids(&self) -> impl Iterator<Item = SchemaAspectId> + '_ {
+        self.0.aspects.keys().copied()
     }
 
     pub(crate) fn has_table(&self, table: TableId) -> bool {

@@ -60,8 +60,7 @@ pub(crate) fn posture_of(
     let (principal, branch) = (audience.principal(), audience.branch());
     let lanes = root.authority.of(&root.home_rows)?;
     let protection = BranchSharingRow::of(root.protection(branch)?).bits();
-    let mut hash = Sha256::new()
-        .chain_update(b"worth.relational.posture\0")
+    let mut hash = crate::digest::tagged("worth.relational.posture")
         .chain_update(root.home.to_bytes())
         .chain_update(principal.to_le_bytes())
         .chain_update(branch.get().to_le_bytes())

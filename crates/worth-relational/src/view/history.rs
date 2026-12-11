@@ -74,11 +74,16 @@ impl ReadView {
         Ok(found)
     }
 
-    /// The aspect rows whose disclosed projection differs from commit `from`
-    /// to this view's commit; a change to withheld fields only is not one.
-    /// `from` must be in this view's branch history, or it is refused as
-    /// an unknown commit.
-    pub fn diff_from(&self, from: CommitId) -> Result<Vec<RowDiff>, Error> {
+    /// The aspect rows whose disclosed projection differs from the view
+    /// `from` to this one; a change to withheld fields only is not one.
+    /// `from` may read any commit of any branch of this home, so an undo,
+    /// a redo and a switch of branch each answer what differs between the
+    /// two commits, at a cost in the rows that differ. Each side is
+    /// disclosed as its own view discloses it, so nothing `from`'s
+    /// audience could not see there is told through this view's rights.
+    /// Refused unless `from` is of this home and of this view's principal
+    /// and purpose.
+    pub fn diff_from(&self, from: &ReadView) -> Result<Vec<RowDiff>, Error> {
         let mut diffs = Vec::new();
         self.diff_from_within(from, usize::MAX, &mut |diff| {
             diffs.push(diff);
@@ -95,32 +100,34 @@ impl ReadView {
     /// hidden writes answer alike. At most `limit` diffs are buffered.
     pub fn diff_from_within(
         &self,
-        from: CommitId,
+        from: &ReadView,
         limit: usize,
         visit: &mut dyn FnMut(RowDiff) -> Result<(), Error>,
     ) -> Result<bool, Error> {
-        let from_node = self.root.branch_commit(self.branch, from)?;
-        let old = &from_node.snapshot.rows;
-        let new = self.rows();
-        let mut keys = BTreeSet::new();
-        for (head, below) in [(self.selected.id, from), (from, self.selected.id)] {
-            for node in self.root.graph.exclusive(head, below)? {
-                for write in node.writes.load()?.iter() {
-                    let key = write.key;
-                    if key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE {
-                        keys.insert(key);
-                    }
-                }
-            }
+        let (ours, theirs) = (self.audience, from.audience);
+        if self.root.home != from.root.home
+            || ours.principal() != theirs.principal()
+            || ours.purpose() != theirs.purpose()
+        {
+            return Err(Error::ForeignView);
         }
+        let (old, new) = (from.rows(), self.rows());
+        let (rows, entered) = old.diff(new)?;
+        self.note_entered(entered);
+        let keys: BTreeSet<RowKey> = (rows.into_iter())
+            .map(|row| row.key)
+            .filter(|key| key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE)
+            .collect();
         let mut disclosed = Vec::new();
-        let flow = self.disclose(|disclosure| {
-            self.visit_diffs(disclosure, (old, new), keys, &mut |diff| {
-                if disclosed.len() == limit {
-                    return Ok(ControlFlow::Break(()));
-                }
-                disclosed.push(diff);
-                Ok(ControlFlow::Continue(()))
+        let flow = from.disclose(|before| {
+            self.disclose(|after| {
+                self.visit_diffs((before, after), (old, new), keys, &mut |diff| {
+                    if disclosed.len() == limit {
+                        return Ok(ControlFlow::Break(()));
+                    }
+                    disclosed.push(diff);
+                    Ok(ControlFlow::Continue(()))
+                })
             })
         })?;
         if flow.is_break() {
@@ -130,11 +137,12 @@ impl ReadView {
         Ok(true)
     }
 
-    /// Hands `visit` each aspect row of `keys` whose projection through
-    /// `disclosure` differs from `rows.0` to `rows.1`, until it breaks.
+    /// Hands `visit` each aspect row of `keys` whose projection differs
+    /// from `rows.0` through `disclosures.0` to `rows.1` through
+    /// `disclosures.1`, until it breaks.
     fn visit_diffs(
         &self,
-        disclosure: &Disclosure<'_>,
+        (disclose_old, disclose_new): (&Disclosure<'_>, &Disclosure<'_>),
         (old, new): (&RowSpace, &RowSpace),
         keys: BTreeSet<RowKey>,
         visit: &mut dyn FnMut(RowDiff) -> Result<ControlFlow<()>, Error>,
@@ -159,11 +167,11 @@ impl ReadView {
             let shape = self.shape(key.aspect())?;
             let reference = RowRef::new(entity, scope);
             let before = before
-                .map(|row| disclosure.project(reference, &shape, row.cell()))
+                .map(|row| disclose_old.project(reference, &shape, row.cell()))
                 .transpose()?
                 .flatten();
             let after = after
-                .map(|row| disclosure.project(reference, &shape, row.cell()))
+                .map(|row| disclose_new.project(reference, &shape, row.cell()))
                 .transpose()?
                 .flatten();
             if before != after {

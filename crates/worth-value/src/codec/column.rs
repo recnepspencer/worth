@@ -3,15 +3,18 @@
 use std::marker::PhantomData;
 
 use super::kernel;
-use super::TypeFingerprint;
+use super::{DecodeBudget, TypeFingerprint};
 use crate::{Error, InlineBytes};
 
 /// A value with exactly one canonical little-endian column encoding.
 ///
-/// Law 17: `decode(encode(v)) == Ok(v)`, and any bytes `decode` accepts are
-/// exactly `encode` of the value it returns. Implementations write fields in
-/// declaration order, enum tags with [`ColumnWriter::write_tag_u8`] or
-/// [`ColumnWriter::write_tag_u16`], and refuse anything else on decode.
+/// Law 17: `decode(encode(v)) == Ok(v)` for every `v` within the decode's
+/// [`DecodeBudget`], and any bytes `decode` accepts are exactly `encode` of
+/// the value it returns. Implementations write fields in declaration order,
+/// enum tags with [`ColumnWriter::write_tag_u8`] or
+/// [`ColumnWriter::write_tag_u16`], and refuse anything else on decode;
+/// they read nested values through [`ColumnReader::read`], which spends the
+/// budget's depth.
 // v2-guard: law-trait
 pub trait WorthBinaryValue: Sized {
     /// Identity of the type's byte layout; see [`TypeFingerprint`].
@@ -89,11 +92,19 @@ impl ColumnWriter {
     }
 }
 
-/// Reads one value's column bytes, refusing every non-canonical form.
+/// Reads one value's column bytes, refusing every non-canonical form and
+/// any read past its [`DecodeBudget`]. The first refusal latches: every
+/// later read answers it again, so a decoder that recovers from a refusal
+/// cannot read on, and the decode reports the first refusal whatever the
+/// decoder returned.
 #[derive(Debug)]
 pub struct ColumnReader<'a> {
     bytes: &'a [u8],
     at: usize,
+    depth: u16,
+    items: u64,
+    budget: DecodeBudget,
+    failure: Option<Error>,
 }
 
 impl<'a> ColumnReader<'a> {
@@ -104,7 +115,29 @@ impl<'a> ColumnReader<'a> {
                 "WorthBinaryValue types must encode to at least one byte"
             )
         };
-        T::decode(self)
+        self.latched()?;
+        if self.depth >= self.budget.depth() {
+            let maximum = u64::from(self.budget.depth());
+            return Err(self.fail(Error::OverBudget {
+                what: "depth",
+                maximum,
+            }));
+        }
+        self.depth += 1;
+        let value = T::decode(self);
+        self.depth -= 1;
+        self.latched()?;
+        value.map_err(|error| self.fail(error))
+    }
+
+    /// The first refusal, if one latched.
+    fn latched(&self) -> Result<(), Error> {
+        self.failure.clone().map_or(Ok(()), Err)
+    }
+
+    /// Latches `error` unless a refusal came first; answers the first.
+    fn fail(&mut self, error: Error) -> Error {
+        self.failure.get_or_insert(error).clone()
     }
 
     pub fn read_tag_u8(&mut self) -> Result<u8, Error> {
@@ -120,14 +153,16 @@ impl<'a> ColumnReader<'a> {
     }
 
     pub(crate) fn take(&mut self, length: usize) -> Result<&'a [u8], Error> {
+        self.latched()?;
         // `checked_span` proves `at <= end <= len`, so the `get` never misses.
         let span = kernel::checked_span(self.at, length, self.bytes.len())
             .and_then(|end| Some((end, self.bytes.get(self.at..end)?)));
         let Some((end, taken)) = span else {
-            return Err(Error::Truncated {
+            let available = self.remaining();
+            return Err(self.fail(Error::Truncated {
                 needed: length,
-                available: self.remaining(),
-            });
+                available,
+            }));
         };
         self.at = end;
         Ok(taken)
@@ -146,20 +181,54 @@ impl<'a> ColumnReader<'a> {
 
     pub(crate) fn take_bool(&mut self) -> Result<bool, Error> {
         let [byte] = self.take_array()?;
-        kernel::bool_from_byte(byte).ok_or(Error::InvalidBool { byte })
+        match kernel::bool_from_byte(byte) {
+            Some(value) => Ok(value),
+            None => Err(self.fail(Error::InvalidBool { byte })),
+        }
     }
 
-    /// A `u32` count of elements that each need `min_wire_bytes`, admitted
-    /// only if all of them can fit in what remains.
+    /// A `u32` length of a byte run, admitted only if it fits in what
+    /// remains.
+    pub(crate) fn take_length(&mut self) -> Result<usize, Error> {
+        let count = self.take_u32()?;
+        let remaining = self.remaining();
+        match kernel::admit_count(count, remaining, 1) {
+            Some(length) => Ok(length),
+            None => Err(self.fail(Error::CountExceedsInput {
+                count: u64::from(count),
+                remaining,
+            })),
+        }
+    }
+
+    /// A `u32` count of collection items that each need `min_wire_bytes`,
+    /// admitted only if all of them fit in what remains and in the
+    /// budget's items.
     pub(crate) fn take_count(&mut self, min_wire_bytes: usize) -> Result<usize, Error> {
         let count = self.take_u32()?;
         let remaining = self.remaining();
-        kernel::admit_count(count, remaining, min_wire_bytes.max(1)).ok_or(
-            Error::CountExceedsInput {
+        let Some(count) = kernel::admit_count(count, remaining, min_wire_bytes.max(1)) else {
+            return Err(self.fail(Error::CountExceedsInput {
                 count: u64::from(count),
                 remaining,
-            },
-        )
+            }));
+        };
+        self.spend_items(count)?;
+        Ok(count)
+    }
+
+    /// Spends `count` of the budget's collection items.
+    pub(crate) fn spend_items(&mut self, count: usize) -> Result<(), Error> {
+        let spent = self.items.saturating_add(worth_id::usize_to_u64(count));
+        if spent > self.budget.items() {
+            let maximum = self.budget.items();
+            return Err(self.fail(Error::OverBudget {
+                what: "items",
+                maximum,
+            }));
+        }
+        self.items = spent;
+        Ok(())
     }
 
     /// An empty vector whose reservation never exceeds the verified ceiling.
@@ -189,8 +258,9 @@ impl<T: WorthBinaryValue> ColumnBytes<T> {
         self.bytes
     }
 
+    /// The value, decoded within [`DecodeBudget::STORED`].
     pub fn decode(&self) -> Result<T, Error> {
-        decode_column(&self.bytes)
+        decode_admitted(&self.bytes, DecodeBudget::STORED)
     }
 }
 
@@ -206,9 +276,28 @@ pub fn encode_column<T: WorthBinaryValue>(value: &T) -> Result<ColumnBytes<T>, E
     })
 }
 
-/// Decodes exactly one `T`, refusing a foreign fingerprint or trailing bytes.
-pub fn decode_column<T: WorthBinaryValue>(bytes: &[u8]) -> Result<T, Error> {
-    let mut input = ColumnReader { bytes, at: 0 };
+/// Decodes exactly one `T` within `budget`, refusing input longer than the
+/// budget's bytes unread, a foreign fingerprint, trailing bytes, and the
+/// first refusal any read latched, whatever `T`'s decoder made of it.
+pub fn decode_admitted<T: WorthBinaryValue>(
+    bytes: &[u8],
+    budget: DecodeBudget,
+) -> Result<T, Error> {
+    if bytes.len() > budget.bytes() {
+        let maximum = worth_id::usize_to_u64(budget.bytes());
+        return Err(Error::OverBudget {
+            what: "bytes",
+            maximum,
+        });
+    }
+    let mut input = ColumnReader {
+        bytes,
+        at: 0,
+        depth: 0,
+        items: 0,
+        budget,
+        failure: None,
+    };
     let found = u64::from_le_bytes(input.take_array()?);
     let expected = T::FINGERPRINT.wire_tag();
     if found != expected {

@@ -22,7 +22,7 @@ use worth_value::Value;
 use super::seal::store_blob;
 use super::tx::Tx;
 use crate::derived::{commit_phase, signal, DerivedReport, DerivedState, Target};
-use crate::rows::{aspect_key, locate, phase_stamp, Phase, RowChange, AUTHORED};
+use crate::rows::{aspect_key, locate, phase_stamp, Phase, RowChange, RowKey, AUTHORED};
 use crate::schema::DerivedOutput;
 use crate::Error;
 
@@ -141,7 +141,15 @@ fn fence_reads(tx: &mut Tx, state: &DerivedState, touched: &[NodeId]) -> Result<
         };
         for reading in explained.readings {
             match reading {
-                Reading::Row { key, .. } => tx.rows.note_read(&key)?,
+                Reading::Row { key, aspects, .. } => match state.masks.logical(&key, aspects) {
+                    Some(row) => tx.rows.note_read(&row)?,
+                    // A whole-bundle read rests on every aspect of the entity.
+                    None => tx.rows.note_range_read(&RowKey::entity_range(
+                        key.scope(),
+                        key.cluster(),
+                        key.entity(),
+                    ))?,
+                },
                 Reading::Range { low, high, .. } => tx.rows.note_range_read(&(low..=high))?,
                 Reading::Node { .. } => {}
             }

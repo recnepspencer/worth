@@ -1,13 +1,20 @@
 //! One persistent row space: a copy-on-write tree of rows whose summaries
-//! answer a range's length and newest stamp in O(log N).
+//! answer a range's row count and newest stamp in O(log N).
+//!
+//! The space is read and written by logical row key. A branch entity's
+//! application aspects share one [`EntityBundle`] entry at its presence
+//! key; every other row is its own entry. Reads expand bundles into their
+//! aspects, so no caller sees the layout.
 
-use std::ops::RangeInclusive;
+use std::ops::{Bound, RangeInclusive};
+use std::sync::Arc;
 
-use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, Edit, PTree};
+use worth_id::{SchemaAspectId, Stamp};
+use worth_ptree::{CountAndMaxStamp, PTree};
 
-use super::cell::{phase_stamp, Cell, Phase, RowVersion};
-use super::key::RowKey;
+use super::bundle::{bundle_diff, EntityBundle};
+use super::cell::{Atom, Cell, Phase, RowVersion};
+use super::key::{RowKey, NO_ITEM};
 use crate::pages::{PagedTreeStore, Pages};
 use crate::Error;
 
@@ -20,10 +27,19 @@ pub(crate) type RowTree = PTree<
 
 /// What a range held when it was read: enough to prove it unchanged later,
 /// because every new write carries a stamp newer than any already present.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct RangeStamp {
     pub(crate) count: u64,
     pub(crate) newest: Option<Stamp>,
+}
+
+impl RangeStamp {
+    fn join(self, other: RangeStamp) -> RangeStamp {
+        RangeStamp {
+            count: self.count + other.count,
+            newest: self.newest.max(other.newest),
+        }
+    }
 }
 
 impl From<CountAndMaxStamp> for RangeStamp {
@@ -40,13 +56,54 @@ impl From<CountAndMaxStamp> for RangeStamp {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct RowChange {
     pub(crate) key: RowKey,
-    pub(crate) before: Option<RowVersion>,
+    pub(crate) before: Option<Atom>,
     pub(crate) after: Option<Cell>,
     pub(crate) phase: Phase,
 }
 
+/// One row that differs between two row spaces: its version on each side.
+#[derive(Clone, Debug)]
+pub(crate) struct RowDiffed {
+    pub(crate) key: RowKey,
+    pub(crate) before: Option<Atom>,
+    pub(crate) after: Option<Atom>,
+}
+
 #[derive(Clone)]
-pub(crate) struct RowSpace(RowTree);
+pub(crate) struct RowSpace(pub(super) RowTree);
+
+/// The bundle a tree entry holds at a bundled key; a cell there is corrupt.
+pub(super) fn as_bundle(row: Option<&RowVersion>) -> Result<Option<&Arc<EntityBundle>>, Error> {
+    match row {
+        None => Ok(None),
+        Some(RowVersion::Bundle(bundle)) => Ok(Some(bundle)),
+        Some(RowVersion::Cell { .. }) => Err(misshapen()),
+    }
+}
+
+/// The atom a tree entry holds at an unbundled key; a bundle there is
+/// corrupt.
+fn as_cell(row: Option<&RowVersion>) -> Result<Option<Atom>, Error> {
+    match row {
+        None => Ok(None),
+        Some(RowVersion::Cell { stamp, cell }) => Ok(Some(Atom::new(*stamp, Arc::clone(cell)))),
+        Some(RowVersion::Bundle(_)) => Err(misshapen()),
+    }
+}
+
+fn misshapen() -> Error {
+    Error::Corrupt("a row tree entry has the wrong shape for its key")
+}
+
+/// The logical key of `aspect` of the entity whose bundle is at `physical`.
+pub(crate) fn aspect_of(physical: &RowKey, aspect: SchemaAspectId) -> RowKey {
+    RowKey::new(
+        physical.scope(),
+        physical.cluster(),
+        physical.entity(),
+        aspect,
+    )
+}
 
 impl RowSpace {
     pub(crate) fn new(pages: &Pages) -> Self {
@@ -57,52 +114,150 @@ impl RowSpace {
         Self(tree)
     }
 
+    /// The physical tree, for what persists it or tracks reads on it.
     pub(crate) fn tree(&self) -> &RowTree {
         &self.0
     }
 
-    pub(crate) fn get(&self, key: &RowKey) -> Result<Option<RowVersion>, Error> {
-        Ok(self.0.get(key)?.map(|row| row.clone()))
+    pub(crate) fn get(&self, key: &RowKey) -> Result<Option<Atom>, Error> {
+        if key.bundled() && key.item() != NO_ITEM {
+            return Ok(None);
+        }
+        let Some(row) = self.0.get(&key.physical())? else {
+            return Ok(None);
+        };
+        match (&*row, key.bundled()) {
+            (RowVersion::Bundle(bundle), true) => Ok(bundle.get(key.aspect())),
+            (RowVersion::Cell { stamp, cell }, false) => {
+                Ok(Some(Atom::new(*stamp, Arc::clone(cell))))
+            }
+            _ => Err(misshapen()),
+        }
     }
 
+    /// The exact row count and newest stamp of `range`: entries wholly
+    /// inside answer from the tree's cached summaries in O(log N); a bundle
+    /// the range cuts through answers for its aspects inside the range.
     pub(crate) fn range_stamp(&self, range: &RangeInclusive<RowKey>) -> Result<RangeStamp, Error> {
-        Ok(self.0.range_summary(range.start()..=range.end())?.into())
+        let (low, high) = (*range.start(), *range.end());
+        if low > high {
+            return Ok(RangeStamp::default());
+        }
+        let first = low.bundled().then(|| low.physical());
+        let last = high.bundled().then(|| high.physical());
+        if first.is_some() && first == last {
+            return self.cut(first, range);
+        }
+        let start = first.map_or(Bound::Included(low), Bound::Excluded);
+        let end = last.map_or(Bound::Included(high), Bound::Excluded);
+        let inner = RangeStamp::from(self.0.range_summary((start, end))?);
+        Ok(inner
+            .join(self.cut(first, range)?)
+            .join(self.cut(last, range)?))
+    }
+
+    /// The aspects of the bundle at `physical` that `range` holds.
+    fn cut(
+        &self,
+        physical: Option<RowKey>,
+        range: &RangeInclusive<RowKey>,
+    ) -> Result<RangeStamp, Error> {
+        let Some(physical) = physical else {
+            return Ok(RangeStamp::default());
+        };
+        let row = self.0.get(&physical)?;
+        let Some(bundle) = as_bundle(row.as_deref())? else {
+            return Ok(RangeStamp::default());
+        };
+        Ok(bundle
+            .atoms()
+            .filter(|(aspect, _)| range.contains(&aspect_of(&physical, *aspect)))
+            .fold(RangeStamp::default(), |stamp, (_, atom)| {
+                stamp.join(RangeStamp {
+                    count: 1,
+                    newest: Some(atom.stamp()),
+                })
+            }))
     }
 
     /// Calls `each` for every row in `range`, in key order.
     pub(crate) fn scan(
         &self,
         range: &RangeInclusive<RowKey>,
-        mut each: impl FnMut(&RowKey, &RowVersion),
+        mut each: impl FnMut(&RowKey, &Atom),
     ) -> Result<(), Error> {
-        self.0
-            .visit(range.clone(), |_| true, |key, row| each(key, row))?;
-        Ok(())
+        let start = range.start().physical();
+        let mut corrupt = None;
+        self.0.visit(
+            start..=*range.end(),
+            |_| true,
+            |key, row| match row {
+                RowVersion::Cell { stamp, cell } if !key.bundled() => {
+                    if range.contains(key) {
+                        each(key, &Atom::new(*stamp, Arc::clone(cell)));
+                    }
+                }
+                RowVersion::Bundle(bundle) if key.bundled() => {
+                    for (aspect, atom) in bundle.atoms() {
+                        let logical = aspect_of(key, aspect);
+                        if range.contains(&logical) {
+                            each(&logical, &atom);
+                        }
+                    }
+                }
+                RowVersion::Cell { .. } | RowVersion::Bundle(_) => {
+                    corrupt.get_or_insert_with(misshapen);
+                }
+            },
+        )?;
+        corrupt.map_or(Ok(()), Err)
     }
 
-    /// Writes `changes` in one descent, stamping every written row `stamp`.
-    pub(crate) fn apply(&mut self, changes: &[RowChange], stamp: Stamp) -> Result<(), Error> {
-        self.0 = self
-            .0
-            .edit_batch(changes.iter().map(|change| match &change.after {
-                Some(cell) => Edit::Put(change.key, RowVersion::new(stamp, cell.clone())),
-                None => Edit::Remove(change.key),
-            }))?;
-        Ok(())
+    /// Every row that differs from `self` to `after`, in key order, with its
+    /// version on each side, and how many tree nodes it entered. Subtrees
+    /// the two spaces share are skipped unread, and a bundle that differs
+    /// is expanded into the aspects that differ, so two heads `k` rows
+    /// apart cost O(k log N).
+    pub(crate) fn diff(&self, after: &RowSpace) -> Result<(Vec<RowDiffed>, usize), Error> {
+        let mut found = Vec::new();
+        let mut corrupt = None;
+        let entered =
+            self.0.diff(&after.0, |key, before, now| {
+                if !key.bundled() {
+                    match (as_cell(before), as_cell(now)) {
+                        (Ok(before), Ok(after)) => found.push(RowDiffed {
+                            key: *key,
+                            before,
+                            after,
+                        }),
+                        (Err(error), _) | (_, Err(error)) => {
+                            corrupt.get_or_insert(error);
+                        }
+                    }
+                    return;
+                }
+                match (as_bundle(before), as_bundle(now)) {
+                    (Ok(before), Ok(now)) => {
+                        let changed = bundle_diff(before.map(Arc::as_ref), now.map(Arc::as_ref));
+                        found.extend(changed.into_iter().map(|(aspect, before, after)| {
+                            RowDiffed {
+                                key: aspect_of(key, aspect),
+                                before,
+                                after,
+                            }
+                        }));
+                    }
+                    (Err(error), _) | (_, Err(error)) => {
+                        corrupt.get_or_insert(error);
+                    }
+                }
+            })?;
+        corrupt.map_or(Ok((found, entered)), Err)
     }
 
-    /// Writes one commit's branch `changes` at branch clock `clock`, each
-    /// row stamped with its own phase: one descent for the whole commit.
-    pub(crate) fn apply_phased(&mut self, changes: &[RowChange], clock: u64) -> Result<(), Error> {
-        self.0 = self
-            .0
-            .edit_batch(changes.iter().map(|change| match &change.after {
-                Some(cell) => Edit::Put(
-                    change.key,
-                    RowVersion::new(phase_stamp(clock, change.phase), cell.clone()),
-                ),
-                None => Edit::Remove(change.key),
-            }))?;
-        Ok(())
+    /// How many entries the tree holds: one per entity's bundle of
+    /// branch aspects, one per other row.
+    pub(crate) fn entries(&self) -> usize {
+        self.0.len()
     }
 }

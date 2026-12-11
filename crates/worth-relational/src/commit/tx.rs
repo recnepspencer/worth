@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::mem;
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 use worth_authz::Audience;
 use worth_exec::ExecutionBudget;
 use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
@@ -192,8 +192,7 @@ impl Tx {
         cluster: u64,
         scope: ScopeKey,
     ) -> Result<EntityId, Error> {
-        let mut hash = Sha256::new();
-        hash.update(b"worth.relational.slot\0");
+        let mut hash = crate::digest::tagged("worth.relational.slot");
         hash.update(self.branch.get().to_le_bytes());
         hash.update(self.reference.clock.to_le_bytes());
         hash.update(self.nonce.to_le_bytes());

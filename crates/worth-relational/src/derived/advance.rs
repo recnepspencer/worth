@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use worth_id::{EntityId, Stamp};
-use worth_signal::{AspectMask, Batch, NodeId, RowChange as Change};
+use worth_signal::{Batch, NodeId, RowChange as Change};
 
 use super::fault::signal;
 use super::state::{decl_numbers, DerivedState, Target};
@@ -50,13 +50,7 @@ pub(crate) fn commit_phase(
     batch.rows(
         state.source,
         rows.tree().clone(),
-        changes.iter().map(|change| match change.after {
-            Some(_) => Change::Written {
-                key: change.key,
-                aspects: AspectMask::ALL,
-            },
-            None => Change::Removed { key: change.key },
-        }),
+        entry_changes(state, rows, changes)?,
     );
     for node in &targets.remove {
         batch.remove(*node);
@@ -72,6 +66,29 @@ pub(crate) fn commit_phase(
     }
     declared.extend_from_slice(invalidation.entered());
     Ok(declared)
+}
+
+/// What `changes` did to the tree entries of `rows`: a bundled row written
+/// or removed writes only its aspect of its entity's bundle, unless the
+/// bundle went with it.
+fn entry_changes(
+    state: &DerivedState,
+    rows: &RowSpace,
+    changes: &[&RowChange],
+) -> Result<Vec<Change<RowKey>>, Error> {
+    let mut entries = Vec::with_capacity(changes.len());
+    for change in changes {
+        let (key, aspects) = state.masks.physical(&change.key);
+        let present = match change.key.bundled() {
+            true => rows.tree().get(&key)?.is_some(),
+            false => change.after.is_some(),
+        };
+        entries.push(match present {
+            true => Change::Written { key, aspects },
+            false => Change::Removed { key },
+        });
+    }
+    Ok(entries)
 }
 
 /// `state` advanced over a commit at branch clock `clock` from `head`,

@@ -1,7 +1,7 @@
 //! One row of the home effect ledger: what to send, where, under which
 //! idempotency key, and how far sending it has got.
 
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 use worth_id::{BranchId, EntityId, HomeId, HomeIncarnation, SchemaAspectId, TableId};
 use worth_value::{BlobRef, InlineBytes, Value};
 
@@ -127,7 +127,7 @@ pub struct EffectIntent {
 impl EffectIntent {
     /// The key this intent is sent under from `home`.
     pub fn key(&self, home: HomeId) -> IdempotencyKey {
-        let mut hash = Sha256::new();
+        let mut hash = crate::digest::tagged("worth.relational.effect_payload");
         match &self.payload {
             EffectPayload::Inline(bytes) => {
                 hash.update(b"inline\0");

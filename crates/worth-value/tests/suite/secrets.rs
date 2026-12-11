@@ -2,9 +2,9 @@
 //! retirement, and redaction.
 use worth_id::{EntityId, HomeId, TableId};
 use worth_value::{
-    decode_column, encode_column, reveal_secret, rotate_secret, seal_secret, CipherSuite, Error,
-    KeyVersion, KmsScope, LocalKmsProvider, SecretBinding, SecretEnvelope, SecretField,
-    SecretInput,
+    decode_admitted, encode_column, reveal_secret, rotate_secret, seal_secret, CipherSuite,
+    DecodeBudget, Error, KeyVersion, KmsScope, LocalKmsProvider, SecretBinding, SecretEnvelope,
+    SecretField, SecretInput,
 };
 
 struct Fixture {
@@ -127,7 +127,7 @@ fn an_envelope_round_trips_its_column_bytes_and_never_prints_plaintext() {
     let fixture = Fixture::new();
     let envelope = fixture.seal("hunter2");
     let bytes = encode_column(&envelope).unwrap();
-    let decoded: SecretEnvelope = decode_column(bytes.as_bytes()).unwrap();
+    let decoded: SecretEnvelope = decode_admitted(bytes.as_bytes(), DecodeBudget::STORED).unwrap();
     assert_eq!(
         fixture.reveal(&decoded, fixture.binding(7, "card")),
         Ok("hunter2".to_owned())
@@ -148,7 +148,7 @@ fn an_envelope_round_trips_its_column_bytes_and_never_prints_plaintext() {
     let mut tampered = bytes.into_vec();
     let last = tampered.len() - 1;
     tampered[last] ^= 1;
-    if let Ok(envelope) = decode_column::<SecretEnvelope>(&tampered) {
+    if let Ok(envelope) = decode_admitted::<SecretEnvelope>(&tampered, DecodeBudget::STORED) {
         assert_eq!(
             fixture.reveal(&envelope, fixture.binding(7, "card")),
             Err(Error::SecretTampered)

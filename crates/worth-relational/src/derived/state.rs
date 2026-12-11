@@ -17,9 +17,9 @@ use super::parts::{Dirty, PartsTree};
 use super::persist::{Base, Read, Settled};
 use crate::rows::{
     DirectoryRow, RowChange, RowKey, RowSpace, RowVersion, Scope, SystemCluster, AUTHORED,
-    RESERVED_CLUSTERS,
+    PRESENCE, RESERVED_CLUSTERS,
 };
-use crate::schema::{DerivedReads, Produced, RowStore, Schema};
+use crate::schema::{AspectMasks, DerivedReads, Produced, RowStore, Schema};
 use crate::Error;
 
 pub(crate) type DerivedGraph = Graph<RowKey, Produced, RowVersion, RowStore>;
@@ -40,6 +40,8 @@ type TargetsByNode = PTree<NodeId, Target, Count, HeapNodeStore>;
 pub(crate) struct DerivedState {
     pub(crate) graph: DerivedGraph,
     pub(crate) source: SourceId,
+    /// The mask each schema aspect is interned at, fixed at birth.
+    pub(crate) masks: Arc<AspectMasks>,
     nodes: NodesByTarget,
     targets: TargetsByNode,
     /// Settled targets a reopen could not check against unreadable pages:
@@ -52,16 +54,31 @@ pub(crate) struct DerivedState {
 }
 
 impl DerivedState {
-    /// A graph over `rows` with no node yet, at the rows' newest stamp.
-    pub(crate) fn fresh(rows: &RowSpace) -> Result<Self, Error> {
+    /// A graph over `rows` with no node yet, at the rows' newest stamp,
+    /// every schema aspect interned in id order while the graph has room:
+    /// an aspect beyond it is read whole.
+    pub(crate) fn fresh(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
         let mut graph = DerivedGraph::new();
         if let Some(newest) = rows.tree().summary().max_stamp() {
             graph.commit(newest, Batch::new()).map_err(signal)?;
         }
         let source = graph.add_source(rows.tree().clone()).map_err(signal)?;
+        let mut masks = AspectMasks::default();
+        let mut aspects: Vec<_> = schema.aspect_ids().collect();
+        aspects.push(PRESENCE);
+        aspects.sort_unstable();
+        aspects.dedup();
+        for aspect in aspects {
+            match graph.aspect(aspect) {
+                Ok(mask) => masks.insert(aspect, mask),
+                Err(worth_signal::Error::AspectLimit { .. }) => break,
+                Err(error) => return Err(signal(error)),
+            }
+        }
         Ok(Self {
             graph,
             source,
+            masks: Arc::new(masks),
             nodes: PTree::new(HeapNodeStore::new()),
             targets: PTree::new(HeapNodeStore::new()),
             deferred: Arc::default(),
@@ -75,7 +92,7 @@ impl DerivedState {
     /// evaluates them all. The reconstructive lane, taken when no settled
     /// state of the head survives.
     pub(crate) fn rebuilt(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
-        let mut state = Self::fresh(rows)?;
+        let mut state = Self::fresh(schema, rows)?;
         for target in targets_of(schema, rows)? {
             state.declare(schema, target)?;
         }
@@ -119,11 +136,11 @@ impl DerivedState {
             .ok_or(Error::Schema("a derived target names no declaration"))?
             .producer
             .clone();
-        let source = self.source;
+        let (source, masks) = (self.source, Arc::clone(&self.masks));
         let node = self
             .graph
             .add(FreshNode::new(move |reads: &mut GraphReads<'_>| {
-                let mut tracked = DerivedReads::new(reads, source);
+                let mut tracked = DerivedReads::new(reads, source, &masks);
                 match producer(&mut tracked, entity) {
                     Ok(output) => Ok(Ok(output)),
                     Err(error) => error.into_output(),

@@ -259,7 +259,9 @@ fn why_changed_and_diff_report_visible_history() {
         view.why_changed(node, LABEL, 10).unwrap(),
         vec![second, first]
     );
-    let diff = view.diff_from(first).unwrap();
+    let diff = view
+        .diff_from(&home.view(MAIN, reader, Some(first)).unwrap())
+        .unwrap();
     assert!(diff
         .iter()
         .any(|row| row.entity == node && row.aspect == LABEL));

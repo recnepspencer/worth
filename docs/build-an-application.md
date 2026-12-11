@@ -172,6 +172,11 @@ worth_program! {
   changes. Commits that touch nothing the rule follows do not run it.
 - A refusal's message reaches the writer whatever they may read. Name the
   rule's condition, never a neighbour's field values.
+- Rows reach `check` decoded through `decode_admitted(bytes,
+  DecodeBudget::STORED)`: at most the inline byte bound, 64 levels of
+  nesting and 2^20 collection items. A payload past the budget refuses the
+  commit with `Error::Invariant`. Decode your own stored bytes the same way,
+  with a tighter `DecodeBudget::new(bytes, depth, items)` where you can.
 
 ```rust
 #[derive(WorthSchema)]
@@ -379,6 +384,10 @@ match live.poll()? {
   rows and fields at their next read.
 - **Change streams.** `session.changes()?` is the exact commit change stream
   (`Frame<u64, Vec<RowChange>>`). A stream that falls behind gets `Reset`.
+- **History moves.** Live pages, folds and change streams follow the
+  session: after `history().undo()`, `redo()` or `branches().switch(b)`, the
+  next poll delivers a `Delta` of what differs, not a `Reset`. A switch
+  does not call `on_dirty`; poll after switching.
 
 ## 8. Branch, explore, merge
 

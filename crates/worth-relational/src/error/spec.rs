@@ -76,7 +76,7 @@ impl Error {
             Self::EffectAlreadySent { .. } => row("REL_EFFECT_ALREADY_SENT", FINAL, SAFE, 409, "Revert with a compensating commit instead of undoing."),
             Self::StaleClaim { .. } => row("REL_STALE_CLAIM", FINAL, SAFE, 409, "Discard the late result; a newer claim owns the effect."),
             Self::EffectState { .. } => row("REL_EFFECT_STATE", FINAL, SAFE, 409, "Re-read the effect and request a transition its state allows."),
-            Self::ForeignView => row("REL_FOREIGN_VIEW", FINAL, SAFE, 422, "Take a read view of this home."),
+            Self::ForeignView => row("REL_FOREIGN_VIEW", FINAL, SAFE, 422, "Take a read view of this home for the same principal and purpose."),
             Self::EffectPinMismatch { .. } => row("REL_EFFECT_PIN_MISMATCH", FINAL, SAFE, 422, "Deliver the report to the home and branch that enqueued the effect."),
             Self::GestureActive(_) => row("REL_GESTURE_ACTIVE", FINAL, SAFE, 409, "Adopt or cancel the open gesture first."),
             Self::NotAGesture(_) => row("REL_NOT_A_GESTURE", FINAL, SAFE, 422, "Name a gesture branch."),

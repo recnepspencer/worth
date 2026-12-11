@@ -78,9 +78,9 @@ fn is_corrupt(error: &Error) -> bool {
     matches!(error, Error::Store(StoreError::Corrupt { .. }))
 }
 
-/// Filler entities after each reader: more rows than a leaf holds, so each
-/// reader's rows sit on a page of their own.
-const FILLERS: u64 = 20;
+/// Filler entities after each reader: more tree entries than a leaf
+/// holds, so each reader's rows sit on a page of their own.
+const FILLERS: u64 = 40;
 
 /// A checkpointed home whose readers, one per cluster, hold `VALUE` 1;
 /// answers the readers and the page slot of each.

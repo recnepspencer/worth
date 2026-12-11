@@ -1,0 +1,74 @@
+//! Writing a row space: one descent per batch. A batch's writes to one
+//! branch entity's application aspects rewrite its bundle once, at the
+//! newest stamp among them, a removal's included.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use worth_id::Stamp;
+use worth_ptree::Edit;
+
+use super::bundle::{AspectWrite, EntityBundle};
+use super::cell::{phase_stamp, RowVersion};
+use super::key::{RowKey, NO_ITEM};
+use super::space::{as_bundle, RowChange, RowSpace};
+use crate::Error;
+
+impl RowSpace {
+    /// Writes `changes` in one descent, stamping every written row `stamp`.
+    pub(crate) fn apply(&mut self, changes: &[RowChange], stamp: Stamp) -> Result<(), Error> {
+        self.write(changes, |_| stamp)
+    }
+
+    /// Writes one commit's branch `changes` at branch clock `clock`, each
+    /// row stamped with its own phase: one descent for the whole commit.
+    pub(crate) fn apply_phased(&mut self, changes: &[RowChange], clock: u64) -> Result<(), Error> {
+        self.write(changes, |change| phase_stamp(clock, change.phase))
+    }
+
+    fn write(
+        &mut self,
+        changes: &[RowChange],
+        stamp_of: impl Fn(&RowChange) -> Stamp,
+    ) -> Result<(), Error> {
+        let mut edits = Vec::with_capacity(changes.len());
+        let mut bundled: BTreeMap<RowKey, Vec<AspectWrite>> = BTreeMap::new();
+        for change in changes {
+            let (key, stamp) = (change.key, stamp_of(change));
+            if !key.bundled() {
+                edits.push(match &change.after {
+                    Some(cell) => Edit::Put(
+                        key,
+                        RowVersion::Cell {
+                            stamp,
+                            cell: Arc::clone(cell),
+                        },
+                    ),
+                    None => Edit::Remove(key),
+                });
+                continue;
+            }
+            if key.item() != NO_ITEM {
+                return Err(Error::Corrupt("an application row names an item"));
+            }
+            let writes = bundled.entry(key.physical()).or_default();
+            writes.push((key.aspect(), change.after.clone(), stamp));
+        }
+        for (physical, mut writes) in bundled {
+            // The later write of one aspect wins, as in `edit_batch`.
+            writes.reverse();
+            writes.sort_by_key(|(aspect, ..)| *aspect);
+            writes.dedup_by_key(|(aspect, ..)| *aspect);
+            let old = {
+                let row = self.0.get(&physical)?;
+                as_bundle(row.as_deref())?.cloned()
+            };
+            edits.push(match EntityBundle::rewritten(old.as_deref(), &writes)? {
+                Some(bundle) => Edit::Put(physical, RowVersion::Bundle(Arc::new(bundle))),
+                None => Edit::Remove(physical),
+            });
+        }
+        self.0 = self.0.edit_batch(edits)?;
+        Ok(())
+    }
+}

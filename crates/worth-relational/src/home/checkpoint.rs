@@ -14,8 +14,8 @@ use std::sync::Arc;
 use worth_id::{usize_to_u64, BranchId, CommitId, HomeId, HomeIncarnation, Stamp};
 use worth_store::{PageRef, Store};
 use worth_value::{
-    decode_column, encode_column, ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint,
-    WorthBinaryValue,
+    decode_admitted, encode_column, ColumnReader, ColumnWriter, DecodeBudget, Error as ValueError,
+    TypeFingerprint, WorthBinaryValue,
 };
 
 use super::Home;
@@ -184,7 +184,7 @@ struct Opened {
 
 fn open_manifest(store: &Store, pages: &Pages, top: PageRef) -> Result<Opened, Error> {
     let (body, links) = read_body(store.pages(), top)?;
-    let mut manifest: Manifest = decode_column(&body)?;
+    let mut manifest: Manifest = decode_admitted(&body, DecodeBudget::STORED)?;
     let mut incoming = Incoming::new(pages, links);
     let home_rows = RowSpace::from_tree(take_tree(manifest.home_rows.take(), &mut incoming)?);
     let graph = CommitGraph {

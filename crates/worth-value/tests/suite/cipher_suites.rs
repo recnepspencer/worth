@@ -2,8 +2,9 @@
 //! only under it, and its column bytes are a bijection over known suites.
 use worth_id::{EntityId, HomeId, TableId};
 use worth_value::{
-    decode_column, encode_column, reveal_secret, rotate_secret, seal_secret, CipherSuite, Error,
-    KeyVersion, KmsScope, LocalKmsProvider, SecretBinding, SecretEnvelope, SecretInput,
+    decode_admitted, encode_column, reveal_secret, rotate_secret, seal_secret, CipherSuite,
+    DecodeBudget, Error, KeyVersion, KmsScope, LocalKmsProvider, SecretBinding, SecretEnvelope,
+    SecretInput,
 };
 
 const MASTER: [u8; 32] = [7; 32];
@@ -50,7 +51,8 @@ fn each_suite_seals_records_and_reveals_only_at_its_binding() {
         assert_eq!(envelope.suite(), suite);
         let bytes = encode_column(&envelope).unwrap();
         assert_eq!(bytes.as_bytes()[suite_offset(&scope)], suite.tag());
-        let decoded: SecretEnvelope = decode_column(bytes.as_bytes()).unwrap();
+        let decoded: SecretEnvelope =
+            decode_admitted(bytes.as_bytes(), DecodeBudget::STORED).unwrap();
         assert_eq!(decoded, envelope);
         assert_eq!(encode_column(&decoded).unwrap(), bytes);
         assert_eq!(
@@ -74,7 +76,7 @@ fn decoding_refuses_unknown_suite_tags_and_foreign_nonce_widths() {
         let mut forged = bytes.as_bytes().to_vec();
         forged[at] = unknown;
         assert_eq!(
-            decode_column::<SecretEnvelope>(&forged),
+            decode_admitted::<SecretEnvelope>(&forged, DecodeBudget::STORED),
             Err(Error::UnknownTag {
                 tag: u16::from(unknown)
             })
@@ -83,7 +85,7 @@ fn decoding_refuses_unknown_suite_tags_and_foreign_nonce_widths() {
     let mut relabelled = bytes.as_bytes().to_vec();
     relabelled[at] = CipherSuite::Aes256Gcm.tag();
     assert_eq!(
-        decode_column::<SecretEnvelope>(&relabelled),
+        decode_admitted::<SecretEnvelope>(&relabelled, DecodeBudget::STORED),
         Err(Error::SecretTampered),
         "a 24-byte XChaCha nonce is not an AES-GCM envelope"
     );
@@ -99,7 +101,7 @@ fn tampered_aes_gcm_ciphertext_is_refused() {
         .into_vec();
     let last = bytes.len() - 1;
     bytes[last] ^= 1;
-    let tampered: SecretEnvelope = decode_column(&bytes).unwrap();
+    let tampered: SecretEnvelope = decode_admitted(&bytes, DecodeBudget::STORED).unwrap();
     assert_eq!(
         reveal(&provider, &tampered, binding(&scope, 7)),
         Err(Error::SecretTampered)
@@ -172,8 +174,11 @@ fn an_envelope_relabelled_as_the_other_suite_decodes_but_never_opens() {
     ] {
         let provider = LocalKmsProvider::from_master_key(MASTER).with_payload_suite(sealed_with);
         let bytes = encode_column(&seal(&provider, &scope, "4111-1111")).unwrap();
-        let forged: SecretEnvelope =
-            decode_column(&relabel(bytes.as_bytes(), &scope, forged_as)).unwrap();
+        let forged: SecretEnvelope = decode_admitted(
+            &relabel(bytes.as_bytes(), &scope, forged_as),
+            DecodeBudget::STORED,
+        )
+        .unwrap();
         assert_eq!(forged.suite(), forged_as);
         assert_eq!(
             reveal(&provider, &forged, binding(&scope, 7)),

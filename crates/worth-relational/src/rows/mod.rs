@@ -1,6 +1,7 @@
 //! The row space all three scopes share, the transient candidate a batch
 //! writes into, their canonical encodings and the typed system rows.
 
+mod bundle;
 mod candidate;
 mod cell;
 mod codec;
@@ -10,6 +11,7 @@ mod key;
 mod read;
 mod space;
 mod spec;
+mod write;
 
 pub(crate) use cell::{cell, phase_stamp, Cell, Phase, RowVersion, AUTHORED, REPOINTED};
 pub(crate) use codec::{
@@ -25,5 +27,5 @@ pub(crate) use graph::{
 pub use key::RESERVED_CLUSTERS;
 pub(crate) use key::{RowKey, Scope, SystemCluster, NO_ITEM, PRESENCE};
 pub(crate) use read::{Committed, RowRead};
-pub(crate) use space::{RangeStamp, RowChange, RowSpace};
+pub(crate) use space::{aspect_of, RangeStamp, RowChange, RowSpace};
 pub(crate) use spec::{ClusterSpec, DisclosureInput, MergePolicy, OnDelete, ReferentialRule};
