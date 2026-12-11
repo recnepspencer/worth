@@ -61,6 +61,7 @@ that owner; a second implementation is a review blocker. Paths are under
 
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|
+| Unique claims | `worth-relational/src/constraints/unique.rs::move_claims` | Moves claims as a set, every release before any claim; refuses a value another row holds (in a merge preview, only where its reader sees the key on the claiming row and on any row holding it). |
 | Operation admission | `worth-relational/src/lifecycle/pass.rs::admit` | One `GatePass` per operation; refused once the home closes. |
 | Writer fence | `worth-relational/src/commit/fence.rs::admit_prepared` | Publishes a prepared commit as sealed, or rebases it when the proved kernel shows its reads still hold. |
 | Commit boundary | `worth-relational/src/home/session.rs::Home::commit_with` | Every commit: rechecks admission and rollout, judges the actor as of the seal, seals and publishes under its lanes. |
@@ -79,6 +80,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Disclosed selection | `worth-relational/src/view/query.rs::Select` | Filter, order, page and aggregate after disclosure. |
 | Aspect rows | `worth-relational/src/view/query.rs::ReadView::aspect_rows` | The rows of one aspect, scanning only its table. |
 | Index set | `worth-relational/src/indexes/mod.rs::IndexSet` | Every index a head keeps, fed incrementally by row changes. |
+| Synthetic projections | `worth-query-host/src/schema/projection.rs::Projection` | A unique key's digest, joined texts, interval bounds and box corners, lowered as tracked derived outputs of their source fields; never written by a draft, never merged. |
 | Query matcher | `worth-query-host/src/query/matcher.rs::Matcher` | Which rows a declared query admits, the fields it reads, its footprint. |
 | Row space | `worth-relational/src/rows/space.rs::RowSpace` | The keyed rows of one head and their structural diff. |
 | Entity bundles | `worth-relational/src/rows/bundle.rs::EntityBundle` | All branch aspects of an entity in one tree entry. |
@@ -91,6 +93,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Reactive graph | `worth-signal/src/graph/mod.rs::Graph` | Glitch-free settlement with early cutoff over a head's rows. |
 | Structural tree diff | `worth-ptree/src/diff.rs::PTree::diff` | Diffs two roots in `O(k log N)`, skipping shared subtrees. |
 | Derived heads | `worth-relational/src/derived/heads.rs::DerivedHeads` | Each branch head's settled derived graph. |
+| Output settlement | `worth-relational/src/commit/settle.rs::settle_derived` | Settles and materializes a transaction's outputs (and a merge preview's, storing no blob), moving the unique claims they hold. |
 | Watch footprints | `worth-relational/src/view/footprint.rs::WatchFootprint` | The tables and aspects a live reader depends on. |
 | Changed rows | `worth-relational/src/view/history.rs::ReadView::changed_rows_within` | The rows a reader sees change between two views. |
 | Rebuild budget | `worth-exec/src/reduction/density.rs::DensityAdaptive` | When an incremental update gives way to a rebuild. |

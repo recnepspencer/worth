@@ -19,16 +19,17 @@
 use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
-use worth_exec::Work;
+use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
 use worth_id::{u32_to_usize, usize_to_u64};
 use worth_signal::{NodeId, Reading};
 use worth_store::BlobStore;
-use worth_value::Value;
+use worth_value::{BlobRef, Value};
 
 use super::seal::store_blob;
 use super::tx::Tx;
-use crate::derived::{commit_phase, signal, DerivedReport, DerivedState, Target};
-use crate::rows::{aspect_key, locate, phase_stamp, RowChange, AUTHORED, OUTPUTS};
+use crate::constraints::{check_shape, move_claims, Held};
+use crate::derived::{blob_ref, commit_phase, signal, DerivedReport, DerivedState, Target};
+use crate::rows::{aspect_key, cell, locate, phase_stamp, RowChange, AUTHORED, OUTPUTS};
 use crate::schema::{DerivedOutput, Schema};
 use crate::Error;
 
@@ -37,11 +38,12 @@ use crate::Error;
 pub(crate) type Settlement = (DerivedState, DerivedReport, BTreeSet<Target>);
 
 /// The settlement of a transaction's derived outputs; `None` when the
-/// schema declares no output or the action wrote nothing.
+/// schema declares no output or the action wrote nothing. `blobs` is
+/// `None` for a merge preview, which stores nothing.
 pub(crate) fn settle_derived(
     tx: &mut Tx,
     work: &Work,
-    blobs: &BlobStore,
+    blobs: Option<&BlobStore>,
 ) -> Result<Option<Settlement>, Error> {
     let schema = tx.schema.clone();
     if schema.derived().is_empty() {
@@ -98,6 +100,14 @@ pub(crate) fn settle_derived(
         )?;
     }
     Ok(Some((state, report, targets)))
+}
+
+/// Settles `tx`'s derived outputs exactly as its seal will, storing no
+/// blob: a merge preview judges the outputs its merge commit would land,
+/// and the unique claims they move.
+pub(crate) fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> Result<(), Error> {
+    let work = Work::new(workers, tx.budget, CancellationToken::never());
+    settle_derived(tx, &work, None).map(drop)
 }
 
 /// Settles every node waiting on the head, in one pass unless a reader the
@@ -191,15 +201,22 @@ fn fence_reads(tx: &mut Tx, state: &DerivedState, touched: &[NodeId]) -> Result<
     Ok(())
 }
 
-/// Writes each settled output that differs from its row; answers whether
-/// any was written. A producer refusal refuses the commit.
+/// Writes each settled output that differs from its row, or removes the
+/// row of an output that produces none; answers whether any changed. The
+/// unique claims the outputs move are moved together, every release before
+/// any claim ([`move_claims`]), so outputs exchanging values in one commit
+/// never collide. A producer refusal refuses the commit (a preview, only
+/// where its reader observes the output). `blobs` is `None`
+/// for a preview, which stores nothing: a blob output names the reference
+/// the store would answer.
 fn materialize(
     tx: &mut Tx,
     state: &DerivedState,
     settled: &[NodeId],
-    blobs: &BlobStore,
+    blobs: Option<&BlobStore>,
 ) -> Result<bool, Error> {
-    let mut wrote = false;
+    let (mut released, mut taken): (Vec<Held>, Vec<Held>) = (Vec::new(), Vec::new());
+    let mut rows = Vec::new();
     for node in settled {
         let Some((decl, entity)) = state.target_of(*node) else {
             continue;
@@ -210,27 +227,59 @@ fn materialize(
             .map_err(signal)?
             .cloned()
             .ok_or(Error::Producer("a settled output is missing".into()))?;
-        let output = produced.map_err(Error::Producer)?;
-        let Some(placement) = locate(&mut tx.rows, entity)? else {
-            continue;
-        };
         let aspect = tx
             .schema
             .derived()
             .get(u32_to_usize(decl))
             .ok_or(Error::Schema("a derived target names no declaration"))?
             .output;
-        let current = tx.rows.get(&aspect_key(placement, entity, aspect))?;
+        let output = match (produced, &tx.previewer) {
+            (Ok(output), _) => output,
+            // A refusal a previewing reader may not observe never decides
+            // its preview: the output is left as it stands.
+            (Err(_), Some(observes)) if !observes(entity, aspect)? => continue,
+            (Err(reason), _) => return Err(Error::Producer(reason)),
+        };
+        let Some(placement) = locate(&mut tx.rows, entity)? else {
+            continue;
+        };
+        let key = aspect_key(placement, entity, aspect);
+        let current = tx.rows.get(&key)?;
         let fields = match output {
             DerivedOutput::Inline(fields) if current.as_deref() == Some(&fields[..]) => continue,
-            DerivedOutput::Inline(fields) => fields,
+            DerivedOutput::Inline(fields) => Some(fields),
             DerivedOutput::Blob(bytes) if holds_blob(current.as_deref(), &bytes) => continue,
-            DerivedOutput::Blob(bytes) => vec![Value::blob(store_blob(blobs, &bytes)?)],
+            DerivedOutput::Blob(bytes) => Some(vec![Value::blob(stored(blobs, &bytes)?)]),
+            DerivedOutput::Absent if current.is_none() => continue,
+            DerivedOutput::Absent => None,
         };
-        tx.put(entity, aspect, fields)?;
-        wrote = true;
+        if let Some(fields) = &fields {
+            check_shape(&tx.schema, entity, aspect, fields)?;
+        }
+        let after = fields.map(cell);
+        tx.note_endpoints(aspect);
+        released.push((entity, placement, aspect, current));
+        taken.push((entity, placement, aspect, after.clone()));
+        rows.push((key, after));
     }
-    Ok(wrote)
+    let observes = tx.previewer.as_ref();
+    move_claims(&tx.schema, &mut tx.rows, (&released, &taken), observes)?;
+    for (key, after) in &rows {
+        match after {
+            Some(after) => tx.rows.put(*key, after.clone())?,
+            None => tx.rows.delete(*key)?,
+        }
+    }
+    Ok(!rows.is_empty())
+}
+
+/// The reference `bytes` are stored under: stored in `blobs`, or only
+/// named, as the store would name them, when there is none.
+fn stored(blobs: Option<&BlobStore>, bytes: &[u8]) -> Result<BlobRef, Error> {
+    match blobs {
+        Some(blobs) => store_blob(blobs, bytes),
+        None => Ok(blob_ref(bytes)),
+    }
 }
 
 /// Whether `fields` already reference exactly `bytes`.

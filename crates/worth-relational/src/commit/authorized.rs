@@ -69,7 +69,7 @@ impl AuthorizedDraft<'_> {
         let tx = self.tx;
         let mut settled = settled;
         if tx.rows.changes()? != edited {
-            settled = settle_derived(tx, work, blobs)?.or(settled);
+            settled = settle_derived(tx, work, Some(blobs))?.or(settled);
             tx.check()?;
         }
         Ok((settled, CheckedDraft::check(tx)?))

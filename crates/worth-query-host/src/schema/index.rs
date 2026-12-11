@@ -1,9 +1,11 @@
 //! Declared indexes lowered to relational indexes. An index over one field
 //! keys that field's own aspect directly (ordered, single-field BM25,
 //! postings and `each`), so an edit of another field never touches it;
-//! only a composite index reads a derived aspect the host keeps beside the
-//! fields: several texts joined, an interval's two bounds, or a box's
-//! integer grid corners. One field feeds at most one extractor.
+//! only a composite index reads a synthetic aspect beside the fields
+//! ([`Projection`]): several texts joined, an interval's two bounds, or a
+//! box's integer grid corners, each settled by the spine from the fields
+//! a commit, merge, pick or revert leaves. One field feeds at most one
+//! extractor.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,8 +15,9 @@ use worth_query_decl::{ElementKeys, ExtractorDecl, IndexDecl as Declared, IndexK
 use worth_relational::{AspectDecl, Extractor, IndexDecl, SchemaBuilder};
 use worth_value::Value;
 
-use super::entity::{Derived, DerivedAspect, EntityLayout};
+use super::entity::EntityLayout;
 use super::ids::aspect_id;
+use super::projection::Projection;
 use crate::Error;
 
 /// How the host answers through one declared index.
@@ -50,14 +53,14 @@ pub(crate) struct LoweredIndex {
 
 pub(super) fn lower_indexes(
     declared: &[Declared],
-    layouts: &mut BTreeMap<TableId, EntityLayout>,
+    layouts: &BTreeMap<TableId, EntityLayout>,
     mut builder: SchemaBuilder,
 ) -> Result<(SchemaBuilder, BTreeMap<&'static str, LoweredIndex>), Error> {
     let mut plans = BTreeMap::new();
     let mut extracted = BTreeSet::new();
     for (position, index) in declared.iter().enumerate() {
         let layout = layouts
-            .get_mut(&TableId::derive(index.on()))
+            .get(&TableId::derive(index.on()))
             .ok_or(Error::unsupported(
                 index.name(),
                 "indexes over records are not lowered yet; index an entity",
@@ -91,15 +94,15 @@ pub(super) fn lower_indexes(
                 let (start, end) = (usize::from(start), usize::from(end));
                 let aspect = aspect_id(layout.name, "interval", position);
                 let policy = derived_policy(index, layout, &[start, end])?;
+                let (start, end) = (layout.slot(start)?, layout.slot(end)?);
                 builder = builder
                     .aspect(AspectDecl::fields(aspect, table, &[policy; 2]))
+                    .derived(Projection::Interval { start, end }.settled_into(aspect))
                     .index(IndexDecl::Interval {
                         aspect,
                         low: 0,
                         high: 1,
                     });
-                let source = Derived::Interval { start, end };
-                layout.derived.push(DerivedAspect { aspect, source });
                 IndexPlan::Interval { aspect }
             }
             IndexKind::Bm25 {
@@ -113,9 +116,10 @@ pub(super) fn lower_indexes(
                     (_, [field]) => layout.aspect_of(*field)?,
                     (None, _) => {
                         let aspect = aspect_id(layout.name, "text", position);
-                        builder = builder.aspect(AspectDecl::fields(aspect, table, &[policy]));
-                        let source = Derived::Joined(fields.clone());
-                        layout.derived.push(DerivedAspect { aspect, source });
+                        let joined = Projection::Joined(layout.slots_of(&fields)?);
+                        builder = builder
+                            .aspect(AspectDecl::fields(aspect, table, &[policy]))
+                            .derived(joined.settled_into(aspect));
                         aspect
                     }
                     (Some(_), _) => {
@@ -149,11 +153,14 @@ pub(super) fn lower_indexes(
                     ))?;
                 let aspect = aspect_id(layout.name, "spatial", position);
                 let policy = derived_policy(index, layout, &[field])?;
+                let corners = Projection::Corners {
+                    field: layout.slot(field)?,
+                    axes,
+                };
                 builder = builder
                     .aspect(AspectDecl::fields(aspect, table, &[policy; 6]))
+                    .derived(corners.settled_into(aspect))
                     .index(IndexDecl::Spatial { aspect });
-                let source = Derived::Corners { field, axes };
-                layout.derived.push(DerivedAspect { aspect, source });
                 IndexPlan::Spatial {
                     aspect,
                     field,

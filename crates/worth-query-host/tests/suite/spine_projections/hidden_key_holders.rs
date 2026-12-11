@@ -1,0 +1,70 @@
+//! A unique key held by a row a previewing reader may not see never hides
+//! a collision between rows it sees (S8): every holder of a claimed key
+//! counts, wherever the hidden one falls among them.
+
+use worth_query_host::{Ability, ConflictKind, GrantTarget, Resolutions};
+
+use super::super::fixture::grant;
+use super::{edit, fork, insert, is_unique_refusal, keyed, merge, on, slate, Slot};
+
+#[test]
+fn a_hidden_key_holder_never_hides_a_collision_between_seen_rows() {
+    // Two rows the viewer reads both merge onto (1, 5); a row it may not
+    // read holds (1, 5) in one twin and (1, 6) in the other.
+    let twin = |hidden: i64| {
+        let (home, merger) = slate();
+        let mut rows = [(7, 7), (2, 1), (3, 2)].map(|(a, b)| insert(&merger, keyed(a, b, "row")));
+        // The hidden holder sorts first, so a scan for the key's holders
+        // meets it before either row the viewer reads.
+        rows.sort_by_key(|row| row.id());
+        let [held, ahead, behind] = rows;
+        let feature = fork(&merger);
+        on(&merger, feature, || {
+            edit(&merger, |w| {
+                w.set(ahead, Slot::A, Some(1))?;
+                w.set(ahead, Slot::B, Some(5))?;
+                w.set(behind, Slot::A, Some(1))
+            })
+            .unwrap()
+        });
+        edit(&merger, |w| {
+            w.set(behind, Slot::B, Some(5))?;
+            w.set(held, Slot::A, Some(1))?;
+            w.set(held, Slot::B, Some(hidden))
+        })
+        .unwrap();
+        let viewer = home.governance().register_principal(b"viewer").unwrap();
+        let reads = [Ability::Read, Ability::Merge];
+        grant(
+            &home,
+            ("viewer@feature", viewer),
+            &reads,
+            GrantTarget::Branch(feature),
+        );
+        grant(
+            &home,
+            ("viewer@main", viewer),
+            &reads,
+            GrantTarget::Branch(worth_query_host::MAIN),
+        );
+        for (label, row) in [("ahead", ahead), ("behind", behind)] {
+            grant(
+                &home,
+                (label, viewer),
+                &[Ability::Read],
+                GrantTarget::Entity(row.id()),
+            );
+        }
+        let review = (home.session(viewer).unwrap().branches())
+            .preview_merge(feature, &Resolutions::new())
+            .unwrap();
+        let kinds: Vec<_> = review.conflicts().iter().map(|c| c.kind()).collect();
+        assert_eq!(kinds, [ConflictKind::Law]);
+        assert!(review.landed_values().is_none());
+        let seen = format!("{:?}", review.conflicts());
+        // The merge itself refuses in both twins.
+        assert!(is_unique_refusal(&merge(&merger, feature).1.unwrap_err()));
+        seen
+    };
+    assert_eq!(twin(5), twin(6));
+}

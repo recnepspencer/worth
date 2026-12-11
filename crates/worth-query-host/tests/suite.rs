@@ -89,6 +89,7 @@ mod suite {
     mod secret_reveal;
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;
+    mod spine_projections;
     mod tier_one_producers;
     mod transition_gates;
     mod typed_batches;

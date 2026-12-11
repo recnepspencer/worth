@@ -19,7 +19,7 @@ use super::probes::{spatial_answer, SpatialProbe};
 use super::record::Advance;
 use super::root::DbRoot;
 use super::seal::Advancing;
-use crate::constraints::{check_shape, check_stage, reclaim, Facts};
+use crate::constraints::{check_shape, check_stage, reclaim, Facts, Observes};
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY};
 use crate::indexes::IndexSet;
@@ -82,6 +82,8 @@ pub struct Tx {
     pub(crate) delegated: Vec<super::DelegatedChange>,
     /// Abilities the actor must hold on visible rows when the commit seals.
     pub(crate) required: Vec<(Ability, EntityId)>,
+    /// A merge preview's reader: only what it observes refuses (S8).
+    pub(crate) previewer: Option<Observes>,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
@@ -99,20 +101,15 @@ impl Tx {
     ) -> Result<Self, Error> {
         let reference = *base.reference(branch)?;
         let head = base.graph.get(reference.head)?;
-        let (rows, indexes) = (
-            Draft::new(head.snapshot.rows.clone()),
-            head.snapshot.indexes.clone(),
-        );
-        let home = Draft::new(base.home_rows.clone());
         Ok(Self {
             schema,
             branch,
             reference,
             actor,
             observer: None,
-            rows,
-            home,
-            indexes,
+            rows: Draft::new(head.snapshot.rows.clone()),
+            home: Draft::new(base.home_rows.clone()),
+            indexes: head.snapshot.indexes.clone(),
             effects: Vec::new(),
             kind: CommitKind::User,
             undo_group: reference.undo_group,
@@ -136,6 +133,7 @@ impl Tx {
             governed: Governed::default(),
             delegated: Vec::new(),
             required: Vec::new(),
+            previewer: None,
             nonce,
             created: 0,
             base,

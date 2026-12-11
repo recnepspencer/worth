@@ -133,7 +133,7 @@ fn row_cells(
 }
 
 /// The value `slot` holds on `row`: one tracked read.
-fn value(
+pub(super) fn value(
     reads: &mut DerivedReads<'_, '_>,
     row: EntityId,
     slot: Option<&FieldSlot>,
@@ -214,7 +214,7 @@ fn written(
     })
 }
 
-fn refused(error: impl std::fmt::Display) -> Unproduced {
+pub(super) fn refused(error: impl std::fmt::Display) -> Unproduced {
     Unproduced::refused(error.to_string())
 }
 
