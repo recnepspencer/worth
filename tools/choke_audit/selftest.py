@@ -210,6 +210,14 @@ LIVE_SPELLINGS = [
      "fn undecided(t: Transition) -> bool { match t { Transition::Commit => true, other => other.laws().invariants.enforced() } }"),
     ("relational-transition-registry-exhaustive", "crates/worth-relational/src/lifecycle/transition.rs",
      "const COPIED: TransitionLaws = TransitionLaws { manual_fields: ManualLaw::Escalate, ..Transition::Commit.laws() };"),
+    ("relational-transition-registry-exhaustive", "crates/worth-relational/src/lifecycle/transition.rs",
+     "fn undecided(t: Transition) -> bool { match t { Transition::Commit => true, _other => false } }"),
+    ("relational-transition-registry-exhaustive", "crates/worth-relational/src/lifecycle/transition.rs",
+     "fn undecided(t: Transition) -> bool { match t { Transition::Commit => true, x if x.laws().invariants.enforced() => true, Transition::Undo => false } }"),
+    ("relational-transition-registry-exhaustive", "crates/worth-relational/src/lifecycle/transition.rs",
+     "fn undecided(t: Transition) -> bool { match t { Transition::Commit => true, (other) => false } }"),
+    ("relational-transition-registry-exhaustive", "crates/worth-relational/src/lifecycle/transition.rs",
+     "fn undecided(t: Transition) -> bool { matches!(t, _other) }"),
     ("relational-manual-merge-by-law", "crates/worth-relational/src/home/merge_preview.rs",
      "fn bypass() -> ManualMerge<'static> { crate::git::ManualMerge::Off }"),
 ]
@@ -220,6 +228,8 @@ LIVE_CONTROLS = [
      "fn hidden(f: &DisclosedField) -> bool { matches!(f, DisclosedField::Withheld) }"),
     ("a registry row matched by name is decided", "crates/worth-relational/src/lifecycle/transition.rs",
      "const fn decided(t: Transition) -> bool { matches!(t, Transition::Commit | Transition::Revert) }"),
+    ("a `let` binding in the registry is no catch-all", "crates/worth-relational/src/lifecycle/transition.rs",
+     "const fn named(t: Transition) -> TransitionLaws { let laws = t.laws(); laws }"),
     ("comments, strings and cfg(test) never count", "crates/worth-store/src/store.rs",
      '// s.inner.remove("x")\nconst S: &str = "FusedMedia::new(m)";\n#[cfg(test)]\nmod t { fn f(s: &S) { s.inner.remove("x"); } }'),
 ]

@@ -24,7 +24,7 @@ use crate::constraints::{check_shape, check_stage, reclaim, Facts};
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY};
 use crate::indexes::IndexSet;
-use crate::lifecycle::{Holder, Transition};
+use crate::lifecycle::{CommitOp, GatePass, Holder, Transition};
 use crate::naming::PostureCheck;
 use crate::rows::{
     aspect_key, cell, directory_key, locate, presence_key, require, Committed, DirectoryRow, Draft,
@@ -84,12 +84,14 @@ pub struct Tx {
 }
 
 impl Tx {
-    pub(crate) fn new(
+    /// A transaction on `branch`'s head for the operation `pass` admitted,
+    /// which fixes the transition it makes.
+    pub(crate) fn new<Op: CommitOp>(
         schema: Schema,
         base: Arc<DbRoot>,
         branch: BranchId,
         actor: Option<Audience>,
-        (transition, nonce): (Transition, u64),
+        (pass, nonce): (&GatePass<Op>, u64),
     ) -> Result<Self, Error> {
         let reference = *base.reference(branch)?;
         let head = base.graph.get(reference.head)?;
@@ -121,7 +123,7 @@ impl Tx {
             budget: ExecutionBudget::new(None, None),
             postures: Vec::new(),
             held: None,
-            transition,
+            transition: pass.transition(),
             reconciles: false,
             audits: false,
             unfollowed: false,

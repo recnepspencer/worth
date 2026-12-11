@@ -26,9 +26,10 @@ pub(crate) trait GatedOp: sealed::Sealed {
     const LIFECYCLE: Gated;
 }
 
-/// A marker naming one row of the commit table: an operation that
-/// publishes a commit or moves a branch, and so makes a [`Transition`].
-/// Only such an operation begins a transaction.
+/// A marker naming one row of the commit table whose operation writes
+/// rows through a transaction, and so makes a [`Transition`] that checks
+/// them. Only such an operation begins a transaction: a rewind moves the
+/// ref to a head its branch already held, and begins none.
 pub(crate) trait CommitOp: GatedOp {
     const ROW: CommitLifecycle;
 }
@@ -36,6 +37,7 @@ pub(crate) trait CommitOp: GatedOp {
 macro_rules! gated_ops {
     (
         commit { $($commit:ident => $row:ident;)* }
+        rewind { $($rewind:ident => $moved:ident;)* }
         home { $($home:ident => $operation:ident;)* }
     ) => {
         $(
@@ -46,6 +48,13 @@ macro_rules! gated_ops {
             }
             impl CommitOp for $commit {
                 const ROW: CommitLifecycle = CommitLifecycle::$row;
+            }
+        )*
+        $(
+            pub(crate) struct $rewind;
+            impl sealed::Sealed for $rewind {}
+            impl GatedOp for $rewind {
+                const LIFECYCLE: Gated = Gated::Commit(CommitLifecycle::$moved);
             }
         )*
         $(
@@ -68,13 +77,15 @@ gated_ops! {
         CherryPickOp => CherryPick;
         RevertCommitOp => RevertCommit;
         ReapplyMergeOp => ReapplyMerge;
-        UndoOp => Undo;
-        RedoOp => Redo;
         AdoptGestureOp => AdoptGesture;
         ProgramTransitionOp => ProgramTransition;
         KeyedRunOp => KeyedRun;
         FireScheduleOp => FireSchedule;
         ReconcileBranchOp => ReconcileBranch;
+    }
+    rewind {
+        UndoOp => Undo;
+        RedoOp => Redo;
     }
     home {
         OpenOp => Open;

@@ -30,7 +30,7 @@ import json
 import pathlib
 
 from lexer import angle_end, matching
-from patterns import in_pattern
+from patterns import in_pattern, pattern_context
 from rust_ast import split_args
 from workspace import Unit, Workspace
 
@@ -67,15 +67,28 @@ def path_at(tokens, i: int, segs: list[str]) -> int:
     return i + 2 * len(segs) - 2
 
 
+# Lower-case words that are never a binding: keywords and path roots.
+NOT_BINDINGS = frozenset({
+    "ref", "mut", "box", "true", "false", "self", "crate", "super", "let", "for", "fn", "pub",
+    "const", "impl", "use", "as", "where", "struct", "enum", "type", "mod", "static", "dyn",
+    "if", "else", "match", "in", "move", "return", "while", "loop"})
+
+
 def catch_all_at(tokens, i: int) -> bool:
     """Whether token `i` lets a table row go undecided: a `_`, a `..` or
-    `..=`, or a lower-case binding written as a whole arm (`other =>`)."""
+    `..=`, or a binding (`other`, `_other`, guarded or parenthesized) in a
+    match arm's or a `matches!` pattern. A `let` or `for` binding, a field
+    label and a qualified path are not one."""
     kind, text, _ = tokens[i]
     if text in ("_", "..", "..="):
         return True
-    return (kind == "id" and text[:1].islower() and text not in ("true", "false")
-            and i + 1 < len(tokens) and tokens[i + 1][1] == "=>"
-            and not (i > 0 and tokens[i - 1][1] in ("::", ".")))
+    if kind != "id" or not (text[:1].islower() or text[:1] == "_") or text in NOT_BINDINGS:
+        return False
+    if i > 0 and tokens[i - 1][1] in ("::", "."):
+        return False
+    if i + 1 < len(tokens) and tokens[i + 1][1] in ("::", ":", "(", "!"):
+        return False
+    return pattern_context(tokens, i, i + 1) == "arm"
 
 
 def hits(unit: Unit, m: dict) -> list[int]:

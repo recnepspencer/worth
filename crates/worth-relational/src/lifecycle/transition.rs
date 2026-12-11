@@ -36,7 +36,9 @@ pub(crate) enum Transition {
     /// A merge whose target is behind its source: the ref moves to the
     /// source head.
     FastForward,
-    /// A merge commit of a source into a target, and its preview.
+    /// A merge commit of a source into a target. Its preview, which
+    /// publishes nothing, merges and judges as it would (manual fields,
+    /// identified edges, the stage laws) but never reconciles.
     ThreeWayMerge,
     CherryPick,
     Revert,
@@ -44,7 +46,8 @@ pub(crate) enum Transition {
     ReapplyMerge,
     /// A gesture's net change committed onto the branch it was opened over.
     AdoptGesture,
-    /// The ref moves back to its undo group's parent.
+    /// The ref moves back to its undo group's parent. A rewind begins no
+    /// transaction (its operation is no `CommitOp`): it writes no rows.
     Undo,
     /// The ref moves forward along its redo tip.
     Redo,

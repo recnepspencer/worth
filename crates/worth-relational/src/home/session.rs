@@ -52,10 +52,7 @@ impl Home {
             root,
             branch,
             actor,
-            (
-                pass.transition(),
-                self.shared.begun.fetch_add(1, Ordering::Relaxed),
-            ),
+            (pass, self.shared.begun.fetch_add(1, Ordering::Relaxed)),
         )?;
         tx.held = Some(held);
         Ok(tx)
