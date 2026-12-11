@@ -97,8 +97,11 @@ impl<P: WorthProgram> HomeBuilder<P> {
     }
 
     /// Opens the home, recovering it if it was open before; refuses while
-    /// a producer the program requires is not registered.
+    /// a producer the program requires is not registered, or when a
+    /// schedule handler is registered for an action that requires an
+    /// ability or a step-up.
     pub fn open(self) -> Result<(Home<P>, OpenReport), Error> {
+        self.schedules.admit()?;
         let (home, report) = Home::open_with(self.media, self.config, &self.producers)?;
         self.schedules.install(&home.core)?;
         Ok((home, report))

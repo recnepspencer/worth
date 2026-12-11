@@ -5,13 +5,13 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, Error, Ident, Result, Visibility};
 
-use crate::ability_expr::rights;
+use crate::ability_expr::{ability, rights};
 use crate::attr::{Attrs, Entry, Value};
 use crate::field_index::{self, FieldIndexes};
 use crate::fields::{emit_row, named_fields, persisted, position, Field};
 
 const ENTITY_KEYS: &str = "entity, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, disclosed_with, via, view";
-const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, orbit, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), valid_from, expires_at, identifiable";
+const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, orbit, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), target_ability, valid_from, expires_at, identifiable";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -232,6 +232,10 @@ fn relation(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenS
         entry.list("deny_on(Approve, ...)")?;
         let denied = rights(&entry.names()?)?;
         governance.extend(quote!(.deny_on_relation(#denied)));
+    }
+    if let Some(entry) = attrs.take("target_ability")? {
+        let linking = ability(entry.path()?)?;
+        governance.extend(quote!(.requires_on_target(#linking)));
     }
     let bound = |attrs: &mut Attrs, key: &str| -> Result<TokenStream> {
         match attrs.take(key)? {

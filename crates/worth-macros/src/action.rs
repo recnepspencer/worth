@@ -4,10 +4,11 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, Error, Result};
 
+use crate::ability_expr::ability;
 use crate::attr::{Attrs, Value};
 use crate::fields::{emit_row, named_fields};
 
-const KEYS: &str = "action, version, writes(..), effect, fresh_auth(..)";
+const KEYS: &str = "action, version, writes(..), effect, fresh_auth(..), requires";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -38,6 +39,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     if let Some(entry) = attrs.take("fresh_auth")? {
         posture.extend(fresh_auth(&entry)?);
+    }
+    if let Some(entry) = attrs.take("requires")? {
+        let required = ability(entry.path()?)?;
+        posture.extend(quote!(.requires(#required)));
     }
     attrs.finish(KEYS)?;
     let ident = &input.ident;

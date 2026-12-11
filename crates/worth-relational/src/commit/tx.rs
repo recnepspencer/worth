@@ -74,6 +74,8 @@ pub struct Tx {
     /// An identified relation's endpoints were written since its half
     /// edges were last settled.
     pub(crate) unfollowed: bool,
+    /// Who wrote each edge half this transaction wrote: itself, or an erase.
+    pub(crate) edges: std::collections::BTreeMap<RowKey, super::tx_graph::EdgeOrigin>,
     /// The front door's account of the commit this transaction makes.
     pub(crate) meta: Option<CommitMeta>,
     /// What the target's policy decided and the merge or replay recorded.
@@ -127,6 +129,7 @@ impl Tx {
             reconciles: false,
             audits: false,
             unfollowed: false,
+            edges: std::collections::BTreeMap::new(),
             meta: None,
             governed: Governed::default(),
             nonce,

@@ -1,6 +1,6 @@
 //! Actions: the named, typed writes a program accepts.
 
-use worth_authz::AuthChallengePolicy;
+use worth_authz::{Ability, AuthChallengePolicy};
 use worth_value::SchemaDescriptor;
 
 use crate::row::{lower, FieldDecl};
@@ -38,6 +38,7 @@ pub struct ActionDecl {
     writes: &'static [&'static str],
     effect: EffectPosture,
     fresh_auth: Option<AuthChallengePolicy>,
+    requires: Option<Ability>,
 }
 
 impl ActionDecl {
@@ -49,6 +50,7 @@ impl ActionDecl {
             writes: &[],
             effect: EffectPosture::Pure,
             fresh_auth: None,
+            requires: None,
         }
     }
 
@@ -77,6 +79,22 @@ impl ActionDecl {
             fresh_auth: Some(policy),
             ..self
         }
+    }
+
+    /// Every run needs `ability` on its subject row, which the actor must
+    /// see: decided when the action is admitted, before a keyed run replays
+    /// its receipt, and again inside the run's commit, so a revocation
+    /// landing meanwhile refuses it.
+    pub const fn requires(self, ability: Ability) -> Self {
+        Self {
+            requires: Some(ability),
+            ..self
+        }
+    }
+
+    /// The ability every run needs on its subject, if any.
+    pub const fn required_ability(&self) -> Option<Ability> {
+        self.requires
     }
 
     pub const fn name(&self) -> &'static str {

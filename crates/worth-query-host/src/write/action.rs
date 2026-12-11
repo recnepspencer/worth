@@ -1,10 +1,12 @@
 //! Declared actions: an action with an external effect is refused on a
-//! speculative branch, a step-up the action demands is admitted before the
-//! action runs and spent in its own commit, and the action writes only the
-//! rows it declares.
+//! speculative branch, the ability it requires on its subject is decided
+//! before it runs or replays and again in its own commit, a step-up it
+//! demands is admitted before it runs and spent in its own commit, and the
+//! action writes only the rows it declares.
 
 use worth_authz::{
-    Ability, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights,
+    Ability, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof, GrantTarget, IntentDigest,
+    Rights,
 };
 use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::{ActionDecl, EffectPosture, WorthAction};
@@ -33,8 +35,10 @@ pub(crate) struct ActionRun {
 }
 
 impl ActionRun {
-    /// Admits `decl` on `branch` for `actor`: its effect posture, then
-    /// its step-up with `proof` for `intent` on `subject`.
+    /// Admits `decl` on `branch` for `actor`: its effect posture, the
+    /// ability it requires on `subject`, then its step-up with `proof` for
+    /// `intent` on `subject`. A keyed run is admitted before its receipt
+    /// replays, so a revoked ability replays nothing.
     pub(crate) fn admit(
         core: &Core,
         (branch, actor): (BranchId, Reader),
@@ -47,38 +51,53 @@ impl ActionRun {
                 action: decl.name(),
             });
         }
+        let run = Self {
+            decl,
+            subject,
+            admission: None,
+        };
+        if decl.required_ability().is_none() && decl.fresh_auth_policy().is_none() {
+            return Ok(run);
+        }
+        let view = core.open_view(branch, super::writer(actor), None)?.view;
+        if let Some(ability) = decl.required_ability() {
+            let permitted = view.permits(ability, GrantTarget::Entity(subject))?;
+            run.decide(permitted, actor.principal())?;
+        }
         let admission = match decl.fresh_auth_policy() {
             None => None,
             Some(_) => {
                 let policy = (core.config.action_policy(decl.name()))
                     .ok_or(Error::StepUpRequired(subject))?;
-                let needed = Rights::of(&[Ability::Write]);
+                let needed = Rights::NONE.with(decl.required_ability().unwrap_or(Ability::Write));
                 let step = StepUp {
                     policy,
                     intent,
                     needed,
                 };
-                let view = core.open_view(branch, super::writer(actor), None)?.view;
                 match view.step_up(subject, step, proof)? {
                     FreshAuthDecision::Allowed(admission) => Some(admission),
                     FreshAuthDecision::Denied(_) => return Err(Error::StepUpRequired(subject)),
                 }
             }
         };
-        Ok(Self {
-            decl,
-            subject,
-            admission,
-        })
+        Ok(Self { admission, ..run })
     }
 
     pub(crate) fn decl(&self) -> &ActionDecl {
         &self.decl
     }
 
-    /// Spends the admitted proof in `tx`, so it is spent exactly when the
-    /// action commits; a proof spent meanwhile refuses as missing.
-    pub(crate) fn spend(&self, tx: &mut Tx, principal: EntityId) -> Result<(), Error> {
+    /// Fences the admitted action into `tx`: decides its required ability
+    /// on its subject again through the transaction's tracked facts, so a
+    /// revocation landing since admission refuses the commit, and spends
+    /// the admitted proof, so it is spent exactly when the action commits;
+    /// a proof spent meanwhile refuses as missing.
+    pub(crate) fn fence(&self, tx: &mut Tx, principal: EntityId) -> Result<(), Error> {
+        if let Some(ability) = self.decl.required_ability() {
+            let permitted = tx.permits(ability, self.subject)?;
+            self.decide(permitted, principal)?;
+        }
         let Some(admission) = self.admission else {
             return Ok(());
         };
@@ -88,6 +107,20 @@ impl ActionRun {
                 ..
             })) => Err(Error::StepUpRequired(self.subject)),
             Err(other) => Err(other.into()),
+        }
+    }
+
+    /// Refuses `principal` the required ability on the subject unless it
+    /// was `permitted`; an unseen subject refuses alike.
+    fn decide(&self, permitted: bool, principal: EntityId) -> Result<(), Error> {
+        match (permitted, self.decl.required_ability()) {
+            (false, Some(ability)) => Err(worth_authz::Error::MissingRight {
+                principal,
+                ability,
+                target: GrantTarget::Entity(self.subject),
+            }
+            .into()),
+            (true, _) | (_, None) => Ok(()),
         }
     }
 }

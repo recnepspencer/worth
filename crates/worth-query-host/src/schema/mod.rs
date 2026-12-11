@@ -15,7 +15,7 @@ mod spatial;
 
 use std::collections::BTreeMap;
 
-use worth_authz::{Ability, RebacPolicy};
+use worth_authz::{Ability, RebacPolicy, RelationKind};
 use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{
     ProgramDecl, ProgramParts, QueryDecl, RelationDecl as DeclRelation, RowScope,
@@ -69,6 +69,7 @@ impl Lowered {
         policy: RebacPolicy,
         (transitions, outputs): (Option<Ability>, Outputs<'_>),
     ) -> Result<Self, Error> {
+        let inherited = policy.inheriting().to_vec();
         let policy = class::inheriting(program.parts().entities, policy);
         let mut builder = Schema::builder().policy(policy);
         if let Some(ability) = transitions {
@@ -126,7 +127,7 @@ impl Lowered {
         homes.extend(rows.homes);
         let mut kinds = BTreeMap::new();
         for decl in relations {
-            let lowered = lower_relation(program, decl)?;
+            let lowered = lower_relation(program, decl, &inherited)?;
             kinds.insert(decl.name(), lowered.kind());
             builder = builder.relation(lowered);
             if decl.is_identifiable() {
@@ -270,7 +271,17 @@ impl Lowered {
     }
 }
 
-fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<RelationDecl, Error> {
+fn lower_relation(
+    program: &ProgramDecl,
+    decl: &DeclRelation,
+    inherited: &[RelationKind],
+) -> Result<RelationDecl, Error> {
+    if decl.target_ability().is_some() && inherited.contains(&decl.kind()) {
+        return Err(Error::unsupported(
+            decl.name(),
+            "the policy inherits grants through this relation, so a link would hand the target's audience rights on the source; a relation linking by target_ability carries no inheritance",
+        ));
+    }
     if !decl.field_decls().is_empty() && !decl.is_identifiable() {
         return Err(Error::unsupported(
             decl.name(),
@@ -285,8 +296,11 @@ fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<Relation
         )),
         None => Err(Error::Undeclared { name }),
     };
-    let lowered = RelationDecl::new(decl.kind().get(), table(decl.from())?, table(decl.to())?)
+    let mut lowered = RelationDecl::new(decl.kind().get(), table(decl.from())?, table(decl.to())?)
         .laws(decl.graph_laws());
+    if let Some(ability) = decl.target_ability() {
+        lowered = lowered.target_ability(ability);
+    }
     Ok(match decl.is_identifiable() {
         true => lowered.identified_by(entity::endpoints_aspect(decl.name())),
         false => lowered,

@@ -13,6 +13,7 @@
 mod suite {
     mod fixture;
 
+    mod action_required_abilities;
     mod actions_and_producers;
     mod atomic_branch_records;
     mod attempt_queries;
@@ -71,6 +72,7 @@ mod suite {
     mod records_and_home_rows;
     mod refusal_kinds;
     mod relation_invariants;
+    mod relation_target_abilities;
     mod renamed_views;
     mod reparenting;
     mod same_branch_rebase;

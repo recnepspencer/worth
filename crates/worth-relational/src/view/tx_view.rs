@@ -46,6 +46,29 @@ impl Tx {
             .map(|visible| visible.first().copied().unwrap_or(false))
     }
 
+    /// Whether the audience may exercise `ability` on `entity` at the head
+    /// this transaction began on: it sees the row and holds the ability
+    /// there. A row it may not see answers `false` exactly as one that does
+    /// not exist. The placement and every fact deciding it are read through
+    /// the tracked drafts, so a revocation landing since refuses this
+    /// transaction at the fence.
+    pub fn permits(&mut self, ability: Ability, entity: EntityId) -> Result<bool, Error> {
+        let Some(placement) = self.rows.get_committed(&directory_key(entity))? else {
+            return Ok(false);
+        };
+        let row = RowRef::new(entity, DirectoryRow::decode(&placement)?.scope);
+        let audience = self.audience()?;
+        let policy = self.schema.policy().clone();
+        let decided = self.with_facts(|facts| {
+            let access = Authorizer::new(facts, &policy).access(audience)?;
+            let seen = Disclosure::at_head(access.clone()).row(row, &RowShape::new([]))?;
+            Ok::<_, worth_authz::Error>(
+                seen.is_visible() && access.check(ability, row)?.is_allowed(),
+            )
+        })?;
+        Ok(decided?)
+    }
+
     /// Whether the audience holds `ability` on the transaction's branch
     /// itself, as [`ReadView::allows_on_branch`] answers it, from facts
     /// read through the tracked drafts: a grant or protection change

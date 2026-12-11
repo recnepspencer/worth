@@ -134,6 +134,14 @@ impl Edge {
         )
     }
 
+    /// Both halves' keys: the forward one, then the reverse one.
+    pub(crate) fn keys(self) -> [RowKey; 2] {
+        [
+            out_key(self.from, self.kind, self.to),
+            in_key(self.from, self.kind, self.to),
+        ]
+    }
+
     pub(crate) fn put(self, draft: &mut Draft) -> Result<(), Error> {
         self.put_cell(draft, cell(Vec::new()))
     }

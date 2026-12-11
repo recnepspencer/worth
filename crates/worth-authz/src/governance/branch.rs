@@ -27,8 +27,9 @@ impl BranchAuthorization {
     }
 
     /// Admits a direct write by `request`'s actor to its rows, or refuses it:
-    /// commit on the branch itself, and write on every row, which only the
-    /// rows' own grants give.
+    /// commit on the branch itself, write on every row it changes, and on
+    /// every row it only links to the ability the linking relation names,
+    /// which only the rows' own grants give.
     pub fn authorize_write(
         &self,
         facts: &dyn FactReader,
@@ -39,10 +40,20 @@ impl BranchAuthorization {
         require_unprotected(request.protection, BranchOperation::DirectWrite, branch)?;
         require_on_branch(&actor, Ability::Commit, branch)?;
         require_on_rows(&actor, Ability::Write, request.rows)?;
+        let mut abilities: Vec<Ability> = request.linked.iter().map(|&(_, a)| a).collect();
+        abilities.sort_unstable();
+        abilities.dedup();
+        for ability in abilities {
+            let rows: Vec<RowRef> = (request.linked.iter())
+                .filter(|&&(_, needed)| needed == ability)
+                .map(|&(row, _)| row)
+                .collect();
+            require_on_rows(&actor, ability, &rows)?;
+        }
         Ok(WriteAdmission {
             actor: request.actor.principal(),
             branch,
-            rows: request.rows.len(),
+            rows: request.rows.len().saturating_add(request.linked.len()),
         })
     }
 
@@ -143,12 +154,14 @@ pub(crate) fn require_unprotected(
 }
 
 /// A direct write: who writes, to which branch (the audience's) at which
-/// instant, under which protection, touching which rows.
+/// instant, under which protection, changing which rows, and which rows it
+/// only links to, each with the ability its linking relation names.
 #[derive(Clone, Copy, Debug)]
 pub struct WriteRequest<'a> {
     actor: Audience,
     protection: BranchProtection,
     rows: &'a [RowRef],
+    linked: &'a [(RowRef, Ability)],
 }
 
 impl<'a> WriteRequest<'a> {
@@ -157,7 +170,15 @@ impl<'a> WriteRequest<'a> {
             actor,
             protection,
             rows,
+            linked: &[],
         }
+    }
+
+    /// The write also links to `linked` rows: each needs the ability
+    /// paired with it there instead of write.
+    #[must_use]
+    pub fn linking(self, linked: &'a [(RowRef, Ability)]) -> Self {
+        Self { linked, ..self }
     }
 }
 
