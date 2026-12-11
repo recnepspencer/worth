@@ -13,6 +13,7 @@ mod suite {
     mod derived_settlement;
     mod disclosure_postures;
     mod effect_reports;
+    mod excel_cluster_scan;
     mod excel_derived;
     mod excel_moves;
     mod fork_grants;

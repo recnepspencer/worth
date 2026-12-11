@@ -247,6 +247,25 @@ impl RowKey {
         low..=high
     }
 
+    /// Every row in one cluster of the entities of tables `first` through
+    /// `last`: entities order by table first, so they sit side by side.
+    pub(crate) fn tables_range(
+        scope: Scope,
+        cluster: u64,
+        [first, last]: [TableId; 2],
+    ) -> RangeInclusive<RowKey> {
+        let low = Self::new(
+            scope,
+            cluster,
+            EntityId::new(first, 0, 0),
+            SchemaAspectId::new(0),
+        );
+        let last = EntityId::new(last, u64::MAX, u32::MAX);
+        let high =
+            Self::new(scope, cluster, last, SchemaAspectId::new(u32::MAX)).with_item(LAST_ENTITY);
+        low..=high
+    }
+
     /// Every aspect and item of one entity.
     pub(crate) fn entity_range(
         scope: Scope,

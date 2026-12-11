@@ -4,14 +4,14 @@
 //! holds the values it computed before: a later settlement whose output
 //! recomputes equal to the graph's must still rewrite the row it shows.
 
-use cad_graph_court::{reader, SCOPE};
+use cad_graph_court::reader;
 use worth_id::EntityId;
 use worth_relational::{no_note, CommitOutcome, DurabilityPolicy, Home, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
 use super::excel_derived::{
-    cell, chase, home, int, sheet, shown, Calls, FORMULA, RESULT, TARGET, VALUE,
+    cell, chase, home, int, on_sheet, sheet, shown, Calls, FORMULA, RESULT, TARGET, VALUE,
 };
 
 /// Cells `a = 1`, `b = 2`, an unrelated `z = 0`, and a formula on `a`.
@@ -21,8 +21,8 @@ fn sheet_home() -> (Home, [EntityId; 4]) {
     let (cells, _) = home
         .act(MAIN, |tx| {
             reader(tx)?;
-            let (a, b, z) = (cell(tx, 1, 1)?, cell(tx, 2, 2)?, cell(tx, 4, 0)?);
-            let formula = tx.create(FORMULA, 3, SCOPE)?;
+            let (a, b, z) = (cell(tx, 1, 1)?, cell(tx, 1, 2)?, cell(tx, 4, 0)?);
+            let formula = on_sheet(tx, FORMULA, 1)?;
             tx.put(formula, TARGET, vec![Value::Entity(a)])?;
             Ok([formula, a, b, z])
         })

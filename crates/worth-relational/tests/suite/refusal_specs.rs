@@ -93,6 +93,7 @@ every_variant! {
     Error::Corrupt(_) => Error::Corrupt("tag row"),
     Error::Producer(_) => Error::Producer("division by zero".into()),
     Error::DerivedCycle { .. } => Error::DerivedCycle { entity: entity(), output: SchemaAspectId::new(3) },
+    Error::CoDisclosedGrant { .. } => Error::CoDisclosedGrant { entity: entity() },
     Error::ExpectationFailed { .. } => Error::ExpectationFailed { entity: entity() },
     Error::EffectPosture { .. } => Error::EffectPosture { branch: BranchId::new(2) },
     Error::HomeClosed => Error::HomeClosed,

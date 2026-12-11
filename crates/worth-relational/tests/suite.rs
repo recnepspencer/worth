@@ -11,6 +11,8 @@
 )]
 
 mod suite {
+    mod classes;
+    mod co_disclosure_world;
     mod fixture;
     mod gates;
     mod governance_twins;
@@ -24,6 +26,9 @@ mod suite {
     mod branch_lanes;
     mod branch_policies;
     mod branch_scoped_history;
+    mod co_disclosure_laws;
+    mod co_disclosure_reads;
+    mod co_disclosure_schemas;
     mod commit_accounts;
     mod commit_fence;
     mod conflict_refusals;

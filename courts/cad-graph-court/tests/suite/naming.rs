@@ -14,7 +14,9 @@ use worth_relational::{
 };
 use worth_value::PersistentNameId;
 
-use super::part_graph::{blank, part, root_of, Parts, ADMIN, HIDDEN, LINK, PART, PARTS, SEEN};
+use super::part_graph::{
+    blank, named_part, part, root_of, Parts, ADMIN, HIDDEN, LINK, PARTS, SEEN,
+};
 
 fn spec(occurrence: &str) -> NameSpec {
     NameSpec::new(PARTS, occurrence.as_bytes())
@@ -193,7 +195,7 @@ fn relation_names_split_onto_new_edges_and_resolve_by_their_carriers() {
 #[test]
 fn a_birth_is_fresh_preserved_in_its_own_commit_restored_later_and_duplicate_while_live() {
     let parts = Parts::new(blank());
-    let (entity, name, birth) = parts.act(|tx| tx.create_named(PART, 0, SEEN, &spec("boss")));
+    let (entity, name, birth) = parts.act(|tx| named_part(tx, &spec("boss")));
     assert_eq!(birth, Birth::Fresh);
     let other = parts.parts(1)[0];
     let duplicate = parts
@@ -211,7 +213,7 @@ fn a_birth_is_fresh_preserved_in_its_own_commit_restored_later_and_duplicate_whi
     };
     let preserved = parts.act(|tx| {
         retire(tx)?;
-        tx.create_named(PART, 0, SEEN, &spec("boss"))
+        named_part(tx, &spec("boss"))
     });
     assert_eq!((preserved.1, preserved.2), (name, Birth::Preserved));
     assert_ne!(
@@ -228,7 +230,7 @@ fn a_birth_is_fresh_preserved_in_its_own_commit_restored_later_and_duplicate_whi
         resolve(&parts, READER, name, NameSelection::Exact),
         ResolvedName::Retired { .. }
     ));
-    let restored = parts.act(|tx| tx.create_named(PART, 0, SEEN, &spec("boss")));
+    let restored = parts.act(|tx| named_part(tx, &spec("boss")));
     assert_eq!(restored, (preserved.0, name, Birth::Restored));
     assert_eq!(
         resolve(&parts, READER, name, NameSelection::Exact),
@@ -239,7 +241,7 @@ fn a_birth_is_fresh_preserved_in_its_own_commit_restored_later_and_duplicate_whi
 #[test]
 fn an_undo_of_a_retirement_brings_the_name_back_on_its_exact_entity() {
     let parts = Parts::new(blank());
-    let (entity, name, _) = parts.act(|tx| tx.create_named(PART, 0, SEEN, &spec("lug")));
+    let (entity, name, _) = parts.act(|tx| named_part(tx, &spec("lug")));
     parts.act(|tx| {
         let mut batch = entities();
         batch.retire(NameInput::Existing(name));

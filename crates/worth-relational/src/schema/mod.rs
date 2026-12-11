@@ -3,6 +3,7 @@
 
 mod aspect;
 mod derived;
+mod disclosure;
 mod index;
 mod invariant;
 mod manual;
@@ -22,6 +23,7 @@ use worth_id::{SchemaAspectId, TableId};
 pub(crate) use aspect::PartitionRule;
 pub use aspect::{AspectDecl, AspectMerge};
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
+pub(crate) use disclosure::CoDisclosure;
 pub use index::{ExtractInput, Extractor, IndexDecl};
 pub use invariant::{
     ChangedRow, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope, OwnerEdge,
@@ -55,6 +57,8 @@ struct Catalog {
     indexes: Vec<IndexDecl>,
     extractors: BTreeMap<SchemaAspectId, Extractor>,
     policy: RebacPolicy,
+    /// The co-disclosure classes, shared with every derived producer.
+    classes: Arc<CoDisclosure>,
     schemes: Vec<NamingScheme>,
     /// Every branch policy a protection may name, by id.
     policies: BTreeMap<BranchPolicyId, BranchPolicyDecl>,
@@ -126,6 +130,10 @@ impl Schema {
     /// The extractor feeding `aspect`'s multikey and text indexes, if any.
     pub(crate) fn extractor(&self, aspect: SchemaAspectId) -> Option<&Extractor> {
         self.0.extractors.get(&aspect)
+    }
+
+    pub(crate) fn classes(&self) -> &Arc<CoDisclosure> {
+        &self.0.classes
     }
 
     pub(crate) fn policy(&self) -> &RebacPolicy {
@@ -222,6 +230,13 @@ impl SchemaBuilder {
         self
     }
 
+    /// Discloses each `child` row with the `owner` row it points at via
+    /// `via`; a derived output reads only rows of its own class.
+    pub fn disclosed_with(mut self, child: TableId, owner: TableId, via: u32) -> Self {
+        Arc::make_mut(&mut self.0.classes).declare(child, owner, via);
+        self
+    }
+
     pub fn naming(mut self, scheme: NamingScheme) -> Self {
         self.0.schemes.push(scheme);
         self
@@ -259,6 +274,7 @@ impl SchemaBuilder {
 
 fn validate(catalog: &Catalog) -> Result<(), Error> {
     naming::validate_schemes(&catalog.schemes)?;
+    (catalog.classes).validate(&catalog.relations, &catalog.aspects, &catalog.policy)?;
     let aspect = |id: &SchemaAspectId| catalog.aspects.get(id).ok_or(Error::UnknownAspect(*id));
     for decl in catalog.aspects.values() {
         if decl.id() == PRESENCE {

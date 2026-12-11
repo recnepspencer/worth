@@ -6,13 +6,15 @@
 //! on its own, so an edit to the cell its formula reads rewrites its
 //! output.
 
-use cad_graph_court::{reader, READER, SCOPE};
+use cad_graph_court::{reader, READER};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{no_note, DurabilityPolicy, Home, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
-use super::excel_derived::{cell, chase, home, int, sheet, Calls, FORMULA, RESULT, TARGET, VALUE};
+use super::excel_derived::{
+    cell, chase, home, int, on_sheet, sheet, Calls, FORMULA, RESULT, TARGET, VALUE,
+};
 
 const FORKS: usize = 4;
 
@@ -45,7 +47,7 @@ fn every_reopened_fork_settles_on_its_own_checkpointed_derived_parts() {
                 let cells = (0..FORKS as i64)
                     .map(|at| cell(tx, 1, 100 + at))
                     .collect::<Result<Vec<_>, _>>()?;
-                Ok((cells, tx.create(FORMULA, 2, SCOPE)?))
+                Ok((cells, on_sheet(tx, FORMULA, 1)?))
             })
             .unwrap();
         home.checkpoint().unwrap();

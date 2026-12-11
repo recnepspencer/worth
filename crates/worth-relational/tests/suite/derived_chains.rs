@@ -6,12 +6,13 @@
 
 use std::sync::Arc;
 
-use worth_authz::FieldPolicy;
+use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Error, Home, Schema, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
+use super::classes::Class;
 use super::fixture::{clock, open, SCOPE};
 
 const CHAIN: TableId = TableId::new(30);
@@ -21,6 +22,13 @@ const VALUE: SchemaAspectId = SchemaAspectId::new(1);
 const PREVIOUS: SchemaAspectId = SchemaAspectId::new(2);
 /// Derived: this link's value plus the previous link's total.
 const TOTAL: SchemaAspectId = SchemaAspectId::new(3);
+
+/// Every link of a chain is disclosed with the chain's one owner.
+const LINKED: Class = Class {
+    child: CHAIN,
+    owner: TableId::new(36),
+    via: 36,
+};
 
 fn int(value: i64) -> Vec<Value> {
     vec![Value::Int(value)]
@@ -37,6 +45,10 @@ fn chain_home() -> Home {
     let open_field = [FieldPolicy::Open];
     let schema = Schema::builder()
         .table(CHAIN)
+        .table(LINKED.owner)
+        .policy(LINKED.inherited(RebacPolicy::new()));
+    let schema = LINKED
+        .declare(schema)
         .aspect(AspectDecl::fields(VALUE, CHAIN, &open_field))
         .aspect(AspectDecl::fields(PREVIOUS, CHAIN, &open_field))
         .aspect(AspectDecl::fields(TOTAL, CHAIN, &open_field))
@@ -58,7 +70,7 @@ fn chain(home: &Home, links: usize) -> Vec<EntityId> {
     home.act(MAIN, |tx| {
         let mut made: Vec<EntityId> = Vec::with_capacity(links);
         for _ in 0..links {
-            let link = tx.create(CHAIN, 0, SCOPE)?;
+            let link = LINKED.create(tx, 0, SCOPE)?;
             tx.put(link, VALUE, int(1))?;
             if let Some(previous) = made.last() {
                 tx.put(link, PREVIOUS, vec![Value::Entity(*previous)])?;

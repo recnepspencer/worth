@@ -178,6 +178,8 @@ LIVE_PLANTS = {
                                            "fn bypass() -> DisclosedField { DisclosedField::Withheld }"),
     "relational-commit-pipeline": ("crates/worth-relational/src/home/effects.rs",
                                    "fn bypass(tx: Tx) { let _ = seal(tx, w, b); }"),
+    "relational-derived-reads-subject": ("crates/worth-relational/src/derived/naming.rs",
+                                         "fn bypass(r: R, s: S, c: &C) { let _ = DerivedReads::new(r, s, OTHER, c); }"),
 }
 # Spellings a lexical rule could miss, planted into real files too.
 LIVE_SPELLINGS = [

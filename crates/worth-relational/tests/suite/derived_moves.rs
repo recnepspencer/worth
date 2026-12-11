@@ -1,14 +1,16 @@
 //! An output follows its entity across clusters: moving an entity
 //! re-declares its producers at the entity's new placement, so an output
-//! read from another entity is read from its producer there, in the same
-//! pass, even when no row of the output had been materialized yet.
+//! read from another entity of its class is read from its producer there,
+//! in the same pass, even when no row of the output had been materialized
+//! yet.
 
-use worth_authz::FieldPolicy;
+use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Home, Schema, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
+use super::classes::Class;
 use super::fixture::{clock, open, SCOPE};
 
 const ITEM: TableId = TableId::new(35);
@@ -19,6 +21,12 @@ const SOURCE: SchemaAspectId = SchemaAspectId::new(2);
 const DOUBLED: SchemaAspectId = SchemaAspectId::new(3);
 /// Derived: the `DOUBLED` of the `SOURCE` item.
 const COPIED: SchemaAspectId = SchemaAspectId::new(4);
+/// Items are disclosed with the one owner of their cluster.
+const ITEMS: Class = Class {
+    child: ITEM,
+    owner: TableId::new(38),
+    via: 35,
+};
 
 fn int(value: i64) -> Vec<Value> {
     vec![Value::Int(value)]
@@ -34,7 +42,9 @@ fn int_of(fields: Option<&[Value]>) -> i64 {
 /// The item schema, with its two outputs declared when `derived`.
 fn items(derived: bool) -> Schema {
     let open_field = [FieldPolicy::Open];
-    let mut builder = Schema::builder().table(ITEM);
+    let mut builder = (Schema::builder().table(ITEM).table(ITEMS.owner))
+        .policy(ITEMS.inherited(RebacPolicy::new()));
+    builder = ITEMS.declare(builder);
     for aspect in [VALUE, SOURCE, DOUBLED, COPIED] {
         builder = builder.aspect(AspectDecl::fields(aspect, ITEM, &open_field));
     }
@@ -70,20 +80,28 @@ fn an_entity_moved_before_its_output_was_materialized_is_produced_at_its_new_clu
     // has been materialized when the first of them moves.
     let (moved, reader) = open(&disk, items(false), &clock)
         .act(MAIN, |tx| {
-            let moved = tx.create(ITEM, 0, SCOPE)?;
+            let moved = ITEMS.create(tx, 0, SCOPE)?;
             tx.put(moved, VALUE, int(3))?;
-            let reader = tx.create(ITEM, 0, SCOPE)?;
+            let reader = ITEMS.create(tx, 0, SCOPE)?;
             tx.put(reader, SOURCE, vec![Value::Entity(moved)])?;
             Ok((moved, reader))
         })
         .expect("the items commit")
         .0;
 
+    // The class moves whole: its owner and both its items.
     let home = open(&disk, items(true), &clock);
+    let owner = ITEMS.owner_of(0);
     let (_, receipt) = home
         .act(MAIN, |tx| {
-            tx.delete(moved)?;
-            tx.insert(moved, 5, SCOPE)?;
+            for entity in [moved, reader, owner] {
+                tx.delete(entity)?;
+                tx.insert(entity, 5, SCOPE)?;
+            }
+            for item in [moved, reader] {
+                tx.relate(ITEMS.via, item, owner)?;
+            }
+            tx.put(reader, SOURCE, vec![Value::Entity(moved)])?;
             tx.put(moved, VALUE, int(4))
         })
         .expect("the move commits");

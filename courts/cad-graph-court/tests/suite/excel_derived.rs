@@ -8,8 +8,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use cad_graph_court::{allocations_during, clock, config, reader, READER, SCOPE};
-use worth_authz::FieldPolicy;
+use cad_graph_court::{clock, config, reader, Class, READER, SCOPE};
+use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, Home, Receipt, Schema, Tx, Unproduced,
@@ -25,13 +25,33 @@ pub(super) const POINTS: SchemaAspectId = SchemaAspectId::new(41);
 /// Formulas: a pointer, a flag, a second pointer, and the result.
 pub(super) const FORMULA: TableId = TableId::new(41);
 pub(super) const TARGET: SchemaAspectId = SchemaAspectId::new(42);
-const FLAG: SchemaAspectId = SchemaAspectId::new(43);
+pub(super) const FLAG: SchemaAspectId = SchemaAspectId::new(43);
 const OTHER: SchemaAspectId = SchemaAspectId::new(44);
 pub(super) const RESULT: SchemaAspectId = SchemaAspectId::new(45);
 /// Second stage of a chain: a pointer to a formula, and its result.
 pub(super) const STAGE: TableId = TableId::new(42);
 pub(super) const UPSTREAM: SchemaAspectId = SchemaAspectId::new(46);
 pub(super) const STAGED: SchemaAspectId = SchemaAspectId::new(47);
+/// The sheet of one cluster: every cell, formula and stage in it is
+/// disclosed with it, through the relation from its table to the sheet.
+const SHEET: TableId = TableId::new(43);
+const ON_SHEET: [Class; 3] = [
+    Class {
+        child: CELL,
+        owner: SHEET,
+        via: 40,
+    },
+    Class {
+        child: FORMULA,
+        owner: SHEET,
+        via: 41,
+    },
+    Class {
+        child: STAGE,
+        owner: SHEET,
+        via: 42,
+    },
+];
 
 pub(super) type Calls = Arc<AtomicUsize>;
 type Formula = fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<i64, Unproduced>;
@@ -40,7 +60,7 @@ pub(super) fn int(value: i64) -> Vec<Value> {
     vec![Value::Int(value)]
 }
 
-fn int_of(fields: Option<Arc<[Value]>>) -> i64 {
+pub(super) fn int_of(fields: Option<Arc<[Value]>>) -> i64 {
     match fields.as_deref().and_then(|fields| fields.first()) {
         Some(Value::Int(value)) => *value,
         _ => 0,
@@ -72,6 +92,13 @@ pub(super) fn sheet(formula: (&Calls, Formula), stage: Option<(&Calls, Formula)>
         .aspect(AspectDecl::fields(UPSTREAM, STAGE, &open))
         .aspect(AspectDecl::fields(STAGED, STAGE, &open))
         .derived(counted(RESULT, formula.0, formula.1));
+    let mut policy = RebacPolicy::new();
+    schema = schema.table(SHEET);
+    for class in ON_SHEET {
+        schema = class.declare(schema);
+        policy = class.inherited(policy);
+    }
+    schema = schema.policy(policy);
     if let Some((calls, stage)) = stage {
         schema = schema.derived(counted(STAGED, calls, stage));
     }
@@ -85,7 +112,7 @@ pub(super) fn home(schema: Schema, disk: &RamDisk) -> Home {
 }
 
 /// Runs `action` on `MAIN` and answers the receipt.
-fn edit(
+pub(super) fn edit(
     home: &Home,
     action: impl FnOnce(&mut Tx) -> Result<(), worth_relational::Error>,
 ) -> Receipt {
@@ -104,12 +131,25 @@ pub(super) fn shown(home: &Home, entity: EntityId, aspect: SchemaAspectId) -> i6
     })
 }
 
+/// A new entity of `table` on the sheet of `cluster`, which it opens when
+/// the cluster has none yet.
+pub(super) fn on_sheet(
+    tx: &mut Tx,
+    table: TableId,
+    cluster: u64,
+) -> Result<EntityId, worth_relational::Error> {
+    let class = ON_SHEET.iter().find(|class| class.child == table);
+    class
+        .expect("cells, formulas and stages sit on sheets")
+        .create(tx, cluster, SCOPE)
+}
+
 pub(super) fn cell(
     tx: &mut Tx,
     cluster: u64,
     value: i64,
 ) -> Result<EntityId, worth_relational::Error> {
-    let cell = tx.create(CELL, cluster, SCOPE)?;
+    let cell = on_sheet(tx, CELL, cluster)?;
     tx.put(cell, VALUE, int(value))?;
     Ok(cell)
 }
@@ -132,8 +172,8 @@ fn a_pointer_chase_reevaluates_only_for_the_cell_it_points_at() {
     let ((formula, b, c), _) = home
         .act(MAIN, |tx| {
             reader(tx)?;
-            let (b, c) = (cell(tx, 1, 7)?, cell(tx, 2, 11)?);
-            let formula = tx.create(FORMULA, 3, SCOPE)?;
+            let (b, c) = (cell(tx, 1, 7)?, cell(tx, 1, 11)?);
+            let formula = on_sheet(tx, FORMULA, 1)?;
             tx.put(formula, TARGET, vec![Value::Entity(b)])?;
             Ok((formula, b, c))
         })
@@ -198,9 +238,9 @@ fn a_three_hop_chain_stops_where_the_middle_output_recomputes_equal() {
         .act(MAIN, |tx| {
             reader(tx)?;
             let a = cell(tx, 1, 5)?;
-            let b = tx.create(FORMULA, 2, SCOPE)?;
+            let b = on_sheet(tx, FORMULA, 1)?;
             tx.put(b, TARGET, vec![Value::Entity(a)])?;
-            let stage = tx.create(STAGE, 3, SCOPE)?;
+            let stage = on_sheet(tx, STAGE, 1)?;
             tx.put(stage, UPSTREAM, vec![Value::Entity(b)])?;
             Ok((a, stage))
         })
@@ -242,8 +282,8 @@ fn switching_branches_to_an_equal_value_cuts_off_and_moves_the_dependencies() {
     let ((formula, x, y), _) = home
         .act(MAIN, |tx| {
             reader(tx)?;
-            let (x, y) = (cell(tx, 1, 4)?, cell(tx, 2, 4)?);
-            let formula = tx.create(FORMULA, 3, SCOPE)?;
+            let (x, y) = (cell(tx, 1, 4)?, cell(tx, 1, 4)?);
+            let formula = on_sheet(tx, FORMULA, 1)?;
             tx.put(formula, FLAG, int(1))?;
             tx.put(formula, TARGET, vec![Value::Entity(x)])?;
             tx.put(formula, OTHER, vec![Value::Entity(y)])?;
@@ -275,97 +315,6 @@ fn switching_branches_to_an_equal_value_cuts_off_and_moves_the_dependencies() {
     assert_eq!(shown(&home, formula, RESULT), 41);
 }
 
-/// `RESULT = sum of VALUE over the cluster TARGET->VALUE names`.
-fn cluster_sum(reads: &mut DerivedReads<'_, '_>, formula: EntityId) -> Result<i64, Unproduced> {
-    let cluster = int_of(reads.get(formula, FLAG)?) as u64;
-    let mut sum = 0;
-    reads.scan_cluster(cluster, VALUE, |_, fields| {
-        if let Some(Value::Int(value)) = fields.first() {
-            sum += value;
-        }
-    })?;
-    Ok(sum)
-}
-
-/// A checkpointed home whose one formula sums a cluster of `rows` cells;
-/// answers it reopened cold, the formula, one cell of the summed cluster
-/// and one of an unrelated cluster.
-fn summed_cluster(rows: i64, calls: &Calls) -> (Home, EntityId, EntityId, EntityId) {
-    let disk = RamDisk::new();
-    let (formula, inside, outside) = {
-        let home = home(sheet((calls, cluster_sum), None), &disk);
-        let (inside, _) = home
-            .act(MAIN, |tx| {
-                reader(tx)?;
-                let first = cell(tx, 2, 1)?;
-                for _ in 1..rows {
-                    cell(tx, 2, 1)?;
-                }
-                Ok(first)
-            })
-            .unwrap();
-        let ((formula, outside), _) = home
-            .act(MAIN, |tx| {
-                let outside = cell(tx, 3, 5)?;
-                let formula = tx.create(FORMULA, 1, SCOPE)?;
-                tx.put(formula, FLAG, int(2))?;
-                Ok((formula, outside))
-            })
-            .unwrap();
-        assert_eq!(shown(&home, formula, RESULT), rows);
-        home.checkpoint().unwrap();
-        (formula, inside, outside)
-    };
-    calls.store(0, Ordering::SeqCst);
-    (
-        home(sheet((calls, cluster_sum), None), &disk),
-        formula,
-        inside,
-        outside,
-    )
-}
-
-#[test]
-fn a_cluster_scan_over_sixty_five_thousand_rows_ignores_other_clusters_after_a_cold_reopen() {
-    const ROWS: i64 = 65_536;
-    let small_calls = Calls::default();
-    let (small, _, _, small_outside) = summed_cluster(1_024, &small_calls);
-    let calls = Calls::default();
-    let (home, formula, inside, outside) = summed_cluster(ROWS, &calls);
-
-    let (unrelated, allocated) =
-        allocations_during(|| edit(&home, |tx| tx.put(outside, VALUE, int(6))));
-    let (_, small_allocated) =
-        allocations_during(|| edit(&small, |tx| tx.put(small_outside, VALUE, int(6))));
-    println!(
-        "cluster scan: unrelated edit {:?}; allocations {} at 65,536 rows vs {} at 1,024",
-        unrelated.derived(),
-        allocated.count,
-        small_allocated.count
-    );
-    assert_eq!(
-        calls.load(Ordering::SeqCst),
-        0,
-        "a cold reopen or an unrelated edit ran the scan"
-    );
-    assert_eq!(unrelated.derived().evaluated, 0);
-    assert_eq!(unrelated.derived().range_checks, 0);
-    assert!(
-        allocated.count <= small_allocated.count * 5 / 4 + 64,
-        "an unrelated edit grew with the summed cluster: {} vs {}",
-        allocated.count,
-        small_allocated.count
-    );
-
-    let summed = edit(&home, |tx| tx.put(inside, VALUE, int(2)));
-    println!("cluster scan: in-cluster edit {:?}", summed.derived());
-    assert_eq!(
-        (calls.load(Ordering::SeqCst), summed.derived().evaluated),
-        (1, 1)
-    );
-    assert_eq!(shown(&home, formula, RESULT), ROWS + 1);
-}
-
 #[test]
 fn rewriting_a_field_with_its_own_value_commits_no_change_and_runs_no_producer() {
     let calls = Calls::default();
@@ -374,7 +323,7 @@ fn rewriting_a_field_with_its_own_value_commits_no_change_and_runs_no_producer()
         .act(MAIN, |tx| {
             reader(tx)?;
             let b = cell(tx, 1, 7)?;
-            let formula = tx.create(FORMULA, 2, SCOPE)?;
+            let formula = on_sheet(tx, FORMULA, 1)?;
             tx.put(formula, TARGET, vec![Value::Entity(b)])?;
             Ok((formula, b))
         })

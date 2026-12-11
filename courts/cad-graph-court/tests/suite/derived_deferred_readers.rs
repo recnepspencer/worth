@@ -7,14 +7,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use cad_graph_court::slots::{flip_slot, slot_where};
-use cad_graph_court::{clock, config, reader, READER, SCOPE};
-use worth_authz::FieldPolicy;
+use cad_graph_court::{clock, config, reader, Class, READER, SCOPE};
+use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Error, Home, Schema, MAIN};
 use worth_store::{Error as StoreError, FsMedia};
 use worth_value::Value;
 
 const ITEM: TableId = TableId::new(21);
+/// Every item of the court's one cluster is disclosed with its owner.
+const OWNED: Class = Class {
+    child: ITEM,
+    owner: TableId::new(22),
+    via: 21,
+};
 const VALUE: SchemaAspectId = SchemaAspectId::new(110);
 /// The item whose `DOUBLED` this one copies.
 const SOURCE: SchemaAspectId = SchemaAspectId::new(111);
@@ -42,7 +48,9 @@ fn int_of(fields: Option<&[Value]>) -> i64 {
 
 fn items() -> Schema {
     let open = [FieldPolicy::Open];
-    let mut builder = Schema::builder().table(ITEM);
+    let mut builder = (Schema::builder().table(ITEM).table(OWNED.owner))
+        .policy(OWNED.inherited(RebacPolicy::new()));
+    builder = OWNED.declare(builder);
     for aspect in [VALUE, SOURCE, FALLBACK, DOUBLED, COPIED] {
         builder = builder.aspect(AspectDecl::fields(aspect, ITEM, &open));
     }
@@ -96,14 +104,14 @@ fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it()
         home.act(MAIN, reader).unwrap();
         let (items, _) = home
             .act(MAIN, |tx| {
-                let source = tx.create(ITEM, 1, SCOPE)?;
+                let source = OWNED.create(tx, 1, SCOPE)?;
                 tx.put(source, VALUE, int(0))?;
-                let copier = tx.create(ITEM, 1, SCOPE)?;
+                let copier = OWNED.create(tx, 1, SCOPE)?;
                 tx.put(copier, SOURCE, vec![Value::Entity(source)])?;
                 for _ in 0..FILLERS {
-                    tx.create(ITEM, 1, SCOPE)?;
+                    OWNED.create(tx, 1, SCOPE)?;
                 }
-                let fallback = tx.create(ITEM, 1, SCOPE)?;
+                let fallback = OWNED.create(tx, 1, SCOPE)?;
                 tx.put(fallback, VALUE, int(7))?;
                 tx.put(copier, FALLBACK, vec![Value::Entity(fallback)])?;
                 Ok((source, copier, fallback))

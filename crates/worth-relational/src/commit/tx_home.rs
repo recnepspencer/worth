@@ -47,8 +47,14 @@ impl Tx {
     }
 
     /// Writes `grant` with its validity window, parent grant and
-    /// delegability.
+    /// delegability. An entity disclosed with its owner holds no grant or
+    /// deny of its own: it has exactly its owner's rights.
     pub fn grant(&mut self, grant: &Grant) -> Result<(), Error> {
+        if let GrantTarget::Entity(entity) = grant.target()
+            && self.schema.classes().child(entity.table()).is_some()
+        {
+            return Err(Error::CoDisclosedGrant { entity });
+        }
         self.home
             .put(grant_key(grant.target(), grant.id()), grant_cell(grant))
     }

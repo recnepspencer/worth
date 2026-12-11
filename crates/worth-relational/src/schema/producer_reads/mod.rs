@@ -11,9 +11,14 @@
 //! write elsewhere never wakes it, and on the producers of the one aspect
 //! it scans.
 //!
+//! A producer reads its subject entity and the entities disclosed with it
+//! alone; see [`disclosure`] for the classes it may read across.
+//!
 //! A derived output is a key its producer produces: reading it, by point
 //! or by scan, reads the producer's settled output, never the row an
 //! earlier settlement left, so a chain of outputs settles in one pass.
+
+mod disclosure;
 
 use std::ops::RangeInclusive;
 use std::sync::Arc;
@@ -24,7 +29,7 @@ use worth_value::Value;
 
 use worth_ptree::CountAndMaxStamp;
 
-use super::DerivedOutput;
+use super::{CoDisclosure, DerivedOutput};
 use crate::pages::PagedTreeStore;
 use crate::rows::{
     aspect_key, aspect_of, directory_key, Cell, DirectoryRow, EntityBundle, RowKey, RowVersion,
@@ -89,15 +94,37 @@ fn part_stamp(row: &RowVersion, key: &RowKey) -> Option<Stamp> {
     }
 }
 
-/// The tracked reads of one producer evaluation.
+/// The tracked reads of one producer evaluation for its subject entity.
+///
+/// Its output is disclosed with the subject row, so it reads the subject
+/// and, across entities, only the rows of the subject's co-disclosure
+/// class with the same owner entity (see
+/// [`SchemaBuilder::disclosed_with`](crate::SchemaBuilder::disclosed_with)):
+/// any other entity reads exactly as one that does not exist, and a
+/// cluster scan reads only the subject's own cluster.
 pub struct DerivedReads<'r, 'g> {
     reads: &'r mut GraphReads<'g>,
     source: SourceId,
+    subject: EntityId,
+    classes: &'r CoDisclosure,
+    /// The owner entity the subject is disclosed with, once read.
+    discloser_of_subject: Option<Option<EntityId>>,
 }
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
-    pub(crate) fn new(reads: &'r mut GraphReads<'g>, source: SourceId) -> Self {
-        Self { reads, source }
+    pub(crate) fn new(
+        reads: &'r mut GraphReads<'g>,
+        source: SourceId,
+        subject: EntityId,
+        classes: &'r CoDisclosure,
+    ) -> Self {
+        Self {
+            reads,
+            source,
+            subject,
+            classes,
+            discloser_of_subject: None,
+        }
     }
 
     /// Where `entity` lives on the branch, or `None` if it does not exist.
@@ -110,7 +137,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
 
     /// Whether `entity` exists on the branch.
     pub fn exists(&mut self, entity: EntityId) -> Result<bool, Unproduced> {
-        Ok(self.placement(entity)?.is_some())
+        Ok(self.disclosed_with_subject(entity)? && self.placement(entity)?.is_some())
     }
 
     /// The fields of `aspect` of `entity`, or `None` when the entity or
@@ -122,6 +149,9 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Result<Option<Arc<[Value]>>, Unproduced> {
+        if !self.disclosed_with_subject(entity)? {
+            return Ok(None);
+        }
         let Some(placement) = self.placement(entity)? else {
             return Ok(None);
         };
@@ -181,17 +211,31 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     /// inside the cluster re-evaluates the producer, a write outside it
     /// never does, and checking it costs one O(log N) range summary. Of
     /// the outputs produced in the cluster it reads only those of `aspect`,
-    /// so a producer may sum the cluster its own output sits in.
+    /// so a producer may sum the cluster its own output sits in. Only the
+    /// subject's own cluster is scanned, and only when the subject belongs
+    /// to a co-disclosure class: every row there is its owner's.
     pub fn scan_cluster(
         &mut self,
         cluster: u64,
         aspect: SchemaAspectId,
         mut each: impl FnMut(EntityId, &[Value]),
     ) -> Result<u64, Unproduced> {
+        self.scan_cluster_rows(cluster, aspect, &mut each)
+    }
+
+    fn scan_cluster_rows(
+        &mut self,
+        cluster: u64,
+        aspect: SchemaAspectId,
+        each: &mut dyn FnMut(EntityId, &[Value]),
+    ) -> Result<u64, Unproduced> {
         if cluster >= RESERVED_CLUSTERS {
             return Err(Unproduced::refused(
                 "relational's own clusters are not scanned",
             ));
+        }
+        if !self.admit_cluster(cluster)? {
+            return Ok(0);
         }
         let range = RowKey::cluster_range(Scope::Branch, cluster);
         let part = RowKey::new(Scope::Branch, cluster, NO_ITEM, aspect);

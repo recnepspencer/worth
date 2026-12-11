@@ -1,0 +1,172 @@
+//! The placement laws of co-disclosure classes: a child row points at
+//! exactly one owner through its `via` and sits in that owner's scope and
+//! cluster, and a cluster holding a row of a class holds only rows of one
+//! owner of it. Together they let a derived output read its own owner's
+//! rows, and scan its own cluster, without reading anything its audience
+//! may not see.
+//!
+//! Each law is checked for the entities a stage places or moves and the
+//! children whose `via` edges it adds or removes, with O(log N) range
+//! counts per entity, and a moved owner's children once each; a program
+//! transition checks every entity.
+
+use std::collections::BTreeSet;
+
+use worth_id::EntityId;
+use worth_value::GraphBreach;
+
+use crate::rows::{locate, out_range, require, sources, DirectoryRow, Draft, RowKey, Scope};
+use crate::schema::{CoDisclosure, Schema};
+use crate::Error;
+
+fn refuse(law: GraphBreach, entity: EntityId) -> Error {
+    Error::Law { law, entity }
+}
+
+/// What a stage did that a class law reads.
+pub(super) struct Placed<'a> {
+    /// Entities placed or moved.
+    pub(super) entities: &'a BTreeSet<EntityId>,
+    /// Entities moved from one placement to another.
+    pub(super) moved: &'a BTreeSet<EntityId>,
+    /// Sources of the edges added or removed.
+    pub(super) linked: &'a BTreeSet<EntityId>,
+}
+
+/// Checks every class law `placed` can affect.
+pub(super) fn check_classes(
+    schema: &Schema,
+    draft: &mut Draft,
+    placed: &Placed<'_>,
+) -> Result<(), Error> {
+    let classes = schema.classes();
+    if classes.is_empty() {
+        return Ok(());
+    }
+    let linked = placed
+        .linked
+        .iter()
+        .filter(|e| classes.child(e.table()).is_some());
+    let entities: BTreeSet<EntityId> = placed.entities.iter().chain(linked).copied().collect();
+    for entity in entities {
+        let Some(at) = locate(draft, entity)? else {
+            continue;
+        };
+        check_entity(classes, draft, entity, at)?;
+        if placed.moved.contains(&entity) {
+            check_children(classes, draft, entity, at)?;
+        }
+    }
+    Ok(())
+}
+
+/// Checks the class laws of every entity on the branch.
+pub(super) fn check_every_class(
+    schema: &Schema,
+    draft: &mut Draft,
+    entities: &[EntityId],
+) -> Result<(), Error> {
+    let classes = schema.classes();
+    if classes.is_empty() {
+        return Ok(());
+    }
+    for entity in entities {
+        if let Some(at) = locate(draft, *entity)? {
+            check_entity(classes, draft, *entity, at)?;
+        }
+    }
+    Ok(())
+}
+
+/// A child's one owner shares its placement; `entity`'s cluster holds no
+/// row of another class or of another owner.
+fn check_entity(
+    classes: &CoDisclosure,
+    draft: &mut Draft,
+    entity: EntityId,
+    at: DirectoryRow,
+) -> Result<(), Error> {
+    let owner = match classes.child(entity.table()) {
+        Some(child) => Some(owner_of(draft, entity, child.via, at)?),
+        None => classes.class_of(entity.table()).map(|_| entity),
+    };
+    let foreign = match owner {
+        Some(owner) => other_owners(classes, draft, at.cluster, owner)? > 0,
+        None => false,
+    };
+    let runs = classes.runs(owner.is_none());
+    let mixed = runs.into_iter().try_fold(false, |mixed, run| {
+        let range = RowKey::tables_range(Scope::Branch, at.cluster, run);
+        Ok::<_, Error>(mixed || draft.count(&range)? > 0)
+    })?;
+    match foreign || mixed {
+        true => Err(refuse(GraphBreach::SamePartition, entity)),
+        false => Ok(()),
+    }
+}
+
+/// The owner child `entity` points at through `via`, refused unless it
+/// has exactly one, placed in `at`'s scope and cluster.
+fn owner_of(
+    draft: &mut Draft,
+    entity: EntityId,
+    via: u32,
+    at: DirectoryRow,
+) -> Result<EntityId, Error> {
+    let mut owners = Vec::new();
+    draft.scan(&out_range(entity, via), |key, _| owners.push(key.item()))?;
+    let [owner] = owners[..] else {
+        return Err(refuse(GraphBreach::Cardinality, entity));
+    };
+    same_placement(entity, at, require(draft, owner)?)?;
+    Ok(owner)
+}
+
+/// Every child of moved owner `entity` still shares its placement. A
+/// child its owner's deletion took and the same stage put back where it
+/// was keeps its directory and edge rows as they were, so only the owner's
+/// move shows it.
+fn check_children(
+    classes: &CoDisclosure,
+    draft: &mut Draft,
+    entity: EntityId,
+    at: DirectoryRow,
+) -> Result<(), Error> {
+    if classes.child(entity.table()).is_some() || classes.class_of(entity.table()).is_none() {
+        return Ok(());
+    }
+    for via in classes.vias_into(entity.table()) {
+        for child in sources(draft, entity, via)? {
+            same_placement(child, require(draft, child)?, at)?;
+        }
+    }
+    Ok(())
+}
+
+/// Child `child`, placed at `at`, sits where its owner, placed at `to`,
+/// does.
+fn same_placement(child: EntityId, at: DirectoryRow, to: DirectoryRow) -> Result<(), Error> {
+    if to.scope != at.scope {
+        return Err(refuse(GraphBreach::CrossContext, child));
+    }
+    if to.cluster != at.cluster {
+        return Err(refuse(GraphBreach::SamePartition, child));
+    }
+    Ok(())
+}
+
+/// How many rows of owner tables in `cluster` belong to an owner other
+/// than `owner`.
+fn other_owners(
+    classes: &CoDisclosure,
+    draft: &mut Draft,
+    cluster: u64,
+    owner: EntityId,
+) -> Result<u64, Error> {
+    let mut rows = 0;
+    for table in classes.owners() {
+        rows += draft.count(&RowKey::tables_range(Scope::Branch, cluster, [table; 2]))?;
+    }
+    let own = draft.count(&RowKey::entity_range(Scope::Branch, cluster, owner))?;
+    Ok(rows.saturating_sub(own))
+}

@@ -2,6 +2,8 @@
 //! lineage record a lookup or resolution reads is a tracked read of its
 //! exact key, so the producer re-evaluates when one of those names splits,
 //! merges, retires or comes back, and never for a naming write elsewhere.
+//! A name resolves only to holders disclosed with the producer's subject,
+//! as any read across entities does.
 
 use worth_id::EntityId;
 use worth_value::PersistentNameId;
@@ -26,8 +28,23 @@ impl LineageSource for Tracked<'_, '_, '_> {
             .map_err(|_| Unproduced::refused("a lineage record does not decode"))
     }
 
-    /// A producer reads the branch unscoped: every holder is visible.
-    fn visible(&mut self, _: &Record) -> Result<bool, Unproduced> {
+    /// A holder is visible to a producer only when every entity holding
+    /// the name, or that last held it, is disclosed with the producer's
+    /// subject; a group, held through members it does not read, never is.
+    /// A withheld holder reads exactly like a name never born.
+    fn visible(&mut self, record: &Record) -> Result<bool, Unproduced> {
+        let (NameState::Live { holder }
+        | NameState::Retired {
+            last_holder: holder,
+        }) = record.state;
+        if holder == NameHolder::Group {
+            return Ok(false);
+        }
+        for entity in holder.entities() {
+            if !self.0.disclosed_with_subject(entity)? {
+                return Ok(false);
+            }
+        }
         Ok(true)
     }
 }
@@ -35,6 +52,9 @@ impl LineageSource for Tracked<'_, '_, '_> {
 impl DerivedReads<'_, '_> {
     /// The live name `entity` holds, if any.
     pub fn name_of(&mut self, entity: EntityId) -> Result<Option<EntityName>, Unproduced> {
+        if !self.disclosed_with_subject(entity)? {
+            return Ok(None);
+        }
         let holder = NameHolder::Entity(entity);
         let Some(key) = holder_key(holder) else {
             return Ok(None);

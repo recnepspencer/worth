@@ -22,7 +22,9 @@ use worth_relational::{
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_value::{InlineBytes, Value};
 
-use super::part_graph::{blank, part, root_of, Parts, BOX, LINK, PART, SEEN, SHAPE, TRANSITION};
+use super::part_graph::{
+    blank, part, root_of, Parts, BOX, LINK, PART, PARTS_IN, SEEN, SHAPE, TRANSITION,
+};
 
 const OPERATOR: EntityId = EntityId::new(TableId::new(93), 1, 0);
 const STAMP: u64 = 7;
@@ -232,7 +234,7 @@ fn an_exhausted_work_budget_refuses_the_commit_as_an_execution_stop() {
     let root = parts.parts(1)[0];
     let mut tx = parts.home.begin(MAIN, None).unwrap();
     tx.set_budget(ExecutionBudget::new(Some(0), None));
-    let label = tx.create(super::part_graph::LABEL, 1, SEEN).unwrap();
+    let label = (super::part_graph::LABELS_IN.create(&mut tx, 0, SEEN)).unwrap();
     tx.put(label, super::part_graph::ROOT, vec![Value::Entity(root)])
         .unwrap();
     let error = parts.home.commit(tx, None).into_result().unwrap_err();
@@ -249,11 +251,11 @@ fn an_empty_spatial_probe_reevaluates_when_a_matching_box_arrives_in_its_cluster
         Ok(reads.spatial(PROBED, BOX, &query)?.len() as i64)
     }));
     let root = parts.parts(1)[0];
-    let label = parts.label(root);
+    let label = parts.label_in(root, PROBED);
     assert_eq!(parts.shown(label), 0);
     let boxed = |cluster: u64, at: i64| {
         parts.act(|tx| {
-            let part = tx.create(PART, cluster, SEEN)?;
+            let part = PARTS_IN.create(tx, cluster, SEEN)?;
             let corners = [at, at, at, at + 2, at + 2, at + 2];
             tx.put(part, BOX, corners.into_iter().map(Value::Int).collect())
         })

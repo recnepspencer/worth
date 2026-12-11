@@ -142,8 +142,9 @@ impl DerivedState {
             .ok_or(Error::UnknownEntity(entity))?;
         let output = aspect_key(placement, entity, declared.output);
         let (producer, source) = (declared.producer.clone(), self.source);
+        let classes = Arc::clone(schema.classes());
         let node = FreshNode::new(move |reads: &mut GraphReads<'_>| {
-            let mut tracked = DerivedReads::new(reads, source);
+            let mut tracked = DerivedReads::new(reads, source, entity, &classes);
             match producer(&mut tracked, entity) {
                 Ok(output) => Ok(Ok(output)),
                 Err(error) => error.into_output(),
