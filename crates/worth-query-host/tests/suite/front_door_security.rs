@@ -163,6 +163,14 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         )),
         FrontDoorOp::HomeRows => outcome(session.observe_record(Cursor { part, x: 1 })),
         FrontDoorOp::Governance => outcome(home.governance().register_principal(b"late")),
+        FrontDoorOp::DelegatedGovernance => {
+            let never = session.governance().grant_id(b"court");
+            outcome(
+                session
+                    .governance()
+                    .revoke(GrantTarget::Branch(MAIN), never),
+            )
+        }
         FrontDoorOp::Compute => {
             outcome(session.compute_job("court", ExecutionBudget::new(Some(1_000), None)))
         }

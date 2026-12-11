@@ -4,11 +4,13 @@
 use worth_id::EntityId;
 use worth_query_decl::{
     Counter, Declares, EntityRef, FieldRef, FieldType, FormulaField, WorthEntity, WorthOwned,
-    WorthRelation, WritableField, Writes, WritesField,
+    WorthPrincipal, WorthRelation, WritableField, Writes, WritesField,
 };
+use worth_relational::cluster_of;
 use worth_value::Value;
 
 use super::Draft;
+use crate::home::PrincipalId;
 use crate::schema::Written;
 use crate::Error;
 
@@ -26,7 +28,42 @@ impl<P, A> Draft<'_, P, A> {
                 "an owned row is inserted with insert_owned under its parent",
             ));
         }
+        if E::ENTITY.is_principal() {
+            return Err(Error::unsupported(
+                E::NAME,
+                "a principal's row is placed with place_principal under the id it was registered as",
+            ));
+        }
         let entity = self.create(layout, row.into_slots()?, None)?;
+        Ok(EntityRef::new(entity)?)
+    }
+
+    /// Places registered principal `principal` on the branch as `row` of
+    /// the program's principal entity, under the very id the home
+    /// registered it as, so relations and path rules reach the principal
+    /// itself. Its standing stays the home's: deleting or rewinding the
+    /// row removes only its placement and edges on this branch. A
+    /// principal never registered refuses as absent, and so does one
+    /// already placed where the writer cannot see it.
+    pub fn place_principal<E: WorthPrincipal>(
+        &mut self,
+        principal: PrincipalId,
+        row: E,
+    ) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<E>,
+        A: Writes<E>,
+    {
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        let tx = &mut *self.tx;
+        if principal.table() != layout.table
+            || !tx.principal_registered(principal)?
+            || (tx.exists(principal)? && !tx.visible(principal)?)
+        {
+            return Err(Error::NotFound(principal));
+        }
+        (self.tx).insert(principal, cluster_of(self.scope), self.scope)?;
+        let entity = self.born((layout, principal), row.into_slots()?, None)?;
         Ok(EntityRef::new(entity)?)
     }
 

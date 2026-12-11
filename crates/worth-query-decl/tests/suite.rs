@@ -26,6 +26,7 @@ mod suite {
     mod naming_schemes;
     mod netlist_program;
     mod persistent_names;
+    mod principal_entities;
     mod relation_rule_assembly;
     mod relation_rules;
     mod spatial_graph_program;

@@ -25,6 +25,9 @@ pub enum FrontDoorOp {
     HomeRows,
     /// Principals, grants and branch protection.
     Governance,
+    /// `Session::governance`: grants and memberships a principal changes
+    /// on its own authority.
+    DelegatedGovernance,
     /// Managed compute jobs: each reads through its principal's pinned
     /// view, and its checkpoints are host records only the job writes.
     Compute,
@@ -105,6 +108,7 @@ impl FrontDoorOp {
         Self::KeyedRun,
         Self::HomeRows,
         Self::Governance,
+        Self::DelegatedGovernance,
         Self::Compute,
         Self::Gesture,
         Self::Branches,
@@ -132,7 +136,7 @@ impl FrontDoorOp {
             | Self::CommitLog | Self::Live => spec(Fence::HolderEntry, Actor, Filtered),
             Self::PreviewMerge => spec(Fence::Publication, Capability, Filtered),
             Self::Effects | Self::Schedules | Self::RetireKeyedRuns | Self::Reconcile => spec(Fence::Publication, PrincipalPolicy::Trusted, Trusted),
-            Self::Act | Self::KeyedRun | Self::HomeRows | Self::History => spec(Fence::Publication, Actor, Filtered),
+            Self::Act | Self::KeyedRun | Self::HomeRows | Self::History | Self::DelegatedGovernance => spec(Fence::Publication, Actor, Filtered),
             Self::Transition | Self::Branches | Self::Gesture => spec(Fence::Publication, Capability, Filtered),
             Self::Governance => spec(Fence::Publication, PrincipalPolicy::Trusted, Trusted),
             Self::Secrets => spec(Fence::EntryThenPublication, Actor, Filtered),

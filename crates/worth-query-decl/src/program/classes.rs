@@ -3,7 +3,8 @@
 //! a class only when the spine can hold it: both sides are branch rows,
 //! the owner is in no class of its own, the child is not owned (an owned
 //! row has its own placement), and the field naming the owner is a
-//! required, single entity reference.
+//! required, single entity reference. At most one entity is the program's
+//! principal entity, and it is a branch row placed on its own.
 
 use worth_value::ValueKind;
 
@@ -11,11 +12,39 @@ use super::assemble::Catalog;
 use crate::{EntityDecl, Error, RowScope};
 
 pub(super) fn check_classes(catalog: &Catalog<'_>) -> Result<(), Error> {
-    catalog
-        .parts
-        .entities
+    let entities = catalog.parts.entities;
+    entities
         .iter()
-        .try_for_each(|entity| check_class(catalog, entity))
+        .try_for_each(|entity| check_class(catalog, entity))?;
+    let mut principals = entities.iter().filter(|entity| entity.is_principal());
+    if let (Some(principal), second) = (principals.next(), principals.next()) {
+        if let Some(second) = second {
+            return Err(Error::invalid(
+                second.name(),
+                "a program declares at most one principal entity",
+            ));
+        }
+        check_principal(entities, principal)?;
+    }
+    Ok(())
+}
+
+/// A principal entity is a branch row placed on its own: never owned,
+/// and in no co-disclosure class, so a principal's row is placed under
+/// exactly the id the home registered it as.
+fn check_principal(entities: &[EntityDecl], principal: &EntityDecl) -> Result<(), Error> {
+    let classed = principal.disclosure_owner().is_some()
+        || (entities.iter()).any(|e| {
+            e.disclosure_owner()
+                .is_some_and(|c| c.owner() == principal.name())
+        });
+    if principal.scope() != RowScope::Branch || principal.owner().is_some() || classed {
+        return Err(Error::invalid(
+            principal.name(),
+            "a principal entity is a branch row of its own: not owned, and in no co-disclosure class",
+        ));
+    }
+    Ok(())
 }
 
 fn check_class(catalog: &Catalog<'_>, entity: &EntityDecl) -> Result<(), Error> {

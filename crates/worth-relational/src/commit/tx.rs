@@ -79,6 +79,8 @@ pub struct Tx {
     pub(crate) meta: Option<CommitMeta>,
     /// What the target's policy decided and the merge or replay recorded.
     pub(crate) governed: Governed,
+    /// The governance changes made on the actor's own authority.
+    pub(crate) delegated: Vec<super::DelegatedChange>,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
@@ -131,6 +133,7 @@ impl Tx {
             edges: std::collections::BTreeMap::new(),
             meta: None,
             governed: Governed::default(),
+            delegated: Vec::new(),
             nonce,
             created: 0,
             base,

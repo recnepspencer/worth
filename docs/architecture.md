@@ -177,10 +177,40 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   `on_delete = detach` never reaches sources the deleter cannot see; an
   edge the action unrelates itself still needs write on its source. A
   policy may not inherit grants through such a relation.
+- **Placed principals.** A program's one principal entity
+  (`#[worth(entity = "..", principal)]`) is the table principals are
+  minted in: `Draft::place_principal` places a registered principal on a
+  branch under that id, so relations and path rules reach it; one already
+  placed where the writer cannot see it refuses as absent, exactly as one
+  never registered does. The home keeps its standing, never rewound; the
+  branch keeps only its row and edges. Edges between placed principals move the branch's relation epoch
+  like any other edge, so a path rule over them decides, and wakes live
+  reads, on that branch alone.
 - **Step-up authentication.** `fresh_auth(..)` actions spend a single-use
   `FreshAuthProof` in their own commit.
 - **One code path.** The guard (rule F) requires every authenticated
   transaction to open through one function, `Core::open_tx`.
+
+### Self-service governance: `Session::governance`
+
+`Home::governance` stays the root of every grant. `session.governance()`
+changes grants and memberships only on the session principal's own
+authority, through one spine door, `Tx::govern`: a grant delegated from
+a live, delegable allow the principal holds, which it only narrows; a
+revocation by a holder of `Protect` on the target or by the grant's
+delegator; membership of a group whose row it holds `Protect` on, never a
+principal (registered, or any row of the principal table the spine's
+schema names), whose every grant a member would hold. The home rows
+these change reach every branch, so each change runs on `MAIN` wherever the
+session stands, and a row's `Protect` is decided on `MAIN`'s head for a
+principal entering it by right: an edge or placement a fork holds protects
+no home row. Each change is judged on tracked facts when it begins and
+again as it seals, writes no branch (so needs no commit right there), and
+every refusal is
+the same `MissingRight` for `Protect` on the target named, whether what it
+named exists or not. A revoked parent withdraws every grant delegated
+below it, and the posture lanes that follow delegation move the holders'
+live views at once.
 
 ### One read door: `Session::pin`
 
@@ -252,7 +282,14 @@ law is checked. `assemble` refuses the following before a home can open:
   endpoints or the same way twice, or reach into home or volatile rows;
 - actions and producers without their row sets;
 - governance windows that are invalid or undeclared;
+- more than one principal entity, or one that is not a branch row of its
+  own (owned, home or volatile, or in a co-disclosure class);
 - repeated branch rules.
+
+Opening the home then lowers the program and its policy into the spine's
+schema, whose existing open-field rule covers placed principals too: a
+path rule whose hop predicate compares a field not open to every reader,
+on any table its hop reaches, refuses.
 
 Compile-fail fences in `crates/worth-query-decl/tests/suite/ui` and
 `crates/worth-query-host/tests/suite/ui` refuse even earlier, at compile
