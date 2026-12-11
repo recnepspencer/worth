@@ -11,7 +11,7 @@ use worth_id::Stamp;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Scratch;
-use crate::graph::dependency::{pack, unpack};
+use crate::graph::dependency::{pack, unpack, Dep};
 use crate::graph::edges::replace_reads;
 use crate::graph::evaluate::{Outcome, Verdict};
 use crate::graph::hot::{ChangeStamps, Hot};
@@ -46,8 +46,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 if let Some(deps) = deps {
                     self.relink(node, deps);
                 }
+                // The gate took the change in: held back, or pending.
                 if let Some(slot) = self.branch.slots.get_mut(node) {
                     slot.held = closed;
+                    slot.recompute = false;
                 }
                 report.held += 1;
             }
@@ -67,19 +69,25 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     within: self.schema.derived(node).and_then(|derived| derived.within),
                 };
                 let branch = &mut self.branch;
-                let (mut changed, mut restamped) = (false, false);
+                let mut moved = None;
                 if let (Some(slot), Some(hot)) =
                     (branch.slots.get_mut(node), branch.hot.get_mut(node))
                 {
                     if let Some(value) = output {
-                        restamped = hot.stamps.exact == change.now;
-                        changed = change.settle(slot, hot, &mut branch.scratch, value, report);
+                        let before = hot.stamps;
+                        moved = change
+                            .settle(slot, hot, &mut branch.scratch, value, report)
+                            .map(|beyond| Restamped {
+                                exact: before.exact == change.now,
+                                tolerant: beyond && before.tolerant == change.now,
+                            });
                     }
                     replace_reads(slot, &mut branch.scratch, node, deps);
                     slot.evaluated = true;
                     slot.held = false;
+                    slot.recompute = false;
                 }
-                if changed {
+                if let Some(restamped) = moved {
                     self.push_moved(node, restamped);
                 }
             }
@@ -92,23 +100,33 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// Puts every dirty reader of `node`, whose output just moved, on the
-    /// frontier. If it had already changed at this revision (a node was
-    /// declared or removed between commits), its change stamp cannot move,
-    /// so each of those readers is made to recompute rather than trust the
-    /// stamp it saw; the readers it changes pass that on in turn.
-    pub(super) fn push_moved(&mut self, node: usize, restamped: bool) {
+    /// frontier. A stamp the change was due to move but that had already
+    /// moved at this revision (a producer declared between commits) stays
+    /// put, so each reader reading through that stamp, exactly or within
+    /// tolerance, is owed a recomputation rather than trusting the stamp it
+    /// saw. A reader the recomputation leaves equal is cut off as usual.
+    pub(super) fn push_moved(&mut self, node: usize, restamped: Restamped) {
         let from = self.branch.frontier.len();
         self.push_dependents(node);
-        if !restamped {
+        if !restamped.exact && !restamped.tolerant {
             return;
         }
         let mut at = from;
         while let Some(&reader) = self.branch.frontier.since(at).first() {
-            self.touch(reader);
-            if let Some(slot) = self.branch.slots.get_mut(reader) {
-                slot.evaluated = false;
-            }
             at += 1;
+            let owed = self.branch.slots.get(reader).is_some_and(|slot| {
+                slot.deps.iter().any(|dep| {
+                    matches!(dep, Dep::Node { node: upstream, tolerant, .. }
+                        if *upstream == node
+                            && if *tolerant { restamped.tolerant } else { restamped.exact })
+                })
+            });
+            if owed {
+                self.touch(reader);
+                if let Some(slot) = self.branch.slots.get_mut(reader) {
+                    slot.recompute = true;
+                }
+            }
         }
     }
 
@@ -139,6 +157,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 }
 
+/// Which change stamps an output change was due to move that had already
+/// moved at this revision, so could not.
+#[derive(Clone, Copy)]
+pub(super) struct Restamped {
+    pub(super) exact: bool,
+    pub(super) tolerant: bool,
+}
+
 /// A recomputed output of `node` arriving at revision `now`.
 struct Change<V> {
     node: usize,
@@ -147,8 +173,9 @@ struct Change<V> {
 }
 
 impl<V: Clone + PartialEq> Change<V> {
-    /// Takes the output into `slot` and its stamps into `hot`; whether the
-    /// output moved. An equal output is cut off: its change stamps stand,
+    /// Takes the output into `slot` and its stamps into `hot`; `None` if the
+    /// output did not move, else whether it moved beyond the node's
+    /// tolerance. An equal output is cut off: its change stamps stand,
     /// so nothing that read it re-evaluates. A change within the node's
     /// tolerance moves only the exact stamp, so exact readers see it and
     /// tolerant ones do not.
@@ -159,7 +186,7 @@ impl<V: Clone + PartialEq> Change<V> {
         journal: &mut Scratch<K, V>,
         value: Option<V>,
         report: &mut SettleReport<V>,
-    ) -> bool {
+    ) -> Option<bool> {
         let equal = slot.evaluated && slot.value == value;
         let within_tolerance = !equal
             && match (self.within, &slot.anchor, &value) {
@@ -177,7 +204,7 @@ impl<V: Clone + PartialEq> Change<V> {
         };
         if equal {
             report.cut_off += 1;
-            return false;
+            return None;
         }
         if self.within.is_some() && !within_tolerance {
             let old = std::mem::replace(&mut slot.anchor, value.clone());
@@ -190,6 +217,6 @@ impl<V: Clone + PartialEq> Change<V> {
             journal.keep_value(self.node, old);
         }
         report.changed.push(NodeId::new(self.node, slot.generation));
-        true
+        Some(!within_tolerance)
     }
 }

@@ -18,9 +18,16 @@ pub(crate) struct Slot<K, V> {
     pub(crate) anchor: Option<V>,
     /// The reads of the last evaluation, in read order.
     pub(crate) deps: Arc<Vec<Dep<K>>>,
+    /// The node has computed and keeps that output: early cutoff compares
+    /// against it.
     pub(crate) evaluated: bool,
     /// A closed `When` gate is holding back a change.
     pub(crate) held: bool,
+    /// The next evaluation must recompute whatever its reads' stamps say:
+    /// what it read changed without a stamp it could see moving (a key
+    /// taken over by a producer, an upstream changed again at the revision
+    /// it last changed at). Only a dirty node carries it.
+    pub(crate) recompute: bool,
     pub(crate) timing: TemporalState,
     pub(crate) wake: Option<Tick>,
     /// How many times this slot was vacated by a removal.
@@ -38,6 +45,7 @@ impl<K, V> Slot<K, V> {
             anchor: None,
             deps: Arc::new(Vec::new()),
             held: false,
+            recompute: false,
             timing: TemporalState::default(),
             wake: None,
             generation: 0,

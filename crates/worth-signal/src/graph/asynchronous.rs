@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use worth_id::Stamp;
 
+use crate::graph::apply::Restamped;
 use crate::graph::batch::Batch;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
@@ -205,12 +206,18 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .is_some_and(|slot| slot.value != served);
         // An async node being settled is live, so its slot is always found.
         let moved = view_changed || value_changed;
-        let mut restamped = false;
+        let mut restamped = Restamped {
+            exact: false,
+            tolerant: false,
+        };
         if moved && let Some(slot) = branch.slots.get_mut(node) {
             let revision = branch.revision;
             let old = std::mem::replace(&mut slot.value, served);
             if let Some(hot) = branch.hot.get_mut(node) {
-                restamped = hot.stamps.exact == revision;
+                restamped = Restamped {
+                    exact: hot.stamps.exact == revision,
+                    tolerant: hot.stamps.tolerant == revision,
+                };
                 hot.stamps = ChangeStamps::at(revision);
             }
             if branch.scratch.journaling {

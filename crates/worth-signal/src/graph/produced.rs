@@ -94,8 +94,13 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
         for reader in &seeds {
             if let Some(slot) = self.branch.slots.get_mut(*reader) {
-                slot.evaluated = false;
+                slot.recompute = true;
             }
+        }
+        // Those readers change between commits: no node hydration started
+        // stands as its exporter settled it any more.
+        if !seeds.is_empty() {
+            self.branch.hydrated.forget();
         }
         let revision = self.branch.revision;
         let _declared = self.mark_seeds(revision, &seeds);

@@ -27,6 +27,7 @@ pub(crate) struct Undo<K, V> {
     hot: Option<Hot>,
     evaluated: bool,
     held: bool,
+    recompute: bool,
     timing: TemporalState,
     wake: Option<Tick>,
     marked: bool,
@@ -99,6 +100,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             hot: self.branch.hot.get(node).copied(),
             evaluated: slot.evaluated,
             held: slot.held,
+            recompute: slot.recompute,
             timing: slot.timing,
             wake: slot.wake,
             marked: self.branch.marks[node],
@@ -157,6 +159,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         if let Some(slot) = self.branch.slots.get_mut(node) {
             slot.evaluated = undo.evaluated;
             slot.held = undo.held;
+            slot.recompute = undo.recompute;
             slot.timing = undo.timing;
             if let Some(value) = undo.value {
                 slot.value = value;

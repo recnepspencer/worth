@@ -91,6 +91,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             (0..count).all(|node| worth_id::u32_to_usize(self.height(node)) <= count),
             "a height passed the node count"
         );
+        assert!(
+            branch
+                .slots
+                .iter()
+                .enumerate()
+                .all(|(node, slot)| !slot.recompute || branch.marks[node]),
+            "a clean node is still owed a recomputation"
+        );
         assert!(branch.marks.log_agrees(), "marked log drifted");
         for (upstream, dependents) in branch.dependents.iter().enumerate() {
             for dependent in dependents.iter() {

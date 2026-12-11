@@ -298,6 +298,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 slot.anchor = settled.anchor;
                 slot.evaluated = true;
                 slot.held = false;
+                slot.recompute = false;
             }
             if let Some(hot) = self.branch.hot.get_mut(node) {
                 hot.stamps = ChangeStamps {

@@ -74,10 +74,10 @@ Assumptions:
      graph/invariants.rs in debug builds). Stamps are honest (`Honest`): an
      output whose stamp did not move kept its value. Production stamps a
      change with its commit's revision (graph/apply.rs), so an output that
-     changes again within one revision (a node declared or removed between
-     commits) keeps its stamp; there every reader it moves is made to
-     recompute regardless (graph/apply.rs `push_moved`), which is all the
-     model takes `Honest` for.
+     changes again within one revision (a producer declared between
+     commits) keeps its stamp; there every reader reading through that stamp
+     is owed a recomputation (graph/apply.rs `push_moved`, `Slot::recompute`),
+     which is all the model takes `Honest` for.
   Reachability: `branch_switch_vector` is a concrete branch-switch run
   replayed by crates/worth-signal/tests/suite/lean_vectors.rs;
   `cutoff_vector`, `produced_chain_vector`, `produced_cycle_vector` and

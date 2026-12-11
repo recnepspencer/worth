@@ -30,6 +30,7 @@ mod suite {
     mod quint_traces;
     mod range_scan;
     mod row_sharing;
+    mod same_revision_changes;
     mod settled_hydration;
     mod settled_rebind;
     pub(crate) mod settled_reopen;
