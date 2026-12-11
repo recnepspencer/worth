@@ -382,9 +382,11 @@ learns nothing about grants or groups it may not see.
 - `RamMedia` keeps the home in memory, for tests and previews.
 - `FsMedia::open(path)?` keeps it in a crash-safe directory. Its storage
   refusals convert into `Error` with `?`. On Windows, use a local NTFS
-  volume with a volume GUID, a writable directory and a device that honors
-  flushes. Network shares and other filesystems are unsupported. WORTH
-  checks the opened root and refuses an unverified volume. Both file sync
+  volume with a volume GUID, an unambiguous drive-letter path, a writable
+  directory and a device that honors flushes. Network shares, GUID-only
+  volumes and other filesystems are unsupported. WORTH checks the opened
+  root and refuses reparse points (including links and junctions) beneath
+  it when resolving storage names. Both file sync
   strengths and namespace sync use [FlushFileBuffers](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-flushfilebuffers)
   on writable handles. Only NTFS implements the
   [directory persistence guarantee](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/0de7dc40-9627-437e-a4df-c4696cdc3d02)

@@ -26,18 +26,26 @@ fn process_exit_at_manifest_publication_keeps_the_checkpoint_and_wal_consistent(
 
         let armed = Arc::new(AtomicBool::new(false));
         let publishing = armed.clone();
-        let after = std::env::var("WORTH_PUBLICATION").unwrap() == "after";
-        let media =
-            ScriptedMedia::new(FsMedia::open(dir).unwrap()).with_hook(move |op, name, at| {
+        let point = std::env::var("WORTH_PUBLICATION").unwrap();
+        let media = ScriptedMedia::new(FsMedia::open(&dir).unwrap()).with_payload_hook(Box::new(
+            move |op, name, at, bytes| {
                 if publishing.load(Ordering::Acquire)
                     && op == MediaOp::AtomicReplace
                     && name == "manifest"
-                    && (at == Landing::After) == after
                 {
-                    std::process::exit(43);
+                    match (point.as_str(), at) {
+                        ("before", Landing::Before) | ("after", Landing::After) => {
+                            std::process::exit(43);
+                        }
+                        ("renamed", Landing::Before) => {
+                            exit_after_rename(std::path::Path::new(&dir), bytes);
+                        }
+                        _ => {}
+                    }
                 }
                 Ok(())
-            });
+            },
+        ));
         let (store, _) = Store::open(media, crash_config()).unwrap();
         for value in [1, 2] {
             let _ = store
@@ -50,7 +58,7 @@ fn process_exit_at_manifest_publication_keeps_the_checkpoint_and_wal_consistent(
         panic!("did not interrupt publication");
     }
 
-    for (point, checkpoint) in [("before", 1_u8), ("after", 2)] {
+    for (point, checkpoint) in [("before", 1_u8), ("renamed", 2), ("after", 2)] {
         let dir = scratch_dir(&format!("checkpoint-{point}"));
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "suite::crash_recovery::process_exit_at_manifest_publication_keeps_the_checkpoint_and_wal_consistent"])
@@ -75,6 +83,21 @@ fn process_exit_at_manifest_publication_keeps_the_checkpoint_and_wal_consistent(
             assert!(recovery.records().is_empty());
         }
     }
+}
+
+/// Inject a crash inside the Media operation. Publish the actual checkpoint
+/// bytes with a file sync and a same-directory rename, stopping short of
+/// syncing the directory. This exercises recovery, not physical power loss.
+fn exit_after_rename(dir: &std::path::Path, bytes: &[u8]) -> ! {
+    use std::io::Write;
+
+    let staged = dir.join("manifest.crash.tmp");
+    let mut file = std::fs::File::create_new(&staged).unwrap();
+    file.write_all(bytes).unwrap();
+    file.sync_all().unwrap();
+    drop(file);
+    std::fs::rename(staged, dir.join("manifest")).unwrap();
+    std::process::exit(43);
 }
 
 const SEEDS: u64 = 256;

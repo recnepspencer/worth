@@ -4,6 +4,9 @@ use worth_store::{AchievedDurability, Durability, Error, FsMedia, Media, Store, 
 
 use crate::{config, scratch_dir};
 
+#[cfg(windows)]
+mod windows_namespace;
+
 #[test]
 fn a_second_fs_writer_is_refused_until_the_first_lets_go() {
     let dir = scratch_dir("lock");

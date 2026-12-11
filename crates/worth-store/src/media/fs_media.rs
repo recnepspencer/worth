@@ -1,5 +1,8 @@
 //! Production [`Media`] over one directory of a real filesystem.
 
+#[cfg(windows)]
+mod windows_namespace;
+
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, Write};
@@ -23,23 +26,8 @@ const LOCK_NAME: &str = "lock";
 
 fn validate_path(name: &str) -> Result<(), Error> {
     super::seam::validate_name(name)?;
-    // The native opens and Win32 rename/delete must identify the same entry.
     #[cfg(windows)]
-    for part in name.split('/') {
-        let stem = part.split_once('.').map_or(part, |(stem, _)| stem);
-        if part.ends_with('.')
-            || matches!(stem, "con" | "prn" | "aux" | "nul")
-            || matches!(
-                stem.as_bytes(),
-                [b'c', b'o', b'm', b'0'..=b'9'] | [b'l', b'p', b't', b'0'..=b'9']
-            )
-        {
-            return Err(Error::InvalidName {
-                name: name.to_owned(),
-                reason: "Windows device name or trailing dot",
-            });
-        }
-    }
+    windows_namespace::validate_components(name)?;
     Ok(())
 }
 
@@ -52,9 +40,10 @@ fn validate_path(name: &str) -> Result<(), Error> {
 /// directory. One handle at a time holds the `lock` artifact's exclusive
 /// lock, so a second writer on the same directory is refused.
 ///
-/// Windows requires local NTFS with a volume GUID and write access to
-/// directories. Both sync strengths use `FlushFileBuffers`. Hardware must
-/// honor cache flushes. Device names and trailing dots are refused.
+/// Windows requires local NTFS with a volume GUID, an unambiguous DOS
+/// path and writable directories. Both strengths use `FlushFileBuffers`.
+/// Hardware must honor cache flushes. Device names, trailing dots and
+/// reparse points beneath the root are refused.
 pub struct FsMedia {
     root: Dir,
     lock: Mutex<Option<File>>,
@@ -78,8 +67,8 @@ impl FsMedia {
         let root = Dir::open_ambient_dir(path, cap_std::ambient_authority())
             .map_err(|e| Error::io(MediaOp::Lock, &display, &e))?;
         #[cfg(windows)]
-        super::os_synchronization::require_local_ntfs(&root)
-            .map_err(|e| Error::io(MediaOp::SyncNamespace, &display, &e))?;
+        windows_namespace::require_local_ntfs(&root)
+            .map_err(|e| Error::io(MediaOp::SyncNamespace, &display, &namespace_error(e)))?;
         Ok(Self {
             root,
             lock: Mutex::new(None),
@@ -96,6 +85,12 @@ impl FsMedia {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    #[cfg(unix)]
+    fn directory(&self, dir: &str) -> io::Result<Dir> {
+        self.root.open_dir(if dir.is_empty() { "." } else { dir })
+    }
+
+    #[cfg(unix)]
     fn open_file(&self, name: &str, options: &OpenOptions) -> io::Result<File> {
         Ok(self.root.open_with(name, options)?.into_std())
     }
@@ -126,19 +121,23 @@ impl FsMedia {
             if Self::guard(&self.known_dirs).contains(&prefix) {
                 continue;
             }
-            match self.root.create_dir(&prefix) {
+            let dir = self.directory(&above)?;
+            match dir.create_dir(segment) {
                 Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    #[cfg(windows)]
+                    windows_namespace::require_directory(&dir, segment)?;
+                }
+                Err(e) => return Err(namespace_error(e)),
             }
-            self.flush_dir(&above)?;
+            self.flush_dir(&dir)?;
             Self::guard(&self.known_dirs).insert(prefix.clone());
         }
         Ok(())
     }
 
-    fn flush_dir(&self, dir: &str) -> io::Result<()> {
-        flush_directory(&self.root, if dir.is_empty() { "." } else { dir })?;
+    fn flush_dir(&self, dir: &Dir) -> io::Result<()> {
+        flush_directory(dir).map_err(namespace_error)?;
         self.counters.namespace_sync();
         Ok(())
     }
@@ -146,16 +145,17 @@ impl FsMedia {
     /// Writes and fully syncs a fresh staging file. A file of the same name
     /// can only be left over from a crashed process (this media holds the
     /// writer lock and numbers its own), so it is replaced.
-    fn stage(&self, staged: &str, bytes: &[u8]) -> io::Result<()> {
+    fn stage(dir: &Dir, staged: &str, bytes: &[u8]) -> io::Result<()> {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
-        let mut file = match self.open_file(staged, &options) {
+        let mut file = match dir.open_with(staged, &options) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                self.root.remove_file(staged)?;
-                self.open_file(staged, &options)?
+                dir.remove_file(staged)?;
+                dir.open_with(staged, &options)?
             }
             opened => opened?,
-        };
+        }
+        .into_std();
         file.write_all(bytes)?;
         flush_file(&file, SyncStrength::Full)?;
         Ok(())
@@ -276,7 +276,8 @@ impl Media for FsMedia {
         if !dir.is_empty() {
             validate_path(dir)?;
         }
-        self.flush_dir(dir)
+        self.directory(dir)
+            .and_then(|pinned| self.flush_dir(&pinned))
             .map_err(|e| Error::io(MediaOp::SyncNamespace, dir, &e))
     }
 
@@ -285,21 +286,24 @@ impl Media for FsMedia {
         let fail = |e: io::Error| Error::io(MediaOp::AtomicReplace, name, &e);
         self.ensure_parent(name).map_err(fail)?;
         self.appends.forget(name);
+        let (parent, leaf) = name.rsplit_once('/').unwrap_or(("", name));
+        let dir = self.directory(parent).map_err(fail)?;
         let staged = format!(
-            "{name}.{}.tmp",
+            "{leaf}.{}.tmp",
             self.staging.fetch_add(1, Ordering::Relaxed)
         );
-        let published = self
-            .stage(&staged, bytes)
-            .and_then(|()| self.root.rename(&staged, &self.root, name));
+        #[cfg(windows)]
+        windows_namespace::check_publication(&dir, leaf, &staged).map_err(fail)?;
+        let published =
+            Self::stage(&dir, &staged, bytes).and_then(|()| dir.rename(&staged, &dir, leaf));
         if let Err(error) = published {
             // Best-effort cleanup: the publish error is the refusal reported,
             // and a staging file left behind is inert (only `stage` opens
             // `*.tmp` names, and it replaces a leftover).
-            drop(self.root.remove_file(&staged));
-            return Err(fail(error));
+            drop(dir.remove_file(&staged));
+            return Err(fail(namespace_error(error)));
         }
-        self.flush_dir(parent_of(name)).map_err(fail)?;
+        self.flush_dir(&dir).map_err(fail)?;
         self.counters.atomic_replace(bytes.len());
         Ok(())
     }
@@ -321,20 +325,23 @@ impl Media for FsMedia {
         self.check(name)?;
         let fail = |e: io::Error| Error::io(MediaOp::Remove, name, &e);
         self.appends.forget(name);
-        match self.root.remove_file(name) {
-            Ok(()) => {}
+        let (parent, leaf) = name.rsplit_once('/').unwrap_or(("", name));
+        let dir = match self.directory(parent) {
+            Ok(dir) => dir,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(fail(error)),
-        }
-        // On Windows a successful deletion can still be pending until the
-        // last reader closes. Never acknowledge a durable unlink in that case.
+        };
         #[cfg(windows)]
-        match self.root.symlink_metadata(name) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(fail(error)),
-            Ok(_) => return Err(fail(io::Error::other("deletion still pending"))),
+        if !windows_namespace::remove(&dir, leaf).map_err(fail)? {
+            return Ok(());
         }
-        self.flush_dir(parent_of(name)).map_err(fail)?;
+        #[cfg(unix)]
+        match dir.remove_file(leaf) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(fail(e)),
+        }
+        self.flush_dir(&dir).map_err(fail)?;
         self.counters.removal();
         Ok(())
     }
@@ -343,14 +350,14 @@ impl Media for FsMedia {
         if !dir.is_empty() {
             validate_path(dir)?;
         }
-        let fail = |e: io::Error| Error::io(MediaOp::List, dir, &e);
-        let entries = match self.root.read_dir(if dir.is_empty() { "." } else { dir }) {
-            Ok(entries) => entries,
+        let fail = |e: io::Error| Error::io(MediaOp::List, dir, &namespace_error(e));
+        let directory = match self.directory(dir) {
+            Ok(directory) => directory,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(fail(error)),
         };
         let mut names = Vec::new();
-        for entry in entries {
+        for entry in directory.entries().map_err(fail)? {
             let entry = entry.map_err(fail)?;
             if let Some(name) = entry.file_name().to_str()
                 && name != LOCK_NAME
@@ -367,7 +374,11 @@ impl Media for FsMedia {
         if let Some(handle) = self.appends.get(name) {
             return Ok(Some(Self::guard(&handle).len));
         }
-        match self.root.metadata(name) {
+        #[cfg(windows)]
+        let metadata = self.artifact_metadata(name);
+        #[cfg(unix)]
+        let metadata = self.root.metadata(name);
+        match metadata {
             Ok(meta) => Ok(Some(meta.len())),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(Error::io(MediaOp::Stat, name, &error)),
@@ -377,4 +388,12 @@ impl Media for FsMedia {
     fn observer(&self) -> MediaCounterObserver {
         MediaCounterObserver::new(self.counters.clone())
     }
+}
+
+/// A path failure after opening the directory cannot establish absence.
+fn namespace_error(error: io::Error) -> io::Error {
+    if error.kind() == io::ErrorKind::NotFound {
+        return io::Error::other(error);
+    }
+    error
 }

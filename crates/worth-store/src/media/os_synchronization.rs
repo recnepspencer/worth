@@ -53,13 +53,13 @@ pub(super) fn flush_file<Fd: AsFd>(
 /// Flushes a directory so the names created or removed in it survive a
 /// crash: `F_FULLFSYNC` on macOS where the file system supports it on a
 /// directory (falling back to `fsync` where it refuses), `fsync` elsewhere.
-pub(super) fn flush_directory(root: &Dir, dir: &str) -> io::Result<()> {
+pub(super) fn flush_directory(dir: &Dir) -> io::Result<()> {
     // Dir::open_dir uses O_PATH on Linux, which refuses fsync with EBADF.
     let mut options = OpenOptions::new();
     options
         .read(true)
         .custom_flags(rustix::fs::OFlags::DIRECTORY.bits().cast_signed());
-    let handle = root.open_with(dir, &options)?;
+    let handle = dir.open_with(".", &options)?;
     directory(handle.as_fd())
 }
 
