@@ -24,7 +24,7 @@ use crate::lifecycle::{
 use crate::rows::LoggedWrite;
 use crate::Error;
 
-fn record(root: &DbRoot, id: u64) -> Result<EffectRecord, Error> {
+pub(super) fn record(root: &DbRoot, id: u64) -> Result<EffectRecord, Error> {
     let row = root
         .home_rows
         .get(&effect_key(id))?
@@ -78,7 +78,7 @@ impl Home {
             if !EffectPosture::of(&root.home_rows)?.admits(found.intent.destination) {
                 return Err(Error::EffectDispatchHeld { effect: id });
             }
-            let (next, granted) = claim(found, root.incarnation, now, lease)?;
+            let (next, granted) = claim(found, (root.home, root.incarnation), now, lease)?;
             claimed = Some(granted);
             Ok::<_, Error>(Some((rewrite(&next), None)))
         })?
@@ -92,13 +92,22 @@ impl Home {
         claim: EffectClaim,
         outcome: DriverOutcome,
     ) -> Result<Receipt, Error> {
+        self.finish_claim(claim, Some(outcome))
+    }
+
+    /// A held dispatch can withdraw only its own still-unsent claim.
+    pub(super) fn finish_claim(
+        &self,
+        claim: EffectClaim,
+        outcome: Option<DriverOutcome>,
+    ) -> Result<Receipt, Error> {
         let pass = admit::<SettleEffectOp>(&self.shared.admission)?;
         self.publish_home(&pass, &LaneSet::none(), |root| {
             Ok::<_, Error>(Some((
                 rewrite(&settle(
                     record(root, claim.effect)?,
                     claim,
-                    root.incarnation,
+                    (root.home, root.incarnation),
                     outcome,
                 )?),
                 None,
@@ -109,11 +118,23 @@ impl Home {
 
     pub fn reconcile_effect(&self, id: u64, outcome: DriverOutcome) -> Result<Receipt, Error> {
         let pass = admit::<ReconcileEffectOp>(&self.shared.admission)?;
-        self.publish_home(&pass, &LaneSet::none(), |root| {
-            Ok::<_, Error>(Some((
-                rewrite(&reconcile(record(root, id)?, outcome)?),
-                None,
-            )))
+        self.apply_reconciliation(&pass, &self.effect(id)?, outcome)
+    }
+
+    /// A poll answers only the state and generation it observed. A new
+    /// claim may even have returned to Uncertain while the call ran.
+    pub(super) fn apply_reconciliation(
+        &self,
+        pass: &crate::lifecycle::GatePass<ReconcileEffectOp>,
+        observed: &EffectRecord,
+        outcome: DriverOutcome,
+    ) -> Result<Receipt, Error> {
+        self.publish_home(pass, &LaneSet::none(), |root| {
+            let current = record(root, observed.id)?;
+            if &current != observed {
+                return Ok(None);
+            }
+            Ok::<_, Error>(Some((rewrite(&reconcile(current, outcome)?), None)))
         })?
         .into_result()
     }

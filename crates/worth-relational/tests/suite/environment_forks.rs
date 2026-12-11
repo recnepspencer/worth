@@ -219,3 +219,35 @@ fn a_fork_copied_while_a_durable_commit_awaits_its_sync_keeps_every_commit_it_co
     gate.release();
     syncing.finish("the parent's durable commit");
 }
+
+#[test]
+fn forks_copy_ledger_blobs_without_unreferenced_objects_or_staging_leases() {
+    let parent = home();
+    let source = parent.store().blobs();
+    let bytes = b"provider payload";
+    let id = source.put(bytes).unwrap();
+    source.put(b"unreferenced").unwrap();
+    let mut pending = source.writer().unwrap();
+    pending.push(&vec![7; 70_000]).unwrap();
+    pending.flush().unwrap();
+    let payload = worth_value::BlobRef::new(
+        id.to_bytes(),
+        id.to_bytes(),
+        bytes.len().try_into().unwrap(),
+    );
+    parent
+        .act(MAIN, |tx| {
+            let mut effect = intent(1);
+            effect.payload = worth_relational::EffectPayload::Blob(payload);
+            tx.enqueue_effect(effect);
+            Ok(())
+        })
+        .unwrap();
+    let fork = environment(&parent);
+    let copied = fork.store().blobs();
+    assert_eq!(copied.blob_ids(), [id]);
+    assert_eq!(copied.read_all(id).unwrap(), bytes);
+    assert_eq!(copied.chunk_digests(), [id.to_bytes()]);
+    assert_eq!(copied.open_leases(), 0);
+    pending.abort().unwrap();
+}

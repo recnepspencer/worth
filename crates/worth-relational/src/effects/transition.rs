@@ -1,24 +1,29 @@
 //! The effect state machine. Every transition is pure: it takes a ledger
 //! record and returns the next one or refuses, and the home commits the
-//! result. A claim is fenced by incarnation and claim generation, so a
+//! result. A claim is fenced by home, incarnation and claim generation, so a
 //! worker of a dead process, or one whose claim was superseded, can never
 //! settle an effect.
 
-use worth_id::HomeIncarnation;
+use worth_id::{HomeId, HomeIncarnation};
 
 use super::record::{EffectRecord, EffectState};
 use crate::Error;
 
 /// A worker's right to send one effect: the generation it claimed and the
-/// incarnation it claimed under.
+/// home and incarnation it claimed under.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EffectClaim {
+    home: HomeId,
     pub(crate) effect: u64,
     pub(crate) incarnation: HomeIncarnation,
     pub(crate) claim: u64,
 }
 
 impl EffectClaim {
+    pub fn home_id(&self) -> HomeId {
+        self.home
+    }
+
     pub fn effect(&self) -> u64 {
         self.effect
     }
@@ -57,7 +62,7 @@ impl DriverOutcome {
 /// incarnation, may be claimed; the claim generation always moves forward.
 pub(crate) fn claim(
     mut record: EffectRecord,
-    incarnation: HomeIncarnation,
+    (home, incarnation): (HomeId, HomeIncarnation),
     now: u64,
     lease_until: u64,
 ) -> Result<(EffectRecord, EffectClaim), Error> {
@@ -85,6 +90,7 @@ pub(crate) fn claim(
         lease_until,
     };
     let claim = EffectClaim {
+        home,
         effect: record.id,
         incarnation,
         claim: record.claims,
@@ -92,14 +98,13 @@ pub(crate) fn claim(
     Ok((record, claim))
 }
 
-/// Settles a claimed effect with the provider's outcome. Refuses a claim
-/// that is not the current one, or that names an incarnation other than
-/// the live one: a late completion from a dead pod changes nothing.
+/// Settles a current claim. Only the driver that has not yet called the
+/// provider can return an unsent claim to pending (no outcome).
 pub(crate) fn settle(
     mut record: EffectRecord,
     claim: EffectClaim,
-    live: HomeIncarnation,
-    outcome: DriverOutcome,
+    (home, live): (HomeId, HomeIncarnation),
+    outcome: Option<DriverOutcome>,
 ) -> Result<EffectRecord, Error> {
     let current = match record.state {
         EffectState::InFlight {
@@ -107,17 +112,17 @@ pub(crate) fn settle(
             claim: generation,
             ..
         } => incarnation == claim.incarnation && generation == claim.claim,
-        EffectState::Accepted => record.claims == claim.claim,
+        EffectState::Accepted => outcome.is_some() && record.claims == claim.claim,
         EffectState::Pending
         | EffectState::Completed
         | EffectState::Uncertain
         | EffectState::Failed
         | EffectState::Cancelled => false,
     };
-    if !current || claim.incarnation != live {
+    if !current || claim.home != home || claim.incarnation != live || claim.effect != record.id {
         return Err(Error::StaleClaim { effect: record.id });
     }
-    record.state = outcome.state();
+    record.state = outcome.map_or(EffectState::Pending, DriverOutcome::state);
     Ok(record)
 }
 
