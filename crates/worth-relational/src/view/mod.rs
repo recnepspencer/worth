@@ -14,8 +14,6 @@ mod landing;
 mod lookup;
 mod naming;
 mod optional;
-mod pins;
-pub(crate) use pins::SnapshotPins;
 mod posture;
 mod probe;
 mod query;
@@ -30,7 +28,7 @@ use std::sync::Arc;
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef, RowShape};
 use worth_id::{usize_to_u64, BranchId, CommitId, EntityId, SchemaAspectId, ScopeKey};
 
-use crate::commit::DbRoot;
+use crate::commit::{DbRoot, SnapshotPin, SnapshotPins};
 use crate::constraints::Facts;
 use crate::git::CommitNode;
 use crate::lifecycle::Holder;
@@ -71,7 +69,7 @@ pub struct ReadView {
     /// Aspects field reads on this view and its clones have disclosed.
     aspects_read: Arc<AtomicU64>,
     /// Counts the view (and each clone) as a pinned snapshot of its home.
-    held: Option<(Holder, Arc<pins::SnapshotPin>)>,
+    held: Option<(Holder, Arc<SnapshotPin>)>,
 }
 
 impl ReadView {
@@ -103,7 +101,7 @@ impl ReadView {
     }
 
     pub(crate) fn held(mut self, holder: Holder, pins: &Arc<SnapshotPins>) -> Result<Self, Error> {
-        self.held = Some((holder, pins.retain(self.commit())?));
+        self.held = Some((holder, pins.retain(Some(self.commit()), None)?));
         Ok(self)
     }
 

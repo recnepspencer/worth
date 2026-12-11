@@ -270,6 +270,27 @@ impl BlobWriter {
     /// Holds the object across the gap between durable storage and its
     /// caller publishing a reference, even if a checkpoint intervenes.
     pub fn commit_pinned(mut self) -> Result<super::BlobPin, Error> {
+        self.seal_object(self.lease())
+    }
+
+    /// A governed upload keeps its durable prefix until the home has
+    /// published the finished ticket. Recovery retires logs named by
+    /// object frames, so the frame needs its own fresh identity.
+    pub fn publish_staged<E: From<Error>>(
+        mut self,
+        publish: impl FnOnce(BlobId) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let inner = &self.store.inner;
+        let frame = inner.state()?.issue_lease(inner.epoch)?;
+        let pin = self.seal_object(frame)?;
+        publish(pin.id())?;
+        // The durable home row now owns the object. Any leftover log
+        // after a crash is harmless and expires under the lease policy.
+        drop(self.store.abort_staged(self.lease()));
+        Ok(())
+    }
+
+    fn seal_object(&mut self, frame: LeaseId) -> Result<super::BlobPin, Error> {
         let tail = std::mem::take(&mut self.buffer);
         self.hasher.update(&tail);
         let blob = BlobId::from_bytes(self.hasher.clone().finalize().into());
@@ -297,28 +318,34 @@ impl BlobWriter {
                 len: self.len() + usize_to_u64(tail.len()),
                 chunks: ids,
             };
-            let object = Some((blob, self.lease(), &record));
+            let object = Some((blob, frame, &record));
             let previous = index.object(&blob);
             let plan = append_frames(index, inner.media.as_ref(), &chunks, object)?;
             young.insert(blob);
-            let open = leases.remove(&self.lease()).ok_or_else(|| self.missing())?;
+            let open = if frame == self.lease() {
+                leases.remove(&self.lease())
+            } else {
+                None
+            };
             (plan, open, previous, self.store.pin(&mut state, blob))
         };
         if let Err(error) = self.store.sync_segments(&plan) {
             // The object is not durable: unindex it, and the upload stays
             // resumable from its last flush (after a reopen, if the media failed).
             let mut state = inner.state_unchecked();
-            if state.index.object(&blob).map(|e| e.lease) == Some(self.lease()) {
+            if state.index.object(&blob).map(|e| e.lease) == Some(frame) {
                 state.index.remove_object(blob);
                 if let Some(previous) = previous {
                     state.index.insert_object(blob, previous);
                 }
             }
-            state.leases.insert(self.lease(), open);
+            if let Some(open) = open {
+                state.leases.insert(self.lease(), open);
+            }
             return Err(error);
         }
         self.closed = true;
-        if open.log == LeaseLog::Current {
+        if open.is_some_and(|lease| lease.log == LeaseLog::Current) {
             // The object frame names this lease, so a log a failed removal
             // leaves behind is retired at the next open.
             drop(inner.media.remove(&lease_name(self.lease())));

@@ -9,7 +9,7 @@
 //! checkpoint covers are never replayed.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 
 use worth_id::{usize_to_u64, BranchId, CommitId, HomeId, HomeIncarnation, Stamp};
 use worth_store::{PageRef, Store};
@@ -18,8 +18,8 @@ use worth_value::{
     TypeFingerprint, WorthBinaryValue,
 };
 
-use super::Home;
-use crate::commit::{resplice, sharing_fields, sharing_of, DbRoot};
+use super::{Home, Writer};
+use crate::commit::{resplice, sharing_fields, sharing_of, DbRoot, LogPosition, Staged};
 use crate::constraints::{AuthorityLanes, MembershipClosure};
 use crate::derived::{put_heads, repointed, take_heads, DerivedHeads, HeadWire};
 use crate::git::{BranchRef, CommitGraph, DurabilityPolicy};
@@ -285,20 +285,25 @@ impl Home {
             .checkpointing
             .lock()
             .map_err(|_| Error::Poisoned)?;
-        self.checkpoint_locked()
+        self.checkpoint_locked(self.writer()?, || Ok(()), |lsn, (), _| Ok(lsn))
     }
 
-    /// The caller holds the checkpoint lane through the operation relying on this cut.
-    pub(super) fn checkpoint_locked(&self) -> Result<u64, Error> {
-        let (base, lsn) = {
-            let mut writer = self.writer()?;
-            writer.since_checkpoint = Some(Vec::new());
-            (Arc::clone(&writer.root), self.shared.store.last_lsn())
-        };
-        let cold = self.cold_root(&base, lsn);
+    /// Capture the suffix throughout both the flush and the off-lane trace.
+    /// Finish under the same writer hold that takes and resplices the log.
+    pub(super) fn checkpoint_locked<T, R>(
+        &self,
+        mut writer: MutexGuard<'_, Writer>,
+        trace: impl FnOnce() -> Result<T, Error>,
+        finish: impl FnOnce(u64, T, &[(Arc<Staged>, LogPosition)]) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        writer.since_checkpoint = Some(Vec::new());
+        let base = Arc::clone(&writer.root);
+        let lsn = self.shared.store.last_lsn();
+        drop(writer);
+        let cold = self.cold_root(&base, lsn).map(|root| (root, trace()));
         let mut writer = self.writer()?;
         let logged = writer.since_checkpoint.take().unwrap_or_default();
-        let mut cold = cold?;
+        let (mut cold, traced) = cold?;
         for (staged, at) in &logged {
             resplice(&mut cold, staged, *at)?;
         }
@@ -306,8 +311,9 @@ impl Home {
         if writer.shown.is_empty() {
             *self.shared.published.write().map_err(|_| Error::Poisoned)? = Arc::clone(&writer.root);
         }
+        let result = finish(lsn.get(), traced?, &logged);
         drop(writer);
-        Ok(lsn.get())
+        result
     }
 
     /// Persists `base`, the root through `lsn`, as the store's checkpoint

@@ -30,7 +30,9 @@ impl Home {
         branch: BranchId,
         principal: Option<EntityId>,
     ) -> Result<Tx, Error> {
-        self.begin_on(pass, self.root()?, branch, principal)
+        // Register the transaction before its branch can be retired.
+        let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
+        self.begin_on(pass, root.clone(), branch, principal)
     }
 
     /// [`Home::begin_tx`] on `root`, a snapshot the caller already reads,
@@ -54,7 +56,11 @@ impl Home {
             actor,
             (pass, self.shared.begun.fetch_add(1, Ordering::Relaxed)),
         )?;
-        tx.held = Some(held);
+        let pin = self
+            .shared
+            .pins
+            .retain(Some(tx.reference.head), Some(tx.base.clone()))?;
+        tx.held = Some((held, pin));
         Ok(tx)
     }
 

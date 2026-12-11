@@ -61,11 +61,12 @@ impl BlobUpload {
     pub fn commit(self) -> Result<StagedBlobId, Error> {
         self.current()?;
         let length = self.writer.len();
-        let pin = self.writer.commit_pinned()?;
-        let digest = pin.id().to_bytes();
-        let blob = BlobRef::new(digest, digest, length);
-        self.home
-            .change_upload(self.id, self.owner, Change::Finish(blob))?;
+        self.writer.publish_staged(|object| {
+            let digest = object.to_bytes();
+            let blob = BlobRef::new(digest, digest, length);
+            self.home
+                .change_upload(self.id, self.owner, Change::Finish(blob))
+        })?;
         Ok(self.id)
     }
 

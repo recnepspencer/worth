@@ -136,7 +136,7 @@ pub(crate) struct Shared {
     pub(crate) keyed: keyed::InFlight,
     /// The close fence and the counts of sessions and snapshots.
     pub(crate) admission: Arc<Admission>,
-    pins: Arc<crate::view::SnapshotPins>,
+    pins: Arc<crate::commit::SnapshotPins>,
 }
 
 /// One open home. Cheap to clone; every clone shares the same store and

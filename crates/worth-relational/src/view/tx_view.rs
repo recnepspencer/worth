@@ -22,12 +22,15 @@ impl Tx {
     /// root it began on. Refused for any other unauthenticated
     /// transaction, which discloses to no one.
     pub fn view(&self) -> Result<ReadView, Error> {
-        ReadView::at(
+        let (session, pin) = self.held.as_ref().ok_or(Error::HomeClosed)?;
+        let mut view = ReadView::at(
             self.schema.clone(),
             self.base.clone(),
             self.audience()?,
             Some(self.reference.head),
-        )
+        )?;
+        view.held = Some((session.snapshot(), pin.clone()));
+        Ok(view)
     }
 
     /// Whether `entity` exists on the head this transaction began on and

@@ -125,6 +125,16 @@ pub(crate) struct Holder {
 }
 
 impl Holder {
+    /// A transaction view may outlive its session, including during drain.
+    pub(crate) fn snapshot(&self) -> Self {
+        let role = Role::PinnedSnapshot;
+        self.admission.count(role).fetch_add(1, Ordering::SeqCst);
+        Self {
+            admission: self.admission.clone(),
+            role,
+        }
+    }
+
     /// Counts a new holder first, then checks `fence` against the state,
     /// so a close that raised its fence and found no holder can never race
     /// one in.

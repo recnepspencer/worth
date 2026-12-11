@@ -122,9 +122,9 @@ impl Tx {
         .ok_or_else(unavailable)
     }
 
-    /// Bind a ticket to one typed field. The caller lowers the returned
-    /// value through its normal field write, including dependent indexes.
-    pub fn bind_blob(
+    /// Resolve the field value for typed validation and dependent indexes.
+    /// No attachment is pending while the caller can still refuse the row.
+    pub fn resolve_blob(
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
@@ -139,15 +139,21 @@ impl Tx {
         {
             return Err(unavailable());
         }
-        let blob = self.staged(id)?;
-        // The typed row writer suppresses equal slots. Even identical
-        // content must enter the attempted writes judged by authorization.
-        let fields = vec![Value::blob(blob)];
-        if self.get(entity, aspect)?.as_ref() == Some(&fields) {
-            self.put_cell(entity, aspect, fields)?;
-        }
-        self.blobs.pending.push((target, id, blob));
-        Ok(blob)
+        self.staged(id)
+    }
+
+    /// Register the attachment only after the target write succeeds.
+    /// Even equal content enters the attempted writes for authorization.
+    pub fn bind_blob(
+        &mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+        id: StagedBlobId,
+    ) -> Result<(), Error> {
+        let blob = self.resolve_blob(entity, aspect, id)?;
+        self.put_cell(entity, aspect, vec![Value::blob(blob)])?;
+        self.blobs.pending.push(((entity, aspect), id, blob));
+        Ok(())
     }
 
     /// Also called before typed no-op suppression, so a guessed digest

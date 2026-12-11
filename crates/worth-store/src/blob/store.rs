@@ -115,6 +115,17 @@ pub(crate) struct BlobsState {
 }
 
 impl BlobsState {
+    pub(super) fn issue_lease(&mut self, epoch: u32) -> Result<LeaseId, Error> {
+        if self.next_lease == u64::from(u32::MAX) {
+            return Err(Error::TooLarge {
+                bytes: self.next_lease + 1,
+                limit: self.next_lease,
+            });
+        }
+        self.next_lease += 1;
+        Ok(LeaseId::new((u64::from(epoch) << 32) | self.next_lease))
+    }
+
     pub(crate) fn new(leases: BTreeMap<LeaseId, OpenLease>, index: BlobIndex) -> Self {
         Self {
             next_lease: 0,
@@ -151,15 +162,8 @@ impl BlobStore {
     /// reaches the media until the first batch flushes.
     pub fn writer(&self) -> Result<BlobWriter, Error> {
         let mut state = self.inner.state()?;
-        if state.next_lease == u64::from(u32::MAX) {
-            return Err(Error::TooLarge {
-                bytes: state.next_lease + 1,
-                limit: state.next_lease,
-            });
-        }
-        state.next_lease += 1;
+        let lease = state.issue_lease(self.inner.epoch)?;
         state.writers += 1;
-        let lease = LeaseId::new((u64::from(self.inner.epoch) << 32) | state.next_lease);
         let record = LeaseRecord::new(lease, self.inner.epoch);
         state
             .leases

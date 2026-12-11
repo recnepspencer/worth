@@ -4,16 +4,16 @@
 //! including materialized producer outputs. Home rows never rewind.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use worth_id::CommitId;
 use worth_store::{BlobId, BlobStore, ReclaimLimits, ReclaimReport};
 use worth_value::Value;
 
 use super::Home;
-use crate::commit::DbRoot;
+use crate::commit::{DbRoot, Staged, Step};
+use crate::effects::EffectPayload;
 use crate::lifecycle::{admit, CheckpointOp};
-use crate::rows::{SystemCluster, TagRow};
+use crate::rows::{RowKey, Scope, SystemCluster, TagRow};
 use crate::Error;
 
 fn mark(live: &mut BTreeSet<BlobId>, fields: &[Value]) {
@@ -24,8 +24,38 @@ fn mark(live: &mut BTreeSet<BlobId>, fields: &[Value]) {
     }
 }
 
+/// Keep every reference recovery can encounter, including writes replaced
+/// again before the current root became visible.
+fn wal_suffix_mark(live: &mut BTreeSet<BlobId>, staged: &Staged) {
+    for change in &staged.changes {
+        if let Some(fields) = &change.after {
+            mark(live, fields);
+        }
+    }
+    for step in &staged.steps {
+        if let Step::Home {
+            writes, effects, ..
+        } = step
+        {
+            for write in writes {
+                if let Some(fields) = &write.after {
+                    mark(live, fields);
+                }
+            }
+            for effect in effects {
+                if let EffectPayload::Blob(blob) = effect.payload {
+                    live.insert(BlobId::from_bytes(blob.chunk_root()));
+                }
+            }
+        }
+    }
+}
+
 impl DbRoot {
-    pub(super) fn retained_blobs(&self, mut tips: Vec<CommitId>) -> Result<Vec<BlobId>, Error> {
+    pub(super) fn retained_blobs(
+        &self,
+        mut tips: Vec<CommitId>,
+    ) -> Result<BTreeSet<BlobId>, Error> {
         let mut live = BTreeSet::new();
         for branch in self.branches.values() {
             tips.push(branch.head);
@@ -62,7 +92,7 @@ impl DbRoot {
                 }
             }
         }
-        Ok(live.into_iter().collect())
+        Ok(live)
     }
 }
 
@@ -79,21 +109,37 @@ impl Home {
             .lock()
             .map_err(|_| Error::Poisoned)?;
         pass.recheck(&self.shared.admission)?;
-        let cut = self.checkpoint_locked()?;
-        let root = self.await_all_shown()?.root.clone();
-        let live = root.retained_blobs(self.shared.pins.commits()?)?;
-        // Trace off the writer lane. If anything published beyond the cut,
-        // defer deletion until a later pass covers that WAL suffix as well.
-        let writer = self.enter_writer(&pass)?;
-        if self.store().last_lsn().get() != cut || !Arc::ptr_eq(&root, &writer.root) {
-            return Ok(ReclaimReport {
-                more_remaining: true,
-                ..ReclaimReport::default()
-            });
-        }
-        let mut report = self.store().blobs().reclaim_within_budget(&live, limits)?;
-        report.more_remaining |= more;
-        Ok(report)
+        let writer = self.writer()?;
+        let root = self.root()?;
+        let snapshots = self.shared.pins.retained()?;
+        let pending: Vec<_> = writer.shown.pending().cloned().collect();
+        self.checkpoint_locked(
+            writer,
+            || {
+                let tips = snapshots.iter().filter_map(|pin| pin.commit).collect();
+                let mut live = root.retained_blobs(tips)?;
+                let records = RowKey::cluster_range(Scope::Home, SystemCluster::Records.id());
+                for home_record_root in snapshots.iter().filter_map(|pin| pin.records.as_ref()) {
+                    home_record_root
+                        .home_rows
+                        .scan(&records, |_, row| mark(&mut live, row.cell()))?;
+                }
+                for staged in &pending {
+                    wal_suffix_mark(&mut live, staged);
+                }
+                Ok(live)
+            },
+            |_, mut live, suffix| {
+                pass.recheck(&self.shared.admission)?;
+                for (staged, _) in suffix {
+                    wal_suffix_mark(&mut live, staged);
+                }
+                let ids: Vec<_> = live.into_iter().collect();
+                let mut report = self.store().blobs().reclaim_within_budget(&ids, limits)?;
+                report.more_remaining |= more;
+                Ok(report)
+            },
+        )
     }
 }
 

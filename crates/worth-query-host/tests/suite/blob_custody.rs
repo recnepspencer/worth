@@ -13,6 +13,8 @@ use super::fixture::{
     Vault, EDITOR, OWNER, VIEWER,
 };
 
+mod replacements;
+
 const CHUNK: usize = 64 * 1024;
 
 fn empty() -> Vault {

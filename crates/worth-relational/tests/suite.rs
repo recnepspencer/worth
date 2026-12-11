@@ -22,6 +22,7 @@ mod suite {
     mod authority_clock;
     mod authority_posture;
     mod blob_reachability;
+    mod blob_retention;
     mod branch_admin_rights;
     mod branch_and_data_rights;
     mod branch_history;

@@ -167,8 +167,13 @@ impl<P, A> Draft<'_, P, A> {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         self.visible(id.id())?;
         let aspect = layout.aspect_of(field.index())?;
-        let blob = self.tx.bind_blob(id.id(), aspect, staged)?;
-        self.set_slot(layout, (id.id(), field.index()), Some(Value::blob(blob)))
+        let blob = self.tx.resolve_blob(id.id(), aspect, staged)?;
+        self.write_slot(
+            layout,
+            (id.id(), field.index()),
+            Some(Value::blob(blob)),
+            Written::Attachment(field.index(), staged),
+        )
     }
 
     /// Sets one field of row `id`.

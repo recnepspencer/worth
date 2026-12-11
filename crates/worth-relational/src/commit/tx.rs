@@ -59,7 +59,7 @@ pub struct Tx {
     /// Lineage postures its naming operations declared, checked at seal.
     pub(crate) postures: Vec<PostureCheck>,
     /// The session this transaction counts as until its commit is decided.
-    pub(crate) held: Option<Holder>,
+    pub(crate) held: Option<(Holder, Arc<super::SnapshotPin>)>,
     /// The transition this transaction makes, fixed by the operation that
     /// began it: every spine law it obeys is read from its registry row.
     pub(super) transition: Transition,
