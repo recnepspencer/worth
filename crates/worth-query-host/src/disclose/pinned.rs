@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{FieldId, FieldType};
-use worth_relational::{FieldMerge, MergeDecision, ReadView, Reader, RowDiff};
+use worth_relational::{DisclosedCommit, FieldMerge, MergeDecision, ReadView, Reader, RowDiff};
 use worth_value::Value;
 
 use crate::home::{Core, DisclosureFingerprint, Fenced};
@@ -31,6 +31,32 @@ pub struct FieldRevision<T> {
     pub actor: Option<PrincipalId>,
     pub replayed_from: Option<CommitId>,
     pub merge_decision: Option<MergeDecision>,
+}
+
+impl<T> FieldRevision<T> {
+    fn from_account(
+        account: DisclosedCommit,
+        after: Option<T>,
+        merge_decision: Option<MergeDecision>,
+    ) -> Self {
+        let actor = account.actor.value().and_then(|value| {
+            if let Value::Entity(id) = value {
+                Some(*id)
+            } else {
+                None
+            }
+        });
+        Self {
+            commit: account.commit,
+            kind: account.kind.into(),
+            after,
+            at: account.at,
+            summary: account.summary,
+            actor,
+            replayed_from: account.replayed_from,
+            merge_decision,
+        }
+    }
 }
 
 /// A pinned snapshot's state: the home, the reader, the commit it
@@ -192,57 +218,60 @@ impl Pinned {
             .ok_or(Error::unsupported(layout.name, "a declared field"))?;
         let (posture, view) = self.disclosed()?;
         let mut revisions = Vec::new();
-        for commit in view.why_changed(entity, slot.aspect, limit)? {
-            let Some(Fenced {
-                view: at,
-                posture: current,
-            }) = self
-                .core
-                .try_open_view(view.branch(), self.reader, Some(commit))?
-            else {
-                return Err(Error::SnapshotStale {
-                    commit: view.commit(),
-                });
-            };
-            // Never combine revisions fenced by different branch rights.
-            if current != posture {
-                return Err(Error::SnapshotStale {
-                    commit: view.commit(),
-                });
+        if limit == 0 || !view.allows_on_branch(crate::Ability::Read)? {
+            return Ok(revisions);
+        }
+        // The relational history includes changes to revealable envelopes.
+        // Only typed revisions consume the limit. Continue from the last
+        // candidate, skipping that commit because the walk is inclusive.
+        let mut at = view.as_ref().clone();
+        let mut skip = 0;
+        while revisions.len() < limit {
+            let count = (limit - revisions.len()).saturating_add(skip);
+            let commits = at.why_changed(entity, slot.aspect, count)?;
+            let exhausted = commits.len() < count;
+            for commit in commits.into_iter().skip(skip) {
+                at = self.revision_view(&view, posture, commit)?;
+                let Some(account) = at.commit_meta()? else {
+                    continue;
+                };
+                let Some((_, fields)) = at.fields(entity, &[slot.aspect])? else {
+                    continue;
+                };
+                let Some(verdict) = fields.into_iter().next() else {
+                    continue;
+                };
+                let after = match super::observed(slot.disclosed(verdict)?.as_ref())? {
+                    crate::Disclosed::Present(value) => Some(value),
+                    crate::Disclosed::Absent => None,
+                    crate::Disclosed::Withheld => continue,
+                };
+                let decision = at.why_merged(entity, slot.aspect)?.map(|m| m.decision);
+                revisions.push(FieldRevision::from_account(account, after, decision));
             }
-            let Some(account) = at.commit_meta()? else {
-                continue;
-            };
-            let Some((_, fields)) = at.fields(entity, &[slot.aspect])? else {
-                continue;
-            };
-            let Some(verdict) = fields.into_iter().next() else {
-                continue;
-            };
-            let after = match super::observed(slot.disclosed(verdict)?.as_ref())? {
-                crate::Disclosed::Present(value) => Some(value),
-                crate::Disclosed::Absent => None,
-                crate::Disclosed::Withheld => continue,
-            };
-            revisions.push(FieldRevision {
-                commit,
-                after,
-                kind: account.kind.into(),
-                at: account.at,
-                summary: account.summary,
-                actor: account.actor.value().and_then(|v| {
-                    if let Value::Entity(id) = v {
-                        Some(*id)
-                    } else {
-                        None
-                    }
-                }),
-                replayed_from: account.replayed_from,
-                merge_decision: at
-                    .why_merged(entity, slot.aspect)?
-                    .map(|merge| merge.decision),
-            });
+            if exhausted {
+                break;
+            }
+            skip = 1;
         }
         Ok(revisions)
+    }
+
+    fn revision_view(
+        &self,
+        view: &ReadView,
+        posture: DisclosureFingerprint,
+        commit: CommitId,
+    ) -> Result<ReadView, Error> {
+        // Never combine revisions fenced by different branch rights.
+        let opened = self
+            .core
+            .try_open_view(view.branch(), self.reader, Some(commit))?;
+        opened
+            .filter(|at| at.posture == posture)
+            .map(|at| at.view)
+            .ok_or(Error::SnapshotStale {
+                commit: view.commit(),
+            })
     }
 }

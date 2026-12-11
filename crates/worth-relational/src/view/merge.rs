@@ -99,12 +99,18 @@ impl ReadView {
         }
         let (advance, bases) = self.root.graph.advance(target.id, source.id)?;
         if advance == MergeAdvance::UpToDate {
+            // Only the first merge of this source introduced it to the
+            // mainline. Later matches replay its delta over different rows.
+            let mut original = None;
             let mut node = Some(target.clone());
-            while let Some(commit) = node {
-                if commit.kind == CommitKind::Merge && commit.parents.get(1) == Some(&source.id) {
-                    return replay(commit);
-                }
+            while let Some(commit) = node.filter(|c| c.generation > source.generation) {
                 node = self.first_parent(&commit)?;
+                if commit.kind == CommitKind::Merge && commit.parents.get(1) == Some(&source.id) {
+                    original = Some(commit);
+                }
+            }
+            if let Some(commit) = original {
+                return replay(commit);
             }
         }
         Ok((bases, source.clone(), CommitLifecycle::MergeBranch))
