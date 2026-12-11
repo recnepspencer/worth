@@ -10,8 +10,6 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-#[cfg(windows)]
-use cap_std::fs::OpenOptionsExt;
 use cap_std::fs::{Dir, OpenOptions};
 use worth_id::usize_to_u64;
 
@@ -93,6 +91,11 @@ impl FsMedia {
     #[cfg(unix)]
     fn open_file(&self, name: &str, options: &OpenOptions) -> io::Result<File> {
         Ok(self.root.open_with(name, options)?.into_std())
+    }
+
+    #[cfg(not(windows))]
+    fn retained_file() -> OpenOptions {
+        Self::read_write(true)
     }
 
     fn read_write(create: bool) -> OpenOptions {
@@ -179,16 +182,8 @@ impl Media for FsMedia {
         if held.is_some() {
             return Ok(());
         }
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create(true);
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
-            // Keep another process from unlinking the locked file and locking a new one.
-            options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
-        }
         let file = self
-            .open_file(LOCK_NAME, &options)
+            .open_file(LOCK_NAME, &Self::retained_file())
             .map_err(|e| Error::io(MediaOp::Lock, LOCK_NAME, &e))?;
         match file.try_lock() {
             Ok(()) => {
@@ -243,7 +238,7 @@ impl Media for FsMedia {
         let handle = self
             .appends
             .get_or_open(name, || {
-                let file = self.open_file(name, &Self::read_write(true))?;
+                let file = self.open_file(name, &Self::retained_file())?;
                 let len = file.metadata()?.len();
                 Ok(AppendHandle { file, len })
             })

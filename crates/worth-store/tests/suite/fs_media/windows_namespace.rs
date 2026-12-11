@@ -132,3 +132,22 @@ fn an_artifact_link_cannot_redirect_a_write_or_be_replaced_or_unlinked() {
     assert!(!dir.join("manifest").exists());
     assert_eq!(fs::read(dir.join("file")).unwrap(), b"keep");
 }
+
+#[test]
+fn cached_appends_keep_their_name_until_the_handle_closes() {
+    let dir = scratch_dir("append-identity");
+    let media = FsMedia::open(&dir).unwrap();
+    let log = dir.join("log");
+    let moved = dir.join("moved");
+    assert_eq!(media.append("log", b"first").unwrap(), 0);
+    assert_eq!(
+        fs::rename(&log, &moved).unwrap_err().raw_os_error(),
+        Some(32)
+    );
+    assert_eq!(media.append("log", b"next").unwrap(), 5);
+    media.sync("log", SyncStrength::Full).unwrap();
+    drop(media);
+    let reopened = FsMedia::open(&dir).unwrap();
+    assert_eq!(reopened.read_range("log", 0, 9).unwrap(), b"firstnext");
+    fs::rename(log, moved).unwrap();
+}

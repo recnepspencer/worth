@@ -68,6 +68,13 @@ fn ordinary(meta: Metadata) -> io::Result<Metadata> {
 }
 
 impl FsMedia {
+    // The lock and cached appends must keep naming the same file until close.
+    pub(super) fn retained_file() -> OpenOptions {
+        let mut options = Self::read_write(true);
+        options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
+        options
+    }
+
     // FILE_FLAG_OPEN_REPARSE_POINT tells cap-primitives to return the
     // link handle itself. Apply it one component at a time: on a multi-part
     // open it would only protect the last one. Deny delete sharing so the
