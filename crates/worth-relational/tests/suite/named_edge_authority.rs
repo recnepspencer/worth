@@ -113,3 +113,72 @@ fn named_edges_preserve_link_and_detach_authority() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn transferring_a_name_requires_the_prior_source_even_after_detach() {
+    let (home, from, to, name) = named_link();
+    let curator = principal(2);
+    // Can see both ends of the old link, delete its target and write the
+    // replacement, but cannot write the old source.
+    admit(&home, curator, SCOPE, &[Ability::Read]);
+    let catalog = ScopeKey::new(2);
+    let (replacement, _) = home
+        .act(MAIN, |tx| {
+            let new_from = tx.create(NODE, 0, catalog)?;
+            let new_to = tx.create(OTHER, 0, catalog)?;
+            tx.relate(LINK, new_from, new_to)?;
+            Ok(RelationEdge::new(LINK, new_from, new_to))
+        })
+        .unwrap();
+    for detach_first in [false, true] {
+        let mut tx = home.begin(MAIN, Some(curator)).unwrap();
+        let mut batch = NamingBatch::<OfRelation>::new();
+        if detach_first {
+            tx.delete(to).unwrap();
+            batch.birth(replacement, NameSpec::new(NAMES, b"link"));
+            assert_eq!(tx.name(&batch).unwrap()[0][0], name);
+        } else {
+            batch.preserve(NameInput::Existing(name), replacement);
+            tx.name(&batch).unwrap();
+            tx.delete(to).unwrap();
+        }
+        let result = home.commit(tx, None).into_result();
+        assert!(
+            matches!(result, Err(worth_relational::Error::Authz(_))),
+            "detach first {detach_first}, got {result:?}"
+        );
+        let view = home.view(MAIN, curator, None).unwrap();
+        assert_eq!(
+            view.relation_name_of(RelationEdge::new(LINK, from, to))
+                .unwrap(),
+            Some(name)
+        );
+        assert_eq!(view.relation_name_of(replacement).unwrap(), None);
+        assert_eq!(
+            home.begin(MAIN, None).unwrap().targets(LINK, from).unwrap(),
+            [to]
+        );
+    }
+}
+
+#[test]
+fn continuation_after_source_deletion_needs_only_the_declared_target_ability() {
+    let (home, from, to, name) = named_link();
+    let writer = principal(1);
+    let mut tx = home.begin(MAIN, Some(writer)).unwrap();
+    tx.delete(from).unwrap();
+    let new_from = tx.create(NODE, 0, SCOPE).unwrap();
+    tx.relate(LINK, new_from, to).unwrap();
+    let replacement = RelationEdge::new(LINK, new_from, to);
+    let mut batch = NamingBatch::<OfRelation>::new();
+    batch.birth(replacement, NameSpec::new(NAMES, b"link"));
+    assert_eq!(tx.name(&batch).unwrap()[0][0], name);
+    home.commit(tx, None).into_result().unwrap();
+    let view = home.view(MAIN, writer, None).unwrap();
+    assert_eq!(view.relation_name_of(replacement).unwrap(), Some(name));
+    assert_eq!(
+        view.relation_name_of(RelationEdge::new(LINK, from, to))
+            .unwrap(),
+        None
+    );
+}

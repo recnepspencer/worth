@@ -30,7 +30,7 @@ pub(crate) fn resolve_lineage(
     let (Some(target), Some(source)) = (target, source) else {
         return Ok(NameResolution::Conflict);
     };
-    let (target, mut source) = (Record::decode(target)?, Record::decode(source)?);
+    let (target, source) = (Record::decode(target)?, Record::decode(source)?);
     if base.is_none() && target.state.holder() != source.state.holder() {
         return Ok(NameResolution::OccurrenceCollision);
     }
@@ -38,11 +38,6 @@ pub(crate) fn resolve_lineage(
         && target.state.is_live() == source.state.is_live()
         && target.parents == source.parents
         && target.successors == source.successors;
-    // The same mint-new split may land at different branch clocks.
-    // Retain the target's retirement time if every other field agrees.
-    if same_lineage && target.op == LineageOp::Split && !target.state.is_live() {
-        source.retired = target.retired;
-    }
     let verdict = decide_naming(
         target.op.is_structural(),
         source.op.is_structural(),
@@ -53,12 +48,21 @@ pub(crate) fn resolve_lineage(
     Ok(match verdict {
         NamingVerdict::Keep => NameResolution::Target,
         NamingVerdict::Carry => NameResolution::Source,
-        NamingVerdict::ReconcileFields if target == source => NameResolution::Target,
+        NamingVerdict::ReconcileFields if target.matches_landing(source) => NameResolution::Target,
         NamingVerdict::ReconcileFields | NamingVerdict::Conflict => NameResolution::Conflict,
     })
 }
 
 impl Record {
+    /// A mint-new split retires its parent at the receiving branch's
+    /// clock. Compare every other field without rewriting either history.
+    pub(crate) fn matches_landing(&self, mut other: Self) -> bool {
+        if self.op == LineageOp::Split && !self.state.is_live() {
+            other.retired = self.retired;
+        }
+        *self == other
+    }
+
     /// A single-parent replay takes no history from the source. A new
     /// retirement belongs to this landing. Rewriting an already retired
     /// name leaves its historical clock alone.

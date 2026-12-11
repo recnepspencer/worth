@@ -84,3 +84,50 @@ fn adopted_split_retires_at_the_single_parent_commit() {
         ResolvedName::Retired { at_commit: 2 }
     );
 }
+
+#[test]
+fn picked_revert_matches_the_landed_split_but_not_an_independent_split() {
+    let home = open(&RamDisk::new());
+    let (s, parent, [root, a, b]) = setup(&home);
+    let branches = s.branches();
+    let independent = branches.create("independent").unwrap();
+    let source = branches.create("source").unwrap();
+    branches.switch(source).unwrap();
+    for area in 21..24 {
+        edit(&s, |w| w.set(root, Parcel::AREA, area)).unwrap();
+    }
+    let children = split(&s, parent, a, b, false);
+    let change = s.pin().unwrap().commit();
+    assert_eq!(s.commit_log(None, 10).unwrap().records().len(), 5);
+    branches.revert_commit(change).unwrap();
+    let inverse = s.pin().unwrap().commit();
+
+    // The same holders but a different successor must still conflict.
+    branches.switch(independent).unwrap();
+    let other = edit(&s, |w| {
+        w.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(1), a), (ordinal(2), b)])
+    })
+    .unwrap();
+    assert_ne!(other[1], children[1]);
+    let head = s.pin().unwrap().commit();
+    assert!(matches!(branches.cherry_pick(inverse),
+        Err(worth_query_host::Error::Relational(inner))
+            if matches!(*inner, worth_relational::Error::MergeConflicts { .. })));
+    assert_eq!(s.pin().unwrap().commit(), head);
+    assert_eq!(s.pin().unwrap().name_of(b.id()).unwrap(), Some(other[1]));
+
+    branches.switch(MAIN).unwrap();
+    branches.cherry_pick(change).unwrap();
+    let landed = s.pin().unwrap();
+    assert_eq!(s.commit_log(None, 10).unwrap().records().len(), 2);
+    assert_eq!(landed.name_of(a.id()).unwrap(), Some(children[0]));
+    branches.cherry_pick(inverse).unwrap();
+    let pin = s.pin().unwrap();
+    assert_eq!(pin.name_of(root.id()).unwrap(), Some(parent));
+    assert_eq!(pin.row(root).unwrap().area, 20);
+    for (row, name) in [a, b].into_iter().zip(children) {
+        assert_eq!(pin.name_of(row.id()).unwrap(), None);
+        assert!(pin.verify_name(name.id().to_bytes()).is_err());
+        assert_eq!(landed.name_of(row.id()).unwrap(), Some(name));
+    }
+}

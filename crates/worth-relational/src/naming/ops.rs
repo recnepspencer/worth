@@ -249,6 +249,11 @@ impl Naming<'_> {
         new.op = if restored {
             LineageOp::Restore
         } else {
+            // Continuing a detached name explicitly releases its old edge,
+            // even though orphan already removed the index during cleanup.
+            if let NameHolder::Relation(edge) = last_holder {
+                (self.authored_edge)(edge);
+            }
             LineageOp::Preserve
         };
         (new.successors, new.retired) = (old.successors, old.retired);

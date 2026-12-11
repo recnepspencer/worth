@@ -31,7 +31,7 @@ use worth_value::encode_column;
 
 use super::laws::{by_law, count, Resolution, Sides};
 use super::manual::{manual_escalation, ManualMerge};
-use crate::naming::{is_lineage_row, resolve_lineage, NameResolution};
+use crate::naming::{is_lineage_row, resolve_lineage, NameResolution, Record};
 use crate::rows::{Atom, Cell, RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::schema::Schema;
 use crate::Error;
@@ -312,6 +312,15 @@ fn decide(
         return Ok(Ok(None));
     }
     if kept(base, target, target_lineage) {
+        return Ok(Ok(Some(cell_of(source))));
+    }
+    // A prior pick may have landed the base split at a different clock.
+    // Recognize that unchanged target before judging competing edits.
+    if !target_lineage
+        && is_lineage_row(key)
+        && let (Some(base), Some(target)) = (base, target)
+        && Record::decode(target.cell())?.matches_landing(Record::decode(base.cell())?)
+    {
         return Ok(Ok(Some(cell_of(source))));
     }
     Ok(match choice {
