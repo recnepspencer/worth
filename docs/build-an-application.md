@@ -352,8 +352,8 @@ confer it:
   allow. Every grant delegated below it grants nothing from
   then on, and the live views it disclosed to move at once.
 - `add_member(member, group)` and `remove_member` need `Protect` on the
-  group's row as `MAIN` holds it. A registered principal is never such a
-  group: its members would hold its every grant.
+  group's row as `MAIN` holds it. A principal, or any row of the principal
+  entity, is never such a group: its members would hold its every grant.
 
 Every refusal is `Error::Authz` naming a missing `Protect` on the target
 the call named, whether what it named exists or not, so a refused caller

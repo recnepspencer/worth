@@ -182,8 +182,8 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   minted in: `Draft::place_principal` places a registered principal on a
   branch under that id, so relations and path rules reach it; one already
   placed where the writer cannot see it refuses as absent, exactly as one
-  never registered does. The home keeps its standing, never rewound; the branch keeps only its row and
-  edges. Edges between placed principals move the branch's relation epoch
+  never registered does. The home keeps its standing, never rewound; the
+  branch keeps only its row and edges. Edges between placed principals move the branch's relation epoch
   like any other edge, so a path rule over them decides, and wakes live
   reads, on that branch alone.
 - **Step-up authentication.** `fresh_auth(..)` actions spend a single-use
@@ -199,7 +199,8 @@ authority, through one spine door, `Tx::govern`: a grant delegated from
 a live, delegable allow the principal holds, which it only narrows; a
 revocation by a holder of `Protect` on the target or by the grant's
 delegator; membership of a group whose row it holds `Protect` on, never a
-registered principal, whose every grant a member would hold. The home rows
+principal (registered, or any row of the principal table the spine's
+schema names), whose every grant a member would hold. The home rows
 these change reach every branch, so each change runs on `MAIN` wherever the
 session stands, and a row's `Protect` is decided on `MAIN`'s head for a
 principal entering it by right: an edge or placement a fork holds protects

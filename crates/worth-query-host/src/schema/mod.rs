@@ -75,6 +75,9 @@ impl Lowered {
         if let Some(ability) = transitions {
             builder = builder.program_transitions(ability);
         }
+        if let Some(principal) = program.principal() {
+            builder = builder.principals(principal.table());
+        }
         let ProgramParts {
             entities,
             records,

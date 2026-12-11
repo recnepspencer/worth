@@ -37,8 +37,8 @@ pub enum DelegatedChange {
         grant: EntityId,
     },
     /// Adds `member` to `group`; the actor holds [`Ability::Protect`] on
-    /// the group's row, and the group is no registered principal, whose
-    /// every grant a member would hold as its own.
+    /// the group's row, and the group is no principal, registered or a row
+    /// of the principal table, whose every grant a member would hold.
     AddMember { member: EntityId, group: EntityId },
     /// Removes `member` from `group`, as [`Self::AddMember`] is admitted.
     RemoveMember { member: EntityId, group: EntityId },
@@ -138,6 +138,7 @@ impl Tx {
             DelegatedChange::AddMember { group, .. }
             | DelegatedChange::RemoveMember { group, .. } => {
                 self.protects(actor, GrantTarget::Entity(group))?
+                    && self.schema.principal_table() != Some(group.table())
                     && !self.principal_registered(group)?
             }
         })
