@@ -56,39 +56,38 @@ impl Tx {
         let new = DirectoryRow { cluster, scope };
         // Stage the entire class together. A caller may handle a claim
         // refusal and continue writing in the same transaction.
-        let mut rows = self.rows.clone();
-        let (mut released, mut taken) = (Vec::new(), Vec::new());
-        for member in members {
-            rows.place(member, Some(old), new)?;
-            if old.cluster == cluster && self.schema.unique().is_empty() {
-                continue;
-            }
-            for (key, cell) in rows.entity_rows(member, old)? {
-                let aspect = key.aspect();
-                if old.cluster != cluster {
-                    rows.delete(key)?;
-                }
-                if aspect == PRESENCE {
+        self.rows.try_write(|rows| {
+            let (mut released, mut taken) = (Vec::new(), Vec::new());
+            for member in members {
+                rows.place(member, Some(old), new)?;
+                if old.cluster == cluster && self.schema.unique().is_empty() {
                     continue;
                 }
-                released.push((member, old, aspect, Some(cell.clone())));
-                if old.cluster != cluster {
-                    // Settlement declares each output at its new placement.
-                    if self
-                        .schema
-                        .derived()
-                        .iter()
-                        .any(|decl| decl.output == aspect)
-                    {
+                for (key, cell) in rows.entity_rows(member, old)? {
+                    let aspect = key.aspect();
+                    if old.cluster != cluster {
+                        rows.delete(key)?;
+                    }
+                    if aspect == PRESENCE {
                         continue;
                     }
-                    rows.put(aspect_key(new, member, aspect), cell.clone())?;
+                    released.push((member, old, aspect, Some(cell.clone())));
+                    if old.cluster != cluster {
+                        // Settlement declares each output at its new placement.
+                        if self
+                            .schema
+                            .derived()
+                            .iter()
+                            .any(|decl| decl.output == aspect)
+                        {
+                            continue;
+                        }
+                        rows.put(aspect_key(new, member, aspect), cell.clone())?;
+                    }
+                    taken.push((member, new, aspect, Some(cell)));
                 }
-                taken.push((member, new, aspect, Some(cell)));
             }
-        }
-        move_claims(&self.schema, &mut rows, (&released, &taken), None)?;
-        self.rows = rows;
-        Ok(())
+            move_claims(&self.schema, rows, (&released, &taken), None)
+        })
     }
 }

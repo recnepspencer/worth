@@ -183,9 +183,19 @@ impl ReadView {
         &self,
         read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        let selected = Facts::new(&self.root.home_rows, &self.selected.snapshot.rows);
+        self.disclose_commit(&self.selected, read)
+    }
+
+    /// A historical projection uses that commit's facts and still honors
+    /// revocations at the view's branch head.
+    fn disclose_commit<R>(
+        &self,
+        commit: &CommitNode,
+        read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let selected = Facts::new(&self.root.home_rows, &commit.snapshot.rows);
         let head = Facts::new(&self.root.home_rows, &self.head.snapshot.rows);
-        let fence = (self.selected.id != self.head.id).then_some(&head);
+        let fence = (commit.id != self.head.id).then_some(&head);
         let read = self.disclosed_by(&selected, fence, read);
         selected.settle()?;
         head.settle()?;

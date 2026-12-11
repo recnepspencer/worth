@@ -213,3 +213,68 @@ fn divergent_moves_and_edits_require_one_placement_choice_for_the_whole_bundle()
         }
     }
 }
+
+#[test]
+fn a_handled_move_refusal_fences_the_claim_that_selected_the_fallback() {
+    use worth_relational::ConflictReason;
+    for dest in [LOWER, SAME] {
+        let home = home();
+        let row = create(&home);
+        let holder = home
+            .act(MAIN, |tx| {
+                let held = tx.create(NODE, cluster_of(dest), dest)?;
+                tx.put(held, LABEL, vec![text("one"), Value::Int(2)])?;
+                Ok(held)
+            })
+            .unwrap()
+            .0;
+        let mut pending = home.begin(MAIN, None).unwrap();
+        assert!(matches!(
+            pending.move_scope(row, dest),
+            Err(Error::Law {
+                law: GraphBreach::Uniqueness,
+                ..
+            })
+        ));
+        pending.put(row, NOTE, vec![text("fallback")]).unwrap();
+        home.act(MAIN, |tx| tx.delete(holder)).unwrap();
+        let result = home.commit(pending, None);
+        assert!(
+            matches!(
+                result,
+                worth_relational::CommitOutcome::ProvenNoEffect(Error::Conflict(
+                    ConflictReason::ReadSetChanged
+                ))
+            ),
+            "{result:?}"
+        );
+        home.act(MAIN, |tx| {
+            assert_eq!(tx.scope_of(row)?, Some(SCOPE));
+            assert_eq!(tx.get(row, NOTE)?, Some(vec![text("ledger")]));
+            tx.move_scope(row, dest)
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn why_changed_reports_entry_and_omits_writes_under_a_hidden_placement() {
+    for dest in [SAME, LOWER] {
+        let home = home();
+        let reader = principal(42);
+        admit(&home, reader, dest, &[Ability::Read]);
+        let row = create(&home);
+        home.act(MAIN, |tx| tx.put(row, NOTE, vec![text("private")]))
+            .unwrap();
+        home.act(MAIN, |tx| tx.move_scope(row, dest)).unwrap();
+        let entry = home.branch(MAIN).unwrap().head();
+        home.act(MAIN, |tx| tx.put(row, NOTE, vec![text("current")]))
+            .unwrap();
+        let view = home.view(MAIN, reader, None).unwrap();
+        assert_eq!(
+            view.why_changed(row, NOTE, 10).unwrap(),
+            [view.commit(), entry]
+        );
+        assert_eq!(view.why_changed(row, NOTE, 1).unwrap(), [view.commit()]);
+    }
+}
