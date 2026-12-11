@@ -11,15 +11,51 @@ fn a_second_fs_writer_is_refused_until_the_first_lets_go() {
     first.lock().unwrap();
     let second = FsMedia::open(&dir).unwrap();
     assert!(matches!(second.lock(), Err(Error::WriterLocked)));
+    #[cfg(windows)]
+    assert!(std::fs::remove_file(dir.join("lock")).is_err());
     drop(first);
     second.lock().unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn win32_aliases_are_refused_before_any_directory_or_artifact_is_created() {
+    let media = FsMedia::open(scratch_dir("aliases")).unwrap();
+    for alias in ["lock.", "a./b", "aux.dat", "a/com1", "lpt9/x", "nul"] {
+        assert!(matches!(
+            media.atomic_replace(alias, b"x"),
+            Err(Error::InvalidName { .. })
+        ));
+        assert!(matches!(media.list(alias), Err(Error::InvalidName { .. })));
+    }
+    assert!(media.list("").unwrap().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_verbatim_root_that_win32_would_normalize_is_unsupported() {
+    let base = scratch_dir("verbatim").canonicalize().unwrap();
+    let root = base.join("ambiguous.");
+    std::fs::create_dir(&root).unwrap();
+    assert!(matches!(
+        FsMedia::open(&root),
+        Err(Error::Media {
+            op: worth_store::MediaOp::SyncNamespace,
+            kind: std::io::ErrorKind::Unsupported,
+            ..
+        })
+    ));
+    std::fs::remove_dir(root).unwrap();
 }
 
 #[test]
 fn fs_names_stay_inside_the_root_even_through_symlinks() {
     let dir = scratch_dir("confined");
     let outside = scratch_dir("confined-outside");
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, dir.join("escape")).unwrap();
+    #[cfg(windows)]
+    junction::create(&outside, dir.join("escape")).unwrap();
     let media = FsMedia::open(&dir).unwrap();
     assert!(matches!(
         media.append("../up", b"x"),
@@ -35,6 +71,96 @@ fn fs_names_stay_inside_the_root_even_through_symlinks() {
         0,
         "nothing was written outside the root"
     );
+    let sentinel = outside.join("sentinel");
+    std::fs::write(&sentinel, b"safe").unwrap();
+    assert!(media.read_range("escape/sentinel", 0, 4).is_err());
+    assert!(media.list("escape").is_err());
+    assert!(media.atomic_replace("escape/sentinel", b"bad").is_err());
+    let _ = media.remove("escape/sentinel");
+    assert_eq!(std::fs::read(sentinel).unwrap(), b"safe");
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_sync_requires_write_access_and_counts_only_successful_flushes() {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ};
+    use worth_store::MediaOp;
+
+    let dir = scratch_dir("flush-access");
+    let media = FsMedia::open(&dir).unwrap();
+    media.write_at("data/file", 4, b"x").unwrap();
+    let block_write = |name| {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(dir.join(name))
+            .unwrap()
+    };
+    let before = media.observer().snapshot();
+    let file = block_write("data/file");
+    assert!(matches!(
+        media.sync("data/file", SyncStrength::Full),
+        Err(Error::Media {
+            op: MediaOp::Sync,
+            ..
+        })
+    ));
+    // This handle also denies delete sharing. A refused rename must keep
+    // the old bytes and clean up its staging name.
+    assert!(matches!(
+        media.atomic_replace("data/file", b"replacement"),
+        Err(Error::Media {
+            op: MediaOp::AtomicReplace,
+            ..
+        })
+    ));
+    assert_eq!(media.list("data").unwrap(), ["file"]);
+    drop(file);
+    let directory = block_write("data");
+    assert!(matches!(
+        media.sync_namespace("data"),
+        Err(Error::Media {
+            op: MediaOp::SyncNamespace,
+            ..
+        })
+    ));
+    drop(directory);
+    assert_eq!(media.observer().snapshot(), before);
+    assert_eq!(
+        media.sync("data/file", SyncStrength::Full).unwrap(),
+        AchievedDurability::PowerLoss
+    );
+    media.sync_namespace("data").unwrap();
+    assert_eq!(media.observer().snapshot().since(&before).syncs(), 2);
+    assert_eq!(media.read_range("data/file", 0, 5).unwrap(), b"\0\0\0\0x");
+}
+
+#[cfg(windows)]
+#[test]
+fn removing_an_open_artifact_cannot_report_success_while_the_name_is_pending_delete() {
+    let dir = scratch_dir("open-artifact");
+    let media = FsMedia::open(&dir).unwrap();
+    media.atomic_replace("old", b"old").unwrap();
+    let _reader = std::fs::File::open(dir.join("old")).unwrap();
+    let result = media.remove("old");
+    match result {
+        Ok(()) => {
+            assert_eq!(media.stat("old").unwrap(), None);
+            media.write_at("old", 0, b"new").unwrap();
+        }
+        Err(error) => {
+            assert!(matches!(
+                error,
+                Error::Media {
+                    op: worth_store::MediaOp::Remove,
+                    ..
+                }
+            ));
+            assert_eq!(media.observer().snapshot().removals, 0);
+        }
+    }
 }
 
 #[test]

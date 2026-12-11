@@ -14,7 +14,16 @@ test = false
 worth-id.workspace = true
 sha2.workspace = true
 cap-std = "4.0.2"
+
+[target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-namespace-request-sys = "0.5.4"
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+junction = { version = "2.1", default-features = false }
 
 [dev-dependencies]
 proptest.workspace = true

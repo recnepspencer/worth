@@ -8,10 +8,22 @@
 //! The calls go through `rustix`'s safe wrappers, so this file needs no
 //! `unsafe`.
 
+use std::fs::File;
 use std::io;
 use std::os::fd::AsFd;
+use std::os::unix::fs::FileExt;
+
+use cap_std::fs::{Dir, OpenOptions, OpenOptionsExt};
 
 use crate::{AchievedDurability, SyncStrength};
+
+pub(super) fn read_exact_at(file: &File, bytes: &mut [u8], offset: u64) -> io::Result<()> {
+    file.read_exact_at(bytes, offset)
+}
+
+pub(super) fn write_all_at(file: &File, bytes: &[u8], offset: u64) -> io::Result<()> {
+    file.write_all_at(bytes, offset)
+}
 
 /// Retries `call` while the kernel reports an interrupted system call.
 fn retry_interrupted(mut call: impl FnMut() -> rustix::io::Result<()>) -> io::Result<()> {
@@ -41,9 +53,14 @@ pub(super) fn flush_file<Fd: AsFd>(
 /// Flushes a directory so the names created or removed in it survive a
 /// crash: `F_FULLFSYNC` on macOS where the file system supports it on a
 /// directory (falling back to `fsync` where it refuses), `fsync` elsewhere.
-pub(super) fn flush_directory<Fd: AsFd>(dir: Fd) -> io::Result<()> {
-    let fd = dir.as_fd();
-    directory(fd)
+pub(super) fn flush_directory(root: &Dir, dir: &str) -> io::Result<()> {
+    // Dir::open_dir uses O_PATH on Linux, which refuses fsync with EBADF.
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::DIRECTORY.bits().cast_signed());
+    let handle = root.open_with(dir, &options)?;
+    directory(handle.as_fd())
 }
 
 #[cfg(target_vendor = "apple")]

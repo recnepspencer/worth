@@ -133,6 +133,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Page security | `worth-relational/src/pages/security.rs::PageSecurity` | The key scope, tenant and authenticity header of every page. |
 | Page copies | `worth-relational/src/pages/body.rs::transplant` | Copies a page graph between stores, bounded in depth. |
 | Write-ahead log | `worth-store/src/wal/group_commit.rs::WalLog` | Group commit, sealing and recovery order of the journal. |
+| Directory storage | `worth-store/src/media/fs_media.rs::FsMedia` | Confined artifact names, writer lock, staged replacement and file and namespace sync through the platform's `os_synchronization` module. |
 
 ## 10. Lower-layer → host wiring map
 

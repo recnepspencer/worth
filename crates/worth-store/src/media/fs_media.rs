@@ -3,22 +3,45 @@
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, Write};
-use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use cap_std::fs::{Dir, OpenOptions, OpenOptionsExt};
+#[cfg(windows)]
+use cap_std::fs::OpenOptionsExt;
+use cap_std::fs::{Dir, OpenOptions};
 use worth_id::usize_to_u64;
 
 use crate::media::append_handles::{AppendHandle, ArtifactAppendHandleCache};
 use crate::media::counters::MediaCounters;
-use crate::media::os_synchronization::{flush_directory, flush_file};
-use crate::media::seam::{parent_of, validate_name};
+use crate::media::os_synchronization::{flush_directory, flush_file, read_exact_at, write_all_at};
+use crate::media::seam::parent_of;
 use crate::{AchievedDurability, Error, Media, MediaCounterObserver, MediaOp, SyncStrength};
 
 /// The artifact that carries the exclusive mutation lock.
 const LOCK_NAME: &str = "lock";
+
+fn validate_path(name: &str) -> Result<(), Error> {
+    super::seam::validate_name(name)?;
+    // The native opens and Win32 rename/delete must identify the same entry.
+    #[cfg(windows)]
+    for part in name.split('/') {
+        let stem = part.split_once('.').map_or(part, |(stem, _)| stem);
+        if part.ends_with('.')
+            || matches!(stem, "con" | "prn" | "aux" | "nul")
+            || matches!(
+                stem.as_bytes(),
+                [b'c', b'o', b'm', b'0'..=b'9'] | [b'l', b'p', b't', b'0'..=b'9']
+            )
+        {
+            return Err(Error::InvalidName {
+                name: name.to_owned(),
+                reason: "Windows device name or trailing dot",
+            });
+        }
+    }
+    Ok(())
+}
 
 /// A directory on a real filesystem.
 ///
@@ -28,6 +51,10 @@ const LOCK_NAME: &str = "lock";
 /// name in them is published, removed, or created with a new parent
 /// directory. One handle at a time holds the `lock` artifact's exclusive
 /// lock, so a second writer on the same directory is refused.
+///
+/// Windows requires local NTFS with a volume GUID and write access to
+/// directories. Both sync strengths use `FlushFileBuffers`. Hardware must
+/// honor cache flushes. Device names and trailing dots are refused.
 pub struct FsMedia {
     root: Dir,
     lock: Mutex<Option<File>>,
@@ -50,6 +77,9 @@ impl FsMedia {
         std::fs::create_dir_all(path).map_err(|e| Error::io(MediaOp::Lock, &display, &e))?;
         let root = Dir::open_ambient_dir(path, cap_std::ambient_authority())
             .map_err(|e| Error::io(MediaOp::Lock, &display, &e))?;
+        #[cfg(windows)]
+        super::os_synchronization::require_local_ntfs(&root)
+            .map_err(|e| Error::io(MediaOp::SyncNamespace, &display, &e))?;
         Ok(Self {
             root,
             lock: Mutex::new(None),
@@ -107,17 +137,8 @@ impl FsMedia {
         Ok(())
     }
 
-    /// Syncs directory `dir` through a readable descriptor. `Dir::open_dir`
-    /// is not used: on Linux it opens with `O_PATH`, and `fsync` on an
-    /// `O_PATH` descriptor fails with `EBADF`. `O_DIRECTORY` still refuses a
-    /// name that is not a directory.
     fn flush_dir(&self, dir: &str) -> io::Result<()> {
-        let mut options = OpenOptions::new();
-        options
-            .read(true)
-            .custom_flags(rustix::fs::OFlags::DIRECTORY.bits().cast_signed());
-        let handle = self.open_file(if dir.is_empty() { "." } else { dir }, &options)?;
-        flush_directory(&handle)?;
+        flush_directory(&self.root, if dir.is_empty() { "." } else { dir })?;
         self.counters.namespace_sync();
         Ok(())
     }
@@ -141,7 +162,7 @@ impl FsMedia {
     }
 
     fn check(&self, name: &str) -> Result<(), Error> {
-        validate_name(name)?;
+        validate_path(name)?;
         if name == LOCK_NAME {
             return Err(Error::InvalidName {
                 name: name.to_owned(),
@@ -158,8 +179,16 @@ impl Media for FsMedia {
         if held.is_some() {
             return Ok(());
         }
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(true);
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+            // Keep another process from unlinking the locked file and locking a new one.
+            options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
+        }
         let file = self
-            .open_file(LOCK_NAME, &Self::read_write(true))
+            .open_file(LOCK_NAME, &options)
             .map_err(|e| Error::io(MediaOp::Lock, LOCK_NAME, &e))?;
         match file.try_lock() {
             Ok(()) => {
@@ -178,7 +207,7 @@ impl Media for FsMedia {
             .open_file(name, OpenOptions::new().read(true))
             .map_err(|e| fail(&e))?;
         let mut bytes = vec![0; len];
-        file.read_exact_at(&mut bytes, offset).map_err(|e| {
+        read_exact_at(&file, &mut bytes, offset).map_err(|e| {
             if e.kind() == io::ErrorKind::UnexpectedEof {
                 Error::corrupt(name, offset, "read past the end")
             } else {
@@ -195,13 +224,13 @@ impl Media for FsMedia {
         self.ensure_parent(name).map_err(fail)?;
         if let Some(handle) = self.appends.get(name) {
             let mut handle = Self::guard(&handle);
-            handle.file.write_all_at(bytes, offset).map_err(fail)?;
+            write_all_at(&handle.file, bytes, offset).map_err(fail)?;
             handle.len = handle.len.max(offset + usize_to_u64(bytes.len()));
         } else {
             let file = self
                 .open_file(name, &Self::read_write(true))
                 .map_err(fail)?;
-            file.write_all_at(bytes, offset).map_err(fail)?;
+            write_all_at(&file, bytes, offset).map_err(fail)?;
         }
         self.counters.write(bytes.len());
         Ok(())
@@ -221,7 +250,7 @@ impl Media for FsMedia {
             .map_err(fail)?;
         let mut handle = Self::guard(&handle);
         let offset = handle.len;
-        handle.file.write_all_at(bytes, offset).map_err(fail)?;
+        write_all_at(&handle.file, bytes, offset).map_err(fail)?;
         handle.len = offset + usize_to_u64(bytes.len());
         self.counters.write(bytes.len());
         Ok(offset)
@@ -234,7 +263,7 @@ impl Media for FsMedia {
             Some(handle) => flush_file(&Self::guard(&handle).file, strength).map_err(fail)?,
             None => {
                 let file = self
-                    .open_file(name, OpenOptions::new().read(true))
+                    .open_file(name, OpenOptions::new().read(true).write(cfg!(windows)))
                     .map_err(fail)?;
                 flush_file(&file, strength).map_err(fail)?
             }
@@ -245,7 +274,7 @@ impl Media for FsMedia {
 
     fn sync_namespace(&self, dir: &str) -> Result<(), Error> {
         if !dir.is_empty() {
-            validate_name(dir)?;
+            validate_path(dir)?;
         }
         self.flush_dir(dir)
             .map_err(|e| Error::io(MediaOp::SyncNamespace, dir, &e))
@@ -297,6 +326,14 @@ impl Media for FsMedia {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(fail(error)),
         }
+        // On Windows a successful deletion can still be pending until the
+        // last reader closes. Never acknowledge a durable unlink in that case.
+        #[cfg(windows)]
+        match self.root.symlink_metadata(name) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(fail(error)),
+            Ok(_) => return Err(fail(io::Error::other("deletion still pending"))),
+        }
         self.flush_dir(parent_of(name)).map_err(fail)?;
         self.counters.removal();
         Ok(())
@@ -304,7 +341,7 @@ impl Media for FsMedia {
 
     fn list(&self, dir: &str) -> Result<Vec<String>, Error> {
         if !dir.is_empty() {
-            validate_name(dir)?;
+            validate_path(dir)?;
         }
         let fail = |e: io::Error| Error::io(MediaOp::List, dir, &e);
         let entries = match self.root.read_dir(if dir.is_empty() { "." } else { dir }) {

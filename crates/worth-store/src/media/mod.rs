@@ -10,6 +10,7 @@ mod counters;
 mod faults;
 mod fs_media;
 mod fused;
+#[cfg_attr(windows, path = "os_synchronization_windows.rs")]
 mod os_synchronization;
 mod ram_disk;
 mod ram_media;
