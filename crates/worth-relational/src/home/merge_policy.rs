@@ -22,11 +22,10 @@ use crate::rows::{RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::schema::{ApprovalDecl, ApprovalTouch, BranchPolicyDecl};
 use crate::Error;
 use worth_authz::RebacPolicy;
-use worth_value::Value;
 
 /// What a merge commit lands with, beyond the gate's admission.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct MergeAdmitted {
+pub(super) struct MergeAdmitted {
     /// The merging actor as the gate judged it.
     pub(crate) mover: Option<Audience>,
     /// The recorded approvers the quorum counted.
@@ -127,11 +126,10 @@ fn triggers(
         ApprovalTouch::Always => !keys.is_empty(),
         ApprovalTouch::Table(table) => keys.iter().any(|key| key.entity().table() == table),
         ApprovalTouch::Scope(scope) => touched.iter().any(|row| row.scope() == scope),
-        ApprovalTouch::Field { aspect, field } => {
-            let index = usize::try_from(field).unwrap_or(usize::MAX);
-            // A user aspect's row, positional by its schema: no system row.
+        ApprovalTouch::Aspect(aspect) => {
+            // The whole cell: an additive set's members, every field.
             let value = |rows: &RowSpace, key: &RowKey| -> Result<_, Error> {
-                Ok(rows.get(key)?.and_then(|row| field_at(row.cell(), index)))
+                Ok(rows.get(key)?.map(|row| row.cell().clone()))
             };
             let mut changed = false;
             for key in keys.iter().filter(|key| key.aspect() == aspect) {
@@ -149,7 +147,7 @@ fn triggers(
 /// exactly the quorums it is given; each rule whose quorum is unmet and
 /// which `actor` holds its bypass ability for on the target is dropped and
 /// recorded, and the merge judged again without it.
-pub(crate) fn with_bypass<A>(
+pub(super) fn with_bypass<A>(
     rules: &[&ApprovalDecl],
     (facts, policy, actor): (&dyn FactReader, &RebacPolicy, Audience),
     mut admit: impl FnMut(&[(RuleId, QuorumExpr)]) -> Result<A, Error>,
@@ -213,7 +211,7 @@ impl Home {
                 && key.cluster() < RESERVED_CLUSTERS
                 && schema
                     .aspect(key.aspect())
-                    .is_ok_and(|decl| !decl.manual_fields().is_empty())
+                    .is_ok_and(|decl| !decl.manual_rule().is_none())
         };
         if keys.iter().any(manual) {
             return Ok(true);
@@ -245,9 +243,4 @@ pub(crate) fn resolving(tx: &Tx, source: &RowSpace) -> Result<Vec<(RowRef, Abili
         }
     }
     Ok(rows)
-}
-
-/// Field `index` of a fields aspect's row.
-fn field_at(fields: &[Value], index: usize) -> Option<Value> {
-    fields.get(index).cloned()
 }

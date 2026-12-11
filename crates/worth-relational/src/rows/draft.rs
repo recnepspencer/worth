@@ -112,6 +112,14 @@ impl Draft {
         Ok(())
     }
 
+    /// Writes `cell` at `key` stamped by this commit even when the cell is
+    /// unchanged ([`RowCandidate::restamp`]).
+    pub(crate) fn restamp(&mut self, key: RowKey, cell: Cell) -> Result<(), Error> {
+        self.note_point(&key)?;
+        self.candidate.restamp(key, cell);
+        Ok(())
+    }
+
     /// The fields at `key` without recording a dependency: for maintenance
     /// whose outcome the fence re-derives (index feeding).
     pub(crate) fn peek(&self, key: &RowKey) -> Result<Option<Cell>, Error> {

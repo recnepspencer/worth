@@ -22,7 +22,7 @@ use worth_value::Value;
 use super::seal::store_blob;
 use super::tx::Tx;
 use crate::derived::{commit_phase, signal, DerivedReport, DerivedState, Target};
-use crate::rows::{aspect_key, locate, phase_stamp, Phase, RowChange, AUTHORED};
+use crate::rows::{aspect_key, locate, phase_stamp, Phase, RowChange, RowKey, AUTHORED};
 use crate::schema::DerivedOutput;
 use crate::Error;
 
@@ -50,7 +50,7 @@ pub(crate) fn settle_derived(
         .base
         .derived
         .state_at(&schema, tx.branch, tx.reference.head, &base)?;
-    let clock = tx.reference.clock + 1;
+    let clock = tx.commit_clock()?;
     // One phase per round of outputs; a chain of outputs settles within one
     // round per declaration, so more rounds mean outputs that never settle.
     let last = Phase::try_from(schema.derived().len() + 1).unwrap_or(Phase::MAX - 1);
@@ -141,7 +141,15 @@ fn fence_reads(tx: &mut Tx, state: &DerivedState, touched: &[NodeId]) -> Result<
         };
         for reading in explained.readings {
             match reading {
-                Reading::Row { key, .. } => tx.rows.note_read(&key)?,
+                Reading::Row { key, aspects, .. } => match state.masks.logical(&key, aspects) {
+                    Some(row) => tx.rows.note_read(&row)?,
+                    // A whole-bundle read rests on every aspect of the entity.
+                    None => tx.rows.note_range_read(&RowKey::entity_range(
+                        key.scope(),
+                        key.cluster(),
+                        key.entity(),
+                    ))?,
+                },
                 Reading::Range { low, high, .. } => tx.rows.note_range_read(&(low..=high))?,
                 Reading::Node { .. } => {}
             }

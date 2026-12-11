@@ -53,7 +53,7 @@ impl LineageOp {
 
     /// Whether the operation changes lineage structure rather than
     /// amending the holder.
-    pub(crate) fn is_structural(self) -> bool {
+    pub(super) fn is_structural(self) -> bool {
         !matches!(self, Self::Preserve)
     }
 }

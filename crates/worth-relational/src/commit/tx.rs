@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::mem;
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 use worth_authz::Audience;
 use worth_exec::ExecutionBudget;
 use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
@@ -68,6 +68,9 @@ pub struct Tx {
     /// writes, so the audit is in the branch's history and no rewind passes
     /// it.
     pub(crate) audits: bool,
+    /// An identified relation's endpoints were written since its half
+    /// edges were last settled.
+    pub(crate) unfollowed: bool,
     /// The front door's account of the commit this transaction makes.
     pub(crate) meta: Option<CommitMeta>,
     /// What the target's policy decided and the merge or replay recorded.
@@ -117,6 +120,7 @@ impl Tx {
             held: None,
             reconciles: false,
             audits: false,
+            unfollowed: false,
             meta: None,
             governed: Governed::default(),
             nonce,
@@ -192,8 +196,7 @@ impl Tx {
         cluster: u64,
         scope: ScopeKey,
     ) -> Result<EntityId, Error> {
-        let mut hash = Sha256::new();
-        hash.update(b"worth.relational.slot\0");
+        let mut hash = crate::digest::tagged("worth.relational.slot");
         hash.update(self.branch.get().to_le_bytes());
         hash.update(self.reference.clock.to_le_bytes());
         hash.update(self.nonce.to_le_bytes());
@@ -260,6 +263,7 @@ impl Tx {
             aspect,
             (before.as_ref(), Some(&after)),
         )?;
+        self.note_endpoints(aspect);
         self.rows.put(key, after)
     }
 
@@ -289,6 +293,7 @@ impl Tx {
             aspect,
             (before.as_ref(), None),
         )?;
+        self.note_endpoints(aspect);
         self.rows.delete(key)
     }
 
@@ -304,7 +309,7 @@ impl Tx {
         });
         spatial_answer(
             &self.schema,
-            &self.candidate(self.reference.clock + 1)?.indexes,
+            &self.candidate(self.commit_clock()?)?.indexes,
             aspect,
             query,
         )
@@ -371,6 +376,7 @@ impl Tx {
 
     /// Checks every law the writes so far can affect.
     pub(crate) fn check(&mut self) -> Result<(), Error> {
+        self.follow_written_edges()?;
         let changes = self.rows.changes()?;
         check_stage(&self.schema, &mut self.rows, &changes)
     }

@@ -60,6 +60,12 @@ impl DisclosedRow {
         if !disclosure.is_visible() {
             return Ok(None);
         }
+        if let ([policy], false) = (shape.policies(), values.len() == 1) {
+            return Ok(Some(Self {
+                row,
+                fields: disclosure.listed(*policy, values)?,
+            }));
+        }
         if values.len() != shape.len() {
             return Err(Error::FieldCountMismatch {
                 expected: shape.len(),
@@ -98,6 +104,19 @@ impl DisclosedRow {
 }
 
 impl RowDisclosure {
+    /// A one-field row whose cell lists `values`, its members (none when
+    /// the field is cleared), each as the audience observes field 0; a
+    /// withheld or sealed field is one withheld field however many it
+    /// holds, so it never tells whether it is set or how many it holds.
+    fn listed(&self, policy: FieldPolicy, values: &[Value]) -> Result<Vec<DisclosedField>, Error> {
+        match self.field_access(0) {
+            FieldAccess::Withheld | FieldAccess::Sealed => Ok(vec![DisclosedField::Withheld]),
+            access @ (FieldAccess::Observed | FieldAccess::Revealable) => (values.iter())
+                .map(|value| disclose_field(0, policy, access, value))
+                .collect(),
+        }
+    }
+
     /// Optional field `field` of policy `policy`, holding `value` or
     /// nothing, as the audience observes it: withheld (whether set or not)
     /// unless the record is visible and the field readable, a secret

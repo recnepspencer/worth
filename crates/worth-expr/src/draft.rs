@@ -65,6 +65,6 @@ impl ExpressionDraft {
     }
 }
 
-pub(crate) fn saturating_u32(value: u64) -> u32 {
+fn saturating_u32(value: u64) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }

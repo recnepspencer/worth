@@ -13,11 +13,11 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 use worth_query_decl::WorthEntity;
 use worth_relational::{
-    LandedEdge, LandedRow, MergeConflict, MergeOptions, MergeReadiness, Reader, Receipt, ReplayAs,
-    Resolutions,
+    MergeConflict, MergeOptions, MergeReadiness, Reader, Receipt, ReplayAs, Resolutions,
 };
 
 use super::approval::MergeApproval;
+use super::attributed::{self, FieldConflict, LandedEdge, LandedRow};
 use super::branches::SessionBranches;
 use super::changes::{RowChange, RowChanges};
 use crate::diagnostics::TransactionKind;
@@ -31,6 +31,7 @@ use crate::Error;
 pub struct MergeReview {
     digest: MergePlanDigest,
     conflicts: Vec<MergeConflict>,
+    fields: Vec<FieldConflict>,
     fast_forward: bool,
     up_to_date: bool,
     landed: Option<Landed>,
@@ -55,6 +56,12 @@ impl MergeReview {
     /// The conflicts on rows the principal may see on either side.
     pub fn conflicts(&self) -> &[MergeConflict] {
         &self.conflicts
+    }
+
+    /// The conflicts on declared fields, each named by its entity and field;
+    /// resolve one with [`ChooseField`](crate::ChooseField).
+    pub fn field_conflicts(&self) -> &[FieldConflict] {
+        &self.fields
     }
 
     pub fn fast_forward(&self) -> bool {
@@ -92,9 +99,9 @@ impl MergeReview {
         )
     }
 
-    /// Each aspect row the merge would change, with its disclosed value on
-    /// the target before, at the source head and merged, in entity order;
-    /// `None` exactly when [`Self::landed`] is.
+    /// Each declared field the merge would change, named, with its disclosed
+    /// value on the target before, at the source head and merged, in entity
+    /// order; `None` exactly when [`Self::landed`] is.
     pub fn landed_values(&self) -> Option<&[LandedRow]> {
         self.landed.as_ref().map(|landed| &landed.rows[..])
     }
@@ -271,20 +278,24 @@ fn review(
         .rel
         .review_merge((target, source), resolutions, reader)?;
     let preview = landing.preview;
-    let landed = landing.landed.map(|landing| {
-        let mut changes = RowChanges::default();
-        for row in &landing.rows {
-            let shown = (row.before.is_some(), row.after.is_some());
-            changes.note_row(core, (row.entity, row.aspect), shown);
+    let landed = match landing.landed {
+        None => None,
+        Some(landing) => {
+            let mut changes = RowChanges::default();
+            for row in &landing.rows {
+                let shown = (row.before.is_some(), row.after.is_some());
+                changes.note_row(core, (row.entity, row.aspect), shown);
+            }
+            Some(Landed {
+                changes: changes.into_changes(),
+                rows: attributed::landed_rows(core, landing.rows)?,
+                edges: attributed::landed_edges(core, landing.edges),
+            })
         }
-        Landed {
-            changes: changes.into_changes(),
-            rows: landing.rows,
-            edges: landing.edges,
-        }
-    });
+    };
     Ok(MergeReview {
         digest: preview.digest,
+        fields: attributed::field_conflicts(core, &preview.conflicts),
         conflicts: preview.conflicts,
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,

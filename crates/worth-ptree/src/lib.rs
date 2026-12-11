@@ -30,6 +30,7 @@
 //! assert_eq!(rows.get(&3).map(|found| found.is_none()), Ok(true));
 //! ```
 
+mod diff;
 mod edit;
 mod error;
 mod flush;

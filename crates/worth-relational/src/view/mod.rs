@@ -5,8 +5,8 @@
 //! explicitly revealed with the `Reveal` ability.
 
 mod branch_rights;
-mod commit_facts;
 mod commit_meta;
+mod fields;
 mod fresh_auth;
 mod history;
 mod landing;
@@ -34,7 +34,6 @@ use crate::rows::RowSpace;
 use crate::schema::Schema;
 use crate::Error;
 
-pub use commit_facts::CommitFacts;
 pub use commit_meta::{CommitLog, DisclosedCommit};
 pub use fresh_auth::StepUp;
 pub use history::RowDiff;
@@ -59,6 +58,10 @@ pub struct ReadView {
     pub(crate) audience: Audience,
     /// Rows this view and its clones have projected through disclosure.
     projected: Arc<AtomicU64>,
+    /// Row-tree nodes diffs on this view and its clones have entered.
+    entered: Arc<AtomicU64>,
+    /// Aspects field reads on this view and its clones have disclosed.
+    aspects_read: Arc<AtomicU64>,
     /// Counts the view (and each clone) as a pinned snapshot of its home.
     held: Option<Holder>,
 }
@@ -84,6 +87,8 @@ impl ReadView {
             head,
             audience,
             projected: Arc::default(),
+            entered: Arc::default(),
+            aspects_read: Arc::default(),
             held: None,
         })
     }
@@ -100,9 +105,28 @@ impl ReadView {
         self.projected.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn note_projected(&self, rows: usize) {
+    fn note_projected(&self, rows: usize) {
         self.projected
             .fetch_add(usize_to_u64(rows), Ordering::Relaxed);
+    }
+
+    /// How many row-tree nodes diffs on this view (and its clones) have
+    /// entered: a diff skips every subtree its two commits share, so two
+    /// commits `k` rows apart cost O(k log N) whatever the rows they share.
+    pub fn nodes_entered(&self) -> u64 {
+        self.entered.load(Ordering::Relaxed)
+    }
+
+    fn note_entered(&self, nodes: usize) {
+        self.entered
+            .fetch_add(usize_to_u64(nodes), Ordering::Relaxed);
+    }
+
+    /// How many entries the commit's row tree holds: one per entity for
+    /// all its branch aspects together, one per other row (placements,
+    /// relation edges, indexes and the home's own rows).
+    pub fn row_entries(&self) -> usize {
+        self.rows().entries()
     }
 
     pub fn branch(&self) -> BranchId {
@@ -181,7 +205,12 @@ impl ReadView {
         read(&disclosure)
     }
 
+    /// The disclosure shape of `aspect`; presence has no fields, so it
+    /// discloses exactly whether the audience sees the entity.
     pub(crate) fn shape(&self, aspect: SchemaAspectId) -> Result<RowShape, Error> {
+        if aspect == crate::rows::PRESENCE {
+            return Ok(RowShape::new([]));
+        }
         Ok(self.schema.aspect(aspect)?.shape())
     }
 
@@ -199,16 +228,6 @@ impl ReadView {
                 .row(RowRef::new(entity, scope), &shape)?
                 .is_visible())
         })
-    }
-
-    /// The newest stamp of any row of `entity` at the selected commit, for
-    /// [`Tx::expect_stamp`](crate::Tx::expect_stamp); `None` when absent or
-    /// hidden.
-    pub fn stamp(&self, entity: EntityId) -> Result<Option<worth_id::Stamp>, Error> {
-        let DisclosedLookup::Visible(at) = self.locate(entity)? else {
-            return Ok(None);
-        };
-        Ok(self.rows().range_stamp(&at.range())?.newest)
     }
 
     /// `aspect` of `entity` as the audience sees it; `None` when absent or

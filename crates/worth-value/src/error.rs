@@ -19,6 +19,9 @@ pub enum Error {
     CountExceedsInput { count: u64, remaining: usize },
     /// A value exceeds a declared size bound.
     TooLarge { length: usize, maximum: usize },
+    /// A decode would pass its budget's `what` (`bytes`, `depth` or
+    /// `items`), at most `maximum`.
+    OverBudget { what: &'static str, maximum: u64 },
     /// The bytes were written for a different type.
     FingerprintMismatch { expected: u64, found: u64 },
     /// Text bytes are not UTF-8.
@@ -74,6 +77,10 @@ impl fmt::Display for Error {
             Self::TooLarge { length, maximum } => write!(
                 f,
                 "value is {length} bytes but at most {maximum} are allowed; store it as a blob instead"
+            ),
+            Self::OverBudget { what, maximum } => write!(
+                f,
+                "decoding passes its {what} budget of {maximum}; the value is larger or deeper than a reader admits"
             ),
             Self::FingerprintMismatch { expected, found } => write!(
                 f,

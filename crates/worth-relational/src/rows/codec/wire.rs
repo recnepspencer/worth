@@ -1,9 +1,12 @@
 //! Canonical column encodings of keys, row versions and row writes, for the
 //! WAL and for tree pages.
 
-use worth_id::{u32_to_usize, EntityId, SchemaAspectId, Stamp};
+use std::sync::Arc;
+
+use worth_id::{EntityId, SchemaAspectId, Stamp};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
+use super::super::bundle::EntityBundle;
 use super::super::cell::{cell, Cell, Phase, RowVersion};
 use super::super::key::{RowKey, Scope};
 use crate::pages::{Incoming, Outgoing, PageCodec};
@@ -75,31 +78,13 @@ impl WorthBinaryValue for LoggedWrite {
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.key)?;
         out.write(&self.phase)?;
-        out.write(&self.after.is_some())?;
-        if let Some(fields) = &self.after {
-            out.write(&u32::try_from(fields.len()).map_err(|_| Error::OutOfRange {
-                what: "row field count",
-            })?)?;
-            for field in fields.iter() {
-                out.write(field)?;
-            }
-        }
-        Ok(())
+        out.write(&self.after.as_deref().map(<[Value]>::to_vec))
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         let key = input.read()?;
         let phase = input.read()?;
-        let after = if input.read::<bool>()? {
-            let count: u32 = input.read()?;
-            let mut fields = Vec::with_capacity(u32_to_usize(count).min(64));
-            for _ in 0..count {
-                fields.push(input.read::<Value>()?);
-            }
-            Some(cell(fields))
-        } else {
-            None
-        };
+        let after = input.read::<Option<Vec<Value>>>()?.map(cell);
         Ok(Self { key, after, phase })
     }
 }
@@ -116,15 +101,91 @@ impl PageCodec for RowKey {
     }
 }
 
-impl PageCodec for RowVersion {
-    type Wire = (Stamp, Vec<Value>);
+/// The entry tags, as the fingerprint's variants 0 and 1 name them.
+const CELL: u8 = 0;
+const BUNDLE: u8 = 1;
 
-    fn wire(&self, _: &mut Outgoing<'_>) -> Result<Self::Wire, crate::Error> {
-        Ok((self.stamp(), self.cell().to_vec()))
+/// A row tree entry on a page: one stamped cell, or an entity bundle's
+/// newest stamp with its aspects, compact stamps and cells as three
+/// parallel arrays.
+pub(crate) enum RowWire {
+    Cell(Stamp, Vec<Value>),
+    Bundle(Stamp, Vec<u32>, Vec<u64>, Vec<Vec<Value>>),
+}
+
+impl WorthBinaryValue for RowWire {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.row_entry", 1)
+        .variant(0, "cell")
+        .field("stamp", Stamp::FINGERPRINT)
+        .field("fields", Vec::<Value>::FINGERPRINT)
+        .variant(1, "bundle")
+        .field("newest", Stamp::FINGERPRINT)
+        .field("aspects", Vec::<u32>::FINGERPRINT)
+        .field("stamps", Vec::<u64>::FINGERPRINT)
+        .field("cells", Vec::<Vec<Value>>::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 1 + Stamp::MIN_WIRE_BYTES + 4;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        match self {
+            Self::Cell(stamp, fields) => {
+                out.write_tag_u8(CELL);
+                out.write(stamp)?;
+                out.write(fields)
+            }
+            Self::Bundle(newest, aspects, stamps, cells) => {
+                out.write_tag_u8(BUNDLE);
+                out.write(newest)?;
+                out.write(aspects)?;
+                out.write(stamps)?;
+                out.write(cells)
+            }
+        }
     }
 
-    fn unwire((stamp, fields): Self::Wire, _: &mut Incoming<'_>) -> Result<Self, crate::Error> {
-        Ok(Self::new(stamp, cell(fields)))
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        match input.read_tag_u8()? {
+            CELL => Ok(Self::Cell(input.read()?, input.read()?)),
+            BUNDLE => Ok(Self::Bundle(
+                input.read()?,
+                input.read()?,
+                input.read()?,
+                input.read()?,
+            )),
+            _ => Err(Error::OutOfRange {
+                what: "row entry tag",
+            }),
+        }
+    }
+}
+
+impl PageCodec for RowVersion {
+    type Wire = RowWire;
+
+    fn wire(&self, _: &mut Outgoing<'_>) -> Result<RowWire, crate::Error> {
+        Ok(match self {
+            Self::Cell { stamp, cell } => RowWire::Cell(*stamp, cell.to_vec()),
+            Self::Bundle(bundle) => RowWire::Bundle(
+                bundle.newest(),
+                bundle.aspects().iter().map(|aspect| aspect.get()).collect(),
+                bundle.stamps().to_vec(),
+                bundle.cells().iter().map(|cell| cell.to_vec()).collect(),
+            ),
+        })
+    }
+
+    fn unwire(wire: RowWire, _: &mut Incoming<'_>) -> Result<Self, crate::Error> {
+        Ok(match wire {
+            RowWire::Cell(stamp, fields) => Self::Cell {
+                stamp,
+                cell: cell(fields),
+            },
+            RowWire::Bundle(newest, aspects, stamps, cells) => {
+                let aspects = aspects.into_iter().map(SchemaAspectId::new).collect();
+                let cells = cells.into_iter().map(cell).collect();
+                let bundle = EntityBundle::new(aspects, stamps.into_boxed_slice(), cells, newest)?;
+                Self::Bundle(Arc::new(bundle))
+            }
+        })
     }
 }
 

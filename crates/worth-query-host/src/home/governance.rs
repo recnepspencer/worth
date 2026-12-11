@@ -7,9 +7,7 @@
 
 use worth_authz::{BranchProtection, Grant, GrantTarget};
 use worth_id::{BranchId, Domain, EntityId, TableId};
-use worth_relational::{
-    BreakGlassAudit, BreakGlassRequest, Elevation, PostureWatch, Sharing, Tx, MAIN,
-};
+use worth_relational::{BreakGlassAudit, BreakGlassRequest, Elevation, PostureWatch, Sharing, Tx};
 
 use super::Core;
 use crate::lifecycle::FrontDoorOp;
@@ -35,8 +33,7 @@ impl<'h> Governance<'h> {
         &self,
         write: impl FnOnce(&mut Tx) -> Result<(), worth_relational::Error>,
     ) -> Result<(), Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
-        let mut tx = self.core.rel.begin(MAIN, None)?;
+        let mut tx = self.core.open_home_tx(FrontDoorOp::Governance)?;
         write(&mut tx)?;
         self.core.rel.commit(tx, None).into_result()?;
         Ok(())

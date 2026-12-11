@@ -18,7 +18,7 @@ pub(crate) struct Edited<K, V, A> {
 }
 
 /// What an edit does at the node holding its key, or where the key belongs.
-pub(crate) enum Edit<K, V> {
+pub(super) enum Edit<K, V> {
     /// Insert the entry, or replace the value of its key.
     Upsert(Entry<K, V>),
     /// Replace the value of an existing key; nothing if it is absent.
@@ -37,7 +37,7 @@ impl<K, V> Edit<K, V> {
 }
 
 /// Applies `edit` below `link`, or `None` when it changes nothing.
-pub(crate) fn apply<K, V, A>(
+pub(super) fn apply<K, V, A>(
     work: &Work,
     link: &Link<K, V, A>,
     edit: Edit<K, V>,

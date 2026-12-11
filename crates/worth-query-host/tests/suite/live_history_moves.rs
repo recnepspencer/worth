@@ -1,0 +1,152 @@
+//! Moving through history keeps a live handle's frames incremental: an
+//! undo, a redo and a switch to another branch under an unchanged
+//! posture each arrive as the rows that differ between the commit last
+//! delivered and the one the session stands on now, never as a reset.
+//! Live handles follow the session that opened them onto the branch it
+//! switched to.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use worth_query_decl::EntityRef;
+use worth_query_host::{Acted, ChangeKind, EntityId, Frame, Pace, RowChange, Run, Session};
+
+use super::fixture::{editor_home, part, Cad, Edit, Part, PartsByName};
+
+fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
+    session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(part(name, x, 1))
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+}
+
+fn set_x(session: &Session<Cad>, row: EntityRef<Part>, x: i64) {
+    session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.set(row, Part::X, x)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+}
+
+fn kinds(frame: Frame<u64, Vec<RowChange>>) -> Vec<(EntityId, ChangeKind)> {
+    match frame {
+        Frame::Delta(changes) => (changes.into_iter())
+            .map(|change| (change.entity, change.kind))
+            .collect(),
+        other @ (Frame::Reset(_) | Frame::Pending { .. } | Frame::Quiet) => {
+            panic!("a move through history is a delta, not {other:?}")
+        }
+    }
+}
+
+fn rows(frame: worth_query_host::PageFrame<Part>) -> Vec<(char, EntityId)> {
+    let Frame::Delta(deltas) = frame else {
+        panic!("a move through history is a page delta")
+    };
+    (deltas.into_iter())
+        .map(|delta| match delta {
+            worth_query_host::RowDelta::Enter { row, .. } => ('+', row.entity()),
+            worth_query_host::RowDelta::Update(row) => ('~', row.entity()),
+            worth_query_host::RowDelta::Leave(entity) => ('-', entity),
+        })
+        .collect()
+}
+
+/// Rows both branches hold alike, off the first page and adding nothing
+/// to the fold.
+const FILLERS: u64 = 64;
+
+const MOVED_X: ChangeKind = ChangeKind::Updated {
+    aspect_mask: 1 << (Part::X.index() + 1),
+};
+
+#[test]
+fn a_change_stream_delivers_undo_redo_and_a_branch_switch_as_deltas() {
+    let (home, editor) = editor_home();
+    let a = insert(&editor, "a", 1);
+    let feature = editor.branches().create("feature").unwrap();
+    let elsewhere = home.session(editor.principal()).unwrap();
+    elsewhere.branches().switch(feature).unwrap();
+    let c = insert(&elsewhere, "c", 3);
+    let mut stream = editor.changes().unwrap();
+    let woken = Arc::new(AtomicUsize::new(0));
+    let counter = woken.clone();
+    stream
+        .on_dirty(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap();
+
+    set_x(&editor, a, 5);
+    assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), MOVED_X)]);
+    editor.history().undo().unwrap();
+    assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), MOVED_X)]);
+    editor.history().redo().unwrap();
+    assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), MOVED_X)]);
+    assert_eq!(stream.poll().unwrap(), Frame::Quiet);
+
+    editor.branches().switch(feature).unwrap();
+    let mut expected = [(a.id(), MOVED_X), (c.id(), ChangeKind::Inserted)];
+    expected.sort_by_key(|(entity, _)| *entity);
+    assert_eq!(
+        kinds(stream.poll().unwrap()),
+        expected,
+        "the switch delivers what differs between the two heads, in entity order"
+    );
+    let before = woken.load(Ordering::SeqCst);
+    insert(&elsewhere, "d", 4);
+    assert!(
+        woken.load(Ordering::SeqCst) > before,
+        "a commit on the branch switched to wakes the stream"
+    );
+    assert_eq!(
+        kinds(stream.poll().unwrap()).len(),
+        1,
+        "the stream now follows the branch the session switched to"
+    );
+}
+
+#[test]
+fn a_live_page_delivers_undo_redo_and_a_branch_switch_as_deltas() {
+    let (home, editor) = editor_home();
+    insert(&editor, "b", 1);
+    let d = insert(&editor, "d", 1);
+    for filler in 0..FILLERS {
+        insert(&editor, &format!("z{filler}"), 0);
+    }
+    let feature = editor.branches().create("feature").unwrap();
+    let elsewhere = home.session(editor.principal()).unwrap();
+    elsewhere.branches().switch(feature).unwrap();
+    let c = insert(&elsewhere, "c", 3);
+    let mut live = editor
+        .live(PartsByName, Pace::immediate())
+        .unwrap()
+        .fold(Part::X);
+    assert!(matches!(live.poll().unwrap(), Frame::Reset(_)));
+
+    let a = insert(&editor, "a", 7);
+    assert_eq!(rows(live.poll().unwrap()), [('-', d.id()), ('+', a.id())]);
+    editor.history().undo().unwrap();
+    assert_eq!(rows(live.poll().unwrap()), [('-', a.id()), ('+', d.id())]);
+    assert_eq!(live.folded().unwrap().sum, 2, "the undo moved the fold");
+    editor.history().redo().unwrap();
+    assert_eq!(rows(live.poll().unwrap()), [('-', d.id()), ('+', a.id())]);
+    assert_eq!(live.folded().unwrap().sum, 9);
+
+    editor.branches().switch(feature).unwrap();
+    assert_eq!(
+        rows(live.poll().unwrap()),
+        [('-', a.id()), ('+', c.id())],
+        "the feature head's first page holds b and c, not a and b"
+    );
+    assert_eq!(live.folded().unwrap().sum, 5);
+    assert!(
+        live.fold_work() < FILLERS / 2,
+        "the fold re-reduced only the two rows the heads differ in, not all {FILLERS}: {}",
+        live.fold_work()
+    );
+}

@@ -17,7 +17,7 @@ use super::narrowing::{binary64_parts, f64_to_f32, i128_to_f32, i128_to_f64};
 
 /// A numeric value in transit through a cast.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Number {
+pub(super) enum Number {
     Integer(i128),
     Float32(f32),
     Float64(f64),
@@ -26,7 +26,7 @@ pub(crate) enum Number {
 
 /// A cast target; admission has already checked the pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Target {
+pub(super) enum Target {
     Integer(IntegerType),
     Float32,
     Float64,
@@ -44,7 +44,7 @@ fn domain(reason: &'static str) -> Error {
 const INEXACT: &str = "the value is not exactly representable in the target type";
 const TWO_127: f64 = 170_141_183_460_469_231_731_687_303_715_884_105_728.0;
 
-pub(crate) fn exact_cast(value: Number, target: Target) -> ExpressionResult<Number> {
+pub(super) fn exact_cast(value: Number, target: Target) -> ExpressionResult<Number> {
     Ok(match (value, target) {
         (Number::Integer(value), Target::Integer(integer)) => {
             Number::Integer(fit(integer, Some(value))?)
@@ -104,7 +104,7 @@ pub(crate) fn exact_cast(value: Number, target: Target) -> ExpressionResult<Numb
     })
 }
 
-pub(crate) fn rounded_cast(value: Number, target: Target) -> ExpressionResult<Number> {
+pub(super) fn rounded_cast(value: Number, target: Target) -> ExpressionResult<Number> {
     // Integer and binary64 sources round once to nearest, ties to even.
     let (float32, float64) = match (value, target) {
         (Number::Integer(value), Target::Float32) => (Some(i128_to_f32(value)), None),
@@ -132,7 +132,7 @@ pub(crate) fn rounded_cast(value: Number, target: Target) -> ExpressionResult<Nu
 }
 
 /// The unsigned value of a bus as a declared-width unsigned integer.
-pub(crate) fn bits_to_integer(plane: &[u64], integer: IntegerType) -> ExpressionResult<i128> {
+pub(super) fn bits_to_integer(plane: &[u64], integer: IntegerType) -> ExpressionResult<i128> {
     let value = super::digital::to_unsigned(plane).and_then(|value| i128::try_from(value).ok());
     fit(integer, value)
 }
@@ -210,7 +210,7 @@ fn float_to_decimal(value: f64) -> ExpressionResult<Decimal> {
 
 /// `value = mantissa * 2^exponent` with an odd mantissa, for a positive finite
 /// float, subnormals included.
-pub(crate) fn odd_decompose(value: f64) -> (u64, i32) {
+pub(super) fn odd_decompose(value: f64) -> (u64, i32) {
     let (mantissa, exponent) = binary64_parts(value);
     let zeros = mantissa.trailing_zeros();
     // At most 63 zeros on an exponent in `-1074..=971`: never saturates.

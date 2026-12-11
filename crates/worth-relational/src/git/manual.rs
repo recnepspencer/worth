@@ -1,9 +1,9 @@
 //! Manual fields in a three-way merge. Only a branch merge escalates them:
 //! a replay (pick, revert, re-applied merge) is its actor's own direct
 //! write, and a gesture adoption is the branch's own change. A source
-//! change of a manual field escalates against any base; every escalated
-//! field of the row is collected, so a resolution needs every ability any
-//! of them names. A field's condition is evaluated only on a row the
+//! change of a manual field escalates against any base, and its resolution
+//! needs the ability the field names. A manual field is its own aspect, so
+//! escalating it never holds back a sibling field. A field's condition is evaluated only on a row the
 //! merging principal may read: on any other row the change escalates
 //! without it, so no condition ever turns on a value it may not see.
 
@@ -33,7 +33,7 @@ impl ManualMerge<'_> {
 
 /// Every ability resolving the manual escalation of `key`'s source change
 /// against any of `bases`, when one escalates.
-pub(crate) fn manual_escalation(
+pub(super) fn manual_escalation(
     schema: &Schema,
     key: &RowKey,
     mode: ManualMerge<'_>,
@@ -50,7 +50,7 @@ pub(crate) fn manual_escalation(
     let (mut escalated, mut abilities) = (false, BTreeSet::new());
     for base in bases {
         let cells = (base.as_deref(), target.as_deref(), source.as_deref());
-        for field in decl.escalated(cells, judged) {
+        if let Some(field) = decl.escalated(cells, judged) {
             escalated = true;
             abilities.extend(field.resolution_ability());
         }

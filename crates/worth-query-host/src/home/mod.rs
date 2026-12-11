@@ -20,7 +20,7 @@ use worth_store::{Media, MediaCounterSnapshot};
 use worth_value::Timestamp;
 
 pub use fenced::DisclosureFingerprint;
-pub(crate) use fenced::Fenced;
+pub(crate) use fenced::{discloses_alike, Fenced, Mark};
 pub use governance::{Governance, PrincipalId};
 pub(crate) use records::{corrupt, program_record, program_space, HostRecord, RecordTxn};
 pub(crate) use standing::{Occupancy, Standing};
@@ -81,6 +81,16 @@ impl Core {
         Ok(self.rel.begin(branch, Some(actor.principal()))?)
     }
 
+    /// The home-plane door: admits `op`, then opens a transaction bound to
+    /// no principal on [`MAIN`]'s head. It is for the home's own rows only
+    /// (governance, spent step-up proofs), which no branch history holds,
+    /// so its commit moves no branch a reader sees. Every authenticated
+    /// write takes [`Core::open_tx`] instead.
+    pub(crate) fn open_home_tx(&self, op: FrontDoorOp) -> Result<worth_relational::Tx, Error> {
+        self.admit(op)?;
+        Ok(self.rel.begin(MAIN, None)?)
+    }
+
     /// Whether `branch` is speculative: memory-only, or a gesture not yet
     /// adopted. What would outlive its rewind never runs on it.
     pub(crate) fn speculative(&self, branch: BranchId) -> Result<bool, Error> {
@@ -114,7 +124,7 @@ impl Core {
 
     /// Gives a branch created as `name` the protection the program's
     /// branch rules declare for that name.
-    pub(crate) fn protect_as(&self, branch: BranchId, name: &str) -> Result<(), Error> {
+    fn protect_as(&self, branch: BranchId, name: &str) -> Result<(), Error> {
         let protection = self.program.protection_for(name);
         let sharing = match protection == worth_authz::BranchProtection::open() {
             true => Sharing::Private,
@@ -167,7 +177,7 @@ impl<P> Clone for Home<P> {
 }
 
 impl<P> Home<P> {
-    pub(crate) fn from_core(core: Arc<Core>) -> Self {
+    fn from_core(core: Arc<Core>) -> Self {
         Self {
             core,
             program: PhantomData,

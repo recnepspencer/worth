@@ -113,7 +113,7 @@ fn memo_key(
         .footprints
         .lock()?
         .at(audience, pinned.commit(), &mut |from| {
-            changed_since(&view, from)
+            changed_since(pinned, &view, from)
         })?;
     let output = decl.output();
     let seed = match decl.reproducibility_posture() {
@@ -165,20 +165,25 @@ fn footprint(
     }
 }
 
-/// The rows `view` discloses differently from commit `from`; `None` when
-/// `from` left the branch or more than the bound was written since.
+/// The rows `view` discloses differently from commit `from` of its
+/// branch; `None` when `from` left the branch or more than the bound
+/// changed since.
 fn changed_since(
+    pinned: &Pinned,
     view: &ReadView,
     from: worth_id::CommitId,
 ) -> Result<Option<BTreeSet<EntityId>>, Error> {
+    // Footprints are kept per posture, so `from` was read under this one.
+    let opened = pinned
+        .core
+        .try_open_view(pinned.branch(), pinned.reader, Some(from))?;
+    let Some(reopened) = opened else {
+        return Ok(None);
+    };
     let mut changed = BTreeSet::new();
-    let within = view.diff_from_within(from, DIFF_LIMIT, &mut |diff| {
+    let within = view.diff_from_within(&reopened.view, DIFF_LIMIT, &mut |diff| {
         changed.insert(diff.entity);
         Ok(())
-    });
-    match within {
-        Ok(true) => Ok(Some(changed)),
-        Ok(false) | Err(worth_relational::Error::UnknownCommit(_)) => Ok(None),
-        Err(other) => Err(other.into()),
-    }
+    })?;
+    Ok(within.then_some(changed))
 }

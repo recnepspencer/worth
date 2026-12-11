@@ -1,15 +1,19 @@
 //! A reopened home is the home that was durably written: the WAL replays
 //! through the live apply, checkpoints load without producers, memory-only
 //! gestures do not outlive a crash, and every open is a new incarnation.
+//! A commit whose record would not decode within the stored budget is
+//! refused before it is logged, so no logged record can refuse a reopen.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_relational::{no_note, DurabilityPolicy, MAIN};
+use worth_authz::FieldPolicy;
+use worth_id::SchemaAspectId;
+use worth_relational::{no_note, AspectDecl, DurabilityPolicy, Error, Schema, MAIN};
 use worth_store::RamDisk;
-use worth_value::Value;
+use worth_value::{DecodeBudget, Value};
 
-use super::fixture::{clock, label, labelled, open, schema, schema_with, LENGTH};
+use super::fixture::{clock, label, labelled, open, schema, schema_with, LENGTH, NODE, SCOPE};
 
 #[test]
 fn durable_commits_survive_a_crash_and_reopen_bit_identically() {
@@ -111,4 +115,42 @@ fn every_open_runs_as_a_newer_incarnation_and_epoch() {
         worth_relational::Home::open(worth_store::RamMedia::new(&disk), schema(), config).unwrap();
     assert!(two.incarnation > one.incarnation);
     assert!(two.epoch > one.epoch);
+}
+
+#[test]
+fn a_commit_past_the_stored_items_is_refused_before_it_is_logged() {
+    const WIDE: SchemaAspectId = SchemaAspectId::new(30);
+    const FIELDS: usize = 1024;
+    let wide = || {
+        Schema::builder()
+            .table(NODE)
+            .aspect(AspectDecl::fields(WIDE, NODE, &[FieldPolicy::Open; FIELDS]))
+            .build()
+            .unwrap()
+    };
+    let (disk, clock) = (RamDisk::new(), clock());
+    let home = open(&disk, wide(), &clock);
+    let head = home.branch(MAIN).unwrap().head();
+    let rows = usize::try_from(DecodeBudget::STORED.items()).unwrap() / FIELDS;
+    let refused = home.act(MAIN, |tx| {
+        for _ in 0..rows {
+            let node = tx.create(NODE, 0, SCOPE)?;
+            tx.put(node, WIDE, vec![Value::Bool(true); FIELDS])?;
+        }
+        Ok(())
+    });
+    assert!(
+        matches!(
+            refused,
+            Err(Error::Value(worth_value::Error::OverBudget {
+                what: "items",
+                ..
+            }))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+    drop(home);
+    let reopened = open(&disk, wide(), &clock);
+    assert_eq!(reopened.branch(MAIN).unwrap().head(), head);
 }

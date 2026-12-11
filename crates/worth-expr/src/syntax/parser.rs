@@ -19,7 +19,7 @@ pub(crate) struct SyntaxLimits {
     pub(crate) max_depth: u16,
 }
 
-pub(crate) struct Parser<'source, 'meter> {
+pub(super) struct Parser<'source, 'meter> {
     lexer: Lexer<'source>,
     pub(super) token: Token,
     pub(super) span: SourceSpan,

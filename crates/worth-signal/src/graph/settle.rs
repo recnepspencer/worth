@@ -78,7 +78,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     /// Settles `root` and, first, every dirty node its evaluation turns out
     /// to read, using `stack` as the pull stack.
-    pub(crate) fn pull(
+    pub(super) fn pull(
         &mut self,
         root: usize,
         work: &Work,

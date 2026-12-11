@@ -19,9 +19,9 @@ use std::sync::Arc;
 use worth_id::{BranchId, CommitId};
 use worth_merge::MergePlanDigest;
 
-use super::merging::{merge_inputs, written, MergeInputs, MergePreview};
+use super::merging::{merge_advancing, merge_inputs, written, MergeInputs, MergePreview};
 use super::Home;
-use crate::commit::{DbRoot, Tx};
+use crate::commit::{follow_identified_edges, DbRoot, Tx};
 use crate::git::{ConflictKind, ManualMerge, MergeConflict, Resolutions, Side};
 use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
 use crate::rows::{directory_key, Draft, RowKey, RowSpace};
@@ -57,35 +57,12 @@ impl Home {
         source: BranchId,
         resolutions: &Resolutions,
     ) -> Result<MergePreview, Error> {
-        Ok(self.previewed(target, source, resolutions, None)?.preview)
-    }
-
-    /// [`Home::preview_merge`], with the rows the merge would land as
-    /// `reader` would see them on `target` once landed. Like the preview it
-    /// writes nothing and reads one root.
-    pub fn preview_landing(
-        &self,
-        target: BranchId,
-        source: BranchId,
-        resolutions: &Resolutions,
-        reader: impl Into<Reader>,
-    ) -> Result<MergeLanding, Error> {
-        self.previewed(target, source, resolutions, Some(reader.into()))
-    }
-
-    fn previewed(
-        &self,
-        target: BranchId,
-        source: BranchId,
-        resolutions: &Resolutions,
-        reader: Option<Reader>,
-    ) -> Result<MergeLanding, Error> {
         // One fence per operation: a preview, up to date or fast-forward
         // too, is refused once the home began closing.
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
-        let reviewed = self.reviewed(&pass, &root, (target, source), resolutions, reader)?;
-        Ok(reviewed.landing)
+        let reviewed = self.reviewed(&pass, &root, (target, source), resolutions, None)?;
+        Ok(reviewed.landing.preview)
     }
 
     /// The preview of merging `source` into `target` on `root`, worked out
@@ -148,7 +125,7 @@ impl Home {
                 let merge = Merge {
                     pass,
                     root,
-                    target,
+                    target: (target, from),
                     inputs: &inputs,
                     source: source_rows,
                     manual: ManualMerge::Escalate { blind: &blind },
@@ -218,7 +195,9 @@ impl Home {
         merge: &Merge<'_>,
         resolutions: &Resolutions,
     ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
-        let tx = self.begin_on(merge.pass, merge.root.clone(), merge.target, None)?;
+        let (target, from) = merge.target;
+        let mut tx = self.begin_on(merge.pass, merge.root.clone(), target, None)?;
+        tx.advancing = merge_advancing(from);
         self.merged(tx, merge.inputs, (resolutions, merge.manual))
     }
 
@@ -234,14 +213,17 @@ impl Home {
         decided: (&Resolutions, ManualMerge<'_>),
     ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
         let rows = (&inputs.bases[..], &inputs.source);
-        let (mut tx, conflicts) = match self.three_way_on(tx, rows, &inputs.keys, decided) {
+        let (mut tx, conflicts) = match self.three_way_on(tx, rows, &inputs.keys, decided, true) {
             Ok(merged) => merged,
             Err(refused) => return law_conflicts(Err(refused)).map(Err),
         };
         if !conflicts.is_empty() {
             return Ok(Err(conflicts));
         }
-        let broken = law_conflicts(tx.check())?;
+        // The identified edges follow the merged rows before the laws judge
+        // them, exactly as sealing the merge commit will.
+        let checked = follow_identified_edges(&mut tx).and_then(|()| tx.check());
+        let broken = law_conflicts(checked)?;
         Ok(match broken.is_empty() {
             true => Ok(tx),
             false => Err(broken),
@@ -253,7 +235,8 @@ impl Home {
 pub(super) struct Merge<'m> {
     pub(super) pass: &'m GatePass<PreviewMergeOp>,
     pub(super) root: &'m Arc<DbRoot>,
-    pub(super) target: BranchId,
+    /// The target branch and the source head merged into it.
+    pub(super) target: (BranchId, CommitId),
     pub(super) inputs: &'m MergeInputs,
     /// The source head's rows.
     pub(super) source: &'m RowSpace,
@@ -280,7 +263,7 @@ pub(super) struct Reviewed {
 /// What the merge `tx` holds would land on `view`'s head, as its audience
 /// would see it there.
 fn landing(view: &ReadView, tx: &Tx, merge: &Merge<'_>) -> Result<Landing, Error> {
-    let rows = tx.candidate(tx.reference.clock + 1)?.rows;
+    let rows = tx.candidate(tx.commit_clock()?)?.rows;
     let keys = tx.rows.changes()?.iter().map(|change| change.key).collect();
     view.landing_onto(&rows, merge.source, keys)
 }
@@ -291,7 +274,10 @@ fn law_conflicts(checked: Result<(), Error>) -> Result<Vec<MergeConflict>, Error
     let entity = match checked {
         Ok(()) => return Ok(Vec::new()),
         Err(
-            Error::Law { entity, .. } | Error::OneOf { entity } | Error::Invariant { entity, .. },
+            Error::Law { entity, .. }
+            | Error::OneOf { entity }
+            | Error::Invariant { entity, .. }
+            | Error::IdentifiedEdge { entity, .. },
         ) => entity,
         Err(other) => return Err(other),
     };

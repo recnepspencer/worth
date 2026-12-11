@@ -128,10 +128,6 @@ impl SignedDelta {
         signed(sign, u128::from(value.unsigned_abs()))
     }
 
-    pub fn from_u64(value: u64) -> Self {
-        signed(Sign::Positive, u128::from(value))
-    }
-
     pub fn from_i128(value: i128) -> Self {
         let sign = if value < 0 {
             Sign::Negative

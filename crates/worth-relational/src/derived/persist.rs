@@ -8,13 +8,13 @@
 use std::collections::BTreeMap;
 
 use worth_id::Stamp;
-use worth_signal::{AspectMask, SettledNode, SettledParts, SettledRead, SettledShape};
 use worth_signal::{EvaluationMode, NodeId};
+use worth_signal::{SettledNode, SettledParts, SettledRead, SettledShape};
 
 use super::parts::{Dirty, PartsTree};
 use super::state::{DerivedState, Target};
 use crate::rows::{RowKey, RowSpace};
-use crate::schema::{Produced, Schema};
+use crate::schema::{AspectMasks, Produced, Schema};
 use crate::Error;
 
 /// Every target of a head and the settled state of those that had one.
@@ -33,6 +33,9 @@ pub(crate) struct Settled {
     pub(super) reads: Vec<Read>,
 }
 
+/// One read a settled node made. A row read names the logical row it
+/// returned and whether its tree entry (an entity's bundle, for a bundled
+/// row) was present.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Read {
     Row {
@@ -54,18 +57,18 @@ pub(super) type Base = Option<(PartsTree, Dirty)>;
 impl DerivedState {
     /// The settled state of every node the graph can export.
     pub(super) fn settled_by_node(&self) -> BTreeMap<NodeId, Settled> {
-        by_node(self.graph.export_settled())
+        by_node(self.graph.export_settled(), &self.masks)
     }
 
     /// The settled state of each of `nodes` the graph can export, judged
     /// by walking up only their own node reads: what a checkpoint that
     /// rewrites `k` dirty targets pays, whatever the graph's size.
     pub(super) fn settled_of(&self, nodes: Vec<NodeId>) -> BTreeMap<NodeId, Settled> {
-        by_node(self.graph.export_settled_nodes(nodes))
+        by_node(self.graph.export_settled_nodes(nodes), &self.masks)
     }
 
     /// Every target, with the settled state of each the graph can export.
-    pub(crate) fn export(&self) -> DerivedParts {
+    pub(super) fn export(&self) -> DerivedParts {
         let settled = self.settled_by_node();
         let mut nodes: Vec<_> = self
             .all_targets()
@@ -112,14 +115,14 @@ impl DerivedState {
         base: Base,
         readable: impl Fn(&Settled) -> Result<bool, Error>,
     ) -> Result<Self, Error> {
-        let mut state = Self::fresh(rows)?;
+        let mut state = Self::fresh(schema, rows)?;
         let (mut nodes, mut unsettled) = (Vec::new(), Vec::new());
         for (target, settled) in &parts.nodes {
             match settled {
                 Some(settled) if !readable(settled)? => state.defer(*target, settled.clone()),
                 Some(settled) => {
                     let node = state.declare(schema, *target)?;
-                    nodes.push(into_settled(node, settled, state.source));
+                    nodes.push(into_settled(node, settled, state.source, &state.masks));
                 }
                 None => {
                     state.declare(schema, *target)?;
@@ -142,11 +145,14 @@ impl DerivedState {
     }
 }
 
-fn by_node(parts: SettledParts<RowKey, Produced>) -> BTreeMap<NodeId, Settled> {
+fn by_node(
+    parts: SettledParts<RowKey, Produced>,
+    masks: &AspectMasks,
+) -> BTreeMap<NodeId, Settled> {
     parts
         .nodes
         .iter()
-        .filter_map(|node| Some((node.node, of_settled(node)?)))
+        .filter_map(|node| Some((node.node, of_settled(node, masks)?)))
         .collect()
 }
 
@@ -167,8 +173,9 @@ fn readable(rows: &RowSpace, settled: &Settled) -> Result<bool, Error> {
     Ok(true)
 }
 
-/// A node's settled state, if every read is one this crate records.
-fn of_settled(node: &SettledNode<RowKey, Produced>) -> Option<Settled> {
+/// A node's settled state, if every read is one this crate records: a
+/// row read is kept by the logical row its key and mask name.
+fn of_settled(node: &SettledNode<RowKey, Produced>, masks: &AspectMasks) -> Option<Settled> {
     let reads = node
         .reads
         .iter()
@@ -178,8 +185,8 @@ fn of_settled(node: &SettledNode<RowKey, Produced>) -> Option<Settled> {
                 aspects,
                 present,
                 ..
-            } if *aspects == AspectMask::ALL => Some(Read::Row {
-                key: *key,
+            } => Some(Read::Row {
+                key: masks.logical(key, *aspects)?,
                 present: *present,
             }),
             SettledRead::Range {
@@ -194,7 +201,7 @@ fn of_settled(node: &SettledNode<RowKey, Produced>) -> Option<Settled> {
                 count: *count,
                 newest: *newest,
             }),
-            SettledRead::Node { .. } | SettledRead::Row { .. } => None,
+            SettledRead::Node { .. } => None,
         })
         .collect::<Option<Vec<_>>>()?;
     Some(Settled {
@@ -210,17 +217,21 @@ fn into_settled(
     node: NodeId,
     settled: &Settled,
     source: worth_signal::SourceId,
+    masks: &AspectMasks,
 ) -> SettledNode<RowKey, Produced> {
     let reads = settled
         .reads
         .iter()
         .map(|read| match *read {
-            Read::Row { key, present } => SettledRead::Row {
-                source,
-                key,
-                aspects: AspectMask::ALL,
-                present,
-            },
+            Read::Row { key, present } => {
+                let (key, aspects) = masks.physical(&key);
+                SettledRead::Row {
+                    source,
+                    key,
+                    aspects,
+                    present,
+                }
+            }
             Read::Range {
                 low,
                 high,

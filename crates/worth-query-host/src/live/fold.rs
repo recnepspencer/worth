@@ -3,19 +3,20 @@
 //! current incrementally. An evaluation reads only the rows the branch
 //! changed since the last one, as the principal's view discloses them, and
 //! re-reduces one path of a [`ReductionTree`] per changed row,
-//! `O(log N)`; a change of the principal's authority rebuilds it, so a
-//! revoked row or field leaves the answer at once; under a policy that
-//! inherits or withholds through relation edges, every commit does. A row
-//! whose field is withheld contributes nothing.
+//! `O(log N)`, on its branch or across an undo, a redo or a move of its
+//! session to another branch; a change of the principal's authority
+//! rebuilds it, so a revoked row or field leaves the answer at once; under
+//! a policy that inherits or withholds through relation edges, every
+//! commit does. A row whose field is withheld contributes nothing.
 
 use worth_authz::DisclosedField;
 use worth_exec::{CancellationSource, ExecutionBudget, ReductionTree, Work};
-use worth_id::{CommitId, EntityId};
+use worth_id::EntityId;
 use worth_value::Value;
 
 use super::reduce::{Aggregate, Partial, Row};
 use crate::disclose::{Pinned, Slots};
-use crate::home::DisclosureFingerprint;
+use crate::home::{discloses_alike, DisclosureFingerprint, Mark};
 use crate::query::Matcher;
 use crate::session::changes_between;
 use crate::{Error, Unknown};
@@ -28,7 +29,7 @@ const REBUILD_PAST: usize = 4096;
 pub(super) struct FoldTree {
     field: usize,
     tree: ReductionTree<Row, i64, Partial>,
-    at: Option<(CommitId, DisclosureFingerprint)>,
+    at: Option<Mark>,
     work: u64,
 }
 
@@ -49,17 +50,27 @@ impl FoldTree {
         self.work
     }
 
-    /// The rows of the query's entity changed since `at`; `None` when too
-    /// many changed or `at` left the branch's history, so the fold rebuilds.
+    /// The rows of the query's entity changed since `at`, on its branch or
+    /// the one the live query followed its session to; `None` when too
+    /// many changed, or `at` can no longer be read under the posture it was
+    /// folded under, or other authority decides the branch it is on now,
+    /// so the fold rebuilds.
     fn changes(
         pinned: &Pinned,
         matcher: &Matcher<'_>,
-        at: CommitId,
+        at: Mark,
     ) -> Result<Option<Vec<EntityId>>, Error> {
         let table = matcher.layout.table;
+        let reopened = pinned.core.reopen(at, pinned.reader)?;
         let view = pinned.view()?;
-        let changes =
-            Unknown::Commit.absent(changes_between(&pinned.core, &view, at, REBUILD_PAST))?;
+        let Some(from) = reopened.filter(|from| from.posture == at.posture) else {
+            return Ok(None);
+        };
+        if !discloses_alike(&from.view, &view)? {
+            return Ok(None);
+        }
+        let between = changes_between(&pinned.core, &view, &from.view, REBUILD_PAST);
+        let changes = Unknown::Commit.absent(between)?;
         Ok(changes.flatten().map(|changes| {
             (changes.into_iter())
                 .map(|change| change.entity)
@@ -92,11 +103,11 @@ impl FoldTree {
         let (rows, _) = matcher.candidates(pinned)?;
         let mut entries = Vec::new();
         for (row, slots) in rows {
-            if !matcher.admits(&row, &slots)? {
+            if !matcher.admits(&slots)? {
                 continue;
             }
             if let Some(value) = self.value_in(&slots) {
-                entries.push((Row(row.row().entity()), value));
+                entries.push((Row(row.entity()), value));
             }
         }
         self.tree = ReductionTree::build(work, entries)?;
@@ -128,16 +139,20 @@ impl FoldTree {
             ExecutionBudget::new(None, None),
             CancellationSource::new().token(),
         );
-        let head = pinned.commit();
+        let now = Mark {
+            branch: pinned.branch(),
+            commit: pinned.commit(),
+            posture,
+        };
         match self.at {
-            Some((at, seen)) if seen == posture && at == head => {}
-            Some((at, seen)) if seen == posture => match Self::changes(pinned, matcher, at)? {
+            Some(at) if at == now => {}
+            Some(at) => match Self::changes(pinned, matcher, at)? {
                 Some(changed) => self.apply((&work, pinned), matcher, &changed)?,
                 None => self.rebuild((&work, pinned), matcher)?,
             },
-            _ => self.rebuild((&work, pinned), matcher)?,
+            None => self.rebuild((&work, pinned), matcher)?,
         }
-        self.at = Some((head, posture));
+        self.at = Some(now);
         self.work = work.ledger().work_units();
         Ok(Partial::answer(self.tree.value()))
     }

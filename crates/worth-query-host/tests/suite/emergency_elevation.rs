@@ -2,8 +2,9 @@
 //! `MAIN` elevates itself for a bounded time with a reason. Every handle it
 //! holds (a pinned snapshot, a memoized reading, a live fold, a live page,
 //! the posture watch) moves with the elevation and again when it lapses on the home
-//! clock with no commit; setting the clock back never restores it, and no
-//! revert takes back the commit that audits it.
+//! clock with no commit; setting the clock back never restores it, no
+//! revert takes back the commit that audits it, and it never follows its
+//! holder onto another branch.
 
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
@@ -16,7 +17,8 @@ use worth_query_host::{
 use worth_value::MonotonicInstant;
 
 use super::fixture::{
-    grant, open_on, part, principal, Cad, Edit, Held, Part, PartCount, PartsByName, EDITOR, VIEWER,
+    grant, open_on, part, principal, Cad, Edit, Held, Part, PartCount, PartsByName, EDITOR, SCOPE,
+    VIEWER,
 };
 
 /// The partition only the editor is granted.
@@ -170,4 +172,54 @@ fn breaking_glass_needs_the_ability_on_the_branch() {
     let refused = home.governance().activate_break_glass(&request);
     assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
     assert!(home.governance().break_glass_audits().unwrap().is_empty());
+}
+
+#[test]
+fn an_elevation_on_one_branch_never_follows_its_holder_onto_another() {
+    let home = super::fixture::ram_home();
+    let editor = principal(&home, "editor", EDITOR);
+    let sealed = ("editor sealed", editor);
+    grant(&home, sealed, EDITOR, GrantTarget::Scope(SEALED));
+    let editor = home.session(editor).unwrap();
+    for scope in [SCOPE, SEALED] {
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.in_scope(scope).insert(part("part", 1, 1))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+    }
+    let feature = editor.branches().create("feature").unwrap();
+    let responder = principal(&home, "responder", VIEWER);
+    let glass = ("responder breaks glass", responder);
+    grant(
+        &home,
+        glass,
+        &[Ability::BreakGlass],
+        GrantTarget::Branch(MAIN),
+    );
+    let on_feature = ("responder@feature", responder);
+    grant(&home, on_feature, VIEWER, GrantTarget::Branch(feature));
+    let session = home.session(responder).unwrap();
+    let mut aggregate = session
+        .live(PartsByName, Pace::immediate())
+        .unwrap()
+        .fold(Part::X);
+    let request = BreakGlassRequest {
+        principal: responder,
+        branch: MAIN,
+        target: GrantTarget::Scope(SEALED),
+        rights: Rights::of(&[Ability::Read]),
+        purpose: None,
+        ttl: Duration::from_secs(60),
+        reason: BreakGlassReason::new("incident 8: on-call needs the sealed part").unwrap(),
+    };
+    home.governance().activate_break_glass(&request).unwrap();
+    assert_eq!(count(&mut aggregate), 2, "elevated on MAIN");
+    session.branches().switch(feature).unwrap();
+    assert_eq!(
+        count(&mut aggregate),
+        1,
+        "the sealed part both branches hold alike is sealed again on the feature branch"
+    );
 }

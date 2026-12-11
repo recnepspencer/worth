@@ -5,6 +5,7 @@
 //! hands out the home: governance and closing stay with the home's owner.
 
 mod approval;
+mod attributed;
 mod blobs;
 mod branches;
 mod changes;
@@ -16,7 +17,7 @@ mod secrets;
 mod undo;
 
 use std::marker::PhantomData;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use worth_authz::{FreshAuthProof, PurposeId};
 use worth_id::{BranchId, CommitId, EntityId};
@@ -24,6 +25,7 @@ use worth_query_decl::{Declares, WorthAction};
 use worth_relational::{Reader, SessionHold, MAIN};
 
 pub use approval::MergeApproval;
+pub use attributed::{ChooseField, FieldConflict, LandedEdge, LandedRow};
 pub use blobs::{BlobSlot, BlobUpload, SessionBlobs};
 pub use branches::SessionBranches;
 pub(crate) use changes::changes_between;
@@ -45,7 +47,7 @@ pub struct Session<P> {
     pub(crate) core: Arc<Core>,
     _hold: SessionHold,
     actor: Reader,
-    standing: Mutex<Standing>,
+    standing: Arc<Mutex<Standing>>,
     program: PhantomData<fn() -> P>,
 }
 
@@ -56,7 +58,7 @@ impl<P> Home<P> {
         self.core.admit(FrontDoorOp::OpenSession)?;
         let hold = self.core.rel.hold_session()?;
         Ok(Session {
-            standing: Mutex::new(Standing::on(&self.core, MAIN)),
+            standing: Arc::new(Mutex::new(Standing::on(&self.core, MAIN))),
             core: self.core.clone(),
             _hold: hold,
             actor: Reader::new(principal),
@@ -111,6 +113,13 @@ impl<P> Session<P> {
         Ok(self.core.try_open_view(branch, self.actor, None)?.is_some())
     }
 
+    /// Where the session stands, for a live handle to follow it onto the
+    /// branch it switches to; once the session is gone, the handle stays
+    /// on the branch it stood on last.
+    pub(crate) fn standing(&self) -> Weak<Mutex<Standing>> {
+        Arc::downgrade(&self.standing)
+    }
+
     pub(crate) fn move_to(&self, branch: BranchId) -> Result<(), Error> {
         *self.standing.lock()? = Standing::on(&self.core, branch);
         Ok(())
@@ -157,8 +166,11 @@ impl<P> Session<P> {
     /// The program rows that differ between `from` and `to` of the
     /// session's history, as the principal may observe them.
     pub fn diff_commits(&self, from: CommitId, to: CommitId) -> Result<Vec<RowChange>, Error> {
-        let snapshot = PinnedSnapshot::<P>::at(&self.core, self.branch()?, self.reader(), to)?;
-        let all = changes_between(&self.core, &*snapshot.pinned().view()?, from, usize::MAX)?;
+        let (branch, reader) = (self.branch()?, self.reader());
+        let snapshot = PinnedSnapshot::<P>::at(&self.core, branch, reader, to)?;
+        let from = self.core.open_view(branch, reader, Some(from))?.view;
+        let view = snapshot.pinned().view()?;
+        let all = changes_between(&self.core, &view, &from, usize::MAX)?;
         Ok(all.unwrap_or_default())
     }
 

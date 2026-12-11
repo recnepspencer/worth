@@ -50,9 +50,19 @@ impl RowFilter {
     /// Whether `row` matches. A row that does not disclose a plain value for
     /// every read field does not, and the predicate never sees it.
     pub fn matches(&self, row: &DisclosedRow) -> Result<bool, Error> {
+        self.matches_fields(|field| row.field(field))
+    }
+
+    /// Whether the row whose disclosed fields `field` reads matches (`None`
+    /// for a field it holds nothing in, which never matches): the same
+    /// verdict as [`RowFilter::matches`] for a row read field by field.
+    pub fn matches_fields<'f>(
+        &self,
+        field: impl Fn(usize) -> Option<&'f DisclosedField>,
+    ) -> Result<bool, Error> {
         let mut values = Vec::with_capacity(self.reads.len());
-        for &field in self.reads.iter() {
-            let Some(DisclosedField::Value(value)) = row.field(field) else {
+        for &read in self.reads.iter() {
+            let Some(DisclosedField::Value(value)) = field(read) else {
                 return Ok(false);
             };
             values.push(value);

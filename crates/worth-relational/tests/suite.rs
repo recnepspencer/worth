@@ -34,6 +34,7 @@ mod suite {
     mod elevation_confinement;
     mod emergency_elevation;
     mod environment_forks;
+    mod field_merge_vectors;
     mod field_merges;
     mod followed_invariants;
     mod followed_schema;
@@ -51,6 +52,8 @@ mod suite {
     mod merge_authority;
     mod merged_uniqueness;
     mod moved_uniqueness;
+    mod page_security_headers;
+    mod partition_isolation;
     mod partition_moves;
     mod quint_traces;
     mod readiness_twins;

@@ -1,0 +1,153 @@
+//! A field withheld from a reader never tells it whether the field is set
+//! (S8): a clerk who may not read social security numbers nor reveal PINs
+//! observes an account whose number is first written (and its unique key
+//! first derived), or whose PIN is first sealed, exactly as its twin whose
+//! number and PIN never are: on the change stream, in a commit diff, in a
+//! merge preview's landed values and in the account's stamp. A commit that
+//! writes only such fields, setting or clearing them, wakes no clerk.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use worth_query_decl::EntityRef;
+use worth_query_host::{
+    Ability, ChangeKind, Changes, Draft, Error, Frame, KmsScope, LocalKmsProvider, Resolutions,
+    Stamp, MAIN,
+};
+
+use super::super::fixture::text;
+use super::program::{
+    act, home, member, open_account, open_hub, Account, Bank, Teller, NORTH, TELLER,
+};
+
+/// What a clerk may do: read and preview merges, never sensitive fields.
+const CLERK: &[Ability] = &[Ability::Read, Ability::Merge];
+
+/// Everything the clerk observes of the edit.
+#[derive(Debug, Eq, PartialEq)]
+struct Observed {
+    streamed: Vec<(&'static str, ChangeKind)>,
+    diffed: Vec<(&'static str, ChangeKind)>,
+    landed: String,
+    stamp: Stamp,
+}
+
+/// What a commit writes that the clerk may not observe.
+#[derive(Clone, Copy)]
+enum Hidden {
+    Nothing,
+    Number,
+    Pin,
+    /// The number, cleared once set.
+    Cleared,
+}
+
+/// Writes `hidden` to `north`.
+fn write(
+    w: &mut Draft<'_, Bank, Teller>,
+    north: EntityRef<Account>,
+    hidden: Hidden,
+) -> Result<(), Error> {
+    match hidden {
+        Hidden::Nothing => Ok(()),
+        Hidden::Number => w.set(north, Account::SSN, Some(text("078-05-1120"))),
+        Hidden::Pin => {
+            let keys = LocalKmsProvider::from_master_key([9; 32]);
+            let kms = KmsScope::new("bank.account").unwrap();
+            w.seal(north, Account::PIN, &text("1234"), (&keys, &kms))
+        }
+        Hidden::Cleared => w.clear(north, Account::SSN),
+    }
+}
+
+/// The clerk's observations of a relabel on a fork, merged into main,
+/// which also writes `hidden` (never a clear).
+fn observed(hidden: Hidden) -> Observed {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let clerk = member(&home, "clerk", CLERK);
+    let north: EntityRef<Account> =
+        open_account(&teller, NORTH, open_hub(&teller), "north").account;
+    let mut stream = clerk.changes().unwrap();
+    stream.poll().unwrap();
+    let from = clerk.pin().unwrap().commit();
+    let fork = teller.branches().create("fork").unwrap();
+    teller.branches().switch(fork).unwrap();
+    act::<Teller, _>(&teller, |w| {
+        w.set(north, Account::LABEL, text("renamed"))?;
+        write(w, north, hidden)
+    })
+    .unwrap();
+    teller.branches().switch(MAIN).unwrap();
+    let review = clerk.branches().preview_merge(fork, &Resolutions::new());
+    let landed = format!("{:?}", review.unwrap().landed_values());
+    let branches = teller.branches();
+    let digest = branches
+        .preview_merge(fork, &Resolutions::new())
+        .unwrap()
+        .digest();
+    branches
+        .merge_branch(fork, &Resolutions::new(), Some(digest), None)
+        .unwrap();
+    let rows = |changes: &[worth_query_host::RowChange]| {
+        (changes.iter())
+            .map(|change| (change.row, change.kind))
+            .collect()
+    };
+    let Frame::Delta(streamed) = stream.poll().unwrap() else {
+        panic!("the relabel is a change");
+    };
+    let to = clerk.pin().unwrap().commit();
+    Observed {
+        streamed: rows(&streamed),
+        diffed: rows(&clerk.diff_commits(from, to).unwrap()),
+        landed,
+        stamp: clerk.pin().unwrap().stamp(north).unwrap().unwrap(),
+    }
+}
+
+#[test]
+fn a_clerk_cannot_tell_a_first_written_number_from_none() {
+    let written = observed(Hidden::Number);
+    assert_eq!(written, observed(Hidden::Nothing));
+    let relabelled = ChangeKind::Updated {
+        aspect_mask: 1 << (Account::LABEL.index() + 1),
+    };
+    assert_eq!(written.streamed, vec![("bank.account", relabelled)]);
+}
+
+#[test]
+fn a_clerk_cannot_tell_a_first_sealed_pin_from_none() {
+    assert_eq!(observed(Hidden::Pin), observed(Hidden::Nothing));
+}
+
+/// A change stream and the count of its wakes.
+fn counted(stream: &Changes) -> Arc<AtomicUsize> {
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = count.clone();
+    (stream.on_dirty(move || {
+        seen.fetch_add(1, Ordering::SeqCst);
+    }))
+    .unwrap();
+    count
+}
+
+#[test]
+fn a_commit_writing_only_withheld_fields_wakes_no_clerk() {
+    for hidden in [Hidden::Number, Hidden::Pin, Hidden::Cleared] {
+        let home = home();
+        let teller = member(&home, "teller", TELLER);
+        let clerk = member(&home, "clerk", CLERK);
+        let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
+        if let Hidden::Cleared = hidden {
+            act::<Teller, _>(&teller, |w| write(w, north, Hidden::Number)).unwrap();
+        }
+        let (mut watching, mut told) = (clerk.changes().unwrap(), teller.changes().unwrap());
+        let (woken, informed) = (counted(&watching), counted(&told));
+        act::<Teller, _>(&teller, |w| write(w, north, hidden)).unwrap();
+        assert_eq!(woken.load(Ordering::SeqCst), 0, "the clerk is not woken");
+        assert!(matches!(watching.poll().unwrap(), Frame::Quiet));
+        assert!(informed.load(Ordering::SeqCst) > 0, "the teller is woken");
+        assert!(matches!(told.poll().unwrap(), Frame::Delta(_)));
+    }
+}

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use worth_store::PageRef;
-use worth_value::{decode_column, encode_column};
+use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
 use super::body::{read_body, write_body};
 use super::codec::{Incoming, Outgoing, PageCodec};
@@ -42,7 +42,7 @@ impl<T: PageCodec> Spilled<T> {
             Self::Cold { pages, page } => {
                 pages.loaded();
                 let (body, links) = read_body(pages.store(), *page)?;
-                let wire = decode_column::<T::Wire>(&body)?;
+                let wire = decode_admitted::<T::Wire>(&body, DecodeBudget::STORED)?;
                 let mut incoming = Incoming::new(pages, links);
                 let value = T::unwire(wire, &mut incoming)?;
                 incoming.finish()?;

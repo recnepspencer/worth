@@ -34,9 +34,9 @@ impl CorpusPages {
 
 /// A flushed corpus's root pages, in documents, postings, located and
 /// scopes order.
-pub(crate) type CorpusRootPages = [Option<PageRef>; 4];
+pub(super) type CorpusRootPages = [Option<PageRef>; 4];
 
-pub(crate) fn root_pages(roots: &CorpusRoots<CorpusPages>) -> CorpusRootPages {
+pub(super) fn root_pages(roots: &CorpusRoots<CorpusPages>) -> CorpusRootPages {
     [
         roots.documents().copied(),
         roots.postings().copied(),
@@ -45,7 +45,7 @@ pub(crate) fn root_pages(roots: &CorpusRoots<CorpusPages>) -> CorpusRootPages {
     ]
 }
 
-pub(crate) fn corpus_roots(pages: CorpusRootPages) -> CorpusRoots<CorpusPages> {
+pub(super) fn corpus_roots(pages: CorpusRootPages) -> CorpusRoots<CorpusPages> {
     let [documents, postings, located, scopes] = pages;
     CorpusRoots::new(documents, postings, located, scopes)
 }

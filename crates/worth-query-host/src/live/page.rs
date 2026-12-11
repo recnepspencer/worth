@@ -20,7 +20,7 @@ use worth_value::{Timestamp, Value};
 
 use super::fold::FoldTree;
 use super::pacer::Pacer;
-use super::{Aggregate, Frame, Pace};
+use super::{Aggregate, Frame, LiveCursor, Pace};
 use crate::disclose::DisclosedEntity;
 use crate::home::Core;
 use crate::kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
@@ -90,13 +90,20 @@ pub struct Live<P, Q: WorthQuery, F = Unfolded> {
 
 impl<P> Session<P> {
     /// A live view of `query` on the session's branch, re-evaluated under
-    /// `pace`; its first poll delivers the current page as `Reset`.
+    /// `pace`; its first poll delivers the current page as `Reset`. It
+    /// follows the session onto any branch it later stands on: the first
+    /// poll after the move evaluates there at once, and delivers what
+    /// differs from the page last delivered.
     pub fn live<Q: WorthQuery>(&self, query: Q, pace: Pace) -> Result<Live<P, Q>, Error>
     where
         P: Declares<Q>,
     {
         self.core.admit(FrontDoorOp::Live)?;
-        let pacer = Pacer::open(&self.core, (self.branch()?, self.reader()), pace.0)?;
+        let audience = (self.branch()?, self.reader());
+        let pacer = Pacer::open(
+            LiveCursor::open(&self.core, audience, self.standing())?,
+            pace.0,
+        )?;
         Ok(Live {
             pacer,
             params: query.into_params()?,
@@ -112,7 +119,7 @@ impl<P> Session<P> {
 impl<P, Q: WorthQuery> Live<P, Q> {
     /// Also folds `field` over every row the query admits; the next poll
     /// delivers a `Reset` with the fold as of it ([`Live::folded`]).
-    pub fn fold(self, field: FieldRef<Q::From, i64>) -> Live<P, Q, Folded> {
+    pub fn fold<const I: u16>(self, field: FieldRef<Q::From, i64, I>) -> Live<P, Q, Folded> {
         Live {
             pacer: self.pacer,
             params: self.params,

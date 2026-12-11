@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 use worth_id::{BranchId, EntityId, SchemaAspectId, Stamp, TableId};
 use worth_value::{Timestamp, Value};
 
@@ -72,19 +72,18 @@ impl KeyedRun {
         self
     }
 
-    /// Commits only if `field` of `aspect` of `entity` holds `expected`, as
-    /// [`Tx::expect_field`] states it; part of what the key is bound to.
-    pub fn expect_field(
+    /// Commits only if `aspect` of `entity` holds exactly the cell
+    /// `expected`, as [`Tx::expect_cell`] states it; part of what the key
+    /// is bound to.
+    pub fn expect_cell(
         mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
-        field: usize,
-        expected: Option<Value>,
+        expected: Vec<Value>,
     ) -> Self {
-        self.expectations.push(Expectation::Field {
+        self.expectations.push(Expectation::Cell {
             entity,
             aspect,
-            field,
             expected,
         });
         self
@@ -165,7 +164,7 @@ impl InFlight {
 }
 
 fn run_key(branch: BranchId, key: [u8; 32]) -> RowKey {
-    let digest: [u8; 32] = Sha256::new()
+    let digest: [u8; 32] = crate::digest::tagged("worth.relational.keyed_run")
         .chain_update(branch.get().to_le_bytes())
         .chain_update(key)
         .finalize()
@@ -185,7 +184,7 @@ fn watermark_key() -> RowKey {
 /// The digest a receipt binds: the principal, the caller's request digest
 /// and every precondition the run states.
 fn bound(run: &KeyedRun) -> Result<[u8; 32], Error> {
-    Ok(Sha256::new()
+    Ok(crate::digest::tagged("worth.relational.keyed_receipt")
         .chain_update(run.principal.table().get().to_le_bytes())
         .chain_update(run.principal.slot().to_le_bytes())
         .chain_update(run.principal.generation().to_le_bytes())

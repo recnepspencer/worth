@@ -121,6 +121,24 @@ impl DbRoot {
         self.graph.get(id)
     }
 
+    /// The clock a commit on `reference`'s branch takes: one past the
+    /// branch clock, and for a merge one past its source's clock too (the
+    /// Lamport merge clock). Every commit's clock then exceeds every
+    /// ancestor's (the merge bases are ancestors of both parents), so along
+    /// one history an aspect's stamp changes on every rewrite, and an
+    /// unchanged stamp is an unchanged row.
+    pub(crate) fn next_clock(
+        &self,
+        reference: &BranchRef,
+        merge_source: Option<CommitId>,
+    ) -> Result<u64, Error> {
+        let source = match merge_source {
+            Some(source) => self.commit(source)?.clock,
+            None => 0,
+        };
+        Ok(reference.clock.max(source) + 1)
+    }
+
     /// Commit `id` as part of `branch`'s history: reachable from its head,
     /// or from its redo tip. Any other commit, even one another branch
     /// holds, is refused exactly as an unknown one, so a reader of one

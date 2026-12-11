@@ -59,12 +59,12 @@ impl<T: WorthBinaryValue> WorthBinaryValue for Vec<T> {
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
-        out.put_count(self.len())?;
+        out.put_items(self.len())?;
         self.iter().try_for_each(|item| out.write(item))
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        let count = input.take_count(T::MIN_WIRE_BYTES)?;
+        let count = input.take_items(T::MIN_WIRE_BYTES)?;
         let mut items = ColumnReader::reserve(count)?;
         for _ in 0..count {
             items.push(input.read()?);
@@ -120,12 +120,12 @@ impl<T: WorthBinaryValue + Ord> WorthBinaryValue for BTreeSet<T> {
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
-        out.put_count(self.len())?;
+        out.put_items(self.len())?;
         self.iter().try_for_each(|item| out.write(item))
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        let count = input.take_count(T::MIN_WIRE_BYTES)?;
+        let count = input.take_items(T::MIN_WIRE_BYTES)?;
         let mut items = BTreeSet::new();
         for _ in 0..count {
             let item: T = input.read()?;
@@ -151,7 +151,7 @@ impl<K: WorthBinaryValue + Ord, V: WorthBinaryValue> WorthBinaryValue for BTreeM
     };
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
-        out.put_count(self.len())?;
+        out.put_items(self.len())?;
         self.iter().try_for_each(|(key, value)| {
             out.write(key)?;
             out.write(value)
@@ -159,7 +159,7 @@ impl<K: WorthBinaryValue + Ord, V: WorthBinaryValue> WorthBinaryValue for BTreeM
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        let count = input.take_count(PairWireWidth::<K, V>::BYTES)?;
+        let count = input.take_items(PairWireWidth::<K, V>::BYTES)?;
         let mut entries = BTreeMap::new();
         for _ in 0..count {
             let key: K = input.read()?;

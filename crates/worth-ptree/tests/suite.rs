@@ -22,6 +22,7 @@ mod suite {
     pub mod paged_store;
     mod postings;
     mod spatial;
+    mod tree_diff;
     pub mod tree_shape;
 }
 

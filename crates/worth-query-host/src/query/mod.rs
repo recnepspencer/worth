@@ -90,9 +90,9 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
     let (rows, plan) = matcher.candidates(pinned)?;
     let mut found = Vec::new();
     for (row, slots) in rows {
-        if matcher.admits(&row, &slots)? {
-            let key = order.key(row.row(), |field| slot(&slots, field));
-            found.push((key, (row.row().entity(), slots)));
+        if matcher.admits(&slots)? {
+            let key = order.key(row, |field| slot(&slots, field));
+            found.push((key, (row.entity(), slots)));
         }
     }
     let limit = decl

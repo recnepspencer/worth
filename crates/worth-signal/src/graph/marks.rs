@@ -51,7 +51,7 @@ impl Marks {
     }
 
     /// Declares the unmarked `node` anew, as `eager` or not.
-    pub(crate) fn declare(&mut self, node: usize, eager: bool) {
+    pub(super) fn declare(&mut self, node: usize, eager: bool) {
         let Some(&mark) = self.nodes.get(node) else {
             return;
         };
@@ -65,7 +65,7 @@ impl Marks {
     }
 
     /// Whether `node` was last declared eager.
-    pub(crate) fn declared_eager(&self, node: usize) -> bool {
+    pub(super) fn declared_eager(&self, node: usize) -> bool {
         self.nodes.get(node).is_some_and(|mark| mark.eager)
     }
 
@@ -84,7 +84,7 @@ impl Marks {
     /// been vacated and taken by an eager node, which the dirty eager set
     /// lists instead. Costs O(m log m) for m marked lazy nodes, since the
     /// log holds at most twice them and one page more.
-    pub(crate) fn lazy_sorted(&self) -> Vec<usize> {
+    pub(super) fn lazy_sorted(&self) -> Vec<usize> {
         let mut marked: Vec<usize> = self
             .log
             .iter()
@@ -150,7 +150,7 @@ impl Marks {
 
     /// Whether the counts are the marks raised, the log names every lazy
     /// node marked, and the log is within its bound.
-    pub(crate) fn log_agrees(&self) -> bool {
+    pub(super) fn log_agrees(&self) -> bool {
         let raised = self.nodes.iter().filter(|mark| mark.marked).count();
         let lazy_raised = self
             .nodes

@@ -10,9 +10,10 @@ use crate::Error;
 impl Tx {
     /// The branch clock the commit takes when it lands on the head this
     /// transaction began on; a commit replayed onto a moved head takes a
-    /// later one.
-    pub fn commit_clock(&self) -> u64 {
-        self.reference.clock + 1
+    /// later one. A merge takes one past its source's clock too.
+    pub fn commit_clock(&self) -> Result<u64, Error> {
+        self.base
+            .next_clock(&self.reference, self.advancing.merge_source)
     }
 
     /// The head this transaction began on.

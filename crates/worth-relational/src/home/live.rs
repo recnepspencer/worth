@@ -163,7 +163,7 @@ impl Home {
 
     /// Delivers `changes` (from `before` to `after` on `branch`) to every
     /// subscription that can observe one of them.
-    pub(crate) fn notify_live(
+    pub(super) fn notify_live(
         &self,
         branch: BranchId,
         before: &DbRoot,
@@ -289,7 +289,7 @@ impl Home {
             }
             if let Some(range) = range {
                 let seen = |disclosure: &Disclosure<'_>, cell: Option<&[Value]>| match cell {
-                    Some(cell) => disclosure.project(reference, &shape, cell),
+                    Some(cell) => disclosure.project_observed(reference, &shape, cell),
                     None => Ok(None),
                 };
                 let was = seen(

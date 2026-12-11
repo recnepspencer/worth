@@ -2,6 +2,7 @@
 //! the program's governed authorization, plus the layouts the front door
 //! reads and writes typed rows through.
 
+mod cells;
 mod entity;
 mod ids;
 mod index;
@@ -19,8 +20,11 @@ use worth_query_decl::{
 };
 use worth_relational::{AspectDecl, DerivedDecl, NamingScheme, RelationDecl, Schema};
 
+pub(crate) use cells::RowState;
 pub(crate) use entity::EntityLayout;
-pub(crate) use ids::{aspect_id, digest_u32_after_u64, digest_u64, empty_slot, holds, name_id};
+pub(crate) use ids::{
+    aspect_id, digest_u32_after_u64, digest_u64, empty_slot, field_aspect_id, holds, name_id,
+};
 pub(crate) use index::{IndexPlan, LoweredIndex};
 pub(crate) use record::{AspectLayout, HomeLayout};
 pub(crate) use spatial::{bounds, grid, overlaps};
@@ -118,6 +122,22 @@ impl Lowered {
             let lowered = lower_relation(program, decl)?;
             kinds.insert(decl.name(), lowered.kind());
             builder = builder.relation(lowered);
+            if decl.is_identifiable() {
+                let table = decl.table();
+                let (layout, aspects) =
+                    EntityLayout::edge_of((decl.name(), table), decl.field_decls())?;
+                builder = aspects
+                    .into_iter()
+                    .fold(builder.table(table), |b, a| b.aspect(a));
+                if let Some(other) = layouts.insert(table, layout) {
+                    return Err(Error::Declaration(Box::new(
+                        worth_query_decl::Error::TableCollision {
+                            first: other.name.to_owned(),
+                            second: decl.name().to_owned(),
+                        },
+                    )));
+                }
+            }
         }
         for rule in rules {
             builder = builder.invariant(rule::lower_rule(*rule, &layouts, &kinds)?);
@@ -199,6 +219,17 @@ impl Lowered {
         self.layouts.values()
     }
 
+    /// The declared relation of kind `kind`, or for an owner edge the
+    /// owned entity.
+    pub(crate) fn relation_name(&self, kind: u32) -> Option<&'static str> {
+        let declared = self.relations.iter().find(|(_, k)| **k == kind);
+        declared.map(|(name, _)| *name).or_else(|| {
+            (self.layouts.values())
+                .find(|layout| layout.owner.is_some_and(|owner| owner.relation == kind))
+                .map(|layout| layout.name)
+        })
+    }
+
     pub(crate) fn relation(&self, name: &'static str) -> Result<u32, Error> {
         self.relations
             .get(name)
@@ -233,10 +264,10 @@ impl Lowered {
 }
 
 fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<RelationDecl, Error> {
-    if !decl.field_decls().is_empty() {
+    if !decl.field_decls().is_empty() && !decl.is_identifiable() {
         return Err(Error::unsupported(
             decl.name(),
-            "relation payload rows are not lowered yet; model them as an entity",
+            "an edge payload lives on an identified edge: declare the relation `identifiable`",
         ));
     }
     let table = |name: &'static str| match program.entity(name) {
@@ -247,24 +278,22 @@ fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<Relation
         )),
         None => Err(Error::Undeclared { name }),
     };
-    Ok(
-        RelationDecl::new(decl.kind().get(), table(decl.from())?, table(decl.to())?)
-            .laws(decl.graph_laws()),
-    )
+    let lowered = RelationDecl::new(decl.kind().get(), table(decl.from())?, table(decl.to())?)
+        .laws(decl.graph_laws());
+    Ok(match decl.is_identifiable() {
+        true => lowered.identified_by(entity::endpoints_aspect(decl.name())),
+        false => lowered,
+    })
 }
 
 impl Lowered {
     /// The aspect and position holding declared field `field` of the entity
-    /// in `table`: its counter aspect for a counter, else its row-aspect slot.
+    /// in `table`: the field's own aspect, whose one field it is.
     pub(crate) fn field_cell(
         &self,
         table: TableId,
         field: usize,
     ) -> Result<(worth_id::SchemaAspectId, usize), Error> {
-        let layout = self.layout(table)?;
-        Ok(match layout.side_of(field) {
-            Some(aspect) => (aspect, 0),
-            None => (layout.row, field),
-        })
+        Ok((self.layout(table)?.aspect_of(field)?, 0))
     }
 }

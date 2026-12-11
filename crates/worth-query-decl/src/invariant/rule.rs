@@ -5,23 +5,54 @@ use std::fmt;
 use super::follow::{Follow, FollowDecl};
 use super::rows::{ScopeRows, StoredRow};
 use super::scope::{ChangedKey, KeyChange, Scope, ScopeSelect};
-use crate::{Error, WorthEntity};
+use crate::{Error, FieldRef, FieldType, WorthEntity, WorthRow};
 
-/// Why a rule refused a candidate.
+/// Why a rule refused a candidate, and the declared fields that witness it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Violation {
     message: String,
+    witnesses: Vec<(&'static str, &'static str)>,
 }
 
 impl Violation {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            witnesses: Vec::new(),
         }
+    }
+
+    /// Names `field` of row type `R` as a witness of the violation: the
+    /// refusal reports it as `row.field`.
+    #[must_use]
+    pub fn witness<R: WorthRow, T: FieldType, const I: u16>(
+        mut self,
+        field: FieldRef<R, T, I>,
+    ) -> Self {
+        if let Some(decl) = R::FIELDS.get(field.index()) {
+            self.witnesses.push((R::NAME, decl.name()));
+        }
+        self
     }
 
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    /// The witnessing fields, each as its row's and its own declared name.
+    pub fn witnesses(&self) -> &[(&'static str, &'static str)] {
+        &self.witnesses
+    }
+
+    /// The message with its witnesses, as a refusal reports it.
+    pub(super) fn described(&self) -> String {
+        if self.witnesses.is_empty() {
+            return self.message.clone();
+        }
+        let named: Vec<String> = (self.witnesses.iter())
+            .map(|(row, field)| format!("{row}.{field}"))
+            .collect();
+        format!("{} (witnesses: {})", self.message, named.join(", "))
     }
 }
 
@@ -138,6 +169,6 @@ fn check<I: WorthInvariant>(scope: ScopeSelect, rows: &[StoredRow]) -> Result<()
     let rows = ScopeRows::admit(rows, I::FOLLOWS)?;
     I::check(&scope, rows).map_err(|violation| Error::RuleViolated {
         rule: I::NAME,
-        message: violation.message,
+        message: violation.described(),
     })
 }

@@ -70,7 +70,7 @@ impl PageTable {
         }
     }
 
-    pub(crate) fn live_mut(&mut self, slot: u64) -> Option<&mut LivePage> {
+    pub(super) fn live_mut(&mut self, slot: u64) -> Option<&mut LivePage> {
         match position(slot).and_then(|at| self.slots.get_mut(at)) {
             Some(Slot::Live(live)) => Some(live),
             Some(Slot::Free { .. } | Slot::Retired { .. }) | None => None,
@@ -78,7 +78,7 @@ impl PageTable {
     }
 
     /// Allocates the lowest admitted free slot (or a new one) at a fresh generation.
-    pub(crate) fn allocate(&mut self, len: u32, crc: u32, children: Vec<PageRef>) -> PageRef {
+    pub(super) fn allocate(&mut self, len: u32, crc: u32, children: Vec<PageRef>) -> PageRef {
         // Only free slots are ever admitted to `free`; were one not, the
         // allocation would take a new slot rather than overwrite it.
         let reused = self.free.pop_first().and_then(|slot| {
@@ -103,7 +103,7 @@ impl PageTable {
     }
 
     /// Undoes an allocation whose frame never made it into the cache.
-    pub(crate) fn release_unwritten(&mut self, page: PageRef) {
+    pub(super) fn release_unwritten(&mut self, page: PageRef) {
         if let Some(entry) = position(page.slot()).and_then(|at| self.slots.get_mut(at)) {
             *entry = Slot::Free {
                 generation: page.generation(),
@@ -126,7 +126,7 @@ impl PageTable {
 
     /// Returns retired slots to the allocator once a durable checkpoint no
     /// longer references them, through the verified generation guard.
-    pub(crate) fn admit_retired(&mut self, barrier: ReuseBarrier, writing: &[GuardRange]) -> usize {
+    pub(super) fn admit_retired(&mut self, barrier: ReuseBarrier, writing: &[GuardRange]) -> usize {
         let mut admitted = 0;
         for slot in std::mem::take(&mut self.retired) {
             let Some(entry) = position(slot).and_then(|at| self.slots.get_mut(at)) else {
@@ -148,7 +148,7 @@ impl PageTable {
         admitted
     }
 
-    pub(crate) fn live_slots(&self) -> impl Iterator<Item = (u64, &LivePage)> {
+    pub(super) fn live_slots(&self) -> impl Iterator<Item = (u64, &LivePage)> {
         self.slots
             .iter()
             .enumerate()
@@ -161,7 +161,7 @@ impl PageTable {
     /// The durable index: retired slots, and the live `retiring` slots the
     /// checkpoint publishing this index no longer references, are written as
     /// free.
-    pub(crate) fn encode_index(&self, retiring: &BTreeSet<u64>) -> Result<Vec<u8>, Error> {
+    pub(super) fn encode_index(&self, retiring: &BTreeSet<u64>) -> Result<Vec<u8>, Error> {
         let mut writer = LeWriter::with_capacity(16 + 24 * self.slots.len());
         writer
             .bytes(INDEX_MAGIC)

@@ -32,7 +32,7 @@ impl Cursor {
 }
 
 /// What one cursor is bound to.
-pub(crate) struct Binding(pub(crate) [u8; 32]);
+pub(super) struct Binding(pub(crate) [u8; 32]);
 
 impl Binding {
     pub(crate) fn new(parts: &[&[u8]]) -> Self {
@@ -62,7 +62,7 @@ fn same_tag(left: &[u8; 32], right: &[u8; 32]) -> bool {
         == 0
 }
 
-pub(crate) fn issue(
+pub(super) fn issue(
     key: &[u8; 32],
     binding: &Binding,
     position: &PageCursor,
@@ -75,7 +75,7 @@ pub(crate) fn issue(
     Ok(Cursor(bytes.into()))
 }
 
-pub(crate) fn verify(
+pub(super) fn verify(
     key: &[u8; 32],
     binding: &Binding,
     order: &RowOrder,

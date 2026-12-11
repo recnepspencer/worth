@@ -17,7 +17,7 @@ use crate::Error;
 /// steady state frames are encoded into buffers that already have room and a
 /// commit allocates nothing.
 #[derive(Default)]
-pub(crate) struct UnflushedWalTail {
+pub(super) struct UnflushedWalTail {
     bytes: Vec<u8>,
     /// `(lsn, end offset in bytes)` of each buffered frame, ascending.
     frames: VecDeque<(u64, usize)>,
@@ -55,7 +55,7 @@ impl UnflushedWalTail {
         self.frames.push_back((lsn, self.bytes.len()));
     }
 
-    pub(crate) fn len_bytes(&self) -> usize {
+    pub(super) fn len_bytes(&self) -> usize {
         self.bytes.len()
     }
 
@@ -98,7 +98,7 @@ impl UnflushedWalTail {
 
     /// Keeps a written batch's buffers for the next one, holding on to at
     /// most `max_bytes` of capacity.
-    pub(crate) fn recycle(&mut self, mut batch: TailBatch, max_bytes: usize) {
+    pub(super) fn recycle(&mut self, mut batch: TailBatch, max_bytes: usize) {
         batch.bytes.clear();
         batch.bytes.shrink_to(max_bytes);
         self.spare = batch;

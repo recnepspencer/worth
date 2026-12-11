@@ -15,7 +15,7 @@ use crate::pages::Pages;
 use crate::Error;
 
 /// Lower-cased alphanumeric runs.
-pub(crate) fn tokens(text: &str) -> Vec<String> {
+pub(super) fn tokens(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|token| !token.is_empty())
         .map(str::to_lowercase)

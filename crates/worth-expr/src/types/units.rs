@@ -166,7 +166,7 @@ const CATALOG: [(&str, Unit); 38] = [
     unit("V", VOLTAGE, UnitScale::ONE),
 ];
 
-pub(crate) fn catalog_unit(name: &str) -> Option<Unit> {
+fn catalog_unit(name: &str) -> Option<Unit> {
     CATALOG
         .iter()
         .find(|(candidate, _)| *candidate == name)

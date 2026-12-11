@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use proptest::prelude::*;
 use worth_id::{CommitSeq, EntityId, RecoveryEpoch, Stamp, TableId};
 use worth_value::{
-    decode_column, encode_column, BigInt, BlobRef, CanonicalF64, CivilDate, Decimal, InlineBytes,
-    PersistentNameId, Timestamp, Value, WorthBinaryValue,
+    decode_admitted, encode_column, BigInt, BlobRef, CanonicalF64, CivilDate, Decimal,
+    DecodeBudget, InlineBytes, PersistentNameId, Timestamp, Value, WorthBinaryValue,
 };
 
 fn value() -> impl Strategy<Value = Value> {
@@ -78,14 +78,14 @@ proptest! {
         let prefix = encode_column(&Value::Bool(true)).unwrap().as_bytes()[..8].to_vec();
         let mut forged = prefix.clone();
         forged.extend(&tail);
-        if let Ok(decoded) = decode_column::<Value>(&forged) {
+        if let Ok(decoded) = decode_admitted::<Value>(&forged, DecodeBudget::STORED) {
             let canonical = encode_column(&decoded).unwrap();
             prop_assert_eq!(canonical.as_bytes(), &forged[..]);
         }
         let mut mutated = encode_column(&value).unwrap().into_vec();
         let at = 8 + flip.index(mutated.len() - 8);
         mutated[at] ^= mask;
-        if let Ok(decoded) = decode_column::<Value>(&mutated) {
+        if let Ok(decoded) = decode_admitted::<Value>(&mutated, DecodeBudget::STORED) {
             let canonical = encode_column(&decoded).unwrap();
             prop_assert_eq!(canonical.as_bytes(), &mutated[..]);
         }

@@ -37,7 +37,7 @@ pub(crate) struct Undo<K, V> {
 
 /// Replaced reads: moved out of a slot that owned them, or the list a fork
 /// still shares.
-pub(crate) enum Prior<K> {
+pub(super) enum Prior<K> {
     Owned(Vec<Dep<K>>),
     Shared(Arc<Vec<Dep<K>>>),
 }
@@ -62,13 +62,13 @@ impl<K, V> Scratch<K, V> {
         }
     }
 
-    pub(crate) fn keep_anchor(&mut self, node: usize, old: Option<V>) {
+    pub(super) fn keep_anchor(&mut self, node: usize, old: Option<V>) {
         if let Some(undo) = self.entry(node) {
             undo.anchor.get_or_insert(old);
         }
     }
 
-    pub(crate) fn keep_deps(&mut self, node: usize, old: Prior<K>) {
+    pub(super) fn keep_deps(&mut self, node: usize, old: Prior<K>) {
         if let Some(undo) = self.entry(node) {
             undo.deps.get_or_insert(old);
         }

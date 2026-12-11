@@ -76,14 +76,14 @@ impl FaultPlan {
 
 /// The per-handle count a plan is matched against.
 #[derive(Default)]
-pub(crate) struct FaultClock {
+pub(super) struct FaultClock {
     steps: u64,
     per_op: std::collections::BTreeMap<MediaOp, u64>,
     crashed: bool,
 }
 
 /// What the media must do for the operation being counted.
-pub(crate) enum FaultAction {
+pub(super) enum FaultAction {
     Proceed,
     Crash(FaultEffect),
     Dead,
@@ -94,12 +94,12 @@ impl FaultClock {
         self.crashed
     }
 
-    pub(crate) fn mark_crashed(&mut self) {
+    pub(super) fn mark_crashed(&mut self) {
         self.crashed = true;
     }
 
     /// Counts one operation and decides whether the plan fires on it.
-    pub(crate) fn tick(&mut self, plan: &FaultPlan, op: MediaOp) -> FaultAction {
+    pub(super) fn tick(&mut self, plan: &FaultPlan, op: MediaOp) -> FaultAction {
         if self.crashed {
             return FaultAction::Dead;
         }

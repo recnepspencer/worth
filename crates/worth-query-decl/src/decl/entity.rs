@@ -116,6 +116,7 @@ pub struct EntityDecl {
     one_of: &'static [OneOfDecl],
     owner: Option<OwnerDecl>,
     indexes: &'static [IndexDecl],
+    isolated: bool,
 }
 
 impl EntityDecl {
@@ -143,7 +144,21 @@ impl EntityDecl {
             one_of: &[],
             owner: None,
             indexes: &[],
+            isolated: false,
         }
+    }
+
+    /// Every entity reference a row holds names a row of its own disclosure
+    /// scope, unless the field is declared `cross_partition`.
+    pub const fn partition_isolated(self) -> Self {
+        Self {
+            isolated: true,
+            ..self
+        }
+    }
+
+    pub const fn is_partition_isolated(&self) -> bool {
+        self.isolated
     }
 
     pub const fn fields(self, fields: &'static [FieldDecl]) -> Self {

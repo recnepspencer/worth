@@ -2,7 +2,7 @@
 //! cached key and summary before loading it, so only the nodes they enter
 //! are loaded.
 
-use std::ops::{Bound, RangeBounds, RangeInclusive};
+use std::ops::{Bound, RangeBounds};
 
 use crate::node::{Body, Link};
 use crate::store::NodeStore;
@@ -19,13 +19,9 @@ where
     /// The summary of the entries whose keys lie in `range`, in O(log N):
     /// every subtree wholly inside the range answers with its cached summary,
     /// so only the two boundary paths are loaded.
-    pub fn range_summary(&self, range: RangeInclusive<&K>) -> Result<S, N::Error> {
-        let (low, high) = range.into_inner();
+    pub fn range_summary<R: RangeBounds<K>>(&self, range: R) -> Result<S, N::Error> {
         match &self.root {
-            Some(root) if low <= high => {
-                let bounds = Span { low, high };
-                bounds.summarize(&root.link, false, &self.store)
-            }
+            Some(root) if !inverted(&range) => summarize(&range, &root.link, false, &self.store),
             _ => Ok(S::empty()),
         }
     }
@@ -56,53 +52,75 @@ where
     }
 }
 
-/// The inclusive key range a summary is taken over.
-struct Span<'a, K> {
-    low: &'a K,
-    high: &'a K,
+/// Whether `range` holds no key at all because its bounds cross.
+fn inverted<K: Ord, R: RangeBounds<K>>(range: &R) -> bool {
+    match (range.start_bound(), range.end_bound()) {
+        (Bound::Included(low), Bound::Included(high)) => low > high,
+        (Bound::Included(low) | Bound::Excluded(low), Bound::Excluded(high))
+        | (Bound::Excluded(low), Bound::Included(high)) => low >= high,
+        (Bound::Unbounded, _) | (_, Bound::Unbounded) => false,
+    }
 }
 
-impl<K: Ord> Span<'_, K> {
-    /// `high_inside`: every key below `link` is at most `high`.
-    fn summarize<V, S, N>(
-        &self,
-        link: &Link<K, V, S, N::Handle>,
-        high_inside: bool,
-        store: &N,
-    ) -> Result<S, N::Error>
-    where
-        S: Summary<K, V>,
-        N: NodeStore<K, V, S>,
-    {
-        let node = link.fetch(store)?;
-        let (low, high) = (self.low, self.high);
-        match &node.body {
-            Body::Leaf(entries) => Ok(entries
-                .iter()
-                .filter(|(key, _)| low <= key && key <= high)
-                .fold(S::empty(), |summary, (key, value)| {
-                    summary.combine(&S::entry(key, value))
-                })),
-            Body::Branch(children) => {
-                let mut summary = S::empty();
-                for (at, child) in children.iter().enumerate() {
-                    if child.first() > high {
-                        break;
-                    }
-                    let next = children.get(at + 1).map(|next| next.first());
-                    if next.is_some_and(|next| next <= low) {
-                        continue;
-                    }
-                    let inside_high = next.map_or(high_inside, |next| next <= high);
-                    let part = if low <= child.first() && inside_high {
-                        child.summary().clone()
-                    } else {
-                        self.summarize(&child.link, inside_high, store)?
-                    };
-                    summary = summary.combine(&part);
+/// Whether every key at or after `first` lies at or after `start`.
+fn from_start<K: Ord>(first: &K, start: Bound<&K>) -> bool {
+    match start {
+        Bound::Included(start) => first >= start,
+        Bound::Excluded(start) => first > start,
+        Bound::Unbounded => true,
+    }
+}
+
+/// Whether every key before `next` lies within `end`.
+fn before_end<K: Ord>(next: &K, end: Bound<&K>) -> bool {
+    match end {
+        Bound::Included(end) | Bound::Excluded(end) => next <= end,
+        Bound::Unbounded => true,
+    }
+}
+
+/// The summary of `range` below `link`; `high_inside`: every key below
+/// `link` lies within the range's end.
+fn summarize<K, V, S, N, R>(
+    range: &R,
+    link: &Link<K, V, S, N::Handle>,
+    high_inside: bool,
+    store: &N,
+) -> Result<S, N::Error>
+where
+    K: Ord,
+    S: Summary<K, V>,
+    N: NodeStore<K, V, S>,
+    R: RangeBounds<K>,
+{
+    let node = link.fetch(store)?;
+    match &node.body {
+        Body::Leaf(entries) => Ok(entries
+            .iter()
+            .filter(|(key, _)| range.contains(key))
+            .fold(S::empty(), |summary, (key, value)| {
+                summary.combine(&S::entry(key, value))
+            })),
+        Body::Branch(children) => {
+            let mut summary = S::empty();
+            for (at, child) in children.iter().enumerate() {
+                if after_end(child.first(), range.end_bound()) {
+                    break;
                 }
-                Ok(summary)
+                let next = children.get(at + 1).map(|next| next.first());
+                if next.is_some_and(|next| before_start(next, range.start_bound())) {
+                    continue;
+                }
+                let inside_high =
+                    next.map_or(high_inside, |next| before_end(next, range.end_bound()));
+                let part = if from_start(child.first(), range.start_bound()) && inside_high {
+                    child.summary().clone()
+                } else {
+                    summarize(range, &child.link, inside_high, store)?
+                };
+                summary = summary.combine(&part);
             }
+            Ok(summary)
         }
     }
 }

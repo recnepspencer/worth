@@ -15,6 +15,7 @@ use worth_store::BlobStore;
 use worth_value::BlobRef;
 
 use super::authorized::authorize;
+use super::identified::follow_identified_edges;
 use super::probes::SpatialProbe;
 use super::record::{Advance, CommitRecord, RootDelta};
 use super::settle::settle_derived;
@@ -71,6 +72,7 @@ pub(crate) fn seal(
     let mut stages = vec![CommitStage::ApplyEdits];
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
+    follow_identified_edges(&mut tx)?;
     stages.push(CommitStage::UpdateIndirectIndexKeysAndDerivedViews);
     let settled = settle_derived(&mut tx, &work, blobs)?;
     stages.push(CommitStage::DiscoverUnopenedAffectedScopes);
@@ -108,7 +110,7 @@ pub(crate) fn seal(
         false => tx.reference.reconciled,
     };
     let snapshot = if commits {
-        let mut snapshot = tx.candidate(tx.reference.clock + 1)?;
+        let mut snapshot = tx.candidate(tx.commit_clock()?)?;
         snapshot.derived = state;
         Some(snapshot)
     } else {
@@ -152,7 +154,7 @@ pub(crate) fn seal(
 }
 
 /// Stores `bytes` and answers the reference a row holds for them.
-pub(crate) fn store_blob(blobs: &BlobStore, bytes: &[u8]) -> Result<BlobRef, Error> {
+pub(super) fn store_blob(blobs: &BlobStore, bytes: &[u8]) -> Result<BlobRef, Error> {
     let id = blobs.put(bytes)?;
     let content: [u8; 32] = Sha256::digest(bytes).into();
     Ok(BlobRef::new(

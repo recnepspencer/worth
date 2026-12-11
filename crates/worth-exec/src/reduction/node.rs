@@ -79,7 +79,7 @@ pub(crate) fn assemble<K, V, A: Reduce<V>>(
 
 /// `node` over new children whose aggregates equal the old ones byte for
 /// byte, so its own aggregate stands: the early cutoff, no work.
-pub(crate) fn relink<K: Clone, V: Clone, A: Clone>(
+pub(super) fn relink<K: Clone, V: Clone, A: Clone>(
     node: &Node<K, V, A>,
     left: Link<K, V, A>,
     right: Link<K, V, A>,
@@ -94,13 +94,13 @@ pub(crate) fn relink<K: Clone, V: Clone, A: Clone>(
     })
 }
 
-pub(crate) fn len_of<K, V, A>(link: &Link<K, V, A>) -> usize {
+pub(super) fn len_of<K, V, A>(link: &Link<K, V, A>) -> usize {
     link.as_ref().map_or(0, |node| node.len)
 }
 
 /// Whether two subtrees reduce to the same aggregate, compared by canonical
 /// bytes, never by a lossy equality.
-pub(crate) fn same_aggregate<K, V, A: CanonicalBytes>(
+pub(super) fn same_aggregate<K, V, A: CanonicalBytes>(
     before: Option<&A>,
     after: &Link<K, V, A>,
 ) -> bool {

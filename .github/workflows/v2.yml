@@ -38,6 +38,13 @@ jobs:
         # Under a second: the files and text the self-test plants at, so a
         # change that moves one fails here rather than at the next full run.
         run: python3 -B tools/v2_guard_selftest.py --check-anchors
+      - name: Choke points stay confined and sealed
+        # Under a second: tools/choke_audit/chokepoints.json over crates/*/src.
+        run: python3 -B tools/choke_audit.py --check
+      - name: Choke-point audit kills planted bypasses
+        # About two seconds, so it runs on every change: synthetic clean and
+        # mutant pairs for every rule, and one live plant per real rule.
+        run: python3 -B tools/choke_audit/selftest.py
       - name: Did the guard or this workflow change?
         # The self-test plants a violation per guard rule and requires the
         # guard to report it: it tests `tools/v2_guard*.py`, so it runs when

@@ -265,7 +265,7 @@ fn put_text(out: &mut ColumnWriter, text: &str) -> Result<(), Error> {
 }
 
 fn take_text<'a>(input: &mut ColumnReader<'a>) -> Result<&'a str, Error> {
-    let length = input.take_count(1)?;
+    let length = input.take_length()?;
     std::str::from_utf8(input.take(length)?).map_err(|_| Error::InvalidUtf8)
 }
 
@@ -280,7 +280,7 @@ impl WorthBinaryValue for InlineBytes {
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        let length = input.take_count(1)?;
+        let length = input.take_length()?;
         InlineBytes::try_new(input.take(length)?)
     }
 }

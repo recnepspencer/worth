@@ -2,7 +2,7 @@
 //! named in the one shared vocabulary ([`GraphLaw`]) a declaration lowers
 //! into unchanged.
 
-use worth_id::TableId;
+use worth_id::{SchemaAspectId, TableId};
 use worth_value::{DeleteRule, GraphLaw};
 
 /// One directed relation from entities of `from` to entities of `to`.
@@ -24,6 +24,9 @@ pub struct RelationDecl {
     pub(crate) owned: bool,
     pub(crate) reach_from: Option<TableId>,
     pub(crate) min_in: Option<u64>,
+    /// An identified relation's endpoints aspect: each edge follows the
+    /// row holding it.
+    pub(crate) identified: Option<SchemaAspectId>,
 }
 
 impl RelationDecl {
@@ -48,6 +51,7 @@ impl RelationDecl {
             owned: false,
             reach_from: None,
             min_in: None,
+            identified: None,
         }
     }
 
@@ -79,6 +83,18 @@ impl RelationDecl {
             GraphLaw::ReachableFrom(root) => self.reach_from = Some(root),
             GraphLaw::Owned => (self.owned, self.on_delete) = (true, DeleteRule::Block),
         }
+        self
+    }
+
+    /// Gives each edge an id: the edge is the row holding it in
+    /// `endpoints`, a two-field three-way aspect `[from, to]`, so concurrent
+    /// rewires conflict. Its half edges follow that row as each commit
+    /// seals, put, moved and removed with it, and are never related or
+    /// unrelated directly; two rows holding one pair of endpoints are
+    /// refused, and deleting an endpoint deletes the rows of its edges.
+    #[must_use]
+    pub fn identified_by(mut self, endpoints: SchemaAspectId) -> Self {
+        self.identified = Some(endpoints);
         self
     }
 

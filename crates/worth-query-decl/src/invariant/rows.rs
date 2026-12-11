@@ -73,7 +73,7 @@ impl<'a, E: WorthEntity> Row<'a, E> {
     }
 
     /// The value of `field`, decoded as its declared type.
-    pub fn get<T: FieldType>(&self, field: FieldRef<E, T>) -> Result<T, Error> {
+    pub fn get<T: FieldType, const I: u16>(&self, field: FieldRef<E, T, I>) -> Result<T, Error> {
         let slot = self.row.values.get(field.index()).and_then(Option::as_ref);
         T::read_slot(slot, field.name()).map_err(|error| error.for_field(field.name()))
     }

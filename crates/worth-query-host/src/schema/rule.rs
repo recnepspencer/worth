@@ -1,9 +1,8 @@
 //! A declared [`WorthInvariant`](worth_query_decl::WorthInvariant) lowered
-//! onto the spine: the rows it reads are the entity's row aspect and its
-//! side aspects, its scopes are the spine's, its owner edge lets the spine
-//! name a changed row's parent and load a parent's children, and each
-//! relation it follows becomes a spine follow reading the neighbours' row
-//! and side aspects. The spine decides it on every movement and re-decides
+//! onto the spine: the rows it reads are the entity's field aspects, its
+//! scopes are the spine's, its owner edge lets the spine name a changed
+//! row's parent and load a parent's children, and each relation it follows
+//! becomes a spine follow reading the neighbours' field aspects. The spine decides it on every movement and re-decides
 //! a row when its followed edges or neighbours move; the host only
 //! translates rows.
 
@@ -26,7 +25,7 @@ type Reading = (EntityLayout, Vec<SchemaAspectId>);
 
 /// `rule` over the rows its entity's layout stores, following each
 /// relation it lists by the kind `kinds` lowered it to.
-pub(crate) fn lower_rule(
+pub(super) fn lower_rule(
     rule: RuleDecl,
     layouts: &BTreeMap<TableId, EntityLayout>,
     kinds: &BTreeMap<&'static str, u32>,
@@ -76,11 +75,9 @@ pub(crate) fn lower_rule(
     })
 }
 
-/// How a check reads rows of `layout`: its row aspect, then each side.
+/// How a check reads rows of `layout`: each field's aspect, in order.
 fn reading(layout: &EntityLayout) -> Reading {
-    let mut reads = vec![layout.row];
-    reads.extend(layout.sides.iter().map(|(_, aspect)| *aspect));
-    (layout.clone(), reads)
+    (layout.clone(), layout.field_aspects())
 }
 
 fn prepare(rule: RuleDecl, changed: ChangedRow) -> Result<InvariantScope, InvariantRefusal> {
@@ -134,11 +131,9 @@ pub(super) fn stored(
     reads: &[SchemaAspectId],
     row: &ScopedRow,
 ) -> Result<StoredRow, Error> {
-    let fields = row.aspects.first().cloned().flatten().unwrap_or_default();
-    let slots = layout.slots(&fields, |aspect| {
+    let slots = layout.slots(|aspect| {
         let at = reads.iter().position(|read| *read == aspect);
-        let cell = at.and_then(|at| row.aspects.get(at)).cloned().flatten();
-        Ok(cell.and_then(|mut cell| cell.pop()))
+        Ok(at.and_then(|at| row.aspects.get(at)).cloned().flatten())
     })?;
     Ok(StoredRow::new(row.entity, row.scope, slots))
 }

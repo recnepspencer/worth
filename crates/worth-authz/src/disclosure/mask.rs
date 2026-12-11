@@ -21,7 +21,7 @@ impl FieldMask {
         }
     }
 
-    pub(crate) fn set(&mut self, field: usize) {
+    pub(super) fn set(&mut self, field: usize) {
         debug_assert!(
             field < self.len,
             "field {field} is outside a {}-field mask",

@@ -6,17 +6,19 @@
 
 use std::collections::BTreeMap;
 
-use worth_id::EntityId;
+use worth_authz::Ability;
+use worth_id::{EntityId, SchemaAspectId};
 use worth_relational::{
     no_note, CommitOutcome, ConflictReason, DurabilityPolicy, Error, Home, MergePosture, NameInput,
-    NameSpec, NamingBatch, OfEntity, SplitPosture, MAIN,
+    NameSpec, NamingBatch, OfEntity, ReadView, SplitPosture, MAIN,
 };
-use worth_value::PersistentNameId;
+use worth_value::{PersistentNameId, Value};
 
-use super::fixture::{home, text, NAMES, NODE, NOTE, SCOPE};
+use super::fixture::{admit, home, principal, text, NAMES, NODE, NOTE, READINGS, SCOPE};
 
 const FENCE: &str = include_str!("../../../../proofs/lean/relational/CommitExactness.lean");
 const NAMING: &str = include_str!("../../../../proofs/lean/relational/PersistentNaming.lean");
+const BUNDLE: &str = include_str!("../../../../proofs/lean/relational/EntityBundle.lean");
 
 /// The numbers of the array the Lean file defines as `name`.
 fn lean_vector(lean: &str, name: &str) -> Vec<u64> {
@@ -191,4 +193,77 @@ fn naming_lineage_matches_the_lean_persistent_naming_vector() {
     assert_eq!(observed, lean_vector(NAMING, "lineageVector"));
     let (shuffled, _) = minted(&home, permuted, &[4, 0, 1, 2, 5, 3]);
     assert_eq!(shuffled, names);
+}
+
+/// The fields the bundle vector writes to `aspect`: `value` first.
+fn numbered(aspect: SchemaAspectId, value: u64) -> Vec<Value> {
+    match aspect {
+        NOTE => vec![text(&value.to_string())],
+        _ => vec![Value::Int(value as i64), Value::Int(0)],
+    }
+}
+
+/// `aspect` of `entity` as the reader sees it: its first field as a
+/// number, 0 when absent.
+fn shown(view: &ReadView, entity: EntityId, aspect: SchemaAspectId) -> u64 {
+    match view.get(entity, aspect).unwrap() {
+        None => 0,
+        Some(row) => match row.fields()[0].value() {
+            Some(Value::Text(number)) => number.parse().unwrap(),
+            Some(Value::Int(number)) => *number as u64,
+            other => panic!("the vector writes numbers, not {other:?}"),
+        },
+    }
+}
+
+#[test]
+fn bundled_aspects_read_diff_and_stamp_as_the_lean_entity_bundle_vector() {
+    let vector = lean_vector(BUNDLE, "bundleVector");
+    assert_eq!(vector.len() % 8, 0);
+    let home = home();
+    let reader = principal(71);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let (mut entities, mut stamps) = ([None, None], BTreeMap::new());
+    for (step, row) in (1u64..).zip(vector.chunks(8)) {
+        let &[slot, aspect, op, value, note, readings, mask, newest] = row else {
+            unreachable!("rows are eight wide");
+        };
+        let before = home.view(MAIN, reader, None).unwrap();
+        let (known, aspect) = (entities[slot as usize], SchemaAspectId::new(aspect as u32));
+        let entity = home
+            .act(MAIN, |tx| match (op, known) {
+                (0, None) => tx.create(NODE, 1, SCOPE),
+                (1, Some(entity)) => tx
+                    .put(entity, aspect, numbered(aspect, value))
+                    .map(|_| entity),
+                (2, Some(entity)) => tx.remove(entity, aspect).map(|_| entity),
+                _ => panic!("row {row:?} does not fit its entity's life"),
+            })
+            .unwrap()
+            .0;
+        entities[slot as usize] = Some(entity);
+        let view = home.view(MAIN, reader, None).unwrap();
+        let stamp = view.stamp(entity).unwrap().expect("the entity is visible");
+        if op != 2 {
+            stamps.insert(step, stamp);
+        }
+        let changed = (view.diff_from(&before).unwrap().iter())
+            .filter(|diff| diff.entity == entity)
+            .fold(0, |mask, diff| match diff.aspect {
+                NOTE => mask | 1,
+                READINGS => mask | 2,
+                _ => mask,
+            });
+        assert_eq!(
+            (shown(&view, entity, NOTE), shown(&view, entity, READINGS)),
+            (note, readings),
+            "step {step} reads {row:?}"
+        );
+        assert_eq!(changed, mask, "step {step} diffs {row:?}");
+        assert_eq!(
+            Some(stamp),
+            stamps.get(&newest).copied(),
+            "step {step} stamps {row:?}"
+        );
+    }
 }

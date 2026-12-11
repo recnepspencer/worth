@@ -92,7 +92,7 @@ fn a_hundred_thousand_cell_graph_meets_its_gates() {
         .flat_map(|built| built.vertices.iter().copied())
         .take(2_000)
         .collect();
-    let before = home.branch(MAIN).unwrap().head();
+    let before = home.view(MAIN, reader, None).unwrap();
     let mut tx = home.begin(MAIN, None).unwrap();
     for (at, vertex) in batch.iter().enumerate() {
         tx.put(*vertex, READING, vec![Value::Int(at as i64), Value::Int(7)])
@@ -113,7 +113,7 @@ fn a_hundred_thousand_cell_graph_meets_its_gates() {
     assert_eq!(view.spatial(BOUNDS, &query).unwrap().len(), 4);
 
     // The visible diff of the batch.
-    let (diff, diff_time) = timed(|| view.diff_from(before).unwrap());
+    let (diff, diff_time) = timed(|| view.diff_from(&before).unwrap());
     assert_eq!(diff.len(), 2_000);
 
     // Undo and redo of the batch.

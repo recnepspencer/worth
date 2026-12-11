@@ -46,6 +46,11 @@ pub(crate) struct LaneRow {
     /// A grant's `valid_from` and `expires_at`.
     pub(crate) window: [Option<Timestamp>; 2],
     pub(crate) reach: Reach,
+    /// Whether it is an allow on a branch itself, which opens the branch
+    /// and decides nothing of its rows.
+    pub(crate) opens_branch: bool,
+    /// The branch an emergency elevation applies on, if it is one.
+    pub(crate) elevated_on: Option<u64>,
 }
 
 /// The rows of every lane, where each row lies, and who holds each grant.
@@ -117,15 +122,23 @@ fn classify(key: &RowKey, cell: &Cell, stamp: Stamp) -> Result<(Lane, LaneRow), 
         stamp,
         window,
         reach,
+        opens_branch: false,
+        elevated_on: None,
     };
     if key.cluster() == SystemCluster::HomeGrants.id() {
         let grant = GrantRow::decode(cell)?;
-        let lane = match granted_branch(key) {
+        let on = granted_branch(key);
+        let lane = match on {
             Some(branch) => Lane::SubjectOn(grant.subject, branch),
             None => Lane::Subject(grant.subject),
         };
         let reach = grant.parent.map_or(Reach::Nothing, Reach::Parent);
-        return Ok((lane, row(reach, [grant.valid_from, grant.expires_at])));
+        let decided = LaneRow {
+            opens_branch: on.is_some() && grant.allow,
+            elevated_on: grant.emergency,
+            ..row(reach, [grant.valid_from, grant.expires_at])
+        };
+        return Ok((lane, decided));
     }
     let reach = match key.cluster() == SystemCluster::Memberships.id() {
         true => Reach::Group(key.item()),

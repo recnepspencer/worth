@@ -6,6 +6,7 @@ mod commit_meta;
 mod commit_page;
 mod history;
 mod holders;
+mod laws;
 mod manual;
 mod merge;
 mod transition;

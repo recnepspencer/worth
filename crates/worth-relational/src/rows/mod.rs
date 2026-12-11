@@ -1,6 +1,7 @@
 //! The row space all three scopes share, the transient candidate a batch
 //! writes into, their canonical encodings and the typed system rows.
 
+mod bundle;
 mod candidate;
 mod cell;
 mod codec;
@@ -10,8 +11,9 @@ mod key;
 mod read;
 mod space;
 mod spec;
+mod write;
 
-pub(crate) use cell::{cell, phase_stamp, Cell, Phase, RowVersion, AUTHORED, REPOINTED};
+pub(crate) use cell::{cell, phase_stamp, Atom, Cell, Phase, RowVersion, AUTHORED, REPOINTED};
 pub(crate) use codec::{
     ApprovalRow, BranchSharingRow, DirectoryRow, EffectRow, FrontierRow, GrantRow, KeyedReceiptRow,
     LoggedWrite, NameHolderRow, PayloadCell, PrincipalRow, ReferenceMarkerRow, RetentionRow,
@@ -19,11 +21,12 @@ pub(crate) use codec::{
 };
 pub(crate) use draft::{Draft, ReadCheck, ReadSet};
 pub(crate) use graph::{
-    all_edges, aspect_key, directory_key, in_key, in_range, locate, out_key, out_range,
+    all_edges, aspect_key, directory_key, in_key, in_range, locate, named, out_key, out_range,
     presence_key, require, sources, targets, Edge, RECORD_REFERENCE,
 };
 pub use key::RESERVED_CLUSTERS;
-pub(crate) use key::{RowKey, Scope, SystemCluster, NO_ITEM, PRESENCE};
+pub use key::{cluster_of, PRESENCE};
+pub(crate) use key::{RowKey, Scope, SystemCluster, NO_ITEM};
 pub(crate) use read::{Committed, RowRead};
-pub(crate) use space::{RangeStamp, RowChange, RowSpace};
+pub(crate) use space::{aspect_of, RangeStamp, RowChange, RowSpace};
 pub(crate) use spec::{ClusterSpec, DisclosureInput, MergePolicy, OnDelete, ReferentialRule};

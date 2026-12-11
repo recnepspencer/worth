@@ -31,6 +31,7 @@
 mod commit;
 mod constraints;
 mod derived;
+mod digest;
 mod effects;
 mod error;
 mod git;
@@ -80,6 +81,7 @@ pub use naming::{
     PersistentName, RelationEdge, RelationName, ResolvedName, SplitPosture,
 };
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
+pub use rows::{cluster_of, PRESENCE};
 pub use schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangedRow,
     DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, GateDecl, GateLanding,
@@ -90,7 +92,7 @@ pub use schema::{
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
-    AuthorityPosture, CommitFacts, CommitLog, DisclosedCommit, LandedEdge, LandedRow, ReadView,
-    Reader, RevealRequest, RowDiff, Select, StepUp,
+    AuthorityPosture, CommitLog, DisclosedCommit, LandedEdge, LandedRow, ReadView, Reader,
+    RevealRequest, RowDiff, Select, StepUp,
 };
 pub use worth_ptree::Aabb;

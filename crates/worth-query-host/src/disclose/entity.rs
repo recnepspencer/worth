@@ -3,7 +3,7 @@
 
 use std::marker::PhantomData;
 
-use worth_authz::{DisclosedField, DisclosedOptional, DisclosedRow};
+use worth_authz::{DisclosedField, DisclosedOptional, DisclosedRow, RowRef};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
     Disclosed, EntityRef, FieldDecl, FieldRef, FieldType, WorthEntity, WorthRow,
@@ -19,40 +19,23 @@ use crate::Error;
 /// absent, otherwise the field as disclosed.
 pub(crate) type Slots = Vec<Option<DisclosedField>>;
 
-/// The fields of `entity` as `view` discloses them, or `None` when the
-/// entity is absent or invisible: the two are never told apart.
+/// The fields of `entity` as `view` discloses them, with the row they are
+/// disclosed on, or `None` when the entity is absent or invisible: the two
+/// are never told apart. One placement lookup and one bundle read answer
+/// every field; a field the reader may not observe is never read.
 pub(crate) fn disclose_row(
     view: &ReadView,
     layout: &EntityLayout,
     entity: EntityId,
-) -> Result<Option<(DisclosedRow, Slots)>, Error> {
-    let Some(row) = view.get(entity, layout.row)? else {
+) -> Result<Option<(RowRef, Slots)>, Error> {
+    let Some((row, verdicts)) = view.fields(entity, &layout.field_aspects())? else {
         return Ok(None);
     };
-    let slots = slots_of(view, layout, &row)?;
-    Ok(Some((row, slots)))
-}
-
-/// The declared fields of a disclosed row aspect, with every counter and
-/// secret read from its own aspect.
-pub(crate) fn slots_of(
-    view: &ReadView,
-    layout: &EntityLayout,
-    row: &DisclosedRow,
-) -> Result<Slots, Error> {
-    let entity = row.row().entity();
-    let mut slots = Vec::with_capacity(layout.fields.len());
-    for (index, field) in layout.fields.iter().enumerate() {
-        let slot = match (layout.side_of(index), row.field(index)) {
-            (Some(aspect), _) => side_slot(view, entity, aspect)?,
-            (None, Some(DisclosedField::Value(value))) if !holds(field.shape().kind(), value) => {
-                None
-            }
-            (None, other) => other.cloned(),
-        };
-        slots.push(slot);
+    let mut slots = Vec::with_capacity(layout.slots.len());
+    for (slot, verdict) in layout.slots.iter().zip(verdicts) {
+        slots.push(slot.disclosed(verdict)?);
     }
-    Ok(slots)
+    Ok(Some((row, slots)))
 }
 
 /// The declared fields of a disclosed aspect record, which keeps every
@@ -64,17 +47,6 @@ pub(crate) fn record_slots(fields: &[FieldDecl], row: &DisclosedRow) -> Slots {
             other => other.cloned(),
         })
         .collect()
-}
-
-/// A field kept in its own aspect, as the reader observes it: a field it
-/// may not observe is withheld whether it is set or not, so an optional
-/// secret never tells a reader without the right whether it holds one.
-fn side_slot(
-    view: &ReadView,
-    entity: EntityId,
-    aspect: SchemaAspectId,
-) -> Result<Option<DisclosedField>, Error> {
-    Ok(view.optional(entity, aspect, 0)?.into_field())
 }
 
 /// The stored cell of field `field` of row `entity`, once the reader is
@@ -152,7 +124,10 @@ impl<E: WorthEntity> DisclosedEntity<E> {
 
 impl<E: WorthRow> DisclosedEntity<E> {
     /// The field as disclosed; `None` when the field is absent.
-    pub fn field<T: FieldType>(&self, field: FieldRef<E, T>) -> Option<&DisclosedField> {
+    pub fn field<T: FieldType, const I: u16>(
+        &self,
+        field: FieldRef<E, T, I>,
+    ) -> Option<&DisclosedField> {
         self.slots.get(field.index()).and_then(Option::as_ref)
     }
 
@@ -161,7 +136,10 @@ impl<E: WorthRow> DisclosedEntity<E> {
     /// and holding nothing, and [`Disclosed::Withheld`] when the reader may
     /// not observe it (a secret seen only as its summary included), which
     /// never tells whether it holds a value.
-    pub fn value<T: FieldType>(&self, field: FieldRef<E, T>) -> Result<Disclosed<T>, Error> {
+    pub fn value<T: FieldType, const I: u16>(
+        &self,
+        field: FieldRef<E, T, I>,
+    ) -> Result<Disclosed<T>, Error> {
         Ok(match self.field(field) {
             None => Disclosed::Absent,
             Some(DisclosedField::Value(value)) => Disclosed::Present(T::from_value(value)?),

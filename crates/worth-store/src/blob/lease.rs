@@ -59,7 +59,7 @@ impl LeaseRecord {
 
     /// A whole log for these chunks followed by `more`: the header and one
     /// refs frame.
-    pub(crate) fn compacted(&self, more: &[ChunkId]) -> Result<Vec<u8>, Error> {
+    pub(super) fn compacted(&self, more: &[ChunkId]) -> Result<Vec<u8>, Error> {
         let mut log = self.header_frame()?;
         let mut all = self.chunks.clone();
         all.extend_from_slice(more);
@@ -74,14 +74,14 @@ pub(crate) fn lease_name(lease: LeaseId) -> String {
     format!("{LEASES_DIR}/{:016x}", lease.get())
 }
 
-pub(crate) fn parse_lease(file: &str) -> Option<LeaseId> {
+pub(super) fn parse_lease(file: &str) -> Option<LeaseId> {
     (file.len() == 16)
         .then(|| u64::from_str_radix(file, 16).ok())
         .flatten()
         .map(LeaseId::new)
 }
 
-pub(crate) fn refs_frame(chunks: &[ChunkId]) -> Result<Vec<u8>, Error> {
+pub(super) fn refs_frame(chunks: &[ChunkId]) -> Result<Vec<u8>, Error> {
     let count = u32::try_from(chunks.len()).map_err(|_| Error::TooLarge {
         bytes: usize_to_u64(chunks.len()),
         limit: u64::from(u32::MAX),
@@ -116,7 +116,7 @@ pub(crate) struct ReplayedLog {
 }
 
 /// Replays `name`; `None` when its header is missing or corrupt.
-pub(crate) fn replay(media: &dyn Media, name: &str) -> Result<Option<ReplayedLog>, Error> {
+pub(super) fn replay(media: &dyn Media, name: &str) -> Result<Option<ReplayedLog>, Error> {
     let log_len = media.stat(name)?.unwrap_or(0);
     let Scanned::Whole { kind, body, end } = scan_at(media, name, 0, log_len)? else {
         return Ok(None);

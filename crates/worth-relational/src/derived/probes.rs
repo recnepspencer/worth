@@ -1,6 +1,5 @@
 //! Index-shaped probes inside a derived producer: boxes meeting a query,
-//! intervals stabbed by a point, and rows carrying a key, within one
-//! cluster. Each records one tracked dependency on the whole cluster's
+//! and intervals stabbed by a point, within one cluster. Each records one tracked dependency on the whole cluster's
 //! count and newest stamp — recorded when nothing matches and when every
 //! candidate is filtered out, just as when something does — so inserting a
 //! matching row re-evaluates the producer, and a write to any other cluster
@@ -63,25 +62,6 @@ impl DerivedReads<'_, '_> {
                 }
                 _ => false,
             }
-        })
-    }
-
-    /// Entities of `cluster` whose `aspect` carries `key` in any field, in
-    /// entity order.
-    pub fn postings_in(
-        &mut self,
-        cluster: u64,
-        aspect: SchemaAspectId,
-        key: &Value,
-    ) -> Result<Vec<EntityId>, Unproduced> {
-        let Some(key) = ordered_bytes(key) else {
-            return Ok(Vec::new());
-        };
-        self.matching(cluster, aspect, |fields| {
-            fields
-                .iter()
-                .filter_map(ordered_bytes)
-                .any(|found| found == key)
         })
     }
 }

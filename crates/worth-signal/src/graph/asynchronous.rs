@@ -33,7 +33,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         Ok(self.served(node.index()))
     }
 
-    pub(crate) fn served(&self, node: usize) -> Serving<'_, V> {
+    pub(super) fn served(&self, node: usize) -> Serving<'_, V> {
         // Every node served has a slot; a missing one would serve no value.
         let value = self
             .branch
@@ -76,7 +76,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// Refuses `batch`'s completions and restores unless every one applies.
-    pub(crate) fn admit_async(&self, batch: &Batch<K, V, R, N>) -> Result<(), Error<N::Error>> {
+    pub(super) fn admit_async(&self, batch: &Batch<K, V, R, N>) -> Result<(), Error<N::Error>> {
         let now = batch.clock.unwrap_or(self.branch.clock);
         let mut staged: BTreeMap<usize, Record> = BTreeMap::new();
         for (node, attempt, completion) in &batch.completions {
@@ -111,7 +111,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     /// Applies admitted completions and restores; each node they touch
     /// enters the dirty cone, to serve its new state when it settles.
-    pub(crate) fn write_async(&mut self, batch_async: AsyncWrites<V>, seeds: &mut Vec<usize>) {
+    pub(super) fn write_async(&mut self, batch_async: AsyncWrites<V>, seeds: &mut Vec<usize>) {
         if batch_async.completions.is_empty() && batch_async.restores.is_empty() {
             return;
         }
@@ -139,7 +139,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// Takes a newly computed request; whether it differs from the last.
-    pub(crate) fn take_request(&mut self, node: usize, request: Option<V>) -> bool {
+    pub(super) fn take_request(&mut self, node: usize, request: Option<V>) -> bool {
         match self.branch.obligations.get(node) {
             Some(obligation) if obligation.request != request => {}
             _ => return false,
@@ -152,7 +152,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// Brings the obligation of async node `node` up to date as it settles:
     /// a changed request invalidates it, its waiters follow its readers,
     /// due timeouts and retries fire, and what it serves is recomputed.
-    pub(crate) fn settle_async(
+    pub(super) fn settle_async(
         &mut self,
         node: usize,
         request_changed: bool,
@@ -280,7 +280,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// Settles the waits of every restored waiter that has not settled
     /// since it was restored, such as a lazy node nobody read: it waits on
     /// what its last evaluation read, and on nothing else.
-    pub(crate) fn settle_restored_waits(&mut self) {
+    pub(super) fn settle_restored_waits(&mut self) {
         if self.branch.obligations.is_empty() {
             return;
         }
@@ -298,7 +298,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 }
 
 /// The async writes of one batch, taken out of it for applying.
-pub(crate) struct AsyncWrites<V> {
+pub(super) struct AsyncWrites<V> {
     pub(crate) completions: Vec<(NodeId, AttemptId, Completion<V>)>,
     pub(crate) restores: Vec<ObligationParts<V>>,
 }

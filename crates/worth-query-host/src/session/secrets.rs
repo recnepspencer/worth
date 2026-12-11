@@ -9,7 +9,7 @@
 use worth_authz::{Ability, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights};
 use worth_id::{Derivation, Domain, EntityId};
 use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
-use worth_relational::{RevealRequest, StepUp, MAIN};
+use worth_relational::{RevealRequest, StepUp};
 use worth_value::{KeyProvider, KmsScope, RevealedSecret};
 
 use super::Session;
@@ -25,9 +25,9 @@ pub struct SessionSecrets<'s, P> {
 
 /// The intent a step-up proof must be issued for to reveal `field` of
 /// `id`.
-pub fn reveal_intent<E: WorthEntity, F: FieldType>(
+pub fn reveal_intent<E: WorthEntity, F: FieldType, const I: u16>(
     id: EntityRef<E>,
-    field: FieldRef<E, F>,
+    field: FieldRef<E, F, I>,
 ) -> IntentDigest {
     IntentDigest::new(
         Derivation::new(Domain::Reveal)
@@ -55,10 +55,10 @@ impl<'s, P> SessionSecrets<'s, P> {
     /// a fresh `proof` issued for [`reveal_intent`]. A row the principal
     /// may not see, a field it may not reveal and a missing or spent proof
     /// refuse alike.
-    pub fn reveal<E: WorthEntity, S: crate::SecretSlot>(
+    pub fn reveal<E: WorthEntity, S: crate::SecretSlot, const I: u16>(
         &self,
         id: EntityRef<E>,
-        field: FieldRef<E, S>,
+        field: FieldRef<E, S, I>,
         proof: &FreshAuthProof,
         keys: &dyn KeyProvider,
         kms: &KmsScope,
@@ -108,7 +108,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         let FreshAuthDecision::Allowed(admission) = decided else {
             return Err(Error::StepUpRequired(cell.entity));
         };
-        let mut tx = core.rel.begin(MAIN, None)?;
+        let mut tx = core.open_home_tx(FrontDoorOp::Secrets)?;
         let spent = tx
             .spend_fresh_auth(self.session.principal(), admission)
             .and_then(|()| core.rel.commit(tx, None).into_result());

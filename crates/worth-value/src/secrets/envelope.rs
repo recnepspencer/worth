@@ -18,7 +18,7 @@ const SALT_BYTES: usize = 32;
 pub struct SecretDigest([u8; 32]);
 
 impl SecretDigest {
-    pub(crate) fn commit(salt: &[u8; SALT_BYTES], plaintext: &[u8]) -> Self {
+    pub(super) fn commit(salt: &[u8; SALT_BYTES], plaintext: &[u8]) -> Self {
         let commitment = Derivation::new(Domain::SecretDigest)
             .fixed(salt)
             .framed(plaintext);
@@ -91,7 +91,7 @@ impl SecretEnvelope {
         })
     }
 
-    pub(crate) fn summary_parts(
+    pub(super) fn summary_parts(
         digest: SecretDigest,
         version: KeyVersion,
         scope: KmsScope,
@@ -112,7 +112,7 @@ impl SecretEnvelope {
         self.suite
     }
 
-    pub(crate) fn wrapped_key(&self) -> &[u8] {
+    pub(super) fn wrapped_key(&self) -> &[u8] {
         self.wrapped_key.as_bytes()
     }
 

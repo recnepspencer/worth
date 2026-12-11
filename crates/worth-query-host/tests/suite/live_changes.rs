@@ -44,7 +44,12 @@ fn change_stream_reports_inserts_updates_and_removals() {
     let Frame::Delta(updated) = stream.poll().unwrap() else {
         panic!("no delta")
     };
-    assert_eq!(updated[0].kind, ChangeKind::Updated { aspect_mask: 0b10 });
+    assert_eq!(
+        updated[0].kind,
+        ChangeKind::Updated {
+            aspect_mask: 1 << (Part::REVISIONS.index() + 1)
+        }
+    );
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(a))
         .and_then(Acted::executed)

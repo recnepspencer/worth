@@ -78,7 +78,7 @@ pub(crate) struct ShardCounters {
     pub(crate) last_probes: usize,
 }
 
-pub(crate) struct Shard {
+pub(super) struct Shard {
     id: usize,
     frames: Vec<Frame>,
     clock: Vec<ClockEntry>,
@@ -281,7 +281,7 @@ impl Shard {
     }
 
     /// How many pins the resident frame at `generation` holds.
-    pub(crate) fn pins_of(&self, key: FrameKey, generation: u64) -> Option<u32> {
+    pub(super) fn pins_of(&self, key: FrameKey, generation: u64) -> Option<u32> {
         let (_, frame) = self.resident(&key)?;
         (frame.generation == generation).then_some(frame.pins)
     }

@@ -53,7 +53,7 @@ enum Main {
 
 /// The price merges by hand only when the source cuts it.
 fn cut() -> ManualField {
-    ManualField::new(0).when(|sides| match (sides.base, sides.theirs) {
+    ManualField::new().when(|sides| match (sides.base, sides.theirs) {
         (Some(Value::Int(base)), Some(Value::Int(theirs))) => theirs < base,
         _ => false,
     })

@@ -25,7 +25,7 @@ impl Natural {
     }
 
     /// Parses ASCII decimal digits; `None` for any other byte.
-    pub(crate) fn from_decimal(digits: &str) -> Option<Self> {
+    pub(super) fn from_decimal(digits: &str) -> Option<Self> {
         let mut value = Self::from_u128(0);
         for chunk in digits.as_bytes().chunks(9) {
             let (mut part, mut scale) = (0_u32, 1_u32);
@@ -45,7 +45,7 @@ impl Natural {
         self.limbs.is_empty()
     }
 
-    pub(crate) fn bit_len(&self) -> u64 {
+    pub(super) fn bit_len(&self) -> u64 {
         match self.limbs.last() {
             Some(top) => {
                 (usize_to_u64(self.limbs.len()) - 1) * 32 + u64::from(32 - top.leading_zeros())

@@ -1,0 +1,5 @@
+error: unbounded `String` cannot be stored; use `BoundedString<N>` with an explicit byte bound
+ --> tests/suite/ui/binary_value_variant_unbounded_text.rs:5:11
+  |
+5 |     Plain(String) = 1,
+  |           ^^^^^^

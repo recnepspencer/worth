@@ -158,14 +158,21 @@ impl Home {
             Replayed::Revert => (std::slice::from_ref(after), before),
             Replayed::Pick | Replayed::Reapply => (std::slice::from_ref(before), after),
         };
-        let (mut tx, conflicts) =
-            self.three_way_on(tx, rows, &keys, (&Resolutions::new(), ManualMerge::Off))?;
+        // The replay's own clock (a re-applied merge's Lamport clock
+        // included) stamps every row it writes, the merged ones too.
+        (tx.kind, tx.advancing) = (kind, advancing);
+        let (mut tx, conflicts) = self.three_way_on(
+            tx,
+            rows,
+            &keys,
+            (&Resolutions::new(), ManualMerge::Off),
+            false,
+        )?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),
             });
         }
-        (tx.kind, tx.advancing) = (kind, advancing);
         // Whoever authored the replayed commit stands behind this one too.
         tx.governed.replayed_from = Some(node.id);
         if let Some(note) = note {
@@ -263,6 +270,7 @@ impl Home {
             rows,
             &inputs.keys,
             (&Resolutions::new(), ManualMerge::Off),
+            true,
         )?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {

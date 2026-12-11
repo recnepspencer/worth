@@ -193,7 +193,7 @@ fn line_json(line: &LineView) -> Json {
     ])
 }
 
-pub(crate) fn change_kind(kind: ChangeKind) -> String {
+pub(super) fn change_kind(kind: ChangeKind) -> String {
     match kind {
         ChangeKind::Inserted => "inserted".to_owned(),
         ChangeKind::Updated { aspect_mask } => format!("updated {aspect_mask:#b}"),
@@ -209,7 +209,7 @@ fn change_json(change: &RowChange) -> Json {
     ])
 }
 
-pub(crate) fn outcome_text(outcome: &TapOutcome) -> String {
+pub(super) fn outcome_text(outcome: &TapOutcome) -> String {
     match outcome {
         TapOutcome::Committed { kind, commit } => format!("{kind:?} {commit}"),
         TapOutcome::Refused { code, message } => format!("refused {code}: {message}"),

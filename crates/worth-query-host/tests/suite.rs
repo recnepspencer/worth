@@ -15,6 +15,7 @@ mod suite {
 
     mod actions_and_producers;
     mod atomic_branch_records;
+    mod bank_world;
     mod blob_custody;
     mod bookmark_races;
     mod branch_and_data_rights;
@@ -22,6 +23,7 @@ mod suite {
     mod branch_existence;
     mod branch_landing;
     mod branch_policies;
+    mod budgeted_decoding;
     mod commit_accounts;
     mod config_refusals;
     mod crash_recovery;
@@ -41,9 +43,11 @@ mod suite {
     mod lifecycle;
     mod live_changes;
     mod live_frames;
+    mod live_history_moves;
     mod live_postures;
     mod live_queries;
     mod live_revocation;
+    mod live_switch_disclosure;
     mod lowering_refusals;
     mod merge_preview_and_log;
     mod merged_invariants;
@@ -63,5 +67,6 @@ mod suite {
     mod typed_batches;
     mod undeclared_rows;
     mod whole_reads;
+    mod wide_rows;
     mod write_preconditions;
 }

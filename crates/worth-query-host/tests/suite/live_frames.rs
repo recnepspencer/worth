@@ -23,10 +23,10 @@ fn insert(session: &Session<Cad>, name: &str, x: i64, y: i64) -> EntityRef<Part>
         .0
 }
 
-fn edit(
+fn edit<const F: u16>(
     session: &Session<Cad>,
     row: EntityRef<Part>,
-    field: worth_query_decl::FieldRef<Part, i64>,
+    field: worth_query_decl::FieldRef<Part, i64, F>,
     value: i64,
 ) {
     session

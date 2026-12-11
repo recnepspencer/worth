@@ -107,7 +107,8 @@ pub enum Error {
     EffectState {
         effect: u64,
     },
-    /// A read view of another home was handed to this one.
+    /// A read view of another home, or of another principal or purpose,
+    /// was handed to this one.
     ForeignView,
     /// A provider report is pinned to another home, branch incarnation or
     /// effect than the ledger row it would settle.
@@ -156,6 +157,13 @@ pub enum Error {
     /// longer has, at `entity`: a row of an unplaced entity, a half edge,
     /// or a live name on a holder that is gone.
     DanglingReference {
+        entity: EntityId,
+        what: &'static str,
+    },
+    /// An identified relation's edge was written apart from its row, at
+    /// `entity`: related or unrelated directly, or a second row holding
+    /// one pair of endpoints.
+    IdentifiedEdge {
         entity: EntityId,
         what: &'static str,
     },
@@ -254,7 +262,7 @@ impl fmt::Display for Error {
             Self::EffectAlreadySent { effect } => write!(f, "effect {effect} already left the home; undo cannot unsend it, so revert with a compensating commit"),
             Self::StaleClaim { effect } => write!(f, "the claim on effect {effect} was superseded or names a dead incarnation; discard the late result"),
             Self::EffectState { effect } => write!(f, "effect {effect} is not in a state this transition starts from"),
-            Self::ForeignView => write!(f, "the read view belongs to another home; take a view of this home"),
+            Self::ForeignView => write!(f, "the read view belongs to another home or audience; take a view of this home for the same principal and purpose"),
             Self::EffectPinMismatch { effect } => write!(f, "the report for effect {effect} is pinned to another home, branch incarnation or effect; deliver it to the home that enqueued it"),
             Self::GestureActive(b) => write!(f, "branch {} has an open gesture; adopt or cancel it first", b.get()),
             Self::NotAGesture(b) => write!(f, "branch {} is not a gesture branch", b.get()),
@@ -268,6 +276,7 @@ impl fmt::Display for Error {
             Self::InvalidMergeKeeper { keeper } => write!(f, "merge keeper {} is not one of the merged names", Name(*keeper)),
             Self::UnknownName(name) => write!(f, "name {} was never born on this branch", Name(*name)),
             Self::DanglingReference { entity, what } => write!(f, "referential integrity refused the commit: it would leave {what} at {entity}"),
+            Self::IdentifiedEdge { entity, what } => write!(f, "an identified edge follows its row; refused {what} at {entity}"),
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
             Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
             Self::ExpectationFailed { entity } => write!(f, "a precondition on {entity} no longer holds; re-read and retry"),

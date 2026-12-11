@@ -35,6 +35,14 @@ impl Scope {
 /// Application clusters lie below this; relational's own rows above it.
 pub const RESERVED_CLUSTERS: u64 = u64::MAX - 64;
 
+/// The application cluster rows of disclosure scope `scope` are placed in:
+/// deterministic and below [`RESERVED_CLUSTERS`], so every row a placer
+/// puts by it shares one contiguous key range per partition, which
+/// [`ReadView::entities`](crate::ReadView::entities) scans alone.
+pub const fn cluster_of(scope: worth_id::ScopeKey) -> u64 {
+    scope.get() % RESERVED_CLUSTERS
+}
+
 /// Declares the reserved clusters once: the enum, each one's id, its laws
 /// and the list of all of them, so neither the list nor any law can miss
 /// one.
@@ -155,7 +163,7 @@ impl SystemCluster {
 pub(crate) const NO_ITEM: EntityId = EntityId::new(TableId::new(0), 0, 0);
 const LAST_ENTITY: EntityId = EntityId::new(TableId::new(u32::MAX), u64::MAX, u32::MAX);
 /// The aspect that records an entity's existence.
-pub(crate) const PRESENCE: SchemaAspectId = SchemaAspectId::new(0);
+pub const PRESENCE: SchemaAspectId = SchemaAspectId::new(0);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct RowKey {
@@ -213,6 +221,22 @@ impl RowKey {
 
     pub(crate) const fn item(&self) -> EntityId {
         self.item
+    }
+
+    /// Whether this row lives in its entity's [`EntityBundle`](super::bundle::EntityBundle):
+    /// an application aspect of a branch entity. Application aspects never
+    /// use `item`.
+    pub(crate) const fn bundled(&self) -> bool {
+        matches!(self.scope, Scope::Branch) && self.cluster < RESERVED_CLUSTERS
+    }
+
+    /// The key of the tree entry holding this row: its entity's presence
+    /// key when bundled, else itself.
+    pub(crate) const fn physical(&self) -> RowKey {
+        match self.bundled() {
+            true => Self::new(self.scope, self.cluster, self.entity, PRESENCE),
+            false => *self,
+        }
     }
 
     /// Every row of one cluster.

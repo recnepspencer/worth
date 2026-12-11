@@ -15,7 +15,7 @@ use crate::{Error, PageRef};
 const PAGE_SPACE: u64 = 1;
 
 /// Every slot reachable from `roots` through child links.
-pub(crate) fn reachable(table: &PageTable, roots: &[PageRef]) -> Result<BTreeSet<u64>, Error> {
+pub(super) fn reachable(table: &PageTable, roots: &[PageRef]) -> Result<BTreeSet<u64>, Error> {
     let mut reach = BTreeSet::new();
     let mut stack: Vec<PageRef> = roots.to_vec();
     while let Some(page) = stack.pop() {
@@ -52,7 +52,7 @@ fn neighbourhood(spans: &[ReachSpan], slot: u64) -> &[ReachSpan] {
 }
 
 /// The live slots outside `reach` the validator admits for retirement.
-pub(crate) fn retirement_plan(table: &PageTable, reach: &BTreeSet<u64>) -> Vec<u64> {
+pub(super) fn retirement_plan(table: &PageTable, reach: &BTreeSet<u64>) -> Vec<u64> {
     let spans = coalesce(reach);
     let mut retire = Vec::new();
     for (slot, _) in table.live_slots() {

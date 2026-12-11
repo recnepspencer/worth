@@ -132,7 +132,7 @@ impl Home {
 
     /// [`Home::publish`], returning a refusal of `decide` as it was
     /// raised, in the caller's error type, before anything is written.
-    pub(crate) fn publish_decided<Op: GatedOp, E: From<Error>>(
+    fn publish_decided<Op: GatedOp, E: From<Error>>(
         &self,
         pass: &GatePass<Op>,
         lanes: &LaneSet,

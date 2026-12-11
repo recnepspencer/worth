@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use worth_authz::{Ability, Audience, Authorizer, Decision, Grant, GrantTarget, PurposeId, Rights};
 use worth_id::{BranchId, Domain, EntityId, TableId};
-use worth_value::{decode_column, encode_column, InlineBytes, Timestamp};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, Timestamp};
 
 use super::receipt::Receipt;
 use super::Home;
@@ -130,7 +130,7 @@ impl BreakGlassAudit {
         if intent.destination != AUDIT_DESTINATION || intent.operation != ELEVATE {
             return None;
         }
-        let wire: AuditWire = decode_column(bytes.as_bytes()).ok()?;
+        let wire: AuditWire = decode_admitted(bytes.as_bytes(), DecodeBudget::STORED).ok()?;
         let (principal, (grant, (branch, ((builtin, custom), (activated, (expires, reason)))))) =
             wire;
         Some(Self {

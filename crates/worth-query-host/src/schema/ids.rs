@@ -3,6 +3,7 @@
 //! aspect stores for an absent optional field.
 
 use worth_id::{derive, usize_to_u64, Domain, SchemaAspectId};
+use worth_query_decl::FieldDecl;
 use worth_value::{Value, ValueKind};
 
 /// The aspect `role` of row `name`: derived from names only, so renaming a
@@ -13,13 +14,22 @@ pub(crate) fn aspect_id(name: &str, role: &str, index: usize) -> SchemaAspectId 
     SchemaAspectId::new(digest_u32(&digest).max(1))
 }
 
+/// The aspect of field `field` of entity (or relation) `owner`: derived
+/// from the names and the field's value kind alone, so renaming a Rust
+/// type never moves stored rows, and retyping a field starts a new aspect.
+pub(crate) fn field_aspect_id(owner: &str, field: &FieldDecl) -> SchemaAspectId {
+    let kind = [field.shape().kind().wire_tag()];
+    let parts: [&[u8]; 4] = [owner.as_bytes(), b"field", field.name().as_bytes(), &kind];
+    SchemaAspectId::new(digest_u32(&derive(Domain::Aspect, &parts)).max(1))
+}
+
 /// A 32-bit identity for a declared name in `space`.
 pub(crate) fn name_id(space: &str, name: &str) -> u32 {
     digest_u32(&derive(Domain::Name, &[space.as_bytes(), name.as_bytes()])).max(1)
 }
 
 /// A digest's first four bytes, as a little-endian word.
-pub(crate) fn digest_u32(digest: &[u8; 32]) -> u32 {
+fn digest_u32(digest: &[u8; 32]) -> u32 {
     let [b0, b1, b2, b3, ..] = *digest;
     u32::from_le_bytes([b0, b1, b2, b3])
 }

@@ -43,7 +43,7 @@ pub(crate) enum Holds {
 impl<K> Dep<K> {
     /// The same read, without what it saw: two dependency lists with equal
     /// shapes need no reverse-index maintenance between them.
-    pub(crate) fn same_target(&self, other: &Self) -> bool
+    pub(super) fn same_target(&self, other: &Self) -> bool
     where
         K: Eq,
     {
@@ -94,12 +94,12 @@ impl<K> Dep<K> {
 }
 
 /// A stamp packed so that every real stamp is positive and order-preserving.
-pub(crate) fn pack(stamp: Stamp) -> u128 {
+pub(super) fn pack(stamp: Stamp) -> u128 {
     ((u128::from(stamp.epoch().get()) << 64) | u128::from(stamp.seq().get())) + 1
 }
 
 /// The stamp [`pack`] packed.
-pub(crate) fn unpack(packed: u128) -> Stamp {
+pub(super) fn unpack(packed: u128) -> Stamp {
     let raw = packed - 1;
     // Each field is masked to its width first, so neither fallback is taken.
     let epoch = u32::try_from((raw >> 64) & u128::from(u32::MAX)).unwrap_or(u32::MAX);
@@ -232,7 +232,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// `dep` observed again now, as if read without evaluating.
-    pub(crate) fn reobserved(&self, dep: &Dep<K>) -> Result<Dep<K>, Error<N::Error>> {
+    pub(super) fn reobserved(&self, dep: &Dep<K>) -> Result<Dep<K>, Error<N::Error>> {
         Ok(match dep {
             Dep::Node { node, tolerant, .. } => Dep::Node {
                 node: *node,

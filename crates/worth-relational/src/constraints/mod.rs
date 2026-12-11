@@ -36,7 +36,12 @@ pub(crate) use references::check_unreferenced;
 pub(crate) use rules::check_shape;
 pub(crate) use unique::{reclaim, reclaim_merged};
 
-use crate::rows::{locate, Draft, Edge, RowChange, Scope, RECORD_REFERENCE, RESERVED_CLUSTERS};
+use worth_id::EntityId;
+
+use crate::rows::{
+    locate, DirectoryRow, Draft, Edge, RowChange, Scope, SystemCluster, RECORD_REFERENCE,
+    RESERVED_CLUSTERS,
+};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -50,7 +55,11 @@ pub(crate) fn check_stage(
     let mut rows = BTreeSet::new();
     let mut added = Vec::new();
     let mut removed = Vec::new();
+    let mut departed = BTreeSet::new();
     for change in changes {
+        if let Some(entity) = departed_scope(change)? {
+            departed.insert(entity);
+        }
         if let Some(edge) = Edge::from_out_row(&change.key) {
             if edge.kind == RECORD_REFERENCE {
                 continue;
@@ -64,6 +73,9 @@ pub(crate) fn check_stage(
         } else if change.key.scope() == Scope::Branch && change.key.cluster() < RESERVED_CLUSTERS {
             entities.insert(change.key.entity());
             rows.insert(change.key.entity());
+            if let Some(cell) = &change.after {
+                rules::check_isolated(schema, draft, &change.key, cell)?;
+            }
         }
     }
     for edge in &added {
@@ -78,6 +90,7 @@ pub(crate) fn check_stage(
             laws::check_reachability(schema, draft, *entity)?;
         }
     }
+    rules::check_departed(schema, draft, &departed)?;
     let edges = [added, removed].concat();
     let touched = followed::Touched {
         rows: &rows,
@@ -114,5 +127,29 @@ pub(crate) fn check_all(schema: &Schema, draft: &mut Draft) -> Result<(), Error>
             laws::check_reachability(schema, draft, entity)?;
         }
     }
+
+    rules::check_every_isolated(schema, draft)?;
     scoped::check_every_scope(schema, draft)
+}
+
+/// The entity `change` takes out of its scope, when it is a directory
+/// row placed before and deleted or placed in another scope after (a
+/// delete, a delete and an insert of one entity, or a merge carrying
+/// either).
+fn departed_scope(change: &RowChange) -> Result<Option<EntityId>, Error> {
+    let key = &change.key;
+    if key.scope() != Scope::Branch || key.cluster() != SystemCluster::Directory.id() {
+        return Ok(None);
+    }
+    let Some(before) = &change.before else {
+        return Ok(None);
+    };
+    let Some(after) = &change.after else {
+        return Ok(Some(key.entity()));
+    };
+    let (before, after) = (
+        DirectoryRow::decode(before.cell())?,
+        DirectoryRow::decode(after)?,
+    );
+    Ok((before.scope != after.scope).then_some(key.entity()))
 }

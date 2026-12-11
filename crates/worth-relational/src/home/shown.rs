@@ -45,7 +45,7 @@ pub(crate) struct Showing {
 
 impl Shown {
     /// Whether the delta at `lsn` is shown.
-    pub(crate) fn shows(&self, lsn: u64) -> bool {
+    pub(super) fn shows(&self, lsn: u64) -> bool {
         !self.waiting.contains_key(&lsn)
     }
 

@@ -72,3 +72,89 @@ fn a_merge_cannot_move_an_entity_into_a_forbidden_partition() {
         );
     }
 }
+
+/// What a reader of `SCOPE` sees change of `node`'s label from `before` to
+/// the head: `(was shown, is shown)` per diff.
+fn label_diff(
+    home: &Home,
+    reader: EntityId,
+    before: &worth_relational::ReadView,
+    node: EntityId,
+) -> Vec<(Option<Vec<Value>>, Option<Vec<Value>>)> {
+    let now = home.view(MAIN, reader, None).unwrap();
+    let shown = |row: Option<worth_authz::DisclosedRow>| {
+        row.map(|row| {
+            (row.fields().iter())
+                .map(|field| match field {
+                    worth_authz::DisclosedField::Value(value) => value.clone(),
+                    other => panic!("an open label field is shown whole, not {other:?}"),
+                })
+                .collect()
+        })
+    };
+    (now.diff_from(before).unwrap().into_iter())
+        .filter(|diff| diff.entity == node && diff.aspect == LABEL)
+        .map(|diff| (shown(diff.before), shown(diff.after)))
+        .collect()
+}
+
+fn relabel_in(home: &Home, node: EntityId, scope: ScopeKey, label: &str) {
+    home.act(MAIN, |tx| {
+        tx.delete(node)?;
+        tx.insert(node, 0, scope)?;
+        tx.put(node, LABEL, vec![text(label), Value::Int(1)])
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_diff_never_shows_a_row_from_the_partition_it_left_under_the_one_it_entered() {
+    let home = home();
+    let reader = principal(61);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let node = home
+        .act(MAIN, |tx| tx.create(NODE, 0, FORBIDDEN))
+        .unwrap()
+        .0;
+    relabel_in(&home, node, FORBIDDEN, "classified");
+    let before = home.view(MAIN, reader, None).unwrap();
+    relabel_in(&home, node, SCOPE, "declassified");
+    assert_eq!(
+        label_diff(&home, reader, &before, node),
+        [(None, Some(vec![text("declassified"), Value::Int(1)]))],
+        "the label it held where the reader may not look is never told"
+    );
+}
+
+#[test]
+fn a_diff_tells_a_row_that_moved_out_of_sight_as_gone() {
+    let home = home();
+    let reader = principal(61);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let node = home.act(MAIN, |tx| tx.create(NODE, 0, SCOPE)).unwrap().0;
+    relabel_in(&home, node, SCOPE, "open");
+    let before = home.view(MAIN, reader, None).unwrap();
+    relabel_in(&home, node, FORBIDDEN, "open");
+    assert_eq!(
+        label_diff(&home, reader, &before, node),
+        [(Some(vec![text("open"), Value::Int(1)]), None)],
+    );
+}
+
+#[test]
+fn a_diff_tells_an_unchanged_row_that_moved_into_sight_as_new() {
+    let home = home();
+    let reader = principal(61);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let node = home
+        .act(MAIN, |tx| tx.create(NODE, 0, FORBIDDEN))
+        .unwrap()
+        .0;
+    relabel_in(&home, node, FORBIDDEN, "same");
+    let before = home.view(MAIN, reader, None).unwrap();
+    relabel_in(&home, node, SCOPE, "same");
+    assert_eq!(
+        label_diff(&home, reader, &before, node),
+        [(None, Some(vec![text("same"), Value::Int(1)]))],
+    );
+}

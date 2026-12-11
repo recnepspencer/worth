@@ -1,11 +1,11 @@
 //! Row-level change classification shared by commit diffs and live change
 //! streams: which program rows were inserted, updated (and in which of
-//! their aspects) or removed between two commits.
+//! their aspects) or removed between two commits, of one branch or two.
 
 use std::collections::BTreeMap;
 
-use worth_id::{CommitId, EntityId, SchemaAspectId};
-use worth_relational::{ReadView, RowDiff};
+use worth_id::{EntityId, SchemaAspectId};
+use worth_relational::{ReadView, RowDiff, PRESENCE};
 
 use crate::home::Core;
 use crate::schema::EntityLayout;
@@ -15,8 +15,10 @@ use crate::Error;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChangeKind {
     Inserted,
-    /// Bit 0: the declared fields; bit `1 + i`: the `i`th counter or secret
-    /// field, in declaration order.
+    /// Bit `1 + i`: the `i`th declared field changed (bit 0, the row's
+    /// presence, marks only an insert or removal). Bit 63 is shared by
+    /// every field from index 62 on and by an identified edge's endpoints,
+    /// so no change of a row goes unreported.
     Updated {
         aspect_mask: u64,
     },
@@ -34,22 +36,28 @@ pub struct RowChange {
 }
 
 /// The bit `aspect` takes in a change mask of `layout`, if it is one the
-/// mask reports.
-pub(crate) fn aspect_bit(layout: &EntityLayout, aspect: SchemaAspectId) -> Option<u32> {
-    if aspect == layout.row {
+/// mask reports: presence, a declared field, or an identified edge's
+/// endpoints, saturating into the last bit.
+fn aspect_bit(layout: &EntityLayout, aspect: SchemaAspectId) -> Option<u32> {
+    const LAST: u32 = u64::BITS - 1;
+    if aspect == PRESENCE {
         return Some(0);
     }
-    (layout.sides.iter().position(|(_, side)| *side == aspect))
-        .and_then(|index| u32::try_from(index + 1).ok())
+    if layout.endpoints == Some(aspect) {
+        return Some(LAST);
+    }
+    let field = layout.field_of(aspect)?;
+    Some(u32::try_from(field + 1).map_or(LAST, |bit| bit.min(LAST)))
 }
 
-/// The program rows `view` shows changed since `from`, in entity order;
-/// `None`, before anything is buffered, when more than `limit` rows were
-/// written in between.
+/// The program rows `view` shows changed since the view `from` of the same
+/// principal, on `view`'s branch or another, in entity order; `None`,
+/// before anything is buffered, when more than `limit` rows changed in
+/// between.
 pub(crate) fn changes_between(
     core: &Core,
     view: &ReadView,
-    from: CommitId,
+    from: &ReadView,
     limit: usize,
 ) -> Result<Option<Vec<RowChange>>, Error> {
     let mut rows = RowChanges::default();
@@ -62,7 +70,7 @@ pub(crate) fn changes_between(
 
 /// The program rows a run of aspect-row diffs changed, as they accrue.
 #[derive(Default)]
-pub(crate) struct RowChanges(BTreeMap<EntityId, (&'static str, Option<ChangeKind>)>);
+pub(super) struct RowChanges(BTreeMap<EntityId, (&'static str, Option<ChangeKind>)>);
 
 impl RowChanges {
     /// Counts `diff` toward its row, unless it is no program row's
@@ -74,7 +82,7 @@ impl RowChanges {
 
     /// Counts a change of `aspect` of `entity`, disclosed before and after
     /// as `shown` says, toward its row.
-    pub(crate) fn note_row(
+    pub(super) fn note_row(
         &mut self,
         core: &Core,
         (entity, aspect): (EntityId, SchemaAspectId),
@@ -100,7 +108,7 @@ impl RowChanges {
     }
 
     /// Every row changed, in entity order.
-    pub(crate) fn into_changes(self) -> Vec<RowChange> {
+    pub(super) fn into_changes(self) -> Vec<RowChange> {
         (self.0.into_iter())
             .filter_map(|(entity, (row, kind))| kind.map(|kind| RowChange { entity, row, kind }))
             .collect()

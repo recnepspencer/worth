@@ -8,7 +8,7 @@ use crate::little_endian::LeWriter;
 use crate::{Error, Media};
 
 /// The length prefix and the CRC32C around every frame body.
-pub(crate) const FRAME_OVERHEAD: u64 = 8;
+pub(super) const FRAME_OVERHEAD: u64 = 8;
 
 /// One frame around `kind` and the concatenation of `parts`; a body a
 /// `u32` cannot measure is [`Error::TooLarge`].
