@@ -141,6 +141,9 @@ class _Parser:
     def text(self, i: int) -> str:
         return self.t[i][1] if i < len(self.t) else ""
 
+    def kind(self, i: int) -> str:
+        return self.t[i][0] if i < len(self.t) else ""
+
     def line(self, i: int) -> int:
         return self.t[min(i, len(self.t) - 1)][2] if self.t else 0
 
@@ -181,14 +184,18 @@ class _Parser:
         while i < end:
             start = i
             i, test = self.attrs(i, end)
+            if i >= end:  # attributes with no item after them: an inner `#![..]` file
+                if test:
+                    self.out.skipped.append((start, end - 1))
+                break
             i, vis = self.vis(i)
             while self.text(i) in ("default", "async", "unsafe", "extern", "const") and (
                     self.text(i) != "const" or self.text(i + 1) in ("fn", "unsafe", "async", "extern")):
-                i += 1 + (self.text(i) == "extern" and self.t[i + 1][0] == "str")
+                i += 1 + (self.text(i) == "extern" and self.kind(i + 1) == "str")
             kw = self.text(i)
             if kw in ("type", "static", "const"):
                 stop = self.skip_to(i, end, (";",))
-                if self.t[i + 1][0] == "id" and not test:
+                if self.kind(i + 1) == "id" and not test:
                     self.out.types.append(TypeDef(kw, self.text(i + 1 + (self.text(i + 1) == "mut")),
                                                   vis, module, self.line(i), self.line(stop)))
                 i = stop + 1
@@ -225,8 +232,8 @@ class _Parser:
                     for path in flatten_use([tok[1] for tok in self.t[i + 1:stop]]):
                         self.out.uses.append(Use(path, vis, module, self.line(i)))
                 i = stop + 1
-            elif self.t[i][0] == "id" and self.text(i + 1) == "!":
-                j = i + 2 + (self.t[i + 2][0] == "id")
+            elif self.kind(i) == "id" and self.text(i + 1) == "!":
+                j = i + 2 + (self.kind(i + 2) == "id")
                 if self.text(j) in ("(", "[", "{"):
                     j = matching(self.t, j)
                 i = j + 1 + (self.text(j + 1) == ";")
@@ -343,7 +350,7 @@ class _Parser:
             args = split_args(t, nxt, close)
             prev = self.text(i - 1) if i > a else ""
             if prev == ".":
-                recv = t[i - 2][1] if t[i - 2][0] == "id" else None
+                recv = t[i - 2][1] if i - 2 >= a and t[i - 2][0] == "id" else None
                 f.calls.append(Call("method", text, (text,), recv, args, line, i))
             elif prev != "fn":
                 path, k = [text], i - 1

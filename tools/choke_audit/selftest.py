@@ -76,6 +76,19 @@ def lexer_cases(report: Report) -> None:
     report.expect("lexer counts lines through a multi-line string",
                   next(line for k, t, line in toks if t == "fn" and line > 7) == 10, toks)
     report.expect("lexer reads a raw identifier", ("id", "type") in [(k, t) for k, t, _ in toks], texts)
+    sources = [AST_SRC, LEXER_SRC] + [text for case in selftest_cases.CHECK_CASES
+                                       for files in case[2:] for text in files.values()]
+    crashed = []
+    for src in sources:
+        texts = [t[1] for t in tokenize(src)]
+        for n in range(len(texts) + 1):
+            try:
+                parse(" ".join(texts[:n]))
+            except Exception as error:  # noqa: BLE001 - any crash is the failure
+                crashed.append((" ".join(texts[:n])[-60:], repr(error)))
+                break
+    report.expect("extractor survives every truncated prefix of the fixtures", not crashed, crashed)
+    report.expect("extractor reads an attribute-only file", parse("#![allow(dead_code)]\n").fns == [])
     try:
         tokenize("/* never closed")
         report.expect("lexer refuses an unterminated block comment", False)
@@ -164,6 +177,17 @@ LIVE_PLANTS = {
     "relational-commit-pipeline": ("crates/worth-relational/src/home/effects.rs",
                                    "fn bypass(tx: Tx) { let _ = seal(tx, w, b); }"),
 }
+# Spellings a lexical rule could miss, planted into real files too.
+LIVE_SPELLINGS = [
+    ("store-fuse-at-birth", "crates/worth-store/src/wal/segments.rs",
+     "fn bypass(m: M) { let _ = crate::media::fused::FusedMedia::new::<D>(m); }"),
+    ("relational-commit-pipeline", "crates/worth-relational/src/home/effects.rs",
+     "fn bypass(tx: Tx) { let _ = crate::commit::seal(tx, w, b); }"),
+    ("host-authenticated-write-door", "crates/worth-query-host/src/session/secrets.rs",
+     "fn bypass(c: &Core, who: Option<P>) { let _ = c.rel.begin(MAIN, who); }"),
+    ("authz-disclosed-field-construction", "crates/worth-devtools/src/field.rs",
+     "fn bypass(c: bool) { take(DisclosedField::Withheld, if c { 1 } else { 2 }); }"),
+]
 LIVE_CONTROLS = [
     ("unauthenticated begin stays outside the write door", "crates/worth-query-host/src/session/secrets.rs",
      "fn system(c: &Core) { let _ = c.rel.begin(MAIN, None); }"),
@@ -191,6 +215,9 @@ def live_cases(report: Report) -> None:
     for rid, (rel, text) in sorted(LIVE_PLANTS.items()):
         out = [e for e in check.run(planted(ws, rel, text), manifest) if f"[{rid}]" in e]
         report.pair(f"live confine {rid}", [e for e in base if f"[{rid}]" in e], out)
+    for rid, rel, text in LIVE_SPELLINGS:
+        out = [e for e in check.run(planted(ws, rel, text), manifest) if f"[{rid}]" in e]
+        report.pair(f"live confine {rid}: {text.split('{', 1)[1].strip()[:48]}", [], out)
     for label, rel, text in LIVE_CONTROLS:
         out = check.run(planted(ws, rel, text), manifest)
         report.expect(f"live control: {label}", out == base, out)
@@ -224,6 +251,7 @@ def main() -> int:
     report = Report()
     lexer_cases(report)
     ast_cases(report)
+    selftest_cases.pattern_cases(report)
     selftest_cases.check_cases(report)
     selftest_cases.discover_cases(report)
     live_cases(report)

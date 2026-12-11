@@ -12,6 +12,11 @@ Two rule families, both exact over the token stream (so prose, strings and
             then proves nobody outside that scope reaches it, which is the
             real compile-time guarantee this gate keeps from eroding.
 
+Paths match however they are qualified (`crate::a::Type::f`, a turbofish);
+a one-segment rule skips `Type::f`, an associated item of another type.
+A `use .. as` rename can still hide a path from a `path` rule: pair the
+rule with a `use` rule where that matters.
+
 This proves where code is written, not which function a call resolves to:
 a resolved cross-trait call graph is a rust-analyzer or dylint job.
 """
@@ -21,13 +26,12 @@ from __future__ import annotations
 import json
 import pathlib
 
-from lexer import matching
+from lexer import angle_end, matching
+from patterns import in_pattern
 from rust_ast import split_args
 from workspace import Unit, Workspace
 
 VIS_RANK = {"private": 0, "restricted": 1, "pub(crate)": 2, "pub": 3}
-PATTERN_TOKENS = frozenset({",", "|", "_", "..", "..=", "@", "&", "::", "(", ")", "[", "]", "ref", "mut"})
-PATTERN_ENDS = frozenset({"=>", "=", "if", "in"})
 
 
 def vis_rank(vis: str) -> int:
@@ -35,64 +39,18 @@ def vis_rank(vis: str) -> int:
     return VIS_RANK.get(vis, VIS_RANK["restricted"])
 
 
-def openers(tokens, start: int) -> list[str]:
-    """The brackets enclosing `start`, innermost first, up to its statement."""
-    out, depth = [], 0
-    for k in range(start - 1, -1, -1):
-        text = tokens[k][1]
-        if text in (")", "]", "}"):
-            depth += 1
-        elif text in ("(", "[", "{"):
-            if depth == 0:
-                out.append(text)
-                if text == "{":
-                    return out
-            else:
-                depth -= 1
-        elif text == ";" and depth == 0:
-            return out
-    return out
+def call_paren(tokens, k: int) -> bool:
+    """Whether a call's `(` opens at `k`, past an optional turbofish `::<..>`."""
+    if k + 1 < len(tokens) and tokens[k][1] == "::" and tokens[k + 1][1] == "<":
+        k = angle_end(tokens, k + 1) + 1
+    return k < len(tokens) and tokens[k][1] == "("
 
 
-def in_pattern(tokens, start: int, end: int) -> bool:
-    """Whether the path `tokens[start:end]` sits in a pattern (a match arm,
-    `let`/`if let`, an alternative or `matches!`), where it is matched, not
-    built. Forward, the pattern's own tokens run on to `=>`, `=`, a guard
-    `if` or a `for .. in`, crossing a `,` only inside a tuple or slice;
-    backward, an enclosing `matches!(x, ..)` counts."""
-    encl = openers(tokens, start)
-    i, level = end, 0
-    while i < len(tokens):
-        kind, text, _ = tokens[i]
-        if text in PATTERN_ENDS:
-            return True
-        if kind == "p" and text in ("(", "["):
-            i = matching(tokens, i) + 1
-            continue
-        if kind == "p" and text in (")", "]"):
-            level += 1
-        elif kind == "p" and text == ",":
-            if level >= len(encl) or encl[level] == "{":
-                break
-        elif not (kind in ("id", "num", "str", "chr", "lt") or text in PATTERN_TOKENS):
-            break
-        i += 1
-    if encl and encl[0] == "(":
-        k = start - 1
-        depth, commas = 0, 0
-        while k >= 0:
-            text = tokens[k][1]
-            if text in (")", "]", "}"):
-                depth += 1
-            elif text in ("(", "[", "{"):
-                if depth == 0:
-                    break
-                depth -= 1
-            elif text == "," and depth == 0:
-                commas += 1
-            k -= 1
-        return commas > 0 and k >= 2 and [t[1] for t in tokens[k - 2:k]] == ["matches", "!"]
-    return False
+def qualified_by_type(tokens, i: int) -> bool:
+    """Whether the name at `i` is written `Type::name` or `<T as X>::name`:
+    an associated item, never the free function a one-segment rule names."""
+    return i >= 2 and tokens[i - 1][1] == "::" and (
+        tokens[i - 2][1][:1].isupper() or tokens[i - 2][1] == ">")
 
 
 def path_at(tokens, i: int, segs: list[str]) -> int:
@@ -122,19 +80,23 @@ def hits(unit: Unit, m: dict) -> list[int]:
         if kind == "method" and text in m["names"] and i > 0 and t[i - 1][1] == ".":
             if "receivers" in m and not (i >= 2 and t[i - 2][1] in m["receivers"]):
                 continue
-            if i + 1 >= len(t) or t[i + 1][1] != "(":
+            if not call_paren(t, i + 1):
                 continue
-            if "arg_starts" in m:
-                args = split_args(t, i + 1, matching(t, i + 1))
-                if not any(a and a[0] in m["arg_starts"] for a in args):
+            if "unless_arg" in m:
+                index, allowed_args = m["unless_arg"]["index"], m["unless_arg"]["equals"]
+                paren = i + 1 if t[i + 1][1] == "(" else angle_end(t, i + 2) + 1
+                args = split_args(t, paren, matching(t, paren))
+                if index < len(args) and "".join(args[index]) in allowed_args:
                     continue
             out.append(i)
         elif kind == "path":
-            if i > 0 and t[i - 1][1] in ("::", ".", "fn"):
+            if i > 0 and t[i - 1][1] in (".", "fn"):
                 continue
             for segs in m["paths"]:
+                if len(segs) == 1 and qualified_by_type(t, i):
+                    continue
                 end = path_at(t, i, segs)
-                if end >= 0 and (not m.get("call") or end + 1 < len(t) and t[end + 1][1] == "("):
+                if end >= 0 and (not m.get("call") or call_paren(t, end + 1)):
                     out.append(i)
                     break
         elif kind == "ident" and text in m["names"]:

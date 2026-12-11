@@ -64,9 +64,9 @@
     {
       "id": "host-authenticated-write-door",
       "crates": ["worth-query-host"],
-      "match": {"kind": "method", "receivers": ["rel"], "names": ["begin"], "arg_starts": ["Some"]},
+      "match": {"kind": "method", "receivers": ["rel"], "names": ["begin"], "unless_arg": {"index": 1, "equals": ["None"]}},
       "allow": [{"file": "crates/worth-query-host/src/home/mod.rs", "fn": "Core::open_tx"}],
-      "why": "opens an authenticated spine transaction outside `Core::open_tx`; writes take the one write door"
+      "why": "opens a spine transaction whose principal is not the literal `None` outside `Core::open_tx`; every authenticated write takes the one write door"
     },
     {
       "id": "authz-disclosed-field-construction",

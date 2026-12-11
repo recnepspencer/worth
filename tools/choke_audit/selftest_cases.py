@@ -37,7 +37,8 @@ DOOR = f"{HOST}/home/fenced.rs"
 DOOR_SRC = "impl Core {\n    fn decide(&self) { let _ = self.rel.view(b, a, None); }\n}\n"
 READ = rule("read", {"kind": "method", "receivers": ["rel"], "names": ["view", "posture"]},
             [{"file": DOOR, "fn": "Core::decide"}])
-WRITE = rule("write", {"kind": "method", "receivers": ["rel"], "names": ["begin"], "arg_starts": ["Some"]},
+WRITE = rule("write", {"kind": "method", "receivers": ["rel"], "names": ["begin"],
+                       "unless_arg": {"index": 1, "equals": ["None"]}},
              [{"file": f"{HOST}/home/mod.rs", "fn": "Core::open_tx"}])
 WRITE_DOOR = {f"{HOST}/home/mod.rs": "impl Core { fn open_tx(&self) { self.rel.begin(b, Some(p)); } }\n"}
 FUSE = rule("fuse", {"kind": "path", "call": True, "paths": [["FusedMedia", "new"]]},
@@ -48,6 +49,9 @@ DEVICE = rule("device", {"kind": "trait_impl", "trait": "Media"}, [{"dir": f"{ST
 BUILT = rule("built", {"kind": "construct", "type": "DisclosedField", "variants": ["Value", "Withheld"]},
              [{"crate": "worth-authz"}])
 AUTHZ = {"crates/worth-authz/src/row.rs": "fn decide() -> DisclosedField { DisclosedField::Withheld }\n"}
+SEAL_PIPE = rule("pipe", {"kind": "path", "call": True, "paths": [["seal"]]},
+                 [{"file": f"{REL}/home/session.rs", "fn": "Home::commit_with"}])
+PIPE_DOOR = {f"{REL}/home/session.rs": "impl Home { fn commit_with(&self, tx: Tx) { seal(tx); } }\n"}
 IMPORT = rule("import", {"kind": "use", "path": ["media", "FusedMedia"]}, [{"file": f"{STORE}/store.rs"}])
 
 CHECK_CASES = [
@@ -74,6 +78,31 @@ CHECK_CASES = [
      {**AUTHZ, "crates/worth-devtools/src/f.rs":
       "fn f(x: Option<DisclosedField>) { match x { Some(DisclosedField::Withheld) => 1, _ => 2 }; }\n"},
      {**AUTHZ, "crates/worth-devtools/src/f.rs": "fn f() -> DisclosedField { DisclosedField::Withheld }\n"}),
+    ("path call written fully qualified", FUSE,
+     {f"{STORE}/store.rs": FUSE_SRC + "}\n"},
+     {f"{STORE}/store.rs": FUSE_SRC + "}\n", f"{STORE}/wal.rs": "fn f(m: M) { crate::media::fused::FusedMedia::new(m); }\n"}),
+    ("path call through a turbofish", FUSE,
+     {f"{STORE}/store.rs": FUSE_SRC + "}\n"},
+     {f"{STORE}/store.rs": FUSE_SRC + "}\n", f"{STORE}/wal.rs": "fn f(m: M) { FusedMedia::new::<D>(m); }\n"}),
+    ("one-segment path: module-qualified counts, type-qualified does not", SEAL_PIPE,
+     {**PIPE_DOOR, f"{REL}/a.rs": "fn f(p: P) { Prepared::seal(p); Self::seal(p); <T as S>::seal(p); x.seal(p); }\n"},
+     {**PIPE_DOOR, f"{REL}/a.rs": "fn f(tx: Tx) { crate::commit::seal::seal(tx); }\n"}),
+    ("method call through a turbofish", READ,
+     {DOOR: DOOR_SRC},
+     {DOOR: DOOR_SRC, f"{HOST}/a.rs": "fn f(c: &Core) { c.rel.view::<X>(b, a, None); }\n"}),
+    ("write door: `Option::Some` principal", WRITE,
+     {**WRITE_DOOR, f"{HOST}/gov.rs": "fn f(c: &Core) { c.rel.begin(MAIN, None); }\n"},
+     {**WRITE_DOOR, f"{HOST}/gov.rs": "fn f(c: &Core) { c.rel.begin(MAIN, Option::Some(p)); }\n"}),
+    ("write door: principal held in a variable", WRITE,
+     {**WRITE_DOOR, f"{HOST}/gov.rs": "fn f(c: &Core) { c.rel.begin(MAIN, None); }\n"},
+     {**WRITE_DOOR, f"{HOST}/gov.rs": "fn f(c: &Core, who: Option<P>) { c.rel.begin(MAIN, who); }\n"}),
+    ("construction in a tuple with a trailing `if`", BUILT,
+     {**AUTHZ, "crates/worth-devtools/src/f.rs": "fn f(x: Option<DisclosedField>) -> bool { matches!(x, Some(DisclosedField::Withheld)) }\n"},
+     {**AUTHZ, "crates/worth-devtools/src/f.rs": "fn f(c: bool) { let _ = (DisclosedField::Withheld, if c { 1 } else { 2 }); }\n"}),
+    ("construction in a call with a trailing `if`", BUILT,
+     {**AUTHZ, "crates/worth-devtools/src/f.rs":
+      "fn f(r: Row) -> bool { match r { Row { field: DisclosedField::Withheld, .. } => true, _ => false } }\n"},
+     {**AUTHZ, "crates/worth-devtools/src/f.rs": "fn f(c: bool) { take(DisclosedField::Withheld, if c { 1 } else { 2 }); }\n"}),
     ("import", IMPORT,
      {f"{STORE}/store.rs": "use crate::media::FusedMedia;\n"},
      {f"{STORE}/store.rs": "use crate::media::FusedMedia;\n", f"{STORE}/wal.rs": "use crate::media::{FusedMedia};\n"}),
@@ -93,6 +122,9 @@ def check_cases(report) -> None:
         report.pair(f"check {label}", errors(clean, [r]), [e for e in errors(mutant, [r]) if f"[{r['id']}]" in e])
     for label, seal, clean, mutant in SEAL_CASES:
         report.pair(f"check {label}", errors(clean, seals=[seal]), errors(mutant, seals=[seal]))
+    attrs_only = {f"{STORE}/media/fs.rs": "use std::fs;\n", f"{STORE}/empty.rs": "#![allow(dead_code)]\n"}
+    report.expect("check an attribute-only file parses and reports nothing", errors(attrs_only, [OS]) == [],
+                  errors(attrs_only, [OS]))
     stale = errors({f"{STORE}/store.rs": "fn f() {}\n"}, [FUSE])
     report.expect("check stale allow entry is an error", any("matches nothing" in e for e in stale), stale)
     gone = errors({f"{STORE}/media/fused.rs": "struct Other;\n"}, seals=[SEAL])
@@ -158,8 +190,59 @@ def discover_cases(report) -> None:
     lease = [r for r in blocked if r["item"] == "Lease"]
     report.expect("discover type in a wider signature is blocked",
                   bool(lease) and lease[0]["blocked_by"] == ["take (pub(crate))"], blocked)
+    inline = found({f"{REL}/a.rs": "mod inner {\n    pub(crate) fn leaf() {}\n}\nfn f() { inner::leaf(); }\n"},
+                   "visibility_tightening")
+    report.expect("discover an inline-module item used by its own file narrows to pub(super)",
+                  [r["to"] for r in inline] == ["pub(super)"], inline)
     hoist = {f"{REL}/g.rs": GUARD_DEF + "".join(GUARDED.format(n=n) for n in range(5))
              + "fn c9(s: &S) { s.publish_rows(); }\nfn top(s: &S) { s.check_branch(); c9(s); }\n"}
     report.pair("discover deviant guard hoisted into every caller", found(hoist, "deviant_guards"),
                 found({f"{REL}/g.rs": hoist[f"{REL}/g.rs"].replace("s.check_branch(); c9", "c9")},
                       "deviant_guards"))
+
+
+# -- the pattern classifier: (source, whether the DisclosedField path is matched)
+
+PATTERNS = {
+    "match x { DisclosedField::Value(v) => 1, _ => 2 }": True,
+    "match x { A => DisclosedField::Withheld, B => 2 }": False,
+    "match x { A => foo(DisclosedField::Withheld, y), B => 2 }": False,
+    "match x { (DisclosedField::Value(v), Some(y)) => 1 }": True,
+    "if let Some(DisclosedField::Value(v)) = f {}": True,
+    "let x = DisclosedField::Withheld;": False,
+    "matches!(x, DisclosedField::Withheld)": True,
+    "matches!(x, Some(DisclosedField::Withheld))": True,
+    "matches!(DisclosedField::Withheld, y)": False,
+    "foo(DisclosedField::Withheld, |x| x + 1);": False,
+    "match x { Some(DisclosedField::Redacted(_) | DisclosedField::Revealable(_)) => 1 }": True,
+    "match x { DisclosedField::Value(v) if v > 0 => 1 }": True,
+    "match x { A if y == DisclosedField::Withheld => 1 }": False,
+    "x == DisclosedField::Withheld": False,
+    "v.map(DisclosedField::Value)": False,
+    "(DisclosedField::Withheld, if c { 1 } else { 2 });": False,
+    "take(DisclosedField::Withheld, if c { 1 } else { 2 });": False,
+    "match r { Row { field: DisclosedField::Withheld, .. } => true, _ => false }": True,
+    "fn f() -> Row { Row { field: DisclosedField::Withheld } }": False,
+    "let DisclosedField::Value(v) = x else { return };": True,
+    "for DisclosedField::Value(v) in xs {}": True,
+    "if c { DisclosedField::Withheld } else { x }": False,
+    "fn f() { return DisclosedField::Withheld; }": False,
+    "let f = |x| DisclosedField::Value(x);": False,
+    "assert_eq!(x, DisclosedField::Withheld);": False,
+    "match x { A | DisclosedField::Withheld => 1 }": True,
+    "match x { A => { 1 } DisclosedField::Withheld => 2 }": True,
+    "match x { &worth_authz::DisclosedField::Withheld => 1 }": True,
+    "let v = vec![DisclosedField::Withheld];": False,
+}
+
+
+def pattern_cases(report) -> None:
+    from lexer import tokenize
+    from patterns import in_pattern
+    wrong = []
+    for src, matched in PATTERNS.items():
+        toks = tokenize(src)
+        i = next(k for k, tok in enumerate(toks) if tok[1] == "DisclosedField")
+        if in_pattern(toks, i, i + 3) != matched:
+            wrong.append(src)
+    report.expect(f"patterns: {len(PATTERNS)} match-versus-build cases classified", not wrong, wrong)

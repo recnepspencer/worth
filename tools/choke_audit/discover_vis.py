@@ -22,15 +22,17 @@ MIN_BODY_LINES = 5
 
 def tightening(ix: Index) -> list[dict]:
     out = []
-    items = [(u, f.vis, f.name, f.qual, "fn", f.line) for u, f in ix.ws.fns() if f.trait is None]
-    items += [(u, t.vis, t.name, t.name, t.kind, t.line) for u, t in ix.ws.types()]
-    for unit, vis, name, qual, kind, line in items:
+    items = [(u, f.module, f.vis, f.name, f.qual, "fn", f.line) for u, f in ix.ws.fns() if f.trait is None]
+    items += [(u, t.module, t.vis, t.name, t.name, t.kind, t.line) for u, t in ix.ws.types()]
+    for unit, module, vis, name, qual, kind, line in items:
         if vis != "pub(crate)" or not ix.unique(unit.crate, name):
             continue
         users = ix.users(unit.crate, name, unit.rel)
         if len(users) > 1:
             continue
-        to = tighter(unit.module, [u.module for u, _ in users])
+        # An item of an inline `mod` may be used by the rest of its own file.
+        own_file = [unit.module] if module != unit.module else []
+        to = tighter(module, own_file + [u.module for u, _ in users])
         if to is None:
             continue
         out.append({
@@ -70,7 +72,7 @@ def fan_in(ix: Index) -> list[dict]:
         modules = sorted({u.rel for u, _, _ in sites} - {unit.rel})
         if len(modules) < MIN_FAN_IN:
             continue
-        common = lca([unit.module] + [u.module for u, _, _ in sites])
+        common = lca([f.module] + [u.module for u, _, _ in sites])
         firsts = {}
         for u, g, line in sites:
             firsts.setdefault(u.rel, f"{u.where(line)} ({g.qual})")

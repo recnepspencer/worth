@@ -88,6 +88,8 @@ def tokenize(src: str) -> list[Token]:
 def matching(tokens: list[Token], i: int) -> int:
     """The index of the bracket closing the one at `i` (`(`, `[` or `{`);
     `len(tokens)` when it never closes."""
+    if i >= len(tokens) or tokens[i][1] not in ("(", "[", "{"):
+        return len(tokens)
     opener = tokens[i][1]
     closer = {"(": ")", "[": "]", "{": "}"}[opener]
     depth = 0
