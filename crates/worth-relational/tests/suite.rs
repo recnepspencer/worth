@@ -37,6 +37,7 @@ mod suite {
     mod conflict_refusals;
     mod corrupt_blobs;
     mod criss_cross_merges;
+    mod delegated_governance;
     mod derived_chains;
     mod derived_moves;
     mod derived_necessity;
@@ -54,6 +55,7 @@ mod suite {
     mod formal_vectors;
     mod gesture_adoption;
     mod graph_laws;
+    mod hop_predicate_policies;
     mod inherited_rights;
     mod law_parity;
     mod live_and_naming;

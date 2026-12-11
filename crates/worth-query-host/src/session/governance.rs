@@ -1,0 +1,77 @@
+//! Self-service governance: grants and group memberships a session's
+//! principal changes on its own authority, next to the home owner's
+//! [`Governance`](crate::Governance), which stays the root of every grant.
+//! Each change is one home transaction bound to the session's principal on
+//! its branch: the spine judges it against the authority as it stood when
+//! the transaction began, and a revocation landing since refuses it at the
+//! fence. What a refused change named, existing or not, refuses alike.
+
+use worth_authz::{Grant, GrantTarget};
+use worth_id::EntityId;
+use worth_relational::DelegatedChange;
+
+use super::Session;
+use crate::home::{grant_named, PrincipalId};
+use crate::lifecycle::FrontDoorOp;
+use crate::Error;
+
+/// The governance a session's principal may exercise itself: only a
+/// [`Session`] makes one, so every change is bound to its principal.
+pub struct DelegatedGovernance<'s, P> {
+    session: &'s Session<P>,
+}
+
+impl<'s, P> DelegatedGovernance<'s, P> {
+    pub(super) fn new(session: &'s Session<P>) -> Self {
+        Self { session }
+    }
+
+    /// Makes `change` as the session's principal on its branch.
+    fn change(&self, change: DelegatedChange) -> Result<(), Error> {
+        let session = self.session;
+        let op = FrontDoorOp::DelegatedGovernance;
+        let mut tx = (session.core).open_tx(session.branch()?, session.reader(), op)?;
+        tx.govern(change)?;
+        session.core.rel.commit(tx, None).into_result()?;
+        Ok(())
+    }
+
+    /// The grant id `label` names in this home, as
+    /// [`Governance::grant_id`](crate::Governance::grant_id) names it.
+    pub fn grant_id(&self, label: &[u8]) -> EntityId {
+        grant_named(label)
+    }
+
+    /// Installs `grant`, delegated from a live, delegable allow the
+    /// principal holds as its subject on the same target: refused unless
+    /// it only attenuates its whole parent chain (rights, window, purpose
+    /// and ceiling within, at most
+    /// [`MAX_DELEGATION_DEPTH`](crate::MAX_DELEGATION_DEPTH) deep),
+    /// is an allow and no emergency elevation, and replaces no grant but
+    /// one the principal delegated itself.
+    pub fn grant(&self, grant: &Grant) -> Result<(), Error> {
+        self.change(DelegatedChange::Delegate(*grant))
+    }
+
+    /// Revokes grant `grant` on `target`: the principal holds
+    /// [`Ability::Protect`](crate::Ability::Protect) on the target (a row
+    /// it sees on the session's branch, a scope or a branch), or delegated
+    /// the grant itself. Every grant delegated from it grants nothing from
+    /// then on, and the live views it disclosed to move. A grant the
+    /// principal may not revoke refuses exactly as one that does not exist.
+    pub fn revoke(&self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
+        self.change(DelegatedChange::Revoke { target, grant })
+    }
+
+    /// Adds `member` to `group`: the principal holds
+    /// [`Ability::Protect`](crate::Ability::Protect) on the group's row,
+    /// as it sees it on the session's branch.
+    pub fn add_member(&self, member: PrincipalId, group: EntityId) -> Result<(), Error> {
+        self.change(DelegatedChange::AddMember { member, group })
+    }
+
+    /// Removes `member` from `group`, admitted as [`Self::add_member`].
+    pub fn remove_member(&self, member: PrincipalId, group: EntityId) -> Result<(), Error> {
+        self.change(DelegatedChange::RemoveMember { member, group })
+    }
+}

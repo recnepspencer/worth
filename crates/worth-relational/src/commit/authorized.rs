@@ -84,6 +84,11 @@ pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
     let Some(actor) = tx.actor else {
         return Ok(AuthorizedDraft { tx });
     };
+    // Governance changes are judged again as the commit seals; one that
+    // writes nothing else writes no branch, so it needs no commit there.
+    if tx.governs_only()? {
+        return Ok(AuthorizedDraft { tx });
+    }
     // Every attempted write is judged, not only the effective changes: a
     // write of a row's own value must refuse exactly as any other write
     // would, or its silent success would confirm a guessed value.

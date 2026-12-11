@@ -5,10 +5,19 @@
 //! spine; the spine's postures are read from these rows, so the postures
 //! a change reaches move with it and no others do. The plane belongs to the
 //! home's owner: a session never reaches it, so no principal reads who
-//! else holds what through it.
+//! else holds what through it. A session changes grants and memberships
+//! only on its own authority, through
+//! [`DelegatedGovernance`](crate::DelegatedGovernance).
+//!
+//! A program declaring a principal entity mints every principal in that
+//! entity's table, so an action may place the principal on a branch
+//! ([`Draft::place_principal`](crate::Draft::place_principal)) under the id registered here.
+//! The standing (registered, active, suspended) stays here, never
+//! rewound; the branch holds only the placement and its edges.
 
 use worth_authz::{BranchProtection, Grant, GrantTarget, PrincipalStatus};
 use worth_id::{BranchId, Domain, EntityId, SystemTable};
+use worth_query_decl::{EntityDecl, ProgramDecl};
 use worth_relational::{BreakGlassAudit, BreakGlassRequest, Elevation, PostureWatch, Sharing, Tx};
 
 use super::Core;
@@ -43,7 +52,7 @@ impl<'h> Governance<'h> {
     /// The principal named `key` (a login, a service account), registered
     /// active. The same key always names the same principal.
     pub fn register_principal(&self, key: &[u8]) -> Result<PrincipalId, Error> {
-        let principal = principal_named(key);
+        let principal = principal_named(&self.core.program, key);
         self.change(|tx| tx.set_principal(principal, true))?;
         Ok(principal)
     }
@@ -54,7 +63,7 @@ impl<'h> Governance<'h> {
     /// principal stays deactivated.
     pub fn find_principal(&self, key: &[u8]) -> Result<(PrincipalId, PrincipalStatus), Error> {
         self.core.admit(FrontDoorOp::Governance)?;
-        let principal = principal_named(key);
+        let principal = principal_named(&self.core.program, key);
         Ok((principal, self.core.rel.principal_status(principal)?))
     }
 
@@ -69,8 +78,7 @@ impl<'h> Governance<'h> {
     /// The grant id `label` names in this home; the same label always
     /// names the same grant, so installing it again replaces it.
     pub fn grant_id(&self, label: &[u8]) -> EntityId {
-        let slot = Domain::Grant.slot(label);
-        EntityId::new(SystemTable::HostGrants.table(), slot, 0)
+        grant_named(label)
     }
 
     /// Deactivates `principal`: from the next decision on it holds no
@@ -144,8 +152,19 @@ impl<'h> Governance<'h> {
     }
 }
 
-/// The principal `key` names in every home.
-fn principal_named(key: &[u8]) -> PrincipalId {
-    let table = SystemTable::HostPrincipals.table();
+/// The principal `key` names in every home of `program`: a row id of its
+/// principal entity when it declares one.
+fn principal_named(program: &ProgramDecl, key: &[u8]) -> PrincipalId {
+    let table =
+        (program.principal()).map_or(SystemTable::HostPrincipals.table(), EntityDecl::table);
     EntityId::new(table, Domain::Principal.slot(key), 0)
+}
+
+/// The grant id `label` names in every home.
+pub(crate) fn grant_named(label: &[u8]) -> EntityId {
+    EntityId::new(
+        SystemTable::HostGrants.table(),
+        Domain::Grant.slot(label),
+        0,
+    )
 }

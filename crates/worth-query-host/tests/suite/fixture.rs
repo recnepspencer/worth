@@ -20,6 +20,7 @@ mod drive;
 mod grants;
 mod live;
 mod memo;
+pub(crate) mod org;
 mod plan;
 pub(crate) mod shop;
 

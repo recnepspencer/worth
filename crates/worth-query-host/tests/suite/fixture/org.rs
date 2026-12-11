@@ -1,0 +1,226 @@
+//! An org chart whose employees are the home's principals, placed on
+//! branches as rows: a path rule lets whoever manages an expense's
+//! submitter read and approve it, so an edge between two placed
+//! principals decides authority on its own branch alone.
+
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, EntityRef, Hop, PathRule, RebacPolicy,
+    Rights, WorthAbilities, WorthAction, WorthQuery, WorthRelation, WorthSchema,
+};
+use worth_query_host::{
+    Ability, Acted, BranchId, CursorKey, EntityId, Error, Grant, GrantTarget, Home, HomeConfig,
+    RamDisk, RamMedia, Run, ScopeKey, Session, MAIN,
+};
+
+use super::{clock, rights_on, text, HOME};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
+#[worth(abilities = "org.abilities")]
+#[repr(u8)]
+pub enum OrgAbility {
+    Approve = 1,
+}
+
+pub const APPROVE: Ability = OrgAbility::Approve.ability();
+
+/// The program's principals, placed on a branch as rows.
+#[derive(WorthSchema)]
+#[worth(entity = "org.employee", principal)]
+pub struct Employee {
+    pub name: BoundedString<16>,
+}
+
+/// A team: a group its members' grants reach through.
+#[derive(WorthSchema)]
+#[worth(entity = "org.team")]
+pub struct Team {
+    pub name: BoundedString<16>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "org.expense")]
+pub struct Expense {
+    pub amount: i64,
+    pub approved: bool,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "org.manages", from = Employee, to = Employee, no_self_edge)]
+pub struct Manages;
+
+#[derive(WorthSchema)]
+#[worth(relation = "org.submitted_by", from = Expense, to = Employee)]
+pub struct SubmittedBy;
+
+#[derive(WorthAction)]
+#[worth(
+    action = "org.organize",
+    writes(Employee, Team, Expense, Manages, SubmittedBy)
+)]
+pub struct Organize {}
+
+#[derive(WorthAction)]
+#[worth(action = "org.approve", writes(Expense), requires = OrgAbility::Approve)]
+pub struct ApproveExpense {}
+
+#[derive(WorthQuery)]
+#[worth(query = "org.expenses", from = Expense, ability = Read, order_by(amount))]
+pub struct Expenses;
+
+/// Whoever manages an expense's submitter reads, writes and approves it.
+pub fn managers_approve() -> BranchAuthorization {
+    let rights = Rights::of(&[Ability::Read, Ability::Write, APPROVE]);
+    let rule = PathRule::allow(rights)
+        .hop(Hop::out(SubmittedBy::RELATION.kind()))
+        .hop(Hop::back(Manages::RELATION.kind()));
+    BranchAuthorization::all_from(RebacPolicy::new().path(rule))
+}
+
+worth_program! {
+    pub struct Org;
+    name: "org.chart",
+    entities: [Employee, Team, Expense],
+    relations: [Manages, SubmittedBy],
+    queries: [Expenses],
+    actions: [Organize, ApproveExpense],
+    abilities: [OrgAbility],
+    authorization: managers_approve(),
+}
+
+/// The partition every org row is written in.
+pub const STAFF: ScopeKey = ScopeKey::new(0);
+/// Two teams' partitions, for grants delegated from one to the other.
+pub const TEAM_A: ScopeKey = ScopeKey::new(1);
+pub const TEAM_B: ScopeKey = ScopeKey::new(2);
+
+pub fn org_home() -> Home<Org> {
+    let config = HomeConfig::new(HOME, clock(), CursorKey::new([3; 32]));
+    Home::<Org>::open(RamMedia::new(&RamDisk::new()), config)
+        .expect("the org home opens")
+        .0
+}
+
+/// Registers `name`, able to enter, read, commit and fork on `MAIN` (and
+/// on every fork of it made since; a branch right reaches no row) and
+/// holding `rows` on `STAFF`.
+pub fn staff(home: &Home<Org>, name: &str, rows: &[Ability]) -> EntityId {
+    let who = home
+        .governance()
+        .register_principal(name.as_bytes())
+        .unwrap();
+    let on_main = &[
+        Ability::Read,
+        Ability::Enter,
+        Ability::Commit,
+        Ability::Fork,
+    ];
+    owner_grant(
+        home,
+        &format!("{name}@main"),
+        who,
+        on_main,
+        GrantTarget::Branch(MAIN),
+    );
+    if !rows.is_empty() {
+        let label = format!("{name}@staff");
+        owner_grant(home, &label, who, rows, GrantTarget::Scope(STAFF));
+    }
+    who
+}
+
+/// The home owner's grant `label` of `abilities` on `target` to `who`.
+pub fn owner_grant(
+    home: &Home<Org>,
+    label: &str,
+    who: EntityId,
+    abilities: &[Ability],
+    target: GrantTarget,
+) -> Grant {
+    let governance = home.governance();
+    let id = governance.grant_id(label.as_bytes());
+    let grant = Grant::allow(id, who, rights_on(target, abilities), target);
+    governance.grant(&grant).unwrap();
+    grant
+}
+
+/// Runs `Organize` as `session`, on its branch.
+pub fn organize<R>(
+    session: &Session<Org>,
+    write: impl FnMut(&mut worth_query_host::Draft<'_, Org, Organize>) -> Result<R, Error>,
+) -> Result<R, Error> {
+    session
+        .act::<Organize, _>(Run::Fresh, session.principal(), None, write)
+        .and_then(Acted::executed)
+        .map(|(value, _)| value)
+}
+
+/// An HR session writing `STAFF`, with Ada and Bob registered and placed
+/// on `MAIN`, and one expense Bob submitted there.
+pub struct Chart {
+    pub home: Home<Org>,
+    pub hr: Session<Org>,
+    pub ada: EntityRef<Employee>,
+    pub bob: EntityRef<Employee>,
+    pub expense: EntityRef<Expense>,
+}
+
+pub fn chart() -> Chart {
+    let home = org_home();
+    let hr = home
+        .session(staff(&home, "hr", &[Ability::Read, Ability::Write]))
+        .unwrap();
+    let (ada, bob) = (staff(&home, "ada", &[]), staff(&home, "bob", &[]));
+    let (ada, bob, expense) = organize(&hr, |w| {
+        let ada = w.place_principal(ada, Employee { name: text("ada") })?;
+        let bob = w.place_principal(bob, Employee { name: text("bob") })?;
+        let expense = w.insert(Expense {
+            amount: 40,
+            approved: false,
+        })?;
+        w.relate::<SubmittedBy>(expense, bob)?;
+        Ok((ada, bob, expense))
+    })
+    .unwrap();
+    Chart {
+        home,
+        hr,
+        ada,
+        bob,
+        expense,
+    }
+}
+
+impl Chart {
+    /// HR's fork of `MAIN` called `name`, every branch grant inherited.
+    pub fn fork(&self, name: &str) -> BranchId {
+        self.hr.branches().create(name).unwrap()
+    }
+
+    /// Whether Ada manages Bob on `branch`, changed there by HR.
+    pub fn manages(&self, branch: BranchId, managing: bool) {
+        self.hr.branches().switch(branch).unwrap();
+        organize(&self.hr, |w| match managing {
+            true => w.relate::<Manages>(self.ada, self.bob),
+            false => w.unrelate::<Manages>(self.ada, self.bob),
+        })
+        .unwrap();
+        self.hr.branches().switch(MAIN).unwrap();
+    }
+
+    /// A session of `who` standing on `branch`.
+    pub fn on(&self, who: EntityId, branch: BranchId) -> Session<Org> {
+        let session = self.home.session(who).unwrap();
+        session.branches().switch(branch).unwrap();
+        session
+    }
+
+    /// Approves the expense as `session`, on its branch.
+    pub fn approve(&self, session: &Session<Org>) -> Result<(), Error> {
+        session
+            .act::<ApproveExpense, _>(Run::Fresh, self.expense.id(), None, |w| {
+                w.set(self.expense, Expense::APPROVED, true)
+            })
+            .and_then(Acted::executed)
+            .map(drop)
+    }
+}

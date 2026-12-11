@@ -158,6 +158,16 @@ impl<'a, P, A> Draft<'a, P, A> {
                 self.tx.create_child(layout.table, *owner)?
             }
         };
+        self.born((layout, entity), slots, parent)
+    }
+
+    /// Stores every field of `entity`, which this attempt just placed.
+    pub(super) fn born(
+        &mut self,
+        (layout, entity): (&EntityLayout, EntityId),
+        slots: Vec<Option<Value>>,
+        parent: Option<EntityId>,
+    ) -> Result<EntityId, Error> {
         self.log.created.insert(entity);
         let empty = vec![None; layout.fields.len()];
         self.store(

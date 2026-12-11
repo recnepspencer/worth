@@ -111,6 +111,7 @@ The declarations below all come from the crate test suites.
 | `WorthSchema` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(relation = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
 | `WorthSchema` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
 | `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names the entity's field and must have its type |
+| `WorthSchema` principal entity | the program's principals are rows of this table: `register_principal` mints each principal's id in it, and `Draft::place_principal(principal, row)` places a registered principal on a branch under that id, so relations and path rules reach the principal itself (`Draft::insert` of it refuses) | `#[worth(entity = "x.employee", principal)]`; at most one per program, a branch row neither owned nor in a co-disclosure class |
 | `WorthSchema` co-disclosure | rows seen by exactly those who see their owner row, placed in its cluster; no grant names them and their owner never changes | `#[worth(entity = "x.sub_account", disclosed_with = Account)]` with one `EntityRef<Account>` field (or `via = field`) |
 | derived field | a field the commit computes from the row's fields and its owner's (`parent.rate`), never written | `#[worth(derived = "quantize(principal * parent.rate, 2, Rounding::NearestEven)")]` |
 | `FormulaField<T>` | a user-authored formula stored as text, evaluated in the commit | `pub fee: FormulaField<Decimal>`; write with `draft.set_formula`, read with `pin.evaluated` |
@@ -317,6 +318,40 @@ registering it, and `governance.list_grants(target)` lists the grants on a
 target. Unlike `register_principal`, a lookup never reactivates a
 deactivated principal. Governance belongs to the home's owner: a session
 has no way to list principals or grants.
+
+**Placed principals.** In a program with a principal entity, a principal's
+standing (registered, active, suspended) stays a home row that never
+rewinds, while its row on a branch is ordinary branch state: an action
+places it with `draft.place_principal(ada, Employee { .. })`, relates it
+(`w.relate::<Manages>(ada, bob)`), and may delete it or undo the
+placement, which removes only that branch's row and edges. A path rule
+following such edges (`Hop::out(SubmittedBy::RELATION.kind())`, then
+`Hop::back(Manages::RELATION.kind())`) decides on each branch by that
+branch's edges alone, and an edge added or removed wakes the live reads it
+moves. A home refuses to open on a path rule whose hop predicate compares
+a field that is not open to every reader, whatever table the hop reaches.
+
+**Self-service governance.** `session.governance()` changes grants and
+memberships on the session principal's own authority, each change one
+home transaction judged on the session's branch and judged again as it
+commits:
+
+- `grant(&child)` installs a grant `delegated_from` a live, `delegable`
+  allow the principal holds as its subject, on the same target, which the
+  child only narrows (rights, window, purpose, ceiling; at most
+  `MAX_DELEGATION_DEPTH` deep). A fork's copy of a grant delegates only
+  what its `ForkGrantCeiling` left. Denies, emergency grants and replacing
+  a grant the principal did not delegate itself refuse.
+- `revoke(target, id)` needs `Protect` on the target (a row it sees on the
+  session's branch, a scope or a branch), or the principal to have
+  delegated that grant. Every grant delegated below it grants nothing from
+  then on, and the live views it disclosed to move at once.
+- `add_member(member, group)` and `remove_member` need `Protect` on the
+  group's row.
+
+Every refusal is `Error::Authz` naming a missing `Protect` on the target
+the call named, whether what it named exists or not, so a refused caller
+learns nothing about grants or groups it may not see.
 
 **Media.**
 
