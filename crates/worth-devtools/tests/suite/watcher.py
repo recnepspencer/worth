@@ -85,3 +85,21 @@ with writer(root):
     synchronize(root, second)
     assert (root / MANIFEST).read_bytes() == second("manifest")
     assert (root / "routes/get_new.py").stat().st_mode == normal_mode
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp).resolve() / "output"
+    root.mkdir()
+    state = root / MANIFEST
+    route = root / "runtime.py"
+    route.write_bytes(b"keep")
+    for legacy in ({}, {"runtime.py": digest(b"keep")}):
+        raw = json.dumps(legacy).encode()
+        state.write_bytes(raw)
+        try:
+            synchronize(root, first)
+            raise AssertionError("accepted legacy manifest")
+        except ValueError as error:
+            message = str(error)
+            assert str(state) in message and "legacy" in message and "fresh directory" in message, message
+        assert state.read_bytes() == raw and route.read_bytes() == b"keep"
+        assert not (root / "routes").exists()

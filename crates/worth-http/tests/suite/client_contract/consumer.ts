@@ -1,5 +1,5 @@
 import {get_labels} from './awkward';
-import {post_edit, live_flags, live_by_owner, media_file, post_change, type MediaAdapter} from './client';
+import {post_local, post_edit, live_flags, live_by_owner, media_file, post_change, type MediaAdapter} from './client';
 import {get_board, live_board, live_regions, get_flags, get_owners, post_flags, type ActionAdapter, type RequestAdapter} from './client';
 
 declare const process: {env: {BANK: string; REGIONS: string}};
@@ -63,6 +63,13 @@ async function run() {
     if (invalid.ok || invalid.kind !== 'decode') throw Error('decode');
   }
   const write = writer('verified');
+  // @ts-expect-error empty inputs have no extra properties
+  if ((await post_local(write, {unexpected: true})).ok) throw Error('empty input validation');
+  const empty = await post_local(write, {});
+  if (!empty.ok || empty.outcome !== 'Executed' || Object.keys(empty.value).length) throw Error('empty');
+  const unexpected = await post_local(async () => ({status: 200,
+    body: '{"outcome":"Executed","result":{"unexpected":true}}'}), {});
+  if (unexpected.ok || unexpected.kind !== 'decode') throw Error('empty output validation');
   const flag = {enabled: true, revision: 4294967295};
   const key = 'x"\\\n]; raise Exception() #';
   const labels = await get_labels(async () => ({status: 200, etag: page.etag,

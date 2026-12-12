@@ -3,6 +3,7 @@ import json
 from http.client import HTTPConnection
 from os import environ
 
+from client import post_local, post_local_input, post_local_output
 from client import (live_regions, Response, get_board, get_flags, get_owners, post_flags,
                     post_flags_input, post_flags_output, post_wide, post_wide_input)
 
@@ -23,6 +24,11 @@ regions.receive(delta)
 latest = live_regions.decode(fresh).value
 assert [b.key for b in regions.page] == [-(2**63), 4]
 assert regions.page == latest.page and regions.cursor == latest.cursor
+
+empty = post_local(request, post_local_input())
+assert empty.ok and empty.value == post_local_output()
+extra = Response(200, '{"outcome":"Executed","result":{"unexpected":true}}')
+assert post_local(lambda *_: extra, post_local_input()).kind == "decode"
 
 page = get_owners(request)
 assert page.etag.startswith('"') and page.etag.endswith('"')

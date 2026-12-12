@@ -125,18 +125,29 @@ fn validate_root(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn valid_entry(name: &str, hash: &str) -> bool {
+    generated(name) && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn ownership(root: &Path) -> io::Result<(Option<Vec<u8>>, Files)> {
     let prior = read(root, MANIFEST)?;
     let owned = match &prior {
-        Some(bytes) => {
-            serde_json::from_slice::<Manifest>(bytes)
-                .map_err(|_| invalid(&root.join(MANIFEST), "invalid manifest"))?
-                .files
-        }
+        Some(bytes) => serde_json::from_slice::<Manifest>(bytes)
+            .map_err(|_| {
+                let reason = if serde_json::from_slice::<Files>(bytes)
+                    .is_ok_and(|files| files.iter().all(|(name, hash)| valid_entry(name, hash)))
+                {
+                    "legacy client manifest. Move the existing output directory aside and regenerate into a fresh directory at the same path."
+                } else {
+                    "invalid manifest"
+                };
+                invalid(&root.join(MANIFEST), reason)
+            })?
+            .files,
         None => Files::new(),
     };
     for (name, hash) in &owned {
-        if !generated(name) || hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if !valid_entry(name, hash) {
             return Err(invalid(&root.join(name), "invalid manifest entry"));
         }
     }

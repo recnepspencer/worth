@@ -97,20 +97,41 @@ pub(super) fn python() -> Command {
     Command::new(if cfg!(windows) { "python" } else { "python3" })
 }
 
+// Both compilers check the complete package, including modules that the
+// example consumer doesn't import. Each server gets an independent world.
 #[test]
-fn python_reads_pages_writes_and_preserves_full_width_integers() -> Test {
-    let dir = Output::new("python")?;
-    let world = open()?;
-    world.balance(i64::MAX)?;
-    let mut routes = subscriptions::bank(&world, "/by-owner", "/file")?;
-    actions::wide(&mut routes, &world)?;
-    routes.query::<Board, Page>("/board")?;
-    routes.grouped::<Owners, Page>("/regions", worth_query_host::Pace::immediate())?;
-    routes
-        .client_contract()?
-        .plan(ClientTarget::Python)?
-        .sync_dir(dir.0.join("client"))?;
-    wire_keys::generate(&dir, ClientTarget::Python)?;
+fn every_generated_shape_typechecks_strictly_and_round_trips() -> Test {
+    for (name, target) in [
+        ("ts", ClientTarget::TypeScript),
+        ("python", ClientTarget::Python),
+    ] {
+        let dir = Output::new(name)?;
+        let world = open()?;
+        world.balance(i64::MAX)?;
+        let mut routes = subscriptions::bank(&world, "/by-owner", "/file")?;
+        records::mount_empty(&mut routes)?;
+        routes.query::<Board, Page>("/board")?;
+        routes.grouped::<Owners, Page>("/regions", worth_query_host::Pace::immediate())?;
+        if target == ClientTarget::Python {
+            // TypeScript supports wide reads and group keys, but refuses wide action inputs.
+            actions::wide(&mut routes, &world)?;
+        }
+        routes
+            .client_contract()?
+            .plan(target)?
+            .sync_dir(dir.0.join("client"))?;
+        wire_keys::generate(&dir, target)?;
+        let consumer = if target == ClientTarget::Python {
+            checked_python(&dir)?
+        } else {
+            typescript(&dir)?
+        };
+        exercise(consumer, routes, world)?;
+    }
+    Ok(())
+}
+
+fn checked_python(dir: &Output) -> Test<Command> {
     fs::write(dir.0.join("usage.py"), include_str!("usage.py"))?;
     assert!(python()
         .current_dir(&dir.0)
@@ -144,22 +165,10 @@ fn python_reads_pages_writes_and_preserves_full_width_integers() -> Test {
     python
         .current_dir(&dir.0)
         .args(["-B", "-c", include_str!("consumer.py")]);
-    exercise(python, routes, world)
+    Ok(python)
 }
 
-#[test]
-fn strict_typescript_reads_selected_fields_and_checks_write_outcomes() -> Test {
-    let dir = Output::new("ts")?;
-    let world = open()?;
-    world.balance(i64::MAX)?;
-    let mut routes = subscriptions::bank(&world, "/by-owner", "/file")?;
-    routes.query::<Board, Page>("/board")?;
-    routes.grouped::<Owners, Page>("/regions", worth_query_host::Pace::immediate())?;
-    routes
-        .client_contract()?
-        .plan(ClientTarget::TypeScript)?
-        .sync_dir(dir.0.join("client"))?;
-    wire_keys::generate(&dir, ClientTarget::TypeScript)?;
+fn typescript(dir: &Output) -> Test<Command> {
     fs::write(dir.0.join("consumer.ts"), include_str!("consumer.ts"))?;
     fs::write(
         dir.0.join("tsconfig.json"),
@@ -188,7 +197,7 @@ fn strict_typescript_reads_selected_fields_and_checks_write_outcomes() -> Test {
     }
     let mut node = Command::new("node");
     node.current_dir(&dir.0).arg("consumer.js");
-    exercise(node, routes, world)
+    Ok(node)
 }
 
 // Insert a key before an existing group. Compare the incremental page with a

@@ -54,3 +54,31 @@ fn watcher_follows_real_manifests_and_downloads_only_edited_modules() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn legacy_manifest_requires_a_fresh_directory_without_changing_old_files() -> Test {
+    let dir = Output::new("legacy")?;
+    let bundle = router("/flags")?
+        .client_contract()?
+        .plan(ClientTarget::Python)?;
+    let path = dir.0.join(".worth-client-manifest.json");
+    let module = dir.0.join("runtime.py");
+    fs::write(&module, b"keep")?;
+    for old in [json!({}), json!({"runtime.py": "a".repeat(64)})] {
+        let raw = serde_json::to_vec(&old)?;
+        fs::write(&path, &raw)?;
+        for result in [bundle.verify_dir(&dir.0), bundle.sync_dir(&dir.0).map(drop)] {
+            let message = result.err().ok_or("accepted legacy manifest")?.to_string();
+            assert!(
+                message.contains(&path.display().to_string())
+                    && message.contains("legacy")
+                    && message.contains("fresh directory"),
+                "{message}"
+            );
+        }
+        assert_eq!(fs::read(&path)?, raw);
+        assert_eq!(fs::read(&module)?, b"keep");
+        assert_eq!(fs::read_dir(&dir.0)?.count(), 2);
+    }
+    Ok(())
+}

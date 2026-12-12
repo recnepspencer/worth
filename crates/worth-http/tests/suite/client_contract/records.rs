@@ -3,8 +3,7 @@ use worth_query_decl::{WorthQuery, WorthSchema};
 
 // Neither the required serde input nor the extra serialized output field
 // belongs to this mount. The empty wire record must round-trip in both directions.
-#[test]
-fn empty_wire_record_is_independent_of_local_serde_fields() -> Test {
+pub(super) fn mount_empty(routes: &mut WorthHttpRouter<Bank>) -> Test {
     json_record! { struct Empty {} }
     #[derive(serde::Serialize, serde::Deserialize)]
     struct Local {
@@ -25,7 +24,6 @@ fn empty_wire_record_is_independent_of_local_serde_fields() -> Test {
         type Output = Self;
         const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
     }
-    let mut routes = WorthHttpRouter::<Bank>::new();
     routes.action::<Update, Local>("/local", |_, value| {
         if value.required != "local" {
             return Err(Error::Invalid);
@@ -34,9 +32,14 @@ fn empty_wire_record_is_independent_of_local_serde_fields() -> Test {
             required: "extra".into(),
         })
     })?;
+    Ok(())
+}
+
+#[test]
+fn empty_wire_record_is_independent_of_local_serde_fields() -> Test {
+    let mut routes = WorthHttpRouter::<Bank>::new();
+    mount_empty(&mut routes)?;
     let contract = routes.client_contract()?;
-    contract.plan(ClientTarget::TypeScript)?;
-    contract.plan(ClientTarget::Python)?;
     let spec = contract.plan(ClientTarget::OpenApi)?;
     let doc: Value = serde_json::from_str(spec.files().get("openapi.json").ok_or("spec")?)?;
     let post = doc.pointer("/paths/~1local/post").ok_or("action")?;

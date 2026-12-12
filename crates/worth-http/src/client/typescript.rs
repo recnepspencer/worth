@@ -129,6 +129,8 @@ fn record(name: &str, fields: &[JsonField], input: bool) -> String {
         keys.push(key);
     }
     let allowed = if keys.is_empty() {
+        // An empty interface also accepts primitives and nonempty objects.
+        members.push_str("  [key: string]: never;\n");
         "Object.keys(value).length === 0".to_owned()
     } else {
         format!(

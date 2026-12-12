@@ -207,7 +207,8 @@ fn record(name: &str, fields: &[JsonField], input: bool, exports: &mut String) -
     let function = if input {
         format!("def _{name}(value: object) -> dict[str, object]:\n    if not isinstance(value, {name}):\n        raise ValueError\n    data: dict[str, object] = {{}}\n{values}    return data")
     } else {
-        format!("def _{name}(value: object) -> {name}:\n    fields = _wire.record(value, ({keys}))\n    return {name}(\n{values}    )")
+        let bind = if fields.is_empty() { "" } else { "fields = " };
+        format!("def _{name}(value: object) -> {name}:\n    {bind}_wire.record(value, ({keys}))\n    return {name}(\n{values}    )")
     };
     let kw = if input { ", kw_only=True" } else { "" };
     format!(
@@ -221,6 +222,11 @@ pub(super) fn action(route: &Post<'_>, exports: &mut String) -> String {
     exports.push_str(&format!(
         "from .routes.{slug} import {slug}, {slug}_path, {slug}_input, {slug}_output"
     ));
+    let field_import = if route.shape.input.is_empty() && route.shape.output.is_empty() {
+        ""
+    } else {
+        ", field as _field"
+    };
     let input = record(&format!("{slug}_input"), &route.shape.input, true, exports);
     let output = record(
         &format!("{slug}_output"),
@@ -236,7 +242,7 @@ pub(super) fn action(route: &Post<'_>, exports: &mut String) -> String {
     };
     format!(
         r#"from __future__ import annotations
-from dataclasses import dataclass, field as _field
+from dataclasses import dataclass{field_import}
 from .. import runtime as _wire
 
 {slug}_path = {path}

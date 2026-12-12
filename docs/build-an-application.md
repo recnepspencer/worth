@@ -1015,6 +1015,15 @@ unsupported scalars fail generation with the method, path and reason.
 Names that collide after normalization also fail. These checks run before
 any output is written.
 
+**Upgrading an existing client.** A `legacy client manifest` error means
+the old `.worth-client-manifest.json` maps file names directly to digests.
+Stop the watcher and move the entire old output directory aside. Rerun
+startup sync or the watcher to generate into a fresh directory at the same
+path. If the error names the server output, regenerate that target on the
+server first. Restore only handwritten files from the backup, then commit
+the regenerated package and its new manifest together. Deleting only the
+old manifest leaves existing modules untracked and can block sync.
+
 Commit `.worth-client-manifest.json` alongside generated files. It records
 the contract digest and each file's domain-separated SHA-256 digest.
 `verify_dir` reports drift without writing. Sync preflights the full tree.

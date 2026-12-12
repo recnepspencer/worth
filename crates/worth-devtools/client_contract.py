@@ -33,13 +33,25 @@ def digest(body: bytes) -> str:
     return h.hexdigest()
 
 
-def manifest(raw: bytes) -> dict[str, str]:
+class LegacyManifest(ValueError):
+    def __init__(self, source: Path | str):
+        super().__init__(f"{source}: legacy client manifest. Move the existing output directory "
+                         "aside and regenerate into a fresh directory at the same path.")
+
+
+def valid_entry(name: str, value: object) -> bool:
+    return bool(FILE.fullmatch(name) and isinstance(value, str) and HEX.fullmatch(value))
+
+
+def manifest(raw: bytes, source: Path | str = MANIFEST) -> dict[str, str]:
     data = json.loads(raw)
+    if isinstance(data, dict) and all(valid_entry(k, v) for k, v in data.items()):
+        raise LegacyManifest(source)
     if (not isinstance(data, dict) or data.keys() != {"contract_digest", "files"}
             or not isinstance(data["contract_digest"], str) or not HEX.fullmatch(data["contract_digest"]) or not isinstance(data["files"], dict)):
         raise ValueError("invalid contract manifest")
     for name, value in data["files"].items():
-        if not FILE.fullmatch(name) or not isinstance(value, str) or not HEX.fullmatch(value):
+        if not valid_entry(name, value):
             raise ValueError(f"invalid manifest entry {name!r}")
     return data["files"]
 
@@ -91,7 +103,7 @@ def feed(root: Path, token: str, port: int) -> HTTPServer:
                 if raw is None:
                     self.send_error(404)
                     return
-                files = manifest(raw)
+                files = manifest(raw, source / MANIFEST)
                 if endpoint == "manifest" and not request.query:
                     body = raw
                     mime = "application/json"
@@ -110,6 +122,10 @@ def feed(root: Path, token: str, port: int) -> HTTPServer:
                 else:
                     self.send_error(404)
                     return
+            except LegacyManifest as error:
+                self.log_error("%s", error)
+                self.send_error(410)
+                return
             except (ValueError, OSError):
                 self.send_error(409)
                 return
@@ -136,6 +152,8 @@ def downloader(url: str, target: str, token: str):
             conn.request("GET", PREFIX + target + "/" + endpoint,
                          headers={"Authorization": "Bearer " + token})
             response = conn.getresponse()
+            if response.status == 410:
+                raise LegacyManifest(f"server output for {target}")
             if response.status != 200:
                 raise OSError(f"{endpoint} returned HTTP {response.status}")
             return response.read()
@@ -188,7 +206,7 @@ def synchronize(root: Path, fetch, last: bytes | None = None) -> bytes:
         if raw == last == previous:
             return raw
         files = manifest(raw)
-        owned = manifest(previous) if previous is not None else {}
+        owned = manifest(previous, state) if previous is not None else {}
         pending = {}
         retired = []
         for name in sorted(files.keys() | owned.keys()):
@@ -250,6 +268,8 @@ def main():
                 last = current
                 if args.once:
                     return
+            except LegacyManifest as error:
+                parser.error(str(error))
             except (OSError, ValueError, HTTPException) as error:
                 if args.once:
                     raise

@@ -2,7 +2,7 @@ from pathlib import Path
 from threading import Thread
 import os
 
-from client_contract import feed, downloader, synchronize
+from client_contract import MANIFEST, feed, downloader, synchronize
 
 output = Path("output")
 sibling = output / "routes/handwritten.py"
@@ -16,6 +16,15 @@ with feed(Path("server"), "dev", 0) as server:
     try:
         origin = f"http://127.0.0.1:{server.server_port}"
         fetch = downloader(origin, "python", "dev")
+
+        legacy = Path("server/openapi")
+        legacy.mkdir(exist_ok=True)
+        (legacy / MANIFEST).write_text("{}", encoding="utf-8")
+        try:
+            downloader(origin, "openapi", "dev")("manifest")
+            raise AssertionError("served a legacy manifest")
+        except (ValueError, OSError) as error:
+            assert "legacy" in str(error) and "fresh directory" in str(error), error
 
         def observed(endpoint):
             requests.append(endpoint)
