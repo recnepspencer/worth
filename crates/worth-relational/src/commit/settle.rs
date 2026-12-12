@@ -43,7 +43,8 @@ pub(super) struct Settlement {
 }
 
 /// The settlement of a transaction's derived outputs; `None` when the
-/// schema declares no output or the action wrote nothing. `blobs` is
+/// schema declares no output, the action wrote nothing or the cold
+/// head proves its outputs still hold. `blobs` is
 /// `None` for a merge preview, which stores nothing.
 pub(super) fn settle_derived(
     tx: &mut Tx,
@@ -55,7 +56,12 @@ pub(super) fn settle_derived(
         return Ok(None);
     }
     let changes = tx.rows.changes()?;
-    if changes.is_empty() {
+    if changes.is_empty()
+        || tx
+            .base
+            .derived
+            .stays_cold(&schema, tx.branch, tx.reference.head, &changes)?
+    {
         return Ok(None);
     }
     let base = tx.rows.base().clone();

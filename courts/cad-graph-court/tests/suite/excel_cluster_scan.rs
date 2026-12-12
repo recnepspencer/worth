@@ -1,7 +1,7 @@
 //! A formula summing a whole cluster records one dependency on it, however
 //! many rows it holds: after a cold reopen of 65,536 summed cells an edit
-//! to another cluster evaluates nothing and allocates no more than at
-//! 1,024 cells, and an edit inside the cluster evaluates the sum once.
+//! to another cluster leaves the graph cold, and an edit inside the
+//! cluster evaluates the sum once.
 
 use std::sync::atomic::Ordering;
 
@@ -80,12 +80,23 @@ fn a_cluster_scan_over_sixty_five_thousand_rows_ignores_other_clusters_after_a_c
     let calls = Calls::default();
     let (home, formula, inside, outside) = summed_cluster(ROWS, &calls);
 
-    let (unrelated, allocated) =
-        allocations_during(|| edit(&home, |tx| tx.put(outside, VALUE, int(6))));
-    let (_, small_allocated) =
-        allocations_during(|| edit(&small, |tx| tx.put(small_outside, VALUE, int(6))));
+    // Compare settlement and publication separately from paging in the
+    // edited row. The complete cold edit must also stay below the former
+    // 1,024-cell cost (725 allocations, including graph hydration).
+    let cost = |home: &Home, outside| {
+        let ((receipt, commit), total) = allocations_during(|| {
+            let mut tx = home.begin(MAIN, None).unwrap();
+            tx.put(outside, VALUE, int(6)).unwrap();
+            allocations_during(|| home.commit(tx).into_result().unwrap())
+        });
+        assert!(total.count <= 725, "{total:?}");
+        assert_eq!(receipt.derived().phases, 0);
+        (receipt, commit)
+    };
+    let (unrelated, allocated) = cost(&home, outside);
+    let (_, small_allocated) = cost(&small, small_outside);
     println!(
-        "cluster scan: unrelated edit {:?}; allocations {} at 65,536 rows vs {} at 1,024",
+        "cluster scan: unrelated edit {:?}; commit allocations {} at 65,536 rows vs {} at 1,024",
         unrelated.derived(),
         allocated.count,
         small_allocated.count
@@ -111,4 +122,30 @@ fn a_cluster_scan_over_sixty_five_thousand_rows_ignores_other_clusters_after_a_c
         (1, 1)
     );
     assert_eq!(shown(&home, formula, RESULT), ROWS + 1);
+}
+
+#[test]
+fn inserting_the_first_scanned_value_into_a_cold_cluster_recomputes_the_sum() {
+    let disk = RamDisk::new();
+    let calls = Calls::default();
+    let open = || home(sheet((&calls, cluster_sum), None), &disk);
+    let first = open();
+    let ((formula, empty), _) = first
+        .act(MAIN, |tx| {
+            reader(tx)?;
+            let formula = on_sheet(tx, FORMULA, 2)?;
+            tx.put(formula, FLAG, int(2))?;
+            Ok((formula, on_sheet(tx, super::excel_derived::CELL, 2)?))
+        })
+        .unwrap();
+    assert_eq!(shown(&first, formula, RESULT), 0);
+    first.checkpoint().unwrap();
+    drop(first);
+
+    // Insert just the scanned aspect, without changing placement or edges.
+    calls.store(0, Ordering::SeqCst);
+    let cold = open();
+    edit(&cold, |tx| tx.put(empty, VALUE, int(9)));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(shown(&cold, formula, RESULT), 9);
 }
