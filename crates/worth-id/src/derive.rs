@@ -126,6 +126,8 @@ domains! {
     AuditLink => "worth.audit.link.v1",
     AuditAnchor => "worth.audit.anchor.v1",
     ClusterGenesis => "worth.cluster.genesis.v1",
+    VoterEnrollment => "worth.cluster.enrollment.v1",
+    VoterBinding => "worth.cluster.binding.v1",
 }
 
 /// A running domain-separated SHA-256 over one domain's input grammar.

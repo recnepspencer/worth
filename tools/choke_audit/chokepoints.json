@@ -315,6 +315,10 @@
   "seals": [
     {"id": "leader-admission-token", "file": "crates/worth-relational/src/lifecycle/leader.rs", "item": "LeaderAdmission.token", "max": "private",
      "why": "only the live Home admission can lend its Store generation"},
+    {"id": "voter-continuity-floor", "file": "crates/worth-store/src/cluster/witness.rs", "item": "VoterWitness.floor", "max": "private",
+     "why": "confirmed voter revisions advance only on the original exclusive device"},
+    {"id": "voter-continuity-lease", "file": "crates/worth-store/src/cluster/witness.rs", "item": "VoterWitness._lease", "max": "private",
+     "why": "one voter retains the exclusive enrollment for its entire lifetime"},
     {"id": "voter-archive-observation", "file": "crates/worth-store/src/cluster/mod.rs", "item": "ClusterStore.archive_verified", "max": "private",
      "why": "volatile archive coverage stays with the voter and is rechecked against committed history at install"},
     {"id": "quorum-receipt-point", "file": "crates/worth-store/src/cluster/replication.rs", "item": "QuorumCommitted.point", "max": "private",

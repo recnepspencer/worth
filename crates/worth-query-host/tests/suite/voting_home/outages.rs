@@ -24,9 +24,11 @@ fn enrolled_bootstrap_survives_every_interruption() {
         let mut stranded = vec![];
         for n in 1..=100 {
             let disk = RamDisk::new();
+            let custody = RamDisk::new();
             let open = |media, mode, retain| {
                 let (site, _) =
                     VoterDeployment::new([8; 32], MEMBERS, MEMBERS[0], mode, |_, _| None);
+                let site = witnessed(site, 0, &custody);
                 Home::<Ops>::builder(
                     media,
                     HomeConfig::new(HOME, clock(), CursorKey::new([7; 32])),
@@ -93,8 +95,10 @@ fn existing_voter_refuses_a_different_retention_policy() {
     use worth_store::{RamDisk, RamMedia};
     for policy in [None, Some(8192)] {
         let disk = RamDisk::new();
+        let custody = RamDisk::new();
         let open = |mode, cap| {
             let (site, _) = VoterDeployment::new([8; 32], MEMBERS, MEMBERS[0], mode, |_, _| None);
+            let site = witnessed(site, 0, &custody);
             let site = if let Some(bytes) = cap {
                 site.retain_archive(bytes)
             } else {

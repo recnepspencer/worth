@@ -249,6 +249,8 @@ const LABELS: [&str; Domain::ALL.len()] = [
     "worth.audit.link.v1",
     "worth.audit.anchor.v1",
     "worth.cluster.genesis.v1",
+    "worth.cluster.enrollment.v1",
+    "worth.cluster.binding.v1",
 ];
 
 #[test]

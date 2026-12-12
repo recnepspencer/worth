@@ -8,8 +8,10 @@ mod replication;
 mod rounds;
 mod snapshot;
 mod wire;
+mod witness;
 pub use log::CommittedEntry;
 pub use rounds::Voter;
+pub use witness::{VoterSite, VoterWitness};
 
 pub use election::{ClusterLeaderToken, RequestVote, Vote};
 pub use replication::{AppendRequest, DurableMatch, QuorumCommitted, ReadIndex};
@@ -55,6 +57,7 @@ pub struct ClusterStore {
     config: StoreConfig,
 
     durable: VoterState,
+    witness: VoterWitness,
     first: u64,
 
     // Indexed prefix commitments only. Payloads stay in the WAL.
@@ -79,21 +82,21 @@ impl ClusterStore {
     pub fn provision(
         media: impl Media + 'static,
         config: StoreConfig,
-        member: ClusterConfig,
+        member: VoterSite,
     ) -> Result<Self, Error> {
         Self::start(StoreSource::Shared(Arc::new(media)), config, member, true)
     }
     pub fn open(
         media: impl Media + 'static,
         config: StoreConfig,
-        member: ClusterConfig,
+        member: VoterSite,
     ) -> Result<Self, Error> {
         Self::start(StoreSource::Shared(Arc::new(media)), config, member, false)
     }
     pub fn start(
         source: StoreSource,
         config: StoreConfig,
-        member: ClusterConfig,
+        member: VoterSite,
         create: bool,
     ) -> Result<Self, Error> {
         let setup = if create {
@@ -109,7 +112,7 @@ impl ClusterStore {
     pub fn start_deployment(
         source: StoreSource,
         config: StoreConfig,
-        member: ClusterConfig,
+        member: VoterSite,
         mode: crate::DirectoryMode,
         archive: Option<u64>,
     ) -> Result<Self, Error> {
@@ -126,12 +129,12 @@ impl ClusterStore {
     pub fn repair_from(
         media: impl Media + 'static,
         config: StoreConfig,
-        member: ClusterConfig,
+        member: VoterSite,
         donor: &Self,
     ) -> Result<Self, Error> {
         donor.health.check()?;
         let other = donor.durable.config;
-        if member.digest != other.digest || member.local == other.local {
+        if member.config.digest != other.digest || member.config.local == other.local {
             return Err(Error::ForeignCommit);
         }
         Self::start_with(
@@ -145,10 +148,14 @@ impl ClusterStore {
     fn start_with(
         source: StoreSource,
         config: StoreConfig,
-        member: ClusterConfig,
+        member: VoterSite,
         setup: Setup,
         donor: Option<&crate::BlobStore>,
     ) -> Result<Self, Error> {
+        let VoterSite {
+            config: member,
+            mut witness,
+        } = member;
         if config.home != member.genesis.home {
             return Err(refused("cluster home mismatch"));
         }
@@ -165,6 +172,7 @@ impl ClusterStore {
                 return Err(refused("voter directory mode"));
             }
             let mut manifest = if let Setup::Create(archive) = setup {
+                witness.vacant()?;
                 // A killed first atomic_replace can leave only its staging
                 // file. Never treat any published state as fresh membership.
                 match media.list("")?.as_slice() {
@@ -193,7 +201,7 @@ impl ClusterStore {
             {
                 return Err(Error::ArchiveState);
             }
-            local.lease_epoch = local.lease_epoch.checked_add(1).ok_or(Error::Exhausted)?;
+            witness.reserve(local)?;
             let epochs = OpenEpoch::Voter {
                 term: manifest.epoch,
                 lease: local.lease_epoch,
@@ -207,6 +215,7 @@ impl ClusterStore {
         }
         let wal = open_wal(tip);
         let durable = *manifest.voter.as_deref().ok_or(Error::ForeignCommit)?;
+        witness.confirm(&durable)?;
         let first = manifest.wal_first_segment;
         let storage = Arc::new(Store {
             media,
@@ -223,6 +232,7 @@ impl ClusterStore {
             health,
             config,
             durable,
+            witness,
             first,
             coords,
             role: Role::Follower(None),
@@ -280,11 +290,18 @@ impl ClusterStore {
             ..Manifest::fresh(self.config.home)
         })
     }
-    fn persist(&self) -> Result<(), Error> {
+    fn persist(&mut self) -> Result<(), Error> {
+        self.durable.revision =
+            self.checked(self.durable.revision.checked_add(1).ok_or(Error::Exhausted))?;
         let result = self
             .manifest()
             .and_then(|m| m.encode())
             .and_then(|bytes| self.storage.media.atomic_replace(MANIFEST_NAME, &bytes));
+        self.checked(result)?;
+        self.confirm_revision()
+    }
+    fn confirm_revision(&mut self) -> Result<(), Error> {
+        let result = self.witness.confirm(&self.durable);
         self.checked(result)
     }
     fn checked<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
@@ -294,6 +311,12 @@ impl ClusterStore {
         result
     }
     fn reload(&mut self, mut m: Manifest) -> Result<(), Error> {
+        let next = m.voter.as_deref_mut().ok_or(Error::ForeignCommit)?;
+        next.revision = self
+            .durable
+            .revision
+            .checked_add(1)
+            .ok_or(Error::Exhausted)?;
         let (tip, coords) = self.checked(log::recover(
             self.storage.media.as_ref(),
             &mut m,
@@ -304,6 +327,7 @@ impl ClusterStore {
         self.coords = coords;
         self.durable = *m.voter.ok_or(Error::ForeignCommit)?;
         self.first = m.wal_first_segment;
+        self.confirm_revision()?;
         self.checked(self.restore_hold())
     }
 

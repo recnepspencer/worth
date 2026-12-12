@@ -79,6 +79,8 @@ fn elected(node: &worth_query_host::VotingHome<Bank>) -> Test<Home<Bank>> {
         .map_err(|e| format!("leader at {caller}: {e:?}, status {:?}", node.status()).into())
 }
 
+const SEEDS: [[u8; 32]; 3] = [[41; 32], [42; 32], [43; 32]];
+
 type Nodes = Vec<(worth_query_host::VotingHome<Bank>, VoterDriver)>;
 fn start(
     root: Option<&std::path::Path>,
@@ -118,13 +120,31 @@ fn start(
                 config,
             ),
         };
+        use worth_query_host::{FsMedia, RamDisk, RamMedia, VoterWitness};
+        let index = addresses.iter().filter(|p| p.0 < local).count();
+        let witness = if let Some(root) = root {
+            let medium = FsMedia::open(root.join(format!("witness-{i}")))?;
+            match mode {
+                DirectoryMode::CreateOnly => {
+                    VoterWitness::enroll(medium, *SEEDS.get(index).ok_or("unknown member")?)?
+                }
+                DirectoryMode::ExistingOnly => VoterWitness::open(medium)?,
+            }
+        } else {
+            VoterWitness::enroll(
+                RamMedia::new(&RamDisk::new()),
+                *SEEDS.get(index).ok_or("unknown member")?,
+            )?
+        };
         nodes.push(WorthNetDaemon::<Bank>::register_voter(
             listener,
             key.trust(keys)?,
             peers,
             [9; 32],
             mode,
-            |site| builder.open_voter(site),
+            |site| {
+                builder.open_voter(site.with_witness(witness, SEEDS.map(VoterWitness::derive_pin)))
+            },
         )?);
     }
 
@@ -203,7 +223,7 @@ fn renewed_certificate_reopens_the_same_member_and_keeps_the_log() -> Test {
     keys[0].key = pair.serialize_der();
     keys[0].cert = issue(1)?;
     let (nodes, _) = start(Some(&root), &keys, DirectoryMode::CreateOnly)?;
-    let a = &nodes[0].0;
+    let a = &nodes.first().ok_or("missing voter")?.0;
     assert_eq!(a.campaign()?, CampaignStatus::Ready);
     let actor = elected(a)?.governance().register_principal(b"writer")?;
     a.synchronize()?;
@@ -221,7 +241,7 @@ fn renewed_certificate_reopens_the_same_member_and_keeps_the_log() -> Test {
         VoterDriver::pin(&original)?
     );
     let (nodes, _) = start(Some(&root), &keys, DirectoryMode::ExistingOnly)?;
-    let successor = &nodes[0].0;
+    let successor = &nodes.first().ok_or("missing voter")?.0;
     assert_eq!(successor.status()?.store.committed, prior.committed);
     assert_eq!(successor.campaign()?, CampaignStatus::Ready);
     assert_eq!(

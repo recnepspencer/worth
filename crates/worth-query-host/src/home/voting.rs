@@ -24,10 +24,22 @@ pub struct VoterDeployment {
     local: MemberKey,
     mode: DirectoryMode,
     archive: Option<u64>,
+    custody: Option<(worth_store::VoterWitness, [MemberKey; 3])>,
     exchange: Arc<Exchange>,
     port: Arc<OnceLock<Arc<Exchange>>>,
 }
 impl VoterDeployment {
+    /// Supply the original independent enrollment and its fixed roster of
+    /// public pins in sorted member order. Missing custody refuses the open.
+    #[must_use]
+    pub fn with_witness(
+        mut self,
+        witness: worth_store::VoterWitness,
+        pins: [MemberKey; 3],
+    ) -> Self {
+        self.custody = Some((witness, pins));
+        self
+    }
     /// Apply the same local retention cap to each provisioned voter.
     #[must_use]
     pub fn retain_archive(mut self, bytes: u64) -> Self {
@@ -51,6 +63,7 @@ impl VoterDeployment {
                 local,
                 mode,
                 archive: None,
+                custody: None,
                 exchange: Arc::new(exchange),
                 port: port.clone(),
             },
@@ -106,16 +119,19 @@ impl<P: WorthProgram> VotingHome<P> {
             exchange,
             port,
             archive,
+            custody,
         } = deployment;
+        let (witness, witnesses) = custody.ok_or(worth_store::Error::VoterRollback)?;
         let genesis = ClusterGenesis {
             cluster_id: cluster,
             members,
+            witnesses,
             epoch_floor: 0,
             home: config.home,
             lineage: worth_relational::recovery_lineage(config.home, cluster),
             release: backup::release(&program, cluster),
         };
-        let member = ClusterConfig::new(genesis, local)?;
+        let member = witness.bind(ClusterConfig::new(genesis, local)?)?;
         let store = config
             .relational()
             .open_deployment(source, member, mode, archive)?;
@@ -186,11 +202,12 @@ impl<P: WorthProgram> VotingHome<P> {
     /// Trusted operator handle. Every call remains bound to this election.
     pub fn leader(&self) -> Result<Home<P>, Error> {
         let home = self.0.running.lock()?.clone().ok_or(Error::NotLeader)?;
-        home.core.rel.read_fence().map_err(|e| match e {
-            worth_relational::Error::Store(worth_store::Error::ClockAhead) => {
-                Error::from(worth_store::Error::ClockAhead)
+        home.core.rel.read_fence().map_err(|e| {
+            if let worth_relational::Error::Store(worth_store::Error::ClockAhead) = e {
+                Error::from(e)
+            } else {
+                Error::NotLeader
             }
-            _ => Error::NotLeader,
         })?;
         Ok(home)
     }

@@ -4,9 +4,10 @@ use super::{run_matrix, Matrix, Rng, Trace};
 use worth_id::HomeId;
 use worth_store::{
     ClusterConfig, ClusterGenesis, ClusterStore, FaultEffect, FaultPlan, MediaOp, RamDisk,
-    RamMedia, StoreConfig,
+    RamMedia, StoreConfig, VoterWitness,
 };
 
+const SEEDS: [[u8; 32]; 3] = [[58; 32], [79; 32], [37; 32]];
 const KEYS: [[u8; 32]; 3] = [[1; 32], [2; 32], [3; 32]];
 
 #[test]
@@ -24,6 +25,7 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
         release: [9; 32],
         cluster_id: [12; 32],
         members: KEYS,
+        witnesses: SEEDS.map(VoterWitness::derive_pin),
         epoch_floor: 0,
     };
     for step in 0..steps {
@@ -32,11 +34,30 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
         let [ka, kb, kc] = keys;
         let [ma, mb, mc] = keys.map(|key| ClusterConfig::new(genesis, key).expect("genesis"));
         let [da, db, dc] = keys.map(|_| RamDisk::new());
+        let custody = keys.map(|_| RamDisk::new());
+        let site = |member: ClusterConfig| {
+            let index = [ma, mb, mc]
+                .iter()
+                .position(|m| *m == member)
+                .expect("member");
+            let witness = &custody[index];
+            let media = RamMedia::new(witness);
+            let grant = if witness.contents("continuity").is_some() {
+                VoterWitness::open(media)
+            } else {
+                VoterWitness::enroll(
+                    media,
+                    SEEDS[KEYS.iter().position(|k| *k == keys[index]).expect("issuer")],
+                )
+            };
+            grant.expect("witness").bind(member).expect("binding")
+        };
         let create = |disk: &RamDisk, member| {
-            ClusterStore::provision(RamMedia::new(disk), config.clone(), member).expect("provision")
+            ClusterStore::provision(RamMedia::new(disk), config.clone(), site(member))
+                .expect("provision")
         };
         let open = |disk: &RamDisk, member| {
-            ClusterStore::open(RamMedia::new(disk), config.clone(), member).expect("recover")
+            ClusterStore::open(RamMedia::new(disk), config.clone(), site(member)).expect("recover")
         };
         let (mut a, mut b, mut c) = (create(&da, ma), create(&db, mb), create(&dc, mc));
         let reached = rng.chance(1, 2);
@@ -97,7 +118,7 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
         } else {
             FaultPlan::crash_at(MediaOp::AtomicReplace, 2, FaultEffect::CrashAfter)
         };
-        let mut a = ClusterStore::open(RamMedia::with_faults(&da, plan), config.clone(), ma)
+        let mut a = ClusterStore::open(RamMedia::with_faults(&da, plan), config.clone(), site(ma))
             .expect("return");
         assert_eq!(
             a.status().expect("status").committed.lsn,

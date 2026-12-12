@@ -14,6 +14,7 @@ use worth_query_host::{Clock, SystemClock};
 pub(super) struct Deadline {
     stream: TcpStream,
     start: SystemClock,
+    budget: Duration,
     stop: Option<Arc<AtomicBool>>,
 }
 impl Deadline {
@@ -22,8 +23,16 @@ impl Deadline {
         Ok(Self {
             stream,
             start,
+            budget: TIMEOUT,
             stop: None,
         })
+    }
+    // Only after a full authenticated request. A higher-term vote can
+    // need two local manifest replacements and two witness flushes.
+    // The absolute deadline still runs from accept/connect, and stays
+    // inside the ten-second authority reservation.
+    pub fn awaiting_durability(&mut self) {
+        self.budget = Duration::from_secs(6);
     }
     fn remaining(&self) -> io::Result<Duration> {
         if self
@@ -33,7 +42,7 @@ impl Deadline {
         {
             return Err(io::ErrorKind::ConnectionAborted.into());
         }
-        TIMEOUT
+        self.budget
             .checked_sub(Duration::from_nanos(self.start.monotonic().nanos()))
             .filter(|d| !d.is_zero())
             .ok_or_else(|| io::ErrorKind::TimedOut.into())

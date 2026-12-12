@@ -559,7 +559,7 @@ lost vote state.
 
 ### Run three fixed voters
 
-Give each member exclusive, non-rollbackable Directory media and a
+Give each member exclusive Directory media and a
 distinct mutual TLS identity. Configure the other two members' addresses,
 verified server names and public key pins from `VoterDriver::pin`.
 The pin hashes the leaf certificate's DER SubjectPublicKeyInfo. Renew a
@@ -570,12 +570,29 @@ Use the same fresh random deployment ID, Home ID, application release,
 cursor secret and archive policy on all three sites. Keep the voter
 listener separate from application traffic and retain its driver.
 
+Before creating the group, enroll **one independent witness per member**.
+Use `VoterWitness::enroll(device, fresh_entropy)?` once per device, with
+32 fresh random bytes from an independent issuer. Discard the input and
+distribute only `witness.pin()`. Arrange the three witness pins in the
+same order as the sorted TLS member pins. Keep the device outside every
+voter disk, VM snapshot, backup and restore domain. Its Media must enforce
+exclusive ownership and durable atomic replacement, including fencing a
+disconnected handle before another writer can take over. A second folder
+on the voter disk cannot provide this guarantee. Never reset, clone or
+re-enroll a witness or reuse the entropy. A machine that can rewind both
+devices can present a past vote history as current.
+
+The example uses the locked enrollment returned above. On restart use
+`VoterWitness::open(device)?` with the original independent device.
+The witness roster is part of genesis. Groups using the previous voter
+manifest or certificate pins require a fresh deployment.
+
 ```rust,ignore
 let mode = DirectoryMode::CreateOnly;
 let builder = Home::<Bank>::directory(path, mode, config);
 let (voter, driver) = WorthNetDaemon::<Bank>::register_voter(
     listener, identity, peers, deployment_id, mode,
-    |site| builder.open_voter(site.retain_archive(1 << 30)),
+    |site| builder.open_voter(site.with_witness(witness, pins).retain_archive(1 << 30)),
 )?;
 ```
 
@@ -593,6 +610,12 @@ confirmation. Check readiness before taking another member down.
 The drained member remains a voter. Use
 `synchronize()` to repair a returning peer and compare committed
 coordinates on the operator plane.
+
+A managed voter refuses an append or individual attachment packet over
+64 KiB, including framing and dependency IDs. On `TooLarge`, reduce the
+action before resubmitting. No WAL slot was assigned. A follower rejects
+an authority ceiling over five minutes ahead of its clock. On `ClockAhead`,
+compare and correct the clocks before campaigning again.
 
 Persist a `Run::Keyed` key and canonical request digest before submission.
 Retry an interrupted or indeterminate submission with the original actor,
@@ -645,7 +668,10 @@ the reopened follower's term, vote and committed point before reconnecting.
 If interrupted, repeat the repair. Missing election state, damaged WAL or
 unavailable content requires recovery of the original evidence.
 
-**Lost member.** Isolate the node. With two intact members, campaign on
+**Lost member.** Isolate the node. `VoterRollback` means the supplied
+enrollment or disk cannot establish continuity. Recover the original
+witness and the latest intact voter state. An unavailable witness takes
+that member out of service. With two intact members, campaign on
 the freshest survivor and preserve both disks. Rejoin only the original
 member with its intact vote history and key. Never clone an identity,
 reprovision lost media under the same key or lower quorum. If a majority

@@ -26,7 +26,7 @@ fn damaged(payload: &[u8]) -> (RamDisk, ClusterStore, BlobId, BlobId) {
         let bytes = disk.contents(&file).unwrap();
         if let Some(i) = bytes.windows(payload.len()).position(|w| w == payload) {
             assert!(disk.corrupt(&file, i, b"!"));
-            assert!(ClusterStore::open(RamMedia::new(&disk), settings(), member(B)).is_err());
+            assert!(ClusterStore::open(RamMedia::new(&disk), settings(), disk.site(B)).is_err());
             return (disk, a, snapshot.image(), id);
         }
     }
@@ -54,7 +54,7 @@ fn donor_repair_preserves_local_history_vote_and_term_across_every_interruption(
                 let result = ClusterStore::repair_from(
                     RamMedia::with_faults(&disk, plan),
                     settings(),
-                    member(B),
+                    disk.site(B),
                     &donor,
                 );
                 let completed = match result {
@@ -68,9 +68,13 @@ fn donor_repair_preserves_local_history_vote_and_term_across_every_interruption(
                     Err(Error::Crashed) => false,
                     Err(e) => panic!("{plan:?} {e:?}"),
                 };
-                let b =
-                    ClusterStore::repair_from(RamMedia::new(&disk), settings(), member(B), &donor)
-                        .unwrap();
+                let b = ClusterStore::repair_from(
+                    RamMedia::new(&disk),
+                    settings(),
+                    disk.site(B),
+                    &donor,
+                )
+                .unwrap();
                 intact(&b, image, id);
                 drop(b);
                 disk.crash();
@@ -86,16 +90,19 @@ fn donor_repair_preserves_local_history_vote_and_term_across_every_interruption(
 #[test]
 fn donor_cannot_recreate_identity_or_substitute_bytes() {
     let (disk, a, _, _) = damaged(IMAGE);
-    assert!(
-        ClusterStore::repair_from(RamMedia::new(&RamDisk::new()), settings(), member(B), &a)
-            .is_err()
-    );
+    assert!(ClusterStore::repair_from(
+        RamMedia::new(&RamDisk::new()),
+        settings(),
+        disk.site(B),
+        &a
+    )
+    .is_err());
     let mut wrong = node(C);
     wrong.stage(b"different").unwrap();
     assert!(
-        ClusterStore::repair_from(RamMedia::new(&disk), settings(), member(B), &wrong).is_err()
+        ClusterStore::repair_from(RamMedia::new(&disk), settings(), disk.site(B), &wrong).is_err()
     );
     assert!(ClusterStore::repair_from(RamMedia::new(&disk), settings(), member(A), &a).is_err());
-    let b = ClusterStore::repair_from(RamMedia::new(&disk), settings(), member(B), &a).unwrap();
+    let b = ClusterStore::repair_from(RamMedia::new(&disk), settings(), disk.site(B), &a).unwrap();
     assert_eq!(b.status().unwrap().voted_for, Some(B));
 }

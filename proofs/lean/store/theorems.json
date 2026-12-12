@@ -1,6 +1,9 @@
 {
   "imports": ["StoreBudgetEnvelope", "SealedWalReceipt", "ReclamationSafety", "AuditSequence", "ClusterQuorum"],
   "theorems": [
+    {"name":"ClusterQuorum.resume_preserves_promises","type":"∀ (exclusive samePin : Bool) (ack floor disk : Nat), ack ≤ floor → ClusterQuorum.resumeDecision exclusive samePin floor disk = true → exclusive = true ∧ samePin = true ∧ ack ≤ disk"},
+    {"name":"ClusterQuorum.lost_floor_breaks_recovery","type":"ClusterQuorum.resumeDecision true true 0 1 = true ∧ ¬ (3 ≤ 1)"},
+    {"name":"ClusterQuorum.resume_conforms","type":"[ClusterQuorum.resumeDecision false true 3 3, ClusterQuorum.resumeDecision true true 3 0, ClusterQuorum.resumeDecision true true 3 1, ClusterQuorum.resumeDecision true true 3 2, ClusterQuorum.resumeDecision true false 0 3, ClusterQuorum.resumeDecision true true 3 3].map Bool.toNat = ClusterQuorum.resumeVector"},
     {"name":"ClusterQuorum.skipped_term_reachable","type":"ClusterQuorum.Reachable (ClusterQuorum.extend ClusterQuorum.nextVotes .third 2)"},
     {"name":"ClusterQuorum.publication_reachable","type":"ClusterQuorum.Reachable ClusterQuorum.published"},
     {"name":"ClusterQuorum.shorter_same_term_loses","type":"ClusterQuorum.published.head ∈ ClusterQuorum.published.commits ∧ (ClusterQuorum.tip ClusterQuorum.published.head).1 = (ClusterQuorum.tip (ClusterQuorum.published.atV .third)).1 ∧ ¬ (ClusterQuorum.published.head <+: ClusterQuorum.published.atV .third) ∧ ClusterQuorum.voteDecision ClusterQuorum.published .b 2 .third = false"},

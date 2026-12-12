@@ -7,6 +7,7 @@ impl From<worth_relational::Error> for Error {
             Rel::SpeculativeBranches => Self::SpeculativeBranches,
             Rel::Store(
                 error @ (worth_store::Error::ArchiveBehind
+                | worth_store::Error::VoterRollback
                 | worth_store::Error::ClockAhead
                 | worth_store::Error::TooLarge { .. }
                 | worth_store::Error::ArchivePressure

@@ -20,6 +20,8 @@ pub struct ClusterGenesis {
     pub release: [u8; 32],
     pub cluster_id: ClusterId,
     pub members: [MemberKey; 3],
+    /// Independent custody pins, in the same order as the member keys.
+    pub witnesses: [[u8; 32]; 3],
     pub epoch_floor: u32,
 }
 
@@ -34,7 +36,12 @@ impl ClusterConfig {
     /// Provisioning supplies a fresh lineage and unique, non-rollbackable identity.
     pub fn new(genesis: ClusterGenesis, local: MemberKey) -> Result<Self, Error> {
         let [a, b, c] = genesis.members;
-        if a == [0; 32]
+        let [x, y, z] = genesis.witnesses;
+        if x == y
+            || y == z
+            || x == z
+            || genesis.witnesses.contains(&[0; 32])
+            || a == [0; 32]
             || a >= b
             || b >= c
             || !genesis.members.contains(&local)
@@ -53,6 +60,9 @@ impl ClusterConfig {
             .fixed(&a)
             .fixed(&b)
             .fixed(&c)
+            .fixed(&x)
+            .fixed(&y)
+            .fixed(&z)
             .fixed(&genesis.epoch_floor.to_le_bytes())
             .finish();
         Ok(Self {
@@ -108,6 +118,7 @@ pub(crate) struct VoterState {
     pub(crate) term: u64,
     // Local blob lease namespace, never a WAL stamp.
     pub(crate) lease_epoch: u32,
+    pub(crate) revision: u64,
     pub(crate) voted_for: Option<MemberKey>,
     pub(crate) committed: LogCoord,
     pub(crate) snapshot_boundary: LogCoord,
@@ -126,6 +137,7 @@ impl VoterState {
             config,
             term: origin.term,
             lease_epoch: 0,
+            revision: 0,
             voted_for: None,
             committed: origin,
             snapshot_boundary: origin,
@@ -146,10 +158,14 @@ impl VoterState {
         for key in g.members {
             w.bytes(&key);
         }
+        for pin in g.witnesses {
+            w.bytes(&pin);
+        }
         w.bytes(&self.config.local)
             .bytes(&self.config.digest)
             .u64(self.term)
             .u32(self.lease_epoch)
+            .u64(self.revision)
             .bytes(&self.voted_for.unwrap_or_default());
         self.committed.write(w);
         self.snapshot_boundary.write(w);
@@ -175,11 +191,13 @@ impl VoterState {
             cluster_id: r.array()?,
             epoch_floor: r.u32()?,
             members: [r.array()?, r.array()?, r.array()?],
+            witnesses: [r.array()?, r.array()?, r.array()?],
         };
         let config = ClusterConfig::new(g, r.array()?)?;
         r.expect(&config.digest, "cluster genesis mismatch")?;
         let term = r.u64()?;
         let lease_epoch = r.u32()?;
+        let revision = r.u64()?;
         let vote = r.array()?;
         let voted_for = (vote != [0; 32]).then_some(vote);
         let committed = LogCoord::read(r)?;
@@ -217,6 +235,7 @@ impl VoterState {
             config,
             term,
             lease_epoch,
+            revision,
             voted_for,
             committed,
             snapshot_boundary,

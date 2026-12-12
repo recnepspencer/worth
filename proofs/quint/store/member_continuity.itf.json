@@ -1,0 +1,16 @@
+{
+  "#meta": { "format": "ITF", "source": "crates/worth-store/tests/suite/voter_recovery/lost_media.rs" },
+  "vars": ["s"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "init", "accepted": true },
+    { "#meta": { "index": 1 }, "op": "vote", "accepted": true },
+    { "#meta": { "index": 2 }, "op": "match", "accepted": true },
+    { "#meta": { "index": 3 }, "op": "current", "accepted": false },
+    { "#meta": { "index": 4 }, "op": "close", "accepted": false },
+    { "#meta": { "index": 5 }, "op": "blank", "accepted": false },
+    { "#meta": { "index": 6 }, "op": "initial", "accepted": false },
+    { "#meta": { "index": 7 }, "op": "voted", "accepted": false },
+    { "#meta": { "index": 8 }, "op": "foreign", "accepted": false },
+    { "#meta": { "index": 9 }, "op": "current", "accepted": true }
+  ]
+}

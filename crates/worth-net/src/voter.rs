@@ -102,6 +102,7 @@ fn request(config: Arc<ClientConfig>, peer: &Peer, bytes: &[u8]) -> Result<Vec<u
     }
     let mut stream = StreamOwned::new(client, socket);
     send(&mut stream, bytes)?;
+    stream.sock.awaiting_durability();
     read(&mut stream)
 }
 fn serve(
@@ -124,6 +125,7 @@ fn serve(
     }
     let mut stream = StreamOwned::new(server, socket);
     let bytes = read(&mut stream)?;
+    stream.sock.awaiting_durability();
     let response = port.receive(member, &bytes).ok_or(Error::Invalid)?;
     send(&mut stream, &response)
 }

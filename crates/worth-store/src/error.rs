@@ -115,6 +115,8 @@ pub enum Error {
     ForeignCommit,
     /// A peer cannot attest this proposed authority ceiling.
     ClockAhead,
+    /// Local media cannot meet the independent member continuity floor.
+    VoterRollback,
     /// A checkpoint names records the WAL has not assigned yet.
     CheckpointAhead {
         through: u64,
@@ -240,6 +242,7 @@ impl fmt::Display for Error {
                 f,
                 "{bytes} bytes exceed the {limit}-byte limit; split the value or store it as a blob"
             ),
+            Self::VoterRollback => f.write_str("voter media does not match independent custody"),
             Self::ClockAhead => f.write_str("voter clock reservation exceeds the permitted offset"),
             Self::ForeignCommit => f.write_str(
                 "the pending commit belongs to another store or recovery epoch; re-read the recovered state",
@@ -313,6 +316,7 @@ impl Error {
             Self::StaleGeneration { .. } => ErrorSpec::new("STORE_STALE_GENERATION", Internal, FINAL, true, 409, "Re-read the current root; the page was reclaimed."),
             Self::PageMissing { .. } => ErrorSpec::new("STORE_PAGE_MISSING", Internal, FINAL, true, 404, "Re-read the current root; the page was never written or was reclaimed."),
             Self::TooLarge { .. } => ErrorSpec::new("STORE_TOO_LARGE", Validation, FINAL, true, 413, "Split the value or store it as a blob."),
+            Self::VoterRollback => ErrorSpec::new("STORE_VOTER_ROLLBACK", Conflict, FINAL, true, 409, "Recover the current voter media and its original independent witness."),
             Self::ClockAhead => ErrorSpec::new("STORE_CLOCK_AHEAD", Conflict, FINAL, true, 503, "Check member wall clocks before retrying the reservation."),
             Self::ForeignCommit => ErrorSpec::new("STORE_FOREIGN_COMMIT", Internal, FINAL, true, 409, "Re-read the recovered state and prepare the commit again."),
             Self::CheckpointAhead { .. } => ErrorSpec::new("STORE_CHECKPOINT_AHEAD", Internal, FINAL, true, 422, "Checkpoint only records the log has already committed."),
@@ -363,6 +367,7 @@ impl From<Error> for io::Error {
             | Error::StaleGeneration { .. }
             | Error::PageMissing { .. }
             | Error::TooLarge { .. }
+            | Error::VoterRollback
             | Error::ClockAhead
             | Error::ForeignCommit
             | Error::CheckpointAhead { .. }

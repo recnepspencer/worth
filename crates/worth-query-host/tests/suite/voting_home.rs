@@ -14,6 +14,19 @@ use worth_query_host::{
 };
 
 const MEMBERS: [[u8; 32]; 3] = [[1; 32], [2; 32], [3; 32]];
+fn witnessed(site: VoterDeployment, i: usize, disk: &worth_store::RamDisk) -> VoterDeployment {
+    use worth_store::{RamMedia, VoterWitness};
+    let media = RamMedia::new(disk);
+    let seeds = [[34; 32], [35; 32], [36; 32]];
+    let witness = if disk.contents("continuity").is_some() {
+        VoterWitness::open(media)
+    } else {
+        VoterWitness::enroll(media, seeds[i])
+    }
+    .unwrap();
+    site.with_witness(witness, seeds.map(VoterWitness::derive_pin))
+}
+
 struct World {
     nodes: [VotingHome<Ops>; 3],
     clocks: [Arc<ManualClock>; 3],
@@ -102,6 +115,7 @@ impl World {
                 site
             };
             ports.lock().unwrap().push(Arc::new(port));
+            let site = witnessed(site, i, &worth_store::RamDisk::new());
             builder(&clocks[i]).open_voter(site).unwrap()
         });
         let world = Self {
@@ -296,8 +310,8 @@ fn fenced_dispatch_reconciles_one_stable_key_and_only_retries_closed_attempts() 
 
 mod authority;
 mod availability;
-mod outages;
 mod hard_lessons;
+mod outages;
 mod retention;
 mod slow_calls;
 

@@ -82,6 +82,7 @@ impl ClusterStore {
         {
             return Err(refused("unauthenticated or foreign voter"));
         }
+        self.checked(self.witness.check())?;
         if term > self.durable.term {
             self.step_down();
             self.checked(epoch(term))?;

@@ -126,22 +126,35 @@ fn a_transaction_begun_before_its_grant_lapses_commits_nothing_after() {
 
 #[test]
 fn voting_home_renews_before_sealing_a_long_principal_transaction() {
-    use worth_store::{ClusterConfig, ClusterGenesis, StoreSource, Voter};
+    use worth_store::{ClusterConfig, ClusterGenesis, StoreSource, Voter, VoterWitness};
     let clock = super::fixture::clock();
     let config = super::fixture::config(&clock);
     let [a, b, c] = [[1; 32], [2; 32], [3; 32]];
+    let seeds = [[31; 32], [62; 32], [57; 32]];
     let genesis = ClusterGenesis {
         home: HomeId::from_bytes([9; 16]),
         lineage: [5; 32],
         release: [6; 32],
         cluster_id: [7; 32],
         members: [a, b, c],
+        witnesses: seeds.map(VoterWitness::derive_pin),
         epoch_floor: 0,
     };
     let provision = |key| {
         let source = StoreSource::Shared(Arc::new(RamMedia::new(&RamDisk::new())));
+        let witness = VoterWitness::enroll(
+            RamMedia::new(&RamDisk::new()),
+            seeds[genesis.members.iter().position(|k| *k == key).unwrap()],
+        )
+        .unwrap();
         config
-            .open_voter(source, ClusterConfig::new(genesis, key).unwrap(), true)
+            .open_voter(
+                source,
+                witness
+                    .bind(ClusterConfig::new(genesis, key).unwrap())
+                    .unwrap(),
+                true,
+            )
             .unwrap()
     };
     let follower = Voter::new(provision(b), Arc::new(|_, _| None)).unwrap();

@@ -1,13 +1,17 @@
 use crate::{config, home};
 use worth_store::{
-    ClusterConfig, ClusterGenesis, ClusterLeaderToken, ClusterStore, Error, MemberKey, RamDisk,
-    RamMedia, StoreConfig,
+    ClusterConfig, ClusterGenesis, ClusterLeaderToken, ClusterStore, Error, MemberKey, RamMedia,
+    StoreConfig, VoterSite, VoterWitness,
 };
 
 mod conformance;
 mod custody;
+mod devices;
+mod directory;
 mod donor;
 mod lost_media;
+const SEEDS: [MemberKey; 3] = [[71; 32], [42; 32], [56; 32]];
+use devices::{member, RamDisk};
 mod persistence;
 mod restart;
 
@@ -22,20 +26,18 @@ fn genesis() -> ClusterGenesis {
         release: [9; 32],
         cluster_id: [10; 32],
         members: [A, B, C],
+        witnesses: SEEDS.map(VoterWitness::derive_pin),
         epoch_floor: 0,
     }
-}
-fn member(key: MemberKey) -> ClusterConfig {
-    ClusterConfig::new(genesis(), key).unwrap()
 }
 fn settings() -> StoreConfig {
     config(7).with_segment_bytes(4096)
 }
 fn create(disk: &RamDisk, key: MemberKey) -> ClusterStore {
-    ClusterStore::provision(RamMedia::new(disk), settings(), member(key)).unwrap()
+    ClusterStore::provision(RamMedia::new(disk), settings(), disk.site(key)).unwrap()
 }
 fn reopen(disk: &RamDisk, key: MemberKey) -> ClusterStore {
-    ClusterStore::open(RamMedia::new(disk), settings(), member(key)).unwrap()
+    ClusterStore::open(RamMedia::new(disk), settings(), disk.site(key)).unwrap()
 }
 fn node(key: MemberKey) -> ClusterStore {
     create(&RamDisk::new(), key)
@@ -169,7 +171,9 @@ fn checked_epoch_limit_and_membership_refuse_before_publication() {
     let mut a = ClusterStore::provision(
         RamMedia::new(&disk),
         settings(),
-        ClusterConfig::new(g, A).unwrap(),
+        disk.witness(A)
+            .bind(ClusterConfig::new(g, A).unwrap())
+            .unwrap(),
     )
     .unwrap();
     assert_eq!(a.campaign().unwrap().term(), u64::from(u32::MAX));
@@ -191,7 +195,7 @@ fn replay_after_wal_sync_protects_the_acknowledged_tail_across_restarts() {
     // the second, after syncing the WAL but before publishing its end.
     let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, FaultEffect::CrashBefore);
     let mut b =
-        ClusterStore::open(RamMedia::with_faults(&disk, plan), settings(), member(B)).unwrap();
+        ClusterStore::open(RamMedia::with_faults(&disk, plan), settings(), disk.site(B)).unwrap();
     assert!(matches!(b.append(A, &packet), Err(Error::Crashed)));
     drop(b);
     let mut b = reopen(&disk, B);
@@ -205,7 +209,7 @@ fn replay_after_wal_sync_protects_the_acknowledged_tail_across_restarts() {
         .truncate("wal/0000000000000001.wal", 40)
         .unwrap();
     assert!(matches!(
-        ClusterStore::open(RamMedia::new(&disk), settings(), member(B)),
+        ClusterStore::open(RamMedia::new(&disk), settings(), disk.site(B)),
         Err(Error::Corrupt { .. })
     ));
     assert_eq!(disk.contents("manifest").unwrap(), before);

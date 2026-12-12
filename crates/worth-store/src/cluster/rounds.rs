@@ -271,9 +271,11 @@ impl Voter {
         // again before any durable match can be returned.
         if floor > self.inherited_floor(t)? {
             self.replication.first(async |peer| {
-                match self.call(peer, Request::Clock(t.term(), floor)).await? {
-                    Reply::Clock(term, checked) if term == t.term() && checked == floor => Ok(()),
-                    _ => Err(Error::ForeignCommit),
+                let reply = self.call(peer, Request::Clock(t.term(), floor)).await?;
+                if matches!(reply, Reply::Clock(term, checked) if term == t.term() && checked == floor) {
+                    Ok(())
+                } else {
+                    Err(Error::ForeignCommit)
                 }
             })?;
         }

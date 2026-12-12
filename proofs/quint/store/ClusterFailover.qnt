@@ -12,7 +12,8 @@
 // can span elections. Reply loss leaves the ghost success ledger untouched.
 // Provider is an external atomic stable-key deduper with monotone fence
 // (NoFence omits term check), not a Store implementation. Non-Byzantine
-// authenticated identities, full sync, nonrollback and collision-free hashes.
+// authenticated identities, full sync and collision-free hashes. MemberContinuity
+// below checks how released promises survive data disk replacement or rollback.
 // VoterRecovery below refines the local snapshot/trim publication boundary.
 // Outside Agreement: byte corruption, partial trims, staged object transfer,
 // read pins, transport, simultaneous active workers and host claim admission.
@@ -357,4 +358,67 @@ module RejoinTrace {
     SafeRejoin, o.accepted == a.accepted, o.joined == a.joined,
     o.advanced == a.advanced, o.caught == a.joined, o.progressed == a.progressed
   }
+}
+
+// Assumptions & Code-Path Map: election.rs and log.rs can release a vote
+// or durable match only after cluster/mod.rs persists and witness.rs
+// confirms it. Model B, the intersection of A+B and B+C. Ranks are exact
+// copies: 0 blank, 1 provisioned, 2 voted for A, 3 matched A's entry.
+// At rank 1 C could win the same term; at ranks below 3 C could win a
+// later election without A's entry. Ghost promised records what escaped.
+// The independent device is exclusive, cannot rewind and has a unique pin.
+// Its floor abstracts monotone (lease,revision) under fresh issuance.
+// A failed confirmation releases nothing. Disk copies may include a newer
+// unpublished state (see Rust interruption tests). Agreement handles later
+// terms and legal overwrites. No forged bytes, reset of the trust root or
+// replacement of multiple sites. Six steps reach a vote, match, crash,
+// rejection of old media and successful resume. Trace: lost_media.rs.
+module MemberContinuity {
+  const bug: str
+  type Site = { active:bool, rank:int, floor:int, promised:int,
+                accepted:bool, refused:int, broken:bool }
+  var site: Site
+  action init = site' = { active:true, rank:1, floor:1, promised:1,
+                          accepted:true, refused:-1, broken:false }
+  action release(point:int):bool = all {
+    site.active, point == site.rank + 1, point <= 3,
+    site' = { ...site, rank:point, promised:point, accepted:true,
+              floor:if (bug == "early" and point == 3) site.floor else point }
+  }
+  action close = all { site.active, site' = { ...site, active:false, accepted:false } }
+  action resume(disk:int, original:bool):bool = {
+    val allow = (not(site.active) or bug == "clone")
+        and (original or bug == "repin")
+        and (disk >= (if (original) site.floor else 0) or bug == "rewind")
+    all { disk <= site.promised,
+      site' = { ...site, active:allow or site.active, accepted:allow,
+        rank:if (allow) disk else site.rank, refused:if (allow) -1 else disk,
+        broken:site.broken or (allow and (site.active or not(original))) } }
+  }
+  action step = {
+    nondet disk = 0.to(3).oneOf()
+    nondet original = Set(true,false).oneOf()
+    any { release(2), release(3), close, resume(disk,original) }
+  }
+  val SafeResume = not(site.broken) and (not(site.active) or site.rank >= site.promised)
+  val witnessBlank = site.promised == 3 and not(site.active) and site.refused == 0
+  val witnessRollback = site.promised == 3 and not(site.active) and site.refused == 2
+  val witnessClone = site.promised == 3 and site.active and site.refused == 3
+}
+module PinnedMember { import MemberContinuity(bug="none").* }
+module RewoundMember { import MemberContinuity(bug="rewind").* }
+module ParallelClone { import MemberContinuity(bug="clone").* }
+module ChangedDevice { import MemberContinuity(bug="repin").* }
+module EarlyMatch { import MemberContinuity(bug="early").* }
+module ContinuityTrace {
+  import MemberContinuity(bug="none").*
+  type Observation = { op:str, accepted:bool }
+  action start = init
+  action replay(o:Observation):bool = any {
+    all { o.op == "vote", release(2) }, all { o.op == "match", release(3) },
+    all { o.op == "close", close }, all { o.op == "blank", resume(0,true) },
+    all { o.op == "initial", resume(1,true) }, all { o.op == "voted", resume(2,true) },
+    all { o.op == "foreign", resume(3,false) }, all { o.op == "current", resume(3,true) }
+  }
+  def matches(o:Observation):bool = SafeResume and o.accepted == site.accepted
 }

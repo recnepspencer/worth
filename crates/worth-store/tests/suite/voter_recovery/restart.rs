@@ -6,7 +6,11 @@ use worth_store::{AppendRequest, FaultEffect, FaultPlan, LogCoord, MediaOp};
 const FIRST: &str = "wal/0000000000000001.wal";
 
 fn opening(disk: &RamDisk, key: MemberKey, plan: FaultPlan) -> Result<ClusterStore, Error> {
-    ClusterStore::open(RamMedia::with_faults(disk, plan), settings(), member(key))
+    ClusterStore::open(
+        RamMedia::with_faults(disk, plan),
+        settings(),
+        disk.site(key),
+    )
 }
 
 fn visible(disk: &RamDisk, key: MemberKey, replace: u64) -> ClusterStore {
@@ -294,7 +298,7 @@ fn voter_cleanup_observations_match_the_recovery_model() {
             },
         );
         assert!(matches!(
-            ClusterStore::open(media, settings(), member(key)),
+            ClusterStore::open(media, settings(), disk.site(key)),
             Err(Error::Crashed)
         ));
         let (published, wal) = recorded

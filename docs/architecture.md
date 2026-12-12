@@ -74,7 +74,19 @@ recovery cut names the last open's accepted prefix.
 
 The Store voter kernel has a separate open on the same media abstraction.
 Provisioning requires empty media and a common genesis with three sorted
-member keys. The first manifest includes the requested retention policy.
+member keys and their corresponding independent witness pins. Each
+`VoterSite` binds the original locked witness to one member. Its device
+must survive loss, cloning or rollback of the voter disk and must never
+be reset or cloned. It stores a configuration binding, issued lease count
+and confirmed (lease, revision) floor. It makes no voting decisions.
+A stale disk fails before recovery. Opening reserves a unique lease on
+the witness before writing it on the voter disk. A local manifest flush
+precedes witness confirmation, which precedes any released vote or match.
+An interruption can leave an unused lease or a newer unpublished revision.
+A retry may adopt that revision under a new lease. A copied disk cannot
+acquire a second live lease or resume behind a confirmed floor.
+
+The first manifest includes the requested retention policy.
 An interrupted setup leaves either vacant media or an enrolled voter.
 Reopening checks that policy before reserving the new lease.
 A manifest binds one member, its term and vote, the committed
@@ -86,7 +98,9 @@ Cluster WAL kind 2 binds configuration and term into the audit chain.
 Only a durable match from a second member for a current-term proposal
 advances the leader's commit. Each new term begins with an incarnation
 barrier. An independent request and matching reply fence each read. The managed
-voter listener authenticates each peer. The host port passes bounded
+voter listener authenticates each peer. TLS and the complete request
+have two seconds. An authenticated request can finish durable writes
+and reply within six seconds of connection start. The host port passes bounded
 packets to Store, which alone decides votes, matches and commitment.
 A managed proposal must fit a 64 KiB append packet, including framing
 and dependency IDs. Each attachment must fit one 64 KiB object packet.

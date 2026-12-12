@@ -1,5 +1,12 @@
 /- Assumptions & Code-Path Map
-Fixed, authenticated non-cloned voters and non-rollback durable storage.
+Fixed, authenticated voters. Data disks can disappear, rewind or be cloned.
+cluster/witness.rs bind/reserve/confirm: a separate exclusive pinned device
+keeps the highest released promise. The device itself cannot be copied,
+reset or rolled back. Rank the lexicographic (lease, revision) by a Nat.
+With unique issuance before local writes and confirmation before replies,
+an exact historical disk at or above this floor preserves released promises.
+resume_preserves_promises checks the admission cut. Refused opens stutter
+in Reachable. Byte-level durability and device isolation are assumptions.
 cluster/election.rs campaign/vote/win: preserve the grant history across
 crashes. Failed campaigns may leave grants in skipped terms. Recheck
 eligibility at the election cut. A win includes the local barrier write.
@@ -15,6 +22,27 @@ transport, provider actions and clock validation. Quint checks delayed
 messages. Rust voter_recovery/conformance exercises the guards below.
 -/
 namespace ClusterQuorum
+
+def resumeDecision (exclusive samePin : Bool) (floor disk : Nat) : Bool :=
+  exclusive && samePin && decide (floor ≤ disk)
+
+theorem resume_preserves_promises (exclusive samePin : Bool) (ack floor disk : Nat)
+    (released : ack ≤ floor) (opened : resumeDecision exclusive samePin floor disk = true) :
+    exclusive = true ∧ samePin = true ∧ ack ≤ disk := by
+  simp [resumeDecision] at opened
+  exact ⟨opened.1.1, opened.1.2, Nat.le_trans released opened.2⟩
+
+-- Resetting the independent device as well makes the old disk admissible.
+theorem lost_floor_breaks_recovery :
+    resumeDecision true true 0 1 = true ∧ ¬ (3 ≤ 1) := by decide
+
+-- Concurrent clone, blank, pre-vote, pre-match, foreign device, current.
+def resumeVector : List Nat := [0, 0, 0, 0, 0, 1]
+theorem resume_conforms :
+    [resumeDecision false true 3 3, resumeDecision true true 3 0,
+     resumeDecision true true 3 1, resumeDecision true true 3 2,
+     resumeDecision true false 0 3, resumeDecision true true 3 3].map Bool.toNat =
+    resumeVector := by decide
 
 inductive V where | a | b | third deriving DecidableEq
 -- A majority is named by its excluded voter.

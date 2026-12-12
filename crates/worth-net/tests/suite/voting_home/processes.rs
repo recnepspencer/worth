@@ -51,13 +51,20 @@ fn child(path: &Path) -> Test {
     );
     let mode = DirectoryMode::CreateOnly;
     let builder = Home::<Bank>::directory(path, mode, config);
+    use worth_query_host::{FsMedia, VoterWitness};
+    let local = VoterDriver::pin(&key.cert)?;
+    let index = peers.iter().filter(|p| p.0 < local).count();
+    let witness = VoterWitness::enroll(
+        FsMedia::open(path.with_extension("witness"))?,
+        *SEEDS.get(index).ok_or("unknown member")?,
+    )?;
     let (node, driver) = WorthNetDaemon::<Bank>::register_voter(
         listener,
         key.trust(&keys)?,
         peers.try_into().map_err(|_| "peer count")?,
         [8; 32],
         mode,
-        |site| builder.open_voter(site),
+        |site| builder.open_voter(site.with_witness(witness, SEEDS.map(VoterWitness::derive_pin))),
     )?;
     packet(&mut output, b"ready")?;
     loop {

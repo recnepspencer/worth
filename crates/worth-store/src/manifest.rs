@@ -108,7 +108,8 @@ impl Manifest {
                 writer.u8(0);
             }
             Some(voter) => {
-                writer.u8(1);
+                // Tag 1 predates the independent enrollment and revision.
+                writer.u8(2);
                 voter.write(&mut writer);
             }
         }
@@ -138,7 +139,7 @@ impl Manifest {
         }
         let voter = match reader.u8()? {
             0 => None,
-            1 => {
+            2 => {
                 let state = VoterState::read(&mut reader, home)?;
                 if u64::from(epoch) != state.term
                     || checkpoint_lsn != state.snapshot_boundary.lsn

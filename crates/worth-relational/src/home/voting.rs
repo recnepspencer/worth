@@ -6,7 +6,7 @@ use crate::lifecycle::LeaderAdmission;
 use crate::pages::Pages;
 use crate::{Error, Schema};
 use std::sync::{atomic::Ordering, Arc};
-use worth_store::{ClusterConfig, ClusterStore, StoreSource, Voter};
+use worth_store::{ClusterStore, StoreSource, Voter, VoterSite};
 use worth_value::encode_column;
 
 mod snapshot;
@@ -27,7 +27,7 @@ impl HomeConfig {
     pub fn open_voter(
         &self,
         source: StoreSource,
-        member: ClusterConfig,
+        member: VoterSite,
         create: bool,
     ) -> Result<ClusterStore, Error> {
         Ok(ClusterStore::start(
@@ -40,7 +40,7 @@ impl HomeConfig {
     pub fn open_deployment(
         &self,
         source: StoreSource,
-        member: ClusterConfig,
+        member: VoterSite,
         mode: worth_store::DirectoryMode,
         archive: Option<u64>,
     ) -> Result<ClusterStore, Error> {

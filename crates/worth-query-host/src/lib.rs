@@ -147,6 +147,7 @@ pub use worth_store::{
     ClusterStatus, DirectoryMode, FsMedia, LogCoord, Media, MediaCounterSnapshot, MemberKey,
     RamDisk, RamMedia, RangeReceipt, ReclaimLimits, ReclaimReport, RecoveryLimits, RecoveryPoint,
     ReplicaPoint, ReseedReason, ScrubReport, SharedCachePool, SignedAnchor, StorageBudgetEnvelope,
+    VoterWitness,
 };
 pub use worth_value::{
     BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,

@@ -121,6 +121,7 @@ WITNESSES: list[tuple[str, str, str]] = [
 # (model file, trace module, recorded trace)
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (HERE / "ClusterFailover.qnt", "ClusterTrace", HERE / "cluster.itf.json"),
+    (HERE / "ClusterFailover.qnt", "ContinuityTrace", HERE / "member_continuity.itf.json"),
     (HERE / "ClusterFailover.qnt", "SetupTrace", HERE / "voter_setup.itf.json"),
     (HERE / "ClusterFailover.qnt", "RejoinTrace", HERE / "survivor.itf.json"),
     (HERE / "ClusterFailover.qnt", "RejoinTrace", HERE / "archive_rejoin.itf.json"),
@@ -170,6 +171,14 @@ def rows() -> list[Row]:
     table: list[Row] = []
     cluster = str(HERE / "ClusterFailover.qnt")
     for mode, module, prop, bound in [
+        ("check", "PinnedMember", "SafeResume", "6"),
+        ("witness", "PinnedMember", "witnessBlank", "4"),
+        ("witness", "PinnedMember", "witnessRollback", "4"),
+        ("witness", "PinnedMember", "witnessClone", "3"),
+        ("refute", "RewoundMember", "SafeResume", "3"),
+        ("refute", "ParallelClone", "SafeResume", "1"),
+        ("refute", "ChangedDevice", "SafeResume", "2"),
+        ("refute", "EarlyMatch", "SafeResume", "4"),
         ("check", "AtomicSetup", "Resumable", "3"),
         ("witness", "AtomicSetup", "witnessReopen", "2"),
         ("refute", "SplitEnrollment", "Resumable", "2"),
@@ -262,6 +271,7 @@ def main(argv: list[str]) -> int:
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
     passed.append(rejects_tampering("cluster.itf.json", "ClusterTrace", 2, "committed", 1))
+    passed.append(rejects_tampering("member_continuity.itf.json", "ContinuityTrace", 5, "accepted", True))
     passed.append(rejects_tampering("voter_setup.itf.json", "SetupTrace", 2, "accepted", True))
     passed.append(rejects_tampering("survivor.itf.json", "RejoinTrace", 2, "joined", False))
     passed.append(rejects_tampering("archive_rejoin.itf.json", "RejoinTrace", 2, "advanced", True))

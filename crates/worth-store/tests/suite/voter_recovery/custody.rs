@@ -212,12 +212,15 @@ fn every_image_reclamation_interruption_preserves_the_selected_image_and_suffix(
             a.publish(&t, 2, b"pending", &[id]).unwrap();
             drop(a);
             let fault = FaultPlan::crash_at_step(i, effect);
-            let result =
-                ClusterStore::open(RamMedia::with_faults(&disk, fault), settings(), member(A))
-                    .and_then(|mut a| {
-                        let second = a.snapshot(p, &[2; 4096])?;
-                        a.install(A, second)
-                    });
+            let result = ClusterStore::open(
+                RamMedia::with_faults(&disk, fault),
+                settings(),
+                disk.site(A),
+            )
+            .and_then(|mut a| {
+                let second = a.snapshot(p, &[2; 4096])?;
+                a.install(A, second)
+            });
             assert!(
                 matches!(result, Ok(()) | Err(Error::Crashed)),
                 "{i} {effect:?} {result:?}"
