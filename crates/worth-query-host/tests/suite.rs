@@ -20,6 +20,7 @@ mod suite {
     mod attempt_queries;
     mod bank_world;
     mod blob_custody;
+    mod block_depth;
     mod bookmark_races;
     mod branch_and_data_rights;
     mod branch_authority;
