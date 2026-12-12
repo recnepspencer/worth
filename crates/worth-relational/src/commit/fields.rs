@@ -50,7 +50,7 @@ struct FieldReads {
 /// Field keys whose cells changed during one successful stage.
 struct FieldChanges {
     keys: Vec<RowKey>,
-    indexes: Vec<IndexImpact>,
+    indexes: Vec<(Option<EntityId>, IndexImpact)>,
 }
 
 impl FieldReads {

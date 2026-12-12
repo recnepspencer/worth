@@ -18,12 +18,44 @@ impl<P, A> EditView<'_, P, A> {
         P: Declares<I>,
         I::On: WorthEntity,
     {
+        self.select::<I>(None, probe)
+    }
+
+    /// Probe just one parent's index partition, including a newly created parent.
+    pub fn probe_owned<I: WorthIndex>(
+        &mut self,
+        owner: EntityRef<<I::On as worth_query_decl::WorthOwned>::Parent>,
+        probe: &crate::IndexProbe,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    where
+        P: Declares<I>,
+        I::On: worth_query_decl::WorthOwned,
+    {
+        self.select::<I>(Some(owner.id()), probe)
+    }
+
+    fn select<I: WorthIndex>(
+        &mut self,
+        owner: Option<EntityId>,
+        probe: &crate::IndexProbe,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    where
+        I::On: WorthEntity,
+    {
         let name = I::INDEX.name();
         let index = self.fields.core.lowered.index(name)?;
         let predicate = crate::disclose::Predicate::new(name, index.plan, probe)?;
         let aspect = predicate.aspect;
         self.work().charge(1, worth_exec::ChargedBytes::ZERO)?;
-        let ids = self.fields.tx.probe(aspect, predicate.query.clone())?;
+        if let Some(id) = owner
+            && self.fields.tx.disclosed_aspects(id, &[])?.is_none()
+        {
+            return Ok(Vec::new());
+        }
+        let ids = self
+            .fields
+            .tx
+            .probe(aspect, predicate.query.clone(), owner)?;
         let mut hits = Vec::new();
         for id in ids {
             if !self

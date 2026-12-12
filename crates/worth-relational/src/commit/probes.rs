@@ -20,9 +20,10 @@ pub(super) fn probes_hold(
         let changed = match probe {
             IndexProbe::Selection {
                 aspect,
+                owner,
                 query,
                 seen,
-            } => query.answer(schema, now, *aspect)? != *seen,
+            } => query.answer(schema, now, *aspect, *owner)? != *seen,
             IndexProbe::Group {
                 aspect,
                 owner,

@@ -21,6 +21,7 @@ pub struct Book {
 pub struct Entry {
     pub number: i64,
     pub end: i64,
+    pub active: bool,
     pub area: SpatialBox<2>,
     pub tags: BTreeSet<i64>,
     #[worth(sensitive)]
@@ -31,6 +32,7 @@ fn entry(number: i64) -> Entry {
     Entry {
         number,
         note: 19,
+        active: true,
         end: number + 2,
         area: area(i32::try_from(number).unwrap()),
         tags: BTreeSet::from([number, number + 10]),
@@ -194,4 +196,5 @@ fn predicates_use_prefix_membership_and_disclose_only_visible_hits() {
         .unwrap();
 }
 
+mod scaling;
 mod settlement;

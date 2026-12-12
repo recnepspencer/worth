@@ -5,6 +5,7 @@ use worth_ptree::Aabb;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum IndexProbe {
     Selection {
+        owner: Option<EntityId>,
         aspect: SchemaAspectId,
         query: IndexQuery,
         seen: Vec<EntityId>,
@@ -34,7 +35,11 @@ impl IndexQuery {
         schema: &crate::schema::Schema,
         indexes: &super::IndexSet,
         aspect: SchemaAspectId,
+        owner: Option<EntityId>,
     ) -> Result<Vec<EntityId>, crate::Error> {
+        if let Some(owner) = owner {
+            return indexes.owned(schema, aspect, owner, self);
+        }
         use super::KeyProbe;
         let keys = |probe| indexes.keys(schema, aspect, probe);
         let mut found = match self {
@@ -70,7 +75,7 @@ impl IndexSet {
         &self,
         schema: &Schema,
         changes: &[IndexedChange<'_>],
-    ) -> Result<Vec<IndexImpact>, crate::Error> {
+    ) -> Result<Vec<(Option<EntityId>, IndexImpact)>, crate::Error> {
         let mut impacts = Vec::new();
         for change in changes {
             let aspect = change.key.aspect();
@@ -79,20 +84,20 @@ impl IndexSet {
                 .iter()
                 .filter(|decl| decl.aspect() == aspect)
             {
-                for fields in [change.before, change.after].into_iter().flatten() {
+                for (image, owner) in [change.before, change.after].into_iter().zip(change.owners) {
+                    let Some(fields) = image else { continue };
                     match *decl {
                         IndexDecl::Multikey { .. } => {
                             let keys = Self::row_keys(schema, decl, fields, &self.pages)?;
-                            impacts.push(IndexImpact::Keys(aspect, super::keys_of(&keys)));
+                            impacts.push((owner, IndexImpact::Keys(aspect, super::keys_of(&keys))));
                         }
                         IndexDecl::Interval { low, high, .. } => {
                             if let Some((a, b)) = super::interval_of(fields, low, high) {
-                                impacts.push(IndexImpact::Interval(aspect, a, b));
+                                impacts.push((owner, IndexImpact::Interval(aspect, a, b)));
                             }
                         }
-                        IndexDecl::Spatial { .. } => {
-                            impacts.push(IndexImpact::Spatial(aspect, super::aabb_of(fields)?))
-                        }
+                        IndexDecl::Spatial { .. } => impacts
+                            .push((owner, IndexImpact::Spatial(aspect, super::aabb_of(fields)?))),
                         IndexDecl::Ordered { .. }
                         | IndexDecl::Text { .. }
                         | IndexDecl::Arena { .. }
@@ -106,10 +111,19 @@ impl IndexSet {
 }
 
 impl IndexProbe {
-    pub(crate) fn intersects(&self, impact: &IndexImpact) -> bool {
-        let Self::Selection { aspect, query, .. } = self else {
+    pub(crate) fn intersects(&self, (changed, impact): &(Option<EntityId>, IndexImpact)) -> bool {
+        let Self::Selection {
+            aspect,
+            query,
+            owner,
+            ..
+        } = self
+        else {
             return true;
         };
+        if owner.is_some() && owner != changed {
+            return false;
+        }
         match impact {
             IndexImpact::Keys(id, keys) if id == aspect => {
                 let probe = match query {

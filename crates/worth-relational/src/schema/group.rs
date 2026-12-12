@@ -187,6 +187,9 @@ impl Schema {
             .fixed(&source.table().get().to_le_bytes())
             .fixed(&aspect.get().to_le_bytes())
             .u64(usize_to_u64(source.index_sources.len()));
+        if let Some(owner) = self.index_owner(aspect) {
+            hash = hash.framed(b"owner").fixed(&owner.get().to_le_bytes());
+        }
         for input in &source.index_sources {
             hash = hash.fixed(&input.get().to_le_bytes());
         }

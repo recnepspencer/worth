@@ -22,18 +22,20 @@ impl FieldReader<'_> {
         &mut self,
         aspect: SchemaAspectId,
         query: IndexQuery,
+        owner: Option<EntityId>,
     ) -> Result<Vec<EntityId>, Error> {
         let prefix = self
             .prefix
             .as_mut()
             .ok_or(Error::Schema("probe outside ordered evaluation"))?;
-        let seen = query.answer(self.schema, prefix.base, aspect)?;
+        let seen = query.answer(self.schema, prefix.base, aspect, owner)?;
         prefix.probes.push(IndexProbe::Selection {
+            owner,
             aspect,
             query: query.clone(),
             seen,
         });
-        query.answer(self.schema, prefix.current, aspect)
+        query.answer(self.schema, prefix.current, aspect, owner)
     }
 }
 
@@ -47,7 +49,7 @@ impl IndexSet {
         schema: &Schema,
         rows: &mut Draft,
         originals: &Originals,
-    ) -> Result<Vec<IndexImpact>, Error> {
+    ) -> Result<Vec<(Option<EntityId>, IndexImpact)>, Error> {
         let mut affected = BTreeSet::new();
         for decl in schema.indexes() {
             if !matches!(
@@ -59,7 +61,10 @@ impl IndexSet {
             let aspect = decl.aspect();
             let inputs = &schema.aspect(aspect)?.index_sources;
             for key in originals.keys().filter(|k| k.bundled()) {
-                if (inputs.is_empty() && key.aspect() == aspect) || inputs.contains(&key.aspect()) {
+                if (inputs.is_empty() && key.aspect() == aspect)
+                    || inputs.contains(&key.aspect())
+                    || schema.index_owner(aspect) == Some(key.aspect())
+                {
                     affected.insert(RowKey::new(
                         key.scope(),
                         key.cluster(),
@@ -73,7 +78,8 @@ impl IndexSet {
         for key in affected {
             let inputs = &schema.aspect(key.aspect())?.index_sources;
             let (before, after) = if inputs.is_empty() {
-                (originals.get(&key).cloned().flatten(), rows.peek(&key)?)
+                let value = rows.get(&key)?;
+                (originals.get(&key).unwrap_or(&value).clone(), value)
             } else {
                 let mut prior = Vec::new();
                 let mut next = Vec::new();
@@ -102,13 +108,21 @@ impl IndexSet {
                 };
                 (image(prior)?, image(next)?)
             };
-            if before != after {
-                edits.push((key, before, after));
+            let mut owners = [None, None];
+            if let Some(owner) = schema.index_owner(key.aspect()) {
+                let k = RowKey::new(key.scope(), key.cluster(), key.entity(), owner);
+                let current = rows.get(&k)?;
+                owners = [originals.get(&k).unwrap_or(&current), &current]
+                    .map(|c| c.as_deref().and_then(crate::rows::named));
+            }
+            if before != after || owners[0] != owners[1] {
+                edits.push((key, before, after, owners));
             }
         }
         let mut changes: Vec<_> = edits
             .iter()
-            .map(|(key, before, after)| IndexedChange {
+            .map(|(key, before, after, owners)| IndexedChange {
+                owners: *owners,
                 key,
                 before: before.as_deref(),
                 after: after.as_deref(),

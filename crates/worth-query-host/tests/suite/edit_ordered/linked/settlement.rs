@@ -170,3 +170,55 @@ fn caught_probe_refusal_fences_a_competing_phantom_and_discards_structural_write
     assert_eq!(answers, [false, true]);
     assert!(!editor.pin().unwrap().exists(leaf).unwrap());
 }
+
+#[test]
+fn a_matching_key_in_another_book_neither_appears_nor_invalidates() {
+    let disk = RamDisk::new();
+    let home = open(&disk);
+    let who = principal(&home, "writer", EDITOR);
+    let ((a, b, id), _) = home
+        .session(who)
+        .unwrap()
+        .act::<Change, _>(Run::Fresh, who, None, |d| {
+            let a = d.insert(Book { label: 1 })?;
+            let b = d.insert(Book { label: 2 })?;
+            let id = d.insert_owned(a, entry(5))?;
+            Ok((a, b, id))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    home.checkpoint().unwrap();
+    drop(home);
+    let calls = Mutex::new(0);
+    open(&disk)
+        .session(who)
+        .unwrap()
+        .act::<Change, _>(Run::Fresh, who, None, |d| {
+            d.edit_ordered(
+                &[false, true],
+                |v, &read| {
+                    if read {
+                        *calls.lock().unwrap() += 1;
+                        for found in [
+                            v.probe_owned::<ByTag>(a, &IndexProbe::Exact(Value::Int(5)))?,
+                            v.probe_owned::<BySpan>(a, &IndexProbe::Stab(Value::Int(6)))?,
+                            v.probe_owned::<ByArea>(a, &IndexProbe::overlapping(area(5))?)?,
+                        ] {
+                            assert_eq!(found.len(), 1);
+                            assert_eq!(found[0].id()?, id);
+                        }
+                    }
+                    Ok::<_, Error>(read)
+                },
+                |s, read| {
+                    if !read {
+                        s.insert_owned(b, entry(5))?;
+                    }
+                    Ok(())
+                },
+            )
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(calls.into_inner().unwrap(), 1);
+}

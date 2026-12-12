@@ -62,6 +62,7 @@ struct Catalog {
     invariants: Vec<InvariantDecl>,
     derived: Vec<DerivedDecl>,
     indexes: Vec<IndexDecl>,
+    index_owners: BTreeMap<SchemaAspectId, SchemaAspectId>,
     extractors: BTreeMap<SchemaAspectId, Extractor>,
     policy: RebacPolicy,
     /// The co-disclosure classes, shared with every derived producer.
@@ -133,6 +134,10 @@ impl Schema {
     /// The table every entity of which `derived` gives an output.
     pub(crate) fn derived_table(&self, derived: &DerivedDecl) -> Result<TableId, Error> {
         Ok(self.aspect(derived.output)?.table())
+    }
+
+    pub(crate) fn index_owner(&self, aspect: SchemaAspectId) -> Option<SchemaAspectId> {
+        self.0.index_owners.get(&aspect).copied()
     }
 
     pub fn indexes(&self) -> &[IndexDecl] {
@@ -227,6 +232,12 @@ impl SchemaBuilder {
 
     pub fn derived(mut self, derived: DerivedDecl) -> Self {
         self.0.derived.push(derived);
+        self
+    }
+
+    /// Maintain owner partitions for this index using the row's ownership aspect.
+    pub fn partition_index(mut self, aspect: SchemaAspectId, owner: SchemaAspectId) -> Self {
+        self.0.index_owners.insert(aspect, owner);
         self
     }
 

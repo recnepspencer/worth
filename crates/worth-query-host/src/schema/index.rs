@@ -236,6 +236,13 @@ pub(super) fn lower_indexes(
                 IndexPlan::Postings { aspect }
             }
         };
+        if let Some(owner) = layout.owner
+            && let IndexPlan::Postings { aspect }
+            | IndexPlan::Interval { aspect }
+            | IndexPlan::Spatial { aspect, .. } = plan
+        {
+            builder = builder.partition_index(aspect, owner.aspect);
+        }
         plans.insert(
             index.name(),
             LoweredIndex {
