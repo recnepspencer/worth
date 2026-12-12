@@ -12,6 +12,7 @@ pub(super) fn put_reference(
 ) -> Result<(), ValueError> {
     let (sharing, bits) = sharing_fields(reference.sharing);
     out.write(&reference.id.get())?;
+    out.write(&reference.rollback)?;
     out.write(&reference.is_live())?;
     out.write(&reference.incarnation.get())?;
     out.write(&reference.movement_generation)?;
@@ -33,6 +34,7 @@ pub(super) fn get_reference(
 ) -> Result<BranchRef, Error> {
     let id = BranchId::new(input.read()?);
     // MAIN may be inert only in an isolated manifest, checked by open_manifest.
+    let rollback = input.read()?;
     let live: bool = input.read()?;
     let execution = if id == crate::MAIN && !live {
         Execution::Inert
@@ -51,6 +53,7 @@ pub(super) fn get_reference(
     Ok(BranchRef {
         id,
         execution,
+        rollback,
         incarnation,
         movement_generation,
         head,

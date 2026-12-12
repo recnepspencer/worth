@@ -34,7 +34,7 @@ fn lookup(core: &Core, name: &str) -> Result<Option<BranchId>, Error> {
 /// Forks `from` as `name` by `by`: the name, its protection and the fork
 /// land in one delta, which the spine admits only while `by` holds fork on
 /// `from`.
-fn fork_named(
+pub(super) fn fork_named(
     core: &Core,
     (from, by): (BranchId, worth_id::EntityId),
     protection: ForkProtection,

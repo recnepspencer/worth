@@ -103,6 +103,10 @@ impl Tx {
         (session, pins): (Holder, &Arc<super::SnapshotPins>),
     ) -> Result<Self, Error> {
         let reference = *base.reference(branch)?;
+        if reference.rollback.is_some() && pass.transition() != crate::lifecycle::Transition::Revert
+        {
+            return Err(Error::MergePlanChanged);
+        }
         let pin = pins.retain(Some(reference.head), Some(base.clone()))?;
         let head = base.graph.get(reference.head)?;
         Ok(Self {

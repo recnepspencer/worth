@@ -112,12 +112,17 @@ impl Home {
             (Some(policy), Some(_)) => triggered(policy, keys, &touched, [rows.0, rows.1])?,
             _ => Vec::new(),
         };
-        // Recorded approvals are read only for a quorum to count them.
-        let approvers = match evidence {
-            Some(evidence) if !rules.is_empty() => {
-                facts.approvers((target.id, source.id), evidence.digest)?
-            }
-            _ => Vec::new(),
+        // Rollback takes no bearer approval. A distinct approver must
+        // have signed this exact plan, even on a fast-forward.
+        let distinct = source.rollback.is_some() && protection.requires_distinct_approver();
+        let approvers = if distinct || !rules.is_empty() {
+            let digest = evidence
+                .map(|e| e.digest)
+                .or(options.expected)
+                .ok_or(Error::MergePlanChanged)?;
+            facts.approvers((target.id, source.id), digest)?
+        } else {
+            Vec::new()
         };
         let resolving = evidence.map_or(&[][..], |evidence| &evidence.resolving[..]);
         let mut request = MergeRequest::new(audience, source.id, &touched)
@@ -137,10 +142,25 @@ impl Home {
         if let Some(evidence) = evidence {
             request = request.authored_by(&evidence.authors);
         }
-        if let Some(approver) = options.approver {
+        let authorization = BranchAuthorization::all_from(schema.policy().clone());
+        let named = if distinct {
+            approvers.iter().copied().find(|&who| {
+                who != actor
+                    && authorization
+                        .authorize_approval(
+                            facts,
+                            Audience::new(who, target.id, audience.at()),
+                            (source.id, at_source),
+                            &touched,
+                        )
+                        .is_ok()
+            })
+        } else {
+            options.approver
+        };
+        if let Some(approver) = named {
             request = request.approved_by(approver);
         }
-        let authorization = BranchAuthorization::all_from(schema.policy().clone());
         let gate = authorization.merge_gate();
         let (admission, bypassed) =
             with_bypass(&rules, (facts, schema.policy(), audience), |quorum| {

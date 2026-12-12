@@ -1760,6 +1760,19 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Landing.** `branches().try_land(&request)` merges when the plan is ready.
   It returns `LandingOutcome::Landed { receipt, review }`, where `review` is
   the plan it landed, or `NotReady(review)` with a fresh review.
+- **Undo one merge.** On the target, call
+  `let proposal = branches.prepare_undo_merge(merged, "rollback/payments")?;`
+  with the commit ID of a two-parent merge on this branch's first-parent
+  history. Preview the proposal and have each reviewer call
+  `approve_plan((target, proposal), &choices, review.digest())?` as usual.
+  Confirm manual fields with `Side::Source` to keep the whole revert. Land
+  with `branches.undo_merge(merged, proposal, &choices, review.digest())?`.
+  If the target moves, prepare and review again. A later conflicting edit
+  or a potentially sent effect can prevent rollback. A proposal cannot be
+  edited. An authorized owner can delete an interrupted fork by name.
+  After a lost reply, retry the identical call before preparing another
+  proposal. A recorded landing still in the target history returns its
+  commit with `changed() == false`. A receipt confirms desired state only.
 - **Other moves.** `cherry_pick(commit)` and `revert_commit(commit)` run
   through the same fence and the same invariants.
 - **Gates.** A policy's `WorthGate`s decide every movement of the branch's

@@ -1015,6 +1015,19 @@ proofs are either inline or checked by executable vectors and traces.
 - `merge_branch` lands by compare-and-swap on that digest. It also checks
   `BranchProtection`: `forbid_merge_into`, and `require_distinct_approver`
   backed by a `MergeApproval` the approver's own session mints.
+- `prepare_undo_merge` checks target history access, fork permission, row
+  disclosure and effect custody. It compares the recorded merge with its
+  first parent, refusing overlapping later edits. The ordinary revert
+  applies those changes in reverse on a durable inert fork of the current
+  head. Its normal seal rebuilds derived outputs. Home authority and the
+  effect ledger stay current.
+- The branch descriptor binds the merge, first parent, target branch, head
+  and movement generation, preparer and purpose. An incomplete fork cannot
+  land. Its sole revert fixes the proposal head. The canonical plan adds
+  this binding and the proposal ID to the reviewed choices. Only
+  `undo_merge` can land it. The same root delta consumes the proposal and
+  records the landing commit and digest for both fast-forwards and merge
+  commits. WAL replay and checkpoint recovery preserve that decision.
 - A reparent shows up in a merge as one owner edge removed and one added.
 
 **Disclosure of a floor decision.** Integrity uses all members. Before

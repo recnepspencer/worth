@@ -50,6 +50,7 @@ mod record_edit;
 mod replay;
 mod replica;
 mod restore;
+mod rollback;
 pub use replica::{Replica, ReplicaGrant, ReplicaStatus};
 mod rewind;
 mod schedules;

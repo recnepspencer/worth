@@ -35,7 +35,7 @@ use worth_value::encode_column;
 
 use super::manual::ManualMerge;
 use super::SharedCounters;
-use crate::rows::{Cell, RowKey, RowSpace, Scope};
+use crate::rows::{Cell, ClusterSpec, RowKey, RowMergeMode, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -113,6 +113,11 @@ impl Resolutions {
             )?;
         }
         Ok(plan)
+    }
+
+    /// A rollback may confirm a manual source change, never drop part of it.
+    pub(crate) fn keeps_source(&self) -> bool {
+        self.0.values().all(|side| *side == Side::Source)
     }
 
     pub(crate) fn choose_key(&mut self, key: &RowKey, side: Side) {
@@ -198,4 +203,11 @@ pub(crate) fn merge_rows(
     }
     super::splits::settle_splits(schema, sides, keys, resolutions, &mut outcome)?;
     Ok(outcome)
+}
+
+/// Replay and rollback compare authored cells. The normal seal rebuilds
+/// claims, holder indexes and derived outputs from the selected inputs.
+pub(crate) fn authored(derived: &BTreeSet<SchemaAspectId>, key: &RowKey) -> Result<bool, Error> {
+    Ok(ClusterSpec::of(key)?.merge == RowMergeMode::Raw
+        && !(key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect())))
 }

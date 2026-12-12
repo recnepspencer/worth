@@ -248,7 +248,7 @@ impl Home {
     ) -> Result<Planned, Error> {
         let (into, from) = (root.reference(target)?.head, root.reference(source)?.head);
         let (advance, bases) = root.graph.advance(into, from)?;
-        let digest = resolutions.plan(root.home, into, from, &bases)?.digest();
+        let digest = root.plan_digest((target, source), &bases, resolutions)?;
         Ok((into, from, (advance, bases), digest))
     }
 

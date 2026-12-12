@@ -73,6 +73,7 @@ impl DbRoot {
         })?;
         let main = BranchRef {
             id: MAIN,
+            rollback: None,
             execution: crate::git::Execution::Live,
             incarnation: HomeIncarnation::new(0),
             movement_generation: 0,

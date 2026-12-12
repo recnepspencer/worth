@@ -48,6 +48,9 @@ pub(crate) fn stage(
             effects,
         } => {
             let reference = *base.reference(*branch)?;
+            if reference.rollback.is_some() {
+                return Err(Error::MergePlanChanged);
+            }
             let before = base.head(*branch)?.snapshot.rows.clone();
             let mut writes = home.clone();
             let mut moved = match *movement {
@@ -55,6 +58,7 @@ pub(crate) fn stage(
                 Move::Redo { to } => transition(&reference, Movement::Redo { to })?,
                 Move::FastForward {
                     source,
+                    digest: _,
                     to,
                     reconciled,
                 } => {
@@ -111,12 +115,19 @@ pub(crate) fn stage(
             staged.branch = Some(*branch);
             staged.commit = Some(moved.head);
             staged.footprint = vec![*branch];
+            if let Move::FastForward {
+                source, digest, to, ..
+            } = *movement
+            {
+                staged.consume_rollback(base, &reference, source, to, digest)?;
+            }
         }
         RootDelta::Fork {
             branch,
             from,
             durability,
             gesture_of,
+            rollback,
             live,
             ceiling,
             home,
@@ -125,6 +136,9 @@ pub(crate) fn stage(
                 return Err(Error::Corrupt("invalid fork identity or class"));
             }
             let source = *base.reference(*from)?;
+            if source.rollback.is_some() {
+                return Err(Error::MergePlanChanged);
+            }
             staged.steps.push(Step::Home {
                 writes: home.clone(),
                 effects: Vec::new(),
@@ -134,6 +148,7 @@ pub(crate) fn stage(
                 *branch,
                 Some(BranchRef {
                     id: *branch,
+                    rollback: *rollback,
                     execution: crate::git::Execution::checked(*branch, *live)?,
                     incarnation: base.incarnation,
                     movement_generation: 0,
@@ -244,11 +259,21 @@ fn retire_reviews(
 fn stage_commit(
     base: &DbRoot,
     schema: &Schema,
-    (commit, source): (&CommitRecord, Option<BranchId>),
+    (commit, source): (&CommitRecord, Option<(BranchId, [u8; 32])>),
     sealed: Option<Snapshot>,
     staged: &mut Staged,
 ) -> Result<(), Error> {
     let reference = *base.reference(commit.branch)?;
+    if let Some(undo) = reference.rollback {
+        undo.check_base(base.reference(undo.target)?)?;
+        if undo.state != crate::git::RollbackState::Incomplete
+            || commit.kind != crate::git::CommitKind::Revert
+            || commit.meta.account().and_then(|m| m.replayed_from) != Some(undo.merged)
+            || commit.writes.is_empty()
+        {
+            return Err(Error::MergePlanChanged);
+        }
+    }
     if !reference.is_live()
         && commit
             .home
@@ -266,7 +291,7 @@ fn stage_commit(
     let id = commit_id(&parents, clock, encode_column(commit)?.as_bytes());
     let changes = changes_of(&head.snapshot.rows, &commit.writes)?;
     if !reference.is_live() || source.is_some() {
-        super::stages::check_transfer(base, commit, source, &changes)?;
+        super::stages::check_transfer(base, commit, source.map(|s| s.0), &changes)?;
     }
     let mut snapshot = match sealed {
         Some(snapshot) => snapshot,
@@ -306,7 +331,7 @@ fn stage_commit(
         ));
     }
     let mut writes = commit.home.clone();
-    if let Some(source) = source {
+    if let Some((source, _)) = source {
         retire_reviews(base, (commit.branch, source), &mut writes)?;
     }
     staged.steps.push(Step::Home {
@@ -336,9 +361,15 @@ fn stage_commit(
         Advance::GestureAdopt => Movement::GestureAdopt { head: id, clock },
     };
     let mut moved = transition(&reference, movement)?;
+    if let Some(rollback) = &mut moved.rollback {
+        rollback.state = crate::git::RollbackState::Prepared;
+    }
     moved.undo_group = commit.undo_group;
     moved.reconciled = commit.reconciled;
     staged.footprint = vec![commit.branch];
+    if let Some((source, digest)) = source {
+        staged.consume_rollback(base, &reference, source, id, digest)?;
+    }
     if commit.advance == Advance::GestureAdopt
         && let Some(gesture) = moved.gesture.take()
     {

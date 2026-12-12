@@ -14,7 +14,7 @@
       "match": {"kind": "method", "names": ["dispatch", "reconcile"]},
       "allow": [
         {"file": "crates/worth-relational/src/home/driving.rs", "fn": "AdmittedDriver::run"},
-        {"file": "crates/worth-relational/src/home/merging.rs", "fn": "Home::merge_branch"},
+        {"file": "crates/worth-relational/src/home/merging.rs", "fn": "Home::land_merge"},
         {"file": "crates/worth-relational/src/home/transition.rs", "fn": "Home::with_program_transition"},
         {"file": "crates/worth-relational/src/home/reconcile.rs", "fn": "Home::reconcile_branch"},
         {"file": "crates/worth-relational/src/git/counter.rs", "fn": "SharedCounters::between"},
@@ -273,7 +273,7 @@
       "match": {"kind": "path", "call": true, "paths": [["reconcile_by_law"]]},
       "allow": [
         {"file": "crates/worth-relational/src/commit/tx_laws.rs", "fn": "Tx::reconcile"},
-        {"file": "crates/worth-relational/src/home/merging.rs", "fn": "Home::merge_branch"}
+        {"file": "crates/worth-relational/src/home/merging.rs", "fn": "Home::land_merge"}
       ],
       "why": "runs the whole-branch reconcile outside a transaction's own transition and the fast-forward that makes none; every other door reconciles through `Tx::reconcile`"
     }

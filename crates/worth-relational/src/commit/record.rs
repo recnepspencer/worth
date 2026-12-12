@@ -4,11 +4,13 @@
 //! reopened home is the home that was written, and its clock never reads
 //! earlier than any record it replays.
 
-use worth_id::{u32_to_usize, BranchId, CommitId};
-use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
+mod effects;
+use effects::{get_effects, put_effects};
+use worth_id::{BranchId, CommitId};
+use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
 
 use crate::constraints::Genesis;
-use crate::effects::{EffectIntent, EffectPayload};
+use crate::effects::EffectIntent;
 use crate::git::{kind_of, kind_tag, Attribution, CommitKind, DurabilityPolicy, Sharing};
 use crate::rows::{BranchSharingRow, LoggedWrite};
 use crate::schema::InvariantSetDigest;
@@ -50,6 +52,7 @@ pub(crate) enum Move {
     /// To `to`, keeping the rule set `reconciled` the merge checked.
     FastForward {
         source: BranchId,
+        digest: [u8; 32],
         to: CommitId,
         reconciled: InvariantSetDigest,
     },
@@ -61,9 +64,10 @@ pub(crate) type DeclarationBinding = ([u8; 32], [u8; 32]);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum RootDelta {
-    /// A merge's source branch selects the private review range to retire.
+    /// The source branch selects the private reviews to retire. The digest
+    /// identifies the exact plan when consuming a rollback binding.
     /// Only the commit record contributes to the public commit id.
-    Commit(CommitRecord, Option<BranchId>),
+    Commit(CommitRecord, Option<(BranchId, [u8; 32])>),
     Move {
         branch: BranchId,
         movement: Move,
@@ -75,6 +79,7 @@ pub(crate) enum RootDelta {
         from: BranchId,
         durability: DurabilityPolicy,
         gesture_of: Option<BranchId>,
+        rollback: Option<crate::git::Rollback>,
         live: bool,
         ceiling: (u64, u64),
         home: Vec<LoggedWrite>,
@@ -141,52 +146,6 @@ pub(crate) fn sharing_of(tag: u8, bits: u64) -> Result<Sharing, Error> {
     })
 }
 
-fn put_effects(out: &mut ColumnWriter, effects: &[EffectIntent]) -> Result<(), Error> {
-    let count = u32::try_from(effects.len()).map_err(|_| bad("effect count"))?;
-    out.write(&count)?;
-    for effect in effects {
-        out.write(&effect.destination)?;
-        out.write(&effect.operation)?;
-        out.write(&match &effect.payload {
-            EffectPayload::Inline(bytes) => Value::Bytes(bytes.clone()),
-            EffectPayload::Blob(blob) => Value::blob(*blob),
-        })?;
-    }
-    Ok(())
-}
-
-fn get_effects(input: &mut ColumnReader<'_>) -> Result<Vec<EffectIntent>, Error> {
-    let count: u32 = input.read()?;
-    let mut effects = Vec::with_capacity(u32_to_usize(count).min(64));
-    for _ in 0..count {
-        let destination = input.read()?;
-        let operation = input.read()?;
-        let payload = match input.read::<Value>()? {
-            Value::Bytes(bytes) => EffectPayload::Inline(bytes),
-            Value::Blob(blob) => EffectPayload::Blob(*blob),
-            Value::Bool(_)
-            | Value::Int(_)
-            | Value::UInt(_)
-            | Value::Float(_)
-            | Value::Decimal(_)
-            | Value::BigInt(_)
-            | Value::Text(_)
-            | Value::Date(_)
-            | Value::Timestamp(_)
-            | Value::Entity(_)
-            | Value::Name(_)
-            | Value::Secret(_)
-            | Value::Stamp(_) => return Err(bad("effect payload")),
-        };
-        effects.push(EffectIntent {
-            destination,
-            operation,
-            payload,
-        });
-    }
-    Ok(effects)
-}
-
 impl CommitRecord {
     pub(crate) fn merge_source(&self) -> Option<CommitId> {
         self.source.filter(|_| self.advance == Advance::Merge)
@@ -236,7 +195,7 @@ impl WorthBinaryValue for CommitRecord {
 }
 
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 13)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 14)
         .field("bootstrap", Option::<Genesis>::FINGERPRINT)
         .field("declarations", DeclarationBinding::FINGERPRINT)
         .field("commit", CommitRecord::FINGERPRINT);
@@ -247,7 +206,7 @@ impl WorthBinaryValue for RootDelta {
             Self::Commit(commit, source) => {
                 out.write_tag_u8(0);
                 out.write(commit)?;
-                out.write(&source.map(BranchId::get))
+                out.write(&source.map(|(id, plan)| (id.get(), plan)))
             }
             Self::Move {
                 branch,
@@ -268,11 +227,13 @@ impl WorthBinaryValue for RootDelta {
                     }
                     Move::FastForward {
                         source,
+                        digest,
                         to,
                         reconciled,
                     } => {
                         out.write(&2u8)?;
                         put_branch(out, *source)?;
+                        out.write(digest)?;
                         put_commit(out, *to)?;
                         out.write(&reconciled.to_bytes())?;
                     }
@@ -291,6 +252,7 @@ impl WorthBinaryValue for RootDelta {
                 from,
                 durability,
                 gesture_of,
+                rollback,
                 live,
                 ceiling,
                 home,
@@ -300,6 +262,7 @@ impl WorthBinaryValue for RootDelta {
                 put_branch(out, *from)?;
                 out.write(&(*durability == DurabilityPolicy::PowerLossDurable))?;
                 out.write(live)?;
+                out.write(rollback)?;
                 out.write(ceiling)?;
                 out.write(&gesture_of.map(|parent| parent.get()))?;
                 out.write(home)
@@ -332,7 +295,9 @@ impl WorthBinaryValue for RootDelta {
         Ok(match input.read_tag_u8()? {
             0 => Self::Commit(
                 input.read()?,
-                input.read::<Option<u64>>()?.map(BranchId::new),
+                input
+                    .read::<Option<(u64, [u8; 32])>>()?
+                    .map(|(id, plan)| (BranchId::new(id), plan)),
             ),
             1 => {
                 let branch = get_branch(input)?;
@@ -345,6 +310,7 @@ impl WorthBinaryValue for RootDelta {
                     },
                     2 => Move::FastForward {
                         source: get_branch(input)?,
+                        digest: input.read()?,
                         to: get_commit(input)?,
                         reconciled: InvariantSetDigest::from_bytes(input.read()?),
                     },
@@ -367,6 +333,7 @@ impl WorthBinaryValue for RootDelta {
                     DurabilityPolicy::MemoryOnly
                 },
                 live: input.read()?,
+                rollback: input.read()?,
                 ceiling: input.read()?,
                 gesture_of: input.read::<Option<u64>>()?.map(BranchId::new),
                 home: input.read()?,
