@@ -21,6 +21,7 @@ fn indexed(disk: &RamDisk) -> Home {
         .aspect(AspectDecl::fields(LABEL, NODE, &[open_field; 2]))
         .aspect(AspectDecl::field(NOTE, NODE, open_field))
         .index(IndexDecl::Spatial { aspect: BOUNDS })
+        .index(IndexDecl::Arena { aspect: READINGS })
         .index(IndexDecl::Interval {
             aspect: READINGS,
             low: 0,
@@ -169,19 +170,22 @@ fn answers(home: &Home) -> [Answer; 2] {
     })
 }
 
+fn apply_to_both(bulk: &Home, single: &Home, changes: &[Change]) {
+    for change in changes {
+        single.act(MAIN, |tx| change.apply(tx)).unwrap();
+    }
+    bulk.act(MAIN, |tx| {
+        changes.iter().try_for_each(|change| change.apply(tx))
+    })
+    .unwrap();
+}
+
 #[test]
 fn seeded_index_batches_match_single_row_commits_and_reopen_cold() {
     let (left, right) = (RamDisk::new(), RamDisk::new());
     let (mut bulk, mut single) = (setup(&left), setup(&right));
     for round in 0..3 {
-        let changes = batch(round);
-        for change in &changes {
-            single.act(MAIN, |tx| change.apply(tx)).unwrap();
-        }
-        bulk.act(MAIN, |tx| {
-            changes.iter().try_for_each(|change| change.apply(tx))
-        })
-        .unwrap();
+        apply_to_both(&bulk, &single, &batch(round));
         let expected = answers(&single);
         assert_eq!(answers(&bulk), expected, "round {round}");
         bulk.checkpoint().unwrap();
@@ -191,6 +195,48 @@ fn seeded_index_batches_match_single_row_commits_and_reopen_cold() {
         single = indexed(&right);
         assert_eq!(answers(&bulk), expected);
         assert_eq!(answers(&single), expected);
+    }
+}
+
+#[test]
+fn arena_batches_match_single_updates_across_emptying_and_refilling_clusters() {
+    let (left, right) = (RamDisk::new(), RamDisk::new());
+    let (mut bulk, single) = (setup(&left), setup(&right));
+    let write = |slot, n| Change::Write(id(slot), READINGS, vec![Value::Int(n), Value::Int(n + 1)]);
+    let remove = |slot| Change::Remove(id(slot), READINGS);
+    let arenas = |home: &Home| {
+        [SCOPE, OTHER].map(|scope| {
+            let view = home.view(MAIN, principal(scope.get()), None).unwrap();
+            assert!(view.arena(READINGS, 99).unwrap().is_none());
+            let arena = view.arena(READINGS, cluster_of(scope)).unwrap().unwrap();
+            assert_eq!(arena.width(), 2);
+            (arena.entities().to_vec(), arena.values().to_vec())
+        })
+    };
+    for (changes, expected) in [
+        (
+            vec![write(0, 10), write(1, 20), write(2, 30), write(3, 40)],
+            [
+                (vec![id(0), id(2)], vec![10, 11, 30, 31]),
+                (vec![id(1), id(3)], vec![20, 21, 40, 41]),
+            ],
+        ),
+        (
+            vec![remove(0), remove(1), write(2, 50), remove(3)],
+            [(vec![id(2)], vec![50, 51]), (vec![], vec![])],
+        ),
+        (
+            vec![remove(2), write(3, 60)],
+            [(vec![], vec![]), (vec![id(3)], vec![60, 61])],
+        ),
+    ] {
+        apply_to_both(&bulk, &single, &changes);
+        assert_eq!(arenas(&single), expected);
+        assert_eq!(arenas(&bulk), expected);
+        bulk.checkpoint().unwrap();
+        drop(bulk);
+        bulk = indexed(&left);
+        assert_eq!(arenas(&bulk), arenas(&single));
     }
 }
 

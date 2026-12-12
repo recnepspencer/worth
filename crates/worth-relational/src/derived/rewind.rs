@@ -15,6 +15,8 @@
 
 use std::collections::BTreeSet;
 
+use worth_id::Stamp;
+
 use super::advance::{advance_marking, declare_for, is_directory};
 use super::persist::{Read, Settled};
 use super::state::{DerivedState, Target};
@@ -39,6 +41,15 @@ pub(crate) fn rebase_holds(
     }
     let (_, marked) = advance_marking(state, schema, head, changes, clock)?;
     Ok(marked.is_subset(settled))
+}
+
+/// Undo must retain the revision covering the nodes' change stamps.
+/// Redo and fast-forward can bring newer rows that hydration must admit.
+pub(super) fn moved_revision(revision: Stamp, rows: &RowSpace) -> Stamp {
+    rows.tree()
+        .summary()
+        .max_stamp()
+        .map_or(revision, |newest| revision.max(newest))
 }
 
 /// `state` moved to rows `rows` over `changes`, the rows that differ,
@@ -85,9 +96,7 @@ pub(crate) fn rewound(
         .extend(declare.into_iter().map(|target| (target, None)));
     parts.nodes.sort_unstable_by_key(|(target, _)| *target);
     parts.nodes.dedup_by_key(|(target, _)| *target);
-    if let Some(newest) = rows.tree().summary().max_stamp() {
-        parts.revision = parts.revision.max(newest);
-    }
+    parts.revision = moved_revision(parts.revision, rows);
     let mut moved = DerivedState::hydrated(schema, rows, &parts, state.base())?;
     gone.into_iter().for_each(|target| moved.touch(target));
     Ok(moved)

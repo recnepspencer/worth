@@ -5,7 +5,8 @@
 //! and a cold head's tree is linked again as it is. After the checkpoint
 //! each live graph moves onto the flushed copy of its head's rows and
 //! stands on the tree just persisted, so it pins no resident page; a
-//! reopened home finds every head cold, hydrated on first use.
+//! reopened home finds every head cold. Unaffected commits and moves keep
+//! it cold until an operation needs its graph.
 
 use worth_id::{BranchId, CommitId, CommitSeq, Stamp};
 use worth_ptree::{HeapNodeStore, PTree};

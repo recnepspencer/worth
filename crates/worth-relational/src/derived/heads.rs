@@ -1,8 +1,8 @@
 //! The derived state of every branch head in a root. A branch's entry is
 //! its head's long-lived graph, or the plain-data parts a checkpoint left
-//! for it, hydrated on first use; a branch with neither rebuilds its graph
-//! from its rows when it next settles. An entry is only ever used at the
-//! head it was made for.
+//! for it. Unaffected commits and moves carry cold parts forward without
+//! hydration. A branch with neither rebuilds its graph from its rows when
+//! it next settles. An entry is only used at the head it was made for.
 
 use std::collections::BTreeMap;
 
@@ -93,6 +93,24 @@ impl DerivedHeads {
         }
     }
 
+    /// Carry unaffected parts to the new head. The caller advances their
+    /// revision for the destination rows without changing any read stamp.
+    fn carry_cold(
+        &mut self,
+        schema: &Schema,
+        branch: BranchId,
+        (from, to): (CommitId, CommitId),
+        changes: &[RowChange],
+    ) -> Result<Option<&mut ColdParts>, Error> {
+        if self.stays_cold(schema, branch, from, changes)?
+            && let Some(BranchDerived::Cold { head, parts }) = self.branches.get_mut(&branch)
+        {
+            *head = to;
+            return Ok(Some(parts));
+        }
+        Ok(None)
+    }
+
     /// `branch` moved by a commit from `from` (rows `rows`) to `to`
     /// without settling. Advance the cold head in place when possible.
     /// Only live graphs are also retained with the commit.
@@ -104,12 +122,7 @@ impl DerivedHeads {
         rows: &RowSpace,
         (changes, clock): (&[RowChange], u64),
     ) -> Result<Option<DerivedState>, Error> {
-        if self.stays_cold(schema, branch, from, changes)?
-            && let Some(BranchDerived::Cold { head, parts }) = self.branches.get_mut(&branch)
-        {
-            *head = to;
-            // A later hydration starts at the newest row stamp, including
-            // unrelated writes. Advance the revision, never the read stamps.
+        if let Some(parts) = self.carry_cold(schema, branch, (from, to), changes)? {
             if let Some(phase) = changes.iter().map(|change| change.phase).max() {
                 parts.revision = phase_stamp(clock, phase);
             }
@@ -161,6 +174,10 @@ impl DerivedHeads {
         (before, after): (&RowSpace, &RowSpace),
         changes: &[RowChange],
     ) -> Result<(), Error> {
+        if let Some(parts) = self.carry_cold(schema, branch, (from, to), changes)? {
+            parts.revision = super::rewind::moved_revision(parts.revision, after);
+            return Ok(());
+        }
         match self.kept_at(schema, branch, from, before)? {
             Some(state) => {
                 let moved = super::rewind::rewound(state, schema, after, changes)?;

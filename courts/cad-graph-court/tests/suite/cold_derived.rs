@@ -1,5 +1,7 @@
 //! Count cold parts at the storage boundary, independently of producer runs
 //! and of reads of commit, index and row trees.
+mod moves;
+
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;

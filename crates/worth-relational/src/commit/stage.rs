@@ -100,6 +100,11 @@ pub(crate) fn stage(
                     .steps
                     .push(Step::Derived(*branch, scratch.entry(*branch).cloned()));
             }
+            // Graph reads observe stamps even when a value changed back.
+            // Only publish the rows whose fields actually differ.
+            staged
+                .changes
+                .retain(|row| row.before.as_ref().map(|row| row.cell()) != row.after.as_ref());
             staged.branch = Some(*branch);
             staged.commit = Some(moved.head);
             staged.footprint = vec![*branch];
@@ -367,17 +372,12 @@ pub(crate) fn moves_relation(compared: &[SchemaAspectId], change: &RowChange) ->
     }
 }
 
-/// The branch rows whose fields differ between two heads, found by
-/// diffing their row trees: a row restamped with its fields unchanged is
-/// no change.
+/// The branch rows whose versions differ between two heads.
 fn diff_rows(before: &RowSpace, after: &RowSpace) -> Result<Vec<RowChange>, Error> {
     Ok(before
         .diff(after)?
         .0
         .into_iter()
-        .filter(|row| {
-            row.before.as_ref().map(|row| row.cell()) != row.after.as_ref().map(|row| row.cell())
-        })
         .map(|row| RowChange {
             key: row.key,
             after: row.after.map(|row| row.cell().clone()),
