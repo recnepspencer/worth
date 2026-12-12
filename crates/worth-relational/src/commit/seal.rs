@@ -69,6 +69,7 @@ pub(crate) struct Advancing {
 
 pub(crate) fn seal(
     mut tx: Tx,
+    merge_from: Option<BranchId>,
     policy: ExecutionRequestPolicy,
     blobs: &BlobStore,
 ) -> Result<Prepared, Error> {
@@ -77,7 +78,7 @@ pub(crate) fn seal(
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
     follow_identified_edges(&mut tx)?;
-    tx.refresh_scopes(&tx.rows.changes()?)?;
+    let refreshed = tx.refresh_scopes(&tx.rows.changes()?)?;
     stages.push(CommitStage::UpdateIndirectIndexKeysAndDerivedViews);
     let settled = settle_derived(&mut tx, &work, Some(blobs))?;
     stages.push(CommitStage::DiscoverUnopenedAffectedScopes);
@@ -86,7 +87,7 @@ pub(crate) fn seal(
     let edited = tx.rows.changes()?;
     tx.check()?;
     settle_postures(&tx.postures, &mut tx.rows)?;
-    let authorized = authorize(&mut tx)?;
+    let authorized = authorize(&mut tx, &refreshed)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     let (settled, checked) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
     let (writes, home) = checked.into_writes();
@@ -125,18 +126,21 @@ pub(crate) fn seal(
         None
     };
     let delta = if commits {
-        Some(RootDelta::Commit(CommitRecord {
-            branch: tx.branch,
-            kind: tx.kind,
-            advance: tx.advancing.advance,
-            merge_source: tx.advancing.merge_source,
-            undo_group: tx.undo_group,
-            writes,
-            home,
-            effects,
-            reconciled,
-            meta: tx.account(),
-        }))
+        Some(RootDelta::Commit(
+            CommitRecord {
+                branch: tx.branch,
+                kind: tx.kind,
+                advance: tx.advancing.advance,
+                merge_source: tx.advancing.merge_source,
+                undo_group: tx.undo_group,
+                writes,
+                home,
+                effects,
+                reconciled,
+                meta: tx.account(),
+            },
+            merge_from,
+        ))
     } else if !home.is_empty() || !effects.is_empty() {
         Some(RootDelta::Home {
             writes: home,

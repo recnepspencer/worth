@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, MutexGuard};
 
 use worth_id::{usize_to_u64, BranchId, CommitId, HomeId, HomeIncarnation, Stamp};
-use worth_store::{PageRef, Store};
+use worth_store::{PageRef, RootPin, Store};
 use worth_value::{
     decode_admitted, encode_column, ColumnReader, ColumnWriter, DecodeBudget, Error as ValueError,
     TypeFingerprint, WorthBinaryValue,
@@ -190,7 +190,7 @@ struct Opened {
     home_rows: RowSpace,
     graph: CommitGraph,
     derived: DerivedHeads,
-    pin: Arc<worth_store::RootPin>,
+    pin: Arc<RootPin>,
 }
 
 fn open_manifest(
@@ -299,12 +299,16 @@ impl Home {
 
     /// [`Home::checkpoint`] past the admission fence, for a close.
     pub(super) fn checkpoint_unlocked(&self) -> Result<u64, Error> {
-        let _one = self
-            .shared
+        let _one = self.checkpoint_guard()?;
+        self.checkpoint_locked(self.writer()?, |_| Ok(()), |(lsn, _), (), _, _| Ok(lsn))
+    }
+
+    /// Keep checkpoint pages and blobs stable while other writers continue.
+    pub(super) fn checkpoint_guard(&self) -> Result<MutexGuard<'_, ()>, Error> {
+        self.shared
             .checkpointing
             .lock()
-            .map_err(|_| Error::Poisoned)?;
-        self.checkpoint_locked(self.writer()?, || Ok(()), |lsn, (), _, _| Ok(lsn))
+            .map_err(|_| Error::Poisoned)
     }
 
     /// Capture the suffix throughout both the flush and the off-lane trace.
@@ -312,17 +316,22 @@ impl Home {
     pub(super) fn checkpoint_locked<T, R>(
         &self,
         mut writer: MutexGuard<'_, Writer>,
-        trace: impl FnOnce() -> Result<T, Error>,
-        finish: impl FnOnce(u64, T, &DbRoot, &[(Arc<Staged>, LogPosition)]) -> Result<R, Error>,
+        trace: impl FnOnce(&DbRoot) -> Result<T, Error>,
+        finish: impl FnOnce(
+            (u64, Arc<RootPin>),
+            T,
+            &DbRoot,
+            &[(Arc<Staged>, LogPosition)],
+        ) -> Result<R, Error>,
     ) -> Result<R, Error> {
         writer.since_checkpoint = Some(Vec::new());
         let base = Arc::clone(&writer.root);
         let lsn = self.shared.store.last_lsn();
         drop(writer);
-        let cold = self.cold_root(&base, lsn).map(|root| (root, trace()));
+        let cold = self.cold_root(&base, lsn).map(|root| (root, trace(&base)));
         let mut writer = self.writer()?;
         let logged = writer.since_checkpoint.take().unwrap_or_default();
-        let (mut cold, traced) = cold?;
+        let ((mut cold, pin), traced) = cold?;
         for (staged, at) in &logged {
             resplice(&mut cold, staged, *at)?;
         }
@@ -330,14 +339,18 @@ impl Home {
         if writer.shown.is_empty() {
             *self.shared.published.write().map_err(|_| Error::Poisoned)? = Arc::clone(&writer.root);
         }
-        let result = finish(lsn.get(), traced?, &writer.root, &logged);
+        let result = finish((lsn.get(), pin), traced?, &writer.root, &logged);
         drop(writer);
         result
     }
 
     /// Persists `base`, the root through `lsn`, as the store's checkpoint
     /// and answers it reopened on its cold pages.
-    fn cold_root(&self, base: &DbRoot, lsn: worth_store::Lsn) -> Result<DbRoot, Error> {
+    fn cold_root(
+        &self,
+        base: &DbRoot,
+        lsn: worth_store::Lsn,
+    ) -> Result<(DbRoot, Arc<RootPin>), Error> {
         let store = &self.shared.store;
         // The clock read now: no later reading is ever earlier, so the
         // mark recorded never runs ahead of what readers were shown.
@@ -347,13 +360,14 @@ impl Home {
         let opened = open_manifest(store, &base.pages, top, self.shared.declarations)?;
         let rows_of = |head| Ok(opened.graph.get(head)?.snapshot.rows.clone());
         let derived = repointed(&base.derived, rows_of, &opened.derived)?;
-        Ok(DbRoot {
+        let cold = DbRoot {
             home_rows: opened.home_rows,
             graph: opened.graph,
             derived,
-            _pin: Some(opened.pin),
+            _pin: Some(opened.pin.clone()),
             ..base.clone()
-        })
+        };
+        Ok((cold, opened.pin))
     }
 
     /// Runs `copy` over the root readers see while no checkpoint runs: the
@@ -362,11 +376,7 @@ impl Home {
         &self,
         copy: impl FnOnce(&DbRoot) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        let _one = self
-            .shared
-            .checkpointing
-            .lock()
-            .map_err(|_| Error::Poisoned)?;
+        let _one = self.checkpoint_guard()?;
         copy(&*self.root()?)
     }
 

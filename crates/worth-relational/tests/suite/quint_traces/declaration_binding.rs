@@ -339,3 +339,48 @@ fn cold_text_policy_must_match_before_ranking_or_feeding() {
         }
     }
 }
+
+#[test]
+fn recovery_refuses_both_previous_incarnation_layouts_by_fingerprint() {
+    use worth_value::{TypeFingerprint, WorthBinaryValue};
+
+    let tag = |version| {
+        TypeFingerprint::new("worth.relational.logged_delta", 1)
+            .field("clock", i64::FINGERPRINT)
+            .field(
+                "delta",
+                TypeFingerprint::new("worth.relational.root_delta", version),
+            )
+            .wire_tag()
+    };
+    let clock = clock();
+    let source = RamDisk::new();
+    let (home, _) = Home::open(RamMedia::new(&source), schema("open"), config(&clock)).unwrap();
+    let id = home.store().home();
+    drop(home);
+    let (_, recovered) = Store::open(RamMedia::new(&source), StoreConfig::new(id)).unwrap();
+    let [record] = recovered.records() else {
+        panic!("one incarnation")
+    };
+
+    // Both predecessors used v8. One wrote the binding after the number,
+    // the other ended at the number. Neither may reach the body decoder.
+    let mut old = record.payload().to_vec();
+    old[..8].copy_from_slice(&tag(8).to_le_bytes());
+    for bytes in [&old[..], &old[..old.len() - 32]] {
+        let disk = RamDisk::new();
+        let (store, _) = Store::open(RamMedia::new(&disk), StoreConfig::new(id)).unwrap();
+        assert!(matches!(
+            store.commit(bytes, Durability::StrictFullSync, ()).unwrap(),
+            Commit::Durable(_)
+        ));
+        drop(store);
+        assert_eq!(
+            Home::open(RamMedia::new(&disk), schema("open"), config(&clock)).err(),
+            Some(Error::Value(worth_value::Error::FingerprintMismatch {
+                expected: tag(9),
+                found: tag(8),
+            }))
+        );
+    }
+}

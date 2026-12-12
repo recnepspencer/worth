@@ -217,10 +217,7 @@ impl Deletions<'_> {
             None => false,
         };
         if !absent {
-            found.push(MergeConflict {
-                key: *key,
-                kind: ConflictKind::ModifyDelete,
-            });
+            found.push(MergeConflict::new(*key, ConflictKind::ModifyDelete));
         }
         Ok(absent)
     }

@@ -51,7 +51,7 @@ impl<'s, P> SessionBlobs<'s, P> {
         P: Declares<E>,
     {
         let pin = self.session.pin()?;
-        let row = pin.disclosed(id)?;
+        let row = pin.disclosed(id)?.ok_or(Error::NotFound(id.id()))?;
         let Some(value) = row.field(field) else {
             return Ok(None);
         };

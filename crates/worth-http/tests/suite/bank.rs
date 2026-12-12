@@ -5,8 +5,9 @@ use std::{
 };
 use worth_http::*;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthQuery,
-    WorthRelation, WorthSchema,
+    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
+    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
+    WorthGate, WorthQuery, WorthRelation, WorthSchema,
 };
 use worth_query_host::{
     Ability, CursorKey, Grant, GrantTarget, Grouped, Home, HomeConfig, HomeId, Live, ManualClock,
@@ -44,6 +45,41 @@ pub struct Update {}
 #[worth(query="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
 pub struct Board;
 
+pub struct BalanceLimit;
+
+impl WorthGate for BalanceLimit {
+    const NAME: &'static str = "bank.balance_limit";
+    const REASONS: &'static [&'static str] = &["overdraft"];
+    type Entity = Account;
+
+    fn prepare_scope(_: &Landing) -> Scope<Account> {
+        Scope::changed()
+    }
+
+    fn check(
+        _: &Landing,
+        _: &Scope<Account>,
+        rows: ScopeRows<'_, Account>,
+    ) -> Result<(), Violation> {
+        for row in rows.iter().filter(|row| row.exists()) {
+            if row.get(Account::BALANCE)? < 0 {
+                return Err(Violation::new("private gate detail").with_reason("overdraft"));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub struct BankPolicy;
+impl WorthBranchPolicy for BankPolicy {
+    const POLICY: BranchPolicyDecl =
+        BranchPolicyDecl::new("bank.policy", &[BranchGateDecl::of::<BalanceLimit>()], &[]);
+}
+
+#[derive(WorthBranch)]
+#[worth(branch = "main", policy = BankPolicy)]
+pub struct Main;
+
 worth_program! {
     pub struct Bank;
     name: "bank",
@@ -51,6 +87,7 @@ worth_program! {
     relations: [BackedBy],
     actions: [Update],
     queries: [Board],
+    branches: [Main], policies: [BankPolicy],
     authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(BackedBy::RELATION.kind()))
 }
 

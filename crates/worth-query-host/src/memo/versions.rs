@@ -38,7 +38,7 @@ pub(crate) struct Versions {
 }
 
 impl Versions {
-    fn fresh(base: CommitId) -> Self {
+    pub(crate) fn fresh(base: CommitId) -> Self {
         Self {
             base,
             tables: BTreeMap::new(),
@@ -74,7 +74,7 @@ impl Versions {
 
     /// These versions moved to `commit`, at which the `changed` row fields
     /// differ.
-    fn advanced(&self, commit: CommitId, changed: &BTreeSet<Cell>) -> Self {
+    pub(crate) fn advanced(&self, commit: CommitId, changed: &BTreeSet<Cell>) -> Self {
         let mut next = Self {
             base: self.base,
             tables: self.tables.clone(),

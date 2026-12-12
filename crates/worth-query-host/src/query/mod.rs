@@ -74,7 +74,7 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
     let after = (call.after)
         .map(|presented| cursor::verify(secret, &paging.binding, &paging.order, presented))
         .transpose()?;
-    let (rows, plan) = matcher.candidates()?;
+    let (rows, plan) = matcher.candidates(None)?;
     let mut found = Vec::new();
     for (row, slots) in rows {
         if matcher.admits(&slots)? {

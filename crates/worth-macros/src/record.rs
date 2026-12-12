@@ -31,7 +31,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
             let of = entry.path()?;
             (
-                quote!(aspect(NAME, VERSION, <#of as ::worth_query_decl::WorthRow>::NAME)),
+                quote!(aspect(NAME, VERSION, <#of as ::worth_query_decl::WorthRow>::ROW_NAME)),
                 quote!(impl ::worth_query_decl::WorthAspect for #ident { type Of = #of; }),
             )
         }
@@ -56,7 +56,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         #row
         impl ::worth_query_decl::WorthRecord for #ident {
             const RECORD: ::worth_query_decl::RecordDecl = {
-                const NAME: &str = <#ident as ::worth_query_decl::WorthRow>::NAME;
+                const NAME: &str = <#ident as ::worth_query_decl::WorthRow>::ROW_NAME;
                 const VERSION: u16 = <#ident as ::worth_query_decl::WorthRow>::VERSION;
                 ::worth_query_decl::RecordDecl::#placement
                     .fields(<#ident as ::worth_query_decl::WorthRow>::FIELDS)

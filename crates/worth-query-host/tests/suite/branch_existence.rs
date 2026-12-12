@@ -42,7 +42,14 @@ fn probes(
 ) -> Vec<Ability> {
     let who = stranger.principal();
     let branches = stranger.branches();
+    let commit = stranger.pin().unwrap().commit();
     vec![
+        missing(branches.tag(branch, 0), who, branch),
+        missing(
+            branches.change_tag(branch, 0, worth_query_host::TagChange::Create(commit)),
+            who,
+            branch,
+        ),
         missing(branches.switch(branch), who, branch),
         missing(branches.protection(branch), who, branch),
         missing(
@@ -61,6 +68,11 @@ fn an_unknown_branch_refuses_exactly_as_one_the_principal_may_not_enter() {
     // stranger's grants on main.
     let hidden = editor.branches().create("hidden").unwrap();
     let unknown = BranchId::new(hidden.get() + 1_000);
+    let head = editor.pin().unwrap().commit();
+    editor
+        .branches()
+        .change_tag(hidden, 0, worth_query_host::TagChange::Create(head))
+        .unwrap();
     let stranger = entrant(&home, "stranger");
     // It may merge into main, so previewing a merge from a branch asks
     // only about that branch.

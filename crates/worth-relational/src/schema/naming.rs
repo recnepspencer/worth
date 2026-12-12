@@ -1,20 +1,58 @@
-//! Naming schemes: the authored namespaces persistent names are minted in.
-//! A scheme declares the discriminators its split rule may hand out and the
-//! rule by which a group's identity continues when its members regroup.
-//! Both are checked when the schema is installed, never at first use.
+//! One naming scheme admits either a finite alphabet or typed entity roles.
+//! The latter declare types, never the set of runtime values.
 
 use std::collections::BTreeSet;
 
-use worth_value::ContinuityRule;
+use worth_id::{name_id, usize_to_u64, TableId};
+use worth_value::{encode_column, ContinuityRule, InlineBytes, TypeFingerprint, WorthBinaryValue};
 
 use crate::Error;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum Splits {
+    None,
+    Finite(Vec<u64>),
+    Entity {
+        table: TableId,
+        program: &'static str,
+        name: &'static str,
+        version: u16,
+        roles: &'static str,
+        rules: Vec<(u16, TypeFingerprint)>,
+    },
+}
 
 /// One naming scheme.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NamingScheme {
     pub(crate) id: u32,
-    pub(crate) splits: Option<Vec<u64>>,
+    splits: Splits,
     pub(crate) continuity: ContinuityRule,
+}
+
+/// The complete declared identity of a split role and one canonical column.
+/// Only an installed scheme can admit a side for typed resolution.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SplitLabel {
+    pub(crate) scheme: u32,
+    pub(crate) context: InlineBytes,
+    pub(crate) column: InlineBytes,
+}
+
+impl SplitLabel {
+    pub(crate) const MAX_COLUMN: usize = 4096;
+}
+
+impl super::Schema {
+    /// Builds a typed side selection with the same rule used to mint it.
+    pub fn split_label<D: WorthBinaryValue + Eq>(
+        &self,
+        scheme: u32,
+        role: u16,
+        value: &D,
+    ) -> Result<SplitLabel, Error> {
+        self.scheme(scheme)?.label(role, value)
+    }
 }
 
 impl NamingScheme {
@@ -22,7 +60,30 @@ impl NamingScheme {
     pub fn new(id: u32) -> Self {
         Self {
             id,
-            splits: None,
+            splits: Splits::None,
+            continuity: ContinuityRule::Anchor,
+        }
+    }
+
+    /// A declared entity scheme with one binary value type per split role.
+    pub fn entity(
+        program: &'static str,
+        name: &'static str,
+        version: u16,
+        roles: &'static str,
+        table: TableId,
+        rules: Vec<(u16, TypeFingerprint)>,
+    ) -> Self {
+        Self {
+            id: name_id("scheme", name),
+            splits: Splits::Entity {
+                table,
+                program,
+                name,
+                version,
+                roles,
+                rules,
+            },
             continuity: ContinuityRule::Anchor,
         }
     }
@@ -32,7 +93,7 @@ impl NamingScheme {
     /// discriminator, or a rule with fewer than two.
     #[must_use]
     pub fn split_into(mut self, discriminators: &[u64]) -> Self {
-        self.splits = Some(discriminators.to_vec());
+        self.splits = Splits::Finite(discriminators.to_vec());
         self
     }
 
@@ -46,37 +107,105 @@ impl NamingScheme {
         self.id
     }
 
-    /// Whether a split part may carry `discriminator`.
+    pub(crate) fn entity_table(&self) -> Option<TableId> {
+        match self.splits {
+            Splits::Entity { table, .. } => Some(table),
+            Splits::None | Splits::Finite(_) => None,
+        }
+    }
+
+    /// Only finite rules admit numeric batch inputs.
     pub(crate) fn admits_split(&self, discriminator: u64) -> Result<(), Error> {
         match &self.splits {
-            None => Err(Error::Naming("the naming scheme declares no split rule")),
-            Some(declared) if declared.contains(&discriminator) => Ok(()),
-            Some(_) => Err(Error::Naming(
+            Splits::None => Err(Error::Naming("the naming scheme declares no split rule")),
+            Splits::Finite(declared) if declared.contains(&discriminator) => Ok(()),
+            Splits::Finite(_) | Splits::Entity { .. } => Err(Error::Naming(
                 "a split part names a discriminator its scheme does not declare",
             )),
         }
     }
+
+    pub(crate) fn label<D: WorthBinaryValue + Eq>(
+        &self,
+        role: u16,
+        value: &D,
+    ) -> Result<SplitLabel, Error> {
+        let Splits::Entity {
+            program,
+            name,
+            version,
+            roles,
+            rules,
+            ..
+        } = &self.splits
+        else {
+            return Err(Error::Naming("the scheme has no typed split roles"));
+        };
+        let ty = D::FINGERPRINT;
+        if !rules.contains(&(role, ty)) {
+            return Err(Error::Naming(
+                "the scheme does not declare this role and discriminator",
+            ));
+        }
+        let column = encode_column(value)?;
+        if column.as_bytes().len() > SplitLabel::MAX_COLUMN {
+            return Err(Error::Naming(
+                "a split discriminator column exceeds 4096 bytes",
+            ));
+        }
+        if column.as_bytes().len() < 9 || column.decode()? != *value {
+            return Err(Error::Naming(
+                "a split discriminator must round-trip through its column codec",
+            ));
+        }
+        // Preserve the complete fingerprint, including its namespace, even
+        // when two column wire tags happen to coincide.
+        let mut context = Vec::new();
+        for text in [*program, *name, *roles, ty.namespace()] {
+            context.extend(usize_to_u64(text.len()).to_le_bytes());
+            context.extend(text.as_bytes());
+        }
+        context.extend(version.to_le_bytes());
+        context.extend(role.to_le_bytes());
+        context.extend(ty.version().to_le_bytes());
+        context.extend(ty.schema_digest().to_le_bytes());
+        Ok(SplitLabel {
+            scheme: self.id,
+            context: InlineBytes::try_new(context)?,
+            column: InlineBytes::try_new(column.into_vec())?,
+        })
+    }
 }
 
-/// Install-time checks: one declaration per scheme id, and every split
-/// rule names at least two distinct discriminators.
-pub(super) fn validate_schemes(schemes: &[NamingScheme]) -> Result<(), Error> {
+pub(super) fn validate_schemes(catalog: &super::Catalog) -> Result<(), Error> {
     let mut ids = BTreeSet::new();
-    for scheme in schemes {
+    for scheme in &catalog.schemes {
         if !ids.insert(scheme.id) {
             return Err(Error::Schema("a naming scheme is declared twice"));
         }
-        if let Some(splits) = &scheme.splits {
-            let distinct: BTreeSet<_> = splits.iter().collect();
-            if distinct.len() != splits.len() {
-                return Err(Error::Schema(
-                    "a naming scheme's split rule repeats a discriminator",
-                ));
+        match &scheme.splits {
+            Splits::None => {}
+            Splits::Entity { table, rules, .. } => {
+                if !catalog.tables.contains(table) {
+                    return Err(Error::UnknownTable(*table));
+                }
+                let mut roles = BTreeSet::new();
+                if rules.iter().any(|(tag, _)| !roles.insert(tag)) {
+                    return Err(Error::Schema("a naming scheme repeats a split role"));
+                }
             }
-            if splits.len() < 2 {
-                return Err(Error::Schema(
-                    "a naming scheme's split rule is missing discriminators",
-                ));
+            Splits::Finite(splits) => {
+                let distinct: BTreeSet<_> = splits.iter().collect();
+                if distinct.len() != splits.len() {
+                    return Err(Error::Schema(
+                        "a naming scheme's split rule repeats a discriminator",
+                    ));
+                }
+                if splits.len() < 2 {
+                    return Err(Error::Schema(
+                        "a naming scheme's split rule is missing discriminators",
+                    ));
+                }
             }
         }
     }

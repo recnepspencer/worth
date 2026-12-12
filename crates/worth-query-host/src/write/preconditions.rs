@@ -1,10 +1,9 @@
-//! Preconditions and naming inside an action: optimistic checks on a
+//! Preconditions inside an action: optimistic checks on a
 //! row's stamp or one field, judged only once the writer is known to
-//! observe them, and persistent names given to the action's rows.
+//! observe them.
 
 use worth_id::{EntityId, Stamp};
-use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity, Writes};
-use worth_relational::{Birth, EntityName, NameSpec, NamingBatch, OfEntity};
+use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
 
 use super::Draft;
 use crate::Error;
@@ -71,28 +70,5 @@ impl<P, A> Draft<'_, P, A> {
         self.tx
             .expect_cell(entity, aspect, cell.unwrap_or_default());
         Ok(())
-    }
-
-    /// Gives row `id` a persistent name of declared scheme `scheme`, born
-    /// from `occurrence` (the stable bytes that identify how it arose).
-    pub fn name_entity<E: WorthEntity>(
-        &mut self,
-        id: EntityRef<E>,
-        scheme: &'static str,
-        occurrence: &[u8],
-    ) -> Result<(EntityName, Birth), Error>
-    where
-        P: Declares<E>,
-        A: Writes<E>,
-    {
-        self.visible(id.id())?;
-        let spec = NameSpec::new(self.core.lowered.scheme(scheme)?, occurrence);
-        Ok(self.tx.name_entity(id.id(), &spec)?)
-    }
-
-    /// Applies a naming batch (splits, merges, preserves and retirements),
-    /// answering each operation's output names.
-    pub fn rename(&mut self, batch: &NamingBatch<OfEntity>) -> Result<Vec<Vec<EntityName>>, Error> {
-        Ok(self.tx.name(batch)?)
     }
 }

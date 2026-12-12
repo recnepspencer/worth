@@ -29,10 +29,7 @@ use super::seal::store_blob;
 use super::tx::Tx;
 use crate::constraints::{check_shape, move_claims, Held};
 use crate::derived::{blob_ref, commit_phase, signal, DerivedReport, DerivedState, Target};
-use crate::rows::{
-    aspect_key, cell, directory_key, locate, phase_stamp, Cell, DirectoryRow, RowChange, RowKey,
-    AUTHORED, OUTPUTS,
-};
+use crate::rows::{aspect_key, cell, locate, phase_stamp, RowChange, AUTHORED, OUTPUTS};
 use crate::schema::{DerivedOutput, Schema};
 use crate::Error;
 
@@ -301,37 +298,5 @@ fn holds_blob(fields: Option<&[Value]>, bytes: &[u8]) -> bool {
                 && blob.content_digest() == <[u8; 32]>::from(Sha256::digest(bytes))
         }
         _ => false,
-    }
-}
-
-impl Tx {
-    /// A merge takes only authored fields from its parents. Retire the
-    /// target's old outputs before claims move and the graph declares the
-    /// destination's outputs.
-    pub(crate) fn remove_departed_outputs(
-        &mut self,
-        writes: &[(RowKey, Option<Cell>)],
-    ) -> Result<(), Error> {
-        for (key, after) in writes {
-            if *key != directory_key(key.entity()) {
-                continue;
-            }
-            let (Some(before), Some(after)) = (self.rows.get_committed(key)?, after) else {
-                continue;
-            };
-            let old = DirectoryRow::decode(&before)?;
-            if old.cluster != DirectoryRow::decode(after)?.cluster {
-                for decl in self.schema.derived() {
-                    if self.schema.derived_table(decl)? != key.entity().table() {
-                        continue;
-                    }
-                    let output = aspect_key(old, key.entity(), decl.output);
-                    if self.rows.contains(&output)? {
-                        self.rows.delete(output)?;
-                    }
-                }
-            }
-        }
-        Ok(())
     }
 }

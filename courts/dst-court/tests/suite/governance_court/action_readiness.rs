@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use dst_court::{Matrix, Rng};
 use worth_query_host::{
-    Ability, Acted, ActionReadiness, ApprovalDiscard, GateReadiness, GrantTarget, RamDisk, Run,
-    MAIN,
+    Ability, Acted, ActionReadiness, ApprovalDiscard, ApprovalOutcome, GateReadiness, GrantTarget,
+    RamDisk, ReadinessReason, Run, MAIN,
 };
 
 use super::super::governed_home::{
@@ -62,25 +62,33 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ActionReadiness> {
     let mut transcript = Vec::new();
     let mut observe = || {
         let view = reader
-            .action_readiness_for(id, input(), plan)
+            .action_readiness_for(&plan)
             .expect("the reader can request readiness");
         assert_eq!(view.verdict, GateReadiness::Unknown);
+        assert_eq!(view.reason, Some(ReadinessReason::AccountIdentitiesHidden));
         transcript.push(view);
     };
     if own {
-        reader
-            .approve_action(id, input(), plan)
-            .expect("the reader can approve the revision");
+        assert_eq!(
+            reader.approve_action(&plan).expect("the reader can vote"),
+            ApprovalOutcome::Counted
+        );
     }
     observe();
     if hidden {
         other
-            .approve_action(id, input(), plan)
+            .approve_action(&plan)
             .expect("the other reviewer can approve the revision");
+    }
+    if own {
+        assert_eq!(
+            reader.approve_action(&plan).expect("the reader can vote"),
+            ApprovalOutcome::AlreadyCounted
+        );
     }
     observe();
     let full = admin
-        .action_readiness_for(id, input(), plan)
+        .action_readiness_for(&plan)
         .expect("the administrator sees the full tally");
     assert_eq!(full.approvers.len(), usize::from(own) + usize::from(hidden));
     assert_eq!(full.verdict == GateReadiness::Pass, own || hidden);
@@ -90,17 +98,17 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ActionReadiness> {
             .preview_action(id, changed())
             .expect("the other reviewer can preview the changed input");
         other
-            .approve_action(id, changed(), next)
+            .approve_action(&next)
             .expect("the changed input replaces the earlier approval");
         let stale = admin
-            .action_readiness_for(id, input(), plan)
+            .action_readiness_for(&plan)
             .expect("the administrator can inspect the stale approval");
         assert_eq!(stale.discarded[0].1, ApprovalDiscard::PlanChanged);
     }
     observe();
     if hidden {
         other
-            .approve_action(id, input(), plan)
+            .approve_action(&plan)
             .expect("the other reviewer can approve the original input again");
     }
     home.governance()
@@ -109,7 +117,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ActionReadiness> {
     observe();
     if hidden {
         let after = admin
-            .action_readiness_for(id, input(), plan)
+            .action_readiness_for(&plan)
             .expect("the administrator can inspect the inactive approval");
         assert_eq!(after.discarded[0].1, ApprovalDiscard::Inactive);
     }
@@ -153,19 +161,21 @@ fn a_withheld_subject_change_keeps_the_same_unknown_readiness() {
     let observe = || {
         assert!(reader.preview_action(item.id(), input()).is_err());
         reader
-            .action_readiness_for(item.id(), input(), plan)
+            .action_readiness_for(&plan)
             .expect("a withheld cost still permits a readiness request")
     };
     let before = observe();
     assert_eq!(before.verdict, GateReadiness::Unknown);
+    assert_eq!(before.reason, Some(ReadinessReason::SubjectUnavailable));
     admin
         .act::<Edit, _>(Run::Fresh, item.id(), None, |w| w.set(item, Item::COST, 3))
         .expect("the cost change commits");
     assert_ne!(
-        plan,
+        plan.digest(),
         admin
             .preview_action(item.id(), input())
             .expect("the administrator can preview the changed item")
+            .digest()
     );
     assert_eq!(before, observe());
 }

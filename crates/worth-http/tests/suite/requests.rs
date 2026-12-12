@@ -160,3 +160,30 @@ fn in_flight_retries_and_shutdown_never_fence_the_admitted_writer() -> Test {
     world.server.shutdown(Duration::ZERO)?;
     Ok(())
 }
+
+#[test]
+fn a_refused_deposit_returns_only_the_declared_rule_tag() -> Test {
+    let world = open()?;
+    let mut reactor = world.server.reactor()?;
+    let id = reactor.connect(None)?;
+    let action = request(
+        "POST",
+        "/deposit",
+        "Idempotency-Key: overdraft-check\r\n",
+        "-51",
+    );
+    let response = String::from_utf8(step(&mut reactor, id, &action)?)?;
+    assert!(response.starts_with("HTTP/1.1 409 "), "{response}");
+    let (_, body) = response.split_once("\r\n\r\n").ok_or("missing body")?;
+    let problem: serde_json::Value = serde_json::from_str(body)?;
+    assert_eq!(
+        problem.get("code"),
+        Some(&serde_json::json!("REL_GATE_REFUSED"))
+    );
+    assert_eq!(
+        problem.get("gate_reason"),
+        Some(&serde_json::json!("overdraft"))
+    );
+    assert!(!body.contains("private gate detail"));
+    Ok(())
+}

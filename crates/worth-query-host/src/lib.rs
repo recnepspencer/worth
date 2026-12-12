@@ -31,7 +31,7 @@
 //! home.governance().grant(&Grant::allow(home.governance().grant_id(b"ada@main"), ada, Rights::of(&[Ability::Enter, Ability::Commit]), GrantTarget::Branch(MAIN)))?;
 //! let session = home.session(ada)?;
 //! let (note, _) = session.act::<WriteNote, _>(Run::Fresh, ada, None, |d| d.insert(Note { title: BoundedString::new("hello")? }))?.executed()?;
-//! assert_eq!(session.pin()?.get(note)?.title.as_str(), "hello");
+//! assert_eq!(session.pin()?.row(note)?.title.as_str(), "hello");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 #![forbid(unsafe_code)]
@@ -63,8 +63,7 @@ pub use builder::HomeBuilder;
 pub use compute::{JobContext, ManagedComputeJob};
 pub use config::{CursorKey, HomeConfig};
 pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
-pub use disclose::DisclosedEntity;
-pub use disclose::Probe;
+pub use disclose::{DisclosedEntity, FieldRevision, Probe};
 pub use effects::HomeEffectLedger;
 pub(crate) use error::Unknown;
 pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
@@ -82,9 +81,10 @@ pub use produce::ProducerReads;
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{Confined, NeighborBatch, PinnedSnapshot, Reading, Walk};
 pub use session::{
-    reveal_intent, ChangeKind, ChooseField, CommitLogPage, CommitRecord, DelegatedGovernance,
-    FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest, LiveId, MergeApproval,
-    MergeReview, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
+    reveal_intent, ActionPlan, ChangeKind, ChooseField, CommitLogPage, CommitRecord,
+    DelegatedGovernance, FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest,
+    LiveId, MergeApproval, MergeReview, RowChange, Session, SessionBlobs, SessionBranches,
+    SessionSecrets, SessionUndo, TagChange,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed};
 pub use write::{action_intent, Acted, Committed, Draft, Run, RunKey, SecretSlot, Transition};
@@ -108,19 +108,22 @@ pub use worth_query_decl::{ActionPlanDigest, ProgramDecl};
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;
 pub use worth_relational::{
-    ActionReadiness, ApprovalProgress, BlobUpload, CausalBudget, DerivedCauseTree, DerivedReport,
-    EntityLineage, GateReadiness, ImpactReport, MergeReadiness, StagedBlobId,
+    ActionReadiness, ApprovalOutcome, ApprovalProgress, BlobUpload, CausalBudget, DerivedCauseTree,
+    DerivedReport, EntityLineage, GateReadiness, ImpactReport, MergeReadiness, ReadinessReason,
+    StagedBlobId,
 };
 pub use worth_relational::{
-    Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, Divergence,
-    DurabilityPolicy, Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, MergeConflict,
-    MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy,
-    Receipt, Resolutions, ResolvedName, Side, SplitPosture, Unproduced, WalkDirection, WalkLimit,
-    AUDIT_DESTINATION, MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    AspectMerge, Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind,
+    Divergence, DurabilityPolicy, Elevation, EntityName, ExpectedHeadToken, Fence, FieldMerge,
+    ForkGrantCeiling, HolderCensus, MergeConflict, MergeDecision, MergePosture, NameInput,
+    NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy, Receipt, Resolutions,
+    ResolvedName, Side, SplitPosture, Unproduced, WalkDirection, WalkLimit, AUDIT_DESTINATION,
+    MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_relational::{
-    DriverOutcome, EffectClaim, EffectIntent, EffectPayload, EffectPin, EffectPosture,
-    EffectRecord, EffectState, Fired, IdempotencyKey, Inbound, Occurrence, ReconcileOutcome,
+    DriveReport, DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectPin,
+    EffectPosture, EffectRecord, EffectState, Fired, IdempotencyKey, Inbound, Occurrence,
+    ReconcileOutcome,
 };
 pub use worth_relational::{
     InvariantSetDigest, PostureChange, PostureWatch, ReconciliationStatus, ReconciliationWatch,

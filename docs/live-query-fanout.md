@@ -1,4 +1,123 @@
-# Live equality fan-out at `0c866023ff`
+# Indexed Live equality dispatch
+
+A rank edit with 10,000 distinct codes now visits one destination in
+both layouts. The earlier [measurement and ceiling](#original-measurement-at-0c866023ff)
+are preserved below. This comparison uses the same one-viewer workload
+on `a2a930d727` and the indexed implementation at `096c14e8b740`. The
+baseline still walks all watches and interests. The indexed run uses
+no known-ID shortcut.
+
+## What the dispatcher did
+
+Each sample changed one position on one entity in one reader/field
+group. Both head searches hit code 1. The destination union deduplicated
+the two hits. There was one watch lookup, one interest lookup, one
+release decision, one window publication, one callback, one evaluation
+and one rank patch. There were zero ordinary or fallback visits.
+Counts held with independent watches and one shared controller.
+
+| Distinct codes | Old visits | New visits | Nodes entered before + after |
+|---:|---:|---:|---:|
+| 2 | 2 | 1 | 1 + 1 |
+| 10 | 10 | 1 | 1 + 1 |
+| 100 | 100 | 1 | 2 + 2 |
+| 1,000 | 1,000 | 1 | 3 + 3 |
+| 10,000 | 10,000 | 1 | 4 + 4 |
+
+The committing thread requested 48,755 bytes in 221 allocations in
+each of the 22 distinct-code samples, including the probes. Capacity
+was one throughout, with additional runs at 256 and 1,024 for 2, 10
+and 100 pages. The tree counts come from `IntervalIndex::stab`. Each
+selected destination uses two ordered map lookups. Comparison counts
+inside the standard library maps were not instrumented.
+
+The following cases each changed just one rank. Both layouts gave the
+same counts. The ordinary addition was one unindexed `ByRank` page
+whose result stayed empty. Its callback and evaluation are included.
+For the hidden case the only account was in an unreadable scope, so
+the probe had no disclosed key and release suppressed every candidate.
+
+| Shape | Pages | Hits before union | Ordinary / fallback | Visits and releases | Publications, callbacks and evaluations each | Patches |
+|---|---:|---:|---:|---:|---:|---:|
+| One extra ordinary | 1,001 or 10,001 | 2 | 1 / 0 | 2 | 2 | 1 |
+| Same code | 1,000 | 2,000 | 0 / 0 | 1,000 | 1,000 | 1,000 |
+| Same code | 10,000 | 20,000 | 0 / 0 | 10,000 | 10,000 | 10,000 |
+| Hidden | 1,000 | 0 | 0 / 1,000 | 1,000 | 0 | 0 |
+| Hidden | 10,000 | 0 | 0 / 10,000 | 10,000 | 0 | 0 |
+
+All-match stabs entered 62 and 625 nodes per head respectively. Hidden
+edits expanded membership without stabbing. The extra ordinary case
+requested 54,299 bytes in 255 allocations at both sizes. All-match
+and hidden edits grew with the population. At 10,000 pages their
+respective totals were 57,811,067 bytes in 351,863 allocations and
+45,342,386 bytes in 261,836 allocations.
+
+## Paired release timings
+
+Three fresh Linux x86-64 processes per cell, Rust 1.99.1, 16 logical
+CPUs, one-minute guest load 2.93–4.81 at timed launches. Baseline ran
+first in trials 1 and 3, indexed first in trial 2. Times in milliseconds
+sum 200 commits through callback return at capacity one. No probes or
+counting allocator in the timed processes. Host contention was substantial
+and times varied widely. The visit counts are the repeatable result.
+At two pages the median rose from 7.212 to 9.145 ms for independent
+watches and from 7.995 to 11.825 ms for shared interests. At ten
+independent pages it also rose, from 11.649 to 12.570 ms.
+
+| Pages | Layout | Walk (ms) | Indexed (ms) |
+|---:|---|---|---|
+| 2 | Independent | 7.212, 11.615, 5.906 | 9.145, 12.074, 6.578 |
+| 2 | Shared | 7.801, 14.340, 7.995 | 11.825, 16.129, 6.232 |
+| 10 | Independent | 11.649, 12.696, 6.052 | 12.570, 13.001, 8.484 |
+| 10 | Shared | 16.293, 31.339, 9.040 | 8.518, 11.821, 8.088 |
+| 100 | Independent | 10.682, 11.546, 7.859 | 8.214, 17.015, 6.680 |
+| 100 | Shared | 9.394, 13.055, 9.264 | 9.095, 20.487, 6.036 |
+| 1,000 | Independent | 21.468, 56.429, 17.830 | 10.530, 13.308, 13.115 |
+| 1,000 | Shared | 65.138, 46.802, 62.704 | 16.101, 14.839, 26.533 |
+| 10,000 | Independent | 598.130, 728.084, 1294.668 | 54.602, 11.482, 13.844 |
+| 10,000 | Shared | 388.345, 94.083, 130.390 | 31.434, 9.975, 15.417 |
+
+At 10,000 pages the indexed independent / shared median setup times
+including first polls were 1,306 / 1,497 ms, with 236,684 / 203,796 KiB
+RSS after setup. The 200 ready polls took 18.3 / 13.8 ms, one forced
+sweep of quiet handles 76.2 / 64.8 ms and drop 158.7 / 150.4 ms.
+Peak RSS across timed trials was 238,828 KiB.
+
+At 1,000 interests, median **ten**-commit times for walk → indexed were
+53.9 → 61.7 ms independent and 86.2 → 87.7 ms shared for all-match,
+46.6 → 45.3 ms and 47.7 → 42.8 ms for hidden, and 3.62 → 1.37 ms
+and 2.55 → 1.18 ms with one extra ordinary page. The optimization targets
+large disjoint sets. The broad cases still pay for each affected window.
+
+## Reproducing indexed traversal
+
+Use the fixture and rank assertions below. For the new implementation
+count the entries of `matched.destinations` and the successful interest
+lookups in `Home::notify_live` before footprint judgment. Count explicit
+broad visits by `interest.range.is_none()` and row fallback by full or
+shared coverage. In `Matches::route` count the rows in each group and
+in `InversePredicates::stab` count callback entries and returned nodes.
+Keep probes in a disposable build. Compare to the exhaustive source at
+`a2a930d727`. Use one edit for the counting allocator, and run the same
+fixture without instrumentation for timing. Repeat with all pages bound
+to code 1, one additional ordinary query, and the account hidden.
+
+Explicit aspect ranges remain a separate branch-wide traversal. Even
+a miss without a footprint must settle disclosure to preserve lag on
+failure. A posture transition may rekey every row posting on a watch.
+This fixture does not time either cost, cold reopen, checkpoint depth,
+multiple readers, HTTP dispatch or socket fan-out. No wall-clock gate
+or overall logarithmic commit bound follows from these measurements.
+
+The dispatch change selects destinations and passes them to the existing
+release and window code. Data publications use the signal path. Disclosure
+failures and posture changes still invoke captured callbacks directly.
+Routing these interrupts through `DirtySignal` and checking overlapping
+raises are separate delivery work. These measurements establish no
+callback serialization guarantee for those interrupts.
+
+## Original measurement at `0c866023ff`
+
 
 One viewer held immediate `OpenByCode` pages for distinct codes, with one
 open account at code 1. Editing its rank produced **one callback, one page

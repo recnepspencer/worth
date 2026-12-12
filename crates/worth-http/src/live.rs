@@ -20,7 +20,6 @@ use worth_query_host::{
 type Audience = (BranchId, EntityId);
 // A route can add a different codec, group or pace to a declared query.
 type Projection = (&'static str, &'static str);
-// The final key component is the slot's current adopted posture.
 type Key = (Audience, Projection, Vec<u8>);
 
 pub(crate) struct Streams<P> {
@@ -46,8 +45,8 @@ impl<P: 'static> Streams<P> {
         waker: &Arc<Waker>,
         open: impl FnOnce(Arc<LiveStreamController<P>>, Arc<Signal>) -> Result<Source, Error>,
     ) -> Result<Peer, Error> {
-        let audience = (session.branch()?, session.principal());
-        let posture = session.pin()?.disclosure_fingerprint()?;
+        // Check branch access before the route decodes parameters. The slot owns continuity.
+        let audience = (session.pin()?.branch(), session.principal());
         let key = (audience, projection, wire::canonical(params)?);
         self.slots.retain(|_, s| s.strong_count() > 0);
         self.audiences.retain(|_, s| s.strong_count() > 0);
@@ -55,7 +54,7 @@ impl<P: 'static> Streams<P> {
             .slots
             .get(&key)
             .and_then(Weak::upgrade)
-            .filter(|slot| slot.posture() == Some(posture))
+            .filter(|slot| slot.posture().is_some())
         {
             slot
         } else {

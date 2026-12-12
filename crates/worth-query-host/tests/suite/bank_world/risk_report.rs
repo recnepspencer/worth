@@ -122,10 +122,79 @@ fn a_field_footprint_memo_reads_nothing_beyond_its_fields() {
         "{label:?}"
     );
     let whole = pinned.produce::<Headroom>(Reading::of(b"whole").rows(&rows), |reads| {
-        reads.row(ada).map(|_| 0)
+        reads.view(ada).map(|_| 0)
     });
     assert!(
         matches!(whole, Err(Error::OutsideFootprint { .. })),
         "{whole:?}"
     );
+}
+
+#[test]
+fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields() {
+    use super::super::fixture::{clock, HOME};
+    use worth_query_host::{CursorKey, Home, HomeConfig, RamDisk, RamMedia};
+
+    let disk = RamDisk::new();
+    let open = || {
+        let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
+        Home::<Bank>::open(RamMedia::new(&disk), config).unwrap().0
+    };
+    let home = open();
+    let teller = member(&home, "teller", TELLER);
+    let who = teller.principal();
+    let hub = open_hub(&teller);
+    let account = open_account(&teller, NORTH, hub, "ada").account;
+    let rows = [account.id()];
+    let reading = Reading::of(b"headroom").rows(&rows);
+    let result = home
+        .produce_persisted::<Headroom>(&teller.pin().unwrap(), reading, |r| headroom(r, account))
+        .unwrap();
+    assert_eq!(result, 400);
+    drop(teller);
+    home.close().unwrap();
+    drop(home);
+
+    let home = open();
+    let teller = home.session(who).unwrap();
+    assert_eq!(home.memo_stats().unwrap().resident, 0);
+    for label in ["ada", "renamed"] {
+        if label != "ada" {
+            act::<Teller, _>(&teller, |w| w.set(account, Account::LABEL, text(label))).unwrap();
+        }
+        let result = home
+            .produce_persisted::<Headroom>(&teller.pin().unwrap(), reading, |_| {
+                panic!("recomputed unchanged fields")
+            })
+            .unwrap();
+        assert_eq!(result, 400);
+    }
+    for limit in [900, 700, 500] {
+        act::<Teller, _>(&teller, |w| w.set(account, Account::CREDIT_LIMIT, limit)).unwrap();
+        let result = home
+            .produce_persisted::<Headroom>(&teller.pin().unwrap(), reading, |r| {
+                headroom(r, account)
+            })
+            .unwrap();
+        assert_eq!(result, limit - 100);
+    }
+    let other = home
+        .session(super::super::fixture::entrant(&home, "other"))
+        .unwrap();
+    let hidden = home
+        .produce_persisted::<Headroom>(&other.pin().unwrap(), reading, |r| headroom(r, account))
+        .unwrap();
+    assert_eq!(hidden, 0, "no memo may cross principals");
+    let pin = teller.pin().unwrap();
+    let governance = home.governance();
+    governance
+        .revoke(
+            worth_query_host::GrantTarget::Scope(NORTH),
+            governance.grant_id(b"teller@10"),
+        )
+        .unwrap();
+    let revoked = home
+        .produce_persisted::<Headroom>(&pin, reading, |r| headroom(r, account))
+        .unwrap();
+    assert_eq!(revoked, 0, "a retained pin must respect revocation");
 }

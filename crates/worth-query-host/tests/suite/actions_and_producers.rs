@@ -111,7 +111,7 @@ fn an_action_writes_only_the_rows_it_declares() {
         ),
         "{strayed:?}"
     );
-    assert_eq!(editor.pin().unwrap().row(bolt).unwrap().x, 1);
+    assert_eq!(editor.pin().unwrap().view(bolt).unwrap().x, 1);
     let supplier = editor
         .act::<Stray, _>(Run::Fresh, bolt.id(), None, |w| {
             w.insert_home(Supplier { name: text("acme") })

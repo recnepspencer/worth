@@ -79,7 +79,7 @@ fn overlaps(
     seen: CommitId,
     head: CommitId,
 ) -> Result<bool, Error> {
-    let RootDelta::Commit(record) = delta else {
+    let RootDelta::Commit(record, _) = delta else {
         return Ok(false);
     };
     let ours = ranks(record.writes.iter().map(|write| &write.key))?;
@@ -139,7 +139,7 @@ pub(crate) fn admit_prepared(
             return Err(Error::HeadMoved { branch: gesture });
         }
     }
-    let RootDelta::Commit(record) = &delta else {
+    let RootDelta::Commit(record, _) = &delta else {
         if !prepared.reads.is_empty() || !prepared.probes.0.is_empty() {
             branch_reads_hold(now, prepared.branch, &prepared.seen, &prepared.reads)?;
             let head = now.head(prepared.branch)?;
@@ -177,6 +177,9 @@ pub(crate) fn admit_prepared(
         }
         Err(refused) => Err(refused),
         Ok(()) => {
+            if current.clock != prepared.seen.clock {
+                check_retirement_clock(record, prepared.seen.clock + 1)?;
+            }
             probes_hold(
                 &prepared.probes.1,
                 &prepared.probes.0,
@@ -192,12 +195,29 @@ pub(crate) fn admit_prepared(
             let target = prepared.probes.1.invariant_digest();
             let reconciled = restamped(record.reconciled, (&prepared.seen, current), target)?;
             let mut delta = delta;
-            if let RootDelta::Commit(rebased) = &mut delta {
+            if let RootDelta::Commit(rebased, _) = &mut delta {
                 rebased.reconciled = reconciled;
             }
             Ok(Some((delta, None)))
         }
     }
+}
+
+/// A retirement embeds the predicted clock in the persisted record.
+/// A producer may already have observed it. Retry the whole transaction
+/// when the prediction no longer holds.
+fn check_retirement_clock(record: &CommitRecord, predicted: u64) -> Result<(), Error> {
+    for write in &record.writes {
+        if crate::naming::is_lineage_row(&write.key)
+            && let Some(cell) = &write.after
+            && crate::naming::Record::decode(cell)?.retired == predicted
+        {
+            return Err(Error::HeadMoved {
+                branch: record.branch,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// The rule set a commit sealed with `stamp` on `seen` carries once

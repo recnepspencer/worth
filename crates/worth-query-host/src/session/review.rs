@@ -81,8 +81,8 @@ impl MergeReview {
         let landed = self.landed.as_ref()?;
         Some(
             (landed.changes.iter())
-                .filter(|change| change.row == E::NAME)
-                .copied()
+                .filter(|change| change.row == E::ROW_NAME)
+                .cloned()
                 .collect(),
         )
     }

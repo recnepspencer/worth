@@ -20,7 +20,7 @@ fn rename(session: &Session<Cad>, part: EntityRef<Part>, name: &str) {
 
 fn name_on(session: &Session<Cad>, branch: BranchId, part: EntityRef<Part>) -> String {
     let pin = session.pin_branch(branch).unwrap();
-    pin.row(part).unwrap().name.as_str().to_owned()
+    pin.view(part).unwrap().name.as_str().to_owned()
 }
 
 #[test]
@@ -38,10 +38,10 @@ fn a_pinned_branch_reads_apart_from_the_branch_the_session_stands_on() {
     // An edit on the session's own branch reaches neither the pinned
     // snapshot nor a fresh pin of the other branch.
     rename(&editor, bolt, "nut");
-    assert_eq!(pinned.row(bolt).unwrap().name.as_str(), "bolt");
+    assert_eq!(pinned.view(bolt).unwrap().name.as_str(), "bolt");
     assert_eq!(name_on(&editor, explore, bolt), "bolt");
     assert_eq!(
-        editor.pin().unwrap().row(bolt).unwrap().name.as_str(),
+        editor.pin().unwrap().view(bolt).unwrap().name.as_str(),
         "nut"
     );
     // An edit on the pinned branch reaches a fresh pin of it, never the
@@ -49,7 +49,7 @@ fn a_pinned_branch_reads_apart_from_the_branch_the_session_stands_on() {
     let explorer = home.session(editor.principal()).unwrap();
     explorer.branches().switch(explore).unwrap();
     rename(&explorer, bolt, "washer");
-    assert_eq!(pinned.row(bolt).unwrap().name.as_str(), "bolt");
+    assert_eq!(pinned.view(bolt).unwrap().name.as_str(), "bolt");
     assert_eq!(name_on(&editor, explore, bolt), "washer");
     assert_eq!(editor.branch().unwrap(), MAIN);
     assert_eq!(name_on(&editor, MAIN, bolt), "nut");

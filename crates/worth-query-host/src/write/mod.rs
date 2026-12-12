@@ -10,6 +10,7 @@ mod action;
 mod draft;
 mod effect;
 mod keyed;
+mod naming;
 mod outcome;
 mod preconditions;
 mod reads;
@@ -27,7 +28,7 @@ use worth_query_decl::ActionDecl;
 use worth_relational::{Reader, Tx};
 
 pub(crate) use account::{note, settle_movement};
-pub(crate) use act::act;
+pub(crate) use act::{act, ActionMode};
 pub use action::action_intent;
 pub use draft::Draft;
 pub(crate) use effect::{action_id, schedulable};

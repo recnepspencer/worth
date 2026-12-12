@@ -91,12 +91,17 @@ impl Tx {
         let landing = self.landing();
         let refused = refused_gates(policy, &landing, &mut self.rows, Moved::of_draft)?;
         let mut bypassed = Vec::with_capacity(refused.len());
-        for (gate, bypass) in refused {
+        for (gate, bypass, refusal) in refused {
             match bypass {
                 Bypass::By(ability) if self.may_bypass(Ability::Custom(ability))? => {
                     bypassed.push(gate);
                 }
-                Bypass::By(_) | Bypass::Never => return Err(Error::GateRefused { gate }),
+                Bypass::By(_) | Bypass::Never => {
+                    return Err(Error::GateRefused {
+                        gate,
+                        reason: refusal.0,
+                    })
+                }
             }
         }
         self.governed.bypassed.extend(bypassed);

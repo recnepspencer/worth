@@ -53,10 +53,10 @@ pub use decl::{
     FormulaRead, FormulaRefusal, IdentifiableRelation, IndexDecl, IndexKind, LineagePosture,
     ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, Openness, OrderDecl,
     OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder,
-    RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, UniqueDecl,
-    WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
-    WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery,
-    WorthRecord, WorthRelation, WritableField, Writes, WritesField,
+    RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, SplitsWith,
+    UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor,
+    WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection,
+    WorthQuery, WorthRecord, WorthRelation, WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
@@ -76,8 +76,8 @@ pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};
 pub use program::{Declares, ProgramDecl, ProgramParts, WorthProgram};
 pub use row::{
-    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowSlots, Seal, Sealed, Shown,
-    ViewSlots, WorthRow,
+    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,
+    Shown, ViewSlots, WorthRow,
 };
 
 pub use worth_authz::{

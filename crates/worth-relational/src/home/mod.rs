@@ -27,6 +27,7 @@ mod live;
 mod merge_gate;
 mod merge_policy;
 mod merge_preview;
+mod merge_review;
 mod merging;
 mod noted;
 mod open;
@@ -41,6 +42,7 @@ mod rewind;
 mod schedules;
 mod session;
 mod shown;
+mod tags;
 mod transition;
 mod uploads;
 mod visible;
@@ -63,7 +65,7 @@ use crate::time::Occurrence;
 use crate::view::{ReadView, Reader};
 use crate::Error;
 
-pub use action_plan::{ActionPlan, ActionReadiness};
+pub use action_plan::{ActionPlan, ActionReadiness, ApprovalOutcome, ReadinessReason};
 pub use break_glass::{
     BreakGlassAudit, BreakGlassReason, BreakGlassRequest, Elevation, MAX_BREAK_GLASS_REASON,
     MAX_BREAK_GLASS_TTL,

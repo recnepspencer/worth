@@ -65,7 +65,7 @@ fn a_merged_set_matches_the_same_set_expected_or_written_again() {
     assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
     merge(&teller, fork, &Resolutions::new());
     let pin = teller.pin().unwrap();
-    let read = pin.row(account).unwrap().tags;
+    let read = pin.view(account).unwrap().tags;
     assert_eq!(
         read,
         Tags::from([text("mid"), text("retail"), text("zeta")])

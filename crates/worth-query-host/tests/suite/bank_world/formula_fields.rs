@@ -53,7 +53,7 @@ fn a_formula_settles_with_its_write_and_with_what_it_reads() {
     let fee = (account.id(), Account::FEE.id());
     assert_eq!(tree.edges, [(fee, (account.id(), Account::RATE.id()))]);
     assert!(!tree.truncated);
-    let source = teller.pin().unwrap().row(account).unwrap().fee;
+    let source = teller.pin().unwrap().view(account).unwrap().fee;
     assert_eq!(source.source(), r#"=rate * decimal("100")"#);
 }
 

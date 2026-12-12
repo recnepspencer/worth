@@ -201,7 +201,7 @@ impl Home {
         if !self.reads_whole(gate, scope, sides, draft)? {
             return Ok(GateReadiness::Unknown);
         }
-        Ok(match (gate.check)(landing, scope, &rows) {
+        Ok(match gate.check(landing, scope, &rows) {
             Ok(()) => GateReadiness::Pass,
             Err(_) => GateReadiness::Fail,
         })

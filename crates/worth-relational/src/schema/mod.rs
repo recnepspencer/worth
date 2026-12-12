@@ -24,15 +24,17 @@ use worth_id::{SchemaAspectId, TableId};
 pub(crate) use aspect::PartitionRule;
 pub use aspect::{AspectDecl, AspectMerge};
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
-pub(crate) use disclosure::CoDisclosure;
+pub(crate) use disclosure::{ActionSubject, CoDisclosure};
 pub use index::{ExtractInput, Extractor, IndexDecl};
 pub use invariant::{
     ChangedRow, FollowHop, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
     OwnerEdge, RowBefore, ScopedRow, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
 pub use manual::{ManualField, ManualSides};
-pub use naming::NamingScheme;
-pub use policy::{ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, RefMove};
+pub use naming::{NamingScheme, SplitLabel};
+pub use policy::{
+    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateRefusal, RefMove,
+};
 pub(crate) use producer_reads::{row_layout, Produced, RowStore};
 pub use producer_reads::{DerivedReads, Unproduced};
 pub use relation::{RelationDecl, WalkDirection};
@@ -275,7 +277,7 @@ impl SchemaBuilder {
 }
 
 fn validate(catalog: &Catalog) -> Result<(), Error> {
-    naming::validate_schemes(&catalog.schemes)?;
+    naming::validate_schemes(catalog)?;
     (catalog.classes).validate(&catalog.relations, &catalog.aspects, &catalog.policy)?;
     let aspect = |id: &SchemaAspectId| catalog.aspects.get(id).ok_or(Error::UnknownAspect(*id));
     for decl in catalog.aspects.values() {

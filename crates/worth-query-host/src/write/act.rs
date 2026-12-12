@@ -14,7 +14,9 @@ use std::sync::Arc;
 use worth_authz::FreshAuthProof;
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::WorthAction;
-use worth_relational::{ActionPlan, CommitOutcome, ConflictReason, Reader, Receipt};
+use worth_relational::{
+    ActionPlan, CommitKind, CommitOutcome, ConflictReason, ExpectedHeadToken, Reader, Receipt,
+};
 
 use super::action::{action_intent, ActionRun};
 use super::{keyed, Acted, Committed, Draft, Run};
@@ -27,6 +29,11 @@ use crate::Error;
 /// head.
 const ATTEMPTS: u8 = 8;
 
+pub(crate) enum ActionMode {
+    Run(Run),
+    Expected(ExpectedHeadToken),
+}
+
 /// Runs action `A` on `subject` on `branch` for `actor`, as `run` says;
 /// a refusal `write` raises lands nothing and is answered as raised.
 pub(crate) fn act<P, A: WorthAction, R, E: From<Error>>(
@@ -34,14 +41,15 @@ pub(crate) fn act<P, A: WorthAction, R, E: From<Error>>(
     (branch, actor): (BranchId, Reader),
     (subject, proof): (EntityId, Option<&FreshAuthProof>),
     approved: Option<(ActionPlan, [u8; 32])>,
-    run: Run,
+    run: ActionMode,
     write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
 ) -> Result<Acted<R>, E> {
     let declared = (A::ACTION, subject, action_intent::<A>(subject));
     let action = ActionRun::admit(core, (branch, actor), declared, proof, approved)?;
     match run {
-        Run::Fresh => fresh(core, (branch, actor), &action, write),
-        Run::Keyed { key, request } => {
+        ActionMode::Run(Run::Fresh) => fresh(core, (branch, actor), &action, None, write),
+        ActionMode::Expected(token) => fresh(core, (branch, actor), &action, Some(token), write),
+        ActionMode::Run(Run::Keyed { key, request }) => {
             let request = approved.map_or(request, |(plan, digest)| {
                 plan.keyed_request(request, digest)
             });
@@ -54,20 +62,29 @@ fn fresh<P, A, R, E: From<Error>>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
     action: &ActionRun,
+    expected: Option<ExpectedHeadToken>,
     mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
 ) -> Result<Acted<R>, E> {
     for attempts in 1..=ATTEMPTS {
         let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
+        if let Some(token) = expected
+            && core.rel.expected_head(branch).map_err(Error::from)? != token
+        {
+            return Err(Error::HeadMoved { branch }.into());
+        }
         action.seal(&mut tx)?;
         let (answer, summary) = super::write_in(core, &mut tx, Some(action.decl()), &mut write)?;
         action.fence(&mut tx, actor.principal())?;
         super::note(core, &mut tx, actor.principal(), summary)?;
-        match core.rel.commit(tx, None) {
+        match core
+            .rel
+            .commit(tx, expected.map(|token| (token, CommitKind::User)))
+        {
             CommitOutcome::Committed(receipt) => {
                 let committed = landed(core, (branch, actor), receipt, attempts)?;
                 return Ok(Acted::Executed(answer, committed));
             }
-            CommitOutcome::ProvenNoEffect(error) if lost_race(&error) => {}
+            CommitOutcome::ProvenNoEffect(error) if expected.is_none() && lost_race(&error) => {}
             CommitOutcome::ProvenNoEffect(error) => return Err(Error::from(error).into()),
             CommitOutcome::Indeterminate(error) => return Ok(Acted::Indeterminate(error.into())),
         }

@@ -8,7 +8,9 @@ use worth_id::EntityId;
 use super::laws::{kept, law_of};
 use super::merge::{ConflictKind, MergeConflict, MergeOutcome, MergeSides, Resolutions, Side};
 use crate::naming::Record;
-use crate::rows::{aspect_key, directory_key, Atom, DirectoryRow, RowKey, RowSpace, PRESENCE};
+use crate::rows::{
+    aspect_key, directory_key, Atom, Cell, DirectoryRow, RowKey, RowSpace, PRESENCE,
+};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -70,10 +72,9 @@ impl Placements {
                 };
                 if conflict {
                     let choice = resolutions.choice(key).unwrap_or_else(|| {
-                        outcome.conflicts.push(MergeConflict {
-                            key: *key,
-                            kind: ConflictKind::PlacementConflict,
-                        });
+                        outcome
+                            .conflicts
+                            .push(MergeConflict::new(*key, ConflictKind::PlacementConflict));
                         Side::Target
                     });
                     moves.choices.insert(entity, choice);
@@ -134,16 +135,20 @@ fn edited(
 }
 
 /// Scopes on an otherwise identical live name follow the directory
-/// decision. A retired holder keeps its own historical scopes.
-pub(super) fn only_holder_scopes(
-    target: Option<&Atom>,
-    source: Option<&Atom>,
+/// decision. A retired holder keeps its own historical scopes. An equal
+/// rewrite is not evidence of a scope change.
+pub(crate) fn only_holder_scopes(
+    target: Option<&Cell>,
+    source: Option<&Cell>,
 ) -> Result<bool, Error> {
     let (Some(target), Some(source)) = (target, source) else {
         return Ok(false);
     };
-    let mut target = Record::decode(target.cell())?;
-    let source = Record::decode(source.cell())?;
+    if target == source {
+        return Ok(false);
+    }
+    let mut target = Record::decode(target)?;
+    let source = Record::decode(source)?;
     target.scopes.clone_from(&source.scopes);
     Ok(target.state.is_live() && target == source)
 }

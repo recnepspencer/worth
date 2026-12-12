@@ -46,6 +46,7 @@ pub(crate) enum Move {
     },
     /// To `to`, keeping the rule set `reconciled` the merge checked.
     FastForward {
+        source: BranchId,
         to: CommitId,
         reconciled: InvariantSetDigest,
     },
@@ -54,7 +55,9 @@ pub(crate) enum Move {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum RootDelta {
-    Commit(CommitRecord),
+    /// A merge's source branch selects the private review range to retire.
+    /// Only the commit record contributes to the public commit id.
+    Commit(CommitRecord, Option<BranchId>),
     Move {
         branch: BranchId,
         movement: Move,
@@ -245,14 +248,15 @@ impl WorthBinaryValue for LoggedDelta {
 }
 
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 8);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 9);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         match self {
-            Self::Commit(commit) => {
+            Self::Commit(commit, source) => {
                 out.write_tag_u8(0);
-                out.write(commit)
+                out.write(commit)?;
+                out.write(&source.map(BranchId::get))
             }
             Self::Move {
                 branch,
@@ -271,8 +275,13 @@ impl WorthBinaryValue for RootDelta {
                         out.write(&1u8)?;
                         put_commit(out, *to)?;
                     }
-                    Move::FastForward { to, reconciled } => {
+                    Move::FastForward {
+                        source,
+                        to,
+                        reconciled,
+                    } => {
                         out.write(&2u8)?;
+                        put_branch(out, *source)?;
                         put_commit(out, *to)?;
                         out.write(&reconciled.to_bytes())?;
                     }
@@ -323,7 +332,10 @@ impl WorthBinaryValue for RootDelta {
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Ok(match input.read_tag_u8()? {
-            0 => Self::Commit(input.read()?),
+            0 => Self::Commit(
+                input.read()?,
+                input.read::<Option<u64>>()?.map(BranchId::new),
+            ),
             1 => {
                 let branch = get_branch(input)?;
                 let movement = match input.read::<u8>()? {
@@ -334,6 +346,7 @@ impl WorthBinaryValue for RootDelta {
                         to: get_commit(input)?,
                     },
                     2 => Move::FastForward {
+                        source: get_branch(input)?,
                         to: get_commit(input)?,
                         reconciled: InvariantSetDigest::from_bytes(input.read()?),
                     },

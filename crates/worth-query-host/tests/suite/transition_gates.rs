@@ -4,7 +4,7 @@
 //! document is
 //! approved only by another principal than the one its own row names as
 //! its submitter. Twin worlds that differ only in sensitive data refuse
-//! alike, naming the gate alone (S8).
+//! alike, including any declared rule tag (S8).
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
@@ -37,6 +37,7 @@ pub struct StaysApproved;
 
 impl WorthGate for StaysApproved {
     const NAME: &'static str = "review.stays_approved";
+    const REASONS: &'static [&'static str] = &["reopen", "delete"];
     type Entity = Doc;
 
     fn prepare_scope(_: &Landing) -> Scope<Doc> {
@@ -51,7 +52,8 @@ impl WorthGate for StaysApproved {
             let was = doc.before()?.map(|was| was.get(Doc::STATE)).transpose()?;
             let now = doc.exists().then(|| doc.get(Doc::STATE)).transpose()?;
             if was == Some(APPROVED) && now != Some(APPROVED) {
-                return Err(Violation::new("an approved document stays approved"));
+                let rule = if now.is_some() { "reopen" } else { "delete" };
+                return Err(Violation::new("an approved document stays approved").with_reason(rule));
             }
         }
         Ok(())
@@ -75,7 +77,9 @@ impl WorthGate for FourEyes {
             let was = doc.before()?.map(|was| was.get(Doc::STATE)).transpose()?;
             let approves = doc.get(Doc::STATE)? == APPROVED && was != Some(APPROVED);
             if approves && landing.actor == Some(doc.get(Doc::SUBMITTED_BY)?) {
-                return Err(Violation::new("its submitter approves a document"));
+                return Err(
+                    Violation::new("its submitter approves a document").with_reason("unlisted")
+                );
             }
         }
         Ok(())
@@ -165,7 +169,7 @@ fn set_state(session: &Session<Reviews>, doc: EntityRef<Doc>, state: i64) -> Res
     edit(session, |w| w.set(doc, Doc::STATE, state))
 }
 
-/// The refusal `outcome` ends in: by `gate`, as text naming only it.
+/// The complete public refusal, including any declared reason.
 fn refused_by<T: std::fmt::Debug>(outcome: Result<T, Error>, gate: BranchGateDecl) -> String {
     let refusal = outcome.map(drop).unwrap_err();
     assert_eq!(
@@ -173,7 +177,12 @@ fn refused_by<T: std::fmt::Debug>(outcome: Result<T, Error>, gate: BranchGateDec
         (RefusalKind::Gate, Some(gate.id())),
         "{refusal:?}"
     );
-    format!("{refusal} | {refusal:?}")
+    let spec = refusal.spec();
+    assert_eq!(spec.code, "REL_GATE_REFUSED");
+    if gate.id() == FOUR_EYES.id() {
+        assert_eq!(spec.gate_reason, None);
+    }
+    format!("{refusal} | {refusal:?} | {spec:?}")
 }
 
 #[test]
@@ -183,7 +192,9 @@ fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
     let doc = submit(&alice, 10);
     set_state(&bob, doc, APPROVED).unwrap();
     let approval = bob.pin().unwrap().commit();
-    refused_by(set_state(&alice, doc, DRAFT), STAYS);
+    let reopen = set_state(&alice, doc, DRAFT).unwrap_err();
+    assert_eq!(reopen.gate(), Some(STAYS.id()));
+    assert_eq!(reopen.spec().gate_reason, Some("reopen"));
     // A title edit leaves the state as it stood: the gate lets it land.
     edit(&alice, |w| w.set(doc, Doc::TITLE, text("spec v2"))).unwrap();
     let feature = alice.branches().create("feature").unwrap();
@@ -193,10 +204,10 @@ fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
     let merged = (alice.branches()).merge_branch(feature, &Resolutions::new(), None, None);
     refused_by(merged, STAYS);
     alice.branches().revert_commit(approval).unwrap();
-    assert_eq!(alice.pin().unwrap().row(doc).unwrap().state, SUBMITTED);
+    assert_eq!(alice.pin().unwrap().view(doc).unwrap().state, SUBMITTED);
     set_state(&bob, doc, APPROVED).unwrap();
     bob.history().undo().unwrap();
-    assert_eq!(bob.pin().unwrap().row(doc).unwrap().state, SUBMITTED);
+    assert_eq!(bob.pin().unwrap().view(doc).unwrap().state, SUBMITTED);
 }
 
 #[test]
@@ -205,7 +216,9 @@ fn an_approved_document_is_deleted_only_by_an_undo() {
     let (alice, bob) = (member(&home, "alice", AUTHOR), member(&home, "bob", AUTHOR));
     let doc = submit(&alice, 10);
     set_state(&bob, doc, APPROVED).unwrap();
-    refused_by(edit(&alice, |w| w.delete(doc)), STAYS);
+    let deletion = edit(&alice, |w| w.delete(doc)).unwrap_err();
+    assert_eq!(deletion.gate(), Some(STAYS.id()));
+    assert_eq!(deletion.spec().gate_reason, Some("delete"));
     assert!(alice.pin().unwrap().exists(doc).unwrap());
     // A document never approved is deleted freely, by every gate.
     let unapproved = submit(&alice, 10);
@@ -264,7 +277,15 @@ fn twins_differing_only_in_sensitive_budgets_refuse_alike() {
     let (low, high) = (refusals_beside(3, 4), refusals_beside(9_876_543, 5_432_109));
     assert_eq!(low, high, "twin worlds refuse alike");
     let shown = format!("{} {}", high.0, high.1);
-    for hidden in ["9876543", "5432109", "alice", "bob", "submitter approves"] {
+    for hidden in [
+        "9876543",
+        "5432109",
+        "alice",
+        "bob",
+        "submitter approves",
+        "unlisted",
+        "an approved document stays approved",
+    ] {
         assert!(!shown.contains(hidden), "`{hidden}` leaks into `{shown}`");
     }
 }

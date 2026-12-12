@@ -29,6 +29,7 @@ mod suite {
     mod branch_pins;
     mod branch_policies;
     mod branch_probes;
+    mod branch_tags;
     mod budgeted_decoding;
     mod capability_probes;
     mod causal_inspection;
@@ -39,9 +40,11 @@ mod suite {
     mod delegated_grants;
     mod delegated_revocation;
     mod disclosure_twins;
+    mod effect_dispatch;
     mod effects_and_schedules;
     mod emergency_elevation;
     mod error_and_firewall;
+    mod field_history;
     mod field_merge;
     mod followed_path_invariants;
     mod footprint_memo;
@@ -68,6 +71,7 @@ mod suite {
     mod live_switch_disclosure;
     mod lowering_refusals;
     mod merge_preview_and_log;
+    mod merge_review_drafts;
     mod merge_review_rights;
     mod merged_invariants;
     mod merged_relation_invariants;
@@ -96,6 +100,7 @@ mod suite {
     mod tier_one_producers;
     mod transition_gates;
     mod typed_batches;
+    mod typed_splits;
     mod undeclared_rows;
     mod whole_reads;
     mod wide_rows;

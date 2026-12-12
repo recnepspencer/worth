@@ -3,7 +3,7 @@
 //! end, it answers exactly as a row that never existed; an identified
 //! edge whose own row is hidden answers as an absent edge; and every row
 //! a walk or a neighbour read returns withholds what the reader may not
-//! see, as `PinnedSnapshot::row` does.
+//! see, as `PinnedSnapshot::view` does.
 
 use worth_query_decl::{Disclosed, EntityRef};
 use worth_query_host::{Session, WalkDirection, WalkLimit};
@@ -165,7 +165,7 @@ fn rows_reached_withhold_what_the_reader_may_not_observe() {
             .unwrap();
         let neighbours = pin.neighbors::<Link>(seen[0], usize::MAX).unwrap();
         for row in walk.rows().chain(neighbours.rows()) {
-            let (view, row_read) = (row.view().unwrap(), pin.row(row.id().unwrap()).unwrap());
+            let (view, row_read) = (row.view().unwrap(), pin.view(row.id().unwrap()).unwrap());
             assert_eq!(view.label, row_read.label);
             assert_eq!(view.weight, row_read.weight);
             assert_eq!(matches!(view.weight, Disclosed::Present(_)), weight_shown);

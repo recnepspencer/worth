@@ -215,7 +215,7 @@ pub(super) fn seen_through(
     observed(home, || {
         pinned
             .produce::<SeenSize>(reading, |reads| {
-                Ok(reads.get(doc).map_or(-1, |doc| doc.size))
+                Ok(reads.get(doc)?.map_or(-1, |doc| doc.size))
             })
             .unwrap()
     })

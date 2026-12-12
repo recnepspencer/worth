@@ -18,6 +18,7 @@ mod merges;
 mod records;
 mod review;
 mod secrets;
+mod tags;
 mod undo;
 mod watches;
 
@@ -27,8 +28,9 @@ use std::sync::{Arc, Mutex, Weak};
 use worth_authz::{Ability, FreshAuthProof, GrantTarget, PurposeId};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{Declares, WorthAction};
-use worth_relational::{Reader, SessionHold, MAIN};
+use worth_relational::{ExpectedHeadToken, Reader, SessionHold, MAIN};
 
+pub use action_approval::ActionPlan;
 pub use approval::MergeApproval;
 pub use attributed::{ChooseField, FieldConflict, LandedEdge, LandedRow};
 pub use blobs::SessionBlobs;
@@ -40,6 +42,7 @@ pub use landing::{LandingOutcome, LandingRequest};
 pub use log::{CommitLogPage, CommitRecord};
 pub use review::MergeReview;
 pub use secrets::{reveal_intent, SessionSecrets};
+pub use tags::TagChange;
 pub use undo::SessionUndo;
 pub use watches::LiveId;
 pub(crate) use watches::Watches;
@@ -154,8 +157,7 @@ impl<P> Session<P> {
     where
         P: Declares<A>,
     {
-        let target = (self.branch()?, self.actor);
-        crate::write::act(&self.core, target, (subject, proof), None, run, write)
+        self.try_act(run, subject, proof, write)
     }
 
     /// [`Session::act`] whose writes may refuse with the application's own
@@ -174,7 +176,59 @@ impl<P> Session<P> {
         P: Declares<A>,
     {
         let target = (self.branch()?, self.actor);
-        crate::write::act(&self.core, target, (subject, proof), None, run, write)
+        crate::write::act(
+            &self.core,
+            target,
+            (subject, proof),
+            None,
+            crate::write::ActionMode::Run(run),
+            write,
+        )
+    }
+
+    /// The current head and movement generation for a conditional action.
+    pub fn expected_head(&self) -> Result<ExpectedHeadToken, Error> {
+        let branch = self.branch()?;
+        self.core.admit(FrontDoorOp::Read)?;
+        self.core.require(branch, self.reader(), Ability::Enter)?;
+        Ok(self.core.rel.expected_head(branch)?)
+    }
+
+    /// Runs one fresh action only at the supplied head. A concurrent move
+    /// returns [`Error::HeadMoved`] without rebasing or retrying the draft.
+    pub fn act_expected<A: WorthAction, R>(
+        &self,
+        expected: ExpectedHeadToken,
+        subject: EntityId,
+        proof: Option<&FreshAuthProof>,
+        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+    ) -> Result<Acted<R>, Error>
+    where
+        P: Declares<A>,
+    {
+        self.try_act_expected(expected, subject, proof, write)
+    }
+
+    /// [`Self::act_expected`] with the application's own refusal type.
+    pub fn try_act_expected<A: WorthAction, R, E: From<Error>>(
+        &self,
+        expected: ExpectedHeadToken,
+        subject: EntityId,
+        proof: Option<&FreshAuthProof>,
+        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+    ) -> Result<Acted<R>, E>
+    where
+        P: Declares<A>,
+    {
+        let target = (self.branch()?, self.actor);
+        crate::write::act(
+            &self.core,
+            target,
+            (subject, proof),
+            None,
+            crate::write::ActionMode::Expected(expected),
+            write,
+        )
     }
 
     /// The one read door: pins the session's branch head as the principal
@@ -244,10 +298,8 @@ impl<P> Session<P> {
     pub fn diff_commits(&self, from: CommitId, to: CommitId) -> Result<Vec<RowChange>, Error> {
         let (branch, reader) = (self.branch()?, self.reader());
         let snapshot = PinnedSnapshot::<P>::at(&self.core, branch, reader, to)?;
-        let from = self.core.open_view(branch, reader, Some(from))?.view;
-        let view = snapshot.pinned().view()?;
-        let all = changes_between(&self.core, &view, &from, usize::MAX)?;
-        Ok(all.unwrap_or_default())
+        let earlier = PinnedSnapshot::<P>::at(&self.core, branch, reader, from)?;
+        PinnedSnapshot::diff_from(&snapshot, &earlier)
     }
 
     pub fn branches(&self) -> SessionBranches<'_, P> {

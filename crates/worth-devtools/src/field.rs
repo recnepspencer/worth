@@ -145,7 +145,7 @@ impl RowView {
     }
 
     /// Adds field `name` as the session disclosed it:
-    /// `RowView::new(Task::NAME, id).field("title", FieldCell::open(&row.title))`.
+    /// `RowView::new(Task::ROW_NAME, id).field("title", FieldCell::open(&row.title))`.
     pub fn field(mut self, name: &str, cell: FieldCell) -> Self {
         self.fields.push((name.to_owned(), cell));
         self

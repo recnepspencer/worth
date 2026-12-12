@@ -1,6 +1,6 @@
 name = "relational"
 version = "0.1.0"
-defaultTargets = ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock"]
+defaultTargets = ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "TypedSplit"]
 
 [[lean_lib]]
 name = "CommitExactness"
@@ -19,3 +19,6 @@ name = "FieldMerge"
 
 [[lean_lib]]
 name = "FieldMergeClock"
+
+[[lean_lib]]
+name = "TypedSplit"

@@ -52,8 +52,9 @@ pub struct Task {
 ```
 
 - **Entities and their names.** `#[worth(entity = "..")]` declares an entity
-  table. The persisted name, not the Rust type name, determines its
-  `TableId`, so renaming the Rust type is safe.
+  table. Its persisted name determines its `TableId`, so renaming the Rust
+  type is safe. With `worth_query_decl::WorthRow` in scope, `Project::ROW_NAME`
+  is `"pm.project"`. Use `Project::NAME` to refer to the `name` field.
 - **Ownership.** `owned_by = Project, key = number` makes `Task` owned. Its
   key is unique under its parent, deleting the parent deletes it, and it
   moves with `draft.reparent`. An ownership cycle between entity types does
@@ -400,7 +401,7 @@ learns nothing about grants or groups it may not see.
 
 **Configuration.** `HomeConfig::desktop_default` and `server_default` choose
 production clocks and budgets. Builder methods tune the config further:
-`workers`, `storage_budget`, `live_capacity`, `fresh_auth`, `memo_budget`,
+`workers`, `storage_budget`, `execution_budget`, `live_capacity`, `fresh_auth`, `memo_budget`,
 `rollout`.
 
 **Lifecycle rights.** `Enter`, `Commit`, `Fork`, `Merge`, `Approve`,
@@ -467,37 +468,54 @@ pub struct ReleaseEco {
 }
 
 let input = ReleaseEco { revision: 7 };
-let plan = session.preview_action(eco.id(), input)?;
-qa_one.approve_action(eco.id(), input, plan)?;
-qa_two.approve_action(eco.id(), input, plan)?;
-let readiness = session.action_readiness_for(eco.id(), input, plan)?;
+let plan: ActionPlan<ReleaseEco> = session.preview_action(eco.id(), input)?;
+for reviewer in [&qa_one, &qa_two] {
+    match reviewer.approve_action(&plan)? {
+        ApprovalOutcome::Counted => show_counted(),
+        ApprovalOutcome::AlreadyCounted => show_duplicate(),
+        ApprovalOutcome::Discarded(why) => show_discard(why),
+    }
+}
+let readiness = session.action_readiness_for(&plan)?;
 if readiness.verdict == GateReadiness::Pass {
-    session.act_approved(Run::Fresh, eco.id(), input, plan, None, |draft, approved| {
+    session.act_approved(Run::Fresh, &plan, None, |draft, approved| {
         draft.set(eco, Eco::RELEASED, approved.revision)
     })?.executed()?;
 }
 ```
 
-Use the approved input in the closure. A different input or a change to
-any stored subject field returns `RefusalKind::StalePlan`. Preview again
-and collect approvals for the new digest. A keyed retry of a committed
-request returns its original receipt. A fresh attempt cannot spend the
-same plan twice, even after undo.
+The three `show_*` calls represent your UI. Only `Counted` adds a vote for
+this plan. A repeat leaves one vote. A subject author can record a vote
+that returns `Discarded(ApprovalDiscard::AuthorCannotApprove)`. The receipt
+describes that write, and current grants and authorship decide later tallies.
 
-Only a reader who can observe the complete subject can preview its digest.
-Readiness is advisory. It reports `Unknown` for an undisclosed subject or
-when branch accounts withhold other principals. Execution checks current
-grants again. With `distinct_from_authors`, a subject author can record an
-approval but the tally discards it as `AuthorCannotApprove`. To allow an
-audited bypass, add `bypassable_by = Role::Override` to the declaration.
-Every execution of a quorum action goes through `act_approved`.
+Pass the same handle throughout. Inspect it with `plan.subject()`,
+`plan.input()?` and `plan.digest()`. Use the approved input in the closure.
+A different input needs its own preview and approvals. A stored field
+change makes the old plan stale (`RefusalKind::StalePlan`). A keyed retry
+of a committed request returns its original receipt. A fresh attempt
+cannot spend the plan twice, even after undo.
+
+Preview requires complete subject disclosure. Readiness is advisory.
+Check `readiness.reason` when the verdict is `Unknown`. An absent or
+partially disclosed subject gives `SubjectUnavailable`. A reader without
+access to branch account identities gets `AccountIdentitiesHidden` even
+when no one voted. That reader can still see the outcome of their own
+vote. Reporting whether other votes reached quorum would reveal them.
+When accounts are visible, an unmet author-separation rule can report
+`Fail` with `HistoryBoundExceeded` or `AuthorsUnknown`. Execution checks
+the complete quorum and current rights again. To allow an audited bypass,
+add `bypassable_by = Role::Override` to the declaration. Every execution
+of a quorum action goes through `act_approved`.
 
 **`Draft` methods.**
 
 - rows: `insert`, `insert_owned`, `reparent`, `move_scope`, `put`, `set`, `clear`, `add`
   (for `Counter`), `delete`;
-- reads of the attempt's own writes: `get`, `row`, `field` (a field the
-  writer may not observe refuses with `Error::Withheld`);
+- `draft.row(id)?` requires the full row and `draft.get(id)?` returns an
+  optional full row. Both see the attempt's own writes. A withheld field
+  refuses either read with `Error::Withheld`. Use `draft.field(id, field)?`
+  to read just one field.
 - relations: `relate`, `unrelate`; for an identifiable relation, whose
   edges follow their rows (`relate` and `unrelate` refuse it),
   `relate_identified` (returns its `RelationId`), `rewire`, `set_payload`,
@@ -547,8 +565,91 @@ caller unchanged; a keyed run is not recorded, so a retry runs again.
 `Unavailable` or `Internal`. It is the `kind` of the refusal's `Error::spec()`
 row, beside its code and HTTP status, set where the refusal is owned. Branch on
 it instead of matching the error's text or nested variants. For a `Gate`
-refusal, `Error::gate()` names the gate: compare it with `MyGate::DECL.id()`. A
+refusal, compare `error.gate()` with `Some(BranchGateDecl::of::<MyGate>().id())`.
+Use `error.spec().gate_reason` for a declared public rule tag. A
 row withheld from the reader and a row that never existed are both `NotFound`.
+
+### Persistent entity names and typed splits
+
+A branch entity can have a persistent name. List its scheme in the program's
+`naming` list. Each split role declares one discriminator type and accepts
+many values of that type. For example, a program with a `Parcel` entity can
+declare a numbered side.
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(namespace = "lot.roles")]
+#[repr(u16)]
+pub enum Role { Side = 7 }
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
+#[worth(namespace = "lot.ordinal", role = Role)]
+pub struct Ordinal { pub index: u128 }
+
+#[derive(WorthNamingScheme)]
+#[worth(scheme = "lot.names", entity = Parcel, role = Role, split(Side = Ordinal))]
+pub struct Names;
+```
+
+In an action declaring `writes(Parcel)`, give the original row a stable
+occurrence key. Split it now or in a later action using its `EntityName`.
+
+```rust
+let (parent, _) = draft.name_entity(original, "lot.names", b"plan-42")?;
+let parts = [(Ordinal { index: 1 }, west), (Ordinal { index: 2 }, east)];
+let children = draft.split_entity::<Names, _>(parent, Role::Side, &parts)?;
+```
+
+The default `mint_new` posture retires the parent name and leaves its row
+in place. Supply at least two distinct labels and distinct live, unnamed
+holders other than the original. Each committed holder, including the
+parent, must be visible and writable. Rows created by the action can also
+hold names. A refusal leaves the split unapplied. Each discriminator's
+complete `encode_column` result, including its wire tag, must fit in 4096
+bytes. The returned names follow the input order. Reordering the pairs
+preserves the identity of each side.
+
+On a pinned snapshot,
+`pin.resolve_side::<Names, _>(parent, Role::Side, &Ordinal { index: 2 })?`
+selects a direct child of `parent`, then follows only that child's lineage.
+Suppose P splits into A (17) and B (91), and B splits into C (17) and D (42).
+Side 17 of P selects A. Side 17 of B selects C. Deleting A leaves side 17
+of P retired, even while C is live. Finite `KeepSide` still searches live
+descendants by their finite discriminator.
+
+`NameSelection::AllDescendants` follows nested splits. An exact lookup
+reports `Ambiguous` when multiple live descendants remain, even if only
+one is visible. A missing or withheld side cannot select a sibling. Only
+disclosed candidates appear in the answer. A duplicate occurrence reports
+`DuplicateBirth` only when its existing holder is visible. A withheld name
+returns `UnknownName`. Moving between disclosure scopes does not change
+the identity minted from a scheme and occurrence.
+
+Undo, redo, merge and replay check the affected holders even when only
+names changed. A merge preview identifies a disputed split by its parent's
+holder and shows it only to readers of both competing lineages. Choosing
+`Side::Source` or `Side::Target` selects that lineage as a unit. The losing
+names leave the holder index, while the entities follow their own merge
+rules. A conflict that remains unresolved prevents publication.
+
+Deleting a holder retires its name. `Retired { at_commit }` reports the
+branch clock of the retirement. If an intervening commit moves that clock,
+the host retries the action. A cherry-pick, revert or gesture adoption
+that newly retires a name uses the receiving commit's clock. This applies
+to explicit retirement, holder deletion and names consumed by a split
+or merge. Raw naming batches cannot change names under a typed split scheme.
+
+When both branches retire the same name identically, even independently,
+merging them keeps the target's retirement clock. Replaying the same
+retirement also keeps that clock. A later pick can therefore recognize
+the landed retirement as its base and undo it. Only the clock of a
+currently retired name may differ. The operation, last holder, disclosure
+scopes, parents, successors and every other field must agree.
+
+A live name retains its retirement history for comparison. A branch
+merge also compares each side with its common ancestor using the recorded
+history. If only the source restored a retired name and retired it again,
+the merge carries that later retirement.
 
 ### Attach a blob
 
@@ -582,8 +683,8 @@ when done. For maintenance, pass only the deletion limits to
 
 ```rust
 let pin = session.pin()?;
-let project: Project = pin.get(beta)?;   // Project is AllOpen: read whole
-let view = pin.row(task)?;               // TaskView
+let project: Project = pin.row(beta)?;   // Required full row
+let view = pin.view(task)?;              // TaskView
 match view.cost {
     Disclosed::Present(cost) => println!("task {} costs {cost}", view.number),
     Disclosed::Absent | Disclosed::Withheld => println!("cost withheld"),
@@ -591,13 +692,17 @@ match view.cost {
 let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, plan()
 ```
 
-- **`get` vs `row`.** `pin.get(task)` does not compile, because `Task` has a
-  sensitive field. Read it through `row`, which returns the generated
-  `TaskView`. A reader without `ReadSensitive` gets `Disclosed::Withheld` for
-  `cost`, and a withheld field never says whether a value is present.
-- **Hidden rows.** A hidden row answers exactly like an absent one:
-  `Error::NotFound` from `get` and `row`, `false` from `exists`, and missing
-  from every query, walk and page.
+- **Full rows.** As on a draft, `pin.row(id)?` requires the row and
+  `pin.get(id)?` returns an `Option`. Both snapshot methods require `AllOpen`.
+  For example, `let project: Option<Project> = pin.get(beta)?;` handles a
+  project that may have been deleted.
+- **Disclosed views.** Use `pin.view(task)?` for the generated `TaskView`.
+  The sensitive `cost` field prevents a whole-row snapshot read at compile
+  time. A reader without `ReadSensitive` gets `Disclosed::Withheld` for
+  `cost`, which reveals nothing about whether a value is present.
+- **Hidden rows.** Missing and hidden rows both yield `None` from `get`,
+  `Error::NotFound` from `row` and `view`, and `false` from `exists`. Queries,
+  walks and pages omit them.
 - **Query plans.** `page.plan()` reports `QueryPlan::Ordered { index }`
   when the index supplied the candidates and `QueryPlan::Scan` for a
   scan, including a scan over a sensitive key. To require an index, put
@@ -629,6 +734,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   A producer declaring `memo(Account::BALANCE, ..)` reads only those
   fields, through `confined.field(id, Account::BALANCE)`; its memo is
   moved by edits of those fields alone (`Home::memo_stats`).
+  To reuse a result across reopen, the home owner can call
+  `home.produce_persisted::<W>(&pin, reading, produce)?` for a reusable
+  fresh producer. Bump the program version when changing disclosure rules
+  and the producer version when changing its computation.
 - **Inspect a field.** Pass a `CausalBudget { max_depth, max_nodes }` to
   `pin.why_derived(row, field, budget)` for the visible inputs of a
   derived value, or `pin.impact(row, field, budget)` for downstream
@@ -675,9 +784,17 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   then target ID order. Check `truncated()` on each batch for omitted
   visible pairs. Hidden rows and edges consume no entries.
 
-  With references in hand, use `pin.project_many::<PartSummary>(&parts)?`.
-  The result contains one value per distinct visible row in entity ID
-  order. A withheld field refuses the projection. Use `pin.rows_projected()`
+  `pin.project_many::<PartSummary>(&parts)?` returns one
+  `(EntityRef<Part>, PartSummary)` pair per distinct visible row in ID
+  order. Missing and hidden rows are omitted. Join by the returned ID,
+  since positions can differ from the input.
+
+  ```rust
+  let summaries: std::collections::BTreeMap<_, _> =
+      pin.project_many::<PartSummary>(&parts)?.into_iter().collect();
+  ```
+
+  A withheld field refuses the batch. Use `pin.rows_projected()`
   to count disclosed projections across reads. A memoized producer may
   project its declared rows through `Confined`. Batched adjacency needs
   the relation and both endpoint tables in `reads(..)` and a whole-table
@@ -701,7 +818,28 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 - **History.** `session.pin_at(commit)` and
   `session.diff_commits(from, to)` read history, disclosed under today's
   authority. `session.commit_log(after, limit)` and `commit_info(commit)`
-  list commits.
+  list commits. `record.replayed_from()` names the original commit of a
+  cherry-pick, revert or reapplied merge.
+- **Snapshot differences.** `let changes = pin.diff_from(&earlier)?` works
+  across branches. A different home, principal or purpose returns
+  `Error::ForeignView`. For `ChangeKind::Updated { fields }`, check
+  `fields.contains(&Task::COST.id())`. Fields are distinct and ordered by
+  declaration. A rewire alone has an empty payload field list.
+- **Field revisions.** `pin.why_changed(task, Task::COST, 10)?` returns up
+  to ten disclosed revisions, newest first. Each includes the commit,
+  kind, typed `after` value (`None` for a clear), timestamp, summary, replay
+  origin and any merge decision. The actor requires branch `ReadSensitive`.
+  Without branch `Read` the history is empty.
+- **Merge decisions.** On a pin at a merge, `pin.why_merged(task, Task::COST)?`
+  returns a `FieldMerge` with a decision and an optional `source_branch`.
+  The branch that wrote the source parent is shown only while readable.
+  Untouched, absent and withheld fields return `None`, as does an ordinary
+  commit. A stable name reference can report `LineagePrecedence` when
+  its disclosed record changes.
+- **Conditional actions.** Take `let expected = session.expected_head()?`
+  and pass it in place of `Run::Fresh` to `act_expected` or
+  `try_act_expected`. A head move, even away and back, returns
+  `Error::HeadMoved` without publishing or retrying the draft.
 
 ## 7. Keep it live with `Session::live`
 
@@ -715,6 +853,10 @@ match live.poll()? {
 }
 ```
 
+- **Evaluation limits.** Set `HomeConfig::execution_budget` to bound live
+  projection and reduction work per evaluation. The default is unlimited.
+  When `poll()` refuses with `error.stop() == Some(ExecutionStop::BudgetExceeded)`,
+  the last delivered frame remains valid and the next poll retries.
 - **Pace.** `Pace::debounce(span)` and `Pace::throttle(window, leading)`
   run on the home's clock. A burst of commits costs one evaluation.
 - **Frames.** `Frame::Reset` replaces the whole view, and `Frame::Delta`
@@ -769,9 +911,11 @@ match live.poll()? {
   counts callbacks, polls every page (including quiet ones) and compares
   the change in `live.stats().evaluations`. Each rank edit costs one
   wake, one evaluation and one field patch. The move costs two wakes
-  and two evaluations. These are delivery counts. Notification still
-  [visits each query on the branch](live-query-fanout.md), including
-  queries that share a watch.
+  and two evaluations. On a stable rank edit WORTH looks up just
+  the matching query in either layout. Each additional matching page
+  has its own delivery window. Uncertain rows and authority changes can
+  still require every query in the affected group. See the
+  [separate traversal and delivery counts](live-query-fanout.md).
 - **Revocation.** When a reader's rights are revoked, their live views move
   on the next poll. Snapshots pinned before the revocation drop the revoked
   rows and fields at their next read.
@@ -811,12 +955,19 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   outside world. A clean `Home::close` discards every memory-only branch whose
   protection does not forbid deleting it, with its name and any history line
   or bookmark it is, so each name is free again; a protected one is kept.
+- **Tags.** Read a branch-local `u32` slot with `branches().tag(branch, slot)`.
+  Pass `TagChange::Create(commit)`, `Move { expected, to }` or
+  `Delete { expected }` to `branches().change_tag(branch, slot, change)`.
+  Reads require entry. Changes also require direct commit authority.
+  Re-read after `REL_TAG_MOVED`.
 - **Divergence.** `branches().divergence(other)` returns the merge bases and
   how many commits the current branch is `ahead` of `other` and `behind` it.
 - **Gestures.** `session.begin_gesture()?` gives a `WorkspaceGesture`: an
   isolated edit you `adopt()` as one undo step, or `cancel()`.
 - **Undo and history.** `session.history()` provides `undo`, `redo`,
   `redo_choices`, `checkout_history`, and bookmarks.
+  `session.branches().reapply_undone_merge(commit)?` reapplies a merge
+  retained in the current branch's history or at its redo tip.
 - **Review.** `preview_merge` works out the whole three-way merge in memory.
   It returns conflicts, landed rows and edges, and a `MergePlanDigest`.
   Settle conflicts with `Resolutions`, then land with `merge_branch`, which
@@ -825,6 +976,23 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   (`ChooseField`) resolves one field without touching its siblings.
   `landed_values()` names each landed field. An edit against a delete
   resolves toward either side: the edit keeps the row.
+- **Save partial choices.** Preview the choices you have so far with
+  `let review = branches.preview_merge(source, &choices)?;` and call
+  `branches.save_merge_review_choices(source, &choices, review.digest())?`.
+  Supply the complete nonempty set of choices for actual conflicts each
+  time. A choice can reveal a further conflict, such as two names claiming
+  one holder after a split. Preview again and include both choices when
+  saving. Saving replaces your draft without moving a head or changing
+  the digest or eventual merge commit id. After reopening on the same target, call
+  `branches.resume_merge_review(source)?`. A matching draft gives
+  `Some((choices, digest))`. Preview those choices for the remaining
+  conflicts. After editing them, preview again to get the new digest.
+  Pass the matching digest to `merge_branch`.
+  Both branches require `Enter` and `Read`, and the target also requires
+  `Merge` or `Approve`. A branch refusal, a changed head or a hidden
+  conflict returns no choices. Treat `None` as a fresh review. Use
+  `branches.discard_merge_review(source)?` to delete your own draft.
+  Landing clears all reviewers' drafts for that branch pair atomically.
 - **Protected targets.** On a target with `require_distinct_approver`, the
   approver's own session mints a `MergeApproval` with
   `branches().approve(target, source, digest)`. A holder of `Approve` without
@@ -859,20 +1027,31 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   what it refuses a commit. `landing.actor` is the `Principal` moving the
   ref; compare it with a `Principal` field of the row (`submitted_by:
   Principal`, set from `Principal::new(session.principal())`) to say "the
-  submitter does not approve". A refusal names only the gate: never put a
-  row's values or the actor in the `Violation`. An invariant's rows carry
-  no before; `row.before()` refuses there.
+  submitter does not approve". An invariant's rows have no prior state.
+- **Public gate reasons.** In a `WorthGate` implementation declare
+  `const REASONS: &'static [&'static str] = &["reopen", "delete"];`.
+  A check can return
+  `Err(Violation::new("approved document").with_reason("reopen"))`.
+  The gate id remains stable across rules. Only a nonempty listed tag reaches
+  `ErrorSpec::gate_reason` and the optional HTTP `gate_reason` field.
+  Other refusals omit the tag. Messages and witnesses stay private.
+  Pick tags that every caller may see. Never select distinct tags based
+  on a hidden value, identity or row's existence.
 
 ## 9. Effects and schedules
 
 - **Sending.** An `effect = external` action calls `draft.send_effect(intent)`.
   The effect becomes a pending row of the home effect ledger in the same
   commit, and is dispatched only once that commit is durable.
-- **Dispatching.** A driver works through the ledger:
-  `home.effects().due_effects(n)`, then `claim_effect(id)`, then
-  `complete_effect`, `settle_effect` or `reconcile_effect`.
-  `set_effect_posture` turns dispatch on for a fork. Environment forks start
-  inert.
+- **Dispatching.** Implement `EffectDriver` and call
+  `home.effects().drive_effects(&driver, n)?` for up to `n` dispatches and
+  `n` reconciliations. For manual delivery, use `due_effects`, `claim_effect`
+  and `settle_effect`. Report `ReconcileOutcome::ProvenNotExecuted` through
+  `reconcile_effect` to retry an uncertain send. `Failed` is terminal.
+- **Environments.** Call `home.environment_fork(media, config)?` with fresh
+  media, a different home id and the same program transition policy.
+  A fork starts inert. Calling `fork.effects().set_effect_posture(...)`
+  can enable delivery of effects created in the fork alone.
 - **Schedules.** `draft.schedule::<A>(name, Temporal::..)` defines a
   schedule on the branch. `HomeBuilder::on_schedule::<A>(..)` registers what
   it does. `home.tick_schedules(branch)` fires everything due by the home's

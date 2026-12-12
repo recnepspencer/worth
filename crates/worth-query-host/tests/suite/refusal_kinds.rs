@@ -44,10 +44,10 @@ fn a_withheld_row_and_a_row_that_never_existed_are_one_kind() {
     editor.history().undo().unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let pinned = viewer.pin().unwrap();
-    assert_eq!(kind(pinned.row(hidden)), RefusalKind::NotFound);
-    assert_eq!(kind(pinned.row(undone)), RefusalKind::NotFound);
+    assert_eq!(kind(pinned.view(hidden)), RefusalKind::NotFound);
+    assert_eq!(kind(pinned.view(undone)), RefusalKind::NotFound);
     assert_eq!(
-        kind(editor.pin().unwrap().row(undone)),
+        kind(editor.pin().unwrap().view(undone)),
         RefusalKind::NotFound
     );
 }

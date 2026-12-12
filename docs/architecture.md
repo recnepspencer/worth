@@ -200,8 +200,8 @@ brought in from another partition stood nowhere in it (`Absent`), as a
 created row did not, so a reader of the partition is told the same
 readiness whatever the other partition held. A program transition moves
 the ref as the principal it was authorized for, judged, like an actor, at
-the instant it commits. A refusal names only the gate (`GateRefused`),
-never a row or the actor.
+the instant it commits. A `GateRefused` names the gate and optionally a public
+rule tag declared in `WorthGate::REASONS`. Messages and row data stay private.
 
 The host owns only the typed projection of the program, approved application
 metadata, and caches that can be dropped (memos and live controllers).
@@ -263,14 +263,17 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   like any other edge, so a path rule over them decides, and wakes live
   reads, on that branch alone.
 - **Action approvals.** A declared `quorum` uses the same `QuorumExpr`,
-  tally and bypass rules as a merge. The `ActionPlanDigest` binds the home,
+  tally and bypass rules as a merge. A typed `ActionPlan<A>` keeps the
+  subject, canonical input and digest together. The `ActionPlanDigest` binds the home,
   branch, action name and version, subject id, canonical input and ordered
   stored subject fields. Preview, approval and execution require complete
   subject disclosure before digest comparison. A withheld field and an
   absent subject both return `NotFound`. Execution rechecks disclosure at
   commit time. Readiness returns `Unknown` when the subject is withheld or the
   reader cannot see other principals. Hidden approvals never affect that
-  reader's counts or discards.
+  reader's counts or discards. `ReadinessReason` distinguishes hidden
+  accounts from missing author evidence. Each write reports only the
+  submitting principal's vote through `ApprovalOutcome`.
 - **Approval lifetime.** Home-tier `Approvals` holds one replaceable row per
   branch, action, subject and approver in a separate key range from merges.
   Before each write attempt, `ActionRun::seal` checks the digest and counts
@@ -319,14 +322,21 @@ live views at once.
 - `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one
   principal, immutable and shareable. `pin_at(commit)` and
   `diff_commits(from, to)` read history under the authority that holds today.
-- `pin.get::<E>(id)` compiles only for `E: AllOpen`, meaning every field is
-  open.
-- `pin.row::<E>(id)` returns the generated `<Entity>View`. Open fields appear
+- `pin.diff_from(&earlier)` compares two disclosed projections. The views
+  must share a home, principal and purpose. Each update carries the exact
+  `FieldId`s in declaration order. Commit diffs, previews and change streams
+  use the same table and field registries.
+- `pin.why_changed(id, field, limit)` follows first parents from the pinned
+  commit. The view filters writes by their disclosed effects. Branch read
+  authority gates commit metadata and branch `ReadSensitive` gates the actor.
+- `pin.row(id)` requires a full row and `pin.get(id)` returns an optional
+  full row, as on a draft. Both snapshot reads require `E: AllOpen`.
+- `pin.view::<E>(id)` returns the generated `<Entity>View`. Open fields appear
   as values, `sensitive`/`capability` fields as `Disclosed<T>` (`Present`,
   `Absent` or `Withheld`), and `SecretField<T>` as `Sealed<T>`. Making a
   field's policy stricter makes every whole read of that entity fail to
   compile.
-- **A hidden row answers exactly like an absent one.** This holds for `get`,
+- **A hidden row answers exactly like an absent one.** This holds for `get`, `row`, `view`,
   `exists`, `query`, `walk`, `neighbors`, `edge`, branch `lookup` and merge
   previews; a graph read never enters a hidden row, nor follows an
   identified edge whose own row is hidden.
@@ -350,7 +360,8 @@ ordering and paging. `QueryPage::plan()` reports `Scan` when no index
 can narrow the read. A declaration with `require_index` must have a
 usable path even when all optional parameters are absent.
 
-`project_many` applies a `WorthProjection` to the visible IDs.
+`project_many` returns the typed entity reference alongside each projection,
+once per distinct visible ID in entity order.
 `neighbors_many` and `neighbors_in_many` reuse one-hop adjacency and
 count visible source-target pairs in canonical order. A shared target
 is projected once per batch. `PinnedSnapshot::rows_projected()` counts
@@ -391,10 +402,36 @@ Inspection never publishes a revision or wakes subscribers.
   `LineageSource::visible` checks each name, including a retired holder's
   last scopes. No operation tag, hidden peer count or placeholder escapes.
 
+### Tags, persisted readings and the trusted home
+
+- `SessionBranches::tag` opens a fenced branch view. A slot is local to one
+  branch, and only a target reachable through that branch's history is
+  visible. `change_tag` compares that same visible value under the writer
+  fence. The spine checks entry for the reader, direct-write authority for
+  the principal without a purpose, and the new target's reachability before
+  changing the home tag row. A stale comparison reveals no competing id.
+- `Home::produce_persisted` explicitly persists a reusable producer reading
+  for a snapshot of that home. The spine memo row binds the full recipe,
+  program version, disclosure posture, relation epoch and footprint to the
+  producing commit and output. After reopen, the same disclosed diff and
+  footprint versions used by the resident memo decide reuse. Losing the
+  base commit or exceeding the diff limit costs a recomputation. Ordinary
+  `PinnedSnapshot::produce` remains a read with a resident cache.
+- Only the home owner can drive providers or fork the environment. The
+  spine claims before dispatch and reconciles uncertain or orphaned claims
+  by key. An environment fork shares the lowered program and binds schedule
+  handlers to its own core. Its distinct home id separates provider keys.
+  Only newly enqueued effects can dispatch after opt-in.
+
 ### One live primitive: `Session::live`
 
 - `session.live(query, pace)` returns a `Live` handle. Each `poll()` yields a
   `Frame`: `Reset`, `Delta`, `Pending { until }` or `Quiet`.
+- `HomeConfig::execution_budget` bounds one evaluation. The work ledger
+  charges each disclosed candidate and its fixed projection slots before
+  projection, then each tree node reduced for ranking and folding. The
+  spine enumerates visible ids before this accounting. A budget refusal
+  leaves the last delivered frame intact and the next poll rebuilds.
 - `Pace` is `immediate`, `debounce` or `throttle`, all on the home's clock.
 - `.fold(field)` keeps a `count`/`sum`/`min`/`max` `Aggregate` of an integer
   or counter field current. Each changed row costs `O(log N)` to re-reduce.
@@ -417,12 +454,17 @@ Inspection never publishes a revision or wakes subscribers.
   and that grouped folds match a fresh grouping touching at most two
   buckets per changed row, alike for withheld and absent fields.
 - **Predicate routing.** For eligible indexed integer equalities the
-  inverse tree probes both disclosed heads. A stable nonmatch can skip
-  release and delivery. Uncertain positions still go through judgment.
-  `Home::notify_live` visits every interest on the branch, even when
-  `session.live_streams()` shares one watch among them. The
-  [fan-out measurements](live-query-fanout.md) separate these visits
-  from evaluations and patches.
+  inverse tree stores (watch, interest) destinations. On a changed table
+  each reader, purpose and field probes both disclosed heads. A stable
+  posture allows direct lookup of the hits. Uncertain rows go to every
+  member of that tree, and a posture mismatch or failed decision keeps
+  the whole delta. Ordinary interests also receive the whole delta.
+  Explicit aspect ranges still judge cell hits and directory moves, with
+  empty-slice disclosure for an unrestricted range on a miss.
+  `Home::notify_live` visits the ordered union once, including siblings
+  on a shared watch. Only the footprint and release fence can publish to
+  each query window. Authority interrupts and poll-time posture changes
+  remain independent of hits. See the [fan-out measurements](live-query-fanout.md).
 - `session.live_impact(field)` returns session-local `LiveId` values in
   opening order. Weak references follow the current footprint through
   a fold or grouping and expire on close or drop. A separate session
@@ -584,9 +626,20 @@ proofs are either inline or checked by executable vectors and traces.
   Worth-merge's Verus-proved `reconcile_field` decides every one of them
   against the common ancestor; the spine only reads each key's sides into
   the part its law reads.
+- `why_merged` reads one field of a merge commit from its immutable parent
+  snapshots and all maximal common ancestors. Publication and inspection
+  share `MergeSides::resolve`, including manual escalation, `by_law` and
+  `check_all_bases_agree`. When one base requires a law and another reaches
+  the same outcome directly, the result names the law in either order.
+  A conflict or an override of the automatic value identifies a manual
+  resolution. A redundant choice equal to the automatic result is
+  indistinguishable from it. Commit pages stay at v4 with no extra bytes.
 - A merge fast-forwards exactly when the target is an ancestor of the
   source through either parent, by worth-merge's proved `merge_advance`
   over the verified merge bases, in previews and merges alike.
+- Conditional actions use the home, branch, commit and movement generation
+  from `expected_head`. The commit fence compares the token with the
+  transaction branch under the writer lock. A mismatch publishes nothing.
 - Stamps follow a Lamport merge clock: a merge commit's clock is one past
   both parents', so along one history a rewrite always moves a stamp and an
   equal stamp is an `O(1)` skip (Lean `FieldMergeClock`).

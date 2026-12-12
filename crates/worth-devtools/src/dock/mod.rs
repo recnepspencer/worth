@@ -219,7 +219,7 @@ impl<P> DevToolsDock<P> {
             branches,
             lines,
             bookmarks,
-            changes: self.changes.iter().copied().collect(),
+            changes: self.changes.iter().cloned().collect(),
             lagged: self.lagged,
             rows: self.rows.values().cloned().collect(),
             transactions: self.tap.disclosed(session)?,

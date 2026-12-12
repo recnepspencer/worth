@@ -10,6 +10,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 
+use crate::schema::SplitLabel;
 use worth_id::{derive, usize_to_u64, Derivation, Domain, EntityId};
 use worth_value::PersistentNameId;
 
@@ -240,6 +241,13 @@ impl NameSpec {
     }
 }
 
+/// The finite alphabet and typed columns occupy disjoint grammar arms.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Discriminator {
+    Finite(u64),
+    Typed(SplitLabel),
+}
+
 /// Every input a name is minted from; `parents` sorted and distinct.
 pub(crate) struct Grammar<'a> {
     pub(crate) kind: u8,
@@ -247,7 +255,7 @@ pub(crate) struct Grammar<'a> {
     pub(crate) occurrence: &'a [u8; 32],
     pub(crate) roles: &'a [u32],
     pub(crate) parents: &'a [PersistentNameId],
-    pub(crate) discriminator: u64,
+    pub(crate) discriminator: Discriminator,
 }
 
 impl Grammar<'_> {
@@ -262,6 +270,13 @@ impl Grammar<'_> {
             hash.u64(usize_to_u64(self.parents.len())),
             |hash, parent| hash.fixed(&parent),
         );
-        PersistentNameId::from_bytes(hash.u64(self.discriminator).finish())
+        let hash = match &self.discriminator {
+            Discriminator::Finite(word) => hash.u64(*word),
+            Discriminator::Typed(side) => hash
+                .fixed(&[1])
+                .framed(side.context.as_bytes())
+                .framed(side.column.as_bytes()),
+        };
+        PersistentNameId::from_bytes(hash.finish())
     }
 }

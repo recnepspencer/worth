@@ -67,7 +67,7 @@ fn a_reparented_row_takes_its_owned_key_and_cascade_to_the_new_parent() {
     let clash = hole(&editor, left, 2, 10);
     assert!(reparent(&editor, clash, right).is_err());
     reparent(&editor, moved, right).unwrap();
-    assert_eq!(editor.pin().unwrap().row(moved).unwrap().slot, 1);
+    assert_eq!(editor.pin().unwrap().view(moved).unwrap().slot, 1);
     // Slot 1 is free under `left` and taken under `right` now.
     hole(&editor, left, 1, 10);
     let refused = editor

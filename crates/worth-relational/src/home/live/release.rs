@@ -44,13 +44,16 @@ impl Home {
         let mut moves = BTreeSet::new();
         for change in changes.iter().filter(|change| moved(change)) {
             let entity = change.key.entity();
-            moves.insert(entity);
+            if !moves.insert(entity) {
+                continue;
+            }
             let was = self.moved_row(&old.snapshot.rows, entity, (before, after), range, true)?;
             let now = self.moved_row(&new.snapshot.rows, entity, (before, after), range, false)?;
             if let Some(reference) = now.or(was) {
                 rows.push(reference);
             }
         }
+        let mut disclosed = BTreeSet::new();
         for change in changes
             .iter()
             .filter(|change| change.key.cluster() < RESERVED_CLUSTERS)
@@ -80,9 +83,10 @@ impl Home {
             if !observed((before, after), reference, &shape, cells, range)? {
                 continue;
             }
-            // An entity's rows are adjacent: its presence and fields tell
-            // it once.
-            if rows.last() != Some(&reference) {
+            // A same-scope re-placement can interleave old and new rows
+            // with another entity's. Keep the first disclosed reference,
+            // still judging every cell for errors. A single change needs no set.
+            if changes.len() == 1 || disclosed.insert(entity) {
                 rows.push(reference);
             }
         }

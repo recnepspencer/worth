@@ -5,8 +5,8 @@
 //! the home rather than a principal.
 
 use worth_relational::{
-    DriverOutcome, EffectClaim, EffectPosture, EffectRecord, EffectState, Inbound, Receipt,
-    ReconcileOutcome,
+    DriveReport, DriverOutcome, EffectClaim, EffectDriver, EffectPosture, EffectRecord, Inbound,
+    Receipt, ReconcileOutcome,
 };
 
 use crate::home::{Core, Home};
@@ -26,14 +26,21 @@ impl<P> Home<P> {
 }
 
 impl HomeEffectLedger<'_> {
+    /// Sends pending effects under durable claims and reconciles uncertain
+    /// and orphaned claims by key, at most `limit` of each per pass.
+    pub fn drive_effects(
+        &self,
+        driver: &dyn EffectDriver,
+        limit: usize,
+    ) -> Result<DriveReport, Error> {
+        self.core.admit(FrontDoorOp::Effects)?;
+        Ok(self.core.rel.drive_effects(driver, limit)?)
+    }
+
     /// Up to `limit` pending effects this home may dispatch, oldest first.
     pub fn due_effects(&self, limit: usize) -> Result<Vec<EffectRecord>, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
-        let effects = self.core.rel.effects()?;
-        Ok((effects.into_iter())
-            .filter(|effect| effect.is_dispatchable() && effect.state() == EffectState::Pending)
-            .take(limit)
-            .collect())
+        Ok(self.core.rel.due_effects(limit)?)
     }
 
     /// Effect `id` as the ledger records it.

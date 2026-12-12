@@ -1,9 +1,8 @@
 //! The one reader of an entity's raw placement in a view's selected rows.
-//! Every point lookup there sees only [`DisclosedLookup`]: an entity the
-//! audience may see, or `Hidden` — absent and withheld alike — so no
-//! caller can answer the two differently and leak an existence oracle.
-//! An entity's aspect rows are reachable only through a [`Located`],
-//! which only a visible lookup mints. A diff between two commits
+//! Point lookups treat absent and withheld entities alike. A visible
+//! lookup mints a [`Located`] for individual aspects. Reading a whole
+//! action subject requires the schema's [`ActionSubject`] instead.
+//! A diff between two commits
 //! (`ReadView::diff_from`) is the one exception: it reads each commit's
 //! placements itself, and discloses every row it reports through the
 //! view's disclosure.
@@ -15,6 +14,7 @@ use worth_id::{EntityId, SchemaAspectId};
 
 use super::ReadView;
 use crate::rows::{aspect_key, Cell, DirectoryRow, EntityBundle, RowKey, PRESENCE};
+use crate::schema::ActionSubject;
 use crate::Error;
 
 /// What a point lookup shows the audience.
@@ -62,6 +62,23 @@ impl ReadView {
         Ok(match disclosure.row(located.row(), &shape)?.is_visible() {
             true => DisclosedLookup::Visible(located),
             false => DisclosedLookup::Hidden,
+        })
+    }
+
+    /// A plan needs the entire declared shape, including absent optional fields.
+    pub(crate) fn action_subject(
+        &self,
+        entity: EntityId,
+    ) -> Result<Option<(ActionSubject, u64)>, Error> {
+        self.disclose(|disclosure| {
+            let Some(at) = self.rows().placement(entity)? else {
+                return Ok(None);
+            };
+            let row = RowRef::new(entity, at.scope);
+            Ok(self
+                .schema
+                .observes_subject(disclosure, row)?
+                .map(|subject| (subject, at.cluster)))
         })
     }
 

@@ -89,7 +89,7 @@ fn moving_a_task_requires_both_write_grants_and_never_distinguishes_hidden_from_
     let pin = destination.pin().unwrap();
     assert!(pin.partition::<Task>(SCOPE).unwrap().is_empty());
     assert_eq!(pin.partition::<Task>(DEST).unwrap().len(), 1);
-    assert_eq!(pin.row(row).unwrap().title.as_str(), "inventory");
+    assert_eq!(pin.view(row).unwrap().title.as_str(), "inventory");
 }
 
 const SAME_CLUSTER: ScopeKey = ScopeKey::new(u64::MAX - 64);
@@ -172,7 +172,7 @@ fn a_move_preview_discloses_each_placement_once_and_keeps_hidden_titles_indistin
                 (
                     both,
                     ChangeKind::Updated {
-                        aspect_mask: 1 << (Task::TITLE.index() + 1),
+                        fields: vec![Task::TITLE.id()],
                     },
                 ),
             ] {

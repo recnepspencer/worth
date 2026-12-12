@@ -46,14 +46,14 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             Unproduced::refused(format!(
                 "producer `{}` read `{}`, which its `reads` does not declare",
                 self.producer,
-                E::NAME
+                E::ROW_NAME
             ))
         })?;
         if id.id() != self.subject && layout.class.is_none() {
             return Err(Unproduced::refused(format!(
                 "producer `{}` read a `{}` row other than its subject; its output is disclosed with the subject row, so it reads only rows disclosed with it",
                 self.producer,
-                E::NAME
+                E::ROW_NAME
             )));
         }
         Ok(layout)
@@ -77,7 +77,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     ) -> Result<T, Unproduced> {
         let layout = self.layout(id)?;
         let slot = layout.slots.get(field.index()).ok_or_else(|| {
-            Unproduced::refused(format!("`{}` has no field {}", E::NAME, field.name()))
+            Unproduced::refused(format!("`{}` has no field {}", E::ROW_NAME, field.name()))
         })?;
         let cell = self.reads.get(id.id(), slot.aspect)?;
         let value = match cell {

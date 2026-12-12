@@ -10,11 +10,54 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use worth_id::{BranchId, CommitId};
-use worth_relational::{ReadView, Reader};
+use worth_id::{BranchId, CommitId, EntityId};
+use worth_query_decl::{FieldId, FieldType};
+use worth_relational::{DisclosedCommit, FieldMerge, MergeDecision, ReadView, Reader, RowDiff};
+use worth_value::Value;
 
 use crate::home::{Core, DisclosureFingerprint, Fenced};
-use crate::{Error, Unknown};
+use crate::{Error, PrincipalId, Timestamp, TransactionKind, Unknown};
+
+/// One disclosed first-parent change, newest first in a history.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FieldRevision<T> {
+    pub commit: CommitId,
+    pub kind: TransactionKind,
+    /// The disclosed value after the write, absent for a clear.
+    pub after: Option<T>,
+    pub at: Timestamp,
+    pub summary: String,
+    pub actor: Option<PrincipalId>,
+    pub replayed_from: Option<CommitId>,
+    pub merge_decision: Option<MergeDecision>,
+}
+
+impl<T> FieldRevision<T> {
+    fn from_account(
+        account: DisclosedCommit,
+        after: Option<T>,
+        merge_decision: Option<MergeDecision>,
+    ) -> Self {
+        let actor = account.actor.value().and_then(|value| {
+            if let Value::Entity(id) = value {
+                Some(*id)
+            } else {
+                None
+            }
+        });
+        Self {
+            commit: account.commit,
+            kind: account.kind.into(),
+            after,
+            at: account.at,
+            summary: account.summary,
+            actor,
+            replayed_from: account.replayed_from,
+            merge_decision,
+        }
+    }
+}
 
 /// A pinned snapshot's state: the home, the reader, the commit it
 /// shows and the view current for the posture it was disclosed under.
@@ -134,5 +177,101 @@ impl Pinned {
     /// the one it holds is consistent.
     pub(crate) fn rows_disclosed(&self) -> u64 {
         self.disclosed_before.load(Ordering::Relaxed) + self.held().rows_disclosed()
+    }
+}
+
+impl Pinned {
+    pub(crate) fn snapshot_diff(&self, earlier: &Self) -> Result<Vec<RowDiff>, Error> {
+        let from = earlier.view()?;
+        Ok(self.view()?.diff_from(&from)?)
+    }
+
+    pub(crate) fn field_merge(
+        &self,
+        entity: EntityId,
+        field: FieldId,
+    ) -> Result<Option<FieldMerge>, Error> {
+        let aspect = self
+            .core
+            .lowered
+            .layout(entity.table())?
+            .aspect_of(field.index())?;
+        // The source branch's grants may move independently of this pin's
+        // target posture. Refresh the root before disclosing its identity.
+        let view = self.view()?;
+        if self.follows_head {
+            return Ok(self.refenced(&view)?.view.why_merged(entity, aspect)?);
+        }
+        Ok(view.why_merged(entity, aspect)?)
+    }
+
+    pub(crate) fn revisions<T: FieldType>(
+        &self,
+        entity: EntityId,
+        field: FieldId,
+        limit: usize,
+    ) -> Result<Vec<FieldRevision<T>>, Error> {
+        let layout = self.core.lowered.layout(entity.table())?;
+        let slot = layout
+            .slots
+            .get(field.index())
+            .ok_or(Error::unsupported(layout.name, "a declared field"))?;
+        let (posture, view) = self.disclosed()?;
+        let mut revisions = Vec::new();
+        if limit == 0 || !view.allows_on_branch(crate::Ability::Read)? {
+            return Ok(revisions);
+        }
+        // The relational history includes changes to revealable envelopes.
+        // Only typed revisions consume the limit. Continue from the last
+        // candidate, skipping that commit because the walk is inclusive.
+        let mut at = view.as_ref().clone();
+        let mut skip = 0;
+        while revisions.len() < limit {
+            let count = (limit - revisions.len()).saturating_add(skip);
+            let commits = at.why_changed(entity, slot.aspect, count)?;
+            let exhausted = commits.len() < count;
+            for commit in commits.into_iter().skip(skip) {
+                at = self.revision_view(&view, posture, commit)?;
+                let Some(account) = at.commit_meta()? else {
+                    continue;
+                };
+                let Some((_, fields)) = at.fields(entity, &[slot.aspect])? else {
+                    continue;
+                };
+                let Some(verdict) = fields.into_iter().next() else {
+                    continue;
+                };
+                let after = match super::observed(slot.disclosed(verdict)?.as_ref())? {
+                    crate::Disclosed::Present(value) => Some(value),
+                    crate::Disclosed::Absent => None,
+                    crate::Disclosed::Withheld => continue,
+                };
+                let decision = at.why_merged(entity, slot.aspect)?.map(|m| m.decision);
+                revisions.push(FieldRevision::from_account(account, after, decision));
+            }
+            if exhausted {
+                break;
+            }
+            skip = 1;
+        }
+        Ok(revisions)
+    }
+
+    fn revision_view(
+        &self,
+        view: &ReadView,
+        posture: DisclosureFingerprint,
+        commit: CommitId,
+    ) -> Result<ReadView, Error> {
+        // Never combine revisions fenced by different branch rights.
+        let opened = self
+            .core
+            .try_open_view(view.branch(), self.reader, Some(commit))?;
+        opened
+            .filter(|at| at.posture == posture)
+            .map(|at| at.view)
+            .ok_or(Error::SnapshotStale {
+                commit: view.commit(),
+            })
     }
 }

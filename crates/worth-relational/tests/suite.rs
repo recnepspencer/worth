@@ -53,6 +53,7 @@ mod suite {
     mod elevation_confinement;
     mod emergency_elevation;
     mod environment_forks;
+    mod field_decisions;
     mod field_merge_vectors;
     mod field_merges;
     mod followed_invariants;
@@ -77,6 +78,8 @@ mod suite {
     mod merge_authority;
     mod merged_uniqueness;
     mod moved_uniqueness;
+    mod named_edge_authority;
+    mod naming_replay;
     mod ordered_key_parity;
     mod page_frames;
     mod page_security_headers;

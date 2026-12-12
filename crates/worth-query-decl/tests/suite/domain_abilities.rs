@@ -66,6 +66,13 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
+#[test]
+fn the_name_field_and_its_persisted_row_name_are_distinct() {
+    assert_eq!(Symbol::ROW_NAME, "sace.symbol");
+    assert_eq!(Symbol::NAME.name(), "name");
+    assert_eq!(Symbol::NAME.id().row(), Symbol::ROW_NAME);
+}
+
 fn slot(raw: u32) -> AbilityId {
     AbilityId::new(raw).expect("slot below 64")
 }

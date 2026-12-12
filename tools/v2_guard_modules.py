@@ -8,12 +8,12 @@ from v2_guard_syntax import line_of, matching, sanitize
 from v2_guard_rules import ROOT
 
 EXPORTER, EXPORT_CONSUMER = "worth-relational", "worth-query-host"
-_H2B = "H2-B: effect drivers, arenas, pages, history-dependent producers and inbound live changes are not yet driven by the host"
+_H2B = "H2-B: arenas, pages, history-dependent producers and inbound live changes are not yet driven by the host"
 _LIFECYCLE = "lifecycle registry: the tables the lifecycle-gates court certifies exhaustively"
 _SIGNATURE = "named by a public signature the host calls; the host uses the value without naming the type"
 DEAD_EXPORT_ALLOW: dict[str, str] = {
     **dict.fromkeys((
-        "Arena", "DriveReport", "EffectDriver", "ExtractInput", "Incoming",
+        "Arena", "ExtractInput", "Incoming",
         "LiveChange", "Outgoing", "PageCodec", "PagedTreeStore", "Producer"), _H2B),
     **dict.fromkeys((
         "BranchPrecondition", "CommitLifecycle", "CommitStage", "CommitStageSpec", "ConflictSurface",
@@ -21,7 +21,7 @@ DEAD_EXPORT_ALLOW: dict[str, str] = {
         "HomeOperation", "HomeStageSpec", "NameStanding", "PolicyCheck", "ProtectionCheck",
         "Publication", "Restoration", "SourceRead", "Writability"), _LIFECYCLE),
     **dict.fromkeys((
-        "BranchRef", "CommitNote", "ExpectedHeadToken", "GroupName",
+        "BranchRef", "CommitNote", "GroupName",
         "GroupPart", "Lineage", "LineageOp", "MergeLanding", "MergePreview", "Movement",
         "NameHolder", "NameKind", "OfGroup", "OfRelation", "PersistentName", "RelationEdge",
         "RelationName", "no_note"), _SIGNATURE),

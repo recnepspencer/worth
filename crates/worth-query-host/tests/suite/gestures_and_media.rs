@@ -26,16 +26,16 @@ fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
     }
     let dragged = home.media_counters().since(&before);
     assert_eq!(dragged.syncs(), 0, "{dragged:?}");
-    assert_eq!(gesture.pin().unwrap().row(bolt).unwrap().x, 60);
+    assert_eq!(gesture.pin().unwrap().view(bolt).unwrap().x, 60);
     assert_eq!(
-        session.pin().unwrap().row(bolt).unwrap().x,
+        session.pin().unwrap().view(bolt).unwrap().x,
         0,
         "the parent does not see the drag yet"
     );
     let before = home.media_counters();
     gesture.adopt().unwrap();
     assert_eq!(home.media_counters().since(&before).syncs(), 1);
-    assert_eq!(session.pin().unwrap().row(bolt).unwrap().x, 60);
+    assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 60);
 }
 
 #[test]
@@ -64,6 +64,6 @@ fn cancelled_and_dropped_gestures_leave_the_parent_untouched() {
             .and_then(Acted::executed)
             .unwrap();
     }
-    assert_eq!(session.pin().unwrap().row(bolt).unwrap().x, 0);
+    assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 0);
     assert_eq!(home.census().unwrap().workspace_gestures, 0);
 }

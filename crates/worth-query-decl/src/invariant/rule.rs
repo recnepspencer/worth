@@ -11,6 +11,7 @@ use crate::{Error, FieldRef, FieldType, WorthEntity, WorthRow};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Violation {
     message: String,
+    reason: Option<&'static str>,
     witnesses: Vec<(&'static str, &'static str)>,
 }
 
@@ -18,8 +19,21 @@ impl Violation {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            reason: None,
             witnesses: Vec::new(),
         }
+    }
+
+    /// Select a public schema tag declared in `WorthGate::REASONS`.
+    /// The message and witnesses stay private on gate refusals.
+    #[must_use]
+    pub fn with_reason(mut self, reason: &'static str) -> Self {
+        self.reason = Some(reason);
+        self
+    }
+
+    pub fn reason(&self) -> Option<&'static str> {
+        self.reason
     }
 
     /// Names `field` of row type `R` as a witness of the violation: the
@@ -30,7 +44,7 @@ impl Violation {
         field: FieldRef<R, T, I>,
     ) -> Self {
         if let Some(decl) = R::FIELDS.get(field.index()) {
-            self.witnesses.push((R::NAME, decl.name()));
+            self.witnesses.push((R::ROW_NAME, decl.name()));
         }
         self
     }
@@ -117,7 +131,7 @@ impl RuleDecl {
     pub const fn of<I: WorthInvariant>() -> Self {
         Self {
             name: I::NAME,
-            entity: <I::Entity as crate::WorthRow>::NAME,
+            entity: <I::Entity as crate::WorthRow>::ROW_NAME,
             table: <I::Entity as WorthEntity>::ENTITY.table(),
             follows: follows::<I>,
             prepare: prepare::<I>,

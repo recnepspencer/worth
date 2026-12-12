@@ -51,7 +51,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             ))
         }
     };
-    let mut decl = quote!(::worth_query_decl::QueryDecl::new(#name, <#from as ::worth_query_decl::WorthRow>::NAME) #authority);
+    let mut decl = quote!(::worth_query_decl::QueryDecl::new(#name, <#from as ::worth_query_decl::WorthRow>::ROW_NAME) #authority);
     let (params, values): (Vec<_>, Vec<_>) = fields
         .into_iter()
         .map(|field| param(field, &from))

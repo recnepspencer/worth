@@ -128,11 +128,16 @@ impl Pacer {
             let Command::Start { attempt, .. } = command else {
                 continue;
             };
-            self.counted(evaluate)?;
+            let result = self.counted(evaluate);
             let mut done = Batch::new();
-            done.complete(self.evaluation, attempt, Completion::Succeeded(self.bumps));
+            let completion = match &result {
+                Ok(()) => Completion::Succeeded(self.bumps),
+                Err(_) => Completion::Failed,
+            };
+            done.complete(self.evaluation, attempt, completion);
             self.commit(done)?;
             self.graph.settle_eager(&work).map_err(signal)?;
+            result?;
         }
         Ok(())
     }

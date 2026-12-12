@@ -72,10 +72,7 @@ pub(crate) fn reconcile_holders(
             (_, None) => None,
         };
         let Some(kept) = kept else {
-            conflicts.push(MergeConflict {
-                key: index,
-                kind: ConflictKind::HolderCollision,
-            });
+            conflicts.push(MergeConflict::new(index, ConflictKind::HolderCollision));
             continue;
         };
         for loser in names.iter().filter(|name| **name != kept) {
@@ -138,10 +135,7 @@ pub(crate) fn settle_dead_name(
         None => true,
     };
     if kept {
-        return Ok(Some(MergeConflict {
-            key,
-            kind: ConflictKind::ModifyDelete,
-        }));
+        return Ok(Some(MergeConflict::new(key, ConflictKind::ModifyDelete)));
     }
     retire(rows, name, clock)?;
     match holder_key(holder) {

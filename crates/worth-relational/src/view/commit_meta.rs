@@ -101,7 +101,7 @@ impl ReadView {
         Ok(log)
     }
 
-    fn first_parent(&self, node: &CommitNode) -> Result<Option<Arc<CommitNode>>, Error> {
+    pub(super) fn first_parent(&self, node: &CommitNode) -> Result<Option<Arc<CommitNode>>, Error> {
         node.parents
             .first()
             .map(|parent| self.root.commit(*parent))

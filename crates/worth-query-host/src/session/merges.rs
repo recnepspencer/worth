@@ -72,6 +72,13 @@ impl<P> SessionBranches<'_, P> {
         resolutions: &Resolutions,
         lander: EntityId,
     ) -> Result<MergeReview, Error> {
+        let target = self.review_target(source)?;
+        self.core().admit(FrontDoorOp::PreviewMerge)?;
+        let reader = (self.session.reader(), lander);
+        review(self.core(), reader, (target, source), resolutions)
+    }
+
+    fn review_target(&self, source: BranchId) -> Result<BranchId, Error> {
         let target = self.session.branch()?;
         self.require(target, Ability::Enter)?;
         if let Err(refused) = self.require(target, Ability::Merge) {
@@ -79,9 +86,48 @@ impl<P> SessionBranches<'_, P> {
                 .map_err(|_| refused)?;
         }
         self.require(source, Ability::Enter)?;
+        Ok(target)
+    }
+
+    /// Replace your draft with all choices so far. Pass the digest from
+    /// previewing these choices, including when some conflicts remain.
+    pub fn save_merge_review_choices(
+        &self,
+        source: BranchId,
+        choices: &Resolutions,
+        expected: MergePlanDigest,
+    ) -> Result<(), Error> {
+        let target = self.review_target(source)?;
+        self.core().rel.save_merge_review_choices(
+            (target, source),
+            self.session.reader(),
+            choices,
+            expected,
+        )?;
+        Ok(())
+    }
+
+    /// Resume only at the saved heads and under today's disclosure.
+    pub fn resume_merge_review(
+        &self,
+        source: BranchId,
+    ) -> Result<Option<(Resolutions, MergePlanDigest)>, Error> {
+        let target = self.review_target(source)?;
         self.core().admit(FrontDoorOp::PreviewMerge)?;
-        let reader = (self.session.reader(), lander);
-        review(self.core(), reader, (target, source), resolutions)
+        Ok(self
+            .core()
+            .rel
+            .resume_merge_review((target, source), self.session.reader())?)
+    }
+
+    /// Forget your own choices even after access to the source has lapsed.
+    pub fn discard_merge_review(&self, source: BranchId) -> Result<(), Error> {
+        self.core().admit(FrontDoorOp::Branches)?;
+        let target = self.session.branch()?;
+        self.core()
+            .rel
+            .discard_merge_review((target, source), self.session.principal())?;
+        Ok(())
     }
 
     /// Merges `source` into the session's branch three-way, every conflict
@@ -117,6 +163,11 @@ impl<P> SessionBranches<'_, P> {
         self.replay(TransactionKind::Revert, commit)
     }
 
+    /// Reapplies a merge in this branch's history, including its redo tip.
+    pub fn reapply_undone_merge(&self, commit: CommitId) -> Result<Receipt, Error> {
+        self.replay(TransactionKind::Merge, commit)
+    }
+
     /// Replays `commit` onto the session's branch bound to the principal,
     /// from the session's branch itself for a revert and from the branch
     /// [`Self::source_of`] finds for a pick. The replay's own transaction
@@ -126,10 +177,10 @@ impl<P> SessionBranches<'_, P> {
     fn replay(&self, kind: TransactionKind, commit: CommitId) -> Result<Receipt, Error> {
         let target = self.session.branch()?;
         self.require(target, Ability::Commit)?;
-        let reverting = kind == TransactionKind::Revert;
-        let source = match reverting {
-            true => target,
-            false => self.source_of(target, commit)?,
+        let source = if kind == TransactionKind::CherryPick {
+            self.source_of(target, commit)?
+        } else {
+            target
         };
         let (core, actor) = (self.core(), self.session.reader());
         let principal = actor.principal();
@@ -142,9 +193,13 @@ impl<P> SessionBranches<'_, P> {
         let mut note = |tx: &mut worth_relational::Tx| {
             crate::write::settle_movement(core, tx, principal, &mut refusal)
         };
-        let replayed = match reverting {
-            true => core.rel.revert_commit(target, commit, by, Some(&mut note)),
-            false => core.rel.cherry_pick(target, commit, by, Some(&mut note)),
+        let replayed = if kind == TransactionKind::Revert {
+            core.rel.revert_commit(target, commit, by, Some(&mut note))
+        } else if kind == TransactionKind::Merge {
+            core.rel
+                .reapply_undone_merge(target, commit, by, Some(&mut note))
+        } else {
+            core.rel.cherry_pick(target, commit, by, Some(&mut note))
         };
         let receipt = replayed.map_err(|refused| match refusal.take() {
             Some(refusal) => refusal,

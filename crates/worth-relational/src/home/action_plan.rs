@@ -13,16 +13,15 @@ use worth_value::encode_column;
 use super::approval::recorded;
 use super::merge_policy::CommitAuthors;
 use super::readiness::disclosed_discards;
-use super::{GateReadiness, Home, Receipt};
+use super::{GateReadiness, Home};
 use crate::commit::{ActionQuorum, DbRoot, Tx};
 use crate::constraints::{action_approval_key, action_nonce_key, approvals_at, Facts};
 use crate::lifecycle::{admit, RecordApprovalOp};
 use crate::rows::{
-    directory_key, phase_stamp, presence_key, DirectoryRow, RowKey, RowSpace, Scope, AUTHORED,
-    PRESENCE,
+    phase_stamp, presence_key, ApprovalRow, RowKey, RowSpace, Scope, AUTHORED, PRESENCE,
 };
-use crate::schema::ApprovalDecl;
-use crate::view::{DisclosedLookup, ReadView};
+use crate::schema::{ActionSubject, ApprovalDecl};
+use crate::view::ReadView;
 use crate::Error;
 
 /// Includes both parents, replay origins and replayed merge ranges.
@@ -37,11 +36,30 @@ pub struct ActionPlan {
     rule: ApprovalDecl,
 }
 
+/// This principal's vote at the root where it was recorded. A later
+/// change of rights or authorship can change the tally.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApprovalOutcome {
+    Counted,
+    AlreadyCounted,
+    Discarded(ApprovalDiscard),
+}
+
+/// Why a reader cannot establish readiness from the available evidence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadinessReason {
+    SubjectUnavailable,
+    AccountIdentitiesHidden,
+    HistoryBoundExceeded,
+    AuthorsUnknown,
+}
+
 /// The quorum as the requesting audience can observe it.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ActionReadiness {
     pub verdict: GateReadiness,
+    pub reason: Option<ReadinessReason>,
     pub approvers: Vec<DisclosedField>,
     pub discarded: Vec<(DisclosedField, ApprovalDiscard)>,
 }
@@ -90,12 +108,14 @@ impl ActionPlan {
         home: HomeId,
         branch: BranchId,
         rows: &RowSpace,
+        subject: &ActionSubject,
         cluster: u64,
     ) -> Result<[u8; 32], Error> {
-        let presence = RowKey::new(Scope::Branch, cluster, self.subject, PRESENCE);
+        let entity = subject.row().entity();
+        let presence = RowKey::new(Scope::Branch, cluster, entity, PRESENCE);
         let bundle = rows
             .bundle(&presence)?
-            .ok_or(Error::UnknownEntity(self.subject))?;
+            .ok_or(Error::UnknownEntity(entity))?;
         let mut hash = Derivation::new(Domain::ActionPlan)
             .framed(b"plan")
             .fixed(&home.to_bytes())
@@ -110,7 +130,40 @@ impl ActionPlan {
         Ok(hash.finish())
     }
 
-    fn authors(&self, root: &DbRoot, branch: BranchId) -> Result<AuthorSet, Error> {
+    fn verify(
+        &self,
+        home: HomeId,
+        branch: BranchId,
+        rows: &RowSpace,
+        (subject, cluster): (ActionSubject, u64),
+        expected: [u8; 32],
+    ) -> Result<RowRef, Error> {
+        if self.digest(home, branch, rows, &subject, cluster)? != expected {
+            return Err(Error::StalePlan);
+        }
+        Ok(subject.row())
+    }
+
+    /// Exhaustion and missing evidence both close author separation.
+    /// Only the disclosed readiness view distinguishes their causes.
+    fn authors(
+        &self,
+        root: &DbRoot,
+        branch: BranchId,
+    ) -> Result<(AuthorSet, Option<ReadinessReason>), Error> {
+        match self.walk_authors(root, branch) {
+            Err(Error::Merge(worth_merge::Error::WalkBudgetExhausted)) => Ok((
+                AuthorSet::Unknown,
+                Some(ReadinessReason::HistoryBoundExceeded),
+            )),
+            Ok(AuthorSet::Unknown) => {
+                Ok((AuthorSet::Unknown, Some(ReadinessReason::AuthorsUnknown)))
+            }
+            result => Ok((result?, None)),
+        }
+    }
+
+    fn walk_authors(&self, root: &DbRoot, branch: BranchId) -> Result<AuthorSet, Error> {
         if !self.rule.quorum().separates_authors() {
             return Ok(AuthorSet::known([]));
         }
@@ -124,14 +177,13 @@ impl ActionPlan {
                 continue;
             }
             if seen.len() > MAX_AUTHOR_WALK_COMMITS {
-                return Ok(AuthorSet::Unknown);
+                return Err(worth_merge::Error::WalkBudgetExhausted.into());
             }
             let node = root.commit(id)?;
             let rows = &node.snapshot.rows;
-            let Some(directory) = rows.get(&directory_key(self.subject))? else {
+            let Some(placement) = rows.placement(self.subject)? else {
                 continue;
             };
-            let placement = DirectoryRow::decode(directory.cell())?;
             let Some(bundle) = rows.bundle(&presence_key(placement, self.subject))? else {
                 return Ok(AuthorSet::Unknown);
             };
@@ -150,26 +202,12 @@ impl ActionPlan {
 }
 
 impl ReadView {
-    /// A full-state digest could disclose changes to a withheld field.
-    /// Check the declared shape so optional field presence stays private too.
-    fn action_subject(&self, plan: &ActionPlan) -> Result<Option<(RowRef, u64)>, Error> {
-        self.disclose(|disclosure| {
-            let DisclosedLookup::Visible(at) = self.locate_in(plan.subject, disclosure)? else {
-                return Ok(None);
-            };
-            Ok(self
-                .schema
-                .observes_subject(disclosure, at.row())?
-                .then_some((at.row(), at.cluster())))
-        })
-    }
-
     /// Preview the complete stored subject on this one disclosed head.
     pub fn preview_action(&self, plan: &ActionPlan) -> Result<[u8; 32], Error> {
-        let (_, cluster) = self
-            .action_subject(plan)?
+        let (subject, cluster) = self
+            .action_subject(plan.subject)?
             .ok_or(Error::UnknownEntity(plan.subject))?;
-        plan.digest(self.root.home, self.branch, self.rows(), cluster)
+        plan.digest(self.root.home, self.branch, self.rows(), &subject, cluster)
     }
 
     /// Suppress other principals before counting whenever the branch
@@ -179,16 +217,15 @@ impl ReadView {
         plan: &ActionPlan,
         expected: [u8; 32],
     ) -> Result<ActionReadiness, Error> {
-        let Some((row, cluster)) = self.action_subject(plan)? else {
+        let Some(subject) = self.action_subject(plan.subject)? else {
             return Ok(ActionReadiness {
                 verdict: GateReadiness::Unknown,
+                reason: Some(ReadinessReason::SubjectUnavailable),
                 approvers: Vec::new(),
                 discarded: Vec::new(),
             });
         };
-        if plan.digest(self.root.home, self.branch, self.rows(), cluster)? != expected {
-            return Err(Error::StalePlan);
-        }
+        let row = plan.verify(self.root.home, self.branch, self.rows(), subject, expected)?;
         let reader = self.audience.principal();
         let visible = self
             .disclosed_principals(&[reader])?
@@ -200,7 +237,7 @@ impl ReadView {
             current.retain(|id| *id == reader);
             stale.retain(|id| *id == reader);
         }
-        let authors = plan.authors(&self.root, self.branch)?;
+        let (authors, history) = plan.authors(&self.root, self.branch)?;
         let rules = [(plan.rule.id(), plan.rule.quorum())];
         let request = ActionApprovalRequest::new(self.audience, row, &current, &authors, &rules);
         let facts = Facts::new(&self.root.home_rows, self.rows());
@@ -225,8 +262,16 @@ impl ReadView {
             .into_iter()
             .map(|id| (id, ApprovalDiscard::PlanChanged));
         let discarded: Vec<_> = stale.chain(progress.discarded).collect();
+        let reason = if !visible {
+            Some(ReadinessReason::AccountIdentitiesHidden)
+        } else if !progress.met {
+            history
+        } else {
+            None
+        };
         Ok(ActionReadiness {
             verdict,
+            reason,
             approvers: self.disclosed_principals(&progress.counted)?,
             discarded: disclosed_discards(self, reader, &discarded)?,
         })
@@ -242,38 +287,53 @@ impl Home {
         approver: EntityId,
         plan: &ActionPlan,
         expected: [u8; 32],
-    ) -> Result<Receipt, Error> {
+    ) -> Result<ApprovalOutcome, Error> {
         let pass = admit::<RecordApprovalOp>(&self.shared.admission)?;
-        let auth = BranchAuthorization::all_from(self.shared.schema.policy().clone());
+        let schema = self.schema();
+        let auth = BranchAuthorization::all_from(schema.policy().clone());
+        let mut outcome = None;
         self.moved(&pass, &[], |root| {
             let at = self.now()?;
             let actor = Audience::new(approver, branch, at);
             let rows = &root.head(branch)?.snapshot.rows;
             let placement = rows
-                .get(&directory_key(plan.subject))?
+                .placement(plan.subject)?
                 .ok_or(Error::UnknownEntity(plan.subject))?;
-            let placement = DirectoryRow::decode(placement.cell())?;
             let row = RowRef::new(plan.subject, placement.scope);
             let facts = Facts::new(&root.home_rows, rows);
             let rule = (plan.rule.id(), plan.rule.quorum());
-            let eligible = self
-                .shared
-                .schema
+            let eligible = schema
                 .require_action_subject(&facts, actor, row)
-                .and_then(|()| {
-                    auth.authorize_action_approval(&facts, actor, row, rule)
-                        .map_err(Error::from)
+                .and_then(|subject| {
+                    auth.authorize_action_approval(&facts, actor, subject.row(), rule)?;
+                    Ok((subject, placement.cluster))
                 });
             facts.settle()?;
-            eligible?;
-            if plan.digest(root.home, branch, rows, placement.cluster)? != expected {
-                return Err(Error::StalePlan);
-            }
+            let row = plan.verify(root.home, branch, rows, eligible?, expected)?;
             if root.home_rows.get(&action_nonce_key(expected))?.is_some() {
                 return Err(Error::ActionPlanSpent);
             }
-            Ok(recorded(plan.key(branch).with_item(approver), expected, at))
-        })
+            // Only this vote can influence the receipt, even when the
+            // principal cannot read any other account.
+            let key = plan.key(branch).with_item(approver);
+            let (authors, _) = plan.authors(root, branch)?;
+            let votes = [approver];
+            let rules = [rule];
+            let request = ActionApprovalRequest::new(actor, row, &votes, &authors, &rules);
+            let progress = auth.quorum_progress(&facts, &request);
+            facts.settle()?;
+            outcome = Some(if let Some((_, why)) = progress?.discarded.first() {
+                ApprovalOutcome::Discarded(*why)
+            } else if let Some(old) = root.home_rows.get(&key)?
+                && ApprovalRow::decode(old.cell())?.digest == expected
+            {
+                ApprovalOutcome::AlreadyCounted
+            } else {
+                ApprovalOutcome::Counted
+            });
+            Ok(recorded(key, expected, at))
+        })?;
+        outcome.ok_or(Error::Poisoned)
     }
 }
 
@@ -286,19 +346,8 @@ impl Tx {
         expected: [u8; 32],
     ) -> Result<(), Error> {
         let branch = self.branch;
-        let directory = self
-            .rows
-            .get_committed(&directory_key(plan.subject))?
-            .ok_or(Error::UnknownEntity(plan.subject))?;
-        let placement = DirectoryRow::decode(&directory)?;
-        let row = RowRef::new(plan.subject, placement.scope);
-        self.require_action_subject(row)?;
-        let cluster = placement.cluster;
-        self.rows
-            .note_range_read(&RowKey::entity_range(Scope::Branch, cluster, plan.subject))?;
-        if plan.digest(self.base.home, branch, self.rows.base(), cluster)? != expected {
-            return Err(Error::StalePlan);
-        }
+        let subject = self.action_subject(plan.subject)?;
+        let row = plan.verify(self.base.home, branch, self.rows.base(), subject, expected)?;
         self.spend_nonce(action_nonce_key(expected), Error::ActionPlanSpent)?;
         let (candidates, _) =
             self.with_facts(|facts| approvals_at(facts.home_rows(), plan.key(branch), expected))??;
@@ -306,7 +355,7 @@ impl Tx {
             row,
             rule: plan.rule,
             candidates,
-            authors: plan.authors(&self.base, branch)?,
+            authors: plan.authors(&self.base, branch)?.0,
         };
         self.decide_action_quorum(&quorum)?;
         self.governed.action = Some(Box::new(quorum));

@@ -57,16 +57,17 @@ pub use effects::{
 pub use error::{ConflictReason, Error};
 pub use git::{
     transition, BranchRef, CommitKind, CommitMeta, ConflictKind, DurabilityPolicy,
-    ExpectedHeadToken, MergeConflict, Movement, Resolutions, Sharing, Side, MAX_COMMIT_SUMMARY,
+    ExpectedHeadToken, MergeConflict, MergeDecision, Movement, Resolutions, Sharing, Side,
+    MAX_COMMIT_SUMMARY,
 };
 pub use home::{
-    no_note, no_record, ActionPlan, ActionReadiness, ApprovalProgress, BlobUpload, BreakGlassAudit,
-    BreakGlassReason, BreakGlassRequest, CommitNote, CommitOutcome, Divergence, DriveReport,
-    Elevation, Fired, ForkPlan, ForkProtection, GateReadiness, Home, HomeConfig, HomeRecords,
-    KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview, MergeReadiness,
-    OpenReport, Polled, PostureChange, PostureWatch, Receipt, ReconciliationStatus,
-    ReconciliationWatch, RecordEdit, ReplayAs, SessionHold, Subscription, MAX_BREAK_GLASS_REASON,
-    MAX_BREAK_GLASS_TTL,
+    no_note, no_record, ActionPlan, ActionReadiness, ApprovalOutcome, ApprovalProgress, BlobUpload,
+    BreakGlassAudit, BreakGlassReason, BreakGlassRequest, CommitNote, CommitOutcome, Divergence,
+    DriveReport, Elevation, Fired, ForkPlan, ForkProtection, GateReadiness, Home, HomeConfig,
+    HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview,
+    MergeReadiness, OpenReport, Polled, PostureChange, PostureWatch, ReadinessReason, Receipt,
+    ReconciliationStatus, ReconciliationWatch, RecordEdit, ReplayAs, SessionHold, Subscription,
+    MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::{Arena, KeyProbe};
 pub use lifecycle::{
@@ -85,16 +86,16 @@ pub use rows::{cluster_of, PRESENCE};
 pub use schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangedRow,
     DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, FollowHop, GateDecl,
-    GateLanding, IndexDecl, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
-    InvariantSetDigest, ManualField, ManualSides, NamingScheme, OwnerEdge, Producer, RefMove,
-    RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, UniqueDecl,
-    Unproduced, WalkDirection, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
+    GateLanding, GateRefusal, IndexDecl, InvariantDecl, InvariantFollow, InvariantRefusal,
+    InvariantScope, InvariantSetDigest, ManualField, ManualSides, NamingScheme, OwnerEdge,
+    Producer, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow,
+    SplitLabel, UniqueDecl, Unproduced, WalkDirection, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
     AuthorityPosture, CausalField, CommitLog, DerivedCauseTree, DisclosedCommit, DisclosedFields,
-    EntityLineage, ImpactReport, LandedEdge, LandedRow, ReadView, Reader, RevealRequest, RowDiff,
-    Select, StepUp, WatchFootprint,
+    EntityLineage, FieldMerge, ImpactReport, LandedEdge, LandedRow, ReadView, Reader,
+    RevealRequest, RowDiff, Select, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;

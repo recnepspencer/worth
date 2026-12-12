@@ -50,8 +50,50 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
         .branches()
         .merge_branch(feature, &Resolutions::new(), Some(review.digest()), None)
         .unwrap();
-    let merged = merger.pin().unwrap().row(bolt).unwrap();
+    let merged = merger.pin().unwrap().view(bolt).unwrap();
     assert_eq!((merged.x, merged.y), (5, 6));
+    use worth_query_host::{MergeDecision, TransactionKind};
+    let pin = merger.pin().unwrap();
+    let merge = pin.commit();
+    let source = pin.why_merged(bolt, Part::X).unwrap().unwrap();
+    assert_eq!(source.source_branch, Some(feature));
+    assert_eq!(source.decision, MergeDecision::TookSource);
+    assert_eq!(
+        pin.why_merged(bolt, Part::Y).unwrap().unwrap().decision,
+        MergeDecision::KeptTarget
+    );
+    assert_eq!(pin.why_merged(bolt, Part::NAME).unwrap(), None);
+    let revision = &pin.why_changed(bolt, Part::X, 1).unwrap()[0];
+    assert_eq!(revision.merge_decision, Some(source.decision));
+    assert_eq!(
+        (revision.kind, revision.after),
+        (TransactionKind::Merge, Some(5))
+    );
+    merger.history().undo().unwrap();
+    assert_eq!(merger.pin().unwrap().view(bolt).unwrap().x, 0);
+    merger.branches().reapply_undone_merge(merge).unwrap();
+    let pin = merger.pin().unwrap();
+    assert_eq!(pin.view(bolt).unwrap().x, 5);
+    let record = merger.commit_info(pin.commit()).unwrap().unwrap();
+    assert_eq!(record.replayed_from(), Some(merge));
+    assert_eq!(
+        pin.why_changed(bolt, Part::X, 1).unwrap()[0].replayed_from,
+        Some(merge)
+    );
+    let reapplied = pin.commit();
+    merger.branches().revert_commit(reapplied).unwrap();
+    let reverted = merger.pin().unwrap();
+    assert_eq!(reverted.view(bolt).unwrap().x, 0);
+    assert_eq!(reverted.why_merged(bolt, Part::X).unwrap(), None);
+    assert_eq!(
+        reverted.why_changed(bolt, Part::X, 1).unwrap()[0].replayed_from,
+        Some(reapplied)
+    );
+    merger.branches().reapply_undone_merge(reapplied).unwrap();
+    assert_eq!(
+        merger.pin().unwrap().why_merged(bolt, Part::X).unwrap(),
+        Some(source)
+    );
 }
 
 #[test]

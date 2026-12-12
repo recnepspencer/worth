@@ -15,9 +15,9 @@ use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
 use crate::constraints::{reclaim_merged, reconcile_by_law};
 use crate::git::{
-    merge_rows, reconcile_holders, CommitKind, ManualMerge, MergeConflict, MergeSides, Resolutions,
+    merge_rows, reconcile_holders, CommitKind, MergeConflict, MergeSides, Resolutions,
 };
-use crate::lifecycle::{admit, CommitOp, GatePass, ManualLaw, MergeBranchOp, Transition};
+use crate::lifecycle::{admit, CommitOp, GatePass, MergeBranchOp, Transition};
 use crate::rows::{ClusterSpec, Draft, RowKey, RowMergeMode, RowSpace, RESERVED_CLUSTERS};
 use crate::schema::{GateLanding, RefMove};
 use crate::view::Reader;
@@ -130,10 +130,7 @@ impl Home {
         (resolutions, blind): (&Resolutions, &BTreeSet<RowKey>),
         target_descends: bool,
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
-        let manual = match tx.transition().laws().manual_fields {
-            ManualLaw::Escalate => ManualMerge::Escalate { blind },
-            ManualLaw::MergeAsAnyField | ManualLaw::NotMerged => ManualMerge::Off,
-        };
+        let manual = tx.transition().manual_merge(blind);
         let schema = &self.shared.schema;
         let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output).collect();
         let mut merged = BTreeSet::new();
@@ -161,24 +158,28 @@ impl Home {
             source: rows.1,
             manual,
             target_descends,
+            single_parent: tx.advancing.merge_source.is_none(),
         };
-        let outcome = merge_rows(schema, &sides, &keys, resolutions)?;
+        let mut outcome = merge_rows(schema, &sides, &keys, resolutions)?;
         tx.governed.resolved = outcome.resolved;
-        // A merge commit makes the source's history its ancestry, so every
-        // key it writes takes the merge clock, even a cell the target
-        // already holds (`FieldMerge.keepTarget`; only a key the merge may
-        // keep is left out of the writes). That holds for a reapplied merge
-        // too, which joins its source again; a pick or revert has one
-        // parent, and a cell the target already holds stays as it is.
-        let joins = target_descends || tx.advancing.merge_source.is_some();
-        for (key, after) in &outcome.writes {
+        // Merges (including reapplications) and adoptions restamp the
+        // writes left by FieldMerge.keepTarget. Picks and reverts do not.
+        let restamp = target_descends || !sides.single_parent;
+        let clock = tx.commit_clock()?;
+        for (key, after) in &mut outcome.writes {
+            if sides.single_parent
+                && crate::naming::is_lineage_row(key)
+                && let Some(cell) = after
+            {
+                let prior = tx.rows.get_committed(key)?;
+                crate::naming::Record::replay_retirement(cell, prior.as_ref(), clock)?;
+            }
             match after {
-                Some(fields) if joins => tx.rows.restamp(*key, fields.clone())?,
+                Some(fields) if restamp => tx.rows.restamp(*key, fields.clone())?,
                 Some(fields) => tx.rows.put(*key, fields.clone())?,
                 None => tx.rows.delete(*key)?,
             }
         }
-        let clock = tx.commit_clock()?;
         let (mut writes, mut conflicts) = (outcome.writes, outcome.conflicts);
         conflicts.extend(reconcile_holders(
             &mut tx.rows,
@@ -202,7 +203,7 @@ impl Home {
         // Claims are decided for a complete merge only; until every conflict
         // is resolved there is none to commit, only conflicts to report.
         if conflicts.is_empty() {
-            tx.remove_departed_outputs(&writes)?;
+            tx.prepare_merged_placements(&writes)?;
             reclaim_merged(&tx.schema, &mut tx.rows, &writes, tx.previewer.as_ref())?;
         }
         Ok((tx, conflicts))
@@ -230,8 +231,7 @@ impl Home {
         options: &MergeOptions,
         note: Option<super::CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
-        // One fence per operation: a merge, up to date too, is refused once
-        // the home began closing.
+        // Closing also refuses an up-to-date merge.
         let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;
         let rules = self.shared.schema.invariant_digest();
@@ -300,6 +300,7 @@ impl Home {
                         RootDelta::Move {
                             branch: target,
                             movement: Move::FastForward {
+                                source,
                                 to: from,
                                 reconciled,
                             },
@@ -352,8 +353,7 @@ impl Home {
         }
         let (reference, head) = (tx.reference, tx.rows.base().clone());
         let source_ref = *tx.base.reference(source)?;
-        // Everything the merge writes on the target is judged, not only the
-        // source's diff: deletions it settles and holders it reconciles too.
+        // Judge settled deletions and reconciled holders alongside the source diff.
         let mut written = keys.clone();
         written.extend(tx.rows.written());
         let evidence = MergeEvidence {
@@ -379,7 +379,7 @@ impl Home {
             note(&mut tx)?;
         }
         tx.reconcile(carried)?;
-        self.commit_with(&pass, tx, &[source], |_| Ok(()))
+        self.commit_with(&pass, tx, Some(source), |_| Ok(()))
             .into_result()
     }
 }
