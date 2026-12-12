@@ -50,14 +50,14 @@ where
             return Ok(self.clone());
         }
         let mut root = match &self.root {
-            Some(root) => root.link.shared(&self.store)?,
+            Some(root) => root.link().shared(&self.store)?,
             None => Arc::new(Node::new(Body::Leaf(Vec::new()))),
         };
         let height = apply(&mut root, changes, &self.store)?;
         let (root, height) = settle_root(root, height);
         let edited = Self {
-            root,
-            store: self.store.clone(),
+            root: root.map(Into::into),
+            store: self.store().clone(),
         };
         edited.assert_shape(height);
         Ok(edited)

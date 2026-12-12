@@ -21,6 +21,13 @@ pub trait NodeStore<K, V, S> {
     type Handle: Clone;
     type Error;
 
+    /// Whether equal handles name the same page across these readers.
+    /// Stores with local page numbers must compare their backing instance.
+    /// Without such a proof, diff descends through both handles.
+    fn shares_handles(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+
     fn load(&self, handle: &Self::Handle) -> Result<Arc<Node<K, V, S, Self::Handle>>, Self::Error>;
 
     fn persist(&self, node: &Node<K, V, S, Self::Handle>) -> Result<Self::Handle, Self::Error>
@@ -68,6 +75,11 @@ impl<K, V, S> fmt::Debug for HeapPage<K, V, S> {
 impl<K, V, S> NodeStore<K, V, S> for HeapNodeStore {
     type Handle = HeapPage<K, V, S>;
     type Error = Infallible;
+
+    fn shares_handles(&self, _: &Self) -> bool {
+        // HeapPage equality already compares the allocation itself.
+        true
+    }
 
     fn load(&self, handle: &Self::Handle) -> Result<Arc<Node<K, V, S, Self::Handle>>, Infallible> {
         Ok(Arc::clone(&handle.0))

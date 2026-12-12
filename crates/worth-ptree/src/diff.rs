@@ -25,7 +25,8 @@ where
     /// Some(new))` for an updated one. A subtree both trees link — the same
     /// resident node or the same store handle — is skipped without being
     /// loaded, so diffing a tree against an edit of it enters O(k log N)
-    /// nodes for k changed keys. Both trees must read handles of one store.
+    /// nodes for k changed keys. Handles are compared only
+    /// when both stores confirm a shared page namespace.
     /// Returns how many nodes it entered; a load failure ends the diff with
     /// that error.
     pub fn diff(
@@ -42,17 +43,20 @@ where
         after: &Self,
         each: &mut dyn FnMut(&K, Option<&V>, Option<&V>),
     ) -> Result<usize, N::Error> {
+        let shared = self.store.shares_handles(&after.store);
         let mut old = Side::new(&self.store);
         let mut new = Side::new(&after.store);
-        match (&self.root, &after.root) {
-            (Some(left), Some(right)) if same(&left.link, &right.link) => return Ok(0),
-            (left, right) => {
-                old.enter_root(left.as_ref().map(|root| &root.link))?;
-                new.enter_root(right.as_ref().map(|root| &root.link))?;
-            }
+        let left = self.root.as_ref().map(|root| root.link());
+        let right = after.root.as_ref().map(|root| root.link());
+        if let (Some(a), Some(b)) = (&left, &right)
+            && same(a, b, shared)
+        {
+            return Ok(0);
         }
+        old.enter_root(left.as_deref())?;
+        new.enter_root(right.as_deref())?;
         loop {
-            match decide(old.front(), new.front()) {
+            match decide(old.front(), new.front(), shared) {
                 Step::Done => return Ok(old.entered + new.entered),
                 Step::Skip => {
                     old.advance();
@@ -92,11 +96,17 @@ where
 }
 
 /// Whether two links name one subtree: one resident node, or one handle.
-fn same<K, V, S, H: PartialEq>(left: &Link<K, V, S, H>, right: &Link<K, V, S, H>) -> bool {
+fn same<K, V, S, H: PartialEq>(
+    left: &Link<K, V, S, H>,
+    right: &Link<K, V, S, H>,
+    shared: bool,
+) -> bool {
     match (left, right) {
         (Link::Resident(left), Link::Resident(right)) => Arc::ptr_eq(left, right),
-        (Link::Cold(left), Link::Cold(right)) => left == right,
-        (Link::Resident(_), Link::Cold(_)) | (Link::Cold(_), Link::Resident(_)) => false,
+        (Link::Cold(left), Link::Cold(right)) => shared && left == right,
+        (Link::Resident(node), Link::Cold(page)) | (Link::Cold(page), Link::Resident(node)) => {
+            shared && node.page().as_ref() == Some(page)
+        }
     }
 }
 
@@ -128,10 +138,13 @@ enum Step {
 fn decide<K: Ord, V, S, H: PartialEq>(
     old: Front<'_, K, V, S, H>,
     new: Front<'_, K, V, S, H>,
+    shared: bool,
 ) -> Step {
     match (old, new) {
         (Front::End, Front::End) => Step::Done,
-        (Front::Sub(left), Front::Sub(right)) if same(left.link(), right.link()) => Step::Skip,
+        (Front::Sub(left), Front::Sub(right)) if same(left.link(), right.link(), shared) => {
+            Step::Skip
+        }
         (Front::Sub(left), Front::Sub(right)) => match left.first().cmp(right.first()) {
             Ordering::Less => Step::ExpandOld,
             Ordering::Greater => Step::ExpandNew,

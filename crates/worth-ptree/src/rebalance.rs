@@ -9,7 +9,6 @@ use crate::kernel::{chunk_count, chunk_width, MAX_WIDTH, MIN_WIDTH};
 use crate::node::{Body, Child, Link, Node};
 use crate::store::NodeStore;
 use crate::summary::Summary;
-use crate::tree::Root;
 
 /// Restores the fill bounds of one level of children after their edits: an
 /// empty child goes, an overfull one is cut in even chunks, and an underfull
@@ -161,7 +160,7 @@ where
 pub(crate) fn settle_root<K, V, S, H>(
     mut root: Arc<Node<K, V, S, H>>,
     mut height: usize,
-) -> (Option<Root<K, V, S, H>>, usize)
+) -> (Option<Child<K, V, S, H>>, usize)
 where
     K: Clone,
     V: Clone,
@@ -191,12 +190,12 @@ where
             Body::Leaf(_) => None,
         };
         let Some(only) = single else {
-            return (Child::resident(root).map(Root::from), height);
+            return (Child::resident(root), height);
         };
         height -= 1;
         match only.link {
             Link::Resident(node) => root = node,
-            Link::Cold(_) => return (Some(Root::from(only)), height),
+            Link::Cold(_) => return (Some(only), height),
         }
     }
 }

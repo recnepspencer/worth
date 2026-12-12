@@ -17,27 +17,38 @@ where
     /// root and every link below it are store handles. Subtrees already
     /// persisted are neither loaded nor visited, so a flush costs one
     /// `persist` per node built since the last flush. A persist failure
-    /// leaves `self` as it was; nodes persisted before it are unreachable
-    /// from any tree.
+    /// leaves this root resident. With [`Self::evict_on_flush`], the
+    /// original and its clones can also go cold when the store installs
+    /// their protected reader.
     pub fn flush(&self) -> Result<Self, N::Error> {
-        let root = match &self.root {
-            Some(root) => Some(Root {
-                len: root.len,
-                summary: root.summary.clone(),
-                link: Link::Cold(persisted(&root.link, &self.store)?),
-            }),
-            None => None,
+        let Some(root) = &self.root else {
+            return Ok(self.clone());
         };
-        Ok(Self {
-            root,
-            store: self.store.clone(),
-        })
+        if self.root_handle().is_some() {
+            return Ok(self.clone());
+        }
+        let handle = persisted(&root.link(), &self.store, root, false)?;
+        root.schedule(&self.store, &handle, None);
+        if self.root_handle().is_some() {
+            return Ok(self.clone());
+        }
+        Ok(Self::from_cold_root(
+            self.store.clone(),
+            handle,
+            root.len,
+            root.summary.clone(),
+        ))
     }
 }
 
 /// The handle `link` is persisted behind, persisting it and its resident
 /// descendants first if it is resident.
-fn persisted<K, V, S, N>(link: &Link<K, V, S, N::Handle>, store: &N) -> Result<N::Handle, N::Error>
+fn persisted<K, V, S, N>(
+    link: &Link<K, V, S, N::Handle>,
+    store: &N,
+    root: &Root<K, V, S, N>,
+    child: bool,
+) -> Result<N::Handle, N::Error>
 where
     K: Clone,
     V: Clone,
@@ -48,7 +59,10 @@ where
         Link::Cold(handle) => return Ok(handle.clone()),
         Link::Resident(node) => node,
     };
-    match &node.body {
+    if let Some(page) = node.page() {
+        return Ok(page);
+    }
+    let handle = match &node.body {
         Body::Branch(children)
             if children
                 .iter()
@@ -57,7 +71,7 @@ where
             let children = children
                 .iter()
                 .map(|child| {
-                    let handle = persisted(&child.link, store)?;
+                    let handle = persisted(&child.link, store, root, true)?;
                     Ok(Child::cold(
                         child.first().clone(),
                         child.len(),
@@ -69,5 +83,9 @@ where
             store.persist(&Node::new(Body::Branch(children)))
         }
         Body::Branch(_) | Body::Leaf(_) => store.persist(node),
+    }?;
+    if child {
+        root.schedule(store, &handle, Some(node));
     }
+    Ok(handle)
 }

@@ -16,12 +16,12 @@ mod node;
 mod security;
 mod spill;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use worth_ptree::{Node, NodeStore};
+use worth_ptree::{Eviction, Node, NodeStore};
 use worth_store::{BlobId, BlobStore, PageRef, PagedNodeStore, RecoveryReader, RootPin, Store};
 use worth_value::BlobRef;
 
@@ -50,11 +50,16 @@ enum Backing {
     },
 }
 
+// Weak requests for readers of the checkpoint being opened. Only the
+// manifest pin can release their resident roots, never a page write.
+type PendingReader = Box<dyn FnOnce(&Pages, Arc<RootPin>) + Send>;
+
 struct PagesShared {
     backing: Backing,
     loads: AtomicU64,
     persists: AtomicU64,
     memo: Mutex<Option<Memo>>,
+    readers: Mutex<Vec<PendingReader>>,
     decoded: Arc<Ledger>,
 }
 
@@ -70,6 +75,9 @@ const DECODED_SHARE: u64 = 4;
 #[derive(Default)]
 struct Memo {
     by_content: BTreeMap<[u8; 32], PageRef>,
+    // Only coalesce notifications. Queued Weak references prevent reuse
+    // of these addresses. Persisted page identity always comes from content.
+    scheduled: BTreeSet<usize>,
 }
 
 impl Pages {
@@ -97,6 +105,7 @@ impl Pages {
                 loads: AtomicU64::new(0),
                 persists: AtomicU64::new(0),
                 memo: Mutex::new(None),
+                readers: Mutex::default(),
             }),
         }
     }
@@ -134,7 +143,30 @@ impl Pages {
         })
     }
 
+    fn readers(&self) -> MutexGuard<'_, Vec<PendingReader>> {
+        self.shared
+            .readers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Only opening the published manifest calls this. A second pin,
+    /// shared by all pre-checkpoint snapshots, keeps the same reach alive
+    /// even after the new live root moves on. Acquire both before switching
+    /// any reader. A checkpoint paused in writeback still serves hot reads.
     pub(crate) fn pin_root(&self, page: PageRef) -> Result<RootPin, Error> {
+        let manifest = self.pin(page)?;
+        let readers = std::mem::take(&mut *self.readers());
+        if !readers.is_empty() {
+            let pin = Arc::new(self.pin(page)?);
+            for install in readers {
+                install(self, pin.clone());
+            }
+        }
+        Ok(manifest)
+    }
+
+    fn pin(&self, page: PageRef) -> Result<RootPin, Error> {
         Ok(match &self.shared.backing {
             Backing::Standalone(store) => store.pin_root(page)?,
             Backing::Home { reader, .. } => reader.pin_root(page)?,
@@ -181,6 +213,9 @@ impl Pages {
                 *self.0.memo() = None;
             }
         }
+        // A failed or copy-only pass never opened its manifest here.
+        // Its page handles cannot be protected by the next manifest.
+        self.readers().clear();
         *self.memo() = Some(Memo::default());
         let _cleared = Cleared(self);
         pass()
@@ -226,6 +261,7 @@ impl Pages {
 pub struct PagedTreeStore<K, V, S> {
     pages: Pages,
     decoded: Arc<NodeCache<K, V, S>>,
+    pin: Option<Arc<RootPin>>,
     types: PhantomData<fn() -> (K, V, S)>,
 }
 
@@ -234,6 +270,7 @@ impl<K, V, S> Clone for PagedTreeStore<K, V, S> {
         Self {
             pages: self.pages.clone(),
             decoded: self.decoded.clone(),
+            pin: self.pin.clone(),
             types: PhantomData,
         }
     }
@@ -254,12 +291,44 @@ where
         Self {
             pages: pages.clone(),
             decoded: NodeCache::new(&pages.shared.decoded),
+            pin: None,
             types: PhantomData,
         }
     }
 }
 
 impl<K, V, S> PagedTreeStore<K, V, S> {
+    /// Queue only weak references: a seed or failed checkpoint may never
+    /// open a manifest. No pending request can keep its home alive.
+    pub(crate) fn when_pinned(&self, eviction: Eviction<K, V, S, Self>)
+    where
+        Self: NodeStore<K, V, S, Handle = PageRef>,
+        K: Send + Sync + 'static,
+        V: Send + Sync + 'static,
+        S: Send + Sync + 'static,
+    {
+        if let Some(address) = eviction.subtree_address()
+            && let Some(memo) = self.pages.memo().as_mut()
+            && !memo.scheduled.insert(address)
+        {
+            return;
+        }
+        let decoded = Arc::downgrade(&self.decoded);
+        self.pages.readers().push(Box::new(move |pages, pin| {
+            if let Some(decoded) = decoded.upgrade() {
+                eviction.install(
+                    Self {
+                        pages: pages.clone(),
+                        decoded,
+                        pin: Some(pin.clone()),
+                        types: PhantomData,
+                    },
+                    pin,
+                );
+            }
+        }));
+    }
+
     /// Nodes loaded through this store and every store sharing its pages.
     pub fn loads(&self) -> u64 {
         self.pages.loads()
@@ -285,6 +354,10 @@ where
 {
     type Handle = PageRef;
     type Error = Error;
+
+    fn shares_handles(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.pages.shared, &other.pages.shared)
+    }
 
     fn load(&self, handle: &PageRef) -> Result<Arc<Node<K, V, S, PageRef>>, Error> {
         self.pages.loaded();

@@ -98,7 +98,7 @@ impl<'a> RowCursor<'a> {
             return self.space.get(key);
         }
         let physical = key.physical();
-        match self.cursor.get_mut().resident(&(physical..=physical)) {
+        match self.cursor.get_mut().window(&(physical..=physical)) {
             Some(rows) if !key.bundled() => match rows.first() {
                 Some((_, RowVersion::Cell { stamp, cell })) => {
                     Ok(Some(Atom::new(*stamp, cell.clone())))
@@ -117,7 +117,7 @@ impl<'a> RowCursor<'a> {
     pub(super) fn adjacency(
         &mut self,
         range: &RangeInclusive<RowKey>,
-    ) -> Option<(RangeStamp, &'a [(RowKey, RowVersion)])> {
+    ) -> Option<(RangeStamp, &[(RowKey, RowVersion)])> {
         if range.start().bundled()
             || range.start().scope() != range.end().scope()
             || range.start().cluster() != range.end().cluster()
@@ -125,7 +125,7 @@ impl<'a> RowCursor<'a> {
         {
             return None;
         }
-        let rows = self.cursor.get_mut().resident(range)?;
+        let rows = self.cursor.get_mut().window(range)?;
         let mut seen = RangeStamp::default();
         for (_, row) in rows {
             let RowVersion::Cell { stamp, .. } = row else {
@@ -138,10 +138,8 @@ impl<'a> RowCursor<'a> {
     }
 
     pub(crate) fn bundle(&mut self, presence: RowKey) -> Result<Option<Arc<EntityBundle>>, Error> {
-        match self.cursor.get_mut().resident(&(presence..=presence)) {
-            Some(rows) => Ok(as_bundle(rows.first().map(|(_, row)| row))?.cloned()),
-            None => self.space.bundle(&presence),
-        }
+        let row = self.cursor.get_mut().get(&presence)?;
+        Ok(as_bundle(row)?.cloned())
     }
 }
 
@@ -161,7 +159,11 @@ impl RowRead for RowCursor<'_> {
         {
             return self.space.rows(range, each);
         }
-        let Some(rows) = self.cursor.borrow_mut().resident(range) else {
+        // A callback may re-enter this reader while borrowing its leaf.
+        let Ok(mut cursor) = self.cursor.try_borrow_mut() else {
+            return self.space.rows(range, each);
+        };
+        let Some(rows) = cursor.window(range) else {
             return self.space.rows(range, each);
         };
         for (key, row) in rows {

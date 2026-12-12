@@ -12,6 +12,7 @@ use super::bundle::{AspectWrite, EntityBundle};
 use super::cell::{phase_stamp, RowVersion};
 use super::key::{RowKey, NO_ITEM};
 use super::space::{as_bundle, RowChange, RowSpace};
+use crate::pages::PagedTreeStore;
 use crate::Error;
 
 impl RowSpace {
@@ -24,7 +25,10 @@ impl RowSpace {
     /// Writes one commit's branch `changes` at branch clock `clock`, each
     /// row stamped with its own phase: one descent for the whole commit.
     pub(crate) fn apply_phased(&mut self, changes: &[RowChange], clock: u64) -> Result<(), Error> {
-        self.write(changes, |change| phase_stamp(clock, change.phase))
+        self.write(changes, |change| phase_stamp(clock, change.phase))?;
+        // Commit nodes retained by pre-checkpoint views share this root.
+        self.0.evict_on_flush(PagedTreeStore::when_pinned);
+        Ok(())
     }
 
     fn write(

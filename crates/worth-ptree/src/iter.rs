@@ -20,7 +20,7 @@ where
     pub fn iter(&self) -> Iter<'_, K, V, S, N> {
         Iter {
             store: &self.store,
-            start: self.root.as_ref().map(|root| &root.link),
+            start: self.root.as_ref().map(|root| root.link().into_owned()),
             stack: Vec::new(),
         }
     }
@@ -29,7 +29,7 @@ where
 /// Entries in key order, each cloned out of its node.
 pub struct Iter<'a, K, V, S, N: NodeStore<K, V, S>> {
     store: &'a N,
-    start: Option<&'a Link<K, V, S, N::Handle>>,
+    start: Option<Link<K, V, S, N::Handle>>,
     /// The path to the next entry: each node with the index read next.
     stack: Vec<(Arc<Node<K, V, S, N::Handle>>, usize)>,
 }
@@ -44,7 +44,7 @@ where
 
     fn next(&mut self) -> Option<Self::Item> {
         if let Some(root) = self.start.take()
-            && let Err(error) = self.descend(root)
+            && let Err(error) = self.descend(&root)
         {
             return Some(Err(error));
         }
