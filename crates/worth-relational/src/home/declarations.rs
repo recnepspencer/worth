@@ -15,7 +15,8 @@ pub(super) struct Declarations(pub(super) [u8; 32]);
 
 impl Declarations {
     /// Both sequences start with a u64 count, including empty sequences.
-    /// Slot order is implicit. Each tag fixes the width of its arguments.
+    /// Slot order is implicit. Each slot frames its ordered source aspects
+    /// by count (zero for a direct field), then its tag fixes the remaining widths.
     pub(super) fn installed(schema: &Schema) -> Result<Self, Error> {
         let mut hash =
             Derivation::new(Domain::Declarations).u64(usize_to_u64(schema.indexes().len()));
@@ -25,7 +26,11 @@ impl Declarations {
             let extracted = schema.extractor(aspect).is_some();
             hash = hash
                 .fixed(&source.table().get().to_le_bytes())
-                .fixed(&aspect.get().to_le_bytes());
+                .fixed(&aspect.get().to_le_bytes())
+                .u64(usize_to_u64(source.index_sources.len()));
+            for input in &source.index_sources {
+                hash = hash.fixed(&input.get().to_le_bytes());
+            }
             hash = match *index {
                 IndexDecl::Ordered { field, .. } => hash.fixed(&[0]).u64(usize_to_u64(field)),
                 IndexDecl::Spatial { .. } => hash.fixed(&[1]),

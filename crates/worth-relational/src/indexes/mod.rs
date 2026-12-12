@@ -138,8 +138,9 @@ impl IndexSet {
                 | (IndexDecl::Arena { .. }, IndexSlot::Arena(_))
                 | (IndexDecl::Interval { .. }, IndexSlot::Interval(_))
                 | (IndexDecl::Multikey { .. }, IndexSlot::Multikey(_)) => {}
-                (IndexDecl::Text { field, .. }, IndexSlot::Text(index))
-                    if *field == index.field => {}
+                (IndexDecl::Text { aspect, field }, IndexSlot::Text(index))
+                    if *field == index.field
+                        && text_policy(schema, *aspect, *field)? == index.policy => {}
                 _ => return Err(Error::Corrupt("index slot does not match its declaration")),
             }
         }
@@ -234,14 +235,14 @@ pub(crate) fn text_policy(
     field: usize,
 ) -> Result<FieldPolicy, Error> {
     let decl = schema.aspect(aspect)?;
-    let shape = decl.shape();
+    let policies = decl.policies();
     let fields = match schema.extractor(aspect) {
         Some(_) => 0..decl.width(),
         None => field..field + 1,
     };
     let mut policy = FieldPolicy::Open;
     for field in fields {
-        match shape.policy(field).ok_or(Error::Schema("text field"))? {
+        match policies.get(field).ok_or(Error::Schema("text field"))? {
             FieldPolicy::Open => {}
             FieldPolicy::Sensitive => policy = FieldPolicy::Sensitive,
             FieldPolicy::Capability(_) => {

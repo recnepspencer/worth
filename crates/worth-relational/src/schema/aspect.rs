@@ -64,6 +64,7 @@ pub struct AspectDecl {
     id: SchemaAspectId,
     table: TableId,
     fields: Vec<FieldPolicy>,
+    pub(crate) index_sources: Box<[SchemaAspectId]>,
     merge: AspectMerge,
     manual: Option<ManualField>,
     partition: PartitionRule,
@@ -77,10 +78,20 @@ impl AspectDecl {
             id,
             table,
             fields: fields.to_vec(),
+            index_sources: Box::default(),
             merge: AspectMerge::ThreeWay,
             manual: None,
             partition: PartitionRule::Free,
         }
+    }
+
+    /// The ordered field aspects feeding this synthetic index aspect.
+    /// Recovery binds these identities even when the projection's output
+    /// and the offsets within it stay the same.
+    #[must_use]
+    pub fn projected_from(mut self, sources: Box<[SchemaAspectId]>) -> Self {
+        self.index_sources = sources;
+        self
     }
 
     /// One field of `table` disclosed by `policy`, merged three-way.

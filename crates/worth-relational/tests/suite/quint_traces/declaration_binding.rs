@@ -3,7 +3,7 @@
 use worth_authz::{Ability, FieldPolicy};
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, Error, Home, IndexDecl, Schema, MAIN,
+    AspectDecl, DerivedDecl, DerivedOutput, Error, Extractor, Home, IndexDecl, Schema, MAIN,
 };
 use worth_store::{Commit, Durability, RamDisk, RamMedia, Store, StoreConfig};
 use worth_value::Value;
@@ -203,15 +203,14 @@ fn replay_requires_a_binding_at_genesis_and_checks_later_incarnations() {
     }
 }
 
-#[test]
-fn a_matching_manifest_does_not_excuse_missing_extra_or_wrong_cold_slots() {
-    // Same rows, history and manifest shape. Graft the right top body over
-    // each set of links, without guessing any offsets inside stored pages.
+// Graft the installed top body over another checkpoint's links, without
+// guessing offsets inside pages. Both homes have the same rows and history.
+fn graft_slots(installed: Schema, stored: Schema) -> (Home, EntityId) {
     let reader = principal(1);
     let clock = clock();
-    let checkpoint = |change| {
+    let checkpoint = |schema| {
         let disk = RamDisk::new();
-        let (home, _) = Home::open(RamMedia::new(&disk), schema(change), config(&clock)).unwrap();
+        let (home, _) = Home::open(RamMedia::new(&disk), schema, config(&clock)).unwrap();
         admit(&home, reader, SCOPE, &[Ability::Read]);
         let entity = labelled(&home, "name", 7);
         home.checkpoint().unwrap();
@@ -220,15 +219,22 @@ fn a_matching_manifest_does_not_excuse_missing_extra_or_wrong_cold_slots() {
         let (store, recovery) = Store::open(RamMedia::new(&disk), StoreConfig::new(id)).unwrap();
         (disk, entity, store, recovery.roots()[0])
     };
-    let (_, _, original, top) = checkpoint("open");
+    let (_, _, original, top) = checkpoint(installed.clone());
     let body = original.pages().read(top).unwrap();
+    let (disk, entity, store, root) = checkpoint(stored);
+    let pages = store.pages();
+    let graft = pages.write(&body, &pages.children(root).unwrap()).unwrap();
+    store.checkpoint(&[graft], store.last_lsn()).unwrap();
+    drop(store);
+    let (home, _) = Home::open(RamMedia::new(&disk), installed, config(&clock)).unwrap();
+    (home, entity)
+}
+
+#[test]
+fn a_matching_manifest_does_not_excuse_missing_extra_or_wrong_cold_slots() {
+    let reader = principal(1);
     for change in ["remove", "add", "kind"] {
-        let (disk, entity, store, root) = checkpoint(change);
-        let pages = store.pages();
-        let graft = pages.write(&body, &pages.children(root).unwrap()).unwrap();
-        store.checkpoint(&[graft], store.last_lsn()).unwrap();
-        drop(store);
-        let (home, _) = Home::open(RamMedia::new(&disk), schema("open"), config(&clock)).unwrap();
+        let (home, entity) = graft_slots(schema("open"), schema(change));
         let view = home.view(MAIN, reader, None).unwrap();
         let expected = if change == "kind" {
             "index slot does not match its declaration"
@@ -280,4 +286,56 @@ fn empty_sequences_bind_the_same_digest_in_the_incarnation_and_top_page() {
             .count(),
         1
     );
+}
+
+// An extractor reads the entire row. Field zero stays open even when the
+// second field makes the corpus sensitive.
+fn text_schema(policy: FieldPolicy) -> Schema {
+    Schema::builder()
+        .table(NODE)
+        .aspect(AspectDecl::fields(
+            LABEL,
+            NODE,
+            &[FieldPolicy::Open, policy],
+        ))
+        .index(IndexDecl::Text {
+            aspect: LABEL,
+            field: 0,
+        })
+        .extract(LABEL, Extractor::new(|row| Ok(row.fields().to_vec())))
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn cold_text_policy_must_match_before_ranking_or_feeding() {
+    use FieldPolicy::{Open, Sensitive};
+    for (installed, stored) in [
+        (Sensitive, Open),
+        (Open, Sensitive),
+        (Sensitive, Sensitive),
+        (Open, Open),
+    ] {
+        let (home, entity) = graft_slots(text_schema(installed), text_schema(stored));
+        let rank = |term| {
+            home.view(MAIN, principal(1), None)
+                .unwrap()
+                .rank(LABEL, &[term], 10)
+        };
+        let ranked = rank("name");
+        let update = home.act(MAIN, |tx| {
+            tx.put(entity, LABEL, vec![Value::text("edited"), Value::Int(9)])
+        });
+        if installed != stored {
+            let reason = "index slot does not match its declaration";
+            assert!(matches!(ranked, Err(Error::Corrupt(e)) if e == reason));
+            assert!(matches!(update, Err(Error::Corrupt(e)) if e == reason));
+        } else {
+            let visible = usize::from(installed == Open);
+            assert_eq!(ranked.unwrap().len(), visible);
+            update.unwrap();
+            assert_eq!(rank("edited").unwrap().len(), visible);
+            assert!(rank("name").unwrap().is_empty());
+        }
+    }
 }
