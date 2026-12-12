@@ -1,18 +1,16 @@
-//! A shared live evaluation per audience and parameter set. Revisions are
-//! private cache positions. Only the peer's delivery counter goes on the wire.
+//! An audience shares the host watch. Each stream tracks its own disclosed
+//! page and delivery count. Identical immutable pages can share storage.
 use crate::{lease, Error, ProjectedRow, ProjectionValue as Data, Scalar, WorthBin, WorthFrame};
 use mio::Waker;
 use std::{
     collections::BTreeMap,
     marker::PhantomData,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex, Weak,
-    },
+    sync::{Arc, Mutex, Weak},
 };
-use worth_http::{Declares, LiveSource, LiveStreamController, WorthQuery};
+use worth_http::{Declares, WorthQuery};
 use worth_query_host::{
-    DisclosedField, EntityId, Frame, Pace, PageFrame, PrincipalId, RowDelta, Session, Value,
+    DisclosedField, EntityId, Frame, ImmediatePages, LiveDelivery, PageFrame, PrincipalId,
+    RowDelta, Session, Value,
 };
 
 pub struct ProjectionStream<Q> {
@@ -29,25 +27,17 @@ impl<Q: WorthQuery> ProjectionStream<Q> {
     }
 }
 
-type Open<P> = dyn Fn(
-        &[u8],
-        Arc<LiveStreamController<P>>,
-        Arc<Signal>,
-    ) -> Result<LiveSource<Option<Snapshot>>, Error>
-    + Send
-    + Sync;
-type Key = (PrincipalId, [u8; 32]);
+type Poll = Box<dyn FnMut() -> Result<Update, worth_http::Error> + Send>;
+type Open<P> = dyn Fn(&[u8], &Arc<ImmediatePages<P>>) -> Result<Poll, Error> + Send + Sync;
 pub(crate) struct Routes<P> {
     open: BTreeMap<&'static str, Box<Open<P>>>,
-    slots: BTreeMap<Key, Weak<Slot>>,
-    controllers: BTreeMap<PrincipalId, Weak<LiveStreamController<P>>>,
+    watches: BTreeMap<PrincipalId, Weak<ImmediatePages<P>>>,
 }
 impl<P: 'static> Routes<P> {
     pub fn new() -> Self {
         Self {
             open: BTreeMap::new(),
-            slots: BTreeMap::new(),
-            controllers: BTreeMap::new(),
+            watches: BTreeMap::new(),
         }
     }
     pub fn register<Q: WorthQuery>(
@@ -61,18 +51,13 @@ impl<P: 'static> Routes<P> {
         if self.open.contains_key(name) {
             return Err(Error::Configuration);
         }
+        let recent = Arc::new(Mutex::new(Weak::<Page>::new()));
         self.open.insert(
             name,
-            Box::new(move |params, controller, signal| {
-                let live =
-                    controller.live(decode(params).ok_or(Error::Invalid)?, Pace::immediate())?;
-                let mut page = Page::default();
-                Ok(LiveSource::new(
-                    controller,
-                    live,
-                    move || signal.wake(),
-                    move |live| page.update::<Q>(live.poll()?),
-                )?)
+            Box::new(move |params, watch| {
+                let poll = watch.page(decode(params).ok_or(Error::Invalid)?)?;
+                let recent = recent.clone();
+                Ok(projection::<Q>(poll, recent))
             }),
         );
         Ok(())
@@ -84,70 +69,47 @@ impl<P: 'static> Routes<P> {
         params: &[u8],
         audience: [u8; 32],
         waker: &Arc<Waker>,
-    ) -> Result<Arc<Slot>, Error> {
+    ) -> Result<Slot, Error> {
         let principal = session.principal();
-        let key = (principal, audience);
-        self.slots.retain(|_, s| s.strong_count() > 0);
-        if let Some(slot) = self.slots.get(&key).and_then(Weak::upgrade)
-            && slot.authorized()
-        {
-            return Ok(slot);
-        }
         let open = self.open.get(path).ok_or(Error::Invalid)?;
-        self.controllers.retain(|_, c| c.strong_count() > 0);
-        let controller = match self.controllers.get(&principal).and_then(Weak::upgrade) {
-            Some(c) => c,
-            None => {
-                let c = Arc::new(session.live_streams()?);
-                self.controllers.insert(principal, Arc::downgrade(&c));
-                c
+        self.watches.retain(|_, w| w.strong_count() > 0);
+        let watch = match self.watches.get(&principal).and_then(Weak::upgrade) {
+            Some(w) if w.delivery()?.posture()?.is_some() => w,
+            _ => {
+                let wake = waker.clone();
+                let w = Arc::new(
+                    session
+                        .live_streams()?
+                        .immediate_pages(move || drop(wake.wake()))?,
+                );
+                self.watches.insert(principal, Arc::downgrade(&w));
+                w
             }
         };
-        let signal = Arc::new(Signal {
-            dirty: AtomicBool::new(false),
-            waker: waker.clone(),
-        });
-        let mut source = open(params, controller, signal.clone())?;
-        let (first, boundary) = source.evaluate()?;
-        let latest = first.ok_or(Error::Busy)?;
-        let slot = Arc::new(Slot {
+        Ok(Slot {
             principal,
             audience,
-            signal,
-            boundary,
-            state: Mutex::new(Some(State {
-                source,
-                latest,
-                revision: 1,
-            })),
-        });
-        self.slots.insert(key, Arc::downgrade(&slot));
-        Ok(slot)
+            fence: watch.delivery()?,
+            boundary: watch.next_posture_boundary()?.map(|t| t.unix_micros()),
+            poll: open(params, &watch)?,
+            pending: None,
+            hash: None,
+        })
     }
 }
-
-struct Signal {
-    dirty: AtomicBool,
-    waker: Arc<Waker>,
-}
-impl Signal {
-    fn wake(&self) {
-        self.dirty.store(true, Ordering::Release);
-        drop(self.waker.wake());
-    }
-}
-
 pub(crate) struct Slot {
     pub principal: PrincipalId,
     pub audience: [u8; 32],
-    signal: Arc<Signal>,
+    fence: LiveDelivery,
     pub boundary: Option<i64>,
-    state: Mutex<Option<State>>,
+    poll: Poll,
+    pub pending: Option<i64>,
+    pub hash: Option<[u8; 32]>,
 }
-struct State {
-    source: LiveSource<Option<Snapshot>>,
-    latest: Snapshot,
-    revision: u64,
+enum Update {
+    Quiet,
+    Pending(i64),
+    Current(Snapshot),
 }
 pub(crate) struct Snapshot {
     pub page: Data,
@@ -155,39 +117,39 @@ pub(crate) struct Snapshot {
     pub hash: [u8; 32],
 }
 impl Slot {
-    pub fn authorized(&self) -> bool {
-        self.state.lock().is_ok_and(|s| {
-            s.as_ref()
-                .is_some_and(|s| matches!(s.source.posture(), Ok(Some(_))))
-        })
+    pub fn withdrawn(&self) -> bool {
+        self.fence.assignment_withdrawn().unwrap_or(false)
     }
-    pub fn visit(
-        &self,
-        send: impl FnOnce(u64, &Snapshot) -> Result<(), Error>,
-    ) -> Result<(), Error> {
-        let mut held = self.state.lock().map_err(|_| Error::Transport)?;
-        let s = held.as_mut().ok_or(Error::Unauthorized)?;
-        if self.signal.dirty.swap(false, Ordering::AcqRel) {
-            let update = match s.source.evaluate() {
-                Ok((update, _)) => update,
-                Err(e) => {
-                    *held = None;
-                    self.signal.wake();
-                    return Err(e.into());
+    pub fn authorized(&self) -> bool {
+        matches!(self.fence.posture(), Ok(Some(_)))
+    }
+    pub fn evaluate(&mut self, now: i64) -> Result<Option<Snapshot>, Error> {
+        if self.pending.is_some_and(|at| now < at) {
+            return Ok(None);
+        }
+        let update = (self.poll)()?;
+        if !self.authorized() {
+            return Err(Error::Unauthorized);
+        }
+        self.pending = None;
+        match update {
+            Update::Pending(until) => {
+                self.pending = Some(until);
+                Ok(None)
+            }
+            Update::Quiet => Ok(None),
+            Update::Current(next) => {
+                if self.hash == Some(next.hash) {
+                    return Ok(None);
                 }
-            };
-            if let Some(next) = update
-                && next.hash != s.latest.hash
-            {
-                s.latest = next;
-                s.revision = s.revision.checked_add(1).ok_or(Error::Busy)?;
+                self.hash = Some(next.hash);
+                Ok(Some(next))
             }
         }
-        send(s.revision, &s.latest)
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, PartialEq)]
 struct Page {
     rows: Vec<(EntityId, ProjectedRow)>,
     next: u128,
@@ -213,35 +175,42 @@ impl Page {
         Ok(projected)
     }
     fn update<Q: WorthQuery>(
-        &mut self,
+        page: &mut Arc<Self>,
         frame: PageFrame<Q::From>,
-    ) -> Result<Option<Snapshot>, worth_http::Error> {
+    ) -> Result<Update, worth_http::Error> {
         let changes = match frame {
-            Frame::Quiet => return Ok(None),
-            Frame::Pending { .. } => return Err(worth_http::Error::Busy),
-            Frame::Reset(page) => {
-                self.rows.clear();
-                for (at, row) in page.rows().iter().enumerate() {
-                    self.insert::<Q>(at, row)?;
+            Frame::Quiet => return Ok(Update::Quiet),
+            Frame::Pending { until } => {
+                return Ok(Update::Pending(
+                    i64::try_from(until.get()).unwrap_or(i64::MAX),
+                ))
+            }
+            Frame::Reset(rows) => {
+                let current = Arc::make_mut(page);
+                current.rows.clear();
+                for (at, row) in rows.rows().iter().enumerate() {
+                    current.insert::<Q>(at, row)?;
                 }
                 None
             }
             Frame::Delta(deltas) => {
+                let current = Arc::make_mut(page);
                 let mut changes = Vec::new();
                 for delta in deltas {
-                    if let Some(change) = self.apply::<Q>(delta)? {
+                    if let Some(change) = current.apply::<Q>(delta)? {
                         changes.push(change);
                     }
                 }
                 Some(changes)
             }
         };
-        let page = Data::Page(self.rows.iter().map(|(_, row)| row.clone()).collect());
+        Arc::make_mut(page).rows.shrink_to_fit();
+        let page = Data::Page(page.rows.iter().map(|(_, row)| row.clone()).collect());
         let bytes = WorthBin::encode(&WorthFrame::Reset {
             page: page.clone(),
-            cursor: String::new(),
+            cursor: "0".repeat(lease::CURSOR_LEN),
         })?;
-        Ok(Some(Snapshot {
+        Ok(Update::Current(Snapshot {
             page,
             changes,
             hash: lease::digest(&[&bytes]),
@@ -328,4 +297,25 @@ fn fields<'a, Q: WorthQuery>(
             Ok((u16::try_from(i).map_err(|_| Encoding)?, scalar))
         })
         .collect()
+}
+
+fn projection<Q: WorthQuery>(
+    mut poll: impl FnMut() -> Result<PageFrame<Q::From>, worth_query_host::Error> + Send + 'static,
+    recent: Arc<Mutex<Weak<Page>>>,
+) -> Poll {
+    let mut page = Arc::new(Page::default());
+    Box::new(move || {
+        let frame = poll()?;
+        let update = Page::update::<Q>(&mut page, frame)?;
+        if !matches!(update, Update::Current(_)) {
+            return Ok(update);
+        }
+        let mut held = recent.lock().map_err(|_| worth_http::Error::Transport)?;
+        if let Some(shared) = held.upgrade().filter(|other| *other == page) {
+            page = shared;
+        } else {
+            *held = Arc::downgrade(&page);
+        }
+        Ok(update)
+    })
 }

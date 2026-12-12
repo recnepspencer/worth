@@ -13,16 +13,18 @@ pub(crate) struct Peer {
     tls: Channel,
     decoder: wire::Decoder,
     authenticated: bool,
-    stream: Option<Subscription>,
+    stream: Option<Box<Subscription>>,
     queue: Option<Box<Queue>>,
     until: i64,
     closing: bool,
     started: bool,
+    pub(crate) read_again: bool,
+    renew: bool,
 }
 struct Subscription {
-    slot: Arc<Slot>,
+    slot: Slot,
     sequence: u64,
-    seen: u64,
+    resume: Option<[u8; 32]>,
 }
 impl Peer {
     pub(super) fn new(tls: Arc<ServerConfig>, now: i64) -> Result<Self, Error> {
@@ -35,10 +37,19 @@ impl Peer {
             until: now.saturating_add(lease::LIFETIME),
             closing: false,
             started: false,
+            read_again: false,
+            renew: false,
         })
     }
     pub(crate) fn deadline(&self) -> Option<i64> {
-        Some(self.until)
+        Some(if self.read_again {
+            i64::MIN
+        } else {
+            self.stream
+                .as_ref()
+                .and_then(|s| s.slot.pending)
+                .map_or(self.until, |at| at.min(self.until))
+        })
     }
     pub(super) fn blob(&mut self, stream: u32, data: &[u8]) -> Result<(), Error> {
         if self.stream.is_none() || self.closing {
@@ -57,6 +68,22 @@ impl Peer {
         self.closing = true;
         self.until = now.saturating_add(lease::LIFETIME);
         Ok(())
+    }
+    fn deny<P: WorthProgram>(&mut self, service: &Service<P>, now: i64) -> Result<(), Error> {
+        let withdrawn = self.stream.as_ref().is_some_and(|s| s.slot.withdrawn())
+            && self
+                .tls
+                .identity()
+                .and_then(|id| service.active(&id.directory))
+                .is_ok();
+        self.finish(
+            if withdrawn {
+                WorthFrame::Withdraw
+            } else {
+                WorthFrame::Revoked
+            },
+            now,
+        )
     }
     fn authorized<P: WorthProgram>(&self, service: &Service<P>, now: i64) -> bool {
         self.tls
@@ -88,8 +115,11 @@ impl Peer {
             WorthFrame::KeepAlive => {
                 let sub = self.stream.as_ref().ok_or(Error::Invalid)?;
                 self.until = expiry(now, &sub.slot);
-                self.queue.get_or_insert_default().ack(sub.sequence)?;
-                return self.publish(service, None, true);
+                if !self.renew {
+                    self.queue.get_or_insert_default().ack(sub.sequence)?;
+                    self.renew = true;
+                }
+                return Ok(());
             }
             WorthFrame::Unsubscribe => return self.finish(WorthFrame::Withdraw, now),
             WorthFrame::Reset { .. }
@@ -98,6 +128,7 @@ impl Peer {
             | WorthFrame::BlobChunk(_)
             | WorthFrame::UpToDate { .. }
             | WorthFrame::Revoked
+            | WorthFrame::PageTooLarge
             | WorthFrame::Withdraw
             | WorthFrame::Answer(_)
             | WorthFrame::Action { .. } => return Err(Error::Invalid),
@@ -130,60 +161,61 @@ impl Peer {
             Lease::verify(service.signer.public_key().as_ref(), &audience, &cursor)
         });
         let sequence = previous.as_ref().map_or(0, |l| l.sequence);
-        self.stream = Some(Subscription {
+        self.stream = Some(Box::new(Subscription {
             slot,
             sequence,
-            seen: 0,
-        });
-        self.publish(
-            service,
-            previous.filter(|l| l.until > now).map(|l| l.page),
-            false,
-        )
+            resume: previous.filter(|l| l.until > now).map(|l| l.page),
+        }));
+        Ok(())
     }
-    fn publish<P>(
-        &mut self,
-        service: &Service<P>,
-        resume: Option<[u8; 32]>,
-        renew: bool,
-    ) -> Result<(), Error> {
+    fn publish<P>(&mut self, service: &Service<P>, now: i64) -> Result<(), Error> {
         let Some(sub) = self.stream.as_mut() else {
             return Ok(());
         };
-        sub.slot.visit(|rev, latest| {
-            if sub.seen == rev && !renew {
-                return Ok(());
-            }
-            let sequence = sub.sequence.checked_add(1).ok_or(Error::Busy)?;
-            let cursor = Lease {
-                sequence,
-                until: self.until,
-                page: latest.hash,
-            }
-            .issue(&service.signer, &sub.slot.audience)?;
-            let stalled = self.queue.as_ref().is_some_and(|q| q.stalled());
-            let frame = if !stalled && (resume == Some(latest.hash) || sub.seen == rev) {
-                WorthFrame::UpToDate { cursor }
-            } else if !stalled
-                && sub.seen != 0
-                && sub.seen + 1 == rev
-                && let Some(delta) = &latest.changes
-            {
-                WorthFrame::Delta {
-                    changes: delta.clone(),
-                    cursor,
+        let latest = sub.slot.evaluate(now)?;
+        if sub.slot.pending.is_some() {
+            return Ok(());
+        }
+        let renew = std::mem::take(&mut self.renew);
+        let stalled = self.queue.as_ref().is_some_and(|q| q.stalled());
+        if latest.is_none() && (!renew || stalled) {
+            return Ok(());
+        }
+        let page = sub.slot.hash.ok_or(Error::Invalid)?;
+        let sequence = sub.sequence.checked_add(1).ok_or(Error::Busy)?;
+        let cursor = Lease {
+            sequence,
+            until: self.until,
+            page,
+        }
+        .issue(&service.signer, &sub.slot.audience)?;
+        let queue = self.queue.get_or_insert_default();
+        let current = sub.resume.take() == Some(page);
+        if let Some(latest) = latest
+            && !current
+        {
+            if !stalled && let Some(changes) = latest.changes {
+                match queue.live(WorthFrame::Delta {
+                    changes,
+                    cursor: cursor.clone(),
+                }) {
+                    Ok(()) => {
+                        sub.sequence = sequence;
+                        return Ok(());
+                    }
+                    Err(Error::Edge(worth_http::Error::TooLarge)) => {}
+                    Err(e) => return Err(e),
                 }
-            } else {
-                WorthFrame::Reset {
-                    page: latest.page.clone(),
-                    cursor,
-                }
-            };
-            self.queue.get_or_insert_default().live(frame)?;
-            sub.seen = rev;
-            sub.sequence = sequence;
-            Ok(())
-        })
+            }
+            queue.live(WorthFrame::Reset {
+                page: latest.page,
+                cursor,
+            })?;
+        } else {
+            queue.live(WorthFrame::UpToDate { cursor })?;
+        }
+        sub.sequence = sequence;
+        Ok(())
     }
     fn prepare<P: WorthProgram>(
         &mut self,
@@ -197,7 +229,7 @@ impl Peer {
             self.authenticated = true;
         }
         if !self.authorized(service, now) {
-            return self.finish(WorthFrame::Revoked, now);
+            return self.deny(service, now);
         }
         if now >= self.until {
             return self.finish(WorthFrame::Withdraw, now);
@@ -209,9 +241,12 @@ impl Peer {
                     return Ok(());
                 }
             }
-            if let Err(error) = self.publish(service, None, false) {
+            if let Err(error) = self.publish(service, now) {
+                if matches!(error, Error::Edge(worth_http::Error::TooLarge)) {
+                    return self.finish(WorthFrame::PageTooLarge, now);
+                }
                 if !self.authorized(service, now) {
-                    return self.finish(WorthFrame::Revoked, now);
+                    return self.deny(service, now);
                 }
                 return Err(error);
             }
@@ -246,7 +281,7 @@ impl Peer {
         {
             self.started = false;
             if !self.closing && self.stream.is_some() && !self.authorized(service, now) {
-                self.finish(WorthFrame::Revoked, now)?;
+                self.deny(service, now)?;
             }
             if let Some(bytes) = self.queue.as_mut().and_then(|q| q.take()) {
                 self.tls.encrypt(&bytes)?;

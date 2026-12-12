@@ -17,24 +17,30 @@ pub(crate) fn encode(frame: &WorthFrame) -> Result<Vec<u8>, Error> {
 pub(crate) struct Decoder(Vec<u8>);
 impl Decoder {
     pub fn feed(&mut self, input: &[u8]) -> Result<Vec<WorthFrame>, Error> {
-        if input.len() > MAX_FRAME_BYTES * 2 {
-            return Err(Error::TooLarge);
-        }
-        self.0.extend_from_slice(input);
         let mut frames = Vec::new();
-        let mut data = self.0.as_slice();
-        while let [a, b, rest @ ..] = data {
-            let len = usize::from(u16::from_be_bytes([*a, *b]));
-            if !(2..=MAX_FRAME_BYTES - 2).contains(&len) {
-                return Err(Error::Invalid);
-            }
-            let Some((body, tail)) = rest.split_at_checked(len) else {
-                break;
+        let mut rest = input;
+        while !rest.is_empty() {
+            let size = match self.0.as_slice() {
+                [a, b, ..] => {
+                    let len = usize::from(u16::from_be_bytes([*a, *b]));
+                    if !(2..=MAX_FRAME_BYTES - 2).contains(&len) {
+                        return Err(Error::Invalid);
+                    }
+                    len + 2
+                }
+                _ => 2,
             };
-            frames.push(WorthBin::decode(body)?);
-            data = tail;
+            let (part, tail) = rest.split_at(rest.len().min(size - self.0.len()));
+            self.0.extend_from_slice(part);
+            rest = tail;
+            if size > 2 && self.0.len() == size {
+                frames.push(WorthBin::decode(self.0.get(2..).ok_or(Error::Invalid)?)?);
+                self.0.clear();
+            }
         }
-        self.0 = data.to_vec();
+        if self.0.is_empty() {
+            self.0 = Vec::new();
+        }
         Ok(frames)
     }
 }

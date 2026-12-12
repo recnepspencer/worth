@@ -31,6 +31,9 @@ rmp-serde = "1"
 sha1 = { version = "0.10", optional = true }
 slab = "0.4"
 
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["socket"] }
+
 [dev-dependencies]
 worth-store.workspace = true
 trybuild.workspace = true

@@ -151,8 +151,10 @@ fn full_blob_window_cannot_block_deltas_acks_or_separately_credited_streams() ->
 #[test]
 fn permission_loss_purges_the_backlog_before_the_terminal_record() -> Test {
     let (server, client) = (Keys::new()?, Keys::new()?);
-    for reason in ["read", "enter", "suspend"] {
+    for reason in ["read", "enter", "suspend", "assignment"] {
         let w = World::new()?;
+        let group = w.home.governance().register_principal(b"team")?;
+        w.home.governance().add_member(w.reader, group)?;
         let mut s = w.server(&server, &client, b"reader")?;
         let (id, mut c, _) = open(&mut s, &server, &client, None)?;
         c.credit(LIVE, 1)?;
@@ -164,6 +166,7 @@ fn permission_loss_purges_the_backlog_before_the_terminal_record() -> Test {
         s.wait(Some(Duration::ZERO))?;
         let g = w.home.governance();
         match reason {
+            "assignment" => g.remove_member(w.reader, group)?,
             "read" => g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"view"))?,
             "enter" => g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"enter"))?,
             _ => g.deactivate_principal(w.reader)?,
@@ -172,7 +175,14 @@ fn permission_loss_purges_the_backlog_before_the_terminal_record() -> Test {
         let p = s.step(id, &[], None)?;
         assert_eq!((p.queued_frames, p.queued_bytes), (1, 4));
         assert_eq!(w.home.census()?.total(), 0);
-        assert_eq!(read(&mut c, &mut s, id)?, WorthFrame::Revoked);
+        assert_eq!(
+            read(&mut c, &mut s, id)?,
+            if reason == "assignment" {
+                WorthFrame::Withdraw
+            } else {
+                WorthFrame::Revoked
+            }
+        );
         assert!(s.step(id, &[], None).is_err());
         assert_eq!(c.lease_deadline(), None);
     }
@@ -230,5 +240,89 @@ fn revocation_mid_record_aborts_instead_of_finishing_stale_ciphertext() -> Test 
     ));
     assert!(leaked.is_empty());
     assert_eq!(w.home.census()?.total(), 0);
+    Ok(())
+}
+
+fn concurrent_transcript(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec<Vec<u8>>> {
+    use bank_program::{Account, BackedBy, Customer, Update};
+    use worth_query_host::{Ability, Grant, Rights, Run, ScopeKey};
+    let w = World::new()?;
+    let scope = ScopeKey::new(11);
+    let g = w.home.governance();
+    g.grant(&Grant::allow(
+        g.grant_id(b"private"),
+        w.author,
+        Rights::of(&[Ability::Read, Ability::Write]),
+        GrantTarget::Scope(scope),
+    ))?;
+    let author = w.home.session(w.author)?;
+    let ((left, right), _) = author
+        .act::<Update, _>(Run::Fresh, w.author, None, |d| {
+            d.in_scope(scope);
+            let owner = d.insert(Customer { number: 9 })?;
+            let mut insert = || {
+                d.insert(Account {
+                    owner,
+                    region: 5,
+                    balance: 22,
+                    note: 0,
+                    tax: 0,
+                })
+            };
+            Ok((insert()?, insert()?))
+        })?
+        .executed()?;
+    let mut s = w.server(server, client, b"reader")?;
+    let (id, mut c, first) = open(&mut s, server, client, None)?;
+    c.credit(LIVE, 12)?;
+    send(&mut c, &mut s, id)?;
+    let mut transcript = vec![WorthBin::encode(&first)?.to_vec()];
+    for i in 0..12 {
+        w.balance(80 + i)?;
+        let mut out = Vec::new();
+        std::thread::scope(|scope| -> Test {
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let writer = barrier.clone();
+            let author = &author;
+            let work = scope.spawn(move || -> Result<(), worth_query_host::Error> {
+                writer.wait();
+                if hidden {
+                    author
+                        .act::<Update, _>(Run::Fresh, w.author, None, |d| {
+                            if i % 2 == 0 {
+                                d.relate::<BackedBy>(left, right)
+                            } else {
+                                d.unrelate::<BackedBy>(left, right)
+                            }
+                        })?
+                        .executed()?;
+                }
+                Ok(())
+            });
+            barrier.wait();
+            s.step(id, &[], Some(&mut out))?;
+            work.join().map_err(|_| "writer failed")??;
+            Ok(())
+        })?;
+        // A moved posture defers this exact delivery until the next turn.
+        if out.is_empty() {
+            s.step(id, &[], Some(&mut out))?;
+        }
+        let frames = c.step(&out, &mut Vec::new(), now())?;
+        let [frame @ WorthFrame::Delta { .. }] = frames.as_slice() else {
+            return Err("lost live page during silent readoption".into());
+        };
+        transcript.push(WorthBin::encode(frame)?.to_vec());
+    }
+    Ok(transcript)
+}
+
+#[test]
+fn hidden_relation_moves_during_evaluation_preserve_every_delivery_byte() -> Test {
+    let (server, client) = (Keys::new()?, Keys::new()?);
+    assert_eq!(
+        concurrent_transcript(&server, &client, false)?,
+        concurrent_transcript(&server, &client, true)?
+    );
     Ok(())
 }

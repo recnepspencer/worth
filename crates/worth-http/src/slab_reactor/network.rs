@@ -99,6 +99,13 @@ impl<C> SlabReactor<C> {
             .get_mut(id.index)
             .filter(|e| e.generation == id.generation)
             .ok_or(Error::Missing)?;
+        // Windows lacks TCP_NOTSENT_LOWAT. All platforms also limit each
+        // writable turn to one record and reprioritize before the next one.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if low_water(&io).is_err() {
+            self.disconnect(id);
+            return Ok(());
+        }
         if self
             .poll
             .registry()
@@ -147,4 +154,27 @@ fn retry_accept(kind: io::ErrorKind) -> bool {
             | io::ErrorKind::ConnectionReset
             | io::ErrorKind::ConnectionAborted
     )
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn low_water(io: &TcpStream) -> nix::Result<()> {
+    use nix::{
+        libc,
+        sys::socket::{setsockopt, sockopt::SetStruct},
+    };
+    #[cfg(target_os = "linux")]
+    const TCP_NOTSENT_LOWAT: libc::c_int = libc::TCP_NOTSENT_LOWAT;
+    // Darwin <netinet/tcp.h>, absent from libc's Apple bindings.
+    #[cfg(target_os = "macos")]
+    const TCP_NOTSENT_LOWAT: libc::c_int = 0x201;
+    #[derive(Clone, Copy, Debug)]
+    struct NotSentLowWater;
+    nix::setsockopt_impl!(
+        NotSentLowWater,
+        libc::IPPROTO_TCP,
+        TCP_NOTSENT_LOWAT,
+        u32,
+        SetStruct<u32>
+    );
+    setsockopt(io, NotSentLowWater, &16384)
 }

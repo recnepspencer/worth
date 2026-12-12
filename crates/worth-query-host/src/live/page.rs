@@ -48,6 +48,7 @@ impl Paged for Folded {}
 pub type PageFrame<E> = Frame<QueryPage<E>, Vec<RowDelta<E>>>;
 
 /// What the last frame left the consumer holding.
+#[derive(Clone, PartialEq)]
 pub(super) enum Held {
     /// A page's rows, with the fold over every row the query admits.
     Page {
@@ -318,7 +319,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
 
 /// The handle state an evaluation borrows apart from its pacer.
 pub(super) struct State<'l> {
-    params: &'l [QueryParam],
+    pub(super) params: &'l [QueryParam],
     pub(super) held: &'l mut Option<Held>,
     pub(super) admitted: &'l mut Admitted,
     pub(super) retry: &'l mut bool,
@@ -353,7 +354,7 @@ pub(super) fn advance<P, Q: WorthQuery, T>(
 /// discarded and a retry is owed. When an earlier evaluation of the same
 /// poll left a frame the consumer has not been handed (`superseding`),
 /// this one replaces it, so it resets to the page.
-fn evaluate_page<P, Q: WorthQuery>(
+pub(super) fn evaluate_page<P, Q: WorthQuery>(
     audience: &(Arc<Core>, BranchId, Reader),
     state: &mut State<'_>,
     superseding: bool,

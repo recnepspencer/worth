@@ -71,33 +71,7 @@ impl AdmittedDriver<'_> {
     }
 }
 
-fn due<'a>(
-    ledger: &'a [EffectRecord],
-    posture: &'a EffectPosture,
-    limit: usize,
-) -> impl Iterator<Item = &'a EffectRecord> {
-    ledger
-        .iter()
-        .filter(|record| record.dispatchable && record.state == EffectState::Pending)
-        .filter(|record| posture.admits(record.intent.destination))
-        .take(limit)
-}
-
 impl Home {
-    /// Pending, dispatchable effects admitted by the posture at the same root.
-    pub fn due_effects(&self, limit: usize) -> Result<Vec<EffectRecord>, Error> {
-        let (ledger, posture) = self.drive_snapshot()?;
-        Ok(due(&ledger, &posture, limit).cloned().collect())
-    }
-
-    fn drive_snapshot(&self) -> Result<(Vec<EffectRecord>, EffectPosture), Error> {
-        let root = self.root()?;
-        Ok((
-            super::effects::effects_in(&root)?,
-            EffectPosture::of(&root.home_rows)?,
-        ))
-    }
-
     /// Dispatches every pending effect the home's effect posture admits
     /// through `driver` (the rest stay pending) and reconciles every
     /// uncertain one it admits, and every claim a dead incarnation left in
@@ -114,9 +88,41 @@ impl Home {
             driver,
             pass,
         };
+        let (ledger, _) = self.effect_batch(0, usize::MAX, limit, limit)?;
+        self.drive_batch(admitted, &ledger)
+    }
+
+    /// Bound both ledger reads and provider calls. Continue after the last
+    /// visited row so permanently uncertain intents cannot starve later work.
+    pub fn drive_effect_batch(
+        &self,
+        driver: &dyn EffectDriver,
+        start: u64,
+        limit: usize,
+    ) -> Result<Option<u64>, Error> {
+        let pass = admit::<DriveEffectsOp>(&self.shared.admission)?;
+        let (ledger, next) = self.effect_batch(start, limit, limit, limit)?;
+        self.drive_batch(
+            AdmittedDriver {
+                home: self,
+                driver,
+                pass,
+            },
+            &ledger,
+        )?;
+        Ok(next)
+    }
+
+    fn drive_batch(
+        &self,
+        admitted: AdmittedDriver<'_>,
+        ledger: &[EffectRecord],
+    ) -> Result<DriveReport, Error> {
         let mut report = DriveReport::default();
-        let (ledger, posture) = self.drive_snapshot()?;
-        for pending in due(&ledger, &posture, limit) {
+        for pending in ledger
+            .iter()
+            .filter(|record| record.state == EffectState::Pending)
+        {
             admitted.dispatch(pending, &mut report)?;
             if self.effect_posture()? == EffectPosture::Inert {
                 return Ok(report);
@@ -126,13 +132,9 @@ impl Home {
         // it is reconciled by key, never dispatched again. A provider is
         // asked only about effects this home may send: never one an
         // environment fork inherited, nor one its posture holds back.
-        let live = self.root()?.incarnation;
-        let orphaned = |state: EffectState| matches!(state, EffectState::InFlight { incarnation, .. } if incarnation != live);
         for uncertain in ledger
             .iter()
-            .filter(|record| record.dispatchable && posture.admits(record.intent.destination))
-            .filter(|record| record.state == EffectState::Uncertain || orphaned(record.state))
-            .take(limit)
+            .filter(|record| record.state != EffectState::Pending)
         {
             admitted.reconcile(uncertain, &mut report)?;
             if self.effect_posture()? == EffectPosture::Inert {

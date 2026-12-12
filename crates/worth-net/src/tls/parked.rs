@@ -54,15 +54,30 @@ impl Channel {
         scratch: &mut [u8],
         map: impl FnOnce(&[u8]) -> Option<Vec<u8>>,
     ) -> Result<Vec<u8>, Error> {
-        if let Some(tls) = self.handshake.as_mut() {
-            let plain = tls.receive(data, scratch)?;
+        self.incoming.extend_from_slice(data);
+        // Feed exactly one record at a time until Finished. The next record
+        // may already request a reciprocal update under the application keys.
+        while let Some(tls) = self.handshake.as_mut() {
+            let [_, _, _, hi, lo, ..] = self.incoming.as_slice() else {
+                return Ok(Vec::new());
+            };
+            let size = 5 + usize::from(u16::from_be_bytes([*hi, *lo]));
+            if size > MAX_FRAME_BYTES + 261 {
+                return Err(Error::Transport);
+            }
+            let Some(record) = self.incoming.get(..size) else {
+                return Ok(Vec::new());
+            };
+            if !tls.receive(record, scratch)?.is_empty() {
+                return Err(Error::Transport);
+            }
+            self.incoming.drain(..size);
             if tls.ready() {
                 self.establish(map)?;
+                break;
             }
-            return Ok(plain);
         }
         let active = self.active.as_mut().ok_or(Error::Transport)?;
-        self.incoming.extend_from_slice(data);
         let mut plain = Vec::new();
         let mut rest = self.incoming.as_mut_slice();
         while let [typ, major, minor, hi, lo, ..] = &*rest {
@@ -113,7 +128,9 @@ impl Channel {
             .negotiated_cipher_suite()
             .tls13()
             .ok_or(Error::Transport)?;
-        self.incoming = incoming;
+        if !incoming.is_empty() {
+            return Err(Error::Transport);
+        }
         self.pending = pending;
         self.active = Some(Box::new(Traffic {
             kernel,

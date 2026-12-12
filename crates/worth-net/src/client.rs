@@ -134,7 +134,9 @@ impl<P> WorthNetClient<P> {
                 }
                 self.lease = Some(lease);
             }
-            WorthFrame::Withdraw | WorthFrame::Revoked => self.withdraw(),
+            WorthFrame::PageTooLarge | WorthFrame::Withdraw | WorthFrame::Revoked => {
+                self.withdraw()
+            }
             WorthFrame::BlobChunk(_) | WorthFrame::Ack { .. } if self.lease.is_some() => {}
             WorthFrame::Credit { .. }
             | WorthFrame::KeepAlive
@@ -177,20 +179,26 @@ impl<P> WorthNetClient<P> {
         out: &mut dyn Write,
         now: i64,
     ) -> Result<Vec<WorthFrame>, Error> {
-        if input.len() > MAX_FRAME_BYTES * 2 {
-            return Err(Error::TooLarge);
-        }
         let mut scratch = [0; MAX_FRAME_BYTES * 2];
-        let plain = self.tls.receive(input, &mut scratch)?;
-        if self.tls.ready() && self.tls.state().alpn_protocol() != Some(ALPN) {
-            return Err(Error::Unauthorized);
-        }
-        let frames = self.decoder.feed(&plain)?;
-        for frame in &frames {
-            if self.closed {
-                return Err(Error::Invalid);
+        let mut frames = Vec::new();
+        let mut rest = input;
+        loop {
+            let (chunk, tail) = rest.split_at(rest.len().min(MAX_FRAME_BYTES));
+            let plain = self.tls.receive(chunk, &mut scratch)?;
+            if self.tls.ready() && self.tls.state().alpn_protocol() != Some(ALPN) {
+                return Err(Error::Unauthorized);
             }
-            self.observe(frame, now)?;
+            for frame in self.decoder.feed(&plain)? {
+                if self.closed {
+                    return Err(Error::Invalid);
+                }
+                self.observe(&frame, now)?;
+                frames.push(frame);
+            }
+            if tail.is_empty() {
+                break;
+            }
+            rest = tail;
         }
         while !self.closed && wire::flush(&mut self.tls, out)? && self.tls.ready() {
             let Some(packet) = self.outgoing.pop_front() else {

@@ -5,24 +5,59 @@ use worth_net::*;
 #[test]
 fn parked_mutually_authenticated_subscribers_fit_three_kib() -> Test {
     let w = World::new()?;
-    let (server, client) = (Keys::new()?, Keys::new()?);
-    let mut s = w.server(&server, &client, b"reader")?;
+    use bank_program::Minimum;
+    const N: usize = 16;
+    let server = Keys::new()?;
+    let clients = (0..N).map(|_| Keys::new()).collect::<Test<Vec<_>>>()?;
+    let mut s = Server::new(
+        w.home.clone(),
+        server.trust(&clients)?,
+        |_| Some(b"reader".to_vec()),
+        [11; 32],
+        1024,
+    )?;
+    s.register::<Minimum>(|p| {
+        Some(Minimum {
+            amount: i64::from(*p.first()?),
+        })
+    })?;
+    let subscribe = |s: &mut Server, client: &Keys, i: u8| -> Test<_> {
+        let mut c = Client::new(
+            client.identity(&server)?,
+            "localhost".try_into()?,
+            s.verifying_key(),
+        )?;
+        c.subscribe(ProjectionStream::<Minimum>::new(vec![i]), None)?;
+        handshake(s, c)
+    };
     let ids = (0..32)
         .map(|_| s.connect())
         .collect::<Result<Vec<_>, _>>()?;
     for id in ids {
         s.disconnect(id)
     }
-    let (_, c, first) = open(&mut s, &server, &client, None)?;
+    let (_, c, first) = subscribe(&mut s, clients.first().ok_or("no client")?, 50)?;
     assert!(matches!(first, WorthFrame::Reset { .. }));
     assert_eq!(
         c.negotiated_group(),
         Some(rustls::NamedGroup::X25519MLKEM768)
     );
-    const N: usize = 16;
-    let mut result = Ok(());
+
+    let mut result: Test = Ok(());
     let stats = allocation_counter::measure(|| {
-        result = (0..N).try_for_each(|_| open(&mut s, &server, &client, None).map(drop));
+        result = (0u8..).zip(&clients).try_for_each(|(i, client)| {
+            let amount = if i % 2 == 0 { i } else { i + 50 };
+            let (_, _, frame) = subscribe(&mut s, client, amount)?;
+            let WorthFrame::Reset {
+                page: ProjectionValue::Page(rows),
+                ..
+            } = frame
+            else {
+                return Err("missing independent page".into());
+            };
+            assert_eq!(rows.len(), usize::from(amount <= 50));
+            Ok(())
+        });
     });
     result?;
     let heap = usize::try_from(stats.bytes_current)?.div_ceil(N);
@@ -108,31 +143,40 @@ fn resume_requires_a_current_signed_page_bound_to_the_same_peer() -> Test {
 #[test]
 fn resident_set_growth_for_established_peers() -> Test {
     fn rss() -> Test<usize> {
-        use std::os::windows::process::CommandExt;
-        let cmd = format!("(Get-Process -Id {}).WorkingSet64", std::process::id());
-        let out = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &cmd])
-            .creation_flags(0x08000000)
-            .output()?;
-        Ok(String::from_utf8(out.stdout)?.trim().parse()?)
+        Ok(memory_stats::memory_stats()
+            .ok_or("missing process counters")?
+            .physical_mem)
     }
     let w = World::new()?;
     let (server, client) = (Keys::new()?, Keys::new()?);
     let mut s = w.server(&server, &client, b"reader")?;
-    for _ in 0..128 {
+    for _ in 0..48 {
         open(&mut s, &server, &client, None)?;
     }
-    // Measure marginal working set after warming the crypto provider,
-    // allocator and shared query. Nextest gives this case its own process.
-    let a = rss()?;
-    for _ in 0..384 {
-        open(&mut s, &server, &client, None)?;
+    // Windows commits heap regions in bursts. Estimate resident growth
+    // from the median of all pairwise slopes (Theil-Sen), including slab
+    // growth. Neither a single region allocation nor an isolated page-out
+    // should determine the result. Nextest isolates this process.
+    let mut samples = Vec::with_capacity(21);
+    for i in 0..=20 {
+        samples.push(rss()?);
+        if i < 20 {
+            for _ in 0..4 {
+                open(&mut s, &server, &client, None)?;
+            }
+        }
     }
-    let b = rss()?;
-    let growth = b.saturating_sub(a).div_ceil(384);
+    let mut slopes = Vec::new();
+    for (i, &before) in samples.iter().enumerate() {
+        for (j, &after) in samples.iter().enumerate().skip(i + 1) {
+            slopes.push(after.saturating_sub(before).div_ceil(4 * (j - i)));
+        }
+    }
+    slopes.sort_unstable();
+    let growth = *slopes.get(slopes.len() / 2).ok_or("no observations")?;
     writeln!(
         std::io::stderr(),
-        "working set {a} -> {b} = {growth} bytes per socket"
+        "resident bytes per socket = {growth}, working sets {samples:?}"
     )?;
     assert!(growth <= 3072);
     Ok(())

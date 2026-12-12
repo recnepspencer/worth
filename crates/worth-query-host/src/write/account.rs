@@ -59,6 +59,9 @@ impl Core {
             lsn: receipt.lsn(),
         };
         self.transactions.lock()?.publish(event);
+        if receipt.changed() {
+            self.due.notify();
+        }
         Ok(())
     }
 }

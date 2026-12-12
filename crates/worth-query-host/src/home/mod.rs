@@ -3,6 +3,8 @@
 //! subsystem reaches the spine through.
 
 mod branch_records;
+mod due;
+pub use due::DueWork;
 mod fenced;
 mod governance;
 mod records;
@@ -54,6 +56,7 @@ pub(crate) struct Core {
     pub(crate) memo: Mutex<MemoStore>,
     /// The footprint versions tier-two memo keys are built from.
     pub(crate) footprints: Mutex<FootprintClock>,
+    pub(crate) due: due::Listeners,
     /// Serializes schedule ticks, so `fault` belongs to the tick running.
     pub(crate) ticking: Mutex<()>,
     /// The front-door refusal a schedule handler raised in this tick.
@@ -277,6 +280,7 @@ impl Core {
             memo: Mutex::new(MemoStore::new(config.memo_budget)),
             footprints: Mutex::new(FootprintClock::default()),
             ticking: Mutex::new(()),
+            due: Default::default(),
             fault: Mutex::new(None),
             rel,
             program,

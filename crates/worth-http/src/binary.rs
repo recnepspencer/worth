@@ -65,6 +65,7 @@ pub enum BinaryFrame<Value> {
         sequence: u64,
     },
     Withdraw,
+    PageTooLarge,
 }
 
 pub struct BinaryCodec<Value, const LIMIT: usize = MAX_FRAME_BYTES>(
@@ -73,12 +74,17 @@ pub struct BinaryCodec<Value, const LIMIT: usize = MAX_FRAME_BYTES>(
 
 impl<Value: Serialize + DeserializeOwned, const LIMIT: usize> BinaryCodec<Value, LIMIT> {
     pub fn encode(frame: &BinaryFrame<Value>) -> Result<Bytes, Error> {
-        let mut out = vec![1];
-        frame.write_payload(&mut out)?;
-        if out.len() > LIMIT {
+        let limit = LIMIT.min(MAX_FRAME_BYTES);
+        if limit < 2 {
             return Err(Error::TooLarge);
         }
-        bounded(out)
+        let mut out = Bounded {
+            bytes: vec![1],
+            limit,
+            overflow: false,
+        };
+        frame.write_payload(&mut out)?;
+        Ok(out.bytes.into())
     }
     pub fn decode(bytes: &[u8]) -> Result<BinaryFrame<Value>, Error> {
         if bytes.len() > LIMIT.min(MAX_FRAME_BYTES) {
@@ -97,11 +103,11 @@ impl<Value: Serialize + DeserializeOwned, const LIMIT: usize> BinaryCodec<Value,
 }
 
 impl<Value: Serialize + DeserializeOwned> BinaryFrame<Value> {
-    fn write_payload(&self, out: &mut Vec<u8>) -> Result<(), Error> {
+    fn write_payload(&self, out: &mut Bounded) -> Result<(), Error> {
         use BinaryFrame::*;
         match self {
             Subscribe { path, params } => payload(out, 1, (path, params))?,
-            Unsubscribe => out.push(2),
+            Unsubscribe => out.bytes.push(2),
             Resume {
                 path,
                 params,
@@ -116,16 +122,17 @@ impl<Value: Serialize + DeserializeOwned> BinaryFrame<Value> {
                 expected,
             } => payload(out, 6, (path, input, key, expected))?,
             BlobChunk(chunk) => {
-                out.push(7);
-                out.extend_from_slice(chunk);
+                out.bytes.push(7);
+                out.append(chunk)?;
             }
             UpToDate { cursor } => payload(out, 8, cursor)?,
-            Revoked => out.push(9),
-            KeepAlive => out.push(10),
+            Revoked => out.bytes.push(9),
+            KeepAlive => out.bytes.push(10),
             Answer(value) => payload(out, 11, value)?,
             Credit { stream, frames } => payload(out, 12, (stream, frames))?,
             Ack { stream, sequence } => payload(out, 13, (stream, sequence))?,
-            Withdraw => out.push(14),
+            Withdraw => out.bytes.push(14),
+            PageTooLarge => out.bytes.push(15),
         }
         Ok(())
     }
@@ -178,6 +185,7 @@ impl<Value: Serialize + DeserializeOwned> BinaryFrame<Value> {
                 Ack { stream, sequence }
             }
             14 => Withdraw,
+            15 => PageTooLarge,
             _ => return Err(Error::Invalid),
         };
         Ok(frame)
@@ -190,11 +198,44 @@ fn read<T: serde::de::DeserializeOwned>(data: &[u8]) -> Result<T, Error> {
     T::deserialize(&mut decoder).map_err(|_| Error::Invalid)
 }
 
-fn payload(out: &mut Vec<u8>, tag: u8, value: impl Serialize) -> Result<(), Error> {
-    out.push(tag);
-    rmp_serde::encode::write(out, &value).map_err(|_| Error::Encoding)
+fn payload(out: &mut Bounded, tag: u8, value: impl Serialize) -> Result<(), Error> {
+    out.bytes.push(tag);
+    rmp_serde::encode::write(out, &value).map_err(|_| {
+        if out.overflow {
+            Error::TooLarge
+        } else {
+            Error::Encoding
+        }
+    })
 }
 
+struct Bounded {
+    bytes: Vec<u8>,
+    limit: usize,
+    overflow: bool,
+}
+impl Bounded {
+    fn append(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        if bytes.len() > self.limit.saturating_sub(self.bytes.len()) {
+            self.overflow = true;
+            return Err(Error::TooLarge);
+        }
+        self.bytes.extend_from_slice(bytes);
+        Ok(())
+    }
+}
+impl std::io::Write for Bounded {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.append(bytes)
+            .map_err(|_| std::io::ErrorKind::WriteZero)?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(feature = "http")]
 pub(crate) fn bounded(out: Vec<u8>) -> Result<Bytes, Error> {
     if out.len() > MAX_FRAME_BYTES {
         Err(Error::TooLarge)

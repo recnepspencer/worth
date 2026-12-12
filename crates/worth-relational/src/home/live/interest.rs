@@ -19,6 +19,7 @@ impl Interest {
             lagged: 0,
             readopted: None,
             interrupted: false,
+            withdrawn: false,
             dirty: None,
         }
     }

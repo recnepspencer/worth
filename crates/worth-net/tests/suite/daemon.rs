@@ -110,3 +110,102 @@ fn maintenance_collects_an_expired_unattached_upload() -> Test {
     assert_eq!(after.objects_removed, 0);
     Ok(())
 }
+
+fn network_peer(
+    addr: std::net::SocketAddr,
+    server: &Keys,
+    device: &Keys,
+    key: Vec<u8>,
+) -> Test<(Client, std::net::TcpStream)> {
+    use bank_program::Board;
+    use std::io::Read;
+    let mut socket = std::net::TcpStream::connect(addr)?;
+    socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+    socket.set_write_timeout(Some(Duration::from_secs(5)))?;
+    let mut c = Client::new(device.identity(server)?, "localhost".try_into()?, key)?;
+    c.subscribe(ProjectionStream::<Board>::new(Vec::new()), None)?;
+    c.step(&[], &mut socket, now())?;
+    let mut buf = [0; 16384];
+    loop {
+        let n = socket.read(&mut buf)?;
+        if n == 0 {
+            return Err("disconnected before reset".into());
+        }
+        let frames = c.step(buf.get(..n).ok_or("read overflow")?, &mut socket, now())?;
+        if matches!(frames.as_slice(), [WorthFrame::Reset { .. }]) {
+            return Ok((c, socket));
+        }
+    }
+}
+
+#[test]
+fn busy_socket_cannot_starve_another_readers_revocation_or_listener_shutdown() -> Test {
+    use bank_program::Board;
+    use std::io::{Read, Write};
+    let w = World::new()?;
+    let server = Keys::new()?;
+    let devices = [Keys::new()?, Keys::new()?];
+    let [busy, reader] = &devices;
+    let writer = busy.cert.clone();
+    let mut s = Server::new(
+        w.home.clone(),
+        server.trust(&devices)?,
+        move |der| {
+            Some(if der == writer.as_ref() {
+                b"author".to_vec()
+            } else {
+                b"reader".to_vec()
+            })
+        },
+        [11; 32],
+        4,
+    )?;
+    s.register::<Board>(|_| Some(Board))?;
+    let key = s.verifying_key();
+    let daemon = WorthNetDaemon::new(s)?;
+    let listener = mio::net::TcpListener::bind("127.0.0.1:0".parse()?)?;
+    let addr = listener.local_addr()?;
+    let shutdown = daemon.shutdown();
+    let worker = std::thread::spawn(move || daemon.serve(listener));
+    let result = (|| -> Test {
+        let (mut noisy, mut source) = network_peer(addr, &server, busy, key.clone())?;
+        let (mut client, mut socket) = network_peer(addr, &server, reader, key)?;
+        // Queue far more records than can fit in one service turn.
+        let mut burst = Vec::new();
+        for _ in 0..512 {
+            noisy.renew()?;
+            noisy.step(&[], &mut burst, now())?;
+        }
+        source.write_all(&burst)?;
+        w.home.governance().deactivate_principal(w.reader)?;
+        let mut buf = [0; 2048];
+        loop {
+            let n = socket.read(&mut buf)?;
+            if n == 0 {
+                return Err("revocation was lost".into());
+            }
+            let frames = client.step(buf.get(..n).ok_or("read overflow")?, &mut socket, now())?;
+            if !frames.is_empty() {
+                assert_eq!(frames, [WorthFrame::Revoked]);
+                break;
+            }
+        }
+        shutdown.request()?;
+        // Keep the noisy socket open through shutdown. Already admitted
+        // frames may finish, but input may not prolong the drain.
+        loop {
+            match source.read(&mut buf) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => break,
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        shutdown.request()?;
+    }
+    worker.join().map_err(|_| "listener failed")??;
+    result
+}

@@ -16,7 +16,7 @@ pub type Client = WorthNetClient<Bank>;
 pub const SCOPE: ScopeKey = ScopeKey::new(0);
 
 pub struct Keys {
-    cert: CertificateDer<'static>,
+    pub cert: CertificateDer<'static>,
     key: Vec<u8>,
 }
 impl Keys {
@@ -28,8 +28,13 @@ impl Keys {
         })
     }
     pub fn identity(&self, peer: &Self) -> Test<Identity> {
+        self.trust(std::slice::from_ref(peer))
+    }
+    pub fn trust(&self, peers: &[Self]) -> Test<Identity> {
         let mut roots = RootCertStore::empty();
-        roots.add(peer.cert.clone())?;
+        for peer in peers {
+            roots.add(peer.cert.clone())?;
+        }
         Ok(Identity::new(
             vec![self.cert.clone()],
             PrivatePkcs8KeyDer::from(self.key.clone()).into(),
@@ -46,6 +51,16 @@ pub struct World {
 }
 impl World {
     pub fn new() -> Test<Self> {
+        Self::with_handler(|_| Ok(()))
+    }
+    pub fn with_handler(
+        handler: impl Fn(
+                &mut worth_query_host::Draft<'_, Bank, Update>,
+            ) -> Result<(), worth_query_host::Error>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Test<Self> {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
         let config = HomeConfig::new(
             HomeId::from_bytes([1; 16]),
@@ -53,7 +68,7 @@ impl World {
             CursorKey::new([2; 32]),
         );
         let (home, _) = Home::<Bank>::builder(RamMedia::new(&RamDisk::new()), config)
-            .on_schedule::<Update>(|_, _| Ok(()))
+            .on_schedule::<Update>(move |draft, _| handler(draft))
             .open()?;
         let g = home.governance();
         let reader = g.register_principal(b"reader")?;
@@ -153,6 +168,9 @@ pub fn open(
         s.verifying_key(),
     )?;
     c.subscribe(ProjectionStream::<Board>::new(Vec::new()), cursor)?;
+    handshake(s, c)
+}
+pub fn handshake(s: &mut Server, mut c: Client) -> Test<(ConnectionId, Client, WorthFrame)> {
     let id = s.connect()?;
     let mut response = Vec::new();
     for _ in 0..10 {

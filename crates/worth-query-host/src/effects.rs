@@ -43,6 +43,18 @@ impl HomeEffectLedger<'_> {
         Ok(self.core.rel.due_effects(limit)?)
     }
 
+    /// Dispatch or reconcile a bounded ledger slice. Return the next scan
+    /// position, or None at the end. Never resend an ambiguous operation.
+    pub fn drive(
+        &self,
+        driver: &dyn EffectDriver,
+        start: u64,
+        limit: usize,
+    ) -> Result<Option<u64>, Error> {
+        self.core.admit(FrontDoorOp::Effects)?;
+        Ok(self.core.rel.drive_effect_batch(driver, start, limit)?)
+    }
+
     /// Effect `id` as the ledger records it.
     pub fn effect(&self, id: u64) -> Result<EffectRecord, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
@@ -84,7 +96,9 @@ impl HomeEffectLedger<'_> {
     ) -> Result<Inbound<Receipt>, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
         let pin = self.core.rel.effect_pin(id)?;
-        Ok(self.core.rel.complete_effect(pin, outcome)?)
+        let answer = self.core.rel.complete_effect(pin, outcome)?;
+        self.core.due.notify();
+        Ok(answer)
     }
 
     /// Which effects this home may dispatch: live unless set otherwise.
@@ -99,6 +113,8 @@ impl HomeEffectLedger<'_> {
     /// posture does not admit is never due.
     pub fn set_effect_posture(&self, posture: EffectPosture) -> Result<Receipt, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
-        Ok(self.core.rel.set_effect_posture(posture)?)
+        let receipt = self.core.rel.set_effect_posture(posture)?;
+        self.core.due.notify();
+        Ok(receipt)
     }
 }

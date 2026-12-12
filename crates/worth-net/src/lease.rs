@@ -6,6 +6,7 @@ use aws_lc_rs::{
     signature::{Ed25519KeyPair, UnparsedPublicKey, ED25519},
 };
 use std::fmt::Write;
+pub(crate) const CURSOR_LEN: usize = 224;
 pub(crate) const LIFETIME: i64 = 30_000_000;
 
 pub(crate) fn digest(parts: &[&[u8]]) -> [u8; 32] {
@@ -38,14 +39,14 @@ impl Lease {
         ]
         .concat();
         let sig = key.sign(&message);
-        let mut cursor = String::with_capacity(224);
+        let mut cursor = String::with_capacity(CURSOR_LEN);
         for byte in message.iter().skip(32).chain(sig.as_ref()) {
             write!(cursor, "{byte:02x}").map_err(|_| Error::Invalid)?;
         }
         Ok(cursor)
     }
     pub fn verify(key: &[u8], peer: &[u8; 32], cursor: &str) -> Option<Self> {
-        if cursor.len() != 224 || !cursor.is_ascii() {
+        if cursor.len() != CURSOR_LEN || !cursor.is_ascii() {
             return None;
         }
         let bytes = cursor
