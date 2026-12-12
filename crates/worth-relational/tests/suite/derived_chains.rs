@@ -159,6 +159,11 @@ fn a_cycle_through_derived_outputs_is_refused_and_leaves_the_branch_untouched() 
         again,
         Err(Error::DerivedCycle { output: TOTAL, .. })
     ));
+    let (_, receipt) = home
+        .act(MAIN, |tx| tx.put(links[0], VALUE, int(7)))
+        .unwrap();
+    assert_eq!(receipt.derived().evaluated, 3);
+    assert_eq!(total(&home, links[2]), 9);
 }
 
 const WIDE: TableId = TableId::new(31);

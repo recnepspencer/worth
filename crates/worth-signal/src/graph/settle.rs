@@ -109,7 +109,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 continue;
             }
             work.charge(1, ChargedBytes::ZERO)?;
-            match self.evaluate(top) {
+            match self.evaluate(top, None) {
                 Ok(outcome) => {
                     self.apply(top, outcome, report);
                     self.leave(top, stack, &mut on_stack);

@@ -78,6 +78,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                                     .slots
                                     .get(reader)?
                                     .deps
+                                    .targets
                                     .get(worth_id::u32_to_usize(i))
                             });
                             if let Some(Dep::Range { keys, .. }) = dep

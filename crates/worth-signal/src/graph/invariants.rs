@@ -27,7 +27,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let mut row_reads = BTreeSet::new();
         let mut range_reads = 0;
         for (node, slot) in branch.slots.iter().enumerate() {
-            for upstream in upstream_nodes(&slot.deps) {
+            for upstream in upstream_nodes(&slot.deps.targets) {
                 assert!(
                     branch.dependents.of(upstream).any(|reader| reader == node),
                     "node {node} reads {upstream} unindexed"
@@ -39,7 +39,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 );
             }
             self.assert_bound(node, &slot.deps);
-            for dep in slot.deps.iter() {
+            for dep in slot.deps.targets.iter() {
                 match dep {
                     Dep::Node { .. } => {}
                     // One bucket entry per aspect read, or one for the whole row
@@ -60,7 +60,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     self.schema.is_eager(node)
                 );
             }
-            if let Some(wake) = slot.wake {
+            if let Some(wake) = slot.wake() {
                 assert!(
                     branch.wakes.contains(&(wake, node)),
                     "node {node} lost its wake"
@@ -91,7 +91,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 assert!(branch
                     .slots
                     .get(*dependent)
-                    .is_some_and(|slot| upstream_nodes(&slot.deps).contains(&upstream)));
+                    .is_some_and(|slot| upstream_nodes(&slot.deps.targets).contains(&upstream)));
             }
         }
         let indexed_rows: usize = branch
@@ -113,7 +113,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         assert!(branch.wakes.iter().all(|(tick, node)| branch
             .slots
             .get(node)
-            .is_some_and(|slot| slot.wake == Some(tick))));
+            .is_some_and(|slot| slot.wake() == Some(tick))));
         assert!(branch.scratch.undo.is_empty() && !branch.scratch.journaling);
         self.assert_vacated();
         branch
@@ -125,17 +125,17 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// change its upstream node last made, so a clean node never looks
     /// clean over a change it missed, however often its edges were dropped
     /// and recreated. A forwarded node is dirty; only dirty nodes forward.
-    fn assert_bound(&self, node: usize, deps: &[Dep<K>]) {
+    fn assert_bound(&self, node: usize, deps: &super::recorded::Recorded<K>) {
         if self.branch.marks[node] {
             return;
         }
         assert!(!self.forwarded(node), "clean {node} is forwarded");
-        for dep in deps {
+        for dep in deps.observed() {
             if let Dep::Node {
                 node: upstream,
                 seen,
                 tolerant,
-            } = dep
+            } = &*dep
             {
                 assert_eq!(
                     *seen,
@@ -159,8 +159,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             }
             removed += 1;
             assert!(slot.vacated);
-            assert!(slot.deps.is_empty() && branch.dependents.of(node).next().is_none());
-            assert!(!branch.marks[node] && !branch.subscribed[node] && slot.wake.is_none());
+            assert!(slot.deps.targets.is_empty() && branch.dependents.of(node).next().is_none());
+            assert!(!branch.marks[node] && !branch.subscribed[node] && slot.wake().is_none());
             assert!(slot.value.is_none() && branch.obligations.get(node).is_none());
             assert!(branch.free.contains(&node) || slot.generation == u32::MAX);
         }

@@ -84,7 +84,7 @@ pub struct ExpressionSchema {
     /// Shared by everything derived from one build, so agreement is a pointer check.
     declarations: Arc<Declarations>,
     /// Operands sorted by name; a slot is a position in this order.
-    operands: Vec<(Box<str>, ExpressionType)>,
+    operands: Arc<[(Box<str>, ExpressionType)]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -134,7 +134,7 @@ impl ExpressionSchema {
     pub(crate) fn declarations_only(&self) -> Self {
         Self {
             declarations: self.declarations.clone(),
-            operands: Vec::new(),
+            operands: Arc::default(),
         }
     }
 

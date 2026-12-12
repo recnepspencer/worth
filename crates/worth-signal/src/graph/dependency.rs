@@ -113,7 +113,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// Whether `dep` still holds. A node dependency on a node that is not up
     /// to date answers only once that node settles. A row or range read
     /// that fails is the store's error, never a change or a missing row.
-    pub(crate) fn holds(&self, dep: &Dep<K>) -> Result<Holds, Error<N::Error>> {
+    pub(super) fn holds(
+        &self,
+        dep: &Dep<K>,
+        wave: Option<&super::wave::Wave<'_, K, R>>,
+        at: usize,
+    ) -> Result<Holds, Error<N::Error>> {
         let check = match dep {
             Dep::Node {
                 node,
@@ -130,7 +135,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             }
             Dep::Row { source, key, seen } => Check::Row {
                 seen: pack_newest(*seen),
-                now: pack_newest(self.row_stamp(*source, key)?),
+                now: match wave.and_then(|cache| cache.get(at, *source, key)) {
+                    Some((stamp, _)) => pack(stamp),
+                    None => pack_newest(self.row_stamp(*source, key)?),
+                },
             },
             Dep::Range {
                 source, keys, seen, ..

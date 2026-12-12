@@ -7,6 +7,7 @@ use std::ops::{Bound, RangeInclusive};
 
 use super::cell::{Cell, Phase, AUTHORED};
 use super::key::RowKey;
+use super::read::RowCursor;
 use super::space::{RowChange, RowSpace};
 use crate::Error;
 
@@ -131,8 +132,9 @@ impl RowCandidate {
     /// returns a row to its base value.
     pub(crate) fn changes(&self) -> Result<Vec<RowChange>, Error> {
         let mut changes = Vec::with_capacity(self.writes.len());
+        let mut cursor = RowCursor::new(&self.base);
         for (key, (after, phase)) in &self.writes {
-            let before = self.base.get(key)?;
+            let before = cursor.atom(key)?;
             let same = match (&before, after) {
                 (Some(row), Some(cell)) => row.cell() == cell,
                 (None, None) => true,
@@ -148,6 +150,17 @@ impl RowCandidate {
             }
         }
         Ok(changes)
+    }
+
+    pub(super) fn overlaps(&self, range: &RangeInclusive<RowKey>) -> bool {
+        self.writes
+            .last_key_value()
+            .is_some_and(|(last, _)| last >= range.start())
+            && self
+                .writes
+                .first_key_value()
+                .is_some_and(|(first, _)| first <= range.end())
+            && self.overlay(range).next().is_some()
     }
 
     fn overlay<'a>(

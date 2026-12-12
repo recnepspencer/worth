@@ -13,18 +13,45 @@ use crate::width::u32_to_usize;
 
 use super::value::{ExpressionValue, Repr};
 
+/// Most formulas bind at most two operands. Keep those inline, and
+/// store any further bindings sparsely even for very large schemas.
+#[derive(Debug, Default)]
+struct Bindings {
+    first: [Option<(usize, ExpressionValue)>; 2],
+    rest: BTreeMap<usize, ExpressionValue>,
+}
+
+impl Bindings {
+    fn get(&self, index: &usize) -> Option<&ExpressionValue> {
+        self.first
+            .iter()
+            .flatten()
+            .find(|(i, _)| i == index)
+            .map(|(_, value)| value)
+            .or_else(|| self.rest.get(index))
+    }
+
+    fn insert(&mut self, index: usize, value: ExpressionValue) {
+        if let Some(slot) = self.first.iter_mut().find(|slot| slot.is_none()) {
+            *slot = Some((index, value));
+        } else {
+            self.rest.insert(index, value);
+        }
+    }
+}
+
 /// Operand values bound against one schema.
 #[derive(Debug, Clone)]
 pub struct ExpressionInputs {
     schema: ExpressionSchema,
-    values: Arc<BTreeMap<Box<str>, ExpressionValue>>,
+    values: Arc<Bindings>,
 }
 
 impl ExpressionInputs {
     pub fn builder(schema: &ExpressionSchema) -> ExpressionInputsBuilder {
         ExpressionInputsBuilder {
             schema: schema.clone(),
-            values: BTreeMap::new(),
+            values: Bindings::default(),
         }
     }
 
@@ -32,9 +59,28 @@ impl ExpressionInputs {
         &self.schema
     }
 
+    pub(super) fn checked(
+        &self,
+        name: &str,
+        ty: &ExpressionType,
+    ) -> ExpressionResult<Option<&ExpressionValue>> {
+        let Some(index) = self.schema.operand_index(name) else {
+            return Ok(None);
+        };
+        if let Some((_, declared)) = self.schema.operand_at(index)
+            && declared != ty
+        {
+            return Err(Error::new(Detail::TypeMismatch {
+                expected: ty.to_string(),
+                found: declared.to_string(),
+            }));
+        }
+        Ok(self.values.get(&index))
+    }
+
     /// The value bound to operand `name`, if any.
     pub fn value(&self, name: &str) -> Option<&ExpressionValue> {
-        self.values.get(name)
+        self.values.get(&self.schema.operand_index(name)?)
     }
 }
 
@@ -43,21 +89,25 @@ impl ExpressionInputs {
 #[derive(Debug)]
 pub struct ExpressionInputsBuilder {
     schema: ExpressionSchema,
-    values: BTreeMap<Box<str>, ExpressionValue>,
+    values: Bindings,
 }
 
 impl ExpressionInputsBuilder {
     /// Binds `value` to operand `name`. Unknown and repeated operands deny,
     /// as does a value that does not conform to the declared type.
     pub fn bind(mut self, name: &str, value: ExpressionValue) -> ExpressionResult<Self> {
-        let Some(ty) = self.schema.operand(name) else {
+        let Some(index) = self.schema.operand_index(name) else {
             return Err(Error::new(Detail::UnknownBinding(name.to_string())));
         };
-        if self.values.contains_key(name) {
+        if self.values.get(&index).is_some() {
             return Err(Error::new(Detail::AmbiguousBinding(name.to_string())));
         }
+        let (_, ty) = self
+            .schema
+            .operand_at(index)
+            .ok_or_else(|| Error::invariant("the operand index belongs to the schema"))?;
         conform(&self.schema, &value, ty)?;
-        self.values.insert(name.into(), value);
+        self.values.insert(index, value);
         Ok(self)
     }
 
@@ -102,8 +152,9 @@ fn conform(
     value: &ExpressionValue,
     ty: &ExpressionType,
 ) -> ExpressionResult<()> {
-    let mut pending = vec![(value, ty)];
-    while let Some((value, ty)) = pending.pop() {
+    let mut pending = Vec::new();
+    let mut first = Some((value, ty));
+    while let Some((value, ty)) = first.take().or_else(|| pending.pop()) {
         let fits = match (&value.0, ty) {
             (Repr::Bool(_), ExpressionType::Bool)
             | (Repr::Float32(_), ExpressionType::Float32)

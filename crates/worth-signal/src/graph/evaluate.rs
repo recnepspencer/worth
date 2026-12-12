@@ -5,6 +5,8 @@
 //! outcome in order. Every row read happens here, so applying an outcome
 //! never touches a store.
 
+use super::recorded::Recorded;
+use super::wave::Wave;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::{Dep, Holds};
 use crate::graph::node::{Compute, Condition, Derived};
@@ -31,7 +33,7 @@ pub(crate) enum Verdict<K, V> {
         closed: bool,
     },
     /// The computation ran.
-    Computed { value: Option<V>, deps: Vec<Dep<K>> },
+    Computed { value: Option<V>, deps: Recorded<K> },
 }
 
 /// Why evaluation stopped before deciding.
@@ -48,7 +50,11 @@ impl<E> From<Error<E>> for Interrupt<E> {
 }
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
-    pub(crate) fn evaluate(&self, node: usize) -> Result<Outcome<K, V>, Interrupt<N::Error>> {
+    pub(super) fn evaluate<'g>(
+        &'g self,
+        node: usize,
+        wave: Option<&'g Wave<'g, K, R>>,
+    ) -> Result<Outcome<K, V>, Interrupt<N::Error>> {
         let slot = self
             .branch
             .slots
@@ -103,7 +109,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             Some(Condition::Temporal(temporal)) => Some(temporal),
             _ => None,
         };
-        let (changed, range_checks) = self.verify(&slot.deps, temporal.is_some())?;
+        let (changed, range_checks) = self.verify(&slot.deps, temporal.is_some(), wave)?;
         let must_run = !slot.evaluated || slot.held || slot.recompute || changed;
         let mut timing = None;
         if let Some(temporal) = temporal {
@@ -115,15 +121,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             // would restart a debounce for ever.
             let changed = changed
                 || slot.recompute
-                || (!slot.evaluated && slot.timing.pending_since().is_none());
-            let decision = temporal.decide(slot.timing, changed, self.branch.clock);
+                || (!slot.evaluated && slot.timing().pending_since().is_none());
+            let decision = temporal.decide(slot.timing(), changed, self.branch.clock);
             timing = Some((decision.state(), decision.wake()));
             if decision.gate() != Gate::Eligible {
                 let deps = match changed {
                     true => Some(
                         slot.deps
-                            .iter()
-                            .map(|dep| self.reobserved(dep))
+                            .observed()
+                            .map(|dep| self.reobserved(&dep))
                             .collect::<Result<_, _>>()?,
                     ),
                     false => None,
@@ -145,7 +151,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 range_checks,
             });
         }
-        let verdict = self.recompute(node, derived, gate_dep)?;
+        let verdict = self.recompute(node, derived, gate_dep, &slot.deps, wave)?;
         Ok(Outcome {
             verdict,
             timing,
@@ -158,15 +164,16 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// settled, as a gate re-observing them needs.
     fn verify(
         &self,
-        deps: &[Dep<K>],
+        deps: &Recorded<K>,
         exhaustive: bool,
+        wave: Option<&Wave<'_, K, R>>,
     ) -> Result<(bool, u64), Interrupt<N::Error>> {
         let (mut changed, mut range_checks) = (false, 0);
-        for dep in deps {
-            if matches!(dep, Dep::Range { .. }) {
+        for (at, dep) in deps.observed().enumerate() {
+            if matches!(*dep, Dep::Range { .. }) {
                 range_checks += 1;
             }
-            match self.holds(dep)? {
+            match self.holds(&dep, wave, at)? {
                 Holds::Yes => {}
                 Holds::No => {
                     changed = true;
@@ -180,13 +187,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         Ok((changed, range_checks))
     }
 
-    fn recompute(
-        &self,
+    fn recompute<'g>(
+        &'g self,
         node: usize,
         derived: &Derived<K, V, R, N>,
         gate_dep: Option<Dep<K>>,
+        previous: &'g Recorded<K>,
+        wave: Option<&'g Wave<'g, K, R>>,
     ) -> Result<Verdict<K, V>, Interrupt<N::Error>> {
-        let mut reads = Reads::new(self, node, gate_dep);
+        let mut reads = Reads::new(self, previous, wave, gate_dep);
         let result = match &derived.compute {
             Compute::Fresh(compute) => compute(&mut reads),
             Compute::History(compute) => {

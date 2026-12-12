@@ -26,6 +26,7 @@ mod maps;
 mod meter;
 mod narrowing;
 mod numbers;
+mod pair;
 mod paths;
 mod quantity;
 mod scan;
@@ -85,6 +86,18 @@ impl CompiledExpression {
         inputs: &ExpressionInputs,
         profile: &ExpressionProfile,
     ) -> ExpressionEvaluation {
+        let pair = self.0.pair.as_ref().filter(|_| *profile == self.0.profile);
+        if let Some(pair) = pair
+            && let Some((consumption, cost)) = pair.evidence.get()
+            && let Some(value) = pair.evaluate(&self.0, inputs)
+        {
+            return ExpressionEvaluation {
+                result: Ok(value),
+                consumption: consumption.clone(),
+                cost: *cost,
+                identity: self.0.identity,
+            };
+        }
         let mut machine = match self.bind(inputs, profile) {
             Ok(machine) => machine,
             Err(denial) => {
@@ -101,10 +114,16 @@ impl CompiledExpression {
             Ok(consumption) => (result, consumption),
             Err(denial) => (Err(denial), ExpressionConsumption::default()),
         };
+        let cost = machine.runtime.meter.cost();
+        if let Some(pair) = pair
+            && result.is_ok()
+        {
+            pair.evidence.get_or_init(|| (consumption.clone(), cost));
+        }
         ExpressionEvaluation {
             result,
             consumption,
-            cost: machine.runtime.meter.cost(),
+            cost,
             identity: self.0.identity,
         }
     }
@@ -125,15 +144,7 @@ impl CompiledExpression {
         }
         let mut operands = Vec::with_capacity(compiled.slots.len());
         for (name, ty) in compiled.slots.iter() {
-            match schema.operand(name) {
-                Some(declared) if declared != ty => {
-                    return Err(Error::new(Detail::TypeMismatch {
-                        expected: ty.to_string(),
-                        found: declared.to_string(),
-                    }));
-                }
-                _ => operands.push(inputs.value(name).cloned()),
-            }
+            operands.push(inputs.checked(name, ty)?.cloned());
         }
         let meter = EvaluationMeter::new(&compiled.profile.meet(profile));
         Machine::new(compiled.clone(), operands.into(), meter)

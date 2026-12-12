@@ -3,6 +3,7 @@
 //! and newest stamp, so the writer fence can prove later, without re-running
 //! the action, that nothing it depended on changed.
 
+use std::cmp::Reverse;
 use std::collections::{btree_map::Entry, BTreeMap};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
@@ -10,8 +11,9 @@ use std::sync::Arc;
 use worth_id::Stamp;
 
 use super::candidate::RowCandidate;
-use super::cell::{Cell, Phase};
+use super::cell::{Cell, Phase, RowVersion};
 use super::key::RowKey;
+use super::read::RowCursor;
 use super::space::{RangeStamp, RowChange, RowSpace};
 use crate::Error;
 
@@ -20,8 +22,11 @@ use crate::Error;
 pub(crate) struct ReadSet {
     /// Disclosure can change with time even if no row stamp moves.
     pub(crate) disclosure: bool,
-    points: BTreeMap<RowKey, Option<Stamp>>,
-    ranges: BTreeMap<(RowKey, RowKey), RangeStamp>,
+    // Fanout fences arrive in increasing entity order. Put those inserts
+    // at the start of each B-tree node's linear search, then iterate in
+    // canonical order when checking the fence.
+    points: BTreeMap<Reverse<RowKey>, Option<Stamp>>,
+    ranges: BTreeMap<Reverse<(RowKey, RowKey)>, RangeStamp>,
 }
 
 /// One dependency, seen then and now.
@@ -43,7 +48,11 @@ impl ReadSet {
     }
 
     pub(crate) fn observes(&self, key: &RowKey) -> bool {
-        self.points.contains_key(key) || self.ranges.keys().any(|(a, b)| a <= key && key <= b)
+        self.points.contains_key(&Reverse(*key))
+            || self
+                .ranges
+                .keys()
+                .any(|Reverse((a, b))| a <= key && key <= b)
     }
 
     /// Every dependency paired with what `current` holds now.
@@ -51,18 +60,22 @@ impl ReadSet {
         &'a self,
         current: &'a RowSpace,
     ) -> impl Iterator<Item = Result<ReadCheck, Error>> + 'a {
-        let points = self.points.iter().map(|(key, seen)| {
+        let points = self.points.iter().rev().map(|(Reverse(key), seen)| {
             Ok(ReadCheck::Point {
                 seen: *seen,
                 now: current.get(key)?.map(|row| row.stamp()),
             })
         });
-        let ranges = self.ranges.iter().map(|((low, high), seen)| {
-            Ok(ReadCheck::Range {
-                seen: *seen,
-                now: current.range_stamp(&(*low..=*high))?,
-            })
-        });
+        let ranges = self
+            .ranges
+            .iter()
+            .rev()
+            .map(|(Reverse((low, high)), seen)| {
+                Ok(ReadCheck::Range {
+                    seen: *seen,
+                    now: current.range_stamp(&(*low..=*high))?,
+                })
+            });
         points.chain(ranges)
     }
 }
@@ -119,7 +132,7 @@ impl Draft {
 
     pub(crate) fn get(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
         // Record the base stamp and serve an unedited cell in one descent.
-        if let Entry::Vacant(entry) = self.reads.points.entry(*key) {
+        if let Entry::Vacant(entry) = self.reads.points.entry(Reverse(*key)) {
             let base = self.candidate.base().get(key)?;
             entry.insert(base.as_ref().map(super::Atom::stamp));
             return Ok(self
@@ -138,10 +151,39 @@ impl Draft {
     pub(crate) fn scan(
         &mut self,
         range: &RangeInclusive<RowKey>,
-        each: impl FnMut(&RowKey, &Cell),
+        mut each: impl FnMut(&RowKey, &Cell),
     ) -> Result<(), Error> {
+        if !range.is_empty()
+            && !self.candidate.overlaps(range)
+            && self.scan_resident(range, &mut each)
+        {
+            return Ok(());
+        }
         self.note_range(range)?;
         self.candidate.scan(range, each)
+    }
+
+    /// A short, unedited adjacency on one resident leaf can supply both
+    /// the fence summary and its rows in one descent. Cold or split ranges
+    /// keep the ordinary fallible summary-before-scan path.
+    fn scan_resident(
+        &mut self,
+        range: &RangeInclusive<RowKey>,
+        each: &mut dyn FnMut(&RowKey, &Cell),
+    ) -> bool {
+        let Some((seen, rows)) = RowCursor::new(self.candidate.base()).adjacency(range) else {
+            return false;
+        };
+        self.reads
+            .ranges
+            .entry(Reverse((*range.start(), *range.end())))
+            .or_insert(seen);
+        for (key, row) in rows {
+            if let RowVersion::Cell { cell, .. } = row {
+                each(key, cell);
+            }
+        }
+        true
     }
 
     pub(crate) fn count(&mut self, range: &RangeInclusive<RowKey>) -> Result<u64, Error> {
@@ -206,12 +248,12 @@ impl Draft {
     /// The fields at `key` as committed when the draft began, ignoring its
     /// own writes; still a recorded read.
     pub(crate) fn get_committed(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
-        self.note_point(key)?;
-        Ok(self
-            .candidate
-            .base()
-            .get(key)?
-            .map(|row| row.cell().clone()))
+        let row = self.base().get(key)?;
+        self.reads
+            .points
+            .entry(Reverse(*key))
+            .or_insert_with(|| row.as_ref().map(super::Atom::stamp));
+        Ok(row.map(|row| row.cell().clone()))
     }
 
     /// [`Draft::scan`] of the rows as committed when the draft began.
@@ -220,10 +262,26 @@ impl Draft {
         range: &RangeInclusive<RowKey>,
         mut each: impl FnMut(&RowKey, &Cell),
     ) -> Result<(), Error> {
+        if self.scan_resident(range, &mut each) {
+            return Ok(());
+        }
         self.note_range(range)?;
         self.candidate
             .base()
             .scan(range, |key, row| each(key, row.cell()))
+    }
+
+    /// Fence the base in dependency order. Keep separate leaf positions
+    /// for entity bundles, directory rows and the edges between them.
+    pub(crate) fn settlement_reads(&mut self) -> SettlementReads<'_> {
+        let base = self.candidate.base();
+        SettlementReads {
+            reads: &mut self.reads,
+            base,
+            fields: RowCursor::new(base),
+            system: RowCursor::new(base),
+            edges: RowCursor::new(base),
+        }
     }
 
     /// Records a read of `key` made on the draft's behalf through another
@@ -239,7 +297,7 @@ impl Draft {
     }
 
     fn note_point(&mut self, key: &RowKey) -> Result<(), Error> {
-        if let Entry::Vacant(entry) = self.reads.points.entry(*key) {
+        if let Entry::Vacant(entry) = self.reads.points.entry(Reverse(*key)) {
             let seen = self.candidate.base().get(key)?.map(|row| row.stamp());
             entry.insert(seen);
         }
@@ -248,8 +306,44 @@ impl Draft {
 
     fn note_range(&mut self, range: &RangeInclusive<RowKey>) -> Result<(), Error> {
         let bounds = (*range.start(), *range.end());
-        if let Entry::Vacant(entry) = self.reads.ranges.entry(bounds) {
+        if let Entry::Vacant(entry) = self.reads.ranges.entry(Reverse(bounds)) {
             let seen = self.candidate.base().range_stamp(range)?;
+            entry.insert(seen);
+        }
+        Ok(())
+    }
+}
+
+/// The graph evaluates against authored rows. Its observations name
+/// keys, while the writer's proof must always use pre-action versions.
+pub(crate) struct SettlementReads<'a> {
+    reads: &'a mut ReadSet,
+    base: &'a RowSpace,
+    fields: RowCursor<'a>,
+    system: RowCursor<'a>,
+    edges: RowCursor<'a>,
+}
+
+impl SettlementReads<'_> {
+    pub(crate) fn point(&mut self, key: RowKey) -> Result<(), Error> {
+        if let Entry::Vacant(entry) = self.reads.points.entry(Reverse(key)) {
+            let cursor = if key.bundled() {
+                &mut self.fields
+            } else {
+                &mut self.system
+            };
+            entry.insert(cursor.atom(&key)?.map(|row| row.stamp()));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn range(&mut self, low: RowKey, high: RowKey) -> Result<(), Error> {
+        if let Entry::Vacant(entry) = self.reads.ranges.entry(Reverse((low, high))) {
+            let range = low..=high;
+            let seen = match self.edges.adjacency(&range) {
+                Some((stamp, _)) => stamp,
+                None => self.base.range_stamp(&range)?,
+            };
             entry.insert(seen);
         }
         Ok(())

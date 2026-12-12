@@ -227,7 +227,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             }
             self.branch.wakes.remove((tick, node));
             if let Some(slot) = self.branch.slots.get_mut(node) {
-                slot.wake = None;
+                slot.gates().wake = None;
             }
             seeds.push(node);
         }

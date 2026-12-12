@@ -58,9 +58,11 @@ pub(crate) fn commit_phase(
     for target in &targets.declare {
         declared.push(state.declare(schema, rows, *target)?);
     }
-    for node in invalidation.entered() {
-        if let Some(target) = state.target_of(*node) {
-            state.touch(target);
+    if state.base.is_some() {
+        for node in invalidation.entered() {
+            if let Some(target) = state.target_of(*node) {
+                state.touch(target);
+            }
         }
     }
     declared.extend_from_slice(invalidation.entered());

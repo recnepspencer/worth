@@ -93,8 +93,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .ok_or(Error::UnknownNode { node })?;
         let readings = slot
             .deps
-            .iter()
-            .map(|dep| self.reading(dep))
+            .observed()
+            .map(|dep| self.reading(&dep))
             .collect::<Result<_, _>>()?;
         Ok(Explanation {
             node,
@@ -140,11 +140,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             return Ok(None);
         }
         chain.push(Cause::Node { node: id, at });
-        let mut newest: Option<(&Dep<K>, Stamp)> = None;
-        for dep in slot.deps.iter() {
-            let changed = self.changed_at(dep)?;
-            if newest.is_none_or(|(_, best)| changed >= best) {
-                newest = Some((dep, changed));
+        let mut newest: Option<(Dep<K>, Stamp)> = None;
+        for dep in slot.deps.observed() {
+            let changed = self.changed_at(&dep)?;
+            if newest.as_ref().is_none_or(|(_, best)| changed >= *best) {
+                newest = Some((dep.into_owned(), changed));
             }
         }
         let Some((newest, changed)) = newest else {
@@ -156,7 +156,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             return Ok(None);
         }
         let at = changed;
-        match newest {
+        match &newest {
             Dep::Node { node, .. } => return Ok(Some(*node)),
             Dep::Row { source, key, .. } => {
                 chain.push(Cause::Row {

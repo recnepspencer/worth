@@ -87,7 +87,7 @@ impl ExpressionRead {
 /// what it proves about their snapshots.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ExpressionConsumption {
-    pub(super) reads: Box<[ExpressionRead]>,
+    pub(super) reads: std::sync::Arc<[ExpressionRead]>,
 }
 
 impl ExpressionConsumption {

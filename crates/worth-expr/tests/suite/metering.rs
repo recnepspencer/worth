@@ -161,3 +161,37 @@ fn a_supplied_profile_narrows_but_never_widens_the_admitted_one() {
         Err(Error::ResourceExceeded { limit: 3, .. })
     ));
 }
+
+#[test]
+fn repeated_integer_field_evaluations_keep_the_machine_bill_reads_and_denials() {
+    use super::fixtures::{int, nominal};
+    let schema = ExpressionSchema::builder()
+        .record("Vendor", 1, [("price", ExpressionType::INT64)])
+        .unwrap()
+        .operand("parent", ExpressionType::Record(nominal("Vendor")))
+        .unwrap()
+        .operand("units", ExpressionType::INT64)
+        .unwrap()
+        .build();
+    let admitted = admit_in(&schema, "units * parent.price").unwrap();
+    let warm = admitted.compile();
+    let full = ExpressionProfile::interactive();
+    let narrow = full.narrowed(Resource::SemanticWork, 1).unwrap();
+    for (units, price, profile) in [
+        (Some(3), 2, &full),
+        (Some(-2), 7, &full),
+        (None, 3, &full),
+        (Some(i128::from(i64::MAX)), 2, &full),
+        (Some(7), 8, &narrow),
+    ] {
+        let mut builder = ExpressionInputs::builder(&schema)
+            .bind("parent", ExpressionValue::record(vec![int(price)]))
+            .unwrap();
+        if let Some(units) = units {
+            builder = builder.bind("units", int(units)).unwrap();
+        }
+        let inputs = builder.build();
+        let fresh = admitted.compile().evaluate(&inputs, profile);
+        assert_eq!(observed(warm.evaluate(&inputs, profile)), observed(fresh));
+    }
+}

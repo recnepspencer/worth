@@ -191,17 +191,32 @@ fn phase_rows(
 /// re-checks them as if the action had read them itself. A read of another
 /// output is a read of that output's row.
 fn fence_reads(tx: &mut Tx, state: &DerivedState, touched: &[NodeId]) -> Result<(), Error> {
+    // Consecutive formula evaluations often read the same owner and
+    // field at the same positions. Only skip a key already fenced here.
+    let mut fenced = [None; 8];
+    let mut fence = tx.rows.settlement_reads();
     for node in touched {
-        for reading in state.graph.recorded_reads(*node).map_err(signal)? {
-            match reading {
-                SettledRead::Row { key, .. } => tx.rows.note_read(&key)?,
-                SettledRead::Range { low, high, .. } => tx.rows.note_range_read(&(low..=high))?,
+        let reads = state.graph.recorded_reads(*node).map_err(signal)?;
+        for (at, reading) in reads.enumerate() {
+            let key = match reading {
+                SettledRead::Row { key, .. } => key,
                 SettledRead::Node { node, .. } => {
-                    if let Some(row) = state.output_of(node) {
-                        tx.rows.note_read(&row)?;
-                    }
+                    let Some(key) = state.output_of(node) else {
+                        continue;
+                    };
+                    key
                 }
+                SettledRead::Range { low, high, .. } => {
+                    fence.range(low, high)?;
+                    continue;
+                }
+            };
+            if let Some(prior) = fenced.get_mut(at)
+                && prior.replace(key) == Some(key)
+            {
+                continue;
             }
+            fence.point(key)?;
         }
     }
     Ok(())
