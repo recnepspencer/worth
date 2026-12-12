@@ -77,7 +77,7 @@ pub use cluster::{
 };
 pub use config::StoreConfig;
 pub use crc32c::crc32c;
-pub use durability::{Commit, Durability, DurablyCommitted, Lsn, PendingCommit};
+pub use durability::{AppendFailure, Commit, Durability, DurablyCommitted, Lsn, PendingCommit};
 pub use enrollment::{ArchiveEnd, ArchiveId, ArchiveState, ArchiveStatus, RangeReceipt};
 pub use error::{BudgetResource, Error, MediaOp};
 pub use manifest::{ClusterConfig, ClusterGenesis, ClusterId, LogCoord, MemberKey, StoreRole};

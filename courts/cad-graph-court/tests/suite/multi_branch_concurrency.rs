@@ -13,7 +13,7 @@ use std::thread;
 use cad_graph_court::{body, clock, config, face_box, reader, schema, Body, BOUNDS, TAG};
 use worth_exec::ExecutionRequestPolicy;
 use worth_id::{CommitId, EntityId, SchemaAspectId};
-use worth_relational::{no_note, DurabilityPolicy, Error, Home, MergeOptions, Resolutions, MAIN};
+use worth_relational::{DurabilityPolicy, Error, ForkNote, Home, MergeOptions, Resolutions, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
 
@@ -65,7 +65,7 @@ pub(super) fn run(policy: ExecutionRequestPolicy) -> Run {
     let mut branches = vec![MAIN];
     for _ in 0..FORKS {
         branches.push(
-            home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
                 .unwrap(),
         );
     }

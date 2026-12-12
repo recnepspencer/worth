@@ -6,8 +6,9 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+use super::publish::{Decision, Details};
 use worth_authz::Audience;
-use worth_id::{BranchId, EntityId};
+use worth_id::{BranchId, CommitId, EntityId};
 
 use super::group::Submission;
 use super::receipt::{CommitOutcome, Receipt};
@@ -18,6 +19,63 @@ use crate::git::DurabilityPolicy;
 use crate::lifecycle::{admit, ActAsPrincipalOp, ActOp, CommitOp, GatePass, GatedOp, Role};
 use crate::schema::RolloutPosture;
 use crate::Error;
+
+pub(super) enum FenceCheck {
+    Ordinary,
+    Merge {
+        source: BranchId,
+        head: CommitId,
+    },
+    Replay {
+        source: Option<(BranchId, CommitId)>,
+        node: Arc<crate::git::CommitNode>,
+        reverting: bool,
+    },
+}
+
+impl Submission {
+    pub(super) fn details(&mut self) -> Details {
+        let mut stages = std::mem::take(&mut self.prepared.stages);
+        stages.push(CommitStage::CompareAndSwapRoot);
+        Details {
+            unchanged_head: None,
+            derived: self.prepared.derived,
+            stages,
+            affected: self.prepared.affected,
+        }
+    }
+
+    pub(super) fn decide(&self, root: &DbRoot) -> Result<Decision, Error> {
+        if let Some(expected) = self.expected
+            && root.reference(self.branch)?.token(root.home) != expected
+        {
+            return Err(Error::HeadMoved {
+                branch: self.branch,
+            });
+        }
+        match &self.check {
+            FenceCheck::Ordinary => {}
+            FenceCheck::Merge { source, head } => {
+                if root.reference(*source)?.head != *head {
+                    return Err(Error::MergePlanChanged);
+                }
+            }
+            FenceCheck::Replay {
+                source,
+                node,
+                reverting,
+            } => {
+                if let Some((branch, head)) = source
+                    && root.reference(*branch)?.head != *head
+                {
+                    return Err(Error::HeadMoved { branch: *branch });
+                }
+                super::replay::custody_admits(root, node, *reverting)?;
+            }
+        }
+        admit_prepared(root, &self.prepared, !self.prepared.observations.is_empty())
+    }
+}
 
 impl Home {
     /// Opens a transaction on `branch`'s current head for the operation
@@ -77,9 +135,9 @@ impl Home {
     pub fn commit(&self, tx: Tx) -> CommitOutcome {
         let admitted = match tx.actor {
             None => admit::<ActOp>(&self.shared.admission)
-                .map(|pass| self.commit_checked(&pass, tx, |_| Ok(()))),
+                .map(|pass| self.commit_checked(&pass, tx, FenceCheck::Ordinary)),
             Some(_) => admit::<ActAsPrincipalOp>(&self.shared.admission)
-                .map(|pass| self.commit_checked(&pass, tx, |_| Ok(()))),
+                .map(|pass| self.commit_checked(&pass, tx, FenceCheck::Ordinary)),
         };
         admitted.unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
@@ -88,11 +146,11 @@ impl Home {
     /// `check` holds of the root it would publish onto. The transaction's
     /// session stays counted until the publication is decided, so a close
     /// never seals between the two.
-    pub(crate) fn commit_checked<Op: GatedOp>(
+    pub(super) fn commit_checked<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
         tx: Tx,
-        check: impl Fn(&DbRoot) -> Result<(), Error> + Send + 'static,
+        check: FenceCheck,
     ) -> CommitOutcome {
         self.commit_with(pass, tx, None, check)
     }
@@ -105,7 +163,7 @@ impl Home {
         pass: &GatePass<Op>,
         mut tx: Tx,
         merge_from: Option<BranchId>,
-        check: impl Fn(&DbRoot) -> Result<(), Error> + Send + 'static,
+        check: FenceCheck,
     ) -> CommitOutcome {
         if let Err(closed) = pass.recheck(&self.shared.admission) {
             return CommitOutcome::ProvenNoEffect(closed);
@@ -132,63 +190,45 @@ impl Home {
         }
         let expected = tx.head_fenced().then(|| tx.reference.token(tx.base.home));
         let lease_deadline = tx.lease_deadline;
+        let base = tx.base.clone();
         match seal(
             tx,
             merge_from,
             self.shared.config.workers,
             self.shared.store.blobs(),
         ) {
-            Ok(mut prepared) => {
-                // Blind floors can first observe an authority deadline during sealing.
-                let observations = std::mem::take(&mut prepared.observations);
-                let tx_branch = prepared.branch;
-                let mut branches = vec![tx_branch];
+            Ok(prepared) => {
+                let mut branches = vec![prepared.branch];
                 branches.extend(prepared.adopts.map(|(gesture, _)| gesture));
                 branches.extend(merge_from);
-                let (derived, affected) = (prepared.derived, prepared.affected);
-                let mut stages = prepared.stages.clone();
                 let strict = prepared.seen.durability == DurabilityPolicy::PowerLossDurable;
-                let lease = super::leases::single_subject(prepared.delta.as_ref());
-                let observed = !observations.is_empty();
-                let admitted = move |root: &DbRoot| {
-                    let branch = prepared.branch;
-                    if let Some(expected) = expected
-                        && root.reference(branch)?.token(root.home) != expected
-                    {
-                        return Err(Error::HeadMoved { branch });
-                    }
-                    check(root)?;
-                    admit_prepared(root, &prepared, observed)
+                // admit_prepared reads no writer state for an unfenced,
+                // observation-free read. Retain its actual published basis.
+                let independent = prepared.delta.is_none()
+                    && prepared.observations.is_empty()
+                    && expected.is_none()
+                    && matches!(check, FenceCheck::Ordinary);
+                let action = Submission {
+                    branch: prepared.branch,
+                    lease: super::leases::single_subject(prepared.delta.as_ref()),
+                    lease_deadline,
+                    fence: pass.fence(),
+                    expected,
+                    check,
+                    prepared: Box::new(prepared),
+                    published: independent.then_some(base),
                 };
-                let outcome = if strict && branches.len() == 1 {
-                    self.submit(
-                        pass,
-                        Submission {
-                            branch: tx_branch,
-                            lease,
-                            observations,
-                            lease_deadline,
-                            fence: pass.fence(),
-                            decide: Box::new(admitted),
-                        },
-                    )
-                } else {
-                    let lanes = match self.lanes(&branches) {
-                        Ok(lanes) => lanes,
-                        Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
-                    };
-                    self.publish(pass, lanes, &observations, lease_deadline, admitted)
-                };
-                match outcome {
-                    CommitOutcome::Committed(mut receipt) => {
-                        stages.push(CommitStage::CompareAndSwapRoot);
-                        (receipt.derived, receipt.stages, receipt.affected) =
-                            (derived, stages, affected);
-                        CommitOutcome::Committed(receipt)
-                    }
-                    other
-                    @ (CommitOutcome::ProvenNoEffect(_) | CommitOutcome::Indeterminate(_)) => other,
+                if strict && branches.len() == 1 {
+                    return self.submit(pass, action);
                 }
+                let lanes = match self.lanes(&branches) {
+                    Ok(lanes) => lanes,
+                    Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
+                };
+                let mut wakes = super::posture::PostureWakes::default();
+                let outcome = self.publish_submission(pass, &lanes, action, &mut wakes);
+                self.release_lanes(lanes, wakes);
+                outcome
             }
             Err(refused) => CommitOutcome::ProvenNoEffect(refused),
         }
@@ -224,7 +264,9 @@ impl Home {
         let pass = admit::<ActOp>(&self.shared.admission)?;
         let mut tx = self.begin_tx(&pass, branch, None)?;
         let answer = action(&mut tx)?;
-        let receipt = self.commit_checked(&pass, tx, |_| Ok(())).into_result()?;
+        let receipt = self
+            .commit_checked(&pass, tx, FenceCheck::Ordinary)
+            .into_result()?;
         Ok((answer, receipt))
     }
 }

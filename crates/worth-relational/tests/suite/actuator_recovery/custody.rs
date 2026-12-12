@@ -1,6 +1,6 @@
 //! Duplicate enqueues, disappearing origins and delayed provider replies.
 use super::*;
-use worth_relational::{no_note, no_record, DurabilityPolicy, EffectPin, Error};
+use worth_relational::{DurabilityPolicy, EffectPin, Error, ForkNote};
 
 pub(super) fn dispatch(home: &Home, answer: Sent) -> EffectPin {
     let saved = Mutex::new(None);
@@ -103,7 +103,7 @@ fn preview_deletion_preserves_live_questions_dead_letters_and_authenticated_comp
         .0;
         let owner = enqueue(&home, 1);
         let branch = home
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap();
         let held = home
             .act(branch, |tx| {
@@ -115,7 +115,7 @@ fn preview_deletion_preserves_live_questions_dead_letters_and_authenticated_comp
             .effects()[0];
         let pin = dispatch(&home, answer);
         assert_eq!(pin.effect(), owner);
-        home.delete_branch(branch, None, |_| Ok::<_, Error>(()))
+        home.delete_branch(branch, None, worth_relational::DeleteNote::None)
             .unwrap();
         assert_eq!(home.effect(held).unwrap().state(), State::Cancelled);
         let held = Adapter(no_send, |_: &Probe<'_>| Answer::StillUncertain);
@@ -153,7 +153,7 @@ fn expired_worker_return_retires_ownership_without_settling_a_terminal_fact() {
         home.drive_effects(&driver, 1).unwrap();
         assert_eq!(home.effect(id).unwrap().state(), State::Uncertain);
         assert_eq!(home.census().unwrap().in_flight_effects, 0);
-        home.close(no_record).unwrap();
+        home.close().unwrap();
         drop(home);
         let home = open(&disk, schema(), &clock);
         let question = Adapter(no_send, |_: &Probe<'_>| Answer::Confirmed);
@@ -187,11 +187,11 @@ fn close_during_renewal_sync_drains_the_same_claim_as_uncertain() {
         )
     });
     gate.await_parked();
-    let result = home.close(no_record);
+    let result = home.close();
     gate.release();
     assert!(matches!(result, Err(Error::HoldersRemain(_))));
     worker.finish("release during close").unwrap();
-    home.close(no_record).unwrap();
+    home.close().unwrap();
     drop(home);
     let home = open(&disk, schema(), &clock);
     let held = home.effect(id).unwrap();

@@ -87,19 +87,20 @@ pub use break_glass::{
 pub use close::SessionHold;
 pub use config::HomeConfig;
 pub use divergence::Divergence;
-pub use driving::{Dispatch, DriveReport, EffectDriver, Probe, ProviderAttempt, ProviderFence};
+pub use driving::{DriveReport, EffectDriver, ProviderFence};
 pub use home_records::HomeRecords;
 pub use keyed::{KeyedOutcome, KeyedRun};
 pub use live::{EntryWatch, LiveChange, Polled, Subscription};
 pub use merge_preview::MergeLanding;
 pub use merging::{MergeOptions, MergePreview};
-pub use noted::{ForkPlan, ForkProtection};
+pub use noted::{DeleteNote, ForkNote, ForkPlan, ForkProtection};
 pub use open::OpenReport;
 pub use posture::{PostureChange, PostureWatch};
+pub use publish::{Dispatch, Probe, ProviderAttempt};
 pub use readiness::{ApprovalProgress, GateReadiness, MergeReadiness};
 pub use receipt::{CommitOutcome, Receipt};
 pub use reconcile::{ReconciliationStatus, ReconciliationWatch};
-pub use record_edit::{no_note, no_record, RecordEdit};
+pub use record_edit::{Bookmark, HistoryLine, RecordChange};
 pub use replay::{CommitNote, ReplayAs};
 pub use schedules::Fired;
 pub use uploads::BlobUpload;
@@ -136,8 +137,6 @@ pub(crate) struct Shared {
     /// The root readers see.
     pub(crate) published: RwLock<Arc<DbRoot>>,
     access: Arc<crate::view::AccessCache>,
-    /// The newest LSN a sync of this home covered.
-    pub(crate) synced: AtomicU64,
     /// Each live branch's writer lane.
     pub(crate) lanes: lanes::Lanes,
     /// One checkpoint (or environment seed) flushes at a time.
@@ -229,9 +228,53 @@ impl Home {
         &self.shared.schema
     }
 
-    /// The store under this home, for its counters, blobs and pages.
-    pub fn store(&self) -> &Store {
+    fn store(&self) -> &Store {
         &self.shared.store
+    }
+
+    pub fn home_id(&self) -> worth_id::HomeId {
+        self.store().home()
+    }
+
+    pub fn epoch(&self) -> worth_id::RecoveryEpoch {
+        self.store().epoch()
+    }
+
+    pub fn media_counters(&self) -> worth_store::MediaCounterSnapshot {
+        self.store().media_counters()
+    }
+
+    /// Assigned tail for diagnostics only. This is not a publication fence.
+    pub fn last_lsn(&self) -> worth_store::Lsn {
+        self.store().last_lsn()
+    }
+
+    /// Pin an existing WAL interval for read-only inspection.
+    pub fn read_durable_range(
+        &self,
+        after: u64,
+        through: u64,
+    ) -> Result<worth_store::DurableRange<'_>, worth_store::Error> {
+        self.store().read_durable_range(after, through)
+    }
+
+    pub fn blobs(&self) -> &worth_store::BlobStore {
+        self.store().blobs()
+    }
+
+    pub fn cache_pool(&self) -> &worth_store::SharedCachePool {
+        self.store().pages().cache_pool()
+    }
+
+    pub fn activate_archive(
+        &self,
+        receipt: &worth_store::BackupReceipt,
+    ) -> Result<worth_store::ArchiveStatus, worth_store::Error> {
+        self.store().activate_archive(receipt)
+    }
+
+    pub fn archive_status(&self) -> Result<Option<worth_store::ArchiveStatus>, worth_store::Error> {
+        self.store().archive_status()
     }
 
     pub fn branch(&self, branch: BranchId) -> Result<BranchRef, Error> {

@@ -99,14 +99,7 @@ impl Home {
             declarations,
             binding,
         )?;
-        let child = Self::assemble(
-            store,
-            schema,
-            config,
-            declarations,
-            root,
-            (point.lsn(), clock),
-        )?;
+        let child = Self::assemble(store, schema, config, declarations, root, clock)?;
         Ok((child, report))
     }
 
@@ -128,7 +121,6 @@ impl Home {
                 }
                 load(reader, roots, config.home, declarations, binding)
             })?;
-        let last = store.last_lsn().get();
-        Self::assemble(store, schema, config, declarations, root, (last, clock))
+        Self::assemble(store, schema, config, declarations, root, clock)
     }
 }

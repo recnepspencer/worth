@@ -10,7 +10,7 @@ mod unprotect;
 use worth_authz::{Ability, BranchProtection, FieldPolicy, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    no_note, AspectDecl, ConflictKind, DurabilityPolicy, Error, Home, MergeOptions, MergePreview,
+    AspectDecl, ConflictKind, DurabilityPolicy, Error, ForkNote, Home, MergeOptions, MergePreview,
     RelationDecl, Resolutions, Schema, Sharing, Tx, UniqueDecl, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
@@ -107,7 +107,7 @@ const PATHS: [Path; 3] = [Path::UpToDate, Path::FastForward, Path::ThreeWay];
 /// A fork of `MAIN` whose merge back takes `path`; names are unique per fork.
 fn fork_for(home: &Home, path: Path) -> BranchId {
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let id = fork.get();
     match path {
@@ -186,7 +186,7 @@ fn a_cycle_closed_across_branches_previews_as_one_law_conflict_and_refuses_the_m
         .unwrap()
         .0;
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(MAIN, |tx| tx.relate(PARENT, a, b)).unwrap();
     home.act(fork, |tx| tx.relate(PARENT, b, a)).unwrap();
@@ -218,7 +218,7 @@ fn a_cycle_closed_across_branches_previews_as_one_law_conflict_and_refuses_the_m
 fn preview_and_merge_agree_on_a_unique_value_both_branches_take() {
     let home = gate_home(&RamDisk::new());
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     item(&home, MAIN, "taken");
     item(&home, fork, "taken");
@@ -265,18 +265,22 @@ fn an_actorless_merge_into_a_governed_branch_is_refused() {
     assert_eq!(head(&home), before);
 
     let guarded = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let protection = BranchProtection::open().forbid_delete();
     home.set_sharing(guarded, Sharing::Shared(protection), None)
         .unwrap();
     let inheritor = home
-        .fork(guarded, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(guarded, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     assert_eq!(home.branch(inheritor).unwrap().sharing(), Sharing::Private);
     assert_eq!(home.protection(inheritor).unwrap(), protection);
     let source = home
-        .fork(inheritor, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(
+            inheritor,
+            DurabilityPolicy::PowerLossDurable,
+            ForkNote::None,
+        )
         .unwrap();
     item(&home, source, "into the inheritor");
     let refused = home.merge_branch(inheritor, source, &MergeOptions::default(), None);

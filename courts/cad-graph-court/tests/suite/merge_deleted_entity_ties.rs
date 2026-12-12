@@ -6,8 +6,8 @@
 
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    no_note, ConflictKind, DurabilityPolicy, Error, MergeOptions, NameSelection, NameSpec, Receipt,
-    Resolutions, ResolvedName, Side, Tx, MAIN,
+    ConflictKind, DurabilityPolicy, Error, ForkNote, MergeOptions, NameSelection, NameSpec,
+    Receipt, Resolutions, ResolvedName, Side, Tx, MAIN,
 };
 use worth_value::Value;
 
@@ -16,7 +16,7 @@ use super::part_graph::{blank, Parts, ADMIN, BOX, LABELS_IN, LINK, PARTS, ROOT, 
 pub(super) fn fork(parts: &Parts) -> BranchId {
     parts
         .home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap()
 }
 

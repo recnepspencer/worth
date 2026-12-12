@@ -114,3 +114,28 @@ fn a_principal_who_may_not_read_the_branch_learns_nothing_of_its_commits() {
     assert!(stranger.commit_info(commit).unwrap().is_none());
     assert!(editor.pin().unwrap().commit() == commit);
 }
+
+#[test]
+fn a_failing_due_listener_cannot_mask_a_landed_action() {
+    let (home, editor) = editor_home();
+    let _listener = home.on_due_work(|| panic!("subscriber failed")).unwrap();
+    let (_, committed) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bolt", 0, 0))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(committed.stamp().seq().get(), committed.lsn());
+    assert!(editor
+        .commit_info(committed.commit().unwrap())
+        .unwrap()
+        .is_some());
+}
+
+#[test]
+fn publication_evidence_is_consumable_but_cannot_be_issued_by_callers() {
+    let cases = trybuild::TestCases::new();
+    cases.pass("tests/suite/ui/consume_publication.rs");
+    cases.compile_fail("tests/suite/ui/forge_publication.rs");
+    cases.compile_fail("tests/suite/ui/bypass_home_writer.rs");
+}

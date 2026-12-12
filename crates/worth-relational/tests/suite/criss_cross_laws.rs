@@ -6,7 +6,7 @@
 
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{
-    no_note, ConflictKind, DurabilityPolicy, Error, Home, MergeOptions, Resolutions, MAIN,
+    ConflictKind, DurabilityPolicy, Error, ForkNote, Home, MergeOptions, Resolutions, MAIN,
 };
 use worth_value::Value;
 
@@ -24,11 +24,11 @@ fn held(home: &Home, branch: BranchId, node: EntityId, law: SchemaAspectId) -> O
 fn criss_cross(home: &Home, law: SchemaAspectId, first: &[i64]) -> (BranchId, EntityId) {
     let node = home.act(MAIN, |tx| tx.create(NODE, 0, SCOPE)).unwrap().0;
     let right = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     put(home, MAIN, node, law, ints(first));
     let left_one = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     put(home, right, node, FILLER, ints(&[1]));
     let merge = MergeOptions::default();

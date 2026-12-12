@@ -41,6 +41,9 @@ pub enum Error {
     /// The storage engine refused, including a page that failed its
     /// integrity check while a tree loaded it.
     Store(worth_store::Error),
+    DecisionUnavailable,
+    OutcomeUnknown(Box<Error>),
+    NameTaken,
     AggregateOverflow,
     SnapshotStale(CommitId),
     UnknownBranch(BranchId),
@@ -268,6 +271,9 @@ impl fmt::Display for Error {
             Self::Merge(e) => write!(f, "merge: {e}"),
             Self::Signal(e) => write!(f, "signal: {e}"),
             Self::Authz(e) => write!(f, "authorization: {e}"),
+            Self::DecisionUnavailable => f.write_str("the decision depended on an unavailable publication"),
+            Self::OutcomeUnknown(e) => write!(f, "publication outcome unknown: {e}"),
+            Self::NameTaken => f.write_str("the branch or bookmark name is already in use"),
             Self::Store(e) => write!(f, "store: {e}"),
             Self::AggregateOverflow=>f.write_str("group measure overflow"),
             Self::SnapshotStale(commit)=>write!(f,"group pin {commit} no longer has a continuous class basis"),

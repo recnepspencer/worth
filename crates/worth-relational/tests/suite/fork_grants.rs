@@ -6,7 +6,7 @@
 use worth_authz::{Ability, Grant, GrantTarget, PurposeId, Rights};
 use worth_id::{BranchId, EntityId, TableId};
 use worth_relational::{
-    no_note, BreakGlassReason, BreakGlassRequest, DurabilityPolicy, Home, Reader, MAIN,
+    BreakGlassReason, BreakGlassRequest, DurabilityPolicy, ForkNote, Home, Reader, MAIN,
 };
 
 use super::fixture::{home, principal};
@@ -35,7 +35,7 @@ fn forked_with(home: &Home, grants: &[Grant]) -> BranchId {
         grants.iter().try_for_each(|grant| tx.grant(grant))
     })
     .unwrap();
-    home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+    home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap()
 }
 
@@ -99,7 +99,7 @@ fn a_fork_never_receives_an_emergency_elevation() {
     let holder = Reader::new(principal(HOLDER));
     assert!(allows(&home, MAIN, holder, Ability::Commit));
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     assert!(
         !allows(&home, fork, holder, Ability::Commit),

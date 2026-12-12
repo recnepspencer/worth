@@ -1,0 +1,10 @@
+error[E0624]: method `store` is private
+ --> tests/suite/ui/bypass_home_writer.rs:5:18
+  |
+5 |     let _ = home.store().commit(b"outside the writer", Durability::StrictFullSync, ());
+  |                  ^^^^^ private method
+  |
+ ::: $WORKSPACE/crates/worth-relational/src/home/mod.rs
+  |
+  |     fn store(&self) -> &Store {
+  |     ------------------------- private method defined here

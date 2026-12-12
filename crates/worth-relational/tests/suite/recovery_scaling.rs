@@ -15,8 +15,8 @@ fn measure(history: usize, suffix: usize) -> (usize, usize, usize) {
     let disk = RamDisk::new();
     let clock = clock();
     let home = open(&disk, schema(), &clock);
-    let id = home.store().home();
-    let blob = home.store().blobs().put(b"pinned").unwrap();
+    let id = home.home_id();
+    let blob = home.blobs().put(b"pinned").unwrap();
     let reference = Value::blob(BlobRef::new(blob.to_bytes(), blob.to_bytes(), 6));
     let key = principal(27);
     let write = |n| {
@@ -71,7 +71,7 @@ fn measure(history: usize, suffix: usize) -> (usize, usize, usize) {
         home.home_records().unwrap().get(key).unwrap(),
         Some(vec![reference, Value::Int(suffix as i64)])
     );
-    assert_eq!(home.store().blobs().read_all(blob).unwrap(), b"pinned");
+    assert_eq!(home.blobs().read_all(blob).unwrap(), b"pinned");
     (wal, index, total - wal)
 }
 

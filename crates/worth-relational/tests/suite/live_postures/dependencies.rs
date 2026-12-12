@@ -1,7 +1,7 @@
 //! Compare publication wakes with recomputing every posture independently.
 //! Observe callbacks before polling, which could otherwise mask a missed move.
 use super::*;
-use worth_relational::{no_note, DurabilityPolicy};
+use worth_relational::{DurabilityPolicy, ForkNote};
 
 fn read(id: u64, subject: EntityId) -> Grant {
     Grant::allow(
@@ -155,7 +155,7 @@ fn delegated_dependencies_follow_removal_replacement_and_restoration() {
 fn branch_grants_select_one_branch_and_status_selects_every_watch_of_the_reader() {
     let home = home();
     let fork = home
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
     let reader = principal(2);
     let grant = Grant::allow(
@@ -215,7 +215,7 @@ fn revoking_a_fork_copy_only_rechecks_its_branch_until_the_last_holder_leaves() 
     })
     .unwrap();
     let fork = home
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
     let mut watches: Vec<_> = (1..=1024)
         .map(|slot| (MAIN, principal(slot)))

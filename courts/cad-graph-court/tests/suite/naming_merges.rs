@@ -7,7 +7,7 @@
 use cad_graph_court::READER;
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    no_note, ConflictKind, DurabilityPolicy, EntityName, MergeOptions, NameInput, NameSelection,
+    ConflictKind, DurabilityPolicy, EntityName, ForkNote, MergeOptions, NameInput, NameSelection,
     NameSpec, NamingBatch, OfEntity, Resolutions, ResolvedName, Side, SplitPosture, Tx, MAIN,
 };
 
@@ -85,7 +85,7 @@ fn named(parts: &Parts, holder: EntityId, key: &str) -> EntityName {
 fn fork(parts: &Parts) -> BranchId {
     parts
         .home
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap()
 }
 

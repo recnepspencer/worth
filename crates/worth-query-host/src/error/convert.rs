@@ -4,6 +4,7 @@ impl From<worth_relational::Error> for Error {
     fn from(error: worth_relational::Error) -> Self {
         use worth_relational::Error as Rel;
         match error {
+            Rel::NameTaken => Self::BranchName { exists: true },
             Rel::SpeculativeBranches => Self::SpeculativeBranches,
             Rel::Store(
                 error @ (worth_store::Error::ArchiveBehind
@@ -37,6 +38,8 @@ impl From<worth_relational::Error> for Error {
             },
             other @ (Rel::Id(_)
             | Rel::Value(_)
+            | Rel::DecisionUnavailable
+            | Rel::OutcomeUnknown(_)
             | Rel::AggregateOverflow
             | Rel::Ptree(_)
             | Rel::Exec(_)

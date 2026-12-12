@@ -5,7 +5,7 @@
 
 use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, TableId};
-use worth_relational::{no_note, DurabilityPolicy, Error, ForkPlan, Home, Sharing, MAIN};
+use worth_relational::{DurabilityPolicy, Error, ForkNote, ForkPlan, Home, Sharing, MAIN};
 
 use super::fixture::{home, principal};
 
@@ -19,7 +19,7 @@ fn grant_id() -> EntityId {
 /// A fresh branch on which the admin holds entry and every door's right.
 fn administered(home: &Home) -> BranchId {
     let branch = home
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
     let rights = Rights::of(&[
         Ability::Enter,
@@ -49,10 +49,10 @@ fn door(home: &Home, branch: BranchId, ability: Ability) -> Result<(), Error> {
                 by,
                 ..ForkPlan::from(DurabilityPolicy::MemoryOnly)
             };
-            home.fork(branch, plan, no_note).map(drop)
+            home.fork(branch, plan, ForkNote::None).map(drop)
         }
         Ability::Delete => home
-            .delete_branch(branch, by, |_| Ok::<_, Error>(()))
+            .delete_branch(branch, by, worth_relational::DeleteNote::None)
             .map(drop),
         _ => {
             let protection = BranchProtection::open().forbid_merge_into();

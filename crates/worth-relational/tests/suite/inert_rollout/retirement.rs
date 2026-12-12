@@ -22,7 +22,7 @@ fn loads(size: u64, operation: Retirement) -> u64 {
     })
     .unwrap();
     let preview = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let (_, held) = home
         .act(preview, |tx| {
@@ -42,7 +42,7 @@ fn loads(size: u64, operation: Retirement) -> u64 {
     }
     let start = home.tree_loads().unwrap();
     match operation {
-        Retirement::Delete => home.delete_branch::<Error>(branch, None, |_| Ok(())),
+        Retirement::Delete => home.delete_branch(branch, None, worth_relational::DeleteNote::None),
         Retirement::Cancel => home.cancel_gesture(branch),
         Retirement::Adopt => home.adopt_gesture(branch, None, None),
     }

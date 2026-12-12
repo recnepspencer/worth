@@ -1,25 +1,274 @@
-//! A private prefix of accepted publications. Each fence sees the last
-//! successful splice. Nothing enters the writer or the checkpoint suffix
-//! until the WAL has assigned the whole consecutive range.
-
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
-use worth_id::{CommitSeq, Stamp};
-use worth_store::{Commit, Durability, Error as StoreError, Store};
-use worth_value::Timestamp;
+//! The release boundary. Candidates, including refusals and empty
+//! decisions, stay here until their exact basis can be justified.
+mod batch;
+mod decide;
+mod provider;
+pub use provider::{Dispatch, Probe, ProviderAttempt};
 
 use super::{Decided, Prepared};
-use crate::commit::{splice, DbRoot, LogPosition, Observations, Staged};
-use crate::home::blob_gc::Reachability;
-use crate::home::close::WriterGuard;
-use crate::home::group::Waiting;
-use crate::home::lanes::LaneSet;
-use crate::home::posture::PostureWakes;
-use crate::home::shown::Showing;
-use crate::home::{CommitOutcome, Home, Receipt};
-use crate::lifecycle::{GatePass, GatedOp};
+use crate::commit::{CommitStage, DbRoot, LogPosition, Observations, Staged};
+use crate::derived::DerivedReport;
+use crate::home::{close::WriterGuard, posture::PostureWakes, shown::Need, CommitOutcome, Home};
+use std::sync::Arc;
+use worth_id::{BranchId, CommitId, Stamp};
+use worth_value::Timestamp;
+
 use crate::rows::{SystemCluster, PRESENCE};
 use crate::Error;
+use batch::{Batch, Failure};
+
+/// What a committed delta did.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Receipt {
+    commit: Option<CommitId>,
+    branch: Option<BranchId>,
+    stamp: Stamp,
+    need: Option<Need>,
+    effects: Vec<u64>,
+    derived: DerivedReport,
+    stages: Vec<CommitStage>,
+    affected: usize,
+}
+
+impl Receipt {
+    /// The commit published, or the branch head moved to.
+    pub fn commit(&self) -> Option<CommitId> {
+        self.commit
+    }
+
+    pub fn branch(&self) -> Option<BranchId> {
+        self.branch
+    }
+
+    /// The WAL position of the record; `0` when nothing was written.
+    pub fn lsn(&self) -> u64 {
+        self.stamp.seq().get()
+    }
+
+    /// The confirmed record position, or zero for an unchanged action.
+    pub fn stamp(&self) -> Stamp {
+        self.stamp
+    }
+
+    /// The ids of the effects the delta enqueued.
+    pub fn effects(&self) -> &[u64] {
+        &self.effects
+    }
+
+    /// Whether anything was published.
+    pub fn changed(&self) -> bool {
+        self.stamp != Stamp::ZERO
+    }
+
+    /// What settling the commit's derived outputs did.
+    pub fn derived(&self) -> DerivedReport {
+        self.derived
+    }
+
+    /// The commit pipeline's stages this commit ran, in order.
+    pub fn stages(&self) -> &[CommitStage] {
+        &self.stages
+    }
+
+    /// How many partitions the commit's writes reach through relations
+    /// without the action having opened them.
+    pub fn affected_scopes(&self) -> usize {
+        self.affected
+    }
+}
+
+#[derive(Default)]
+pub(in crate::home) struct Details {
+    pub(in crate::home) unchanged_head: Option<(BranchId, CommitId)>,
+    pub(in crate::home) derived: DerivedReport,
+    pub(in crate::home) stages: Vec<CommitStage>,
+    pub(in crate::home) affected: usize,
+}
+
+struct Change {
+    commit: Option<CommitId>,
+    branch: Option<BranchId>,
+    at: LogPosition,
+    effects: Vec<u64>,
+    need: Need,
+}
+
+enum Basis {
+    Published(Arc<DbRoot>),
+    Writer { through: u64 },
+}
+
+impl Basis {
+    fn root<'a>(&'a self, writer: &'a Arc<DbRoot>) -> &'a DbRoot {
+        match self {
+            Self::Published(root) => root,
+            Self::Writer { .. } => writer,
+        }
+    }
+
+    fn writer(writer: &crate::home::Writer) -> Self {
+        match writer.shown.pending_through() {
+            Some(through) => Self::Writer { through },
+            None => Self::Published(writer.root.clone()),
+        }
+    }
+}
+
+struct Candidate<E, T> {
+    basis: Basis,
+    value: DecisionValue<E, T>,
+    details: Details,
+}
+
+enum DecisionValue<E, T> {
+    Change(Change, T),
+    Unchanged(T),
+    Refused(E),
+    NoEffect(Error),
+}
+
+enum Released<T> {
+    Applied(Receipt, T),
+    Unchanged(Receipt, T),
+    ProvenNoEffect(Error),
+    Indeterminate(Error),
+}
+
+impl Released<()> {
+    fn outcome(self) -> CommitOutcome {
+        match self {
+            Self::Applied(receipt, ()) | Self::Unchanged(receipt, ()) => {
+                CommitOutcome::Committed(receipt)
+            }
+            Self::ProvenNoEffect(error) => CommitOutcome::ProvenNoEffect(error),
+            Self::Indeterminate(error) => CommitOutcome::Indeterminate(error),
+        }
+    }
+}
+
+struct Cut<'a, E, T> {
+    home: &'a Home,
+    writer: WriterGuard<'a>,
+    wakes: &'a mut PostureWakes,
+    batch: Batch,
+    candidates: Vec<Candidate<E, T>>,
+}
+
+impl<'a, E, T> Cut<'a, E, T> {
+    fn new(
+        home: &'a Home,
+        writer: WriterGuard<'a>,
+        wakes: &'a mut PostureWakes,
+        maintenance: bool,
+    ) -> Self {
+        let batch = Batch::new(home, &writer.root, maintenance);
+        Self {
+            home,
+            writer,
+            wakes,
+            batch,
+            candidates: Vec::new(),
+        }
+    }
+
+    fn accept(
+        &mut self,
+        basis: Basis,
+        decided: Decided<E>,
+        answer: T,
+        details: Details,
+        observations: &Observations,
+        deadline: Option<Timestamp>,
+    ) -> bool {
+        let value = match decided {
+            Decided::Ready(prepared) => {
+                match self.batch.add(self.home, prepared, observations, deadline) {
+                    Ok(change) => DecisionValue::Change(change, answer),
+                    Err(error) => DecisionValue::NoEffect(error),
+                }
+            }
+            Decided::Nothing => match self.home.check_publication_time(observations, deadline) {
+                Ok(()) => DecisionValue::Unchanged(answer),
+                Err(error) => DecisionValue::NoEffect(error),
+            },
+            Decided::Refused(error) => DecisionValue::Refused(error),
+            Decided::NoEffect(error) => DecisionValue::NoEffect(error),
+        };
+        let changed = matches!(value, DecisionValue::Change(..));
+        self.candidates.push(Candidate {
+            basis,
+            value,
+            details,
+        });
+        changed
+    }
+
+    fn resolve(self) -> Vec<Result<Released<T>, E>> {
+        let start = self.batch.start;
+        let result = self.batch.flush(self.home, self.writer, self.wakes);
+        self.candidates
+            .into_iter()
+            .map(|candidate| {
+                let Candidate {
+                    basis,
+                    value,
+                    details,
+                } = candidate;
+                let receipt = |change: Option<Change>| Receipt {
+                    commit: change
+                        .as_ref()
+                        .and_then(|c| c.commit)
+                        .or(details.unchanged_head.map(|(_, id)| id)),
+                    branch: change
+                        .as_ref()
+                        .and_then(|c| c.branch)
+                        .or(details.unchanged_head.map(|(id, _)| id)),
+                    stamp: change.as_ref().map_or(Stamp::ZERO, |c| c.at.stamp),
+                    need: change.as_ref().map(|c| c.need),
+                    effects: change.map_or_else(Vec::new, |c| c.effects),
+                    derived: details.derived,
+                    stages: details.stages,
+                    affected: details.affected,
+                };
+                if !matches!(value, DecisionValue::Change(..))
+                    && let Basis::Writer { through } = basis
+                {
+                    // Only a strict group has predecessors inside this cut.
+                    // Its own successful flush proves their installation,
+                    // even if another writer has since failed.
+                    let supported = if through > start {
+                        result.is_ok()
+                    } else {
+                        self.home
+                            .await_shown(|shown| shown.shows_prefix(through))
+                            .is_ok()
+                    };
+                    if !supported {
+                        return Ok(Released::ProvenNoEffect(Error::DecisionUnavailable));
+                    }
+                }
+                match value {
+                    DecisionValue::Unchanged(answer) => {
+                        Ok(Released::Unchanged(receipt(None), answer))
+                    }
+                    DecisionValue::Refused(error) => Err(error),
+                    DecisionValue::NoEffect(error) => Ok(Released::ProvenNoEffect(error)),
+                    DecisionValue::Change(change, answer) => Ok(match &result {
+                        Ok(()) => Released::Applied(receipt(Some(change)), answer),
+                        Err(Failure::Rejected(error)) => Released::ProvenNoEffect(error.clone()),
+                        Err(Failure::Uncertain(error)) => Released::Indeterminate(error.clone()),
+                    }),
+                }
+            })
+            .collect()
+    }
+
+    fn one(self) -> Result<Released<T>, E> {
+        self.resolve()
+            .pop()
+            .unwrap_or(Ok(Released::Indeterminate(Error::Poisoned)))
+    }
+}
 
 // Count each primary row once. Cluster presence mirrors a directory
 // placement, just as the expiry index mirrors its lease.
@@ -52,272 +301,4 @@ fn changes(staged: &Staged) -> usize {
         })
         .sum::<usize>();
     (branch + home).max(1)
-}
-
-struct Step {
-    bytes: Vec<u8>,
-    staged: Arc<Staged>,
-    at: LogPosition,
-    showing: Showing,
-}
-
-/// A device panic leaves the assigned prefix to recovery. Wake readers
-/// and close even if a pending publication will never become visible.
-struct Publishing<'a>(Option<&'a Home>);
-
-impl Drop for Publishing<'_> {
-    fn drop(&mut self) {
-        if let Some(home) = self.0 {
-            home.poisoned_by(Error::Poisoned);
-        }
-    }
-}
-
-pub(super) struct Cut {
-    root: Arc<DbRoot>,
-    last: u64,
-    bytes: usize,
-    steps: Vec<Step>,
-    reconcile: bool,
-    charges: Option<Vec<worth_store::BlobCharges>>,
-    maintenance: bool,
-}
-
-impl Cut {
-    pub(super) fn new(home: &Home, root: &Arc<DbRoot>, maintenance: bool) -> Self {
-        Self {
-            root: root.clone(),
-            last: home.store().last_lsn().get(),
-            bytes: 0,
-            steps: Vec::new(),
-            reconcile: false,
-            // Enrollment starts under the writer. A provisional hold can
-            // disappear, but a cut must charge every record or none.
-            charges: home.store().archive_holding().then(Vec::new),
-            maintenance,
-        }
-    }
-
-    pub(super) fn accept<E>(
-        &mut self,
-        home: &Home,
-        decided: Decided<E>,
-        observations: &Observations,
-        lease_deadline: Option<Timestamp>,
-    ) -> Result<CommitOutcome, E> {
-        let result = match decided {
-            Decided::Ready(prepared) => self.add(home, prepared, observations, lease_deadline),
-            Decided::Nothing => home
-                .check_publication_time(observations, lease_deadline)
-                .map(|()| Receipt::unchanged()),
-            Decided::Refused(error) => return Err(error),
-            Decided::NoEffect(error) => Err(error),
-        };
-        Ok(match result {
-            Ok(receipt) => CommitOutcome::Committed(receipt),
-            Err(error) => CommitOutcome::ProvenNoEffect(error),
-        })
-    }
-
-    fn add(
-        &mut self,
-        home: &Home,
-        mut prepared: Prepared,
-        observations: &Observations,
-        lease_deadline: Option<Timestamp>,
-    ) -> Result<Receipt, Error> {
-        // This is the last size refusal with proof of no effect. The same
-        // error from media during append or receipt publication is ambiguous.
-        Store::validate_record(&prepared.bytes)?;
-        let lsn = self.last.checked_add(1).ok_or(StoreError::Exhausted)?;
-        let at = LogPosition {
-            lsn,
-            stamp: Stamp::new(home.store().epoch(), CommitSeq::new(lsn)),
-        };
-        let mut next = (*self.root).clone();
-        let effects = splice(&mut next, &mut prepared.staged, at)?;
-        // The decision point. Release all revision locks before any I/O.
-        home.check_publication_time(observations, lease_deadline)?;
-        if let Some(charges) = &mut self.charges {
-            let logged = Reachability::logged(&prepared.bytes)?;
-            charges.push(Reachability::suffix(&next, &logged.delta)?);
-        }
-        let staged = Arc::new(prepared.staged);
-        let showing = Showing {
-            posture: home.posture_change(lsn, &staged, (&self.root, &next)),
-            ready: !prepared.sync,
-            ordered: staged.touches_home() || staged.moves_branch_set(),
-        };
-        let receipt = Receipt {
-            commit: staged.commit,
-            branch: staged.branch,
-            lsn,
-            effects,
-            ..Receipt::unchanged()
-        };
-        self.reconcile |= staged.moves_reconciliation(&self.root);
-        self.last = lsn;
-        self.root = Arc::new(next);
-        self.bytes += prepared.bytes.len();
-        self.steps.push(Step {
-            bytes: prepared.bytes,
-            staged,
-            at,
-            showing,
-        });
-        Ok(receipt)
-    }
-
-    pub(super) fn flush(
-        self,
-        home: &Home,
-        writer: WriterGuard<'_>,
-        wakes: &mut PostureWakes,
-    ) -> Result<(), Error> {
-        if self.steps.is_empty() {
-            return Ok(());
-        }
-        // A gesture can be cancelled during an unrelated unwind. Disarm
-        // on every ordinary return, including a handled storage error.
-        let mut publishing = Publishing(Some(home));
-        let result = self.flush_inner(home, writer, wakes);
-        publishing.0 = None;
-        result
-    }
-
-    // Own the writer here so it unlocks before the guard reacquires it.
-    fn flush_inner(
-        self,
-        home: &Home,
-        mut writer: WriterGuard<'_>,
-        wakes: &mut PostureWakes,
-    ) -> Result<(), Error> {
-        let store = home.store();
-        let records: Vec<_> = self.steps.iter().map(|s| s.bytes.as_slice()).collect();
-        let appended = match store.commit_with_blobs(
-            &records,
-            Durability::MemoryOnly,
-            self.charges.as_deref().unwrap_or_default(),
-            self.maintenance,
-        ) {
-            Err(StoreError::ArchivePressure) => return Err(StoreError::ArchivePressure.into()),
-            Ok(appended) if appended.lsn().get() == self.last => appended,
-            other => {
-                let failed = other
-                    .err()
-                    .map(Error::from)
-                    .unwrap_or(Error::Corrupt("the WAL assigned an unexpected position"));
-                writer.poisoned = true;
-                home.shared.shown.notify_all();
-                return Err(failed);
-            }
-        };
-        let sync = self.steps.iter().any(|step| !step.showing.ready);
-        for step in &self.steps {
-            if step.showing.ordered {
-                writer.home_version += 1;
-            }
-            if let Some(log) = writer.since_checkpoint.as_mut() {
-                log.push((step.staged.clone(), step.at));
-            }
-        }
-        writer.root = self.root;
-        let shown = home.show(&mut writer, wakes, |shown, roots| {
-            let mut publication = None;
-            for step in self.steps {
-                publication = shown.admit(roots, step.staged, step.at, step.showing)?;
-            }
-            Ok(publication)
-        });
-        drop(writer);
-        let fail = |error| home.poisoned_by(error);
-        shown.map_err(fail)?;
-        if sync {
-            if let Commit::Pending(pending) = appended {
-                store.make_durable(pending).map_err(|e| fail(e.into()))?;
-            }
-            home.shared.synced.fetch_max(self.last, Ordering::AcqRel);
-            home.synced_through(self.last, wakes)?;
-        }
-        home.await_shown(self.last)?;
-        if self.reconcile {
-            home.reconciliation_moved(wakes);
-        }
-        Ok(())
-    }
-}
-
-impl Home {
-    pub(in crate::home) fn publish_group<Op: GatedOp>(
-        &self,
-        pass: &GatePass<Op>,
-        lanes: &LaneSet,
-        group: Vec<Waiting>,
-        wakes: &mut PostureWakes,
-    ) {
-        let mut waiting = group.into_iter();
-        while !waiting.as_slice().is_empty() {
-            let writer = match self.enter_writer(pass) {
-                Ok(writer) => writer,
-                Err(error) => {
-                    for mut caller in waiting {
-                        caller.outcome = Some(CommitOutcome::ProvenNoEffect(error.clone()));
-                        caller.finish();
-                    }
-                    return;
-                }
-            };
-            let mut cut = Cut::new(self, &writer.root, false);
-            let mut count = 0;
-            let mut used = 0;
-            for caller in waiting.as_mut_slice() {
-                let action = &mut caller.action;
-                let decided = if action.fence.admits(self.lifecycle()) {
-                    self.prepare(&cut.root, lanes, &mut action.decide)
-                } else {
-                    Decided::NoEffect(Error::HomeClosed)
-                };
-                // Leave an oversized action intact in a cut of its own.
-                // Re-decide the boundary action after the preceding sync.
-                let cost = if let Decided::Ready(prepared) = &decided {
-                    let cost = changes(&prepared.staged);
-                    if !cut.steps.is_empty()
-                        && (cut.bytes + prepared.bytes.len() > Store::MAX_BATCH_BYTES
-                            || used + cost > Store::MAX_BATCH_RECORDS)
-                    {
-                        break;
-                    }
-                    cost
-                } else {
-                    0
-                };
-                caller.outcome = Some(
-                    cut.accept(self, decided, &action.observations, action.lease_deadline)
-                        .unwrap_or_else(CommitOutcome::ProvenNoEffect),
-                );
-                if caller
-                    .outcome
-                    .as_ref()
-                    .is_some_and(CommitOutcome::is_committed)
-                {
-                    used += cost;
-                }
-                count += 1;
-            }
-            let result = cut.flush(self, writer, wakes);
-            // Consuming the completed prefix sends its replies now. An
-            // unwind in a later cut can only fail the remaining waiters.
-            for mut caller in waiting.by_ref().take(count) {
-                if let Err(failed) = &result
-                    && caller
-                        .outcome
-                        .as_ref()
-                        .is_some_and(CommitOutcome::is_committed)
-                {
-                    caller.outcome = Some(CommitOutcome::append_failure(failed.clone()));
-                }
-                caller.finish();
-            }
-        }
-    }
 }

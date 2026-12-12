@@ -69,7 +69,7 @@ fn an_enqueued_effect_is_pending_until_driven_to_completion() {
     assert_eq!(home.effect(effect).unwrap().state(), EffectState::Completed);
     assert_eq!(
         driver.sent.lock().unwrap()[0],
-        intent(1).key(home.store().home())
+        intent(1).key(home.home_id())
     );
 }
 
@@ -261,7 +261,7 @@ fn cherry_picking_a_commit_whose_effect_was_sent_is_admitted() {
         .fork(
             MAIN,
             worth_relational::DurabilityPolicy::MemoryOnly,
-            worth_relational::no_note,
+            worth_relational::ForkNote::None,
         )
         .unwrap();
     let (commit, _) = effect_commit(&home, 1);

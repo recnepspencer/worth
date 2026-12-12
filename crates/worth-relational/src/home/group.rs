@@ -10,19 +10,21 @@ use worth_store::Store;
 use worth_value::Timestamp;
 
 use super::posture::PostureWakes;
-use super::publish::Decision;
+use super::session::FenceCheck;
 use super::{CommitOutcome, Home};
-use crate::commit::{DbRoot, Observations};
+use crate::commit::{DbRoot, Prepared};
 use crate::lifecycle::{Fence, GatePass, GatedOp};
 use crate::Error;
 
 pub(super) struct Submission {
     pub branch: BranchId,
     pub lease: Option<EntityId>,
-    pub observations: Observations,
+    pub prepared: Box<Prepared>,
+    pub published: Option<Arc<DbRoot>>,
+    pub expected: Option<crate::git::ExpectedHeadToken>,
     pub lease_deadline: Option<Timestamp>,
     pub fence: Fence,
-    pub decide: Box<dyn Fn(&DbRoot) -> Result<Decision, Error> + Send>,
+    pub check: FenceCheck,
 }
 
 enum Answer {
@@ -59,16 +61,11 @@ impl Reply {
 pub(super) struct Waiting {
     pub action: Submission,
     reply: Arc<Reply>,
-    pub outcome: Option<CommitOutcome>,
     finished: bool,
 }
 
 impl Waiting {
-    pub(super) fn finish(mut self) {
-        let outcome = self
-            .outcome
-            .take()
-            .unwrap_or(CommitOutcome::Indeterminate(Error::Poisoned));
+    pub(super) fn finish(mut self, outcome: CommitOutcome) {
         self.reply.send(Answer::Finished(outcome));
         self.finished = true;
     }
@@ -177,7 +174,6 @@ impl Home {
         state.waiting.push(Waiting {
             action,
             reply: reply.clone(),
-            outcome: None,
             finished: false,
         });
         drop(state);
@@ -200,9 +196,8 @@ impl Home {
         match self.lanes(&branches) {
             Ok(lanes) => self.publish_group(pass, &lanes, group, wakes),
             Err(error) => {
-                for mut waiting in group {
-                    waiting.outcome = Some(CommitOutcome::ProvenNoEffect(error.clone()));
-                    waiting.finish();
+                for waiting in group {
+                    waiting.finish(CommitOutcome::ProvenNoEffect(error.clone()));
                 }
             }
         }

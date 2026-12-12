@@ -1,11 +1,13 @@
-//! A failed checkpoint may abandon its provisional Store hold while the
-//! next two submissions share one WAL batch.
+//! Ending archive coverage must pass through the Home writer even when
+//! a cut is parked between two decisions.
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use worth_id::HomeId;
 use worth_relational::HomeConfig;
-use worth_store::{ArchivePlan, BackupRequest, RecoveryLimits};
+use worth_store::{
+    ArchiveEnd, ArchivePlan, BackupArchive, BackupRequest, DirectoryMode, RecoveryLimits,
+};
 use worth_value::MonotonicInstant;
 
 struct BatchClock {
@@ -33,7 +35,7 @@ impl Clock for BatchClock {
 }
 
 #[test]
-fn archive_start_dropped_between_group_members_keeps_the_writer_healthy() {
+fn archive_drain_cannot_split_a_group_or_release_its_charges() {
     let (reached, ready) = sync_channel(1);
     let clock = Arc::new(BatchClock {
         remaining: AtomicUsize::new(0),
@@ -55,13 +57,16 @@ fn archive_start_dropped_between_group_members_keeps_the_writer_healthy() {
         hold_bytes_cap: 1 << 20,
         max_frames_per_range: 16,
     };
-    let reservation = home
-        .store()
-        .prepare_archive(plan, [6; 32], [3; 32])
-        .unwrap();
+    let mut archive = BackupArchive::on_media(
+        Arc::new(RamMedia::new(&RamDisk::new())),
+        DirectoryMode::CreateOnly,
+    )
+    .unwrap();
+    let base = home.start_archive(&mut archive, plan, [3; 32]).unwrap();
+    home.activate_archive(&base).unwrap();
     let leader = pause(&home, &gate);
-    let start = home.store().last_lsn().get();
-    let before = home.store().media_counters();
+    let start = home.last_lsn().get();
+    let before = home.media_counters();
     let queued = [89, 90].map(|slot| {
         let mut tx = home.begin(MAIN, None).unwrap();
         tx.set_principal(principal(slot), true).unwrap();
@@ -74,10 +79,19 @@ fn archive_start_dropped_between_group_members_keeps_the_writer_healthy() {
     clock.remaining.store(2, Ordering::SeqCst);
     gate.release();
     ready.recv_timeout(DEADLOCK).unwrap();
-    assert!(home.store().archive_holding());
-    drop(reservation);
-    assert!(!home.store().archive_holding());
+    let owner = home.clone();
+    let (starting, started) = sync_channel(0);
+    let mut drain = spawn(move || {
+        starting.send(()).unwrap();
+        owner.end_archive([4; 32], ArchiveEnd::Drain)
+    });
+    started.recv_timeout(DEADLOCK).unwrap();
+    assert!(!drain.finished());
     clock.resume.release();
+    assert!(matches!(
+        drain.finish("archive drain"),
+        Err(Error::Store(Storage::ArchiveBehind))
+    ));
     assert!(leader.finish("leader").is_committed());
     let outcomes = queued.map(|worker| worker.finish("queued principal"));
     assert!(
@@ -88,8 +102,10 @@ fn archive_start_dropped_between_group_members_keeps_the_writer_healthy() {
         outcomes.map(|o| o.into_result().unwrap().lsn()),
         [start + 1, start + 2]
     );
-    assert_eq!(home.store().media_counters().since(&before).full_syncs, 1);
-    assert_eq!(home.store().archive_status().unwrap(), None);
+    assert_eq!(home.media_counters().since(&before).full_syncs, 1);
+    let status = home.archive_step(&mut archive, 16).unwrap();
+    assert_eq!(status.acknowledged.unwrap().through(), start + 2);
+    home.end_archive([4; 32], ArchiveEnd::Drain).unwrap();
     home.act(MAIN, |tx| tx.set_principal(principal(91), true))
         .unwrap();
     assert_eq!(home.checkpoint().unwrap(), start + 3);

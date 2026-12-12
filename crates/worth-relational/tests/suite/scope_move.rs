@@ -3,7 +3,7 @@
 use worth_authz::{Ability, GrantTarget, RebacPolicy};
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{
-    cluster_of, no_note, ConflictKind, DurabilityPolicy, Error, Home, MergeDecision, MergeOptions,
+    cluster_of, ConflictKind, DurabilityPolicy, Error, ForkNote, Home, MergeDecision, MergeOptions,
     NameSpec, ReadView, RelationDecl, Resolutions, Schema, Side, MAIN,
 };
 use worth_store::RamDisk;
@@ -215,7 +215,7 @@ fn equal_moves_keep_independent_field_edits_against_the_original_base() {
         super::governed::grant(&home, 42, &[Ability::Read], GrantTarget::Branch(MAIN));
         let row = create(&home);
         let fork = home
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap();
         home.act(fork, |tx| {
             tx.move_scope(row, dest)?;
@@ -253,7 +253,7 @@ fn divergent_moves_and_edits_require_one_placement_choice_for_the_whole_bundle()
                 })
                 .unwrap();
             let fork = home
-                .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+                .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
                 .unwrap();
             home.act(MAIN, |tx| tx.move_scope(row, LOWER)).unwrap();
             home.act(fork, |tx| match other {

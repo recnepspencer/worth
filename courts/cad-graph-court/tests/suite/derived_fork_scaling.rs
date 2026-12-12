@@ -9,7 +9,7 @@ use std::path::Path;
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    no_note, AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Home, Schema, MAIN,
+    AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, ForkNote, Home, Schema, MAIN,
 };
 
 use worth_store::FsMedia;
@@ -78,7 +78,7 @@ fn settled_home(entities: usize) -> (Home, EntityId) {
 /// Forks `MAIN`, writes `cell` on the fork and creates one cell there.
 fn fork_write_create(home: &Home, cell: EntityId, value: i64) {
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let (_, written) = home
         .act(fork, |tx| tx.put(cell, VALUE, int(value)))

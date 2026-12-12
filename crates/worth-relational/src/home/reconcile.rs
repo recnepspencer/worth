@@ -181,10 +181,11 @@ impl Home {
         let schema = tx.schema.clone();
         if (tx.reference.reconciled).covers(schema.invariant_digest()) {
             check_class_grants(&schema, &mut tx.home)?;
-            return Ok(Receipt::unchanged());
+        } else {
+            tx.reconcile(tx.reference.reconciled)?;
+            tx.kind = CommitKind::Reconcile;
         }
-        tx.reconcile(tx.reference.reconciled)?;
-        tx.kind = CommitKind::Reconcile;
-        self.commit_checked(&pass, tx, |_| Ok(())).into_result()
+        self.commit_checked(&pass, tx, super::session::FenceCheck::Ordinary)
+            .into_result()
     }
 }

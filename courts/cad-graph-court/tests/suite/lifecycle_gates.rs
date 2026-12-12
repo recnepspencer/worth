@@ -130,7 +130,7 @@ fn a_close_left_sealed_by_a_failed_checkpoint_refuses_until_the_home_reopens() {
     ));
     assert!(world.home.is_closing());
     assert!(matches!(
-        world.home.close(worth_relational::no_record),
+        world.home.close(),
         Err(Error::Store(StoreError::Poisoned))
     ));
     assert_eq!(world.home.lifecycle(), HomeLifecycle::Sealed);
@@ -138,7 +138,7 @@ fn a_close_left_sealed_by_a_failed_checkpoint_refuses_until_the_home_reopens() {
     let home = world.reopened();
     assert_eq!(home.lifecycle(), HomeLifecycle::Open);
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
-    home.close(worth_relational::no_record).unwrap();
+    home.close().unwrap();
     assert_eq!(home.lifecycle(), HomeLifecycle::Closed);
 }
 

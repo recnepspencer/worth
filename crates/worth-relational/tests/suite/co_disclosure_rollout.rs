@@ -11,8 +11,7 @@ use std::sync::Arc;
 use worth_authz::{Ability, Grant, GrantTarget, RebacPolicy, Rights};
 use worth_id::{BranchId, EntityId, TableId};
 use worth_relational::{
-    no_note, no_record, DurabilityPolicy, Error, Home, MergeOptions, RolloutPosture, Schema, Tx,
-    MAIN,
+    DurabilityPolicy, Error, ForkNote, Home, MergeOptions, RolloutPosture, Schema, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::ManualClock;
@@ -46,7 +45,7 @@ fn built(build: impl FnOnce(&Home)) -> (RamDisk, Arc<ManualClock>) {
         .unwrap()
         .0;
     build(&home);
-    home.close(no_record).unwrap();
+    home.close().unwrap();
     (disk, clock)
 }
 
@@ -75,7 +74,7 @@ fn on_main(home: &Home, write: impl FnOnce(&mut Tx) -> Result<(), Error>) {
 
 /// A branch forked from `MAIN`, holding `write`.
 fn forked(home: &Home, write: impl FnOnce(&mut Tx) -> Result<(), Error>) -> BranchId {
-    let branch = (home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)).unwrap();
+    let branch = (home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)).unwrap();
     home.act(branch, write).unwrap();
     branch
 }
@@ -213,7 +212,7 @@ fn a_grant_naming_a_cell_leaves_even_a_branch_of_no_commit_pending_until_revoked
                 GrantTarget::Entity(cell),
             ))
         });
-        home.delete_branch(gone, None, |_| Ok::<_, Error>(()))
+        home.delete_branch(gone, None, worth_relational::DeleteNote::None)
             .unwrap();
     });
     let home = with_the_class(&written, RolloutPosture::Strict);

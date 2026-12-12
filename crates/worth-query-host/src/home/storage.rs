@@ -38,10 +38,10 @@ impl<'h> HomeStorage<'h> {
         &self,
         receipt: &worth_store::BackupReceipt,
     ) -> Result<worth_store::ArchiveStatus, Error> {
-        Ok(self.core.rel.store().activate_archive(receipt)?)
+        Ok(self.core.rel.activate_archive(receipt)?)
     }
     pub fn archive_status(&self) -> Result<Option<worth_store::ArchiveStatus>, Error> {
-        Ok(self.core.rel.store().archive_status()?)
+        Ok(self.core.rel.archive_status()?)
     }
     pub fn archive_step(
         &self,
@@ -75,12 +75,12 @@ impl<'h> HomeStorage<'h> {
 
     /// Frames, bytes, hits, misses and evictions of the page cache.
     pub fn cache_stats(&self) -> CacheStats {
-        self.core.rel.store().pages().cache_pool().stats()
+        self.core.rel.cache_pool().stats()
     }
 
     /// The ceilings the page cache fills lazily up to.
     pub fn storage_budget(&self) -> StorageBudgetEnvelope {
-        self.core.rel.store().pages().cache_pool().envelope()
+        self.core.rel.cache_pool().envelope()
     }
 
     /// Collects objects outside retained history, snapshots, home records,
@@ -92,6 +92,6 @@ impl<'h> HomeStorage<'h> {
     /// Verifies up to `max_chunks` blob chunks, resuming where the last
     /// step stopped.
     pub fn scrub_step(&self, max_chunks: usize) -> Result<ScrubReport, Error> {
-        Ok(self.core.rel.store().blobs().scrub_step(max_chunks)?)
+        Ok(self.core.rel.blobs().scrub_step(max_chunks)?)
     }
 }

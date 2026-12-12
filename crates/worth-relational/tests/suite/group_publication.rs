@@ -3,7 +3,9 @@
 mod archive;
 mod direct;
 mod limits;
+mod support;
 mod unwind;
+mod visibility;
 mod wakeups;
 
 use std::sync::Arc;
@@ -99,8 +101,8 @@ fn one_flush_preserves_ordered_live_changes_historical_heads_and_replayed_renewa
         }
         let watch = home.subscribe(MAIN, actor).unwrap();
         let lead = pause(&home, &gate);
-        let before = home.store().media_counters();
-        let start = home.store().last_lsn().get();
+        let before = home.media_counters();
+        let start = home.last_lsn().get();
         let renewals: Vec<_> = subjects
             .iter()
             .rev()
@@ -125,7 +127,7 @@ fn one_flush_preserves_ordered_live_changes_historical_heads_and_replayed_renewa
             assert_eq!(receipt.lsn(), start + 9 + history.len() as u64);
             history.push((id, receipt.commit().unwrap()));
         }
-        let spent = home.store().media_counters().since(&before);
+        let spent = home.media_counters().since(&before);
         // The parked leader still owes its replacement, but has already synced.
         assert_eq!(
             (spent.writes, spent.full_syncs, spent.atomic_replaces),
@@ -184,8 +186,8 @@ fn byte_limit_keeps_actions_intact_and_hidden_siblings_out_of_live_delivery() {
     admit(&home, actor, SCOPE, &[Ability::Read]);
     let watch = home.subscribe(MAIN, actor).unwrap();
     let lead = pause(&home, &gate);
-    let start = home.store().last_lsn().get();
-    let before = home.store().media_counters();
+    let start = home.last_lsn().get();
+    let before = home.media_counters();
     let mut workers = Vec::new();
     for (scope, size) in [(SCOPE, 140), (ScopeKey::new(7), 1), (SCOPE, 140)] {
         let mut tx = home.begin(MAIN, None).unwrap();
@@ -202,7 +204,7 @@ fn byte_limit_keeps_actions_intact_and_hidden_siblings_out_of_live_delivery() {
         assert_eq!(receipt.lsn(), start + 1 + i as u64);
         commits.push(receipt.commit());
     }
-    let spent = home.store().media_counters().since(&before);
+    let spent = home.media_counters().since(&before);
     assert_eq!(
         (spent.writes, spent.full_syncs, spent.atomic_replaces),
         (2, 2, 3)
@@ -226,7 +228,7 @@ fn rejected_siblings_neither_consume_positions_nor_leak_writes() {
     let reader = principal(2);
     admit(&home, reader, SCOPE, &[Ability::Read]);
     let lead = pause(&home, &gate);
-    let start = home.store().last_lsn().get();
+    let start = home.last_lsn().get();
     let mut winner = renewal(&home, subject);
     winner
         .put(subject, LABEL, vec![text("winner"), Value::Int(1)])
@@ -298,7 +300,7 @@ fn time_fences_include_the_wait_for_the_previous_manifest() {
     })
     .unwrap();
     let lead = pause(&home, &gate);
-    let start = home.store().last_lsn();
+    let start = home.last_lsn();
     let lease = enqueue(&home, renewal(&home, subject));
     let mut tx = home.begin(MAIN, Some(actor)).unwrap();
     tx.put(subject, LABEL, vec![text("late"), Value::Int(1)])
@@ -315,7 +317,7 @@ fn time_fences_include_the_wait_for_the_previous_manifest() {
         write.finish("expired write"),
         CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged))
     ));
-    assert_eq!(home.store().last_lsn(), start);
+    assert_eq!(home.last_lsn(), start);
 }
 
 #[test]

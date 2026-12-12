@@ -8,7 +8,7 @@
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId, ScopeKey};
 use worth_relational::{
-    no_note, AspectDecl, DurabilityPolicy, Error, Home, MergeOptions, Schema, MAIN,
+    AspectDecl, DurabilityPolicy, Error, ForkNote, Home, MergeOptions, Schema, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{GraphBreach, Value};
@@ -119,7 +119,7 @@ fn a_branch_written_before_isolation_is_checked_when_it_reconciles() {
     let disk = RamDisk::new();
     let home = open(&disk, false);
     referred(&home, (SOUTH, NORTH));
-    home.close(worth_relational::no_record).unwrap();
+    home.close().unwrap();
     drop(home);
     let home = open(&disk, true);
     let pending = home.reconciliation_status().unwrap().pending;
@@ -139,7 +139,7 @@ fn named_and_moved_apart(home: &Home) -> (worth_id::BranchId, worth_id::CommitId
         })
         .unwrap()
         .0;
-    let feature = (home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)).unwrap();
+    let feature = (home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)).unwrap();
     home.act(feature, |tx| {
         tx.put(source, REF, vec![Value::Entity(target)])
     })

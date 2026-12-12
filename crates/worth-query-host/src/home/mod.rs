@@ -3,7 +3,6 @@
 //! subsystem reaches the spine through.
 
 pub(crate) mod backup;
-mod branch_records;
 mod due;
 pub use due::DueWork;
 mod fenced;
@@ -35,13 +34,11 @@ pub use backup::{
     audit_publications, inspect_audit, BackupArchive, Coverage, InstalledRelease, TimeSelection,
     VerifiedBase, VerifiedPrefix,
 };
-pub(crate) use branch_records::{line_key, BranchName};
-pub use branch_records::{Bookmark, HistoryLine};
 pub use fenced::DisclosureFingerprint;
 pub(crate) use fenced::{discloses_alike, Fenced, Mark};
 pub use governance::{Governance, PrincipalId};
 pub use observed::{ObservedValue, ReportConnection, ReportStatus};
-pub(crate) use records::{corrupt, program_record, program_space, HostRecord, RecordTxn};
+pub(crate) use records::{corrupt, program_record, program_space};
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
 
@@ -379,7 +376,7 @@ impl<P> Home<P> {
     /// history line or bookmark it is, then seals, checkpoints and closes
     /// the home.
     pub fn close(&self) -> Result<(), Error> {
-        self.core.rel.close(branch_records::forget_discarded)
+        Ok(self.core.rel.close()?)
     }
 
     /// Writes a checkpoint, so a reopen replays only what follows it.
@@ -390,6 +387,6 @@ impl<P> Home<P> {
     /// The media's operation counters since the home opened: syncs,
     /// writes and reads.
     pub fn media_counters(&self) -> MediaCounterSnapshot {
-        self.core.rel.store().media_counters()
+        self.core.rel.media_counters()
     }
 }

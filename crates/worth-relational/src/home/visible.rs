@@ -34,22 +34,28 @@ impl Home {
         Ok(())
     }
 
-    /// Shows what a sync through `lsn` made durable.
-    pub(super) fn synced_through(&self, lsn: u64, wakes: &mut PostureWakes) -> Result<(), Error> {
+    /// Only a receipt from the store can advance strict readiness.
+    pub(super) fn synced_through(
+        &self,
+        proof: &worth_store::DurablyCommitted<()>,
+        wakes: &mut PostureWakes,
+    ) -> Result<(), Error> {
         let mut writer = self.writer()?;
-        let shown = self.show(&mut writer, wakes, |shown, roots| shown.synced(lsn, roots));
+        let shown = self.show(&mut writer, wakes, |shown, roots| {
+            shown.synced(proof.lsn().get(), roots)
+        });
         drop(writer);
         shown.map_err(|failed| self.poisoned_by(failed))
     }
 
-    /// Waits until the delta at `lsn` is shown, or the home is poisoned.
-    pub(super) fn await_shown(&self, lsn: u64) -> Result<(), Error> {
+    /// Wait for a specific delta or a prefix, stopping on poison.
+    pub(super) fn await_shown(&self, ready: impl Fn(&Shown) -> bool) -> Result<(), Error> {
         let mut writer = self.shared.writer.lock().map_err(|_| Error::Poisoned)?;
         loop {
             if writer.poisoned {
                 return Err(Error::Poisoned);
             }
-            if writer.shown.shows(lsn) {
+            if ready(&writer.shown) {
                 return Ok(());
             }
             writer = self

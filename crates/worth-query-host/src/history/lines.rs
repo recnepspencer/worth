@@ -8,106 +8,50 @@
 //! the line and bookmark records live with every other record naming a
 //! branch, which a close forgets for each branch it discards.
 
-use worth_id::BranchId;
-use worth_value::Value;
-
-pub(super) use crate::home::line_key;
-use crate::home::{corrupt, Core, HostRecord, RecordTxn};
-pub use crate::home::{Bookmark, HistoryLine};
+use crate::home::Core;
 use crate::{Error, Unknown};
+use worth_id::BranchId;
+pub use worth_relational::{Bookmark, HistoryLine};
+use worth_relational::{DeleteNote, RecordChange};
 
-/// The line below which every line that is gone was truncated.
-struct Boundary(u64);
-
-impl HostRecord for Boundary {
-    const SPACE: &'static str = "worth.host.history-boundary";
-    const INDEXED: bool = false;
-
-    fn key(&self) -> Vec<u8> {
-        Vec::new()
-    }
-
-    fn fields(&self) -> Vec<Value> {
-        vec![Value::UInt(self.0)]
-    }
-
-    fn decode(_: &[u8], fields: &[Value]) -> Result<Self, Error> {
-        match fields {
-            [Value::UInt(boundary)] => Ok(Self(*boundary)),
-            _ => Err(corrupt("history boundary record")),
-        }
-    }
-}
-
-/// Every live line, oldest first.
 pub(crate) fn lines(core: &Core) -> Result<Vec<HistoryLine>, Error> {
-    core.records().list()
+    Ok(core.rel.home_records()?.history_lines()?)
 }
 
-fn line_of(core: &Core, line: BranchId) -> Result<Option<HistoryLine>, Error> {
-    core.records().get(&line_key(line))
-}
-
-/// Forgets `line`; `truncating` raises the truncation boundary to it.
-pub(super) fn forget_in(
-    records: &mut RecordTxn<'_, '_>,
-    line: BranchId,
-    truncating: bool,
-) -> Result<(), Error> {
-    records.remove::<HistoryLine>(&line_key(line))?;
-    if truncating {
-        let boundary = records.get::<Boundary>(&[])?.map_or(0, |found| found.0);
-        records.put(&Boundary(boundary.max(line.get())))?;
-    }
-    Ok(())
-}
-
-/// Whether `line`, which no longer exists, lies below the truncation
-/// boundary.
 pub(crate) fn truncated(core: &Core, line: BranchId) -> Result<bool, Error> {
-    let boundary = core
-        .records()
-        .get::<Boundary>(&[])?
-        .map_or(0, |found| found.0);
-    Ok(line_of(core, line)?.is_none() && line.get() <= boundary)
+    Ok(core.rel.home_records()?.truncated(line)?)
 }
 
-/// Every bookmark, oldest first.
 pub(crate) fn bookmarks(core: &Core) -> Result<Vec<Bookmark>, Error> {
-    core.records().list()
+    Ok(core.rel.home_records()?.bookmarks()?)
 }
 
 pub(crate) fn bookmark(core: &Core, name: &str) -> Result<Bookmark, Error> {
-    core.records()
-        .get(name.as_bytes())?
+    core.rel
+        .home_records()?
+        .bookmark(name)?
         .ok_or(Error::UnknownBookmark)
 }
 
-/// Removes `mark` and the branch pinning it, in one delta. The record is
-/// removed only while it still names `mark`'s pin, so a bookmark removed
-/// and recreated under the same name meanwhile keeps its record and its
-/// own pin; `UnknownBookmark` when a racing removal took `mark` first.
 pub(crate) fn remove_bookmark(core: &Core, mark: &Bookmark) -> Result<(), Error> {
-    let key = mark.name.as_bytes();
-    let removed = |records: &mut RecordTxn<'_, '_>| {
-        let held = records.get::<Bookmark>(key)?;
-        let ours = held.is_some_and(|held| held.pin == mark.pin);
-        if ours {
-            records.remove::<Bookmark>(key)?;
-        }
-        Ok::<_, Error>(ours)
-    };
-    let deleted = (core.rel).delete_branch(mark.pin, None, |edit| {
-        removed(&mut RecordTxn::new(edit)).map(drop)
-    });
-    match deleted {
+    let name = mark.name().to_owned();
+    let pin = mark.pin();
+    match core
+        .rel
+        .delete_branch(pin, None, DeleteNote::Bookmark(name.clone()))
+        .map_err(Error::from)
+    {
         Ok(_) => Ok(()),
-        // The pin is gone: a racing removal took it, and this one may only
-        // clear a record still naming it.
-        Err(refused) if Unknown::Branch.says(&refused) => match core.records().edit(removed)? {
-            true => Ok(()),
-            false => Err(Error::UnknownBookmark),
-        },
+        Err(refused) if Unknown::Branch.says(&refused) => {
+            let receipt = core
+                .rel
+                .change_records(RecordChange::RemoveBookmarkIfPinned { name, pin })?;
+            if receipt.changed() {
+                Ok(())
+            } else {
+                Err(Error::UnknownBookmark)
+            }
+        }
         Err(other) => Err(other),
     }
 }

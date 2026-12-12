@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use cad_graph_court::reader;
 use worth_id::EntityId;
 use worth_relational::{
-    no_note, CommitOutcome, ConflictReason, DerivedReads, DurabilityPolicy, Error, Home,
+    CommitOutcome, ConflictReason, DerivedReads, DurabilityPolicy, Error, ForkNote, Home,
     Unproduced, MAIN,
 };
 use worth_store::RamDisk;
@@ -113,7 +113,7 @@ fn a_checkpoint_after_one_edit_and_a_fork_rewrite_only_the_pages_of_the_targets_
     let edited = persisted() - first;
 
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(fork, |tx| tx.put(cells[900].0, VALUE, int(9)))
         .unwrap();

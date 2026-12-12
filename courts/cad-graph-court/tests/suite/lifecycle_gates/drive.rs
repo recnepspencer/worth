@@ -8,10 +8,10 @@ use cad_graph_court::READER;
 use worth_authz::BranchProtection;
 use worth_id::{BranchId, EntityId, HomeId, TableId};
 use worth_relational::{
-    no_note, CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent,
-    EffectPosture, Error, ForkGrantCeiling, ForkPlan, ForkProtection, Home, HomeConfig,
-    HomeOperation, KeyedOutcome, KeyedRun, MergeOptions, ReconcileOutcome, ReplayAs, Resolutions,
-    Sharing, Tx, MAIN,
+    CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPosture,
+    Error, ForkGrantCeiling, ForkNote, ForkPlan, ForkProtection, Home, HomeConfig, HomeOperation,
+    KeyedOutcome, KeyedRun, MergeOptions, ReconcileOutcome, ReplayAs, Resolutions, Sharing, Tx,
+    MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Timestamp, Value};
@@ -162,16 +162,13 @@ fn history_line(home: &Home) -> Result<BranchId, Error> {
         protection: ForkProtection::HistoryLine,
         by: None,
     };
-    home.fork(MAIN, plan, no_note)
+    home.fork(MAIN, plan, ForkNote::None)
 }
 
-/// One global record write of `record`.
-fn record(home: &Home, record: EntityId) -> Result<(), Error> {
-    home.edit_records(|records| {
-        records.put(record, Some(vec![Value::Int(1)]));
-        Ok::<_, Error>(())
-    })
-    .map(drop)
+/// Drive the global record gate even if the checkpoint is absent.
+fn record(home: &Home) -> Result<(), Error> {
+    home.change_records(worth_relational::RecordChange::RemoveCheckpoint { job: [1; 32] })
+        .map(drop)
 }
 
 /// `world`'s principal adopting the gesture. Under a protection of `MAIN`
@@ -226,10 +223,10 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
             home.stage_blob()
                 .and_then(|lease| lease.abort().map_err(Error::from)),
         ),
-        HomeOperation::Fork => done(home.fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)),
+        HomeOperation::Fork => done(home.fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)),
         HomeOperation::ForkHistoryLine => done(history_line(&home)),
         HomeOperation::DeleteBranch => {
-            done(home.delete_branch(world.spare, None, |_| Ok::<_, worth_relational::Error>(())))
+            done(home.delete_branch(world.spare, None, worth_relational::DeleteNote::None))
         }
         HomeOperation::SetSharing => done(home.set_sharing(MAIN, Sharing::Private, None)),
         HomeOperation::BeginGesture => done(home.begin_gesture(world.feature)),
@@ -238,7 +235,7 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
             done(home.tag_frontier_expected(tag, None, world.main_commit))
         }
         HomeOperation::MemoPut => done(home.memo_put(tag, VALUE, Some(vec![Value::Int(1)]))),
-        HomeOperation::WriteRecords => done(record(&home, tag)),
+        HomeOperation::WriteRecords => done(record(&home)),
         HomeOperation::ResumeProbe => done(home.resume_probe(world.pending, 0)),
         HomeOperation::ReportEffect => done(home.report(world.claim, ReconcileOutcome::Confirmed)),
         HomeOperation::DriveEffects => done(home.drive_effects(&Completing, 4)),
@@ -249,6 +246,6 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
         HomeOperation::EnvironmentFork => done(environment(world)),
         HomeOperation::RecordApproval => done(approve(world)),
         HomeOperation::Checkpoint => done(home.checkpoint()),
-        HomeOperation::Close => done(home.close(worth_relational::no_record)),
+        HomeOperation::Close => done(home.close()),
     }
 }

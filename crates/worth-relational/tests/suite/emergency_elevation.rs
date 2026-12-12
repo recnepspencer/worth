@@ -11,8 +11,8 @@ use std::time::Duration;
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_relational::{
-    no_note, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, DurabilityPolicy, EffectIntent,
-    EffectPayload, EffectState, Error, Home, HomeConfig, AUDIT_DESTINATION, MAIN,
+    BreakGlassAudit, BreakGlassReason, BreakGlassRequest, DurabilityPolicy, EffectIntent,
+    EffectPayload, EffectState, Error, ForkNote, Home, HomeConfig, AUDIT_DESTINATION, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Clock, InlineBytes, MonotonicInstant, Timestamp, Value};
@@ -105,7 +105,7 @@ fn sees_on(home: &Home, branch: BranchId, node: EntityId) -> bool {
 fn an_inert_branch_cannot_install_an_emergency_grant() {
     let (home, _, sealed) = responder_home(false);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(MAIN, |tx| {
         tx.grant(&Grant::allow(

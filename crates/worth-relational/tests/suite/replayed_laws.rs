@@ -6,7 +6,7 @@
 //! escalates a manual field (see `manual_resolution`).
 
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{no_note, DurabilityPolicy, Error, Home, Receipt, MAIN};
+use worth_relational::{DurabilityPolicy, Error, ForkNote, Home, Receipt, MAIN};
 use worth_value::GraphBreach;
 
 use super::fixture::{home, label, NODE, OWNS, SCOPE};
@@ -20,7 +20,7 @@ fn pair(home: &Home) -> (EntityId, EntityId) {
 }
 
 fn fork(home: &Home) -> BranchId {
-    home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+    home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap()
 }
 

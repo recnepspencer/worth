@@ -49,7 +49,11 @@ pub struct ReplayAs {
 /// Refuses replaying `node` when the custody gate refuses one of its
 /// effects: a revert never takes back an effect that may have been sent;
 /// replaying a commit forward is always admitted.
-fn custody_admits(root: &DbRoot, node: &CommitNode, reverting: bool) -> Result<(), Error> {
+pub(super) fn custody_admits(
+    root: &DbRoot,
+    node: &CommitNode,
+    reverting: bool,
+) -> Result<(), Error> {
     for effect in &node.effects {
         let Some(row) = root.home_rows.get(&effect_key(*effect))? else {
             continue;
@@ -197,15 +201,19 @@ impl Home {
         // Custody again on the root the commit lands on: an effect claimed
         // since the replay began is sent, and its commit no longer rewinds.
         let protected = tx.schema.has_floors();
-        self.commit_checked(pass, tx, move |now| {
-            if let Some(by) = by
-                && protected
-                && root.reference(by.source)?.head != now.reference(by.source)?.head
-            {
-                return Err(Error::HeadMoved { branch: by.source });
-            }
-            custody_admits(now, &node, reverting)
-        })
+        let source = match by {
+            Some(by) if protected => Some((by.source, root.reference(by.source)?.head)),
+            _ => None,
+        };
+        self.commit_checked(
+            pass,
+            tx,
+            super::session::FenceCheck::Replay {
+                source,
+                node,
+                reverting,
+            },
+        )
         .into_result()
     }
 
@@ -313,7 +321,8 @@ impl Home {
         if let Some(note) = note {
             note(&mut tx)?;
         }
-        self.commit_checked(&pass, tx, |_| Ok(())).into_result()
+        self.commit_checked(&pass, tx, super::session::FenceCheck::Ordinary)
+            .into_result()
     }
 }
 

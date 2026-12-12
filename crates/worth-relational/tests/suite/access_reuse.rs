@@ -4,7 +4,7 @@ use std::time::Duration;
 use super::fixture::{admit, clock, home, labelled, on, open, principal, schema, LABEL, SCOPE};
 use worth_authz::{Ability, Grant, GrantTarget, PurposeId, Rights};
 use worth_id::{EntityId, TableId};
-use worth_relational::{no_note, DurabilityPolicy, Reader, MAIN};
+use worth_relational::{DurabilityPolicy, ForkNote, Reader, MAIN};
 use worth_store::RamDisk;
 use worth_value::Timestamp;
 
@@ -70,7 +70,7 @@ fn divergent_heads_with_equal_relation_epochs_and_distinct_readers_never_share_a
     admit(&home, reader, SCOPE, &[Ability::Read]);
     let item = labelled(&home, "common", 1);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     on(&home, fork, "other");
     on(&home, MAIN, "main");

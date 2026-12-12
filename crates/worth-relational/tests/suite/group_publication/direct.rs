@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use super::*;
 use crate::suite::fixture::{on, OWNS};
 use worth_authz::BranchProtection;
-use worth_relational::{no_note, DurabilityPolicy, MergeOptions, Sharing};
+use worth_relational::{DurabilityPolicy, ForkNote, MergeOptions, Sharing};
 
 #[test]
 fn a_queued_head_fence_sees_an_earlier_sibling_on_the_same_fork() {
@@ -16,7 +16,7 @@ fn a_queued_head_fence_sees_an_earlier_sibling_on_the_same_fork() {
         .unwrap()
         .0;
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let expected = home.expected_head(fork).unwrap();
     let mut first = home.begin(fork, None).unwrap();
@@ -55,7 +55,7 @@ fn reenter(movement: Movement) {
     let parent = on(&home, MAIN, "parent");
     let child = on(&home, MAIN, "child");
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     // Moving this edge onto or off MAIN changes the relation epoch.
     if matches!(movement, Movement::Fork) {
@@ -93,7 +93,7 @@ fn reenter(movement: Movement) {
             .merge_branch(MAIN, fork, &MergeOptions::default(), None)
             .map(drop),
         Movement::Fork => owner
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .map(drop),
     });
     callback.await_parked();

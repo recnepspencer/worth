@@ -9,7 +9,7 @@ use worth_authz::{
 };
 use worth_id::BranchId;
 use worth_relational::{
-    no_note, BranchPolicyDecl, DurabilityPolicy, Error, ForkPlan, ForkProtection, GateReadiness,
+    BranchPolicyDecl, DurabilityPolicy, Error, ForkNote, ForkPlan, ForkProtection, GateReadiness,
     Resolutions, Sharing, MAIN,
 };
 use worth_value::Value;
@@ -262,13 +262,13 @@ fn a_history_line_of_a_governed_branch_is_governed_by_the_same_policy_yet_deleta
         protection: ForkProtection::HistoryLine,
         ..ForkPlan::from(DurabilityPolicy::PowerLossDurable)
     };
-    let line = home.fork(MAIN, plan, no_note).unwrap();
+    let line = home.fork(MAIN, plan, ForkNote::None).unwrap();
     assert_eq!(
         home.protection(line).unwrap(),
         protection.without(ProtectionRule::Forbid(BranchOperation::Delete))
     );
     refused_by_gate(home.act(line, |tx| item(tx, "bad", 1)));
-    home.delete_branch(line, None, |_| Ok::<_, Error>(()))
+    home.delete_branch(line, None, worth_relational::DeleteNote::None)
         .unwrap();
 }
 

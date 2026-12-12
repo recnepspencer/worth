@@ -205,7 +205,7 @@ impl<P> SessionBranches<'_, P> {
             Some(refusal) => refusal,
             None => unknown_or(refused, commit, (principal, source)),
         })?;
-        core.announce(actor, target, &receipt)?;
+        core.announce(actor, target, &receipt);
         Ok(receipt)
     }
 
@@ -304,7 +304,7 @@ fn land(
         )
         .map_err(|refused| refusal.take().unwrap_or(refused.into()))?;
     let actor = (TransactionKind::Merge, actor.principal());
-    core.announce(actor, target, &receipt)?;
+    core.announce(actor, target, &receipt);
     Ok(receipt)
 }
 

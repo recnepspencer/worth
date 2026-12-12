@@ -79,18 +79,39 @@ impl Publication {
 #[derive(Default)]
 pub(crate) struct Shown {
     waiting: BTreeMap<u64, Waiting>,
+    covered: u64,
 }
 
 /// How one appended delta may be shown.
 pub(super) struct Showing {
     pub(super) posture: Option<PostureChange>,
-    /// Its sync completed, or it asked for none.
-    pub(super) ready: bool,
+    /// Only a confirmed Store floor can satisfy a strict delta.
+    pub(super) need: Need,
     /// It writes home rows or changes the branch set.
     pub(super) ordered: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Need {
+    Assigned,
+    Covered,
+}
+
 impl Shown {
+    /// Highest unresolved position in the writer snapshot. A visible
+    /// sparse append cannot stand in for a missing predecessor.
+    pub(super) fn pending_through(&self) -> Option<u64> {
+        self.waiting.keys().next_back().copied()
+    }
+
+    pub(super) fn shows_prefix(&self, through: u64) -> bool {
+        self.waiting.range(..=through).next().is_none()
+    }
+
+    fn ready(&self, waiting: &Waiting) -> bool {
+        waiting.showing.need == Need::Assigned || waiting.at.lsn <= self.covered
+    }
+
     /// Whether the delta at `lsn` is shown.
     pub(super) fn shows(&self, lsn: u64) -> bool {
         !self.waiting.contains_key(&lsn)
@@ -126,12 +147,12 @@ impl Shown {
             at,
             showing,
         };
-        if self.waiting.is_empty() && waiting.showing.ready {
+        if self.waiting.is_empty() && self.ready(&waiting) {
             let mut next = Publication::at(published);
             next.advance(waiting, Some(newest))?;
             return Ok(Some(next));
         }
-        let ready = waiting.showing.ready;
+        let ready = self.ready(&waiting);
         self.waiting.insert(at.lsn, waiting);
         if !ready {
             return Ok(None);
@@ -145,9 +166,7 @@ impl Shown {
         through: u64,
         (published, newest): (&Arc<DbRoot>, &Arc<DbRoot>),
     ) -> Result<Option<Publication>, Error> {
-        for (_, waiting) in self.waiting.range_mut(..=through) {
-            waiting.showing.ready = true;
-        }
+        self.covered = self.covered.max(through);
         self.drain(published, newest)
     }
 
@@ -161,7 +180,7 @@ impl Shown {
         let mut shown: Vec<u64> = Vec::new();
         let mut blocked = false;
         for (lsn, waiting) in &self.waiting {
-            match (waiting.showing.ready, waiting.showing.ordered) {
+            match (self.ready(waiting), waiting.showing.ordered) {
                 (true, true) if !blocked => shown.push(*lsn),
                 (true, false) => shown.push(*lsn),
                 (false, true) => blocked = true,

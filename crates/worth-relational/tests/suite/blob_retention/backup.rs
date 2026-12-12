@@ -27,11 +27,11 @@ fn inspection_requires_tagged_content_but_not_collected_history() {
     let home = open(&RamDisk::new(), schema(), &clock());
     let main = home.branch(MAIN).unwrap().head();
     let branch = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
-    let id = home.store().blobs().put(b"a").unwrap();
+    let id = home.blobs().put(b"a").unwrap();
     let (_, target) = insert_blob(&home, branch, id);
-    home.delete_branch::<Error>(branch, None, |_| Ok(()))
+    home.delete_branch(branch, None, worth_relational::DeleteNote::None)
         .unwrap();
     let tag = principal(7);
     home.tag_frontier_expected(tag, None, target).unwrap();
@@ -72,10 +72,10 @@ fn inspection_requires_tagged_content_but_not_collected_history() {
 #[test]
 fn with_checkpoint_inventory_accepts_a_memory_fork_but_backup_refuses_before_reserving_names() {
     let home = open(&RamDisk::new(), schema(), &clock());
-    let id = home.store().blobs().put(b"a").unwrap();
+    let id = home.blobs().put(b"a").unwrap();
     let (_, main) = insert_blob(&home, MAIN, id);
     let branch = home
-        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
     let inventory = home
         .with_checkpoint_inventory(|_, pin, blobs, commits| {
@@ -94,7 +94,7 @@ fn with_checkpoint_inventory_accepts_a_memory_fork_but_backup_refuses_before_res
         home.backup(&mut archive, request(1), [3; 32]),
         Err(Error::SpeculativeBranches)
     ));
-    home.delete_branch::<Error>(branch, None, |_| Ok(()))
+    home.delete_branch(branch, None, worth_relational::DeleteNote::None)
         .unwrap();
     home.backup(&mut archive, request(1), [3; 32]).unwrap();
 }
@@ -137,11 +137,11 @@ fn retired_tag_survives_copy_and_close_waits_for_archive_drain() {
     let home = open(&RamDisk::new(), schema(), &clock());
     let main = home.branch(MAIN).unwrap().head();
     let branch = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
-    let id = home.store().blobs().put(b"a").unwrap();
+    let id = home.blobs().put(b"a").unwrap();
     let (_, target) = insert_blob(&home, branch, id);
-    home.delete_branch::<Error>(branch, None, |_| Ok(()))
+    home.delete_branch(branch, None, worth_relational::DeleteNote::None)
         .unwrap();
     let tag = principal(7);
     let cut = home.tag_frontier_expected(tag, None, target).unwrap();
@@ -165,7 +165,7 @@ fn retired_tag_survives_copy_and_close_waits_for_archive_drain() {
                 .unwrap();
             source.checkpoint().unwrap();
             let removed = sweep(&source);
-            let close = source.close(no_record);
+            let close = source.close();
             (removed, close)
         })
     };
@@ -179,7 +179,7 @@ fn retired_tag_survives_copy_and_close_waits_for_archive_drain() {
         home.backup(&mut archive, request(2), [3; 32]),
         Err(Error::HomeClosed)
     ));
-    home.close(no_record).unwrap();
+    home.close().unwrap();
     let receipt = result.unwrap();
     assert_eq!(receipt.cut.through, cut.lsn());
     assert_eq!(receipt.cut.main, main);

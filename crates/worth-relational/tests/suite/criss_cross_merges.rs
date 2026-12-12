@@ -4,7 +4,7 @@
 
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    no_note, ConflictKind, DurabilityPolicy, Error, Home, MergeOptions, Resolutions, MAIN,
+    ConflictKind, DurabilityPolicy, Error, ForkNote, Home, MergeOptions, Resolutions, MAIN,
 };
 use worth_value::Value;
 
@@ -29,11 +29,11 @@ fn rank(home: &Home, branch: BranchId, node: EntityId) -> Option<Value> {
 fn criss_cross(home: &Home) -> (BranchId, [EntityId; 3]) {
     let [x, y, z] = ["x", "y", "z"].map(|name| labelled(home, name, 0));
     let right = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     set(home, MAIN, x, "x", 1);
     let left_one = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     set(home, right, y, "y", 1);
     let merge = MergeOptions::default();

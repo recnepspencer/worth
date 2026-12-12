@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use worth_authz::Ability;
 use worth_id::CommitId;
-use worth_relational::{no_note, DurabilityPolicy, Error, Home, MAIN};
+use worth_relational::{DurabilityPolicy, Error, ForkNote, Home, MAIN};
 
 use super::fixture::{admit, home, label, labelled, principal, SCOPE};
 
@@ -33,7 +33,7 @@ fn another_branchs_commit_is_as_unknown_as_one_that_never_existed() {
     let home = home();
     admit(&home, principal(READER), SCOPE, &[Ability::Read]);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(fork, |tx| Ok(label(tx, "elsewhere", 1))).unwrap();
     let elsewhere = head(&home, fork);
@@ -64,7 +64,7 @@ fn a_diff_from_a_view_of_another_branch_answers_what_differs_between_their_heads
     admit(&home, principal(READER), SCOPE, &[Ability::Read]);
     let shared = labelled(&home, "shared", 1);
     let fork = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let only_there = home.act(fork, |tx| Ok(label(tx, "there", 2))).unwrap().0;
     let only_here = labelled(&home, "here", 3);

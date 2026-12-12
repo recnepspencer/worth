@@ -57,7 +57,13 @@ fn writer(path: &Path, after: bool) -> ! {
     fs::write(path.with_extension("owner"), owner.id().to_le_bytes()).unwrap();
     home.checkpoint().unwrap();
     armed.store(true, Ordering::SeqCst);
-    assert!(matches!(reserve(&teller, owner), Acted::Indeterminate(_)));
+    let lost = reserve(&teller, owner);
+    assert!(matches!(lost, Acted::Indeterminate(_)));
+    assert!(matches!(
+        lost.executed(),
+        Err(worth_query_host::Error::Relational(error))
+            if matches!(*error, worth_relational::Error::OutcomeUnknown(_))
+    ));
     assert!(after && !armed.load(Ordering::SeqCst));
     process::exit(42)
 }

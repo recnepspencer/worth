@@ -36,7 +36,7 @@ fn review(edit: Edit, diverge: bool) -> (Option<usize>, MergeReadiness) {
         })
         .unwrap();
     let fork = || {
-        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap()
     };
     let target = fork();
@@ -173,7 +173,7 @@ fn ownership(gain: bool, inherit_read: bool, diverge: bool, production: bool) {
         })
         .unwrap();
     let fork = || {
-        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
             .unwrap()
     };
     let target = fork();

@@ -17,22 +17,17 @@
 mod cut;
 
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
 
 use worth_id::BranchId;
 use worth_value::{encode_column, Timestamp};
 
-use super::close::WriterGuard;
-use super::group::Submission;
 use super::lanes::LaneSet;
-use super::posture::PostureWakes;
-use super::receipt::CommitOutcome;
 use super::Home;
 use crate::commit::{stage, DbRoot, LoggedDelta, Observations, RootDelta, Staged};
 use crate::git::{DurabilityPolicy, Snapshot};
-use crate::lifecycle::{CloseOp, GatePass, GatedOp, OpenOp};
 use crate::Error;
-use cut::Cut;
+pub(super) use cut::Details;
+pub use cut::{Dispatch, Probe, ProviderAttempt, Receipt};
 
 /// Whether `delta` must survive a power loss before it is shown.
 fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
@@ -70,59 +65,11 @@ enum Decided<E> {
 pub(crate) type Decision = Option<(RootDelta, Option<Snapshot>)>;
 
 impl Home {
-    /// Decides a delta under `lanes` and publishes it, behind the fence of
-    /// the operation `pass` admitted: a drain (a report settling an effect
-    /// already in flight, a gesture's cancellation) is still admitted while
-    /// the home closes, until it is sealed.
-    pub(crate) fn publish<Op: GatedOp>(
-        &self,
-        pass: &GatePass<Op>,
-        lanes: LaneSet,
-        observations: &Observations,
-        lease_deadline: Option<Timestamp>,
-        decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
-    ) -> CommitOutcome {
-        let mut wakes = PostureWakes::default();
-        let result = self.publish_decided(
-            pass,
-            &lanes,
-            decide,
-            observations,
-            lease_deadline,
-            &mut wakes,
-        );
-        self.release_lanes(lanes, wakes);
-        result.unwrap_or_else(CommitOutcome::ProvenNoEffect)
-    }
-
-    /// The idle queue leader owns a single branch and delivers wakes
-    /// only after handing off admission.
-    pub(super) fn publish_one<Op: GatedOp>(
-        &self,
-        pass: &GatePass<Op>,
-        action: Submission,
-        wakes: &mut PostureWakes,
-    ) -> CommitOutcome {
-        let lanes = match self.lanes(&[action.branch]) {
-            Ok(lanes) => lanes,
-            Err(error) => return CommitOutcome::ProvenNoEffect(error),
-        };
-        self.publish_decided(
-            pass,
-            &lanes,
-            action.decide,
-            &action.observations,
-            action.lease_deadline,
-            wakes,
-        )
-        .unwrap_or_else(CommitOutcome::ProvenNoEffect)
-    }
-
     fn prepare<E: From<Error>>(
         &self,
         base: &DbRoot,
         lanes: &LaneSet,
-        decide: &mut impl FnMut(&DbRoot) -> Result<Decision, E>,
+        decide: impl FnOnce(&DbRoot) -> Result<Decision, E>,
     ) -> Decided<E> {
         let (mut delta, sealed) = match decide(base) {
             Ok(Some(decided)) => decided,
@@ -161,78 +108,6 @@ impl Home {
         }
     }
 
-    /// [`Home::publish`], returning a refusal of `decide` as it was
-    /// raised, in the caller's error type, before anything is written.
-    fn publish_decided<Op: GatedOp, E: From<Error>>(
-        &self,
-        pass: &GatePass<Op>,
-        lanes: &LaneSet,
-        mut decide: impl FnMut(&DbRoot) -> Result<Decision, E>,
-        observations: &Observations,
-        lease_deadline: Option<Timestamp>,
-        wakes: &mut PostureWakes,
-    ) -> Result<CommitOutcome, E> {
-        let (base, version) = match self.enter_writer(pass) {
-            Ok(writer) => (writer.root.clone(), writer.home_version),
-            Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
-        };
-        let decided = self.prepare(&base, lanes, &mut decide);
-        let writer = match self.enter_writer(pass) {
-            Ok(writer) => writer,
-            Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
-        };
-        if writer.home_version != version
-            && (matches!(decided, Decided::Ready(_))
-                || matches!(decided, Decided::Nothing) && !observations.is_empty())
-        {
-            let base = writer.root.clone();
-            let decided = self.prepare(&base, lanes, &mut decide);
-            return self.publish_prepared(
-                writer,
-                decided,
-                observations,
-                lease_deadline,
-                wakes,
-                false,
-            );
-        }
-        self.publish_prepared(writer, decided, observations, lease_deadline, wakes, false)
-    }
-
-    /// Decides a delta once, under the home lane, and publishes it: for
-    /// home-wide metadata — records, branch creation and deletion, the
-    /// effect ledger — whose decider may run only once.
-    pub(crate) fn publish_home<Op: GatedOp, E: From<Error>>(
-        &self,
-        pass: &GatePass<Op>,
-        lanes: LaneSet,
-        decide: impl FnOnce(&Arc<DbRoot>) -> Result<Decision, E>,
-    ) -> Result<CommitOutcome, E> {
-        let writer = match self.enter_writer(pass) {
-            Ok(writer) => writer,
-            Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
-        };
-        let base = writer.root.clone();
-        let mut once = Some(decide);
-        let decided = self.prepare(&base, &lanes, &mut |_| match once.take() {
-            Some(decide) => decide(&base),
-            None => Err(Error::Poisoned.into()),
-        });
-        let mut wakes = PostureWakes::default();
-        // A concurrent close cannot give a normal write maintenance capacity.
-        let maintenance = matches!(Op::LIFECYCLE, OpenOp::LIFECYCLE | CloseOp::LIFECYCLE);
-        let result = self.publish_prepared(
-            writer,
-            decided,
-            &Observations::default(),
-            None,
-            &mut wakes,
-            maintenance,
-        );
-        self.release_lanes(lanes, wakes);
-        result
-    }
-
     /// Judge both deadlines at one instant under the writer. With observations,
     /// sample only after locking the last revision. Without them, check a lease
     /// directly because an empty observation set needs no clock reading.
@@ -254,24 +129,5 @@ impl Home {
         } else {
             observations.check_fresh(now)
         }
-    }
-
-    /// Splices and appends a decided delta under the home lane `writer`,
-    /// then syncs and shows it outside the home lane.
-    fn publish_prepared<E>(
-        &self,
-        writer: WriterGuard<'_>,
-        decided: Decided<E>,
-        observations: &Observations,
-        lease_deadline: Option<Timestamp>,
-        wakes: &mut PostureWakes,
-        maintenance: bool,
-    ) -> Result<CommitOutcome, E> {
-        let mut cut = Cut::new(self, &writer.root, maintenance);
-        let outcome = cut.accept(self, decided, observations, lease_deadline)?;
-        Ok(match cut.flush(self, writer, wakes) {
-            Ok(()) => outcome,
-            Err(failed) => CommitOutcome::append_failure(failed),
-        })
     }
 }

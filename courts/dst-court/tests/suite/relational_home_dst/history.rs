@@ -7,7 +7,7 @@ use dst_court::Trace;
 use worth_authz::{Ability, BranchProtection, Rights};
 use worth_id::{BranchId, CommitId};
 use worth_relational::{
-    no_note, DurabilityPolicy, Error, ForkGrantCeiling, MergeOptions, Sharing, MAIN,
+    DurabilityPolicy, Error, ForkGrantCeiling, ForkNote, MergeOptions, Sharing, MAIN,
 };
 
 use super::classes::OWNER;
@@ -59,7 +59,7 @@ pub(super) fn fork(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
                 protection: worth_relational::ForkProtection::Inherit,
                 by: None,
             },
-            no_note,
+            ForkNote::None,
         ),
         &after,
     )? {
