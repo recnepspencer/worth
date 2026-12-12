@@ -2,10 +2,13 @@
 //! New pages enter a probation FIFO. A second access promotes the page
 //! directly, so choosing a victim never searches past referenced pages.
 //! Give protected pages up to three quarters of the budget under pressure,
-//! so new working sets can still enter.
-//! Neither queue records evicted pages. A protected hit only clones
-//! the node under its tree's lock.
+//! leaving room for new pages. A probation miss seen again in the bounded
+//! history enters protected directly. This lets a new working set larger
+//! than probation displace stale protected pages. Protected hits still
+//! need only the tree lock and an Arc clone.
 
+#[path = "cache/fifo.rs"]
+mod fifo;
 #[path = "cache/index.rs"]
 mod index;
 #[path = "cache/queues.rs"]
@@ -19,7 +22,7 @@ use worth_ptree::{Node, NodeBody};
 use worth_store::PageRef;
 
 use index::Index;
-use queues::Queues;
+use queues::{History, Position, Queues};
 
 /// One home-wide order matters here. Sweeping trees in turn lets a cold
 /// traversal in one tree displace the entire working set of another.
@@ -47,8 +50,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 struct Resident<N> {
     node: Arc<N>,
-    ticket: usize,
-    protected: bool,
+    position: Position,
 }
 
 /// The ledger chooses a page. Its typed owner removes it.
@@ -56,10 +58,13 @@ struct Resident<N> {
 /// another tree) can be dropped outside *both* locks.
 type Sweep = Arc<dyn Fn(PageRef, MutexGuard<'_, Queues>) + Send + Sync>;
 
+type Residents<K, V, S> = Arc<Mutex<Index<Resident<Node<K, V, S, PageRef>>>>>;
+
 /// One tree store's decoded nodes.
 pub(super) struct NodeCache<K, V, S> {
     ledger: Arc<Ledger>,
-    index: Arc<Mutex<Index<Node<K, V, S, PageRef>>>>,
+    index: Residents<K, V, S>,
+    history: History,
     sweep: Sweep,
 }
 
@@ -70,16 +75,18 @@ where
     S: Send + Sync + 'static,
 {
     pub(super) fn new(ledger: &Arc<Ledger>) -> Arc<Self> {
-        let index = Arc::new(Mutex::new(Index::default()));
+        let index = Residents::<K, V, S>::default();
         // Tickets hold the typed index, never the NodeCache itself. Its
         // last handle unlinks all tickets before releasing the index.
         let owner = index.clone();
+        let history = History::default();
+        let evicted = history.clone();
         let sweep: Sweep = Arc::new(move |page, mut queues| {
             let mut entries = lock(&owner);
             let Some(victim) = entries.remove(page) else {
                 return;
             };
-            queues.remove(victim.ticket);
+            queues.evict(&victim.position, page, &evicted);
             drop(entries);
             drop(queues);
             drop(victim);
@@ -87,6 +94,7 @@ where
         Arc::new(Self {
             ledger: ledger.clone(),
             index,
+            history,
             sweep,
         })
     }
@@ -98,7 +106,7 @@ impl<K, V, S> NodeCache<K, V, S> {
         let mut index = lock(&self.index);
         let entry = index.get_mut(page)?;
         let node = entry.node.clone();
-        if !entry.protected {
+        if !entry.position.protected {
             drop(index);
             self.promote(page, &node);
         }
@@ -111,11 +119,9 @@ impl<K, V, S> NodeCache<K, V, S> {
         // The page could have been evicted and readmitted while switching
         // to ledger-first lock order. The old hit belongs to that Arc only.
         if let Some(entry) = lock(&self.index).get_mut(page)
-            && !entry.protected
             && Arc::ptr_eq(hit, &entry.node)
         {
-            queues.promote(entry.ticket);
-            entry.protected = true;
+            queues.promote(&mut entry.position);
         }
     }
 
@@ -134,20 +140,27 @@ impl<K, V, S> NodeCache<K, V, S> {
         if bytes > budget {
             return node;
         }
+        let mut recalled = false;
         loop {
             let mut queues = lock(&self.ledger.queues);
             let mut index = lock(&self.index);
             if let Some(kept) = index.get_mut(page) {
+                if recalled {
+                    queues.promote(&mut kept.position);
+                }
                 return kept.node.clone();
             }
+            // Claim history before eviction can age out the oldest key.
+            // Recheck on retries in case another loader admitted and then
+            // evicted the same page while we dropped a victim.
+            recalled |= queues.recall(&self.history, page);
             if bytes <= budget - queues.held() {
-                let ticket = queues.push(page, bytes, self.sweep.clone());
+                let position = queues.push(page, bytes, self.sweep.clone(), recalled);
                 index.insert(
                     page,
                     Resident {
                         node: node.clone(),
-                        ticket,
-                        protected: false,
+                        position,
                     },
                 );
                 return node;
@@ -164,7 +177,8 @@ impl<K, V, S> NodeCache<K, V, S> {
 impl<K, V, S> Drop for NodeCache<K, V, S> {
     fn drop(&mut self) {
         let mut queues = lock(&self.ledger.queues);
-        lock(&self.index).for_each(&mut |entry| queues.remove(entry.ticket));
+        lock(&self.index).for_each(&mut |entry| queues.remove(&entry.position));
+        queues.forget(&self.history);
     }
 }
 

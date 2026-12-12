@@ -2,13 +2,13 @@
 //! at most 32 nibbles. Only branching prefixes allocate, with at most 16
 //! packed children each. Deletion collapses the last fork straight away.
 
-use super::{PageRef, Resident};
+use super::PageRef;
 
 #[derive(Default)]
-pub(super) enum Index<N> {
+pub(super) enum Index<V> {
     #[default]
     Empty,
-    Leaf(PageRef, Resident<N>),
+    Leaf(PageRef, V),
     Fork {
         prefix: u128,
         shift: u32,
@@ -29,9 +29,9 @@ fn position(mask: u16, bit: u16) -> usize {
     worth_id::u32_to_usize((mask & (bit - 1)).count_ones())
 }
 
-impl<N> Index<N> {
+impl<V> Index<V> {
     #[inline]
-    pub(super) fn get_mut(&mut self, page: PageRef) -> Option<&mut Resident<N>> {
+    pub(super) fn get_mut(&mut self, page: PageRef) -> Option<&mut V> {
         let mut current = self;
         loop {
             match current {
@@ -68,7 +68,7 @@ impl<N> Index<N> {
     }
 
     /// Called only after a miss under the same lock.
-    pub(super) fn insert(&mut self, page: PageRef, entry: Resident<N>) {
+    pub(super) fn insert(&mut self, page: PageRef, entry: V) {
         let prefix = match self {
             Self::Empty => {
                 *self = Self::Leaf(page, entry);
@@ -114,7 +114,7 @@ impl<N> Index<N> {
         };
     }
 
-    pub(super) fn remove(&mut self, page: PageRef) -> Option<Resident<N>> {
+    pub(super) fn remove(&mut self, page: PageRef) -> Option<V> {
         match self {
             Self::Empty => None,
             Self::Leaf(found, _) if *found != page => None,
@@ -131,6 +131,9 @@ impl<N> Index<N> {
                 ..
             } => {
                 let bit = digit(key(page), *shift);
+                if *mask & bit == 0 {
+                    return None;
+                }
                 let at = position(*mask, bit);
                 let child = children.get_mut(at)?;
                 let entry = child.remove(page)?;
@@ -146,7 +149,7 @@ impl<N> Index<N> {
         }
     }
 
-    pub(super) fn for_each(&self, visit: &mut impl FnMut(&Resident<N>)) {
+    pub(super) fn for_each(&self, visit: &mut impl FnMut(&V)) {
         match self {
             Self::Empty => {}
             Self::Leaf(_, entry) => visit(entry),

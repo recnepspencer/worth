@@ -197,3 +197,100 @@ fn concurrent_decodes_share_one_charge_and_never_publish_an_overrun() {
     drop(cache);
     assert_eq!(ledger.held(), 0);
 }
+
+#[test]
+fn a_shifted_working_set_escapes_probation_by_the_third_pass() {
+    // A occupies 75%. All three replacement sets exceed the spare 25%.
+    let hits = [6, 10, 15].map(|width| {
+        let ledger = Arc::new(Ledger::new(20 * CHARGE));
+        let cache = Cache::new(&ledger);
+        for i in 0..15 {
+            cache.keep(page(i), leaf(), BODY);
+            cache.get(page(i)).unwrap();
+        }
+        std::array::from_fn::<_, 4, _>(|_| {
+            (20..20 + width)
+                .filter(|&i| {
+                    if cache.get(page(i)).is_some() {
+                        true
+                    } else {
+                        cache.keep(page(i), leaf(), BODY);
+                        false
+                    }
+                })
+                .count()
+        })
+    });
+    let steady = hits.map(|[_, _, third, fourth]| [third, fourth]);
+    assert_eq!(
+        steady,
+        [[6, 6], [10, 10], [15, 15]],
+        "hits per pass {hits:?}"
+    );
+}
+
+#[test]
+fn repeated_scans_and_a_hundred_thousand_one_hit_pages_leave_hot_pages_resident() {
+    let ledger = Arc::new(Ledger::new(20 * CHARGE));
+    let cache = Cache::new(&ledger);
+    for i in 0..15 {
+        cache.keep(page(i), leaf(), BODY);
+        cache.get(page(i)).unwrap();
+    }
+    let check_hot = || {
+        assert_eq!(
+            (0..15).filter(|&i| cache.get(page(i)).is_some()).count(),
+            15
+        );
+        assert_eq!(ledger.held(), 20 * CHARGE);
+    };
+    for _ in 0..4 {
+        for i in 20..100 {
+            assert!(cache.get(page(i)).is_none());
+            cache.keep(page(i), leaf(), BODY);
+        }
+        check_hot();
+    }
+    for i in 100..100_100 {
+        cache.keep(page(i), leaf(), BODY);
+    }
+    check_hot();
+}
+
+#[test]
+fn history_remembers_at_most_one_key_per_resident_slot_and_matches_the_exact_tree_and_generation() {
+    let ledger = Arc::new(Ledger::new(20 * CHARGE));
+    let cache = Cache::new(&ledger);
+    let other = Cache::new(&ledger);
+    for i in 0..99_999 {
+        cache.keep(page(i), leaf(), BODY);
+    }
+    let recent = page(99_999);
+    let evicted = Arc::downgrade(&cache.keep(recent, leaf(), BODY));
+    for i in 100_000..100_020 {
+        cache.keep(page(i), leaf(), BODY);
+    }
+    // Exactly 100,000 evictions. The most recent 20 should be remembered.
+    assert!(
+        evicted.upgrade().is_none(),
+        "even the newest ghost releases its node"
+    );
+    let oldest = page(99_980);
+    let expired = page(99_979);
+    let reused_slot = page((1_u128 << 64) | 99_999);
+    let old = cache.keep(oldest, leaf(), BODY);
+    cache.keep(expired, leaf(), BODY);
+    other.keep(recent, leaf(), BODY);
+    cache.keep(reused_slot, leaf(), BODY);
+    let new = cache.keep(recent, leaf(), BODY);
+    for i in 100_020..100_060 {
+        cache.keep(page(i), leaf(), BODY);
+    }
+    assert!(Arc::ptr_eq(&old, &cache.get(oldest).unwrap()));
+    assert!(Arc::ptr_eq(&new, &cache.get(recent).unwrap()));
+    assert!(cache.get(expired).is_none());
+    assert!(cache.get(reused_slot).is_none());
+    assert!(other.get(recent).is_none());
+    drop(cache);
+    assert_eq!(ledger.held(), 0);
+}

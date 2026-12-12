@@ -1,132 +1,134 @@
-//! Stable positions let a tree disappearing from the middle of either
-//! FIFO unlink exactly its own pages. Vacancies are reused before growth,
-//! so the arena's high-water mark is at most one slot per resident page.
+//! Two resident FIFOs and a key-only history of probation evictions.
+//! All three belong to one home. Every operation holds its ledger lock.
 
-use super::{PageRef, Sweep};
+use std::sync::{Arc, Mutex};
+
+use super::fifo::{Arena, Fifo};
+use super::{lock, Index, PageRef, Sweep};
 
 #[derive(Default)]
 pub(super) struct Queues {
     probation: Fifo,
     protected: Fifo,
-    slots: Vec<Option<Ticket>>,
-    free: Vec<usize>,
-}
-
-#[derive(Default)]
-struct Fifo {
-    first: Option<usize>,
-    last: Option<usize>,
-    bytes: u64,
+    residents: Arena<Ticket>,
+    held: u64,
+    protected_bytes: u64,
+    history: Fifo,
+    ghosts: Arena<Ghost>,
 }
 
 struct Ticket {
     page: PageRef,
     sweep: Sweep,
     bytes: u64,
-    protected: bool,
-    prev: Option<usize>,
-    next: Option<usize>,
+}
+
+pub(super) struct Position {
+    at: usize,
+    pub(super) protected: bool,
+}
+
+/// One private index per tree supplies the tree identity without a global
+/// counter. History never holds the typed tree, its sweep or a decoded node.
+pub(super) type History = Arc<Mutex<Index<usize>>>;
+
+struct Ghost {
+    page: PageRef,
+    owner: History,
 }
 
 impl Queues {
     pub(super) fn held(&self) -> u64 {
-        self.probation.bytes + self.protected.bytes
+        self.held
     }
 
     pub(super) fn victim(&self, budget: u64) -> Option<(PageRef, Sweep)> {
-        let first = if self.protected.bytes > budget - budget / 4 {
-            self.protected.first
+        let ticket = if self.protected_bytes > budget - budget / 4 {
+            self.residents.first(&self.protected)
         } else {
-            self.probation.first.or(self.protected.first)
-        };
-        let ticket = self.slots.get(first?)?.as_ref()?;
+            self.residents
+                .first(&self.probation)
+                .or_else(|| self.residents.first(&self.protected))
+        }?;
         Some((ticket.page, ticket.sweep.clone()))
     }
 
-    pub(super) fn push(&mut self, page: PageRef, bytes: u64, sweep: Sweep) -> usize {
-        let at = self.free.pop().unwrap_or_else(|| {
-            self.slots.push(None);
-            self.slots.len() - 1
-        });
-        self.probation.append(
-            &mut self.slots,
-            at,
-            Ticket {
-                page,
-                sweep,
-                bytes,
-                protected: false,
-                prev: None,
-                next: None,
-            },
-        );
-        at
-    }
-
-    /// A page can move from probation to protected only once per admission.
-    pub(super) fn promote(&mut self, at: usize) {
-        let Some(mut ticket) = self.probation.unlink(&mut self.slots, at) else {
-            return;
-        };
-        ticket.protected = true;
-        self.protected.append(&mut self.slots, at, ticket);
-    }
-
-    pub(super) fn remove(&mut self, at: usize) {
-        let Some(ticket) = self.slots.get(at).and_then(Option::as_ref) else {
-            return;
-        };
-        let fifo = if ticket.protected {
+    pub(super) fn push(
+        &mut self,
+        page: PageRef,
+        bytes: u64,
+        sweep: Sweep,
+        protected: bool,
+    ) -> Position {
+        let fifo = if protected {
+            self.protected_bytes += bytes;
             &mut self.protected
         } else {
             &mut self.probation
         };
-        fifo.unlink(&mut self.slots, at);
-        self.free.push(at);
+        self.held += bytes;
+        let at = self.residents.push(fifo, Ticket { page, sweep, bytes });
+        Position { at, protected }
     }
-}
 
-impl Fifo {
-    fn append(&mut self, slots: &mut [Option<Ticket>], at: usize, mut ticket: Ticket) {
-        ticket.prev = self.last;
-        ticket.next = None;
-        if let Some(prev) = self
-            .last
-            .and_then(|i| slots.get_mut(i))
-            .and_then(Option::as_mut)
+    pub(super) fn promote(&mut self, position: &mut Position) {
+        if !position.protected
+            && let Some(ticket) = self.residents.get(position.at)
         {
-            prev.next = Some(at);
-        } else {
-            self.first = Some(at);
-        }
-        self.last = Some(at);
-        self.bytes += ticket.bytes;
-        if let Some(slot) = slots.get_mut(at) {
-            *slot = Some(ticket);
+            self.protected_bytes += ticket.bytes;
+            self.residents
+                .transfer(&mut self.probation, &mut self.protected, position.at);
+            position.protected = true;
         }
     }
 
-    fn unlink(&mut self, slots: &mut [Option<Ticket>], at: usize) -> Option<Ticket> {
-        let ticket = slots.get_mut(at)?.take()?;
-        if let Some(prev) = ticket
-            .prev
-            .and_then(|i| slots.get_mut(i))
-            .and_then(Option::as_mut)
-        {
-            prev.next = ticket.next;
+    pub(super) fn remove(&mut self, position: &Position) {
+        let fifo = if position.protected {
+            &mut self.protected
         } else {
-            self.first = ticket.next;
+            &mut self.probation
+        };
+        if let Some(ticket) = self.residents.remove(fifo, position.at) {
+            self.held -= ticket.bytes;
+            if position.protected {
+                self.protected_bytes -= ticket.bytes;
+            }
         }
-        if let Some(next) = ticket
-            .next
-            .and_then(|i| slots.get_mut(i))
-            .and_then(Option::as_mut)
+    }
+
+    /// Bound history by the resident arena's high-water mark, even if a
+    /// single large admission needs to evict many smaller pages.
+    pub(super) fn evict(&mut self, position: &Position, page: PageRef, owner: &History) {
+        self.remove(position);
+        if position.protected {
+            return;
+        }
+        if self.ghosts.len() == self.residents.capacity()
+            && let Some(old) = self.ghosts.pop(&mut self.history)
         {
-            next.prev = ticket.prev;
-        } else {
-            self.last = ticket.prev;
+            lock(&old.owner).remove(old.page);
         }
-        self.bytes -= ticket.bytes;
-        Some(ticket)
+        let at = self.ghosts.push(
+            &mut self.history,
+            Ghost {
+                page,
+                owner: owner.clone(),
+            },
+        );
+        lock(owner).insert(page, at);
+    }
+
+    pub(super) fn recall(&mut self, owner: &History, page: PageRef) -> bool {
+        let Some(at) = lock(owner).remove(page) else {
+            return false;
+        };
+        self.ghosts.remove(&mut self.history, at);
+        true
+    }
+
+    pub(super) fn forget(&mut self, owner: &History) {
+        lock(owner).for_each(&mut |&at| {
+            self.ghosts.remove(&mut self.history, at);
+        });
     }
 }
