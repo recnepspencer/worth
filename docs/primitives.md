@@ -170,6 +170,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Host surface | Canonical owner | Lower owner it reaches |
 |---|---|---|
 | Writes | `worth-query-host/src/home/mod.rs::Core::open_tx` | `worth-relational` `Tx`, the commit fence and seal. |
+| Ordered field edits | `worth-query-host/src/write/ordered.rs::Draft::edit_ordered` | `Tx::edit_fields` gives `Work::speculate_ordered_waves` immutable draft prefixes. Only accepted field reads join the attempt. Serial `FieldWrites` reports the changed cells and rolls back with the host field log on failure. |
 | Uploads and reads | `worth-query-host/src/session/blobs.rs::SessionBlobs` | Relational `BlobUpload` and a store reader opened through a disclosed field. |
 | Attachments | `worth-query-host/src/write/rows.rs::Draft::attach_blob` | `Tx::bind_blob`, normal typed writes, then the commit seal and fence. |
 | Blob GC | `worth-query-host/src/home/storage.rs::HomeStorage::reclaim_within_budget` | Relational `Home::reclaim_blobs` supplies the roots to the store. |

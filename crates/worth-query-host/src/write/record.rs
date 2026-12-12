@@ -171,7 +171,9 @@ impl<P, A> Draft<'_, P, A> {
         self.log.homes += 1;
         Ok(home)
     }
+}
 
+impl<P, A> super::EditStage<'_, P, A> {
     /// Moves the references branch row `entity` holds to home entities
     /// from those in `before` to those in `after`.
     pub(super) fn reference_homes(

@@ -87,7 +87,7 @@ type Target = (EntityId, SchemaAspectId);
 
 #[derive(Default)]
 pub(super) struct Attachments {
-    pending: Vec<(Target, StagedBlobId, BlobRef)>,
+    pub(super) pending: Vec<(Target, StagedBlobId, BlobRef)>,
     pub(super) outputs: Vec<BlobPin>,
 }
 

@@ -37,6 +37,18 @@ Assumptions
   stageVector inserts into an empty range, forces a second retry on the
   replacement write and stops at a stage error before a later worker error.
 
+  Field integration: worth-query-host/src/write/ordered.rs::Draft::edit_ordered
+  returns a refusal as data with its read key. Successful stages append
+  their accepted observations. A refused stage carries its deciding key in
+  the error. finishFields projects the observable candidate and fence:
+  Tx field rollback discards all writes, including earlier accepted ones,
+  but keeps these reads. A concurrent change of the deciding field conflicts
+  at commit/fence.rs::validate. Mutants leak writes or drop that last read.
+  fieldVector reaches the retry chain and both the catch and success paths.
+  The fixture uses a single present/empty flag per row (X), with a unique
+  key per row, no budget limit and no derived fields. Authority, actual
+  stamps and external commit scheduling are exercised only in Rust.
+
 Unmodeled Rust paths
   Thread scheduling, unwind handling, external cancellation, byte and nested
   ceilings, reentrant charges in apply, saturation and critical-path span.
@@ -324,5 +336,68 @@ def blind : Machine := { keys with conflict := fun _ _ => false }
 theorem missing_conflict_changes_state :
     observe (waves blind [] 7 [slots firstWave]) ≠ observe (serial blind [] 7 (slots firstWave)) := by
   decide
+
+-- The key history is the set of marked rows. The second list is a ghost
+-- ledger of reads seen by the action, invisible to the evaluator.
+abbrev Fields := List Nat × List Nat
+
+abbrev fields : Machine where
+  S := Fields
+  I := Nat
+  D := Option Nat
+  R := Nat
+  W := Nat
+  eval := fun s _ i =>
+    let proposal := if s.1.contains i then some (10+i) else if i == 7 then none else some i
+    ⟨.ok (proposal, i), 0, false⟩
+  apply := fun s d r =>
+    match d with
+    | none => .error r
+    | some n =>
+      let target := if n == 5 then 6 else n
+      .ok ((s.1 ++ [target], s.2 ++ [r]), target)
+  conflict := fun ps i => ps.contains i
+
+theorem fields_budget : BudgetStable fields := by
+  intro _ _ _ _ _ _ _
+  rfl
+
+theorem fields_sound : Sound fields := by
+  have history : ∀ {base s ps}, History fields base s ps →
+      s.1 = List.append (α := Nat) base.1 ps := by
+    intro base s ps hist
+    induction hist with
+    | start => simp
+    | @step s ps i n d r t w _ _ applied ih =>
+      cases d <;> simp [fields] at applied
+      rw [← applied.1, ← applied.2, ih]
+      simp
+  intro base s ps cap i d p hist ok clear
+  simp only [fields, Except.ok.injEq, Prod.mk.injEq] at ok clear ⊢
+  rw [← ok.2] at clear
+  rw [history hist]
+  simp_all
+
+def finishFields (base : Fields) (o : Outcome fields) : Fields :=
+  match o with
+  | (none, s, _) => s
+  | (some key, s, _) => (base.1, s.2 ++ [key])
+
+theorem caught_fields (base prior : Fields) (key left : Nat) :
+    finishFields base (some key, prior, left) = (base.1, prior.2 ++ [key]) := by rfl
+
+theorem ordered_fields (base : Fields) (groups : List (List (Slot fields))) :
+    finishFields base (waves fields base 0 groups) =
+      finishFields base (serial fields base 0 groups.flatten) := by
+  rw [speculate_waves_serial_equiv fields fields_budget fields_sound]
+
+def fieldObservations : List Nat :=
+  let run := fun xs => finishFields ([], []) (waves fields ([], []) 0 [slots xs])
+  let ok := run insertionWave
+  let caught := run refusalWave
+  ok.1 ++ [0] ++ caught.1 ++ [0] ++ caught.2
+
+def fieldVector : List Nat := [6, 16, 26, 0, 0, 5, 6, 7]
+theorem field_vector : fieldObservations = fieldVector := by decide
 
 end ExecDeterminism

@@ -131,14 +131,10 @@ impl Home {
         // for, are judged at the instant the commit seals, not when it
         // began: a grant or elevation that lapsed meanwhile admits nothing,
         // a gate bypass included.
-        if tx.actor.is_some() || tx.observer.is_some() {
-            match self.now() {
-                Ok(now) => {
-                    tx.actor = tx.actor.map(|actor| actor.as_of(now));
-                    tx.observer = tx.observer.map(|observer| observer.as_of(now));
-                }
-                Err(error) => return CommitOutcome::ProvenNoEffect(error),
-            }
+        if (tx.actor.is_some() || tx.observer.is_some())
+            && let Err(error) = self.now().and_then(|now| tx.refresh_authority(now))
+        {
+            return CommitOutcome::ProvenNoEffect(error);
         }
         match seal(tx, self.shared.config.workers, self.shared.store.blobs()) {
             Ok(prepared) => {

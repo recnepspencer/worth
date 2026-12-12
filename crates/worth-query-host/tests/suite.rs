@@ -39,6 +39,7 @@ mod suite {
     mod delegated_grants;
     mod delegated_revocation;
     mod disclosure_twins;
+    mod edit_ordered;
     mod effects_and_schedules;
     mod emergency_elevation;
     mod error_and_firewall;

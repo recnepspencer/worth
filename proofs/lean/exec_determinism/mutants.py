@@ -11,6 +11,9 @@ MODEL = "ExecDeterminism.lean"
 LAKE = shutil.which("lake") or str(pathlib.Path.home() / ".elan" / "bin" / "lake")
 
 MUTANTS = [
+    ("forget the deciding field", "(base.1, s.2 ++ [key])", "(base.1, s.2)"),
+    ("retain partial field writes", "(base.1, s.2 ++ [key])", "(s.1, s.2 ++ [key])"),
+    ("report a proposed field", "s.2 ++ [r]), target)", "s.2 ++ [r]), n)"),
     ("ignore the remaining balance", "decide (a.cost ≤ left)", "true"),
     ("reuse a refused charge", "!a.refused", "true"),
     ("reuse a stale error", "independent || ps.isEmpty", "true"),

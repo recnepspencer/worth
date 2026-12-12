@@ -159,6 +159,7 @@ pub(super) fn sends_effects(decl: &ActionDecl) -> bool {
 pub(super) fn confine(decl: &ActionDecl, log: &WriteLog) -> Result<(), Error> {
     let declared = decl.written();
     match log
+        .fields
         .wrote
         .iter()
         .copied()

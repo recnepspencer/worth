@@ -11,10 +11,11 @@ use std::collections::BTreeSet;
 use worth_authz::{Ability, Audience, Authorizer, Disclosure, GrantTarget, RowRef, RowShape};
 use worth_id::{EntityId, TableId};
 
-use super::ReadView;
-use crate::commit::Tx;
+use super::{next_boundary, ReadView};
+use crate::commit::{FieldReader, Tx};
 use crate::rows::{directory_key, directory_range, DirectoryRow, RowKey, Scope};
-use crate::Error;
+use crate::{ConflictReason, Error};
+use worth_value::Timestamp;
 
 impl Tx {
     /// The head this transaction began on as its actor (or the principal
@@ -41,12 +42,7 @@ impl Tx {
     /// at the fence instead of letting it rebase onto a head where the
     /// writer could not see what it wrote.
     pub fn visible(&mut self, entity: EntityId) -> Result<bool, Error> {
-        let Some(placement) = self.rows.get_committed(&directory_key(entity))? else {
-            return Ok(false);
-        };
-        let row = RowRef::new(entity, DirectoryRow::decode(&placement)?.scope);
-        self.decide_rows(&[row])
-            .map(|visible| visible.first().copied().unwrap_or(false))
+        self.field_reader()?.committed_visibility(entity)
     }
 
     /// Track every disclosure fact before comparing an action digest.
@@ -142,28 +138,61 @@ impl Tx {
         let rows: Vec<_> = (placed.iter())
             .map(|(entity, at)| RowRef::new(*entity, at.scope))
             .collect();
-        self.decide_rows(&rows).map(drop)
+        self.field_reader()?.decide_rows(&rows).map(drop)
+    }
+
+    /// An input and the output it determines can have different grants.
+    /// Rechecking the output alone cannot protect a lapsed input. Use the
+    /// same grant boundaries as pinned reads, on this attempt's own root.
+    pub(crate) fn refresh_authority(&mut self, now: Timestamp) -> Result<(), Error> {
+        let opening = self.audience()?;
+        if self.rows.reads().disclosure && now != opening.at() {
+            let earlier = opening.as_of(now.min(opening.at()));
+            if next_boundary(&self.base, earlier)?.is_some_and(|at| at <= now.max(opening.at())) {
+                return Err(Error::Conflict(ConflictReason::ReadSetChanged));
+            }
+        }
+        self.actor = self.actor.map(|actor| actor.as_of(now));
+        self.observer = self.observer.map(|observer| observer.as_of(now));
+        Ok(())
+    }
+
+    /// Who this transaction discloses to: its actor, or the principal its
+    /// program transition was authorized for.
+    pub(crate) fn audience(&self) -> Result<Audience, Error> {
+        self.actor.or(self.observer).ok_or(Error::Schema(
+            "an unauthenticated transaction has no audience to disclose to",
+        ))
+    }
+}
+
+impl FieldReader<'_> {
+    /// Tracked committed visibility, including a negative directory lookup.
+    pub fn visible(&mut self, entity: EntityId) -> Result<bool, Error> {
+        self.rows.note_disclosure();
+        self.committed_visibility(entity)
+    }
+
+    fn committed_visibility(&mut self, entity: EntityId) -> Result<bool, Error> {
+        let Some(placement) = self.rows.get_committed(&directory_key(entity))? else {
+            return Ok(false);
+        };
+        let row = RowRef::new(entity, DirectoryRow::decode(&placement)?.scope);
+        self.decide_rows(&[row])
+            .map(|visible| visible.first().copied().unwrap_or(false))
     }
 
     /// Whether the audience sees each of `rows` at the head, every fact
     /// deciding it read through the tracked drafts.
     fn decide_rows(&mut self, rows: &[RowRef]) -> Result<Vec<bool>, Error> {
-        let audience = self.audience()?;
+        let audience = self.audience;
         let policy = self.schema.policy().clone();
-        let decided = self.with_facts(|facts| {
+        let decided = Tx::read_facts(self.rows, self.home, |facts| {
             let disclosure = Disclosure::at_head(Authorizer::new(facts, &policy).access(audience)?);
             (rows.iter())
                 .map(|row| Ok(disclosure.row(*row, &RowShape::new([]))?.is_visible()))
                 .collect::<Result<Vec<_>, worth_authz::Error>>()
         })?;
         Ok(decided?)
-    }
-
-    /// Who this transaction discloses to: its actor, or the principal its
-    /// program transition was authorized for.
-    fn audience(&self) -> Result<Audience, Error> {
-        self.actor.or(self.observer).ok_or(Error::Schema(
-            "an unauthenticated transaction has no audience to disclose to",
-        ))
     }
 }

@@ -12,7 +12,7 @@ use worth_id::{EntityId, ScopeKey};
 use worth_relational::{cluster_of, ReadView, Tx};
 use worth_value::Value;
 
-use super::WriteLog;
+use super::{EditStage, WriteLog};
 use crate::home::Core;
 use crate::schema::{check_written, ClassSide, EntityLayout, RowState, Written};
 use crate::Error;
@@ -77,6 +77,61 @@ impl<'a, P, A> Draft<'a, P, A> {
         }
     }
 
+    pub(super) fn field_stage(&mut self) -> EditStage<'_, P, A> {
+        EditStage::new(
+            self.tx.field_writes(),
+            self.core,
+            self.view,
+            &self.log.created,
+            &mut self.log.fields,
+            None,
+        )
+    }
+
+    pub(super) fn create(
+        &mut self,
+        layout: &EntityLayout,
+        slots: Vec<Option<Value>>,
+        parent: Option<EntityId>,
+    ) -> Result<EntityId, Error> {
+        let entity = match layout.class {
+            None => (self.tx).create(layout.table, cluster_of(self.scope), self.scope)?,
+            Some(ClassSide::Owner) => self.tx.create_owner(layout.table, self.scope)?,
+            // The owner's partition is the row's: it is disclosed with it.
+            Some(ClassSide::Child { via, .. }) => {
+                let Some(Some(Value::Entity(owner))) = slots.get(via) else {
+                    return Err(Error::unsupported(
+                        layout.name,
+                        "a row disclosed with an owner names it",
+                    ));
+                };
+                self.visible(*owner)?;
+                self.tx.create_child(layout.table, *owner)?
+            }
+        };
+        self.born((layout, entity), slots, parent)
+    }
+
+    /// Stores every field of `entity`, which this attempt just placed.
+    pub(super) fn born(
+        &mut self,
+        (layout, entity): (&EntityLayout, EntityId),
+        slots: Vec<Option<Value>>,
+        parent: Option<EntityId>,
+    ) -> Result<EntityId, Error> {
+        self.log.created.insert(entity);
+        let empty = vec![None; layout.fields.len()];
+        self.field_stage().store(
+            (layout, entity),
+            (&empty, None),
+            (&slots, parent),
+            Written::All,
+        )?;
+        Ok(entity)
+    }
+}
+
+impl<P, A> EditStage<'_, P, A> {
     /// Writes `entity` from the stored `before` row to `after`, naming the
     /// fields `written`: only the aspects whose value moved.
     pub(super) fn store(
@@ -97,7 +152,7 @@ impl<'a, P, A> Draft<'a, P, A> {
             ));
         }
         let (created, view, formulas) = (
-            self.log.created.contains(&entity),
+            self.created.contains(&entity),
             self.view,
             &self.log.formulas,
         );
@@ -106,6 +161,9 @@ impl<'a, P, A> Draft<'a, P, A> {
         let mut disclosed = |field: usize| -> Result<bool, Error> {
             Ok(created
                 || formulas.contains(&(entity, field))
+                || self
+                    .prior
+                    .is_some_and(|log| log.formulas.contains(&(entity, field)))
                 || (view.fields(entity, &[layout.aspect_of(field)?])?)
                     .is_some_and(|(_, v)| !v.contains(&DisclosedOptional::Withheld)))
         };
@@ -157,50 +215,8 @@ impl<'a, P, A> Draft<'a, P, A> {
         };
         let named = (0..layout.fields.len()).filter(|f| written.contains(*f) && formula(f));
         self.log.formulas.extend(named.map(|field| (entity, field)));
-        self.log.wrote(layout.name);
+        self.log.wrote.insert(layout.name);
         Ok(())
-    }
-
-    pub(super) fn create(
-        &mut self,
-        layout: &EntityLayout,
-        slots: Vec<Option<Value>>,
-        parent: Option<EntityId>,
-    ) -> Result<EntityId, Error> {
-        let entity = match layout.class {
-            None => (self.tx).create(layout.table, cluster_of(self.scope), self.scope)?,
-            Some(ClassSide::Owner) => self.tx.create_owner(layout.table, self.scope)?,
-            // The owner's partition is the row's: it is disclosed with it.
-            Some(ClassSide::Child { via, .. }) => {
-                let Some(Some(Value::Entity(owner))) = slots.get(via) else {
-                    return Err(Error::unsupported(
-                        layout.name,
-                        "a row disclosed with an owner names it",
-                    ));
-                };
-                self.visible(*owner)?;
-                self.tx.create_child(layout.table, *owner)?
-            }
-        };
-        self.born((layout, entity), slots, parent)
-    }
-
-    /// Stores every field of `entity`, which this attempt just placed.
-    pub(super) fn born(
-        &mut self,
-        (layout, entity): (&EntityLayout, EntityId),
-        slots: Vec<Option<Value>>,
-        parent: Option<EntityId>,
-    ) -> Result<EntityId, Error> {
-        self.log.created.insert(entity);
-        let empty = vec![None; layout.fields.len()];
-        self.store(
-            (layout, entity),
-            (&empty, None),
-            (&slots, parent),
-            Written::All,
-        )?;
-        Ok(entity)
     }
 
     pub(super) fn parent_of(
@@ -224,7 +240,9 @@ impl<'a, P, A> Draft<'a, P, A> {
         (entity, field): (EntityId, usize),
         value: Option<Value>,
     ) -> Result<(), Error> {
-        self.visible(entity)?;
+        if !self.created.contains(&entity) && !self.tx.visible(entity)? {
+            return Err(Error::NotFound(entity));
+        }
         self.write_slot(layout, (entity, field), value, Written::One(field))
     }
 
@@ -258,7 +276,7 @@ impl<'a, P, A> Draft<'a, P, A> {
         layout: &EntityLayout,
         entity: EntityId,
     ) -> Result<Vec<Option<Value>>, Error> {
-        let tx = &mut *self.tx;
+        let tx = &mut self.tx;
         layout.slots(|aspect| Ok(tx.get(entity, aspect)?))
     }
 }

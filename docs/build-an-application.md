@@ -520,8 +520,35 @@ in the same action when their relation requires a shared scope. A grant,
 relation or uniqueness failure leaves the branch unchanged.
 
 **Concurrency.** Concurrent writers on one branch are rebased by the spine.
-A closure runs again only when another commit moved a row it read, or the
-scope of an invariant it touched.
+An action can retry when a competing commit changes a row it read or the
+scope of an invariant it touched. A grant window opening or closing before
+seal can also invalidate the disclosure of an input field.
+
+**Ordered field edits.** Inside one `act` or `try_act`, pass authored inputs
+in order. For example, this action sets each account's label from another
+account, including a label assigned earlier in the same batch.
+
+```rust
+draft.edit_ordered(
+    &copies,
+    |view, &(from, to)| {
+        let label = view.field(from, Account::LABEL)?.ok_or(Error::NotFound(from.id()))?;
+        Ok((to, label))
+    },
+    |stage, (to, label)| stage.set(to, Account::LABEL, label),
+)?;
+```
+
+The home worker policy bounds the batch. Ordinary actions supply no caller
+budget or cancellation token. Use `view.work()` for nested calculations. Evaluations must be deterministic and may repeat. Read only
+through `view.field`, which sees the attempt's own writes with its opening
+authority. The serial stage exposes only `set` on fields the action declares.
+Keep both callbacks free of external effects. Earlier changes invalidate
+speculative answers that read those fields, including a missing value or
+a refusal. A failure rolls back the entire batch. If the action handles it,
+the reads that led to that result still fence publication. The enclosing
+action commits once and may itself retry. Graph and index queries, creation,
+attachments and effects are outside the batch.
 
 **Ordered computation.** For a private candidate that you can clone in
 isolation, `Work::speculate_ordered_waves` evaluates proposals on a shared
