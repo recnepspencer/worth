@@ -1,8 +1,8 @@
 //! A rectangular block's authored dimensions and two end faces. Only the
 //! known operands of a depth edit are needed, with no topology search.
 
-use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::io::Read;
+use std::path::Path;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, Scope, ScopeRows,
@@ -12,7 +12,7 @@ use worth_query_host::{
     Acted, EntityId, Error, FsMedia, Home, NameSelection, ResolvedName, Run, Session, MAIN,
 };
 
-use super::fixture::{config, principal, refused_by, PlanPart, EDITOR};
+use super::fixture::{config, directory, principal, refused_by, PlanPart, EDITOR};
 
 #[derive(WorthSchema)]
 #[worth(entity = "stock.block", owned_by = PlanPart, key = slot)]
@@ -156,19 +156,13 @@ impl Selection {
     }
 }
 
-fn reopen(path: std::ffi::OsString) {
+fn reopen(path: &Path, input: &mut dyn Read) {
     // Carry only the original selection across the process boundary.
-    let mut input = std::io::stdin().lock();
-    let mut id = || {
-        let mut bytes = [0; EntityId::WIRE_BYTES];
-        input.read_exact(&mut bytes).unwrap();
-        EntityId::from_le_bytes(bytes)
-    };
+    let mut id = || EntityId::from_le_bytes(directory::read(input));
     let block = EntityRef::new(id()).unwrap();
     let base = EntityRef::new(id()).unwrap();
     let top = EntityRef::new(id()).unwrap();
-    let mut name = [0; 32];
-    input.read_exact(&mut name).unwrap();
+    let name = directory::read(input);
     let selection = Selection {
         block,
         base,
@@ -188,18 +182,8 @@ fn reopen(path: std::ffi::OsString) {
     home.close().unwrap();
 }
 
-#[test]
-fn named_top_follows_depth_through_undo_reopen_and_redo() {
-    const CHILD: &str = "WORTH_BLOCK_REOPEN";
-    if let Some(path) = std::env::var_os(CHILD) {
-        reopen(path);
-        // A filter matching zero tests must not count as a successful reopen.
-        std::process::exit(42);
-    }
-    let scratch = std::env::temp_dir().join(format!("worth-block-{}", std::process::id()));
-    std::fs::create_dir(&scratch).unwrap();
-    let path = scratch.join("home");
-    let (home, report) = Home::<Stock>::open(FsMedia::open(&path).unwrap(), config()).unwrap();
+fn prepare(path: &Path) -> Vec<u8> {
+    let (home, report) = Home::<Stock>::open(FsMedia::open(path).unwrap(), config()).unwrap();
     assert!(report.created);
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let selection = create(&s);
@@ -222,25 +206,23 @@ fn named_top_follows_depth_through_undo_reopen_and_redo() {
     home.close().unwrap();
     drop(home);
 
-    let mut child = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "suite::block_depth::named_top_follows_depth_through_undo_reopen_and_redo",
-        ])
-        .env(CHILD, &path)
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut input = child.stdin.take().unwrap();
+    let mut input = Vec::new();
     for id in [
         selection.block.id(),
         selection.base.id(),
         selection.top.id(),
     ] {
-        input.write_all(&id.to_le_bytes()).unwrap();
+        input.extend(id.to_le_bytes());
     }
-    input.write_all(&selection.name).unwrap();
-    drop(input);
-    assert_eq!(child.wait().unwrap().code(), Some(42));
-    std::fs::remove_dir_all(scratch).unwrap();
+    input.extend(selection.name);
+    input
+}
+
+#[test]
+fn named_top_follows_depth_through_undo_reopen_and_redo() {
+    directory::reopen(
+        "suite::block_depth::named_top_follows_depth_through_undo_reopen_and_redo",
+        prepare,
+        reopen,
+    );
 }

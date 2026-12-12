@@ -16,6 +16,7 @@ use worth_query_host::{
     Session, Timestamp,
 };
 
+pub(crate) mod directory;
 mod drive;
 mod grants;
 mod live;

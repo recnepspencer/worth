@@ -881,7 +881,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   calls use the supplied pin. A persisted miss can write a Home memo
   row without moving the branch head or consuming redo. The
   [display history test](../crates/worth-query-host/tests/suite/display_history.rs)
-  exercises six named faces, a retained pin, cold reopen and redo.
+  exercises six named faces at the same scale before and after undo.
+  A fresh process reuses the first display of the restored revision
+  and recomputes only the edited face on redo.
 
   Both calls encode the entire typed output as one atomic column.
   The stored codec limits column bytes to `MAX_COLUMN_BYTES`, nesting to
@@ -890,9 +892,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   ID, must fit the 16 MiB WAL payload limit for persistence.
   Neither memo stages or retains blob content. Encoding a `BlobField`
   in the result only encodes its reference. `Draft::attach_blob` on a
-  branch row is an authored edit and can clear redo. A reader already
-  opened keeps its object, but `session.blobs().open` takes a fresh pin.
-  There is no way to pass the frame's pin to that call.
+  branch row is an authored edit and can clear redo. Use
+  `pin.open_blob(face, Face::RASTER)?` to open the attachment selected by
+  the frame under current read authority. `session.blobs().open` takes
+  a fresh pin. An open reader keeps its object.
 - **Inspect a field.** Pass a `CausalBudget { max_depth, max_nodes }` to
   `pin.why_derived(row, field, budget)` for the visible inputs of a
   derived value, or `pin.impact(row, field, budget)` for downstream
