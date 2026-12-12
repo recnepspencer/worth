@@ -1853,7 +1853,7 @@ let trusted_id = receipt.id.to_bytes();
 Save all 64 bytes of `trusted_id` outside the backup. The attempt locates
 the descriptor; its digest authenticates it against that external record.
 For `Error::BackupIndeterminate { id }`, retain that exact ID. A visible
-descriptor may not survive a crash. `archive.confirm_completion(id, limits)`
+descriptor may not survive a crash. `archive.confirm_completion(*id, limits)`
 rechecks the entire copy and durably reinstalls the same descriptor under
 one lock. Repeat with the same ID if still indeterminate. If absent or
 conflicting, investigate and use a fresh attempt for a new copy. Never use

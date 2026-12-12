@@ -87,9 +87,11 @@ pub(crate) fn read_body(
                         if !part.is_empty()
                             && part.len() <= CHUNK_BYTES
                             && body.len() + part.len() <= limit
-                            && (position + 1 == count || part.len() == CHUNK_BYTES)
-                            && store.children(chunk)?.is_empty() =>
+                            && (position + 1 == count || part.len() == CHUNK_BYTES) =>
                     {
+                        if store.inspecting() && !store.children(chunk)?.is_empty() {
+                            return Err(Error::Corrupt("unexpected page chunk links"));
+                        }
                         body.extend_from_slice(part)
                     }
                     (_, _) => return Err(Error::Corrupt("page chunk frame tag")),
@@ -117,7 +119,9 @@ pub(crate) fn transplant<T: Copy>(
             continue;
         }
         if depth > MAX_PAGE_DEPTH {
-            return Err(Error::Corrupt("page graph depth"));
+            return Err(Error::Corrupt(
+                "a page graph nests deeper than any checkpoint writes",
+            ));
         }
         let children = from.children(page)?;
         if returning {

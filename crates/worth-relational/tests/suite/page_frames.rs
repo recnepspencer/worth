@@ -110,8 +110,8 @@ fn chain(pages: &PagedNodeStore, depth: usize) -> PageRef {
 }
 
 /// An environment fork of the long-label home whose first chunk also
-/// links a chain of `depth` pages: nothing decodes a chunk's links, so the
-/// home reads as before, but a copy follows them.
+/// links a chain of `depth` pages: ordinary reads ignore a chunk's links,
+/// but a copy follows them.
 fn forked_over_chain(depth: usize) -> Result<Home, Error> {
     let (disk, node, reader) = long_label();
     let linked = Cell::new(false);
@@ -128,13 +128,46 @@ fn forked_over_chain(depth: usize) -> Result<Home, Error> {
 
 #[test]
 fn a_copy_refuses_a_page_graph_deeper_than_any_checkpoint_writes() {
-    assert!(
-        forked_over_chain(900).is_ok(),
-        "a deep but bounded graph copies"
-    );
+    forked_over_chain(900).expect("a deep but bounded graph copies");
     let refused = forked_over_chain(1_100).map(|_| ());
     assert!(
         matches!(refused, Err(Error::Corrupt(reason)) if reason.contains("deeper")),
         "{refused:?}"
+    );
+}
+
+#[test]
+fn backup_inspection_refuses_extra_links_on_overflow_chunks() {
+    use worth_store::{BackupArchive, BackupRequest, DirectoryMode, RecoveryLimits};
+
+    let (disk, node, reader) = long_label();
+    let (home, _) = reopened_with(&disk, &|pages, bytes, links| {
+        links.push(pages.write(bytes, &[]).unwrap());
+    });
+    assert!(read(&home, node, reader).unwrap());
+    let limits = RecoveryLimits::default();
+    let request = BackupRequest {
+        attempt: [1; 32],
+        deployment: [2; 32],
+        limits,
+    };
+    let mut archive = BackupArchive::on_media(
+        Arc::new(RamMedia::new(&RamDisk::new())),
+        DirectoryMode::CreateOnly,
+    )
+    .unwrap();
+    let receipt = home.backup(&mut archive, request, [3; 32]).unwrap();
+    drop(home);
+    let base = archive.verify(receipt.id, limits).unwrap();
+    assert_eq!(
+        worth_relational::inspect_checkpoint(
+            &base,
+            receipt.cut.home,
+            request.deployment,
+            [3; 32],
+            &schema(),
+            limits,
+        ),
+        Err(Error::Corrupt("unexpected page chunk links"))
     );
 }

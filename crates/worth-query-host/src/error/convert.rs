@@ -133,7 +133,7 @@ impl From<worth_merge::Error> for Error {
 impl From<worth_store::Error> for Error {
     fn from(error: worth_store::Error) -> Self {
         if let worth_store::Error::BackupIndeterminate { id } = error {
-            return Self::BackupIndeterminate { id };
+            return Self::BackupIndeterminate { id: Box::new(id) };
         }
         Self::Store(Box::new(error))
     }

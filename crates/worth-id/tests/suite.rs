@@ -197,7 +197,7 @@ fn derivation_frames_each_field_after_the_terminated_label() {
 /// Every label is part of the identities derived under it, many of them
 /// persisted, so the table pins each spelling: a respelled label is a
 /// format change, never a cleanup.
-const LABELS: [&str; 40] = [
+const LABELS: [&str; Domain::ALL.len()] = [
     "worth.commit.v1",
     "worth.relational.commit",
     "worth.table.v1",
@@ -238,6 +238,11 @@ const LABELS: [&str; 40] = [
     "worth.http.key.v1",
     "worth.http.request.v1",
     "worth.http.representation.v1",
+    "worth.recovery.page.v1",
+    "worth.recovery.part.v1",
+    "worth.recovery.inventory.v1",
+    "worth.recovery.base.v1",
+    "worth.recovery.lineage.v1",
 ];
 
 #[test]

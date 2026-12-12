@@ -39,7 +39,7 @@ pub enum Error {
     Relational(Box<worth_relational::Error>),
     Store(Box<worth_store::Error>),
     BackupIndeterminate {
-        id: worth_store::BackupId,
+        id: Box<worth_store::BackupId>,
     },
     SpeculativeBranches,
     Authz(Box<worth_authz::Error>),
@@ -173,7 +173,7 @@ impl fmt::Display for Error {
             Self::Relational(e) => write!(f, "{e}"),
             Self::Store(e) => write!(f, "store: {e}"),
             Self::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.fmt(f),
-            Self::BackupIndeterminate { id } => worth_store::Error::BackupIndeterminate { id: *id }.fmt(f),
+            Self::BackupIndeterminate { id } => worth_store::Error::BackupIndeterminate { id: **id }.fmt(f),
             Self::Authz(e) => write!(f, "authorization: {e}"),
             Self::Exec(e) => write!(f, "execution stopped: {e}"),
             Self::Unsupported { item, why } => write!(f, "`{item}` cannot open: {why}"),
