@@ -78,3 +78,78 @@ fn a_required_index_needs_a_bound_on_the_leading_key_and_every_key_open() {
     assemble(&[SEQUENCE], BY_SEQUENCE).unwrap();
     assemble(&[EARLIER], BY_SEQUENCE).unwrap();
 }
+
+#[derive(WorthSchema)]
+#[worth(
+    entity = "plan.line",
+    unique(number),
+    unique(sku, revision),
+    unique(team, cost),
+    unique(priority)
+)]
+struct Line {
+    number: i64,
+    sku: BoundedString<16>,
+    revision: i64,
+    team: i64,
+    #[worth(sensitive, index(unique))]
+    cost: i64,
+    priority: Option<i64>,
+}
+
+const LINE: QueryDecl = QueryDecl::new("plan.lookup", "plan.line")
+    .public()
+    .require_index();
+const BY_NUMBER: QueryDecl = LINE.params(&[ParamDecl::new("number", Line::NUMBER, CompareOp::Eq)]);
+const BY_SKU: QueryDecl = QueryDecl::new("plan.prefix", "plan.line")
+    .public()
+    .require_index()
+    .params(&[ParamDecl::new("sku", Line::SKU, CompareOp::StartsWith)]);
+const BY_PAIR: QueryDecl = LINE.params(&[
+    ParamDecl::new("sku", Line::SKU, CompareOp::Eq),
+    ParamDecl::new("revision", Line::REVISION, CompareOp::Eq),
+]);
+
+fn lines(
+    queries: &'static [QueryDecl],
+    indexes: &'static [IndexDecl],
+) -> Result<ProgramDecl, Error> {
+    let parts = ProgramParts::new()
+        .entities(&[Line::ENTITY])
+        .queries(queries)
+        .indexes(indexes);
+    ProgramDecl::assemble("plan.core", 1, &parts)
+}
+
+#[test]
+fn open_unique_keys_share_one_ordered_probe_per_required_leading_field() {
+    assert!(lines(&[], &[]).unwrap().indexes().is_empty());
+    assert_eq!(lines(&[BY_NUMBER], &[]).unwrap().indexes().len(), 1);
+    const BOTH: &[QueryDecl] = &[BY_SKU, BY_PAIR];
+    assert_eq!(lines(BOTH, &[]).unwrap().indexes().len(), 1);
+    const EXPLICIT: &[IndexDecl] = &[IndexDecl::new(
+        "plan.by_sku",
+        "plan.line",
+        IndexKind::Ordered { fields: &[1, 2] },
+    )];
+    assert_eq!(lines(BOTH, EXPLICIT).unwrap().indexes(), EXPLICIT);
+}
+
+#[test]
+fn a_unique_key_needs_an_open_tuple_and_a_required_leading_bound() {
+    const CASES: &[&[QueryDecl]] = &[
+        &[LINE.params(&[ParamDecl::new("cost", Line::COST, CompareOp::Eq)])],
+        &[LINE.params(&[ParamDecl::new("team", Line::TEAM, CompareOp::Eq)])],
+        &[LINE.params(&[ParamDecl::new("revision", Line::REVISION, CompareOp::Eq)])],
+        &[LINE.params(&[ParamDecl::new("priority", Line::PRIORITY, CompareOp::Eq)])],
+        &[LINE.params(&[ParamDecl::new("number", Line::NUMBER, CompareOp::Ne)])],
+    ];
+    for queries in CASES {
+        assert_eq!(
+            lines(queries, &[]).unwrap_err(),
+            Error::QueryRequiresIndex {
+                query: "plan.lookup"
+            }
+        );
+    }
+}

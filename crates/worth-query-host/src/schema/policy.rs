@@ -15,8 +15,8 @@ use worth_query_decl::{
     Landing, LandingMove, LoweredGate, Principal, Prior, StoredRow,
 };
 use worth_relational::{
-    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, InvariantRefusal,
-    InvariantScope, OwnerEdge, RefMove, RowBefore, ScopedRow,
+    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateRefusal,
+    InvariantRefusal, InvariantScope, OwnerEdge, RefMove, RowBefore, ScopedRow,
 };
 
 use super::rule::{declared_scope, refusal, spine_scope, stored};
@@ -58,7 +58,8 @@ fn lower_gate(decl: &BranchGateDecl, gate: LoweredGate, layout: &EntityLayout) -
         &reads,
         move |landing| prepare(&gate, landing),
         move |landing, scope, scoped| check(&checked, &rows, (landing, scope), scoped),
-    );
+    )
+    .reasons(decl.reasons());
     let lowered = match decl.bypass() {
         Some(ability) => lowered.bypassable_by(Bypass::By(ability)),
         None => lowered,
@@ -98,13 +99,14 @@ fn check(
     (layout, reads): &(EntityLayout, Vec<worth_id::SchemaAspectId>),
     (at, scope): (&GateLanding, InvariantScope),
     scoped: &[ScopedRow],
-) -> Result<(), InvariantRefusal> {
+) -> Result<(), GateRefusal> {
     let rows = (scoped.iter())
         .map(|row| gated(layout, reads, row))
         .collect::<Result<Vec<_>, Error>>()
-        .map_err(|error| InvariantRefusal(error.to_string()))?;
+        .map_err(|_| GateRefusal(None))?;
     let select = declared_scope(scope);
-    gate.check(&landing(at), select, &rows).map_err(refusal)
+    gate.check(&landing(at), select, &rows)
+        .map_err(|violation| GateRefusal(violation.reason()))
 }
 
 /// One row of a gate's scope with how it stood before the movement, or

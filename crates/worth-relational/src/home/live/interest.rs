@@ -1,5 +1,8 @@
 //! Each query on one audience watch owns its predicate, footprint and delivery window.
-use super::{Error, FieldRange, Interest, Polled, RangeKey, Subscription, Wake, Watch};
+use super::{
+    Destination, Error, FieldRange, Interest, Live, Polled, Posting, RangeKey, Subscription, Wake,
+    Watch,
+};
 use crate::view::WatchFootprint;
 use std::{num::NonZeroUsize, sync::Arc};
 use worth_signal::{Delivery, DeliveryWindow};
@@ -67,26 +70,32 @@ impl Subscription {
     pub fn share(&self) -> Result<Self, Error> {
         let mut live = self.home.shared.live.lock().map_err(|_| Error::Poisoned)?;
         let interest = live.next;
-        live.next = interest.checked_add(1).ok_or(Error::Poisoned)?;
+        let next = interest.checked_add(1).ok_or(Error::Poisoned)?;
+        let Live {
+            watches, ranges, ..
+        } = &mut *live;
+        let watch = watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
         // An explicit aspect range bounds the subscription. An inferred
         // row equality belongs only to the particular query that chose it.
-        let range = live
-            .watches
-            .get_mut(&self.id)
-            .ok_or(Error::Poisoned)?
+        let range = watch
             .interest(self.interest)?
             .range
             .filter(|r| matches!(r.key, RangeKey::Aspect(..)));
-        if let Some(range) = range {
-            live.register(interest, range)?;
-        }
+        ranges
+            .get_mut(&self.branch)
+            .ok_or(Error::Poisoned)?
+            .replace(
+                Destination {
+                    watch: self.id,
+                    interest,
+                },
+                None,
+                Some(Posting::of(range, watch.posture)),
+            );
         let mut delivery = Interest::new(self.home.shared.config.live_capacity, range);
         delivery.footprint = Some(WatchFootprint::new());
-        live.watches
-            .get_mut(&self.id)
-            .ok_or(Error::Poisoned)?
-            .interests
-            .insert(interest, delivery);
+        watch.interests.insert(interest, delivery);
+        live.next = next;
         Ok(Self {
             home: self.home.clone(),
             id: self.id,
@@ -113,11 +122,15 @@ impl Subscription {
     /// Return just this query's observable changes and missed deliveries.
     /// A lag discards its window so the consumer resynchronizes.
     pub fn poll(&self) -> Result<Polled, Error> {
-        self.with(|watch| {
-            let posture = self.home.posture(self.branch, self.reader);
-            watch.repost(posture.ok());
-            watch.interest(self.interest)?.drain()
-        })
+        let mut live = self.home.shared.live.lock().map_err(|_| Error::Poisoned)?;
+        let Live {
+            watches, ranges, ..
+        } = &mut *live;
+        let watch = watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
+        let routes = ranges.get_mut(&self.branch).ok_or(Error::Poisoned)?;
+        let posture = self.home.posture(self.branch, self.reader);
+        watch.repost(self.id, routes, posture.ok());
+        watch.interest(self.interest)?.drain()
     }
 }
 
@@ -129,12 +142,22 @@ impl Drop for Subscription {
         let Some(watch) = live.watches.get_mut(&self.id) else {
             return;
         };
+        let posture = watch.posture;
         let retired = watch.interests.remove(&self.interest);
         if watch.interests.is_empty() {
             live.watches.remove(&self.id);
         }
-        if let Some(range) = retired.as_ref().and_then(|i| i.range) {
-            live.unregister(self.interest, range);
+        if let Some(query) = &retired
+            && let Some(routes) = live.ranges.get_mut(&self.branch)
+        {
+            routes.replace(
+                self.destination(),
+                Some(Posting::of(query.range, posture)),
+                None,
+            );
+            if routes.is_empty() {
+                live.ranges.remove(&self.branch);
+            }
         }
         // User callbacks may own handles whose destructors take this lock.
         drop(live);

@@ -39,6 +39,7 @@ mod suite {
     mod daymark;
     mod delegated_grants;
     mod delegated_revocation;
+    mod derived_inserts;
     mod disclosure_twins;
     mod edit_ordered;
     mod effect_dispatch;
@@ -72,6 +73,7 @@ mod suite {
     mod live_switch_disclosure;
     mod lowering_refusals;
     mod merge_preview_and_log;
+    mod merge_review_drafts;
     mod merge_review_rights;
     mod merged_invariants;
     mod merged_relation_invariants;

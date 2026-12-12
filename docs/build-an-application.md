@@ -139,6 +139,36 @@ its commit settles it, and settles absent when it fails to evaluate
 A required producer (`ProducerReads::field`) may also read fields of rows
 disclosed with its subject's owner, when its `reads(..)` names them.
 
+For an entity with derived fields, `WorthSchema` generates a `New<Entity>`
+input with just the authored fields, including any formula sources. For
+example, insert a line without writing an amount.
+
+```rust
+#[derive(WorthSchema)]
+#[worth(entity = "orders.line")]
+pub struct Line {
+    pub quantity: i64,
+    pub unit_price_cents: i64,
+    #[worth(derived = "quantity * unit_price_cents")]
+    pub amount_cents: i64,
+}
+
+let line = NewLine { quantity: 3, unit_price_cents: 25 }.build()?;
+let id = draft.insert(line)?;
+```
+
+`build()` returns `Result<Line, worth_query_decl::Error>`. The generated
+input uses `FieldType::derived_placeholder()` for each derived slot.
+By default it decodes zero or `false` through the field type and propagates
+any refusal. A custom type can supply its own placeholder. No `Default`
+implementation is required. Read the row after commit to see
+`amount_cents` equal to 75. Existing `Line` literals still work.
+
+If your application already defines `NewOrder`, declare
+`#[worth(entity = "orders.order", new = "OrderInit")]` on `Order` to
+name its generated input `OrderInit`. The `new` attribute applies only to
+entities with derived fields.
+
 ## 3. Declare invariants, actions, queries and the program
 
 ```rust
@@ -472,30 +502,45 @@ pub struct ReleaseEco {
 }
 
 let input = ReleaseEco { revision: 7 };
-let plan = session.preview_action(eco.id(), input)?;
-qa_one.approve_action(eco.id(), input, plan)?;
-qa_two.approve_action(eco.id(), input, plan)?;
-let readiness = session.action_readiness_for(eco.id(), input, plan)?;
+let plan: ActionPlan<ReleaseEco> = session.preview_action(eco.id(), input)?;
+for reviewer in [&qa_one, &qa_two] {
+    match reviewer.approve_action(&plan)? {
+        ApprovalOutcome::Counted => show_counted(),
+        ApprovalOutcome::AlreadyCounted => show_duplicate(),
+        ApprovalOutcome::Discarded(why) => show_discard(why),
+    }
+}
+let readiness = session.action_readiness_for(&plan)?;
 if readiness.verdict == GateReadiness::Pass {
-    session.act_approved(Run::Fresh, eco.id(), input, plan, None, |draft, approved| {
+    session.act_approved(Run::Fresh, &plan, None, |draft, approved| {
         draft.set(eco, Eco::RELEASED, approved.revision)
     })?.executed()?;
 }
 ```
 
-Use the approved input in the closure. A different input or a change to
-any stored subject field returns `RefusalKind::StalePlan`. Preview again
-and collect approvals for the new digest. A keyed retry of a committed
-request returns its original receipt. A fresh attempt cannot spend the
-same plan twice, even after undo.
+The three `show_*` calls represent your UI. Only `Counted` adds a vote for
+this plan. A repeat leaves one vote. A subject author can record a vote
+that returns `Discarded(ApprovalDiscard::AuthorCannotApprove)`. The receipt
+describes that write, and current grants and authorship decide later tallies.
 
-Only a reader who can observe the complete subject can preview its digest.
-Readiness is advisory. It reports `Unknown` for an undisclosed subject or
-when branch accounts withhold other principals. Execution checks current
-grants again. With `distinct_from_authors`, a subject author can record an
-approval but the tally discards it as `AuthorCannotApprove`. To allow an
-audited bypass, add `bypassable_by = Role::Override` to the declaration.
-Every execution of a quorum action goes through `act_approved`.
+Pass the same handle throughout. Inspect it with `plan.subject()`,
+`plan.input()?` and `plan.digest()`. Use the approved input in the closure.
+A different input needs its own preview and approvals. A stored field
+change makes the old plan stale (`RefusalKind::StalePlan`). A keyed retry
+of a committed request returns its original receipt. A fresh attempt
+cannot spend the plan twice, even after undo.
+
+Preview requires complete subject disclosure. Readiness is advisory.
+Check `readiness.reason` when the verdict is `Unknown`. An absent or
+partially disclosed subject gives `SubjectUnavailable`. A reader without
+access to branch account identities gets `AccountIdentitiesHidden` even
+when no one voted. That reader can still see the outcome of their own
+vote. Reporting whether other votes reached quorum would reveal them.
+When accounts are visible, an unmet author-separation rule can report
+`Fail` with `HistoryBoundExceeded` or `AuthorsUnknown`. Execution checks
+the complete quorum and current rights again. To allow an audited bypass,
+add `bypassable_by = Role::Override` to the declaration. Every execution
+of a quorum action goes through `act_approved`.
 
 **`Draft` methods.**
 
@@ -581,7 +626,8 @@ caller unchanged; a keyed run is not recorded, so a retry runs again.
 `Unavailable` or `Internal`. It is the `kind` of the refusal's `Error::spec()`
 row, beside its code and HTTP status, set where the refusal is owned. Branch on
 it instead of matching the error's text or nested variants. For a `Gate`
-refusal, `Error::gate()` names the gate: compare it with `MyGate::DECL.id()`. A
+refusal, compare `error.gate()` with `Some(BranchGateDecl::of::<MyGate>().id())`.
+Use `error.spec().gate_reason` for a declared public rule tag. A
 row withheld from the reader and a row that never existed are both `NotFound`.
 
 ### Persistent entity names and typed splits
@@ -740,6 +786,12 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   require_index)]` form. Assembly returns `Error::QueryRequiresIndex`
   unless an ordered index has open keys and a required equality,
   membership, range or text prefix parameter on its first key.
+  An open, orderable `unique(number)` or `unique(sku, revision)` also
+  qualifies. A bound on `sku` alone can drive the composite lookup.
+  A bound on `revision` alone cannot. Every key field must be open.
+  Assembly reuses a suitable index or adds one ordered probe on the
+  leading field, shared across queries. The implicit index in
+  `QueryPlan::Ordered` takes the name of the first query that needs it.
   An empty membership list matches no rows. The query's `limit` still
   controls page size.
 - **More reads.** `query_after(cursor)` continues a page. `search` and
@@ -783,6 +835,27 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   self-loop. `reaches` asks whether any path joins two rows. A hidden row,
   or an identified edge whose own row is hidden, is never entered nor
   counted: it answers exactly like one that does not exist.
+
+  To find a connected component, pass relations with the same declared
+  entity at both ends. The program must declare the root entity even for
+  an empty relation list. The walk checks both endpoint tables before
+  following the relations in both directions at every hop.
+
+  ```rust
+  use worth_query_host::WalkRelation;
+  let links = [WalkRelation::of::<Power>(), WalkRelation::of::<Air>()];
+  let island = pin.component(machine, &links, 200, 1_000)?;
+  ```
+
+  This allows 200 distinct rows including the start and 1,000 visible
+  adjacency visits across the whole walk. Each edge costs one visit at
+  each endpoint, even when a cycle leads back to a known row. A symmetric
+  link between distinct rows stores both directions, so a full walk spends
+  four visits on it, two at each endpoint. Repeated
+  relation names count once. Hidden endpoints and hidden edges cost
+  nothing. Check `island.truncated()` before treating the result as
+  complete. An edge cutoff can leave a partial last level, still sorted
+  by entity ID.
 - **Batch reads.** Derive `WorthProjection` on a struct with
   `#[worth(of = Part)]` and the desired fields of `Part`. Given that
   projection `PartSummary` and a projection `BinSummary` of `Bin`, two
@@ -926,9 +999,11 @@ match live.poll()? {
   counts callbacks, polls every page (including quiet ones) and compares
   the change in `live.stats().evaluations`. Each rank edit costs one
   wake, one evaluation and one field patch. The move costs two wakes
-  and two evaluations. These are delivery counts. Notification still
-  [visits each query on the branch](live-query-fanout.md), including
-  queries that share a watch.
+  and two evaluations. On a stable rank edit WORTH looks up just
+  the matching query in either layout. Each additional matching page
+  has its own delivery window. Uncertain rows and authority changes can
+  still require every query in the affected group. See the
+  [separate traversal and delivery counts](live-query-fanout.md).
 - **Revocation.** When a reader's rights are revoked, their live views move
   on the next poll. Snapshots pinned before the revocation drop the revoked
   rows and fields at their next read.
@@ -989,6 +1064,23 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   (`ChooseField`) resolves one field without touching its siblings.
   `landed_values()` names each landed field. An edit against a delete
   resolves toward either side: the edit keeps the row.
+- **Save partial choices.** Preview the choices you have so far with
+  `let review = branches.preview_merge(source, &choices)?;` and call
+  `branches.save_merge_review_choices(source, &choices, review.digest())?`.
+  Supply the complete nonempty set of choices for actual conflicts each
+  time. A choice can reveal a further conflict, such as two names claiming
+  one holder after a split. Preview again and include both choices when
+  saving. Saving replaces your draft without moving a head or changing
+  the digest or eventual merge commit id. After reopening on the same target, call
+  `branches.resume_merge_review(source)?`. A matching draft gives
+  `Some((choices, digest))`. Preview those choices for the remaining
+  conflicts. After editing them, preview again to get the new digest.
+  Pass the matching digest to `merge_branch`.
+  Both branches require `Enter` and `Read`, and the target also requires
+  `Merge` or `Approve`. A branch refusal, a changed head or a hidden
+  conflict returns no choices. Treat `None` as a fresh review. Use
+  `branches.discard_merge_review(source)?` to delete your own draft.
+  Landing clears all reviewers' drafts for that branch pair atomically.
 - **Protected targets.** On a target with `require_distinct_approver`, the
   approver's own session mints a `MergeApproval` with
   `branches().approve(target, source, digest)`. A holder of `Approve` without
@@ -1023,9 +1115,16 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   what it refuses a commit. `landing.actor` is the `Principal` moving the
   ref; compare it with a `Principal` field of the row (`submitted_by:
   Principal`, set from `Principal::new(session.principal())`) to say "the
-  submitter does not approve". A refusal names only the gate: never put a
-  row's values or the actor in the `Violation`. An invariant's rows carry
-  no before; `row.before()` refuses there.
+  submitter does not approve". An invariant's rows have no prior state.
+- **Public gate reasons.** In a `WorthGate` implementation declare
+  `const REASONS: &'static [&'static str] = &["reopen", "delete"];`.
+  A check can return
+  `Err(Violation::new("approved document").with_reason("reopen"))`.
+  The gate id remains stable across rules. Only a nonempty listed tag reaches
+  `ErrorSpec::gate_reason` and the optional HTTP `gate_reason` field.
+  Other refusals omit the tag. Messages and witnesses stay private.
+  Pick tags that every caller may see. Never select distinct tags based
+  on a hidden value, identity or row's existence.
 
 ## 9. Effects and schedules
 

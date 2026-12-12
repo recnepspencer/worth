@@ -3,33 +3,33 @@
 //! stabbing the inverse predicate tree of every watched field.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
-use worth_authz::{DisclosedRow, Disclosure, FieldAccess, RowRef, RowShape};
+use worth_authz::{Audience, DisclosedRow, Disclosure, FieldAccess, RowRef, RowShape};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
+use worth_ptree::Interval;
 use worth_value::{Timestamp, Value};
 
+use super::registration::{Destination, Postures, Tree};
 use super::release::moved;
 use super::{Home, Live, Touched};
 use crate::commit::DbRoot;
-use crate::indexes::InversePredicates;
 use crate::rows::{aspect_key, DirectoryRow, RowChange, RowSpace, RESERVED_CLUSTERS};
-use crate::view::{posture_of, AuthorityPosture, Reader};
-use crate::Error;
+use crate::view::{posture_of, Reader};
 
 /// Aspect ranges examine the changed cell. Row predicates examine both
 /// heads of the entity even if only a different aspect changed.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum RangeKey {
     Aspect(SchemaAspectId, usize),
-    Row(BranchId, Reader, TableId, SchemaAspectId),
+    Row(TableId, Reader, SchemaAspectId),
 }
 
 /// An `Int` field range a subscription narrows to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct FieldRange {
     pub(super) key: RangeKey,
-    pub(super) low: i64,
-    pub(super) high: i64,
+    pub(super) bounds: Interval<i64>,
 }
 
 impl FieldRange {
@@ -38,7 +38,7 @@ impl FieldRange {
     /// decides nothing from values the audience may not see.
     pub(super) fn holds(&self, field: usize, row: Option<&DisclosedRow>) -> bool {
         match row.and_then(|row| row.field(field)?.value()) {
-            Some(Value::Int(value)) => (self.low..=self.high).contains(value),
+            Some(Value::Int(value)) => self.bounds.lower() <= value && value <= self.bounds.upper(),
             _ => false,
         }
     }
@@ -51,82 +51,72 @@ fn int_at(fields: Option<&[Value]>, field: usize) -> Option<i64> {
     Some(*value)
 }
 
-/// Positions in this delta, never raw values or cross-reader deliveries.
+/// The ordered union of matching destinations. A membership expansion
+/// references a single list of uncertain positions shared by the tree.
 #[derive(Default)]
 pub(super) struct Matches {
-    moves: Vec<usize>,
-    stable: BTreeMap<RangeKey, AuthorityPosture>,
-    by_watch: BTreeMap<u64, Vec<usize>>,
-    uncertain: BTreeMap<RangeKey, Vec<usize>>,
+    pub(super) destinations: BTreeMap<Destination, Coverage>,
+}
+
+#[derive(Default)]
+pub(super) struct Coverage {
+    positions: Vec<usize>,
+    shared: Option<Rc<[usize]>>,
+    full: bool,
+}
+
+impl Coverage {
+    pub(super) fn candidates<'a>(
+        mut self,
+        changes: &'a [RowChange],
+        selected: &'a mut Vec<RowChange>,
+    ) -> &'a [RowChange] {
+        if self.full {
+            return changes;
+        }
+        let shared = self.shared.as_deref().unwrap_or_default();
+        let positions = if self.positions.is_empty() {
+            shared
+        } else {
+            self.positions.extend_from_slice(shared);
+            self.positions.sort_unstable();
+            self.positions.dedup();
+            &self.positions
+        };
+        selected.clear();
+        selected.extend(positions.iter().filter_map(|&i| changes.get(i)).cloned());
+        selected
+    }
 }
 
 impl Matches {
-    fn add(&mut self, tree: &InversePredicates, values: [Option<i64>; 2], positions: &[usize]) {
-        let mut hit: Vec<_> = values
-            .into_iter()
-            .flatten()
-            .flat_map(|v| tree.stab(v))
-            .collect();
-        hit.sort_unstable();
-        hit.dedup();
-        for id in hit {
-            self.by_watch
-                .entry(id)
-                .or_default()
-                .extend_from_slice(positions);
+    fn add(&mut self, tree: &Tree, values: [Option<i64>; 2], positions: &[usize]) {
+        for value in values.into_iter().flatten() {
+            tree.stab(value, |id| {
+                self.destinations
+                    .entry(id)
+                    .or_default()
+                    .positions
+                    .extend_from_slice(positions);
+            });
         }
     }
 
-    /// A missing decision retains the whole footprint. In particular an
-    /// unknown disclosure must lag both matching and nonmatching watches.
-    pub(super) fn candidates(
-        &self,
-        id: u64,
-        range: Option<FieldRange>,
-        posture: AuthorityPosture,
-        changes: &[RowChange],
-    ) -> Option<Vec<RowChange>> {
-        let range = range?;
-        if matches!(range.key, RangeKey::Row(..)) && self.stable.get(&range.key) != Some(&posture) {
-            return None;
+    fn expand(&mut self, tree: &Tree, shared: &Rc<[usize]>) {
+        for id in tree.members() {
+            self.destinations.entry(id).or_default().shared = Some(Rc::clone(shared));
         }
-        let hits = self.by_watch.get(&id);
-        let fallback = match range.key {
-            RangeKey::Aspect(..) => Some(&self.moves),
-            RangeKey::Row(..) => self.uncertain.get(&range.key),
-        };
-        Some(
-            hits.into_iter()
-                .chain(fallback)
-                .flatten()
-                .filter_map(|&i| changes.get(i))
-                .cloned()
-                .collect(),
-        )
+    }
+
+    fn full(&mut self, id: Destination) {
+        self.destinations.entry(id).or_default().full = true;
     }
 }
 
 type ChangedRows = BTreeMap<EntityId, Vec<usize>>;
 
 impl Live {
-    pub(super) fn register(&mut self, id: u64, range: FieldRange) -> Result<(), Error> {
-        self.ranges
-            .entry(range.key)
-            .or_default()
-            .register(id, range.low, range.high)
-    }
-
-    pub(super) fn unregister(&mut self, id: u64, range: FieldRange) {
-        if let Some(tree) = self.ranges.get_mut(&range.key) {
-            tree.unregister(id, range.low);
-            if tree.is_empty() {
-                self.ranges.remove(&range.key);
-            }
-        }
-    }
-
-    /// Group the changed aspects once. Every equality tree belongs to
-    /// one audience, so no other reader's visibility can select its rows.
+    /// Seed work only for the publishing branch and changed tables.
     pub(super) fn matched(
         &self,
         home: &Home,
@@ -136,26 +126,20 @@ impl Live {
         at: Option<Timestamp>,
     ) -> Matches {
         let mut hits = Matches::default();
-        if self.ranges.is_empty() {
+        let Some(routes) = self.ranges.get(&branch) else {
+            return hits;
+        };
+        for &id in &routes.ordinary {
+            hits.full(id);
+        }
+        if routes.rows.is_empty() && routes.aspects.is_empty() {
             return hits;
         }
         let mut tables = BTreeMap::<TableId, ChangedRows>::new();
-        let mut predicates = Vec::new();
-        for (&key, tree) in self.ranges.iter().rev() {
-            let RangeKey::Row(on, _, table, _) = key else {
-                break;
-            };
-            if on == branch {
-                predicates.push((key, tree));
-                tables.entry(table).or_default();
-            }
-        }
+        let mut moves = Vec::new();
         for (pos, change) in changes.iter().enumerate() {
-            let aspect = |field| RangeKey::Aspect(change.key.aspect(), field);
-            for (key, tree) in self.ranges.range(aspect(0)..=aspect(usize::MAX)) {
-                let RangeKey::Aspect(_, field) = *key else {
-                    continue;
-                };
+            let aspect = change.key.aspect();
+            for (&(_, field), tree) in routes.aspects.range((aspect, 0)..=(aspect, usize::MAX)) {
                 hits.add(
                     tree,
                     [
@@ -168,21 +152,32 @@ impl Live {
             let entity = change.key.entity();
             let placement = moved(change);
             if placement {
-                hits.moves.push(pos);
+                moves.push(pos);
             }
             if (change.key.cluster() < RESERVED_CLUSTERS || placement)
-                && let Some(rows) = tables.get_mut(&entity.table())
+                && routes.rows.contains_key(&entity.table())
             {
-                rows.entry(entity).or_default().push(pos);
+                tables
+                    .entry(entity.table())
+                    .or_default()
+                    .entry(entity)
+                    .or_default()
+                    .push(pos);
             }
         }
-        if let Some(at) = at {
-            for (key, tree) in predicates {
-                let RangeKey::Row(_, _, table, _) = key else {
-                    continue;
-                };
-                if let Some(rows) = tables.get(&table).filter(|rows| !rows.is_empty()) {
-                    hits.route(home, roots, at, (key, tree), rows, changes);
+        // An explicit range without a footprint reaches disclosure even
+        // on an empty slice: a clock or authority failure must still lag it.
+        if !routes.aspects.is_empty() {
+            let shared = Rc::from(moves);
+            for tree in routes.aspects.values() {
+                hits.expand(tree, &shared);
+            }
+        }
+        for (table, rows) in tables {
+            if let Some(groups) = routes.rows.get(&table) {
+                for (&(reader, aspect), postures) in groups {
+                    let audience = at.map(|at| reader.on(branch, at));
+                    hits.route(home, roots, audience, (aspect, postures), &rows, changes);
                 }
             }
         }
@@ -191,67 +186,73 @@ impl Live {
 }
 
 impl Matches {
-    /// Stab before and after even on a rank-only update. Publish a
-    /// decision only once both heads' authorization facts have settled.
+    /// Stab before and after even on a rank-only update. A failed fact
+    /// settlement overrides every provisional hit with full coverage.
     fn route(
         &mut self,
         home: &Home,
         roots: (&DbRoot, &DbRoot),
-        at: Timestamp,
-        (key, tree): (RangeKey, &InversePredicates),
+        audience: Option<Audience>,
+        (aspect, postures): (SchemaAspectId, &Postures),
         rows: &ChangedRows,
         changes: &[RowChange],
     ) {
-        let RangeKey::Row(branch, reader, _, aspect) = key else {
-            return;
-        };
-        let audience = reader.on(branch, at);
         let policy = home.shared.schema.policy();
-        let result = home.with_live_disclosures(audience, roots, |(old, new), (before, after)| {
-            let posture = posture_of(roots.0, policy, audience, old)?;
-            if roots.0.reference(branch)?.rewinds != roots.1.reference(branch)?.rewinds {
-                return Ok(None);
-            }
-            let published = posture_of(roots.1, policy, audience, new)?;
-            if posture != published {
-                // A hidden edge beside an unrelated visible edit must not
-                // turn that edit into a wake. Hold the epoch fixed to rule
-                // out a simultaneous authority change, then apply the same
-                // affected-entity test as silent posture adoption.
-                if posture != posture_of(roots.1, policy, audience, old)? {
+        let mut uncertain = Vec::new();
+        let stable = audience.and_then(|audience| {
+            let branch = audience.branch();
+            home.with_live_disclosures(audience, roots, |(old, new), (before, after)| {
+                let posture = posture_of(roots.0, policy, audience, old)?;
+                if roots.0.reference(branch)?.rewinds != roots.1.reference(branch)?.rewinds {
                     return Ok(None);
                 }
-                let touched = Touched::from_changes(&home.shared.schema, Some(branch), changes);
-                if home.sees_any(audience, roots, &touched)? {
+                let published = posture_of(roots.1, policy, audience, new)?;
+                if posture != published {
+                    // A hidden edge beside an unrelated visible edit must not
+                    // turn that edit into a wake. Hold the epoch fixed to rule
+                    // out a simultaneous authority change, then apply the same
+                    // affected-entity test as silent posture adoption.
+                    if posture != posture_of(roots.1, policy, audience, old)? {
+                        return Ok(None);
+                    }
+                    let touched = Touched::from_changes(&home.shared.schema, Some(branch), changes);
+                    if home.sees_any(audience, roots, &touched)? {
+                        return Ok(None);
+                    }
+                }
+                let Some(tree) = postures.get(&published) else {
                     return Ok(None);
+                };
+                let shape = home.shared.schema.aspect(aspect)?.shape();
+                let left = Probe {
+                    rows: &old.snapshot.rows,
+                    disclosure: before,
+                };
+                let right = Probe {
+                    rows: &new.snapshot.rows,
+                    disclosure: after,
+                };
+                for (&entity, positions) in rows {
+                    let values = probes((&left, &right), entity, aspect, &shape);
+                    match values {
+                        Some(values) => self.add(tree, values, positions),
+                        None => uncertain.extend_from_slice(positions),
+                    }
                 }
-            }
-            let shape = home.shared.schema.aspect(aspect)?.shape();
-            let left = Probe {
-                rows: &old.snapshot.rows,
-                disclosure: before,
-            };
-            let right = Probe {
-                rows: &new.snapshot.rows,
-                disclosure: after,
-            };
-            for (&entity, positions) in rows {
-                let values = probes((&left, &right), entity, aspect, &shape);
-                match values {
-                    Some(values) => self.add(tree, values, positions),
-                    None => self
-                        .uncertain
-                        .entry(key)
-                        .or_default()
-                        .extend_from_slice(positions),
-                }
-            }
-            // Publication already reconciled the watch under the live lock.
-            // A silently adopted epoch therefore matches the new head.
-            Ok(Some(published))
+                Ok(Some(published))
+            })
+            .ok()
+            .flatten()
         });
-        if let Ok(Some(posture)) = result {
-            self.stable.insert(key, posture);
+        for (&held, tree) in postures {
+            if Some(held) != stable {
+                for id in tree.members() {
+                    self.full(id);
+                }
+            } else if !uncertain.is_empty() {
+                uncertain.sort_unstable();
+                self.expand(tree, &Rc::from(std::mem::take(&mut uncertain)));
+            }
         }
     }
 }

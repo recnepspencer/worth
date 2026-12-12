@@ -132,3 +132,132 @@ fn shared_equalities_route_both_sides_of_a_move_and_retire_independently() {
     assert_eq!(second.poll().unwrap().changes.len(), 1);
     assert_eq!((a.load(Ordering::SeqCst), b.load(Ordering::SeqCst)), (2, 2));
 }
+
+#[test]
+fn a_polled_watch_rekeys_all_siblings_while_an_idle_peer_keeps_fallback() {
+    use std::time::Duration;
+    use worth_authz::{Grant, Rights};
+    use worth_id::TableId;
+    use worth_value::Timestamp;
+
+    let time = clock();
+    let (home, node) = indexed_at(RebacPolicy::new(), &time);
+    let reader = principal(READER);
+    // A second grant expires. Read remains granted, so a broad fallback
+    // is observable even though code 2 is a certain nonmatch.
+    let grant = Grant::allow(
+        EntityId::new(TableId::new(91), 77, 0),
+        reader,
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Scope(SCOPE),
+    )
+    .expiring_at(Timestamp::from_unix_micros(2_000_000));
+    home.act(MAIN, |tx| tx.grant(&grant)).unwrap();
+    let first = home.subscribe(MAIN, reader).unwrap();
+    let sibling = first.share().unwrap();
+    let idle = home.subscribe(MAIN, reader).unwrap();
+    for page in [&first, &sibling, &idle] {
+        page.narrow(by_label(2)).unwrap();
+    }
+    let calls = [&first, &sibling, &idle].map(woken);
+    time.advance(Duration::from_secs(2)).unwrap();
+    assert_eq!(first.poll().unwrap().lagged, 1);
+    home.act(MAIN, |tx| tx.put(node, NOTE, vec![Value::Int(7)]))
+        .unwrap();
+    assert_eq!(
+        calls.each_ref().map(|c| c.load(Ordering::SeqCst)),
+        [0, 0, 1]
+    );
+    assert_eq!(first.poll().unwrap(), Polled::default());
+    assert_eq!(sibling.poll().unwrap().lagged, 1);
+    assert_eq!(idle.poll().unwrap().lagged, 1);
+    home.act(MAIN, |tx| tx.put(node, LABEL, vec![Value::Int(2)]))
+        .unwrap();
+    assert_eq!(
+        calls.each_ref().map(|c| c.load(Ordering::SeqCst)),
+        [1, 1, 2]
+    );
+}
+
+#[test]
+fn an_uncertain_row_and_a_double_hit_share_one_ordered_delivery() {
+    let (home, node) = indexed(RebacPolicy::new());
+    // Entity IDs are allocated independently of creation order. Put the
+    // missing cell first in delta order so appending fallback would fail.
+    let (missing, hit) = home
+        .act(MAIN, |tx| {
+            let other = tx.create(NODE, 0, SCOPE)?;
+            if other < node {
+                Ok((other, node))
+            } else {
+                tx.remove(node, LABEL)?;
+                tx.put(other, LABEL, vec![Value::Int(1)])?;
+                Ok((node, other))
+            }
+        })
+        .unwrap()
+        .0;
+    let ordinary = home.subscribe(MAIN, principal(READER)).unwrap();
+    let first = home.subscribe(MAIN, principal(READER)).unwrap();
+    let second = first.share().unwrap();
+    first.narrow(by_label(1)).unwrap();
+    second.narrow(by_label(2)).unwrap();
+    home.act(MAIN, |tx| {
+        tx.put(missing, NOTE, vec![Value::Int(4)])?;
+        tx.put(hit, NOTE, vec![Value::Int(5)])
+    })
+    .unwrap();
+    for (page, expected) in [
+        (&ordinary, vec![missing, hit]),
+        (&first, vec![missing, hit]),
+        (&second, vec![missing]),
+    ] {
+        let poll = page.poll().unwrap();
+        assert_eq!(poll.lagged, 0);
+        assert_eq!(poll.changes.len(), 1);
+        let rows: Vec<_> = poll.changes[0].rows.iter().map(|r| r.entity()).collect();
+        assert_eq!(rows, expected);
+    }
+}
+
+#[test]
+fn interleaved_cluster_changes_disclose_each_entity_once_in_first_seen_order() {
+    use worth_authz::RowRef;
+
+    let (home, a) = indexed(RebacPolicy::new());
+    let b = home
+        .act(MAIN, |tx| {
+            let b = tx.create(NODE, 1, SCOPE)?;
+            tx.put(b, LABEL, vec![Value::Int(1)])?;
+            tx.put(b, NOTE, vec![Value::Int(4)])?;
+            Ok(b)
+        })
+        .unwrap()
+        .0;
+    let ordinary = home.subscribe(MAIN, principal(READER)).unwrap();
+    let indexed = ordinary.share().unwrap();
+    indexed.narrow(by_label(1)).unwrap();
+    let refs = [a, b].map(|id| RowRef::new(id, SCOPE));
+    let expected: Vec<_> = super::super::formal_vectors::live_vector("interleavedVector")
+        .into_iter()
+        .map(|i| refs[i as usize])
+        .collect();
+    assert_eq!(expected, refs);
+    // Physical order is A (cluster 0), B (1), A (2). Then leave the
+    // visible scope on the return, so the directory owns A's reference.
+    for (cluster, scope, rank) in [(2, SCOPE, 5), (0, worth_id::ScopeKey::new(2), 6)] {
+        home.act(MAIN, |tx| {
+            tx.delete(a)?;
+            tx.insert(a, cluster, scope)?;
+            tx.put(a, LABEL, vec![Value::Int(1)])?;
+            tx.put(b, NOTE, vec![Value::Int(rank)])
+        })
+        .unwrap();
+        for page in [&indexed, &ordinary] {
+            let poll = page.poll().unwrap();
+            assert_eq!(poll.lagged, 0);
+            assert_eq!(poll.changes.len(), 1);
+            assert_eq!(poll.changes[0].rows, expected);
+        }
+    }
+}

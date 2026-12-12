@@ -6,7 +6,7 @@
 //! see, as `PinnedSnapshot::view` does.
 
 use worth_query_decl::{Disclosed, EntityRef};
-use worth_query_host::{Session, WalkDirection, WalkLimit};
+use worth_query_host::{Session, WalkDirection, WalkLimit, WalkRelation};
 
 use super::super::fixture::text;
 use super::program::{edit, graph_home, nodes, Bridge, Graph, Link, Node, Tag, Tagged, HIDDEN};
@@ -151,6 +151,42 @@ fn hidden_rows_and_edges_read_exactly_as_absent_ones() {
 }
 
 #[test]
+fn hidden_nodes_and_identified_edges_never_spend_the_component_budget() {
+    let crowded = world(true);
+    let quiet = world(false);
+    let relations = [WalkRelation::of::<Link>(), WalkRelation::of::<Bridge>()];
+    let observe = |session: &Session<Graph>, root, edges| {
+        let pin = session.pin().unwrap();
+        let walk = pin.component(root, &relations, 10, edges).unwrap();
+        (
+            walk.steps()
+                .iter()
+                .map(|(d, row)| (*d, row.entity()))
+                .collect::<Vec<_>>(),
+            walk.truncated(),
+        )
+    };
+    let root = crowded.seen[0];
+    for edges in [0, 1, 3, 6, usize::MAX] {
+        assert_eq!(
+            observe(&crowded.reader, root, edges),
+            observe(&quiet.reader, root, edges)
+        );
+    }
+    assert_eq!(
+        observe(&crowded.reader, crowded.hidden[0], 0),
+        (vec![], false)
+    );
+    let expected = crowded.seen[..3]
+        .iter()
+        .enumerate()
+        .map(|(d, row)| (d, row.id()))
+        .collect();
+    assert_eq!(observe(&crowded.reader, root, 6), (expected, false));
+    assert_eq!(observe(&crowded.editor, root, usize::MAX).0.len(), 8);
+}
+
+#[test]
 fn rows_reached_withhold_what_the_reader_may_not_observe() {
     let World {
         reader,
@@ -164,7 +200,9 @@ fn rows_reached_withhold_what_the_reader_may_not_observe() {
             .walk::<Link>(seen[0], WalkDirection::Out, WalkLimit::UNBOUNDED)
             .unwrap();
         let neighbours = pin.neighbors::<Link>(seen[0], usize::MAX).unwrap();
-        for row in walk.rows().chain(neighbours.rows()) {
+        let links = [WalkRelation::of::<Link>(), WalkRelation::of::<Bridge>()];
+        let component = pin.component(seen[0], &links, 10, 30).unwrap();
+        for row in walk.rows().chain(neighbours.rows()).chain(component.rows()) {
             let (view, row_read) = (row.view().unwrap(), pin.view(row.id().unwrap()).unwrap());
             assert_eq!(view.label, row_read.label);
             assert_eq!(view.weight, row_read.weight);

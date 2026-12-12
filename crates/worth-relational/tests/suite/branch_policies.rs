@@ -1,6 +1,6 @@
 //! A branch policy's gates decide every movement of a governed branch's
 //! ref — a commit, a merge commit, a fast-forward, an undo and a redo —
-//! atomically at the spine; a refusal names only the gate. A bypass is
+//! atomically at the spine; a refusal names the gate and its public rule. A bypass is
 //! admitted only for a holder of the gate's bypass ability and recorded
 //! on the commit it lands; a movement that makes no commit admits none.
 
@@ -26,13 +26,13 @@ fn gated(bypass: Bypass) -> BranchPolicyDecl {
 
 fn refused_by_gate<T: std::fmt::Debug>(result: Result<T, Error>) {
     assert!(
-        matches!(result, Err(Error::GateRefused { gate }) if gate == NO_BAD),
+        matches!(result, Err(Error::GateRefused { gate, reason: Some("bad_label") }) if gate == NO_BAD),
         "{result:?}"
     );
 }
 
 #[test]
-fn a_commit_a_gate_refuses_lands_nothing_and_names_only_the_gate() {
+fn a_refused_commit_lands_nothing_and_names_the_gate_and_rule() {
     let home = home(schema(gated(Bypass::Never), None));
     govern(&home, MAIN);
     let head = home.branch(MAIN).unwrap().head();
@@ -266,4 +266,33 @@ fn a_history_line_of_a_governed_branch_is_governed_by_the_same_policy_yet_deleta
     refused_by_gate(home.act(line, |tx| item(tx, "bad", 1)));
     home.delete_branch(line, None, |_| Ok::<_, Error>(()))
         .unwrap();
+}
+
+#[test]
+fn only_nonempty_declared_gate_reasons_reach_commit_and_rewind_refusals() {
+    use worth_relational::{GateDecl, GateRefusal, InvariantScope};
+    for (tag, expected) in [("private", None), ("", None), ("public", Some("public"))] {
+        let gate = GateDecl::new(
+            (NO_BAD, super::fixture::NODE),
+            &[NAME],
+            |_| Ok(InvariantScope::Table),
+            move |_, _, _| Err(GateRefusal(Some(tag))),
+        )
+        .reasons(&["public", ""]);
+        let home = home(schema(BranchPolicyDecl::new(POLICY).gate(gate), None));
+        home.act(MAIN, |tx| item(tx, "first", 1)).unwrap();
+        govern(&home, MAIN);
+        let commit = home.act(MAIN, |tx| item(tx, "next", 2)).unwrap_err();
+        let rewind = home.undo(MAIN, None).unwrap_err();
+        for error in [commit, rewind] {
+            assert_eq!(error.spec().gate_reason, expected);
+            assert_eq!(
+                error,
+                Error::GateRefused {
+                    gate: NO_BAD,
+                    reason: expected
+                }
+            );
+        }
+    }
 }

@@ -8,7 +8,7 @@
 use worth_authz::{Ability, GateId, GrantTarget};
 use worth_id::BranchId;
 use worth_relational::{
-    BranchPolicyDecl, GateDecl, GateLanding, GateReadiness, InvariantRefusal, InvariantScope,
+    BranchPolicyDecl, GateDecl, GateLanding, GateReadiness, GateRefusal, InvariantScope,
     Resolutions, RowBefore, ScopedRow, MAIN,
 };
 use worth_value::Value;
@@ -32,7 +32,7 @@ fn none_was_bad() -> GateDecl {
             _ => false,
         };
         match rows.iter().any(was_bad) {
-            true => Err(InvariantRefusal("a row was bad".into())),
+            true => Err(GateRefusal(None)),
             false => Ok(()),
         }
     };

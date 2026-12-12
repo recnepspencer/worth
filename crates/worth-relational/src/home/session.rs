@@ -103,19 +103,17 @@ impl Home {
         tx: Tx,
         check: impl Fn(&DbRoot) -> Result<(), Error>,
     ) -> CommitOutcome {
-        self.commit_with(pass, tx, &[], check)
+        self.commit_with(pass, tx, None, check)
     }
 
-    /// [`Home::commit_checked`], also holding the lanes of `also` (a
-    /// merge's source) while it publishes. Sealing runs on no lane; the
-    /// lanes of the commit's branch, an adopted gesture and `also` are
-    /// taken, in ascending order, once it is sealed, and held from the
-    /// fence until the commit is shown.
+    /// A merge holds its source lane through publication and retires the
+    /// pair's reviews in the same delta. Acquire all lanes in ascending
+    /// order after sealing and hold them until the commit is shown.
     pub(super) fn commit_with<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
         mut tx: Tx,
-        also: &[BranchId],
+        merge_from: Option<BranchId>,
         check: impl Fn(&DbRoot) -> Result<(), Error>,
     ) -> CommitOutcome {
         if let Err(closed) = pass.recheck(&self.shared.admission) {
@@ -136,11 +134,16 @@ impl Home {
         {
             return CommitOutcome::ProvenNoEffect(error);
         }
-        match seal(tx, self.shared.config.workers, self.shared.store.blobs()) {
+        match seal(
+            tx,
+            merge_from,
+            self.shared.config.workers,
+            self.shared.store.blobs(),
+        ) {
             Ok(prepared) => {
                 let mut branches = vec![prepared.branch];
                 branches.extend(prepared.adopts.map(|(gesture, _)| gesture));
-                branches.extend_from_slice(also);
+                branches.extend(merge_from);
                 let lanes = match self.lanes(&branches) {
                     Ok(lanes) => lanes,
                     Err(refused) => return CommitOutcome::ProvenNoEffect(refused),

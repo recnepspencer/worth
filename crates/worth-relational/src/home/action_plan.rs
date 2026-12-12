@@ -13,11 +13,13 @@ use worth_value::encode_column;
 use super::approval::recorded;
 use super::merge_policy::CommitAuthors;
 use super::readiness::disclosed_discards;
-use super::{GateReadiness, Home, Receipt};
+use super::{GateReadiness, Home};
 use crate::commit::{ActionQuorum, DbRoot, Tx};
 use crate::constraints::{action_approval_key, action_nonce_key, approvals_at, Facts};
 use crate::lifecycle::{admit, RecordApprovalOp};
-use crate::rows::{phase_stamp, presence_key, RowKey, RowSpace, Scope, AUTHORED, PRESENCE};
+use crate::rows::{
+    phase_stamp, presence_key, ApprovalRow, RowKey, RowSpace, Scope, AUTHORED, PRESENCE,
+};
 use crate::schema::{ActionSubject, ApprovalDecl};
 use crate::view::ReadView;
 use crate::Error;
@@ -34,11 +36,30 @@ pub struct ActionPlan {
     rule: ApprovalDecl,
 }
 
+/// This principal's vote at the root where it was recorded. A later
+/// change of rights or authorship can change the tally.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApprovalOutcome {
+    Counted,
+    AlreadyCounted,
+    Discarded(ApprovalDiscard),
+}
+
+/// Why a reader cannot establish readiness from the available evidence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadinessReason {
+    SubjectUnavailable,
+    AccountIdentitiesHidden,
+    HistoryBoundExceeded,
+    AuthorsUnknown,
+}
+
 /// The quorum as the requesting audience can observe it.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ActionReadiness {
     pub verdict: GateReadiness,
+    pub reason: Option<ReadinessReason>,
     pub approvers: Vec<DisclosedField>,
     pub discarded: Vec<(DisclosedField, ApprovalDiscard)>,
 }
@@ -123,7 +144,26 @@ impl ActionPlan {
         Ok(subject.row())
     }
 
-    fn authors(&self, root: &DbRoot, branch: BranchId) -> Result<AuthorSet, Error> {
+    /// Exhaustion and missing evidence both close author separation.
+    /// Only the disclosed readiness view distinguishes their causes.
+    fn authors(
+        &self,
+        root: &DbRoot,
+        branch: BranchId,
+    ) -> Result<(AuthorSet, Option<ReadinessReason>), Error> {
+        match self.walk_authors(root, branch) {
+            Err(Error::Merge(worth_merge::Error::WalkBudgetExhausted)) => Ok((
+                AuthorSet::Unknown,
+                Some(ReadinessReason::HistoryBoundExceeded),
+            )),
+            Ok(AuthorSet::Unknown) => {
+                Ok((AuthorSet::Unknown, Some(ReadinessReason::AuthorsUnknown)))
+            }
+            result => Ok((result?, None)),
+        }
+    }
+
+    fn walk_authors(&self, root: &DbRoot, branch: BranchId) -> Result<AuthorSet, Error> {
         if !self.rule.quorum().separates_authors() {
             return Ok(AuthorSet::known([]));
         }
@@ -137,7 +177,7 @@ impl ActionPlan {
                 continue;
             }
             if seen.len() > MAX_AUTHOR_WALK_COMMITS {
-                return Ok(AuthorSet::Unknown);
+                return Err(worth_merge::Error::WalkBudgetExhausted.into());
             }
             let node = root.commit(id)?;
             let rows = &node.snapshot.rows;
@@ -180,6 +220,7 @@ impl ReadView {
         let Some(subject) = self.action_subject(plan.subject)? else {
             return Ok(ActionReadiness {
                 verdict: GateReadiness::Unknown,
+                reason: Some(ReadinessReason::SubjectUnavailable),
                 approvers: Vec::new(),
                 discarded: Vec::new(),
             });
@@ -196,7 +237,7 @@ impl ReadView {
             current.retain(|id| *id == reader);
             stale.retain(|id| *id == reader);
         }
-        let authors = plan.authors(&self.root, self.branch)?;
+        let (authors, history) = plan.authors(&self.root, self.branch)?;
         let rules = [(plan.rule.id(), plan.rule.quorum())];
         let request = ActionApprovalRequest::new(self.audience, row, &current, &authors, &rules);
         let facts = Facts::new(&self.root.home_rows, self.rows());
@@ -221,8 +262,16 @@ impl ReadView {
             .into_iter()
             .map(|id| (id, ApprovalDiscard::PlanChanged));
         let discarded: Vec<_> = stale.chain(progress.discarded).collect();
+        let reason = if !visible {
+            Some(ReadinessReason::AccountIdentitiesHidden)
+        } else if !progress.met {
+            history
+        } else {
+            None
+        };
         Ok(ActionReadiness {
             verdict,
+            reason,
             approvers: self.disclosed_principals(&progress.counted)?,
             discarded: disclosed_discards(self, reader, &discarded)?,
         })
@@ -238,10 +287,11 @@ impl Home {
         approver: EntityId,
         plan: &ActionPlan,
         expected: [u8; 32],
-    ) -> Result<Receipt, Error> {
+    ) -> Result<ApprovalOutcome, Error> {
         let pass = admit::<RecordApprovalOp>(&self.shared.admission)?;
         let schema = self.schema();
         let auth = BranchAuthorization::all_from(schema.policy().clone());
+        let mut outcome = None;
         self.moved(&pass, &[], |root| {
             let at = self.now()?;
             let actor = Audience::new(approver, branch, at);
@@ -259,12 +309,31 @@ impl Home {
                     Ok((subject, placement.cluster))
                 });
             facts.settle()?;
-            plan.verify(root.home, branch, rows, eligible?, expected)?;
+            let row = plan.verify(root.home, branch, rows, eligible?, expected)?;
             if root.home_rows.get(&action_nonce_key(expected))?.is_some() {
                 return Err(Error::ActionPlanSpent);
             }
-            Ok(recorded(plan.key(branch).with_item(approver), expected, at))
-        })
+            // Only this vote can influence the receipt, even when the
+            // principal cannot read any other account.
+            let key = plan.key(branch).with_item(approver);
+            let (authors, _) = plan.authors(root, branch)?;
+            let votes = [approver];
+            let rules = [rule];
+            let request = ActionApprovalRequest::new(actor, row, &votes, &authors, &rules);
+            let progress = auth.quorum_progress(&facts, &request);
+            facts.settle()?;
+            outcome = Some(if let Some((_, why)) = progress?.discarded.first() {
+                ApprovalOutcome::Discarded(*why)
+            } else if let Some(old) = root.home_rows.get(&key)?
+                && ApprovalRow::decode(old.cell())?.digest == expected
+            {
+                ApprovalOutcome::AlreadyCounted
+            } else {
+                ApprovalOutcome::Counted
+            });
+            Ok(recorded(key, expected, at))
+        })?;
+        outcome.ok_or(Error::Poisoned)
     }
 }
 
@@ -286,7 +355,7 @@ impl Tx {
             row,
             rule: plan.rule,
             candidates,
-            authors: plan.authors(&self.base, branch)?,
+            authors: plan.authors(&self.base, branch)?.0,
         };
         self.decide_action_quorum(&quorum)?;
         self.governed.action = Some(Box::new(quorum));

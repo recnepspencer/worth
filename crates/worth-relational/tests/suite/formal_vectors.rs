@@ -20,6 +20,13 @@ const FENCE: &str = include_str!("../../../../proofs/lean/relational/CommitExact
 const NAMING: &str = include_str!("../../../../proofs/lean/relational/PersistentNaming.lean");
 const BUNDLE: &str = include_str!("../../../../proofs/lean/relational/EntityBundle.lean");
 
+pub(super) fn live_vector(name: &str) -> Vec<u64> {
+    lean_vector(
+        include_str!("../../../../proofs/lean/live_footprint/LiveFootprint.lean"),
+        name,
+    )
+}
+
 /// The numbers of the array the Lean file defines as `name`.
 fn lean_vector(lean: &str, name: &str) -> Vec<u64> {
     let start = lean

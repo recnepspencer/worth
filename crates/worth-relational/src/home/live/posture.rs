@@ -21,7 +21,7 @@ use worth_authz::{Ability, Audience, Authorizer, Disclosure, FactReader, RebacPo
 use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
-use super::{scope_of, Live, LiveChange, Subscription, Watch};
+use super::{scope_of, BranchRoutes, Live, LiveChange, Subscription, Watch};
 use crate::commit::{moves_relation, DbRoot, Staged};
 use crate::constraints::Facts;
 use crate::home::{Home, PostureChange};
@@ -65,9 +65,15 @@ impl Touched {
 impl Watch {
     /// Takes `posture` as the audience's now, `None` when it could not be
     /// decided: answers whether it moved, leaving the watch lagged if so.
-    pub(super) fn repost(&mut self, posture: Option<AuthorityPosture>) -> bool {
+    pub(super) fn repost(
+        &mut self,
+        id: u64,
+        routes: &mut BranchRoutes,
+        posture: Option<AuthorityPosture>,
+    ) -> bool {
         let moved = posture != Some(self.posture);
         if let Some(posture) = posture {
+            routes.rekey(id, self, posture);
             self.posture = posture;
         }
         if moved {
@@ -81,7 +87,8 @@ impl Watch {
 
     /// Takes `posture` as the audience's now without counting a lag: it
     /// differs from the held one only by what the audience cannot observe.
-    fn adopt(&mut self, posture: AuthorityPosture) {
+    fn adopt(&mut self, id: u64, routes: &mut BranchRoutes, posture: AuthorityPosture) {
+        routes.rekey(id, self, posture);
         self.posture = posture;
         for listener in self.interests.values_mut() {
             listener.readopted = Some(posture);
@@ -103,7 +110,7 @@ impl Home {
     ) {
         let at = self.now().ok();
         let policy = self.shared.schema.policy();
-        for watch in live.watches.values_mut().filter(|watch| {
+        for (&id, watch) in live.watches.iter_mut().filter(|(_, watch)| {
             change.authority || change.branches.binary_search(&watch.branch).is_ok()
         }) {
             let audience = at.map(|at| watch.reader.on(watch.branch, at));
@@ -118,10 +125,11 @@ impl Home {
                 && audience.is_some_and(|audience| {
                     matches!(self.sees_any(audience, (before, after), touched), Ok(false))
                 });
+            let routes = live.ranges.entry(watch.branch).or_default();
             match (unseen, now) {
-                (true, Some(now)) => watch.adopt(now),
+                (true, Some(now)) => watch.adopt(id, routes, now),
                 (true, None) | (false, _) => {
-                    if watch.repost(now) {
+                    if watch.repost(id, routes, now) {
                         woken.extend(watch.interests.values().filter_map(|i| i.dirty.clone()));
                     }
                 }

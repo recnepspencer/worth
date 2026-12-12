@@ -54,6 +54,7 @@ pub(crate) fn no_bad(bypass: Bypass) -> GateDecl {
         |_| Ok(InvariantScope::Table),
         refuse_bad,
     )
+    .reasons(&["bad_label"])
     .bypassable_by(bypass)
 }
 
@@ -64,23 +65,23 @@ pub(crate) fn no_bad_row(watched: Arc<OnceLock<EntityId>>) -> GateDecl {
         let entity = watched.get().ok_or(InvariantRefusal("no row yet".into()))?;
         Ok(InvariantScope::Row(*entity))
     };
-    GateDecl::new((NO_BAD, NODE), &[NAME], row, refuse_bad)
+    GateDecl::new((NO_BAD, NODE), &[NAME], row, refuse_bad).reasons(&["bad_label"])
 }
 
 /// The gate refusing a label named `bad` in the suite's one partition.
 pub(crate) fn no_bad_in_scope() -> GateDecl {
     let partition = |_: &_| Ok(InvariantScope::Partition(SCOPE));
-    GateDecl::new((NO_BAD, NODE), &[NAME], partition, refuse_bad)
+    GateDecl::new((NO_BAD, NODE), &[NAME], partition, refuse_bad).reasons(&["bad_label"])
 }
 
 fn refuse_bad(
     _: &worth_relational::GateLanding,
     _: InvariantScope,
     rows: &[worth_relational::ScopedRow],
-) -> Result<(), InvariantRefusal> {
+) -> Result<(), worth_relational::GateRefusal> {
     let bad = |row: &worth_relational::ScopedRow| matches!(row.aspects[0].as_deref(), Some([Value::Text(name)]) if &**name == "bad");
     match rows.iter().any(bad) {
-        true => Err(InvariantRefusal("a bad label".into())),
+        true => Err(worth_relational::GateRefusal(Some("bad_label"))),
         false => Ok(()),
     }
 }

@@ -50,11 +50,15 @@ pub struct GateLanding {
 pub(crate) type GatePrepare =
     Arc<dyn Fn(&GateLanding) -> Result<InvariantScope, InvariantRefusal> + Send + Sync>;
 
+/// A gate refusal may disclose only a static schema tag. A failed
+/// projection or an untagged rule has no public reason.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct GateRefusal(pub Option<&'static str>);
+
 /// Decides a gate over the rows of its scope, in id order.
 pub(crate) type GateCheck = Arc<
-    dyn Fn(&GateLanding, InvariantScope, &[ScopedRow]) -> Result<(), InvariantRefusal>
-        + Send
-        + Sync,
+    dyn Fn(&GateLanding, InvariantScope, &[ScopedRow]) -> Result<(), GateRefusal> + Send + Sync,
 >;
 
 /// One quality gate: a predicate over one scope of one table's rows.
@@ -66,7 +70,8 @@ pub struct GateDecl {
     pub(crate) owner: Option<OwnerEdge>,
     pub(crate) bypass: Bypass,
     pub(crate) prepare: GatePrepare,
-    pub(crate) check: GateCheck,
+    check: GateCheck,
+    reasons: &'static [&'static str],
 }
 
 impl GateDecl {
@@ -80,7 +85,7 @@ impl GateDecl {
             + Send
             + Sync
             + 'static,
-        check: impl Fn(&GateLanding, InvariantScope, &[ScopedRow]) -> Result<(), InvariantRefusal>
+        check: impl Fn(&GateLanding, InvariantScope, &[ScopedRow]) -> Result<(), GateRefusal>
             + Send
             + Sync
             + 'static,
@@ -93,7 +98,33 @@ impl GateDecl {
             bypass: Bypass::Never,
             prepare: Arc::new(prepare),
             check: Arc::new(check),
+            reasons: &[],
         }
+    }
+
+    /// The public schema tags this gate may disclose to every caller.
+    #[must_use]
+    pub fn reasons(mut self, reasons: &'static [&'static str]) -> Self {
+        self.reasons = reasons;
+        self
+    }
+
+    /// Only the declared spelling crosses the policy boundary, even
+    /// for a callback supplied directly to the relational API.
+    pub(crate) fn check(
+        &self,
+        landing: &GateLanding,
+        scope: InvariantScope,
+        rows: &[ScopedRow],
+    ) -> Result<(), GateRefusal> {
+        (self.check)(landing, scope, rows).map_err(|GateRefusal(reason)| {
+            let tag = self
+                .reasons
+                .iter()
+                .copied()
+                .find(|tag| !tag.is_empty() && Some(*tag) == reason);
+            GateRefusal(tag)
+        })
     }
 
     /// The table's rows are owned over `owner`, so a children scope reads

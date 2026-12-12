@@ -79,7 +79,7 @@ fn overlaps(
     seen: CommitId,
     head: CommitId,
 ) -> Result<bool, Error> {
-    let RootDelta::Commit(record) = delta else {
+    let RootDelta::Commit(record, _) = delta else {
         return Ok(false);
     };
     let ours = ranks(record.writes.iter().map(|write| &write.key))?;
@@ -139,7 +139,7 @@ pub(crate) fn admit_prepared(
             return Err(Error::HeadMoved { branch: gesture });
         }
     }
-    let RootDelta::Commit(record) = &delta else {
+    let RootDelta::Commit(record, _) = &delta else {
         if !prepared.reads.is_empty() || !prepared.probes.0.is_empty() {
             branch_reads_hold(now, prepared.branch, &prepared.seen, &prepared.reads)?;
             let head = now.head(prepared.branch)?;
@@ -195,7 +195,7 @@ pub(crate) fn admit_prepared(
             let target = prepared.probes.1.invariant_digest();
             let reconciled = restamped(record.reconciled, (&prepared.seen, current), target)?;
             let mut delta = delta;
-            if let RootDelta::Commit(rebased) = &mut delta {
+            if let RootDelta::Commit(rebased, _) = &mut delta {
                 rebased.reconciled = reconciled;
             }
             Ok(Some((delta, None)))

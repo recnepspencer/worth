@@ -9,18 +9,20 @@ use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
 use worth_authz::Disclosure;
-use worth_id::EntityId;
+use worth_id::{EntityId, SchemaAspectId};
 
 use super::lookup::DisclosedLookup;
-use super::ReadView;
+use super::{DisclosedFields, ReadView};
 use crate::rows::{named, out_key, RowKey};
 use crate::schema::WalkDirection;
-use crate::walks::{adjacent, breadth_first, Adjacency, WalkLimit, Walked};
+use crate::walks::{adjacent, breadth_first, Adjacency, Route, WalkLimit, Walked};
 use crate::Error;
 
 struct Disclosed<'a, 'd> {
     view: &'a ReadView,
     disclosure: &'a Disclosure<'d>,
+    remaining: Option<usize>,
+    truncated: bool,
 }
 
 impl Disclosed<'_, '_> {
@@ -42,14 +44,31 @@ impl Adjacency for Disclosed<'_, '_> {
         range: &RangeInclusive<RowKey>,
         each: &mut dyn FnMut(EntityId),
     ) -> Result<(), Error> {
-        let mut halves = Vec::new();
-        (self.view.rows()).scan(range, |key, atom| halves.push((key.item(), atom.clone())))?;
-        for (neighbour, half) in halves {
-            if self.follows(half.cell())? {
-                each(neighbour);
+        let rows = self.view.rows();
+        rows.scan_while(range, |key, half| {
+            if !self.follows(half.cell())? {
+                return Ok(true);
             }
-        }
-        Ok(())
+            let neighbour = key.item();
+            if let Some(left) = self.remaining {
+                // A hidden endpoint must not consume the last slot or
+                // signal truncation when the budget is exactly full.
+                if !self.admits(neighbour)? {
+                    return Ok(true);
+                }
+                if left == 0 {
+                    self.truncated = true;
+                    return Ok(false);
+                }
+                self.remaining = Some(left - 1);
+            }
+            each(neighbour);
+            Ok(true)
+        })
+    }
+
+    fn truncated(&self) -> bool {
+        self.truncated
     }
 
     fn admits(&mut self, entity: EntityId) -> Result<bool, Error> {
@@ -71,7 +90,47 @@ impl ReadView {
             read(&mut Disclosed {
                 view: self,
                 disclosure,
+                remaining: None,
+                truncated: false,
             })
+        })
+    }
+
+    /// Walk the union in both directions and project its rows under one
+    /// disclosure. Each visible adjacency entry costs one edge visit,
+    /// including the return visit from the other endpoint.
+    pub fn component_fields(
+        &self,
+        root: EntityId,
+        relations: &[u32],
+        (rows, edges): (usize, usize),
+        aspects: &[SchemaAspectId],
+    ) -> Result<(Walked, Vec<DisclosedFields>), Error> {
+        let mut hops = Vec::new();
+        for relation in relations.iter().copied().collect::<BTreeSet<_>>() {
+            let declared = self.schema.relation(relation)?;
+            for found in [declared.from, declared.to] {
+                if found != root.table() {
+                    return Err(Error::WrongTable {
+                        expected: root.table(),
+                        found,
+                    });
+                }
+            }
+            hops.push((relation, WalkDirection::Both));
+        }
+        self.disclose(|disclosure| {
+            let mut reader = Disclosed {
+                view: self,
+                disclosure,
+                remaining: Some(edges),
+                truncated: false,
+            };
+            let limit = WalkLimit::new(usize::MAX, rows);
+            let walked = breadth_first(&mut reader, Route::Union(&hops), &[root], (limit, None))?;
+            let ids: Vec<_> = walked.steps().iter().map(|&(_, id)| id).collect();
+            let fields = self.fields_in(disclosure, &ids, None, aspects, None)?;
+            Ok((walked, fields))
         })
     }
 

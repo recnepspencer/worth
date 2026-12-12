@@ -60,3 +60,53 @@ fn disjoint_fields_wake_and_lag_exactly_as_their_standalone_queries() {
     drop(alone);
     assert_eq!(home.census().unwrap().live_subscriptions, 0);
 }
+
+/// Registration order interleaves watches. Dispatch order is by watch,
+/// then interest, even after the opener drops and both keys hit.
+#[test]
+fn overlapping_destinations_follow_the_proved_callback_order() {
+    use super::{ByRank, OpenByCode};
+    use std::sync::{Arc, Mutex};
+
+    let World {
+        editor,
+        viewer,
+        home,
+        ..
+    } = world();
+    let row = insert(&editor, "one", 1);
+    let shared = viewer.live_streams().unwrap();
+    let pace = Pace::immediate();
+    let mut opener = shared.live(OpenByCode { code: 1 }, pace).unwrap();
+    let mut other = viewer.live(OpenByCode { code: 2 }, pace).unwrap();
+    let mut sibling = shared.live(OpenByCode { code: 2 }, pace).unwrap();
+    let mut broad = shared.live(ByRank { rank: 30 }, pace).unwrap();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let record = |id| {
+        let calls = calls.clone();
+        move || calls.lock().unwrap().push(id)
+    };
+    opener.on_dirty(record(0)).unwrap();
+    other.on_dirty(record(1)).unwrap();
+    sibling.on_dirty(record(2)).unwrap();
+    broad.on_dirty(record(3)).unwrap();
+    opener.poll().unwrap();
+    other.poll().unwrap();
+    sibling.poll().unwrap();
+    broad.poll().unwrap();
+    set(&editor, row, Account::RANK, 2);
+    opener.poll().unwrap();
+    broad.poll().unwrap();
+    set(&editor, row, Account::CODE, 2);
+    drop(opener);
+    other.poll().unwrap();
+    sibling.poll().unwrap();
+    broad.poll().unwrap();
+    set(&editor, row, Account::RANK, 3);
+    assert_eq!(
+        *calls.lock().unwrap(),
+        super::predicates::wake_vector("dispatchVector")
+    );
+    drop((other, sibling, broad));
+    assert_eq!(home.census().unwrap().live_subscriptions, 0);
+}
