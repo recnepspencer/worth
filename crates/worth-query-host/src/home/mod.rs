@@ -28,7 +28,8 @@ use worth_store::{Media, MediaCounterSnapshot, StoreSource};
 use worth_value::Timestamp;
 
 pub use backup::{
-    BackupArchive, Coverage, InstalledRelease, TimeSelection, VerifiedBase, VerifiedPrefix,
+    audit_publications, inspect_audit, BackupArchive, Coverage, InstalledRelease, TimeSelection,
+    VerifiedBase, VerifiedPrefix,
 };
 pub(crate) use branch_records::{line_key, BranchName};
 pub use branch_records::{Bookmark, HistoryLine};

@@ -54,8 +54,9 @@ mod store;
 mod wal;
 
 pub use archive::{
-    ArchivePlan, BackupArchive, BackupCut, BackupParts, BackupReceipt, BackupRequest,
-    RecoveryLimits, RecoveryPoint, VerifiedChain, VerifiedCheckpoint,
+    AnchorRequest, ArchivePlan, AuditInterval, AuditPackage, AuditSigner, BackupArchive, BackupCut,
+    BackupParts, BackupReceipt, BackupRequest, RecoveryLimits, RecoveryPoint, SignedAnchor,
+    VerifiedChain, VerifiedCheckpoint,
 };
 pub use backup_id::BackupId;
 pub use blob::{

@@ -1,0 +1,5 @@
+error[E0599]: no method named `export_audit` found for reference `&Session<P>` in the current scope
+ --> tests/suite/ui/backup_audit.rs:3:13
+  |
+3 |     session.export_audit(interval, &mut Vec::new());
+  |             ^^^^^^^^^^^^ method not found in `&Session<P>`

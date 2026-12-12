@@ -115,6 +115,12 @@ impl Reachability {
         root: &DbRoot,
         delta: &RootDelta,
     ) -> Result<worth_store::BlobCharges, Error> {
+        let mut reach = Self::direct(delta)?;
+        reach.walk(root)?;
+        Ok(reach.retained.unwrap_or_default())
+    }
+
+    pub(super) fn direct(delta: &RootDelta) -> Result<Self, Error> {
         let mut reach = Self {
             retained: Some(BTreeMap::new()),
             ..Self::default()
@@ -134,8 +140,7 @@ impl Reachability {
             }
             RootDelta::Incarnation { .. } => {}
         }
-        reach.walk(root)?;
-        Ok(reach.retained.unwrap_or_default())
+        Ok(reach)
     }
 
     pub(super) fn logged(bytes: &[u8]) -> Result<LoggedDelta, Error> {

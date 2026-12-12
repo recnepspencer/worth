@@ -1,6 +1,10 @@
 {
-  "imports": ["StoreBudgetEnvelope", "SealedWalReceipt", "ReclamationSafety"],
+  "imports": ["StoreBudgetEnvelope", "SealedWalReceipt", "ReclamationSafety", "AuditSequence"],
   "theorems": [
+    {"name":"AuditSequence.compose","type":"∀ (h : AuditSequence.Hash) (a : Nat) (xs ys : List AuditSequence.Body), AuditSequence.roll h a (xs ++ ys) = AuditSequence.roll h (AuditSequence.roll h a xs) ys"},
+    {"name":"AuditSequence.count_bound","type":"∀ (base : Nat) (xs : List AuditSequence.Body), xs.foldl (fun pos _ => pos + 1) base = base + xs.length"},
+    {"name":"AuditSequence.witnessed_sequence","type":"∀ (h : AuditSequence.Hash), AuditSequence.InjectiveLink h → ∀ (base seed : Nat) (xs ys : List AuditSequence.Body), xs.foldl (fun n _ => n+1) base = ys.foldl (fun n _ => n+1) base → AuditSequence.roll h seed xs = AuditSequence.roll h seed ys → xs = ys ∧ xs.foldl (fun n _ => n+1) base - base = ys.length"},
+    {"name":"AuditSequence.vector_conforms","type":"AuditSequence.suffix none = [0,0,0,0,0,0] ∧ AuditSequence.suffix (some AuditSequence.metaVector) = AuditSequence.suffixVector ∧ AuditSequence.frame (AuditSequence.suffix (some AuditSequence.metaVector)) = 51 :: AuditSequence.suffixVector ∧ AuditSequence.roll (fun a p => a + p.length) 7 [AuditSequence.suffix none, AuditSequence.suffix (some AuditSequence.metaVector)] = 66"},
     {"name": "StoreBudgetEnvelope.admission_keeps_the_envelope",
      "type": "∀ {e : StoreBudgetEnvelope.Envelope} {u : StoreBudgetEnvelope.Usage} {r : StoreBudgetEnvelope.Request}, StoreBudgetEnvelope.Within e u → StoreBudgetEnvelope.admits e u r = true → StoreBudgetEnvelope.Within e (StoreBudgetEnvelope.apply u r)"},
     {"name": "StoreBudgetEnvelope.unevictable_frames_fit_the_cache",

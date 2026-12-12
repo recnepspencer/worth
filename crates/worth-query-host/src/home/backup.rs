@@ -104,9 +104,10 @@ use worth_store::{RangeReceipt, RecoveryPoint, VerifiedChain};
 use worth_value::Timestamp;
 
 pub struct Coverage<'a> {
-    _archive: &'a BackupArchive,
+    archive: &'a BackupArchive,
     chain: VerifiedChain,
     marks: Vec<i64>,
+    limits: RecoveryLimits,
 }
 
 pub struct VerifiedPrefix<'a> {
@@ -133,14 +134,43 @@ impl BackupArchive {
         let chain = self.0.verify_chain(tip, limits)?;
         let marks = worth_relational::authority_marks(&chain)?;
         Ok(Coverage {
-            _archive: self,
+            archive: self,
             chain,
             marks,
+            limits,
         })
     }
 }
 
 impl Coverage<'_> {
+    /// Produce a detached signing request at an immutable range boundary.
+    pub fn anchor_request(
+        &self,
+        previous: Option<&crate::AnchorRequest>,
+        end: u64,
+        signer: crate::AuditSigner,
+        rollover: Option<BackupId>,
+    ) -> Result<crate::AnchorRequest, Error> {
+        let next = rollover
+            .map(|id| self.archive.0.verify(id, self.limits))
+            .transpose()?;
+        Ok(self
+            .chain
+            .anchor_request(previous, end, signer, next.map(|c| c.receipt()))?)
+    }
+
+    /// Only whole-archive custody may obtain unprojected original WAL evidence.
+    pub fn export_audit(
+        &self,
+        interval: crate::AuditInterval,
+        out: &mut impl std::io::Write,
+    ) -> Result<crate::AnchorRequest, Error> {
+        Ok(self
+            .archive
+            .0
+            .export_audit(&self.chain, interval, &mut |bytes| out.write_all(bytes))?)
+    }
+
     pub fn at_lsn(&self, inclusive: u64) -> Result<RecoveryPoint, Error> {
         Ok(self.chain.point(inclusive)?)
     }
@@ -191,4 +221,22 @@ impl VerifiedPrefix<'_> {
             limits,
         )?)
     }
+}
+
+pub fn audit_publications(chain: &VerifiedChain) -> Result<Vec<crate::AuditPublication>, Error> {
+    Ok(worth_relational::audit_publications(chain)?)
+}
+
+/// Optional semantic pass requires a locally installed program.
+pub fn inspect_audit<P>(
+    chain: &VerifiedChain,
+    end: u64,
+    release: &InstalledRelease<P>,
+    limits: RecoveryLimits,
+) -> Result<worth_relational::PrefixReport, Error> {
+    VerifiedPrefix {
+        chain,
+        point: chain.point(end)?,
+    }
+    .inspect(release, limits)
 }

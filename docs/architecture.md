@@ -766,6 +766,52 @@ runs an action or creates a serving environment.
 | **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, whole-system lifecycle |
 | **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, host session, governance |
 
+### Independent examination of a publication interval
+
+A custodian exports the original archive through `Coverage::export_audit`.
+The archive and the externally witnessed end serve different purposes.
+Store admits the byte stream into private RAM, verifies the checkpoint
+inventory, SHA-256 chunks and blob identities, and follows the original
+`WRTRNGE1` descriptors through its normal strict WAL reader. Relational
+decodes each original `LoggedDelta` with its stock budget and checks the
+canonical encoding and direct blob references. This includes Home changes,
+movements, unreachable branches and records with no account. Neither a
+checkpoint nor an export adds a publication.
+
+`WRTEXAM1` uses little-endian version 1 (u16), zero flags (u16) and object
+count (u64). Each object has a u8 tag and u64 byte length. In order come
+the enrollment base (1, attempt[32] followed by the exact `WRTBASE1`
+descriptor), signed anchors (2), any witnessed checkpoint descriptors
+(1, switch order), range descriptors (3), and parts (4). Parts are the
+enrollment inventory and its objects in inventory order, then each range's
+frame bundle, inventory and objects in order. Even an empty inventory has
+a part. Archive filenames and indexes never travel. Checkpoint switches
+commit descriptors only. Replay proceeds from the enrollment image.
+Recovery limits cover the entire stream including framing and all objects.
+
+`WRTAUD01` v1 signs a 356-byte message via the 32-byte
+`worth.audit.anchor.v1` digest. After magic and u16 version come Home[16],
+lineage, release, enrollment digest, serial u64, predecessor ID, both
+endpoints, current base digest, ordered range commitment, key ID and policy
+epoch u64. Each endpoint contains tag (0 base, 1 frame), LSN u64, epoch
+u32 and rolling digest. Other IDs and digests are 32 bytes. The inventory
+domain covers the fixed discriminator `WRTRLIST`, u64 count and ordered
+range digests since the preceding anchor. The signed object appends a u8
+count and one 64-byte detached Ed25519 signature, or outgoing then incoming
+signatures on key change. The serial-zero message has a zero predecessor
+and equal enrollment endpoints. A later equal endpoint requires a checkpoint
+switch or key change. The prefix continues through either.
+
+Only the offline devtools edge checks signatures with AWS-LC. Independently
+held enrollment and terminal IDs and both LSNs fix the claim. An older
+signed end cannot answer a newer demand. The Store Lean sequence proof
+assumes injective commitments and trusted endpoint comparison. The bounded
+Quint model covers retirement while signing is pending and exact retries.
+Neither proves cryptography, custody, pre-witness origin or detection of
+equivocation across isolated examinations.
+
+### Continuous verification
+
 `certify` judges three properties after every step:
 
 1. **Fresh-view equivalence.** A live page rebuilt from its frames, and a

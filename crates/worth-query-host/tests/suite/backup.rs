@@ -83,7 +83,9 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
 
 #[test]
 fn compile_fences_keep_storage_and_verification_operator_only() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/backup_*.rs");
+    let tests = trybuild::TestCases::new();
+    tests.pass("tests/suite/ui/audit_owner.rs");
+    tests.compile_fail("tests/suite/ui/backup_*.rs");
 }
 
 #[test]

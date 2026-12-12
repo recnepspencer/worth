@@ -1,6 +1,6 @@
 name = "store"
 version = "0.1.0"
-defaultTargets = ["StoreBudgetEnvelope", "SealedWalReceipt", "ReclamationSafety"]
+defaultTargets = ["StoreBudgetEnvelope", "SealedWalReceipt", "ReclamationSafety", "AuditSequence"]
 
 [[lean_lib]]
 name = "StoreBudgetEnvelope"
@@ -10,3 +10,6 @@ name = "SealedWalReceipt"
 
 [[lean_lib]]
 name = "ReclamationSafety"
+
+[[lean_lib]]
+name = "AuditSequence"

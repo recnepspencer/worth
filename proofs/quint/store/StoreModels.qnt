@@ -190,3 +190,10 @@ module SkipOneFrame {
 module FinalRootOnlyRetention {
   import ContinuousArchive(defect = "final").* from "./ContinuousArchive"
 }
+
+module Examines {
+  import WitnessedAudit(trustsPackage = false).* from "./WitnessedAudit"
+}
+module TrustsPackage {
+  import WitnessedAudit(trustsPackage = true).* from "./WitnessedAudit"
+}

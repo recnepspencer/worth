@@ -1944,6 +1944,56 @@ after preview deletion shows that work as cancelled.
 Later provider history remains unknown. Reconcile with the provider in
 the original system. Inspection exposes no writable Home.
 
+### Send an interval to an independent examiner
+
+Keep the complete archive under whole-Home custody. A session's commit log,
+cursors and live updates remain subject to disclosure. Never distribute a
+global sequence, missing count or signing result to a clerk.
+
+At enrollment, at a base switch, before deleting protected ranges and at
+each requested close, have independent custody compare the previous anchor
+and verify the extending history through a separately controlled path.
+The witness must atomically accept a single successor and retain its ID.
+Keep every private key outside WORTH and every backup.
+
+```rust
+// signer names the accepted key ID and policy epoch. The external witness
+// returns detached signatures over request.id() after checking the interval.
+let start = coverage.anchor_request(None, base.cut.through, signer, None)?;
+let first = witness.endorse(&start)?;
+let close = coverage.anchor_request(Some(&start), tip.through(), signer, None)?;
+let last = witness.endorse(&close)?;
+let interval = AuditInterval {
+    anchors: vec![first, last], rollovers: vec![],
+};
+coverage.export_audit(interval, &mut media)?;
+```
+
+Here the tip is a later immutable range boundary. Include all intervening
+anchors. At rollover pass the new backup ID as the final argument and
+include it in `rollovers`. At rotation obtain both endorsements in outgoing,
+incoming order. A signing outage leaves the range unwitnessed. Retain the
+archive and retry the same request. Discard partial output on write failure.
+Preserve conflicts for investigation. After compromise establish a fresh
+trust start independently and flag the disputed interval.
+
+On an isolated machine run
+`worth-devtools audit verify PACKAGE PINS EXPECTED`. Supply separate binary
+files. PINS repeats the 32-byte key ID, u64 policy epoch and 32-byte
+Ed25519 public key of each accepted binding. Omit withdrawn bindings.
+EXPECTED contains the independently saved enrollment and terminal anchor
+IDs (32 bytes each) and the exclusive base and inclusive last LSN (u64 each).
+Use little-endian integers. Never reconstruct these inputs from the package.
+
+`AuditVerifier::verify` returns a history only after exact EOF and complete
+admission. Read `records()` and `original_payload(lsn)` in custody. Missing
+accounts remain `Unattributed`. Use `gate_evidence` with the exact landing,
+row key, expected scope, source, bases and your trusted application decoder.
+`EvidenceUnavailable` affects only that claim. Inclusion authenticates
+neither the CI issuer nor the actor's identity. For a separate semantic
+pass, call `history.replay(&installed_release)` in isolation with your
+locally admitted deployment. The CLI executes no application code.
+
 - **Inspection.** `worth-devtools` docks an inspector on a session. It
   shows rows, history, branches and tapped transactions exactly as that
   session may see them. The `worth-devtools` binary inspects, verifies and
