@@ -1,8 +1,8 @@
 //! The idempotency decisions of keyed runs and effect reconciliation.
 //!
-//! A keyed run with a receipt is answered from it. Without one, a key
-//! issued before the retention watermark may have had its receipt
-//! retired, so it is answered as unknown rather than run twice; an
+//! A key issued before the retention watermark always answers unknown.
+//! Any receipt now occupying its slot belongs to another issue. A live
+//! key with a receipt is answered from that receipt. An
 //! unbounded key issues at [`UNBOUNDED`], past every watermark, and is
 //! never retired nor answered unknown. The watermark never falls.
 //!
@@ -105,18 +105,16 @@ verus_fn! {
     /// under watermark `mark`.
     pub(crate) fn admit_key(receipt: bool, issued: i64, mark: Option<i64>) -> (admission: KeyAdmission);
     ensures {
-        receipt <==> admission == KeyAdmission::Answer,
-        admission == KeyAdmission::Unknown <==> !receipt && (mark matches Some(m) && issued < m),
+        admission == KeyAdmission::Unknown <==> (mark matches Some(m) && issued < m),
+        admission == KeyAdmission::Answer <==> receipt && admission != KeyAdmission::Unknown,
+        admission == KeyAdmission::Run <==> !receipt && admission != KeyAdmission::Unknown,
         issued == UNBOUNDED ==> admission != KeyAdmission::Unknown,
     }
     body {
-        if receipt {
-            KeyAdmission::Answer
-        } else {
-            match mark {
-                Some(mark) if retires(issued, mark) => KeyAdmission::Unknown,
-                _ => KeyAdmission::Run,
-            }
+        match mark {
+            Some(mark) if retires(issued, mark) => KeyAdmission::Unknown,
+            _ if receipt => KeyAdmission::Answer,
+            _ => KeyAdmission::Run,
         }
     }
 }

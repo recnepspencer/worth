@@ -40,7 +40,7 @@ impl BranchBinding {
     pub fn fields(self) -> Vec<Value> {
         let mut fields = vec![Value::UInt(self.branch().get())];
         match self {
-            Self::Named(_) => fields.push(Value::Bool(false)),
+            Self::Named(_) => {}
             Self::Environment {
                 digest,
                 creator,
@@ -50,7 +50,6 @@ impl BranchBinding {
                 ..
             } => {
                 fields.extend([
-                    Value::Bool(true),
                     Value::Bytes(InlineBytes::from_array(&digest)),
                     Value::Entity(creator.principal()),
                     Value::UInt(source.get()),
@@ -68,8 +67,8 @@ impl BranchBinding {
     pub fn decode(fields: &[Value]) -> Result<Self, Error> {
         let bad = || Error::Corrupt("branch name record");
         match fields {
-            [Value::UInt(id), Value::Bool(false)] => Ok(Self::Named(BranchId::new(*id))),
-            [Value::UInt(id), Value::Bool(true), Value::Bytes(digest), Value::Entity(principal), Value::UInt(source), Value::Bytes(head), Value::UInt(generation), purpose @ ..] =>
+            [Value::UInt(id)] => Ok(Self::Named(BranchId::new(*id))),
+            [Value::UInt(id), Value::Bytes(digest), Value::Entity(principal), Value::UInt(source), Value::Bytes(head), Value::UInt(generation), purpose @ ..] =>
             {
                 let purpose = match purpose {
                     [] => None,

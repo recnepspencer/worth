@@ -4,7 +4,7 @@
 //! and no undo of the branch rewinds it; a retry answers from the receipt,
 //! which also records the ledger ids of the effects the run's commit sent.
 //! Receipts issued before the durable retention watermark may have been
-//! retired, so a key that old with no receipt is answered as unknown.
+//! retired, so a key that old always answers unknown, even after reuse.
 
 mod environment;
 
@@ -112,8 +112,8 @@ pub enum KeyedOutcome<R> {
     Conflict,
     /// The commit reached the WAL but its outcome is left to recovery.
     Indeterminate(Error),
-    /// No receipt answers the key, but it was issued before the retention
-    /// watermark, so a retired receipt may once have.
+    /// The key predates the retention watermark. Any current receipt
+    /// belongs to a different issue.
     IdempotencyUnknown,
 }
 
@@ -166,13 +166,19 @@ impl InFlight {
     }
 }
 
-// Action keys are branch-local. A creation key spans all sources in
-// the Home. The fixed inputs are disjoint (40 bytes vs 32 bytes).
-fn run_key(branch: Option<BranchId>, key: [u8; 32]) -> RowKey {
-    let mut hash = Derivation::new(Domain::KeyedRun);
-    if let Some(branch) = branch {
-        hash = hash.fixed(&branch.get().to_le_bytes());
-    }
+// A creation key spans one principal's sources. The fixed prefixes
+// are disjoint by length (8 bytes for a branch, 16 for a principal).
+enum KeyScope {
+    Action(BranchId),
+    Creation(EntityId),
+}
+
+fn run_key(scope: KeyScope, key: [u8; 32]) -> RowKey {
+    let hash = Derivation::new(Domain::KeyedRun);
+    let hash = match scope {
+        KeyScope::Action(branch) => hash.fixed(&branch.get().to_le_bytes()),
+        KeyScope::Creation(principal) => hash.fixed(&principal.to_le_bytes()),
+    };
     let digest = hash.fixed(&key).finish();
     let (entity, item) = key_entities(digest);
     RowKey::system(SystemCluster::KeyedRuns, entity, PRESENCE).with_item(item)
@@ -249,9 +255,19 @@ impl Home {
         // `HomeClosed`, never `InFlight`, and claims nothing.
         let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
         let Some(_claim) = self.shared.keyed.claim((run.branch, run.key))? else {
-            return Ok(KeyedOutcome::InFlight);
+            // A newer issue may be running under the same raw bytes.
+            let mark = self
+                .idempotency_retention_watermark()?
+                .map(Timestamp::unix_micros);
+            return Ok(
+                if admit_key(false, run.issued.unix_micros(), mark) == KeyAdmission::Unknown {
+                    KeyedOutcome::IdempotencyUnknown
+                } else {
+                    KeyedOutcome::InFlight
+                },
+            );
         };
-        let key = run_key(Some(run.branch), run.key);
+        let key = run_key(KeyScope::Action(run.branch), run.key);
         for _ in 0..ATTEMPTS {
             let mut tx = self.begin_tx(&pass, run.branch, Some(run.principal))?;
             let digest = bound(&run)?;

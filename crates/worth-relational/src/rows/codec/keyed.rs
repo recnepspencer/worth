@@ -35,7 +35,6 @@ impl KeyedReceiptRow {
         ];
         match self.result {
             KeyedResult::Effects(ids) => {
-                fields.push(Value::Bool(false));
                 fields.extend(ids.into_iter().map(Value::UInt));
             }
             KeyedResult::Environment(branch) => {
@@ -52,9 +51,11 @@ impl KeyedReceiptRow {
         else {
             return Err(refuse());
         };
+        // Action results contain only unsigned effect IDs. A tagged
+        // branch ID cannot be decoded as an effect, even for one effect.
         let result = match result {
             [Value::Bool(true), Value::UInt(id)] => KeyedResult::Environment(BranchId::new(*id)),
-            [Value::Bool(false), effects @ ..] => KeyedResult::Effects(
+            effects => KeyedResult::Effects(
                 effects
                     .iter()
                     .map(|effect| {
@@ -65,7 +66,6 @@ impl KeyedReceiptRow {
                     })
                     .collect::<Result<_, _>>()?,
             ),
-            _ => return Err(refuse()),
         };
         Ok(Self {
             principal: *principal,

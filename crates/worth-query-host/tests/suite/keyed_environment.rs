@@ -1,4 +1,7 @@
 //! Only the original, still visible creation answers a lost reply.
+mod forbidding_source;
+mod isolation;
+
 use std::sync::Barrier;
 use std::time::Duration;
 
@@ -98,7 +101,7 @@ fn a_stale_first_cut_leaves_both_the_key_and_the_name_free_even_after_aba() {
 }
 
 #[test]
-fn a_key_cannot_change_name_actor_purpose_or_source_even_at_the_same_head() {
+fn a_principals_key_cannot_change_name_purpose_or_source_even_at_the_same_head() {
     let home = ram_home();
     let actor = principal(&home, "planner", OWNER);
     let other = principal(&home, "other", OWNER);
@@ -114,24 +117,32 @@ fn a_key_cannot_change_name_actor_purpose_or_source_even_at_the_same_head() {
         branches.fork_environment_keyed("different", KEY, expected),
         Ok(Acted::Conflict)
     ));
-    for changed in [
-        home.session(other).unwrap(),
-        home.session(actor)
-            .unwrap()
-            .with_purpose(Some(PurposeId::new(1))),
-    ] {
-        assert_eq!(changed.branches().lookup("preview").unwrap(), id);
-        assert!(matches!(
-            changed
-                .branches()
-                .fork_environment_keyed("preview", KEY, expected),
-            Ok(Acted::Conflict)
-        ));
-        assert!(matches!(
-            changed.branches().created_environment(KEY),
-            Err(Error::CreationNoLongerVisible)
-        ));
-    }
+    let stranger = home.session(other).unwrap();
+    assert!(matches!(
+        stranger.branches().created_environment(KEY),
+        Err(Error::CreationNoLongerVisible)
+    ));
+    assert!(matches!(
+        stranger
+            .branches()
+            .fork_environment_keyed("preview", KEY, expected),
+        Err(Error::BranchName { exists: true })
+    ));
+    let changed = home
+        .session(actor)
+        .unwrap()
+        .with_purpose(Some(PurposeId::new(1)));
+    assert_eq!(changed.branches().lookup("preview").unwrap(), id);
+    assert!(matches!(
+        changed
+            .branches()
+            .fork_environment_keyed("preview", KEY, expected),
+        Ok(Acted::Conflict)
+    ));
+    assert!(matches!(
+        changed.branches().created_environment(KEY),
+        Err(Error::CreationNoLongerVisible)
+    ));
     branches.switch(source).unwrap();
     let sibling = session.expected_head().unwrap();
     assert_eq!(expected.head(), sibling.head());
@@ -214,6 +225,8 @@ fn deletion_name_reuse_and_revocation_have_the_same_replay_observations() {
     for world in [
         "deleted",
         "reused",
+        "ordinary",
+        "name-only",
         "source entry",
         "source fork",
         "target entry",
@@ -228,7 +241,7 @@ fn deletion_name_reuse_and_revocation_have_the_same_replay_observations() {
             .and_then(Acted::executed)
             .unwrap();
         assert_eq!(branches.created_environment(KEY).unwrap(), id);
-        if world == "deleted" || world == "reused" {
+        if matches!(world, "deleted" | "reused" | "ordinary" | "name-only") {
             branches.delete("trial").unwrap();
             if world == "reused" {
                 let (new, _) = branches
@@ -237,6 +250,10 @@ fn deletion_name_reuse_and_revocation_have_the_same_replay_observations() {
                     .unwrap();
                 assert_ne!(new, id);
                 assert_eq!(branches.created_environment(OTHER).unwrap(), new);
+            } else if world == "ordinary" {
+                assert_ne!(branches.create("trial").unwrap(), id);
+            } else if world == "name-only" {
+                assert_ne!(home.fork_environment(&session, "trial").unwrap(), id);
             }
         } else {
             let (target, ability) = match world {
@@ -275,35 +292,6 @@ fn deletion_name_reuse_and_revocation_have_the_same_replay_observations() {
         assert_eq!(home.media_counters().since(&before).write_bytes, 0);
     }
     assert!(observations.iter().all(|obs| obs == &observations[0]));
-}
-
-#[test]
-fn a_retired_key_never_recreates_a_deleted_environment() {
-    let time = clock();
-    let home = open_on(RamMedia::new(&RamDisk::new()), config_at(time.clone()));
-    let session = home.session(principal(&home, "planner", OWNER)).unwrap();
-    let branches = session.branches();
-    let expected = session.expected_head().unwrap();
-    let window = RunKey::windowed(home.clock().unwrap(), [19; 32]);
-    let create = |name, key| branches.fork_environment_keyed(name, key, expected);
-    create("short", window).and_then(Acted::executed).unwrap();
-    let (kept, _) = create("long", KEY).and_then(Acted::executed).unwrap();
-    branches.delete("short").unwrap();
-    time.advance(Duration::from_secs(1)).unwrap();
-    assert_eq!(home.storage().retire_keyed_runs(Duration::ZERO).unwrap(), 1);
-    for refusal in [
-        branches.created_environment(window).unwrap_err(),
-        create("short", window).unwrap_err(),
-    ] {
-        assert!(matches!(
-            refusal,
-            Error::IdempotencyUnknown {
-                reason: IdempotencyUnknownReason::RetentionExpired
-            }
-        ));
-    }
-    assert_eq!(branches.list("").unwrap(), vec![("long".into(), kept)]);
-    assert_eq!(branches.created_environment(KEY).unwrap(), kept);
 }
 
 #[test]
@@ -368,7 +356,7 @@ fn distinct_names_on_different_source_lanes_still_compete_for_one_key() {
     let (winner, name, id) = match (a, b) {
         (Acted::Executed(id, _), Acted::Conflict) => (&first, "trial/a", id),
         (Acted::Conflict, Acted::Executed(id, _)) => (&second, "trial/b", id),
-        answers => panic!("one Home key must have one winner: {answers:?}"),
+        answers => panic!("one principal's key must have one winner: {answers:?}"),
     };
     assert_eq!(winner.branches().created_environment(KEY).unwrap(), id);
     assert_eq!(

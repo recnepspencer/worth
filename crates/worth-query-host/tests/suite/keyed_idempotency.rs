@@ -67,6 +67,33 @@ fn a_retired_windowed_key_is_unknown_and_never_runs_twice() {
 }
 
 #[test]
+fn an_expired_action_never_replays_a_newer_receipt_for_the_same_request() {
+    for reuse in [false, true] {
+        let clock = clock();
+        let (home, session, _) = ops(&clock);
+        let window = || RunKey::windowed(home.clock().unwrap(), [1; 32]);
+        let old = window();
+        file(&session, old).and_then(Acted::executed).unwrap();
+        clock.advance(Duration::from_secs(1)).unwrap();
+        assert_eq!(home.storage().retire_keyed_runs(Duration::ZERO).unwrap(), 1);
+        if reuse {
+            file(&session, window()).and_then(Acted::executed).unwrap();
+        }
+        let retry = file(&session, old);
+        assert!(
+            matches!(
+                retry,
+                Err(Error::IdempotencyUnknown {
+                    reason: IdempotencyUnknownReason::RetentionExpired
+                })
+            ),
+            "reuse={reuse}: {retry:?}"
+        );
+        assert_eq!(tickets(&session), if reuse { 2 } else { 1 });
+    }
+}
+
+#[test]
 fn a_fresh_windowed_key_at_or_past_the_watermark_runs() {
     let clock = clock();
     let (home, session, _) = ops(&clock);

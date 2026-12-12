@@ -45,7 +45,8 @@
 //       deliveries and evaluation counts, aggregate totals, pinned reads,
 //       merge previews and error outcomes, step by step;
 //   HonestWatermarkedIdempotency
-//       no keyed run executes twice, no unbounded key is retired, no
+//       expired issues stay unknown across reuse, no keyed run executes
+//       twice, no unbounded key is retired, no
 //       receipt survives behind the watermark, a replay names only the
 //       effects of the run that made its receipt, and no effect is
 //       dispatched again unless proven never executed;
@@ -100,7 +101,7 @@
 //      `aggBegin` (the posture) and `aggEnd` (the view) with any step
 //      between them, as the evaluation may interleave. Mutant
 //      `AggregateViewBeforePosture` reads the view first.
-//   A6 A keyed run with no receipt whose key was issued behind the watermark
+//   A6 A key issued behind the watermark, even with a newer receipt,
 //      is unknown, never run; an unbounded key is never behind it; a
 //      retirement deletes the receipts behind the new watermark with their
 //      effect ids: a keyed `Session::act` (write/keyed.rs), `HomeStorage::
@@ -226,7 +227,7 @@ module HostSessionLifecycle {
   type Receipt = { raw: int, issued: int, who: int, runId: int }
   type Sched = { defined: bool, definer: int, reg: int, done: int }
   type Ghost = {
-    stale: bool, doubleExec: bool, unboundedRetired: bool, resurrected: bool,
+    stale: bool, doubleExec: bool, expiredAnswered: bool, unboundedRetired: bool, resurrected: bool,
     redispatched: bool, jammed: bool, wrongActor: bool,
   }
   type Last = { op: str, outcome: str, v1: int, v2: int }
@@ -292,7 +293,7 @@ module HostSessionLifecycle {
   pure val closedPin: Pin = { open: false, row: noRow, post: noPost }
   pure val noSched: Sched = { defined: false, definer: -1, reg: -1, done: 0 }
   pure val clean: Ghost = {
-    stale: false, doubleExec: false, unboundedRetired: false, resurrected: false,
+    stale: false, doubleExec: false, expiredAnswered: false, unboundedRetired: false, resurrected: false,
     redispatched: false, jammed: false, wrongActor: false,
   }
 
@@ -574,8 +575,9 @@ module HostSessionLifecycle {
   pure def keyed(w: World, who: int, raw: int, mode: int, n: int): World = {
     val issued = issuedOf(w, mode)
     val found = w.receipts.filter(r => r.raw == raw)
-    if (w.crashed) say(w, "run", "crashed", 0, 0)
+    val answer = if (w.crashed) say(w, "run", "crashed", 0, 0)
     else if (not(mayWrite(w, who, MAIN))) say(w, "run", "denied", 0, 0)
+    else if (CHECK_WATERMARK and issued < w.watermark) say(w, "run", "unknown", 0, 0)
     else if (found.size() > 0) {
       val receipt = found.fold({ raw: -1, issued: -1, who: -1, runId: -1 }, (acc, r) => r)
       if (receipt.who != who or receipt.issued != issued) say(w, "run", "conflict", 0, 0)
@@ -586,8 +588,7 @@ module HostSessionLifecycle {
         { ...say(w, "run", "replayed", named.size(), if (first == -1) -1 else w.effects.get(first)),
           ghost: { ...w.ghost, resurrected: w.ghost.resurrected or wrong } }
       }
-    } else if (CHECK_WATERMARK and issued < w.watermark) say(w, "run", "unknown", 0, 0)
-    else if (w.nextEffect + n > 6) say(w, "run", "full", 0, 0)
+    } else if (w.nextEffect + n > 6) say(w, "run", "full", 0, 0)
     else {
       val made = if (n == 0) Set() else Set(w.nextEffect)
       val after = {
@@ -603,6 +604,10 @@ module HostSessionLifecycle {
       }
       say(landMain(w, after, Set()), "run", "executed", n, 0)
     }
+    // Check the actual answer independently of which admission arm won.
+    val leak = not(w.crashed) and mayWrite(w, who, MAIN) and issued < w.watermark
+      and found.size() > 0 and answer.last.outcome != "unknown"
+    { ...answer, ghost: { ...answer.ghost, expiredAnswered: w.ghost.expiredAnswered or leak } }
   }
 
   pure def retire(w: World, before: int): World =
@@ -863,7 +868,7 @@ module HostSessionLifecycle {
 
   pure def honestW(w: World): bool =
     w.inert.forall(e => w.effects.get(e) == PENDING and w.dispatched.get(e) == 0)
-      and not(w.ghost.doubleExec) and not(w.ghost.unboundedRetired) and not(w.ghost.resurrected)
+      and not(w.ghost.expiredAnswered) and not(w.ghost.doubleExec) and not(w.ghost.unboundedRetired) and not(w.ghost.resurrected)
       and not(w.ghost.redispatched) and w.receipts.forall(r => r.issued >= w.watermark)
   pure def honest(st: St): bool = honestW(st.w1) and honestW(st.w2)
 
@@ -892,6 +897,9 @@ module HostSessionLifecycle {
       and live(ws.alice, ws.now)
   val witnessIndeterminateRecovery = ws.last.op == "reopen" and ws.last.v1 == 1
   val witnessRetiredKeyUnknown = ws.last.op == "run" and ws.last.outcome == "unknown" and ws.watermark > 0
+  val witnessRetiredKeyReused =
+    witnessRetiredKeyUnknown and ws.executed.contains((1, START)) and ws.watermark > START
+      and ws.receipts.exists(r => r.raw == 1 and r.issued > START and r.issued != UNBOUNDED)
   val witnessUnboundedSurvives =
     ws.last.op == "run" and ws.last.outcome == "replayed" and ws.watermark > START
       and ws.receipts.exists(r => r.issued == UNBOUNDED)

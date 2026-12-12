@@ -53,9 +53,12 @@ impl<P: worth_query_decl::WorthProgram> Home<P> {
 }
 
 impl<'s, P> SessionBranches<'s, P> {
-    /// Create a permanently inert preview once. Keep the original key and
-    /// expected head across retries. On [`Acted::Replayed`] recover the ID
-    /// with [`Self::created_environment`] from the same source.
+    /// Create a permanently inert preview once per principal and key. Keep
+    /// the original key and expected head across retries. On
+    /// [`Acted::Replayed`] recover the ID with [`Self::created_environment`]
+    /// from the same source. The token cannot outlive the process, so after
+    /// a restart ask `created_environment` first. A source that forbids
+    /// branching refuses a first submission as it does the unkeyed fork.
     pub fn fork_environment_keyed(
         &self,
         name: &str,

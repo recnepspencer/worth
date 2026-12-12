@@ -1,15 +1,15 @@
-//! The Home-wide creation key is decided under the fork's writer fence.
+//! Each principal's creation key is decided under the fork's writer fence.
 //! A retry never allocates a branch or tests the source's newer head.
 
 use worth_authz::{Ability, BranchProtection};
 use worth_id::{BranchId, Derivation, Domain, Stamp};
 use worth_value::Timestamp;
 
-use super::{admission, run_key, watermark_key, KeyedOutcome};
+use super::{admission, run_key, watermark_key, KeyScope, KeyedOutcome};
 use crate::commit::DbRoot;
 use crate::home::{BranchBinding, CommitOutcome, ForkPlan, Home, RecordEdit};
 use crate::kernel::KeyAdmission;
-use crate::lifecycle::{admit, ForkOp};
+use crate::lifecycle::{admit, ForkOp, GatePass};
 use crate::rows::{BranchSharingRow, KeyedReceiptRow, KeyedResult, LoggedWrite};
 use crate::view::require_branch_right;
 use crate::{Error, ExpectedHeadToken, Reader};
@@ -36,7 +36,10 @@ fn evidence(
         issued,
         result: KeyedResult::Environment(branch),
     };
-    let write = LoggedWrite::authored(run_key(None, key), Some(receipt.cell()));
+    let write = LoggedWrite::authored(
+        run_key(KeyScope::Creation(creator.principal()), key),
+        Some(receipt.cell()),
+    );
     (binding, write)
 }
 
@@ -60,6 +63,16 @@ fn digest(
     match reader.purpose() {
         Some(purpose) => hash.fixed(&purpose.get().to_le_bytes()).finish(),
         None => hash.finish(),
+    }
+}
+
+/// A source or target the creator cannot use reads as one never created.
+fn hidden(error: Error) -> Error {
+    match error {
+        Error::UnknownBranch(_) | Error::Authz(worth_authz::Error::MissingRight { .. }) => {
+            Error::CreationNoLongerVisible
+        }
+        error => error,
     }
 }
 
@@ -129,7 +142,7 @@ impl Home {
         let bound = digest(from, reader, name, protection, expected);
         let mut answer = None;
         let outcome = self.publish_home(&pass, self.lanes(&[from])?, |root| {
-            let decision = self.creation(root, from, reader, key, Some(bound))?;
+            let decision = self.creation(root, from, reader, key, Some((&pass, bound)))?;
             answer = Some(decision);
             let Creation::Create(branch) = decision else {
                 return Ok::<_, E>(None);
@@ -155,9 +168,17 @@ impl Home {
         from: BranchId,
         reader: Reader,
         (key, issued): ([u8; 32], Timestamp),
-        request: Option<[u8; 32]>,
+        request: Option<(&GatePass<ForkOp>, [u8; 32])>,
     ) -> Result<Creation, Error> {
-        let found = root.home_rows.get(&run_key(None, key))?;
+        let found = root
+            .home_rows
+            .get(&run_key(KeyScope::Creation(reader.principal()), key))?;
+        let watermark = root.home_rows.get(&watermark_key())?;
+        let fields = watermark.as_ref().map(|row| row.cell().as_ref());
+        let decision = admission(found.is_some(), issued, fields);
+        if decision == KeyAdmission::Unknown {
+            return Err(Error::IdempotencyUnknown);
+        }
         let now = self.now()?;
         let require = |branch, ability| {
             require_branch_right(
@@ -166,32 +187,24 @@ impl Home {
                 Some(reader.on(branch, now)),
                 ability,
             )
-            .map_err(|error| {
-                if matches!(
-                    error,
-                    Error::UnknownBranch(_) | Error::Authz(worth_authz::Error::MissingRight { .. })
-                ) {
-                    Error::CreationNoLongerVisible
-                } else {
-                    error
-                }
-            })
+            .map_err(hidden)
         };
+        // The unkeyed fork names a forbidding source before any right, so a
+        // first submission does too. A receipt's own refusals stay hidden.
+        if let (KeyAdmission::Run, Some((pass, _))) = (decision, request) {
+            pass.clear(from, root.protection(from).map_err(hidden)?)?;
+        }
         require(from, Ability::Enter)?;
         require(from, Ability::Fork)?;
-        let watermark = root.home_rows.get(&watermark_key())?;
-        let fields = watermark.as_ref().map(|row| row.cell().as_ref());
-        match admission(found.is_some(), issued, fields) {
-            KeyAdmission::Unknown => return Err(Error::IdempotencyUnknown),
-            KeyAdmission::Run => return Ok(Creation::Create(BranchId::new(root.next_branch))),
-            KeyAdmission::Answer => {}
+        if decision == KeyAdmission::Run {
+            return Ok(Creation::Create(BranchId::new(root.next_branch)));
         }
         let row = found.ok_or(Error::Poisoned)?;
         let receipt = KeyedReceiptRow::decode(row.cell())?;
         let KeyedResult::Environment(branch) = receipt.result else {
             return Err(Error::Corrupt("environment receipt"));
         };
-        if request.is_some_and(|bound| receipt.bound != bound || receipt.issued != issued) {
+        if request.is_some_and(|(_, bound)| receipt.bound != bound || receipt.issued != issued) {
             return Ok(Creation::Conflict);
         }
         if reader.principal() != receipt.principal || receipt.issued != issued {
