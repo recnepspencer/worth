@@ -6,6 +6,7 @@ use worth_http::*;
 mod actions;
 mod consumers;
 mod feed;
+mod subscriptions;
 mod wire_keys;
 
 struct Page;
@@ -113,7 +114,7 @@ fn partial_and_ambiguous_contracts_are_refused_before_emission() -> Test {
     routes.grouped::<Board, Json>("/groups", worth_query_host::Pace::immediate())?;
     assert!(matches!(
         routes.client_contract(),
-        Err(ClientContractError::UnsupportedShape {
+        Err(ClientContractError::UnsupportedCodec {
             method: "GET",
             path: "/groups",
             ..
@@ -166,7 +167,7 @@ fn sync_changes_only_affected_modules_and_verify_observes_real_bytes() -> Test {
     assert!(first.verify_dir(root).is_err());
     assert_eq!(fs::read_dir(root)?.count(), 0);
     let report = first.sync_dir(root)?;
-    assert_eq!(report.written.len(), 5);
+    assert_eq!(report.written.len(), 8);
     first.verify_dir(root)?;
     let owner = root.join("routes/get_owners.ts");
     let manifest = root.join(".worth-client-manifest.json");
@@ -217,7 +218,10 @@ fn sync_changes_only_affected_modules_and_verify_observes_real_bytes() -> Test {
     }
     assert_eq!(fs::read(&owner)?, damaged);
     let diff = last.sync_dir(root)?;
-    assert_eq!(diff.removed, ["routes/get_all_flags.ts"]);
+    assert_eq!(
+        diff.removed,
+        ["routes/get_all_flags.ts", "routes/live_all_flags.ts"]
+    );
     assert!(!root.join("routes/get_all_flags.ts").exists());
     assert_eq!(fs::read_to_string(handwritten)?, "mine");
     last.verify_dir(root)?;

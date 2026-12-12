@@ -1,3 +1,4 @@
+import {live_flags, live_by_owner, media_file, post_change, type MediaAdapter} from './client';
 import {get_flags, get_owners, post_flags, type ActionAdapter, type RequestAdapter} from './client';
 
 declare const process: {env: {BANK: string}};
@@ -67,5 +68,108 @@ async function run() {
   // @ts-expect-error enabled must be boolean
   const badInput = await post_flags(write, {enabled: 1, revision: 0});
   if (badInput.ok || badInput.error !== 'decode') throw Error('action input');
+  await media();
+  await subscriptions(owner);
 }
 void run();
+
+async function media() {
+  const send: MediaAdapter = async (method, path, bytes, supplied) => {
+    const headers = {...supplied, Authorization: 'Bearer verified', Connection: 'close'};
+    const body = bytes === undefined ? undefined : new Uint8Array(bytes);
+    const reply = await fetch('http://' + process.env.BANK + path, {method, headers, body});
+    return {status: reply.status, body: new Uint8Array(await reply.arrayBuffer()), headers: reply.headers};
+  };
+  const missing = await media_file.download(send);
+  if (missing.ok || missing.error !== 'problem' || missing.problem.status !== 404 ||
+      missing.problem.code !== 'NOT_FOUND') throw Error('missing');
+  const answer = live_flags.decode(JSON.stringify({Answer: missing.problem}));
+  if (answer.ok || answer.error !== 'problem' || answer.problem.status !== 404) throw Error('answer');
+  const bytes = Uint8Array.of(0, 255, 13, 10, 128);
+  const saved = await media_file.upload(send, bytes);
+  if (!saved.ok || saved.value !== 204) throw Error(JSON.stringify(saved));
+  const file = await media_file.download(send);
+  if (!file.ok || file.value.status !== 200 || file.value.bytes.join() !== bytes.join() ||
+      file.value.contentType !== 'application/octet-stream') throw Error('download');
+  const etag = file.value.etag;
+  const part = await media_file.download(send, {range: 'bytes=1-2', ifRange: etag});
+  if (!part.ok || part.value.status !== 206 || part.value.etag !== etag ||
+      part.value.contentRange !== 'bytes 1-2/5' || part.value.bytes.join() !== '255,13') throw Error('range');
+  const unchanged = await media_file.download(send, {ifNoneMatch: etag});
+  if (!unchanged.ok || unchanged.value.status !== 304 || unchanged.value.etag !== etag) throw Error('etag');
+  const outside = await media_file.download(send, {range: 'bytes=10-'});
+  if (!outside.ok || outside.value.status !== 416 || outside.value.contentRange !== 'bytes */5') throw Error('416');
+  const stale = await media_file.download(send, {ifMatch: '"wrong"'});
+  if (stale.ok || stale.error !== 'problem' || stale.problem.status !== 412) throw Error('if-match');
+  const bad = await media_file.download(async () => ({status: 200, body: bytes, headers: new Headers()}));
+  if (bad.ok || bad.error !== 'decode') throw Error('missing metadata');
+  const ticket = await media_file.create(send);
+  if (!ticket.ok) throw Error('create');
+  const appended = await media_file.append(send, ticket.value, new Uint8Array(65536));
+  if (!appended.ok || appended.value.offset !== '65536') throw Error('append');
+  const probe = await media_file.inspect(send, ticket.value.token);
+  if (!probe.ok || probe.value.offset !== appended.value.offset) throw Error('offset');
+  const conflict = await media_file.finish(send, ticket.value, bytes);
+  if (conflict.ok || conflict.error !== 'problem' || conflict.problem.code !== 'UPLOAD_OFFSET') throw Error('offset conflict');
+  if (!(await media_file.finish(send, probe.value, bytes)).ok) throw Error('finish');
+}
+
+function listen(route: typeof live_flags | typeof live_by_owner, cursor?: string) {
+  // Node 24 accepts headers in its WebSocketInit overload.
+  const socket: WebSocket = Reflect.construct(WebSocket, ['ws://' + process.env.BANK + route.endpoint,
+    {headers: {Authorization: 'Bearer verified'}}]);
+  socket.onopen = () => socket.send(route.subscribe(cursor));
+  return () => new Promise<unknown>((resolve, reject) => {
+    const timeout = setTimeout(() => { socket.close(); reject(Error('live timeout')); }, 5000);
+    socket.onerror = () => { clearTimeout(timeout); reject(Error('socket')); };
+    socket.onmessage = event => { clearTimeout(timeout); resolve(event.data); };
+  });
+}
+
+async function subscriptions(owner: string) {
+  const flags = listen(live_flags);
+  const reset = live_flags.decode(await flags());
+  if (!reset.ok || typeof reset.value === 'string' || !('Reset' in reset.value)) throw Error('no reset');
+  const row = reset.value.Reset.page[0];
+  if (row.fields.class !== true || row.fields.type !== null) throw Error('reset');
+  const resume = listen(live_flags, reset.value.Reset.cursor);
+  const current = live_flags.decode(await resume());
+  if (!current.ok || typeof current.value === 'string' || !('UpToDate' in current.value) ||
+      current.value.UpToDate.cursor !== reset.value.Reset.cursor) throw Error('resume');
+  const groups = listen(live_by_owner);
+  const initial = live_by_owner.decode(await groups());
+  if (!initial.ok || typeof initial.value === 'string' || !('Reset' in initial.value)) throw Error('group reset');
+  const bucket = initial.value.Reset.page[0];
+  if (bucket.key !== owner || bucket.count !== 1n || bucket.sum !== 9223372036854775807n) throw Error('bucket');
+  const next = flags(), totals = groups(), resumed = resume();
+  const write = await post_change(writer('verified'), {enabled: false});
+  if (!write.ok) throw Error('change');
+  const update = live_flags.decode(await next);
+  if (!update.ok || typeof update.value === 'string' || !('Delta' in update.value)) throw Error('no delta');
+  const continued = live_flags.decode(await resumed);
+  if (!continued.ok || JSON.stringify(continued.value) !== JSON.stringify(update.value)) throw Error('resume delta');
+  const change = update.value.Delta.changes[0];
+  if (!('Update' in change) || change.Update.id !== row.id || change.Update.patch.class !== null ||
+      'type' in change.Update.patch || update.value.Delta.cursor === reset.value.Reset.cursor) throw Error('patch');
+  // @ts-expect-error balance is outside the flags projection
+  if (change.Update.patch.balance !== undefined) throw Error('leak');
+  const delta = live_by_owner.decode(await totals);
+  if (!delta.ok || typeof delta.value === 'string' || !('Delta' in delta.value)) throw Error('group delta');
+  const up = delta.value.Delta.changes[0];
+  if (!('Upsert' in up) || up.Upsert.key !== owner || up.Upsert.sum !== 9223372036854775806n ||
+      up.Upsert.min !== up.Upsert.sum || up.Upsert.max !== up.Upsert.sum) throw Error('upsert');
+  for (const raw of ['"KeepAlive"', '"Revoked"', JSON.stringify({Delta: {cursor: 'c',
+      changes: [{Leave: {id: row.id}}, {Enter: {at: 0, row}}]}})]) {
+    if (!live_flags.decode(raw).ok) throw Error('live variant');
+  }
+  if (!live_by_owner.decode(JSON.stringify({Delta: {cursor: 'c', changes: [{Remove: {key: owner}}]}})).ok)
+    throw Error('group removal');
+  for (const raw of ['{', '"Quiet"', '{"Reset":{"cursor":"c","page":[{}]}}',
+      '{"Delta":{"changes":[{"Update":{"id":"x","patch":{"balance":1}}}],"cursor":"c"}}',
+      '{"Delta":{"changes":[{"Update":{"id":"x","patch":{"type":0}}}],"cursor":"c"}}']) {
+    const result = live_flags.decode(raw);
+    if (result.ok || result.error !== 'decode') throw Error('live decode');
+  }
+  if (live_by_owner.decode('{"Reset":{"cursor":"c","page":[{"key":"x","count":-1,"sum":0,"min":null,"max":null}]}}').ok)
+    throw Error('negative count');
+}

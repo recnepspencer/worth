@@ -1,10 +1,11 @@
-//! A closed plan over the router's mounted JSON pages and actions.
+//! A closed plan over the router's mounted wire codecs.
 mod directory;
+mod modules;
 mod openapi;
 mod python;
 mod typescript;
 
-use crate::codec::{ActionShape, Projection, Scalar, Unsupported};
+use crate::codec::{ActionShape, PageShape, Projection, Scalar, Unsupported};
 use crate::ClientContractError;
 pub use directory::SyncReport;
 use serde_json::Value;
@@ -23,7 +24,8 @@ struct Operation<'a> {
     path: &'static str,
     slug: String,
     entity: String,
-    projection: &'a Projection,
+    projection: &'a PageShape,
+    live: String,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -33,8 +35,24 @@ struct Post<'a> {
     shape: &'a ActionShape,
 }
 
+#[derive(Debug, serde::Serialize)]
+struct Group {
+    path: &'static str,
+    slug: String,
+    key: Scalar,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct Media {
+    path: &'static str,
+    slug: String,
+    field: &'static str,
+}
+
 enum Mounted<'a> {
-    Get(&'a Projection),
+    Get(&'a PageShape),
+    Group(Scalar),
+    Blob(&'static str),
     Post(&'a ActionShape),
 }
 
@@ -42,6 +60,8 @@ enum Mounted<'a> {
 pub struct ClientContract<'a> {
     routes: Vec<Operation<'a>>,
     actions: Vec<Post<'a>>,
+    groups: Vec<Group>,
+    media: Vec<Media>,
     digest: [u8; 32],
 }
 
@@ -121,6 +141,7 @@ fn validate<'a>(
         Ok(())
     };
     match mount {
+        Mounted::Group(_) | Mounted::Blob(_) => {}
         Mounted::Get(projection) => unique(&projection.fields)?,
         Mounted::Post(shape) => {
             unique(&shape.input)?;
@@ -130,15 +151,79 @@ fn validate<'a>(
     Ok(mount)
 }
 
+#[derive(Default)]
+struct Names {
+    exports: BTreeSet<String>,
+    entities: BTreeMap<String, &'static str>,
+}
+
+impl Names {
+    fn claim(
+        &mut self,
+        prefix: &str,
+        path: &'static str,
+        suffixes: &[&str],
+        method: &'static str,
+    ) -> Result<String, ClientContractError> {
+        let op = format!("{prefix}_{}", slug(path));
+        for suffix in suffixes {
+            let export = format!("{op}{suffix}");
+            if !self.exports.insert(export.clone()) {
+                return Err(ClientContractError::NameCollision {
+                    method,
+                    path,
+                    reason: export,
+                });
+            }
+        }
+        Ok(op)
+    }
+
+    fn page<'a>(
+        &mut self,
+        path: &'static str,
+        projection: &'a PageShape,
+    ) -> Result<Operation<'a>, ClientContractError> {
+        let slug = self.claim("get", path, &["", "_row", "_path"], "GET")?;
+        let live = self.claim("live", path, &[""], "GET")?;
+        let entity = python::module_name(self::slug(projection.entity));
+        if entity.is_empty()
+            || self
+                .entities
+                .insert(entity.clone(), projection.entity)
+                .is_some_and(|prev| prev != projection.entity)
+        {
+            return Err(ClientContractError::NameCollision {
+                method: "GET",
+                path,
+                reason: entity,
+            });
+        }
+        Ok(Operation {
+            path,
+            slug,
+            entity,
+            projection,
+            live,
+        })
+    }
+}
+
 impl<'a> ClientContract<'a> {
     pub(crate) fn new(
         queries: impl Iterator<Item = (&'static str, Result<&'a Projection, &'a Unsupported>)>,
         actions: impl Iterator<Item = (&'static str, Option<&'a ActionShape>)>,
-        other: impl Iterator<Item = (&'static str, &'static str)>,
+        other: impl Iterator<Item = (&'static str, &'static str, Option<&'static str>)>,
     ) -> Result<Self, ClientContractError> {
         let mut mounted = BTreeMap::new();
         for (path, projection) in queries {
-            mounted.insert(("GET", path), projection.map(Mounted::Get));
+            mounted.insert(
+                ("GET", path),
+                projection.map(|shape| match shape {
+                    Projection::Page(page) => Mounted::Get(page),
+                    Projection::Group(key) => Mounted::Group(*key),
+                }),
+            );
         }
         for (path, shape) in actions {
             mounted.insert(
@@ -146,66 +231,45 @@ impl<'a> ClientContract<'a> {
                 shape.map(Mounted::Post).ok_or(&Unsupported::Codec),
             );
         }
-        for key in other {
-            mounted.insert(key, Err(&Unsupported::Codec));
+        for (method, path, field) in other {
+            mounted.insert(
+                (method, path),
+                field.map(Mounted::Blob).ok_or(&Unsupported::Codec),
+            );
         }
-        let mut operations = BTreeSet::new();
-        let mut entities = BTreeMap::new();
+        let mut names = Names::default();
         let mut routes = Vec::new();
         let mut actions = Vec::new();
+        let mut groups = Vec::new();
+        let mut media = Vec::new();
         for ((method, path), mount) in mounted {
-            let mount = validate(method, path, mount)?;
-            let op = format!("{}_{}", method.to_ascii_lowercase(), slug(path));
-            let collision = |reason| ClientContractError::NameCollision {
-                method,
-                path,
-                reason,
-            };
-            let suffixes: &[&str] = match mount {
-                Mounted::Get(_) => &["", "_row", "_path"],
-                Mounted::Post(_) => &["", "_input", "_output", "_path"],
-            };
-            for suffix in suffixes {
-                let export = format!("{op}{suffix}");
-                if !operations.insert(export.clone()) {
-                    return Err(collision(export));
-                }
+            match validate(method, path, mount)? {
+                Mounted::Get(page) => routes.push(names.page(path, page)?),
+                Mounted::Group(key) => groups.push(Group {
+                    path,
+                    slug: names.claim("live", path, &[""], method)?,
+                    key,
+                }),
+                Mounted::Blob(field) => media.push(Media {
+                    path,
+                    slug: names.claim("media", path, &[""], method)?,
+                    field,
+                }),
+                Mounted::Post(shape) => actions.push(Post {
+                    path,
+                    slug: names.claim("post", path, &["", "_input", "_output", "_path"], method)?,
+                    shape,
+                }),
             }
-            let projection = match mount {
-                Mounted::Get(projection) => projection,
-                Mounted::Post(shape) => {
-                    actions.push(Post {
-                        path,
-                        slug: op,
-                        shape,
-                    });
-                    continue;
-                }
-            };
-            let entity = python::module_name(slug(projection.entity));
-            if entity.is_empty()
-                || entities
-                    .insert(entity.clone(), projection.entity)
-                    .is_some_and(|prev| prev != projection.entity)
-            {
-                return Err(collision(entity));
-            }
-            routes.push(Operation {
-                path,
-                slug: op,
-                entity,
-                projection,
-            });
         }
-        let bytes = if actions.is_empty() {
-            serde_json::to_vec(&("worth.http.get.v1", &routes))
-        } else {
-            serde_json::to_vec(&("worth.http.client.v1", &routes, &actions))
-        }
-        .map_err(|_| ClientContractError::Encoding)?;
+        let bytes =
+            serde_json::to_vec(&("worth.http.client.v1", &routes, &actions, &groups, &media))
+                .map_err(|_| ClientContractError::Encoding)?;
         Ok(Self {
             routes,
             actions,
+            groups,
+            media,
             digest: Derivation::new(Domain::HttpRepresentation)
                 .framed(&bytes)
                 .finish(),
@@ -218,81 +282,48 @@ impl<'a> ClientContract<'a> {
 
     pub fn plan(&self, target: ClientTarget) -> Result<ClientBundle, ClientContractError> {
         if target == ClientTarget::TypeScript {
-            let queries = self
-                .routes
-                .iter()
-                .map(|route| ("GET", route.path, &route.projection.fields));
-            let actions = self.actions.iter().flat_map(|route| {
-                [&route.shape.input, &route.shape.output].map(|fields| ("POST", route.path, fields))
+            let queries = self.routes.iter().flat_map(|route| {
+                route
+                    .projection
+                    .fields
+                    .iter()
+                    .map(|&(field, kind)| ("GET", route.path, field, kind))
             });
-            for (method, path, fields) in queries.chain(actions) {
-                for &(field, scalar) in fields {
-                    if matches!(
-                        scalar,
-                        Scalar::Signed | Scalar::Unsigned | Scalar::Timestamp
-                    ) {
-                        return Err(ClientContractError::LossyNumber {
-                            method,
-                            path,
-                            reason: field,
-                        });
-                    }
+            let actions = self.actions.iter().flat_map(|route| {
+                route
+                    .shape
+                    .input
+                    .iter()
+                    .chain(&route.shape.output)
+                    .map(|&(field, kind)| ("POST", route.path, field, kind))
+            });
+            let keys = self
+                .groups
+                .iter()
+                .map(|group| ("WS", group.path, "key", group.key));
+            for (method, path, field, scalar) in queries.chain(actions).chain(keys) {
+                if matches!(
+                    scalar,
+                    Scalar::Signed | Scalar::Unsigned | Scalar::Timestamp
+                ) {
+                    return Err(ClientContractError::LossyNumber {
+                        method,
+                        path,
+                        reason: field,
+                    });
                 }
             }
         }
         let files = match target {
             ClientTarget::OpenApi => {
-                BTreeMap::from([("openapi.json".into(), openapi::document(&self.routes, &self.actions))])
+                BTreeMap::from([("openapi.json".into(), openapi::document(self))])
             }
-            ClientTarget::TypeScript => self.modules(
-                "ts",
-                "index.ts",
-                include_str!("runtime.ts"),
-                "export * from './runtime';\n",
-                typescript::emit,
-                typescript::action,
-            ),
-            ClientTarget::Python => self.modules(
-                "py",
-                "__init__.py",
-                include_str!("runtime.py"),
-                "from .runtime import ActionAdapter, ActionResult, ClientResult, Problem, RequestAdapter, Response\n",
-                python::emit,
-                python::action,
-            ),
+            ClientTarget::TypeScript => modules::TYPESCRIPT.emit(self),
+            ClientTarget::Python => modules::PYTHON.emit(self),
         };
         Ok(ClientBundle {
             files,
             digest: self.digest,
         })
-    }
-
-    fn modules(
-        &self,
-        ext: &str,
-        index: &str,
-        runtime: &str,
-        header: &str,
-        emit: fn(&Operation<'_>, &mut String, &mut String) -> String,
-        action: fn(&Post<'_>, &mut String) -> String,
-    ) -> BTreeMap<String, String> {
-        let mut files = BTreeMap::new();
-        let mut exports = header.to_owned();
-        files.insert(format!("runtime.{ext}"), runtime.replace("\r\n", "\n"));
-        for route in &self.routes {
-            let types = files
-                .entry(format!("types/{}.{ext}", route.entity))
-                .or_default();
-            let body = emit(route, types, &mut exports);
-            files.insert(format!("routes/{}.{ext}", route.slug), body);
-        }
-        for route in &self.actions {
-            files.insert(
-                format!("routes/{}.{ext}", route.slug),
-                action(route, &mut exports),
-            );
-        }
-        files.insert(index.to_owned(), exports);
-        files
     }
 }

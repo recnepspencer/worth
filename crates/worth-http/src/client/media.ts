@@ -1,0 +1,114 @@
+import {problem, type Failure} from './runtime';
+
+export interface MediaResponse {
+  status: number;
+  body: Uint8Array;
+  headers: {get(name: string): string | null};
+}
+
+export type MediaAdapter = (method: 'GET' | 'POST', path: string, body: Uint8Array | undefined,
+  headers: Record<string, string>) => Promise<MediaResponse>;
+
+export interface DownloadOptions {
+  ifMatch?: string;
+  ifNoneMatch?: string;
+  range?: string;
+  ifRange?: string;
+}
+
+export type Download =
+  | {status: 200; bytes: Uint8Array; etag: string; contentType: string}
+  | {status: 206; bytes: Uint8Array; etag: string; contentType: string; contentRange: string}
+  | {status: 304; etag: string}
+  | {status: 416; contentRange: string};
+
+export interface Upload {
+  token: string;
+  offset: string;
+}
+
+type Result<T> = {ok: true; value: T} | Failure;
+const invalid: Failure = Object.freeze({ok: false, error: 'decode'});
+const binary = 'application/octet-stream';
+
+function refusal({status, body, headers}: MediaResponse): Failure {
+  if (status < 400 || status > 599 || !Number.isInteger(status) ||
+      headers.get('Content-Type') !== 'application/problem+json') return invalid;
+  try {
+    const v: unknown = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(body));
+    if (problem(v, status)) return {ok: false, error: 'problem', problem: v};
+  } catch { return invalid; }
+  return invalid;
+}
+
+function offset(reply: MediaResponse, token: string | null, status: number): Result<Upload> {
+  const next = reply.headers.get('Upload-Offset');
+  if (reply.status !== status) return refusal(reply);
+  if (!(reply.body instanceof Uint8Array) || reply.body.length || !token || !/^[A-Za-z0-9_-]+$/.test(token) ||
+      !next || !/^[0-9]{1,20}$/.test(next) || BigInt(next) >= (1n << 64n)) return invalid;
+  return {ok: true, value: {token, offset: next}};
+}
+
+function chunk(op: string, upload: Upload) {
+  return {'Upload-Operation': op, 'Upload-Token': upload.token,
+          'Upload-Offset': upload.offset, 'Content-Type': binary};
+}
+
+export class MediaRoute {
+  constructor(readonly path: string, readonly field: string) {}
+
+  async create(send: MediaAdapter): Promise<Result<Upload>> {
+    const reply = await send('POST', this.path, new Uint8Array(), {'Upload-Operation': 'create'});
+    const result = offset(reply, reply.headers.get('Upload-Token'), 201);
+    return result.ok && result.value.offset !== '0' ? invalid : result;
+  }
+
+  async inspect(send: MediaAdapter, token: string): Promise<Result<Upload>> {
+    return offset(await send('GET', this.path, undefined, {'Upload-Token': token}), token, 204);
+  }
+
+  async append(send: MediaAdapter, upload: Upload, bytes: Uint8Array): Promise<Result<Upload>> {
+    return offset(await send('POST', this.path, bytes, chunk('append', upload)), upload.token, 204);
+  }
+
+  async finish(send: MediaAdapter, upload: Upload, bytes: Uint8Array): Promise<Result<204>> {
+    const reply = await send('POST', this.path, bytes, chunk('finish', upload));
+    if (reply.status === 204 && reply.body instanceof Uint8Array && reply.body.length === 0) return {ok: true, value: 204};
+    return refusal(reply);
+  }
+
+  async upload(send: MediaAdapter, bytes: Uint8Array): Promise<Result<204>> {
+    if (!(bytes instanceof Uint8Array)) return invalid;
+    const start = await this.create(send);
+    return start.ok ? this.finish(send, start.value, bytes) : start;
+  }
+
+  async download(send: MediaAdapter, options: DownloadOptions = {}): Promise<Result<Download>> {
+    const request: Record<string, string> = {};
+    if (options.ifMatch !== undefined) request['If-Match'] = options.ifMatch;
+    if (options.ifNoneMatch !== undefined) request['If-None-Match'] = options.ifNoneMatch;
+    if (options.range !== undefined) request.Range = options.range;
+    if (options.ifRange !== undefined) request['If-Range'] = options.ifRange;
+    const reply = await send('GET', this.path, undefined, request);
+    const {status, headers, body: bytes} = reply;
+    if (!(bytes instanceof Uint8Array)) return invalid;
+    if (status !== 200 && status !== 206 && status !== 304 && status !== 416) return refusal(reply);
+    if (headers.get('Accept-Ranges') !== 'bytes') return invalid;
+    const contentRange = headers.get('Content-Range');
+    if (status === 416) {
+      return !bytes.length && contentRange && /^bytes [*]\/\d+$/.test(contentRange)
+        ? {ok: true, value: {status, contentRange}} : invalid;
+    }
+    const etag = headers.get('ETag');
+    if (!etag || !/^"[A-Za-z0-9_-]{43}"$/.test(etag)) return invalid;
+    if (status === 304) return bytes.length ? invalid : {ok: true, value: {status, etag}};
+    const contentType = headers.get('Content-Type');
+    if (contentType !== binary || headers.get('Content-Length') !== String(bytes.length)) return invalid;
+    if (status === 200) return {ok: true, value: {status, bytes, etag, contentType}};
+    if (!contentRange) return invalid;
+    const span = /^bytes (\d{1,20})-(\d{1,20})\/(\d{1,20})$/.exec(contentRange);
+    if (!span || !bytes.length || BigInt(span[2]) >= BigInt(span[3]) ||
+        BigInt(span[2]) - BigInt(span[1]) + 1n !== BigInt(bytes.length)) return invalid;
+    return {ok: true, value: {status, bytes, etag, contentType, contentRange}};
+  }
+}

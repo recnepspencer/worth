@@ -67,7 +67,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         }
         let path = endpoint.strip_prefix("file?path=").ok_or(Error::Missing)?;
         let path = path.replace("%2F", "/").replace("%2f", "/");
-        if path.contains("..") || path.contains(['\\', '%', '&']) {
+        if path.starts_with('/') || path.contains("..") || path.contains(['\\', '%', '&']) {
             return Err(Error::Invalid);
         }
         let body = feed.bundle.files().get(&path).ok_or(Error::Missing)?;

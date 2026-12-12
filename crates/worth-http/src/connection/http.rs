@@ -42,7 +42,7 @@ impl<P> Route<P> {
             return Err(Error::Invalid);
         }
         let (_, params) = params(&head.path)?;
-        let (Self::Blob(begin) | Self::Secret(begin)) = self;
+        let (Self::Blob(_, begin) | Self::Secret(begin)) = self;
         begin(session, head, &params, limits)
     }
 }
@@ -94,7 +94,7 @@ impl ParkedConn {
                 .split_once('?')
                 .map_or(head.path.as_str(), |(p, _)| p);
             let route = server.router.fields.get(path);
-            let limit = if matches!(route, Some(Route::Blob(_))) {
+            let limit = if matches!(route, Some(Route::Blob(..))) {
                 server.limits.max_upload_bytes
             } else {
                 server.limits.max_body_bytes

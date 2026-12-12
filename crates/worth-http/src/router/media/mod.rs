@@ -3,6 +3,7 @@ mod download;
 mod multipart;
 mod secret;
 mod upload;
+pub use upload::BlobTarget;
 
 use crate::{framing::Head, Error, HttpLimits};
 use bytes::Bytes;
@@ -22,7 +23,7 @@ fn check_commit<T>(outcome: Acted<T>) -> Result<(), Error> {
 }
 
 pub(crate) enum Route<P> {
-    Blob(Box<Begin<P>>),
+    Blob(Option<&'static str>, Box<Begin<P>>),
     Secret(Box<Begin<P>>),
 }
 

@@ -1,5 +1,6 @@
 mod dev_feed;
 pub(crate) mod media;
+pub use self::media::BlobTarget;
 use self::media::Route;
 use crate::{
     client::ClientContract,
@@ -113,8 +114,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             .iter()
             .map(|(&path, q)| (path, q.projection.as_ref()));
         let fields = self.fields.iter().map(|(&path, route)| match route {
-            Route::Blob(_) => ("GET", path),
-            Route::Secret(_) => ("POST", path),
+            Route::Blob(field, _) => ("GET", path, *field),
+            Route::Secret(_) => ("POST", path, None),
         });
         let actions = self
             .actions
@@ -170,7 +171,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             path,
             Query {
                 name: Q::QUERY.name(),
-                projection: Err(Unsupported::Shape("live-only grouped query")),
+                projection: codec::group_projection::<Q, C>(),
                 read: None,
                 subscribe,
             },

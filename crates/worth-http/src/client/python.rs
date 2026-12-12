@@ -1,4 +1,4 @@
-use super::{quote, Operation, Post, Scalar};
+use super::{quote, Group, Operation, Post, Scalar};
 
 fn keyword(name: &str) -> bool {
     matches!(
@@ -80,6 +80,7 @@ pub(super) fn emit(route: &Operation<'_>, types: &mut String, exports: &mut Stri
         entity,
         path,
         projection,
+        ..
     } = route;
     if types.is_empty() {
         types.push_str("from dataclasses import dataclass\nfrom ..runtime import boolean, integer, record, text\n");
@@ -199,6 +200,69 @@ def {slug}(request: ActionAdapter, value: {slug}_input, *, idempotency_key: str 
     except ValueError:
         return ActionResult(error="decode")
     return post(request, {slug}_path, data, _decode, idempotency_key, if_match)
+"#
+    )
+}
+
+pub(super) fn subscription(route: &Operation<'_>) -> String {
+    let Operation {
+        live,
+        slug,
+        entity,
+        projection,
+        ..
+    } = route;
+    let mut fields = String::new();
+    let mut keys = String::new();
+    let mut values = String::new();
+    for &(name, kind) in &projection.fields {
+        let key = quote(name);
+        let (ty, decoder, bounds) = scalar(kind);
+        keys.push_str(&format!("{key},"));
+        fields.push_str(&format!("    {}: {ty} | None | Omitted\n", attribute(name)));
+        values.push_str(&format!("        Omitted.FIELD if {key} not in f else None if f[{key}] is None else {decoder}(f[{key}]{bounds}),\n"));
+    }
+    if fields.is_empty() {
+        fields.push_str("    pass\n");
+    }
+    format!(
+        r#"from dataclasses import dataclass
+from ..live import Omitted, page_route
+from ..runtime import boolean, integer, text
+from ..types.{entity} import decode_{slug}
+from .{slug} import {slug}_path
+
+
+@dataclass(frozen=True, slots=True)
+class Patch:
+{fields}
+
+def _patch(f: object) -> Patch:
+    if not isinstance(f, dict) or not f or not f.keys() <= set(({keys})):
+        raise ValueError
+    return Patch(
+{values}    )
+
+
+{live} = page_route({slug}_path, decode_{slug}, _patch)
+"#
+    )
+}
+
+pub(super) fn group(route: &Group) -> String {
+    let slug = &route.slug;
+    let path = quote(route.path);
+    let (ty, decoder, bounds) = scalar(route.key);
+    format!(
+        r#"from ..live import group_route
+from ..runtime import {decoder}
+
+
+def _key(value: object) -> {ty}:
+    return {decoder}(value{bounds})
+
+
+{slug} = group_route({path}, _key)
 "#
     )
 }

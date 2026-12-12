@@ -1,4 +1,4 @@
-use super::{Operation, Post, Scalar};
+use super::{ClientContract, Media, Scalar};
 use serde_json::{json, Map, Value};
 
 fn schema(kind: Scalar) -> Value {
@@ -14,7 +14,16 @@ fn schema(kind: Scalar) -> Value {
     }
 }
 
-fn record(fields: &[(&str, Scalar)], nullable: bool) -> Value {
+fn object(properties: Value) -> Value {
+    let required = properties
+        .as_object()
+        .into_iter()
+        .flat_map(Map::keys)
+        .collect::<Vec<_>>();
+    json!({"type":"object","additionalProperties":false,"properties":properties,"required":required})
+}
+
+fn properties(fields: &[(&str, Scalar)], nullable: bool) -> Value {
     let mut properties = Map::new();
     for &(name, kind) in fields {
         let mut field = schema(kind);
@@ -23,31 +32,121 @@ fn record(fields: &[(&str, Scalar)], nullable: bool) -> Value {
         }
         properties.insert(name.to_owned(), field);
     }
-    let required = properties.keys().collect::<Vec<_>>();
-    json!({"type":"object","additionalProperties":false,"properties":properties,"required":required})
+    Value::Object(properties)
 }
 
-pub(super) fn document(routes: &[Operation<'_>], actions: &[Post<'_>]) -> String {
+fn subscription(path: &str, item: &Value, change: Value) -> Value {
+    let cursor = json!({"type":"string"});
+    let target = json!({"path":{"const":path},"params":{"type":"null"}});
+    let mut resume = target.clone();
+    if let Value::Object(fields) = &mut resume {
+        fields.insert("cursor".into(), cursor.clone());
+    }
+    json!({
+        "path":path,
+        "send":{"oneOf":[object(json!({"Subscribe":object(target)})),object(json!({"Resume":object(resume)})),
+            {"enum":["Unsubscribe","KeepAlive"]}]},
+        "receive":{"oneOf":[
+            object(json!({"Reset":object(json!({"page":{"type":"array","items":item},"cursor":cursor}))})),
+            object(json!({"Delta":object(json!({"changes":{"type":"array","items":change},"cursor":cursor}))})),
+            object(json!({"UpToDate":object(json!({"cursor":cursor}))})),
+            object(json!({"Answer":{"$ref":"#/components/schemas/Problem"}})),
+            {"enum":["Revoked","KeepAlive"]}
+        ]}
+    })
+}
+
+fn page(path: &str, row: &Value, fields: &Value) -> Value {
+    let id = json!({"type":"string"});
+    let patch =
+        json!({"type":"object","minProperties":1,"additionalProperties":false,"properties":fields});
+    let changes = json!({"oneOf":[
+        object(json!({"Enter":object(json!({"at":schema(Scalar::Unsigned),"row":row}))})),
+        object(json!({"Leave":object(json!({"id":id}))})),
+        object(json!({"Update":object(json!({"id":id,"patch":patch}))}))
+    ]});
+    subscription(path, row, changes)
+}
+
+fn grouped(path: &str, key: Scalar) -> Value {
+    let key = schema(key);
+    let signed = schema(Scalar::Signed);
+    let bound = json!({"anyOf":[signed,{"type":"null"}]});
+    let bucket = object(
+        json!({"key":key,"count":schema(Scalar::Unsigned),"sum":signed,"min":bound,"max":bound}),
+    );
+    let changes = json!({"oneOf":[object(json!({"Upsert":bucket})),
+        object(json!({"Remove":object(json!({"key":key}))}))]});
+    subscription(path, &bucket, changes)
+}
+
+fn media(route: &Media, refusal: &Value) -> Value {
+    let header = |name: &str| json!({"in":"header","name":name,"schema":{"type":"string"}});
+    let text = json!({"required":true,"schema":{"type":"string"}});
+    let range = json!({"required":true,"schema":{"const":"bytes"}});
+    let binary = json!({"type":"string","format":"binary"});
+    let bytes = json!({"application/octet-stream":{"schema":binary}});
+    let part = object(json!({(route.field):binary}));
+    let download = json!({
+        "operationId":format!("{}_download",route.slug),
+        "description":"GET without a token reads the blob. Upload-Token alone probes the durable offset.",
+        "parameters":[header("If-Match"),header("If-None-Match"),header("Range"),header("If-Range"),header("Upload-Token")],
+        "responses":{
+            "200":{"description":"Full blob","headers":{"ETag":text,"Accept-Ranges":range,"Content-Length":text},"content":bytes},
+            "206":{"description":"Single byte range","headers":{"ETag":text,"Accept-Ranges":range,"Content-Range":text,"Content-Length":text},"content":bytes},
+            "304":{"description":"Unchanged","headers":{"ETag":text,"Accept-Ranges":range}},
+            "416":{"description":"Unsatisfiable range, empty body","headers":{"Content-Range":text,"Accept-Ranges":range}},
+            "204":{"description":"Upload position","headers":{"Upload-Offset":text}},
+            "404":refusal,"412":refusal,"default":refusal
+        }
+    });
+    let upload = json!({
+        "operationId":format!("{}_upload",route.slug),
+        "description":"Send one named multipart file, or create with an empty body then append or finish raw bytes with token and decimal offset. No If-Match, If-None-Match, Range or Idempotency-Key.",
+        "parameters":[{"in":"header","name":"Upload-Operation","schema":{"enum":["create","append","finish"]}},
+            header("Upload-Token"),header("Upload-Offset")],
+        "requestBody":{"content":{"multipart/form-data":{"schema":part},"application/octet-stream":{"schema":binary}}},
+        "responses":{
+            "201":{"description":"Created","headers":{"Upload-Token":text,"Upload-Offset":text}},
+            "204":{"description":"Attached, or flushed with Upload-Offset for append",
+                "headers":{"Upload-Offset":{"schema":{"type":"string"}}}},
+            "404":refusal,"409":refusal,"413":refusal,"default":refusal
+        }
+    });
+    json!({"get":download,"post":upload})
+}
+
+pub(super) fn document(contract: &ClientContract<'_>) -> String {
     let mut paths = Map::new();
+    let mut live = Map::new();
     let refusal = json!({"description":"Request refused","content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}});
-    for route in routes {
-        let row = json!({"type":"object","additionalProperties":false,"required":["id","fields"],
-            "properties":{"id":{"type":"string"},"fields":record(&route.projection.fields,true)}});
+    for route in &contract.routes {
+        let fields = properties(&route.projection.fields, true);
+        let row = object(json!({"id":{"type":"string"},"fields":object(fields.clone())}));
+        live.insert(route.live.clone(), page(route.path, &row, &fields));
         paths.insert(route.path.to_owned(),json!({"get":{"operationId":route.slug,"responses":{
             "200":{"description":"Disclosed page","headers":{"ETag":{"required":true,"schema":{"type":"string"}}},
                 "content":{"application/json":{"schema":{"type":"array","items":row}}}},
             "default":refusal
         }}}));
     }
-    for route in actions {
-        let executed = json!({"type":"object","additionalProperties":false,"required":["outcome","result"],
-            "properties":{"outcome":{"const":"Executed"},"result":record(&route.shape.output,false)}});
-        let replayed = json!({"type":"object","additionalProperties":false,"required":["outcome","committed","route"],
-            "properties":{"outcome":{"const":"Replayed"},"committed":{"const":true},"route":{"const":route.path}}});
+    for group in &contract.groups {
+        live.insert(group.slug.clone(), grouped(group.path, group.key));
+    }
+    for route in &contract.media {
+        paths.insert(route.path.to_owned(), media(route, &refusal));
+    }
+    for route in &contract.actions {
+        let executed = object(
+            json!({"outcome":{"const":"Executed"},"result":object(properties(&route.shape.output,false))}),
+        );
+        let replayed = object(
+            json!({"outcome":{"const":"Replayed"},"committed":{"const":true},"route":{"const":route.path}}),
+        );
         let operation = json!({"operationId":route.slug,"parameters":[
             {"name":"Idempotency-Key","in":"header","schema":{"type":"string","minLength":1,"maxLength":256}},
             {"name":"If-Match","in":"header","schema":{"type":"string"}}],
-            "requestBody":{"required":true,"content":{"application/json":{"schema":record(&route.shape.input,false)}}},
+            "requestBody":{"required":true,"content":{"application/json":{"schema":object(properties(&route.shape.input,false))}}},
             "responses":{"200":{"description":"Action outcome","content":{"application/json":{"schema":{"oneOf":[executed,replayed]}}}},
                 "409":refusal,"412":refusal,"default":refusal}});
         if let Value::Object(item) = paths.entry(route.path).or_insert_with(|| json!({})) {
@@ -58,5 +157,15 @@ pub(super) fn document(routes: &[Operation<'_>], actions: &[Post<'_>]) -> String
         "properties":{"type":{"type":"string"},"title":{"type":"string"},"status":{"type":"integer"},
             "code":{"type":"string"},"kind":{"type":"string"},"retryable":{"type":"boolean"},
             "fix_hint":{"type":"string"},"gate_reason":{"type":"string"}}});
-    json!({"openapi":"3.1.0","info":{"title":"WORTH","version":"1"},"paths":paths,"components":{"schemas":{"Problem":problem}}}).to_string()+"\n"
+    let mut doc = json!({"openapi":"3.1.0","info":{"title":"WORTH","version":"1"},"paths":paths,"components":{"schemas":{"Problem":problem}}});
+    if !live.is_empty()
+        && let Value::Object(root) = &mut doc
+    {
+        root.insert("x-worth-live".into(),json!({
+            "endpoint":"/ws","encoding":"JSON text","subscriptions":live,
+            "description":"Authenticated WebSocket upgrade. One subscription at a time. Quiet and pending send nothing. Resume may return UpToDate. Reset replaces state on resync or lag. Apply deltas in order. Omitted fields stay unchanged, null clears. Purge on Revoked or disconnect before notifying observers.",
+            "close":{"1013":"Backpressure","4003":"Revoked","1007":"Malformed frame","1009":"Frame too large"}
+        }));
+    }
+    doc.to_string() + "\n"
 }

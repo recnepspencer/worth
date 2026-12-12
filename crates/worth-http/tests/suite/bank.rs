@@ -34,6 +34,7 @@ pub struct Account {
     #[worth(sensitive)]
     pub r#type: bool,
     pub r#class: Option<bool>,
+    pub file: Option<worth_query_decl::BlobField<i64>>,
 }
 
 #[derive(WorthSchema)]
@@ -117,9 +118,7 @@ impl GroupCodec<Board> for Json {
     fn group<P>(live: Live<P, Board>) -> Live<P, Board, Grouped<i64>> {
         live.group_by(Account::REGION).fold(Account::BALANCE)
     }
-    fn key(k: &i64) -> Value {
-        Value::from(*k)
-    }
+    const KEY: JsonGroupKey<i64> = JsonGroupKey::scalar();
 }
 impl ActionCodec<Update> for Json {
     type Input = i64;
@@ -242,6 +241,7 @@ pub fn create(session: &Session<Bank>, scope: ScopeKey, balance: i64) -> Test<En
                 tax: 42,
                 r#type: true,
                 r#class: None,
+                file: None,
             })
         })?
         .executed()?

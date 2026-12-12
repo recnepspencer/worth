@@ -55,8 +55,8 @@ pub use binary::{ProjectedRow, ProjectionValue, Scalar};
 pub use client::{ClientBundle, ClientContract, ClientTarget, SyncReport};
 #[cfg(feature = "http")]
 pub use codec::{
-    ActionCodec, DescribableActionCodec, DescribableCodec, GroupCodec, JsonAction, JsonPage,
-    JsonRecord, QueryCodec,
+    ActionCodec, DescribableActionCodec, DescribableCodec, GroupCodec, JsonAction, JsonGroupKey,
+    JsonPage, JsonRecord, QueryCodec,
 };
 pub use error::Error;
 /// Contract planning uses the same error enum as the HTTP mount it describes.
@@ -65,7 +65,7 @@ pub use error::Error as ClientContractError;
 #[cfg(feature = "http")]
 pub use reactor::Reactor;
 #[cfg(feature = "http")]
-pub use router::WorthHttpRouter;
+pub use router::{BlobTarget, WorthHttpRouter};
 #[cfg(feature = "http")]
 pub use server::WorthHttpServer;
 pub use slab_reactor::{ConnectionId, Progress, SlabReactor};
