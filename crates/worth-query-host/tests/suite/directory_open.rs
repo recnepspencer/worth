@@ -3,6 +3,7 @@
 
 mod branch_deletion;
 mod trace;
+mod wide_history;
 
 use std::collections::BTreeMap;
 use std::fs;
