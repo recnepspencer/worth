@@ -14,7 +14,9 @@ use std::{
 };
 use worker::Worker;
 use worth_http::WorthProgram;
-use worth_query_host::{DueWork, EffectDriver, Error as HostError, ReclaimLimits, MAIN};
+use worth_query_host::{
+    DueWork, EffectDriver, Error as HostError, ReclaimLimits, RefusalKind, MAIN,
+};
 
 const BACKOFF: i64 = 250_000;
 type Reporter = Arc<dyn Fn(&HostError) + Send + Sync>;
@@ -228,7 +230,9 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
                     self.shutdown.request()?;
                     break;
                 }
-                Err(Error::Host(error)) => (self.report)(&error),
+                Err(Error::Host(error)) if error.spec().kind != RefusalKind::Authz => {
+                    (self.report)(&error)
+                }
                 Ok(_) | Err(_) => {}
             }
             self.server.disconnect(id);

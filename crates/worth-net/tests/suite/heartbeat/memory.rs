@@ -2,7 +2,9 @@ use super::*;
 use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
 use std::io::Write;
 
-const PEERS: u16 = 512;
+// Measure 512 additional reporters so a single allocator region commit
+// does not dominate the per-peer resident slope.
+const PEERS: u16 = 1024;
 const BATCH: usize = 16;
 
 fn enrolled_clients(w: &World) -> Test<(Server, Vec<Keys>)> {

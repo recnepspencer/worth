@@ -28,7 +28,7 @@ struct Health(u32);
 #[derive(WorthObservedChannel)]
 #[worth(
     observed = "cell.load",
-    max_entries = 512,
+    max_entries = 1024,
     max_bytes = 16,
     stale_after_micros = 1_000_000
 )]

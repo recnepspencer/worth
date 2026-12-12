@@ -2,7 +2,7 @@
 use std::sync::Arc;
 use worth_id::{BranchId, RecoveryEpoch};
 use worth_query_decl::ObservedChannelDecl;
-use worth_relational::Reader;
+use worth_relational::{ReadView, Reader};
 use worth_value::Timestamp;
 
 use super::{Core, Entry, ReportStatus};
@@ -21,13 +21,21 @@ pub struct ReportConnection {
 
 pub(super) struct Enrollment {
     pub(super) actor: Reader,
+    witness: [u8; 32],
     epoch: RecoveryEpoch,
     until: Timestamp,
 }
 
 impl Enrollment {
-    pub(super) fn valid(&self, core: &Core, now: Timestamp) -> bool {
-        self.epoch == core.rel.store().epoch() && now < self.until
+    pub(super) fn valid(
+        &self,
+        core: &Core,
+        view: &ReadView,
+        now: Timestamp,
+    ) -> Result<bool, Error> {
+        Ok(self.epoch == core.rel.store().epoch()
+            && now < self.until
+            && self.witness == view.report_entry_witness()?)
     }
 }
 
@@ -49,6 +57,7 @@ impl Core {
         if now >= until {
             return Err(Error::InvalidReport);
         }
+        let witness = fenced.view.report_entry_witness()?;
         let local = self.branch_slots(&mut slots, branch, epoch);
         let entry = local.reserve(
             self,
@@ -60,6 +69,7 @@ impl Core {
         )?;
         let generation = Arc::new(Enrollment {
             actor,
+            witness,
             epoch: self.rel.store().epoch(),
             until,
         });
@@ -101,7 +111,9 @@ impl ReportConnection {
             return Ok(false);
         };
         Ok(self.owns(entry)
-            && self.generation.valid(&self.core, self.core.now()?)
+            && self
+                .generation
+                .valid(&self.core, &fenced.view, self.core.now()?)?
             && self
                 .core
                 .rel

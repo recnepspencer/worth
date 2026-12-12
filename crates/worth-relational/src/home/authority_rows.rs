@@ -4,12 +4,15 @@
 //! are the home's own rows for governance and registration checks.
 //! No authority row is disclosed to a principal.
 
-use worth_authz::{FactReader, Grant, GrantTarget, PrincipalStatus};
-use worth_id::{EntityId, Stamp};
+use std::collections::BTreeSet;
+
+use worth_authz::{Ability, FactReader, Grant, GrantTarget, PrincipalStatus};
+use worth_id::{Derivation, Domain, EntityId, Stamp};
 
 use super::Home;
 use crate::commit::MAIN;
-use crate::constraints::{principal_key, Facts};
+use crate::constraints::{grant_key, principal_key, Facts, Lane, Reach};
+use crate::rows::RowKey;
 use crate::{ConflictReason, Error, ReadView};
 
 impl Home {
@@ -66,5 +69,62 @@ impl Home {
         let answer = read(&facts);
         facts.settle()?;
         Ok(answer)
+    }
+}
+
+fn witness(hash: Derivation, key: &RowKey, stamp: Stamp) -> Derivation {
+    hash.fixed(&key.cluster().to_le_bytes())
+        .fixed(&key.entity().to_le_bytes())
+        .fixed(&key.item().to_le_bytes())
+        .fixed(&stamp.epoch().get().to_le_bytes())
+        .fixed(&stamp.seq().get().to_le_bytes())
+}
+
+impl ReadView {
+    /// Identity of the entry grants behind a reporter's already authorized
+    /// view. Reissuing even the same grant id changes its home row stamp.
+    /// Memberships and delegated parents participate, but row grants and
+    /// the branch relation epoch cannot decide Enter.
+    pub fn report_entry_witness(&self) -> Result<[u8; 32], Error> {
+        let rows = &self.root.home_rows;
+        let lanes = self.root.authority.of(rows)?;
+        let principal = self.audience.principal();
+        let groups = self.root.membership.of(rows)?.reachable_from(principal);
+        let mut hash = Derivation::new(Domain::Posture).fixed(b"report-entry");
+        let mut pending = BTreeSet::new();
+        for subject in std::iter::once(principal).chain(groups) {
+            for (key, row) in lanes.lane(Lane::Subject(subject)) {
+                if matches!(row.reach, Reach::Group(_)) {
+                    hash = witness(hash, key, row.stamp);
+                }
+            }
+            pending.extend(
+                lanes
+                    .lane(Lane::SubjectOn(subject, self.branch))
+                    .map(|(key, _)| key.item()),
+            );
+        }
+        let facts = Facts::new(rows, &self.head.snapshot.rows);
+        let target = GrantTarget::Branch(self.branch);
+        let mut seen = BTreeSet::new();
+        while let Some(id) = pending.pop_first() {
+            if !seen.insert(id) {
+                continue;
+            }
+            let Some(grant) = facts.grant(target, id) else {
+                continue;
+            };
+            if !grant.rights().contains(Ability::Enter) || !grant.is_live_at(self.audience.at()) {
+                continue;
+            }
+            let key = grant_key(target, id);
+            let row = rows
+                .get(&key)?
+                .ok_or(Error::Corrupt("missing reporter grant"))?;
+            hash = witness(hash, &key, row.stamp());
+            pending.extend(grant.parent_grant());
+        }
+        facts.settle()?;
+        Ok(hash.finish())
     }
 }

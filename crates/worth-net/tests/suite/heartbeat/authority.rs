@@ -244,3 +244,97 @@ fn closed_home_is_a_host_failure_without_a_revocation_or_receipt() -> Test {
     assert!(reply.is_empty());
     Ok(())
 }
+
+fn reissue_entry(w: &World) -> Test {
+    let g = w.home.governance();
+    let id = g.grant_id(b"worker");
+    let target = GrantTarget::Branch(MAIN);
+    g.revoke(target, id)?;
+    g.grant(&Grant::allow(
+        id,
+        w.worker,
+        Rights::of(&[Ability::Enter]),
+        target,
+    ))?;
+    Ok(())
+}
+
+#[test]
+fn reissued_entry_cannot_revive_a_buffered_report_or_reset_its_floor() -> Test {
+    let w = World::new()?;
+    let mut s = w.server(b"worker")?;
+    let mut old = w.open(&mut s)?;
+    old.submit(&mut s, 4, 9, ReportStatus::Accepted)?;
+    let delayed = old.request(5, 7)?;
+    reissue_entry(&w)?;
+    old.revoked(&mut s, &delayed)?;
+    let mut fresh = w.open(&mut s)?;
+    fresh.submit(&mut s, 4, 9, ReportStatus::Duplicate)?;
+    fresh.submit(&mut s, 5, 8, ReportStatus::Accepted)
+}
+
+#[test]
+fn reissued_entry_releases_an_unused_reservation_before_the_old_peer_steps() -> Test {
+    let w = World::new()?;
+    let mut s = w.server(b"worker")?;
+    let mut other = w.server(b"planner")?;
+    let mut old = w.open(&mut s)?;
+    let delayed = old.request(1, 7)?;
+    reissue_entry(&w)?;
+    let mut replacement = w.open(&mut other)?;
+    old.revoked(&mut s, &delayed)?;
+    replacement.submit(&mut other, 1, 8, ReportStatus::Accepted)?;
+    assert_eq!(w.read()?, ObservedValue::Absent);
+    Ok(())
+}
+
+#[test]
+fn reissued_entry_fences_host_delivery_and_report_admission_independently() -> Test {
+    let w = World::new()?;
+    let worker = w.home.session(w.worker)?;
+    let until = Timestamp::from_unix_micros(1_000_000);
+    let old = worker.enroll_reporter::<Health>(until)?;
+    assert!(old.is_current()?);
+    reissue_entry(&w)?;
+    assert!(!old.is_current()?);
+    assert!(matches!(
+        old.report(1, Health(7).encode_report()?),
+        Err(worth_query_host::Error::InvalidReport)
+    ));
+    assert_eq!(w.read()?, ObservedValue::Absent);
+    assert_eq!(worker.report(1, Health(8))?, ReportStatus::Accepted);
+    Ok(())
+}
+
+#[test]
+fn delegated_group_entry_tracks_membership_and_parent_but_ignores_row_grants() -> Test {
+    let w = World::new()?;
+    let g = w.home.governance();
+    let branch = GrantTarget::Branch(MAIN);
+    let enter = Rights::of(&[Ability::Enter]);
+    let group = g.register_principal(b"group")?;
+    let parent = Grant::allow(g.grant_id(b"parent"), w.planner, enter, branch).delegable();
+    g.grant(&parent)?;
+    g.grant(&Grant::allow(g.grant_id(b"team"), group, enter, branch).delegated_from(parent.id()))?;
+    g.add_member(w.worker, group)?;
+    g.revoke(branch, g.grant_id(b"worker"))?;
+    let worker = w.home.session(w.worker)?;
+    let until = Timestamp::from_unix_micros(1_000_000);
+    let old = worker.enroll_reporter::<Health>(until)?;
+    g.grant(&Grant::allow(
+        g.grant_id(b"row"),
+        w.worker,
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Entity(w.worker),
+    ))?;
+    assert!(old.is_current()?);
+    g.remove_member(w.worker, group)?;
+    g.add_member(w.worker, group)?;
+    assert!(!old.is_current()?);
+    let current = worker.enroll_reporter::<Health>(until)?;
+    g.revoke(branch, parent.id())?;
+    g.grant(&parent)?;
+    assert!(!current.is_current()?);
+    assert!(worker.enroll_reporter::<Health>(until)?.is_current()?);
+    Ok(())
+}

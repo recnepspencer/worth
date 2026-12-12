@@ -75,7 +75,10 @@ impl Entry {
         let Some(owner) = &self.owner else {
             return Ok(false);
         };
-        Ok(owner.valid(core, now) && core.try_open_view(branch, owner.actor, None)?.is_some())
+        let Some(fenced) = core.try_open_view(branch, owner.actor, None)? else {
+            return Ok(false);
+        };
+        owner.valid(core, &fenced.view, now)
     }
 }
 
@@ -177,9 +180,10 @@ impl Core {
             .entries
             .get(&subject)
             .filter(|e| e.registration == registration);
-        let owner = entry
-            .and_then(|e| e.owner.as_ref())
-            .filter(|owner| owner.valid(self, now));
+        let owner = match entry.and_then(|e| e.owner.as_ref()) {
+            Some(owner) if owner.valid(self, &fenced.view, now)? => Some(owner),
+            _ => None,
+        };
         match (connection, owner) {
             (None, None) => {}
             (Some(conn), Some(current)) if Arc::ptr_eq(current, &conn.generation) => {}
