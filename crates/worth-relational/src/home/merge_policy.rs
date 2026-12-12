@@ -11,7 +11,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
 use super::merge_gate::touched_rows;
-use super::merging::MergeInputs;
+use super::merge_inputs::MergeInputs;
 use super::Home;
 use crate::commit::{DbRoot, Tx};
 use crate::constraints::Facts;
@@ -69,7 +69,7 @@ pub(super) struct CommitAuthors {
 
 impl CommitAuthors {
     pub(super) fn record(&mut self, node: &CommitNode) -> bool {
-        let Some(meta) = &node.meta else {
+        let Some(meta) = node.meta.account() else {
             return false;
         };
         self.actors.insert(meta.actor);

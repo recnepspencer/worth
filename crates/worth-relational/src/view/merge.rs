@@ -9,7 +9,7 @@ use worth_merge::MergeAdvance;
 use worth_value::Value;
 
 use super::{DisclosedLookup, ReadView};
-use crate::git::{CommitKind, CommitNode, MergeDecision, MergeSides};
+use crate::git::{CommitKind, CommitNode, MergeDecision, MergeSides, SharedCounters};
 use crate::naming::{lineage_key, LineageSource};
 use crate::rows::{Cell, RowKey};
 use crate::{CommitLifecycle, Error};
@@ -53,6 +53,14 @@ impl ReadView {
         let decision = match self.merge_inputs(&source)? {
             MergeInputs::Branch(bases) => {
                 let blind = BTreeSet::new();
+                let shared = SharedCounters::between(
+                    &self.root.graph,
+                    (*into, *from),
+                    &bases,
+                    &self.schema,
+                    &[key].into(),
+                    false,
+                )?;
                 let bases = bases
                     .into_iter()
                     .map(|base| Ok(self.root.commit(base)?.snapshot.rows.clone()))
@@ -67,7 +75,7 @@ impl ReadView {
                     target_descends: true,
                     single_parent: false,
                 };
-                self.decision(&sides, &key, &cell)?
+                self.decision(&sides, &key, &cell, shared)?
             }
             MergeInputs::Replay {
                 original,
@@ -127,7 +135,9 @@ impl ReadView {
             target_descends: false,
             single_parent: false,
         };
-        self.decision(&sides, key, cell)
+        let shared =
+            SharedCounters::replay_field(&self.root.graph, target.id, input, &self.schema, key)?;
+        self.decision(&sides, key, cell, shared)
     }
 
     /// Commit accounts name the immediate replay input for attribution.
@@ -137,7 +147,7 @@ impl ReadView {
         let mut candidates = Vec::new();
         let mut origin = self.selected.clone();
         loop {
-            if let Some(id) = origin.meta.as_ref().and_then(|meta| meta.replayed_from) {
+            if let Some(id) = origin.meta.account().and_then(|meta| meta.replayed_from) {
                 let prior = self.root.commit(id)?;
                 if prior.ordinal >= origin.ordinal || prior.parents.get(1) != Some(&source.id) {
                     return Err(Error::Corrupt("invalid merge replay origin"));
@@ -231,8 +241,9 @@ impl ReadView {
         sides: &MergeSides<'_>,
         key: &RowKey,
         cell: &[Value],
+        shared: SharedCounters,
     ) -> Result<Option<MergeDecision>, Error> {
-        if let Some(decision) = sides.explain(&self.schema, key, self.rows())? {
+        if let Some(decision) = sides.explain(&self.schema, key, self.rows(), shared)? {
             return Ok(Some(decision));
         }
         // A stable name reference can acquire a structural decision even
@@ -245,7 +256,12 @@ impl ReadView {
             && reader.visible(&record)?
         {
             return Ok(sides
-                .explain(&self.schema, &lineage_key(**name), self.rows())?
+                .explain(
+                    &self.schema,
+                    &lineage_key(**name),
+                    self.rows(),
+                    SharedCounters::default(),
+                )?
                 .filter(|why| *why == MergeDecision::LineagePrecedence));
         }
         Ok(None)

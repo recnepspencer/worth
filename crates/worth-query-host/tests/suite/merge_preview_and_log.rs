@@ -225,3 +225,129 @@ fn the_commit_log_pages_newest_first_and_hides_an_unreadable_history() {
         .unwrap();
     assert!(page.records().is_empty() && page.next().is_none());
 }
+
+#[test]
+fn a_picked_counter_change_lands_once_in_the_preview_and_the_merge() {
+    let (home, _) = editor_home();
+    let session = home.session(principal(&home, "merger", MERGER)).unwrap();
+    let who = session.principal();
+    let (item, _) = session
+        .act::<Edit, _>(Run::Fresh, who, None, |w| w.insert(part("item", 0, 0)))
+        .and_then(Acted::executed)
+        .unwrap();
+    let branches = session.branches();
+    let source = branches.create("source").unwrap();
+    branches.switch(source).unwrap();
+    let (_, change) = session
+        .act::<Edit, _>(Run::Fresh, who, None, |w| {
+            w.set(item, Part::REVISIONS, worth_query_decl::Counter::new(5))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    branches.switch(MAIN).unwrap();
+    branches.cherry_pick(change.commit().unwrap()).unwrap();
+    let total = || session.pin().unwrap().view(item).unwrap().revisions.total();
+    assert_eq!(total(), 5);
+    let choices = Resolutions::new();
+    let preview = branches.preview_merge(source, &choices).unwrap();
+    assert!(preview.landed_values().unwrap().is_empty());
+    branches
+        .merge_branch(source, &choices, Some(preview.digest()), None)
+        .unwrap();
+    assert_eq!(total(), 5);
+    let decision = session
+        .pin()
+        .unwrap()
+        .why_merged(item, Part::REVISIONS)
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        decision.decision,
+        worth_query_host::MergeDecision::AutoLaw(_)
+    ));
+}
+
+#[test]
+fn a_reverted_and_repicked_increment_agrees_in_the_disclosed_preview_and_landing() {
+    use super::fixture::{config, open_on};
+    use worth_query_host::{RamDisk, RamMedia};
+
+    for recovery in ["resident", "log", "checkpoint"] {
+        let disk = RamDisk::new();
+        let home = open_on(RamMedia::new(&disk), config());
+        let who = principal(&home, "merger", MERGER);
+        let session = home.session(who).unwrap();
+        let (item, _) = session
+            .act::<Edit, _>(Run::Fresh, who, None, |w| w.insert(part("item", 0, 0)))
+            .and_then(Acted::executed)
+            .unwrap();
+        let add = |session: &Session<Cad>, amount| {
+            session
+                .act::<Edit, _>(Run::Fresh, who, None, |w| {
+                    w.add(item, Part::REVISIONS, amount)
+                })
+                .and_then(Acted::executed)
+                .unwrap()
+                .1
+                .commit()
+                .unwrap()
+        };
+        let branches = session.branches();
+        let source = branches.create("source").unwrap();
+        branches.switch(source).unwrap();
+        let event = add(&session, 5);
+        let remaining = add(&session, 2);
+        branches.switch(MAIN).unwrap();
+        let picked = branches.cherry_pick(event).unwrap().commit().unwrap();
+        branches.revert_commit(picked).unwrap();
+        drop(session);
+        let home = if recovery == "resident" {
+            home
+        } else {
+            if recovery == "checkpoint" {
+                home.checkpoint().unwrap();
+            }
+            disk.crash();
+            drop(home);
+            open_on(RamMedia::new(&disk), config())
+        };
+        let session = home.session(who).unwrap();
+        let branches = session.branches();
+        branches.cherry_pick(event).unwrap();
+        add(&session, 1);
+        let total = || session.pin().unwrap().view(item).unwrap().revisions.total();
+        let choices = Resolutions::new();
+        let preview = branches.preview_merge(source, &choices).unwrap();
+        let change = preview
+            .landed_values()
+            .unwrap()
+            .iter()
+            .find(|row| row.entity == item.id() && row.field == "revisions")
+            .unwrap();
+        assert_eq!(change.after.as_ref().unwrap().value(), Some(&Value::Int(8)));
+        assert_eq!(total(), 6);
+        branches
+            .merge_branch(source, &choices, Some(preview.digest()), None)
+            .unwrap();
+        assert_eq!(total(), 8, "{recovery}");
+
+        // The reverted merge contributed only the remaining +2. Reapplying
+        // it after that pick is still an automatic counter decision.
+        let merge = session.pin().unwrap().commit();
+        branches.revert_commit(merge).unwrap();
+        assert_eq!(total(), 6);
+        branches.cherry_pick(remaining).unwrap();
+        branches.reapply_undone_merge(merge).unwrap();
+        assert_eq!(total(), 8, "{recovery}");
+        let decision = session
+            .pin()
+            .unwrap()
+            .why_merged(item, Part::REVISIONS)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            decision.decision,
+            worth_query_host::MergeDecision::AutoLaw(_)
+        ));
+    }
+}

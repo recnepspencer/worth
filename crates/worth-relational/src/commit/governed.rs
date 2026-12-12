@@ -15,9 +15,9 @@ use worth_id::{CommitId, EntityId};
 
 use super::tx::Tx;
 use crate::constraints::{refused_gates, Moved};
-use crate::git::CommitMeta;
+use crate::git::{Attribution, CommitMeta, Transfer};
 use crate::lifecycle::Transition;
-use crate::rows::RowKey;
+use crate::rows::{LoggedWrite, RowKey, RowSpace};
 use crate::schema::{ApprovalDecl, GateLanding, RefMove};
 use crate::Error;
 
@@ -41,6 +41,7 @@ pub(crate) struct Governed {
     pub(crate) landing: Option<(CommitId, Vec<CommitId>)>,
     /// The commit a pick or revert replays.
     pub(crate) replayed_from: Option<CommitId>,
+    pub(crate) counters: Option<Box<Transfer>>,
     pub(crate) action: Option<Box<ActionQuorum>>,
     /// The approvers counted for the action or merge.
     pub(crate) approvers: Vec<EntityId>,
@@ -126,16 +127,26 @@ impl Tx {
     /// The account the commit records: the caller's, else, for a commit
     /// bound to a principal, one the spine writes; with the governance the
     /// spine decided written over whatever the caller put there.
-    pub(crate) fn account(&mut self) -> Option<CommitMeta> {
+    pub(crate) fn account(
+        &mut self,
+        after: &RowSpace,
+        writes: &[LoggedWrite],
+    ) -> Result<Attribution, Error> {
         let principal = self.principal();
-        let mut meta = self.meta.take().or_else(|| {
+        let mut account = self.meta.take().or_else(|| {
             principal.map(|principal| CommitMeta::new(principal.principal(), principal.at(), ""))
-        })?;
+        });
         let governed = std::mem::take(&mut self.governed);
-        meta.replayed_from = governed.replayed_from;
-        meta.approvers = governed.approvers;
-        meta.bypassed = governed.bypassed;
-        Some(meta)
+        if let Some(meta) = &mut account {
+            meta.replayed_from = governed.replayed_from;
+            meta.approvers = governed.approvers;
+            meta.bypassed = governed.bypassed;
+        }
+        let counters = match governed.counters {
+            Some(transfer) => transfer.finish(&self.schema, self.rows.base(), after, writes)?,
+            None => Vec::new(),
+        };
+        Ok(Attribution::new(account, counters))
     }
     /// The same tally before user writes and when the commit seals.
     /// An expired grant can change the tally even without a row change.

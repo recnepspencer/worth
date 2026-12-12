@@ -34,6 +34,7 @@ use worth_merge::MergePlan;
 use worth_value::encode_column;
 
 use super::manual::ManualMerge;
+use super::SharedCounters;
 use crate::rows::{Cell, RowKey, RowSpace, Scope};
 use crate::schema::Schema;
 use crate::Error;
@@ -150,6 +151,8 @@ fn encoded(key: &RowKey) -> Vec<u8> {
 #[derive(Default)]
 pub(crate) struct MergeOutcome {
     pub(crate) writes: Vec<(RowKey, Option<Cell>)>,
+    /// Replayed counters read at the target placement also need a fence.
+    pub(crate) relocated_reads: Vec<RowKey>,
     pub(crate) conflicts: Vec<MergeConflict>,
     /// Every escalated manual row the resolutions resolved whose field
     /// names an ability its resolution needs.
@@ -180,16 +183,17 @@ pub(crate) fn merge_rows(
     sides: &MergeSides<'_>,
     keys: &BTreeSet<RowKey>,
     resolutions: &Resolutions,
+    shared: &mut SharedCounters,
 ) -> Result<MergeOutcome, Error> {
     let mut outcome = MergeOutcome::default();
     let moves =
         super::placement::Placements::decide(schema, sides, keys, resolutions, &mut outcome)?;
     for key in keys {
-        let result = sides.resolve(schema, key, &moves, resolutions, &mut outcome.resolved)?;
+        let result = sides.resolve(schema, key, &moves, resolutions, &mut outcome, shared)?;
         match result.resolution {
-            Ok(Some(written)) => outcome.writes.push((*key, written)),
+            Ok(Some(written)) => outcome.writes.push((result.key, written)),
             Ok(None) => {}
-            Err(kind) => outcome.conflicts.push(MergeConflict::new(*key, kind)),
+            Err(kind) => outcome.conflicts.push(MergeConflict::new(result.key, kind)),
         }
     }
     super::splits::settle_splits(schema, sides, keys, resolutions, &mut outcome)?;

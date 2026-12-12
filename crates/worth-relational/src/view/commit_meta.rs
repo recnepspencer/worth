@@ -144,7 +144,7 @@ fn disclosed(
     node: &CommitNode,
     disclosure: &RowDisclosure,
 ) -> Result<Option<DisclosedCommit>, Error> {
-    let Some(meta) = &node.meta else {
+    let Some(meta) = node.meta.account() else {
         return Ok(None);
     };
     if !disclosure.is_visible() {

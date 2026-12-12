@@ -10,8 +10,9 @@
 //! merge and every gate a principal bypassed are written as the commit
 //! seals, replacing whatever the caller put there.
 
+use super::counter::Contribution;
 use worth_authz::GateId;
-use worth_id::{CommitId, EntityId};
+use worth_id::{CommitId, EntityId, SchemaAspectId};
 use worth_value::{
     ColumnReader, ColumnWriter, Error, Timestamp, TypeFingerprint, WorthBinaryValue,
 };
@@ -94,5 +95,67 @@ impl WorthBinaryValue for CommitMeta {
                 what: "commit summary",
             }),
         }
+    }
+}
+
+/// Counter contributions persist independently of the optional principal
+/// account, including on trusted picks and reverts.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Attribution {
+    account: Option<CommitMeta>,
+    pub(super) counters: Vec<Contribution>,
+}
+
+impl Attribution {
+    pub(crate) fn account(&self) -> Option<&CommitMeta> {
+        self.account.as_ref()
+    }
+
+    pub(crate) fn new(account: Option<CommitMeta>, counters: Vec<Contribution>) -> Self {
+        Self { account, counters }
+    }
+}
+
+impl WorthBinaryValue for Attribution {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.attribution", 2)
+        .field("account", Option::<CommitMeta>::FINGERPRINT)
+        .field("counters", Vec::<Contribution>::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 5;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.write(&self.account)?;
+        out.write(&self.counters)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        Ok(Self {
+            account: input.read()?,
+            counters: input.read()?,
+        })
+    }
+}
+
+impl WorthBinaryValue for Contribution {
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::new("worth.relational.counter_contribution", 1)
+            .field("entity", EntityId::FINGERPRINT)
+            .field("aspect", u32::FINGERPRINT)
+            .field("origin", Option::<[u8; 32]>::FINGERPRINT)
+            .field("weight", <[u8; 16]>::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = EntityId::WIRE_BYTES + 4 + 1 + 16;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.write(&self.field.0)?;
+        out.write(&self.field.1.get())?;
+        out.write(&self.origin.map(CommitId::to_bytes))?;
+        out.write(&self.weight.to_le_bytes())
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        Ok(Self {
+            field: (input.read()?, SchemaAspectId::new(input.read()?)),
+            origin: input.read::<Option<[u8; 32]>>()?.map(CommitId::from_bytes),
+            weight: i128::from_le_bytes(input.read()?),
+        })
     }
 }
