@@ -31,6 +31,8 @@
 //   closedKeepsNoSpeculative
 //                         a closed home holds no memory-only fork whose
 //                         protection allows deleting it;
+//   noRecoveredGesture    a restart never restores a process-local gesture,
+//                         even if its branch reached durable storage;
 //   answersFaithful       every answer, memoized or produced, equals a fresh
 //                         evaluation for its audience, before and after memo
 //                         eviction and crash.
@@ -105,7 +107,10 @@
 //      memory-only frame (`Durability::MemoryOnly`, worth-store
 //      src/wal/tail.rs) reaches media only when a later syncing frame flushes
 //      the tail in LSN order, so a sync here persists the whole in-memory
-//      root, and a gesture dragged after the last sync is lost by a crash.
+//      root. A checkpoint persists the same root. In commit/stage.rs,
+//      stage of the new incarnation retires any gesture still present after
+//      replay, including its parent link and grants. The model represents
+//      these by one live slot. Mutant RestoresGestures skips retirement.
 //      Effect claims are kept out of the replayed root: the census counts
 //      only claims of the current incarnation, so a reopen zeroes them
 //      either way. Row values cycle modulo 3.
@@ -135,7 +140,8 @@
 //                                    then closed after its release;
 //     witnessGestureAdopted          two or more drags, then an adopt, with
 //                                    the adopt the gesture's only sync;
-//     witnessGestureCrashDropped     a dragged gesture lost by a crash;
+//     witnessGestureCrashDropped     an unsynced drag lost by a crash;
+//     witnessFlushedGestureDropped   a gesture on media retired at reopen;
 //     witnessHiddenCommitQuiet       a live, already woken subscriber not
 //                                    woken by a commit that changed only H;
 //     witnessReplayRefusedAtFence    two callers decided on one proof, one
@@ -179,6 +185,8 @@
 //   crates/worth-relational/src/home/effects.rs: Home::claim_effect,
 //     Home::settle_effect
 //   crates/worth-relational/src/home/open.rs: Home::open_shared
+//   crates/worth-relational/src/commit/stage.rs: stage, retire_branch
+//   crates/worth-relational/src/commit/splice.rs: resplice
 //   crates/worth-store/src/store.rs: Store::commit, Store::append,
 //     Store::make_durable
 //   crates/worth-store/src/wal/tail.rs: UnflushedWalTail (LSN-order flush)
@@ -206,11 +214,9 @@
 //     fresh, bound and the owner's; the reveal's ordering after the spend
 //     (caller assumption, A5).
 //
-// Conformance: deferred. No Rust suite records an ITF trace of this
-// composed model yet; each sub-protocol's own model above carries the trace
-// replay for its crate. The composed Rust-to-ITF trace test is deferred until
-// the worth-query-host facade (PR #1128) lands, since the reveal ordering of
-// A5 and the composed session flow are driven from that layer.
+// Conformance: crates/worth-relational/tests/suite/quint_traces.rs records
+// the gesture slot, parent and fork through both flush paths. The remaining
+// composed protocols (including reveal ordering) are outside this trace.
 module WholeSystemLifecycle {
   const COUNT_BEFORE_FENCE: bool
   const WAKE_ONLY_DISCLOSED: bool
@@ -223,6 +229,7 @@ module WholeSystemLifecycle {
   const APPROVAL_REQUIRED: bool
   const CLOSE_DISCARDS_SPECULATIVE: bool
   const CLOSE_KEEPS_PROTECTED: bool
+  const RETIRE_GESTURES: bool
 
   pure val MAIN = 0
   pure val FORK = 1
@@ -251,7 +258,7 @@ module WholeSystemLifecycle {
   type Answer = { aud: int, got: (int, int), want: (int, int), tag: str, hadPrior: bool, prior: (int, int) }
   type Publish = { branch: int, changedV: bool, changedH: bool, woke: bool }
   type Merged = { tgt: int, actor: int, approved: bool, prot: bool }
-  type Gesture = { drags: int, syncsAtBegin: int, adoptDrags: int, adoptSyncs: int, droppedDrags: int }
+  type Gesture = { drags: int, syncsAtBegin: int, adoptDrags: int, adoptSyncs: int, droppedDrags: int, flushed: bool }
 
   type St = {
     phase: str,
@@ -290,7 +297,7 @@ module WholeSystemLifecycle {
   }
   pure val noAnswer: Answer = { aud: 0, got: (0, 0), want: (0, 0), tag: "none", hadPrior: false, prior: (0, 0) }
   pure val noPublish: Publish = { branch: -1, changedV: false, changedH: false, woke: false }
-  pure val noGesture: Gesture = { drags: 0, syncsAtBegin: 0, adoptDrags: 0, adoptSyncs: 0, droppedDrags: 0 }
+  pure val noGesture: Gesture = { drags: 0, syncsAtBegin: 0, adoptDrags: 0, adoptSyncs: 0, droppedDrags: 0, flushed: false }
 
   pure def bump(x: int): int = (x + 1) % VALUES
 
@@ -462,6 +469,11 @@ module WholeSystemLifecycle {
     }
   }
 
+  /// Store checkpoint publication makes the current root recoverable.
+  action checkpoint: bool = all { open(s), s' = synced(s, s.mem, "checkpoint") }
+
+  pure def recovered(r: Root): Root = if (RETIRE_GESTURES) withBranch(r, GESTURE, dead) else r
+
   pure def restart(s: St, op: str): St = {
     ...s,
     phase: "open",
@@ -469,12 +481,14 @@ module WholeSystemLifecycle {
     views: CALLERS.mapBy(_ => "idle"),
     subscribed: false,
     inFlight: 0,
-    mem: s.disk,
+    mem: recovered(s.disk),
+    disk: recovered(s.disk),
     memo: Map(),
     closeRefused: false,
     closedAfterRefusal: false,
     gesture: {
       ...noGesture,
+      flushed: s.disk.br.get(GESTURE).live,
       droppedDrags: if (s.mem.br.get(GESTURE).live and not(s.disk.br.get(GESTURE).live)) s.gesture.drags else 0,
     },
     lastOp: op,
@@ -726,7 +740,7 @@ module WholeSystemLifecycle {
     any {
       sessionCount(c), sessionFence(c), sessionCheck(c), sessionCountLate(c), sessionDrop(c),
       sessionCommit(c, b, wv, wh),
-      closeRaise, closeDecide, reopen, crash,
+      closeRaise, closeDecide, reopen, crash, checkpoint,
       subscribe, unsubscribe, claimEffect, settleEffect, setReaderGrant(wv),
       beginGesture, drag(wv), adoptGesture, cancelGesture,
       fork(durable), inheritProtection, deleteFork, protect(b),
@@ -745,6 +759,7 @@ module WholeSystemLifecycle {
     s.inFlight == 0,
     not(s.mem.br.get(GESTURE).live),
   }
+  val noRecoveredGesture = (s.lastOp == "crash" or s.lastOp == "reopen") implies not(s.mem.br.get(GESTURE).live)
   val noLateAdmission = not(s.lateAdmission)
   val noHiddenWake = s.hiddenWakes == 0
   val singleUseNonce = s.reveals <= 1
@@ -756,7 +771,7 @@ module WholeSystemLifecycle {
     not(f.live and not(f.durable) and not(f.prot))
   }
   val safety = and {
-    closedHasNoHolder, noLateAdmission, noHiddenWake, singleUseNonce,
+    closedHasNoHolder, noRecoveredGesture, noLateAdmission, noHiddenWake, singleUseNonce,
     noUnauthorizedLanding, protectionHonored, answersFaithful, closedKeepsNoSpeculative,
   }
 
@@ -768,6 +783,7 @@ module WholeSystemLifecycle {
   val witnessGestureAdopted = s.lastOp == "adopt" and s.gesture.adoptDrags >= 2 and s.gesture.adoptSyncs == 1
   /// A dragged gesture that no sync carried to media, lost by a crash.
   val witnessGestureCrashDropped = s.lastOp == "crash" and s.gesture.droppedDrags >= 1
+  val witnessFlushedGestureDropped = s.lastOp == "crash" and s.gesture.flushed and not(s.mem.br.get(GESTURE).live)
   /// A subscriber already woken by a visible change is not woken by a
   /// commit on main that changed only the hidden row.
   val witnessHiddenCommitQuiet = and {
@@ -801,8 +817,30 @@ module Production {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
-    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
+    RETIRE_GESTURES = true, CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
+
+  // The Rust trace starts with an authored zero on main. The fork's
+  // transaction counts and passes the session fence inside one Home::act.
+  type State = { op: str, parent: int, other: int, preview: int, holders: int }
+  action start = init
+  action replay(o: State): bool =
+    if (o.op == "fork") fork(true)
+    else if (o.op == "beginGesture") beginGesture
+    else if (o.op == "drag") drag(true)
+    else if (o.op == "commit") sessionCount(1).then(sessionFence(1)).then(sessionCommit(1, FORK, true, false))
+    else if (o.op == "checkpoint") checkpoint
+    else all { o.op == "crash", crash }
+  def matches(o: State): bool = {
+    val g = s.mem.br.get(GESTURE)
+    and {
+      safety, s.lastOp == o.op,
+      s.mem.br.get(MAIN).v == o.parent,
+      s.mem.br.get(FORK).live, s.mem.br.get(FORK).v == o.other,
+      (if (g.live) g.v else -1) == o.preview,
+      census(s) == o.holders,
+    }
+  }
 }
 
 /// A1 negated: the fence is checked before the holder is counted.
@@ -811,7 +849,7 @@ module CloseFenceBypass {
     COUNT_BEFORE_FENCE = false, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
-    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
+    RETIRE_GESTURES = true, CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -821,7 +859,7 @@ module HiddenCommitWakes {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = false, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
-    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
+    RETIRE_GESTURES = true, CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -831,7 +869,7 @@ module NonceDoubleSpend {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = false, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
-    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
+    RETIRE_GESTURES = true, CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -841,7 +879,7 @@ module SpendNotDurable {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = false,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
-    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
+    RETIRE_GESTURES = true, CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -851,7 +889,7 @@ module ForkProtectionLags {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = false, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
-    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
+    RETIRE_GESTURES = true, CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -861,7 +899,7 @@ module MergeGateSkipsUnprotected {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = false, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
-    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
+    RETIRE_GESTURES = true, CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -871,7 +909,7 @@ module MemoIgnoresDisclosure {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = false,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
-    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
+    RETIRE_GESTURES = true, CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -881,7 +919,7 @@ module ClosingAdmitsPublications {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = false, APPROVAL_REQUIRED = true,
-    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
+    RETIRE_GESTURES = true, CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -891,7 +929,7 @@ module MergeSkipsApproval {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = false,
-    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
+    RETIRE_GESTURES = true, CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -901,7 +939,7 @@ module CloseKeepsSpeculative {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
-    CLOSE_DISCARDS_SPECULATIVE = false, CLOSE_KEEPS_PROTECTED = true,
+    RETIRE_GESTURES = true, CLOSE_DISCARDS_SPECULATIVE = false, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }
 
@@ -912,6 +950,16 @@ module CloseDiscardsProtected {
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
     NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
-    CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = false,
+    RETIRE_GESTURES = true, CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = false,
+  ).*
+}
+
+/// A9 negated: a synced gesture returns with the recovered root.
+module RestoresGestures {
+  import WholeSystemLifecycle(
+    COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
+    FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
+    RETIRE_GESTURES = false, CLOSE_DISCARDS_SPECULATIVE = true, CLOSE_KEEPS_PROTECTED = true,
   ).*
 }

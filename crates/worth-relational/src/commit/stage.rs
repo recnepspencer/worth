@@ -151,9 +151,7 @@ pub(crate) fn stage(
         }
         RootDelta::Delete { branch, home } => {
             let gone = *base.reference(*branch)?;
-            staged.steps.push(Step::Ref(*branch, None));
-            staged.steps.push(Step::Derived(*branch, None));
-            staged.steps.push(Step::DropPlane(*branch));
+            retire_branch(&mut staged, *branch);
             staged.steps.push(Step::Home {
                 writes: home.clone(),
                 effects: Vec::new(),
@@ -174,11 +172,31 @@ pub(crate) fn stage(
             effects: effects.clone(),
             origin: (MAIN, 0),
         }),
-        RootDelta::Incarnation { number, .. } => staged
-            .steps
-            .push(Step::Incarnation(HomeIncarnation::new(*number))),
+        RootDelta::Incarnation { number, .. } => {
+            // A sync on another branch or a checkpoint may have persisted
+            // a gesture. Retire it only after replay: a later WAL record
+            // could still adopt it. No branch is published to callers yet.
+            for reference in base.branches.values() {
+                if reference.gesture_of.is_some() {
+                    retire_branch(&mut staged, reference.id);
+                } else if reference.gesture.is_some() {
+                    let mut parent = *reference;
+                    parent.gesture = None;
+                    staged.steps.push(Step::Ref(parent.id, Some(parent)));
+                }
+            }
+            staged
+                .steps
+                .push(Step::Incarnation(HomeIncarnation::new(*number)));
+        }
     }
     Ok(staged)
+}
+
+fn retire_branch(staged: &mut Staged, branch: BranchId) {
+    staged.steps.push(Step::Ref(branch, None));
+    staged.steps.push(Step::Derived(branch, None));
+    staged.steps.push(Step::DropPlane(branch));
 }
 
 /// Resolve the pair against the publication root, outside the hashed
@@ -283,9 +301,7 @@ fn stage_commit(
     if commit.advance == Advance::GestureAdopt
         && let Some(gesture) = moved.gesture.take()
     {
-        staged.steps.push(Step::Ref(gesture, None));
-        staged.steps.push(Step::Derived(gesture, None));
-        staged.steps.push(Step::DropPlane(gesture));
+        retire_branch(staged, gesture);
         staged.footprint.push(gesture);
     }
     staged.steps.push(Step::Ref(commit.branch, Some(moved)));

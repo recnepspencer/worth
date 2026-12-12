@@ -1,15 +1,35 @@
 //! Committed batches survive a crash on directory and RAM media; gesture
 //! work that was never adopted does not.
 
-use worth_query_host::{Acted, FsMedia, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, FsMedia, Home, RamDisk, RamMedia, Run};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
-use super::fixture::{config, open_on, part, principal, Edit, Part, EDITOR};
+use super::fixture::{config, open_on, part, principal, Cad, Edit, Part, EDITOR};
 
 #[test]
 fn durable_batches_survive_a_crash_and_unadopted_gestures_do_not() {
+    crash_during_gesture(Flush::None);
+}
+
+#[test]
+fn a_durable_commit_on_another_branch_cannot_resurrect_a_gesture() {
+    crash_during_gesture(Flush::OtherCommit);
+}
+
+#[test]
+fn a_checkpoint_cannot_resurrect_a_gesture() {
+    crash_during_gesture(Flush::Checkpoint);
+}
+
+enum Flush {
+    None,
+    OtherCommit,
+    Checkpoint,
+}
+
+fn crash_during_gesture(flush: Flush) {
     let disk = RamDisk::new();
-    let (bolt, editor) = {
+    let (bolt, editor, parent, abandoned) = {
         let home = open_on(RamMedia::new(&disk), config());
         let editor = principal(&home, "editor", EDITOR);
         let session = home.session(editor).unwrap();
@@ -19,6 +39,10 @@ fn durable_batches_survive_a_crash_and_unadopted_gestures_do_not() {
             })
             .and_then(Acted::executed)
             .unwrap();
+        let parent = session.pin().unwrap().commit();
+        let other = home.session(editor).unwrap();
+        let branch = other.branches().create("review/bolt").unwrap();
+        other.branches().switch(branch).unwrap();
         let gesture = session.begin_gesture().unwrap();
         gesture
             .act::<Edit, _>(Run::Fresh, gesture.principal(), None, |w| {
@@ -26,13 +50,46 @@ fn durable_batches_survive_a_crash_and_unadopted_gestures_do_not() {
             })
             .and_then(Acted::executed)
             .unwrap();
+        assert_eq!(gesture.pin().unwrap().view(bolt).unwrap().x, 99);
+        match flush {
+            Flush::None => {}
+            Flush::OtherCommit => {
+                other
+                    .act::<Edit, _>(Run::Fresh, editor, None, |w| w.set(bolt, Part::X, 7))
+                    .and_then(Acted::executed)
+                    .unwrap();
+            }
+            Flush::Checkpoint => {
+                home.checkpoint().unwrap();
+            }
+        }
+        assert_eq!(home.census().unwrap().workspace_gestures, 1);
+        let abandoned = gesture.branch();
         std::mem::forget(gesture);
-        (bolt, editor)
+        (bolt, editor, parent, abandoned)
     };
     disk.crash();
-    let home = open_on(RamMedia::new(&disk), config());
+    let (home, report) = Home::<Cad>::open(RamMedia::new(&disk), config()).unwrap();
+    assert_eq!(report.from_checkpoint, matches!(flush, Flush::Checkpoint));
     let session = home.session(editor).unwrap();
+    assert_eq!(session.pin().unwrap().commit(), parent);
     assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 1);
+    let other = home.session(editor).unwrap();
+    let branch = other.branches().lookup("review/bolt").unwrap();
+    other.branches().switch(branch).unwrap();
+    let expected = if matches!(flush, Flush::OtherCommit) {
+        7
+    } else {
+        1
+    };
+    assert_eq!(other.pin().unwrap().view(bolt).unwrap().x, expected);
+    assert_eq!(home.census().unwrap().workspace_gestures, 0);
+    assert!(session.branches().switch(abandoned).is_err());
+    let fresh = session.begin_gesture().unwrap();
+    assert_eq!(fresh.pin().unwrap().commit(), parent);
+    fresh.cancel().unwrap();
+    drop((session, other));
+    home.close().unwrap();
 }
 
 #[test]

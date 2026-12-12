@@ -101,6 +101,30 @@ fn memory_only_gesture_work_does_not_outlive_a_crash() {
 }
 
 #[test]
+fn replay_lands_an_adoption_after_checkpoint_and_keeps_ordinary_speculative_forks() {
+    let (disk, clock) = (RamDisk::new(), clock());
+    let home = open(&disk, schema(), &clock);
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .unwrap();
+    let abandoned = home.begin_gesture(fork).unwrap();
+    let adopted = home.begin_gesture(MAIN).unwrap();
+    let (node, _) = home.act(adopted, |tx| Ok(label(tx, "kept", 2))).unwrap();
+    home.checkpoint().unwrap();
+    home.adopt_gesture(adopted, None, None).unwrap();
+    let head = home.branch(MAIN).unwrap().head();
+    drop(home);
+    disk.crash();
+
+    let reopened = open(&disk, schema(), &clock);
+    assert_eq!(reopened.branch(MAIN).unwrap().head(), head);
+    assert!(reopened.begin(MAIN, None).unwrap().exists(node).unwrap());
+    assert!(reopened.branch(adopted).is_err());
+    assert!(reopened.branch(abandoned).is_err());
+    assert_eq!(reopened.branch(fork).unwrap().gesture(), None);
+}
+
+#[test]
 fn every_open_runs_as_a_newer_incarnation_and_epoch() {
     let (disk, clock) = (RamDisk::new(), clock());
     let config = super::fixture::config(&clock);
