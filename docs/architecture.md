@@ -804,10 +804,10 @@ point remains inspectable offline. Activation refuses that exact point.
 
 The child copies the retained blob closure and clears upload custody.
 Store reserves a log floor above the source stamps and publishes the
-checkpoint atomically with its inert MAIN, inert effect posture and
-binding to the parent lineage, release and child identity. An interrupted
-seed with only a reserved floor cannot open as a Home. A lost reply
-after publication can leave a complete isolated checkpoint.
+checkpoint atomically with its inert MAIN, paused schedules, inert effect
+posture and binding to the parent lineage, release and child identity.
+An interrupted seed with only a reserved floor cannot open as a Home.
+A lost reply after publication can leave a complete isolated checkpoint.
 
 Only `open_isolated` accepts that binding on a cold start. The child has
 no writable session, driver or secret plane. Inherited claims remain

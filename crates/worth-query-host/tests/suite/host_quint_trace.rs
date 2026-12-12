@@ -1,13 +1,15 @@
 //! Conformance with the Quint model `proofs/quint/host/`: real homes are
-//! driven through three fixed scripts, a relation-bound Drive (grants,
+//! driven through four fixed scripts, a relation-bound Drive (grants,
 //! revocations, grant windows, relation moves, the memo, a live fold,
 //! pins, a live page and a revocation whose commit outcome is unknown, settled
-//! by reopen) and a plain Ops home (keyed runs, retirement and the effect
+//! by reopen), a plain Ops home (keyed runs, retirement and the effect
 //! ledger, live pages under all four paces, and schedules on two branches),
-//! and a shared query with an interrupt during delivery.
+//! a shared query with an interrupt during delivery, and `fork_schedules`
+//! with a pause during a firing and separate provider opt-in.
 //! Each ITF trace must equal the file committed beside the model, which
-//! `run_quint.py trace` replays through `HostSessionTrace` or `WatchDeliveryTrace`. Set
-//! `WORTH_BLESS_TRACES=1` to rewrite them after an intended change.
+//! `run_quint.py trace` replays through `HostSessionTrace`, `WatchDeliveryTrace`
+//! or `ForkSchedules`. Set `WORTH_BLESS_TRACES=1` to rewrite them after
+//! an intended change.
 
 mod delivery;
 mod drive;

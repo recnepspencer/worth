@@ -1,5 +1,7 @@
 //! A small domain-neutral schema and in-memory homes for the suite.
 
+pub(crate) mod checkpoint;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 

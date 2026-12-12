@@ -2,6 +2,8 @@
 //! action's writes and the durable frontier, never again after a reopen,
 //! and catching up missed periods when asked to.
 
+mod checkpoint_posture;
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
