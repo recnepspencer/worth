@@ -123,3 +123,63 @@ fn a_transaction_begun_before_its_grant_lapses_commits_nothing_after() {
     let outcome = home.commit(tx).into_result();
     assert!(matches!(outcome, Err(Error::Authz(_))), "{outcome:?}");
 }
+
+#[test]
+fn voting_home_renews_before_sealing_a_long_principal_transaction() {
+    use worth_store::{ClusterConfig, ClusterGenesis, StoreSource, Voter};
+    let clock = super::fixture::clock();
+    let config = super::fixture::config(&clock);
+    let [a, b, c] = [[1; 32], [2; 32], [3; 32]];
+    let genesis = ClusterGenesis {
+        home: HomeId::from_bytes([9; 16]),
+        lineage: [5; 32],
+        release: [6; 32],
+        cluster_id: [7; 32],
+        members: [a, b, c],
+        epoch_floor: 0,
+    };
+    let provision = |key| {
+        let source = StoreSource::Shared(Arc::new(RamMedia::new(&RamDisk::new())));
+        config
+            .open_voter(source, ClusterConfig::new(genesis, key).unwrap(), true)
+            .unwrap()
+    };
+    let follower = Voter::new(provision(b), Arc::new(|_, _| None)).unwrap();
+    let voter = Arc::new(
+        Voter::new(
+            provision(a),
+            Arc::new(move |peer, bytes| {
+                if peer != b {
+                    return None;
+                }
+                follower.receive(a, bytes, &|| false).ok()
+            }),
+        )
+        .unwrap(),
+    );
+    let home = Home::campaign(voter.clone(), schema(), config).unwrap();
+    let node = labelled(&home, "draft", 1);
+    let writer = principal(RESPONDER);
+    admit(
+        &home,
+        writer,
+        super::fixture::SCOPE,
+        &[Ability::Write, Ability::Read],
+    );
+    let mut tx = home.begin(MAIN, Some(writer)).unwrap();
+    tx.put(node, LABEL, vec![text("final"), Value::Int(2)])
+        .unwrap();
+    let before = voter.status().unwrap().committed.lsn;
+    clock.advance(std::time::Duration::from_secs(15)).unwrap();
+    // No intervening host read can renew the reservation for this commit.
+    home.commit(tx).into_result().unwrap();
+    let current = voter.status().unwrap();
+    assert_eq!(current.committed.lsn, before + 2);
+    assert!(current.authority_floor >= 26_000_000);
+    assert!(home
+        .view(MAIN, writer, None)
+        .unwrap()
+        .get(node, LABEL)
+        .unwrap()
+        .is_some());
+}

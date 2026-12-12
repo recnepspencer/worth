@@ -14,44 +14,7 @@ fn directory_voters_use_pinned_mutual_tls_and_reject_minority_reads() -> Test {
     let root = std::env::temp_dir().join(format!("worth-net-voters-{}", std::process::id()));
     std::fs::create_dir(&root)?;
     let keys = [Keys::new()?, Keys::new()?, Keys::new()?];
-    let start = |mode| -> Test<Vec<_>> {
-        let bind = || TcpListener::bind("127.0.0.1:0");
-        let listeners = [bind()?, bind()?, bind()?];
-        let mut addresses = Vec::new();
-        for (key, listener) in keys.iter().zip(&listeners) {
-            addresses.push((
-                VoterDriver::pin(&key.cert),
-                listener.local_addr()?,
-                "localhost".try_into()?,
-            ));
-        }
-        let mut nodes = Vec::new();
-        for (i, (key, listener)) in keys.iter().zip(listeners).enumerate() {
-            let local = VoterDriver::pin(&key.cert);
-            let peers = addresses
-                .iter()
-                .filter(|p| p.0 != local)
-                .cloned()
-                .collect::<Vec<_>>()
-                .try_into()
-                .map_err(|_| "expected two peers")?;
-            let config = HomeConfig::new(
-                HomeId::from_bytes([1; 16]),
-                Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))),
-                CursorKey::new([2; 32]),
-            );
-            let builder = Home::<Bank>::directory(root.join(i.to_string()), mode, config);
-            nodes.push(WorthNetDaemon::<Bank>::register_voter(
-                listener,
-                key.trust(&keys)?,
-                peers,
-                [9; 32],
-                mode,
-                |site| builder.open_voter(site),
-            )?);
-        }
-        Ok(nodes)
-    };
+    let start = |mode| start(Some(&root), &keys, mode).map(|(nodes, _)| nodes);
     let nodes = start(DirectoryMode::CreateOnly)?;
     let [(a, link), (b, _), (c, _)] = nodes.as_slice() else {
         return Err("missing voters".into());
@@ -99,5 +62,83 @@ fn directory_voters_use_pinned_mutual_tls_and_reject_minority_reads() -> Test {
     assert_eq!(winner.status()?.store.committed.lsn, prior.lsn + 1);
     drop(restarted);
     std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+type Nodes = Vec<(worth_query_host::VotingHome<Bank>, VoterDriver)>;
+fn start(
+    root: Option<&std::path::Path>,
+    keys: &[Keys; 3],
+    mode: DirectoryMode,
+) -> Test<(Nodes, Vec<std::net::SocketAddr>)> {
+    let bind = || TcpListener::bind("127.0.0.1:0");
+    let listeners = [bind()?, bind()?, bind()?];
+    let mut addresses = Vec::new();
+    for (key, listener) in keys.iter().zip(&listeners) {
+        addresses.push((
+            VoterDriver::pin(&key.cert),
+            listener.local_addr()?,
+            "localhost".try_into()?,
+        ));
+    }
+    let mut nodes = Vec::new();
+    for (i, (key, listener)) in keys.iter().zip(listeners).enumerate() {
+        let local = VoterDriver::pin(&key.cert);
+        let peers = addresses
+            .iter()
+            .filter(|p| p.0 != local)
+            .cloned()
+            .collect::<Vec<_>>()
+            .try_into()
+            .map_err(|_| "expected two peers")?;
+        let config = HomeConfig::new(
+            HomeId::from_bytes([1; 16]),
+            Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))),
+            CursorKey::new([2; 32]),
+        );
+        let builder = match root {
+            Some(root) => Home::<Bank>::directory(root.join(i.to_string()), mode, config),
+            None => Home::<Bank>::builder(
+                worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
+                config,
+            ),
+        };
+        nodes.push(WorthNetDaemon::<Bank>::register_voter(
+            listener,
+            key.trust(keys)?,
+            peers,
+            [9; 32],
+            mode,
+            |site| builder.open_voter(site),
+        )?);
+    }
+
+    Ok((nodes, addresses.into_iter().map(|a| a.1).collect()))
+}
+
+#[test]
+fn idle_connections_do_not_block_consensus_or_shutdown() -> Test {
+    use std::{net::TcpStream, time::Duration};
+    use worth_query_host::{Clock, SystemClock};
+    let keys = [Keys::new()?, Keys::new()?, Keys::new()?];
+    let (mut nodes, addresses) = start(None, &keys, DirectoryMode::CreateOnly)?;
+    let (_c, link) = nodes.pop().ok_or("missing third voter")?;
+    link.online(false);
+    let (_b, listener) = nodes.pop().ok_or("missing second voter")?;
+    let (a, _driver) = nodes.pop().ok_or("missing first voter")?;
+    let address = *addresses.get(1).ok_or("missing address")?;
+    let idle = [TcpStream::connect(address)?, TcpStream::connect(address)?];
+    let clock = SystemClock::new();
+    let start = clock.monotonic();
+    assert_eq!(a.campaign()?, CampaignStatus::Ready);
+    let elected = clock.monotonic();
+    assert!(elected.saturating_duration_since(start) < Duration::from_millis(1500));
+    let another = TcpStream::connect(address)?;
+    a.leader()?.governance().register_principal(b"writer")?;
+    let appended = clock.monotonic();
+    assert!(appended.saturating_duration_since(elected) < Duration::from_millis(1500));
+    drop(listener);
+    assert!(clock.monotonic().saturating_duration_since(appended) < Duration::from_millis(750));
+    drop((idle, another));
     Ok(())
 }

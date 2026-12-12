@@ -217,7 +217,7 @@ impl ClusterStore {
         self.durable.authority_floor = floor;
         self.persist()
     }
-    fn confirm(
+    pub(super) fn confirm(
         &mut self,
         token: &ClusterLeaderToken,
         authenticated: MemberKey,
@@ -248,7 +248,8 @@ impl ClusterStore {
         }
         self.advance(ack.point)?;
         self.pending = None;
-        self.read = None;
+        // A fresh response still proves this term at its original committed
+        // prefix. Only consumption, a newer round or step-down invalidates it.
         Ok(QuorumCommitted {
             point: ack.point,
             config: ack.config,

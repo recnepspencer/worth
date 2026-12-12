@@ -607,6 +607,11 @@ using the deployment ID and a fresh attempt ID. The base carries the
 committed prefix digest. Save the receipt and `voter_tip(archive_id)`. Persist
 each successor from `archive_step`, verify independently and call
 `confirm_archive` on caught-up peers. Reconfirm after restart or election.
+For a follower behind a compacted boundary, retain the archive base and
+ranges covering its last committed point. Let it observe the leader term,
+then call `confirm_archive` there with the receipt at the snapshot cut.
+Run `synchronize` on the leader and check the follower's committed and
+archived coordinates. A gap or mismatched digest blocks retirement.
 Rotate bases before exhausting the recovery limits. On pressure, drain
 the sink, synchronize, verify the tip on each member, checkpoint and
 synchronize again to retire segments. Keep signed anchors outside the

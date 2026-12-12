@@ -19,6 +19,9 @@ use std::{
 use worth_http::WorthProgram;
 use worth_query_host::{DirectoryMode, MemberKey, VoterDeployment, VoterPort, VotingHome};
 
+mod connections;
+use connections::{Connections, Deadline};
+
 const TIMEOUT: Duration = Duration::from_secs(2);
 type Peer = (MemberKey, SocketAddr, ServerName<'static>);
 
@@ -51,15 +54,6 @@ impl Drop for VoterDriver {
         }
     }
 }
-fn configure(socket: &TcpStream) -> Result<(), Error> {
-    socket
-        .set_read_timeout(Some(TIMEOUT))
-        .map_err(|_| Error::Transport)?;
-    socket
-        .set_write_timeout(Some(TIMEOUT))
-        .map_err(|_| Error::Transport)?;
-    socket.set_nodelay(true).map_err(|_| Error::Transport)
-}
 fn send(stream: &mut impl Write, data: &[u8]) -> Result<(), Error> {
     if data.len() > VoterPort::MAX_PACKET {
         return Err(Error::TooLarge);
@@ -85,8 +79,9 @@ fn read(stream: &mut impl Read) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 fn request(config: Arc<ClientConfig>, peer: &Peer, bytes: &[u8]) -> Result<Vec<u8>, Error> {
-    let mut socket = TcpStream::connect_timeout(&peer.1, TIMEOUT).map_err(|_| Error::Transport)?;
-    configure(&socket)?;
+    let start = worth_query_host::SystemClock::new();
+    let socket = TcpStream::connect_timeout(&peer.1, TIMEOUT).map_err(|_| Error::Transport)?;
+    let mut socket = Deadline::new(socket, start)?;
     let mut client =
         ClientConnection::new(config, peer.2.clone()).map_err(|_| Error::Configuration)?;
     client
@@ -105,11 +100,10 @@ fn request(config: Arc<ClientConfig>, peer: &Peer, bytes: &[u8]) -> Result<Vec<u
 }
 fn serve(
     config: Arc<ServerConfig>,
-    mut socket: TcpStream,
+    mut socket: Deadline,
     port: &VoterPort,
     peers: &[Peer; 2],
 ) -> Result<(), Error> {
-    configure(&socket)?;
     let mut server = ServerConnection::new(config).map_err(|_| Error::Configuration)?;
     server
         .complete_io(&mut socket)
@@ -182,14 +176,16 @@ fn listen(
     let inbound = online.clone();
     let worker = crate::daemon::worker::launch_worker("worth-net-voter", move || {
         let mut events = Events::with_capacity(2);
+        let mut workers = Connections::default();
+        let port = Arc::new(port);
         while !stop.load(Ordering::Acquire) && poll.poll(&mut events, None).is_ok() {
             while !stop.load(Ordering::Acquire) {
                 let Ok((socket, _)) = listener.accept() else {
                     break;
                 };
                 let socket: TcpStream = socket.into();
-                if inbound.load(Ordering::Acquire) && socket.set_nonblocking(false).is_ok() {
-                    let _answer = serve(server.clone(), socket, &port, &peers);
+                if inbound.load(Ordering::Acquire) {
+                    workers.accept(socket, server.clone(), port.clone(), peers.clone());
                 }
             }
         }

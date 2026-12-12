@@ -116,7 +116,10 @@ impl Home {
         if tx.base.home != self.store().home() || !tx.held.1.belongs_to(&self.shared.pins) {
             return CommitOutcome::ProvenNoEffect(Error::ForeignView);
         }
-        if let Err(refused) = self.rollout_admits(&mut tx) {
+        if let Err(refused) = self
+            .ensure_clock()
+            .and_then(|()| self.rollout_admits(&mut tx))
+        {
             return CommitOutcome::ProvenNoEffect(refused);
         }
         // The actor, and the principal a program transition was authorized

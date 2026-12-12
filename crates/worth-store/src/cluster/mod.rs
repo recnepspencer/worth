@@ -53,7 +53,7 @@ pub struct ClusterStore {
     // Indexed prefix commitments only. Payloads stay in the WAL.
     coords: std::collections::VecDeque<LogCoord>,
     role: Role,
-    archive_verified: bool,
+    archive_verified: Option<(LogCoord, LogCoord)>,
     serial: u64,
     pending: Option<(u64, LogCoord)>,
     read: Option<(u64, LogCoord)>,
@@ -153,7 +153,7 @@ impl ClusterStore {
             first,
             coords,
             role: Role::Follower(None),
-            archive_verified: false,
+            archive_verified: None,
             serial: 0,
             pending: None,
             read: None,

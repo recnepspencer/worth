@@ -95,6 +95,9 @@ the recipient. Installation preserves the local vote and term. When an
 archive hold is active, the archive owner must verify the external prefix
 again after a restart or leadership change before compaction can proceed.
 The voter checks that observation against the local committed log.
+A lagging follower can verify an external range from its exact committed
+prefix through a newer snapshot. The observation stays volatile until
+installation publishes the snapshot, commit and archive cut atomically.
 
 A WAL leader syncs a cohort and releases its turn. Before issuing any
 durable proof, including a barrier promotion or pending upgrade, Store
@@ -200,9 +203,11 @@ Rules the guard enforces across the core:
 
 ### Deterministic parallel compute
 
-Only `worth-exec` creates worker threads in core production code.
-`tools/choke_audit.py --check` confines thread creation, imports of
-`std::thread` and Rayon to that crate. Scoped workers borrow inputs and
+`worth-exec` creates compute workers. The managed network daemon also
+has a bounded listener worker launcher. `tools/choke_audit.py --check`
+confines those launch sites and restricts use of `PacketLane::start`
+to the voter's peer pair. Packet workers carry opaque bytes and call
+the deployment's transport. Scoped compute workers borrow inputs and
 callbacks. A request shares one `WorkerLease` across maps, reductions,
 forks and waves. Nested work runs inline when the lease is full.
 Verus checks the reservation and return arithmetic in `kernel/lease.rs`.
@@ -239,9 +244,15 @@ A voting Home opens as a follower. A successful campaign commits an
 incarnation barrier and replays through it before installing a fresh
 Core. Outstanding sessions retain their original Store generation.
 Only trusted routers receive `NotLeader` or inspect voter status.
+Elections, appends and reads contact both peers concurrently. Store
+validates each reply and finishes at the first quorum. Separate bounded
+packet workers handle reads and replication for each peer. The listener
+admits up to 16 concurrent connections and gives each TLS exchange a
+two-second deadline from accept through response flush.
 
-Clustered mutations take branch lanes, the Home writer and one nonblocking
-proposal slot. The writer stages once from the committed root. The slot
+Clustered mutations queue for one proposal slot outside the branch lanes
+and Home writer. After taking the slot, the caller reacquires the lanes
+in order and stages once under the writer from the committed root. The slot
 remains occupied while the writer and lanes are released for local sync
 and replication. A second durable voter must match the exact term,
 request and prefix. Reacquisition checks generation and predecessor
@@ -973,7 +984,9 @@ A new linearizable read needs a new quorum response in the same term
 and local application through that index. A prior heartbeat or data
 pin cannot establish that fact. Current disclosure still applies to
 pinned data. Before time-dependent release the leader reserves a
-one-second clock window in the replicated log. A successor starts at
+ten-second clock window in the replicated log. Readers share a renewal
+after expiry. Every proposal rechecks the window before staging, including
+settlements and lease extensions after provider I/O. A successor starts at
 least at the inherited ceiling even when its wall clock is behind.
 Expiry can occur early on failover. A failed renewal prevents release.
 The operator can still drain committed bytes and checkpoint under

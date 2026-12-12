@@ -26,6 +26,21 @@ impl Voter {
         }
         Ok(())
     }
+    pub(crate) fn verify_extension(&self, anchor: LogCoord, tip: LogCoord) -> Result<(), Error> {
+        let mut s = self.lock()?;
+        s.health.check()?;
+        if s.durable.archived.is_none()
+            || !matches!(s.role, super::Role::Follower(_))
+            || s.durable.committed != anchor
+            || tip.lsn <= anchor.lsn
+            || tip.term < anchor.term
+        {
+            return Err(Error::ArchiveDiverged);
+        }
+        // Volatile until the exact snapshot and archive cut publish together.
+        s.archive_verified = Some((anchor, tip));
+        Ok(())
+    }
     pub fn genesis(&self) -> Result<ClusterGenesis, Error> {
         Ok(self.lock()?.durable.config.genesis)
     }

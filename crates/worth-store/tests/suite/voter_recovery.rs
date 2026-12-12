@@ -206,3 +206,17 @@ fn replay_after_wal_sync_protects_the_acknowledged_tail_across_restarts() {
     ));
     assert_eq!(disk.contents("manifest").unwrap(), before);
 }
+
+#[test]
+fn same_term_commit_preserves_an_outstanding_read_index() {
+    let (mut a, mut b) = (node(A), node(B));
+    let t = elect(&mut a, &mut b);
+    let prior = a.barrier(&t, 1, b"start", &[]).unwrap();
+    agree(&mut a, &mut b, &t);
+    let read = a.begin_read(&t).unwrap();
+    let delayed = b.append(A, &read).unwrap();
+    a.publish(&t, 2, b"next", &[]).unwrap();
+    agree(&mut a, &mut b, &t);
+    assert_eq!(a.read_index(&t, B, delayed).unwrap().point(), prior);
+    assert!(a.read_index(&t, B, delayed).is_err());
+}

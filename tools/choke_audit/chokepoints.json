@@ -9,6 +9,12 @@
       "why": "starts or imports parallel work outside worth-exec; use Work so nested calls share the request's worker lease"
     },
     {
+      "id": "voter-packet-workers",
+      "match": {"kind": "path", "paths": [["PacketLane", "start"]]},
+      "allow": [{"file": "crates/worth-store/src/cluster/rounds/peers.rs", "fn": "Pair::open"}],
+      "why": "fixed transport workers may only serve the bounded voter peer pair"
+    },
+    {
       "id": "relational-effect-dispatch",
       "crates": ["worth-relational"],
       "match": {"kind": "method", "names": ["dispatch", "reconcile"]},

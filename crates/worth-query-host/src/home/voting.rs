@@ -172,6 +172,13 @@ impl<P: WorthProgram> VotingHome<P> {
             }
             Err(e) => return Err(e.into()),
         };
+        let result = self.activate(rel.clone());
+        if result.is_err() {
+            let _resigned = rel.resign();
+        }
+        result
+    }
+    fn activate(&self, rel: worth_relational::Home) -> Result<CampaignStatus, Error> {
         let core = Core::attach(
             rel,
             self.0.program.clone(),

@@ -12,6 +12,7 @@ test = false
 
 [dependencies]
 worth-id.workspace = true
+worth-exec.workspace = true
 sha2.workspace = true
 cap-std = "4.0.2"
 

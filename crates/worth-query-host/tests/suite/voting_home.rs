@@ -28,13 +28,27 @@ impl World {
         Self::build(None)
     }
     fn build(cap: Option<u64>) -> Self {
+        Self::network(cap, |_, _| true)
+    }
+    fn network(
+        cap: Option<u64>,
+        allow: impl Fn(usize, usize) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self::configured(cap, allow, [clock(), clock(), clock()])
+    }
+    fn configured(
+        cap: Option<u64>,
+        allow: impl Fn(usize, usize) -> bool + Send + Sync + 'static,
+        clocks: [Arc<ManualClock>; 3],
+    ) -> Self {
+        let allow = Arc::new(allow);
         let ports: Arc<Mutex<Vec<Arc<VoterPort>>>> = Arc::default();
         let offline = Arc::new(AtomicBool::new(false));
         let lose_append = Arc::new(AtomicBool::new(false));
         let lose_reply = Arc::new(AtomicBool::new(false));
         let replay_read = Arc::new(AtomicBool::new(false));
-        let clocks = [clock(), clock(), clock()];
         let nodes = std::array::from_fn(|i| {
+            let permit = allow.clone();
             let links = Arc::downgrade(&ports);
             let partition = offline.clone();
             let lose = lose_append.clone();
@@ -48,6 +62,9 @@ impl World {
                 DirectoryMode::CreateOnly,
                 move |peer, bytes| {
                     let j = MEMBERS.iter().position(|m| *m == peer)?;
+                    if !permit(i, j) {
+                        return None;
+                    }
                     if (i == 0 || j == 0) && partition.load(Ordering::Acquire) {
                         return None;
                     }
@@ -59,6 +76,11 @@ impl World {
                     }
                     let port = links.upgrade()?.lock().unwrap()[j].clone();
                     if i == 0 && bytes.len() > 109 && drop_response.load(Ordering::Acquire) {
+                        // Deliver exactly one remote copy, to the candidate
+                        // whose inherited log the test will inspect.
+                        if j != 1 {
+                            return None;
+                        }
                         port.receive(MEMBERS[i], bytes)?;
                         partition.store(true, Ordering::Release);
                         return None;
@@ -246,6 +268,7 @@ fn fenced_dispatch_reconciles_one_stable_key_and_only_retries_closed_attempts() 
         a.synchronize().unwrap();
         world.offline.store(true, Ordering::Release);
         world.elect(1);
+        world.clocks[1].advance(Duration::from_secs(10)).unwrap();
         let tick = || world.clocks[1].advance(Duration::from_secs(3)).unwrap();
         tick();
         assert_eq!(b.drive_effects(7, &provider, 1).unwrap().reconciled, 1);
@@ -272,7 +295,9 @@ fn fenced_dispatch_reconciles_one_stable_key_and_only_retries_closed_attempts() 
 }
 
 mod authority;
+mod availability;
 mod retention;
+mod slow_calls;
 
 #[test]
 fn majority_append_without_reply_is_replayed_once_after_barrier() {

@@ -27,7 +27,7 @@ fn delayed_read_and_regressed_clock_cannot_restore_disclosure() {
                 Rights::of(&[Ability::Read]),
                 target,
             )
-            .expiring_at(Timestamp::from_unix_micros(3_300_000)),
+            .expiring_at(Timestamp::from_unix_micros(23_000_000)),
         )
         .unwrap();
         let reader = a.session(clerk).unwrap();
@@ -39,11 +39,9 @@ fn delayed_read_and_regressed_clock_cannot_restore_disclosure() {
         world.replay_read.store(true, Ordering::Release);
         assert!(pin.row(row).is_err());
         world.replay_read.store(false, Ordering::Release);
-        world.clocks[0]
-            .advance(Duration::from_millis(1500))
-            .unwrap();
+        world.clocks[0].advance(Duration::from_secs(15)).unwrap();
         assert!(reader.can(Ability::Read, target).unwrap());
-        assert!(a.status().unwrap().store.authority_floor >= 3_500_000);
+        assert!(a.status().unwrap().store.authority_floor >= 26_000_000);
         a.synchronize().unwrap();
         world.offline.store(true, Ordering::Release);
         world.elect(1);
@@ -88,6 +86,7 @@ impl EffectDriver for Paused<'_> {
         }
         // Re-enter while the call is outstanding. The new voter must
         // recover the committed claim, even without a settlement.
+        self.world.nodes[0].synchronize().unwrap();
         self.world.offline.store(true, Ordering::Release);
         self.world.elect(1);
         let b = &self.world.nodes[1];
@@ -173,6 +172,7 @@ fn drain_hands_off_without_reopening_a_retired_window() {
             .unwrap(),
         1
     );
+    a.synchronize().unwrap();
     assert_eq!(a.drain().unwrap(), worth_query_host::DrainStatus::Drained);
     assert!(session.pin().is_err());
     assert!(matches!(

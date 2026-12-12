@@ -10,6 +10,9 @@ use crate::{BlobId, Error, LogCoord, MemberKey, RecoveredRecord, RecoveryReader,
 use std::sync::{Arc, Mutex, MutexGuard};
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 
+mod peers;
+use peers::{wait, Pair, Peer};
+
 type Exchange = dyn Fn(MemberKey, &[u8]) -> Option<Vec<u8>> + Send + Sync;
 
 pub struct Voter {
@@ -17,6 +20,8 @@ pub struct Voter {
     peers: [MemberKey; 2],
     config: [u8; 32],
     exchange: Arc<Exchange>,
+    replication: Pair,
+    reads: Pair,
 }
 
 impl Voter {
@@ -36,6 +41,8 @@ impl Voter {
             state: Mutex::new(store),
             peers,
             config: config.digest,
+            replication: Pair::open(peers, &exchange)?,
+            reads: Pair::open(peers, &exchange)?,
             exchange,
         })
     }
@@ -56,16 +63,24 @@ impl Voter {
     }
     pub fn handoff(&self, term: u64) {
         for peer in self.peers {
-            if matches!(self.call(peer, Request::Handoff(term)), Ok(Reply::Done)) {
+            if matches!(
+                wait(self.call(Peer::direct(peer), Request::Handoff(term))),
+                Ok(Reply::Done)
+            ) {
                 break;
             }
         }
     }
     /// The transport authenticates both directions and associates a
     /// single response with this request. No routing hint is a match.
-    fn call(&self, peer: MemberKey, request: Request) -> Result<Reply, Error> {
+    async fn call(&self, peer: Peer<'_>, request: Request) -> Result<Reply, Error> {
         let bytes = request.encode(self.config);
-        let raw = (self.exchange)(peer, &bytes).ok_or(Error::OutsideCoverage)?;
+        let raw = match peer.lane {
+            Some(lane) => lane.exchange(bytes).await,
+            None => (self.exchange)(peer.key, &bytes),
+        }
+        .ok_or(Error::OutsideCoverage)?;
+        let peer = peer.key;
         let reply = Reply::decode(peer, self.config, &raw)?;
         if let Reply::Reject(term, _) = reply {
             self.lock()?.peer(peer, peer, self.config, term)?;
@@ -123,28 +138,29 @@ impl Voter {
     }
     pub fn elect(&self) -> Result<ClusterLeaderToken, Error> {
         let vote = self.lock()?.campaign()?;
-        for peer in self.peers {
-            if let Ok(Reply::Vote(reply)) = self.call(peer, Request::Vote(vote))
-                && let Ok(t) = self.lock()?.win(peer, reply)
-            {
-                return Ok(t);
-            }
-        }
-        Err(Error::ForeignCommit)
+        self.replication.first(async |peer| {
+            let Reply::Vote(reply) = self.call(peer, Request::Vote(vote)).await? else {
+                return Err(Error::ForeignCommit);
+            };
+            self.lock()?.win(peer.key, reply)
+        })
     }
-    fn object(&self, peer: MemberKey, id: BlobId) -> Result<(), Error> {
+    async fn object(&self, peer: Peer<'_>, id: BlobId) -> Result<(), Error> {
         let bytes = self.lock()?.object(id)?;
-        if !matches!(self.call(peer, Request::Object(id, bytes))?, Reply::Done) {
+        if !matches!(
+            self.call(peer, Request::Object(id, bytes)).await?,
+            Reply::Done
+        ) {
             return Err(Error::ForeignCommit);
         }
         Ok(())
     }
     // Backtrack on mismatches, then advance strictly. Never keep a queue
     // of frames for a stalled peer. A second mismatch during repair aborts.
-    fn catch_up(
+    async fn catch_up(
         &self,
         t: &ClusterLeaderToken,
-        peer: MemberKey,
+        peer: Peer<'_>,
         target: u64,
     ) -> Result<super::DurableMatch, Error> {
         let mut after = target.checked_sub(1).ok_or(Error::OutsideCoverage)?;
@@ -154,15 +170,15 @@ impl Voter {
             if let Some(d) = snapshot
                 && after < d.point().lsn
             {
-                self.object(peer, d.image())?;
-                if !matches!(self.call(peer, Request::Snapshot(d))?, Reply::Done) {
+                self.object(peer, d.image()).await?;
+                if !matches!(self.call(peer, Request::Snapshot(d)).await?, Reply::Done) {
                     return Err(Error::ForeignCommit);
                 }
                 after = d.point().lsn;
                 advancing = true;
                 if after == target {
                     let heartbeat = self.lock()?.heartbeat(t, target)?;
-                    if let Reply::Match(m) = self.call(peer, Request::Append(heartbeat))? {
+                    if let Reply::Match(m) = self.call(peer, Request::Append(heartbeat)).await? {
                         return Ok(m);
                     }
                     return Err(Error::OutsideCoverage);
@@ -171,10 +187,10 @@ impl Voter {
             let packet = self.lock()?.replicate(t, after)?;
             if let Some(entry) = &packet.entry {
                 for id in log::decode(entry)?.dependencies.as_chunks::<32>().0 {
-                    self.object(peer, BlobId::from_bytes(*id))?;
+                    self.object(peer, BlobId::from_bytes(*id)).await?;
                 }
             }
-            match self.call(peer, Request::Append(packet))? {
+            match self.call(peer, Request::Append(packet)).await? {
                 Reply::Match(m) if m.point().lsn == after + 1 => {
                     after += 1;
                     if after == target {
@@ -191,20 +207,17 @@ impl Voter {
     }
     pub fn read(&self, t: &ClusterLeaderToken) -> Result<ReadIndex, Error> {
         let packet = self.lock()?.begin_read(t)?;
-        for peer in self.peers {
-            let mut reply = self.call(peer, Request::Append(packet.clone()));
-            if matches!(reply, Ok(Reply::Reject(..)))
-                && self.catch_up(t, peer, packet.prev.lsn).is_ok()
-            {
-                reply = self.call(peer, Request::Append(packet.clone()));
+        self.reads.first(async |peer| {
+            let mut reply = self.call(peer, Request::Append(packet.clone())).await?;
+            if matches!(reply, Reply::Reject(..)) {
+                self.catch_up(t, peer, packet.prev.lsn).await?;
+                reply = self.call(peer, Request::Append(packet.clone())).await?;
             }
-            if let Ok(Reply::Match(m)) = reply
-                && let Ok(index) = self.lock()?.read_index(t, peer, m)
-            {
-                return Ok(index);
-            }
-        }
-        Err(Error::ForeignCommit)
+            let Reply::Match(m) = reply else {
+                return Err(Error::ForeignCommit);
+            };
+            self.lock()?.read_index(t, peer.key, m)
+        })
     }
     pub fn inherited_floor(&self, t: &ClusterLeaderToken) -> Result<u64, Error> {
         let s = self.lock()?;
@@ -241,29 +254,37 @@ impl Voter {
                 s.publish(t, floor, delta, objects)?
             }
         };
-        for peer in self.peers {
-            if let Ok(m) = self.catch_up(t, peer, point.lsn)
-                && m.point() == point
-            {
-                let mut state = self.lock()?;
-                match state.commit(t, peer, m) {
-                    Err(Error::ForeignCommit) => state.authorize(t)?,
-                    result => return result,
-                }
+        let matched = self.replication.first(async |peer| {
+            let ack = self.catch_up(t, peer, point.lsn).await?;
+            if ack.point() != point {
+                return Err(Error::ForeignCommit);
             }
-        }
-        self.resign(t)?;
-        Err(Error::ForeignCommit)
+            // A delayed or replayed reply at this coordinate must not
+            // cancel the other peer's valid match for this request.
+            let mut state = self.lock()?;
+            let pending = state.pending;
+            state.confirm(t, peer.key, ack, pending)?;
+            Ok((peer.key, ack))
+        });
+        let Ok((peer, ack)) = matched else {
+            self.resign(t)?;
+            return Err(Error::ForeignCommit);
+        };
+        self.lock()?.commit(t, peer, ack)
     }
     /// Operator-driven bounded-memory repair, independent of the fast quorum.
     pub fn synchronize(&self, t: &ClusterLeaderToken) -> Result<(), Error> {
+        wait(self.repair(t))
+    }
+    async fn repair(&self, t: &ClusterLeaderToken) -> Result<(), Error> {
         let target = self.status()?.committed.lsn;
         for peer in self.peers {
+            let peer = Peer::direct(peer);
             let packet = self.lock()?.heartbeat(t, target)?;
-            let mut reply = self.call(peer, Request::Append(packet.clone()));
+            let mut reply = self.call(peer, Request::Append(packet.clone())).await;
             if matches!(reply, Ok(Reply::Reject(..))) {
-                self.catch_up(t, peer, target)?;
-                reply = self.call(peer, Request::Append(packet));
+                self.catch_up(t, peer, target).await?;
+                reply = self.call(peer, Request::Append(packet)).await;
             }
             // An already caught-up follower also needs to retire its own
             // segments. Installation still requires its local archive proof.
@@ -272,8 +293,8 @@ impl Voter {
                 && let Some(d) = image
                 && d.point().lsn == target
             {
-                self.object(peer, d.image())?;
-                if !matches!(self.call(peer, Request::Snapshot(d))?, Reply::Done) {
+                self.object(peer, d.image()).await?;
+                if !matches!(self.call(peer, Request::Snapshot(d)).await?, Reply::Done) {
                     return Err(Error::OutsideCoverage);
                 }
             }

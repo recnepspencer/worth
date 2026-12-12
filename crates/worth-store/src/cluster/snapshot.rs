@@ -63,7 +63,7 @@ impl ClusterStore {
         self.durable.archived = Some(point);
         self.persist()?;
         self.storage.wal.acknowledged(point.lsn);
-        self.archive_verified = true;
+        self.archive_verified = Some((point, point));
         Ok(())
     }
     pub fn snapshot(&mut self, applied: LogCoord, image: &[u8]) -> Result<ClusterSnapshot, Error> {
@@ -113,9 +113,10 @@ impl ClusterStore {
         {
             return Err(Error::ForeignCommit);
         }
-        if d.archived
-            .is_some_and(|a| !self.archive_verified || a.lsn < p.lsn)
-        {
+        // The verified range must start at this exact local prefix and
+        // end at the donor's coordinate. A future archive tip alone never
+        // advances retention or authorizes retirement of an unrelated log.
+        if d.archived.is_some() && self.archive_verified != Some((d.committed, p)) {
             return Err(Error::ArchiveBehind);
         }
         self.storage.blobs.verify_object(snapshot.image)?;
@@ -131,6 +132,7 @@ impl ClusterStore {
         };
         let next = super::VoterState {
             snapshot_boundary: p,
+            archived: d.archived.map(|_| p),
             image: Some(snapshot.image),
             committed: p,
             authority_floor: snapshot.floor,
@@ -149,6 +151,8 @@ impl ClusterStore {
                 .media
                 .atomic_replace(MANIFEST_NAME, &m.encode()?),
         )?;
-        self.reload(m)
+        self.reload(m)?;
+        self.archive_verified = d.archived.map(|_| (p, p));
+        Ok(())
     }
 }

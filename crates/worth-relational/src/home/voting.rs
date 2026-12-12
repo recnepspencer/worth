@@ -2,7 +2,7 @@
 //! suffix. Only then can the regular Home replay and admission doors open.
 use super::{declarations::Declarations, open::replay_prefix, Home, HomeConfig};
 use crate::commit::{DbRoot, LoggedDelta, RootDelta};
-use crate::lifecycle::{admit, LeaderAdmission, OpenOp};
+use crate::lifecycle::LeaderAdmission;
 use crate::pages::Pages;
 use crate::{Error, Schema};
 use std::sync::{atomic::Ordering, Arc};
@@ -10,7 +10,8 @@ use worth_store::{ClusterConfig, ClusterStore, StoreSource, Voter};
 use worth_value::encode_column;
 
 mod snapshot;
-const WINDOW: u64 = 1_000_000;
+// Microseconds. Leave room for the bounded transport round and local sync.
+const WINDOW: u64 = 10_000_000;
 fn ceiling(clock: u64) -> Result<u64, Error> {
     clock
         .checked_add(WINDOW)
@@ -34,9 +35,30 @@ impl Home {
     pub fn campaign(voter: Arc<Voter>, schema: Schema, config: HomeConfig) -> Result<Self, Error> {
         let declarations = Declarations::installed(&schema)?;
         let token = voter.elect()?;
+        let home = Self::recover_elected(&voter, &token, schema, config, declarations)
+            .inspect_err(|_| {
+                let _resigned = voter.resign(&token);
+            })?;
+        home.shared
+            .admission
+            .leader
+            .set(LeaderAdmission::new(voter, token))
+            .map_err(|loan| {
+                let _resigned = loan.resign();
+                Error::Poisoned
+            })?;
+        Ok(home)
+    }
+    fn recover_elected(
+        voter: &Voter,
+        token: &worth_store::ClusterLeaderToken,
+        schema: Schema,
+        config: HomeConfig,
+        declarations: Declarations,
+    ) -> Result<Self, Error> {
         let prev = voter.status()?.last_durable;
         let start = voter
-            .inherited_floor(&token)?
+            .inherited_floor(token)?
             .max(config.deployment_clock()?);
         let clock = i64::try_from(start).map_err(|_| Error::HomeClosed)?;
         let delta = RootDelta::Incarnation {
@@ -45,12 +67,12 @@ impl Home {
             bootstrap: None,
         };
         let bytes = encode_column(&LoggedDelta { clock, delta })?;
-        let barrier = voter.propose(&token, prev, ceiling(start)?, &bytes.into_vec(), &[])?;
+        let barrier = voter.propose(token, prev, ceiling(start)?, &bytes.into_vec(), &[])?;
         let last = barrier.point().lsn;
-        let (storage, reader) = voter.recovery(&token)?;
+        let (storage, reader) = voter.recovery(token)?;
         let pages = Pages::recovering(reader);
         let (mut root, mut floor, through) =
-            if let Some((top, through)) = voter.restore_snapshot(&token)? {
+            if let Some((top, through)) = voter.restore_snapshot(token)? {
                 let (root, floor) =
                     super::checkpoint::load(&pages, config.home, &[top], declarations, None)?
                         .ok_or(Error::Poisoned)?;
@@ -59,7 +81,7 @@ impl Home {
                 (DbRoot::genesis(&schema, config.home, &pages)?, i64::MIN, 0)
             };
         for lsn in through + 1..=last {
-            let record = voter.record(&token, lsn)?;
+            let record = voter.record(token, lsn)?;
             let replay = replay_prefix(
                 (root, floor),
                 &[record],
@@ -71,14 +93,8 @@ impl Home {
             root = replay.root;
             floor = replay.clock;
         }
-        voter.authorize(&token)?;
-        let home = Self::assemble(storage, schema, config, declarations, root, (last, floor))?;
-        home.shared
-            .admission
-            .leader
-            .set(LeaderAdmission::new(voter, token))
-            .map_err(|_| Error::Poisoned)?;
-        Ok(home)
+        voter.authorize(token)?;
+        Self::assemble(storage, schema, config, declarations, root, (last, floor))
     }
     pub fn is_voter(&self) -> bool {
         self.shared.admission.leader.get().is_some()
@@ -110,23 +126,8 @@ impl Home {
         let Some(leader) = self.shared.admission.leader.get() else {
             return Ok(());
         };
-        let wall = self.shared.config.deployment_clock()?;
-        if wall > leader.ceiling()? {
-            // Reserve time by publishing a Home delta. No clock-dependent
-            // result is released if this publication cannot commit.
-            let pass = admit::<OpenOp>(&self.shared.admission)?;
-            self.publish_home(&pass, super::lanes::LaneSet::none(), |_| {
-                Ok::<_, Error>(Some((
-                    RootDelta::Home {
-                        writes: vec![],
-                        effects: vec![],
-                    },
-                    None,
-                )))
-            })?
-            .into_result()?;
-        }
         self.confirm_applied(leader)?;
+        self.ensure_clock()?;
         self.now().map(drop)
     }
     fn confirm_applied(&self, leader: &LeaderAdmission) -> Result<(), Error> {
@@ -147,6 +148,9 @@ impl Home {
             }
         }
         leader.check()
+    }
+    pub(super) fn clock_expired(&self) -> Result<bool, Error> {
+        Ok(self.shared.config.deployment_clock()? > self.leader()?.ceiling()?)
     }
     pub(super) fn reservation(&self) -> Result<u64, Error> {
         let wall = self.shared.config.deployment_clock()?;

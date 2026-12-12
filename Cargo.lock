@@ -1959,6 +1959,7 @@ dependencies = [
  "sha2",
  "windows-namespace-request-sys",
  "windows-sys 0.61.2",
+ "worth-exec",
  "worth-id",
 ]
 

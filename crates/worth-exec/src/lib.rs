@@ -44,6 +44,7 @@ mod lease;
 mod ledger;
 mod nested;
 mod ordered;
+mod packet;
 mod reduction;
 mod speculate;
 mod work;
@@ -52,6 +53,7 @@ pub use budget::{ExecutionBudget, ExecutionRequestPolicy};
 pub use cancellation::{CancellationSource, CancellationToken};
 pub use error::{Error, ExecutionStop, NestedBudgetStop};
 pub use ledger::{ChargedBytes, WorkLedger};
+pub use packet::PacketLane;
 pub use reduction::{
     CanonicalBytes, DensityAdaptive, PartitionId, Reduce, ReductionTree, Rereduced,
 };

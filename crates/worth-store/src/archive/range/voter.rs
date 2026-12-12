@@ -117,6 +117,21 @@ impl Voter {
         {
             return Err(Error::ArchiveDiverged);
         }
-        self.verify_tip(tip.through(), tip.prefix_digest())
+        let local = self.status()?.committed;
+        if tip.through() <= local.lsn {
+            return self.verify_tip(tip.through(), tip.prefix_digest());
+        }
+        let coordinate = |lsn| -> Result<crate::LogCoord, Error> {
+            let p = chain.point(lsn)?;
+            Ok(crate::LogCoord {
+                lsn,
+                term: u64::from(p.epoch().unwrap_or(base.cut.epoch)),
+                digest: p.prefix_digest(),
+            })
+        };
+        if coordinate(local.lsn)? != local {
+            return Err(Error::ArchiveDiverged);
+        }
+        self.verify_extension(local, coordinate(tip.through())?)
     }
 }

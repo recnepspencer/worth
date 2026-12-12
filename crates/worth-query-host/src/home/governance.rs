@@ -150,6 +150,7 @@ impl<'h> Governance<'h> {
 
     /// `branch`'s protection as its home row holds it.
     pub fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
+        self.core.admit(FrontDoorOp::Governance)?;
         Ok(self.core.rel.protection(branch)?)
     }
 }

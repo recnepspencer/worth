@@ -1,5 +1,5 @@
 //! Exactly one private cut at a time. While the writer and branch lanes
-//! are yielded, competing mutations must refuse before deciding.
+//! are yielded, competing mutations wait outside both before deciding.
 use super::{
     Arc, CommitOutcome, Cut, DbRoot, Decided, Error, GatePass, GatedOp, Home, LaneSet,
     Observations, Ordering, PostureWakes, Publishing, Timestamp,
@@ -32,9 +32,60 @@ impl Home {
         wakes: &mut PostureWakes,
         prepare: impl FnOnce(&Arc<DbRoot>) -> Decided<E>,
     ) -> Result<CommitOutcome, E> {
+        // Every drive turn, send/probe settlement and lease renewal uses
+        // this same door. Refresh before any time-dependent decision.
+        let _slot = lanes.outside(|| self.proposal_slot())?;
+        self.publish_locked(pass, lanes, observations, deadline, wakes, prepare)
+    }
+
+    pub(in crate::home) fn ensure_clock(&self) -> Result<(), Error> {
+        if self.is_voter() && self.clock_expired()? {
+            drop(self.proposal_slot()?);
+        }
+        Ok(())
+    }
+
+    fn proposal_slot(&self) -> Result<std::sync::MutexGuard<'_, ()>, Error> {
+        let leader = self.leader()?;
+        let slot = leader.slot.lock().map_err(|_| Error::Poisoned)?;
+        leader.check()?;
+        // A preceding publisher may already have reserved the next window.
+        if self.clock_expired()? {
+            let pass = crate::lifecycle::admit::<crate::lifecycle::OpenOp>(&self.shared.admission)?;
+            let lanes = LaneSet::none();
+            self.publish_locked(
+                &pass,
+                &lanes,
+                &Observations::default(),
+                None,
+                &mut PostureWakes::default(),
+                |base| {
+                    self.prepare(base, &lanes, &mut |_| {
+                        Ok::<_, Error>(Some((
+                            crate::commit::RootDelta::Home {
+                                writes: vec![],
+                                effects: vec![],
+                            },
+                            None,
+                        )))
+                    })
+                },
+            )?
+            .into_result()?;
+        }
+        Ok(slot)
+    }
+    fn publish_locked<Op: GatedOp, E: From<Error>>(
+        &self,
+        pass: &GatePass<Op>,
+        lanes: &LaneSet,
+        observations: &Observations,
+        deadline: Option<Timestamp>,
+        wakes: &mut PostureWakes,
+        prepare: impl FnOnce(&Arc<DbRoot>) -> Decided<E>,
+    ) -> Result<CommitOutcome, E> {
         let writer = self.enter_writer(pass)?;
         let leader = self.leader()?;
-        let _slot = leader.slot.try_lock().map_err(|_| Error::HomeClosed)?;
         let previous = leader.point()?;
         if previous.lsn != self.shared.synced.load(Ordering::Acquire) {
             return Err(Error::HomeClosed.into());
