@@ -72,23 +72,23 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,262 | 1,500 | 133,935 |
-| `worth-value` | 4,081 | 12,000 | 102,195 |
-| `worth-expr` | 12,098 | 16,000 | 47,900 |
-| `worth-ptree` | 2,681 | 8,000 | 98,164 |
-| `worth-exec` | 3,172 | 7,000 | 81,585 |
-| `worth-merge` | 4,954 | 8,500 | 73,900 |
-| `worth-signal` | 9,467 | 20,000 | 78,413 |
-| `worth-store` | 10,130 | 42,000 | 79,076 |
-| `worth-authz` | 8,269 | 10,000 | 86,016 |
-| `worth-relational` | 41,945 | 58,000 | 68,946 |
-| `worth-macros` | 3,246 | 10,000 | 39,048 |
-| `worth-query-decl` | 8,801 | 10,000 | 35,802 |
-| `worth-query-host` | 17,241 | 24,000 | 27,001 |
-| `worth-http` | 4,732 | 8,000 | 6,803 |
+| `worth-id` | 1,262 | 1,500 | 133,937 |
+| `worth-value` | 4,081 | 12,000 | 102,197 |
+| `worth-expr` | 12,098 | 16,000 | 47,902 |
+| `worth-ptree` | 2,681 | 8,000 | 98,166 |
+| `worth-exec` | 3,172 | 7,000 | 81,587 |
+| `worth-merge` | 4,954 | 8,500 | 73,902 |
+| `worth-signal` | 9,467 | 20,000 | 78,415 |
+| `worth-store` | 10,130 | 42,000 | 79,078 |
+| `worth-authz` | 8,269 | 10,000 | 86,018 |
+| `worth-relational` | 41,945 | 58,000 | 68,948 |
+| `worth-macros` | 3,246 | 10,000 | 39,050 |
+| `worth-query-decl` | 8,801 | 10,000 | 35,804 |
+| `worth-query-host` | 17,241 | 24,000 | 27,003 |
+| `worth-http` | 4,734 | 8,000 | 6,805 |
 | `worth-net` | 2,071 | 4,000 | 2,071 |
 | `worth-devtools` | 2,957 | 7,000 | 2,957 |
-| **total** | **137,107** | 246,000 | |
+| **total** | **137,109** | 246,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the

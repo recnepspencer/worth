@@ -130,7 +130,9 @@ impl<P: WorthProgram> Reactor<'_, P> {
                 now,
                 input.split_at(turn.read_left.min(input.len())).0,
                 turn,
-                scratch,
+                // HTTP download refills are bounded by the original 16 KiB
+                // workspace. The binary edge also needs room for TLS overhead.
+                scratch.get_mut(..SCRATCH).ok_or(Error::Transport)?,
             )
         });
         if let Ok(progress) = &mut result {
