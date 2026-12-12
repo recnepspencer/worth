@@ -70,7 +70,8 @@ pub struct GateDecl {
     pub(crate) owner: Option<OwnerEdge>,
     pub(crate) bypass: Bypass,
     pub(crate) prepare: GatePrepare,
-    pub(crate) check: GateCheck,
+    check: GateCheck,
+    reasons: &'static [&'static str],
 }
 
 impl GateDecl {
@@ -97,7 +98,33 @@ impl GateDecl {
             bypass: Bypass::Never,
             prepare: Arc::new(prepare),
             check: Arc::new(check),
+            reasons: &[],
         }
+    }
+
+    /// The public schema tags this gate may disclose to every caller.
+    #[must_use]
+    pub fn reasons(mut self, reasons: &'static [&'static str]) -> Self {
+        self.reasons = reasons;
+        self
+    }
+
+    /// Only the declared spelling crosses the policy boundary, even
+    /// for a callback supplied directly to the relational API.
+    pub(crate) fn check(
+        &self,
+        landing: &GateLanding,
+        scope: InvariantScope,
+        rows: &[ScopedRow],
+    ) -> Result<(), GateRefusal> {
+        (self.check)(landing, scope, rows).map_err(|GateRefusal(reason)| {
+            let tag = self
+                .reasons
+                .iter()
+                .copied()
+                .find(|tag| !tag.is_empty() && Some(*tag) == reason);
+            GateRefusal(tag)
+        })
     }
 
     /// The table's rows are owned over `owner`, so a children scope reads

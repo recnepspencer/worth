@@ -58,7 +58,8 @@ fn lower_gate(decl: &BranchGateDecl, gate: LoweredGate, layout: &EntityLayout) -
         &reads,
         move |landing| prepare(&gate, landing),
         move |landing, scope, scoped| check(&checked, &rows, (landing, scope), scoped),
-    );
+    )
+    .reasons(decl.reasons());
     let lowered = match decl.bypass() {
         Some(ability) => lowered.bypassable_by(Bypass::By(ability)),
         None => lowered,

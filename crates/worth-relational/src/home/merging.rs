@@ -300,10 +300,11 @@ impl Home {
                         RootDelta::Move {
                             branch: target,
                             movement: Move::FastForward {
+                                source,
                                 to: from,
                                 reconciled,
                             },
-                            home: super::merge_review::retired(now, (target, source))?,
+                            home: Vec::new(),
                             effects: Vec::new(),
                         },
                         None,
@@ -373,13 +374,12 @@ impl Home {
         tx.governed.landing = Some((from, bases));
         tx.governed.approvers = admitted.approvers;
         tx.governed.bypassed = admitted.bypassed;
-        super::merge_review::retire(&mut tx.home, (target, source))?;
         tx.kind = CommitKind::Merge;
         if let Some(note) = note {
             note(&mut tx)?;
         }
         tx.reconcile(carried)?;
-        self.commit_with(&pass, tx, &[source], |_| Ok(()))
+        self.commit_with(&pass, tx, Some(source), |_| Ok(()))
             .into_result()
     }
 }

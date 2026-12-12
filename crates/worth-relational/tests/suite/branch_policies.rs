@@ -267,3 +267,32 @@ fn a_history_line_of_a_governed_branch_is_governed_by_the_same_policy_yet_deleta
     home.delete_branch(line, None, |_| Ok::<_, Error>(()))
         .unwrap();
 }
+
+#[test]
+fn only_nonempty_declared_gate_reasons_reach_commit_and_rewind_refusals() {
+    use worth_relational::{GateDecl, GateRefusal, InvariantScope};
+    for (tag, expected) in [("private", None), ("", None), ("public", Some("public"))] {
+        let gate = GateDecl::new(
+            (NO_BAD, super::fixture::NODE),
+            &[NAME],
+            |_| Ok(InvariantScope::Table),
+            move |_, _, _| Err(GateRefusal(Some(tag))),
+        )
+        .reasons(&["public", ""]);
+        let home = home(schema(BranchPolicyDecl::new(POLICY).gate(gate), None));
+        home.act(MAIN, |tx| item(tx, "first", 1)).unwrap();
+        govern(&home, MAIN);
+        let commit = home.act(MAIN, |tx| item(tx, "next", 2)).unwrap_err();
+        let rewind = home.undo(MAIN, None).unwrap_err();
+        for error in [commit, rewind] {
+            assert_eq!(error.spec().gate_reason, expected);
+            assert_eq!(
+                error,
+                Error::GateRefused {
+                    gate: NO_BAD,
+                    reason: expected
+                }
+            );
+        }
+    }
+}

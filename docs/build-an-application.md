@@ -980,8 +980,10 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   `let review = branches.preview_merge(source, &choices)?;` and call
   `branches.save_merge_review_choices(source, &choices, review.digest())?`.
   Supply the complete nonempty set of choices for actual conflicts each
-  time. Saving replaces your draft without moving a head or changing the
-  digest. After reopening on the same target, call
+  time. A choice can reveal a further conflict, such as two names claiming
+  one holder after a split. Preview again and include both choices when
+  saving. Saving replaces your draft without moving a head or changing
+  the digest or eventual merge commit id. After reopening on the same target, call
   `branches.resume_merge_review(source)?`. A matching draft gives
   `Some((choices, digest))`. Preview those choices for the remaining
   conflicts. After editing them, preview again to get the new digest.
@@ -1030,7 +1032,7 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   `const REASONS: &'static [&'static str] = &["reopen", "delete"];`.
   A check can return
   `Err(Violation::new("approved document").with_reason("reopen"))`.
-  The gate id remains stable across rules. Only a listed tag reaches
+  The gate id remains stable across rules. Only a nonempty listed tag reaches
   `ErrorSpec::gate_reason` and the optional HTTP `gate_reason` field.
   Other refusals omit the tag. Messages and witnesses stay private.
   Pick tags that every caller may see. Never select distinct tags based

@@ -98,6 +98,7 @@ pub struct BranchGateDecl {
     table: worth_id::TableId,
     prepare: Prepare,
     decide: Decide,
+    reasons: &'static [&'static str],
     bypass: Option<AbilityId>,
 }
 
@@ -109,6 +110,7 @@ impl BranchGateDecl {
             table: <G::Entity as WorthEntity>::ENTITY.table(),
             prepare: Prepare::Typed(prepare::<G>),
             decide: Decide::Typed(check::<G>),
+            reasons: G::REASONS,
             bypass: None,
         }
     }
@@ -130,6 +132,7 @@ impl BranchGateDecl {
                 admit: admit_scope::<E>,
             },
             decide: Decide::Expression(expression),
+            reasons: &[],
             bypass: None,
         }
     }
@@ -146,6 +149,11 @@ impl BranchGateDecl {
 
     pub const fn name(&self) -> &'static str {
         self.name
+    }
+
+    /// Public tags the relational gate may disclose on refusal.
+    pub const fn reasons(&self) -> &'static [&'static str] {
+        self.reasons
     }
 
     pub const fn entity(&self) -> &'static str {
@@ -234,11 +242,12 @@ fn check<G: WorthGate>(
     let scope = Scope::admit(select)?;
     // A gate reads its scope's own rows and follows no relation.
     let rows = ScopeRows::admit(rows, &[])?;
+    // The public lowered check also keeps messages and witnesses private.
     G::check(landing, &scope, rows).map_err(|violation| {
         let refused = Violation::new("gate refused");
         match G::REASONS
             .iter()
-            .find(|tag| Some(**tag) == violation.reason())
+            .find(|tag| !tag.is_empty() && Some(**tag) == violation.reason())
         {
             Some(tag) => refused.with_reason(tag),
             None => refused,

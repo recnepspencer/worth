@@ -34,22 +34,15 @@ use crate::lifecycle::{GatePass, GatedOp};
 use crate::Error;
 
 /// Whether `delta` must survive a power loss before it is shown.
-fn needs_sync(root: &DbRoot, delta: &RootDelta) -> bool {
+fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
     let durable = |branch: &BranchId| {
         root.branches
             .get(branch)
             .is_none_or(|reference| reference.durability == DurabilityPolicy::PowerLossDurable)
     };
     match delta {
-        RootDelta::Commit(commit) => {
-            durable(&commit.branch) || !commit.home.is_empty() || !commit.effects.is_empty()
-        }
-        RootDelta::Move {
-            branch,
-            home,
-            effects,
-            ..
-        } => durable(branch) || !home.is_empty() || !effects.is_empty(),
+        RootDelta::Commit(commit, _) => durable(&commit.branch) || staged.touches_home(),
+        RootDelta::Move { branch, .. } => durable(branch) || staged.touches_home(),
         RootDelta::Fork { durability, .. } => *durability == DurabilityPolicy::PowerLossDurable,
         RootDelta::Delete { branch, home } => durable(branch) || !home.is_empty(),
         RootDelta::Home { .. } | RootDelta::Incarnation(_) => true,
@@ -123,8 +116,8 @@ impl Home {
         match encode_column(&logged) {
             Ok(bytes) => Decided::Ready(Prepared {
                 bytes: bytes.into_vec(),
+                sync: needs_sync(base, &logged.delta, &staged),
                 staged,
-                sync: needs_sync(base, &logged.delta),
             }),
             Err(refused) => Decided::NoEffect(refused.into()),
         }

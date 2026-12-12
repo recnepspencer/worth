@@ -1,11 +1,11 @@
 //! Home-ledger rows a branch movement or a transaction reads back: a tag's
 //! commit and a branch's count of references to a global record.
 
-use worth_id::{CommitId, EntityId};
+use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_value::{decode_admitted, encode_column, BlobRef, DecodeBudget, InlineBytes, Value};
 
 use super::super::cell::{cell, Cell};
-use super::super::RowKey;
+use super::super::{RowKey, SystemCluster};
 use crate::Error;
 
 /// The commit a tag names.
@@ -87,6 +87,17 @@ pub(crate) struct MergeReviewRow {
 }
 
 impl MergeReviewRow {
+    // Records aspects 0 and 1 hold ordinary records and reference markers.
+    // Both full-width branch ids fit in one EntityId, without hashing.
+    pub(crate) fn base((target, source): (BranchId, BranchId)) -> RowKey {
+        let bytes = (u128::from(source.get()) << 64) | u128::from(target.get());
+        RowKey::system(
+            SystemCluster::Records,
+            EntityId::from_le_bytes(bytes.to_le_bytes()),
+            SchemaAspectId::new(2),
+        )
+    }
+
     pub(crate) fn cell(&self) -> Result<Cell, Error> {
         let [target, source] = self
             .heads

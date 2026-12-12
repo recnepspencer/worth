@@ -4,32 +4,19 @@
 use std::sync::Arc;
 
 use worth_authz::Ability;
-use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
+use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
 use super::{Home, Receipt};
 use crate::commit::{DbRoot, RootDelta};
 use crate::git::{ConflictKind, Resolutions, Side};
-use crate::lifecycle::{admit, PreviewMergeOp, WriteRecordsOp};
-use crate::rows::{
-    ClusterSpec, Draft, LoggedWrite, MergeReviewRow, RowKey, SystemCluster, PRESENCE,
-};
+use crate::lifecycle::{admit, GatePass, PreviewMergeOp, WriteRecordsOp};
+use crate::rows::{ClusterSpec, LoggedWrite, MergeReviewRow, RowKey, PRESENCE};
 use crate::view::{DisclosedLookup, ReadView, Reader};
 use crate::Error;
 
 type Pair = (BranchId, BranchId);
 type Choices = [(RowKey, bool)];
-
-// Records aspects 0 and 1 hold ordinary records and reference markers.
-// Both full-width branch ids fit in one EntityId, without hashing.
-fn base((target, source): Pair) -> RowKey {
-    let bytes = (u128::from(source.get()) << 64) | u128::from(target.get());
-    RowKey::system(
-        SystemCluster::Records,
-        EntityId::from_le_bytes(bytes.to_le_bytes()),
-        SchemaAspectId::new(2),
-    )
-}
 
 fn heads(root: &DbRoot, (target, source): Pair) -> Result<[CommitId; 2], Error> {
     Ok([root.reference(target)?.head, root.reference(source)?.head])
@@ -55,40 +42,14 @@ impl Home {
         expected: MergePlanDigest,
     ) -> Result<Receipt, Error> {
         let preview = admit::<PreviewMergeOp>(&self.shared.admission)?;
-        let root = self.root()?;
-        let bound = heads(&root, pair)?;
-        let review = self.reviewed(&preview, &root, pair, &Resolutions::new(), Some(reader))?;
-        let [into, from] = bound;
-        let digest = choices
-            .plan(root.home, into, from, &review.plan.1)?
-            .digest();
-        if digest != expected {
-            return Err(Error::MergePlanChanged);
-        }
-        let selected: Vec<_> = review
-            .landing
-            .preview
-            .conflicts
-            .iter()
-            .filter(|conflict| conflict.kind() != ConflictKind::Law)
-            .filter_map(|conflict| {
-                choices
-                    .choice(&conflict.key)
-                    .map(|side| (conflict.key, side == Side::Source))
-            })
-            .collect();
-        if selected.is_empty() || resolutions(&selected) != *choices {
-            return Err(Error::MergePlanChanged);
-        }
-        let key = base(pair).with_item(reader.principal());
-        let draft = MergeReviewRow {
-            heads: bound,
-            choices: selected,
-        };
+        let draft = self.review_draft(&preview, pair, reader, choices, expected)?;
+        let key = MergeReviewRow::base(pair).with_item(reader.principal());
         let row = draft.cell()?;
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
         self.publish_home(&pass, &self.lanes(&[])?, |now| {
-            if heads(now, pair)? != bound || !self.can_review(now, pair, reader, &draft.choices)? {
+            if heads(now, pair)? != draft.heads
+                || !self.can_review(now, pair, reader, &draft.choices)?
+            {
                 return Err(Error::MergePlanChanged);
             }
             Ok(Some((
@@ -102,6 +63,58 @@ impl Home {
         .into_result()
     }
 
+    /// Reconstruct the submitted choices from conflicts this reader can
+    /// discover, using one pinned root throughout.
+    fn review_draft(
+        &self,
+        preview: &GatePass<PreviewMergeOp>,
+        pair: Pair,
+        reader: Reader,
+        choices: &Resolutions,
+        expected: MergePlanDigest,
+    ) -> Result<MergeReviewRow, Error> {
+        let root = self.root()?;
+        let bound = heads(&root, pair)?;
+        let mut accepted = Resolutions::new();
+        let mut selected = Vec::new();
+        let mut review = self.reviewed(preview, &root, pair, &accepted, Some(reader))?;
+        let [into, from] = bound;
+        if choices
+            .plan(root.home, into, from, &review.plan.1)?
+            .digest()
+            != expected
+        {
+            return Err(Error::MergePlanChanged);
+        }
+        // A parent choice can expose a second conflict on a holder or
+        // endpoint. Each round must add a new submitted subject, so at
+        // most one disclosed preview per submitted choice can be needed.
+        loop {
+            let before = selected.len();
+            for conflict in &review.landing.preview.conflicts {
+                let key = &conflict.key;
+                if conflict.kind() != ConflictKind::Law
+                    && accepted.choice(key).is_none()
+                    && let Some(side) = choices.choice(key)
+                {
+                    accepted.choose(conflict, side);
+                    selected.push((*key, side == Side::Source));
+                }
+            }
+            if selected.len() == before {
+                return Err(Error::MergePlanChanged);
+            }
+            if accepted == *choices {
+                break;
+            }
+            review = self.reviewed(preview, &root, pair, &accepted, Some(reader))?;
+        }
+        Ok(MergeReviewRow {
+            heads: bound,
+            choices: selected,
+        })
+    }
+
     /// No draft, different heads and newly withheld choices answer alike.
     /// The returned digest seals exactly these choices on this root.
     pub fn resume_merge_review(
@@ -111,7 +124,7 @@ impl Home {
     ) -> Result<Option<(Resolutions, MergePlanDigest)>, Error> {
         let _pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
-        let key = base(pair).with_item(reader.principal());
+        let key = MergeReviewRow::base(pair).with_item(reader.principal());
         let Some(row) = root.home_rows.get(&key)? else {
             return Ok(None);
         };
@@ -129,7 +142,7 @@ impl Home {
     /// Forget only this principal's record, including one no longer readable.
     pub fn discard_merge_review(&self, pair: Pair, reviewer: EntityId) -> Result<Receipt, Error> {
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
-        let key = base(pair).with_item(reviewer);
+        let key = MergeReviewRow::base(pair).with_item(reviewer);
         self.publish_home(&pass, &self.lanes(&[])?, |root| {
             if root.home_rows.get(&key)?.is_none() {
                 return Ok::<_, Error>(None);
@@ -217,23 +230,4 @@ fn visible(views: [&ReadView; 2], key: &RowKey) -> Result<bool, Error> {
         }
     }
     Ok(true)
-}
-
-/// Track the entire pair range so a racing save cannot survive a merge.
-pub(super) fn retire(home: &mut Draft, pair: Pair) -> Result<(), Error> {
-    let mut keys = Vec::new();
-    home.scan(&base(pair).items_range(), |key, _| keys.push(*key))?;
-    for key in keys {
-        home.delete(key)?;
-    }
-    Ok(())
-}
-
-/// A fast-forward publishes Home writes directly under the same fence.
-pub(super) fn retired(root: &DbRoot, pair: Pair) -> Result<Vec<LoggedWrite>, Error> {
-    let mut writes = Vec::new();
-    root.home_rows.scan(&base(pair).items_range(), |key, _| {
-        writes.push(LoggedWrite::authored(*key, None));
-    })?;
-    Ok(writes)
 }

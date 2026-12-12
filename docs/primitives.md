@@ -53,7 +53,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Declared table ids | `worth-id/src/entity.rs::TableId::derive` | A declared table's id, folded out of the reserved band. |
 | Entity handle codec | `worth-id/src/entity.rs::EntityId::from_le_bytes` | The one decoder of a stored entity handle. |
 | Refusal specs | `worth-id/src/error_spec.rs::ErrorSpec::new` | Code, kind, retry, S8 safety, HTTP status and hint of each refusal. |
-| Public gate reasons | `worth-query-decl/src/invariant/gate.rs::WorthGate::REASONS` | Only declared static tags from `Violation::with_reason` can reach `GateRefused.reason`, `ErrorSpec.gate_reason` and HTTP problems. |
+| Public gate reasons | `worth-query-decl/src/invariant/gate.rs::WorthGate::REASONS` | The host passes the declared tags to `GateDecl::reasons`. The relational gate withholds empty and unlisted reasons before a commit or ref movement can expose them in `GateRefused.reason`, `ErrorSpec.gate_reason` or HTTP problems. |
 | Table collisions | `worth-query-decl/src/program/tables.rs::claim_tables` | Refuses two tables, or a table and a system table, on one id. |
 | Principal ids | `worth-query-host/src/home/governance.rs::principal_named` | A principal's id: a row id of the program's principal entity, else of the host principal table. |
 | Governance ids | `worth-query-decl/src/names.rs::name_digest` | The persisted const FNV-1a digest of a declared rule, branch policy or gate name (`RuleId`, `BranchPolicyId`, `GateId`); its bytes are pinned, apart from the `Domain` derivations. |
@@ -158,7 +158,11 @@ One record per reviewer and ordered branch pair survives close and undo.
 A new save replaces it. A stale or inaccessible record stays dormant
 unless both saved heads and disclosure match again. Explicit discard
 deletes the caller's record. A merge commit or fast-forward deletes the
-whole pair range in its own delta. Undo cannot restore those records.
+whole pair range in its own delta. The version 8 root delta carries the
+source branch id outside the hashed commit record. Publication and WAL
+replay derive the deletions from the Home rows at that log position.
+Saving or replacing a private draft cannot change the merge commit id.
+Undo cannot restore the deleted records.
 
 ## 8. Execution authority, budgets and concurrency
 

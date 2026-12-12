@@ -113,7 +113,7 @@ fn gate_holds(
     let Some((scope, rows)) = gate_scope(gate, landing, reading)? else {
         return Ok(Err(GateRefusal(None)));
     };
-    Ok((gate.check)(landing, scope, &rows))
+    Ok(gate.check(landing, scope, &rows))
 }
 
 /// The scope `gate` reads for `landing` and its rows standing after the

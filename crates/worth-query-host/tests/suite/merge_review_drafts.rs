@@ -242,3 +242,92 @@ fn a_draft_requires_row_read_and_branch_access_on_both_sides() {
         );
     }
 }
+
+#[test]
+fn private_reviewers_never_change_the_merge_id_and_landing_clears_both_drafts() {
+    let land = |two_reviewers: bool| {
+        let disk = RamDisk::new();
+        let (home, actor, source, bolt) = diverged(&disk, 42);
+        let who = actor.principal();
+        let other = principal(&home, "other", OWNER);
+        grant(
+            &home,
+            ("other@source", other),
+            &[Ability::Read],
+            GrantTarget::Branch(source),
+        );
+        let peer = home.session(other).unwrap();
+        let before = actor.pin().unwrap().commit();
+        let mut choices = partial(bolt);
+        let save = |reviewer: &Session<Cad>, choices: &Resolutions| {
+            let branches = reviewer.branches();
+            let digest = branches.preview_merge(source, choices).unwrap().digest();
+            branches
+                .save_merge_review_choices(source, choices, digest)
+                .unwrap();
+            assert_eq!(
+                branches.resume_merge_review(source).unwrap(),
+                Some((choices.clone(), digest))
+            );
+        };
+        save(&actor, &choices);
+        choices.choose_field(bolt, Part::COST, Side::Target);
+        save(&actor, &choices);
+        choices.choose_field(bolt, Part::COST, Side::Source);
+        save(if two_reviewers { &peer } else { &actor }, &choices);
+        choices.choose_field(bolt, Part::X, Side::Target);
+        let branches = actor.branches();
+        let digest = branches.preview_merge(source, &choices).unwrap().digest();
+        home.checkpoint().unwrap();
+        branches
+            .merge_branch(source, &choices, Some(digest), None)
+            .unwrap();
+        let landed = actor.pin().unwrap().commit();
+        drop((actor, peer, home));
+        let home = open_on(RamMedia::new(&disk), config());
+        let actor = home.session(who).unwrap();
+        assert_eq!(actor.pin().unwrap().commit(), landed);
+        actor.history().undo().unwrap();
+        assert_eq!(actor.pin().unwrap().commit(), before);
+        for id in [who, other] {
+            assert_eq!(
+                home.session(id)
+                    .unwrap()
+                    .branches()
+                    .resume_merge_review(source)
+                    .unwrap(),
+                None
+            );
+        }
+        (before, digest, landed)
+    };
+    assert_eq!(land(false), land(true));
+}
+
+#[test]
+fn fast_forward_retires_a_dormant_draft_even_when_the_old_heads_return() {
+    let (_home, actor, source, bolt) = diverged(&RamDisk::new(), 42);
+    let branches = actor.branches();
+    let original = branches.create("original").unwrap();
+    let choices = partial(bolt);
+    let digest = branches.preview_merge(source, &choices).unwrap().digest();
+    branches
+        .save_merge_review_choices(source, &choices, digest)
+        .unwrap();
+    // Rewind to the fork point, land the source, then restore the exact
+    // original target from its fork. Both landings are fast-forwards.
+    for branch in [source, original] {
+        actor.history().undo().unwrap();
+        let empty = Resolutions::new();
+        let preview = branches.preview_merge(branch, &empty).unwrap();
+        assert!(preview.fast_forward());
+        branches
+            .merge_branch(branch, &empty, Some(preview.digest()), None)
+            .unwrap();
+    }
+    assert_eq!(
+        branches.preview_merge(source, &choices).unwrap().digest(),
+        digest
+    );
+    assert_eq!(branches.resume_merge_review(source).unwrap(), None);
+}
