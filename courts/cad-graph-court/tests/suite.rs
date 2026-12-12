@@ -6,6 +6,7 @@ mod suite {
     mod commit_pipeline;
     mod concurrent_branches;
     mod court_home;
+    mod decoded_cache;
     mod derived_deferred_readers;
     mod derived_deleted_upstream;
     mod derived_fork_scaling;
