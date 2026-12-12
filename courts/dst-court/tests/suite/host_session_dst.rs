@@ -4,7 +4,8 @@
 //! grants, clock steps, forks, feature writes, previewed merges, undos,
 //! reverts, protections, keyed runs and their retirement, effects sent,
 //! claimed and reconciled, schedule ticks, crashes and injected sync
-//! faults; the second twin also runs hidden writes alice may not observe.
+//! faults. Bob's hidden writes differ between twins, including the costs
+//! he writes on documents Alice can see.
 //!
 //! After every step four oracles judge it: Fresh-View Equivalence and the
 //! Zero-Write Read-Only Law as alice's long-lived surfaces are read
@@ -69,20 +70,26 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace, tally: &mut Tally) {
             postures = [None, None];
         }
         plan.absorb(&op, &answers, now);
+        let mut compare = |twins: &mut [World]| {
+            let observed: Vec<_> = (twins.iter_mut().zip(postures.iter_mut()).enumerate())
+                .map(|(twin, (world, last))| observe::observe(world, (&plan, twin), (&op, last)))
+                .collect::<Result<_, _>>()
+                .unwrap_or_else(|cause| panic!("{cause}"));
+            assert_eq!(
+                observed[0], observed[1],
+                "twin non-interference: alice observed the hidden writes"
+            );
+        };
         if rng.chance(1, 2) {
             let hidden = hidden::Hidden::draw(&mut rng, &plan);
-            let refused = hidden.apply(&twins[1], &plan).err();
-            let refused = refused.map(|error| error.spec().code);
-            trace.note(format!("hidden {hidden:?}: refused {refused:?}"));
+            trace.note(format!("hidden {hidden:?}"));
+            let refused = hidden.apply(&mut twins, &plan, &mut compare).err();
+            trace.note(format!(
+                "refused {:?}",
+                refused.map(|error| error.spec().code)
+            ));
         }
-        let observed: Vec<_> = (twins.iter_mut().zip(postures.iter_mut()).enumerate())
-            .map(|(twin, (world, last))| observe::observe(world, (&plan, twin), (&op, last)))
-            .collect::<Result<_, _>>()
-            .unwrap_or_else(|cause| panic!("{cause}"));
-        assert_eq!(
-            observed[0], observed[1],
-            "twin non-interference: alice observed the hidden writes"
-        );
+        compare(&mut twins);
     }
 }
 

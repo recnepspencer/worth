@@ -1,9 +1,6 @@
-//! Hidden writes: what the second twin alone runs, none of which alice may
-//! observe. Bob books ledger lines (a table alice holds no grant on) and
-//! deletes them again (a placement leaving the directory),
-//! edits the sensitive cost of docs alice may see but not its cost,
-//! gains and loses grants of his own, joins and leaves his own group, and
-//! runs keyed runs of his own.
+//! Only the second twin runs Bob's ledger and keyed writes and changes
+//! his grants and memberships. Bob also edits sensitive costs in both
+//! twins. Alice must see neither the edits nor the differing values.
 
 use dst_court::Rng;
 use worth_query_host::{
@@ -67,9 +64,13 @@ impl Hidden {
         }
     }
 
-    /// Runs the hidden write in `world` as bob; a refusal is only traced,
-    /// as alice observes neither it nor its absence.
-    pub fn apply(self, world: &World, plan: &Plan) -> Result<(), Error> {
+    pub fn apply(
+        self,
+        twins: &mut [World],
+        plan: &Plan,
+        compare: impl FnOnce(&mut [World]),
+    ) -> Result<(), Error> {
+        let world = &twins[1];
         let (bob, ids) = (&world.auditor, world.ids);
         let governance = world.home.governance();
         let read = Rights::of(&[Ability::Read]);
@@ -93,12 +94,7 @@ impl Hidden {
                     .and_then(Acted::executed))
                 .map(|_| ())
             }
-            Self::Cost { doc, cost } => bob
-                .act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| {
-                    w.set(plan.doc(doc, 1), Doc::COST, cost)
-                })
-                .and_then(Acted::executed)
-                .map(|_| ()),
+            Self::Cost { doc, cost } => edit_costs(twins, plan, doc, cost, compare),
             Self::Grant { folder } => {
                 let target = GrantTarget::Entity(ids.folders[folder].id());
                 governance.grant(&Grant::allow(label("reads", folder), ids.bob, read, target))
@@ -134,4 +130,35 @@ impl Hidden {
             }
         }
     }
+}
+
+fn edit_costs(
+    twins: &mut [World],
+    plan: &Plan,
+    doc: usize,
+    cost: i64,
+    compare: impl FnOnce(&mut [World]),
+) -> Result<(), Error> {
+    // Inserts have nonnegative costs. Each mapping preserves equality
+    // across draws and neither can match the original by accident.
+    let edit = |world: &World, twin: usize, value| {
+        let bob = &world.auditor;
+        bob.act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| {
+            w.set(plan.doc(doc, twin), Doc::COST, value)
+        })
+        .and_then(Acted::executed)
+        .map(|_| ())
+    };
+    let hidden = edit(&twins[1], 1, -cost);
+    // First check that Alice cannot detect a one-sided write. Then give
+    // the editor the same modify/delete preconditions for both a revert
+    // on a future fork and a merge from an existing one.
+    compare(twins);
+    let control = edit(&twins[0], 0, -cost - 1);
+    assert_eq!(
+        hidden.as_ref().err().map(|e| e.spec().code),
+        control.as_ref().err().map(|e| e.spec().code),
+        "Bob's cost edits must agree on whether the doc is writable"
+    );
+    hidden
 }

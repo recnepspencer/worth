@@ -1,8 +1,8 @@
 //! One world: a home on its own RAM disk, the principals that act in it,
 //! and the long-lived surfaces a reader keeps open across steps (four
 //! live pages, a live fold, a pinned snapshot, a devtools dock and the
-//! governance posture watch). Twin worlds are built identically; only the
-//! hidden writes of the second set them apart.
+//! governance posture watch). Twin worlds are built identically. Only
+//! Bob's hidden writes set them apart.
 
 use std::sync::Arc;
 use std::time::Duration;
