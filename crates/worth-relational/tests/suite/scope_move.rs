@@ -29,6 +29,38 @@ fn create(home: &Home) -> EntityId {
 }
 
 #[test]
+fn adopting_a_move_into_a_write_only_scope_preserves_the_optional_name() {
+    for named in [false, true] {
+        let home = home();
+        let row = create(&home);
+        let (writer, reader) = (principal(1), principal(2));
+        admit(&home, writer, SCOPE, &[Ability::Read, Ability::Write]);
+        admit(&home, writer, LOWER, &[Ability::Write]);
+        admit(&home, reader, LOWER, &[Ability::Read]);
+        if named {
+            home.act(MAIN, |tx| {
+                tx.name_entity(row, &NameSpec::new(NAMES, b"item"))
+            })
+            .unwrap();
+        }
+        let before = home.view(MAIN, writer, None).unwrap();
+        let name = before.name_of(row).unwrap();
+        assert_eq!(name.is_some(), named);
+        let gesture = home.begin_gesture(MAIN).unwrap();
+        let mut tx = home.begin(gesture, Some(writer)).unwrap();
+        tx.move_scope(row, LOWER).unwrap();
+        home.commit(tx, None).into_result().unwrap();
+        assert_eq!(home.branch(MAIN).unwrap().head(), before.commit());
+        let adoption = home.adopt_gesture(gesture, Some(writer), None);
+        assert!(adoption.is_ok(), "named={named}: {adoption:?}");
+        assert!(!home.view(MAIN, writer, None).unwrap().exists(row).unwrap());
+        let moved = home.view(MAIN, reader, None).unwrap();
+        assert!(moved.exists(row).unwrap());
+        assert_eq!(moved.name_of(row).unwrap(), name);
+    }
+}
+
+#[test]
 fn indexes_claims_and_names_follow_a_directory_move_in_either_key_order() {
     for scope in [LOWER, SAME, ScopeKey::new(3)] {
         let home = home();

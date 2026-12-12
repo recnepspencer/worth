@@ -161,16 +161,16 @@ impl Home {
             source: rows.1,
             manual,
             target_descends,
+            single_parent: tx.advancing.merge_source.is_none(),
         };
         let mut outcome = merge_rows(schema, &sides, &keys, resolutions)?;
         tx.governed.resolved = outcome.resolved;
-        // Joining histories restamps even equal cells unless FieldMerge.keepTarget
-        // omitted the write. A reapplied merge joins its source again.
-        // Single-parent picks and reverts preserve equal cells.
-        let joins = target_descends || tx.advancing.merge_source.is_some();
+        // Merges (including reapplications) and adoptions restamp the
+        // writes left by FieldMerge.keepTarget. Picks and reverts do not.
+        let restamp = target_descends || !sides.single_parent;
         let clock = tx.commit_clock()?;
         for (key, after) in &mut outcome.writes {
-            if tx.advancing.merge_source.is_none()
+            if sides.single_parent
                 && crate::naming::is_lineage_row(key)
                 && let Some(cell) = after
             {
@@ -178,7 +178,7 @@ impl Home {
                 crate::naming::Record::replay_retirement(cell, prior.as_ref(), clock)?;
             }
             match after {
-                Some(fields) if joins => tx.rows.restamp(*key, fields.clone())?,
+                Some(fields) if restamp => tx.rows.restamp(*key, fields.clone())?,
                 Some(fields) => tx.rows.put(*key, fields.clone())?,
                 None => tx.rows.delete(*key)?,
             }

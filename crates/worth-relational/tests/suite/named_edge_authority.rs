@@ -3,7 +3,7 @@ use worth_authz::Ability;
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{
     Home, NameInput, NameSpec, NamingBatch, NamingScheme, OfRelation, RelationDecl, RelationEdge,
-    RelationName, Schema, MAIN,
+    RelationName, ReplayAs, Schema, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::{DeleteRule, GraphLaw};
@@ -77,6 +77,39 @@ fn moving_a_link_target_with_or_without_a_name_needs_no_access_to_the_source() {
         home.undo(MAIN, Some(curator)).unwrap();
         home.redo(MAIN, Some(curator)).unwrap();
     }
+}
+
+#[test]
+fn replaying_a_named_link_target_move_needs_no_write_on_the_source() {
+    let (home, from, to, name) = named_link();
+    let curator = principal(2);
+    let dest = ScopeKey::new(3);
+    admit(&home, curator, dest, &[Ability::Read, Ability::Write]);
+    admit(&home, curator, SCOPE, &[Ability::Read]);
+    let by = Some(ReplayAs {
+        actor: curator,
+        source: MAIN,
+    });
+    home.act(MAIN, |tx| tx.move_scope(to, dest)).unwrap();
+    let change = home.branch(MAIN).unwrap().head();
+    home.undo(MAIN, Some(curator)).unwrap();
+    let picked = home.cherry_pick(MAIN, change, by, None).unwrap();
+    let check = |scope| {
+        assert_eq!(
+            home.begin(MAIN, None).unwrap().scope_of(to).unwrap(),
+            Some(scope)
+        );
+        let view = home.view(MAIN, curator, None).unwrap();
+        assert_eq!(
+            view.relation_name_of(RelationEdge::new(LINK, from, to))
+                .unwrap(),
+            Some(name)
+        );
+    };
+    check(dest);
+    home.revert_commit(MAIN, picked.commit().unwrap(), by, None)
+        .unwrap();
+    check(ScopeKey::new(2));
 }
 
 #[test]

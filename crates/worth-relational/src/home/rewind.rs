@@ -41,8 +41,7 @@ fn rewind_touches(
         for write in node.writes.load()?.iter() {
             if is_lineage_row(&write.key)
                 && let Some(prior) = before.get(&write.key)?
-                && write.after.as_ref() != Some(prior.cell())
-                && only_holder_scopes(Some(&prior), after.get(&write.key)?.as_ref())?
+                && only_holder_scopes(Some(prior.cell()), write.after.as_ref())?
             {
                 continue;
             }

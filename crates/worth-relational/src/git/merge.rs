@@ -35,6 +35,7 @@ use worth_value::encode_column;
 
 use super::laws::{agree, by_law, kept, law_of, Decision, Sides};
 use super::manual::{manual_escalation, ManualMerge};
+use super::placement::only_holder_scopes;
 use crate::naming::{is_lineage_row, resolve_lineage, NameResolution, Record};
 use crate::rows::{Atom, Cell, RowKey, RowSpace, Scope};
 use crate::schema::{AspectMerge, Schema};
@@ -165,6 +166,8 @@ pub(crate) struct MergeSides<'a> {
     /// Whether the target descends from every base (a branch merge or an
     /// adoption); a replayed commit's base is no ancestor of the target.
     pub(crate) target_descends: bool,
+    /// Picks, reverts and adoptions carry changes without joining histories.
+    pub(crate) single_parent: bool,
 }
 
 /// Whether the merge may leave the target's atom unwritten: the two sides
@@ -207,6 +210,19 @@ pub(crate) fn merge_rows(
         let bases = (sides.bases.iter())
             .map(|base| moves.base(base, key))
             .collect::<Result<Vec<_>, _>>()?;
+        // Replay the directory move alone. Seal refreshes the receiving
+        // holder's scopes without authoring a name or rebuilding its index.
+        // Judge the incoming change against its base, not the target's name.
+        if sides.single_parent
+            && is_lineage_row(key)
+            && let [base] = bases.as_slice()
+            && only_holder_scopes(
+                base.as_ref().map(Atom::cell),
+                source.as_ref().map(Atom::cell),
+            )?
+        {
+            continue;
+        }
         let keep = |outcome: &mut MergeOutcome| {
             if let Some(cell) = cell_of(&target).filter(|_| !keeps_target(&bases, &target, &source))
             {
@@ -339,10 +355,10 @@ fn auto_resolve(
     let (base, target, source) = sides;
     let conflict = |kind| (Err(kind), FieldOutcome::BothModified);
     if is_lineage_row(key) {
-        if super::placement::only_holder_scopes(target.as_ref(), source.as_ref())? {
+        let (base, target, source) = (cell_of(base), cell_of(target), cell_of(source));
+        if only_holder_scopes(target.as_ref(), source.as_ref())? {
             return Ok((Ok(None), FieldOutcome::Target));
         }
-        let (base, target, source) = (cell_of(base), cell_of(target), cell_of(source));
         return Ok(
             match resolve_lineage(base.as_ref(), target.as_ref(), source.as_ref())? {
                 NameResolution::Target => (Ok(None), FieldOutcome::Target),
