@@ -26,7 +26,9 @@ use std::collections::BTreeSet;
 pub(crate) use approvals::{
     action_approval_key, action_nonce_key, approval_key, approvals_at, approvals_of,
 };
-pub(crate) use authority::{membership_key, nonce_key, principal_cell, principal_key, Facts};
+pub(crate) use authority::{
+    membership_key, nonce_key, principal_cell, principal_key, Facts, Resolved,
+};
 pub(crate) use authority_lanes::{AuthorityLanes, Lane, Lanes, Reach};
 pub use branch_plane::ForkGrantCeiling;
 pub(crate) use branch_plane::{drop_plane, fork_plane, protection_key, stored_protection};

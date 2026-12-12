@@ -261,3 +261,36 @@ fn interleaved_cluster_changes_disclose_each_entity_once_in_first_seen_order() {
         }
     }
 }
+
+#[test]
+fn a_targeted_grant_rekeys_every_sibling_before_any_poll() {
+    let (home, node) = indexed(RebacPolicy::new());
+    let first = home.subscribe(MAIN, principal(READER)).unwrap();
+    let sibling = first.share().unwrap();
+    for page in [&first, &sibling] {
+        page.narrow(by_label(2)).unwrap();
+    }
+    let calls = [&first, &sibling].map(woken);
+    admit(
+        &home,
+        principal(READER),
+        SCOPE,
+        &[Ability::Read, Ability::ReadSensitive],
+    );
+    assert_eq!(calls.each_ref().map(|n| n.load(Ordering::SeqCst)), [1, 1]);
+    home.act(MAIN, |tx| tx.put(node, NOTE, vec![Value::Int(7)]))
+        .unwrap();
+    assert_eq!(
+        calls.each_ref().map(|n| n.load(Ordering::SeqCst)),
+        [1, 1],
+        "nonmatch stays silent"
+    );
+    for page in [&first, &sibling] {
+        assert_eq!(page.poll().unwrap().lagged, 1);
+    }
+    home.act(MAIN, |tx| tx.put(node, LABEL, vec![Value::Int(2)]))
+        .unwrap();
+    for page in [&first, &sibling] {
+        assert_eq!(page.poll().unwrap().changes.len(), 1);
+    }
+}

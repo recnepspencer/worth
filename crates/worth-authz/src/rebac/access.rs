@@ -1,8 +1,9 @@
 //! One audience's resolved subjects, and the decisions made from them.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
 use worth_id::{BranchId, EntityId, ScopeKey};
 
@@ -26,13 +27,17 @@ use crate::Error;
 pub struct Access<'a> {
     pub(super) authorizer: Authorizer<'a>,
     pub(super) audience: Audience,
-    pub(super) subjects: BTreeSet<EntityId>,
+    pub(super) subjects: Arc<BTreeSet<EntityId>>,
     pub(super) standing: Standing,
     // A field batch asks about the same row for presence and each aspect,
     // and consecutive rows often share a scope. Both answers are fixed
     // only within this access, including its audience, instant and facts.
     last_row: Cell<Option<(RowRef, Rights)>>,
-    last_partition: Cell<Option<(ScopeKey, Tally)>>,
+    // Keep the common one-scope case allocation-free. Interleaved scopes
+    // spill into the map once, and grow only with distinct scopes read.
+    first_partition: Cell<Option<(ScopeKey, Tally)>>,
+    partitions: RefCell<BTreeMap<ScopeKey, Tally>>,
+    partition_only: bool,
     pub(super) inherited: RefCell<InheritedTallies>,
 }
 
@@ -49,16 +54,25 @@ impl<'a> Access<'a> {
     pub(crate) fn new(
         authorizer: Authorizer<'a>,
         audience: Audience,
-        subjects: BTreeSet<EntityId>,
+        subjects: Arc<BTreeSet<EntityId>>,
         standing: Standing,
     ) -> Self {
+        let policy = authorizer.policy();
+        let partition_only = authorizer.inheritance_closure().is_none()
+            && policy.path_rules().is_empty()
+            && policy.conflict_rules().is_empty()
+            // Even an edgeless inheritance walk charges the root.
+            && (policy.inheriting().is_empty() || policy.traversal_budget() > 0)
+            && authorizer.facts().partition_only(policy.inheriting());
         Self {
             authorizer,
             audience,
             subjects,
             standing,
             last_row: Cell::default(),
-            last_partition: Cell::default(),
+            first_partition: Cell::default(),
+            partitions: RefCell::default(),
+            partition_only,
             inherited: RefCell::default(),
         }
     }
@@ -94,7 +108,12 @@ impl<'a> Access<'a> {
         {
             return Ok(rights);
         }
-        let rights = self.row_tally(row)?.effective();
+        let tally = if self.partition_only {
+            self.partition_tally(row.scope())
+        } else {
+            self.row_tally(row)?
+        };
+        let rights = tally.effective();
         self.last_row.set(Some((row, rights)));
         Ok(rights)
     }
@@ -199,15 +218,22 @@ impl<'a> Access<'a> {
     /// denies on the audience's branch (its allows open the branch, never
     /// its rows).
     fn partition_tally(&self, scope: ScopeKey) -> Tally {
-        if let Some((last, tally)) = self.last_partition.get()
-            && last == scope
-        {
-            return tally;
+        if let Some((first, tally)) = self.first_partition.get() {
+            if first == scope {
+                return tally;
+            }
+            if let Some(&cached) = self.partitions.borrow().get(&scope) {
+                return cached;
+            }
         }
         let tally = self
             .tally(&[GrantTarget::Scope(scope)])
             .union(self.branch_row_share());
-        self.last_partition.set(Some((scope, tally)));
+        if self.first_partition.get().is_none() {
+            self.first_partition.set(Some((scope, tally)));
+        } else {
+            self.partitions.borrow_mut().insert(scope, tally);
+        }
         tally
     }
 

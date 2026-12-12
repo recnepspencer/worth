@@ -25,6 +25,7 @@ use crate::rows::{RowChange, RowSpace};
 use crate::view::{AuthorityPosture, Reader, WatchFootprint};
 use crate::Error;
 
+mod authority;
 mod footprint;
 mod interest;
 mod posture;
@@ -75,11 +76,15 @@ struct Watch {
     /// leaves the subscription lagged, so nothing decided under the old
     /// authority is delivered under the new.
     posture: AuthorityPosture,
+    inputs: Option<Box<authority::Inputs>>,
 }
 
 #[derive(Default)]
 pub(crate) struct Live {
     watches: BTreeMap<u64, Watch>,
+    /// One id per watch, independent of the number of sibling interests.
+    authority: authority::WatchIndex,
+    posture_checks: u64,
     next: u64,
     /// Every interest posts once on its branch, even when sharing a watch.
     ranges: BTreeMap<BranchId, BranchRoutes>,
@@ -141,6 +146,19 @@ impl Home {
         )
     }
 
+    fn observe_watch(
+        &self,
+        branch: BranchId,
+        reader: Reader,
+    ) -> Result<authority::Observation, Error> {
+        let root = self.root()?;
+        authority::observe(
+            &root,
+            self.shared.schema.policy(),
+            reader.on(branch, self.now()?),
+        )
+    }
+
     fn watch(
         &self,
         branch: BranchId,
@@ -152,7 +170,7 @@ impl Home {
         // either counted or refused.
         let mut live = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
         admit::<SubscribeOp>(&self.shared.admission)?;
-        let posture = self.posture(branch, reader)?;
+        let authority::Observation { posture, inputs } = self.observe_watch(branch, reader)?;
         let range = match range {
             Some((key, (low, high))) => Some(FieldRange {
                 key,
@@ -171,16 +189,16 @@ impl Home {
             None,
             Some(Posting::of(range, posture)),
         );
-        live.watches.insert(
-            id,
-            Watch {
-                branch,
-                reader,
-                first: Some((id, Box::new(first))),
-                shared: BTreeMap::new(),
-                posture,
-            },
-        );
+        let watch = Watch {
+            branch,
+            reader,
+            first: Some((id, Box::new(first))),
+            shared: BTreeMap::new(),
+            posture,
+            inputs,
+        };
+        live.authority.register(id, &watch);
+        live.watches.insert(id, watch);
         Ok(Subscription {
             home: self.clone(),
             id,

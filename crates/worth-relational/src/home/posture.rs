@@ -16,7 +16,7 @@ use crate::commit::{DbRoot, Staged, Step};
 use crate::rows::{ClusterSpec, DisclosureInput};
 use worth_value::Timestamp;
 
-use crate::view::{next_boundary, posture_of, relation_bound, AuthorityPosture, Reader};
+use crate::view::{next_boundary, relation_bound, AuthorityPosture, Reader};
 use crate::Error;
 
 /// What one shown delta may have moved.
@@ -106,7 +106,9 @@ impl Home {
         let root = self.root()?;
         let head = root.head(branch)?;
         let audience = reader.into().on(branch, self.now()?);
-        posture_of(&root, self.shared.schema.policy(), audience, &head)
+        self.shared
+            .access
+            .posture(&root, self.shared.schema.policy(), audience, &head)
     }
 
     /// The first instant after now at which `reader`'s posture on `branch`
@@ -167,13 +169,7 @@ impl Home {
         if let Some(live) = live.as_mut() {
             for transition in &next.transitions {
                 let touched = Touched::of(&self.shared.schema, &transition.staged);
-                self.live_postures_moved(
-                    live,
-                    &transition.change,
-                    (&transition.before, &transition.after),
-                    &touched,
-                    &mut wakes.live,
-                );
+                self.live_postures_moved(live, transition, &touched, &mut wakes.live);
             }
         }
         *self.shared.published.write().map_err(|_| Error::Poisoned)? = next.root;
