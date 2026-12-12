@@ -155,6 +155,70 @@ fn deleting_a_proven_unsent_owner_wakes_its_waiter() {
     withdrawn_owner(true, true);
 }
 
+fn exhausted_owner(waiting: bool, delete: bool) {
+    let (disk, time) = (RamDisk::new(), clock());
+    let sec = Duration::from_secs(1);
+    let policy = EffectRetry::new(sec, sec, 1, 2, sec, sec).unwrap();
+    let home = Home::open(
+        RamMedia::new(&disk),
+        schema(),
+        config(&time).effect_retry(policy),
+    )
+    .unwrap()
+    .0;
+    let (branch, owner) = original(&home, "original");
+    let duplicate = waiting.then(|| enqueue(&home, 1));
+    assert_eq!(custody::dispatch(&home, Sent::Uncertain).effect(), owner);
+    if let Some(id) = duplicate {
+        home.drive_effects(&Adapter(no_send, no_probe), 1).unwrap();
+        assert!(!home.effect(id).unwrap().is_dispatchable());
+    }
+    advance(&time, &home);
+    let close = Adapter(no_send, |_: &Probe<'_>| Answer::ProvenNotExecuted);
+    assert_eq!(home.drive_effects(&close, 1).unwrap().reconciled, 1);
+    let exhausted = home.effect(owner).unwrap();
+    assert_eq!(exhausted.disposition(), Status::SendsExhausted);
+    assert_eq!(home.dead_letters(None, 2).unwrap(), [exhausted]);
+    if delete {
+        home.delete_branch(branch, None, |_| Ok::<_, Error>(()))
+            .unwrap();
+    } else {
+        home.undo(branch, None).unwrap();
+    }
+    let duplicate = duplicate.unwrap_or_else(|| enqueue(&home, 1));
+    time.advance(sec).unwrap();
+    assert_eq!(
+        home.drive_effects(&provider(Sent::Completed), 2)
+            .unwrap()
+            .dispatched,
+        0
+    );
+    assert_eq!(home.effect(duplicate).unwrap().generation(), 0);
+    assert_eq!(home.next_due().unwrap(), None);
+    home.checkpoint().unwrap();
+    drop(home);
+    let home = open(&disk, schema(), &time);
+    let held = home.effect(owner).unwrap();
+    assert_eq!(held.disposition(), Status::SendsExhausted);
+    assert_eq!(home.dead_letters(None, 2).unwrap(), [held]);
+    assert_eq!(home.next_due().unwrap(), None);
+}
+
+#[test]
+fn undo_cannot_restart_an_exhausted_operation_for_a_waiting_duplicate() {
+    exhausted_owner(true, false);
+}
+
+#[test]
+fn a_new_duplicate_cannot_restart_an_exhausted_operation_after_undo() {
+    exhausted_owner(false, false);
+}
+
+#[test]
+fn deleting_the_origin_keeps_an_exhausted_operation_parked() {
+    exhausted_owner(true, true);
+}
+
 #[test]
 fn withdrawal_before_first_release_preserves_the_fence_for_the_next_waiter() {
     let (disk, time) = (RamDisk::new(), clock());

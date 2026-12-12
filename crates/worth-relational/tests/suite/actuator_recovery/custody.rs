@@ -201,7 +201,7 @@ fn close_during_renewal_sync_drains_the_same_claim_as_uncertain() {
 }
 
 #[test]
-fn a_cancelled_exhausted_send_leaves_the_dead_letter_page_until_redo() {
+fn undo_and_redo_preserve_the_exhausted_send_dead_letter() {
     let clock = clock();
     let sec = Duration::from_secs(1);
     let retry = EffectRetry::new(sec, sec, 1, 2, sec, sec).unwrap();
@@ -223,7 +223,10 @@ fn a_cancelled_exhausted_send_leaves_the_dead_letter_page_until_redo() {
     assert_eq!(home.dead_letters(None, 1).unwrap()[0].id(), id);
     home.undo(MAIN, None).unwrap();
     assert_eq!(home.effect(id).unwrap().state(), State::Cancelled);
-    assert!(home.dead_letters(None, 1).unwrap().is_empty());
+    assert_eq!(
+        home.dead_letters(None, 2).unwrap(),
+        [home.effect(id).unwrap()]
+    );
     home.redo(MAIN, None).unwrap();
     assert_eq!(
         home.dead_letters(None, 1).unwrap()[0].disposition(),

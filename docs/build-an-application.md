@@ -1445,8 +1445,9 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   The first claim binds the provider key to one ledger row. Duplicate
   requests wait while that row owns the operation. If the provider closes
   every attempt without execution and the origin withdraws the request,
-  a standing duplicate can take over after the retry deadline. It starts
-  above the closed generation and uses its own send budget.
+  a standing duplicate can take over after the retry deadline only if
+  the owner had send budget left. It starts above the closed generation
+  and uses its own send budget. Undo preserves an exhausted dead letter.
   Use a distinct operation for each new business decision.
 - **Sending once.** Authenticate the destination, stable key and
   `send.attempt().generation()` together on the provider channel. Start

@@ -60,15 +60,12 @@ impl EffectRow {
         }
         let p = self.progress;
         let [state, owner, ..] = self.state;
-        // Terminal rows leave both queues, except for contradictory evidence.
-        // Preserve an exhausted budget on undo in case redo restores Pending.
-        if !matches!(state, 0 | 1 | 2 | 4)
-            && p.disposition != super::EffectDisposition::Contradictory
-        {
-            return [None; 4];
-        }
+        // A parked operation stays visible even when undo cancels its owner.
         if p.disposition.parked() {
             return [Some(dead_key(self.id)), None, None, None];
+        }
+        if !matches!(state, 0 | 1 | 2 | 4) {
+            return [None; 4];
         }
         if let Some(anchor) = p.waiting_on {
             return [Some(wait_key(anchor, self.id)), None, None, None];

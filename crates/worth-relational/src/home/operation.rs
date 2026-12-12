@@ -81,6 +81,11 @@ pub(super) fn owns_key(root: &DbRoot, row: &EffectRecord) -> Result<bool, Error>
         .is_some_and(|owner| owner.current == row.id()))
 }
 
+/// Withdrawal cannot grant a fresh send budget to a parked operation.
+fn can_handoff(row: &EffectRecord) -> bool {
+    row.state() == EffectState::Cancelled && !row.disposition().parked()
+}
+
 /// Only seed the generation immediately before reservation. A waiting
 /// successor has no attempt of its own to which a callback could refer.
 pub(super) fn admit(
@@ -108,9 +113,7 @@ pub(super) fn admit(
     if previous.intent() != row.intent() {
         return Err(Error::Corrupt("effect owner key"));
     }
-    if previous.state() == EffectState::Cancelled
-        && previous.disposition() != EffectDisposition::Contradictory
-    {
+    if can_handoff(&previous) {
         if previous.progress.due > now {
             row.bump()?;
             row.progress.due = previous.progress.due;
@@ -146,7 +149,7 @@ pub(super) fn release(
     let Some(owner) = Owner::load(root, key)? else {
         return Ok(());
     };
-    if owner.current != row.id() || row.disposition() == EffectDisposition::Contradictory {
+    if owner.current != row.id() || !can_handoff(row) {
         return Ok(());
     }
     let mut successor = None;
