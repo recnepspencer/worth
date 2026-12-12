@@ -252,7 +252,7 @@ fn shared_parent_reads_fence_an_equal_product() {
     let (_, winner) = home.act(MAIN, |tx| tx.put(vendor, PRICE, int(7))).unwrap();
     assert_eq!(winner.derived().cut_off, 2);
     assert!(matches!(
-        home.commit(pending, None),
+        home.commit(pending),
         CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged))
     ));
     for lot in children {
