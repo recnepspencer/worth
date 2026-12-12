@@ -1,0 +1,8 @@
+{
+  "vars": ["s"],
+  "states": [
+    {},
+    { "op": "read", "executed": 1, "released": 1 },
+    { "op": "suspend", "executed": 2, "released": 1 }
+  ]
+}

@@ -1539,6 +1539,47 @@ reads the starting head. Group reads are unavailable inside speculative
 ordered field evaluations. A read with no publication gives no guarantee
 for a later transaction.
 
+### Optional read replicas
+
+For a single typed row, use `session.replicated_row(account)?` on the
+source. Its result is the same governed view as `session.pin()?.view(account)?`.
+A missing or lagging replica leaves the source serving the read locally.
+Keep the transport reactor running independently of the calling thread.
+The caller waits at most 500 ms for a remote response before retrying locally.
+Only the source can admit and release a principal read.
+
+For deployment, declare a `Replicate` variant with `WorthAbilities` and
+include the ability set in `worth_program!`. Provision a distinct member ID,
+positive generation, random 32-byte channel key and the two pinned leaf
+certificates in DER form. Keep the key in operator custody. The deployment
+digest and installed program must agree at both sites.
+
+```rust,ignore
+let ability = Operations::Replicate.ability();
+let site = ReplicaSite::new(deployment, member, generation, ability, key,
+                            (source_der, destination_der))?;
+let g = home.governance();
+g.grant(&Grant::allow(g.grant_id(b"replicate-east"), peer,
+                      Rights::of(&[ability]), site.target(home_id)))?;
+let source = home.replica_source(site.clone())?;
+source.authorize(peer)?;
+```
+
+The transport operator maps the destination certificate to that active peer,
+who also needs `Enter` on `MAIN`. Register `server.serve_replica(site.clone())?`.
+On the destination use the same Home ID with a separate empty directory,
+`DirectoryMode::CreateOnly` and `Home::<Bank>::directory(path, mode, config)
+.open_replica(site)?`. Reopen with `ExistingOnly`. Call
+`client.follow(&replica)?` on a fresh mutually authenticated connection and
+drive the usual Net steps. Keep all schedule and effect handlers at the source.
+
+`replica.status()?` reports received, durable and applied points, the release
+and any reseed reason. These are operator diagnostics. Reconnect after a
+transport interruption. For retired coverage or divergence, isolate the old
+directory and enroll a new blank destination. A base or individual successor
+including its objects must fit the 32 MiB transfer limit. There is no
+promotion, writer reopen, disconnected session or secret reveal on this handle.
+
 ## 7. Keep it live with `Session::live`
 
 ```rust

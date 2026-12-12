@@ -8,6 +8,7 @@ mod suite {
     mod keys;
     mod memory;
     mod records;
+    mod replica;
     mod transport;
     mod work;
 }

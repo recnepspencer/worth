@@ -25,7 +25,7 @@ mod lease;
 mod object;
 mod read;
 mod reader;
-mod recover;
+pub(crate) mod recover;
 mod scrub;
 mod segment;
 mod store;

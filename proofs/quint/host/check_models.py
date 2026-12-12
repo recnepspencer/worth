@@ -127,6 +127,8 @@ READS = {"Delivery", "Memo", "Watch", "Aggregate"}
 
 def part_of(row: Row) -> str:
     mode, module = row[0], row[1]
+    if module == "StaleRelease":
+        return "mutants-reads"
     if mode == "refute":
         family = next(f for m, _, f in MUTANTS if m == module)
         return "mutants-reads" if family in READS else "mutants-writes"
@@ -139,6 +141,23 @@ def report(row: Row, outcome: run_batch.Outcome) -> bool:
     if not outcome.passed:
         print(outcome.output[-4000:], file=sys.stderr)
     return outcome.passed
+
+
+def replica_rows() -> list[Row]:
+    model = "ReplicaRead"
+    spec = str(HERE / f"{model}.qnt")
+    invariant = "ReleaseRequiresCurrentReader"
+    table: list[Row] = []
+    for mode, prop, result in [("check", invariant, "holds"), ("witness", "witnessRevocation", "reached")]:
+        args = [mode, spec, model, prop, "--samples", "2000", "--steps", "10", "--verify", "8"]
+        table.append((mode, model, prop, args, result, "quint run 2000 x 10, Apalache 8 steps"))
+    for mutant in ['StaleRelease']:
+        args = ["refute", spec, mutant, invariant, "--verify", "8"]
+        table.append(("refute", mutant, invariant, args, "refuted", "Apalache 8 steps"))
+    trace = model + "Trace"
+    args = ["trace", spec, str(HERE / "replica.itf.json"), "--module", trace]
+    table.append(("trace", trace, "replica.itf.json", args, "replayed", "quint test"))
+    return table
 
 
 def rows() -> list[Row]:
@@ -165,16 +184,18 @@ def rows() -> list[Row]:
     delivery = ["trace", str(HERE / "WatchDeliveryTrace.qnt"), str(HERE / "delivery.itf.json")]
     table.append(("trace", "WatchDeliveryTrace", "delivery.itf.json", delivery, "replayed",
                   "quint test (TypeScript), 1 sample"))
-    return table
+    return table + replica_rows()
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("--replica", action="store_true")
     parser.add_argument("--jobs", type=int, default=run_batch.default_jobs())
     parser.add_argument("--part", choices=PARTS, help="run only this part of the table")
     options = parser.parse_args(argv[1:])
     jobs = options.jobs
-    table = [row for row in rows() if options.part in (None, part_of(row))]
+    selected = replica_rows() if options.replica else rows()
+    table = [row for row in selected if options.part in (None, part_of(row))]
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]

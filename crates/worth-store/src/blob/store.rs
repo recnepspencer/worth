@@ -103,7 +103,7 @@ impl Drop for Attachment {
 }
 
 pub(crate) struct BlobsState {
-    next_lease: u64,
+    pub(super) next_lease: u64,
     writers: usize,
     pub(crate) pins: BTreeMap<BlobId, usize>,
     /// Retention obligations survive close via WAL replay. They are

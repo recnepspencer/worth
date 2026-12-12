@@ -186,3 +186,8 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
     assert_eq!(held.origin(), branch);
     assert!(!held.is_dispatchable());
 }
+
+#[test]
+fn compile_fences_replica_has_no_writer_or_principal_door() {
+    trybuild::TestCases::new().compile_fail("tests/suite/ui/replica_writer.rs");
+}

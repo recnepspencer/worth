@@ -1,0 +1,8 @@
+{
+  "vars": ["s"],
+  "states": [
+    {},
+    { "op": "receive", "ack": 1, "applied": 0, "local": 0 },
+    { "op": "restart", "ack": 1, "applied": 1, "local": 0 }
+  ]
+}

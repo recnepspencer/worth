@@ -46,7 +46,9 @@ mod receipt;
 mod reconcile;
 mod record_edit;
 mod replay;
+mod replica;
 mod restore;
+pub use replica::{Replica, ReplicaGrant, ReplicaStatus};
 mod rewind;
 mod schedules;
 mod session;
@@ -75,7 +77,7 @@ use crate::view::{ReadView, Reader};
 use crate::Error;
 
 pub use action_plan::{ActionPlan, ActionReadiness, ApprovalOutcome, ReadinessReason};
-pub use backup::{inspect_checkpoint, recovery_release, CheckpointReport};
+pub use backup::{inspect_checkpoint, recovery_lineage, recovery_release, CheckpointReport};
 pub use break_glass::{
     BreakGlassAudit, BreakGlassReason, BreakGlassRequest, Elevation, MAX_BREAK_GLASS_REASON,
     MAX_BREAK_GLASS_TTL,

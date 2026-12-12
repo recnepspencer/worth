@@ -75,13 +75,19 @@ impl BlobStore {
         if !leases.is_empty() {
             repairs.push(BlobRepair::SyncNamespace(LEASES_DIR));
         }
-        let blobs = Self::assemble(
-            media,
-            health,
-            epoch,
-            settings,
-            BlobsState::new(leases, index),
-        );
+        // Import-only restart reuses the source epoch. Do not reuse an
+        // outstanding local lease number when no writer epoch was issued.
+        let floor = leases
+            .keys()
+            .chain(&committed)
+            .map(|id| id.get())
+            .filter(|id| id >> 32 == u64::from(epoch))
+            .map(|id| id & u64::from(u32::MAX))
+            .max()
+            .unwrap_or_default();
+        let mut state = BlobsState::new(leases, index);
+        state.next_lease = floor;
+        let blobs = Self::assemble(media, health, epoch, settings, state);
         Ok((blobs, repairs))
     }
 }

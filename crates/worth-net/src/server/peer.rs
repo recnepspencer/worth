@@ -1,3 +1,4 @@
+mod replica;
 mod reports;
 use super::{lease, Service};
 use crate::wire::report::Packet;
@@ -17,6 +18,7 @@ pub(crate) struct Peer {
     decoder: wire::Decoder,
     authenticated: bool,
     stream: Option<Box<Subscription>>,
+    shipping: Option<Box<replica::Shipping>>,
     reporter: Option<Box<Reporter>>,
     queue: Option<Box<Queue>>,
     until: i64,
@@ -42,6 +44,7 @@ impl Peer {
             authenticated: false,
             stream: None,
             reporter: None,
+            shipping: None,
             queue: None,
             until: now.saturating_add(lease::LIFETIME),
             closing: false,
@@ -53,6 +56,8 @@ impl Peer {
     pub(crate) fn deadline(&self) -> Option<i64> {
         Some(if self.read_again {
             i64::MIN
+        } else if let Some(shipping) = &self.shipping {
+            self.until.min(shipping.poll)
         } else {
             self.stream
                 .as_ref()
@@ -69,6 +74,7 @@ impl Peer {
     fn finish(&mut self, frame: WorthFrame, now: i64) -> Result<(), Error> {
         self.stream = None;
         self.reporter = None;
+        self.shipping = None;
         self.renew = false;
         self.queue.get_or_insert_default().terminal(frame)?;
         // Rustls has already spent the record number once encryption starts.
@@ -102,6 +108,9 @@ impl Peer {
             Err(Error::Unauthorized) => return Ok(false),
             Err(error) => return Err(error),
         };
+        if let Some(shipping) = &self.shipping {
+            return Ok(shipping.current(principal));
+        }
         if let Some(reporter) = &self.reporter {
             return Ok(reporter.connection.is_current()?);
         }
@@ -119,6 +128,8 @@ impl Peer {
         packet: Packet,
     ) -> Result<(), Error> {
         let frame = match packet {
+            Packet::Replica(bytes) => return self.replica_command(service, waker, now, &bytes),
+            _ if self.shipping.is_some() => return Err(Error::Invalid),
             Packet::Enroll(name) => {
                 return self.subscribe(service, waker, now, Request::Reports(name))
             }
@@ -278,6 +289,7 @@ impl Peer {
                     return Ok(());
                 }
             }
+            self.ship(service, now)?;
             if let Err(error) = self.publish(service, now) {
                 if matches!(error, Error::Edge(worth_http::Error::TooLarge)) {
                     return self.finish(WorthFrame::PageTooLarge, now);
@@ -318,7 +330,7 @@ impl Peer {
         {
             self.started = false;
             if !self.closing
-                && (self.stream.is_some() || self.reporter.is_some())
+                && (self.stream.is_some() || self.reporter.is_some() || self.shipping.is_some())
                 && !self.authorized(service, now)?
             {
                 self.deny(service, now)?;

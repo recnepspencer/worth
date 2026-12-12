@@ -1,4 +1,5 @@
 mod integrity;
+mod replica;
 use super::*;
 use worth_store::{ArchiveEnd, ArchivePlan, ArchiveState, ArchiveStatus, Durability, Store};
 

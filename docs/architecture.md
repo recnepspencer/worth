@@ -788,6 +788,34 @@ historical evidence and do not block close. Reads use the ordinary
 governed snapshot machinery, including current authority checks on
 historical attachments. No process turns the child into a serving Home.
 
+### Same-Home read replicas
+
+The Store manifest records `InstallingReplica` before accepting a base.
+The enrollment binds the Home, lineage, installed release, member, generation
+and channel. Both roles acquire the same exclusive media lock in
+`Store::recovered`. Only the writer path can reserve an epoch or obtain a
+writable Store. An interrupted installation can resume with the same binding.
+The replica owns a separate page cache even when both sites run in one process.
+
+A verified checkpoint supplies the exact cut, authority clock floor, source
+epoch and initial continuity digest. Page rehydration preserves the original
+Home and secret bindings. The manifest moves to `Replica` after the pages,
+object inventory and their names are durable. For each successor the receiver
+checks the predecessor, frame, stamp, digest and exact dependency inventory.
+It validates replay privately, syncs the objects, records a prepared successor,
+appends the original bytes to its one WAL, syncs and certifies the new prefix.
+A complete prepared frame can survive loss of the final manifest replacement.
+A torn unacknowledged tail can be retried. Damage below the certified point
+fails recovery. Conflicting histories quarantine the destination.
+
+Relational recovery uses the same `replay_prefix` as writer recovery.
+Publication replaces the point, authority time and immutable root together.
+Earlier grants retain the root they pinned. No local incarnation, schedule
+installation, effect reconciliation or grant edit runs on a follower.
+The source borrows a durable range only while copying it. A checkpoint can
+retire an interval while a follower is offline. That follower needs a new
+base on fresh media and never delays a writer.
+
 ## 4. Four-layer verification
 
 | Layer | Mechanism | Scope on `master` |
@@ -910,6 +938,24 @@ before filtering, ordering and aggregation. A merge refuses, closed, whenever
 an undisclosed row conflicts. The property is tested three ways: twin-world
 suites in `worth-authz` and `worth-query-host` (`disclosure_twins`), the Lean
 proof `FieldDisclosureNonInterference`, and `certify` in the DST court.
+
+### Placement of a disclosed row
+
+`Session::replicated_row` admits one reader on the source through
+`Core::open_view`. Placement requires the whole durable prefix to be shown,
+the admitted root to still be current and a matching authenticated receipt.
+One expiring grant binds that point, the reader and purpose, branch, row,
+authority time, posture, peer channel, connection challenge and sequence.
+The follower consumes the sequence before evaluation. Its grant exposes only
+the named row through the pinned relational field disclosure. Secret-bearing
+declarations stay local.
+
+The source matches the buffered response to the request digest and checks
+the current peer, session branch, principal, expiry and disclosure mark again.
+Loss of eligibility, saturation, timeout or a changed mark leads to a fresh
+local read under current rights. A closed source cannot release a response.
+Placement has no principal-facing receipt, lag error, cursor or live wake.
+The operator can compare follower executions with source releases.
 
 ## 6. Built for AI agents
 
@@ -1038,6 +1084,27 @@ unsent frames. If a partial frame or encrypted record prevents a clean
 close, the reactor drops the connection immediately. Call `shutdown` from
 the owner while reactors continue driving admitted requests. A timeout
 leaves the home open for a later drain attempt.
+
+### WAL shipping on the existing reactor
+
+`serve_replica` registers a dedicated binary stream. The TLS mapper must
+resolve the pinned destination certificate to an active principal with
+branch entry and the program's declared `replicate` right on the member's
+Home scope. The follower also checks the source leaf. Two random challenges
+derive a fresh connection identity. Each direction uses a separate AWS-LC
+AES-256-GCM key. The authenticated data binds the protocol version, purpose,
+channel, direction, monotone sequence, message type, handle, offset, final
+bit and payload length. Global positions and recovery bytes stay inside
+the ciphertext.
+
+One peer has one transfer, one fragment credit and at most one pending
+row request. Each turn emits at most one 16 KiB frame. The terminal control
+slot displaces queued data on revocation or expiry. A receipt follows durable
+import and publication. Only a source-authenticated resume token can move
+the source's routing point. The stream shares the mio reactor with ordinary
+subscriptions and never installs a projection or a permanent retention hold.
+The bounded Store transfer accepts at most 32 MiB and 32,768 parts, including
+the checkpoint or a single frame with its dependencies.
 
 ### Binary projections
 

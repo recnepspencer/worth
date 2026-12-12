@@ -27,7 +27,7 @@ fn isolation(
     config.check_release(deployment, release)?;
     Ok(Derivation::new(Domain::RecoveryLineage)
         .framed(b"isolated")
-        .fixed(&backup::lineage(parent, deployment))
+        .fixed(&backup::recovery_lineage(parent, deployment))
         .fixed(&release)
         .fixed(&config.home.to_bytes())
         .finish())

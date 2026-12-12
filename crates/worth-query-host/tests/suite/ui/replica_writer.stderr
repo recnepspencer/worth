@@ -1,0 +1,47 @@
+error[E0599]: no method named `session` found for struct `ReadReplica<P>` in the current scope
+ --> tests/suite/ui/replica_writer.rs:5:13
+  |
+5 |     replica.session(who);
+  |             ^^^^^^^ method not found in `ReadReplica<P>`
+
+error[E0599]: no method named `effects` found for struct `ReadReplica<P>` in the current scope
+ --> tests/suite/ui/replica_writer.rs:6:13
+  |
+6 |     replica.effects();
+  |             ^^^^^^^ method not found in `ReadReplica<P>`
+
+error[E0599]: no method named `tick_schedules` found for struct `ReadReplica<P>` in the current scope
+ --> tests/suite/ui/replica_writer.rs:7:13
+  |
+7 |     replica.tick_schedules(MAIN);
+  |             ^^^^^^^^^^^^^^ method not found in `ReadReplica<P>`
+
+error[E0599]: no method named `governance` found for struct `ReadReplica<P>` in the current scope
+ --> tests/suite/ui/replica_writer.rs:8:13
+  |
+8 |     replica.governance();
+  |             ^^^^^^^^^^ method not found in `ReadReplica<P>`
+
+error[E0599]: no method named `promote` found for struct `ReadReplica<P>` in the current scope
+ --> tests/suite/ui/replica_writer.rs:9:13
+  |
+9 |     replica.promote();
+  |             ^^^^^^^ method not found in `ReadReplica<P>`
+
+error[E0599]: no method named `storage` found for struct `ReadReplica<P>` in the current scope
+  --> tests/suite/ui/replica_writer.rs:10:13
+   |
+10 |     replica.storage();
+   |             ^^^^^^^ method not found in `ReadReplica<P>`
+
+error[E0599]: no method named `secrets` found for struct `ReadReplica<P>` in the current scope
+  --> tests/suite/ui/replica_writer.rs:11:13
+   |
+11 |     replica.secrets();
+   |             ^^^^^^^ method not found in `ReadReplica<P>`
+
+error[E0599]: no method named `checkpoint` found for struct `ReadReplica<P>` in the current scope
+  --> tests/suite/ui/replica_writer.rs:12:13
+   |
+12 |     replica.checkpoint();
+   |             ^^^^^^^^^^ method not found in `ReadReplica<P>`

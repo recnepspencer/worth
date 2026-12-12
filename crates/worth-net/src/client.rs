@@ -16,6 +16,7 @@ pub struct WorthNetClient<P> {
     tls: RecordLayer<UnbufferedClientConnection>,
     decoder: wire::Decoder,
     outgoing: VecDeque<Vec<u8>>,
+    follower: Option<Box<crate::replica::Follower<P>>>,
     cert: [u8; 32],
     verifier: Vec<u8>,
     audience: Option<[u8; 32]>,
@@ -37,6 +38,7 @@ impl<P> WorthNetClient<P> {
             .map_err(|_| Error::Configuration)?;
         Ok(Self {
             tls: RecordLayer::new(tls),
+            follower: None,
             cert,
             verifier,
             audience: None,
@@ -49,6 +51,22 @@ impl<P> WorthNetClient<P> {
             outgoing: VecDeque::new(),
             program: PhantomData,
         })
+    }
+    /// Follow on a fresh mutually authenticated connection. Drive step
+    /// until the source closes or the operator chooses to disconnect.
+    pub fn follow(&mut self, replica: &worth_query_host::ReadReplica<P>) -> Result<(), Error> {
+        if self.closed || self.audience.is_some() || !self.outgoing.is_empty() {
+            return Err(Error::Busy);
+        }
+        let (follower, hello) = crate::replica::Follower::new(replica)?;
+        self.audience = Some(replica.channel());
+        self.follower = Some(Box::new(follower));
+        self.outgoing.push_back(hello);
+        Ok(())
+    }
+    /// Completed evaluations at this admitted follower, before release.
+    pub fn replica_executions(&self) -> u64 {
+        self.follower.as_ref().map_or(0, |f| f.executed)
     }
     pub fn negotiated_group(&self) -> Option<rustls::NamedGroup> {
         self.tls
@@ -79,6 +97,9 @@ impl<P> WorthNetClient<P> {
     fn send(&mut self, frame: WorthFrame) -> Result<(), Error> {
         if self.closed {
             return Err(Error::Draining);
+        }
+        if self.follower.is_some() {
+            return Err(Error::Invalid);
         }
         if self.channel.is_some() && !matches!(frame, WorthFrame::Unsubscribe) {
             return Err(Error::Invalid);
@@ -172,6 +193,7 @@ impl<P> WorthNetClient<P> {
         self.lease = None;
         self.pending_report = None;
         self.receipt = None;
+        self.follower = None;
         self.closed = true;
         self.outgoing.clear();
     }
@@ -253,6 +275,29 @@ impl<P> WorthNetClient<P> {
                     return Err(Error::Invalid);
                 }
                 match frame {
+                    Packet::Replica(bytes) => {
+                        let follower = self.follower.as_mut().ok_or(Error::Invalid)?;
+                        let cert = self
+                            .tls
+                            .state()
+                            .peer_certificates()
+                            .and_then(|chain| chain.first())
+                            .ok_or(Error::Unauthorized)?;
+                        if self.outgoing.len() >= 8 {
+                            return Err(Error::Busy);
+                        }
+                        if let Some(packet) = follower.receive(&bytes, cert)? {
+                            self.outgoing.push_back(packet)
+                        } else {
+                            self.withdraw();
+                        }
+                    }
+                    Packet::Frame(ref frame)
+                        if self.follower.is_some()
+                            && !matches!(frame, WorthFrame::Revoked | WorthFrame::Withdraw) =>
+                    {
+                        return Err(Error::Invalid)
+                    }
                     Packet::Frame(frame) => {
                         self.observe(&frame, now)?;
                         frames.push(frame);

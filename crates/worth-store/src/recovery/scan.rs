@@ -17,7 +17,7 @@ use crate::wal::{
 use crate::{Error, Media};
 
 /// What recovery must do to the end of the log before it can be appended to.
-pub(super) enum TailRepair {
+pub(crate) enum TailRepair {
     /// The last segment (`segment`) ends at its last valid frame.
     Clean { segment: Segment },
     /// Cut the last segment back to its last valid frame.
@@ -33,7 +33,7 @@ pub(super) enum TailRepair {
 }
 
 /// The valid prefix of the WAL.
-pub(super) struct WalScan {
+pub(crate) struct WalScan {
     pub(crate) ends: std::collections::VecDeque<u64>,
     pub(crate) chain: Vec<Segment>,
     pub(crate) last_lsn: u64,
@@ -48,7 +48,7 @@ pub(super) struct WalScan {
 }
 
 /// Scans every segment the manifest still needs.
-pub(super) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Error> {
+pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Error> {
     // A seeded store must have room for its first WAL position. Reject
     // exhaustion before the epoch reservation or segment creation.
     if manifest.checkpoint_lsn == u64::MAX {

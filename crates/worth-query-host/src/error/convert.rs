@@ -9,6 +9,7 @@ impl From<worth_relational::Error> for Error {
                 error @ (worth_store::Error::ArchiveBehind
                 | worth_store::Error::ArchivePressure
                 | worth_store::Error::ArchiveDiverged
+                | worth_store::Error::ReplicaRole
                 | worth_store::Error::ArchiveState
                 | worth_store::Error::ArchiveLimit { .. }
                 | worth_store::Error::OutsideCoverage),
@@ -148,6 +149,9 @@ impl From<worth_store::Error> for Error {
         }
         if let worth_store::Error::ArchiveDiverged = error {
             return Self::ArchiveDiverged;
+        }
+        if let worth_store::Error::ReplicaRole = error {
+            return Self::ReplicaRole;
         }
         if let worth_store::Error::ArchiveState = error {
             return Self::ArchiveState;

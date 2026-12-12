@@ -41,6 +41,7 @@ pub enum Error {
     ArchiveBehind,
     ArchivePressure,
     ArchiveDiverged,
+    ReplicaRole,
     ArchiveState,
     ArchiveLimit {
         required: u64,
@@ -190,6 +191,7 @@ impl fmt::Display for Error {
             Self::ArchiveBehind => worth_store::Error::ArchiveBehind.fmt(f),
             Self::ArchivePressure => worth_store::Error::ArchivePressure.fmt(f),
             Self::ArchiveDiverged => worth_store::Error::ArchiveDiverged.fmt(f),
+            Self::ReplicaRole => worth_store::Error::ReplicaRole.fmt(f),
             Self::ArchiveState => worth_store::Error::ArchiveState.fmt(f),
             Self::ArchiveLimit { required } => worth_store::Error::ArchiveLimit { required: *required }.fmt(f),
             Self::OutsideCoverage => worth_store::Error::OutsideCoverage.fmt(f),
@@ -246,6 +248,7 @@ impl Error {
             | Self::ArchiveBehind
             | Self::ArchivePressure
             | Self::ArchiveDiverged
+            | Self::ReplicaRole
             | Self::ArchiveState
             | Self::ArchiveLimit { .. }
             | Self::OutsideCoverage
@@ -308,6 +311,7 @@ impl Error {
             Self::ArchiveBehind
             | Self::ArchivePressure
             | Self::ArchiveDiverged
+            | Self::ReplicaRole
             | Self::ArchiveState
             | Self::ArchiveLimit { .. }
             | Self::OutsideCoverage

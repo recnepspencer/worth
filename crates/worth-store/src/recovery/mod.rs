@@ -9,7 +9,7 @@
 //! no `(epoch, LSN)` stamp is ever issued for two different records.
 
 mod reader;
-mod scan;
+pub(crate) mod scan;
 
 pub use reader::RecoveryReader;
 
@@ -126,6 +126,9 @@ fn admitted_manifest(
         (false, None) => Manifest::fresh(home),
         (false, Some(floor)) => Manifest::above(home, floor),
     };
+    if previous.replica.is_some() {
+        return Err(Error::ReplicaRole);
+    }
     if previous.home != home {
         return Err(Error::ForeignHome {
             expected: home,
@@ -253,7 +256,11 @@ fn reserve(media: &dyn Media, AdmittedRepair(pending): AdmittedRepair) -> Result
 
 /// Cuts the torn tail (only after the epoch reservation is durable) and
 /// makes sure an active segment exists.
-fn repair_tail(media: &dyn Media, home: HomeId, scan: &WalScan) -> Result<(WalTip, u64), Error> {
+pub(crate) fn repair_tail(
+    media: &dyn Media,
+    home: HomeId,
+    scan: &WalScan,
+) -> Result<(WalTip, u64), Error> {
     // A clean or cut tail keeps the scanned last segment active; a created
     // one follows every scanned segment.
     let sealed_before_last = || {
@@ -303,7 +310,7 @@ fn repair_tail(media: &dyn Media, home: HomeId, scan: &WalScan) -> Result<(WalTi
 
 /// Decode the published index before reserving the epoch. A broken
 /// index must not advance the manifest or discard other indexes.
-fn load_pages(media: &dyn Media, manifest: &Manifest) -> Result<PageTable, Error> {
+pub(crate) fn load_pages(media: &dyn Media, manifest: &Manifest) -> Result<PageTable, Error> {
     if manifest.page_index == 0 {
         return Ok(PageTable::default());
     }
