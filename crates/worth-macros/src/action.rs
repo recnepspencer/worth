@@ -57,8 +57,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     attrs.finish(KEYS)?;
     let ident = &input.ident;
     let row = emit_row(ident, &name, version, &mut fields)?;
-    let (rows, field_writes) = written(ident, &writes)?;
-    let writes = rows;
+    let (targets, write_impls) = written(ident, &writes)?;
     Ok(quote! {
         #row
         impl ::worth_query_decl::WorthAction for #ident {
@@ -67,19 +66,20 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 <Self as ::worth_query_decl::WorthRow>::VERSION,
             )
             .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS)
-            .writes(&[#(<#writes as ::worth_query_decl::WorthRow>::NAME),*])
+            .writes(&[#(#targets),*])
             #posture;
         }
-        #field_writes
+        #write_impls
     })
 }
 
-/// The rows `writes(..)` names, and the write impls: `Writes<Row>` and every
+/// The targets `writes(..)` names, and the write impls: `Writes<Row>` and every
 /// field for a whole row, `WritesField<Entity, F>` alone for a field
 /// (`Entity::FIELD`). A row named both ways, or twice whole, is refused.
-fn written(action: &syn::Ident, writes: &[syn::Path]) -> Result<(Vec<syn::Path>, TokenStream)> {
+fn written(action: &syn::Ident, writes: &[syn::Path]) -> Result<(Vec<TokenStream>, TokenStream)> {
     let key = |path: &syn::Path| quote!(#path).to_string();
-    let (mut rows, mut whole, mut parted) = (Vec::new(), Vec::new(), Vec::new());
+    let mut targets = Vec::new();
+    let mut rows = std::collections::BTreeMap::new();
     let mut impls = TokenStream::new();
     for path in writes {
         let field = path.segments.len() > 1
@@ -88,46 +88,39 @@ fn written(action: &syn::Ident, writes: &[syn::Path]) -> Result<(Vec<syn::Path>,
                 name.chars()
                     .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
             });
-        let entity = match field {
-            true => {
-                let mut entity = path.clone();
-                entity.segments.pop();
-                entity.segments.pop_punct();
-                impls.extend(quote! {
-                    impl ::worth_query_decl::WritesField<#entity, { #path.position() }> for #action {}
-                });
-                parted.push(key(&entity));
-                entity
+        let mut row = path.clone();
+        if field {
+            row.segments.pop();
+            row.segments.pop_punct();
+            targets.push(quote!(::worth_query_decl::ActionWrite::Field(#path.id())));
+            impls.extend(quote! {
+                impl ::worth_query_decl::WritesField<#row, { #path.position() }> for #action {}
+            });
+        } else {
+            targets.push(quote!(::worth_query_decl::ActionWrite::Row(
+                <#row as ::worth_query_decl::WorthRow>::NAME
+            )));
+            impls.extend(quote! {
+                impl ::worth_query_decl::Writes<#row> for #action {}
+                impl<const F: u16> ::worth_query_decl::WritesField<#row, F> for #action {}
+            });
+        }
+        if let Some(previous_field) = rows.insert(key(&row), field) {
+            if previous_field != field {
+                return Err(Error::new_spanned(
+                    row,
+                    "a row is written whole (`Entity`) or field by field (`Entity::FIELD`), not both",
+                ));
             }
-            false => {
-                impls.extend(quote! {
-                    impl ::worth_query_decl::Writes<#path> for #action {}
-                    impl<const F: u16> ::worth_query_decl::WritesField<#path, F> for #action {}
-                });
-                if whole.contains(&key(path)) {
-                    return Err(Error::new_spanned(
-                        path,
-                        "this row is already written whole",
-                    ));
-                }
-                whole.push(key(path));
-                path.clone()
+            if !field {
+                return Err(Error::new_spanned(
+                    path,
+                    "this row is already written whole",
+                ));
             }
-        };
-        if !rows.iter().any(|row: &syn::Path| key(row) == key(&entity)) {
-            rows.push(entity);
         }
     }
-    if let Some(both) = rows
-        .iter()
-        .find(|row| whole.contains(&key(row)) && parted.contains(&key(row)))
-    {
-        return Err(Error::new_spanned(
-            both,
-            "a row is written whole (`Entity`) or field by field (`Entity::FIELD`), not both",
-        ));
-    }
-    Ok((rows, impls))
+    Ok((targets, impls))
 }
 
 /// `fresh_auth(max_age_secs = 300, single_use)`: the step-up policy every

@@ -284,6 +284,10 @@ const TO_PROJECT: FollowPath<Task, Project> =
   else. `writes(Account::LABEL, Account::NOTE)` declares single fields
   instead: the action may `set`, `clear` or `add` exactly those
   (`WritesField<E, F>`), and a write of any other field does not compile.
+  `ActionDecl::written()` records each `ActionWrite::Row` or
+  `ActionWrite::Field` separately. The host checks ordinary and ordered
+  writes against that declaration even for handwritten trait implementations.
+  Only a whole-row declaration allows insertion, replacement or deletion.
 - A rule's `Violation::new(..).witness(Account::CREDIT_LIMIT)` names the
   fields that witness it, and the refusal reports them.
 - `effect = external` allows `draft.send_effect`.
@@ -1009,11 +1013,12 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   it began with, and writes in the same draft: a recurring task copies its
   template rows. The query refuses a definer that may not enter the
   branch. The query's whole table, and every grant deciding who sees its
-  rows, joins the attempt's read set: when a commit changes either before
-  the firing lands, `tick_schedules` returns that `Conflict` and leaves
-  the occurrence due, so the next tick fires it again on the new head.
-  Any action's draft can query the same way; `Session::act` runs such an
-  attempt again by itself.
+  rows, joins the attempt's read set. A competing commit that changes
+  either can invalidate the firing. A handler that reads a field can also
+  cross a grant boundary before sealing, including expiry without a new
+  commit. In that case the host reports a `ReadSetChanged` conflict.
+  On conflict, `tick_schedules` leaves the occurrence due so the next tick
+  can retry with current authority. A fresh `Session::act` retries internally.
 
 ## 10. Inspect and certify
 

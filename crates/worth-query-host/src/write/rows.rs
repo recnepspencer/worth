@@ -260,7 +260,10 @@ impl<P, A> Draft<'_, P, A> {
             "the counter would overflow i64",
         ))?;
         self.tx.put(id.id(), aspect, vec![Value::Int(total)])?;
-        self.log.wrote(E::NAME);
+        self.log
+            .fields
+            .wrote
+            .insert((layout.name, Some(field.index())));
         Ok(())
     }
 

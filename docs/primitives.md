@@ -72,7 +72,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Law reconciliation | `worth-relational/src/constraints/mod.rs::reconcile_by_law` | Re-runs every rule a movement can break before it lands. |
 | Host write door | `worth-query-host/src/home/mod.rs::Core::open_tx` | Every authenticated host transaction opens here. |
 | Entity splits | `worth-relational/src/naming/split.rs::Naming::split` | Retires or continues the parent, mints the children and records the posture. Typed splits prepare all births first and persist successors in name order. |
-| Declared actions | `worth-query-host/src/session/mod.rs::Session::act` | Typed, idempotent writes bounded by `Writes<E>`. |
+| Declared actions | `worth-query-host/src/session/mod.rs::Session::act` | Typed, idempotent writes bounded by `Writes<E>` and `WritesField<E, F>`. `write::action::confine` checks ordinary and staged writes against `ActionDecl::written()`. |
 | Blob attachment | `worth-relational/src/commit/blobs.rs::Tx::consume_blobs` | Checks the settled target and spends the principal's ticket in the row's own commit. |
 | Upload custody | `worth-relational/src/home/uploads.rs` | Owns non-rewinding deadlines, finish, abort and bounded expiry. |
 | Blob reachability | `worth-relational/src/home/blob_gc.rs::Reachability::trace` | Walks branch heads, redo tips, tags and home rows for `Home::with_checkpoint_inventory` and environment copies. GC extends the same visited set with snapshots, pending publications and the WAL suffix. |

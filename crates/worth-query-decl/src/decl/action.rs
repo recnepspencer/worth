@@ -4,7 +4,7 @@ use crate::{ApprovalRule, ApprovalTrigger};
 use worth_authz::{Ability, AbilityId, AuthChallengePolicy, QuorumExpr};
 use worth_value::SchemaDescriptor;
 
-use crate::row::{lower, FieldDecl};
+use crate::row::{lower, FieldDecl, FieldId};
 use crate::Error;
 
 /// Whether an action reaches outside the home. The posture decides where it
@@ -28,7 +28,24 @@ impl EffectPosture {
     }
 }
 
-/// The declaration of one action: its typed input, the rows it may write,
+/// One entry in an action's write set. Only a whole row grants structural
+/// operations such as insertion, replacement and deletion.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ActionWrite {
+    Row(&'static str),
+    Field(FieldId),
+}
+
+impl ActionWrite {
+    pub const fn row(self) -> &'static str {
+        match self {
+            Self::Row(row) => row,
+            Self::Field(field) => field.row(),
+        }
+    }
+}
+
+/// The declaration of one action: its typed input, the rows or fields it may write,
 /// its effect posture and any step-up authentication it demands. Writes are
 /// authorized per row by the program's `BranchAuthorization`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,7 +53,7 @@ pub struct ActionDecl {
     name: &'static str,
     version: u16,
     fields: &'static [FieldDecl],
-    writes: &'static [&'static str],
+    writes: &'static [ActionWrite],
     effect: EffectPosture,
     fresh_auth: Option<AuthChallengePolicy>,
     requires: Option<Ability>,
@@ -61,8 +78,8 @@ impl ActionDecl {
         Self { fields, ..self }
     }
 
-    /// The entities, records and relations the action writes.
-    pub const fn writes(self, writes: &'static [&'static str]) -> Self {
+    /// Whole entities, records, relations or individual fields the action writes.
+    pub const fn writes(self, writes: &'static [ActionWrite]) -> Self {
         Self { writes, ..self }
     }
 
@@ -137,7 +154,7 @@ impl ActionDecl {
         self.fields
     }
 
-    pub const fn written(&self) -> &'static [&'static str] {
+    pub const fn written(&self) -> &'static [ActionWrite] {
         self.writes
     }
 

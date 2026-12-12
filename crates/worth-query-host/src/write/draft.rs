@@ -215,7 +215,7 @@ impl<P, A> EditStage<'_, P, A> {
         };
         let named = (0..layout.fields.len()).filter(|f| written.contains(*f) && formula(f));
         self.log.formulas.extend(named.map(|field| (entity, field)));
-        self.log.wrote.insert(layout.name);
+        self.log.wrote.insert((layout.name, written.slot()));
         Ok(())
     }
 

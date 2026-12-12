@@ -48,7 +48,7 @@ mod row;
 
 pub use decl::{
     admit_written, custom_slot, reads_itself, AbilitySetDecl, ActionDecl, ActionPlanDigest,
-    AllOpen, ApprovalRule, ApprovalTrigger, BranchPattern, BranchRuleDecl, CompareOp,
+    ActionWrite, AllOpen, ApprovalRule, ApprovalTrigger, BranchPattern, BranchRuleDecl, CompareOp,
     DisclosedWith, EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, Formula,
     FormulaRead, FormulaRefusal, IdentifiableRelation, IndexDecl, IndexKind, LineagePosture,
     ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, Openness, OrderDecl,

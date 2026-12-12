@@ -70,13 +70,14 @@ struct FieldLog {
     /// Each formula field the attempt wrote: its writer knows its source,
     /// whatever it may read of the row.
     formulas: BTreeSet<(EntityId, usize)>,
-    /// The name of every row, record and relation the attempt wrote.
-    wrote: BTreeSet<&'static str>,
+    /// Actual layout and slot targeted, including no-ops. A structural
+    /// operation needs the whole row even when only one value changes.
+    wrote: BTreeSet<(&'static str, Option<usize>)>,
 }
 
 impl WriteLog {
     fn wrote(&mut self, name: &'static str) {
-        self.fields.wrote.insert(name);
+        self.fields.wrote.insert((name, None));
     }
 }
 

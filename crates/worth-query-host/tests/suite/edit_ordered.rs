@@ -297,6 +297,40 @@ fn caught_worker_panic_rolls_back_and_still_fences_its_deciding_read() {
 }
 
 #[test]
+fn a_caught_stage_panic_discards_the_prefix_and_its_write_log() {
+    use super::fixture::Stray;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    let (editor, _) = editors(2);
+    let (row, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+            d.insert(part("point", 4, 2))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let before = editor.pin().unwrap().commit();
+    editor
+        .act::<Stray, _>(Run::Fresh, row.id(), None, |d| {
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                d.edit_ordered(
+                    &[5, 6],
+                    |_, &x| Ok(x),
+                    |stage, x| {
+                        stage.set(row, Part::X, x)?;
+                        assert_ne!(x, 6, "stage stopped");
+                        Ok::<_, Error>(())
+                    },
+                )
+            }));
+            assert!(result.is_err());
+            assert_eq!(d.field(row, Part::X)?, Some(4));
+            Ok(())
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(editor.pin().unwrap().commit(), before);
+}
+
+#[test]
 fn only_declared_fields_can_be_staged_and_evaluation_is_read_only() {
     trybuild::TestCases::new().compile_fail("tests/suite/ui/edit_ordered.rs");
 }

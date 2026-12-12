@@ -7,7 +7,9 @@ use worth_authz::{FieldPolicy, RowFilter};
 use worth_value::ValueKind;
 
 use super::assemble::Catalog;
-use crate::{CompareOp, EntityDecl, Error, FieldDecl, FieldId, ProducerDecl, QueryDecl};
+use crate::{
+    ActionWrite, CompareOp, EntityDecl, Error, FieldDecl, FieldId, ProducerDecl, QueryDecl,
+};
 
 /// Checks every use and returns each query's admitted filter.
 pub(super) fn check_uses(
@@ -21,10 +23,21 @@ pub(super) fn check_uses(
                 "an action declares the rows it writes: `writes(Entity, ...)`",
             ));
         }
-        action
-            .written()
-            .iter()
-            .try_for_each(|&row| catalog.row(action.name(), row))?;
+        for target in action.written() {
+            let fields = catalog.row(action.name(), target.row())?;
+            if let ActionWrite::Field(field) = target
+                && field.index() >= fields.len()
+            {
+                return Err(Error::invalid(
+                    action.name(),
+                    format!(
+                        "writes undeclared field {} of `{}`",
+                        field.index(),
+                        field.row()
+                    ),
+                ));
+            }
+        }
         for field in action.field_decls() {
             if let Some(target) = field.shape().target() {
                 catalog.entity(action.name(), target)?;
@@ -159,10 +172,9 @@ fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), 
             "a producer declares what it reads: `reads(Entity, ...)`",
         ));
     }
-    producer
-        .read_set()
-        .iter()
-        .try_for_each(|&row| catalog.row(producer.name(), row))?;
+    for &row in producer.read_set() {
+        catalog.row(producer.name(), row)?;
+    }
     if let Some(memo) = producer.memo_footprint() {
         for field in memo.fields() {
             if !producer.read_set().contains(&field.row()) {

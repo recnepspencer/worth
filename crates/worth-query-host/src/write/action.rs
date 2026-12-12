@@ -2,14 +2,14 @@
 //! speculative branch, the ability it requires on its subject is decided
 //! before it runs or replays and again in its own commit, a step-up it
 //! demands is admitted before it runs and spent in its own commit, and the
-//! action writes only the rows it declares.
+//! action writes only the rows and fields it declares.
 
 use worth_authz::{
     Ability, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof, GrantTarget, IntentDigest,
     Rights,
 };
 use worth_id::{derive, BranchId, Domain, EntityId};
-use worth_query_decl::{ActionDecl, EffectPosture, WorthAction};
+use worth_query_decl::{ActionDecl, ActionWrite, EffectPosture, WorthAction};
 use worth_relational::{ActionPlan, Reader, StepUp, Tx};
 
 use super::WriteLog;
@@ -153,22 +153,21 @@ pub(super) fn sends_effects(decl: &ActionDecl) -> bool {
     decl.effect() == EffectPosture::ExternalEffect
 }
 
-/// Refuses a write action `decl` does not declare: the backstop behind
-/// the compile-time [`Writes`](worth_query_decl::Writes) bound, for an
-/// action whose bound was written by hand rather than derived.
+/// Backstop for handwritten `Writes` and `WritesField` implementations.
+/// A whole row covers every slot. Even all its individual fields together
+/// do not authorize a whole-row operation.
 pub(super) fn confine(decl: &ActionDecl, log: &WriteLog) -> Result<(), Error> {
-    let declared = decl.written();
-    match log
-        .fields
-        .wrote
-        .iter()
-        .copied()
-        .find(|name| !declared.contains(name))
-    {
-        Some(wrote) => Err(Error::UndeclaredWrite {
-            action: decl.name(),
-            wrote,
-        }),
-        None => Ok(()),
+    for &(row, slot) in &log.fields.wrote {
+        let permitted = decl.written().iter().any(|target| match target {
+            ActionWrite::Row(name) => *name == row,
+            ActionWrite::Field(field) => field.row() == row && Some(field.index()) == slot,
+        });
+        if !permitted {
+            return Err(Error::UndeclaredWrite {
+                action: decl.name(),
+                wrote: row,
+            });
+        }
     }
+    Ok(())
 }
