@@ -876,6 +876,10 @@ Completion leaves the ticket available to its principal until attachment,
 `session.blobs().abort_staged(id)?` or expiry. Retry a keyed action with
 the same key and request digest.
 
+A named branch or preview can stage and attach its principal's uploads.
+Attachment spends the ticket once, even if the branch is discarded or
+the edit is undone. The branch still cannot dispatch external effects.
+
 If you selected the row with `pin.view(vault)?`, use
 `pin.open_blob(vault, Vault::DRAWING)?` to read that revision even after
 another edit. For the current head, use `session.blobs().open(vault, Vault::DRAWING)?`.

@@ -45,7 +45,7 @@ fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop(
     let selected = owner.pin().unwrap();
     let mut prefix = [0; 32];
     reader.read_exact(&mut prefix).unwrap();
-    assert!(owner.blobs().writer().is_err());
+    owner.blobs().writer().unwrap().abort().unwrap();
     let second = selected.open_blob(vault, Vault::DRAWING).unwrap().unwrap();
     drop(selected);
     owner.branches().switch(MAIN).unwrap();
