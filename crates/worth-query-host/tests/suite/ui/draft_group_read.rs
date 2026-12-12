@@ -1,0 +1,58 @@
+use worth_query_decl::{
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthManagedIndex,
+    WorthSchema,
+};
+use worth_query_host::{Draft, Error, GroupTotal};
+
+#[derive(WorthSchema)]
+#[worth(entity = "bank.account")]
+pub struct Account {
+    pub credit_limit: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "bank.customer")]
+pub struct Customer {
+    pub number: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "bank.allocation", disclosed_with = Account)]
+pub struct Allocation {
+    pub account: EntityRef<Account>,
+    pub pocket: i64,
+    pub amount: i64,
+}
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "bank.by_pocket", on = Allocation,
+    group_sum(account, pocket, amount), unit = "bank.cent")]
+pub struct ByPocket;
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "bank.credit", on = Account, ordered(credit_limit))]
+pub struct ByCreditLimit;
+
+pub struct Inspect;
+impl WorthAction for Inspect {
+    const ACTION: worth_query_decl::ActionDecl =
+        worth_query_decl::ActionDecl::new("bank.inspect", 1);
+}
+
+worth_program! {
+    pub struct Bank;
+    name: "bank",
+    entities: [Account, Customer, Allocation],
+    indexes: [ByCreditLimit, ByPocket],
+    actions: [Inspect],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+pub fn inspect(
+    draft: &mut Draft<'_, Bank, Inspect>,
+    owner: EntityRef<Account>,
+) -> Result<GroupTotal<ByPocket>, Error> {
+    draft.group_total::<ByPocket>(owner, 7)
+}
+
+fn main() {}

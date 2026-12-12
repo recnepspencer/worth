@@ -9,14 +9,14 @@ use super::sub_accounts::reader_of;
 use worth_query_decl::{Declares, EntityRef, GroupIndex, IndexDecl, IndexKind, WorthIndex};
 use worth_query_host::{Error, GrantTarget, Home, PinnedSnapshot, Resolutions, Session};
 
-fn opened() -> (Home<Bank>, Session<Bank>, EntityRef<Account>) {
+pub(super) fn opened() -> (Home<Bank>, Session<Bank>, EntityRef<Account>) {
     let home = home();
     let teller = member(&home, "teller", TELLER);
     let owner = open_account(&teller, NORTH, open_hub(&teller), "ada").account;
     (home, teller, owner)
 }
 
-fn allocation(account: EntityRef<Account>, pocket: i64, usd_cents: i64) -> Allocation {
+pub(super) fn allocation(account: EntityRef<Account>, pocket: i64, usd_cents: i64) -> Allocation {
     Allocation {
         account,
         pocket,
@@ -24,11 +24,19 @@ fn allocation(account: EntityRef<Account>, pocket: i64, usd_cents: i64) -> Alloc
         memo_code: 0,
     }
 }
-fn add(teller: &Session<Bank>, owner: EntityRef<Account>, amount: i64) -> EntityRef<Allocation> {
+pub(super) fn add(
+    teller: &Session<Bank>,
+    owner: EntityRef<Account>,
+    amount: i64,
+) -> EntityRef<Allocation> {
     act::<Teller, _>(teller, |w| w.insert(allocation(owner, 7, amount))).unwrap()
 }
 
-fn pair(pin: &PinnedSnapshot<Bank>, owner: EntityRef<Account>, bucket: i64) -> (u64, i128) {
+pub(super) fn pair(
+    pin: &PinnedSnapshot<Bank>,
+    owner: EntityRef<Account>,
+    bucket: i64,
+) -> (u64, i128) {
     let result = pin.group_total::<ByPocket>(owner, bucket).unwrap();
     (result.count(), result.sum())
 }

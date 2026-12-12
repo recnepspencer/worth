@@ -16,7 +16,7 @@ use worth_value::BlobRef;
 
 use super::authorized::authorize;
 use super::identified::follow_identified_edges;
-use super::probes::SpatialProbe;
+use super::probes::IndexProbe;
 use super::record::{Advance, CommitRecord, RootDelta};
 use super::settle::settle_derived;
 use super::stages::{check_effect_posture, discover_affected_scopes, CommitStage};
@@ -50,8 +50,8 @@ pub(crate) struct Prepared {
     pub(crate) stages: Vec<CommitStage>,
     /// Partitions the action's writes reach that it never opened.
     pub(crate) affected: usize,
-    /// Spatial queries the action ran, and the schema to re-run them under.
-    pub(crate) probes: (Vec<SpatialProbe>, Schema),
+    /// Index predicates the action ran, and the schema to re-run them under.
+    pub(super) probes: (Vec<IndexProbe>, Schema),
     /// Every derived target the action settled on the head it began on.
     pub(crate) settled: BTreeSet<Target>,
 }

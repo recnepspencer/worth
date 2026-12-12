@@ -249,10 +249,30 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
 ```
 
 - **Declared actions only.** `A: WorthAction`, and the program must declare
-  it (`P: Declares<A>`). Every `Draft` method (`insert`, `insert_owned`,
+  it (`P: Declares<A>`). Each row write (`insert`, `insert_owned`,
   `reparent`, `move_scope`, `put`, `set`, `clear`, `add`, `delete`, `relate`, `unrelate`) is
   bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
   impls, so an undeclared write does not compile.
+- **Staged group reads.** `Draft::group_total::<I>(owner, bucket)` uses the
+  pin's declaration and result type. It requires no write permission on
+  the member type. `Draft::query` still reads the starting head. For a total,
+  the spine checks branch entry and owner visibility against committed
+  authority, including both placements after a move. A newly placed owner
+  requires a negative base lookup and creation authority. A deleted,
+  missing or hidden owner yields `NotFound`.
+  The draft visits pending keys (including equal writes), deduplicates
+  changed subjects and applies their before and after contributions to a
+  shared copy of the measured root. The copy dies after the range read.
+  Only ordinary settlement can publish a root.
+- **Publication after a group read.** The first base pair for each
+  declaration, owner and bucket stays in the probe set across later reads
+  and rollback. On movement the fence asks the receiving root for that
+  pair. Point and range reads also protect the touched members, placement
+  and authority. A compensating transfer between untouched members can
+  rebase. Moving either member depends on its original price even when
+  the action moves it back. Home-only writes and effects use the same
+  fence, including the second check after a concurrent home change.
+  An action publishing nothing has only an attempt observation.
 - **Scope moves.** `Draft::move_scope` delegates to `Tx::move_scope`.
   The directory records the new scope under the same identity. A class
   owner and up to 512 co-disclosed children keep their shared cluster.

@@ -1,4 +1,6 @@
 //! Independent source, class and page observations on real branch heads.
+mod draft;
+mod interleavings;
 mod media;
 mod subjects;
 use super::co_disclosure_world::{CELL, CELLS, HIDDEN, SHEET};
@@ -17,7 +19,7 @@ pub(super) const OWNER: SchemaAspectId = SchemaAspectId::new(10);
 pub(super) const BUCKET: SchemaAspectId = SchemaAspectId::new(11);
 pub(super) const PRICE: SchemaAspectId = SchemaAspectId::new(12);
 const MEMO: SchemaAspectId = SchemaAspectId::new(13);
-const SUM: SchemaAspectId = SchemaAspectId::new(14);
+pub(super) const SUM: SchemaAspectId = SchemaAspectId::new(14);
 
 fn builder() -> SchemaBuilder {
     let mut b = CELLS

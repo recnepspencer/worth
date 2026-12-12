@@ -118,7 +118,10 @@ impl Tx {
         Ok(())
     }
 
-    fn committed_placement(&mut self, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
+    pub(super) fn committed_placement(
+        &mut self,
+        entity: EntityId,
+    ) -> Result<Option<DirectoryRow>, Error> {
         self.rows
             .get_committed(&directory_key(entity))?
             .map(|cell| DirectoryRow::decode(&cell))
