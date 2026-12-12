@@ -1,6 +1,7 @@
 mod adversarial;
 mod bank_recovery;
 mod continuity;
+mod outcome;
 use super::bank::*;
 use bank_program::{Bank, Operations};
 use std::time::Duration;

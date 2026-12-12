@@ -1,0 +1,12 @@
+from lab import *
+print("===== one 40 MiB attachment committed while a follower is healthy")
+d=new("big"); p=port(); s=source(d,p); f=follower(d,p); s.cmd("sync"); s.cmd("blob 40 1"); s.cmd("set 9"); time.sleep(3); s.cmd("fstatus"); s.cmd("sync 8"); f.kill()
+print("===== a fresh follower for a Home holding >32 MiB"); f=follower(d,p,"new","f2"); s.cmd("sync 8"); f.kill(); s.kill()
+print("===== same total as many small attachments (36 x 1 MiB)")
+d=new("big2"); p=port(); s=source(d,p)
+for i in range(36): s.cmd(f"blob 1 {i+10}")
+f=follower(d,p); s.cmd("sync 8"); f.kill(); s.kill()
+print("===== continuous archive active, then a new follower")
+d=new("arch"); p=port(); s=source(d,p); s.cmd("archive"); s.cmd("set 3"); f=follower(d,p); s.cmd("sync 8"); s.cmd("archivestep"); s.cmd("sync 8"); s.cmd("set 4"); s.cmd("sync 8"); f.kill(); s.kill()
+print("===== clerk reads while somebody has a gesture open")
+d=new("gest"); p=port(); s=source(d,p); f=follower(d,p); s.cmd("sync"); s.cmd("gesture 3 1500"); s.cmd("sync 5"); s.cmd("read"); f.kill(); s.kill()
