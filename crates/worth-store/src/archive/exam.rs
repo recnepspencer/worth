@@ -40,20 +40,34 @@ impl Output<'_> {
 }
 
 fn inventory(
+    archive: &BackupArchive,
     ns: &str,
     parts: u64,
-    mut transfer: impl FnMut(&str, u64) -> Result<Vec<u8>, Error>,
+    mut transfer: impl FnMut(&str, u64, Option<u64>) -> Result<Vec<u8>, Error>,
 ) -> Result<(), Error> {
     let bytes = transfer(
         &format!("{ns}-inventory"),
         parts.checked_mul(41).ok_or(Error::Exhausted)?,
+        None,
     )?;
     let mut input = LeReader::new("inventory", &bytes);
+    let mut offset = 0u64;
     for _ in 0..parts {
-        let path = name(ns, input.u8()?, input.array()?);
-        transfer(&path, input.u64()?)?;
+        let kind = input.u8()?;
+        let digest = input.array()?;
+        let len = input.u64()?;
+        if kind == super::CHUNK {
+            transfer(&super::chunks::path(ns), len, Some(offset))?;
+            offset = offset.checked_add(len).ok_or(Error::Exhausted)?;
+        } else {
+            transfer(&name(ns, kind, digest), len, None)?;
+        }
     }
-    input.end()
+    input.end()?;
+    if offset != 0 && archive.media.stat(&super::chunks::path(ns))? != Some(offset) {
+        return Err(bad("chunk file length"));
+    }
+    Ok(())
 }
 
 impl BackupArchive {
@@ -74,13 +88,7 @@ impl BackupArchive {
             .map(|&id| Ok(self.verify(id, limits)?.receipt()))
             .collect::<Result<Vec<_>, Error>>()?;
         let tip = chain.compare(&interval.anchors, &bases)?;
-        let ranges = chain
-            .intervals
-            .partition_point(|(_, r)| r.through <= tip.end_lsn());
-        let selected = chain
-            .intervals
-            .get(..ranges)
-            .ok_or(Error::OutsideCoverage)?;
+        let ranges = chain.boundary(tip.end_lsn())?;
         let base = chain.base().receipt();
         let mut count = base
             .parts
@@ -88,7 +96,8 @@ impl BackupArchive {
             .and_then(|n| n.checked_add(usize_to_u64(interval.anchors.len())))
             .and_then(|n| n.checked_add(usize_to_u64(bases.len())))
             .ok_or(Error::Exhausted)?;
-        for (_, range) in selected {
+        for i in 0..ranges {
+            let (_, range) = chain.interval(i)?;
             count = count
                 .checked_add(range.parts)
                 .and_then(|n| n.checked_add(3))
@@ -108,22 +117,27 @@ impl BackupArchive {
         for later in bases {
             self.send_base(later.id, &mut output)?;
         }
-        for (prev, range) in selected {
-            let mut bytes = range.encode(base, *prev);
+        for i in 0..ranges {
+            let (prev, range) = chain.interval(i)?;
+            let mut bytes = range.encode(base, prev);
             bytes.extend_from_slice(&range.digest);
             output.object(RANGE, &bytes)?;
         }
-        let mut part = |path: &str, len| {
+        let mut part = |path: &str, len, offset| {
             check(len, output.left)?;
-            let bytes = self.read(path, size(len)?)?;
+            let bytes = match offset {
+                Some(at) => self.media.read_range(path, at, size(len)?)?,
+                None => self.read(path, size(len)?)?,
+            };
             output.object(PART, &bytes)?;
             Ok(bytes)
         };
-        inventory(&hex(&base.id.attempt), base.parts, &mut part)?;
-        for (prev, range) in selected {
-            let ns = format!("r-{}", hex(&range::namespace(*prev, range.through)));
-            part(&format!("{ns}-frames"), range.frame_bytes)?;
-            inventory(&ns, range.parts, &mut part)?;
+        inventory(self, &hex(&base.id.attempt), base.parts, &mut part)?;
+        for i in 0..ranges {
+            let (prev, range) = chain.interval(i)?;
+            let ns = format!("r-{}", hex(&range::namespace(prev, range.through)));
+            part(&format!("{ns}-frames"), range.frame_bytes, None)?;
+            inventory(self, &ns, range.parts, &mut part)?;
         }
         Ok(tip.clone())
     }
@@ -255,15 +269,18 @@ impl AuditPackage {
             ));
             prev = range.receipt(prev);
         }
-        let mut part = |path: &str, len| {
+        let mut part = |path: &str, len, offset| {
             let bytes = input.object(PART, Some(len))?;
-            archive.write(path, &bytes)?;
+            match offset {
+                Some(at) => archive.media.write_at(path, at, &bytes)?,
+                None => archive.write(path, &bytes)?,
+            };
             Ok(bytes)
         };
-        inventory(&hex(&base.id.attempt), base.parts, &mut part)?;
+        inventory(&archive, &hex(&base.id.attempt), base.parts, &mut part)?;
         for (after, ns, frames, count) in parts {
-            part(&format!("{ns}-frames"), frames).map_err(|_| invalid_range(after))?;
-            inventory(&ns, count, &mut part).map_err(|_| invalid_range(after))?;
+            part(&format!("{ns}-frames"), frames, None).map_err(|_| invalid_range(after))?;
+            inventory(&archive, &ns, count, &mut part).map_err(|_| invalid_range(after))?;
         }
         if input.objects != 0 || !matches!(input.src.read(&mut [0]), Ok(0)) {
             return Err(bad("trailing audit data"));

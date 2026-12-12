@@ -1,12 +1,8 @@
-//! Checkpoints. `PTree::flush` persists every tree node built since the
-//! last checkpoint, bottom-up, and one manifest page records what the root
-//! holds besides trees — its incarnation, branch references and the
-//! authority clock's high-water mark — with the
-//! cold roots of its home rows and commit graph in its links. Each retained
-//! commit's page links its write log and its snapshot's row and index
-//! roots, so the store's reclamation sees exactly what a checkpoint
-//! reaches. Opening reads the manifest page and nothing else; commits the
-//! checkpoint covers are never replayed.
+//! A checkpoint flushes resident tree nodes bottom-up. Its manifest
+//! records the incarnation, branch references and authority clock and
+//! links the home rows and commit graph. Each commit links its write log,
+//! snapshot rows and indexes so reclamation can follow the complete graph.
+//! Open reads the manifest and replays only the uncovered suffix.
 
 mod reference;
 use reference::{get_reference, put_reference};
@@ -251,11 +247,8 @@ pub(super) fn load(
 }
 
 impl Home {
-    /// Persists the current root and publishes it as the store's checkpoint,
-    /// retiring the WAL it covers; answers the LSN it covers.
-    ///
-    /// Capture under the writer, flush off-lane, then resplice the suffix
-    /// onto the cold root so the store cache owns checkpoint residency.
+    /// Publish the current root, retire the covered WAL and return its LSN.
+    /// Flush outside the writer lock, then replay the suffix on the cold root.
     pub fn checkpoint(&self) -> Result<u64, Error> {
         admit::<CheckpointOp>(&self.shared.admission)?;
         self.checkpoint_unlocked()
@@ -322,34 +315,21 @@ impl Home {
         let store = &self.shared.store;
         // The clock read now: no later reading is ever earlier, so the
         // mark recorded never runs ahead of what readers were shown.
-        let (body, links) = flush(
-            base,
-            self.now()?.unix_micros(),
-            self.shared.declarations,
-            None,
-        )?;
+        let clock = self.now()?.unix_micros();
+        let (body, links) = flush(base, clock, self.shared.declarations, None)?;
         let top = write_body(store.pages(), &body, &links)?;
         let receipt = match start {
             Some(reserved) => reserved.publish_held(&[top])?,
             None => store.checkpoint(&[top], lsn)?,
         };
-        let opened = open_manifest(&base.pages, top, self.shared.declarations, None)?;
-        let rows_of = |head| Ok(opened.graph.get(head)?.snapshot.rows.clone());
-        let derived = repointed(&base.derived.checkpoint_heads(), rows_of, &opened.derived)?.into();
-        let cold = DbRoot {
-            home_rows: opened.home_rows,
-            graph: opened.graph,
-            derived,
-            _pin: Some(opened.pin.clone()),
-            ..base.clone()
-        };
+        let (cold, pin, authority_floor) = reopen(base, top, self.shared.declarations)?;
         Ok((
             cold,
             PublishedCut {
                 lsn: lsn.get(),
-                pin: opened.pin,
+                pin,
                 generation: receipt.generation,
-                authority_floor: opened.manifest.authority_clock,
+                authority_floor,
             },
         ))
     }
@@ -363,4 +343,23 @@ impl Home {
         let _one = self.checkpoint_guard()?;
         copy(&*self.root()?)
     }
+}
+
+/// Move resident trees to their cold roots, keeping transient state and pins.
+pub(super) fn reopen(
+    base: &DbRoot,
+    top: PageRef,
+    declarations: Declarations,
+) -> Result<(DbRoot, Arc<RootPin>, i64), Error> {
+    let opened = open_manifest(&base.pages, top, declarations, None)?;
+    let rows_of = |head| Ok(opened.graph.get(head)?.snapshot.rows.clone());
+    let derived = repointed(&base.derived.checkpoint_heads(), rows_of, &opened.derived)?.into();
+    let cold = DbRoot {
+        home_rows: opened.home_rows,
+        graph: opened.graph,
+        derived,
+        _pin: Some(opened.pin.clone()),
+        ..base.clone()
+    };
+    Ok((cold, opened.pin, opened.manifest.authority_clock))
 }

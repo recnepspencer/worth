@@ -26,7 +26,7 @@ pub use ram_media::RamMedia;
 pub use seam::{AchievedDurability, Media, SyncStrength, WriterLease};
 
 pub(crate) use fused::{FusedMedia, Health};
-pub(crate) use seam::{read_all, sync_full};
+pub(crate) use seam::{read_all, sync_full, RangeReader};
 
 /// Which directory opens the caller authorizes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

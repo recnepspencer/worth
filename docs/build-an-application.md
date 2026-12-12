@@ -2034,6 +2034,12 @@ child. Configure required producers as for the matching release. Recovery
 reads their recorded outputs and leaves schedule handlers uninstalled.
 Omit `initial_owner` because the child inherits the recorded governance.
 
+Allow space on the system temporary volume for the verified pages, blobs,
+journal and indexes, in addition to the child directory. Verification and
+inspection use private files that close with the last reader or process.
+If temporary storage fills, free space and verify again. The temporary
+files are never a recovery destination.
+
 For a checkpoint, use the verified base while the archive is open.
 
 ```rust

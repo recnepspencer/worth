@@ -248,3 +248,86 @@ fn verified_blob_chunks_are_deduplicated_and_charge_exact_limits() {
         assert!(archive.verify(receipt.id, limits).is_err());
     }
 }
+
+#[test]
+fn chunk_syncs_are_batched_and_verified_content_survives_archive_damage() {
+    let (source, _) = open_ram(&RamDisk::new(), config(1));
+    let media = Arc::new(RamMedia::new(&RamDisk::new()));
+    let mut archive = BackupArchive::on_media(media.clone(), DirectoryMode::CreateOnly).unwrap();
+    let counters = media.observer();
+    let start = counters.snapshot();
+    let mut bytes = Vec::new();
+    for i in 0..9 {
+        bytes.extend(vec![i; 65536]);
+    }
+    bytes.extend_from_slice(b"tail");
+    let id = source.blobs().put(&bytes).unwrap();
+    let mut parts = archive.begin(request()).unwrap();
+    let top = parts.page(b"root", &[]).unwrap();
+    parts.blob(source.blobs().reader(id).unwrap()).unwrap();
+    let receipt = parts.finish(cut(), top).unwrap();
+    assert!(counters.snapshot().since(&start).full_syncs < 10);
+    let limits = RecoveryLimits::default();
+    let verified = archive.verify_base(receipt.id, limits).unwrap();
+    let chunks = media
+        .list("")
+        .unwrap()
+        .into_iter()
+        .find(|name| name.ends_with("-chunks"))
+        .unwrap();
+    let end = bytes.len() as u64;
+    assert_eq!(media.stat(&chunks).unwrap(), Some(end));
+    let last = media.read_range(&chunks, end - 1, 1).unwrap()[0];
+    media.write_at(&chunks, end - 1, &[last ^ 1]).unwrap();
+    assert!(archive.verify_base(receipt.id, limits).is_err());
+    media.write_at(&chunks, end - 1, &[last, 0]).unwrap();
+    assert!(archive.confirm_completion(receipt.id, limits).is_err());
+    assert_eq!(verified.blobs().read_all(id).unwrap(), bytes);
+}
+
+#[test]
+fn scratch_is_private_after_process_exit_and_refuses_unavailable_storage() {
+    use std::{env, fs, process};
+    const CHILD: &str = "WORTH_SCRATCH_CHILD";
+    if let Some(path) = env::var_os(CHILD) {
+        let archive = BackupArchive::open(path).unwrap();
+        let id = archive.discover(ATTEMPT).unwrap().unwrap();
+        match archive.verify_base(id, RecoveryLimits::default()) {
+            Ok(_live) => process::exit(37), // bypass all drops
+            Err(Error::Media { .. }) => process::exit(38),
+            Err(e) => panic!("{e:?}"),
+        }
+    }
+    let dir = crate::scratch_dir("scratch-exit");
+    let vault = dir.join("archive");
+    let temp = dir.join("private");
+    fs::create_dir(&temp).unwrap();
+    let receipt = publish(&mut BackupArchive::create(&vault).unwrap()).unwrap();
+    let run = |path: &std::path::Path| {
+        process::Command::new(env::current_exe().unwrap())
+            .arg("scratch_is_private_after_process_exit_and_refuses_unavailable_storage")
+            .env(CHILD, &vault)
+            .env("TMP", path)
+            .env("TEMP", path)
+            .env("TMPDIR", path)
+            .status()
+            .unwrap()
+            .code()
+    };
+    assert_eq!(run(&temp), Some(37));
+    assert_eq!(fs::read_dir(&temp).unwrap().count(), 0);
+    let blocked = dir.join("blocked");
+    fs::write(&blocked, b"occupied").unwrap();
+    assert_eq!(run(&blocked), Some(38));
+    assert_eq!(fs::read(blocked).unwrap(), b"occupied");
+    let archive = BackupArchive::open(vault).unwrap();
+    assert_eq!(
+        archive
+            .verify_base(receipt.id, request().limits)
+            .unwrap()
+            .base()
+            .receipt()
+            .cut,
+        cut()
+    );
+}

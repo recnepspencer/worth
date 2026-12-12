@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use worth_id::{CommitId, Derivation, Domain, HomeId};
 use worth_store::{
-    BackupArchive, BackupCut, BackupReceipt, BackupRequest, BlobId, RamDisk, RamMedia,
-    RecoveryLimits, RootPin, Store, StoreConfig, VerifiedCheckpoint,
+    BackupArchive, BackupCut, BackupReceipt, BackupRequest, BlobId, RecoveryLimits, RootPin,
+    VerifiedCheckpoint,
 };
 use worth_value::Value;
 
@@ -227,9 +227,8 @@ pub(super) fn load_base(
     {
         return Err(Error::Schema("incompatible backup release"));
     }
-    let (scratch, _) = Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home))?;
-    let top = base.rehydrate(scratch.pages(), limits)?;
-    let pages = Pages::inspection(scratch.pages().clone(), limits.max_entries, blobs);
+    let (scratch, top) = base.inspection_pages(limits)?;
+    let pages = Pages::inspection(scratch, limits.max_entries, blobs);
     let (root, floor) = checkpoint::load(&pages, home, &[top], declarations, None)?
         .ok_or(Error::Corrupt("missing checkpoint"))?;
     let entries = pages.finish_inspection(limits.max_entries)?;

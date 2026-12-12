@@ -1,10 +1,10 @@
+mod history;
 use super::format::{check, size};
 use super::range::namespace;
 use super::{hex, BackupArchive, BackupReceipt, Digest, RecoveryLimits, VerifiedCheckpoint};
 use crate::little_endian::LeReader;
 use crate::{
-    ArchiveId, BackupId, BlobCharges, Error, RamDisk, RamMedia, RangeReceipt, RecoveredRecord,
-    Store, StoreConfig,
+    ArchiveId, BackupId, BlobCharges, Error, RangeReceipt, RecoveredRecord, Store, StoreConfig,
 };
 use worth_id::{usize_to_u64, HomeId};
 
@@ -44,11 +44,11 @@ impl RecoveryPoint {
 pub struct VerifiedChain {
     base: VerifiedCheckpoint,
     scratch: Store,
-    records: Vec<RecoveredRecord>,
-    points: Vec<RecoveryPoint>,
-    ranges: Vec<(std::ops::Range<usize>, BlobCharges)>,
+    start: RecoveryPoint,
+    tip: RecoveryPoint,
+    count: usize,
+    range_count: usize,
     used: RecoveryLimits,
-    pub(super) intervals: Vec<(RangeReceipt, super::range::Interval)>,
     pub(super) limits: RecoveryLimits,
 }
 
@@ -59,56 +59,80 @@ impl VerifiedChain {
     pub fn blobs(&self) -> &crate::BlobStore {
         self.scratch.blobs()
     }
-    pub fn records(&self) -> &[RecoveredRecord] {
-        &self.records
+    pub fn records(&self) -> impl ExactSizeIterator<Item = Result<RecoveredRecord, Error>> + '_ {
+        (0..self.count).map(|i| self.record(i))
     }
-    pub fn ranges(&self) -> impl Iterator<Item = (&[RecoveredRecord], &BlobCharges)> {
-        self.ranges
-            .iter()
-            .map(|(span, blobs)| (self.records.get(span.clone()).unwrap_or_default(), blobs))
+
+    pub fn ranges(&self) -> impl Iterator<Item = Result<(u64, BlobCharges), Error>> + '_ {
+        (0..self.range_count).map(|i| self.inventory(i))
     }
+
     pub fn point(&self, inclusive: u64) -> Result<RecoveryPoint, Error> {
-        let index = inclusive
-            .checked_sub(self.base.receipt().cut.through)
-            .ok_or(Error::OutsideCoverage)?;
-        self.points
-            .get(size(index)?)
-            .copied()
-            .ok_or(Error::OutsideCoverage)
+        if inclusive == self.start.inclusive {
+            return Ok(self.start);
+        }
+        let frame = self.frame_at(inclusive)?;
+        Ok(RecoveryPoint {
+            inclusive,
+            digest: frame.digest,
+            epoch: Some(frame.epoch),
+            ..self.start
+        })
     }
-    pub fn selected(&self, point: RecoveryPoint) -> Result<&[RecoveredRecord], Error> {
+
+    pub fn selected(
+        &self,
+        point: RecoveryPoint,
+    ) -> Result<impl ExactSizeIterator<Item = Result<RecoveredRecord, Error>> + '_, Error> {
         if self.point(point.inclusive)? != point {
             return Err(Error::OutsideCoverage);
         }
-        self.records
-            .get(..size(point.inclusive - self.base.receipt().cut.through)?)
-            .ok_or(Error::OutsideCoverage)
+        Ok(self
+            .records()
+            .take(size(point.inclusive - self.start.inclusive)?))
     }
+
     pub fn admit(&self, limits: RecoveryLimits) -> Result<(), Error> {
         check(self.used.max_parts, limits.max_parts)?;
         check(self.used.max_bytes, limits.max_bytes)?;
         check(self.used.max_logical_bytes, limits.max_logical_bytes)?;
-        check(usize_to_u64(self.records.len()), limits.max_entries)
+        check(usize_to_u64(self.count), limits.max_entries)
     }
 
     fn extend(
         &mut self,
         prev: RangeReceipt,
         interval: &super::range::Interval,
-        frames: &[u8],
+        source: &BackupArchive,
+        name: &str,
     ) -> Result<(), Error> {
         let base = self.base.receipt();
-        if interval.hash(base, prev, frames) != interval.digest {
-            return Err(Error::ArchiveDiverged);
+        if source.media.stat(name)? != Some(interval.frame_bytes) {
+            return Err(super::bad("missing or wrong-sized archive object"));
         }
-        let mut point = *self.points.last().ok_or(Error::ArchiveDiverged)?;
-        let mut input = LeReader::new("archive frames", frames);
+        let mut read = source.media.range_reader(name)?;
+        let mut hash = interval.hasher(base, prev);
+        let mut point = self.tip;
+        let mut offset = 0u64;
         for _ in 0..interval.count {
-            let length = size(input.u64()?)?;
-            let bytes = input.take(length)?;
+            let body = offset
+                .checked_add(8)
+                .filter(|n| *n <= interval.frame_bytes)
+                .ok_or(Error::ArchiveDiverged)?;
+            let prefix = read(offset, 8)?;
+            let len = LeReader::new("archive frame length", &prefix).u64()?;
+            if len
+                > usize_to_u64(crate::kernel::MAX_FRAME_PAYLOAD + crate::kernel::FRAME_HEADER_BYTES)
+                || len > interval.frame_bytes - body
+            {
+                return Err(Error::ArchiveDiverged);
+            }
+            let bytes = read(body, size(len)?)?;
+            offset = body + len;
+            hash = hash.fixed(&prefix).fixed(&bytes);
             point.inclusive = point.inclusive.checked_add(1).ok_or(Error::Exhausted)?;
             let record: RecoveredRecord = crate::wal::strict_frame(
-                bytes,
+                &bytes,
                 point.inclusive,
                 point.epoch.unwrap_or(base.cut.epoch),
                 u32::MAX,
@@ -118,13 +142,16 @@ impl VerifiedChain {
             point.digest = base
                 .stream()
                 .link(point.digest, record.stamp(), 1, record.payload());
-            self.records.push(record);
-            self.points.push(point);
+            self.save_frame(&bytes, record.stamp().epoch().get(), point.digest)?;
         }
-        input.end()?;
-        if point.digest != interval.prefix || point.inclusive != interval.through {
+        if offset != interval.frame_bytes
+            || hash.finish() != interval.digest
+            || point.digest != interval.prefix
+            || point.inclusive != interval.through
+        {
             return Err(Error::ArchiveDiverged);
         }
+        self.tip = point;
         Ok(())
     }
 }
@@ -148,7 +175,10 @@ impl BackupArchive {
     ) -> Result<VerifiedChain, Error> {
         let bytes = self.descriptor(id.attempt)?;
         let home = super::Header::decode(&bytes)?.cut.home;
-        let (scratch, _) = Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home))?;
+        let (scratch, _) = Store::open(
+            crate::media::ScratchMedia::default(),
+            StoreConfig::new(home),
+        )?;
         let base = self.check_base(id, &bytes, limits, Some(scratch.blobs()))?;
         let receipt = base.receipt();
         let point = RecoveryPoint {
@@ -169,12 +199,12 @@ impl BackupArchive {
         Ok(VerifiedChain {
             base,
             scratch,
-            records: Vec::new(),
-            points: vec![point],
-            ranges: Vec::new(),
+            start: point,
+            tip: point,
+            count: 0,
+            range_count: 0,
             used,
             limits,
-            intervals: Vec::new(),
         })
     }
 
@@ -217,12 +247,7 @@ impl BackupArchive {
                 .ok_or(Error::Exhausted)?;
             chain.admit(limits)?;
             let ns = namespace(prev, interval.through);
-            let frames = self.read(
-                &format!("r-{}-frames", hex(&ns)),
-                size(interval.frame_bytes)?,
-            )?;
-            let start = chain.records.len();
-            chain.extend(prev, &interval, &frames)?;
+            chain.extend(prev, &interval, self, &format!("r-{}-frames", hex(&ns)))?;
             let range = self.inventory(
                 BackupReceipt {
                     parts: interval.parts,
@@ -239,12 +264,8 @@ impl BackupArchive {
                 Some(chain.blobs()),
             )?;
             chain.used.max_logical_bytes += range.logical;
-            chain
-                .ranges
-                .push((start..chain.records.len(), range.blobs().clone()));
-            let next = interval.receipt(prev);
-            chain.intervals.push((prev, interval));
-            prev = next;
+            chain.save_range(prev, &interval, range.blobs())?;
+            prev = interval.receipt(prev);
         }
         if prev != tip {
             return Err(Error::ArchiveDiverged);

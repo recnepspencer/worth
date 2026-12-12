@@ -16,6 +16,14 @@ pub struct BlobPin {
 }
 
 impl BlobPin {
+    pub(crate) fn read_chunk(&self, id: &ChunkId, len: u64) -> Result<Vec<u8>, Error> {
+        let bytes = self.store.read_chunk(id)?;
+        if usize_to_u64(bytes.len()) != len || len == 0 {
+            return Err(Error::corrupt("blob object", 0, "chunk length"));
+        }
+        Ok(bytes)
+    }
+
     pub fn id(&self) -> BlobId {
         self.blob
     }
@@ -128,18 +136,34 @@ impl BlobReader {
         &self,
         mut visit: impl FnMut(&[u8]) -> Result<(), Error>,
     ) -> Result<(), Error> {
+        self.visit_ids(|id, len| visit(&self.pin.read_chunk(id, len)?))
+    }
+
+    /// Two archive parts may be supplied by different stores. Deduplicating
+    /// the destination must not hide damage to a second physical source.
+    pub(crate) fn verify_other_source(
+        &self,
+        first: &BlobPin,
+        id: &ChunkId,
+        len: u64,
+    ) -> Result<(), Error> {
+        if !std::sync::Arc::ptr_eq(&first.store.inner, &self.pin.store.inner) {
+            self.pin.read_chunk(id, len)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn visit_ids(
+        &self,
+        mut visit: impl FnMut(&ChunkId, u64) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         let mut left = self.len;
         for id in &self.chunks {
-            let chunk = self.pin.store.read_chunk(id)?;
-            let len = usize_to_u64(chunk.len());
-            if len == 0 || len != left.min(usize_to_u64(CHUNK_BYTES)) {
-                return Err(Error::corrupt(
-                    "blob object",
-                    self.len - left,
-                    "chunk length",
-                ));
+            let len = left.min(usize_to_u64(CHUNK_BYTES));
+            if len == 0 {
+                return Err(Error::corrupt("blob object", self.len, "chunk length"));
             }
-            visit(&chunk)?;
+            visit(id, len)?;
             left -= len;
         }
         if left != 0 {

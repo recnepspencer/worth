@@ -172,15 +172,16 @@ impl Replica {
         let mut refs = Reachability::backup(&base.0)?.retained.unwrap_or_default();
         let replay = replay_prefix(
             base,
-            records,
+            records.iter().map(Ok),
             &self.schema,
             self.declarations,
             true,
             Some(cut),
+            |_, charges| {
+                refs.extend(charges);
+                Ok(())
+            },
         )?;
-        for (_, charges) in replay.charges {
-            refs.extend(charges)
-        }
         for (id, len) in refs {
             store.verify_blob(id, len)?;
         }
@@ -318,19 +319,17 @@ impl Replica {
         prev: &Applied,
         records: &[RecoveredRecord],
     ) -> Result<((DbRoot, i64), BlobCharges), Error> {
-        let replay = replay_prefix(
-            ((*prev.root).clone(), prev.clock),
-            records,
+        let mut refs=BlobCharges::new();
+        let replay=replay_prefix(((*prev.root).clone(),prev.clock),records.iter().cloned().map(Ok),
             &self.schema,
             self.declarations,
             true,
             Some(prev.point.lsn()),
+            |_, charges| {
+                refs.extend(charges);
+                Ok(())
+            },
         )?;
-        let refs = replay
-            .charges
-            .into_iter()
-            .flat_map(|(_, deps)| deps)
-            .collect();
         Ok(((replay.root, replay.clock), refs))
     }
     pub fn apply(&self) -> Result<(), Error> {
