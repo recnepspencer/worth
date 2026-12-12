@@ -1,6 +1,6 @@
 use super::{
-    challenge, handshake, Digest, Sealed, ACK, ANSWER, CHUNK, CREDIT, DATA, HELLO, PING, READ,
-    RESEED, RESUME, WELCOME,
+    challenge, handshake, reseed_code, reseed_reason, Digest, Sealed, ACK, ANSWER, CHUNK, CREDIT,
+    DATA, HELLO, PING, READ, RESEED, RESUME, WELCOME,
 };
 use crate::Error;
 use worth_query_host::ReadReplica;
@@ -39,7 +39,10 @@ impl<P> Follower<P> {
             let server = challenge(bytes, WELCOME, &channel)?;
             let mut sealed = Sealed::new(site, channel, self.nonce, server, false)?;
             self.replica.connected(self.nonce, server)?;
-            let packet = sealed.control(RESUME, &self.replica.resume()?)?;
+            let packet = match self.replica.status()?.reseed {
+                Some(reason) => sealed.control(RESEED, &reseed_code(reason))?,
+                None => sealed.control(RESUME, &self.replica.resume()?)?,
+            };
             self.sealed = Some(sealed);
             return Ok(Some(packet));
         };
@@ -62,7 +65,12 @@ impl<P> Follower<P> {
                 self.staged.extend_from_slice(&msg.data);
                 if msg.last {
                     let bytes = std::mem::take(&mut self.staged);
-                    self.replica.receive(&bytes).map_err(|_| Error::Invalid)?;
+                    if self.replica.receive(&bytes).is_err() {
+                        if let Some(reason) = self.replica.status()?.reseed {
+                            return sealed.control(RESEED, &reseed_code(reason)).map(Some);
+                        }
+                        return Err(Error::Invalid);
+                    }
                     self.replica.apply().map_err(|_| Error::Invalid)?;
                     self.handle = self.handle.checked_add(1).ok_or(Error::Invalid)?;
                     sealed.control(ACK, &self.replica.resume()?)?
@@ -83,8 +91,8 @@ impl<P> Follower<P> {
                     sealed.control(ANSWER, digest)?
                 }
             }
-            RESEED if msg.data.is_empty() => {
-                self.replica.retired()?;
+            RESEED => {
+                self.replica.require_reseed(reseed_reason(&msg.data)?)?;
                 return Ok(None);
             }
             PING if msg.data.is_empty() => sealed.control(PING, &[])?,

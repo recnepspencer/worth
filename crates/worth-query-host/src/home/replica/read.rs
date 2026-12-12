@@ -1,7 +1,10 @@
 //! One outstanding request per authenticated connection. The session waits
 //! without holding any writer, disclosure or reactor lock. Disconnect,
 //! saturation and timeout all take the same local re-open path.
-use super::{Core, Digest, ReadReplica, ReplicaPoint, ReplicaSite, ReplicaSource};
+use super::{
+    Core, Digest, MatchedPrefix, ReadReplica, ReplicaPoint, ReplicaSite, ReplicaSource,
+    ReseedReason,
+};
 use crate::{home::Fenced, EntityId, Error, Value};
 use std::{
     sync::{
@@ -20,7 +23,7 @@ struct Pending {
 }
 #[derive(Default)]
 struct Lane {
-    applied: Option<ReplicaPoint>,
+    applied: Option<MatchedPrefix>,
     sequence: u64,
     pending: Option<Pending>,
 }
@@ -79,10 +82,24 @@ impl ReplicaConnection {
             return Err(Error::ReplicaRole);
         }
         let point = source.resume(receipt)?;
-        if expected.is_some() && expected != point {
+        if expected.is_some() && expected != point.map(MatchedPrefix::point) {
             return Err(Error::ReplicaRole);
         }
         self.route.lane.lock()?.applied = point;
+        if point.is_some() {
+            *source.home.core.replica_reseed.lock()? = None;
+        }
+        Ok(())
+    }
+    pub fn require_reseed(&self, reason: ReseedReason) -> Result<(), Error> {
+        let core = self.core.upgrade().ok_or(Error::ReplicaRole)?;
+        if !self.route.current(&core) {
+            return Err(Error::ReplicaRole);
+        }
+        let mut lane = self.route.lane.lock()?;
+        lane.applied = None;
+        lane.pending = None;
+        *core.replica_reseed.lock()? = Some((self.route.channel, reason));
         Ok(())
     }
     pub fn take_request(&self) -> Result<Option<Vec<u8>>, Error> {
@@ -130,14 +147,13 @@ impl Route {
             && self.site.authorize(core, self.principal).is_ok()
     }
     pub(crate) fn request(&self, core: &Core, fenced: &Fenced, id: EntityId) -> Option<(Row, i64)> {
-        let shown = core.rel.shown_prefix(&fenced.view).ok()??;
         let audience = fenced.view.audience();
         let at = audience.at().unix_micros();
         let expiry = at.saturating_add(2_000_000);
         let (send, receive) = sync_channel(1);
         let digest = {
             let mut lane = self.lane.lock().ok()?;
-            let point = lane.applied.filter(|p| p.lsn() == shown)?;
+            let point = core.rel.shown_prefix(&fenced.view, lane.applied?).ok()??;
             if lane.pending.is_some() {
                 return None;
             }

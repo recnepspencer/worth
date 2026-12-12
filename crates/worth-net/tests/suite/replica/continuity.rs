@@ -115,6 +115,10 @@ fn reclaimed_upload_requires_reseed_on_reconnect() -> Test {
     let status = r.status()?;
     assert_eq!(status.applied, before);
     assert_eq!(status.reseed, Some(ReseedReason::Retired));
+    assert_eq!(
+        w.home.replica_source(site.clone())?.reseed_reason()?,
+        status.reseed
+    );
     drop(resumed);
     drop(r);
     assert_eq!(

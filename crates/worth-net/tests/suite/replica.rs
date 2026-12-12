@@ -1,6 +1,7 @@
 mod adversarial;
 mod bank_recovery;
 mod continuity;
+mod outcome;
 use super::bank::*;
 use bank_program::{Bank, Operations};
 use std::time::Duration;
@@ -121,7 +122,7 @@ impl Link {
     }
 }
 
-fn trace(track: &str, states: [String; 2], expected: &str) -> Test {
+fn trace(path: &str, states: &[String], expected: &str) -> Test {
     let observed = format!(
         "{{\n  \"vars\": [\"s\"],\n  \"states\": [\n    {{}},\n{}\n  ]\n}}\n",
         states.join(",\n")
@@ -129,7 +130,7 @@ fn trace(track: &str, states: [String; 2], expected: &str) -> Test {
     if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
         std::fs::write(
             format!(
-                "{}/../../proofs/quint/{track}/replica.itf.json",
+                "{}/../../proofs/quint/{path}.itf.json",
                 env!("CARGO_MANIFEST_DIR")
             ),
             observed,
@@ -151,14 +152,15 @@ fn replicated_row_executes_remotely_and_rechecks_standing() -> Test {
     link.sync(&r)?;
     link.read(&w, &site, false)?;
     let source = w.home.replica_source(site.clone())?;
-    let sample = |op: &str, link: &Link| {
-        format!(
-            r#"    {{ "op": "{op}", "executed": {}, "released": {} }}"#,
+    let sample = |op: &str, link: &Link| -> Test<String> {
+        Ok(format!(
+            r#"    {{ "op": "{op}", "executed": {}, "released": {}, "diverged": {} }}"#,
             link.c.replica_executions(),
-            source.released_rows()
-        )
+            source.released_rows(),
+            r.status()?.reseed == Some(worth_query_host::ReseedReason::Diverged)
+        ))
     };
-    let first = sample("read", &link);
+    let first = sample("read", &link)?;
     w.balance(91)?;
     let clerk = w.home.session(w.author)?;
     assert_eq!(
@@ -170,8 +172,8 @@ fn replicated_row_executes_remotely_and_rechecks_standing() -> Test {
     assert_eq!(r.status()?.main_head, Some(clerk.pin()?.commit()));
     link.read(&w, &site, true)?;
     trace(
-        "host",
-        [first, sample("suspend", &link)],
+        "host/replica",
+        &[first, sample("suspend", &link)?],
         include_str!("../../../../proofs/quint/host/replica.itf.json"),
     )?;
     Ok(())
@@ -225,8 +227,8 @@ fn replica_durable_before_apply_survives_crash_without_writer_open() -> Test {
         Some(w.home.session(w.author)?.pin()?.commit())
     );
     trace(
-        "store",
-        [first, sample("restart", &r)?],
+        "store/replica",
+        &[first, sample("restart", &r)?],
         include_str!("../../../../proofs/quint/store/replica.itf.json"),
     )?;
     drop(r);

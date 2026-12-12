@@ -12,6 +12,7 @@ pub type Client = WorthNetClient<Bank>;
 pub const SCOPE: ScopeKey = ScopeKey::new(0);
 
 pub struct World {
+    pub disk: RamDisk,
     pub home: Home<Bank>,
     pub clock: Arc<ManualClock>,
     pub reader: PrincipalId,
@@ -36,7 +37,8 @@ impl World {
             clock.clone(),
             CursorKey::new([2; 32]),
         );
-        let (home, _) = Home::<Bank>::builder(RamMedia::new(&RamDisk::new()), config)
+        let disk = RamDisk::new();
+        let (home, _) = Home::<Bank>::builder(RamMedia::new(&disk), config)
             .on_schedule::<Update>(move |draft, _| handler(draft))
             .open()?;
         let g = home.governance();
@@ -58,6 +60,7 @@ impl World {
         }
         let row = insert(&home, author, 50)?;
         Ok(Self {
+            disk,
             home,
             clock,
             reader,

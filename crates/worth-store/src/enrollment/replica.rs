@@ -3,7 +3,7 @@
 //! append whose final manifest publication lost the race with a crash.
 use crate::little_endian::{LeReader, LeWriter};
 use crate::Error;
-use worth_id::{AuditStream, HomeId};
+
 type Digest = [u8; 32];
 
 // v2-guard: plain-data
@@ -15,11 +15,6 @@ pub struct ReplicaBinding {
     pub generation: u64,
     pub channel: Digest,
     pub authority: Digest,
-}
-impl ReplicaBinding {
-    pub(crate) fn stream(self, home: HomeId) -> AuditStream {
-        AuditStream::new(home, self.lineage, self.release)
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -75,7 +70,7 @@ pub(crate) struct ReplicaEnrollment {
     pub base: ReplicaPoint,
     pub durable: ReplicaPoint,
     pub token: Digest,
-    pub prepared: Option<(ReplicaPoint, Digest)>,
+    pub prepared: Option<ReplicaPoint>,
 }
 impl ReplicaEnrollment {
     pub(crate) fn encode(self, out: &mut LeWriter) {
@@ -95,9 +90,8 @@ impl ReplicaEnrollment {
         self.base.write(out);
         self.durable.write(out);
         out.bytes(&self.token);
-        if let Some((point, token)) = self.prepared {
+        if let Some(point) = self.prepared {
             point.write(out);
-            out.bytes(&token);
         }
     }
     pub(crate) fn decode(
@@ -127,7 +121,7 @@ impl ReplicaEnrollment {
         let prepared = if input.rest().is_empty() {
             None
         } else {
-            Some((ReplicaPoint::read(input)?, input.array()?))
+            Some(ReplicaPoint::read(input)?)
         };
         if base.lsn != cut
             || durable.lsn != through
@@ -135,9 +129,8 @@ impl ReplicaEnrollment {
             || base.epoch > durable.epoch
             || durable.epoch > epoch
             || (role == Role::InstallingReplica) != (cut == 0)
-            || prepared.is_some_and(|(next, _)| {
-                through.checked_add(1) != Some(next.lsn) || next.epoch != epoch
-            })
+            || prepared
+                .is_some_and(|next| through.checked_add(1) != Some(next.lsn) || next.epoch != epoch)
         {
             return Err(Error::corrupt("manifest", 0, "invalid imported prefix"));
         }

@@ -12,7 +12,7 @@ use std::{marker::PhantomData, sync::Arc};
 use worth_id::{derive, Domain};
 use worth_query_decl::{ProgramDecl, WorthProgram};
 use worth_relational::{Reader, Replica};
-use worth_store::{ReplicaBinding, ReplicaTransfer, StoreSource};
+use worth_store::{MatchedPrefix, ReplicaBinding, ReplicaTransfer, ReseedReason, StoreSource};
 
 type Digest = [u8; 32];
 
@@ -178,6 +178,16 @@ impl<P: WorthProgram> Home<P> {
     }
 }
 impl<P> ReplicaSource<'_, P> {
+    /// Last reseed request for the active member, retained across disconnect.
+    pub fn reseed_reason(&self) -> Result<Option<ReseedReason>, Error> {
+        Ok(self
+            .home
+            .core
+            .replica_reseed
+            .lock()?
+            .filter(|(channel, _)| *channel == self.channel())
+            .map(|(_, reason)| reason))
+    }
     pub fn released_rows(&self) -> u64 {
         self.home
             .core
@@ -201,7 +211,7 @@ impl<P> ReplicaSource<'_, P> {
             ],
         )
     }
-    fn resume(&self, bytes: &[u8]) -> Result<Option<ReplicaPoint>, Error> {
+    fn resume(&self, bytes: &[u8]) -> Result<Option<MatchedPrefix>, Error> {
         if bytes.is_empty() {
             return Ok(None);
         }
@@ -210,7 +220,7 @@ impl<P> ReplicaSource<'_, P> {
         if self.token(point) != *token {
             return Err(Error::ReplicaRole);
         }
-        Ok(Some(point))
+        Ok(Some(self.home.core.rel.store().match_replica(point)?))
     }
     pub fn next(
         &self,
@@ -219,11 +229,11 @@ impl<P> ReplicaSource<'_, P> {
     ) -> Result<Option<(ReplicaPoint, Vec<u8>)>, Error> {
         self.authorize(principal)?;
         let after = self.resume(resume)?;
-        let Some(transfer) =
-            self.home
-                .core
-                .rel
-                .replica_transfer(self.binding, self.site.deployment, after)?
+        let Some(transfer) = self.home.core.rel.replica_transfer(
+            self.binding,
+            self.site.deployment,
+            after.map(MatchedPrefix::point),
+        )?
         else {
             return Ok(None);
         };
@@ -313,7 +323,7 @@ impl<P> ReadReplica<P> {
     pub fn apply(&self) -> Result<(), Error> {
         Ok(self.inner.rel.apply()?)
     }
-    pub fn retired(&self) -> Result<(), Error> {
-        Ok(self.inner.rel.retired()?)
+    pub fn require_reseed(&self, reason: ReseedReason) -> Result<(), Error> {
+        Ok(self.inner.rel.require_reseed(reason)?)
     }
 }

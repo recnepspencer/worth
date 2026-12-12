@@ -1,4 +1,4 @@
-//! The `WRSTMAN3` manifest: the one durable root of a store.
+//! The `WRSTMAN4` manifest: the one durable root of a store.
 //!
 //! The manifest is only ever published by `atomic_replace`, so after any
 //! crash it is either the previous version or the next one. It records the
@@ -20,7 +20,7 @@ use crate::wal::WalLog;
 use crate::{Error, Media, PageRef};
 
 pub(crate) const MANIFEST_NAME: &str = "manifest";
-const MAGIC: &[u8; 8] = b"WRSTMAN3";
+const MAGIC: &[u8; 8] = b"WRSTMAN4";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Manifest {
@@ -36,6 +36,7 @@ pub(crate) struct Manifest {
     pub(crate) checkpoint_lsn: u64,
     pub(crate) checkpoint_generation: u64,
     pub(crate) wal_first_segment: u64,
+    pub(crate) wal_floor: crate::ReplicaPoint,
     /// The generation of the page index file; zero when no page was checkpointed.
     pub(crate) page_index: u64,
     pub(crate) replica: Option<crate::enrollment::replica::ReplicaEnrollment>,
@@ -54,6 +55,7 @@ impl Manifest {
             checkpoint_lsn: 0,
             checkpoint_generation: 0,
             wal_first_segment: 1,
+            wal_floor: Default::default(),
             page_index: 0,
             archive: None,
             replica: None,
@@ -72,6 +74,11 @@ impl Manifest {
             recovery_cut: lsn,
             durable_through: lsn,
             checkpoint_lsn: lsn,
+            wal_floor: crate::ReplicaPoint {
+                lsn,
+                epoch: floor.epoch().get(),
+                digest: [0; 32],
+            },
             ..Self::fresh(home)
         }
     }
@@ -88,7 +95,7 @@ impl Manifest {
     }
 
     fn encode_through(&self, through: u64) -> Result<Vec<u8>, Error> {
-        let mut writer = LeWriter::with_capacity(85 + 16 * self.roots.len());
+        let mut writer = LeWriter::with_capacity(129 + 16 * self.roots.len());
         writer
             .bytes(MAGIC)
             .bytes(&self.home.to_bytes())
@@ -106,6 +113,7 @@ impl Manifest {
         match self.voter.as_deref() {
             None => {
                 writer.u8(0);
+                self.wal_floor.write(&mut writer);
             }
             Some(voter) => {
                 writer.u8(1);
@@ -162,6 +170,15 @@ impl Manifest {
             }
             _ => return Err(Error::corrupt(MANIFEST_NAME, 0, "unknown store role")),
         };
+        let wal_floor = if voter.is_none() {
+            let point = crate::ReplicaPoint::read(&mut reader)?;
+            if point.lsn > checkpoint_lsn || point.epoch > epoch {
+                return Err(Error::corrupt(MANIFEST_NAME, 0, "invalid WAL prefix"));
+            }
+            point
+        } else {
+            Default::default()
+        };
         let (replica, archive) = if matches!(reader.rest().first(), Some(5..=8)) {
             (
                 Some(crate::enrollment::replica::ReplicaEnrollment::decode(
@@ -192,6 +209,7 @@ impl Manifest {
             checkpoint_lsn,
             checkpoint_generation,
             wal_first_segment,
+            wal_floor,
             page_index,
             replica,
             archive,

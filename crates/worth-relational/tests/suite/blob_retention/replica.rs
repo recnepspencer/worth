@@ -61,6 +61,7 @@ fn replica_crashes_around_blob_and_wal_sync_never_lose_an_ack() {
     let bytes = delta.into_bytes();
     let mut recovered_synced = false;
     let mut retried = false;
+    let mut prepared = false;
     for (nth, effect) in (1..=8)
         .flat_map(|n| [FaultEffect::CrashBefore, FaultEffect::CrashAfter].map(|effect| (n, effect)))
     {
@@ -85,6 +86,17 @@ fn replica_crashes_around_blob_and_wal_sync_never_lose_an_ack() {
         no_writer(&disk);
         let r = follower(&disk, FaultPlan::none());
         let status = r.status().unwrap();
+        let complete = effect == FaultEffect::CrashBefore
+            && disk
+                .contents("wal/0000000000000001.wal")
+                .is_some_and(|bytes| bytes.len() > 40);
+        if complete {
+            prepared = true;
+            assert_eq!(status.received, Some(end));
+            assert_eq!(status.durable, Some(cut));
+            assert_eq!(status.applied, Some(cut));
+            assert_eq!(r.resume().unwrap().unwrap().0, cut);
+        }
         if status.applied == Some(end) {
             recovered_synced = true;
         } else {
@@ -92,9 +104,18 @@ fn replica_crashes_around_blob_and_wal_sync_never_lose_an_ack() {
             retried = true;
         }
         assert_eq!(status.incarnation, incarnation);
-        assert_eq!(r.receive(&bytes, [1; 32]).unwrap(), end);
-        r.apply().unwrap();
-        assert_eq!(r.status().unwrap().applied, Some(end));
+        let retry = source
+            .replica_transfer(binding(), DEPLOYMENT, Some(r.resume().unwrap().unwrap().0))
+            .unwrap();
+        if let Some(transfer) = retry {
+            assert_eq!(r.receive(&transfer.into_bytes(), [1; 32]).unwrap(), end);
+            r.apply().unwrap();
+        }
+        let after = r.status().unwrap();
+        assert_eq!(after.applied, Some(end));
+        if complete {
+            prepared_trace(cut, incarnation.unwrap(), status, after);
+        }
         drop(r);
         disk.crash();
         assert_eq!(
@@ -102,7 +123,41 @@ fn replica_crashes_around_blob_and_wal_sync_never_lose_an_ack() {
             Some(end)
         );
     }
-    assert!(retried && recovered_synced);
+    assert!(prepared && retried && recovered_synced);
+}
+
+fn prepared_trace(
+    cut: worth_store::ReplicaPoint,
+    incarnation: u64,
+    status: worth_relational::ReplicaStatus,
+    after: worth_relational::ReplicaStatus,
+) {
+    let sample = |op: &str, state: worth_relational::ReplicaStatus| {
+        let ack = state.durable.unwrap().lsn() - cut.lsn();
+        let applied = state.applied.unwrap().lsn() - cut.lsn();
+        let local = state.incarnation.unwrap() - incarnation;
+        format!(r#"    {{ "op": "{op}", "ack": {ack}, "applied": {applied}, "local": {local} }}"#)
+    };
+    let observed = format!(
+        "{{\n  \"vars\": [\"s\"],\n  \"states\": [\n    {{}},\n{},\n{}\n  ]\n}}\n",
+        sample("prepared", status),
+        sample("retry", after)
+    );
+    if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
+        std::fs::write(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../proofs/quint/store/prepared.itf.json"
+            ),
+            observed,
+        )
+        .unwrap();
+    } else {
+        assert_eq!(
+            observed,
+            include_str!("../../../../../proofs/quint/store/prepared.itf.json")
+        );
+    }
 }
 
 #[test]
@@ -127,7 +182,15 @@ fn replica_grant_keeps_one_old_row_coherent_during_apply() {
     r.connected(client, server).unwrap();
     let connection = Replica::connection(binding().channel, client, server);
     let view = source.view(MAIN, Reader::new(who), None).unwrap();
-    let body = ReplicaGrant::encode(&view, point, connection, 1, row, 3_000_000).unwrap();
+    let body = ReplicaGrant::encode(
+        &view,
+        source.store().match_replica(point).unwrap(),
+        connection,
+        1,
+        row,
+        3_000_000,
+    )
+    .unwrap();
     let tag = derive(
         Domain::RecoveryRange,
         &[b"single read", &key, &binding().channel, &body],

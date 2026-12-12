@@ -85,8 +85,8 @@ impl Home {
         let epoch = point.epoch().unwrap_or(chain.base().receipt().cut.epoch);
         let floor = Stamp::new(RecoveryEpoch::new(epoch), CommitSeq::new(point.lsn()));
         let (store, _) = Store::open_above(destination, config.store(), floor)?;
-        let top = checkpoint::seed(
-            &store,
+        let (store, top) = checkpoint::seed(
+            store,
             Some(binding),
             (&root, report.authority_floor),
             chain.blobs(),

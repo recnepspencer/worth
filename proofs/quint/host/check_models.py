@@ -128,7 +128,7 @@ READS = {"Delivery", "Memo", "Watch", "Aggregate"}
 
 def part_of(row: Row) -> str:
     mode, module = row[0], row[1]
-    if module == "StaleRelease":
+    if module in ("StaleRelease", "PositionOnly"):
         return "mutants-reads"
     if module in ("ForkSchedules", "SkipPostureFence"):
         return "fork-schedules"
@@ -151,17 +151,22 @@ def replica_rows() -> list[Row]:
     spec = str(HERE / f"{model}.qnt")
     invariant = "ReleaseRequiresCurrentReader"
     table: list[Row] = []
-    for mode, prop, result in [("check", invariant, "holds"), ("witness", "witnessRevocation", "reached")]:
+    for mode, prop, result in [
+        ("check", invariant, "holds"),
+        ("witness", "witnessRevocation", "reached"),
+        ("witness", "witnessDiverged", "reached"),
+    ]:
         # The witness needs a successful read followed by revocation during a second read.
         samples = "50000" if mode == "witness" else "2000"
         args = [mode, spec, model, prop, "--samples", samples, "--steps", "10", "--verify", "8"]
         table.append((mode, model, prop, args, result, f"quint run {samples} x 10, Apalache 8 steps"))
-    for mutant in ['StaleRelease']:
+    for mutant in ['StaleRelease', 'PositionOnly']:
         args = ["refute", spec, mutant, invariant, "--verify", "8"]
         table.append(("refute", mutant, invariant, args, "refuted", "Apalache 8 steps"))
     trace = model + "Trace"
-    args = ["trace", spec, str(HERE / "replica.itf.json"), "--module", trace]
-    table.append(("trace", trace, "replica.itf.json", args, "replayed", "quint test"))
+    for name in ("replica.itf.json", "rollback.itf.json"):
+        args = ["trace", spec, str(HERE / name), "--module", trace]
+        table.append(("trace", trace, name, args, "replayed", "quint test"))
     return table
 
 

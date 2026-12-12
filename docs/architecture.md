@@ -66,9 +66,10 @@ until the last store, page or blob handle drops. Keeping a raw media
 `Arc` allows later reuse without admitting two simultaneous writers.
 
 Store records a separate little-endian `u64` durable end immediately after
-the recovery cut in the CRC32C-protected manifest. The `WRSTMAN3` format
-requires a role tag after the root list. Store refuses earlier manifests,
-including `WRSTMAN2`, before any repair or write. A fresh standalone home
+the recovery cut in the CRC32C-protected manifest. The `WRSTMAN4` format
+requires a role tag after the root list. A non-voter manifest also stores
+the 44-byte WAL floor (position, epoch and prefix digest). Store refuses
+earlier manifests, including `WRSTMAN3`, before any repair or write. A fresh standalone home
 starts at zero and a seeded home starts at its seed LSN. The standalone
 recovery cut names the last open's accepted prefix.
 
@@ -848,16 +849,37 @@ and channel. Both roles acquire the same exclusive media lock in
 writable Store. An interrupted installation can resume with the same binding.
 The replica owns a separate page cache even when both sites run in one process.
 
-A verified checkpoint supplies the exact cut, authority clock floor, source
-epoch and initial continuity digest. Page rehydration preserves the original
+The standalone WAL indexes one `ReplicaPoint` per assigned frame plus the
+point immediately before the first retained frame. Each append links its
+original stamped payload with `AuditStream` under the WAL lock. The cost is
+linear in the new bytes, independent of history length. The Home scopes
+the chain. The authenticated channel separately binds lineage, release
+and member. A fork or isolated restore commits the seed page contents and
+edges during transplant because it inherits data without the parent WAL.
+Checkpoint publication saves the new floor atomically with the first kept
+segment and discards the corresponding in-memory entries. Cold open rebuilds
+the index during the existing scan of retained frames.
+
+`Store::match_replica` issues a `MatchedPrefix` only for an exact durable
+match. Lookup takes constant time and no media reads. A position older
+than the retained floor returns `OutsideCoverage`. A point ahead of the
+source, a different epoch or a different digest means divergence. An
+extension checks its predecessor even at the tip, then checks the original
+frame against the source's own indexed successor.
+
+The sealed base carries the verified checkpoint and the source WAL point
+at its exact cut. Page rehydration preserves the original
 Home and secret bindings. The manifest moves to `Replica` after the pages,
 object inventory and their names are durable. For each successor the receiver
 checks the predecessor, frame, stamp, digest and exact dependency inventory.
 It validates replay privately, syncs the objects, records a prepared successor,
 appends the original bytes to its one WAL, syncs and certifies the new prefix.
 A complete prepared frame can survive loss of the final manifest replacement.
-A torn unacknowledged tail can be retried. Damage below the certified point
-fails recovery. Conflicting histories quarantine the destination.
+On reopen it is received only. Replay, resume and reads stop at the certified
+point. A matching retransmission on the new channel confirms that frame
+without a second append. A torn unacknowledged tail can be retried. Damage
+at or below the certified point fails recovery. Conflicting histories
+quarantine the destination durably.
 
 Relational recovery uses the same `replay_prefix` as writer recovery.
 Publication replaces the point, authority time and immutable root together.
@@ -1041,6 +1063,8 @@ proof `FieldDisclosureNonInterference`, and `certify` in the DST court.
 `Session::replicated_row` admits one reader on the source through
 `Core::open_view`. Placement requires the whole durable prefix to be shown,
 the admitted root to still be current and a matching authenticated receipt.
+Under the writer fence the source checks the applied point against its own
+durable history again before it issues the grant.
 One expiring grant binds that point, the reader and purpose, branch, row,
 authority time, posture, peer channel, connection challenge and sequence.
 The follower consumes the sequence before evaluation. Its grant exposes only
@@ -1197,8 +1221,11 @@ the ciphertext.
 One peer has one transfer, one fragment credit and at most one pending
 row request. Each turn emits at most one 16 KiB frame. The terminal control
 slot displaces queued data on revocation or expiry. A receipt follows durable
-import and publication. Only a source-authenticated resume token can move
-the source's routing point. The stream shares the mio reactor with ordinary
+import and publication. Resume and acknowledgment require both a valid
+token and a matching source prefix. A sealed reseed control distinguishes
+retired coverage from divergence. On reconnect a stopped follower reports
+its persisted reason instead of requesting more data. The stream shares
+the mio reactor with ordinary
 subscriptions and never installs a projection or a permanent retention hold.
 The bounded Store transfer accepts at most 32 MiB and 32,768 parts, including
 the checkpoint or a single frame with its dependencies.

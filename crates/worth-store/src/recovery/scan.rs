@@ -34,6 +34,7 @@ pub(crate) enum TailRepair {
 
 /// The valid prefix of the WAL.
 pub(crate) struct WalScan {
+    pub(crate) history: crate::wal::History,
     pub(crate) ends: std::collections::VecDeque<u64>,
     pub(crate) chain: Vec<Segment>,
     pub(crate) last_lsn: u64,
@@ -63,7 +64,13 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
     let (stale, kept): (Vec<u64>, Vec<u64>) = indexes
         .into_iter()
         .partition(|&index| index < manifest.wal_first_segment);
+    let writer = manifest.voter.is_none() && manifest.replica.is_none();
     let mut scan = WalScan {
+        history: if writer {
+            crate::wal::History::writer(manifest.wal_floor)
+        } else {
+            Default::default()
+        },
         ends: Default::default(),
         chain: Vec::with_capacity(kept.len()),
         last_lsn: manifest.checkpoint_lsn,
@@ -76,7 +83,7 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
         frames_scanned: 0,
         scan_steps: 0,
     };
-    let mut epoch_floor = 0;
+    let mut epoch_floor = manifest.wal_floor.epoch;
     let trim = manifest
         .voter
         .as_ref()
@@ -110,7 +117,7 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
             .last()
             .map_or(manifest.checkpoint_lsn + 1, |_| scan.last_lsn + 1);
         let continues = if scan.chain.is_empty() {
-            first_lsn <= expected
+            first_lsn <= expected && (!writer || first_lsn - 1 == manifest.wal_floor.lsn)
         } else {
             first_lsn == expected
         };
@@ -169,6 +176,8 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
             end += usize_to_u64(crate::kernel::FRAME_HEADER_BYTES + frame.payload.len());
             scan.ends.push_back(end);
             epoch_floor = frame.epoch;
+            scan.history
+                .push(manifest.home, frame.lsn, frame.epoch, frame.payload);
             if frame.lsn > manifest.checkpoint_lsn {
                 scan.records.push(frame.into());
             }
@@ -182,6 +191,9 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
         } else {
             TailRepair::Clean { segment }
         };
+    }
+    if writer && scan.chain.is_empty() && manifest.wal_floor.lsn != scan.last_lsn {
+        return Err(Error::corrupt(WAL_DIR, 0, "missing retained prefix"));
     }
     if !chain_ascends(&scan.chain) {
         return Err(Error::corrupt(WAL_DIR, 0, "WAL segments do not ascend"));

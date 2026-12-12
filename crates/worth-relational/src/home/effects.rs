@@ -328,7 +328,7 @@ impl Home {
         )?
         .0;
         seed(
-            &store,
+            store,
             None,
             (root, clock),
             self.store().blobs(),

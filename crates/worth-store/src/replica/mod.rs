@@ -11,7 +11,7 @@ use crate::{
     RecoveryReader, ReplicaBinding, ReplicaPoint, Store, StoreConfig, StoreSource, VerifiedChain,
 };
 use std::sync::Arc;
-pub use transfer::ReplicaTransfer;
+pub use transfer::{MatchedPrefix, ReplicaTransfer};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReseedReason {
@@ -67,7 +67,7 @@ impl ReplicaStore {
         } else {
             store.restart()?
         };
-        store.received = store.point();
+        store.received = store.state.prepared.or(store.point());
         Ok((store, records))
     }
 
@@ -117,33 +117,35 @@ impl ReplicaStore {
     fn restart(&mut self) -> Result<Vec<RecoveredRecord>, Error> {
         let m = &self.manifest;
         let media = self.media.as_ref();
-        let scan = scan(media, m)?;
-        let stream = self.state.binding.stream(m.home);
+        let mut scan = scan(media, m)?;
         let mut point = self.state.base;
         for r in &scan.records {
-            point = point.next(stream, r)?;
+            point = point.next(m.home, r)?;
             if point.lsn == m.durable_through && point != self.state.durable {
                 return Err(Error::ArchiveDiverged);
             }
         }
-        let mut state = self.state;
-        if point != state.durable {
-            let (_, token) = state
-                .prepared
-                .filter(|(p, _)| *p == point)
-                .ok_or(Error::ArchiveDiverged)?;
+        let complete = point != self.state.durable;
+        if complete {
+            if self.state.prepared != Some(point) {
+                return Err(Error::ArchiveDiverged);
+            }
+            // Preserve the physical tail, but replay only certified records.
+            // A fresh delivery must confirm this exact successor.
+            scan.records.pop();
             let segment = scan.chain.last().ok_or(Error::ArchiveDiverged)?;
             sync_full(media, &segment.name())?;
             media.sync_namespace(WAL_DIR)?;
-            state.durable = point;
-            state.token = token;
         }
         let (mut tip, _) = repair_tail(media, m.home, &scan)?;
         tip.ends = scan.ends;
         let open = self.open_wal.take().ok_or(Error::ReplicaRole)?;
         self.wal = Some(open(tip));
-        if state.prepared.take().is_some() {
-            self.publish(state)?;
+        if !complete && self.state.prepared.is_some() {
+            self.publish(ReplicaEnrollment {
+                prepared: None,
+                ..self.state
+            })?;
         }
         Ok(scan.records)
     }
@@ -152,7 +154,7 @@ impl ReplicaStore {
         next.replica = Some(state);
         next.epoch = next
             .epoch
-            .max(state.prepared.map_or(state.durable.epoch, |(p, _)| p.epoch));
+            .max(state.prepared.map_or(state.durable.epoch, |p| p.epoch));
         next.durable_through = state.durable.lsn;
         self.media.atomic_replace(MANIFEST_NAME, &next.encode()?)?;
         self.manifest = next;
@@ -175,12 +177,15 @@ impl ReplicaStore {
             Role::Retired => Some(ReseedReason::Retired),
         }
     }
-    pub fn retired(&mut self) -> Result<(), Error> {
+    pub fn require_reseed(&mut self, reason: ReseedReason) -> Result<(), Error> {
         if self.state.role != Role::Replica {
             return Err(Error::ReplicaRole);
         }
         self.publish(ReplicaEnrollment {
-            role: Role::Retired,
+            role: match reason {
+                ReseedReason::Retired => Role::Retired,
+                ReseedReason::Diverged => Role::Quarantined,
+            },
             ..self.state
         })
     }
@@ -207,7 +212,7 @@ impl ReplicaStore {
         if kind != 1 || self.reseed().is_some() {
             return Err(Error::ReplicaRole);
         }
-        let chain = transfer::unpack(input)?;
+        let (chain, point) = transfer::unpack(input)?;
         let base = chain.base();
         let receipt = base.receipt();
         let cut = receipt.cut;
@@ -218,11 +223,6 @@ impl ReplicaStore {
         {
             return Err(Error::ReplicaRole);
         }
-        let point = ReplicaPoint {
-            lsn: cut.through,
-            epoch: cut.epoch,
-            digest: receipt.base_prefix(),
-        };
         if self.point().is_some() {
             if self.state.base == point {
                 return Ok(None);
@@ -271,10 +271,7 @@ impl ReplicaStore {
         Ok(())
     }
     fn diverged(&mut self) -> Result<Error, Error> {
-        self.publish(ReplicaEnrollment {
-            role: Role::Quarantined,
-            ..self.state
-        })?;
+        self.require_reseed(ReseedReason::Diverged)?;
         Ok(Error::ArchiveDiverged)
     }
     /// Validate against the previous root before writing. Return the
@@ -300,8 +297,7 @@ impl ReplicaStore {
         if kind != 2 || self.state.role != Role::Replica {
             return Err(Error::ReplicaRole);
         }
-        let ext =
-            transfer::Extension::decode(input, self.state.binding.stream(self.manifest.home))?;
+        let ext = transfer::Extension::decode(input, self.manifest.home)?;
         if ext.point.lsn <= self.state.durable.lsn {
             if self.known_point(ext.point.lsn)? == ext.point {
                 return Ok(None);
@@ -311,7 +307,10 @@ impl ReplicaStore {
         if ext.previous.lsn != self.state.durable.lsn {
             return Err(Error::OutsideCoverage);
         }
-        if ext.previous != self.state.durable || ext.point.epoch < self.manifest.epoch {
+        if ext.previous != self.state.durable
+            || ext.point.epoch < self.manifest.epoch
+            || self.state.prepared.is_some_and(|p| p != ext.point)
+        {
             return Err(self.diverged()?);
         }
         self.received = Some(ext.point);
@@ -324,12 +323,12 @@ impl ReplicaStore {
             return Ok(self.state.durable);
         }
         let mut point = self.state.base;
-        let stream = self.state.binding.stream(self.manifest.home);
+        let home = self.manifest.home;
         for r in scan(self.media.as_ref(), &self.manifest)?.records {
             if point.lsn >= lsn {
                 break;
             }
-            point = point.next(stream, &r)?;
+            point = point.next(home, &r)?;
         }
         if point.lsn != lsn {
             return Err(Error::OutsideCoverage);
@@ -347,14 +346,27 @@ impl ReplicaStore {
             }
         }
         let _pins = self.blobs.pin_charges(&ext.refs)?;
-        self.publish(ReplicaEnrollment {
-            prepared: Some((ext.point, token)),
-            ..self.state
-        })?;
-        self.wal
-            .as_ref()
-            .ok_or(Error::ReplicaRole)?
-            .import(ext.point.lsn, ext.frame)?;
+        if self.state.prepared.is_some() {
+            // Only a complete WAL tail recovered above can skip the append.
+            if self
+                .wal
+                .as_ref()
+                .ok_or(Error::ReplicaRole)?
+                .synced_through()
+                != ext.point.lsn
+            {
+                return Err(Error::ReplicaRole);
+            }
+        } else {
+            self.publish(ReplicaEnrollment {
+                prepared: Some(ext.point),
+                ..self.state
+            })?;
+            self.wal
+                .as_ref()
+                .ok_or(Error::ReplicaRole)?
+                .import(ext.point.lsn, ext.frame)?;
+        }
         self.publish(ReplicaEnrollment {
             prepared: None,
             durable: ext.point,

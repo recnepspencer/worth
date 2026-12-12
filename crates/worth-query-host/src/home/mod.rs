@@ -63,6 +63,7 @@ pub(crate) struct Core {
     pub(crate) volatile: AtomicU64,
     observations: observed::Channels,
     pub(crate) released_rows: AtomicU64,
+    replica_reseed: Mutex<Option<([u8; 32], crate::ReseedReason)>>,
     pub(crate) replica: Mutex<std::sync::Weak<replica::Route>>,
     pub(crate) transactions: Arc<Mutex<TransactionLog>>,
     /// Where live sessions stand.
@@ -307,6 +308,7 @@ impl Core {
     ) -> Result<Arc<Self>, Error> {
         let core = Self {
             replica: Mutex::default(),
+            replica_reseed: Mutex::default(),
             released_rows: AtomicU64::default(),
             observations: observed::Channels::new(program.parts().observed),
             memo: Mutex::new(MemoStore::new(config.memo_budget)),

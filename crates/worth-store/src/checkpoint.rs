@@ -95,6 +95,21 @@ impl Store {
         })
     }
 
+    /// Install the first imported root and its content commitment before any
+    /// local frame can extend the inherited position.
+    pub fn seed_checkpoint(mut self, root: PageRef, digest: [u8; 32]) -> Result<Self, Error> {
+        let manifest = self.manifest.lock()?;
+        if manifest.checkpoint_generation != 0 || self.last_lsn().get() != manifest.wal_floor.lsn {
+            return Err(Error::SeedOverHistory);
+        }
+        let mut floor = manifest.wal_floor;
+        drop(manifest);
+        floor.digest = digest;
+        self.wal.seed_history(floor);
+        self.checkpoint(&[root], self.last_lsn())?;
+        Ok(self)
+    }
+
     pub fn check_checkpoint(&self, through: Lsn) -> Result<(), Error> {
         if let Some(archive) = self.manifest.lock()?.archive.filter(|a| a.live())
             && archive.ack.is_none_or(|ack| through.get() > ack.through())
@@ -147,7 +162,7 @@ impl Store {
             through,
             generation,
             sealed,
-            wal_first_segment,
+            (wal_first_segment, retired.len()),
             start,
         ) {
             Ok(index) => index,
@@ -180,7 +195,7 @@ impl Store {
         through: Lsn,
         generation: u64,
         sealed: u64,
-        wal_first_segment: u64,
+        (wal_first_segment, retired): (u64, usize),
         start: Option<Enrollment>,
     ) -> Result<u64, Error> {
         // Recheck health and preserve every receipt published since sealing.
@@ -191,6 +206,7 @@ impl Store {
             checkpoint_lsn: through.get(),
             checkpoint_generation: generation,
             wal_first_segment,
+            wal_floor: self.wal.retained_floor(retired)?,
             page_index: generation,
             roots: roots.to_vec(),
             voter: None,

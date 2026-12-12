@@ -1,0 +1,7 @@
+{
+  "vars": ["s"],
+  "states": [
+    {},
+    { "op": "rollback", "executed": 0, "released": 0, "diverged": true }
+  ]
+}

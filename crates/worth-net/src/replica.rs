@@ -5,7 +5,7 @@ mod follow;
 use crate::{wire::report::packet, Error, MAX_FRAME_BYTES};
 use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 pub(crate) use follow::Follower;
-use worth_query_host::ReplicaSite;
+use worth_query_host::{ReplicaSite, ReseedReason};
 
 pub(crate) type Digest = [u8; 32];
 pub(crate) const CHUNK: usize = MAX_FRAME_BYTES - 64;
@@ -19,6 +19,20 @@ pub(crate) const READ: u8 = 6;
 pub(crate) const ANSWER: u8 = 7;
 pub(crate) const RESEED: u8 = 8;
 pub(crate) const PING: u8 = 9;
+
+pub(crate) fn reseed_code(reason: ReseedReason) -> [u8; 1] {
+    match reason {
+        ReseedReason::Retired => [1],
+        ReseedReason::Diverged => [2],
+    }
+}
+pub(crate) fn reseed_reason(bytes: &[u8]) -> Result<ReseedReason, Error> {
+    match bytes {
+        [1] => Ok(ReseedReason::Retired),
+        [2] => Ok(ReseedReason::Diverged),
+        _ => Err(Error::Invalid),
+    }
+}
 
 pub(crate) fn handshake(kind: u8, channel: &Digest, nonce: &Digest) -> Result<Vec<u8>, Error> {
     packet(19, &[&[kind], channel, nonce])

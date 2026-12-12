@@ -4,28 +4,37 @@ use super::{Peer, Service};
 use crate::{
     lease,
     replica::{
-        challenge, handshake, Sealed, ACK, ANSWER, CHUNK, CREDIT, DATA, HELLO, PING, READ, RESEED,
-        RESUME, WELCOME,
+        challenge, handshake, reseed_code, reseed_reason, Sealed, ACK, ANSWER, CHUNK, CREDIT, DATA,
+        HELLO, PING, READ, RESEED, RESUME, WELCOME,
     },
     Error,
 };
 use mio::Waker;
 use std::sync::Arc;
 use worth_http::WorthProgram;
-use worth_query_host::{PrincipalId, ReplicaConnection, ReplicaPoint, ReplicaSite, ReplicaSource};
+use worth_query_host::{
+    Error as HostError, PrincipalId, ReplicaConnection, ReplicaPoint, ReplicaSite, ReplicaSource,
+    ReseedReason,
+};
+
+enum Progress {
+    AwaitingResume,
+    Following(Vec<u8>),
+    Reseed(ReseedReason),
+    Stopped,
+}
 
 pub(super) struct Shipping {
     sealed: Sealed,
     site: ReplicaSite,
     principal: PrincipalId,
     route: ReplicaConnection,
-    resume: Option<Vec<u8>>,
+    progress: Progress,
     pending: Option<ReplicaPoint>,
     handle: u64,
     object: Vec<u8>,
     offset: usize,
     credit: bool,
-    retired: bool,
     pub(super) poll: i64,
     heartbeat: i64,
     ping_outstanding: bool,
@@ -34,24 +43,49 @@ impl Shipping {
     pub(super) fn current(&self, principal: PrincipalId) -> bool {
         self.principal == principal && self.route.current().unwrap_or(false)
     }
+    fn stop(&mut self, reason: ReseedReason) -> Result<(), Error> {
+        self.route.require_reseed(reason)?;
+        self.progress = Progress::Stopped;
+        self.pending = None;
+        self.credit = false;
+        Ok(())
+    }
+    fn refuse(&mut self, error: HostError) -> Result<(), Error> {
+        let reason = if matches!(error, HostError::OutsideCoverage) {
+            ReseedReason::Retired
+        } else if matches!(error, HostError::ArchiveDiverged) {
+            ReseedReason::Diverged
+        } else {
+            return Err(Error::Unauthorized);
+        };
+        self.stop(reason)?;
+        self.progress = Progress::Reseed(reason);
+        Ok(())
+    }
+    fn send_reseed(&mut self) -> Result<Option<Vec<u8>>, Error> {
+        let Progress::Reseed(reason) = self.progress else {
+            return Ok(None);
+        };
+        self.progress = Progress::Stopped;
+        self.sealed.control(RESEED, &reseed_code(reason)).map(Some)
+    }
     fn receive<P>(&mut self, source: ReplicaSource<'_, P>, packet: &[u8]) -> Result<(), Error> {
         let msg = self.sealed.open(packet)?;
+        let opening = matches!(self.progress, Progress::AwaitingResume);
+        let ack_due = self.pending.is_some() && !self.credit && self.object.is_empty();
         match msg.kind {
-            RESUME if self.resume.is_none() => {
-                self.route
-                    .acknowledge(&source, &msg.data, None)
-                    .map_err(|_| Error::Unauthorized)?;
-                self.resume = Some(msg.data);
+            RESUME | ACK if (msg.kind == RESUME && opening) || (msg.kind == ACK && ack_due) => {
+                if let Err(error) = self.route.acknowledge(&source, &msg.data, self.pending) {
+                    return self.refuse(error);
+                }
+                self.progress = Progress::Following(msg.data);
+                if self.pending.take().is_some() {
+                    self.handle = self.handle.checked_add(1).ok_or(Error::Invalid)?;
+                }
                 self.credit = true;
             }
-            ACK if self.pending.is_some() && !self.credit && self.object.is_empty() => {
-                self.route
-                    .acknowledge(&source, &msg.data, self.pending)
-                    .map_err(|_| Error::Unauthorized)?;
-                self.resume = Some(msg.data);
-                self.pending = None;
-                self.handle = self.handle.checked_add(1).ok_or(Error::Invalid)?;
-                self.credit = true;
+            RESEED if opening || ack_due => {
+                self.stop(reseed_reason(&msg.data)?)?;
             }
             CREDIT if !self.credit && !self.object.is_empty() && msg.data.is_empty() => {
                 self.credit = true
@@ -67,12 +101,9 @@ impl Shipping {
         source: ReplicaSource<'_, P>,
         now: i64,
     ) -> Result<Option<Vec<u8>>, Error> {
-        let Some(resume) = &self.resume else {
-            return Ok(None);
+        let Progress::Following(resume) = &self.progress else {
+            return self.send_reseed();
         };
-        if self.retired {
-            return Ok(None);
-        }
         // An unacknowledged extension can advance the follower past the grant.
         if self.pending.is_none()
             && let Some(request) = self.route.take_request()?
@@ -95,12 +126,10 @@ impl Shipping {
                     return self.sealed.control(PING, &[]).map(Some);
                 }
                 Ok(None) => return Ok(None),
-                Err(worth_query_host::Error::OutsideCoverage) => {
-                    self.route.acknowledge(&source, &[], None)?;
-                    self.retired = true;
-                    return self.sealed.control(RESEED, &[]).map(Some);
+                Err(error) => {
+                    self.refuse(error)?;
+                    return self.send_reseed();
                 }
-                Err(_) => return Err(Error::Invalid),
             }
         }
         let end = (self.offset + CHUNK).min(self.object.len());
@@ -157,13 +186,12 @@ impl Peer {
             site,
             principal,
             route,
-            resume: None,
+            progress: Progress::AwaitingResume,
             pending: None,
             handle: 1,
             object: Vec::new(),
             offset: 0,
             credit: false,
-            retired: false,
             ping_outstanding: false,
             poll: now,
             heartbeat: now.saturating_add(lease::LIFETIME / 3),

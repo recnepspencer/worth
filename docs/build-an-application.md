@@ -551,7 +551,7 @@ the I/O fault, then open a fresh handle. A damaged or missing required
 journal prefix returns `STORE_CORRUPT` before repair. Preserve that image
 and use an independently verified recovery source. Checksums cannot identify
 a complete rollback, recover lost media or compensate for false flushes.
-All homes require `WRSTMAN3`. Store refuses `WRSTMAN2` and older media
+All homes require `WRSTMAN4`. Store refuses `WRSTMAN3` and older media
 without modifying them. Recreate disposable homes or use a separately
 qualified migration. Standalone opens refuse cluster voter media. Preserve
 the original voter media and identity together. A backup cannot replace
@@ -1579,8 +1579,13 @@ On the destination use the same Home ID with a separate empty directory,
 drive the usual Net steps. Keep all schedule and effect handlers at the source.
 
 `replica.status()?` reports received, durable and applied points, the release
-and any reseed reason. These are operator diagnostics. Reconnect after a
-transport interruption. For retired coverage or divergence, isolate the old
+and any reseed reason. A received frame can still await source confirmation
+after a crash. The source operator can call `source.reseed_reason()?` for
+the last reason observed for this channel on this open. Reconnect after a
+transport interruption to revalidate the prefix or report a persisted stop.
+`Retired` means the source no longer has enough history or objects to
+continue. `Diverged` means the follower conflicts with the source history.
+Both leave readers on the source. In either case, isolate the old
 directory and enroll a new blank destination. A base or individual successor
 including its objects must fit the 32 MiB transfer limit. There is no
 promotion, writer reopen, disconnected session or secret reveal on this handle.

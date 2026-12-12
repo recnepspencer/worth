@@ -19,6 +19,7 @@ impl WalState {
         ends.reserve(256usize.saturating_sub(ends.len()));
         Self {
             ends,
+            history: tip.history,
             hold: None,
             loans: Default::default(),
             next_lsn: tip.last_lsn + 1,
@@ -172,5 +173,6 @@ impl WalLog {
         state.sealed.drain(..retired.len());
         let count = usize::try_from(state.first_lsn() - before).unwrap_or(state.ends.len());
         state.ends.drain(..count);
+        state.history.retire(count);
     }
 }

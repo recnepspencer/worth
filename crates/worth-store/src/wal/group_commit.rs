@@ -33,6 +33,7 @@ pub(crate) enum Need {
 
 /// Where the open segment stands.
 pub(crate) struct WalTip {
+    pub(crate) history: History,
     pub(crate) ends: std::collections::VecDeque<u64>,
     /// The retained segments before the active one, ascending.
     pub(crate) sealed: Vec<Segment>,
@@ -43,6 +44,7 @@ pub(crate) struct WalTip {
 }
 
 struct WalState {
+    history: History,
     ends: std::collections::VecDeque<u64>,
     loans: std::collections::BTreeMap<u64, usize>,
     hold: Option<hold::Hold>,
@@ -97,6 +99,8 @@ pub(crate) struct WalLog {
 }
 
 mod cursor;
+mod history;
+pub(crate) use history::History;
 mod hold;
 pub(crate) use cursor::WalLoan;
 mod leadership;
@@ -174,6 +178,9 @@ impl WalLog {
                 hold.reserve(first, records, self.segment_bytes, blobs, maintenance)?;
             }
             for (lsn, &payload) in (first..next).zip(records) {
+                state
+                    .history
+                    .push(self.home, lsn, self.epoch, payload.bytes());
                 state
                     .tail
                     .push(lsn, |out| encode_frame(out, lsn, self.epoch, payload));

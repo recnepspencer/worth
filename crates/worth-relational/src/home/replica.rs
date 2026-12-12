@@ -10,20 +10,28 @@ pub use grant::ReplicaGrant;
 use std::sync::{Arc, Mutex, RwLock};
 use worth_id::{BranchId, CommitId, HomeId};
 use worth_store::{
-    BackupRequest, BlobCharges, RecoveredRecord, ReplicaBinding, ReplicaPoint, ReplicaStore,
-    ReplicaTransfer, ReseedReason, StoreSource,
+    BackupRequest, BlobCharges, MatchedPrefix, RecoveredRecord, ReplicaBinding, ReplicaPoint,
+    ReplicaStore, ReplicaTransfer, ReseedReason, StoreSource,
 };
 use worth_value::Timestamp;
 
 impl Home {
     /// A view of a partially shown group cannot authorize a remote read.
-    pub fn shown_prefix(&self, view: &ReadView) -> Result<Option<u64>, Error> {
+    pub fn shown_prefix(
+        &self,
+        view: &ReadView,
+        applied: MatchedPrefix,
+    ) -> Result<Option<MatchedPrefix>, Error> {
         let writer = self.writer()?;
         let last = self.store().last_lsn().get();
-        Ok((writer.shown.is_empty()
-            && Arc::ptr_eq(&self.root()?, &view.root)
-            && last == self.store().durable_lsn())
-        .then_some(last))
+        if !writer.shown.is_empty()
+            || !Arc::ptr_eq(&self.root()?, &view.root)
+            || last != self.store().durable_lsn()
+            || last != applied.point().lsn()
+        {
+            return Ok(None);
+        }
+        Ok(Some(self.store().match_replica(applied.point())?))
     }
     pub fn replica_transfer(
         &self,
@@ -38,7 +46,7 @@ impl Home {
             return Err(worth_store::Error::ReplicaRole.into());
         }
         if let Some(point) = after {
-            self.store().replica_extension(binding, point, |r| {
+            self.store().replica_extension(point, |r| {
                 let root = self.writer()?.root.clone();
                 let logged = Reachability::logged(r.payload())?;
                 // A historical tag may name a commit or page already pruned
@@ -62,10 +70,11 @@ impl Home {
                 attempt: binding.channel,
                 limits: ReplicaTransfer::limits(),
             };
-            ReplicaTransfer::base(request, |archive, request| {
-                self.backup(archive, request, binding.release)
-            })
-            .map(Some)
+            self.store()
+                .replica_base(request, |archive, request| {
+                    self.backup(archive, request, binding.release)
+                })
+                .map(Some)
         }
     }
 }
@@ -205,13 +214,13 @@ impl Replica {
         }
         Ok(import.store.point().map(|p| (p, import.store.token())))
     }
-    pub fn retired(&self) -> Result<(), Error> {
+    pub fn require_reseed(&self, reason: ReseedReason) -> Result<(), Error> {
         Ok(self
             .import
             .lock()
             .map_err(|_| Error::Poisoned)?
             .store
-            .retired()?)
+            .require_reseed(reason)?)
     }
     pub fn receive(&self, bytes: &[u8], token: [u8; 32]) -> Result<ReplicaPoint, Error> {
         let mut import = self.import.lock().map_err(|_| Error::Poisoned)?;

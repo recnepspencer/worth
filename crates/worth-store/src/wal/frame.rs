@@ -120,6 +120,9 @@ impl<'a> RecordPayload<'a> {
             ..Self::new(bytes)?
         })
     }
+    pub(super) fn bytes(self) -> &'a [u8] {
+        self.bytes
+    }
     pub(super) fn is_cluster(self) -> bool {
         self.cluster_epoch.is_some()
     }

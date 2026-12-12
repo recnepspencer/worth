@@ -294,3 +294,33 @@ fn forks_copy_ledger_blobs_without_unreferenced_objects_or_staging_leases() {
     assert_eq!(copied.open_leases(), 0);
     pending.abort().unwrap();
 }
+
+#[test]
+fn distinct_inherited_roots_cannot_share_a_replica_prefix() {
+    let fork = |op| {
+        let parent = home();
+        enqueue(&parent, op);
+        environment(&parent)
+    };
+    let first = fork(1);
+    let second = fork(2);
+    let deployment = [8; 32];
+    let binding = worth_store::ReplicaBinding {
+        lineage: worth_relational::recovery_lineage(first.store().home(), deployment),
+        release: [3; 32],
+        member: [4; 32],
+        generation: 1,
+        channel: [5; 32],
+        authority: [6; 32],
+    };
+    let point = first
+        .replica_transfer(binding, deployment, None)
+        .unwrap()
+        .unwrap()
+        .point();
+    assert_eq!(second.store().durable_lsn(), point.lsn());
+    assert!(matches!(
+        second.store().match_replica(point),
+        Err(worth_store::Error::ArchiveDiverged)
+    ));
+}

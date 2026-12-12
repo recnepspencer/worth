@@ -3,10 +3,10 @@
 use crate::little_endian::{LeReader, LeWriter};
 use crate::{
     BackupArchive, BackupId, BlobCharges, BlobId, DirectoryMode, Error, Media, RamDisk, RamMedia,
-    RecoveredRecord, RecoveryLimits, ReplicaBinding, ReplicaPoint, Store, VerifiedChain,
+    RecoveredRecord, RecoveryLimits, ReplicaPoint, Store, VerifiedChain,
 };
 use std::sync::Arc;
-use worth_id::{usize_to_u64, AuditStream};
+use worth_id::{usize_to_u64, HomeId};
 
 const MAX_PARTS: u64 = 32768;
 pub struct ReplicaTransfer {
@@ -34,16 +34,26 @@ impl ReplicaTransfer {
         bound(bytes.len())?;
         Ok(Self { point, bytes })
     }
+}
+impl Store {
     /// Export a single-use scratch archive. No local path crosses the wire.
-    pub fn base<E: From<Error>>(
+    pub fn replica_base<E: From<Error>>(
+        &self,
         request: crate::BackupRequest,
         export: impl FnOnce(&mut BackupArchive, crate::BackupRequest) -> Result<crate::BackupReceipt, E>,
-    ) -> Result<Self, E> {
+    ) -> Result<ReplicaTransfer, E> {
         let media = Arc::new(RamMedia::new(&RamDisk::new()));
         let mut archive = BackupArchive::on_media(media.clone(), DirectoryMode::CreateOnly)?;
         let receipt = export(&mut archive, request)?;
         let mut out = LeWriter::default();
-        out.u8(1).bytes(&receipt.id.to_bytes());
+        let point = self.wal.point(receipt.cut.through)?;
+        if receipt.cut.home != self.home || point.epoch > receipt.cut.epoch {
+            return Err(Error::ArchiveDiverged.into());
+        }
+        out.u8(1)
+            .bytes(&receipt.id.to_bytes())
+            .u32(point.epoch)
+            .bytes(&point.digest);
         let names = media.list("")?;
         out.count(names.len())?;
         for name in names {
@@ -53,13 +63,7 @@ impl ReplicaTransfer {
                 .count(data.len())?
                 .bytes(&data);
         }
-        let cut = receipt.cut;
-        let point = ReplicaPoint {
-            lsn: cut.through,
-            epoch: cut.epoch,
-            digest: receipt.base_prefix(),
-        };
-        Ok(Self::finish(point, out)?)
+        Ok(ReplicaTransfer::finish(point, out)?)
     }
 }
 fn bound(n: usize) -> Result<(), Error> {
@@ -80,8 +84,10 @@ pub(super) fn open(bytes: &[u8]) -> Result<(u8, LeReader<'_>), Error> {
     let mut input = LeReader::checked("replica transfer", bytes)?;
     Ok((input.u8()?, input))
 }
-pub(super) fn unpack(mut input: LeReader<'_>) -> Result<VerifiedChain, Error> {
+pub(super) fn unpack(mut input: LeReader<'_>) -> Result<(VerifiedChain, ReplicaPoint), Error> {
     let id = BackupId::from_bytes(input.array()?);
+    let epoch = input.u32()?;
+    let digest = input.array()?;
     let media = Arc::new(RamMedia::new(&RamDisk::new()));
     let count = input.count(8)?;
     if usize_to_u64(count) > MAX_PARTS + 3 {
@@ -98,26 +104,58 @@ pub(super) fn unpack(mut input: LeReader<'_>) -> Result<VerifiedChain, Error> {
         media.write_at(name, 0, field(&mut input)?)?;
     }
     input.end()?;
-    BackupArchive::on_media(media, DirectoryMode::ExistingOnly)?
-        .verify_base(id, ReplicaTransfer::limits())
+    let chain = BackupArchive::on_media(media, DirectoryMode::ExistingOnly)?
+        .verify_base(id, ReplicaTransfer::limits())?;
+    let cut = chain.base().receipt().cut;
+    if epoch > cut.epoch {
+        return Err(Error::ArchiveDiverged);
+    }
+    Ok((
+        chain,
+        ReplicaPoint {
+            lsn: cut.through,
+            epoch,
+            digest,
+        },
+    ))
 }
+
+/// Evidence of a full match against a source's durable WAL. No wire decoder.
+#[derive(Clone, Copy)]
+pub struct MatchedPrefix(ReplicaPoint);
+impl MatchedPrefix {
+    pub fn point(self) -> ReplicaPoint {
+        self.0
+    }
+}
+
 impl Store {
     pub fn durable_lsn(&self) -> u64 {
         self.wal.synced_through()
     }
+    pub fn match_replica(&self, claim: ReplicaPoint) -> Result<MatchedPrefix, Error> {
+        let local = self.wal.point(claim.lsn)?;
+        if local != claim {
+            return Err(Error::ArchiveDiverged);
+        }
+        Ok(MatchedPrefix(local))
+    }
     pub fn replica_extension<E: From<Error>>(
         &self,
-        binding: ReplicaBinding,
         after: ReplicaPoint,
         references: impl FnOnce(&RecoveredRecord) -> Result<BlobCharges, E>,
     ) -> Result<Option<ReplicaTransfer>, E> {
+        let after = self.match_replica(after)?.point();
         if after.lsn == self.durable_lsn() {
             return Ok(None);
         }
         let through = after.lsn.checked_add(1).ok_or(Error::Exhausted)?;
         let cursor = self.read_durable_range(after.lsn, through)?;
         let (bytes, record) = cursor.frames()?.pop().ok_or(Error::OutsideCoverage)?;
-        let point = after.next(binding.stream(self.home), &record)?;
+        let point = self.wal.point(through)?;
+        if after.next(self.home, &record)? != point {
+            return Err(Error::ArchiveDiverged.into());
+        }
         let refs = references(&record)?;
         Ok(Some(self.pack_extension(after, point, bytes, refs)?))
     }
@@ -169,13 +207,13 @@ pub(super) struct Extension<'a> {
     pub refs: BlobCharges,
 }
 impl<'a> Extension<'a> {
-    pub(super) fn decode(mut input: LeReader<'a>, stream: AuditStream) -> Result<Self, Error> {
+    pub(super) fn decode(mut input: LeReader<'a>, home: HomeId) -> Result<Self, Error> {
         let previous = ReplicaPoint::read(&mut input)?;
         let point = ReplicaPoint::read(&mut input)?;
         let frame = field(&mut input)?;
         let record =
             crate::wal::strict_frame(frame, point.lsn, previous.epoch, point.epoch)?.into();
-        if previous.next(stream, &record)? != point {
+        if previous.next(home, &record)? != point {
             return Err(Error::ArchiveDiverged);
         }
         let mut refs = BlobCharges::new();
@@ -206,15 +244,11 @@ impl<'a> Extension<'a> {
 }
 
 impl ReplicaPoint {
-    pub(crate) fn next(self, stream: AuditStream, r: &RecoveredRecord) -> Result<Self, Error> {
+    pub(crate) fn next(self, home: HomeId, r: &RecoveredRecord) -> Result<Self, Error> {
         let epoch = r.stamp().epoch().get();
         if epoch < self.epoch || self.lsn.checked_add(1) != Some(r.lsn().get()) {
             return Err(Error::ArchiveDiverged);
         }
-        Ok(Self {
-            lsn: r.lsn().get(),
-            epoch,
-            digest: stream.link(self.digest, r.stamp(), 1, r.payload()),
-        })
+        Ok(self.successor(home, r.stamp(), r.payload()))
     }
 }

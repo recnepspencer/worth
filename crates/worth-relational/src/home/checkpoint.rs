@@ -10,7 +10,8 @@
 
 mod reference;
 use reference::{get_reference, put_reference};
-use std::collections::BTreeMap;
+mod seed;
+pub(super) use seed::seed;
 use std::sync::{Arc, MutexGuard};
 
 use worth_id::{usize_to_u64, HomeId, HomeIncarnation, Stamp};
@@ -29,7 +30,7 @@ use crate::derived::{put_heads, repointed, take_heads, DerivedHeads, HeadWire};
 use crate::git::{BranchRef, CommitGraph};
 use crate::lifecycle::{admit, CheckpointOp};
 use crate::pages::{
-    put_tree, read_body, take_tree, transplant, write_body, Incoming, Outgoing, Pages, TreeWire,
+    put_tree, read_body, take_tree, write_body, Incoming, Outgoing, Pages, TreeWire,
 };
 use crate::rows::{GrantWire, RowSpace};
 use crate::Error;
@@ -247,34 +248,6 @@ pub(super) fn load(
         _pin: Some(opened.pin),
     };
     Ok(Some((root, clock)))
-}
-
-/// Seeds a fresh store above the selected log floor. The root is flushed into
-/// its own store and every page it reaches is copied across.
-/// The caller keeps `root`'s home from checkpointing (see
-/// [`Home::with_pages_kept`]), so no page is reclaimed while it is copied.
-pub(super) fn seed(
-    store: &Store,
-    isolation: Option<[u8; 32]>,
-    (root, clock): (&DbRoot, i64),
-    blobs: &worth_store::BlobStore,
-    declarations: Declarations,
-) -> Result<PageRef, Error> {
-    super::blob_gc::seed_blobs(root, blobs, store.blobs())?;
-    let (body, links) = flush(root, clock, declarations, isolation)?;
-    let mut copied = BTreeMap::new();
-    let source = root.pages.writer()?;
-    let links = links
-        .into_iter()
-        .map(|link| {
-            transplant(source, link, &mut copied, |body, links| {
-                Ok(store.pages().write(body, links)?)
-            })
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
-    let top = write_body(store.pages(), &body, &links)?;
-    store.checkpoint(&[top], store.last_lsn())?;
-    Ok(top)
 }
 
 impl Home {

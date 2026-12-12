@@ -229,6 +229,7 @@ fn reserve(media: &dyn Media, AdmittedRepair(pending): AdmittedRepair) -> Result
     media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
     let (mut tip, truncated_bytes) = repair_tail(media, manifest.home, &scan)?;
     tip.ends = scan.ends;
+    tip.history = scan.history;
     for &index in &scan.stale {
         media.remove(
             &Segment {
@@ -304,6 +305,7 @@ pub(crate) fn repair_tail(
     };
     Ok((
         WalTip {
+            history: Default::default(),
             ends: Default::default(),
             sealed,
             active,

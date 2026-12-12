@@ -142,15 +142,21 @@ def replica_rows() -> list[Row]:
     spec = str(HERE / f"{model}.qnt")
     invariant = "AppliedWithinDurablePrefix"
     table: list[Row] = []
-    for mode, prop, result in [("check", invariant, "holds"), ("witness", "witnessRecovery", "reached")]:
+    for mode, prop, result in [
+        ("check", invariant, "holds"),
+        ("witness", "witnessRecovery", "reached"),
+        ("witness", "witnessRetry", "reached"),
+        ("witness", "witnessConflict", "reached"),
+    ]:
         args = [mode, spec, model, prop, "--samples", "2000", "--steps", "10", "--verify", "8"]
         table.append((mode, model, prop, args, result, "quint run 2000 x 10, Apalache 8 steps"))
-    for mutant in ['AckBeforeBlobSync', 'LocalIncarnationAppend']:
+    for mutant in ['AckBeforeBlobSync', 'LocalIncarnationAppend', 'PublishPrepared', 'TrustDifferentRetry']:
         args = ["refute", spec, mutant, invariant, "--verify", "8"]
         table.append(("refute", mutant, invariant, args, "refuted", "Apalache 8 steps"))
     trace = model + "Trace"
-    args = ["trace", spec, str(HERE / "replica.itf.json"), "--module", trace]
-    table.append(("trace", trace, "replica.itf.json", args, "replayed", "quint test"))
+    for name in ("replica.itf.json", "prepared.itf.json"):
+        args = ["trace", spec, str(HERE / name), "--module", trace]
+        table.append(("trace", trace, name, args, "replayed", "quint test"))
     return table
 
 

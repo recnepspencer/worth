@@ -210,6 +210,7 @@ Undo cannot restore the deleted records.
 | Incident selection | `BackupArchive::coverage`, `Coverage::{at_lsn, at_high_water, select}`, `VerifiedPrefix::inspect` | Verify the trusted tip and replay one exact prefix offline, including preview forks, grant partitions and held effects. Time selection returns the recorded high-water tie span. |
 | Offline inspection | `BackupArchive::verify`, `VerifiedBase::inspect` | Checks the immutable closure, then the installed release and structural invariants in private scratch. Returns a `CheckpointReport`, not a live Home. |
 | Fixed three-voter consensus | `worth-store/src/cluster/mod.rs::ClusterStore` | Owns term, vote, current-term barrier, durable match, commit and read rounds. The same manifest and WAL own crash repair, prefix commitments and snapshot retirement. |
+| Read replica history | `worth-store/src/replica/transfer.rs::Store::match_replica` | Match the full point against the retained durable WAL index for resume, ACK, extension and placement. |
 | Write-ahead log | `worth-store/src/wal/group_commit.rs::WalLog` | Group commit, sealing and recovery order of the journal. |
 | Directory storage | `worth-store/src/media/fs_media.rs::FsMedia` | Confined artifact names, writer lock, staged replacement and file and namespace sync through the platform's `os_synchronization` module. |
 | Shared media ownership | `worth-store/src/media/seam.rs::WriterLease` | `Media::lock` grants one open per locked device handle. Wrappers forward its lease to `FusedMedia`. |

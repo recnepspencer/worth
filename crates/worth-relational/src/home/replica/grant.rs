@@ -34,7 +34,7 @@ impl ReplicaGrant {
     }
     pub fn encode(
         view: &ReadView,
-        point: ReplicaPoint,
+        point: worth_store::MatchedPrefix,
         connection: Digest,
         sequence: u64,
         id: EntityId,
@@ -44,7 +44,7 @@ impl ReplicaGrant {
         let body: Body = (
             (
                 (connection, sequence),
-                (point.to_bytes(), view.posture()?.bytes()),
+                (point.point().to_bytes(), view.posture()?.bytes()),
             ),
             (
                 (actor.principal(), actor.purpose().map(PurposeId::get)),
