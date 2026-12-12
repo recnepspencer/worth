@@ -77,7 +77,7 @@ pub(crate) fn seal(
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
     follow_identified_edges(&mut tx)?;
-    tx.refresh_scopes(&tx.rows.changes()?)?;
+    let refreshed = tx.refresh_scopes(&tx.rows.changes()?)?;
     stages.push(CommitStage::UpdateIndirectIndexKeysAndDerivedViews);
     let settled = settle_derived(&mut tx, &work, Some(blobs))?;
     stages.push(CommitStage::DiscoverUnopenedAffectedScopes);
@@ -86,7 +86,7 @@ pub(crate) fn seal(
     let edited = tx.rows.changes()?;
     tx.check()?;
     settle_postures(&tx.postures, &mut tx.rows)?;
-    let authorized = authorize(&mut tx)?;
+    let authorized = authorize(&mut tx, &refreshed)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     let (settled, checked) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
     let (writes, home) = checked.into_writes();

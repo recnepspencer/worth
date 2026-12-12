@@ -230,6 +230,15 @@ impl AspectDecl {
     }
 }
 
+/// Only complete disclosure admits a row to the action digest.
+pub(crate) struct ActionSubject(RowRef);
+
+impl ActionSubject {
+    pub(crate) fn row(&self) -> RowRef {
+        self.0
+    }
+}
+
 impl Schema {
     /// Check the declared shape, including absent optional fields, before
     /// answering any question about the full subject digest.
@@ -237,16 +246,16 @@ impl Schema {
         &self,
         disclosure: &Disclosure<'_>,
         row: RowRef,
-    ) -> Result<bool, Error> {
+    ) -> Result<Option<ActionSubject>, Error> {
         if !disclosure.row(row, &RowShape::new([]))?.is_visible() {
-            return Ok(false);
+            return Ok(None);
         }
         for aspect in self.0.aspects.values() {
             if aspect.table() == row.entity().table() && !aspect.observed_by(disclosure, row)? {
-                return Ok(false);
+                return Ok(None);
             }
         }
-        Ok(true)
+        Ok(Some(ActionSubject(row)))
     }
 
     pub(crate) fn require_action_subject(
@@ -254,11 +263,9 @@ impl Schema {
         facts: &dyn FactReader,
         actor: Audience,
         row: RowRef,
-    ) -> Result<(), Error> {
+    ) -> Result<ActionSubject, Error> {
         let access = Authorizer::new(facts, self.policy()).access(actor)?;
-        if !self.observes_subject(&Disclosure::at_head(access), row)? {
-            return Err(Error::UnknownEntity(row.entity()));
-        }
-        Ok(())
+        self.observes_subject(&Disclosure::at_head(access), row)?
+            .ok_or(Error::UnknownEntity(row.entity()))
     }
 }

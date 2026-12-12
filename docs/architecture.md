@@ -391,10 +391,36 @@ Inspection never publishes a revision or wakes subscribers.
   `LineageSource::visible` checks each name, including a retired holder's
   last scopes. No operation tag, hidden peer count or placeholder escapes.
 
+### Tags, persisted readings and the trusted home
+
+- `SessionBranches::tag` opens a fenced branch view. A slot is local to one
+  branch, and only a target reachable through that branch's history is
+  visible. `change_tag` compares that same visible value under the writer
+  fence. The spine checks entry for the reader, direct-write authority for
+  the principal without a purpose, and the new target's reachability before
+  changing the home tag row. A stale comparison reveals no competing id.
+- `Home::produce_persisted` explicitly persists a reusable producer reading
+  for a snapshot of that home. The spine memo row binds the full recipe,
+  program version, disclosure posture, relation epoch and footprint to the
+  producing commit and output. After reopen, the same disclosed diff and
+  footprint versions used by the resident memo decide reuse. Losing the
+  base commit or exceeding the diff limit costs a recomputation. Ordinary
+  `PinnedSnapshot::produce` remains a read with a resident cache.
+- Only the home owner can drive providers or fork the environment. The
+  spine claims before dispatch and reconciles uncertain or orphaned claims
+  by key. An environment fork shares the lowered program and binds schedule
+  handlers to its own core. Its distinct home id separates provider keys.
+  Only newly enqueued effects can dispatch after opt-in.
+
 ### One live primitive: `Session::live`
 
 - `session.live(query, pace)` returns a `Live` handle. Each `poll()` yields a
   `Frame`: `Reset`, `Delta`, `Pending { until }` or `Quiet`.
+- `HomeConfig::execution_budget` bounds one evaluation. The work ledger
+  charges each disclosed candidate and its fixed projection slots before
+  projection, then each tree node reduced for ranking and folding. The
+  spine enumerates visible ids before this accounting. A budget refusal
+  leaves the last delivered frame intact and the next poll rebuilds.
 - `Pace` is `immediate`, `debounce` or `throttle`, all on the home's clock.
 - `.fold(field)` keeps a `count`/`sum`/`min`/`max` `Aggregate` of an integer
   or counter field current. Each changed row costs `O(log N)` to re-reduce.
@@ -416,6 +442,13 @@ Inspection never publishes a revision or wakes subscribers.
   no change a view shows is missed, that deltas rebuild the fresh page,
   and that grouped folds match a fresh grouping touching at most two
   buckets per changed row, alike for withheld and absent fields.
+- **Predicate routing.** For eligible indexed integer equalities the
+  inverse tree probes both disclosed heads. A stable nonmatch can skip
+  release and delivery. Uncertain positions still go through judgment.
+  `Home::notify_live` visits every interest on the branch, even when
+  `session.live_streams()` shares one watch among them. The
+  [fan-out measurements](live-query-fanout.md) separate these visits
+  from evaluations and patches.
 - `session.live_impact(field)` returns session-local `LiveId` values in
   opening order. Weak references follow the current footprint through
   a fold or grouping and expire on close or drop. A separate session

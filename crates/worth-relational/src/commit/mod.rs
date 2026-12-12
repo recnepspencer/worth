@@ -31,6 +31,7 @@ mod tx_naming;
 mod tx_scope;
 
 pub(crate) use apply::{apply, LogPosition};
+pub(crate) use authorized::committed_facts;
 pub(crate) use blobs::unavailable;
 pub use blobs::StagedBlobId;
 pub(crate) use expect::{expectation_digest, Expectation};

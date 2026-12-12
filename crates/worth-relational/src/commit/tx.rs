@@ -369,7 +369,7 @@ impl Tx {
         &mut self,
         decide: impl FnOnce(&Facts<'_, Committed<'_>, Committed<'_>>) -> R,
     ) -> Result<R, Error> {
-        Self::read_facts(&mut self.rows, &mut self.home, decide)
+        super::authorized::committed_facts(&mut self.home, &mut self.rows, decide)
     }
 
     /// Checks every law the writes so far can affect.

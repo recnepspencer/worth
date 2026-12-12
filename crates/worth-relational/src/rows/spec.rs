@@ -82,8 +82,7 @@ pub(crate) enum ReferentialRule {
 /// visits when that row changes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RowEndpoints {
-    /// None: the row is keyed by a hash, a name or a holder it does not
-    /// own.
+    /// No entity in the key. A lineage record carries its holder in the cell.
     NoEntity,
     /// The key's entity.
     Entity,

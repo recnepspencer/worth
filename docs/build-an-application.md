@@ -400,7 +400,7 @@ learns nothing about grants or groups it may not see.
 
 **Configuration.** `HomeConfig::desktop_default` and `server_default` choose
 production clocks and budgets. Builder methods tune the config further:
-`workers`, `storage_budget`, `live_capacity`, `fresh_auth`, `memo_budget`,
+`workers`, `storage_budget`, `execution_budget`, `live_capacity`, `fresh_auth`, `memo_budget`,
 `rollout`.
 
 **Lifecycle rights.** `Enter`, `Commit`, `Fork`, `Merge`, `Approve`,
@@ -577,6 +577,88 @@ it instead of matching the error's text or nested variants. For a `Gate`
 refusal, `Error::gate()` names the gate: compare it with `MyGate::DECL.id()`. A
 row withheld from the reader and a row that never existed are both `NotFound`.
 
+### Persistent entity names and typed splits
+
+A branch entity can have a persistent name. List its scheme in the program's
+`naming` list. Each split role declares one discriminator type and accepts
+many values of that type. For example, a program with a `Parcel` entity can
+declare a numbered side.
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(namespace = "lot.roles")]
+#[repr(u16)]
+pub enum Role { Side = 7 }
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
+#[worth(namespace = "lot.ordinal", role = Role)]
+pub struct Ordinal { pub index: u128 }
+
+#[derive(WorthNamingScheme)]
+#[worth(scheme = "lot.names", entity = Parcel, role = Role, split(Side = Ordinal))]
+pub struct Names;
+```
+
+In an action declaring `writes(Parcel)`, give the original row a stable
+occurrence key. Split it now or in a later action using its `EntityName`.
+
+```rust
+let (parent, _) = draft.name_entity(original, "lot.names", b"plan-42")?;
+let parts = [(Ordinal { index: 1 }, west), (Ordinal { index: 2 }, east)];
+let children = draft.split_entity::<Names, _>(parent, Role::Side, &parts)?;
+```
+
+The default `mint_new` posture retires the parent name and leaves its row
+in place. Supply at least two distinct labels and distinct live, unnamed
+holders other than the original. Each committed holder, including the
+parent, must be visible and writable. Rows created by the action can also
+hold names. A refusal leaves the split unapplied. Each discriminator's
+complete `encode_column` result, including its wire tag, must fit in 4096
+bytes. The returned names follow the input order. Reordering the pairs
+preserves the identity of each side.
+
+On a pinned snapshot,
+`pin.resolve_side::<Names, _>(parent, Role::Side, &Ordinal { index: 2 })?`
+selects a direct child of `parent`, then follows only that child's lineage.
+Suppose P splits into A (17) and B (91), and B splits into C (17) and D (42).
+Side 17 of P selects A. Side 17 of B selects C. Deleting A leaves side 17
+of P retired, even while C is live. Finite `KeepSide` still searches live
+descendants by their finite discriminator.
+
+`NameSelection::AllDescendants` follows nested splits. An exact lookup
+reports `Ambiguous` when multiple live descendants remain, even if only
+one is visible. A missing or withheld side cannot select a sibling. Only
+disclosed candidates appear in the answer. A duplicate occurrence reports
+`DuplicateBirth` only when its existing holder is visible. A withheld name
+returns `UnknownName`. Moving between disclosure scopes does not change
+the identity minted from a scheme and occurrence.
+
+Undo, redo, merge and replay check the affected holders even when only
+names changed. A merge preview identifies a disputed split by its parent's
+holder and shows it only to readers of both competing lineages. Choosing
+`Side::Source` or `Side::Target` selects that lineage as a unit. The losing
+names leave the holder index, while the entities follow their own merge
+rules. A conflict that remains unresolved prevents publication.
+
+Deleting a holder retires its name. `Retired { at_commit }` reports the
+branch clock of the retirement. If an intervening commit moves that clock,
+the host retries the action. A cherry-pick, revert or gesture adoption
+that newly retires a name uses the receiving commit's clock. This applies
+to explicit retirement, holder deletion and names consumed by a split
+or merge. Raw naming batches cannot change names under a typed split scheme.
+
+When both branches retire the same name identically, even independently,
+merging them keeps the target's retirement clock. Replaying the same
+retirement also keeps that clock. A later pick can therefore recognize
+the landed retirement as its base and undo it. Only the clock of a
+currently retired name may differ. The operation, last holder, disclosure
+scopes, parents, successors and every other field must agree.
+
+A live name retains its retirement history for comparison. A branch
+merge also compares each side with its common ancestor using the recorded
+history. If only the source restored a retired name and retired it again,
+the merge carries that later retirement.
+
 ### Attach a blob
 
 For a row with an optional `drawing: Option<BlobField<Drawing>>`, insert
@@ -656,6 +738,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   A producer declaring `memo(Account::BALANCE, ..)` reads only those
   fields, through `confined.field(id, Account::BALANCE)`; its memo is
   moved by edits of those fields alone (`Home::memo_stats`).
+  To reuse a result across reopen, the home owner can call
+  `home.produce_persisted::<W>(&pin, reading, produce)?` for a reusable
+  fresh producer. Bump the program version when changing disclosure rules
+  and the producer version when changing its computation.
 - **Inspect a field.** Pass a `CausalBudget { max_depth, max_nodes }` to
   `pin.why_derived(row, field, budget)` for the visible inputs of a
   derived value, or `pin.impact(row, field, budget)` for downstream
@@ -742,6 +828,10 @@ match live.poll()? {
 }
 ```
 
+- **Evaluation limits.** Set `HomeConfig::execution_budget` to bound live
+  projection and reduction work per evaluation. The default is unlimited.
+  When `poll()` refuses with `error.stop() == Some(ExecutionStop::BudgetExceeded)`,
+  the last delivered frame remains valid and the next poll retries.
 - **Pace.** `Pace::debounce(span)` and `Pace::throttle(window, leading)`
   run on the home's clock. A burst of commits costs one evaluation.
 - **Frames.** `Frame::Reset` replaces the whole view, and `Frame::Delta`
@@ -790,13 +880,15 @@ match live.poll()? {
   A branch switch rebinds the watch. Revocation always takes priority.
 - **Measuring fan-out.** Run
   `cargo nextest run -p worth-query-host -E 'test(a_parameter_move_leaves)'`.
-  One viewer holds 2, 10 and 100 immediate pages for distinct codes
-  with only one matching the edited row. The test
+  One viewer holds 2, 10 and 100 immediate pages for distinct codes,
+  first as independent watches and then through one `live_streams()`
+  controller. Only one page matches the edited row. The test
   counts callbacks, polls every page (including quiet ones) and compares
   the change in `live.stats().evaluations`. Each rank edit costs one
   wake, one evaluation and one field patch. The move costs two wakes
   and two evaluations. These are delivery counts. Notification still
-  visits the branch's watches.
+  [visits each query on the branch](live-query-fanout.md), including
+  queries that share a watch.
 - **Revocation.** When a reader's rights are revoked, their live views move
   on the next poll. Snapshots pinned before the revocation drop the revoked
   rows and fields at their next read.
@@ -836,6 +928,11 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   outside world. A clean `Home::close` discards every memory-only branch whose
   protection does not forbid deleting it, with its name and any history line
   or bookmark it is, so each name is free again; a protected one is kept.
+- **Tags.** Read a branch-local `u32` slot with `branches().tag(branch, slot)`.
+  Pass `TagChange::Create(commit)`, `Move { expected, to }` or
+  `Delete { expected }` to `branches().change_tag(branch, slot, change)`.
+  Reads require entry. Changes also require direct commit authority.
+  Re-read after `REL_TAG_MOVED`.
 - **Divergence.** `branches().divergence(other)` returns the merge bases and
   how many commits the current branch is `ahead` of `other` and `behind` it.
 - **Gestures.** `session.begin_gesture()?` gives a `WorkspaceGesture`: an
@@ -893,11 +990,15 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Sending.** An `effect = external` action calls `draft.send_effect(intent)`.
   The effect becomes a pending row of the home effect ledger in the same
   commit, and is dispatched only once that commit is durable.
-- **Dispatching.** A driver works through the ledger:
-  `home.effects().due_effects(n)`, then `claim_effect(id)`, then
-  `complete_effect`, `settle_effect` or `reconcile_effect`.
-  `set_effect_posture` turns dispatch on for a fork. Environment forks start
-  inert.
+- **Dispatching.** Implement `EffectDriver` and call
+  `home.effects().drive_effects(&driver, n)?` for up to `n` dispatches and
+  `n` reconciliations. For manual delivery, use `due_effects`, `claim_effect`
+  and `settle_effect`. Report `ReconcileOutcome::ProvenNotExecuted` through
+  `reconcile_effect` to retry an uncertain send. `Failed` is terminal.
+- **Environments.** Call `home.environment_fork(media, config)?` with fresh
+  media, a different home id and the same program transition policy.
+  A fork starts inert. Calling `fork.effects().set_effect_posture(...)`
+  can enable delivery of effects created in the fork alone.
 - **Schedules.** `draft.schedule::<A>(name, Temporal::..)` defines a
   schedule on the branch. `HomeBuilder::on_schedule::<A>(..)` registers what
   it does. `home.tick_schedules(branch)` fires everything due by the home's

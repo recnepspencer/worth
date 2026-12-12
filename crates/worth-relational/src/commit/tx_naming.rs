@@ -6,7 +6,9 @@
 
 use std::collections::BTreeSet;
 
+use worth_authz::{Ability, Authorizer, Disclosure, RowRef, RowShape};
 use worth_id::{EntityId, ScopeKey, TableId};
+use worth_value::WorthBinaryValue;
 
 use super::tx::Tx;
 use crate::naming::{
@@ -14,22 +16,43 @@ use crate::naming::{
     NameKind, NameSpec, NameState, Naming, NamingBatch, OfEntity, PersistentName, Record,
     RelationEdge,
 };
-use crate::rows::{incident, RowChange};
+use crate::rows::{incident, RowChange, RowKey};
 use crate::Error;
 
 impl Tx {
-    pub(super) fn naming(&mut self) -> Naming<'_> {
-        Naming {
-            schema: &self.schema,
+    pub(super) fn with_naming<T>(
+        &mut self,
+        apply: impl FnOnce(&mut Naming<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let clock = self.commit_clock()?;
+        let audience = self.actor.or(self.observer);
+        let schema = &self.schema;
+        let mut visible = |rows: &mut crate::rows::Draft, reader, row: RowRef| {
+            super::authorized::committed_facts(&mut self.home, rows, |facts| {
+                let access = Authorizer::new(facts, schema.policy()).access(reader)?;
+                Ok(Disclosure::at_head(access)
+                    .row(row, &RowShape::new([]))?
+                    .is_visible())
+            })?
+        };
+        apply(&mut Naming {
+            schema,
             rows: &mut self.rows,
-            clock: self.reference.clock + 1,
+            clock,
             checks: &mut self.postures,
-        }
+            audience,
+            authored_edge: &mut |edge| super::tx_graph::authored_edge(&mut self.edges, edge.into()),
+            visible: &mut visible,
+        })
     }
 
     /// Refreshes the recorded scopes without changing the name or lineage.
     /// A merge can bring a placement and its name from different parents.
-    pub(super) fn refresh_scopes(&mut self, changes: &[RowChange]) -> Result<(), Error> {
+    /// For an actor, return the lineage keys written for the first time here.
+    pub(super) fn refresh_scopes(
+        &mut self,
+        changes: &[RowChange],
+    ) -> Result<BTreeSet<RowKey>, Error> {
         let mut names = BTreeSet::new();
         for change in changes {
             if is_lineage_row(&change.key)
@@ -53,12 +76,22 @@ impl Tx {
                 }
             }
         }
-        let mut naming = self.naming();
-        for name in names {
-            let record = naming.record(name)?;
-            naming.write(&record)?;
+        // An attempted preserve can leave the record unchanged. It still
+        // needs holder authority, so exclude every attempted write.
+        let mut refreshed = BTreeSet::new();
+        if self.actor.is_some() && !names.is_empty() {
+            refreshed.extend(names.iter().copied().map(crate::naming::lineage_key));
+            for key in self.rows.written() {
+                refreshed.remove(&key);
+            }
         }
-        Ok(())
+        self.with_naming(|naming| {
+            for name in names {
+                let record = naming.record(name)?;
+                naming.write(&record)?;
+            }
+            Ok(refreshed)
+        })
     }
 
     /// Applies a naming batch in its verified mint order; answers each
@@ -67,16 +100,62 @@ impl Tx {
         &mut self,
         batch: &NamingBatch<K>,
     ) -> Result<Vec<Vec<PersistentName<K>>>, Error> {
-        let outputs = batch.apply(&mut self.naming())?;
+        let outputs = self.with_naming(|naming| batch.apply(naming))?;
         Ok(outputs
             .into_iter()
             .map(|names| names.into_iter().map(PersistentName::minted).collect())
             .collect())
     }
 
+    /// Split one live entity name under its declared typed rule. Read the
+    /// parent's authority before exposing anything about its lineage.
+    pub fn split_entity<D: WorthBinaryValue + Eq>(
+        &mut self,
+        parent: EntityName,
+        scheme: u32,
+        role: u16,
+        parts: &[(&D, EntityId)],
+    ) -> Result<Vec<EntityName>, Error> {
+        let record = self.with_naming(|naming| naming.record(parent.id()))?;
+        let unknown = Error::UnknownName(parent.id());
+        let NameState::Live {
+            holder: NameHolder::Entity(owner),
+        } = record.state
+        else {
+            return Err(unknown);
+        };
+        if record.kind != OfEntity::TAG
+            || record.scheme != scheme
+            || self.schema.scheme(scheme)?.entity_table() != Some(owner.table())
+            || !self.naming_writer(owner)?
+            || crate::naming::held_by(&mut self.rows, record.state.holder())? != Some(parent.id())
+        {
+            return Err(unknown);
+        }
+        for &(_, entity) in parts {
+            if entity.table() != owner.table() || !self.naming_writer(entity)? {
+                return Err(Error::UnknownEntity(entity));
+            }
+        }
+        let names = self.with_naming(|naming| naming.split_entity(record, role, parts))?;
+        Ok(names.into_iter().map(PersistentName::minted).collect())
+    }
+
+    /// New placements have no committed audience yet. Their creation,
+    /// like every holder-index change, is authorized at seal.
+    fn naming_writer(&mut self, entity: EntityId) -> Result<bool, Error> {
+        Ok(self.exists(entity)?
+            && ((self.actor.is_none() && self.observer.is_none())
+                || self
+                    .rows
+                    .get_committed(&crate::rows::directory_key(entity))?
+                    .is_none()
+                || self.permits(Ability::Write, entity)?))
+    }
+
     /// The lineage of `name` on this branch as this action sees it.
     pub fn lineage<K: NameKind>(&mut self, name: PersistentName<K>) -> Result<Lineage<K>, Error> {
-        let record = self.naming().record(name.id())?;
+        let record = self.with_naming(|naming| naming.record(name.id()))?;
         if record.kind != K::TAG {
             return Err(Error::UnknownName(name.id()));
         }
@@ -87,7 +166,7 @@ impl Tx {
     /// earlier commit comes back on the exact entity id it recorded, so
     /// every reference to that id holds again; a name retired earlier in
     /// this commit continues on a new entity; a live name refuses as
-    /// [`Error::DuplicateBirth`].
+    /// [`Error::DuplicateBirth`] only when the actor can see its holder.
     pub fn create_named(
         &mut self,
         table: TableId,
@@ -114,17 +193,13 @@ impl Tx {
         entity: EntityId,
         spec: &NameSpec,
     ) -> Result<(EntityName, Birth), Error> {
-        let mut naming = self.naming();
-        let name = birth(&mut naming, OfEntity::TAG, spec, NameHolder::Entity(entity))?;
-        let record = naming.record(name)?;
-        let born = match record.op {
-            crate::naming::LineageOp::Restore => Birth::Restored,
-            crate::naming::LineageOp::Preserve => Birth::Preserved,
-            crate::naming::LineageOp::Create
-            | crate::naming::LineageOp::Split
-            | crate::naming::LineageOp::Merge
-            | crate::naming::LineageOp::Retire => Birth::Fresh,
-        };
+        if self.schema.scheme(spec.scheme)?.entity_table().is_some()
+            && !self.naming_writer(entity)?
+        {
+            return Err(Error::UnknownEntity(entity));
+        }
+        let (name, born) = self
+            .with_naming(|naming| birth(naming, OfEntity::TAG, spec, NameHolder::Entity(entity)))?;
         Ok((PersistentName::minted(name), born))
     }
 
@@ -140,7 +215,11 @@ impl Tx {
         Ok(match committed {
             Some(cell) => {
                 let record = crate::naming::Record::decode(&cell)?;
-                let current = self.naming().record(name)?;
+                let current = self.with_naming(|naming| {
+                    let current = naming.record(name)?;
+                    naming.require_disclosed(&current)?;
+                    Ok(current)
+                })?;
                 match (record.state, current.state.is_live()) {
                     (
                         NameState::Retired {
@@ -161,7 +240,7 @@ impl Tx {
         spec: &NameSpec,
         members: &[EntityName],
     ) -> Result<(GroupName, Birth), Error> {
-        let (name, birth) = self.naming().name_group(spec, members)?;
+        let (name, birth) = self.with_naming(|naming| naming.name_group(spec, members))?;
         Ok((PersistentName::minted(name), birth))
     }
 
@@ -173,12 +252,12 @@ impl Tx {
         parts: &[GroupPart],
     ) -> Result<Vec<GroupName>, Error> {
         let groups: Vec<_> = groups.iter().map(|group| group.id()).collect();
-        let names = self.naming().regroup(&groups, parts)?;
+        let names = self.with_naming(|naming| naming.regroup(&groups, parts))?;
         Ok(names.into_iter().map(PersistentName::minted).collect())
     }
 
     /// Retires a group; a later birth of the same inputs revives it.
     pub fn dissolve_group(&mut self, group: GroupName) -> Result<(), Error> {
-        self.naming().dissolve_group(group.id())
+        self.with_naming(|naming| naming.dissolve_group(group.id()))
     }
 }

@@ -11,8 +11,7 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_value::{BlobRef, Value};
 
 use super::{StagedBlobId, Tx};
-use crate::constraints::Facts;
-use crate::rows::{aspect_key, locate, require, Cell, Committed, Draft, ReadSet, RowKey};
+use crate::rows::{aspect_key, locate, require, Cell, Draft, ReadSet, RowKey};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -102,19 +101,6 @@ impl Tx {
             rows: &mut self.rows,
             home: &mut self.home,
         })
-    }
-
-    pub(crate) fn read_facts<R>(
-        rows: &mut Draft,
-        home: &mut Draft,
-        decide: impl FnOnce(&Facts<'_, Committed<'_>, Committed<'_>>) -> R,
-    ) -> Result<R, Error> {
-        let (home_rows, branch_rows) =
-            (Committed(RefCell::new(home)), Committed(RefCell::new(rows)));
-        let facts = Facts::new(&home_rows, &branch_rows);
-        let decided = decide(&facts);
-        let loaded = facts.settle();
-        loaded.map(|()| decided)
     }
 }
 

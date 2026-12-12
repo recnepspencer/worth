@@ -327,7 +327,7 @@ fn an_unsent_drain_close_yields_its_single_queue_slot_to_revocation() -> Test {
 
 #[test]
 fn a_started_drain_close_cannot_resume_or_be_spliced_after_revocation() -> Test {
-    for tls in [false, true] {
+    for (tls, written) in [(false, true), (true, true), (true, false)] {
         let w = open()?;
         let mut r = w.server.reactor()?;
         let id = if tls {
@@ -336,12 +336,17 @@ fn a_started_drain_close_cannot_resume_or_be_spliced_after_revocation() -> Test 
             ws(&mut r)?.0
         };
         w.server.begin_drain();
-        let mut first = FirstByte {
-            world: None,
-            byte: None,
-        };
-        assert!(r.step(id, &[], &mut first)?.wants_write);
-        assert_eq!(first.byte, Some(if tls { 0x17 } else { 0x88 }));
+        if written {
+            let mut first = FirstByte {
+                world: None,
+                byte: None,
+            };
+            assert!(r.step(id, &[], &mut first)?.wants_write);
+            assert_eq!(first.byte, Some(if tls { 0x17 } else { 0x88 }));
+        } else {
+            // Encryption commits the record even when the first write blocks.
+            assert!(r.step(id, &[], &mut Stalled)?.wants_write);
+        }
         w.home.governance().deactivate_principal(w.clerk)?;
         let mut tail = Vec::new();
         assert!(r.step(id, &[], &mut tail)?.closed);

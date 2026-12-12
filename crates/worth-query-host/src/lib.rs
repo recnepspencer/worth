@@ -85,6 +85,7 @@ pub use session::{
     reveal_intent, ChangeKind, ChooseField, CommitLogPage, CommitRecord, DelegatedGovernance,
     FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest, LiveId, MergeApproval,
     MergeReview, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
+    TagChange,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed};
 pub use write::{
@@ -122,8 +123,9 @@ pub use worth_relational::{
     AUDIT_DESTINATION, MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_relational::{
-    DriverOutcome, EffectClaim, EffectIntent, EffectPayload, EffectPin, EffectPosture,
-    EffectRecord, EffectState, Fired, IdempotencyKey, Inbound, Occurrence, ReconcileOutcome,
+    DriveReport, DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectPin,
+    EffectPosture, EffectRecord, EffectState, Fired, IdempotencyKey, Inbound, Occurrence,
+    ReconcileOutcome,
 };
 pub use worth_relational::{
     InvariantSetDigest, PostureChange, PostureWatch, ReconciliationStatus, ReconciliationWatch,

@@ -2,16 +2,15 @@
 //! under a plural selection, retired, or honestly ambiguous. A live name
 //! answers in one lineage read; a split or merged one walks its successors
 //! forward, so the cost is its lineage path, never the branch. Candidates
-//! the reader may not see are dropped before anything is decided, so a
-//! withheld holder never shows through as a candidate, a count or an
-//! ambiguity.
+//! the reader may not see are omitted. Filtering cannot make a choice of
+//! one live descendant exact when another live possibility was withheld.
 
 use std::collections::BTreeSet;
 
 use worth_id::EntityId;
 use worth_value::PersistentNameId;
 
-use super::name::{NameHolder, NameKind};
+use super::name::{Discriminator, NameHolder, NameKind};
 use super::record::{NameState, Record};
 use crate::Error;
 
@@ -28,6 +27,9 @@ pub enum NameSelection<'a> {
     /// The descendant minted with split discriminator `side`; exactly one,
     /// or `Ambiguous`.
     KeepSide(u64),
+    /// Select one direct child by its role, type and complete column,
+    /// then resolve within that child's lineage.
+    TypedSide(&'a crate::schema::SplitLabel),
 }
 
 /// What a held name resolves to.
@@ -72,16 +74,48 @@ pub(crate) fn resolve_raw<S: LineageSource>(
     let Some(record) = source.record(held)? else {
         return Ok(None);
     };
-    if record.kind != kind || !source.visible(&record)? {
+    if record.kind != kind
+        || !source.visible(&record)?
+        || matches!(selection, NameSelection::TypedSide(label) if label.scheme != record.scheme)
+    {
         return Ok(None);
     }
+    // A label distinguishes siblings. Never search a grandchild for a
+    // matching label, or substitute a visible sibling for a withheld one.
+    if let NameSelection::TypedSide(label) = selection {
+        for child in &record.successors {
+            if let Some(found) = source.record(*child)?
+                && matches!(&found.discriminator, Discriminator::Typed(actual) if actual == label)
+                && source.visible(&found)?
+            {
+                return descendants(source, found, NameSelection::Exact);
+            }
+        }
+    }
+    descendants(source, record, selection)
+}
+
+fn descendants<S: LineageSource>(
+    source: &mut S,
+    record: Record,
+    selection: NameSelection<'_>,
+) -> Result<Option<ResolvedName<Candidate>>, S::Fault> {
     if record.state.is_live() {
-        return Ok(Some(ResolvedName::Exact((held, record))));
+        let found = (record.name, record);
+        return Ok(Some(match selection {
+            NameSelection::TypedSide(_) => ResolvedName::Ambiguous {
+                candidates: vec![found],
+            },
+            NameSelection::Exact
+            | NameSelection::AllDescendants
+            | NameSelection::BoundedByCarriers(_)
+            | NameSelection::KeepSide(_) => ResolvedName::Exact(found),
+        }));
     }
     let retired = record.retired;
     let mut candidates = Vec::new();
     let mut withheld = false;
-    let mut seen = BTreeSet::from([held]);
+    let mut seen = BTreeSet::from([record.name]);
     let mut frontier = record.successors.clone();
     while let Some(next) = frontier.pop() {
         if !seen.insert(next) {
@@ -102,24 +136,38 @@ pub(crate) fn resolve_raw<S: LineageSource>(
     if candidates.is_empty() {
         return Ok((!withheld).then_some(ResolvedName::Retired { at_commit: retired }));
     }
+    // Hiding all but one live holder cannot make a split unambiguous.
+    if withheld && matches!(selection, NameSelection::Exact) {
+        return Ok(Some(ResolvedName::Ambiguous { candidates }));
+    }
+    select(source, selection, candidates).map(Some)
+}
+
+/// An unmatched typed selection can only report disclosed candidates.
+fn select<S: LineageSource>(
+    source: &mut S,
+    selection: NameSelection<'_>,
+    candidates: Vec<Candidate>,
+) -> Result<ResolvedName<Candidate>, S::Fault> {
     let mut chosen: Vec<Candidate> = Vec::new();
     for candidate in &candidates {
         let selected = match selection {
             NameSelection::Exact | NameSelection::AllDescendants => true,
             NameSelection::BoundedByCarriers(carriers) => touches(source, &candidate.1, carriers)?,
-            NameSelection::KeepSide(side) => candidate.1.discriminator == side,
+            NameSelection::KeepSide(side) => {
+                candidate.1.discriminator == Discriminator::Finite(side)
+            }
+            NameSelection::TypedSide(_) => false,
         };
         if selected {
             chosen.push(candidate.clone());
         }
     }
-    Ok(Some(
-        match (selection, <[Candidate; 1]>::try_from(chosen)) {
-            (_, Ok([only])) => ResolvedName::Exact(only),
-            (NameSelection::AllDescendants, Err(chosen)) => ResolvedName::Plural(chosen),
-            _ => ResolvedName::Ambiguous { candidates },
-        },
-    ))
+    Ok(match (selection, <[Candidate; 1]>::try_from(chosen)) {
+        (_, Ok([only])) => ResolvedName::Exact(only),
+        (NameSelection::AllDescendants, Err(chosen)) => ResolvedName::Plural(chosen),
+        _ => ResolvedName::Ambiguous { candidates },
+    })
 }
 
 /// Whether a candidate's holder is, or touches, one of `carriers`: an

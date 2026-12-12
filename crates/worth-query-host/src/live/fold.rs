@@ -151,6 +151,7 @@ impl FoldTree {
     /// Starts an evaluation: no bucket is touched yet.
     pub(super) fn begin(&mut self) {
         self.touched.clear();
+        self.work = 0;
     }
 
     /// Row `entity` as now admitted with `slots`, or no longer admitted.
@@ -164,6 +165,7 @@ impl FoldTree {
             Some(slots) => self.placed(slots)?,
             None => None,
         };
+        let before = work.ledger().work_units();
         let was = self.rows.get(&entity);
         if was == now.as_ref() {
             return Ok(());
@@ -179,6 +181,7 @@ impl FoldTree {
             self.touched.insert(bucket.clone());
             self.rows.insert(entity, (bucket, value));
         }
+        self.work += work.ledger().work_units() - before;
         Ok(())
     }
 
@@ -202,16 +205,13 @@ impl FoldTree {
         }
         self.touched.extend(self.buckets.keys().cloned());
         self.touched.extend(placed.keys().cloned());
+        let before = work.ledger().work_units();
         self.buckets = (placed.into_iter())
             .map(|(bucket, entries)| Ok((bucket, ReductionTree::build(work, entries)?)))
             .collect::<Result<_, Error>>()?;
         self.rows = held;
+        self.work = work.ledger().work_units() - before;
         Ok(())
-    }
-
-    /// Records what `work` spent as the last evaluation's.
-    pub(super) fn charged(&mut self, work: &Work) {
-        self.work = work.ledger().work_units();
     }
 
     /// Takes row `entity` out of `bucket`, dropping the bucket once empty.

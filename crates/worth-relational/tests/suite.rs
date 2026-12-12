@@ -77,6 +77,8 @@ mod suite {
     mod merge_authority;
     mod merged_uniqueness;
     mod moved_uniqueness;
+    mod named_edge_authority;
+    mod naming_replay;
     mod ordered_key_parity;
     mod page_frames;
     mod page_security_headers;

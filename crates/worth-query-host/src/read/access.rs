@@ -4,8 +4,8 @@
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{
-    decode_atomic, AllOpen, Declares, EntityRef, WorthAspect, WorthEntity, WorthIndex,
-    WorthProducer, WorthQuery,
+    decode_atomic, AllOpen, Declares, EntityRef, SplitsWith, WorthAspect, WorthEntity, WorthIndex,
+    WorthNameDiscriminator, WorthNameRole, WorthProducer, WorthQuery,
 };
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
@@ -185,6 +185,28 @@ impl<P> PinnedSnapshot<P> {
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<EntityId>, Error> {
         Ok(self.pinned().view()?.resolve(name, selection)?)
+    }
+
+    /// Select a direct child by its role and complete typed label, then
+    /// resolve only that child's lineage. Reusing a label on another
+    /// branch of the split cannot change this selection.
+    pub fn resolve_side<S, D>(
+        &self,
+        name: EntityName,
+        role: S::Role,
+        side: &D,
+    ) -> Result<ResolvedName<EntityId>, Error>
+    where
+        S: SplitsWith<D>,
+        S::Target: WorthEntity,
+        D: WorthNameDiscriminator<Role = S::Role>,
+        P: Declares<S> + Declares<S::Target>,
+    {
+        let lowered = &self.pinned().core.lowered;
+        let scheme = lowered.typed_scheme::<S>()?;
+        let label: worth_relational::SplitLabel =
+            lowered.schema.split_label(scheme, role.tag(), side)?;
+        self.resolve_name(name, NameSelection::TypedSide(&label))
     }
 
     /// The entity name `bytes` encode, if the reader may see it.

@@ -18,6 +18,7 @@ mod merges;
 mod records;
 mod review;
 mod secrets;
+mod tags;
 mod undo;
 mod watches;
 
@@ -40,6 +41,7 @@ pub use landing::{LandingOutcome, LandingRequest};
 pub use log::{CommitLogPage, CommitRecord};
 pub use review::MergeReview;
 pub use secrets::{reveal_intent, SessionSecrets};
+pub use tags::TagChange;
 pub use undo::SessionUndo;
 pub use watches::LiveId;
 pub(crate) use watches::Watches;

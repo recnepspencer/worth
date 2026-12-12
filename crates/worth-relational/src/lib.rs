@@ -87,8 +87,8 @@ pub use schema::{
     DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, FollowHop, GateDecl,
     GateLanding, IndexDecl, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
     InvariantSetDigest, ManualField, ManualSides, NamingScheme, OwnerEdge, Producer, RefMove,
-    RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, UniqueDecl,
-    Unproduced, WalkDirection, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
+    RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel,
+    UniqueDecl, Unproduced, WalkDirection, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{

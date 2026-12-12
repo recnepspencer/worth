@@ -4,6 +4,7 @@
 use std::marker::PhantomData;
 
 use worth_authz::{DisclosedField, DisclosedOptional, DisclosedRow, RowRef};
+use worth_exec::{ChargedBytes, Work};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
     Disclosed, EntityRef, FieldDecl, FieldRef, FieldType, WorthEntity, WorthProjection, WorthRow,
@@ -44,8 +45,9 @@ pub(crate) fn disclose_scan(
     view: &ReadView,
     selection: (&EntityLayout, &[usize]),
     cluster: Option<u64>,
+    charge: Option<(&Work, ChargedBytes)>,
 ) -> Result<Vec<(RowRef, Slots)>, Error> {
-    let rows = view.scan_fields(selection.0.table, cluster, &aspects(selection)?)?;
+    let rows = view.scan_fields(selection.0.table, cluster, &aspects(selection)?, charge)?;
     decode(selection, rows)
 }
 
@@ -54,9 +56,10 @@ pub(crate) fn disclose_ordered(
     selection: (&EntityLayout, &[usize]),
     key: SchemaAspectId,
     ranges: &[(std::ops::Bound<Value>, std::ops::Bound<Value>)],
+    charge: Option<(&Work, ChargedBytes)>,
 ) -> Result<Option<Vec<(RowRef, Slots)>>, Error> {
     let aspects = aspects(selection)?;
-    view.ordered_fields(key, ranges, &aspects)?
+    view.ordered_fields(key, ranges, &aspects, charge)?
         .map(|rows| decode(selection, rows))
         .transpose()
 }

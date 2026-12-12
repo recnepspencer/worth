@@ -122,7 +122,7 @@ impl<P> PinnedSnapshot<P> {
         // A class's rows sit in their owners' clusters, not the scope's.
         let cluster = layout.class.is_none().then(|| cluster_of(scope));
         let every: Vec<_> = (0..layout.slots.len()).collect();
-        for (row, slots) in disclose_scan(&view, (layout, &every), cluster)? {
+        for (row, slots) in disclose_scan(&view, (layout, &every), cluster, None)? {
             if row.scope() == scope {
                 rows.push(DisclosedEntity::new(row.entity(), slots));
             }

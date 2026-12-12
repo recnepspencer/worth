@@ -1,7 +1,9 @@
 //! References remain readable through every retained root and across handoff.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use worth_authz::{Ability, DisclosedOptional, FieldPolicy};
+use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{
     no_note, no_record, AspectDecl, DurabilityPolicy, EffectIntent, EffectPayload, Error, Home,
     Schema, MAIN,
@@ -20,8 +22,26 @@ fn schema() -> Schema {
         .unwrap()
 }
 
+fn gated_home(disk: &RamDisk, gate: &Arc<Gate>) -> Home {
+    let media = GatedMedia::new(disk, Gated::PageWrite, gate);
+    Home::open_shared(media, schema(), config(&clock()))
+        .unwrap()
+        .0
+}
+
 fn reference(id: BlobId) -> Value {
     Value::blob(BlobRef::new(id.to_bytes(), id.to_bytes(), 1))
+}
+
+fn insert_blob(home: &Home, branch: BranchId, id: BlobId) -> (EntityId, CommitId) {
+    let (node, receipt) = home
+        .act(branch, |tx| {
+            let node = tx.create(NODE, 0, SCOPE)?;
+            tx.put(node, LABEL, vec![reference(id)])?;
+            Ok(node)
+        })
+        .unwrap();
+    (node, receipt.commit().unwrap())
 }
 
 fn sweep(home: &Home) -> u64 {
@@ -40,14 +60,7 @@ fn a_transaction_view_outlives_its_transaction_and_the_last_branch() {
         .unwrap();
     let blobs = home.store().blobs();
     let id = blobs.put(b"a").unwrap();
-    let node = home
-        .act(branch, |tx| {
-            let node = tx.create(NODE, 0, SCOPE)?;
-            tx.put(node, LABEL, vec![reference(id)])?;
-            Ok(node)
-        })
-        .unwrap()
-        .0;
+    let (node, _) = insert_blob(&home, branch, id);
     let tx = home.begin(branch, Some(who)).unwrap();
     let view = tx.view().unwrap();
     home.delete_branch::<Error>(branch, None, |_| Ok(()))
@@ -117,10 +130,7 @@ fn a_refused_finish_during_close_preserves_the_acknowledged_prefix_on_reopen() {
 fn a_write_after_the_checkpoint_cut_preserves_new_references_without_stalling_collection() {
     let disk = RamDisk::new();
     let gate = Arc::new(Gate::default());
-    let media = GatedMedia::new(&disk, Gated::PageWrite, &gate);
-    let home = Home::open_shared(media, schema(), config(&clock()))
-        .unwrap()
-        .0;
+    let home = gated_home(&disk, &gate);
     let blobs = home.store().blobs();
     let garbage = blobs.put(b"x").unwrap();
     let retained = blobs.put(b"y").unwrap();
@@ -198,7 +208,11 @@ fn a_refused_field_write_leaves_the_same_ticket_available_in_the_draft() {
         .aspect(AspectDecl::fields(LENGTH, NODE, &[FieldPolicy::Open; 2]))
         .build()
         .unwrap();
-    let home = open(&RamDisk::new(), schema, &clock());
+    let gate = Arc::new(Gate::default());
+    let media = GatedMedia::new(&RamDisk::new(), Gated::WalSync, &gate);
+    let home = Home::open_shared(media, schema, config(&clock()))
+        .unwrap()
+        .0;
     let who = principal(6);
     admit(&home, who, SCOPE, &[Ability::Read, Ability::Write]);
     let mut upload = home.begin_upload(who).unwrap();
@@ -211,46 +225,41 @@ fn a_refused_field_write_leaves_the_same_ticket_available_in_the_draft() {
         Err(Error::Shape { .. })
     ));
     tx.bind_blob(node, LABEL, ticket).unwrap();
-    home.commit(tx, None).into_result().unwrap();
+    gate.arm();
+    let committing = {
+        let home = home.clone();
+        spawn(move || home.commit(tx, None).into_result())
+    };
+    gate.await_parked();
+    let sessions = home.census().unwrap().sessions;
+    gate.release();
+    committing.finish("publish the attachment").unwrap();
+    assert_eq!(
+        sessions, 1,
+        "the sealed transaction still holds its session"
+    );
+    assert_eq!(home.census().unwrap().sessions, 0);
     assert!(home.abort_upload(who, ticket).is_err());
     assert_eq!(sweep(&home), 0);
 }
 
-#[test]
-fn a_tag_in_the_wal_suffix_keeps_its_target_and_ancestors_after_branch_deletion() {
-    let disk = RamDisk::new();
-    let gate = Arc::new(Gate::default());
-    let media = GatedMedia::new(&disk, Gated::PageWrite, &gate);
-    let home = Home::open_shared(media, schema(), config(&clock()))
-        .unwrap()
-        .0;
-    let branch = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
-        .unwrap();
+fn contents(home: &Home) -> BTreeMap<BlobId, Vec<u8>> {
     let blobs = home.store().blobs();
-    let first = blobs.put(b"a").unwrap();
-    let next = blobs.put(b"b").unwrap();
-    let garbage = blobs.put(b"x").unwrap();
-    let node = home
-        .act(branch, |tx| {
-            let node = tx.create(NODE, 0, SCOPE)?;
-            tx.put(node, LABEL, vec![reference(first)])?;
-            Ok(node)
-        })
-        .unwrap()
-        .0;
-    home.act(branch, |tx| tx.put(node, LABEL, vec![reference(next)]))
-        .unwrap();
-    let target = home.branch(branch).unwrap().head();
-    home.delete_branch::<Error>(branch, None, |_| Ok(()))
-        .unwrap();
+    blobs
+        .blob_ids()
+        .into_iter()
+        .map(|id| (id, blobs.read_all(id).unwrap()))
+        .collect()
+}
 
-    gate.arm();
-    let collecting = {
+fn tag_during_sweep(home: &Home, gate: &Gate, target: CommitId, concurrent: bool) -> CommitId {
+    let collecting = concurrent.then(|| {
+        gate.arm();
         let home = home.clone();
-        spawn(move || sweep(&home))
-    };
-    gate.await_parked();
+        let running = spawn(move || sweep(&home));
+        gate.await_parked();
+        running
+    });
     let tag = principal(7);
     home.tag_frontier_expected(tag, None, target).unwrap();
     // A second tag names a commit that only the post-cut graph contains.
@@ -262,15 +271,124 @@ fn a_tag_in_the_wal_suffix_keeps_its_target_and_ancestors_after_branch_deletion(
     let current = home.branch(MAIN).unwrap().head();
     home.tag_frontier_expected(principal(8), None, current)
         .unwrap();
-    gate.release();
-    let removed = collecting.finish("collection with a new tag");
+    let removed = match collecting {
+        Some(running) => {
+            gate.release();
+            running.finish("collection with a new tag")
+        }
+        None => sweep(home),
+    };
     assert_eq!(home.tag(tag).unwrap(), Some(target));
+    assert_eq!(removed, 1);
+    current
+}
+
+fn tagged_history(concurrent: bool) -> BTreeMap<BlobId, Vec<u8>> {
+    let disk = RamDisk::new();
+    let gate = Arc::new(Gate::default());
+    let home = gated_home(&disk, &gate);
+    let genesis = home.branch(MAIN).unwrap().head();
+    let branch = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    let blobs = home.store().blobs();
+    let first = blobs.put(b"a").unwrap();
+    let next = blobs.put(b"b").unwrap();
+    let garbage = blobs.put(b"x").unwrap();
+    let (node, parent) = insert_blob(&home, branch, first);
+    home.act(branch, |tx| tx.put(node, LABEL, vec![reference(next)]))
+        .unwrap();
+    let target = home.branch(branch).unwrap().head();
+    home.delete_branch::<Error>(branch, None, |_| Ok(()))
+        .unwrap();
+
+    let tag = principal(7);
+    let current = tag_during_sweep(&home, &gate, target, concurrent);
     assert_eq!(blobs.read_all(next).unwrap(), b"b");
     assert_eq!(blobs.read_all(first).unwrap(), b"a");
-    assert_eq!(removed, 1);
     assert!(!blobs.contains(garbage).unwrap());
+    drop(home);
+    disk.crash();
+    let home = open(&disk, schema(), &clock());
+    assert_eq!(home.tag(tag).unwrap(), Some(target));
+    let survivors = contents(&home);
+    assert_eq!(
+        survivors,
+        BTreeMap::from([(first, b"a".to_vec()), (next, b"b".to_vec())])
+    );
+    let inventory = home
+        .with_checkpoint_inventory(|_, _, ids, commits| {
+            assert_eq!(*commits, BTreeSet::from([genesis, parent, target, current]));
+            Ok(ids.clone())
+        })
+        .unwrap();
+    drop(home);
+    disk.crash();
+    let home = open(&disk, schema(), &clock());
     assert_eq!(sweep(&home), 0);
+    assert_eq!(inventory, survivors.keys().copied().collect());
+    assert_eq!(contents(&home), survivors);
     home.tag_frontier_expected(tag, Some(target), current)
         .unwrap();
     assert_eq!(sweep(&home), 2);
+    survivors
+}
+
+#[test]
+fn a_tag_in_the_wal_suffix_keeps_the_same_deleted_history_as_a_quiescent_checkpoint() {
+    assert_eq!(tagged_history(true), tagged_history(false));
+}
+
+#[test]
+fn checkpoint_inventory_excludes_reader_only_history_and_writes_after_the_cut() {
+    let disk = RamDisk::new();
+    let gate = Arc::new(Gate::default());
+    let home = gated_home(&disk, &gate);
+    let genesis = home.branch(MAIN).unwrap().head();
+    let branch = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    let blobs = home.store().blobs();
+    let old = blobs.put(b"o").unwrap();
+    let record = blobs.put(b"r").unwrap();
+    let late = blobs.put(b"l").unwrap();
+    insert_blob(&home, branch, old);
+    let reader = home.begin(branch, None).unwrap();
+    home.delete_branch::<Error>(branch, None, |_| Ok(()))
+        .unwrap();
+    let key = principal(9);
+    let (_, cut) = home
+        .act(MAIN, |tx| tx.put_record(key, vec![reference(record)]))
+        .unwrap();
+    gate.arm();
+    let checkpoint = {
+        let home = home.clone();
+        spawn(move || {
+            home.with_checkpoint_inventory(|lsn, pin, ids, commits| {
+                pin.read(pin.root())?;
+                let bytes = home.store().blobs().read_all(record)?;
+                Ok((lsn, ids.clone(), commits.clone(), bytes))
+            })
+        })
+    };
+    gate.await_parked();
+    home.act(MAIN, |tx| {
+        tx.delete_record(key)?;
+        let node = tx.create(NODE, 0, SCOPE)?;
+        tx.put(node, LABEL, vec![reference(late)])
+    })
+    .unwrap();
+    gate.release();
+    let (lsn, ids, commits, bytes) = checkpoint
+        .finish("checkpoint with a concurrent write")
+        .unwrap();
+    assert_eq!(lsn, cut.lsn());
+    assert_eq!(ids, BTreeSet::from([record]));
+    assert_eq!(commits, BTreeSet::from([genesis]));
+    assert_eq!(bytes, b"r");
+    assert_eq!(sweep(&home), 1);
+    assert_eq!(blobs.read_all(old).unwrap(), b"o");
+    assert_eq!(blobs.read_all(late).unwrap(), b"l");
+    drop(reader);
+    assert_eq!(sweep(&home), 1);
 }

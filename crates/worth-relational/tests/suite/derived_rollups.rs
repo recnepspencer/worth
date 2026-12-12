@@ -14,6 +14,7 @@ use super::fixture::{clock, open, SCOPE};
 
 const CELL: TableId = TableId::new(33);
 const TOTALS: TableId = TableId::new(34);
+const LABEL: SchemaAspectId = SchemaAspectId::new(4);
 const VALUE: SchemaAspectId = SchemaAspectId::new(1);
 /// Derived: the sum of `VALUE` over the cluster the total sits in.
 const SUM: SchemaAspectId = SchemaAspectId::new(2);
@@ -62,6 +63,7 @@ fn sheet() -> Schema {
     TOTALLED
         .declare(CELLS.declare(schema))
         .aspect(AspectDecl::fields(VALUE, CELL, &open_field))
+        .aspect(AspectDecl::fields(LABEL, CELL, &open_field))
         .aspect(AspectDecl::fields(SUM, TOTALS, &open_field))
         .aspect(AspectDecl::fields(GRAND, TOTALS, &open_field))
         .derived(DerivedDecl::tracked(SUM, sum_of(VALUE)))
@@ -92,6 +94,8 @@ fn check_rollup_dependencies(home: &Home, total: EntityId, cells: &[EntityId]) {
         .iter()
         .all(|cell| tree.edges.contains(&((total, SUM), (*cell, VALUE)))));
     assert!(!tree.truncated);
+    let unrelated = view.impact(cells[0], LABEL, budget).unwrap();
+    assert!(unrelated.derived.is_empty() && !unrelated.truncated);
     let impact = view.impact(cells[0], VALUE, budget).unwrap();
     assert_eq!(impact.derived, [(total, SUM), (total, GRAND)]);
     let direct = view
@@ -121,6 +125,7 @@ fn totals_inside_the_cluster_they_sum_settle_in_one_pass_and_hydrate_cold() {
                 tx.put(cell, VALUE, int(value))?;
                 cells.push(cell);
             }
+            tx.put(cells[0], LABEL, int(1))?;
             let elsewhere = CELLS.create(tx, 1, SCOPE)?;
             tx.put(elsewhere, VALUE, int(7))?;
             Ok((TOTALLED.create(tx, SHEET, SCOPE)?, cells, elsewhere))

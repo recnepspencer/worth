@@ -5,27 +5,17 @@
 //! advances and the effects it sends. Time is the home's clock, so a
 //! manual clock drives every firing deterministically; nothing sleeps.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::BranchId;
-use worth_query_decl::{ActionDecl, WorthAction};
-use worth_relational::{Fired, Occurrence, Tx};
+use worth_query_decl::WorthAction;
+use worth_relational::{Fired, Occurrence};
 use worth_signal::Tick;
 
-use crate::home::{Core, Home};
+use crate::home::{Core, Handler, Home, ScheduleRegistry};
 use crate::lifecycle::FrontDoorOp;
 use crate::write::{action_id, schedulable, write_in, Draft};
 use crate::Error;
-
-/// A schedule handler, its program erased.
-type Handler = Arc<dyn Fn(&Arc<Core>, &mut Tx, &Occurrence) -> Result<(), Error> + Send + Sync>;
-
-/// The schedule handlers a home is opened with, by spine action id.
-#[derive(Default)]
-pub(crate) struct ScheduleRegistry {
-    handlers: BTreeMap<u64, (ActionDecl, Handler)>,
-}
 
 impl ScheduleRegistry {
     /// Registers `handler` as what every schedule of action `A` does when
@@ -53,8 +43,9 @@ impl ScheduleRegistry {
 
     /// Gives the spine every handler, each reaching the home weakly so the
     /// home's own registry never keeps it open.
-    pub(crate) fn install(self, core: &Arc<Core>) -> Result<(), Error> {
-        for (id, (_, handler)) in self.handlers {
+    pub(crate) fn install(&self, core: &Arc<Core>) -> Result<(), Error> {
+        for (&id, (_, handler)) in &self.handlers {
+            let handler = handler.clone();
             let home = Arc::downgrade(core);
             core.rel.register_action(id, move |tx, occurrence| {
                 let core = home.upgrade().ok_or(worth_relational::Error::HomeClosed)?;

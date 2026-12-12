@@ -1,7 +1,7 @@
 use super::bank::*;
 use std::{sync::mpsc, time::Duration};
 use worth_http::*;
-use worth_query_host::{Pace, Run, TickSpan};
+use worth_query_host::{GrantTarget, Pace, Run, TickSpan};
 
 #[test]
 fn a_stalled_delta_remains_authorized_during_hidden_relation_publication() -> Test {
@@ -73,10 +73,54 @@ fn paced(hidden: bool, pace: Pace) -> Test<Vec<Vec<u8>>> {
     w.balance(123)?;
     let now = step(&mut r, id, &[])?;
     w.clock.advance(Duration::from_micros(4999))?;
+    // A late join shares the pending edit. Reopening would expose it early.
+    let (late, reset) = sse(&mut r)?;
+    assert_eq!(reset, first);
     let early = step(&mut r, id, &[])?;
     w.clock.advance(Duration::from_micros(1))?;
     let due = step(&mut r, id, &[])?;
+    assert_eq!(step(&mut r, late, &[])?, due);
     Ok(vec![first, quiet, now, early, due])
+}
+
+#[test]
+fn branch_refusal_precedes_decoding_subscription_parameters() -> Test {
+    let w = open()?;
+    let g = w.home.governance();
+    g.revoke(
+        GrantTarget::Branch(worth_query_host::MAIN),
+        g.grant_id(b"enter"),
+    )?;
+    let mut r = w.server.reactor()?;
+    let id = r.connect(None)?;
+    step(&mut r, id, &upgrade())?;
+    let malformed = WorthFrame::Subscribe {
+        path: "/board".into(),
+        params: serde_json::json!(1),
+    };
+    let refused = step(&mut r, id, &binary(&malformed)?)?;
+    let WorthFrame::Answer(problem) = WorthBin::decode(payload(&refused)?)? else {
+        return Err("expected branch refusal".into());
+    };
+    assert_eq!(problem.get("status"), Some(&serde_json::json!(404)));
+    Ok(())
+}
+
+#[test]
+fn a_join_after_revocation_opens_a_fresh_page_before_the_old_peer_polls() -> Test {
+    let w = open()?;
+    let mut r = w.server.reactor()?;
+    let (old, _) = ws(&mut r)?;
+    let g = w.home.governance();
+    g.revoke(GrantTarget::Scope(MAIN_SCOPE), g.grant_id(b"scope"))?;
+    let (fresh, reset) = ws(&mut r)?;
+    let WorthFrame::Reset { page, .. } = WorthBin::decode(payload(&reset)?)? else {
+        return Err("missing fresh reset".into());
+    };
+    assert_eq!(page, serde_json::json!([]));
+    assert!(r.step(old, &[], &mut Vec::new())?.closed);
+    assert_eq!(step(&mut r, fresh, &masked(0x89, b"ok")?)?, b"\x8a\x02ok");
+    Ok(())
 }
 
 #[test]

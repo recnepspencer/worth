@@ -14,6 +14,7 @@ use worth_id::{EntityId, TableId};
 use super::{next_boundary, ReadView};
 use crate::commit::{FieldReader, Tx};
 use crate::rows::{directory_key, directory_range, DirectoryRow, RowKey, Scope};
+use crate::schema::ActionSubject;
 use crate::{ConflictReason, Error};
 use worth_value::Timestamp;
 
@@ -45,8 +46,27 @@ impl Tx {
         self.field_reader()?.committed_visibility(entity)
     }
 
-    /// Track every disclosure fact before comparing an action digest.
-    pub(crate) fn require_action_subject(&mut self, row: RowRef) -> Result<(), Error> {
+    /// Fence the placement, disclosure facts and all stored aspects of the
+    /// committed subject, including aspects the action itself never writes.
+    pub(crate) fn action_subject(
+        &mut self,
+        entity: EntityId,
+    ) -> Result<(ActionSubject, u64), Error> {
+        let directory = self
+            .rows
+            .get_committed(&directory_key(entity))?
+            .ok_or(Error::UnknownEntity(entity))?;
+        let placement = DirectoryRow::decode(&directory)?;
+        let row = RowRef::new(entity, placement.scope);
+        let subject = self.require_action_subject(row)?;
+        let cluster = placement.cluster;
+        self.rows
+            .note_range_read(&RowKey::entity_range(Scope::Branch, cluster, entity))?;
+        Ok((subject, cluster))
+    }
+
+    /// Disclosure is time-sensitive and is decided again at seal.
+    pub(crate) fn require_action_subject(&mut self, row: RowRef) -> Result<ActionSubject, Error> {
         let schema = self.schema.clone();
         let actor = self.audience()?;
         self.with_facts(|facts| schema.require_action_subject(facts, actor, row))?
@@ -187,7 +207,7 @@ impl FieldReader<'_> {
     fn decide_rows(&mut self, rows: &[RowRef]) -> Result<Vec<bool>, Error> {
         let audience = self.audience;
         let policy = self.schema.policy().clone();
-        let decided = Tx::read_facts(self.rows, self.home, |facts| {
+        let decided = crate::commit::committed_facts(self.home, self.rows, |facts| {
             let disclosure = Disclosure::at_head(Authorizer::new(facts, &policy).access(audience)?);
             (rows.iter())
                 .map(|row| Ok(disclosure.row(*row, &RowShape::new([]))?.is_visible()))

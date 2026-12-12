@@ -144,6 +144,12 @@ fn a_role_group_continues_only_on_a_uniquely_tagged_side() {
 
 #[test]
 fn a_dissolved_group_revives_on_its_lineage_with_new_members() {
+    for retire_members in [false, true] {
+        revive_group(retire_members);
+    }
+}
+
+fn revive_group(retire_members: bool) {
     let parts = Parts::new(blank());
     let (holders, names) = members(&parts, 3);
     let g = group(&parts, ANCHORED, 0, &names[..2]);
@@ -155,6 +161,16 @@ fn a_dissolved_group_revives_on_its_lineage_with_new_members() {
     ));
     drop(view);
     let spec = NameSpec::new(ANCHORED, b"pattern").role(0);
+    if retire_members {
+        parts.act(|tx| {
+            tx.delete(holders[0])?;
+            tx.delete(holders[1])
+        });
+        let mut reader = parts.home.begin(MAIN, Some(READER)).unwrap();
+        assert!(matches!(reader.name_group(&spec, &names[2..]),
+        Err(worth_relational::Error::UnknownName(id)) if id == g.id()));
+        drop(reader);
+    }
     let revived = parts.act(|tx| tx.name_group(&spec, &names[2..]));
     assert_eq!(revived, (g, Birth::Restored));
     let view = parts.home.view(MAIN, READER, None).unwrap();

@@ -41,5 +41,7 @@ pub use query::{
 };
 pub use record::{RecordDecl, RecordPlacement, WorthAspect, WorthRecord};
 pub use relation::{IdentifiableRelation, RelationDecl, WorthRelation};
-pub use scheme::{LineagePosture, NamedKind, NamingSchemeDecl, SplitRule, WorthNamingScheme};
+pub use scheme::{
+    LineagePosture, NamedKind, NamingSchemeDecl, SplitRule, SplitsWith, WorthNamingScheme,
+};
 pub use written::{admit_written, reads_itself};
