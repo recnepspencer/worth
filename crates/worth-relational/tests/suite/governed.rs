@@ -77,10 +77,10 @@ fn refuse_bad(
     _: &worth_relational::GateLanding,
     _: InvariantScope,
     rows: &[worth_relational::ScopedRow],
-) -> Result<(), InvariantRefusal> {
+) -> Result<(), worth_relational::GateRefusal> {
     let bad = |row: &worth_relational::ScopedRow| matches!(row.aspects[0].as_deref(), Some([Value::Text(name)]) if &**name == "bad");
     match rows.iter().any(bad) {
-        true => Err(InvariantRefusal("a bad label".into())),
+        true => Err(worth_relational::GateRefusal(Some("bad_label"))),
         false => Ok(()),
     }
 }

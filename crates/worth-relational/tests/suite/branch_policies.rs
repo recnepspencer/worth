@@ -1,6 +1,6 @@
 //! A branch policy's gates decide every movement of a governed branch's
 //! ref — a commit, a merge commit, a fast-forward, an undo and a redo —
-//! atomically at the spine; a refusal names only the gate. A bypass is
+//! atomically at the spine; a refusal names the gate and its public rule. A bypass is
 //! admitted only for a holder of the gate's bypass ability and recorded
 //! on the commit it lands; a movement that makes no commit admits none.
 
@@ -26,13 +26,13 @@ fn gated(bypass: Bypass) -> BranchPolicyDecl {
 
 fn refused_by_gate<T: std::fmt::Debug>(result: Result<T, Error>) {
     assert!(
-        matches!(result, Err(Error::GateRefused { gate }) if gate == NO_BAD),
+        matches!(result, Err(Error::GateRefused { gate, reason: Some("bad_label") }) if gate == NO_BAD),
         "{result:?}"
     );
 }
 
 #[test]
-fn a_commit_a_gate_refuses_lands_nothing_and_names_only_the_gate() {
+fn a_refused_commit_lands_nothing_and_names_the_gate_and_rule() {
     let home = home(schema(gated(Bypass::Never), None));
     govern(&home, MAIN);
     let head = home.branch(MAIN).unwrap().head();

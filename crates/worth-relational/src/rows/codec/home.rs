@@ -2,9 +2,10 @@
 //! commit and a branch's count of references to a global record.
 
 use worth_id::{CommitId, EntityId};
-use worth_value::{BlobRef, InlineBytes, Value};
+use worth_value::{decode_admitted, encode_column, BlobRef, DecodeBudget, InlineBytes, Value};
 
 use super::super::cell::{cell, Cell};
+use super::super::RowKey;
 use crate::Error;
 
 /// The commit a tag names.
@@ -75,5 +76,42 @@ impl CustodyRow {
             _ => return Err(Error::Corrupt("blob custody row")),
         };
         Ok(Self { owner, blob })
+    }
+}
+
+/// A private merge review. Each choice names a conflict key and whether
+/// it takes the source. No fields, blobs or references to retained history.
+pub(crate) struct MergeReviewRow {
+    pub(crate) heads: [CommitId; 2],
+    pub(crate) choices: Vec<(RowKey, bool)>,
+}
+
+impl MergeReviewRow {
+    pub(crate) fn cell(&self) -> Result<Cell, Error> {
+        let [target, source] = self
+            .heads
+            .map(|id| Value::Bytes(InlineBytes::from_array(&id.to_bytes())));
+        let bytes = encode_column(&self.choices)?;
+        Ok(cell(vec![
+            target,
+            source,
+            Value::Bytes(InlineBytes::try_new(bytes.into_vec())?),
+        ]))
+    }
+
+    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+        let [Value::Bytes(target), Value::Bytes(source), Value::Bytes(bytes)] = fields else {
+            return Err(Error::Corrupt("merge review record"));
+        };
+        let head = |id: &InlineBytes| {
+            id.as_bytes()
+                .try_into()
+                .map(CommitId::from_bytes)
+                .map_err(|_| Error::Corrupt("merge review head"))
+        };
+        Ok(Self {
+            heads: [head(target)?, head(source)?],
+            choices: decode_admitted(bytes.as_bytes(), DecodeBudget::STORED)?,
+        })
     }
 }

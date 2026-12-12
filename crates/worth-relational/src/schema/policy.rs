@@ -50,11 +50,15 @@ pub struct GateLanding {
 pub(crate) type GatePrepare =
     Arc<dyn Fn(&GateLanding) -> Result<InvariantScope, InvariantRefusal> + Send + Sync>;
 
+/// A gate refusal may disclose only a static schema tag. A failed
+/// projection or an untagged rule has no public reason.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct GateRefusal(pub Option<&'static str>);
+
 /// Decides a gate over the rows of its scope, in id order.
 pub(crate) type GateCheck = Arc<
-    dyn Fn(&GateLanding, InvariantScope, &[ScopedRow]) -> Result<(), InvariantRefusal>
-        + Send
-        + Sync,
+    dyn Fn(&GateLanding, InvariantScope, &[ScopedRow]) -> Result<(), GateRefusal> + Send + Sync,
 >;
 
 /// One quality gate: a predicate over one scope of one table's rows.
@@ -80,7 +84,7 @@ impl GateDecl {
             + Send
             + Sync
             + 'static,
-        check: impl Fn(&GateLanding, InvariantScope, &[ScopedRow]) -> Result<(), InvariantRefusal>
+        check: impl Fn(&GateLanding, InvariantScope, &[ScopedRow]) -> Result<(), GateRefusal>
             + Send
             + Sync
             + 'static,

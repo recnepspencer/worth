@@ -39,12 +39,14 @@ impl std::error::Error for Error {}
 impl Error {
     pub(crate) fn problem(&self) -> (StatusCode, Value) {
         use RefusalKind::*;
+        let mut gate_reason = None;
         let (status, code, kind, retryable, hint) = match self {
             Self::Host(error) => {
                 let spec = error.spec();
                 if !spec.s8_oracle_safe {
                     return Self::Missing.problem();
                 }
+                gate_reason = spec.gate_reason;
                 (
                     spec.http_status,
                     spec.code,
@@ -123,11 +125,12 @@ impl Error {
             }
         };
         let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-        (
-            status,
-            json!({"type":format!("urn:worth:problem:{code}"),"title":code,
+        let mut body = json!({"type":format!("urn:worth:problem:{code}"),"title":code,
             "status":status.as_u16(),"code":code,"kind":format!("{kind:?}"),
-            "retryable":retryable,"fix_hint":hint}),
-        )
+            "retryable":retryable,"fix_hint":hint});
+        if let (Some(reason), Some(fields)) = (gate_reason, body.as_object_mut()) {
+            fields.insert("gate_reason".into(), Value::from(reason));
+        }
+        (status, body)
     }
 }

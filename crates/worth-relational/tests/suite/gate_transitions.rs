@@ -190,7 +190,7 @@ fn refusing(seen: &Seen) -> GateDecl {
     let seen = Arc::clone(seen);
     let check = move |landing: &GateLanding, _: InvariantScope, _: &[ScopedRow]| {
         seen.lock().unwrap().push((landing.clone(), Vec::new()));
-        Err(worth_relational::InvariantRefusal("refused".into()))
+        Err(worth_relational::GateRefusal(None))
     };
     GateDecl::new(
         (NO_BAD, NODE),
@@ -252,7 +252,13 @@ fn a_program_transition_bypasses_a_gate_only_while_the_bypass_holds_as_it_commit
     transition_bypassing(false).unwrap();
     let lapsed = transition_bypassing(true);
     assert!(
-        matches!(lapsed, Err(Error::GateRefused { gate: NO_BAD })),
+        matches!(
+            lapsed,
+            Err(Error::GateRefused {
+                gate: NO_BAD,
+                reason: None
+            })
+        ),
         "{lapsed:?}"
     );
 }

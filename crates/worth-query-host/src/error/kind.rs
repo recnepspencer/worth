@@ -1,7 +1,7 @@
 //! What kind of refusal an [`Error`] is, for a consumer to act on without
 //! reading its text: the kind its owner's spec row states, so the code and
 //! the kind of a refusal never disagree. A gate refusal also names the
-//! gate, by its identity only, never by the reasons it read.
+//! gate and may disclose a static rule tag through its spec.
 
 use worth_authz::GateId;
 use worth_id::RefusalKind;
@@ -27,7 +27,7 @@ impl Error {
 }
 
 fn gate_of(error: &Rel) -> Option<GateId> {
-    if let Rel::GateRefused { gate } = error {
+    if let Rel::GateRefused { gate, .. } = error {
         return Some(*gate);
     }
     if let Rel::Stage { cause, .. } = error {

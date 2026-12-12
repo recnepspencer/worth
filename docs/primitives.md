@@ -53,6 +53,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Declared table ids | `worth-id/src/entity.rs::TableId::derive` | A declared table's id, folded out of the reserved band. |
 | Entity handle codec | `worth-id/src/entity.rs::EntityId::from_le_bytes` | The one decoder of a stored entity handle. |
 | Refusal specs | `worth-id/src/error_spec.rs::ErrorSpec::new` | Code, kind, retry, S8 safety, HTTP status and hint of each refusal. |
+| Public gate reasons | `worth-query-decl/src/invariant/gate.rs::WorthGate::REASONS` | Only declared static tags from `Violation::with_reason` can reach `GateRefused.reason`, `ErrorSpec.gate_reason` and HTTP problems. |
 | Table collisions | `worth-query-decl/src/program/tables.rs::claim_tables` | Refuses two tables, or a table and a system table, on one id. |
 | Principal ids | `worth-query-host/src/home/governance.rs::principal_named` | A principal's id: a row id of the program's principal entity, else of the host principal table. |
 | Governance ids | `worth-query-decl/src/names.rs::name_digest` | The persisted const FNV-1a digest of a declared rule, branch policy or gate name (`RuleId`, `BranchPolicyId`, `GateId`); its bytes are pinned, apart from the `Domain` derivations. |
@@ -137,9 +138,27 @@ that owner; a second implementation is a review blocker. Paths are under
 | Effect custody | `worth-merge/src/algebra/custody_gate.rs::check_effect_rewind` | Refuses rewinding a commit that sent an external effect. |
 | Approval quorums | `worth-authz/src/governance/quorum.rs::quorum_progress` | One tally for `MergeRequest` and `ActionApprovalRequest` via `ApprovalSubject`. Both `quorum_progress` and `require_quorum` use it. |
 | Branch protection | `worth-authz/src/governance/protection.rs::BranchProtection` | Every protection flag and governing policy; `require` is the one refusal for a forbidden operation. |
+| Durable review drafts | `worth-relational/src/home/merge_review.rs::Home::save_merge_review_choices` | Rechecks both heads, branch rights and conflict disclosure. `resume_merge_review` returns only the current reader's choices and digest. |
 | Approval rows | `worth-relational/src/constraints/approvals.rs::approvals_at` | Current and stale approvals for a merge or action in the home-tier `Approvals` cluster. |
 | Action plan digest | `worth-relational/src/home/action_plan.rs::ActionPlan` | Binds the typed input and stored subject fields to the home, branch and versioned action. |
 | Single-use nonces | `worth-relational/src/commit/tx_home.rs::Tx::spend_nonce` | Checks and records fresh authentication and action plan spends in distinct `SpentNonces` keys under the publish fence. |
+
+**Backup and point-in-time recovery for review drafts.** Include the ordinary
+Home `Records` cluster in the checkpoint and replay its Home writes and
+deletions through the restore position. The physical key is
+`(Home, Records, EntityId::from_le_bytes(target_u64_le || source_u64_le), aspect 2, reviewer_id)`.
+The ordered pair occupies all 16 entity bytes. Aspects 0 and 1 remain
+ordinary records and reference markers. The three inline byte columns
+are the target and source commit ids (32 bytes each) followed by the
+canonical encoded list of `(RowKey, take_source: bool)` choices.
+The commit ids are equality checks only. There are no blob references,
+copied field values, history pins or additional reachability roots.
+
+One record per reviewer and ordered branch pair survives close and undo.
+A new save replaces it. A stale or inaccessible record stays dormant
+unless both saved heads and disclosure match again. Explicit discard
+deletes the caller's record. A merge commit or fast-forward deletes the
+whole pair range in its own delta. Undo cannot restore those records.
 
 ## 8. Execution authority, budgets and concurrency
 
@@ -196,7 +215,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Persisted readings | `worth-query-host/src/read/memo/persisted.rs::Home::produce_persisted` | `Home::memo` and `Home::memo_put` in `worth-relational/src/home/git.rs`, validated with the producer footprint and `ReadView::diff_from_within`. |
 | Merges | `worth-query-host/src/session/merges.rs::SessionBranches::merge_branch` | `Home::merge_branch`: `CommitGraph::advance`, `by_law`. |
 | Merge previews | `worth-query-host/src/session/merges.rs::SessionBranches::preview_merge` | `Home::review_merge` through `Home::reviewed`, disclosed per reader (S8). |
-| Action approvals | `worth-query-host/src/session/action_approval.rs::Session::act_approved` | `preview_action`, `approve_action` and `action_readiness_for` share one plan. Only `ActionRun::seal` spends it. |
+| Action approvals | `worth-query-host/src/session/action_approval.rs::Session::act_approved` | `preview_action` returns the typed `ActionPlan<A>`. `approve_action` reports the caller's `ApprovalOutcome` at publication. `action_readiness_for` discloses the tally with an optional `ReadinessReason`. Only `ActionRun::seal` spends it. |
 | Merge approvals | `worth-query-host/src/session/approval.rs::MergeApproval` | `BranchAuthorization`, `quorum_progress`, approval rows. |
 | Self-service governance | `worth-query-host/src/session/governance.rs::DelegatedGovernance` | `Tx::govern` on `MAIN`: `Authorizer::admits_delegation`, `Authorizer::grantor`, `Tx::allows_on_branch`, `Tx::permits`. |
 | Scope move | `worth-query-host/src/write/rows.rs::Draft::move_scope` | Requires the entity write declaration and calls `Tx::move_scope`. The directory, presence and field keys use the same placement and row operations as insertion and deletion. |

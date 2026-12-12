@@ -83,9 +83,9 @@ fn unrelated_row_editor_on_replayed_merge() {
         let plan = r.author.preview_action(id, INPUT).unwrap();
         for qa in &r.qa {
             qa.branches().switch(branch).unwrap();
-            qa.approve_action(id, INPUT, plan).unwrap();
+            qa.approve_action(&plan).unwrap();
         }
-        let readiness = r.author.action_readiness_for(id, INPUT, plan).unwrap();
+        let readiness = r.author.action_readiness_for(&plan).unwrap();
         assert_eq!(
             readiness.verdict,
             GateReadiness::Pass,
@@ -142,6 +142,10 @@ fn missing_author_evidence_beyond_the_walk_limit_refuses_the_quorum() {
     edit(1022);
     let readiness = r.readiness();
     assert_eq!(readiness.verdict, GateReadiness::Fail);
+    assert_eq!(
+        readiness.reason,
+        Some(worth_query_host::ReadinessReason::HistoryBoundExceeded)
+    );
     assert_eq!(readiness.discarded.len(), 2);
     assert!(readiness
         .discarded
@@ -162,10 +166,14 @@ fn a_short_branch_cannot_exceed_the_author_limit_through_a_replayed_merge() {
     let plan = r.author.preview_action(id, INPUT).unwrap();
     for qa in &r.qa[..2] {
         qa.branches().switch(replay).unwrap();
-        qa.approve_action(id, INPUT, plan).unwrap();
+        qa.approve_action(&plan).unwrap();
     }
-    let readiness = r.author.action_readiness_for(id, INPUT, plan).unwrap();
+    let readiness = r.author.action_readiness_for(&plan).unwrap();
     assert_eq!(readiness.verdict, GateReadiness::Fail);
+    assert_eq!(
+        readiness.reason,
+        Some(worth_query_host::ReadinessReason::HistoryBoundExceeded)
+    );
     assert_eq!(readiness.discarded.len(), 2);
     assert!(readiness
         .discarded

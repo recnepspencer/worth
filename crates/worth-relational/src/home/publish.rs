@@ -162,7 +162,7 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         lanes: &LaneSet,
-        decide: impl FnOnce(&DbRoot) -> Result<Decision, E>,
+        decide: impl FnOnce(&Arc<DbRoot>) -> Result<Decision, E>,
     ) -> Result<CommitOutcome, E> {
         let writer = match self.enter_writer(pass) {
             Ok(writer) => writer,
@@ -170,8 +170,8 @@ impl Home {
         };
         let base = writer.root.clone();
         let mut once = Some(decide);
-        let decided = self.prepare(&base, lanes, &mut |root: &DbRoot| match once.take() {
-            Some(decide) => decide(root),
+        let decided = self.prepare(&base, lanes, &mut |_| match once.take() {
+            Some(decide) => decide(&base),
             None => Err(Error::Poisoned.into()),
         });
         self.publish_prepared(writer, base, decided)

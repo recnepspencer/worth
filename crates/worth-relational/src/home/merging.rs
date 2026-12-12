@@ -231,8 +231,7 @@ impl Home {
         options: &MergeOptions,
         note: Option<super::CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
-        // One fence per operation: a merge, up to date too, is refused once
-        // the home began closing.
+        // Closing also refuses an up-to-date merge.
         let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;
         let rules = self.shared.schema.invariant_digest();
@@ -304,7 +303,7 @@ impl Home {
                                 to: from,
                                 reconciled,
                             },
-                            home: Vec::new(),
+                            home: super::merge_review::retired(now, (target, source))?,
                             effects: Vec::new(),
                         },
                         None,
@@ -353,8 +352,7 @@ impl Home {
         }
         let (reference, head) = (tx.reference, tx.rows.base().clone());
         let source_ref = *tx.base.reference(source)?;
-        // Everything the merge writes on the target is judged, not only the
-        // source's diff: deletions it settles and holders it reconciles too.
+        // Judge settled deletions and reconciled holders alongside the source diff.
         let mut written = keys.clone();
         written.extend(tx.rows.written());
         let evidence = MergeEvidence {
@@ -375,6 +373,7 @@ impl Home {
         tx.governed.landing = Some((from, bases));
         tx.governed.approvers = admitted.approvers;
         tx.governed.bypassed = admitted.bypassed;
+        super::merge_review::retire(&mut tx.home, (target, source))?;
         tx.kind = CommitKind::Merge;
         if let Some(note) = note {
             note(&mut tx)?;

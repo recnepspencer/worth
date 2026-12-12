@@ -11,8 +11,9 @@ use worth_query_decl::{
     WorthAbilities, WorthAction, WorthSchema,
 };
 use worth_query_host::{
-    Acted, ActionPlanDigest, ActionReadiness, ApprovalDiscard, CursorKey, Error, GateReadiness,
-    GrantTarget, Home, HomeConfig, RamDisk, RamMedia, RefusalKind, Run, RunKey, Session, MAIN,
+    Acted, ActionPlan, ActionReadiness, ApprovalDiscard, ApprovalOutcome, CursorKey, Error,
+    GateReadiness, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, RefusalKind, Run, RunKey,
+    Session, MAIN,
 };
 
 use super::fixture::{clock, grant, principal, EDITOR, HOME, VIEWER};
@@ -82,7 +83,7 @@ struct Review {
     author: Session<Qms>,
     qa: [Session<Qms>; 3],
     eco: EntityRef<Eco>,
-    plan: ActionPlanDigest,
+    plan: ActionPlan<ReleaseEco>,
 }
 
 impl Review {
@@ -123,9 +124,7 @@ impl Review {
     }
 
     fn approve(&self, index: usize) {
-        self.qa[index]
-            .approve_action(self.eco.id(), INPUT, self.plan)
-            .unwrap();
+        self.qa[index].approve_action(&self.plan).unwrap();
     }
 
     fn approve_pair(&self) {
@@ -134,16 +133,13 @@ impl Review {
     }
 
     fn readiness(&self) -> ActionReadiness {
-        self.author
-            .action_readiness_for(self.eco.id(), INPUT, self.plan)
-            .unwrap()
+        self.author.action_readiness_for(&self.plan).unwrap()
     }
 
     fn release(&self, run: Run) -> Result<Acted<()>, Error> {
-        self.author
-            .act_approved(run, self.eco.id(), INPUT, self.plan, None, |w, input| {
-                w.set(self.eco, Eco::RELEASED, input.revision)
-            })
+        self.author.act_approved(run, &self.plan, None, |w, input| {
+            w.set(self.eco, Eco::RELEASED, input.revision)
+        })
     }
 
     fn revoke(&self) {
@@ -162,16 +158,25 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         .author
         .act::<ReleaseEco, _>(Run::Fresh, id, None, |_| Ok(()));
     assert_eq!(direct.unwrap_err().kind(), RefusalKind::Approval);
-    assert!(r.author.approve_action(id, INPUT, r.plan).is_err());
+    assert!(r.author.approve_action(&r.plan).is_err());
     grant(
         &r.home,
         ("author.qa", r.author.principal()),
         &[QA],
         GrantTarget::Branch(MAIN),
     );
-    r.author.approve_action(id, INPUT, r.plan).unwrap();
-    r.approve(0);
-    r.approve(0);
+    assert_eq!(
+        r.author.approve_action(&r.plan).unwrap(),
+        ApprovalOutcome::Discarded(ApprovalDiscard::AuthorCannotApprove)
+    );
+    assert_eq!(
+        r.qa[0].approve_action(&r.plan).unwrap(),
+        ApprovalOutcome::Counted
+    );
+    assert_eq!(
+        r.qa[0].approve_action(&r.plan).unwrap(),
+        ApprovalOutcome::AlreadyCounted
+    );
     let readiness = r.readiness();
     assert_eq!(readiness.approvers.len(), 1);
     assert_eq!(
@@ -187,17 +192,19 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     let log = r.author.commit_log(None, 1).unwrap();
     assert_eq!(log.records()[0].approvers().len(), 2);
     assert!(matches!(r.release(KEYED).unwrap(), Acted::Replayed { .. }));
-    let changed = r.author.act_approved(
-        KEYED,
-        id,
-        ReleaseEco { revision: 8 },
-        r.plan,
-        None,
-        |_, _| Ok(()),
-    );
+    let changed_plan = r
+        .author
+        .preview_action(id, ReleaseEco { revision: 8 })
+        .unwrap();
+    let changed = r
+        .author
+        .act_approved(KEYED, &changed_plan, None, |_, _| Ok(()));
     assert!(matches!(changed.unwrap(), Acted::Conflict));
     r.author.history().undo().unwrap();
-    assert_eq!(r.author.preview_action(id, INPUT).unwrap(), r.plan);
+    assert_eq!(
+        r.author.preview_action(id, INPUT).unwrap().digest(),
+        r.plan.digest()
+    );
     assert_eq!(
         r.release(Run::Fresh).unwrap_err().kind(),
         RefusalKind::Approval
@@ -209,36 +216,30 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
     let r = Review::new(&RamDisk::new());
     r.approve_pair();
     let id = r.eco.id();
-    let stale = |input| {
+    let refused = |plan| {
         r.author
-            .act_approved(
-                Run::Fresh,
-                id,
-                input,
-                r.plan,
-                None,
-                |_, _| -> Result<(), Error> { panic!("stale input reached the write") },
-            )
+            .act_approved(Run::Fresh, plan, None, |_, _| -> Result<(), Error> {
+                panic!("stale input reached the write")
+            })
             .unwrap_err()
     };
-    assert_eq!(
-        stale(ReleaseEco { revision: 8 }).kind(),
-        RefusalKind::StalePlan
-    );
+    let changed = r
+        .author
+        .preview_action(id, ReleaseEco { revision: 8 })
+        .unwrap();
+    assert_ne!(changed.digest(), r.plan.digest());
+    assert_eq!(refused(&changed).kind(), RefusalKind::Approval);
     r.author
         .act::<Edit, _>(Run::Fresh, id, None, |w| w.set(r.eco, Eco::REVISION, 8))
         .unwrap();
-    assert_eq!(stale(INPUT).kind(), RefusalKind::StalePlan);
+    assert_eq!(refused(&r.plan).kind(), RefusalKind::StalePlan);
     let current = r.author.preview_action(id, INPUT).unwrap();
-    assert_ne!(current, r.plan);
+    assert_ne!(current.digest(), r.plan.digest());
     assert_eq!(
-        r.qa[2]
-            .approve_action(id, INPUT, r.plan)
-            .unwrap_err()
-            .kind(),
+        r.qa[2].approve_action(&r.plan).unwrap_err().kind(),
         RefusalKind::StalePlan
     );
-    let progress = r.author.action_readiness_for(id, INPUT, current).unwrap();
+    let progress = r.author.action_readiness_for(&current).unwrap();
     assert_eq!(progress.discarded.len(), 2);
     assert!(progress
         .discarded
@@ -255,15 +256,13 @@ fn a_revocation_before_or_during_execution_removes_the_approval() {
             r.revoke();
         }
         let mut calls = 0;
-        let refused = r
-            .author
-            .act_approved(Run::Fresh, r.eco.id(), INPUT, r.plan, None, |w, _| {
-                calls += 1;
-                if calls == 1 {
-                    r.revoke();
-                }
-                w.set(r.eco, Eco::RELEASED, 7)
-            });
+        let refused = r.author.act_approved(Run::Fresh, &r.plan, None, |w, _| {
+            calls += 1;
+            if calls == 1 {
+                r.revoke();
+            }
+            w.set(r.eco, Eco::RELEASED, 7)
+        });
         assert_eq!(refused.unwrap_err().kind(), RefusalKind::Approval);
         assert_eq!(calls, usize::from(concurrent));
         assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::LacksAbility);
@@ -281,7 +280,7 @@ fn concurrent_executors_spend_one_nonce_even_when_the_subject_is_unchanged() {
     let barrier = Barrier::new(2);
     let execute = |session: &Session<Qms>| {
         let mut first = true;
-        session.act_approved(Run::Fresh, r.eco.id(), INPUT, r.plan, None, |_, _| {
+        session.act_approved(Run::Fresh, &r.plan, None, |_, _| {
             if first {
                 first = false;
                 barrier.wait();
@@ -313,21 +312,18 @@ fn rollback_preserves_approvals_and_recovery_preserves_the_spend() {
     let r = Review::new(&disk);
     r.approve_pair();
     let (id, plan, actor) = (r.eco.id(), r.plan, r.author.principal());
-    let refused = r.author.act_approved(
-        Run::Fresh,
-        id,
-        INPUT,
-        plan,
-        None,
-        |_, _| -> Result<(), Error> { Err(Error::NotFound(id)) },
-    );
+    let refused = r
+        .author
+        .act_approved(Run::Fresh, &plan, None, |_, _| -> Result<(), Error> {
+            Err(Error::NotFound(id))
+        });
     assert!(matches!(refused, Err(Error::NotFound(_))));
     r.home.checkpoint().unwrap();
-    drop(r);
+    drop((r.home, r.qa, r.author));
     let home = open(&disk);
     let session = home.session(actor).unwrap();
     session
-        .act_approved(Run::Fresh, id, INPUT, plan, None, |_, _| Ok(()))
+        .act_approved(Run::Fresh, &plan, None, |_, _| Ok(()))
         .unwrap();
     drop(session);
     drop(home);
@@ -335,7 +331,7 @@ fn rollback_preserves_approvals_and_recovery_preserves_the_spend() {
     let repeated =
         home.session(actor)
             .unwrap()
-            .act_approved(Run::Fresh, id, INPUT, plan, None, |_, _| Ok(()));
+            .act_approved(Run::Fresh, &plan, None, |_, _| Ok(()));
     assert_eq!(repeated.unwrap_err().kind(), RefusalKind::Approval);
 }
 
@@ -344,10 +340,10 @@ fn a_declared_bypass_requires_its_branch_ability_and_records_the_rule() {
     let r = Review::new(&RamDisk::new());
     let id = r.eco.id();
     let plan = r.author.preview_action(id, Override {}).unwrap();
-    assert_ne!(plan, r.plan);
+    assert_ne!(plan.digest(), r.plan.digest());
     let run = || {
         r.author
-            .act_approved(Run::Fresh, id, Override {}, plan, None, |_, _| Ok(()))
+            .act_approved(Run::Fresh, &plan, None, |_, _| Ok(()))
     };
     assert_eq!(run().unwrap_err().kind(), RefusalKind::Approval);
     grant(
