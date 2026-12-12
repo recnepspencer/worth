@@ -8,6 +8,36 @@ use crate::suite::fixture::{on, OWNS};
 use worth_authz::BranchProtection;
 use worth_relational::{no_note, DurabilityPolicy, MergeOptions, Sharing};
 
+#[test]
+fn a_queued_head_fence_sees_an_earlier_sibling_on_the_same_fork() {
+    let gate = Arc::new(Gate::default());
+    let media = GatedMedia::new(&RamDisk::new(), Gated::Manifest, &gate);
+    let home = Home::open_shared(media, schema(), config(&clock()))
+        .unwrap()
+        .0;
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    let expected = home.expected_head(fork).unwrap();
+    let mut first = home.begin(fork, None).unwrap();
+    label(&mut first, "first", 1);
+    let mut fenced = home.begin(fork, None).unwrap();
+    fenced.expect_head(&expected).unwrap();
+    label(&mut fenced, "disjoint", 2);
+
+    // The parked commit only advances MAIN. Only the first sibling moves the fork.
+    let lead = pause(&home, &gate);
+    let first = enqueue(&home, first);
+    let fenced = enqueue(&home, fenced);
+    gate.release();
+    assert!(lead.finish("leader").is_committed());
+    assert!(first.finish("first").is_committed());
+    assert!(matches!(
+        fenced.finish("fenced"),
+        CommitOutcome::ProvenNoEffect(Error::HeadMoved { branch }) if branch == fork
+    ));
+}
+
 #[derive(Clone, Copy)]
 enum Movement {
     Share,

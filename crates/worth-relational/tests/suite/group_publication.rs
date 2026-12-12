@@ -22,7 +22,7 @@ use super::gates::{spawn, Gate, Gated, GatedMedia, Running, DEADLOCK};
 fn enqueue(home: &Home, tx: Tx) -> Running<CommitOutcome> {
     let count = home.queued_commits();
     let owner = home.clone();
-    let mut worker = spawn(move || owner.commit(tx, None));
+    let mut worker = spawn(move || owner.commit(tx));
     await_admission(home, count, &mut worker);
     worker
 }
@@ -45,7 +45,7 @@ fn pause(home: &Home, gate: &Gate) -> Running<CommitOutcome> {
     tx.set_principal(principal(88), true).unwrap();
     gate.arm();
     let home = home.clone();
-    let worker = spawn(move || home.commit(tx, None));
+    let worker = spawn(move || home.commit(tx));
     gate.await_parked();
     worker
 }
@@ -64,14 +64,14 @@ fn leased_subjects(home: &Home, count: i64) -> Vec<EntityId> {
         tx.set_principal(id, true).unwrap();
         subjects.push(id);
     }
-    home.commit(tx, None).into_result().unwrap();
+    home.commit(tx).into_result().unwrap();
     subjects.sort();
     let mut tx = home.begin(MAIN, Some(actor)).unwrap();
     for &id in &subjects {
         home.acquire_lease(&mut tx, id, actor, None, Duration::from_secs(5))
             .unwrap();
     }
-    home.commit(tx, None).into_result().unwrap();
+    home.commit(tx).into_result().unwrap();
     subjects
 }
 
@@ -239,7 +239,7 @@ fn rejected_siblings_neither_consume_positions_nor_leak_writes() {
     let mut denied = home.begin(MAIN, Some(reader)).unwrap();
     let hidden = label(&mut denied, "denied", 0);
     assert!(matches!(
-        home.commit(denied, None),
+        home.commit(denied),
         CommitOutcome::ProvenNoEffect(Error::Authz(_))
     ));
     let slot = Arc::new(ObservationRevision::new("health", subject, 1));

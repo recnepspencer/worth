@@ -50,7 +50,7 @@ fn measure(clients: usize, renew: bool) -> std::io::Result<()> {
         home.acquire_lease(&mut setup, subject, actor, None, Duration::from_secs(1))
             .unwrap();
     }
-    home.commit(setup, None).into_result().unwrap();
+    home.commit(setup).into_result().unwrap();
 
     let rounds = (512 / clients).max(32);
     let start = Barrier::new(clients + 1);
@@ -71,7 +71,7 @@ fn measure(clients: usize, renew: bool) -> std::io::Result<()> {
                     } else {
                         tx.put(subject, LABEL, vec![Value::Int(n as i64)]).unwrap();
                     }
-                    assert!(home.commit(tx, None).into_result().unwrap().changed());
+                    assert!(home.commit(tx).into_result().unwrap().changed());
                 }
             });
         }

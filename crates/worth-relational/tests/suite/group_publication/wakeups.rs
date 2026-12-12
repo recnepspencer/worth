@@ -48,15 +48,14 @@ fn a_panicking_callback_cannot_revoke_a_followers_durable_receipt() {
     let tx = renewal(&home, subject);
     let owner = home.clone();
     gate.arm();
-    let lead = spawn(move || owner.commit(tx, None));
+    let lead = spawn(move || owner.commit(tx));
     gate.await_parked();
     let watch = home.watch_posture();
     watch.on_dirty(|| panic!("subscriber failed")).unwrap();
     let mut tx = home.begin(MAIN, None).unwrap();
     tx.set_principal(principal(93), true).unwrap();
     let owner = home.clone();
-    let mut next =
-        spawn(move || catch_unwind(AssertUnwindSafe(|| owner.commit(tx, None))).is_err());
+    let mut next = spawn(move || catch_unwind(AssertUnwindSafe(|| owner.commit(tx))).is_err());
     await_admission(&home, 0, &mut next);
     let mut tx = home.begin(MAIN, None).unwrap();
     let created = label(&mut tx, "follower", 1);
@@ -108,7 +107,7 @@ fn unwinding_during_preparation_hands_leadership_to_waiters() {
     let owner = home.clone();
     clock.gate.arm();
     clock.armed.store(true, Ordering::SeqCst);
-    let lead = spawn(move || catch_unwind(AssertUnwindSafe(|| owner.commit(tx, None))).is_err());
+    let lead = spawn(move || catch_unwind(AssertUnwindSafe(|| owner.commit(tx))).is_err());
     clock.gate.await_parked();
     let followers = ["first", "second"].map(|name| {
         let mut tx = home.begin(MAIN, None).unwrap();

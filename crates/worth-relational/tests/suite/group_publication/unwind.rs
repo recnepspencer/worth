@@ -15,7 +15,7 @@ fn strict_commit_during_unrelated_unwind_leads_a_group_and_answers_its_follower(
 
     impl Drop for CommitOnDrop<'_> {
         fn drop(&mut self) {
-            *self.2 = self.1.take().map(|tx| self.0.commit(tx, None));
+            *self.2 = self.1.take().map(|tx| self.0.commit(tx));
         }
     }
 
@@ -53,8 +53,7 @@ fn strict_commit_during_unrelated_unwind_leads_a_group_and_answers_its_follower(
 
 fn interrupted_leader(home: &Home, tx: Tx) -> Running<bool> {
     let owner = home.clone();
-    let mut next =
-        spawn(move || catch_unwind(AssertUnwindSafe(|| owner.commit(tx, None))).is_err());
+    let mut next = spawn(move || catch_unwind(AssertUnwindSafe(|| owner.commit(tx))).is_err());
     await_admission(home, 0, &mut next);
     next
 }
@@ -72,7 +71,7 @@ fn later_append_panic_preserves_the_first_cuts_receipt_and_posture_wake() {
     let tx = renewal(&home, subject);
     gate.arm();
     let owner = home.clone();
-    let lead = spawn(move || owner.commit(tx, None));
+    let lead = spawn(move || owner.commit(tx));
     gate.await_parked();
     let watch = home.watch_posture();
     let calls = Arc::new(AtomicUsize::new(0));
@@ -151,8 +150,7 @@ fn close_refuses_after_wal_panic_with_or_without_a_tail_reservation() {
         label(&mut tx, "never shown", 1);
         media.panic_on_wal_append(1);
         let owner = home.clone();
-        let failed =
-            spawn(move || catch_unwind(AssertUnwindSafe(|| owner.commit(tx, None))).is_err());
+        let failed = spawn(move || catch_unwind(AssertUnwindSafe(|| owner.commit(tx))).is_err());
         assert!(failed.finish("append panic"));
         let close = spawn(move || home.close(no_record));
         assert!(matches!(
