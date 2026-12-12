@@ -7,7 +7,9 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::{BoundedString, Counter, EntityRef};
-use worth_query_host::{ChooseField, ConflictKind, Resolutions, Session, Side, MAIN};
+use worth_query_host::{
+    AspectMerge, ChooseField, ConflictKind, MergeDecision, Resolutions, Session, Side, MAIN,
+};
 
 use super::super::fixture::text;
 use super::program::{
@@ -62,6 +64,13 @@ fn concurrent_counter_set_and_richer_edits_land_without_a_conflict() {
     assert_eq!(merged.balance, Counter::new(110));
     // The tag main removed stays removed; both sides' adds stay.
     assert_eq!(merged.tags, tags(&["payroll", "vip"]));
+    let pin = teller.pin().unwrap();
+    let tags_revision = &pin.why_changed(north, Account::TAGS, 1).unwrap()[0];
+    assert_eq!(tags_revision.after.as_ref(), Some(&merged.tags));
+    assert_eq!(
+        tags_revision.merge_decision,
+        Some(MergeDecision::AutoLaw(AspectMerge::AdditiveSet))
+    );
     // A value beats a concurrent clear.
     assert_eq!(merged.note, Some(text("audited")));
 }
@@ -117,6 +126,16 @@ fn resolving_the_credit_limit_by_its_source_keeps_the_targets_label_edit() {
     merge(&teller, fork, &resolutions);
     let merged = teller.pin().unwrap().row(north).unwrap();
     assert_eq!(merged.credit_limit, 300);
+    assert_eq!(
+        teller
+            .pin()
+            .unwrap()
+            .why_merged(north, Account::CREDIT_LIMIT)
+            .unwrap()
+            .unwrap()
+            .decision,
+        MergeDecision::ManualResolution
+    );
     assert_eq!(merged.label, text("North Main"));
 }
 
@@ -133,6 +152,13 @@ fn a_cleared_note_stays_cleared_beside_a_sibling_edit() {
     merge(&teller, fork, &Resolutions::new());
     let merged = teller.pin().unwrap().row(north).unwrap();
     assert_eq!(merged.note, None);
+    let cleared = &teller
+        .pin()
+        .unwrap()
+        .why_changed(north, Account::NOTE, 1)
+        .unwrap()[0];
+    assert_eq!(cleared.after, None);
+    assert_eq!(cleared.merge_decision, Some(MergeDecision::TookSource));
     assert_eq!(merged.label, text("North Main"));
 }
 

@@ -130,7 +130,13 @@ pub(super) fn agree(
             Some(AspectMerge::Counter { .. }) => {
                 target.is_none() || bases.iter().all(Option::is_none)
             }
-            Some(_) | None => true,
+            Some(
+                AspectMerge::ThreeWay
+                | AspectMerge::LastWriterWins
+                | AspectMerge::AdditiveSet
+                | AspectMerge::PreferRicher,
+            )
+            | None => true,
         }
 }
 

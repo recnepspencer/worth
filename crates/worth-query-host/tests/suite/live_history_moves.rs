@@ -35,7 +35,7 @@ fn set_x(session: &Session<Cad>, row: EntityRef<Part>, x: i64) {
 fn kinds(frame: Frame<u64, Vec<RowChange>>) -> Vec<(EntityId, ChangeKind)> {
     match frame {
         Frame::Delta(changes) => (changes.into_iter())
-            .map(|change| (change.entity, change.kind))
+            .map(|change| (change.entity, change.kind.clone()))
             .collect(),
         other @ (Frame::Reset(_) | Frame::Pending { .. } | Frame::Quiet) => {
             panic!("a move through history is a delta, not {other:?}")
@@ -60,9 +60,11 @@ fn rows(frame: worth_query_host::PageFrame<Part>) -> Vec<(char, EntityId)> {
 /// to the fold.
 const FILLERS: u64 = 64;
 
-const MOVED_X: ChangeKind = ChangeKind::Updated {
-    aspect_mask: 1 << (Part::X.index() + 1),
-};
+fn moved_x() -> ChangeKind {
+    ChangeKind::Updated {
+        fields: vec![Part::X.id()],
+    }
+}
 
 #[test]
 fn a_change_stream_delivers_undo_redo_and_a_branch_switch_as_deltas() {
@@ -82,15 +84,15 @@ fn a_change_stream_delivers_undo_redo_and_a_branch_switch_as_deltas() {
         .unwrap();
 
     set_x(&editor, a, 5);
-    assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), MOVED_X)]);
+    assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
     editor.history().undo().unwrap();
-    assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), MOVED_X)]);
+    assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
     editor.history().redo().unwrap();
-    assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), MOVED_X)]);
+    assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
     assert_eq!(stream.poll().unwrap(), Frame::Quiet);
 
     editor.branches().switch(feature).unwrap();
-    let mut expected = [(a.id(), MOVED_X), (c.id(), ChangeKind::Inserted)];
+    let mut expected = [(a.id(), moved_x()), (c.id(), ChangeKind::Inserted)];
     expected.sort_by_key(|(entity, _)| *entity);
     assert_eq!(
         kinds(stream.poll().unwrap()),

@@ -55,7 +55,7 @@ pub(super) fn render(model: &DockModel) -> String {
         &["entity", "row", "change"],
         view.changes
             .iter()
-            .map(|c| vec![c.entity.to_string(), c.row.to_owned(), change_kind(c.kind)]),
+            .map(|c| vec![c.entity.to_string(), c.row.to_owned(), change_kind(&c.kind)]),
     );
     for row in &view.rows {
         let title = format!(

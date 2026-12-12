@@ -172,7 +172,7 @@ fn a_move_preview_discloses_each_placement_once_and_keeps_hidden_titles_indistin
                 (
                     both,
                     ChangeKind::Updated {
-                        aspect_mask: 1 << (Task::TITLE.index() + 1),
+                        fields: vec![Task::TITLE.id()],
                     },
                 ),
             ] {

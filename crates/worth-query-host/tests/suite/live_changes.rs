@@ -34,7 +34,11 @@ fn change_stream_reports_inserts_updates_and_removals() {
     };
     assert_eq!(inserted.len(), 1);
     assert_eq!(
-        (inserted[0].entity, inserted[0].row, inserted[0].kind),
+        (
+            inserted[0].entity,
+            inserted[0].row,
+            inserted[0].kind.clone()
+        ),
         (a.id(), "cad.part", ChangeKind::Inserted)
     );
     editor
@@ -49,7 +53,7 @@ fn change_stream_reports_inserts_updates_and_removals() {
     assert_eq!(
         updated[0].kind,
         ChangeKind::Updated {
-            aspect_mask: 1 << (Part::REVISIONS.index() + 1)
+            fields: vec![Part::REVISIONS.id()]
         }
     );
     editor
@@ -195,4 +199,45 @@ fn a_stream_resuming_from_lag_wakes_on_the_very_next_commit() {
     assert!(matches!(stream.poll().unwrap(), Frame::Delta(rows)
         if rows.len() == 1 && rows[0].entity == next.id()));
     assert_eq!(stream.poll().unwrap(), Frame::Quiet);
+}
+
+#[test]
+fn the_change_window_counts_the_field_ids_of_an_update() {
+    use std::mem::size_of;
+    use worth_query_decl::FieldId;
+    use worth_query_host::{RamDisk, RamMedia, RowChange};
+    let poll = |bytes: usize, two: bool| {
+        let config = super::fixture::config().change_window_bytes(u64::try_from(bytes).unwrap());
+        let home = super::fixture::open_on(RamMedia::new(&RamDisk::new()), config);
+        let editor = home
+            .session(principal(&home, "editor", super::fixture::EDITOR))
+            .unwrap();
+        let (row, _) = editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.insert(part("a", 1, 1))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        let mut stream = editor.changes().unwrap();
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                if two {
+                    w.set(row, Part::Y, 3)?;
+                }
+                w.set(row, Part::X, 2)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        stream.poll().unwrap()
+    };
+    for fields in [vec![Part::X.id()], vec![Part::X.id(), Part::Y.id()]] {
+        let bytes = size_of::<RowChange>() + fields.len() * size_of::<FieldId>();
+        let two = fields.len() == 2;
+        assert_eq!(poll(bytes - 1, two), Frame::Reset(1));
+        let Frame::Delta(changes) = poll(bytes, two) else {
+            panic!("the update fits exactly")
+        };
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].kind, ChangeKind::Updated { fields });
+    }
 }

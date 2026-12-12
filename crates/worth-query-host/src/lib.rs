@@ -63,8 +63,7 @@ pub use builder::HomeBuilder;
 pub use compute::{JobContext, ManagedComputeJob};
 pub use config::{CursorKey, HomeConfig};
 pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
-pub use disclose::DisclosedEntity;
-pub use disclose::Probe;
+pub use disclose::{DisclosedEntity, FieldRevision, Probe};
 pub use effects::HomeEffectLedger;
 pub(crate) use error::Unknown;
 pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
@@ -113,11 +112,12 @@ pub use worth_relational::{
     EntityLineage, GateReadiness, ImpactReport, MergeReadiness, StagedBlobId,
 };
 pub use worth_relational::{
-    Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, Divergence,
-    DurabilityPolicy, Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, MergeConflict,
-    MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy,
-    Receipt, Resolutions, ResolvedName, Side, SplitPosture, Unproduced, WalkDirection, WalkLimit,
-    AUDIT_DESTINATION, MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    AspectMerge, Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind,
+    Divergence, DurabilityPolicy, Elevation, EntityName, ExpectedHeadToken, Fence, FieldMerge,
+    ForkGrantCeiling, HolderCensus, MergeConflict, MergeDecision, MergePosture, NameInput,
+    NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy, Receipt, Resolutions,
+    ResolvedName, Side, SplitPosture, Unproduced, WalkDirection, WalkLimit, AUDIT_DESTINATION,
+    MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_relational::{
     DriveReport, DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectPin,

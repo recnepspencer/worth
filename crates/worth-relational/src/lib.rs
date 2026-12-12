@@ -57,7 +57,8 @@ pub use effects::{
 pub use error::{ConflictReason, Error};
 pub use git::{
     transition, BranchRef, CommitKind, CommitMeta, ConflictKind, DurabilityPolicy,
-    ExpectedHeadToken, MergeConflict, Movement, Resolutions, Sharing, Side, MAX_COMMIT_SUMMARY,
+    ExpectedHeadToken, MergeConflict, MergeDecision, Movement, Resolutions, Sharing, Side,
+    MAX_COMMIT_SUMMARY,
 };
 pub use home::{
     no_note, no_record, ActionPlan, ActionReadiness, ApprovalProgress, BlobUpload, BreakGlassAudit,
@@ -93,8 +94,8 @@ pub use schema::{
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
     AuthorityPosture, CausalField, CommitLog, DerivedCauseTree, DisclosedCommit, DisclosedFields,
-    EntityLineage, ImpactReport, LandedEdge, LandedRow, ReadView, Reader, RevealRequest, RowDiff,
-    Select, StepUp, WatchFootprint,
+    EntityLineage, FieldMerge, ImpactReport, LandedEdge, LandedRow, ReadView, Reader,
+    RevealRequest, RowDiff, Select, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;

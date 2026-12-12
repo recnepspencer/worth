@@ -174,12 +174,12 @@ fn diff_commits_names_inserted_updated_and_removed_rows() {
         changes
             .iter()
             .find(|change| change.entity == entity)
-            .map(|change| change.kind)
+            .map(|change| change.kind.clone())
     };
     assert_eq!(
         kind(keep.id()),
         Some(ChangeKind::Updated {
-            aspect_mask: 1 << (Part::X.index() + 1)
+            fields: vec![Part::X.id()]
         })
     );
     assert_eq!(kind(gone.id()), Some(ChangeKind::Removed));

@@ -44,6 +44,7 @@ mod suite {
     mod effects_and_schedules;
     mod emergency_elevation;
     mod error_and_firewall;
+    mod field_history;
     mod field_merge;
     mod followed_path_invariants;
     mod footprint_memo;

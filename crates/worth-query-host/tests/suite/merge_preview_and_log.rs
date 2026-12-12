@@ -61,12 +61,11 @@ fn a_merge_preview_names_the_rows_it_would_land_without_landing_them() {
         .unwrap();
     assert!(review.fast_forward());
     let landed = review.landed_of::<Part>().unwrap();
-    let kinds: Vec<_> = landed.iter().map(|change| change.kind).collect();
+    let kinds: Vec<_> = landed.iter().map(|change| change.kind.clone()).collect();
     assert_eq!(kinds.len(), 2, "{landed:?}");
     assert!(kinds.contains(&ChangeKind::Inserted));
-    let moved_x = 1 << (Part::X.index() + 1);
     assert!(kinds.contains(&ChangeKind::Updated {
-        aspect_mask: moved_x
+        fields: vec![Part::X.id()]
     }));
     assert_eq!(
         main.pin().unwrap().commit(),

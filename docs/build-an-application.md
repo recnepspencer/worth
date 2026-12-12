@@ -787,7 +787,28 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 - **History.** `session.pin_at(commit)` and
   `session.diff_commits(from, to)` read history, disclosed under today's
   authority. `session.commit_log(after, limit)` and `commit_info(commit)`
-  list commits.
+  list commits. `record.replayed_from()` names the original commit of a
+  cherry-pick, revert or reapplied merge.
+- **Snapshot differences.** `let changes = pin.diff_from(&earlier)?` works
+  across branches. A different home, principal or purpose returns
+  `Error::ForeignView`. For `ChangeKind::Updated { fields }`, check
+  `fields.contains(&Task::COST.id())`. Fields are distinct and ordered by
+  declaration. A rewire alone has an empty payload field list.
+- **Field revisions.** `pin.why_changed(task, Task::COST, 10)?` returns up
+  to ten disclosed revisions, newest first. Each includes the commit,
+  kind, typed `after` value (`None` for a clear), timestamp, summary, replay
+  origin and any merge decision. The actor requires branch `ReadSensitive`.
+  Without branch `Read` the history is empty.
+- **Merge decisions.** On a pin at a merge, `pin.why_merged(task, Task::COST)?`
+  returns a `FieldMerge` with a decision and an optional `source_branch`.
+  The branch that wrote the source parent is shown only while readable.
+  Untouched, absent and withheld fields return `None`, as does an ordinary
+  commit. A stable name reference can report `LineagePrecedence` when
+  its disclosed record changes.
+- **Conditional actions.** Take `let expected = session.expected_head()?`
+  and pass it in place of `Run::Fresh` to `act_expected` or
+  `try_act_expected`. A head move, even away and back, returns
+  `Error::HeadMoved` without publishing or retrying the draft.
 
 ## 7. Keep it live with `Session::live`
 
@@ -912,6 +933,8 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   isolated edit you `adopt()` as one undo step, or `cancel()`.
 - **Undo and history.** `session.history()` provides `undo`, `redo`,
   `redo_choices`, `checkout_history`, and bookmarks.
+  `session.branches().reapply_undone_merge(commit)?` reapplies a merge
+  retained in the current branch's history or at its redo tip.
 - **Review.** `preview_merge` works out the whole three-way merge in memory.
   It returns conflicts, landed rows and edges, and a `MergePlanDigest`.
   Settle conflicts with `Resolutions`, then land with `merge_branch`, which

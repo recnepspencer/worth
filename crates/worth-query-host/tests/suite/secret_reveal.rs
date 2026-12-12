@@ -166,3 +166,36 @@ fn a_home_without_a_step_up_policy_refuses_every_reveal() {
         Err(Error::StepUpRequired(_))
     ));
 }
+
+#[test]
+fn a_sealed_value_does_not_displace_a_visible_clear_from_limited_history() {
+    let (_home, owner) = guarded_home();
+    let keys = LocalKmsProvider::from_master_key([9; 32]);
+    let row = vault(&owner);
+    let set = |value| {
+        owner
+            .act::<Edit, _>(Run::Fresh, row.id(), None, |w| {
+                w.seal(row, Vault::PIN, &text(value), (&keys, &kms()))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+    };
+    set("1234");
+    owner
+        .act::<Edit, _>(Run::Fresh, row.id(), None, |w| w.clear(row, Vault::PIN))
+        .and_then(Acted::executed)
+        .unwrap();
+    let clear = owner.pin().unwrap().commit();
+    set("5678");
+    let pin = owner.pin().unwrap();
+    let history = |limit| {
+        pin.why_changed(row, Vault::PIN, limit)
+            .unwrap()
+            .into_iter()
+            .map(|revision| (revision.commit, revision.after.is_none()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(history(10), [(clear, true)]);
+    assert_eq!(history(1), history(10));
+    assert!(history(0).is_empty());
+}

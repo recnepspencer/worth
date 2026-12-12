@@ -213,10 +213,6 @@ impl Lowered {
             .any(|home| home.key.is_none() && home.scope == RowScope::Home && home.table == table)
     }
 
-    pub(crate) fn layouts(&self) -> impl Iterator<Item = &EntityLayout> {
-        self.layouts.values()
-    }
-
     /// The declared relation of kind `kind`, or for an owner edge the
     /// owned entity.
     pub(crate) fn relation_name(&self, kind: u32) -> Option<&'static str> {

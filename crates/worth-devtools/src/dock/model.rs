@@ -193,10 +193,13 @@ fn line_json(line: &LineView) -> Json {
     ])
 }
 
-pub(super) fn change_kind(kind: ChangeKind) -> String {
+pub(super) fn change_kind(kind: &ChangeKind) -> String {
     match kind {
         ChangeKind::Inserted => "inserted".to_owned(),
-        ChangeKind::Updated { aspect_mask } => format!("updated {aspect_mask:#b}"),
+        ChangeKind::Updated { fields } => format!(
+            "updated {:?}",
+            fields.iter().map(|id| id.index()).collect::<Vec<_>>()
+        ),
         ChangeKind::Removed => "removed".to_owned(),
     }
 }
@@ -205,7 +208,7 @@ fn change_json(change: &RowChange) -> Json {
     Json::Obj(vec![
         ("entity", Json::str(change.entity.to_string())),
         ("row", Json::str(change.row)),
-        ("kind", Json::str(change_kind(change.kind))),
+        ("kind", Json::str(change_kind(&change.kind))),
     ])
 }
 
