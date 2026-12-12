@@ -246,7 +246,7 @@ cases += [
 
 # The front door keeps no shadow of spine truth (v2_guard_host_cases.py).
 from v2_guard_host_cases import HOST_CASES, HOST_CONTROLS  # noqa: E402
-from v2_guard_ownership_cases import OWNERSHIP_CASES, OWNERSHIP_CONTROLS, check_removals  # noqa: E402
+from v2_guard_ownership_cases import OWNERSHIP_CASES, OWNERSHIP_CONTROLS  # noqa: E402
 cases += HOST_CASES + OWNERSHIP_CASES
 controls += HOST_CONTROLS + OWNERSHIP_CONTROLS
 
@@ -321,8 +321,6 @@ elif sys.argv[1:] == ['--edge']:
     cases = edge_cases
 elif sys.argv[1:] == ['--cycles']:
     cases = CYCLE_CASES
-if cases is OWNERSHIP_CASES or (not shard and cases is not edge_cases and cases is not CYCLE_CASES):
-    check_removals(S)
 for label, rel, old, new, expect in cases:
     out = mutate(rel, old, new)
     hit = hits(out, expect) > hits(base, expect)

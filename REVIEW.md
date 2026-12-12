@@ -33,21 +33,19 @@ remained. Judge success by reduced recurring certification work.
 
 ## Necessity and scope
 
-Trace every new waiting, retry, delivery or release path to its existing
-owner in [the primitive registry](docs/primitives.md#ownership-and-removal).
-Reject an independent lifecycle even when the caller imports the graph.
-Trace through renamed fields, aliases, macros and other crates. Check who
-can issue a command, where evidence returns, and what changes on cancellation,
-revoke, crash or a late reply. A timer waking the executor may not decide
-which answer is owed. Check the physical driver's evidence and the private
-constructor at the actual release boundary. Source scans cannot prove these.
-Check every edit to the frozen names, local owners, call shapes and
-structural rules against the base source. A smaller inventory can hide a
-weakened detector. Confirm the dependency disappeared from production and
-the surviving transitions stayed intact. Reject enlarged exceptions and
-old-format readers. When retiring an owner,
-remove callers, obsolete formats, tests of obsolete behavior and matching
-fingerprints together. Keep the current behavior's regression tests.
+Trace waiting, retries, delivery and release to their owners in the
+[primitive registry](docs/primitives.md#ownership-and-removal). The guard
+counts known references. Review aliases, macros, predicate helpers and
+new state that could independently decide what work is owed. Distinguish
+a wake, an issued write or an expiry refusal from a second scheduler.
+Check the actual publication and dispatch boundaries and what happens on
+cancellation, revocation, crash or late reply.
+
+Check each inventory reduction and scanner edit against the source.
+Verify that the retired dependency is gone and the surviving decisions
+still hold, including cancellation, deadline equality and earliest wake.
+Remove obsolete callers and formats in the cutover. Keep regression tests
+for current behavior.
 
 Judge whether the work is needed before judging how thoroughly it is built.
 

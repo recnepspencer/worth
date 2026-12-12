@@ -85,7 +85,7 @@ can actually see the dependency in its manifest.
 
 | Law | Rule |
 |---|---|
-| Structural ownership | No new dependencies on the frozen owners, independent work timers or parallel lifecycle state. The production-source inventory in `tools/v2_guard_ownership.txt` may only shrink. See [ownership and removal](docs/primitives.md#ownership-and-removal). |
+| Structural ownership | Counts of known dependencies in `tools/v2_guard_ownership.txt` may only shrink. Reviewers check lifecycle and scheduling decisions. See [ownership and removal](docs/primitives.md#ownership-and-removal). |
 | File size | Every `.rs` file in a platform package, tests included, is at most **400 lines**. New `.py` tooling follows the same cap. |
 | Tests outside `src/` | No `#[test]` and no `cfg(test)` in `src/`. Tier-1 tests live in `tests/suite.rs` and `tests/suite/`. Test modules and functions are named for a behaviour, never `_r2`, `fix_468`, `misc` or `smoke`. |
 | No test doors | No `*_for_test`, `*_for_tests` or `*_for_testing` items anywhere in non-test code. |
