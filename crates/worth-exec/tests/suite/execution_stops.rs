@@ -83,6 +83,46 @@ fn a_swallowed_cancel_outranks_the_callbacks_own_domain_refusal() {
 }
 
 #[test]
+fn only_a_stop_observed_during_staging_outranks_the_stage_refusal() {
+    for policy in policies() {
+        for stop in [Error::Cancelled, Error::TimedOut] {
+            for observe in [true, false] {
+                let source = CancellationSource::new();
+                let work = Work::new(policy, ExecutionBudget::UNLIMITED, source.token());
+                let answer = work.speculate_ordered_waves(
+                    &(),
+                    &[()],
+                    |_, _| true,
+                    |child, _, _| {
+                        child.charge(3, ChargedBytes::ZERO)?;
+                        Ok(((), ()))
+                    },
+                    |_, _| false,
+                    |_, _, _| {
+                        if stop == Error::TimedOut {
+                            source.time_out();
+                        } else {
+                            source.cancel();
+                        }
+                        if observe {
+                            let _ignored = work.checkpoint();
+                        }
+                        Err::<(), _>(Failure::Item(1))
+                    },
+                );
+                let expected = if observe {
+                    Failure::Work(stop)
+                } else {
+                    Failure::Item(1)
+                };
+                assert_eq!(answer, Err(expected), "{policy:?}, observe={observe}");
+                assert_eq!(work.ledger().work_units(), 3);
+            }
+        }
+    }
+}
+
+#[test]
 fn check_stop_answers_a_stop_a_hosts_own_callback_observed() {
     let source = CancellationSource::new();
     let work = Work::new(policies()[0], ExecutionBudget::UNLIMITED, source.token());

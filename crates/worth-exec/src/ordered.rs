@@ -166,7 +166,10 @@ impl Work {
                     })
                 });
             let result = self.adopt(attempt, &mut longest, Some(offset + index))?;
-            settled.push(apply(state, result)?);
+            let staged = apply(state, result);
+            // Honor stops observed by staging without sampling a new one.
+            self.check_stop()?;
+            settled.push(staged?);
         }
         Ok(settled)
     }
