@@ -2,17 +2,25 @@
 //! survive a step. All encryption, record parsing and key updates are rustls's.
 use crate::Error;
 use rustls::{
-    pki_types::{CertificateDer, PrivateKeyDer},
-    server::UnbufferedServerConnection,
+    client::UnbufferedClientConnection, server::UnbufferedServerConnection,
     unbuffered::ConnectionState,
+};
+#[cfg(feature = "http")]
+use rustls::{
+    pki_types::{CertificateDer, PrivateKeyDer},
     ServerConfig,
 };
+#[cfg(feature = "http")]
 use std::sync::Arc;
 use zeroize::{Zeroize, Zeroizing};
+#[cfg(feature = "http")]
+pub(crate) type Tls = RecordLayer<UnbufferedServerConnection>;
 
+#[cfg(feature = "http")]
 #[derive(Clone)]
 pub struct TlsConfig(Arc<ServerConfig>);
 
+#[cfg(feature = "http")]
 impl TlsConfig {
     pub fn new(
         chain: Vec<CertificateDer<'static>>,
@@ -33,105 +41,164 @@ impl TlsConfig {
     pub(crate) fn open(&self) -> Result<Tls, Error> {
         let state =
             UnbufferedServerConnection::new(self.0.clone()).map_err(|_| Error::Configuration)?;
-        Ok(Tls {
+        Ok(RecordLayer::new(state))
+    }
+}
+
+/// Both directions share the same bounded unbuffered record pump.
+pub struct RecordLayer<S> {
+    state: S,
+    incoming: Zeroizing<Vec<u8>>,
+    pub(crate) pending: Vec<u8>,
+    pub(crate) ready: bool,
+}
+
+impl<S> RecordLayer<S> {
+    pub fn new(state: S) -> Self {
+        Self {
             state,
             incoming: Zeroizing::default(),
             pending: Vec::new(),
             ready: false,
-        })
+        }
     }
-}
-
-pub(crate) struct Tls {
-    state: UnbufferedServerConnection,
-    incoming: Zeroizing<Vec<u8>>,
-    pub pending: Vec<u8>,
-    pub ready: bool,
-}
-
-impl Tls {
+    /// Transfer a completed unbuffered handshake, preserving any
+    /// partial incoming record and unflushed handshake flight.
+    pub fn into_parts(self) -> (S, Zeroizing<Vec<u8>>, Vec<u8>) {
+        (self.state, self.incoming, self.pending)
+    }
+    pub fn state(&self) -> &S {
+        &self.state
+    }
+    pub fn ready(&self) -> bool {
+        self.ready
+    }
+    pub fn pending(&self) -> &[u8] {
+        &self.pending
+    }
+    pub fn advance(&mut self, n: usize) -> Result<(), Error> {
+        if n > self.pending.len() {
+            return Err(Error::Transport);
+        }
+        self.pending.drain(..n);
+        if self.pending.is_empty() {
+            self.pending = Vec::new();
+        }
+        Ok(())
+    }
     pub fn partial(&self) -> bool {
         !self.incoming.is_empty()
     }
+}
 
-    pub fn receive(
-        &mut self,
-        data: &[u8],
-        scratch: &mut [u8],
-        plain: &mut Zeroizing<Vec<u8>>,
-    ) -> Result<(), Error> {
-        if self.incoming.len().saturating_add(data.len()) > 128 * 1024 {
-            return Err(Error::TooLarge);
-        }
-        self.incoming.extend_from_slice(data);
-        let available = self.incoming.len();
-        let mut first = true;
-        loop {
-            let status = self.state.process_tls_records(&mut self.incoming);
-            let mut discard = status.discard;
-            let mut blocked = false;
-            match status.state.map_err(|_| Error::Transport)? {
-                ConnectionState::EncodeTlsData(mut record) => {
-                    let n = record.encode(scratch).map_err(|_| Error::Transport)?;
-                    self.pending
-                        .extend_from_slice(scratch.get(..n).ok_or(Error::Transport)?);
+// rustls exposes process_tls_records separately for its two concrete roles.
+macro_rules! pump {
+    ($role:ty) => {
+        impl RecordLayer<$role> {
+            pub fn receive(
+                &mut self,
+                data: &[u8],
+                scratch: &mut [u8],
+            ) -> Result<Zeroizing<Vec<u8>>, Error> {
+                let mut plain = Zeroizing::default();
+                self.receive_into(data, scratch, &mut plain)?;
+                Ok(plain)
+            }
+
+            pub(crate) fn receive_into(
+                &mut self,
+                data: &[u8],
+                scratch: &mut [u8],
+                plain: &mut Zeroizing<Vec<u8>>,
+            ) -> Result<(), Error> {
+                if self.incoming.len().saturating_add(data.len()) > 128 * 1024 {
+                    return Err(Error::TooLarge);
                 }
-                ConnectionState::TransmitTlsData(tx) => tx.done(),
-                ConnectionState::BlockedHandshake => blocked = true,
-                ConnectionState::ReadTraffic(mut records) => {
-                    if first {
-                        first = false;
-                        // Unbuffered rustls decrypts in place. Keep plaintext in wiped
-                        // owners, including the tail deferred behind a pipelined response.
-                        if plain.capacity() - plain.len() < available {
-                            let mut next =
-                                Zeroizing::new(Vec::with_capacity(plain.len() + available));
-                            next.extend_from_slice(plain);
-                            *plain = next;
+                self.incoming.extend_from_slice(data);
+                let available = self.incoming.len();
+                let mut first = true;
+                loop {
+                    let status = self.state.process_tls_records(&mut self.incoming);
+                    let mut discard = status.discard;
+                    let mut blocked = false;
+                    match status.state.map_err(|_| Error::Transport)? {
+                        ConnectionState::EncodeTlsData(mut record) => {
+                            let n = record.encode(scratch).map_err(|_| Error::Transport)?;
+                            self.pending
+                                .extend_from_slice(scratch.get(..n).ok_or(Error::Transport)?);
                         }
+                        ConnectionState::TransmitTlsData(tx) => tx.done(),
+                        ConnectionState::BlockedHandshake => blocked = true,
+                        ConnectionState::ReadTraffic(mut records) => {
+                            if first {
+                                first = false;
+                                // Unbuffered rustls decrypts in place. Keep plaintext in wiped
+                                // owners, including the tail deferred behind a pipelined response.
+                                if plain.capacity() - plain.len() < available {
+                                    let mut next =
+                                        Zeroizing::new(Vec::with_capacity(plain.len() + available));
+                                    next.extend_from_slice(plain);
+                                    *plain = next;
+                                }
+                            }
+                            while let Some(record) = records.next_record() {
+                                let record = record.map_err(|_| Error::Transport)?;
+                                discard += record.discard;
+                                plain.extend_from_slice(record.payload);
+                            }
+                        }
+                        ConnectionState::WriteTraffic(_) => {
+                            self.ready = true;
+                            blocked = true;
+                        }
+                        ConnectionState::PeerClosed
+                        | ConnectionState::Closed
+                        | ConnectionState::ReadEarlyData(_) => return Err(Error::Transport),
+                        _ => return Err(Error::Transport),
                     }
-                    while let Some(record) = records.next_record() {
-                        let record = record.map_err(|_| Error::Transport)?;
-                        discard += record.discard;
-                        plain.extend_from_slice(record.payload);
+                    self.incoming
+                        .get_mut(..discard)
+                        .ok_or(Error::Transport)?
+                        .zeroize();
+                    self.incoming.drain(..discard);
+                    if blocked {
+                        break;
                     }
                 }
-                ConnectionState::WriteTraffic(_) => {
-                    self.ready = true;
-                    blocked = true;
+                if self.incoming.is_empty() {
+                    self.incoming = Zeroizing::default();
                 }
-                ConnectionState::PeerClosed
-                | ConnectionState::Closed
-                | ConnectionState::ReadEarlyData(_) => return Err(Error::Transport),
-                _ => return Err(Error::Transport),
+                Ok(())
             }
-            self.incoming
-                .get_mut(..discard)
-                .ok_or(Error::Transport)?
-                .zeroize();
-            self.incoming.drain(..discard);
-            if blocked {
-                break;
-            }
-        }
-        if self.incoming.is_empty() {
-            self.incoming = Zeroizing::default();
-        }
-        Ok(())
-    }
 
-    pub fn encrypt(&mut self, plain: &[u8], scratch: &mut [u8]) -> Result<(), Error> {
+            pub fn encrypt(&mut self, plain: &[u8], scratch: &mut [u8]) -> Result<(), Error> {
+                let status = self.state.process_tls_records(&mut []);
+                let ConnectionState::WriteTraffic(mut writer) =
+                    status.state.map_err(|_| Error::Transport)?
+                else {
+                    return Err(Error::Transport);
+                };
+                let n = writer
+                    .encrypt(plain, scratch)
+                    .map_err(|_| Error::Transport)?;
+                self.pending
+                    .extend_from_slice(scratch.get(..n).ok_or(Error::Transport)?);
+                Ok(())
+            }
+        }
+    };
+}
+pump!(UnbufferedServerConnection);
+pump!(UnbufferedClientConnection);
+
+impl RecordLayer<UnbufferedClientConnection> {
+    /// Request a reciprocal TLS 1.3 traffic key update.
+    pub fn refresh_traffic_keys(&mut self) -> Result<(), Error> {
         let status = self.state.process_tls_records(&mut []);
-        let ConnectionState::WriteTraffic(mut writer) =
-            status.state.map_err(|_| Error::Transport)?
+        let ConnectionState::WriteTraffic(writer) = status.state.map_err(|_| Error::Transport)?
         else {
             return Err(Error::Transport);
         };
-        let n = writer
-            .encrypt(plain, scratch)
-            .map_err(|_| Error::Transport)?;
-        self.pending
-            .extend_from_slice(scratch.get(..n).ok_or(Error::Transport)?);
-        Ok(())
+        writer.refresh_traffic_keys().map_err(|_| Error::Transport)
     }
 }

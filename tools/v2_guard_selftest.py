@@ -28,7 +28,6 @@ if not ANCHORS_ONLY:
     shutil.copy(ROOT / "Cargo.toml", S / "Cargo.toml")
     shutil.copy(ROOT / "Cargo.lock", S / "Cargo.lock")
 
-NET_MANIFEST = '[package]\nname = "worth-net"\nversion = "0.1.0"\nedition = "2024"\n'
 
 def run():
     return subprocess.run([sys.executable, str(S/'tools/v2_guard.py')], capture_output=True, text=True).stdout
@@ -43,6 +42,8 @@ edge_cases = [
 ] + [("transitive runtime", "Cargo.lock", 'name = "worth-id"\nversion = "0.1.0"\ndependencies = [',
       'name = "worth-id"\nversion = "0.1.0"\ndependencies = [\n "rustls",', "aws-lc-rs is forbidden")]
 cases = edge_cases + [
+ ("binary-only transport", "crates/worth-net/Cargo.toml", "worth-http.workspace = true",
+  'worth-http = { workspace = true, features = ["http"] }', 'serde_json is banned in the binary transport'),
  ("dag", 'crates/worth-ptree/Cargo.toml', '[dependencies]\n', '[dependencies]\nworth-value.workspace = true\n', 'not an allowed dependency'),
  ("exec value", 'crates/worth-exec/Cargo.toml', '[dev-dependencies]\n', '[dependencies]\nworth-value.workspace = true\n\n[dev-dependencies]\n', 'not an allowed dependency'),
  ("serde cargo", 'crates/worth-exec/Cargo.toml', '[dev-dependencies]', '[dependencies]\nserde = "1"\n[dev-dependencies]', 'serde (serde) is banned'),
@@ -70,9 +71,8 @@ cases = edge_cases + [
   'only tests/suite.rs'),
  ("dyn any path", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nuse std::any;\nfn f(_: &dyn any::Any) {}\nuse ', '`dyn Any`'),
  ("any import", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nuse core::any::Any;\nuse ', '`Any` erasure is banned'),
- ("dyn any outside 1-13", None, {'crates/worth-net/Cargo.toml': NET_MANIFEST,
-                                 'crates/worth-net/src/lib.rs': 'fn f(_: Box<dyn ::std::any::Any + Send>) {}\n'},
-  'crates/worth-net', 'crates/worth-net/src/lib.rs:1: `dyn Any` is banned'),
+ ("dyn any outside 1-13", "crates/worth-net/src/lib.rs", "#![forbid(unsafe_code)]",
+  "#![forbid(unsafe_code)]\nfn f(_: Box<dyn ::std::any::Any + Send>) {}", "`dyn Any` is banned"),
  ("clock", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nfn f() { let _ = std::time::Instant::now(); }\nuse ', 'OS time'),
  ("rng", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nfn f() { let _ = rand::thread_rng(); }\nuse ', 'OS randomness'),
  ("hashmap", 'crates/worth-merge/src/plan.rs', '\nuse ', '\nuse std::collections::HashMap;\nuse ', 'hash collections'),
@@ -129,9 +129,8 @@ cases += [
 # Determinism, OS time and global state, in every package.
 GLOBAL = 'global mutable state'
 cases += [
- ("hashmap outside 1-13", None, {'crates/worth-net/Cargo.toml': NET_MANIFEST,
-                                 'crates/worth-net/src/lib.rs': 'use std::collections::HashSet;\n'},
-  'crates/worth-net', 'crates/worth-net/src/lib.rs:1: hash collections'),
+ ("hashmap outside 1-13", "crates/worth-net/src/lib.rs", "#![forbid(unsafe_code)]",
+  "#![forbid(unsafe_code)]\nuse std::collections::HashSet;", "hash collections"),
  ("sleep elsewhere", 'crates/worth-exec/src/budget.rs', '\nuse ',
   '\nfn nap() { std::thread::sleep(core::time::Duration::from_millis(1)); }\nuse ', '`thread::sleep` waits on OS time'),
  ("sleep imported", 'crates/worth-exec/src/budget.rs', '\nuse ',

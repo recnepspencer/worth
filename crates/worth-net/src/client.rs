@@ -1,0 +1,203 @@
+use crate::{
+    lease::{self, Lease},
+    tls::ALPN,
+    wire, Error, Identity, ProjectionStream, ProjectionValue, WorthFrame, LIVE, MAX_FRAME_BYTES,
+};
+use rustls::{client::UnbufferedClientConnection, pki_types::ServerName};
+use std::{collections::VecDeque, io::Write, marker::PhantomData};
+use worth_http::{Declares, RecordLayer, WorthQuery};
+use worth_query_host::Timestamp;
+
+/// Single-step client. Drive again on a writable edge while wants_write
+/// is set, and at lease_deadline even if the transport has gone silent.
+pub struct WorthNetClient<P> {
+    tls: RecordLayer<UnbufferedClientConnection>,
+    decoder: wire::Decoder,
+    outgoing: VecDeque<Vec<u8>>,
+    cert: [u8; 32],
+    verifier: Vec<u8>,
+    audience: Option<[u8; 32]>,
+    lease: Option<Lease>,
+    closed: bool,
+    program: PhantomData<fn() -> P>,
+}
+impl<P> WorthNetClient<P> {
+    pub fn new(
+        identity: Identity,
+        name: ServerName<'static>,
+        verifier: Vec<u8>,
+    ) -> Result<Self, Error> {
+        let cert = lease::digest(&[identity.chain.first().ok_or(Error::Configuration)?]);
+        let tls = UnbufferedClientConnection::new(identity.client()?, name)
+            .map_err(|_| Error::Configuration)?;
+        Ok(Self {
+            tls: RecordLayer::new(tls),
+            cert,
+            verifier,
+            audience: None,
+            lease: None,
+            closed: false,
+            decoder: wire::Decoder::default(),
+            outgoing: VecDeque::new(),
+            program: PhantomData,
+        })
+    }
+    pub fn negotiated_group(&self) -> Option<rustls::NamedGroup> {
+        self.tls
+            .state()
+            .negotiated_key_exchange_group()
+            .map(|g| g.name())
+    }
+    /// Drive another step to transmit the request.
+    pub fn refresh_traffic_keys(&mut self) -> Result<(), Error> {
+        if self.closed || !self.tls.ready() || self.wants_write() {
+            return Err(Error::Busy);
+        }
+        self.tls.refresh_traffic_keys()?;
+        self.tls.receive(&[], &mut [0; MAX_FRAME_BYTES])?;
+        Ok(())
+    }
+    pub fn sequence(&self) -> Option<u64> {
+        self.lease.as_ref().map(|l| l.sequence)
+    }
+    pub fn lease_deadline(&self) -> Option<Timestamp> {
+        self.lease
+            .as_ref()
+            .map(|l| Timestamp::from_unix_micros(l.until))
+    }
+    pub fn wants_write(&self) -> bool {
+        !self.tls.pending().is_empty() || self.tls.ready() && !self.outgoing.is_empty()
+    }
+    fn send(&mut self, frame: WorthFrame) -> Result<(), Error> {
+        if self.closed {
+            return Err(Error::Draining);
+        }
+        if self.outgoing.len() >= 8 {
+            return Err(Error::Busy);
+        }
+        self.outgoing.push_back(wire::encode(&frame)?);
+        Ok(())
+    }
+    pub fn subscribe<Q: WorthQuery>(
+        &mut self,
+        stream: ProjectionStream<Q>,
+        resume: Option<String>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Q>,
+    {
+        if self.audience.is_some() || !self.outgoing.is_empty() {
+            return Err(Error::Busy);
+        }
+        let path = Q::QUERY.name().to_owned();
+        let audience = lease::audience(&self.cert, &path, &stream.params);
+        let params = ProjectionValue::Params(stream.params.into());
+        self.send(match resume {
+            Some(cursor) => WorthFrame::Resume {
+                path,
+                params,
+                cursor,
+            },
+            None => WorthFrame::Subscribe { path, params },
+        })?;
+        self.audience = Some(audience);
+        self.credit(LIVE, 1)
+    }
+    pub fn credit(&mut self, stream: u32, frames: u16) -> Result<(), Error> {
+        self.send(WorthFrame::Credit { stream, frames })
+    }
+    pub fn renew(&mut self) -> Result<(), Error> {
+        if self.outgoing.len() > 6 {
+            return Err(Error::Busy);
+        }
+        self.send(WorthFrame::KeepAlive)?;
+        self.credit(LIVE, 1)
+    }
+    pub fn unsubscribe(&mut self) -> Result<(), Error> {
+        self.send(WorthFrame::Unsubscribe)
+    }
+    fn withdraw(&mut self) {
+        self.lease = None;
+        self.closed = true;
+        self.outgoing.clear();
+    }
+    fn observe(&mut self, frame: &WorthFrame, now: i64) -> Result<(), Error> {
+        match frame {
+            WorthFrame::Delta { cursor, .. }
+            | WorthFrame::Reset { cursor, .. }
+            | WorthFrame::UpToDate { cursor } => {
+                let audience = self.audience.as_ref().ok_or(Error::Invalid)?;
+                let lease =
+                    Lease::verify(&self.verifier, audience, cursor).ok_or(Error::Unauthorized)?;
+                if lease.until <= now || self.sequence().is_some_and(|s| s >= lease.sequence) {
+                    return Err(Error::Unauthorized);
+                }
+                self.lease = Some(lease);
+            }
+            WorthFrame::Withdraw | WorthFrame::Revoked => self.withdraw(),
+            WorthFrame::BlobChunk(_) | WorthFrame::Ack { .. } if self.lease.is_some() => {}
+            WorthFrame::Credit { .. }
+            | WorthFrame::KeepAlive
+            | WorthFrame::Answer(_)
+            | WorthFrame::Subscribe { .. }
+            | WorthFrame::Unsubscribe
+            | WorthFrame::Resume { .. }
+            | WorthFrame::Action { .. }
+            | WorthFrame::BlobChunk(_)
+            | WorthFrame::Ack { .. } => return Err(Error::Invalid),
+        }
+        Ok(())
+    }
+    pub fn step(
+        &mut self,
+        input: &[u8],
+        out: &mut impl Write,
+        now: Timestamp,
+    ) -> Result<Vec<WorthFrame>, Error> {
+        if self.closed {
+            return Err(Error::Draining);
+        }
+        if self
+            .lease
+            .as_ref()
+            .is_some_and(|l| l.until <= now.unix_micros())
+        {
+            self.withdraw();
+            return Ok(vec![WorthFrame::Withdraw]);
+        }
+        let result = self.exchange(input, out, now.unix_micros());
+        if result.is_err() {
+            self.withdraw();
+        }
+        result
+    }
+    fn exchange(
+        &mut self,
+        input: &[u8],
+        out: &mut dyn Write,
+        now: i64,
+    ) -> Result<Vec<WorthFrame>, Error> {
+        if input.len() > MAX_FRAME_BYTES * 2 {
+            return Err(Error::TooLarge);
+        }
+        let mut scratch = [0; MAX_FRAME_BYTES * 2];
+        let plain = self.tls.receive(input, &mut scratch)?;
+        if self.tls.ready() && self.tls.state().alpn_protocol() != Some(ALPN) {
+            return Err(Error::Unauthorized);
+        }
+        let frames = self.decoder.feed(&plain)?;
+        for frame in &frames {
+            if self.closed {
+                return Err(Error::Invalid);
+            }
+            self.observe(frame, now)?;
+        }
+        while !self.closed && wire::flush(&mut self.tls, out)? && self.tls.ready() {
+            let Some(packet) = self.outgoing.pop_front() else {
+                break;
+            };
+            self.tls.encrypt(&packet, &mut scratch)?;
+        }
+        Ok(frames)
+    }
+}

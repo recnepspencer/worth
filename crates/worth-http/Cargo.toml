@@ -10,21 +10,25 @@ publish = false
 [lib]
 test = false
 
+[features]
+default = ["http"]
+http = ["dep:base64","dep:http","dep:httparse","dep:serde_json","dep:sha1"]
+
 [dependencies]
 worth-query-decl.workspace = true
 worth-query-host.workspace = true
 zeroize.workspace = true
 aws-lc-rs = { version = "1", default-features = false }
-base64 = "0.22"
+base64 = { version = "0.22", optional = true }
 bytes = { version = "1", features = ["serde"] }
-http = "1"
-httparse = "1"
+http = { version = "1", optional = true }
+httparse = { version = "1", optional = true }
 mio = { version = "1", features = ["os-poll", "net"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "prefer-post-quantum"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", optional = true }
 rmp-serde = "1"
-sha1 = "0.10"
+sha1 = { version = "0.10", optional = true }
 slab = "0.4"
 
 [dev-dependencies]

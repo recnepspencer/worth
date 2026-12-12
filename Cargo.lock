@@ -119,6 +119,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bank-program"
+version = "0.1.0"
+dependencies = [
+ "worth-query-decl",
+]
+
+[[package]]
 name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1816,6 +1823,20 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "worth-id",
+]
+
+[[package]]
+name = "worth-net"
+version = "0.1.0"
+dependencies = [
+ "allocation-counter",
+ "aws-lc-rs",
+ "bank-program",
+ "mio",
+ "rcgen",
+ "rustls",
+ "worth-http",
+ "worth-query-host",
 ]
 
 [[package]]

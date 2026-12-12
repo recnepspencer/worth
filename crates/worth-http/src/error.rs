@@ -1,6 +1,8 @@
+#[cfg(feature = "http")]
 use http::StatusCode;
+#[cfg(feature = "http")]
 use serde_json::{json, Value};
-use worth_query_host::{self as host, RefusalKind};
+use worth_query_host as host;
 
 #[derive(Debug)]
 pub enum Error {
@@ -37,9 +39,10 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+#[cfg(feature = "http")]
 impl Error {
     pub(crate) fn problem(&self) -> (StatusCode, Value) {
-        use RefusalKind::*;
+        use host::RefusalKind::*;
         let mut gate_reason = None;
         let (status, code, kind, retryable, hint) = match self {
             Self::Host(error) => {

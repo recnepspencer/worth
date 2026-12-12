@@ -1248,6 +1248,24 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   On conflict, `tick_schedules` leaves the occurrence due so the next tick
   can retry with current authority. A fresh `Session::act` retries internally.
 
+### Host a binary projection
+
+The embedding service supplies each endpoint's certificate chain, private
+key and peer roots in `worth_net::Identity`. Give `WorthNetServer::new` a
+verified-leaf-to-directory-key mapper and a persistent service signing seed.
+Provision its verification key to the client. Register a declared query
+with `register::<Q>` and a decoder for its binary parameters. A client opens
+one `ProjectionStream::<Q>::new(params)` per connection and may pass the
+last signed cursor to `subscribe`.
+
+Drive the client on input, pending writes and its lease deadline. After
+the initial page grant more frames with `credit(LIVE, n)`. Streams 2 and
+above have separate blob credits. Renew before expiry. Discard the local
+page on `Withdraw`, `Revoked` or lease expiry, including during a disconnect.
+`WorthNetDaemon::serve` owns the listener, fires due main-branch schedules,
+runs bounded blob reclamation each minute and drains on `shutdown().request()`
+before closing the home. Release any independently held sessions first.
+
 ## 10. Inspect and certify
 
 - **Inspection.** `worth-devtools` docks an inspector on a session. It

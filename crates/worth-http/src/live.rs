@@ -12,10 +12,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex, Weak,
 };
-use worth_query_decl::WorthQuery;
-use worth_query_host::{
-    BranchId, DisclosureFingerprint, EntityId, Live, LiveDelivery, LiveStreamController, Session,
-};
+use worth_query_host::{BranchId, DisclosureFingerprint, EntityId, LiveStreamController, Session};
 
 type Audience = (BranchId, EntityId);
 // A route can add a different codec, group or pace to a declared query.
@@ -111,7 +108,7 @@ impl Signal {
         Ok(())
     }
 
-    fn wake(&self) {
+    pub(crate) fn wake(&self) {
         self.dirty.store(true, Ordering::Release);
         if let Ok(all) = self.reactors.lock() {
             for w in all.iter().filter_map(Weak::upgrade) {
@@ -121,53 +118,7 @@ impl Signal {
     }
 }
 
-type Evaluation = Result<(Change, Option<i64>), Error>;
-pub(crate) struct Source {
-    poll: Box<dyn FnMut() -> Evaluation + Send>,
-    fence: LiveDelivery,
-}
-
-struct Handle<P, Q: WorthQuery, F>(Live<P, Q, F>);
-
-impl<P, Q: WorthQuery, F> Drop for Handle<P, Q, F> {
-    fn drop(&mut self) {
-        self.0.close();
-    }
-}
-
-impl Source {
-    pub fn new<P: 'static, Q: WorthQuery, F: 'static>(
-        controller: Arc<LiveStreamController<P>>,
-        live: Live<P, Q, F>,
-        signal: Arc<Signal>,
-        mut evaluate: impl FnMut(&mut Live<P, Q, F>) -> Result<Change, Error> + Send + 'static,
-    ) -> Result<Self, Error>
-    where
-        Live<P, Q, F>: Send,
-    {
-        live.on_dirty(move || signal.wake())?;
-        let fence = live.delivery()?;
-        let mut handle = Handle(live);
-        Ok(Self {
-            fence,
-            poll: Box::new(move || {
-                // Keep the audience available for other projections.
-                let _keep = &controller;
-                let live = &mut handle.0;
-                let change = evaluate(live)?;
-                let boundary = live.next_posture_boundary()?.map(|t| t.unix_micros());
-                Ok((change, boundary))
-            }),
-        })
-    }
-
-    fn evaluate(&mut self) -> Evaluation {
-        self.fence.posture()?.ok_or(Error::Unauthorized)?;
-        let update = (self.poll)()?;
-        self.fence.posture()?.ok_or(Error::Unauthorized)?;
-        Ok(update)
-    }
-}
+pub(crate) type Source = crate::LiveSource<Change>;
 
 struct Slot {
     // This authority window outlives a peer while a started packet drains.
@@ -180,7 +131,7 @@ struct Slot {
 impl Slot {
     fn posture(&self) -> Option<DisclosureFingerprint> {
         let held = self.state.lock().ok()?;
-        held.as_ref()?.source.fence.posture().ok()?
+        held.as_ref()?.source.posture().ok()?
     }
 }
 
