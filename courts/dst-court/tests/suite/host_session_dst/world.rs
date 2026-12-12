@@ -10,8 +10,8 @@ use std::time::Duration;
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
 use worth_query_decl::{BoundedString, EntityRef};
 use worth_query_host::{
-    Ability, Acted, DurabilityPolicy, EntityId, ForkGrantCeiling, Grant, GrantTarget, Home,
-    ManualClock, MissedTicks, PinnedSnapshot, PostureWatch, RamDisk, RamMedia, Rights, Run,
+    Ability, Acted, Changes, DurabilityPolicy, EntityId, ForkGrantCeiling, Grant, GrantTarget,
+    Home, ManualClock, MissedTicks, PinnedSnapshot, PostureWatch, RamDisk, RamMedia, Rights, Run,
     Session, Temporal, TickSpan, Timestamp, MAIN,
 };
 use worth_store::{FaultPlan, MediaCounterSnapshot};
@@ -56,6 +56,7 @@ pub struct Surfaces {
     /// The docs page under every pace, and its sizes folded, held through
     /// the certification kit's lens.
     pub docs: Lens<Vault, Docs>,
+    pub changes: Changes,
     pub held: PinnedSnapshot<Vault>,
     pub dock: DevToolsDock<Vault>,
     pub postures: PostureWatch,
@@ -164,6 +165,7 @@ impl Surfaces {
         let dock = DevToolsDock::attach(home, TransactionTapConfig::new(), || {}).expect("docks");
         Self {
             docs,
+            changes: alice.changes().expect("watch Alice's changes"),
             held: alice.pin().expect("pins"),
             dock,
             postures: home

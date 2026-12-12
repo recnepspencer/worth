@@ -19,6 +19,7 @@ mod crash;
 mod hidden;
 mod history_targets;
 mod keyed;
+mod merge_pacing;
 mod observe;
 mod ops;
 mod plan;
