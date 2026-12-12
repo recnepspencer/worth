@@ -13,11 +13,12 @@ use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
-use crate::graph::dependency::Dep;
+use crate::graph::dependency::{Dep, RangeKeys};
 use crate::graph::node::NodeId;
 use crate::graph::obligation::Serving;
 use crate::graph::source::{Producer, SourceId, SourceState};
 use crate::graph::Graph;
+use std::sync::Arc;
 
 /// Why a read could not answer now. Return it with `?`: the graph settles
 /// what the read waited for and evaluates the node again, or records that
@@ -45,25 +46,38 @@ where
 {
     graph: &'g Graph<K, V, R, N>,
     deps: Vec<Dep<K>>,
+    previous: &'g [Dep<K>],
     /// The first row read that failed. Once set, every row read fails and
     /// the evaluation is refused whatever the computation returns.
     failure: Option<N::Error>,
 }
 
 impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g, K, V, R, N> {
-    pub(crate) fn new(graph: &'g Graph<K, V, R, N>) -> Self {
+    pub(crate) fn new(graph: &'g Graph<K, V, R, N>, node: usize, gate: Option<Dep<K>>) -> Self {
+        let previous = graph
+            .branch
+            .slots
+            .get(node)
+            .map_or(&[][..], |slot| slot.deps.as_slice());
+        let mut deps = Vec::with_capacity(previous.len());
+        deps.extend(gate);
         Self {
             graph,
-            deps: Vec::new(),
+            previous,
+            deps,
             failure: None,
         }
     }
 
     /// The recorded reads, or the store error that refuses them.
-    pub(super) fn finish(self) -> Result<Vec<Dep<K>>, N::Error> {
+    pub(super) fn finish(mut self) -> Result<Vec<Dep<K>>, N::Error> {
         match self.failure {
             Some(error) => Err(error),
-            None => Ok(self.deps),
+            None => {
+                // A computation can switch to a much smaller read set.
+                self.deps.shrink_to_fit();
+                Ok(self.deps)
+            }
         }
     }
 
@@ -201,11 +215,21 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
         let produced = self.produced_in(state, (low, high), part)?;
         let (seen, count) = merge_rows(&state.rows, (low, high), &produced, &mut each)
             .map_err(|error| self.fail(error))?;
+        let keys = match self.previous.get(self.deps.len()) {
+            Some(Dep::Range { keys, .. })
+                if &keys.low == low && &keys.high == high && keys.part.as_ref() == part =>
+            {
+                keys.clone()
+            }
+            _ => Arc::new(RangeKeys {
+                low: low.clone(),
+                high: high.clone(),
+                part: part.cloned(),
+            }),
+        };
         self.deps.push(Dep::Range {
             source: source.index(),
-            low: low.clone(),
-            high: high.clone(),
-            part: part.cloned(),
+            keys,
             seen,
         });
         Ok(count)

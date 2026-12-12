@@ -84,6 +84,22 @@ pub enum SettledRead<K> {
 }
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+    /// The dependencies recorded by the last evaluation, in read order.
+    /// A commit fence needs the observed keys, without reading their
+    /// current values again as a diagnostic explanation would.
+    pub fn recorded_reads(
+        &self,
+        node: NodeId,
+    ) -> Result<impl Iterator<Item = SettledRead<K>> + '_, crate::Error<N::Error>> {
+        self.check(node)?;
+        let slot = self
+            .branch
+            .slots
+            .get(node.index())
+            .ok_or(crate::Error::UnknownNode { node })?;
+        Ok(slot.deps.iter().map(|dep| self.settled_read(dep)))
+    }
+
     /// Every input and every up-to-date derived node whose output is a
     /// function of its reads and its history, as plain data. Left out, and
     /// so recomputed after a reopen: async nodes (their obligations export
@@ -245,17 +261,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 key: key.clone(),
                 seen: *seen,
             },
-            Dep::Range {
-                source,
-                low,
-                high,
-                part,
-                seen,
-            } => SettledRead::Range {
+            Dep::Range { source, keys, seen } => SettledRead::Range {
                 source: SourceId::new(*source),
-                low: low.clone(),
-                high: high.clone(),
-                part: part.clone(),
+                low: keys.low.clone(),
+                high: keys.high.clone(),
+                part: keys.part.clone(),
                 count: seen.count(),
                 newest: seen.max_stamp(),
             },

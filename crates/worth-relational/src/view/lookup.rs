@@ -57,6 +57,15 @@ impl ReadView {
         let Some(placement) = self.rows().placement(entity)? else {
             return Ok(DisclosedLookup::Hidden);
         };
+        Self::disclose_placement(entity, placement, disclosure)
+    }
+
+    /// A directory scan already has the placement a point read looks up.
+    pub(super) fn disclose_placement(
+        entity: EntityId,
+        placement: DirectoryRow,
+        disclosure: &Disclosure<'_>,
+    ) -> Result<DisclosedLookup<Located>, Error> {
         let located = Located { entity, placement };
         let shape = RowShape::new([]);
         Ok(match disclosure.row(located.row(), &shape)?.is_visible() {

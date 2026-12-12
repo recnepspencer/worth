@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use sha2::{Digest, Sha256};
 use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
 use worth_id::{u32_to_usize, usize_to_u64};
-use worth_signal::{NodeId, Reading};
+use worth_signal::{NodeId, SettledRead};
 use worth_store::BlobStore;
 use worth_value::{BlobRef, Value};
 
@@ -35,12 +35,17 @@ use crate::Error;
 
 /// A transaction's settled head graph, what settling did, and every target
 /// it settled.
-pub(crate) type Settlement = (DerivedState, DerivedReport, BTreeSet<Target>);
+pub(super) struct Settlement {
+    pub(super) state: DerivedState,
+    pub(super) report: DerivedReport,
+    pub(super) targets: BTreeSet<Target>,
+    pub(super) materialized: (Vec<RowChange>, crate::rows::RowSpace),
+}
 
 /// The settlement of a transaction's derived outputs; `None` when the
 /// schema declares no output or the action wrote nothing. `blobs` is
 /// `None` for a merge preview, which stores nothing.
-pub(crate) fn settle_derived(
+pub(super) fn settle_derived(
     tx: &mut Tx,
     work: &Work,
     blobs: Option<&BlobStore>,
@@ -85,8 +90,9 @@ pub(crate) fn settle_derived(
     tx.rows.enter_phase(OUTPUTS);
     let wrote = materialize(tx, &state, &reconciled, blobs);
     tx.rows.enter_phase(AUTHORED);
-    if wrote? {
+    let materialized = if wrote? {
         let changes = tx.rows.changes()?;
+        let rows = phase_rows(&base, &changes, clock)?;
         let outputs: Vec<&RowChange> = changes
             .iter()
             .filter(|change| change.phase == OUTPUTS)
@@ -94,12 +100,20 @@ pub(crate) fn settle_derived(
         commit_phase(
             &mut state,
             &schema,
-            &phase_rows(&base, &changes, clock)?,
+            &rows,
             &outputs,
             phase_stamp(clock, OUTPUTS),
         )?;
-    }
-    Ok(Some((state, report, targets)))
+        (changes, rows)
+    } else {
+        (changes, authored)
+    };
+    Ok(Some(Settlement {
+        state,
+        report,
+        targets,
+        materialized,
+    }))
 }
 
 /// Settles `tx`'s derived outputs exactly as its seal will, storing no
@@ -183,14 +197,11 @@ fn phase_rows(
 /// output is a read of that output's row.
 fn fence_reads(tx: &mut Tx, state: &DerivedState, touched: &[NodeId]) -> Result<(), Error> {
     for node in touched {
-        let Ok(explained) = state.graph.explain(*node) else {
-            continue;
-        };
-        for reading in explained.readings {
+        for reading in state.graph.recorded_reads(*node).map_err(signal)? {
             match reading {
-                Reading::Row { key, .. } => tx.rows.note_read(&key)?,
-                Reading::Range { low, high, .. } => tx.rows.note_range_read(&(low..=high))?,
-                Reading::Node { node, .. } => {
+                SettledRead::Row { key, .. } => tx.rows.note_read(&key)?,
+                SettledRead::Range { low, high, .. } => tx.rows.note_range_read(&(low..=high))?,
+                SettledRead::Node { node, .. } => {
                     if let Some(row) = state.output_of(node) {
                         tx.rows.note_read(&row)?;
                     }

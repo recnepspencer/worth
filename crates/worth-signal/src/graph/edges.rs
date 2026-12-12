@@ -66,11 +66,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 Dep::Row { source, key, .. } => {
                     stage.entry(&self.branch.sources, *source, key).insert(node);
                 }
-                Dep::Range {
-                    source, low, high, ..
-                } => {
+                Dep::Range { source, keys, .. } => {
                     // Sources are never removed, so a read's source is found.
-                    if let Ok(range) = Interval::new(low.clone(), high.clone())
+                    if let Ok(range) = Interval::new(keys.low.clone(), keys.high.clone())
                         && let Some(state) = self.branch.sources.get_mut(*source)
                     {
                         let Ok(inserted) = state.ranges.insert((node, low_u32(ordinal)), range);
@@ -98,14 +96,13 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                         entries.remove(node);
                     }
                 }
-                Dep::Range {
-                    source, low, high, ..
-                } => {
-                    if low <= high
+                Dep::Range { source, keys, .. } => {
+                    if keys.low <= keys.high
                         && let Some(state) = self.branch.sources.get_mut(*source)
                     {
-                        let Ok(removed) =
-                            state.ranges.remove((node, low_u32(ordinal)), low.clone());
+                        let Ok(removed) = state
+                            .ranges
+                            .remove((node, low_u32(ordinal)), keys.low.clone());
                         state.ranges = removed;
                     }
                 }

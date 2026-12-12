@@ -16,12 +16,28 @@ pub struct LiveId(u64);
 #[derive(Default)]
 pub(crate) struct Watches {
     next: u64,
+    sweep_in: usize,
+    page: Weak<super::SharedPage>,
     open: Vec<(LiveId, Reader, Weak<Mutex<WatchFootprint>>)>,
 }
 
 impl Watches {
+    pub(crate) fn shared_page(&mut self) -> Arc<super::SharedPage> {
+        self.page.upgrade().unwrap_or_else(|| {
+            let page = Arc::default();
+            self.page = Arc::downgrade(&page);
+            page
+        })
+    }
+
     pub(crate) fn track(&mut self, reader: Reader, watch: &Arc<Mutex<WatchFootprint>>) -> LiveId {
-        self.open.retain(|(_, _, held)| held.strong_count() > 0);
+        // After a sweep, allow one opening per survivor before the next.
+        if self.sweep_in == 0 {
+            self.open.retain(|(_, _, held)| held.strong_count() > 0);
+            self.sweep_in = self.open.len();
+        } else {
+            self.sweep_in -= 1;
+        }
         let id = LiveId(self.next);
         self.next += 1;
         self.open.push((id, reader, Arc::downgrade(watch)));

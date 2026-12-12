@@ -1,12 +1,8 @@
 //! A live query: a declared query's first page kept current as the branch
 //! moves, as the principal's authority changes, and as its [`Pace`] lets
-//! it, paced by worth-signal ([`Pacer`]). Its subscription watches only
-//! the fields the query reads, so a commit changing nothing it reads wakes
-//! it never. Each evaluation pins the head, disclosed, and brings the rows
-//! the query admits up to it ([`Admitted`]): the changed rows alone, or a
-//! rebuild. Time is the home's clock, so a manual clock drives every
-//! decision; a burst of commits inside one window costs one evaluation,
-//! and nothing equal to what was last delivered is delivered again.
+//! it. The subscription watches only the fields the query reads.
+//! Each evaluation pins the disclosed head and updates [`Admitted`].
+//! Debounce and throttle use the home's clock through [`Pacer`].
 //! Nothing is evaluated ahead of the poll that delivers it: the first page
 //! at the first poll, and a change of the principal's posture at once,
 //! whatever the pace holds back, so nothing decided under authority since
@@ -38,9 +34,7 @@ use crate::Error;
 
 /// A live query that folds nothing.
 pub enum Unfolded {}
-
-/// A live query that also folds an integer or counter field
-/// ([`Live::fold`]).
+/// A page with an integer or counter fold ([`Live::fold`]).
 pub enum Folded {}
 
 /// A live query serving its first page: [`Unfolded`] or [`Folded`].
@@ -111,13 +105,16 @@ impl<P, Q: WorthQuery> Live<P, Q> {
         let params = query.into_params()?;
         let footprint = query::footprint(cursor.core(), &Q::QUERY, &params, Serves::Page(&[]))?;
         let watch = cursor.narrow(footprint)?;
-        let id = watches.lock()?.track(reader, watch);
+        let (id, shared) = {
+            let mut watches = watches.lock()?;
+            (watches.track(reader, watch), watches.shared_page())
+        };
         Ok(Live {
             id,
             pacer: Pacer::open(cursor, pace.0)?,
             params,
             held: None,
-            admitted: Admitted::new(true, None),
+            admitted: Admitted::page_rows(shared),
             fresh: true,
             retry: false,
             program: PhantomData,
@@ -190,7 +187,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
         &mut self,
         evaluate: Evaluate<Frame<R, D>>,
     ) -> Result<Frame<R, D>, Error> {
-        if self.fresh {
+        if self.fresh && self.admitted.fold().is_some() {
             self.watch()?;
         }
         let moved = self.pacer.moved()?;
@@ -258,6 +255,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
     /// evaluation the pace still held is dropped, and every later poll
     /// refuses with [`Error::LiveClosed`].
     pub fn close(&mut self) {
+        self.admitted.release();
         self.pacer.close();
     }
 
@@ -318,8 +316,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
     }
 }
 
-/// What an evaluation reads and leaves behind, borrowed from the handle
-/// apart from its pacer.
+/// The handle state an evaluation borrows apart from its pacer.
 pub(super) struct State<'l> {
     params: &'l [QueryParam],
     pub(super) held: &'l mut Option<Held>,
@@ -337,13 +334,13 @@ pub(super) fn advance<P, Q: WorthQuery, T>(
 ) -> Result<(PinnedSnapshot<P>, DisclosureFingerprint, T), Error> {
     let snapshot = PinnedSnapshot::<P>::head(core, *branch, *reader)?;
     let pinned = snapshot.pinned();
-    let (posture, _) = pinned.disclosed()?;
     let folding = state.admitted.folding();
     let serves = state.admitted.serves(&folding);
     let matcher = Matcher::reading(pinned, &Q::QUERY, state.params, serves)?;
+    let posture = matcher.posture;
     let then = then(pinned, &matcher, state.params)?;
     // Refusal consumed the wake. Retry even without another commit.
-    if let Err(error) = state.admitted.update(pinned, &matcher, posture) {
+    if let Err(error) = state.admitted.update(pinned, &matcher, state.params) {
         *state.retry = true;
         return Err(error);
     }

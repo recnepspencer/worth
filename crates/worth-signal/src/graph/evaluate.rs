@@ -186,7 +186,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         derived: &Derived<K, V, R, N>,
         gate_dep: Option<Dep<K>>,
     ) -> Result<Verdict<K, V>, Interrupt<N::Error>> {
-        let mut reads = Reads::new(self);
+        let mut reads = Reads::new(self, node, gate_dep);
         let result = match &derived.compute {
             Compute::Fresh(compute) => compute(&mut reads),
             Compute::History(compute) => {
@@ -202,7 +202,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         };
         // A failed row read refuses the evaluation, whatever the
         // computation made of the `Pending` it was handed.
-        let reads = reads.finish().map_err(Error::SourceRead)?;
+        let deps = reads.finish().map_err(Error::SourceRead)?;
         let value = match result {
             Ok(value) => Some(value),
             Err(Pending(Wait::Unavailable)) => None,
@@ -217,7 +217,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 return Err(Interrupt::Failed(Error::UnknownSource { source }))
             }
         };
-        let deps = gate_dep.into_iter().chain(reads).collect();
         Ok(Verdict::Computed { value, deps })
     }
 }

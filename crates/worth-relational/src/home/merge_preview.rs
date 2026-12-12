@@ -305,7 +305,7 @@ pub(super) struct Reviewed {
 /// What the merge `tx` holds would land on `view`'s head, as its audience
 /// would see it there.
 fn landing(view: &ReadView, tx: &Tx, source: &ReadView) -> Result<Landing, Error> {
-    let rows = tx.candidate(tx.commit_clock()?)?.rows;
+    let rows = tx.candidate(None)?.rows;
     let changes = tx.rows.changes()?;
     let authored = changes.iter().filter(|change| change.phase != OUTPUTS);
     let keys = authored.map(|change| change.key).collect();

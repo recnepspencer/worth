@@ -67,11 +67,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 continue;
             };
             let Some(Dep::Range {
-                source,
-                low,
-                high,
-                seen,
-                ..
+                source, keys, seen, ..
             }) = slot.deps.get(at)
             else {
                 continue;
@@ -79,12 +75,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             let old = before
                 .iter()
                 .find(|(written, _)| written == source)
-                .map(|(_, rows)| rows.range_summary(low..=high));
+                .map(|(_, rows)| rows.range_summary(&keys.low..=&keys.high));
             let now = self
                 .branch
                 .sources
                 .get(*source)
-                .map(|state| state.rows.range_summary(low..=high));
+                .map(|state| state.rows.range_summary(&keys.low..=&keys.high));
             if let (Some(Ok(old)), Some(Ok(now))) = (old, now)
                 && old == *seen
                 && let Some(Dep::Range { seen, .. }) = Arc::make_mut(&mut slot.deps).get_mut(at)

@@ -17,6 +17,7 @@ use std::sync::Arc;
 use worth_authz::RowOrder;
 use worth_exec::{CancellationSource, DensityAdaptive, Work};
 use worth_id::{usize_to_u64, EntityId};
+use worth_query_decl::QueryParam;
 
 use super::fold::FoldTree;
 use super::pacer::Moves;
@@ -25,6 +26,7 @@ use super::reduce::Aggregate;
 use crate::disclose::Pinned;
 use crate::home::{discloses_alike, DisclosureFingerprint, Mark};
 use crate::query::{self, Matcher, Paging, QueryPage, QueryPlan, Serves};
+use crate::session::{SharedPage, Transition};
 use crate::{Error, Unknown};
 
 /// What the last evaluation did to the admitted rows.
@@ -49,6 +51,7 @@ struct Reading<'r> {
 /// Every row a live query admits, and the fold over them.
 pub(super) struct Admitted {
     at: Option<Mark>,
+    shared: Option<Arc<SharedPage>>,
     /// The posture the principal moved to since `at` through nothing it
     /// observes, while no move it observes came between.
     adopted: Option<DisclosureFingerprint>,
@@ -64,12 +67,24 @@ impl Admitted {
     pub(super) fn new(ranked: bool, fold: Option<FoldTree>) -> Self {
         Self {
             at: None,
+            shared: None,
             adopted: None,
             rows: Rows::new(ranked),
             plan: QueryPlan::Scan,
             fold,
             touched: Touched::default(),
         }
+    }
+
+    pub(super) fn page_rows(shared: Arc<SharedPage>) -> Self {
+        Self {
+            shared: Some(shared),
+            ..Self::new(true, None)
+        }
+    }
+
+    pub(super) fn release(&mut self) {
+        self.shared = None;
     }
 
     /// The fields the fold reads, if any.
@@ -129,8 +144,9 @@ impl Admitted {
         &mut self,
         pinned: &Pinned,
         matcher: &Matcher<'_>,
-        posture: DisclosureFingerprint,
+        params: &[QueryParam],
     ) -> Result<(), Error> {
+        let posture = matcher.posture;
         let reading = Reading {
             pinned,
             matcher,
@@ -155,14 +171,30 @@ impl Admitted {
             true => Mark { posture, ..at },
             false => at,
         });
+        let transition = self.shared.clone().and_then(|shared| {
+            Transition::new(
+                shared,
+                pinned.reader,
+                matcher.decl.name(),
+                params,
+                at?,
+                now,
+                self.rows.len(),
+            )
+        });
+        if let Some((rows, plan)) = transition.as_ref().and_then(Transition::lookup) {
+            self.install(&reading, rows, plan)?;
+            self.at = Some(now);
+            return Ok(());
+        }
         let moved = match at {
             Some(at) if at == now => Ok(()),
             Some(at) => match changed(&reading, at, self.rows.len()) {
                 Ok(Some(rows)) => self.apply(&reading, &rows),
-                Ok(None) => self.rebuild(&reading),
+                Ok(None) => self.rebuild(&reading, transition),
                 Err(refused) => Err(refused),
             },
-            None => self.rebuild(&reading),
+            None => self.rebuild(&reading, None),
         };
         moved?;
         if let Some(fold) = self.fold.as_mut() {
@@ -208,7 +240,11 @@ impl Admitted {
         Ok(())
     }
 
-    fn rebuild(&mut self, reading: &Reading<'_>) -> Result<(), Error> {
+    fn rebuild(
+        &mut self,
+        reading: &Reading<'_>,
+        transition: Option<Transition<'_>>,
+    ) -> Result<(), Error> {
         let (rows, plan) = reading.matcher.candidates(Some(&reading.work))?;
         let mut admitted = Vec::new();
         for (row, slots) in rows {
@@ -223,6 +259,22 @@ impl Admitted {
         for (_, slots) in &mut admitted {
             reading.matcher.show(slots);
         }
+        let share = transition
+            .filter(|_| admitted.len() <= 1)
+            .map(|key| (key, admitted.clone()));
+        self.install(reading, admitted, plan)?;
+        if let Some((key, rows)) = share {
+            key.remember(rows, plan);
+        }
+        Ok(())
+    }
+
+    fn install(
+        &mut self,
+        reading: &Reading<'_>,
+        admitted: Vec<(worth_authz::RowRef, crate::disclose::Slots)>,
+        plan: QueryPlan,
+    ) -> Result<(), Error> {
         self.touched.rows = usize_to_u64(admitted.len());
         self.touched.rebuilt = true;
         self.rows.rebuild(&reading.work, &reading.order, admitted)?;

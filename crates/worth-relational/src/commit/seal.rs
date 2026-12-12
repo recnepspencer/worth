@@ -92,9 +92,14 @@ pub(crate) fn seal(
     let (settled, checked) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
     let (writes, home) = checked.into_writes();
     tx.retain_references(blobs, &writes, &home)?;
-    let (state, report, settled) = match settled {
-        Some((state, report, targets)) => (Some(state), report, targets),
-        None => (None, DerivedReport::default(), BTreeSet::new()),
+    let (state, report, settled, materialized) = match settled {
+        Some(result) => (
+            Some(result.state),
+            result.report,
+            result.targets,
+            Some(result.materialized),
+        ),
+        None => (None, DerivedReport::default(), BTreeSet::new(), None),
     };
     let effects = std::mem::take(&mut tx.effects);
     let commits = !writes.is_empty()
@@ -119,7 +124,7 @@ pub(crate) fn seal(
         false => tx.reference.reconciled,
     };
     let snapshot = if commits {
-        let mut snapshot = tx.candidate(tx.commit_clock()?)?;
+        let mut snapshot = tx.candidate(materialized)?;
         snapshot.derived = state;
         Some(snapshot)
     } else {
