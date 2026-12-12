@@ -1,0 +1,14 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "result": "ok", "sum7": { "#bigint": "100" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "prepare", "result": "ok", "sum7": { "#bigint": "100" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "rival", "result": "ok", "sum7": { "#bigint": "40" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 3 }, "op": "publish", "result": "lost", "sum7": { "#bigint": "40" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 4 }, "op": "retry", "result": "floor", "sum7": { "#bigint": "40" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 5 }, "op": "zero", "result": "ok", "sum7": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 6 }, "op": "crash", "result": "ok", "sum7": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 7 }, "op": "recover", "result": "ok", "sum7": { "#bigint": "0" }, "sum8": { "#bigint": "0" } }
+  ]
+}

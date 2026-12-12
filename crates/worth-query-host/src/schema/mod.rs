@@ -142,14 +142,14 @@ impl Lowered {
                 layouts.insert(table, layout);
             }
         }
+        let (mut builder, mut indexes) =
+            index::lower_indexes(program.indexes(), &layouts, builder)?;
         for rule in rules {
-            builder = builder.invariant(rule::lower_rule(*rule, &layouts, &kinds)?);
+            builder = builder.invariant(rule::lower_rule(*rule, &layouts, &kinds, &indexes)?);
         }
         for declared in policies {
             builder = builder.branch_policy(policy::lower_policy(declared, entities, &layouts)?);
         }
-        let (mut builder, mut indexes) =
-            index::lower_indexes(program.indexes(), &layouts, builder)?;
         let mut produced = BTreeMap::new();
         for output in outputs(&layouts)? {
             produced.insert(output.producer, (output.table, output.aspect.id()));

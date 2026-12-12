@@ -18,7 +18,7 @@ use super::probes::{spatial_answer, IndexProbe, SpatialProbe};
 use super::record::Advance;
 use super::root::DbRoot;
 use super::seal::Advancing;
-use crate::constraints::{check_shape, check_stage, reclaim, Facts, Observes};
+use crate::constraints::{check_shape, reclaim, Facts, Observes};
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY};
 use crate::indexes::IndexSet;
@@ -342,11 +342,7 @@ impl Tx {
         let changes = self.rows.changes()?;
         let rows = match materialized {
             Some((applied, rows)) if applied == changes => rows,
-            _ => {
-                let mut rows = self.rows.base().clone();
-                rows.apply_phased(&changes, self.commit_clock()?)?;
-                rows
-            }
+            _ => self.candidate_rows(&changes)?,
         };
         let indexes = feed_indexes(
             &self.schema,
@@ -359,6 +355,12 @@ impl Tx {
             indexes,
             derived: None,
         })
+    }
+
+    pub(super) fn candidate_rows(&self, changes: &[RowChange]) -> Result<RowSpace, Error> {
+        let mut rows = self.rows.base().clone();
+        rows.apply_phased(changes, self.commit_clock()?)?;
+        Ok(rows)
     }
 
     /// Runs one stage of an ordered batch: `stage` writes, then every law
@@ -387,13 +389,5 @@ impl Tx {
         decide: impl FnOnce(&Facts<'_, Committed<'_>, Committed<'_>>) -> R,
     ) -> Result<R, Error> {
         super::authorized::committed_facts(&mut self.home, &mut self.rows, decide)
-    }
-
-    /// Checks every law the writes so far can affect.
-    pub(crate) fn check(&mut self) -> Result<(), Error> {
-        self.follow_written_edges()?;
-        let changes = self.rows.changes()?;
-        let laws = self.transition.laws();
-        check_stage(&self.schema, &mut self.rows, &changes, laws)
     }
 }

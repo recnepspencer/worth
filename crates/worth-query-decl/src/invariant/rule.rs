@@ -122,9 +122,21 @@ pub struct RuleDecl {
     name: &'static str,
     entity: &'static str,
     table: worth_id::TableId,
-    follows: fn() -> Vec<FollowDecl>,
-    prepare: fn(&KeyChange) -> Result<ScopeSelect, Error>,
-    check: fn(ScopeSelect, &[StoredRow]) -> Result<(), Error>,
+    input: RuleInput,
+}
+
+/// A row callback never receives a measured value.
+#[derive(Clone, Copy, Debug)]
+pub enum RuleInput {
+    Rows {
+        follows: fn() -> Vec<FollowDecl>,
+        prepare: fn(&KeyChange) -> Result<ScopeSelect, Error>,
+        check: fn(ScopeSelect, &[StoredRow]) -> Result<(), Error>,
+    },
+    Nonnegative {
+        index: crate::IndexDecl,
+        owner: worth_id::TableId,
+    },
 }
 
 impl RuleDecl {
@@ -133,9 +145,39 @@ impl RuleDecl {
             name: I::NAME,
             entity: <I::Entity as crate::WorthRow>::ROW_NAME,
             table: <I::Entity as WorthEntity>::ENTITY.table(),
-            follows: follows::<I>,
-            prepare: prepare::<I>,
-            check: check::<I>,
+            input: RuleInput::Rows {
+                follows: follows::<I>,
+                prepare: prepare::<I>,
+                check: check::<I>,
+            },
+        }
+    }
+
+    /// Protect each bucket of the installed index, including blind writes.
+    pub const fn nonnegative<I: crate::GroupIndex>(name: &'static str) -> Self
+    where
+        I::On: WorthEntity,
+    {
+        Self {
+            name,
+            entity: I::On::ROW_NAME,
+            table: I::On::ENTITY.table(),
+            input: RuleInput::Nonnegative {
+                index: I::INDEX,
+                owner: I::Owner::ENTITY.table(),
+            },
+        }
+    }
+
+    pub const fn input(&self) -> RuleInput {
+        self.input
+    }
+
+    /// Declared dependency for rule inspection.
+    pub fn measure(&self) -> Option<crate::IndexDecl> {
+        match self.input {
+            RuleInput::Rows { .. } => None,
+            RuleInput::Nonnegative { index, .. } => Some(index),
         }
     }
 
@@ -156,17 +198,32 @@ impl RuleDecl {
     /// The relations the rule reads along, in the order its rows carry
     /// their neighbours.
     pub fn follows(&self) -> Vec<FollowDecl> {
-        (self.follows)()
+        match self.input {
+            RuleInput::Rows { follows, .. } => follows(),
+            RuleInput::Nonnegative { .. } => Vec::new(),
+        }
     }
 
     /// The scope `change` affects.
     pub fn prepare(&self, change: &KeyChange) -> Result<ScopeSelect, Error> {
-        (self.prepare)(change)
+        match self.input {
+            RuleInput::Rows { prepare, .. } => prepare(change),
+            RuleInput::Nonnegative { .. } => Err(Error::invalid(
+                self.name,
+                "a measured rule has no row scope",
+            )),
+        }
     }
 
     /// Checks the rows of one scope.
     pub fn check(&self, scope: ScopeSelect, rows: &[StoredRow]) -> Result<(), Error> {
-        (self.check)(scope, rows)
+        match self.input {
+            RuleInput::Rows { check, .. } => check(scope, rows),
+            RuleInput::Nonnegative { .. } => Err(Error::invalid(
+                self.name,
+                "a measured rule requires an installed index",
+            )),
+        }
     }
 }
 

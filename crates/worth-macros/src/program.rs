@@ -23,7 +23,35 @@ const LISTS: [&str; 13] = [
     "observed",
 ];
 
+enum Rule {
+    Rows(Type),
+    Floor(Type, LitStr),
+}
+
+impl Parse for Rule {
+    fn parse(input: ParseStream<'_>) -> Result<Self> {
+        if input.peek(Ident)
+            && input.peek2(syn::token::Paren)
+            && input.fork().parse::<Ident>()? == "nonnegative"
+        {
+            input.parse::<Ident>()?;
+            let args;
+            syn::parenthesized!(args in input);
+            let index = args.parse()?;
+            args.parse::<Token![,]>()?;
+            let name = args.parse()?;
+            if !args.is_empty() {
+                return Err(args.error("expected nonnegative(Index, \"rule.name\")"));
+            }
+            Ok(Self::Floor(index, name))
+        } else {
+            input.parse().map(Self::Rows)
+        }
+    }
+}
+
 pub(crate) struct Program {
+    rules: Vec<Rule>,
     vis: Visibility,
     ident: Ident,
     name: Option<LitStr>,
@@ -41,6 +69,7 @@ impl Parse for Program {
         let ident = input.parse()?;
         input.parse::<Token![;]>()?;
         let mut program = Self {
+            rules: Vec::new(),
             vis,
             ident,
             name: None,
@@ -66,8 +95,24 @@ impl Parse for Program {
                     }
                     let content;
                     bracketed!(content in input);
-                    let types = Punctuated::<Type, Token![,]>::parse_terminated(&content)?;
-                    program.lists.push((key, types.into_iter().collect()));
+                    let types = if key == "rules" {
+                        program.rules = Punctuated::<Rule, Token![,]>::parse_terminated(&content)?
+                            .into_iter()
+                            .collect();
+                        program
+                            .rules
+                            .iter()
+                            .filter_map(|rule| match rule {
+                                Rule::Rows(ty) => Some(ty.clone()),
+                                Rule::Floor(..) => None,
+                            })
+                            .collect()
+                    } else {
+                        Punctuated::<Type, Token![,]>::parse_terminated(&content)?
+                            .into_iter()
+                            .collect()
+                    };
+                    program.lists.push((key, types));
                 }
                 _ => {
                     return Err(Error::new(
@@ -103,6 +148,7 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
         name,
         version,
         lists,
+        rules: declarations,
         authorization,
         span,
     } = program;
@@ -139,6 +185,14 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
         entities, records, relations, actions, queries, producers, indexes, rules, naming, observed,
     ]
     .concat();
+    let entries = declarations.iter().map(|rule| match rule {
+        Rule::Rows(ty) => quote!(::worth_query_decl::RuleDecl::of::<#ty>()),
+        Rule::Floor(index, name) => quote!({
+            const fn declared<P: ::worth_query_decl::Declares<#index>>() {}
+            declared::<#ident>();
+            ::worth_query_decl::RuleDecl::nonnegative::<#index>(#name)
+        }),
+    });
     Ok(quote! {
         #(impl ::worth_query_decl::Declares<#declared> for #ident {})*
         #vis struct #ident;
@@ -153,7 +207,7 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
                 .queries(&[#(<#queries as ::worth_query_decl::WorthQuery>::QUERY),*])
                 .producers(&[#(<#producers as ::worth_query_decl::WorthProducer>::PRODUCER),*])
                 .indexes(&[#(<#indexes as ::worth_query_decl::WorthIndex>::INDEX),*])
-                .rules(&[#(::worth_query_decl::RuleDecl::of::<#rules>()),*])
+                .rules(&[#(#entries),*])
                 .abilities(&[#(<#abilities as ::worth_query_decl::WorthAbilities>::ABILITIES),*])
                 .branches(&[#(<#branches as ::worth_query_decl::WorthBranch>::RULE),*])
                 .policies(&[#(<#policies as ::worth_query_decl::WorthBranchPolicy>::POLICY),*])

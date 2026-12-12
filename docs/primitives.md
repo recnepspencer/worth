@@ -75,7 +75,8 @@ that owner; a second implementation is a review blocker. Paths are under
 | Ref publication | `worth-relational/src/home/publish.rs::Home::publish` | Decides a delta under its lanes and moves heads behind the admitted operation's fence. |
 | Ref moves | `worth-relational/src/schema/policy.rs::RefMove` | How a head moves: commit, merge, fast-forward or rewind. |
 | Transitions | `worth-relational/src/lifecycle/transition.rs::Transition` | Every way a branch changes, and the one table of laws each obeys. |
-| Law reconciliation | `worth-relational/src/constraints/mod.rs::reconcile_by_law` | Re-runs every rule a movement can break before it lands. |
+| Scoped invariants | `worth-relational/src/constraints/scoped.rs::check_scoped` | Dispatch ordinary row scopes and `nonnegative` in declaration order. `commit/group.rs::Tx::floor_edits` admits the affected classes before `constraints/floor.rs` checks the old and new buckets against a shared candidate and records base probes. |
+| Law reconciliation | `worth-relational/src/constraints/mod.rs::reconcile_by_law` | Checks the proposed branch against the installed rules when the transition requires whole coverage. Certified fast-forwards reuse the selected root. Personal rewind carries the selected commit’s actual coverage. |
 | Host write door | `worth-query-host/src/home/mod.rs::Core::open_tx` | Every authenticated host transaction opens here. |
 | Entity splits | `worth-relational/src/naming/split.rs::Naming::split` | Retires or continues the parent, mints the children and records the posture. Typed splits prepare all births first and persist successors in name order. |
 | Volatile observations | `worth-query-host/src/home/observed.rs`, `worth-relational/src/commit/observations.rs` | Each branch bounds worker reports per channel. A decision checks its authority window, revisions and deadlines under the writer before appending any durable result. |

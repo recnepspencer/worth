@@ -10,6 +10,8 @@ mod authority_lanes;
 mod branch_plane;
 mod cascade;
 mod disclosure;
+mod floor;
+pub(crate) use floor::{FloorCheck, FloorEdits};
 mod followed;
 mod gates;
 mod genesis;
@@ -44,11 +46,11 @@ pub(crate) use integrity::{check_referential_integrity, stands};
 pub(crate) use membership::MembershipClosure;
 pub(crate) use references::check_unreferenced;
 pub(crate) use rules::check_shape;
-pub(crate) use unique::{move_claims, reclaim, reclaim_merged, Held, Observes};
+pub(crate) use unique::{move_claims, reclaim, reclaim_merged, Held, Observation, Observes};
 
 use worth_id::EntityId;
 
-use crate::lifecycle::{ReconcileLaw, Transition, TransitionLaws};
+use crate::lifecycle::{Transition, TransitionLaws};
 use crate::rows::{
     locate, DirectoryRow, Draft, Edge, RowChange, Scope, SystemCluster, RECORD_REFERENCE,
     RESERVED_CLUSTERS,
@@ -62,6 +64,7 @@ pub(crate) fn check_stage(
     draft: &mut Draft,
     changes: &[RowChange],
     spine: TransitionLaws,
+    floors: FloorCheck<'_>,
 ) -> Result<(), Error> {
     let (invariants, isolation) = (
         spine.invariants.enforced(),
@@ -152,7 +155,7 @@ pub(crate) fn check_stage(
         rows: &rows,
         edges: &edges,
     };
-    scoped::check_scoped(schema, draft, &touched)
+    scoped::check_scoped(schema, draft, &touched, floors)
 }
 
 /// Runs the whole-branch check `transition`'s reconcile law demands of
@@ -165,15 +168,14 @@ pub(crate) fn reconcile_by_law(
     carried: InvariantSetDigest,
     schema: &Schema,
     (rows, home): (&mut Draft, &mut Draft),
+    floors: FloorCheck<'_>,
 ) -> Result<bool, Error> {
     let spine = transition.laws();
-    let checks = match spine.reconcile {
-        ReconcileLaw::Always => true,
-        ReconcileLaw::WhenSourceUnreconciled => !carried.covers(schema.invariant_digest()),
-        ReconcileLaw::KeepsBranchStamp | ReconcileLaw::Exempt => false,
-    };
+    let checks = spine
+        .reconcile
+        .required(carried.covers(schema.invariant_digest()));
     if checks {
-        check_all(schema, rows, spine)?;
+        check_all(schema, rows, spine, floors)?;
         if spine.co_disclosure.enforced() {
             check_class_grants(schema, home)?;
         }
@@ -183,7 +185,12 @@ pub(crate) fn reconcile_by_law(
 
 /// Checks every law of `spine` over the whole branch: every entity's rules
 /// and reachability, and every edge as if it were added now.
-fn check_all(schema: &Schema, draft: &mut Draft, spine: TransitionLaws) -> Result<(), Error> {
+fn check_all(
+    schema: &Schema,
+    draft: &mut Draft,
+    spine: TransitionLaws,
+    floors: FloorCheck<'_>,
+) -> Result<(), Error> {
     let mut entities = Vec::new();
     let directory = crate::rows::RowKey::cluster_range(
         Scope::Branch,
@@ -218,7 +225,7 @@ fn check_all(schema: &Schema, draft: &mut Draft, spine: TransitionLaws) -> Resul
         rules::check_every_isolated(schema, draft)?;
     }
     match invariants {
-        true => scoped::check_every_scope(schema, draft),
+        true => scoped::check_every_scope(schema, draft, floors),
         false => Ok(()),
     }
 }

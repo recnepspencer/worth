@@ -29,6 +29,12 @@ transaction read implies the range holds exactly the rows and versions it
 held when read (`summary_exact`), so the writer fence admits only commits a
 re-run would also produce.
 
+Measured reads: commit/group.rs::Projection::changes and commit/fence.rs
+preserve each read's before images, including after rollback. probes_hold
+compares the base pair. The two list partitions below express these source
+and write fences. No membership equality follows from a pair alone.
+GroupFloor composes the lemma with publication. Authorization and branch
+continuity are separate admission conditions, abstracted here.
 Assumptions:
   A1 Every write stamps its row newer than every stamp present: commit
      stamping in crates/worth-relational/src/commit/apply.rs and
@@ -50,6 +56,8 @@ Unmodeled Rust paths: rewind fencing after undo/redo (Quint
   relational/SemanticGitVerify.qnt), derived and index maintenance on commit,
   merges, persistence and recovery of the stamp clock.
 -/
+
+import GroupSum
 
 namespace CommitExactness
 
@@ -281,3 +289,75 @@ theorem initial_is_well_formed : WF initial := by
   rcases mem with rfl | rfl | rfl | rfl | rfl <;> decide
 
 end CommitExactness
+
+namespace GroupSum
+
+theorem source_perm {xs ys : List Row} (p : xs.Perm ys) (o : Id) (b : Int) :
+    source xs o b = source ys o b := by
+  rw [← single_projection, ← single_projection]
+  exact sum_permutation ((p.map project).filter (inside o b))
+
+theorem source_split (xs ys : List Row) (o : Id) (b : Int) :
+    source (xs ++ ys) o b = ((source xs o b).1 + (source ys o b).1,
+      (source xs o b).2 + (source ys o b).2) := by
+  simp [source, List.filter_append, List.sum_append]
+
+-- old denotes precisely the touched before images. The two untouched
+-- partitions need not have the same identities or individual amounts.
+theorem prefix_preservation (base current old left right fresh : List Row) (o : Id) (b : Int)
+    (start : base.Perm (old ++ left)) (land : current.Perm (old ++ right))
+    (probe : source base o b = source current o b) :
+    source (fresh ++ left) o b = source (fresh ++ right) o b := by
+  rw [source_perm start, source_perm land, source_split, source_split] at probe
+  rw [source_split, source_split]
+  simp only [Prod.mk.injEq] at *
+  constructor <;> omega
+
+structure PrefixRead where
+  old : List Row
+  left : List Row
+  right : List Row
+  fresh : List Row
+  owner : Id
+  bucket : Int
+
+def Held (base current : List Row) (r : PrefixRead) : Prop :=
+  base.Perm (r.old ++ r.left) ∧ current.Perm (r.old ++ r.right) ∧
+  source base r.owner r.bucket = source current r.owner r.bucket
+
+def Preserved (r : PrefixRead) : Prop :=
+  source (r.fresh ++ r.left) r.owner r.bucket = source (r.fresh ++ r.right) r.owner r.bucket
+
+-- Writes, a caught refusal and restoring a net-zero edit each leave
+-- accumulated observations intact. A read records its own prefix.
+inductive PrefixEvent where
+  | read (r : PrefixRead)
+  | edit | caught | restore
+
+def recorded : List PrefixEvent → List PrefixRead
+  | [] => []
+  | .read r :: tail => r :: recorded tail
+  | .edit :: tail | .caught :: tail | .restore :: tail => recorded tail
+
+theorem published_reads_hold (base current : List Row) (events : List PrefixEvent)
+    (admitted : ∀ r ∈ recorded events, Held base current r) :
+    ∀ r ∈ recorded events, Preserved r := by
+  induction events with
+  | nil => simp [recorded]
+  | cons event tail ih =>
+    cases event with
+    | read r =>
+      simp only [recorded, List.forall_mem_cons] at admitted ⊢
+      exact ⟨prefix_preservation _ _ _ _ _ _ _ _ admitted.1.1 admitted.1.2.1 admitted.1.2.2,
+        ih admitted.2⟩
+    | edit | caught | restore => exact ih admitted
+
+def member (id : Id) (amount : Int64) (bucket : Int := 7) : Row :=
+  ⟨id, 1, bucket, amount, 0, 0⟩
+
+theorem compensating_members :
+    source [member 1 100, member 2 0] 1 7 = source [member 1 70, member 2 30] 1 7 ∧
+    source [member 1 100 8, member 2 0] 1 7 ≠ source [member 1 70 8, member 2 30] 1 7 := by
+  decide
+
+end GroupSum

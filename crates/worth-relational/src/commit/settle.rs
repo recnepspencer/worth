@@ -257,7 +257,11 @@ fn materialize(
             (Ok(output), _) => output,
             // A refusal a previewing reader may not observe never decides
             // its preview: the output is left as it stands.
-            (Err(_), Some(observes)) if !observes(entity, aspect)? => continue,
+            (Err(_), Some(observes))
+                if !observes(entity, crate::constraints::Observation::Field(aspect))? =>
+            {
+                continue
+            }
             (Err(reason), _) => return Err(Error::Producer(reason.clone())),
         };
         let Some(placement) = locate(&mut tx.rows, entity)? else {

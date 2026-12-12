@@ -13,7 +13,7 @@ use worth_id::{BranchId, EntityId};
 
 use super::Home;
 use crate::commit::DbRoot;
-use crate::constraints::Observes;
+use crate::constraints::{Observation, Observes};
 use crate::naming::{is_lineage_row, LineageSource, Record};
 use crate::rows::{
     directory_key, ClusterSpec, DirectoryRow, RowKey, RowMergeMode, RowSpace, Scope,
@@ -122,7 +122,19 @@ pub(super) fn observing(
     (head, source): (&RowSpace, &RowSpace),
 ) -> Observes {
     let sides = [(into.clone(), head.clone()), (from.clone(), source.clone())];
-    Arc::new(move |entity, aspect| {
+    Arc::new(move |entity, input| {
+        let aspect = match input {
+            Observation::Field(aspect) => aspect,
+            Observation::Class(candidate) => {
+                for (view, rows) in &sides {
+                    if !readable(view, rows, entity)? {
+                        return Ok(false);
+                    }
+                }
+                let [(target, _), _] = &sides;
+                return readable_over(target, candidate, entity);
+            }
+        };
         let mut stands = false;
         for (view, rows) in &sides {
             if rows.get(&directory_key(entity))?.is_none() {

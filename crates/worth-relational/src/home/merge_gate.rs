@@ -169,7 +169,15 @@ impl Home {
                 ))
             }
         };
-        let (touched, holders) = touches(keys, [rows.0, rows.1])?;
+        let (touched, mut holders) = touches(keys, [rows.0, rows.1])?;
+        // Source admission alone does not disclose the target balance.
+        // Include old and incoming placements even on a ref-only landing.
+        holders.extend(
+            touched
+                .iter()
+                .filter(|row| schema.protects_group(row.entity().table()))
+                .copied(),
+        );
         let audience = Audience::new(actor, target.id, self.now()?);
         self.read_holders(facts, audience, &holders)?;
         let rules = match (policy, evidence) {
@@ -190,6 +198,13 @@ impl Home {
             .source_facts(at_source)
             .approved_by_all(&approvers)
             .resolving(resolving);
+        if schema.has_floors() && !source.reconciled.covers(schema.invariant_digest()) {
+            // A complete check also judges classes outside the source diff.
+            let admin = schema
+                .transition_ability()
+                .ok_or(Error::BranchNeedsReconciliation { branch: source.id })?;
+            request = request.requiring(worth_authz::Rights::of(&[admin]));
+        }
         if let Some(evidence) = evidence {
             request = request.authored_by(&evidence.authors);
         }
@@ -301,6 +316,22 @@ impl Home {
         ) {
             require_gates(policy, landing, (head, source_rows))?;
         }
+        Ok(())
+    }
+}
+
+impl MergeAdmitted {
+    /// Keep both sides' authority live through publication of a checked merge.
+    pub(super) fn record(self, tx: &mut Tx, source: BranchId) -> Result<(), Error> {
+        if let Some(mover) = self.mover
+            && tx.schema.has_floors()
+        {
+            tx.fence_group_access(Audience::new(mover.principal(), source, mover.at()))?;
+            tx.fence_group_access(mover)?;
+        }
+        tx.governed.mover = self.mover;
+        tx.governed.approvers = self.approvers;
+        tx.governed.bypassed = self.bypassed;
         Ok(())
     }
 }

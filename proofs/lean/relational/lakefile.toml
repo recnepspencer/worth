@@ -1,6 +1,6 @@
 name = "relational"
 version = "0.1.0"
-defaultTargets = ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors"]
+defaultTargets = ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor"]
 
 [[lean_lib]]
 name = "CommitExactness"
@@ -34,3 +34,6 @@ name = "GroupPin"
 
 [[lean_lib]]
 name = "GroupVectors"
+
+[[lean_lib]]
+name = "GroupFloor"

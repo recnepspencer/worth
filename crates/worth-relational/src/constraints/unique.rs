@@ -41,8 +41,14 @@ fn claim_scope(decl: &UniqueDecl, placement: DirectoryRow) -> u64 {
 /// `entity` everywhere the entity stands. A claim collision or a producer
 /// refusal the reader may not observe never decides its preview (S8); a
 /// commit has no reader to spare, and refuses every one.
+#[derive(Clone, Copy)]
+pub(crate) enum Observation<'a> {
+    Field(SchemaAspectId),
+    Class(&'a crate::rows::RowSpace),
+}
+
 pub(crate) type Observes =
-    Arc<dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error> + Send + Sync>;
+    Arc<dyn Fn(EntityId, Observation<'_>) -> Result<bool, Error> + Send + Sync>;
 
 /// Moves `entity`'s claims on `aspect` from the `before` fields to the
 /// `after` fields, refusing a value another entity already claims.
@@ -97,10 +103,10 @@ fn claim(
                 _ if holders.is_empty() => false,
                 None => true,
                 Some(observes) => {
-                    observes(entity, aspect)? && {
+                    observes(entity, Observation::Field(aspect))? && {
                         let mut seen = false;
                         for holder in holders {
-                            if observes(holder, aspect)? {
+                            if observes(holder, Observation::Field(aspect))? {
                                 seen = true;
                                 break;
                             }

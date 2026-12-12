@@ -34,6 +34,8 @@ pub(crate) struct Prepared {
     /// Keep the session and its snapshot through the publication decision.
     _held: (Holder, Arc<super::SnapshotPin>),
     _outputs: Vec<worth_store::BlobPin>,
+    /// Include authority first observed by a blind write during sealing.
+    pub(crate) observations: super::Observations,
     pub(crate) branch: BranchId,
     pub(crate) seen: BranchRef,
     /// `None` when the action changed nothing.
@@ -156,6 +158,7 @@ pub(crate) fn seal(
     };
     Ok(Prepared {
         _held: tx.held,
+        observations: tx.observations,
         _outputs: tx.blobs.outputs,
         branch: tx.branch,
         seen: tx.reference,

@@ -154,15 +154,17 @@ impl Home {
             // The replay carries the commit's rows out of the source: the
             // actor must read every one of them there, as a merge would.
             let rows = touched_rows(&keys, [before, after])?;
-            let policy = tx.schema.policy().clone();
             let reader = Audience::new(by.actor, by.source, self.now()?);
-            let source = &root.head(by.source)?.snapshot.rows;
-            tx.with_facts(|facts| {
-                let at_source = facts.with_branch(source);
-                let read = BranchAuthorization::all_from(policy)
-                    .authorize_source_read(&at_source, reader, &rows);
-                at_source.settle().map(|()| read)
-            })???;
+            read_source(&mut tx, reader, &root.head(by.source)?.snapshot.rows, &rows)?;
+            let protected: Vec<_> = rows
+                .into_iter()
+                .filter(|row| tx.schema.protects_group(row.entity().table()))
+                .collect();
+            if !protected.is_empty() {
+                for side in [before, after] {
+                    read_source(&mut tx, reader, side, &protected)?;
+                }
+            }
         }
         let rows = match replayed {
             Replayed::Revert => (std::slice::from_ref(after), before),
@@ -191,8 +193,17 @@ impl Home {
         }
         // Custody again on the root the commit lands on: an effect claimed
         // since the replay began is sent, and its commit no longer rewinds.
-        self.commit_checked(pass, tx, move |now| custody_admits(now, &node, reverting))
-            .into_result()
+        let protected = tx.schema.has_floors();
+        self.commit_checked(pass, tx, move |now| {
+            if let Some(by) = by
+                && protected
+                && root.reference(by.source)?.head != now.reference(by.source)?.head
+            {
+                return Err(Error::HeadMoved { branch: by.source });
+            }
+            custody_admits(now, &node, reverting)
+        })
+        .into_result()
     }
 
     /// Applies what `commit` changed relative to its first parent onto
@@ -267,6 +278,23 @@ impl Home {
         let (into, from) = (root.reference(parent)?.head, root.reference(gesture)?.head);
         let inputs = merge_inputs(&root, (into, from), &root.graph.merge_bases(into, from)?)?;
         let mut tx = self.begin_tx(&pass, parent, by)?;
+        if let Some(actor) = by
+            && tx.schema.has_floors()
+        {
+            let rows = touched_rows(&inputs.source_keys, [tx.rows.base(), &inputs.source])?;
+            let protected: Vec<_> = rows
+                .into_iter()
+                .filter(|row| tx.schema.protects_group(row.entity().table()))
+                .collect();
+            if !protected.is_empty() {
+                read_source(
+                    &mut tx,
+                    Audience::new(actor, gesture, self.now()?),
+                    &inputs.source,
+                    &protected,
+                )?;
+            }
+        }
         (tx.kind, tx.advancing) = (
             CommitKind::GestureAdopt,
             Advancing {
@@ -289,4 +317,23 @@ impl Home {
         }
         self.commit_checked(&pass, tx, |_| Ok(())).into_result()
     }
+}
+
+fn read_source(
+    tx: &mut Tx,
+    reader: Audience,
+    source: &crate::rows::RowSpace,
+    rows: &[worth_authz::RowRef],
+) -> Result<(), Error> {
+    if tx.schema.has_floors() {
+        tx.fence_group_access(reader)?;
+    }
+    let policy = tx.schema.policy().clone();
+    tx.with_facts(|facts| {
+        let at_source = facts.with_branch(source);
+        let read =
+            BranchAuthorization::all_from(policy).authorize_source_read(&at_source, reader, rows);
+        at_source.settle().map(|()| read)
+    })???;
+    Ok(())
 }
