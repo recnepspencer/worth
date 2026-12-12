@@ -163,9 +163,9 @@ pub(crate) fn stage(
             effects: effects.clone(),
             origin: (MAIN, 0),
         }),
-        RootDelta::Incarnation(incarnation) => staged
+        RootDelta::Incarnation { number, .. } => staged
             .steps
-            .push(Step::Incarnation(HomeIncarnation::new(*incarnation))),
+            .push(Step::Incarnation(HomeIncarnation::new(*number))),
     }
     Ok(staged)
 }

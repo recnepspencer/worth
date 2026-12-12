@@ -20,7 +20,7 @@ fn int_in(fields: Option<Arc<[Value]>>) -> i64 {
     }
 }
 
-pub(super) fn schema() -> Schema {
+pub(super) fn schema((low, high): (usize, usize)) -> Schema {
     let open = FieldPolicy::Open;
     classes::declare(
         Schema::builder()
@@ -63,8 +63,8 @@ pub(super) fn schema() -> Schema {
     })
     .index(IndexDecl::Interval {
         aspect: SPAN,
-        low: 0,
-        high: 1,
+        low,
+        high,
     })
     .index(IndexDecl::Spatial { aspect: BOX })
     .index(IndexDecl::Multikey { aspect: TAGS })

@@ -286,6 +286,7 @@ impl Home {
             (root, clock),
             floor,
             self.store().blobs(),
+            self.shared.declarations,
         )
     }
 }

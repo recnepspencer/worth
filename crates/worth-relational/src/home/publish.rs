@@ -52,7 +52,7 @@ fn needs_sync(root: &DbRoot, delta: &RootDelta) -> bool {
         } => durable(branch) || !home.is_empty() || !effects.is_empty(),
         RootDelta::Fork { durability, .. } => *durability == DurabilityPolicy::PowerLossDurable,
         RootDelta::Delete { branch, home } => durable(branch) || !home.is_empty(),
-        RootDelta::Home { .. } | RootDelta::Incarnation(_) => true,
+        RootDelta::Home { .. } | RootDelta::Incarnation { .. } => true,
     }
 }
 

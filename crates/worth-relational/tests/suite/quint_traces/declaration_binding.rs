@@ -1,0 +1,283 @@
+//! Keep the index fixed when perturbing output routing, and vice versa.
+
+use worth_authz::{Ability, FieldPolicy};
+use worth_id::{Derivation, Domain, EntityId, SchemaAspectId};
+use worth_relational::{
+    AspectDecl, DerivedDecl, DerivedOutput, Error, Home, IndexDecl, Schema, MAIN,
+};
+use worth_store::{Commit, Durability, RamDisk, RamMedia, Store, StoreConfig};
+use worth_value::Value;
+
+use super::super::fixture::{
+    admit, clock, config, labelled, principal, LABEL, LENGTH, NODE, ROUND, SCOPE, SQUARE,
+};
+use super::{int, itf, same_as_committed, string};
+
+fn producer(output: SchemaAspectId) -> DerivedDecl {
+    DerivedDecl::new(output, &[LABEL], move |_, inputs| {
+        let Some([Value::Text(name), Value::Int(rank)]) = inputs[0] else {
+            return Ok(DerivedOutput::Absent);
+        };
+        let value = if output == LENGTH {
+            name.len() as i64
+        } else {
+            rank * 2
+        };
+        Ok(DerivedOutput::Inline(vec![Value::Int(value)]))
+    })
+}
+
+fn schema(change: &str) -> Schema {
+    let mut builder = Schema::builder().table(NODE).aspect(AspectDecl::fields(
+        LABEL,
+        NODE,
+        &[FieldPolicy::Open; 2],
+    ));
+    for id in [LENGTH, ROUND, SQUARE] {
+        builder = builder.aspect(AspectDecl::field(id, NODE, FieldPolicy::Open));
+    }
+    let outputs: &[_] = match change {
+        "swap" => &[ROUND, LENGTH],
+        "insert" => &[SQUARE, LENGTH, ROUND],
+        _ => &[LENGTH, ROUND],
+    };
+    for &id in outputs {
+        builder = builder.derived(producer(id));
+    }
+    let first = IndexDecl::Ordered {
+        aspect: LABEL,
+        field: usize::from(change != "index"),
+    };
+    let second = IndexDecl::Ordered {
+        aspect: ROUND,
+        field: 0,
+    };
+    match change {
+        "remove" => builder.index(second),
+        "add" => builder
+            .index(first)
+            .index(second)
+            .index(IndexDecl::Arena { aspect: LENGTH }),
+        "kind" => builder
+            .index(IndexDecl::Multikey { aspect: LABEL })
+            .index(second),
+        "reorder" => builder.index(second).index(first),
+        _ => builder.index(first).index(second),
+    }
+    .build()
+    .unwrap()
+}
+
+fn check(home: &Home, id: EntityId, rank: i64) {
+    let mut tx = home.begin(MAIN, None).unwrap();
+    assert_eq!(tx.get(id, ROUND).unwrap(), Some(vec![Value::Int(rank * 2)]));
+    assert_eq!(tx.get(id, LENGTH).unwrap(), Some(vec![Value::Int(4)]));
+}
+
+#[test]
+fn each_recovery_prefix_refuses_changed_slots_and_producer_ordinals() {
+    let disk = RamDisk::new();
+    let clock = clock();
+    let open = |change| Home::open(RamMedia::new(&disk), schema(change), config(&clock));
+    let mut states = Vec::new();
+    let mut record = |op: &str, accepted: bool, rows: i64, checkpoint: bool| {
+        states.push(vec![
+            ("op", string(op)),
+            ("accepted", accepted.to_string()),
+            ("rows", int(rows)),
+            ("checkpoint", checkpoint.to_string()),
+        ]);
+    };
+    record("start", true, 0, false);
+    let (mut home, report) = open("open").unwrap();
+    assert!(report.created);
+    record("open", true, 0, report.from_checkpoint);
+    let reader = principal(1);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let mut ids = Vec::new();
+    for prefix in ["wal", "checkpoint", "suffix"] {
+        // Cut again for "suffix" so it starts directly with a mutation.
+        if prefix != "wal" {
+            home.checkpoint().unwrap();
+            record("checkpoint", true, ids.len() as i64, true);
+        }
+        if prefix != "checkpoint" {
+            ids.push(labelled(&home, "name", 7));
+            record("write", true, ids.len() as i64, prefix == "suffix");
+        }
+        drop(home);
+        disk.crash();
+        for change in [
+            "index", "insert", "swap", "remove", "add", "kind", "reorder",
+        ] {
+            let result = open(change);
+            assert!(
+                matches!(
+                    result,
+                    Err(Error::Schema("incompatible index or derived declarations"))
+                ),
+                "{prefix} accepted {change} or gave the wrong refusal: {:?}",
+                result.as_ref().err()
+            );
+            if matches!(change, "index" | "insert" | "swap") {
+                record(change, result.is_ok(), -1, false);
+            }
+        }
+        let (recovered, report) = open("open").unwrap();
+        assert_eq!(report.from_checkpoint, prefix != "wal");
+        assert_eq!(report.checkpoint_loads, 0);
+        assert_eq!(report.replayed > 0, prefix != "checkpoint");
+        for &id in &ids {
+            check(&recovered, id, 7);
+        }
+        let indexed = recovered
+            .view(MAIN, reader, None)
+            .unwrap()
+            .ordered(ROUND, 0, Value::Int(14)..=Value::Int(14))
+            .unwrap();
+        assert_eq!(indexed.len(), ids.len());
+        assert!(ids.iter().all(|id| indexed.contains(id)));
+        record("open", true, indexed.len() as i64, report.from_checkpoint);
+        home = recovered;
+    }
+    home.act(MAIN, |tx| {
+        tx.put(ids[0], LABEL, vec![Value::text("name"), Value::Int(11)])
+    })
+    .unwrap();
+    check(&home, ids[0], 11);
+    check(&home, ids[1], 7);
+    let view = home.view(MAIN, reader, None).unwrap();
+    assert_eq!(view.ordered(ROUND, 0, Value::Int(22)..).unwrap(), [ids[0]]);
+    assert_eq!(view.ordered(ROUND, 0, ..=Value::Int(14)).unwrap(), [ids[1]]);
+    same_as_committed(
+        "relational/declaration_binding.itf.json",
+        include_str!("../../../../../proofs/quint/relational/declaration_binding.itf.json"),
+        &itf(&states),
+    );
+}
+
+#[test]
+fn replay_requires_a_binding_at_genesis_and_checks_later_incarnations() {
+    let clock = clock();
+    let source = RamDisk::new();
+    let (home, _) = Home::open(RamMedia::new(&source), schema("swap"), config(&clock)).unwrap();
+    labelled(&home, "name", 7);
+    let id = home.store().home();
+    drop(home);
+    let (_, records) = Store::open(RamMedia::new(&source), StoreConfig::new(id)).unwrap();
+    let [foreign, mutation] = records.records() else {
+        panic!("one open and one write")
+    };
+
+    let bare = RamDisk::new();
+    let (store, _) = Store::open(RamMedia::new(&bare), StoreConfig::new(id)).unwrap();
+    assert!(matches!(
+        store
+            .commit(mutation.payload(), Durability::StrictFullSync, ())
+            .unwrap(),
+        Commit::Durable(_)
+    ));
+    drop(store);
+    assert!(matches!(
+        Home::open(RamMedia::new(&bare), schema("swap"), config(&clock)),
+        Err(Error::Corrupt("WAL mutation before declaration binding"))
+    ));
+
+    for checkpoint in [false, true] {
+        let disk = RamDisk::new();
+        let (home, _) = Home::open(RamMedia::new(&disk), schema("open"), config(&clock)).unwrap();
+        if checkpoint {
+            home.checkpoint().unwrap();
+        }
+        assert!(matches!(
+            home.store()
+                .commit(foreign.payload(), Durability::StrictFullSync, ())
+                .unwrap(),
+            Commit::Durable(_)
+        ));
+        drop(home);
+        assert!(matches!(
+            Home::open(RamMedia::new(&disk), schema("open"), config(&clock)),
+            Err(Error::Schema("incompatible index or derived declarations"))
+        ));
+    }
+}
+
+#[test]
+fn a_matching_manifest_does_not_excuse_missing_extra_or_wrong_cold_slots() {
+    // Same rows, history and manifest shape. Graft the right top body over
+    // each set of links, without guessing any offsets inside stored pages.
+    let reader = principal(1);
+    let clock = clock();
+    let checkpoint = |change| {
+        let disk = RamDisk::new();
+        let (home, _) = Home::open(RamMedia::new(&disk), schema(change), config(&clock)).unwrap();
+        admit(&home, reader, SCOPE, &[Ability::Read]);
+        let entity = labelled(&home, "name", 7);
+        home.checkpoint().unwrap();
+        let id = home.store().home();
+        drop(home);
+        let (store, recovery) = Store::open(RamMedia::new(&disk), StoreConfig::new(id)).unwrap();
+        (disk, entity, store, recovery.roots()[0])
+    };
+    let (_, _, original, top) = checkpoint("open");
+    let body = original.pages().read(top).unwrap();
+    for change in ["remove", "add", "kind"] {
+        let (disk, entity, store, root) = checkpoint(change);
+        let pages = store.pages();
+        let graft = pages.write(&body, &pages.children(root).unwrap()).unwrap();
+        store.checkpoint(&[graft], store.last_lsn()).unwrap();
+        drop(store);
+        let (home, _) = Home::open(RamMedia::new(&disk), schema("open"), config(&clock)).unwrap();
+        let view = home.view(MAIN, reader, None).unwrap();
+        let expected = if change == "kind" {
+            "index slot does not match its declaration"
+        } else {
+            "index slot count"
+        };
+        assert!(matches!(
+            view.ordered(ROUND, 0, Value::Int(14)..),
+            Err(Error::Corrupt(reason)) if reason == expected
+        ));
+        let result = home.act(MAIN, |tx| {
+            tx.put(entity, LABEL, vec![Value::text("name"), Value::Int(9)])
+        });
+        assert!(matches!(result, Err(Error::Corrupt(reason)) if reason == expected));
+    }
+}
+
+#[test]
+fn empty_sequences_bind_the_same_digest_in_the_incarnation_and_top_page() {
+    let expected = Derivation::new(Domain::Declarations).u64(0).u64(0).finish();
+    let disk = RamDisk::new();
+    let open = || {
+        Home::open(
+            RamMedia::new(&disk),
+            Schema::builder().build().unwrap(),
+            config(&clock()),
+        )
+        .unwrap()
+        .0
+    };
+    let home = open();
+    let id = home.store().home();
+    drop(home);
+    let inspect = || Store::open(RamMedia::new(&disk), StoreConfig::new(id)).unwrap();
+    {
+        let (_store, recovery) = inspect();
+        let [record] = recovery.records() else {
+            panic!("one incarnation")
+        };
+        assert!(record.payload().ends_with(&expected));
+    }
+    open().checkpoint().unwrap();
+    let (store, recovery) = inspect();
+    assert!(recovery.records().is_empty());
+    let body = store.pages().read(recovery.roots()[0]).unwrap();
+    assert_eq!(
+        body.windows(expected.len())
+            .filter(|bytes| *bytes == expected)
+            .count(),
+        1
+    );
+}

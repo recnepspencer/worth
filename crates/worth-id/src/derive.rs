@@ -105,6 +105,8 @@ domains! {
     SecretDigest => "worth.secret.digest.v1",
     /// A key-encryption key derived from a key-encapsulation shared secret.
     SecretKeyWrap => "worth.secret.key-wrap.v1",
+    /// Ordered index slots and derived target ordinals of one installation.
+    Declarations => "worth.relational.declarations.v1",
     /// The canonical digest of a program's declared row rules.
     InvariantSet => "worth.invariant-set.v1",
     /// A typed action on one stored subject.

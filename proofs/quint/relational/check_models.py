@@ -33,11 +33,19 @@ import run_batch  # noqa: E402  (the shared Quint scheduler, beside run_quint.py
 CONFORMANCE = HERE.parent / "conformance"
 GIT = HERE / "SemanticGitVerify.qnt"
 UNDO = HERE / "WorkspaceUndo.qnt"
+BINDING = HERE / "DeclarationBinding.qnt"
 BOUND = "6"
 SAMPLES, STEPS = "5000", "16"
 
 # (model file, module, must hold)
 RUNS: list[tuple[pathlib.Path, str, bool]] = [
+    (BINDING, "BindsDeclarations", True),
+    (BINDING, "SkipWal", False),
+    (BINDING, "SkipTop", False),
+    (BINDING, "IgnoreIndex", False),
+    (BINDING, "IgnoreCount", False),
+    (BINDING, "IgnoreOrder", False),
+    (BINDING, "AllowUnbound", False),
     (GIT, "SemanticGit", True),
     (GIT, "ScopeMove", True),
     (GIT, "LeavesOldRows", False),
@@ -55,6 +63,9 @@ RUNS: list[tuple[pathlib.Path, str, bool]] = [
 
 # (model file, module, witness scenario)
 WITNESSES: list[tuple[pathlib.Path, str, str]] = [
+    (BINDING, "BindsDeclarations", "witnessWal"),
+    (BINDING, "BindsDeclarations", "witnessSwap"),
+    (BINDING, "BindsDeclarations", "witnessSuffix"),
     (GIT, "ScopeMove", "witnessClusterRekey"),
     (GIT, "ScopeMove", "witnessLocalMerge"),
     (GIT, "ScopeMove", "witnessPlacementConflict"),
@@ -67,6 +78,7 @@ WITNESSES: list[tuple[pathlib.Path, str, str]] = [
 ]
 
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
+    (BINDING, "DeclarationTrace", HERE / "declaration_binding.itf.json"),
     (GIT, "ScopeMoveTrace", HERE / "scope_move.itf.json"),
     (GIT, "SemanticGitTrace", CONFORMANCE / "semantic_git.itf.json"),
     (UNDO, "WorkspaceUndoTrace", CONFORMANCE / "workspace_undo.itf.json"),
@@ -86,18 +98,20 @@ def report(row: Row, outcome: run_batch.Outcome) -> bool:
 
 
 def rows() -> list[Row]:
-    both = f"quint run {SAMPLES} samples x {STEPS} steps; Apalache {BOUND} steps"
+    both = f"quint run {SAMPLES} samples x {STEPS} steps"
     table: list[Row] = []
     for spec, module, holds in RUNS:
+        bound = "10" if spec == BINDING else BOUND
         if holds:
-            args = ["check", str(spec), module, "Safe", "--samples", SAMPLES, "--steps", STEPS, "--verify", BOUND]
-            table.append(("check", module, "Safe", args, "holds", both))
+            args = ["check", str(spec), module, "Safe", "--samples", SAMPLES, "--steps", STEPS, "--verify", bound]
+            table.append(("check", module, "Safe", args, "holds", f"{both}; Apalache {bound} steps"))
         else:
-            args = ["refute", str(spec), module, "Safe", "--verify", BOUND]
-            table.append(("refute", module, "Safe", args, "refuted", f"Apalache {BOUND} steps"))
+            args = ["refute", str(spec), module, "Safe", "--verify", bound]
+            table.append(("refute", module, "Safe", args, "refuted", f"Apalache {bound} steps"))
     for spec, module, scenario in WITNESSES:
-        args = ["witness", str(spec), module, scenario, "--samples", SAMPLES, "--steps", STEPS, "--verify", BOUND]
-        table.append(("witness", module, scenario, args, "reached", both))
+        bound = "10" if spec == BINDING else BOUND
+        args = ["witness", str(spec), module, scenario, "--samples", SAMPLES, "--steps", STEPS, "--verify", bound]
+        table.append(("witness", module, scenario, args, "reached", f"{both}; Apalache {bound} steps"))
     for spec, module, trace in TRACES:
         args = ["trace", str(spec), str(trace), "--module", module]
         table.append(("trace", module, f"matches on {trace.name}", args, "replayed",

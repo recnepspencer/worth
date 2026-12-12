@@ -4,6 +4,8 @@
 //! trace` replays through their trace modules. Set
 //! `WORTH_BLESS_TRACES=1` to rewrite them after an intended change.
 
+mod declaration_binding;
+
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
     no_note, CommitOutcome, ConflictReason, DriverOutcome, DurabilityPolicy, EffectDriver,
