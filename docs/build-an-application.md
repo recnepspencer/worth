@@ -582,8 +582,11 @@ a split election on an up-to-date member. Route after
 `leader()?.governance()` for principal enrollment and grants. Call
 `voter.session(actor)` for application work. Discard sessions on a
 leadership change. Keep `NotLeader` and topology private. A majority
-must be reachable for reads and writes. For handoff call `drain()` and
-verify a ready successor. The drained member remains a voter. Use
+must be reachable for reads and writes. For handoff call `drain()`.
+`Drained` confirms a successor with the same durable tip won a new term
+and committed its barrier. `NoSuccessor` means local work stopped without
+confirmation. Check readiness before taking another member down.
+The drained member remains a voter. Use
 `synchronize()` to repair a returning peer and compare committed
 coordinates on the operator plane.
 

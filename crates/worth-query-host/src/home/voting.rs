@@ -75,6 +75,8 @@ pub enum CampaignStatus {
 pub enum DrainStatus {
     Drained,
     AlreadyFollower,
+    /// Local admission stopped, but no current successor confirmed leadership.
+    NoSuccessor,
 }
 
 pub struct VotingHome<P>(Arc<Running<P>>);
@@ -249,7 +251,10 @@ impl<P: WorthProgram> VotingHome<P> {
             return Ok(DrainStatus::AlreadyFollower);
         }
         drop(home);
-        self.0.voter.handoff(term);
-        Ok(DrainStatus::Drained)
+        if self.0.voter.handoff(term)? {
+            Ok(DrainStatus::Drained)
+        } else {
+            Ok(DrainStatus::NoSuccessor)
+        }
     }
 }

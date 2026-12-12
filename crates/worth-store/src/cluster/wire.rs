@@ -9,13 +9,14 @@ pub(super) enum Request {
     Append(AppendRequest),
     Object(BlobId, Vec<u8>),
     Snapshot(ClusterSnapshot),
-    Handoff(u64),
+    Handoff(u64, LogCoord),
 }
 pub(super) enum Reply {
     Vote(Vote),
     Match(DurableMatch),
     Reject(u64, u64),
     Done,
+    Elected(u64, LogCoord),
 }
 
 const MAGIC: &[u8] = b"WV01";
@@ -52,8 +53,9 @@ impl Request {
                 w.u8(4).u64(d.floor).bytes(&d.image.to_bytes());
                 d.point.write(&mut w);
             }
-            Self::Handoff(term) => {
+            Self::Handoff(term, point) => {
                 w.u8(5).u64(*term);
+                point.write(&mut w);
             }
         }
         w.finish()
@@ -101,7 +103,7 @@ impl Request {
                 image: BlobId::from_bytes(r.array()?),
                 point: LogCoord::read(&mut r)?,
             }),
-            5 => Self::Handoff(r.u64()?),
+            5 => Self::Handoff(r.u64()?, LogCoord::read(&mut r)?),
             _ => return Err(Error::ForeignCommit),
         };
         r.end()?;
@@ -125,6 +127,10 @@ impl Reply {
             }
             Self::Reject(term, last) => {
                 w.u8(8).u64(*term).u64(*last);
+            }
+            Self::Elected(term, point) => {
+                w.u8(10).u64(*term);
+                point.write(&mut w);
             }
             Self::Done => {
                 w.u8(9);
@@ -159,6 +165,7 @@ impl Reply {
             }),
             8 => Self::Reject(r.u64()?, r.u64()?),
             9 => Self::Done,
+            10 => Self::Elected(r.u64()?, LogCoord::read(&mut r)?),
             _ => return Err(Error::ForeignCommit),
         };
         r.end()?;

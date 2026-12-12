@@ -61,15 +61,19 @@ impl Voter {
         s.step_down();
         Ok(())
     }
-    pub fn handoff(&self, term: u64) {
+    pub fn handoff(&self, term: u64) -> Result<bool, Error> {
+        let point = self.status()?.last_durable;
         for peer in self.peers {
-            if matches!(
-                wait(self.call(Peer::direct(peer), Request::Handoff(term))),
-                Ok(Reply::Done)
-            ) {
-                break;
+            if let Ok(Reply::Elected(next, matched)) =
+                wait(self.call(Peer::direct(peer), Request::Handoff(term, point)))
+                && next > term
+                && matched == point
+                && self.status()?.term <= next
+            {
+                return Ok(true);
             }
         }
+        Ok(false)
     }
     /// The transport authenticates both directions and associates a
     /// single response with this request. No routing hint is a match.
@@ -121,8 +125,9 @@ impl Voter {
                 s.install(peer, d)?;
                 Reply::Done
             }
-            Request::Handoff(term) => {
+            Request::Handoff(term, point) => {
                 if term != s.durable.term
+                    || s.last() != point
                     || !matches!(s.role,super::Role::Follower(Some(id)) if id==peer)
                 {
                     return Err(Error::ForeignCommit);
@@ -131,7 +136,16 @@ impl Voter {
                 if !campaign() {
                     return Err(Error::ForeignCommit);
                 }
-                Reply::Done
+                let elected = self.lock()?;
+                let status = elected.status()?;
+                if !status.leader
+                    || status.term <= term
+                    || status.committed.term != status.term
+                    || elected.coord(point.lsn)? != point
+                {
+                    return Err(Error::ForeignCommit);
+                }
+                Reply::Elected(status.term, point)
             }
         };
         Ok(reply.encode(self.config))
@@ -199,9 +213,11 @@ impl Voter {
                     advancing = true;
                 }
                 Reply::Reject(_, last) if !advancing && after > 0 => after = (after - 1).min(last),
-                Reply::Vote(_) | Reply::Match(_) | Reply::Reject(..) | Reply::Done => {
-                    return Err(Error::OutsideCoverage)
-                }
+                Reply::Vote(_)
+                | Reply::Match(_)
+                | Reply::Reject(..)
+                | Reply::Done
+                | Reply::Elected(..) => return Err(Error::OutsideCoverage),
             }
         }
     }
