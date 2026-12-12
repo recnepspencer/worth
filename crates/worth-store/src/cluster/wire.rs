@@ -20,6 +20,12 @@ pub(super) enum Reply {
 }
 
 const MAGIC: &[u8] = b"WV01";
+// Admission for live replication is deliberately smaller than the
+// snapshot transport. An accepted entry must fit *one* peer call.
+pub(super) const LIVE_PACKET: usize = 64 << 10;
+const COMMON: usize = MAGIC.len() + 32 + 1;
+pub(super) const OBJECT_BYTES: usize = LIVE_PACKET - COMMON - 32;
+pub(super) const ENTRY_BYTES: usize = LIVE_PACKET - COMMON - 3 * 8 - (2 * 8 + 32);
 pub const LIMIT: usize = (32 << 20) + 256;
 
 fn reader(bytes: &[u8]) -> Result<LeReader<'_>, Error> {

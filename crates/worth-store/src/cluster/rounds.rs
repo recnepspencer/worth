@@ -257,9 +257,18 @@ impl Voter {
             if s.last() != predecessor {
                 return Err(Error::ForeignCommit);
             }
+            let bytes = worth_id::usize_to_u64(
+                log::ENVELOPE_BYTES
+                    .saturating_add(objects.len().saturating_mul(32))
+                    .saturating_add(delta.len()),
+            );
+            let limit = worth_id::usize_to_u64(super::wire::ENTRY_BYTES);
+            if bytes > limit {
+                return Err(Error::TooLarge { bytes, limit });
+            }
             for id in objects {
                 let bytes = s.storage.blobs.reader(*id)?.len();
-                let limit = worth_id::usize_to_u64(crate::kernel::MAX_FRAME_PAYLOAD);
+                let limit = worth_id::usize_to_u64(super::wire::OBJECT_BYTES);
                 if bytes > limit {
                     return Err(Error::TooLarge { bytes, limit });
                 }

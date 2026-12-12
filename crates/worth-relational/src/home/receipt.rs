@@ -77,7 +77,10 @@ pub enum CommitOutcome {
 
 impl CommitOutcome {
     pub(super) fn append_failure(error: Error) -> Self {
-        if matches!(error, Error::Store(worth_store::Error::ArchivePressure)) {
+        if matches!(
+            error,
+            Error::Store(worth_store::Error::ArchivePressure | worth_store::Error::TooLarge { .. })
+        ) {
             Self::ProvenNoEffect(error)
         } else {
             Self::Indeterminate(error)

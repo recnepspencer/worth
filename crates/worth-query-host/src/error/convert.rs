@@ -7,6 +7,7 @@ impl From<worth_relational::Error> for Error {
             Rel::SpeculativeBranches => Self::SpeculativeBranches,
             Rel::Store(
                 error @ (worth_store::Error::ArchiveBehind
+                | worth_store::Error::TooLarge { .. }
                 | worth_store::Error::ArchivePressure
                 | worth_store::Error::ArchiveDiverged
                 | worth_store::Error::ReplicaRole

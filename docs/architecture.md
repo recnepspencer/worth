@@ -88,6 +88,11 @@ advances the leader's commit. Each new term begins with an incarnation
 barrier. An independent request and matching reply fence each read. The managed
 voter listener authenticates each peer. The host port passes bounded
 packets to Store, which alone decides votes, matches and commitment.
+A managed proposal must fit a 64 KiB append packet, including framing
+and dependency IDs. Each attachment must fit one 64 KiB object packet.
+Store returns `TooLarge` before assigning an index. This bounds the link
+capacity needed for later elections even when a slow peer is the only
+survivor. Snapshot transfer has its own larger size bound.
 
 A voter persists its term before accepting frames. Replacing a conflicting
 suffix records the matching prefix as a trim intent. A failed directory flush

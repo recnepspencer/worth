@@ -7,6 +7,7 @@ use worth_store::{
 mod conformance;
 mod custody;
 mod donor;
+mod lost_media;
 mod persistence;
 mod restart;
 
