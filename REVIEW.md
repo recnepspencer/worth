@@ -33,6 +33,18 @@ remained. Judge success by reduced recurring certification work.
 
 ## Necessity and scope
 
+Trace every new waiting, retry, delivery or release path to its existing
+owner in [the primitive registry](docs/primitives.md#ownership-and-removal).
+Reject an independent lifecycle even when the caller imports the graph.
+Trace through renamed fields, aliases, macros and other crates. Check who
+can issue a command, where evidence returns, and what changes on cancellation,
+revoke, crash or a late reply. A timer waking the executor may not decide
+which answer is owed. Check the physical driver's evidence and the private
+constructor at the actual release boundary. Source scans cannot prove these.
+Reject enlarged exceptions or old-format readers. When retiring an owner,
+remove callers, obsolete formats, tests of obsolete behavior and matching
+fingerprints together. Keep the current behavior's regression tests.
+
 Judge whether the work is needed before judging how thoroughly it is built.
 
 - Identify the user outcome, real consumer or explicit platform promise.

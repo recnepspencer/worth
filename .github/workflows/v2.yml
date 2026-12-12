@@ -47,8 +47,8 @@ jobs:
         run: python3 -B tools/choke_audit/selftest.py
       - name: Did the guard or this workflow change?
         # The self-test plants a violation per guard rule and requires the
-        # guard to report it: it tests `tools/v2_guard*.py`, so it runs when
-        # those or this workflow change, and on every nightly and manual run.
+        # guard to report it. Run when guard code, the ownership inventory,
+        # its parser or this workflow changes, and on nightly and manual runs.
         # A push whose previous head cannot be fetched runs it too.
         id: selftest
         env:
@@ -61,7 +61,16 @@ jobs:
             *) base= ;;
           esac
           if [ -n "$base" ] && changed="$(git diff --name-only --no-renames "$base" HEAD)"; then
-            if grep -qE '^(tools/v2_guard[^/]*\.py|\.github/workflows/v2\.yml)$' <<< "$changed"; then run=true; else run=false; fi
+            ledger=tools/v2_guard_ownership.txt
+            if git cat-file -e "$base:$ledger" 2>/dev/null; then
+              git show "$base:$ledger" > "$RUNNER_TEMP/owners-before"
+              export LC_ALL=C
+              if comm -13 <(sort "$RUNNER_TEMP/owners-before") <(sort "$ledger") | grep .; then
+                echo "Existing ownership exceptions may only be removed"
+                exit 1
+              fi
+            fi
+            if grep -qE '^(tools/v2_guard[^/]*\.(py|txt)|tools/choke_audit/(lexer|rust_ast|workspace)\.py|\.github/workflows/v2\.yml)$' <<< "$changed"; then run=true; else run=false; fi
           else
             run=true
           fi
