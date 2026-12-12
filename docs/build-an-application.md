@@ -1238,10 +1238,17 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   A producer declaring `memo(Account::BALANCE, ..)` reads only those
   fields, through `confined.field(id, Account::BALANCE)`; its memo is
   moved by edits of those fields alone (`Home::memo_stats`).
+  Concurrent equivalent readings share one successful computation unless
+  the producer requires a fresh occurrence. If the producer fails, panics
+  or reads through a changed disclosure, waiting callers retry with their
+  own closures. A nested call that would close a wait cycle in the same
+  home returns `Error::Unsupported`.
   To reuse a result across reopen, the home owner can call
   `home.produce_persisted::<W>(&pin, reading, produce)?` for a reusable
-  fresh producer. Bump the program version when changing disclosure rules
-  and the producer version when changing its computation.
+  fresh producer. Concurrent callers recheck the saved row before writing
+  so an equivalent result is saved once. Bump the program version when
+  changing disclosure rules and the producer version when changing its
+  computation.
 - **Display one face at a time.** Keep one pin for the frame. For each
   face use `Reading::of(&scale.to_le_bytes()).rows(&[face.id()])` in the
   call, include every other rendering option in the input bytes, and

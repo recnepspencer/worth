@@ -226,3 +226,41 @@ fn a_reading_through_an_older_commits_edges_is_never_reused_at_the_head() {
     );
     assert_eq!(seen_through(&home, &older, doc), (-1, Memo::Reused));
 }
+
+#[test]
+fn a_reopened_footprint_under_revoked_rights_cannot_hide_a_deletion() {
+    use super::bookmark_races::race_clock;
+    use super::fixture::{config_at, SCOPE};
+    use worth_query_host::{GrantTarget, RamDisk, RamMedia};
+
+    let clock = race_clock();
+    let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let part = parts(&editor, 1)[0];
+    let rows = [part.id()];
+    let count = |pin: &PinnedSnapshot<Cad>| {
+        pin.produce::<PartCount>(Reading::of(b"count").rows(&rows), |r| {
+            Ok(u64::from(r.exists(part)?))
+        })
+        .unwrap()
+    };
+    assert_eq!(count(&editor.pin().unwrap()), 1);
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(part))
+        .and_then(Acted::executed)
+        .unwrap();
+    let pin = editor.pin().unwrap();
+    // The first clock sample selects the audience. The second reopens the
+    // old commit, where a newly hidden row would look just like a deletion.
+    clock.arm(1, move || {
+        let governance = home.governance();
+        governance
+            .revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"editor"))
+            .unwrap();
+    });
+    let result = count(&pin);
+    assert!(clock.ran());
+    assert_eq!(result, 0);
+}
+
+mod sharing;

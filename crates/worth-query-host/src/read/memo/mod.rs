@@ -13,6 +13,7 @@ mod footprint;
 mod persisted;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
@@ -20,14 +21,13 @@ use worth_query_decl::{
     WorthProducer,
 };
 use worth_relational::ReadView;
-use worth_value::Value;
 
 pub use footprint::{Confined, Reading};
 
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
-use crate::memo::{Cell, Versions};
+use crate::memo::{Cell, FlightKey, Lookup, MemoStore, Versions};
 use crate::Error;
 
 /// How many written rows a footprint advance diffs before restarting.
@@ -38,7 +38,9 @@ impl<P> PinnedSnapshot<P> {
     /// `produce` over this snapshot, confined to the reading's footprint,
     /// and records its output. Whether it reused an output is the home
     /// operator's to learn ([`Home::memo_stats`](crate::Home::memo_stats)),
-    /// never the reader's: reuse is no side channel.
+    /// never the reader's: reuse is no side channel. Concurrent equivalent
+    /// readings share a successful output. A captured snapshot must not
+    /// introduce cyclic producer dependencies.
     pub fn produce<W: WorthProducer>(
         &self,
         reading: Reading<'_>,
@@ -47,81 +49,117 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<W>,
     {
+        self.produce_memo::<W>(reading, produce, None)
+    }
+
+    fn produce_memo<W: WorthProducer>(
+        &self,
+        reading: Reading<'_>,
+        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
+        slot: Option<&persisted::Slot>,
+    ) -> Result<W::Output, Error>
+    where
+        P: Declares<W>,
+    {
         let decl = W::PRODUCER;
-        let (key, found) = lookup(self.pinned(), decl, &reading)?;
-        if let Some(output) = found {
-            return Ok(decode_atomic(&output)?);
+        if decl.evaluation() != Evaluation::Fresh {
+            return Err(Error::unsupported(
+                decl.name(),
+                "only a fresh producer reaches the tier-two memo",
+            ));
         }
-        let confined = Confined {
-            snapshot: self,
-            reading: decl.name(),
-            reads: decl.read_set(),
-            rows: reading.rows,
-            fields: decl.memo_footprint().map(|footprint| footprint.fields()),
+        let pinned = self.pinned();
+        let memo = &pinned.core.memo;
+        let (output, encoded, disclosure) = loop {
+            let (key, disclosure) = memo_key(pinned, decl, &reading)?;
+            let lookup = (!decl.requires_fresh_occurrence())
+                .then(|| MemoStore::acquire(memo, FlightKey::Produce(key)))
+                .transpose()?;
+            let leader = match lookup {
+                Some(Lookup::Resident(value)) => break (decode_atomic(&value)?, value, disclosure),
+                Some(Lookup::Retry) => continue,
+                Some(Lookup::Shared(value)) => {
+                    // Authority can move independently while this caller waits.
+                    if !disclosure.current(pinned)? {
+                        continue;
+                    }
+                    memo.lock()?.shared_hit();
+                    break (decode_atomic(&value)?, value, disclosure);
+                }
+                Some(Lookup::Lead(leader)) => Some(leader),
+                None => None,
+            };
+            let output = produce(&Confined {
+                snapshot: self,
+                reading: decl.name(),
+                reads: decl.read_set(),
+                rows: reading.rows,
+                fields: decl.memo_footprint().map(|footprint| footprint.fields()),
+            })?;
+            let encoded = Arc::new(encode_atomic(&output)?);
+            if !disclosure.current(pinned)? {
+                return Ok(output);
+            }
+            match leader {
+                Some(leader) => leader.publish(Arc::clone(&encoded)),
+                None => memo.lock()?.record(key, Arc::clone(&encoded)),
+            }
+            break (output, encoded, disclosure);
         };
-        let output = produce(&confined)?;
-        remember(self.pinned(), key, encode_atomic(&output)?)?;
+        if let Some(slot) = slot {
+            slot.save(pinned, decl, &reading, &disclosure, &encoded)?;
+        }
         Ok(output)
     }
 }
 
-/// The memo key of `reading` of `decl` over `pinned`, with the posture it
-/// binds, and the output recorded under it, unless `decl` must run afresh.
-fn lookup(
-    pinned: &Pinned,
-    decl: ProducerDecl,
-    reading: &Reading<'_>,
-) -> Result<(([u8; 32], DisclosureFingerprint), Option<Value>), Error> {
-    if decl.evaluation() != Evaluation::Fresh {
-        return Err(Error::unsupported(
-            decl.name(),
-            "only a fresh producer reaches the tier-two memo",
-        ));
-    }
-    let key = memo_key(pinned, decl, reading)?;
-    let found = match decl.requires_fresh_occurrence() {
-        true => None,
-        false => pinned.core.memo.lock()?.hit(&key.0),
-    };
-    Ok((key, found))
+/// A temporary grant can disappear before publication, restoring the
+/// original fingerprint. A read under that grant replaces the pin's view.
+/// Retaining the original Arc makes that replacement observable even after
+/// revocation. View identity is local to this call and never enters the key.
+struct MemoDisclosure {
+    posture: DisclosureFingerprint,
+    view: Arc<ReadView>,
 }
 
-/// Records `output` under `key` only while the posture it binds still
-/// stands: the memo lock is held across the re-check, so an output
-/// produced under a posture that moved meanwhile is never recorded.
-fn remember(
-    pinned: &Pinned,
-    (key, posture): ([u8; 32], DisclosureFingerprint),
-    output: Value,
-) -> Result<(), Error> {
-    let mut memo = pinned.core.memo.lock()?;
-    if pinned.posture()? == posture {
-        memo.record(key, output);
+impl MemoDisclosure {
+    fn capture(pinned: &Pinned) -> Result<Self, Error> {
+        let (posture, view) = pinned.disclosed()?;
+        Ok(Self { posture, view })
     }
-    Ok(())
+
+    fn same_view(&self, other: &Self) -> bool {
+        self.posture == other.posture && Arc::ptr_eq(&self.view, &other.view)
+    }
+
+    fn current(&self, pinned: &Pinned) -> Result<bool, Error> {
+        Ok(self.same_view(&Self::capture(pinned)?))
+    }
 }
 
-/// The memo key of `reading` of `decl` over `pinned`, with the posture it
-/// binds: the recipe, the inputs and seed, the posture, and the
-/// footprint's versions.
+/// The equivalence key and the disclosure under which it was computed.
 fn memo_key(
     pinned: &Pinned,
     decl: ProducerDecl,
     reading: &Reading<'_>,
-) -> Result<([u8; 32], DisclosureFingerprint), Error> {
-    let (posture, view) = pinned.disclosed()?;
-    let audience = (posture.bytes(), pinned.branch(), view.relation_epoch());
+) -> Result<([u8; 32], MemoDisclosure), Error> {
+    let disclosure = MemoDisclosure::capture(pinned)?;
+    let audience = (
+        disclosure.posture.bytes(),
+        pinned.branch(),
+        disclosure.view.relation_epoch(),
+    );
     let versions = pinned
         .core
         .footprints
         .lock()?
         .at(audience, pinned.commit(), &mut |from| {
-            changed_since(pinned, &view, from)
+            changed_since(pinned, &disclosure, from)
         })?;
-    let key = recipe(decl, reading, posture);
+    let key = recipe(decl, reading, disclosure.posture);
     Ok((
         footprint(pinned, decl, reading, &versions, key)?.finish(),
-        posture,
+        disclosure,
     ))
 }
 
@@ -211,25 +249,26 @@ fn field_aspect(
     Ok((layout.table, layout.aspect_of(index)?))
 }
 
-/// The row fields `view` discloses differently from commit `from` of its
-/// branch; `None` when `from` left the branch or more than the bound
-/// changed since.
+/// Disclosed changes since `from`, or `None` if the prior commit cannot
+/// be compared under the original posture within the diff limit.
 fn changed_since(
     pinned: &Pinned,
-    view: &ReadView,
+    disclosure: &MemoDisclosure,
     from: worth_id::CommitId,
 ) -> Result<Option<BTreeSet<Cell>>, Error> {
-    // Footprints are kept per posture, so `from` was read under this one.
     let opened = pinned
         .core
         .try_open_view(pinned.branch(), pinned.reader, Some(from))?;
-    let Some(reopened) = opened else {
+    // A revocation at reopen could hide a previously visible deletion.
+    let Some(reopened) = opened.filter(|old| old.posture == disclosure.posture) else {
         return Ok(None);
     };
     let mut changed = BTreeSet::new();
-    let within = view.diff_from_within(&reopened.view, DIFF_LIMIT, &mut |diff| {
-        changed.insert((diff.entity, diff.aspect));
-        Ok(())
-    })?;
+    let within = disclosure
+        .view
+        .diff_from_within(&reopened.view, DIFF_LIMIT, &mut |diff| {
+            changed.insert((diff.entity, diff.aspect));
+            Ok(())
+        })?;
     Ok(within.then_some(changed))
 }
