@@ -121,24 +121,26 @@ impl Authority {
                     decode_admitted::<S::Plain>(body, DecodeBudget::STORED)
                         .map_err(|_| Error::Invalid)?,
                 );
-                session
-                    .act::<A, _>(Run::Fresh, id.id(), None, |d| {
-                        d.seal(id, field, &plain, custody)
-                    })
-                    .and_then(|a| a.executed())
-                    .map_err(|_| Error::Missing)?;
+                super::check_commit(
+                    session
+                        .act::<A, _>(Run::Fresh, id.id(), None, |d| {
+                            d.seal(id, field, &plain, custody)
+                        })
+                        .map_err(|_| Error::Missing)?,
+                )?;
             }
             Operation::Rotate => {
                 let version = keys.active_version(kms).map_err(|_| Error::Transport)?;
-                session
-                    .act::<A, _>(Run::Fresh, id.id(), None, |d| {
-                        // Require disclosure before even a no-op rotation
-                        // can distinguish a populated slot from absence.
-                        d.field(id, field)?;
-                        d.rotate(id, field, custody, version)
-                    })
-                    .and_then(|a| a.executed())
-                    .map_err(|_| Error::Missing)?;
+                super::check_commit(
+                    session
+                        .act::<A, _>(Run::Fresh, id.id(), None, |d| {
+                            // Require disclosure before even a no-op rotation
+                            // can distinguish a populated slot from absence.
+                            d.field(id, field)?;
+                            d.rotate(id, field, custody, version)
+                        })
+                        .map_err(|_| Error::Missing)?,
+                )?;
             }
             Operation::Reveal => {
                 let proof = issue(

@@ -654,8 +654,11 @@ let outcome = session.act::<Edit, _>(run, vault.id(), None, |draft| {
 
 For a resumable transfer, save `upload.lease()` with `encode_column`
 before dropping the writer. Acknowledge only `durable_len()` after a
-successful flush. Resume with `session.blobs().resume(id)?` and send
-from the returned writer's durable offset, including any short tail.
+successful flush. Inspect a parked upload with
+`session.blobs().upload_offset(id)?`. Resume with
+`session.blobs().resume(id)?` and send from the returned writer's durable
+offset, including any short tail. The offset may have advanced since the
+inspection.
 Completion leaves the ticket available to its principal until attachment,
 `session.blobs().abort_staged(id)?` or expiry. Retry a keyed action with
 the same key and request digest. Open the attached content with
@@ -695,9 +698,12 @@ routes reject `Idempotency-Key` and WebSocket upgrades.
 | GET without an upload token | 200, or 206 for a single byte range. A matching `If-None-Match` returns 304. Unsupported or unsatisfiable ranges return 416. |
 
 Use whole 64 KiB chunks for intermediate appends. After interruption,
-query the offset and resend from that byte. Only `finish` retains a short
-tail. The upload cap covers the complete multipart body or the cumulative
-resumable file. `max_body_bytes` bounds JSON and secret requests.
+query the offset and resend from that byte. If the previous writer is
+still attached, the server returns a retryable 503. Keep the token and
+query again after the previous connection closes or times out. Only
+`finish` retains a short tail. The upload cap covers the complete multipart
+body or the cumulative resumable file. `max_body_bytes` bounds JSON and
+secret requests.
 
 Configure a trusted `FreshAuthIssuer` with a single-use challenge policy.
 The issuer must verify the credential for the principal, intent and target
@@ -709,6 +715,10 @@ and uses the provider's active version. Both return 204. Reveal takes
 the fresh credential and returns a private, non-cacheable canonical
 column. Decode it with `decode_admitted` and wipe the client buffers
 after use. Ordinary queries expose no plaintext.
+
+A 503 with code `INDETERMINATE` means recovery must resolve the outcome
+of an attachment, seal or rotation. Check the resulting field after
+recovery before deciding whether to repeat the action.
 
 ## 6. Read through `Session::pin`
 

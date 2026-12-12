@@ -25,6 +25,7 @@ pub(super) struct Request {
     _permit: Permit,
     body: Input,
     limit: usize,
+    verifying: bool,
 }
 
 impl<P> Route<P> {
@@ -69,6 +70,10 @@ impl Request {
 }
 
 impl ParkedConn {
+    pub(crate) fn verifying(&self) -> bool {
+        self.request.as_ref().is_some_and(|r| r.verifying)
+    }
+
     /// Streaming mounts need their authenticated session at the head.
     /// JSON requests can wait until the whole bounded body has arrived.
     pub(super) fn dispatch<P: WorthProgram>(
@@ -110,14 +115,18 @@ impl ParkedConn {
                 _permit: permit,
                 body,
                 limit,
+                verifying: false,
             }));
         }
-        if !self
-            .request
-            .as_mut()
-            .ok_or(Error::Invalid)?
-            .consume(input)?
+        let request = self.request.as_mut().ok_or(Error::Invalid)?;
+        if !request.verifying && !request.consume(input)? {
+            return Ok(());
+        }
+        if let Input::Field(Payload::Upload(upload)) = &mut request.body
+            && !upload.ready()?
         {
+            request.verifying = true;
+            self.read_deadline = None;
             return Ok(());
         }
         let Request {

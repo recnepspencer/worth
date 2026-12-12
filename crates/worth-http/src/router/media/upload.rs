@@ -103,12 +103,9 @@ impl Destination {
             field.name(),
             session,
             move |session, staged| {
-                session
-                    .act::<A, _>(Run::Fresh, id.id(), None, |draft| {
-                        draft.attach_blob(id, field, staged)
-                    })?
-                    .executed()?;
-                Ok(())
+                super::check_commit(session.act::<A, _>(Run::Fresh, id.id(), None, |draft| {
+                    draft.attach_blob(id, field, staged)
+                })?)
             },
         )
     }
@@ -183,11 +180,11 @@ fn receive<P: WorthProgram>(
             )));
         }
         (false, None, Some(token), None) => {
-            let writer = session
+            let offset = session
                 .blobs()
-                .resume(ticket.decode(token)?)
-                .map_err(|_| Error::Missing)?;
-            return Ok(Payload::Ready(ack(&writer)));
+                .upload_offset(ticket.decode(token)?)
+                .map_err(lease_error)?;
+            return Ok(Payload::Ready(ack(offset)));
         }
         (true, Some("append" | "finish"), Some(token), Some(offset)) => {
             if !offset.bytes().all(|c| c.is_ascii_digit())
@@ -196,10 +193,13 @@ fn receive<P: WorthProgram>(
                 return Err(Error::Invalid);
             }
             let offset: u64 = offset.parse().map_err(|_| Error::Invalid)?;
-            let writer = session
-                .blobs()
-                .resume(ticket.decode(token)?)
-                .map_err(|_| Error::Missing)?;
+            let id = ticket.decode(token)?;
+            let blobs = session.blobs();
+            if offset != blobs.upload_offset(id).map_err(lease_error)? {
+                return Err(Error::Offset);
+            }
+            // Another request may have advanced the log since the probe.
+            let writer = blobs.resume(id).map_err(lease_error)?;
             if offset != writer.durable_len() {
                 return Err(Error::Offset);
             }
@@ -232,7 +232,7 @@ fn receive<P: WorthProgram>(
                 .commit()
                 .map_err(|_| Error::Transport)
                 .and_then(|staged| attach(&session, staged));
-            if result.is_err() {
+            if result.is_err() && !matches!(result, Err(Error::Indeterminate)) {
                 drop(session.blobs().abort_staged(lease));
             }
             result
@@ -240,10 +240,19 @@ fn receive<P: WorthProgram>(
     })))
 }
 
-fn ack(writer: &BlobUpload) -> Reply {
+fn lease_error(error: worth_query_host::Error) -> Error {
+    let spec = error.spec();
+    if spec.s8_oracle_safe && spec.retryable {
+        Error::Busy
+    } else {
+        Error::Missing
+    }
+}
+
+fn ack(offset: u64) -> Reply {
     Reply::empty(
         StatusCode::NO_CONTENT,
-        format!("Upload-Offset: {}\r\n", writer.durable_len()),
+        format!("Upload-Offset: {offset}\r\n"),
     )
 }
 
@@ -268,6 +277,17 @@ impl Upload {
         }
     }
 
+    pub fn ready(&mut self) -> Result<bool, Error> {
+        if !self.complete || self.form.is_some() {
+            return Ok(true);
+        }
+        self.writer
+            .as_mut()
+            .ok_or(Error::Transport)?
+            .prepare_commit()
+            .map_err(|_| Error::Transport)
+    }
+
     pub fn finish(mut self) -> Result<Reply, Error> {
         if let Some(form) = &self.form {
             form.finish()?;
@@ -278,7 +298,7 @@ impl Upload {
             Ok(Reply::committed())
         } else {
             writer.flush().map_err(|_| Error::Transport)?;
-            Ok(ack(&writer))
+            Ok(ack(writer.durable_len()))
         }
     }
 }

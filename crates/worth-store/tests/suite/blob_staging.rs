@@ -86,7 +86,7 @@ fn a_staged_upload_resumes_after_a_crash_from_its_last_durable_chunk() {
     assert_eq!(store.blobs().staged_leases(), [lease]);
     let mut writer = store.blobs().resume(lease).unwrap();
     assert!(
-        matches!(store.blobs().resume(lease), Err(Error::LeaseMissing { .. })),
+        matches!(store.blobs().resume(lease), Err(Error::LeaseBusy)),
         "one writer per lease"
     );
     let resume_at = writer.durable_len() as usize;
@@ -288,10 +288,10 @@ fn a_lease_aborted_while_its_batch_syncs_is_not_written_back() {
     store.blobs().put(b"after the race").unwrap();
 }
 
-/// A resume that fails to read a staged chunk leaves the lease resumable
-/// (and abortable) instead of attached to a writer that never existed.
+/// Resuming does no prefix I/O. A failed verification at commit must
+/// refuse publication and detach the lease for recovery or abort.
 #[test]
-fn a_resume_that_cannot_read_its_chunks_leaves_the_lease_resumable() {
+fn a_corrupt_resumed_prefix_refuses_commit_and_leaves_the_lease_detached() {
     let disk = RamDisk::new();
     let (store, _) = open_ram(&disk, config(1));
     let lease = {
@@ -301,7 +301,9 @@ fn a_resume_that_cannot_read_its_chunks_leaves_the_lease_resumable() {
     };
     let (segment, at) = locate(&disk, &Seed::new(14).bytes(64));
     assert!(disk.corrupt(&segment, at, &[0xff; 8]));
-    assert!(store.blobs().resume(lease).is_err());
+    let resumed = store.blobs().resume(lease).unwrap();
+    assert!(matches!(resumed.commit(), Err(Error::ChunkCorrupt { .. })));
+    assert!(store.blobs().blob_ids().is_empty());
     assert_eq!(store.blobs().staged_leases(), [lease]);
     store.blobs().abort_staged(lease).unwrap();
 }

@@ -5,12 +5,56 @@ mod network;
 use crate::{connection::ParkedConn, Error, TlsConfig, WorthHttpServer};
 use mio::{Poll, Token, Waker};
 use slab::Slab;
-use std::{io::Write, sync::Arc, time::Duration};
+use std::{
+    io::{self, Write},
+    sync::Arc,
+    time::Duration,
+};
 use worth_query_decl::WorthProgram;
 
 const WAKE: Token = Token(usize::MAX);
 const LISTENER: Token = Token(usize::MAX - 1);
 const SCRATCH: usize = 16384;
+const QUANTUM: usize = 128 * 1024;
+
+// One budget spans every read, plaintext write and TLS record on a
+// ready socket until the next poll. Keep it off the parked connection.
+struct Turn<'a, W> {
+    output: &'a mut W,
+    read_left: usize,
+    write_left: usize,
+}
+
+impl<'a, W> Turn<'a, W> {
+    fn new(output: &'a mut W) -> Self {
+        Self {
+            output,
+            read_left: QUANTUM,
+            write_left: QUANTUM,
+        }
+    }
+
+    fn exhausted(&self) -> bool {
+        self.read_left == 0 || self.write_left == 0
+    }
+}
+
+impl<W: Write> Write for Turn<'_, W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.write_left == 0 {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let n = self
+            .output
+            .write(bytes.split_at(self.write_left.min(bytes.len())).0)?;
+        self.write_left -= n;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.output.flush()
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ConnectionId {
@@ -27,6 +71,8 @@ pub struct Progress {
     pub queued_bytes: usize,
     pub queued_frames: usize,
     pub wants_write: bool,
+    /// The connection yielded with work left. Step again without waiting for I/O.
+    pub needs_step: bool,
     pub closed: bool,
 }
 
@@ -128,12 +174,22 @@ impl<P: WorthProgram> Reactor<'_, P> {
     }
 
     /// Advance one connection. Pass an empty slice for a timer, writable
-    /// event or dirty wake. WouldBlock preserves only pending output.
+    /// event or dirty wake. A turn accepts and writes at most 128 KiB
+    /// each. Resubmit unconsumed input and drive pending writes again.
     pub fn step(
         &mut self,
         id: ConnectionId,
         input: &[u8],
         output: &mut impl Write,
+    ) -> Result<Progress, Error> {
+        self.advance(id, input, &mut Turn::new(output))
+    }
+
+    fn advance(
+        &mut self,
+        id: ConnectionId,
+        input: &[u8],
+        turn: &mut Turn<'_, impl Write>,
     ) -> Result<Progress, Error> {
         let now = self.now()?;
         let entry = self
@@ -141,15 +197,21 @@ impl<P: WorthProgram> Reactor<'_, P> {
             .get_mut(id.index)
             .filter(|entry| entry.generation == id.generation)
             .ok_or(Error::Missing)?;
-        let result = drive(
+        let mut result = drive(
             &mut entry.conn,
             self.server,
             &self.waker,
             now,
-            input,
-            output,
+            input.split_at(turn.read_left.min(input.len())).0,
+            turn,
             self.scratch.as_mut(),
         );
+        if let Ok(progress) = &mut result {
+            turn.read_left -= progress.consumed;
+            progress.needs_step |= !progress.closed
+                && turn.exhausted()
+                && (progress.wants_write || progress.consumed < input.len());
+        }
         if result.as_ref().ok().is_none_or(|p| p.closed) {
             self.disconnect(id);
         }
@@ -187,7 +249,7 @@ fn drive<P: WorthProgram>(
         loop {
             conn.consume(server, &mut plain, now, waker);
             conn.flush(output, scratch, now, server)?;
-            if plain.is_empty() || conn.wants_write() || conn.finished() {
+            if plain.is_empty() || conn.wants_write() || conn.verifying() || conn.finished() {
                 break;
             }
         }
@@ -206,6 +268,7 @@ fn drive<P: WorthProgram>(
         queued_frames,
         queued_bytes,
         wants_write: conn.wants_write(),
+        needs_step: conn.verifying() && !conn.finished(),
         closed: conn.finished(),
     })
 }

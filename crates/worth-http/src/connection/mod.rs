@@ -220,7 +220,7 @@ impl ParkedConn {
         now: i64,
         waker: &Arc<Waker>,
     ) {
-        while !input.is_empty() && !self.abort {
+        while (!input.is_empty() || self.verifying()) && !self.abort {
             match &self.mode {
                 Mode::Closing(_) => break,
                 Mode::Events => {
@@ -235,6 +235,9 @@ impl ParkedConn {
                         self.out.control(framing::problem(&e));
                         self.mode = Mode::Closing(None);
                         self.request = None;
+                        break;
+                    }
+                    if self.verifying() {
                         break;
                     }
                     if matches!(self.mode, Mode::Events | Mode::Socket(_)) {

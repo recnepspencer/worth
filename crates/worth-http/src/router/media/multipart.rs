@@ -5,6 +5,11 @@ use worth_query_host::BlobUpload;
 
 enum State {
     Opening,
+    Padding {
+        closing: bool,
+        length: usize,
+        cr: bool,
+    },
     Headers,
     File,
     Closed,
@@ -56,18 +61,37 @@ impl Multipart {
             match self.state {
                 State::Opening => {
                     let opening = self.marker.get(2..).ok_or(Error::Invalid)?;
-                    let n = self.pending.len();
-                    let expected = opening
-                        .get(n)
-                        .or_else(|| b"\r\n".get(n.checked_sub(opening.len())?));
-                    if expected != Some(&b) {
+                    if opening.get(self.pending.len()) != Some(&b) {
                         return Err(Error::Invalid);
                     }
                     self.pending.push(b);
-                    if self.pending.len() == self.marker.len() {
+                    if self.pending.len() == opening.len() {
                         self.pending.clear();
-                        self.state = State::Headers;
+                        self.state = State::Padding {
+                            closing: false,
+                            length: opening.len(),
+                            cr: false,
+                        };
                     }
+                }
+                State::Padding {
+                    closing,
+                    length,
+                    cr,
+                } => {
+                    if length >= self.limits.max_header_bytes {
+                        return Err(Error::Headers);
+                    }
+                    self.state = match (cr, b) {
+                        (false, b' ' | b'\t' | b'\r') => State::Padding {
+                            closing,
+                            length: length + 1,
+                            cr: b == b'\r',
+                        },
+                        (true, b'\n') if closing => State::Closed,
+                        (true, b'\n') => State::Headers,
+                        _ => return Err(Error::Invalid),
+                    };
                 }
                 State::Headers => {
                     if self.pending.len() >= self.limits.max_header_bytes {
@@ -100,12 +124,7 @@ impl Multipart {
                     continue;
                 }
                 State::File => self.candidate(b, writer.as_mut().ok_or(Error::Invalid)?)?,
-                State::Closed => {
-                    if b"\r\n".get(self.pending.len()) != Some(&b) {
-                        return Err(Error::Invalid);
-                    }
-                    self.pending.push(b);
-                }
+                State::Closed => return Err(Error::Invalid),
             }
             bytes = rest;
         }
@@ -113,6 +132,10 @@ impl Multipart {
     }
 
     fn candidate(&mut self, b: u8, writer: &mut BlobUpload) -> Result<(), Error> {
+        if self.pending.len() >= self.limits.max_header_bytes {
+            return Err(Error::Headers);
+        }
+        let after_cr = self.pending.last() == Some(&b'\r');
         self.pending.push(b);
         if self.marker.starts_with(&self.pending) {
             return Ok(());
@@ -121,11 +144,20 @@ impl Multipart {
             Some(b"-" | b"\r") => return Ok(()),
             Some(b"--") => {
                 self.pending.clear();
-                self.state = State::Closed;
+                self.state = State::Padding {
+                    closing: true,
+                    length: self.marker.len(),
+                    cr: false,
+                };
                 return Ok(());
             }
             // A second part would exceed the single-field mount's quota.
             Some(b"\r\n") => return Err(Error::TooLarge),
+            Some([b' ' | b'\t', ..]) => match (after_cr, b) {
+                (false, b' ' | b'\t' | b'\r') => return Ok(()),
+                (true, b'\n') => return Err(Error::TooLarge),
+                _ => {}
+            },
             _ => {}
         }
         // CR occurs only at the beginning of the delimiter. Preserve a
@@ -139,7 +171,15 @@ impl Multipart {
     }
 
     pub fn finish(&self) -> Result<(), Error> {
-        if matches!(self.state, State::Closed) && matches!(self.pending.as_slice(), b"" | b"\r\n") {
+        if matches!(
+            self.state,
+            State::Closed
+                | State::Padding {
+                    closing: true,
+                    cr: false,
+                    ..
+                }
+        ) {
             Ok(())
         } else {
             Err(Error::Invalid)
@@ -164,17 +204,23 @@ fn headers(bytes: &[u8], max: usize, field: &str) -> Result<(), Error> {
     let mut found = false;
     let mut typed = false;
     for h in headers {
-        if !found && h.name.eq_ignore_ascii_case("content-disposition") {
+        if h.name.eq_ignore_ascii_case("content-disposition") {
+            if found {
+                return Err(Error::Invalid);
+            }
             disposition(
                 std::str::from_utf8(h.value).map_err(|_| Error::Invalid)?,
                 field,
             )?;
             found = true;
-        } else if !typed && h.name.eq_ignore_ascii_case("content-type") && !h.value.is_empty() {
+        } else if h.name.eq_ignore_ascii_case("content-type") {
+            if typed || h.value.is_empty() {
+                return Err(Error::Invalid);
+            }
             typed = true;
-        } else {
-            return Err(Error::Invalid);
         }
+        // RFC 7578 §4.8: other fields, including a part Content-Length,
+        // have no framing or application semantics.
     }
     if !found || used != bytes.len() {
         return Err(Error::Invalid);

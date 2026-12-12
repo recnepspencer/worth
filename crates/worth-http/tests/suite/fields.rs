@@ -13,6 +13,7 @@ use worth_query_host::{
 };
 
 mod downloads;
+mod outcomes;
 mod secrets;
 mod uploads;
 
@@ -91,7 +92,7 @@ struct World {
     keys: Arc<LocalKmsProvider>,
 }
 
-fn database(disk: &RamDisk, home: u8, once: bool) -> Test<(Home<Files>, FreshAuthIssuer<Auth>)> {
+fn database(media: RamMedia, home: u8, once: bool) -> Test<(Home<Files>, FreshAuthIssuer<Auth>)> {
     let issuer = FreshAuthIssuer::new(Auth);
     let policy = AuthChallengePolicy::new(1000).trusting(&issuer);
     let config = HomeConfig::new(
@@ -100,12 +101,16 @@ fn database(disk: &RamDisk, home: u8, once: bool) -> Test<(Home<Files>, FreshAut
         CursorKey::new([7; 32]),
     )
     .fresh_auth(if once { policy.single_use() } else { policy });
-    let (home, _) = Home::<Files>::open(RamMedia::new(disk), config)?;
+    let (home, _) = Home::<Files>::open(media, config)?;
     Ok((home, issuer))
 }
 
 fn open(disk: &RamDisk, home: u8, once: bool) -> Test<World> {
-    let (home, issuer) = database(disk, home, once)?;
+    open_on(RamMedia::new(disk), home, once)
+}
+
+fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
+    let (home, issuer) = database(media, home, once)?;
     let g = home.governance();
     let owner = g.register_principal(b"owner")?;
     let viewer = g.register_principal(b"viewer")?;
@@ -204,15 +209,26 @@ fn exchange(w: &World, input: &[u8], status: u16) -> Test<Vec<u8>> {
     let mut r = w.server.reactor()?;
     let id = r.connect(None)?;
     let mut out = Vec::new();
-    let p = r.step(id, input, &mut out)?;
-    assert!(!p.wants_write);
+    let mut rest = input;
+    let mut turns = 0;
+    loop {
+        turns += 1;
+        assert!(turns < 2048, "transfer did not finish");
+        let before = out.len();
+        let p = r.step(id, rest, &mut out)?;
+        assert!(p.needs_step || p.consumed > 0 || out.len() > before);
+        rest = rest.split_at(p.consumed).1;
+        if p.closed || (rest.is_empty() && !p.wants_write && !p.needs_step) {
+            break;
+        }
+    }
     assert!(
         out.starts_with(format!("HTTP/1.1 {status} ").as_bytes()),
         "{}",
         String::from_utf8_lossy(out.split(|b| *b == b'\n').next().ok_or("response")?)
     );
     if status < 400 {
-        assert_eq!(p.consumed, input.len());
+        assert!(rest.is_empty());
     }
     Ok(out)
 }

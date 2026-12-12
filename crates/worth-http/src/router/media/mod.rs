@@ -9,8 +9,17 @@ use bytes::Bytes;
 use http::StatusCode;
 use serde_json::Value;
 use std::io::Take;
-use worth_query_host::{BlobReader, Session};
+use worth_query_host::{Acted, BlobReader, Session};
 use zeroize::Zeroizing;
+
+fn check_commit<T>(outcome: Acted<T>) -> Result<(), Error> {
+    match outcome {
+        Acted::Executed(..) | Acted::Replayed { .. } => Ok(()),
+        Acted::InFlight => Err(Error::InFlight),
+        Acted::Conflict => Err(Error::Conflict),
+        Acted::Indeterminate(_) => Err(Error::Indeterminate),
+    }
+}
 
 pub(crate) enum Route<P> {
     Blob(Box<Begin<P>>),

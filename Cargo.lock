@@ -1787,6 +1787,7 @@ dependencies = [
  "trybuild",
  "worth-query-decl",
  "worth-query-host",
+ "worth-store",
  "zeroize",
 ]
 

@@ -120,8 +120,14 @@ fn a_partial_download_owns_the_last_gc_pin_through_its_final_byte() -> Test {
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)
     };
     assert_eq!(sweep()?.objects_removed, 0);
-    let p = r.step(id, &[], &mut window)?;
-    assert_eq!(p.queued_bytes, 1);
+    while window.remaining > 0 {
+        let before = window.remaining;
+        let p = r.step(id, &[], &mut window)?;
+        assert!(p.wants_write && window.remaining < before);
+        if window.remaining == 0 {
+            assert_eq!(p.queued_bytes, 1);
+        }
+    }
     assert_eq!(sweep()?.objects_removed, 0);
     assert_eq!(w.home.census()?.blob_staging_leases, 1);
     window.remaining = 1;
@@ -175,5 +181,48 @@ fn multipart_and_range_share_the_unbuffered_tls_connection() -> Test {
     }
     assert!(response.starts_with(b"HTTP/1.1 206 "));
     assert_eq!(split(&response)?.1, bytes.split_at(48888).1);
+    Ok(())
+}
+
+#[test]
+fn fast_transfers_yield_to_a_small_request_between_turns() -> Test {
+    let w = world()?;
+    let mut reactor = w.server.reactor()?;
+    let large = reactor.connect(None)?;
+    let small = reactor.connect(None)?;
+    let data = vec![42; 512 * 1024];
+    let upload = request("POST", "/file", "owner", FORM, &[PART, &data, END].concat());
+    let download = request("GET", "/file", "owner", "", b"");
+    let query = request("GET", "/list", "owner", "", b"");
+    for (input, sending) in [(&upload, true), (&download, false)] {
+        let mut output = Vec::new();
+        let mut rest = input.as_slice();
+        let mut turns = 0;
+        loop {
+            let before = output.len();
+            let p = reactor.step(large, rest, &mut output)?;
+            let written = output.len() - before;
+            assert!(p.consumed <= 128 * 1024 && written <= 128 * 1024);
+            assert!(!p.closed && p.consumed + written > 0);
+            rest = rest.split_at(p.consumed).1;
+            turns += 1;
+            if rest.is_empty() && !p.wants_write {
+                break;
+            }
+            assert!(p.needs_step);
+            let mut reply = Vec::new();
+            assert_eq!(
+                reactor.step(small, &query, &mut reply)?.consumed,
+                query.len()
+            );
+            assert!(reply.starts_with(b"HTTP/1.1 200 "));
+        }
+        assert!(turns >= 4);
+        if sending {
+            assert!(output.starts_with(b"HTTP/1.1 204 "));
+        } else {
+            assert_eq!(split(&output)?.1, data);
+        }
+    }
     Ok(())
 }

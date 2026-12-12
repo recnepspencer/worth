@@ -90,6 +90,8 @@ pub enum Error {
     ChunkCorrupt { chunk: String },
     /// A staging lease is unknown or already closed.
     LeaseMissing { lease: u64 },
+    /// Another writer still owns this upload.
+    LeaseBusy,
     /// A seek before the start of a blob.
     SeekBeforeStart,
     /// A root pin transition refused.
@@ -196,6 +198,7 @@ impl fmt::Display for Error {
                 f,
                 "staging lease {lease} is unknown or closed; start a new writer"
             ),
+            Self::LeaseBusy => f.write_str("the upload still has an attached writer"),
             Self::SeekBeforeStart => f.write_str("a seek would move before the start of the blob"),
             Self::PinRefused { reason } => write!(f, "root pin refused: {reason}"),
             Self::Poisoned => f.write_str(
@@ -244,6 +247,7 @@ impl Error {
             Self::BlobMissing { .. } => ErrorSpec::new("STORE_BLOB_MISSING", NotFound, FINAL, true, 404, "Store the blob before referring to it."),
             Self::ChunkCorrupt { .. } => ErrorSpec::new("STORE_CHUNK_CORRUPT", Internal, FINAL, true, 500, "Restore the blob from its source."),
             Self::LeaseMissing { .. } => ErrorSpec::new("STORE_LEASE_MISSING", NotFound, FINAL, true, 404, "Start a new staged upload."),
+            Self::LeaseBusy => ErrorSpec::new("STORE_LEASE_BUSY", Unavailable, RETRY, true, 503, "Retry when the previous writer has detached."),
             Self::SeekBeforeStart => ErrorSpec::new("STORE_SEEK_BEFORE_START", Validation, FINAL, true, 416, "Seek to a position at or after the start of the blob."),
             Self::PinRefused { .. } => ErrorSpec::new("STORE_PIN_REFUSED", Unavailable, FINAL, true, 409, "Re-read the root pins and request a transition they allow."),
             Self::Poisoned => ErrorSpec::new("STORE_POISONED", Internal, FINAL, true, 503, "Reopen the store to recover from the failed write."),
@@ -282,6 +286,7 @@ impl From<Error> for io::Error {
             | Error::CheckpointBehind { .. }
             | Error::ChunkCorrupt { .. }
             | Error::LeaseMissing { .. }
+            | Error::LeaseBusy
             | Error::PinRefused { .. }
             | Error::Poisoned
             | Error::FullSyncUnavailable { .. }

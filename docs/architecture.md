@@ -71,22 +71,22 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,259 | 1,500 | 125,588 |
-| `worth-value` | 4,081 | 12,000 | 93,935 |
-| `worth-expr` | 12,098 | 16,000 | 43,516 |
-| `worth-ptree` | 2,681 | 8,000 | 89,886 |
-| `worth-exec` | 3,164 | 7,000 | 73,473 |
-| `worth-merge` | 4,954 | 8,500 | 65,814 |
-| `worth-signal` | 9,449 | 20,000 | 70,309 |
-| `worth-store` | 10,108 | 42,000 | 70,968 |
-| `worth-authz` | 8,242 | 10,000 | 77,756 |
-| `worth-relational` | 38,096 | 58,000 | 60,860 |
-| `worth-macros` | 3,202 | 10,000 | 34,620 |
-| `worth-query-decl` | 8,654 | 10,000 | 31,418 |
-| `worth-query-host` | 15,642 | 24,000 | 22,764 |
-| `worth-http` | 4,170 | 8,000 | 4,170 |
+| `worth-id` | 1,259 | 1,500 | 125,812 |
+| `worth-value` | 4,081 | 12,000 | 94,137 |
+| `worth-expr` | 12,098 | 16,000 | 43,697 |
+| `worth-ptree` | 2,681 | 8,000 | 90,088 |
+| `worth-exec` | 3,164 | 7,000 | 73,675 |
+| `worth-merge` | 4,954 | 8,500 | 66,016 |
+| `worth-signal` | 9,449 | 20,000 | 70,511 |
+| `worth-store` | 10,130 | 42,000 | 71,192 |
+| `worth-authz` | 8,242 | 10,000 | 77,958 |
+| `worth-relational` | 38,117 | 58,000 | 61,062 |
+| `worth-macros` | 3,202 | 10,000 | 34,801 |
+| `worth-query-decl` | 8,654 | 10,000 | 31,599 |
+| `worth-query-host` | 15,650 | 24,000 | 22,945 |
+| `worth-http` | 4,343 | 8,000 | 4,343 |
 | `worth-devtools` | 2,952 | 7,000 | 2,952 |
-| **total** | **128,752** | 246,000 | |
+| **total** | **128,976** | 246,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -529,11 +529,14 @@ can try to spend its ticket again. Undo moves a branch without restoring
 spent custody.
 
 Whole 64 KiB chunks become durable after the segment and lease log sync.
-Resume rehashes one verified chunk at a time using constant additional
-memory over the resident digest index. A short tail remains volatile until
-completion. During the upload handoff the object frame has its own
-identity, so recovery keeps the original lease log until the finished
-ticket has been published durably. The close census counts attached
+Offset queries and resumed appends use the durable chunk count. They
+check custody before inspecting the lease. An attached writer makes the
+lease busy. A resumed writer verifies and hashes its prefix once at
+completion, one chunk at a time using constant additional memory over the
+resident digest index. A short tail remains volatile until completion.
+During the upload handoff the object frame has its own identity,
+so recovery keeps the original lease log until the finished ticket has
+been published durably. The close census counts attached
 writers and reader or publication pins. A parked log can survive close
 and reopen subject to the store's recovery-epoch limit (two epochs by
 default). Custody expires after 24 hours on the home clock. Each collection
@@ -761,9 +764,14 @@ cursor matching the disclosed page receives `UpToDate`.
 TLS 1.3 and AWS-LC. Its bounded accept loop, also available for socket
 handoff through `Reactor::accept_ready`, isolates failed accepts and
 registrations. One reactor owns its slab and 16 KiB scratch buffers.
-Handlers run synchronously on its thread. Multiple reactors can share the
-server's admission limits. Dirty callbacks wake the poller, which also
-waits for the earliest posture, pacing, read, write or keepalive deadline.
+Each socket gets up to 128 KiB of input and 128 KiB of output per poll.
+A resumed finish yields between verified chunks. The poller includes
+sockets that yielded in the next turn even without a new readiness edge.
+When `Progress::needs_step` is true, call `Reactor::step` again without
+waiting for I/O. Handlers run synchronously on the reactor thread.
+Multiple reactors can share the server's admission limits. Dirty callbacks
+wake the poller, which also waits for the earliest posture, pacing, read,
+write or keepalive deadline.
 
 The parked-subscriber test charges the connection slab and retained Rust
 allocations. Its 3 KiB limit excludes native AWS-LC allocations and

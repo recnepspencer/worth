@@ -2,7 +2,7 @@
 //! finished objects share its deadline and the same single-use ticket.
 
 use worth_id::EntityId;
-use worth_store::{BlobWriter, LeaseId};
+use worth_store::{BlobStore, BlobWriter, LeaseId};
 use worth_value::{BlobRef, Timestamp};
 
 use super::Home;
@@ -57,6 +57,13 @@ impl BlobUpload {
         Ok(self.writer.flush()?)
     }
 
+    /// Verify at most one resumed chunk toward commit. The caller may
+    /// yield between steps. Commit finishes any remaining verification.
+    pub fn prepare_commit(&mut self) -> Result<bool, Error> {
+        self.current()?;
+        Ok(self.writer.prepare_commit()?)
+    }
+
     /// Finishes uploading. Custody remains until attachment, abort or expiry.
     pub fn commit(self) -> Result<StagedBlobId, Error> {
         self.current()?;
@@ -102,7 +109,26 @@ impl Home {
         })
     }
 
+    pub fn upload_offset(&self, owner: EntityId, id: StagedBlobId) -> Result<u64, Error> {
+        self.with_upload(owner, id, BlobStore::upload_offset)
+    }
+
     pub fn resume_upload(&self, owner: EntityId, id: StagedBlobId) -> Result<BlobUpload, Error> {
+        let writer = self.with_upload(owner, id, BlobStore::resume)?;
+        Ok(BlobUpload {
+            home: self.clone(),
+            owner,
+            id,
+            writer,
+        })
+    }
+
+    fn with_upload<T>(
+        &self,
+        owner: EntityId,
+        id: StagedBlobId,
+        access: impl FnOnce(&BlobStore, LeaseId) -> Result<T, worth_store::Error>,
+    ) -> Result<T, Error> {
         let pass = admit::<StageBlobOp>(&self.shared.admission)?;
         let root = self.root()?;
         let row = root.home_rows.get(&id.key())?;
@@ -110,14 +136,9 @@ impl Home {
         if id.held(root.home, owner, self.now()?, fields)?.is_some() {
             return Err(unavailable());
         }
-        let writer = self.store().blobs().resume(id.lease)?;
+        let result = access(self.store().blobs(), id.lease)?;
         pass.recheck(&self.shared.admission)?;
-        Ok(BlobUpload {
-            home: self.clone(),
-            owner,
-            id,
-            writer,
-        })
+        Ok(result)
     }
 
     pub fn abort_upload(&self, owner: EntityId, id: StagedBlobId) -> Result<(), Error> {

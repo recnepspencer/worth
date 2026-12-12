@@ -32,6 +32,7 @@ fn malformed_oversized_and_disconnected_forms_never_publish() -> Test {
     for (body, status) in [
         ([PART, b"no terminator"].concat(), 400),
         ([PART, b"\r\n--abc\r\n", PART, END].concat(), 413),
+        ([PART, b"\r\n--abc \t\r\n", PART, END].concat(), 413),
         ([PART, END, b"extra"].concat(), 400),
         ([b"--abc\r\n".as_slice(), &[b'A'; 513]].concat(), 431),
         (
@@ -183,7 +184,7 @@ fn offsets_survive_drop_and_cold_reopen_but_short_tails_do_not() -> Test {
     let (owner, viewer, vault) = (w.owner, w.viewer, w.vault);
     drop(w);
     disk.crash();
-    let (home, issuer) = database(&disk, 1, true)?;
+    let (home, issuer) = database(RamMedia::new(&disk), 1, true)?;
     let w = make(home, owner, viewer, vault, issuer, MAIN)?;
     let offset = format!("Upload-Token: {token}\r\n");
     assert_eq!(
@@ -248,5 +249,130 @@ fn chunk_sizes_are_charged_against_the_resumed_prefix_before_data() -> Test {
     assert_eq!(p.consumed, head.len());
     let offset = get(&w, &format!("Upload-Token: {token}\r\n"), 204)?;
     assert_eq!(header(&offset, "Upload-Offset: ")?, "65536");
+    Ok(())
+}
+
+#[test]
+fn part_length_and_extension_headers_cannot_frame_the_file() -> Test {
+    let w = world()?;
+    let form = b"--abc\r\nContent-Disposition: form-data; name=file\r\nContent-Length: 1\r\nX-Custom: ignored\r\n\r\nwhole\r\n--abc--\r\n";
+    exchange(&w, &request("POST", "/file", "owner", FORM, form), 204)?;
+    assert_eq!(split(&get(&w, "", 200)?)?.1, b"whole");
+    Ok(())
+}
+
+#[test]
+fn delimiter_padding_may_split_at_every_byte_but_cannot_exceed_the_line_limit() -> Test {
+    let w = world()?;
+    let form =
+        b"--abc \t \r\nContent-Disposition: form-data; name=file\r\n\r\nbody\r\n--abc--\t \t\r\n";
+    let mut r = w.server.reactor()?;
+    let id = r.connect(None)?;
+    let mut out = Vec::new();
+    for byte in request("POST", "/file", "owner", FORM, form) {
+        assert!(out.is_empty());
+        r.step(id, &[byte], &mut out)?;
+    }
+    assert!(out.starts_with(b"HTTP/1.1 204 "));
+    for start in [b"--abc".as_slice(), &[PART, b"other\r\n--abc--"].concat()] {
+        exchange(
+            &w,
+            &request(
+                "POST",
+                "/file",
+                "owner",
+                FORM,
+                &[start, &[b' '; 513]].concat(),
+            ),
+            431,
+        )?;
+    }
+    assert_eq!(split(&get(&w, "", 200)?)?.1, b"body");
+    Ok(())
+}
+
+#[test]
+fn offsets_and_appends_never_read_back_the_durable_prefix() -> Test {
+    let w = world()?;
+    let token = create(&w)?;
+    let query = format!("Upload-Token: {token}\r\n");
+    let mut data = Vec::new();
+    for n in 0..8u8 {
+        let offset = data.len();
+        let before = w.home.media_counters();
+        assert_eq!(
+            header(&get(&w, &query, 204)?, "Upload-Offset: ")?,
+            offset.to_string()
+        );
+        exchange(&w, &append(&token, offset + 1, "append", b"x"), 409)?;
+        let block = vec![n; CHUNK];
+        exchange(&w, &append(&token, offset, "append", &block), 204)?;
+        let read = w.home.media_counters().since(&before).read_bytes;
+        assert!(read < 65536, "read {read} bytes with prefix {offset}");
+        data.extend_from_slice(&block);
+    }
+    // A finish verifies once, yielding between durable chunks. Hold
+    // a pipelined query behind the action until publication completes.
+    let mut r = w.server.reactor()?;
+    let id = r.connect(None)?;
+    let other = r.connect(None)?;
+    let query = request("GET", "/list", "owner", "", b"");
+    let finish = append(&token, data.len(), "finish", b"end");
+    let wire = [finish.as_slice(), &query].concat();
+    let mut out = Vec::new();
+    for at in 0..8 {
+        let before = w.home.media_counters();
+        let p = r.step(id, if at == 0 { &wire } else { &[] }, &mut out)?;
+        let read = w.home.media_counters().since(&before).read_bytes;
+        assert!(
+            (65536..131072).contains(&read),
+            "read {read} bytes on turn {at}"
+        );
+        assert_eq!(p.consumed, if at == 0 { finish.len() } else { 0 });
+        assert_eq!(p.needs_step, at < 7);
+        if p.needs_step {
+            assert!(out.is_empty());
+            let mut reply = Vec::new();
+            r.step(other, &query, &mut reply)?;
+            assert!(reply.starts_with(b"HTTP/1.1 200 "));
+        }
+    }
+    assert!(out.starts_with(b"HTTP/1.1 204 "));
+    let mut reply = Vec::new();
+    r.step(id, &query, &mut reply)?;
+    assert!(reply.starts_with(b"HTTP/1.1 200 "));
+    data.extend_from_slice(b"end");
+    assert_eq!(split(&get(&w, "", 200)?)?.1, data);
+    Ok(())
+}
+
+#[test]
+fn only_the_owner_can_retry_a_still_attached_upload() -> Test {
+    let w = world()?;
+    let token = create(&w)?;
+    let query = format!("Upload-Token: {token}\r\n");
+    let mut reactor = w.server.reactor()?;
+    let id = reactor.connect(None)?;
+    let upload = append(&token, 0, "append", &vec![5; CHUNK + 1]);
+    let mut out = Vec::new();
+    reactor.step(id, upload.split_at(upload.len() - 1).0, &mut out)?;
+    assert!(out.is_empty());
+    exchange(&w, &request("GET", "/file", "viewer", &query, b""), 404)?;
+    for response in [
+        get(&w, &query, 503)?,
+        exchange(&w, &append(&token, 0, "finish", b"retry"), 503)?,
+    ] {
+        let problem: serde_json::Value = serde_json::from_slice(split(&response)?.1)?;
+        assert_eq!(
+            problem.get("retryable"),
+            Some(&serde_json::Value::Bool(true))
+        );
+    }
+    reactor.disconnect(id);
+    assert_eq!(
+        header(&get(&w, &query, 204)?, "Upload-Offset: ")?,
+        CHUNK.to_string()
+    );
+    exchange(&w, &append(&token, CHUNK, "finish", b"retry"), 204)?;
     Ok(())
 }

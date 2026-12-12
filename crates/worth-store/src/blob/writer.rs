@@ -32,7 +32,8 @@ pub struct BlobWriter {
     buffer: Vec<u8>,
     /// Whole chunks not yet flushed.
     batch: Vec<(ChunkId, Vec<u8>)>,
-    durable_len: u64,
+    durable: usize,
+    hashed: usize,
     hasher: Sha256,
     /// Committed or aborted: dropping the writer flushes nothing.
     closed: bool,
@@ -94,41 +95,42 @@ impl BlobStore {
 }
 
 impl BlobWriter {
-    pub(crate) fn start(store: BlobStore, attachment: Attachment) -> Self {
+    pub(crate) fn start(store: BlobStore, attachment: Attachment, durable: usize) -> Self {
         Self {
             store,
             buffer: Vec::with_capacity(CHUNK_BYTES),
             batch: Vec::new(),
-            durable_len: 0,
+            durable,
+            hashed: 0,
             hasher: Sha256::new(),
             closed: false,
             attachment,
         }
     }
 
-    pub(crate) fn resume(
-        store: BlobStore,
-        attachment: Attachment,
-        count: usize,
-    ) -> Result<Self, Error> {
-        let mut writer = Self::start(store, attachment);
-        // Copy one digest out of the lease at a time. Never clone the
-        // growing log or hold its mutex during verified chunk I/O.
-        for at in 0..count {
-            let id = writer
+    /// Advance the whole-file digest by at most one chunk. Returns true
+    /// when caught up. Commit completes any work the caller did not drive.
+    /// Copy only the next digest under the lease lock, then verify its
+    /// bytes outside the lock. Probes and intermediate appends do no reads.
+    pub fn prepare_commit(&mut self) -> Result<bool, Error> {
+        if self.hashed < self.durable {
+            let id = self
                 .store
                 .inner
                 .state()?
                 .leases
-                .get(&writer.lease())
-                .and_then(|open| open.record.chunks.get(at))
+                .get(&self.lease())
+                .and_then(|open| open.record.chunks.get(self.hashed))
                 .copied()
-                .ok_or_else(|| writer.missing())?;
-            let chunk = writer.store.read_chunk(&id)?;
-            writer.hasher.update(&chunk);
-            writer.durable_len += usize_to_u64(chunk.len());
+                .ok_or_else(|| self.missing())?;
+            self.hasher.update(self.store.read_chunk(&id)?);
+        } else if let Some((_, bytes)) = self.batch.get(self.hashed - self.durable) {
+            self.hasher.update(bytes);
+        } else {
+            return Ok(true);
         }
-        Ok(writer)
+        self.hashed += 1;
+        Ok(self.hashed == self.durable + self.batch.len())
     }
 
     pub fn lease(&self) -> LeaseId {
@@ -137,7 +139,7 @@ impl BlobWriter {
 
     /// Bytes accepted so far.
     pub fn len(&self) -> u64 {
-        self.durable_len
+        self.durable_len()
             + usize_to_u64(self.batch.len() * CHUNK_BYTES)
             + usize_to_u64(self.buffer.len())
     }
@@ -148,7 +150,7 @@ impl BlobWriter {
 
     /// Bytes flushed durably: where a resumed upload continues.
     pub fn durable_len(&self) -> u64 {
-        self.durable_len
+        usize_to_u64(self.durable) * usize_to_u64(CHUNK_BYTES)
     }
 
     fn missing(&self) -> Error {
@@ -166,7 +168,10 @@ impl BlobWriter {
             bytes = rest;
             if self.buffer.len() == CHUNK_BYTES {
                 let chunk = std::mem::replace(&mut self.buffer, Vec::with_capacity(CHUNK_BYTES));
-                self.hasher.update(&chunk);
+                if self.hashed == self.durable + self.batch.len() {
+                    self.hasher.update(&chunk);
+                    self.hashed += 1;
+                }
                 self.batch.push((sha256(&chunk), chunk));
                 if self.batch.len() * CHUNK_BYTES >= self.store.inner.settings.batch_bytes {
                     self.flush()?;
@@ -251,7 +256,7 @@ impl BlobWriter {
         synced?;
         open.record.chunks.extend(ids);
         open.pending.clear();
-        self.durable_len = open.record.len();
+        self.durable = open.record.chunks.len();
         self.batch.clear();
         Ok(())
     }
@@ -291,6 +296,7 @@ impl BlobWriter {
     }
 
     fn seal_object(&mut self, frame: LeaseId) -> Result<super::BlobPin, Error> {
+        while !self.prepare_commit()? {}
         let tail = std::mem::take(&mut self.buffer);
         self.hasher.update(&tail);
         let blob = BlobId::from_bytes(self.hasher.clone().finalize().into());
