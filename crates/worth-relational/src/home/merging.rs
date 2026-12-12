@@ -369,8 +369,9 @@ impl Home {
             note(&mut tx)?;
         }
         tx.reconcile(carried)?;
-        self.commit_with(&pass, tx, Some(source), |now| {
-            if options.expected.is_some() && now.reference(source)?.head != from {
+        let conditional = options.expected.is_some();
+        self.commit_with(&pass, tx, Some(source), move |now| {
+            if conditional && now.reference(source)?.head != from {
                 return Err(Error::MergePlanChanged);
             }
             Ok(())

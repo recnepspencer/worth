@@ -18,6 +18,27 @@ use crate::view::ReadView;
 use crate::{Error, LeaseGrant, LeaseState};
 use transition::increment;
 
+/// Only independent, single-subject lease actions can be ordered by
+/// subject. A mixed action always keeps its place and its own WAL frame.
+pub(super) fn single_subject(delta: Option<&crate::commit::RootDelta>) -> Option<EntityId> {
+    let crate::commit::RootDelta::Home { writes, effects } = delta? else {
+        return None;
+    };
+    if !effects.is_empty() {
+        return None;
+    }
+    let mut subject = None;
+    for write in writes {
+        let cluster = write.key.cluster();
+        if cluster == SystemCluster::Leases.id() && subject.is_none() {
+            subject = Some(write.key.entity());
+        } else if cluster != SystemCluster::LeaseExpiries.id() {
+            return None;
+        }
+    }
+    subject
+}
+
 fn lease_key(subject: EntityId) -> RowKey {
     RowKey::system(SystemCluster::Leases, subject, PRESENCE)
 }

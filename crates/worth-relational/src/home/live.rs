@@ -3,7 +3,7 @@
 //! window. A commit wakes a listener only when the release fence
 //! says the audience can observe at least one of its changes, so a commit
 //! that touches only hidden rows costs the subscriber nothing. Callbacks run
-//! outside the registry and writer locks, possibly still on the branch lane.
+//! after releasing the registry, writer and branch lanes.
 //! When clock or fact lookup fails, the commit delivers nothing and leaves the
 //! subscriber lagged, so it resynchronizes instead of missing a change.
 //! A subscription narrowed to a [`crate::WatchFootprint`] is told nothing of a
@@ -214,64 +214,66 @@ impl Home {
     /// subscription that can observe one of them.
     pub(super) fn notify_live(
         &self,
-        branch: BranchId,
-        before: &DbRoot,
-        after: &DbRoot,
-        changes: &[RowChange],
+        live: &mut Live,
+        step: &super::shown::Transition,
+        wakes: &mut Vec<Wakes>,
     ) {
-        let mut wakes: Vec<Wakes> = Vec::new();
+        let Some(branch) = step.staged.branch else {
+            return;
+        };
+        let changes = &step.staged.changes;
+        if live.watches.is_empty() || changes.is_empty() {
+            return;
+        }
+        let (before, after) = (&*step.before, &*step.after);
         let mut lagged = Vec::new();
-        if let Ok(mut live) = self.shared.live.lock() {
-            let at = self.now();
-            let roots = (before, after);
-            let matched = live.matched(self, branch, roots, changes, at.as_ref().ok().copied());
-            let mut selected = Vec::new();
-            for (destination, coverage) in matched.destinations {
-                let Some(watch) = live.watches.get_mut(&destination.watch) else {
-                    continue;
-                };
-                let reader = watch.reader;
-                let Ok(interest) = watch.interest(destination.interest) else {
-                    continue;
-                };
-                let relevant = coverage.candidates(changes, &mut selected);
-                let watched: Vec<RowChange>;
-                let relevant = match &interest.footprint {
-                    None => relevant,
-                    Some(footprint) => {
-                        watched = footprint.judged(relevant);
-                        if watched.is_empty() {
-                            continue;
-                        }
-                        &watched
+        let at = self.now();
+        let roots = (before, after);
+        let matched = live.matched(self, branch, roots, changes, at.as_ref().ok().copied());
+        let mut selected = Vec::new();
+        for (destination, coverage) in matched.destinations {
+            let Some(watch) = live.watches.get_mut(&destination.watch) else {
+                continue;
+            };
+            let reader = watch.reader;
+            let Ok(interest) = watch.interest(destination.interest) else {
+                continue;
+            };
+            let relevant = coverage.candidates(changes, &mut selected);
+            let watched: Vec<RowChange>;
+            let relevant = match &interest.footprint {
+                None => relevant,
+                Some(footprint) => {
+                    watched = footprint.judged(relevant);
+                    if watched.is_empty() {
+                        continue;
                     }
-                };
-                let observed = at.clone().and_then(|at| {
-                    let audience = reader.on(branch, at);
-                    self.disclosed_change(audience, interest.range, (before, after), relevant)
-                });
-                match observed {
-                    Ok(Some(change)) => match &mut interest.listener {
-                        Listener::Changes(stream) => wakes.push(stream.0.publish(change)),
-                        Listener::Invalidations(signal) => {
-                            if interest.lagged == 0 {
-                                lagged.push(signal.wake());
-                            }
-                            interest.lagged += 1;
+                    &watched
+                }
+            };
+            let observed = at.clone().and_then(|at| {
+                let audience = reader.on(branch, at);
+                self.disclosed_change(audience, interest.range, (before, after), relevant)
+            });
+            match observed {
+                Ok(Some(change)) => match &mut interest.listener {
+                    Listener::Changes(stream) => wakes.push(stream.0.publish(change)),
+                    Listener::Invalidations(signal) => {
+                        if interest.lagged == 0 {
+                            lagged.push(signal.wake());
                         }
-                    },
-                    Ok(None) => {}
-                    Err(_) => {
                         interest.lagged += 1;
-                        lagged.extend(interest.wake());
                     }
+                },
+                Ok(None) => {}
+                Err(_) => {
+                    interest.lagged += 1;
+                    lagged.extend(interest.wake());
                 }
             }
         }
         // Preserve publication order: data first, then invalidations.
-        for wake in wakes.into_iter().chain(lagged) {
-            wake.notify();
-        }
+        wakes.extend(lagged);
     }
 
     fn disclosed_change(

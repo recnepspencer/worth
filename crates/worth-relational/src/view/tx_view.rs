@@ -183,19 +183,21 @@ impl Tx {
     /// same grant boundaries as pinned reads, on this attempt's own root.
     pub(crate) fn refresh_authority(&mut self, now: Timestamp) -> Result<(), Error> {
         let opening = self.audience()?;
-        let observed = !self.observations.is_empty();
-        if self.rows.reads().disclosure && (observed || now != opening.at()) {
-            let earlier = opening.as_of(now.min(opening.at()));
-            let boundary = next_boundary(&self.base, earlier)?;
-            if boundary.is_some_and(|at| at <= now.max(opening.at())) {
-                return Err(Error::Conflict(ConflictReason::ReadSetChanged));
-            }
-            // Publication must still be inside this authority window,
-            // including both branch Enter and subject Read.
-            if observed {
-                self.observations.valid_until = boundary;
-            }
+        // A blind write first checks authority at seal. A disclosed input
+        // also depends on the window in which the transaction opened.
+        let disclosed = self.rows.reads().disclosure;
+        let start = if disclosed {
+            now.min(opening.at())
+        } else {
+            now
+        };
+        let boundary = next_boundary(&self.base, opening.as_of(start))?;
+        if disclosed && boundary.is_some_and(|at| at <= now.max(opening.at())) {
+            return Err(Error::Conflict(ConflictReason::ReadSetChanged));
         }
+        // Waiting for another writer can cross a boundary even if the
+        // action made no volatile observation and sealed immediately.
+        self.observations.valid_until = boundary;
         self.actor = self.actor.map(|actor| actor.as_of(now));
         self.observer = self.observer.map(|observer| observer.as_of(now));
         Ok(())

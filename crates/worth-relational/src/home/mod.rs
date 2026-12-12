@@ -21,6 +21,7 @@ mod driving;
 mod due;
 mod effects;
 mod git;
+mod group;
 mod home_records;
 mod keyed;
 mod lanes;
@@ -119,6 +120,7 @@ pub(crate) struct Shared {
     pub(crate) store: Store,
     pub(crate) config: HomeConfig,
     pub(crate) writer: Mutex<Writer>,
+    group: group::Queue,
     /// Woken whenever the root readers see advances, or the writer is
     /// poisoned.
     pub(crate) shown: Condvar,

@@ -138,31 +138,36 @@ impl WalLog {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Assigns the next LSN to `payload` and drives it to `need` (`None`:
+    /// Assigns a contiguous run and drives its last LSN to `need` (`None`:
     /// leave it in the tail unless the tail is over its byte budget).
     pub(crate) fn append(
         &self,
-        payload: RecordPayload<'_>,
+        records: &[RecordPayload<'_>],
         need: Option<Need>,
     ) -> Result<u64, Error> {
         let (lsn, spill) = {
             let mut state = self.lock();
             self.health.check()?;
-            let lsn = state.next_lsn;
-            state.next_lsn = lsn.checked_add(1).ok_or(Error::Exhausted)?;
+            let first = state.next_lsn;
+            let next = first
+                .checked_add(usize_to_u64(records.len()))
+                .ok_or(Error::Exhausted)?;
+            let bytes = records
+                .iter()
+                .map(|record| usize_to_u64(record.frame_len()))
+                .sum();
             let usage = StorageUsage {
                 wal_tail: usize_to_u64(state.tail.len_bytes()),
                 ..StorageUsage::default()
             };
-            let spill = !self.envelope.admits(
-                &usage,
-                StorageRequest::WalTail(usize_to_u64(payload.frame_len())),
-            );
-            let epoch = self.epoch;
-            state
-                .tail
-                .push(lsn, |out| encode_frame(out, lsn, epoch, payload));
-            (lsn, spill)
+            let spill = !self.envelope.admits(&usage, StorageRequest::WalTail(bytes));
+            for (lsn, &payload) in (first..next).zip(records) {
+                state
+                    .tail
+                    .push(lsn, |out| encode_frame(out, lsn, self.epoch, payload));
+            }
+            state.next_lsn = next;
+            (next - 1, spill)
         };
         match need {
             Some(need) => self.drive(lsn, need)?,

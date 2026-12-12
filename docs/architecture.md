@@ -42,6 +42,23 @@ work the same way for every table, including the engine's own system rows.
 
 ### WAL receipts and recovery
 
+Single-branch durable transactions seal concurrently. An idle Home writer
+starts immediately. While it is busy, up to 256 sealed actions can queue
+without holding branch lanes. The oldest waiter takes the next group and
+acquires its lanes in order. Consecutive single-subject lease actions sort
+stably by subject. A group stops at 256 changes or 256 KiB of encoded
+records, keeping a larger individual transaction intact.
+
+Each action passes the existing commit fence against the preceding accepted
+root. Refused actions consume no LSN. The store assigns the accepted frames
+consecutive LSNs under one WAL lock. The Home releases its writer before
+syncing through the last frame. Only the durable receipt releases those
+roots to readers, with live changes evaluated at each intermediate head.
+A failed flush leaves the published head intact and poisons the writer.
+Recovery may find complete unacknowledged frames, including after a lost
+manifest reply. A group shares the cost of durability, while each action
+remains an independent recovery unit.
+
 One device handle holds the filesystem or RAM writer lock. Each open also
 requires that handle's exclusive `WriterLease`, returned by `Media::lock`
 and forwarded by wrappers. The fused media owns it through admission and

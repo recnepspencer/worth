@@ -48,11 +48,11 @@ impl Home {
     pub(super) fn await_shown(&self, lsn: u64) -> Result<(), Error> {
         let mut writer = self.shared.writer.lock().map_err(|_| Error::Poisoned)?;
         loop {
-            if writer.shown.shows(lsn) {
-                return Ok(());
-            }
             if writer.poisoned {
                 return Err(Error::Poisoned);
+            }
+            if writer.shown.shows(lsn) {
+                return Ok(());
             }
             writer = self
                 .shared
@@ -87,6 +87,13 @@ impl Home {
     pub(super) fn poisoned_by(&self, failed: Error) -> Error {
         if let Ok(mut writer) = self.shared.writer.lock() {
             writer.poisoned = true;
+            // Only recovery can decide the WAL suffix. Retain the last
+            // visible head, including independent speculative branches.
+            if let Ok(visible) = self.root() {
+                writer.root = visible;
+                writer.shown = Shown::default();
+                writer.since_checkpoint = None;
+            }
         }
         self.shared.shown.notify_all();
         failed

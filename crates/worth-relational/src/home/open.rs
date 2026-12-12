@@ -200,6 +200,7 @@ impl Home {
                 poisoned: false,
                 since_checkpoint: None,
             }),
+            group: Default::default(),
             shown: Condvar::new(),
             published: RwLock::new(Arc::new(root)),
             synced: AtomicU64::new(last),

@@ -9,10 +9,12 @@ use std::sync::Arc;
 use worth_authz::Audience;
 use worth_id::{BranchId, EntityId};
 
+use super::group::Submission;
 use super::receipt::{CommitOutcome, Receipt};
 use super::Home;
 use crate::commit::{admit_prepared, seal, CommitStage, DbRoot, Tx};
 use crate::constraints::class_grant;
+use crate::git::DurabilityPolicy;
 use crate::lifecycle::{admit, ActAsPrincipalOp, ActOp, CommitOp, GatePass, GatedOp, Role};
 use crate::schema::RolloutPosture;
 use crate::Error;
@@ -90,7 +92,7 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         tx: Tx,
-        check: impl Fn(&DbRoot) -> Result<(), Error>,
+        check: impl Fn(&DbRoot) -> Result<(), Error> + Send + 'static,
     ) -> CommitOutcome {
         self.commit_with(pass, tx, None, check)
     }
@@ -103,7 +105,7 @@ impl Home {
         pass: &GatePass<Op>,
         mut tx: Tx,
         merge_from: Option<BranchId>,
-        check: impl Fn(&DbRoot) -> Result<(), Error>,
+        check: impl Fn(&DbRoot) -> Result<(), Error> + Send + 'static,
     ) -> CommitOutcome {
         if let Err(closed) = pass.recheck(&self.shared.admission) {
             return CommitOutcome::ProvenNoEffect(closed);
@@ -138,16 +140,16 @@ impl Home {
             self.shared.store.blobs(),
         ) {
             Ok(prepared) => {
-                let mut branches = vec![prepared.branch];
+                let tx_branch = prepared.branch;
+                let mut branches = vec![tx_branch];
                 branches.extend(prepared.adopts.map(|(gesture, _)| gesture));
                 branches.extend(merge_from);
-                let lanes = match self.lanes(&branches) {
-                    Ok(lanes) => lanes,
-                    Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
-                };
                 let (derived, affected) = (prepared.derived, prepared.affected);
                 let mut stages = prepared.stages.clone();
-                let admitted = |root: &DbRoot| {
+                let strict = prepared.seen.durability == DurabilityPolicy::PowerLossDurable;
+                let lease = super::leases::single_subject(prepared.delta.as_ref());
+                let observed = !observations.is_empty();
+                let admitted = move |root: &DbRoot| {
                     let branch = prepared.branch;
                     if let Some(expected) = expected
                         && root.reference(branch)?.token(root.home) != expected
@@ -155,12 +157,34 @@ impl Home {
                         return Err(Error::HeadMoved { branch });
                     }
                     check(root)?;
-                    admit_prepared(root, &prepared, !observations.is_empty())
+                    admit_prepared(root, &prepared, observed)
                 };
-                match self.publish(pass, &lanes, &observations, lease_deadline, admitted) {
-                    CommitOutcome::Committed(mut receipt) => {
-                        // An adoption removes its gesture: its lane goes too.
+                let outcome = if strict && branches.len() == 1 {
+                    self.submit(
+                        pass,
+                        Submission {
+                            branch: tx_branch,
+                            lease,
+                            observations,
+                            lease_deadline,
+                            fence: pass.fence(),
+                            decide: Box::new(admitted),
+                        },
+                    )
+                } else {
+                    let lanes = match self.lanes(&branches) {
+                        Ok(lanes) => lanes,
+                        Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
+                    };
+                    let outcome =
+                        self.publish(pass, &lanes, &observations, lease_deadline, admitted);
+                    if outcome.is_committed() {
                         self.release_lanes(lanes);
+                    }
+                    outcome
+                };
+                match outcome {
+                    CommitOutcome::Committed(mut receipt) => {
                         stages.push(CommitStage::CompareAndSwapRoot);
                         (receipt.derived, receipt.stages, receipt.affected) =
                             (derived, stages, affected);

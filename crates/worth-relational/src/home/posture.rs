@@ -175,8 +175,11 @@ impl Home {
         };
         if let Some(live) = live.as_mut() {
             for transition in &next.transitions {
-                let touched = Touched::of(&self.shared.schema, &transition.staged);
-                self.live_postures_moved(live, transition, &touched, &mut wakes.0);
+                if transition.change.is_some() {
+                    let touched = Touched::of(&self.shared.schema, &transition.staged);
+                    self.live_postures_moved(live, transition, &touched, &mut wakes.0);
+                }
+                self.notify_live(live, transition, &mut wakes.0);
             }
         }
         {
@@ -191,7 +194,9 @@ impl Home {
             let mut state = self.shared.posture.state();
             if state.watching != 0 {
                 for transition in next.transitions {
-                    wakes.0.push(state.window.publish(transition.change));
+                    if let Some(change) = transition.change {
+                        wakes.0.push(state.window.publish(change));
+                    }
                 }
             }
         }

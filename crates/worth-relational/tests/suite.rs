@@ -17,6 +17,7 @@ mod suite {
     mod gates;
     mod governance_twins;
     mod governed;
+    mod group_publication;
 
     mod access_reuse;
     mod actuator_recovery;
@@ -103,6 +104,7 @@ mod suite {
     mod schedule_firing;
     mod scope_move;
     mod speculative_discard_lanes;
+    mod strict_throughput;
     mod unknown_grant_abilities;
     mod withheld_changes;
 }

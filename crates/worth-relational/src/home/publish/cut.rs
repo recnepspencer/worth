@@ -1,0 +1,264 @@
+//! A private prefix of accepted publications. Each fence sees the last
+//! successful splice. Nothing enters the writer or the checkpoint suffix
+//! until the WAL has assigned the whole consecutive range.
+
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use worth_id::{CommitSeq, Stamp};
+use worth_store::{Commit, Durability, Error as StoreError, Store};
+use worth_value::Timestamp;
+
+use super::{Decided, Prepared};
+use crate::commit::{splice, DbRoot, LogPosition, Observations, Staged};
+use crate::home::close::WriterGuard;
+use crate::home::group::Waiting;
+use crate::home::lanes::LaneSet;
+use crate::home::shown::Showing;
+use crate::home::{CommitOutcome, Home, Receipt};
+use crate::lifecycle::{GatePass, GatedOp};
+use crate::rows::SystemCluster;
+use crate::Error;
+
+// An action with several lease mutations consumes one place per primary
+// row. The expiry index is part of the same mutation.
+fn changes(staged: &Staged) -> usize {
+    staged
+        .steps
+        .iter()
+        .filter_map(|step| {
+            if let crate::commit::Step::Home { writes, .. } = step {
+                Some(
+                    writes
+                        .iter()
+                        .filter(|w| w.key.cluster() == SystemCluster::Leases.id())
+                        .count(),
+                )
+            } else {
+                None
+            }
+        })
+        .sum::<usize>()
+        .max(1)
+}
+
+struct Step {
+    bytes: Vec<u8>,
+    staged: Arc<Staged>,
+    at: LogPosition,
+    showing: Showing,
+}
+
+pub(super) struct Cut {
+    root: Arc<DbRoot>,
+    last: u64,
+    bytes: usize,
+    steps: Vec<Step>,
+    reconcile: bool,
+}
+
+impl Cut {
+    pub(super) fn new(home: &Home, root: &Arc<DbRoot>) -> Self {
+        Self {
+            root: root.clone(),
+            last: home.store().last_lsn().get(),
+            bytes: 0,
+            steps: Vec::new(),
+            reconcile: false,
+        }
+    }
+
+    pub(super) fn accept<E>(
+        &mut self,
+        home: &Home,
+        decided: Decided<E>,
+        observations: &Observations,
+        lease_deadline: Option<Timestamp>,
+    ) -> Result<CommitOutcome, E> {
+        let result = match decided {
+            Decided::Ready(prepared) => self.add(home, prepared, observations, lease_deadline),
+            Decided::Nothing => home
+                .check_publication_time(observations, lease_deadline)
+                .map(|()| Receipt::unchanged()),
+            Decided::Refused(error) => return Err(error),
+            Decided::NoEffect(error) => Err(error),
+        };
+        Ok(match result {
+            Ok(receipt) => CommitOutcome::Committed(receipt),
+            Err(error) => CommitOutcome::ProvenNoEffect(error),
+        })
+    }
+
+    fn add(
+        &mut self,
+        home: &Home,
+        mut prepared: Prepared,
+        observations: &Observations,
+        lease_deadline: Option<Timestamp>,
+    ) -> Result<Receipt, Error> {
+        let lsn = self.last.checked_add(1).ok_or(StoreError::Exhausted)?;
+        let at = LogPosition {
+            lsn,
+            stamp: Stamp::new(home.store().epoch(), CommitSeq::new(lsn)),
+        };
+        let mut next = (*self.root).clone();
+        let effects = splice(&mut next, &mut prepared.staged, at)?;
+        // The decision point. Release all revision locks before any I/O.
+        home.check_publication_time(observations, lease_deadline)?;
+        let staged = Arc::new(prepared.staged);
+        let showing = Showing {
+            posture: home.posture_change(lsn, &staged, (&self.root, &next)),
+            ready: !prepared.sync,
+            ordered: staged.touches_home() || staged.moves_branch_set(),
+        };
+        let receipt = Receipt {
+            commit: staged.commit,
+            branch: staged.branch,
+            lsn,
+            effects,
+            ..Receipt::unchanged()
+        };
+        self.reconcile |= staged.moves_reconciliation(&self.root);
+        self.last = lsn;
+        self.root = Arc::new(next);
+        self.bytes += prepared.bytes.len();
+        self.steps.push(Step {
+            bytes: prepared.bytes,
+            staged,
+            at,
+            showing,
+        });
+        Ok(receipt)
+    }
+
+    pub(super) fn flush(self, home: &Home, mut writer: WriterGuard<'_>) -> Result<(), Error> {
+        if self.steps.is_empty() {
+            return Ok(());
+        }
+        let store = home.store();
+        let records: Vec<_> = self.steps.iter().map(|s| s.bytes.as_slice()).collect();
+        let appended = match store.commit_batch(&records, Durability::MemoryOnly) {
+            Ok(appended) if appended.lsn().get() == self.last => appended,
+            Err(error @ StoreError::TooLarge { .. }) => return Err(error.into()),
+            other => {
+                let failed = other
+                    .err()
+                    .map(Error::from)
+                    .unwrap_or(Error::Corrupt("the WAL assigned an unexpected position"));
+                writer.poisoned = true;
+                home.shared.shown.notify_all();
+                return Err(failed);
+            }
+        };
+        let sync = self.steps.iter().any(|step| !step.showing.ready);
+        for step in &self.steps {
+            if step.showing.ordered {
+                writer.home_version += 1;
+            }
+            if let Some(log) = writer.since_checkpoint.as_mut() {
+                log.push((step.staged.clone(), step.at));
+            }
+        }
+        writer.root = self.root;
+        let shown = home.show(&mut writer, |shown, roots| {
+            let mut publication = None;
+            for step in self.steps {
+                publication = shown.admit(roots, step.staged, step.at, step.showing)?;
+            }
+            Ok(publication)
+        });
+        drop(writer);
+        let fail = |error| home.poisoned_by(error);
+        shown.map_err(fail)?.notify();
+        if sync {
+            if let Commit::Pending(pending) = appended {
+                store.make_durable(pending).map_err(|e| fail(e.into()))?;
+            }
+            home.shared.synced.fetch_max(self.last, Ordering::AcqRel);
+            home.synced_through(self.last)?;
+        }
+        home.await_shown(self.last)?;
+        if self.reconcile {
+            home.reconciliation_moved();
+        }
+        Ok(())
+    }
+}
+
+impl Home {
+    pub(super) fn flush_failure(failed: Error) -> CommitOutcome {
+        if matches!(failed, Error::Store(StoreError::TooLarge { .. })) {
+            CommitOutcome::ProvenNoEffect(failed)
+        } else {
+            CommitOutcome::Indeterminate(failed)
+        }
+    }
+
+    pub(in crate::home) fn publish_group<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
+        lanes: &LaneSet,
+        mut waiting: &mut [Waiting],
+    ) {
+        while !waiting.is_empty() {
+            let writer = match self.enter_writer(pass) {
+                Ok(writer) => writer,
+                Err(error) => {
+                    for caller in waiting {
+                        caller.outcome = Some(CommitOutcome::ProvenNoEffect(error.clone()));
+                    }
+                    return;
+                }
+            };
+            let mut cut = Cut::new(self, &writer.root);
+            let mut count = 0;
+            let mut used = 0;
+            for caller in waiting.iter_mut() {
+                let action = &mut caller.action;
+                let decided = if action.fence.admits(self.lifecycle()) {
+                    self.prepare(&cut.root, lanes, &mut action.decide)
+                } else {
+                    Decided::NoEffect(Error::HomeClosed)
+                };
+                // Leave an oversized action intact in a cut of its own.
+                // Re-decide the boundary action after the preceding sync.
+                let cost = if let Decided::Ready(prepared) = &decided {
+                    let cost = changes(&prepared.staged);
+                    if !cut.steps.is_empty()
+                        && (cut.bytes + prepared.bytes.len() > Store::MAX_BATCH_BYTES
+                            || used + cost > Store::MAX_BATCH_RECORDS)
+                    {
+                        break;
+                    }
+                    cost
+                } else {
+                    0
+                };
+                caller.outcome = Some(
+                    cut.accept(self, decided, &action.observations, action.lease_deadline)
+                        .unwrap_or_else(CommitOutcome::ProvenNoEffect),
+                );
+                if caller
+                    .outcome
+                    .as_ref()
+                    .is_some_and(CommitOutcome::is_committed)
+                {
+                    used += cost;
+                }
+                count += 1;
+            }
+            let (current, rest) = waiting.split_at_mut(count);
+            if let Err(failed) = cut.flush(self, writer) {
+                for caller in current {
+                    if caller
+                        .outcome
+                        .as_ref()
+                        .is_some_and(CommitOutcome::is_committed)
+                    {
+                        caller.outcome = Some(Self::flush_failure(failed.clone()));
+                    }
+                }
+            }
+            waiting = rest;
+        }
+    }
+}
