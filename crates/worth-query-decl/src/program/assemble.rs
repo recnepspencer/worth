@@ -15,7 +15,7 @@ use worth_value::{GraphLaw, MergeLaw};
 pub(super) struct Catalog<'a> {
     pub(super) parts: &'a ProgramParts,
     entities: BTreeMap<&'static str, &'a EntityDecl>,
-    rows: BTreeSet<&'static str>,
+    rows: BTreeMap<&'static str, &'static [FieldDecl]>,
 }
 
 impl<'a> Catalog<'a> {
@@ -45,22 +45,24 @@ impl<'a> Catalog<'a> {
             branches: _,
             policies: _,
         } = *parts;
-        let rows: Vec<&'static str> = (entities.iter().map(EntityDecl::name))
-            .chain(records.iter().map(RecordDecl::name))
-            .chain(relations.iter().map(RelationDecl::name))
-            .collect();
-        let others = (actions.iter().map(|d| d.name()))
+        let declarations = entities
+            .iter()
+            .map(|d| (d.name(), d.field_decls()))
+            .chain(records.iter().map(|d| (d.name(), d.field_decls())))
+            .chain(relations.iter().map(|d| (d.name(), d.field_decls())));
+        let mut others = (actions.iter().map(|d| d.name()))
             .chain(queries.iter().map(|d| d.name()))
             .chain(producers.iter().map(|d| d.name()))
             .chain(indexes.iter().map(|d| d.name()))
             .chain(parts.declared_indexes().map(|d| d.name()))
             .chain(rules.iter().map(|d| d.name()))
             .chain(naming.iter().map(|d| d.name()));
-        rows.iter()
-            .copied()
-            .chain(others)
-            .try_for_each(&mut claim)?;
-        let rows = rows.into_iter().collect();
+        let mut rows = BTreeMap::new();
+        for (name, fields) in declarations {
+            claim(name)?;
+            rows.insert(name, fields);
+        }
+        others.try_for_each(&mut claim)?;
         let mut entities = BTreeMap::new();
         for entity in parts.entities {
             entity.check_tables()?;
@@ -118,15 +120,15 @@ impl<'a> Catalog<'a> {
     }
 
     /// Requires `name` to be a declared entity, record or relation.
-    pub(super) fn row(&self, by: &str, name: &'static str) -> Result<(), Error> {
-        if self.rows.contains(name) {
-            return Ok(());
-        }
-        Err(Error::Undeclared {
-            by: by.to_owned(),
-            missing: name.to_owned(),
-            list: "entities`, `records` or `relations",
-        })
+    pub(super) fn row(&self, by: &str, name: &'static str) -> Result<&'static [FieldDecl], Error> {
+        self.rows
+            .get(name)
+            .copied()
+            .ok_or_else(|| Error::Undeclared {
+                by: by.to_owned(),
+                missing: name.to_owned(),
+                list: "entities`, `records` or `relations",
+            })
     }
 }
 

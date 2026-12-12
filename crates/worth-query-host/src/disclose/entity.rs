@@ -68,7 +68,7 @@ fn aspects((layout, reads): (&EntityLayout, &[usize])) -> Result<Vec<SchemaAspec
     reads.iter().map(|field| layout.aspect_of(*field)).collect()
 }
 
-pub(super) fn decode(
+pub(crate) fn decode(
     (layout, reads): (&EntityLayout, &[usize]),
     rows: Vec<DisclosedFields>,
 ) -> Result<Vec<(RowRef, Slots)>, Error> {

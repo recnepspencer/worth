@@ -1771,6 +1771,7 @@ name = "worth-http"
 version = "0.1.0"
 dependencies = [
  "allocation-counter",
+ "aws-lc-rs",
  "base64",
  "bytes",
  "http",
@@ -1786,6 +1787,8 @@ dependencies = [
  "trybuild",
  "worth-query-decl",
  "worth-query-host",
+ "worth-store",
+ "zeroize",
 ]
 
 [[package]]

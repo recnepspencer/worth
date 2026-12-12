@@ -6,12 +6,11 @@ use worth_query_decl::{
     Counter, Declares, EntityRef, FieldRef, FieldType, FormulaField, WorthEntity, WorthOwned,
     WorthPrincipal, WorthRelation, WritableField, Writes, WritesField,
 };
-use worth_relational::cluster_of;
 use worth_value::Value;
 
-use super::Draft;
+use super::{draft::Placement, Draft};
 use crate::home::PrincipalId;
-use crate::schema::Written;
+use crate::schema::{EntityLayout, Written};
 use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
@@ -62,8 +61,12 @@ impl<P, A> Draft<'_, P, A> {
         {
             return Err(Error::NotFound(principal));
         }
-        (self.tx).insert(principal, cluster_of(self.scope), self.scope)?;
-        let entity = self.born((layout, principal), row.into_slots()?, None)?;
+        let entity = self.born(
+            layout,
+            row.into_slots()?,
+            None,
+            Placement::Principal(principal),
+        )?;
         Ok(EntityRef::new(entity)?)
     }
 
@@ -109,28 +112,39 @@ impl<P, A> Draft<'_, P, A> {
         self.visible(id.id())?;
         self.visible(parent.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let (Some(owner), Some(old)) = (layout.owner, self.parent_of(layout, id.id())?) else {
-            return Err(Error::NotFound(id.id()));
+        self.move_owned(layout, id.id(), parent.id())
+    }
+
+    fn move_owned(
+        &mut self,
+        layout: &EntityLayout,
+        id: EntityId,
+        parent: EntityId,
+    ) -> Result<(), Error> {
+        let old = self.field_stage().parent_of(layout, id)?;
+        let (Some(owner), Some(old)) = (layout.owner, old) else {
+            return Err(Error::NotFound(id));
         };
         // A parent the writer may not see answers as the row being absent,
         // never naming the parent.
         match self.visible(old) {
-            Err(Error::NotFound(_)) => return Err(Error::NotFound(id.id())),
+            Err(Error::NotFound(_)) => return Err(Error::NotFound(id)),
             seen => seen?,
         }
-        if old == parent.id() {
+        if old == parent {
             // Rewriting the edge it holds changes no cell, yet the spine
             // still authorizes the write on the row and its parent, so a
             // writer refused either learns nothing from a move in place.
-            self.tx.relate(owner.relation, old, id.id())?;
+            self.tx.relate(owner.relation, old, id)?;
             self.log.wrote(layout.name);
             return Ok(());
         }
-        let slots = self.stored_slots(layout, id.id())?;
-        self.tx.unrelate(owner.relation, old, id.id())?;
-        self.tx.relate(owner.relation, parent.id(), id.id())?;
-        let moved = (&slots[..], Some(parent.id()));
-        self.store((layout, id.id()), (&slots, Some(old)), moved, Written::None)
+        let slots = self.field_stage().stored_slots(layout, id)?;
+        self.tx.unrelate(owner.relation, old, id)?;
+        self.tx.relate(owner.relation, parent, id)?;
+        let moved = (&slots[..], Some(parent));
+        self.field_stage()
+            .store((layout, id), (&slots, Some(old)), moved, Written::None)
     }
 
     /// Replaces every field of row `id` with `row`'s.
@@ -141,11 +155,12 @@ impl<P, A> Draft<'_, P, A> {
     {
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let parent = self.parent_of(layout, id.id())?;
-        let before = self.stored_slots(layout, id.id())?;
+        let mut fields = self.field_stage();
+        let parent = fields.parent_of(layout, id.id())?;
+        let before = fields.stored_slots(layout, id.id())?;
         let after = row.into_slots()?;
         let written = Written::All;
-        self.store(
+        fields.store(
             (layout, id.id()),
             (&before, parent),
             (&after, parent),
@@ -169,7 +184,7 @@ impl<P, A> Draft<'_, P, A> {
         self.visible(id.id())?;
         let aspect = layout.aspect_of(field.index())?;
         let blob = self.tx.resolve_blob(id.id(), aspect, staged)?;
-        self.write_slot(
+        self.field_stage().write_slot(
             layout,
             (id.id(), field.index()),
             Some(Value::blob(blob)),
@@ -188,8 +203,7 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<E>,
         A: WritesField<E, I>,
     {
-        let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        self.set_slot(layout, (id.id(), field.index()), value.write_slot()?)
+        self.field_stage().set(id, field, value)
     }
 
     /// Writes formula `source` to formula field `field` of row `id`: refused
@@ -222,7 +236,8 @@ impl<P, A> Draft<'_, P, A> {
         A: WritesField<E, I>,
     {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        self.set_slot(layout, (id.id(), field.index()), None)
+        self.field_stage()
+            .set_slot(layout, (id.id(), field.index()), None)
     }
 
     /// Adds `delta` to counter `field` of row `id`. Concurrent additions on
@@ -249,7 +264,10 @@ impl<P, A> Draft<'_, P, A> {
             "the counter would overflow i64",
         ))?;
         self.tx.put(id.id(), aspect, vec![Value::Int(total)])?;
-        self.log.wrote(E::ROW_NAME);
+        self.log
+            .fields
+            .wrote
+            .insert((layout.name, Some(field.index())));
         Ok(())
     }
 

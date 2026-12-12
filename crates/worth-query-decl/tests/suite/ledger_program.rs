@@ -237,5 +237,6 @@ fn ledger_uses_name_their_inputs_evaluation_and_keys() {
     assert_eq!(
         Book::ACTION.written(),
         ["ledger.transfer", "ledger.posting", "ledger.account"]
+            .map(worth_query_decl::ActionWrite::Row)
     );
 }

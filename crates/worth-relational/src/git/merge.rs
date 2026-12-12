@@ -62,7 +62,7 @@ impl Resolutions {
     }
 
     pub fn choose(&mut self, conflict: &MergeConflict, side: Side) -> &mut Self {
-        self.0.insert(conflict.subject(), side);
+        self.choose_key(&conflict.key, side);
         self
     }
 
@@ -112,6 +112,10 @@ impl Resolutions {
             )?;
         }
         Ok(plan)
+    }
+
+    pub(crate) fn choose_key(&mut self, key: &RowKey, side: Side) {
+        self.0.insert(subject(key), side);
     }
 
     pub(crate) fn choice(&self, key: &RowKey) -> Option<Side> {

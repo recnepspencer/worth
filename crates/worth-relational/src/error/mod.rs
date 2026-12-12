@@ -212,6 +212,8 @@ pub enum Error {
     BranchNeedsReconciliation {
         branch: BranchId,
     },
+    /// A validated owner's upload has finished and cannot accept more bytes.
+    UploadFinished,
     /// A stored blob's bytes no longer hash to their content address: the
     /// chunk `chunk` (hex) rotted or was overwritten, and was quarantined.
     CorruptBlob {
@@ -240,10 +242,10 @@ pub enum Error {
     /// every movement of the branch refuses until it names one it does.
     UnknownBranchPolicy(BranchPolicyId),
     /// A quality gate of the target branch's policy refused the rows the
-    /// movement would leave. Only the gate is named: its reasons may read
-    /// rows the mover may not see.
+    /// movement would leave. Only its id and a public schema tag may leave.
     GateRefused {
         gate: GateId,
+        reason: Option<&'static str>,
     },
 }
 
@@ -312,12 +314,13 @@ impl fmt::Display for Error {
             Self::HoldersRemain(census) => write!(f, "the home still has live holders ({}); drop them, then close again", Census(*census)),
             Self::Poisoned => f.write_str("the home writer panicked; reopen the home"),
             Self::BranchNeedsReconciliation { branch } => write!(f, "branch {} is not reconciled to the program's row rules and the home rolls rules out strictly; reconcile the branch first", branch.get()),
+            Self::UploadFinished => f.write_str("the upload has finished; check the destination field"),
             Self::CorruptBlob { chunk } => write!(f, "blob chunk {chunk} no longer matches its content hash; it was quarantined, so restore the blob from its source"),
             Self::ExternalEffectCannotRewind { commit, effect } => write!(f, "commit {commit} sent effect {effect}, which already left the home; answer it with a forward compensating action instead of a revert"),
             Self::EffectDispatchHeld { effect } => write!(f, "effect {effect} is held back by this environment's effect posture and cannot be dispatched"),
             Self::EnvironmentForkSharesHome { home } => write!(f, "an environment fork cannot run under its parent's home id {home}; give it a home id of its own"),
             Self::UnknownBranchPolicy(policy) => write!(f, "the branch's protection names policy {:08x}, which the program does not declare; declare it or protect the branch with a declared policy", policy.get()),
-            Self::GateRefused { gate } => write!(f, "{gate} of the target branch's policy refused the movement; make it hold, or land it as a principal holding the gate's bypass ability"),
+            Self::GateRefused { gate, .. } => write!(f, "{gate} of the target branch's policy refused the movement; make it hold, or land it as a principal holding the gate's bypass ability"),
         }
     }
 }

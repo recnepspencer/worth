@@ -91,7 +91,7 @@ pub enum Error {
     SpeculativeEffect {
         action: &'static str,
     },
-    /// The action wrote rows of `wrote`, which it does not declare.
+    /// The action exceeded its declared row or field permissions on `wrote`.
     UndeclaredWrite {
         action: &'static str,
         wrote: &'static str,
@@ -173,7 +173,7 @@ impl fmt::Display for Error {
             Self::Withheld { field } => write!(f, "field `{field}` is not disclosed to this reader; read the row through its view with PinnedSnapshot::view"),
             Self::GestureOpen(branch) => write!(f, "branch {} is an open gesture; adopt or cancel it first", branch.get()),
             Self::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
-            Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` wrote `{wrote}`, which its `writes` does not declare"),
+            Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` exceeded its declared writes on `{wrote}`"),
             Self::SnapshotStale { commit } => write!(f, "authority changed since commit {commit} was pinned, and it can no longer be disclosed; pin the branch again"),
             Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
@@ -302,6 +302,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::HomeClosed
             | Rel::HoldersRemain(_)
             | Rel::BranchNeedsReconciliation { .. }
+            | Rel::UploadFinished
             | Rel::CorruptBlob { .. }
             | Rel::ExternalEffectCannotRewind { .. }
             | Rel::EffectDispatchHeld { .. }

@@ -5,6 +5,7 @@ mod suite {
     mod continuations;
     mod delivery;
     mod fences;
+    mod fields;
     mod mounts;
     mod publication;
     mod requests;

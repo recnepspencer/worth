@@ -30,6 +30,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{Declares, WorthAction};
 use worth_relational::{ExpectedHeadToken, Reader, SessionHold, MAIN};
 
+pub use action_approval::ActionPlan;
 pub use approval::MergeApproval;
 pub use attributed::{ChooseField, FieldConflict, LandedEdge, LandedRow};
 pub use blobs::SessionBlobs;

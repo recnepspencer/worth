@@ -7,11 +7,15 @@ use worth_authz::{FieldPolicy, RowFilter};
 use worth_value::ValueKind;
 
 use super::assemble::Catalog;
-use crate::{CompareOp, EntityDecl, Error, FieldDecl, FieldId, ProducerDecl, QueryDecl};
+use crate::{
+    ActionWrite, CompareOp, EntityDecl, Error, FieldDecl, FieldId, IndexDecl, IndexKind,
+    ProducerDecl, QueryDecl,
+};
 
 /// Checks every use and returns each query's admitted filter.
 pub(super) fn check_uses(
     catalog: &Catalog<'_>,
+    indexes: &mut Vec<IndexDecl>,
 ) -> Result<BTreeMap<&'static str, RowFilter>, Error> {
     let parts = catalog.parts;
     for action in parts.actions {
@@ -21,10 +25,21 @@ pub(super) fn check_uses(
                 "an action declares the rows it writes: `writes(Entity, ...)`",
             ));
         }
-        action
-            .written()
-            .iter()
-            .try_for_each(|&row| catalog.row(action.name(), row))?;
+        for target in action.written() {
+            let fields = catalog.row(action.name(), target.row())?;
+            if let ActionWrite::Field(field) = target
+                && field.index() >= fields.len()
+            {
+                return Err(Error::invalid(
+                    action.name(),
+                    format!(
+                        "writes undeclared field {} of `{}`",
+                        field.index(),
+                        field.row()
+                    ),
+                ));
+            }
+        }
         for field in action.field_decls() {
             if let Some(target) = field.shape().target() {
                 catalog.entity(action.name(), target)?;
@@ -33,14 +48,14 @@ pub(super) fn check_uses(
     }
     let mut filters = BTreeMap::new();
     for query in parts.queries {
-        if let Some(filter) = check_query(catalog, query)? {
+        if let Some(filter) = check_query(catalog, query, indexes)? {
             filters.insert(query.name(), filter);
         }
     }
     for producer in parts.producers {
         check_producer(catalog, producer)?;
     }
-    for index in parts.indexes.iter().chain(parts.declared_indexes()) {
+    for index in indexes {
         index.validate(catalog.fields(index.name(), index.on())?)?;
     }
     for rule in parts.rules {
@@ -49,7 +64,11 @@ pub(super) fn check_uses(
     Ok(filters)
 }
 
-fn check_query(catalog: &Catalog<'_>, query: &QueryDecl) -> Result<Option<RowFilter>, Error> {
+fn check_query(
+    catalog: &Catalog<'_>,
+    query: &QueryDecl,
+    indexes: &mut Vec<IndexDecl>,
+) -> Result<Option<RowFilter>, Error> {
     let entity = catalog.entity(query.name(), query.from())?;
     for field in query.selected() {
         query_field(query, entity, *field, "a selected field")?;
@@ -98,33 +117,48 @@ fn check_query(catalog: &Catalog<'_>, query: &QueryDecl) -> Result<Option<RowFil
             ));
         }
     }
-    if query.requires_index() && !has_query_index(catalog, query, entity) {
-        return Err(Error::QueryRequiresIndex {
-            query: query.name(),
-        });
+    if query.requires_index() {
+        require_index(indexes, query, entity)?;
     }
     query.admit_filter(entity)
 }
 
 /// A parameter has the type of its field. An optional parameter can be
 /// omitted, so it cannot guarantee an index for every call.
-fn has_query_index(catalog: &Catalog<'_>, query: &QueryDecl, entity: &EntityDecl) -> bool {
+fn require_index(
+    indexes: &mut Vec<IndexDecl>,
+    query: &QueryDecl,
+    entity: &EntityDecl,
+) -> Result<(), Error> {
     let fields = entity.field_decls();
-    let indexes = catalog
-        .parts
-        .indexes
-        .iter()
-        .chain(catalog.parts.declared_indexes());
-    indexes
-        .filter(|index| index.on() == query.from())
-        .filter_map(|index| index.open_leading_key(fields))
-        .any(|key| {
-            fields.get(key).is_some_and(|f| !f.shape().is_optional())
-                && query
-                    .param_decls()
-                    .iter()
-                    .any(|param| param.field().index() == key && param.op() != CompareOp::Ne)
-        })
+    let usable = |index: &IndexDecl| {
+        index.on() == query.from()
+            && index.open_leading_key(fields).is_some_and(|key| {
+                fields.get(key).is_some_and(|f| !f.shape().is_optional())
+                    && query
+                        .param_decls()
+                        .iter()
+                        .any(|param| param.field().index() == key && param.op() != CompareOp::Ne)
+            })
+    };
+    if indexes.iter().any(usable) {
+        return Ok(());
+    }
+    // Claim hashes enforce uniqueness but cannot narrow an ordered prefix.
+    // Append just the missing access path, shared by subsequent queries.
+    for unique in entity.unique_decls() {
+        let kind = IndexKind::Ordered {
+            fields: unique.fields,
+        };
+        let probe = IndexDecl::new(query.name(), entity.name(), kind);
+        if usable(&probe) && probe.validate(fields).is_ok() {
+            indexes.push(probe);
+            return Ok(());
+        }
+    }
+    Err(Error::QueryRequiresIndex {
+        query: query.name(),
+    })
 }
 
 /// The field of `query`'s entity that `field` addresses, refusing a field
@@ -159,10 +193,9 @@ fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), 
             "a producer declares what it reads: `reads(Entity, ...)`",
         ));
     }
-    producer
-        .read_set()
-        .iter()
-        .try_for_each(|&row| catalog.row(producer.name(), row))?;
+    for &row in producer.read_set() {
+        catalog.row(producer.name(), row)?;
+    }
     if let Some(memo) = producer.memo_footprint() {
         for field in memo.fields() {
             if !producer.read_set().contains(&field.row()) {

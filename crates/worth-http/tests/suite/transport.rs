@@ -8,7 +8,7 @@ use std::{
 };
 use worth_http::*;
 
-fn configs() -> Test<(TlsConfig, Arc<ClientConfig>)> {
+pub(super) fn configs() -> Test<(TlsConfig, Arc<ClientConfig>)> {
     let identity = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])?;
     let cert = identity.cert.der().clone();
     let key = PrivatePkcs8KeyDer::from(identity.signing_key.serialize_der());
@@ -24,7 +24,11 @@ fn configs() -> Test<(TlsConfig, Arc<ClientConfig>)> {
     Ok((TlsConfig::new(vec![cert], key.into())?, Arc::new(client)))
 }
 
-fn exchange(r: &mut Reactor<'_, Bank>, id: ConnectionId, client: &mut ClientConnection) -> Test {
+pub(super) fn exchange<P: worth_query_decl::WorthProgram>(
+    r: &mut Reactor<'_, P>,
+    id: ConnectionId,
+    client: &mut ClientConnection,
+) -> Test {
     for _ in 0..12 {
         if !client.wants_write() {
             return Ok(());
@@ -32,7 +36,8 @@ fn exchange(r: &mut Reactor<'_, Bank>, id: ConnectionId, client: &mut ClientConn
         let mut out = Vec::new();
         client.write_tls(&mut out)?;
         for chunk in out.chunks(997) {
-            let response = step(r, id, chunk)?;
+            let mut response = Vec::new();
+            assert_eq!(r.step(id, chunk, &mut response)?.consumed, chunk.len());
             let mut input = response.as_slice();
             while !input.is_empty() {
                 assert_ne!(client.read_tls(&mut input)?, 0);

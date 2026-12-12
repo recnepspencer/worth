@@ -78,7 +78,8 @@ impl<P, A> Draft<'_, P, A> {
         let envelope = seal_secret(keys, binding, &SecretInput::new(value)?)?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let cell = (id.id(), field.index());
-        self.set_slot(layout, cell, Some(Value::secret(envelope)))
+        self.field_stage()
+            .set_slot(layout, cell, Some(Value::secret(envelope)))
     }
 
     /// Re-wraps secret `field` of `id` under key `version`; `false` when
@@ -97,7 +98,7 @@ impl<P, A> Draft<'_, P, A> {
         let binding = secret_binding(self.core, id, field.index(), kms)?;
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let mut slots = self.stored_slots(layout, id.id())?;
+        let mut slots = self.field_stage().stored_slots(layout, id.id())?;
         let Some(Value::Secret(envelope)) = slots.get_mut(field.index()).and_then(Option::take)
         else {
             return Err(Error::NotFound(id.id()));
@@ -105,7 +106,8 @@ impl<P, A> Draft<'_, P, A> {
         match rotate_secret(keys, binding, &envelope, version)? {
             Some(rotated) => {
                 let cell = (id.id(), field.index());
-                self.set_slot(layout, cell, Some(Value::secret(rotated)))?;
+                self.field_stage()
+                    .set_slot(layout, cell, Some(Value::secret(rotated)))?;
                 Ok(true)
             }
             None => Ok(false),

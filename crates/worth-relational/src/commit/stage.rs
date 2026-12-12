@@ -15,7 +15,10 @@ use super::root::{DbRoot, MAIN};
 use super::splice::{Node, Staged, StagedNode, Step};
 use crate::git::{commit_id, transition, BranchRef, Movement, Snapshot};
 use crate::pages::Spilled;
-use crate::rows::{ClusterSpec, DisclosureInput, RowChange, RowSpace, SystemCluster, AUTHORED};
+use crate::rows::{
+    ClusterSpec, DisclosureInput, LoggedWrite, MergeReviewRow, RowChange, RowSpace, SystemCluster,
+    AUTHORED,
+};
 use crate::schema::Schema;
 use crate::Error;
 use worth_value::encode_column;
@@ -36,7 +39,9 @@ pub(crate) fn stage(
         footprint: Vec::new(),
     };
     match delta {
-        RootDelta::Commit(commit) => stage_commit(base, schema, commit, sealed, &mut staged)?,
+        RootDelta::Commit(commit, source) => {
+            stage_commit(base, schema, (commit, *source), sealed, &mut staged)?
+        }
         RootDelta::Move {
             branch,
             movement,
@@ -45,10 +50,16 @@ pub(crate) fn stage(
         } => {
             let reference = *base.reference(*branch)?;
             let before = base.head(*branch)?.snapshot.rows.clone();
+            let mut writes = home.clone();
             let mut moved = match *movement {
                 Move::Undo { to } => transition(&reference, Movement::Undo { to })?,
                 Move::Redo { to } => transition(&reference, Movement::Redo { to })?,
-                Move::FastForward { to, reconciled } => {
+                Move::FastForward {
+                    source,
+                    to,
+                    reconciled,
+                } => {
+                    retire_reviews(base, (*branch, source), &mut writes)?;
                     let clock = reference.clock.max(base.commit(to)?.clock);
                     // A fast-forward replaces rows without a commit of this
                     // branch, so it counts as a rewind for read validation.
@@ -64,7 +75,7 @@ pub(crate) fn stage(
                 moved.reconciled = after.reconciled;
             }
             staged.steps.push(Step::Home {
-                writes: home.clone(),
+                writes,
                 effects: effects.clone(),
                 origin: (*branch, moved.clock),
             });
@@ -170,10 +181,24 @@ pub(crate) fn stage(
     Ok(staged)
 }
 
+/// Resolve the pair against the publication root, outside the hashed
+/// commit and its read set. A racing Home write restages the delta on
+/// the newest root. Replay sees that same range at this log position.
+fn retire_reviews(
+    base: &DbRoot,
+    pair: (BranchId, BranchId),
+    writes: &mut Vec<LoggedWrite>,
+) -> Result<(), Error> {
+    base.home_rows
+        .scan(&MergeReviewRow::base(pair).items_range(), |key, _| {
+            writes.push(LoggedWrite::authored(*key, None));
+        })
+}
+
 fn stage_commit(
     base: &DbRoot,
     schema: &Schema,
-    commit: &CommitRecord,
+    (commit, source): (&CommitRecord, Option<BranchId>),
     sealed: Option<Snapshot>,
     staged: &mut Staged,
 ) -> Result<(), Error> {
@@ -221,8 +246,12 @@ fn stage_commit(
             scratch.entry(commit.branch).cloned(),
         ));
     }
+    let mut writes = commit.home.clone();
+    if let Some(source) = source {
+        retire_reviews(base, (commit.branch, source), &mut writes)?;
+    }
     staged.steps.push(Step::Home {
-        writes: commit.home.clone(),
+        writes,
         effects: commit.effects.clone(),
         origin: (commit.branch, clock),
     });

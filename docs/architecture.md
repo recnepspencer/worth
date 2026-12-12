@@ -71,22 +71,22 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,259 | 1,500 | 123,967 |
-| `worth-value` | 4,081 | 12,000 | 92,319 |
-| `worth-expr` | 12,098 | 16,000 | 42,373 |
-| `worth-ptree` | 2,681 | 8,000 | 88,270 |
-| `worth-exec` | 3,164 | 7,000 | 71,857 |
-| `worth-merge` | 4,954 | 8,500 | 64,198 |
-| `worth-signal` | 9,449 | 20,000 | 68,693 |
-| `worth-store` | 10,103 | 42,000 | 69,347 |
-| `worth-authz` | 8,242 | 10,000 | 76,140 |
-| `worth-relational` | 37,623 | 58,000 | 59,244 |
-| `worth-macros` | 3,202 | 10,000 | 33,477 |
-| `worth-query-decl` | 8,654 | 10,000 | 30,275 |
-| `worth-query-host` | 15,621 | 24,000 | 21,621 |
-| `worth-http` | 3,048 | 8,000 | 3,048 |
-| `worth-devtools` | 2,952 | 7,000 | 2,952 |
-| **total** | **127,131** | 246,000 | |
+| `worth-id` | 1,259 | 1,500 | 128,544 |
+| `worth-value` | 4,081 | 12,000 | 96,861 |
+| `worth-expr` | 12,098 | 16,000 | 44,430 |
+| `worth-ptree` | 2,681 | 8,000 | 92,812 |
+| `worth-exec` | 3,172 | 7,000 | 76,374 |
+| `worth-merge` | 4,954 | 8,500 | 68,707 |
+| `worth-signal` | 9,449 | 20,000 | 73,202 |
+| `worth-store` | 10,130 | 42,000 | 73,883 |
+| `worth-authz` | 8,242 | 10,000 | 80,682 |
+| `worth-relational` | 40,108 | 58,000 | 63,753 |
+| `worth-macros` | 3,210 | 10,000 | 35,542 |
+| `worth-query-decl` | 8,687 | 10,000 | 32,332 |
+| `worth-query-host` | 16,340 | 24,000 | 23,645 |
+| `worth-http` | 4,348 | 8,000 | 4,348 |
+| `worth-devtools` | 2,957 | 7,000 | 2,957 |
+| **total** | **131,716** | 246,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -200,8 +200,8 @@ brought in from another partition stood nowhere in it (`Absent`), as a
 created row did not, so a reader of the partition is told the same
 readiness whatever the other partition held. A program transition moves
 the ref as the principal it was authorized for, judged, like an actor, at
-the instant it commits. A refusal names only the gate (`GateRefused`),
-never a row or the actor.
+the instant it commits. A `GateRefused` names the gate and optionally a public
+rule tag declared in `WorthGate::REASONS`. Messages and row data stay private.
 
 The host owns only the typed projection of the program, approved application
 metadata, and caches that can be dropped (memos and live controllers).
@@ -263,14 +263,17 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   like any other edge, so a path rule over them decides, and wakes live
   reads, on that branch alone.
 - **Action approvals.** A declared `quorum` uses the same `QuorumExpr`,
-  tally and bypass rules as a merge. The `ActionPlanDigest` binds the home,
+  tally and bypass rules as a merge. A typed `ActionPlan<A>` keeps the
+  subject, canonical input and digest together. The `ActionPlanDigest` binds the home,
   branch, action name and version, subject id, canonical input and ordered
   stored subject fields. Preview, approval and execution require complete
   subject disclosure before digest comparison. A withheld field and an
   absent subject both return `NotFound`. Execution rechecks disclosure at
   commit time. Readiness returns `Unknown` when the subject is withheld or the
   reader cannot see other principals. Hidden approvals never affect that
-  reader's counts or discards.
+  reader's counts or discards. `ReadinessReason` distinguishes hidden
+  accounts from missing author evidence. Each write reports only the
+  submitting principal's vote through `ApprovalOutcome`.
 - **Approval lifetime.** Home-tier `Approvals` holds one replaceable row per
   branch, action, subject and approver in a separate key range from merges.
   Before each write attempt, `ActionRun::seal` checks the digest and counts
@@ -521,19 +524,24 @@ ticket held by another principal receive the same refusal.
 A whole-row replacement can preserve a disclosed, unchanged blob slot.
 A withheld slot refuses matching and mismatching references alike. The
 writer registers an attachment only after the target write succeeds.
-Sealing checks the actor at the home clock, compares the settled field
-with the staged object and deletes custody in the same delta that publishes
-the field. The read fence rejects a competing spend. A refusal leaves
-custody intact, and the keyed receipt answers a retry before the action
-can try to spend its ticket again. Undo moves a branch without restoring
+Sealing checks the actor at the home clock and compares the settled field
+with the staged object. The same delta publishes the field and replaces
+the custody row with an owner-only receipt. This receipt holds no blob
+reference and expires at the original ticket deadline. The read fence
+rejects a competing spend. A refusal leaves custody intact, and the
+keyed receipt answers a retry before the action can spend its ticket
+again. Undo moves a branch without restoring
 spent custody.
 
 Whole 64 KiB chunks become durable after the segment and lease log sync.
-Resume rehashes one verified chunk at a time using constant additional
-memory over the resident digest index. A short tail remains volatile until
-completion. During the upload handoff the object frame has its own
-identity, so recovery keeps the original lease log until the finished
-ticket has been published durably. The close census counts attached
+Offset queries and resumed appends use the durable chunk count. They
+check custody before inspecting the lease. An attached writer makes the
+lease busy. A resumed writer verifies and hashes its prefix once at
+completion, one chunk at a time using constant additional memory over the
+resident digest index. A short tail remains volatile until completion.
+During the upload handoff the object frame has its own identity,
+so recovery keeps the original lease log until the finished ticket has
+been published durably. The close census counts attached
 writers and reader or publication pins. A parked log can survive close
 and reopen subject to the store's recovery-epoch limit (two epochs by
 default). Custody expires after 24 hours on the home clock. Each collection
@@ -731,6 +739,22 @@ acknowledges the earlier commit without inventing its return value.
 The validator is a domain-separated SHA-256 digest of canonical disclosed
 page bytes. It carries no commit position.
 
+A blob mount selects a branch, entity and declared field. The edge signs
+the host staging ticket together with those coordinates, the route,
+action and principal. The host verifies custody on resume and attachment.
+Fixed-length and chunked bodies share one decoder. Multipart holds only a
+bounded part head or candidate delimiter and passes file slices directly
+to the host writer. An unfinished form aborts on drop. A resumable writer
+parks its durable prefix. A download opens through disclosure before
+evaluating validators or ranges. Its ETag derives from the pinned content
+digest. The outbound packet owns the reader and request permit through
+the final write, including a partially written TLS record.
+
+Protected mounts seal and rotate through declared actions. Reveal spends
+a fresh single-use proof in the host before decryption. A reusable policy
+cannot release plaintext. The edge keeps canonical secret bytes in
+zeroizing buffers and never sends them through the JSON or live codecs.
+
 Use `Accept: text/event-stream` for SSE, or upgrade `/ws` and send
 `Subscribe` or `Resume` for one live mount. Unsubscribe before changing
 mounts. WorthBin v1 carries a version byte, a type byte and a canonical
@@ -745,9 +769,21 @@ cursor matching the disclosed page receives `UpToDate`.
 TLS 1.3 and AWS-LC. Its bounded accept loop, also available for socket
 handoff through `Reactor::accept_ready`, isolates failed accepts and
 registrations. One reactor owns its slab and 16 KiB scratch buffers.
-Handlers run synchronously on its thread. Multiple reactors can share the
-server's admission limits. Dirty callbacks wake the poller, which also
-waits for the earliest posture, pacing, read, write or keepalive deadline.
+Each socket gets up to 128 KiB of input and 128 KiB of output per poll.
+All reads and pipelined requests on that socket share a budget of one
+resumed chunk verification per turn. The poller includes sockets that
+yielded in the next turn even without a new readiness edge.
+When `Progress::needs_step` is true, call `Reactor::step` again without
+waiting for I/O. Handlers run synchronously on the reactor thread.
+Multiple reactors can share the server's admission limits. Dirty callbacks
+wake the poller, which also waits for the earliest posture, pacing, read,
+write or keepalive deadline.
+
+The parked-subscriber test charges the connection slab and retained Rust
+allocations. Its 3 KiB limit excludes native AWS-LC allocations and
+allocator overhead. Measure process RSS separately with warmed connections
+before sizing a deployment.
+
 A slow peer resynchronizes from a reset or disconnects. Each live write checks
 `LiveDelivery` against the watch's adopted posture and the authority clock.
 The engine publishes each authority change and the affected watches' new

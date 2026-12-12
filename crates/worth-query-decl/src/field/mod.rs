@@ -237,6 +237,34 @@ pub trait FieldType: Sized {
 
     fn from_value(value: &Value) -> Result<Self, Error>;
 
+    /// Fill an unwritten derived slot while building a row for insertion.
+    /// Custom scalar types can supply a valid placeholder if they exclude zero.
+    fn derived_placeholder() -> Result<Self, Error> {
+        let zero = match Self::SHAPE.kind() {
+            ValueKind::Int => Value::Int(0),
+            ValueKind::UInt => Value::UInt(0),
+            ValueKind::Bool => Value::Bool(false),
+            ValueKind::Decimal => Value::decimal(worth_value::Decimal::ZERO),
+            ValueKind::Float
+            | ValueKind::BigInt
+            | ValueKind::Text
+            | ValueKind::Bytes
+            | ValueKind::Date
+            | ValueKind::Timestamp
+            | ValueKind::Entity
+            | ValueKind::Name
+            | ValueKind::Blob
+            | ValueKind::Secret
+            | ValueKind::Stamp => {
+                return Err(Error::invalid(
+                    "derived field",
+                    "a formula computes an integer, a decimal or a boolean",
+                ));
+            }
+        };
+        Self::from_value(&zero)
+    }
+
     /// Reads one row slot; only optional types accept an absent value.
     fn read_slot(slot: Option<&Value>, field: &str) -> Result<Self, Error> {
         match slot {

@@ -8,8 +8,8 @@ use worth_query_decl::EntityRef;
 use worth_query_host::{EntityId, Walk};
 use worth_query_host::{PinnedSnapshot, WalkDirection, WalkLimit};
 
-use super::program::{edit, graph_home, nodes, Graph, Link, Node};
-use worth_query_host::ScopeKey;
+use super::program::{edit, graph_home, nodes, Bridge, Graph, Link, Node};
+use worth_query_host::{ScopeKey, WalkRelation};
 
 const SHARED: ScopeKey = ScopeKey::new(0);
 
@@ -146,4 +146,91 @@ fn two_hops_of_a_diamond_project_the_shared_target_once() {
     assert_eq!(second.unique_targets(), &[n[3]]);
     assert_eq!(pin.rows_projected(), 3);
     assert!(!second.truncated());
+}
+
+#[test]
+fn a_component_crosses_alternating_edges_in_both_directions_once() {
+    let (_home, editor, _) = graph_home();
+    let n = edit(&editor, |w| {
+        let n = nodes(w, SHARED, 6)?;
+        w.relate::<Link>(n[0], n[1])?;
+        w.in_scope(SHARED)
+            .relate_identified::<Bridge>(n[2], n[1], Bridge { span: 1 })?;
+        w.relate::<Link>(n[2], n[3])?;
+        w.in_scope(SHARED)
+            .relate_identified::<Bridge>(n[3], n[2], Bridge { span: 2 })?;
+        w.relate::<Link>(n[4], n[5])?;
+        Ok(n)
+    });
+    let pin = editor.pin().unwrap();
+    let mut relations = [
+        WalkRelation::of::<Bridge>(),
+        WalkRelation::of::<Link>(),
+        WalkRelation::of::<Link>(),
+    ];
+    let component = |rows, edges| {
+        let walk = pin.component(n[0], &relations, rows, edges).unwrap();
+        (reached(&walk), walk.truncated())
+    };
+    let whole = vec![
+        (0, n[0].id()),
+        (1, n[1].id()),
+        (2, n[2].id()),
+        (3, n[3].id()),
+    ];
+    assert_eq!(component(4, 8), (whole.clone(), false));
+    assert_eq!(component(4, 7), (whole.clone(), true));
+    assert_eq!(component(3, 8), (whole[..3].to_vec(), true));
+    assert_eq!(component(4, 1), (whole[..2].to_vec(), true));
+    assert_eq!(component(4, 0), (whole[..1].to_vec(), true));
+    assert_eq!(component(0, 8), (vec![], true));
+    let partial = pin.component(n[1], &relations, 4, 1).unwrap();
+    relations.reverse();
+    let reordered = pin.component(n[1], &relations, 4, 1).unwrap();
+    assert_eq!(reached(&partial), reached(&reordered));
+    let middle = pin.component(n[1], &relations, 4, 8).unwrap();
+    let expected = [
+        level(0, &[n[1].id()]),
+        level(1, &[n[0].id(), n[2].id()]),
+        level(2, &[n[3].id()]),
+    ]
+    .concat();
+    assert_eq!(reached(&middle), expected);
+    let split = pin.component(n[5], &relations, 2, 2).unwrap();
+    assert_eq!(reached(&split), [(0, n[5].id()), (1, n[4].id())]);
+    assert!(!split.truncated());
+}
+
+#[test]
+fn a_component_checks_both_resolved_endpoint_tables_before_walking() {
+    use super::super::fixture::text;
+    use super::program::{Tag, Tagged};
+    use worth_query_decl::{Declares, WorthSchema};
+    use worth_query_host::Error;
+
+    // Both aliases claim the name of the declared Node -> Tag relation.
+    #[derive(WorthSchema)]
+    #[worth(relation = "graph.tagged", from = Node, to = Node)]
+    struct NodeLink;
+    impl Declares<NodeLink> for Graph {}
+    #[derive(WorthSchema)]
+    #[worth(relation = "graph.tagged", from = Tag, to = Tag)]
+    struct TagLink;
+    impl Declares<TagLink> for Graph {}
+
+    let (_home, editor, _) = graph_home();
+    let (node, tag) = edit(&editor, |w| {
+        let node = nodes(w, SHARED, 1)?[0];
+        let tag = w.insert(Tag { name: text("t") })?;
+        w.relate::<Tagged>(node, tag)?;
+        Ok((node, tag))
+    });
+    let pin = editor.pin().unwrap();
+    let outgoing = pin.component(node, &[WalkRelation::of::<NodeLink>()], 2, 2);
+    let incoming = pin.component(tag, &[WalkRelation::of::<TagLink>()], 2, 2);
+    for error in [outgoing.err(), incoming.err()] {
+        assert!(matches!(error, Some(Error::Relational(reason))
+            if matches!(*reason, worth_relational::Error::WrongTable { .. })));
+    }
+    assert_eq!(pin.rows_projected(), 0);
 }

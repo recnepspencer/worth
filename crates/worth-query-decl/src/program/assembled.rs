@@ -43,7 +43,13 @@ impl ProgramDecl {
         check_rows(&catalog)?;
         check_classes(&catalog)?;
         check_formulas(&catalog)?;
-        let filters = check_uses(&catalog)?;
+        let mut indexes = parts
+            .indexes
+            .iter()
+            .chain(parts.declared_indexes())
+            .copied()
+            .collect();
+        let filters = check_uses(&catalog, &mut indexes)?;
         // Governance names its refusal first: a scheme declared wrongly is
         // refused as such before it is refused as not lowered yet.
         let abilities = check_governance(&catalog)?;
@@ -85,12 +91,7 @@ impl ProgramDecl {
             parts: *parts,
             schemas,
             filters,
-            indexes: parts
-                .indexes
-                .iter()
-                .chain(parts.declared_indexes())
-                .copied()
-                .collect(),
+            indexes,
             abilities,
             produced,
         })
@@ -165,7 +166,8 @@ impl ProgramDecl {
     }
 
     /// Every index: those declared as index types, then those declared on
-    /// entity and record fields.
+    /// entity and record fields, then ordered probes required on unique
+    /// keys, each named by the first query that required it.
     pub fn indexes(&self) -> &[IndexDecl] {
         &self.indexes
     }

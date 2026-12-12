@@ -76,9 +76,9 @@ impl Home {
         mut delta: impl FnMut(&DbRoot) -> Result<RootDelta, Error>,
     ) -> Result<Receipt, Error> {
         let lanes = self.lanes(branches)?;
-        let decide = |root: &DbRoot| delta(root).map(|delta| Some((delta, None)));
+        let mut decide = |root: &DbRoot| delta(root).map(|delta| Some((delta, None)));
         let outcome = match branches.is_empty() {
-            true => self.publish_home(pass, &lanes, decide)?,
+            true => self.publish_home(pass, &lanes, |root| decide(root))?,
             false => self.publish(pass, &lanes, decide),
         };
         outcome.into_result()

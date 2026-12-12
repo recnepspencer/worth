@@ -139,6 +139,36 @@ its commit settles it, and settles absent when it fails to evaluate
 A required producer (`ProducerReads::field`) may also read fields of rows
 disclosed with its subject's owner, when its `reads(..)` names them.
 
+For an entity with derived fields, `WorthSchema` generates a `New<Entity>`
+input with just the authored fields, including any formula sources. For
+example, insert a line without writing an amount.
+
+```rust
+#[derive(WorthSchema)]
+#[worth(entity = "orders.line")]
+pub struct Line {
+    pub quantity: i64,
+    pub unit_price_cents: i64,
+    #[worth(derived = "quantity * unit_price_cents")]
+    pub amount_cents: i64,
+}
+
+let line = NewLine { quantity: 3, unit_price_cents: 25 }.build()?;
+let id = draft.insert(line)?;
+```
+
+`build()` returns `Result<Line, worth_query_decl::Error>`. The generated
+input uses `FieldType::derived_placeholder()` for each derived slot.
+By default it decodes zero or `false` through the field type and propagates
+any refusal. A custom type can supply its own placeholder. No `Default`
+implementation is required. Read the row after commit to see
+`amount_cents` equal to 75. Existing `Line` literals still work.
+
+If your application already defines `NewOrder`, declare
+`#[worth(entity = "orders.order", new = "OrderInit")]` on `Order` to
+name its generated input `OrderInit`. The `new` attribute applies only to
+entities with derived fields.
+
 ## 3. Declare invariants, actions, queries and the program
 
 ```rust
@@ -285,6 +315,10 @@ const TO_PROJECT: FollowPath<Task, Project> =
   else. `writes(Account::LABEL, Account::NOTE)` declares single fields
   instead: the action may `set`, `clear` or `add` exactly those
   (`WritesField<E, F>`), and a write of any other field does not compile.
+  `ActionDecl::written()` records each `ActionWrite::Row` or
+  `ActionWrite::Field` separately. The host checks ordinary and ordered
+  writes against that declaration even for handwritten trait implementations.
+  Only a whole-row declaration allows insertion, replacement or deletion.
 - A rule's `Violation::new(..).witness(Account::CREDIT_LIMIT)` names the
   fields that witness it, and the refusal reports them.
 - `effect = external` allows `draft.send_effect`.
@@ -468,30 +502,45 @@ pub struct ReleaseEco {
 }
 
 let input = ReleaseEco { revision: 7 };
-let plan = session.preview_action(eco.id(), input)?;
-qa_one.approve_action(eco.id(), input, plan)?;
-qa_two.approve_action(eco.id(), input, plan)?;
-let readiness = session.action_readiness_for(eco.id(), input, plan)?;
+let plan: ActionPlan<ReleaseEco> = session.preview_action(eco.id(), input)?;
+for reviewer in [&qa_one, &qa_two] {
+    match reviewer.approve_action(&plan)? {
+        ApprovalOutcome::Counted => show_counted(),
+        ApprovalOutcome::AlreadyCounted => show_duplicate(),
+        ApprovalOutcome::Discarded(why) => show_discard(why),
+    }
+}
+let readiness = session.action_readiness_for(&plan)?;
 if readiness.verdict == GateReadiness::Pass {
-    session.act_approved(Run::Fresh, eco.id(), input, plan, None, |draft, approved| {
+    session.act_approved(Run::Fresh, &plan, None, |draft, approved| {
         draft.set(eco, Eco::RELEASED, approved.revision)
     })?.executed()?;
 }
 ```
 
-Use the approved input in the closure. A different input or a change to
-any stored subject field returns `RefusalKind::StalePlan`. Preview again
-and collect approvals for the new digest. A keyed retry of a committed
-request returns its original receipt. A fresh attempt cannot spend the
-same plan twice, even after undo.
+The three `show_*` calls represent your UI. Only `Counted` adds a vote for
+this plan. A repeat leaves one vote. A subject author can record a vote
+that returns `Discarded(ApprovalDiscard::AuthorCannotApprove)`. The receipt
+describes that write, and current grants and authorship decide later tallies.
 
-Only a reader who can observe the complete subject can preview its digest.
-Readiness is advisory. It reports `Unknown` for an undisclosed subject or
-when branch accounts withhold other principals. Execution checks current
-grants again. With `distinct_from_authors`, a subject author can record an
-approval but the tally discards it as `AuthorCannotApprove`. To allow an
-audited bypass, add `bypassable_by = Role::Override` to the declaration.
-Every execution of a quorum action goes through `act_approved`.
+Pass the same handle throughout. Inspect it with `plan.subject()`,
+`plan.input()?` and `plan.digest()`. Use the approved input in the closure.
+A different input needs its own preview and approvals. A stored field
+change makes the old plan stale (`RefusalKind::StalePlan`). A keyed retry
+of a committed request returns its original receipt. A fresh attempt
+cannot spend the plan twice, even after undo.
+
+Preview requires complete subject disclosure. Readiness is advisory.
+Check `readiness.reason` when the verdict is `Unknown`. An absent or
+partially disclosed subject gives `SubjectUnavailable`. A reader without
+access to branch account identities gets `AccountIdentitiesHidden` even
+when no one voted. That reader can still see the outcome of their own
+vote. Reporting whether other votes reached quorum would reveal them.
+When accounts are visible, an unmet author-separation rule can report
+`Fail` with `HistoryBoundExceeded` or `AuthorsUnknown`. Execution checks
+the complete quorum and current rights again. To allow an audited bypass,
+add `bypassable_by = Role::Override` to the declaration. Every execution
+of a quorum action goes through `act_approved`.
 
 **`Draft` methods.**
 
@@ -523,8 +572,35 @@ in the same action when their relation requires a shared scope. A grant,
 relation or uniqueness failure leaves the branch unchanged.
 
 **Concurrency.** Concurrent writers on one branch are rebased by the spine.
-A closure runs again only when another commit moved a row it read, or the
-scope of an invariant it touched.
+An action can retry when a competing commit changes a row it read or the
+scope of an invariant it touched. A grant window opening or closing before
+seal can also invalidate the disclosure of an input field.
+
+**Ordered field edits.** Inside one `act` or `try_act`, pass authored inputs
+in order. For example, this action sets each account's label from another
+account, including a label assigned earlier in the same batch.
+
+```rust
+draft.edit_ordered(
+    &copies,
+    |view, &(from, to)| {
+        let label = view.field(from, Account::LABEL)?.ok_or(Error::NotFound(from.id()))?;
+        Ok((to, label))
+    },
+    |stage, (to, label)| stage.set(to, Account::LABEL, label),
+)?;
+```
+
+The home worker policy bounds the batch. Ordinary actions supply no caller
+budget or cancellation token. Use `view.work()` for nested calculations. Evaluations must be deterministic and may repeat. Read only
+through `view.field`, which sees the attempt's own writes with its opening
+authority. The serial stage exposes only `set` on fields the action declares.
+Keep both callbacks free of external effects. Earlier changes invalidate
+speculative answers that read those fields, including a missing value or
+a refusal. A failure rolls back the entire batch. If the action handles it,
+the reads that led to that result still fence publication. The enclosing
+action commits once and may itself retry. Graph and index queries, creation,
+attachments and effects are outside the batch.
 
 **Ordered computation.** For a private candidate that you can clone in
 isolation, `Work::speculate_ordered_waves` evaluates proposals on a shared
@@ -550,7 +626,8 @@ caller unchanged; a keyed run is not recorded, so a retry runs again.
 `Unavailable` or `Internal`. It is the `kind` of the refusal's `Error::spec()`
 row, beside its code and HTTP status, set where the refusal is owned. Branch on
 it instead of matching the error's text or nested variants. For a `Gate`
-refusal, `Error::gate()` names the gate: compare it with `MyGate::DECL.id()`. A
+refusal, compare `error.gate()` with `Some(BranchGateDecl::of::<MyGate>().id())`.
+Use `error.spec().gate_reason` for a declared public rule tag. A
 row withheld from the reader and a row that never existed are both `NotFound`.
 
 ### Persistent entity names and typed splits
@@ -654,14 +731,78 @@ let outcome = session.act::<Edit, _>(run, vault.id(), None, |draft| {
 
 For a resumable transfer, save `upload.lease()` with `encode_column`
 before dropping the writer. Acknowledge only `durable_len()` after a
-successful flush. Resume with `session.blobs().resume(id)?` and send
-from the returned writer's durable offset, including any short tail.
+successful flush. Inspect a parked upload with
+`session.blobs().upload_offset(id)?`. Resume with
+`session.blobs().resume(id)?` and send from the returned writer's durable
+offset, including any short tail. The offset may have advanced since the
+inspection.
 Completion leaves the ticket available to its principal until attachment,
 `session.blobs().abort_staged(id)?` or expiry. Retry a keyed action with
 the same key and request digest. Open the attached content with
 `session.blobs().open(vault, Vault::DRAWING)?` and drop the reader
 when done. For maintenance, pass only the deletion limits to
 `home.storage().reclaim_within_budget(limits)?`.
+
+### Serve files and protected fields over HTTP
+
+In the HTTP service, mount a declared action and its writable field.
+Resolve the target from the route's optional base64url JSON `params`.
+For a fixed vault, the mounts can look like this.
+
+```rust
+routes.blob::<Edit, _, _, _>(
+    "/drawing", move |_| Ok((MAIN, vault)), Vault::DRAWING, upload_key,
+)?;
+routes.secret::<Edit, _, _, _>(
+    "/pin", move |_| Ok(vault), Vault::PIN, (keys, kms),
+    move |who, intent, target, credential| {
+        issuer.issue(credential, who, intent, [target]).ok()
+    },
+)?;
+```
+
+Keep the service's 32-byte upload signing key secret and stable across
+restarts. Send the same application credentials on every request. Field
+routes reject `Idempotency-Key` and WebSocket upgrades.
+
+| Request to the blob route | Result |
+|---|---|
+| POST `multipart/form-data` with one part named `drawing` | 204 after attachment. A filename is optional and ignored. |
+| POST an empty body with `Upload-Operation: create` | 201 with `Upload-Token` and `Upload-Offset`. |
+| GET with `Upload-Token` | 204 with the durable `Upload-Offset`. |
+| POST raw bytes with `Upload-Operation: append`, `Upload-Token` and `Upload-Offset` | 204 with the flushed offset. A stale offset returns 409. |
+| POST the remaining bytes with the same headers and operation `finish` | 204 after committing the tail and attaching the file. |
+| GET without an upload token | 200, or 206 for a single byte range. A matching `If-None-Match` returns 304. Unsupported or unsatisfiable ranges return 416. |
+
+Use whole 64 KiB chunks for intermediate appends. After interruption,
+query the offset and resend from that byte. If the previous writer is
+still attached, the server returns a retryable 503 with code
+`STORE_LEASE_BUSY`. Keep the token and query again after the previous
+connection closes or times out. Only `finish` retains a short tail.
+The upload cap covers the complete multipart body or the cumulative
+resumable file. `max_body_bytes` bounds JSON and secret requests.
+
+If a finish acknowledgement is lost, offset queries and repeated finishes
+return a retryable 503 with code `REL_UPLOAD_FINISHED` to the owner until
+the ticket expires. This means the bytes were committed. Attachment may
+still be pending. Check the destination field before retrying. The ticket
+cannot attach the same upload twice. Foreign and expired tickets return
+404.
+
+Configure a trusted `FreshAuthIssuer` with a single-use challenge policy.
+The issuer must verify the credential for the principal, intent and target
+and recognize repeat presentations of one event by its original nonce
+and time. POST to the secret route with a fixed content length and
+`Secret-Operation` set to `seal`, `rotate` or `reveal`. Seal takes the
+declared plaintext's `encode_column` bytes. Rotate takes an empty body
+and uses the provider's active version. Both return 204. Reveal takes
+the fresh credential and returns a private, non-cacheable canonical
+column. Decode it with `decode_admitted` and wipe the client buffers
+after use. Ordinary queries expose no plaintext.
+
+A 503 with code `INDETERMINATE` means recovery must resolve the outcome
+of an attachment, seal or rotation. Check the resulting field after
+recovery before deciding whether to repeat the action.
 
 ## 6. Read through `Session::pin`
 
@@ -709,6 +850,12 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   require_index)]` form. Assembly returns `Error::QueryRequiresIndex`
   unless an ordered index has open keys and a required equality,
   membership, range or text prefix parameter on its first key.
+  An open, orderable `unique(number)` or `unique(sku, revision)` also
+  qualifies. A bound on `sku` alone can drive the composite lookup.
+  A bound on `revision` alone cannot. Every key field must be open.
+  Assembly reuses a suitable index or adds one ordered probe on the
+  leading field, shared across queries. The implicit index in
+  `QueryPlan::Ordered` takes the name of the first query that needs it.
   An empty membership list matches no rows. The query's `limit` still
   controls page size.
 - **More reads.** `query_after(cursor)` continues a page. `search` and
@@ -771,6 +918,27 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   self-loop. `reaches` asks whether any path joins two rows. A hidden row,
   or an identified edge whose own row is hidden, is never entered nor
   counted: it answers exactly like one that does not exist.
+
+  To find a connected component, pass relations with the same declared
+  entity at both ends. The program must declare the root entity even for
+  an empty relation list. The walk checks both endpoint tables before
+  following the relations in both directions at every hop.
+
+  ```rust
+  use worth_query_host::WalkRelation;
+  let links = [WalkRelation::of::<Power>(), WalkRelation::of::<Air>()];
+  let island = pin.component(machine, &links, 200, 1_000)?;
+  ```
+
+  This allows 200 distinct rows including the start and 1,000 visible
+  adjacency visits across the whole walk. Each edge costs one visit at
+  each endpoint, even when a cycle leads back to a known row. A symmetric
+  link between distinct rows stores both directions, so a full walk spends
+  four visits on it, two at each endpoint. Repeated
+  relation names count once. Hidden endpoints and hidden edges cost
+  nothing. Check `island.truncated()` before treating the result as
+  complete. An edge cutoff can leave a partial last level, still sorted
+  by entity ID.
 - **Batch reads.** Derive `WorthProjection` on a struct with
   `#[worth(of = Part)]` and the desired fields of `Part`. Given that
   projection `PartSummary` and a projection `BinSummary` of `Bin`, two
@@ -979,6 +1147,23 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   (`ChooseField`) resolves one field without touching its siblings.
   `landed_values()` names each landed field. An edit against a delete
   resolves toward either side: the edit keeps the row.
+- **Save partial choices.** Preview the choices you have so far with
+  `let review = branches.preview_merge(source, &choices)?;` and call
+  `branches.save_merge_review_choices(source, &choices, review.digest())?`.
+  Supply the complete nonempty set of choices for actual conflicts each
+  time. A choice can reveal a further conflict, such as two names claiming
+  one holder after a split. Preview again and include both choices when
+  saving. Saving replaces your draft without moving a head or changing
+  the digest or eventual merge commit id. After reopening on the same target, call
+  `branches.resume_merge_review(source)?`. A matching draft gives
+  `Some((choices, digest))`. Preview those choices for the remaining
+  conflicts. After editing them, preview again to get the new digest.
+  Pass the matching digest to `merge_branch`.
+  Both branches require `Enter` and `Read`, and the target also requires
+  `Merge` or `Approve`. A branch refusal, a changed head or a hidden
+  conflict returns no choices. Treat `None` as a fresh review. Use
+  `branches.discard_merge_review(source)?` to delete your own draft.
+  Landing clears all reviewers' drafts for that branch pair atomically.
 - **Protected targets.** On a target with `require_distinct_approver`, the
   approver's own session mints a `MergeApproval` with
   `branches().approve(target, source, digest)`. A holder of `Approve` without
@@ -1013,9 +1198,16 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   what it refuses a commit. `landing.actor` is the `Principal` moving the
   ref; compare it with a `Principal` field of the row (`submitted_by:
   Principal`, set from `Principal::new(session.principal())`) to say "the
-  submitter does not approve". A refusal names only the gate: never put a
-  row's values or the actor in the `Violation`. An invariant's rows carry
-  no before; `row.before()` refuses there.
+  submitter does not approve". An invariant's rows have no prior state.
+- **Public gate reasons.** In a `WorthGate` implementation declare
+  `const REASONS: &'static [&'static str] = &["reopen", "delete"];`.
+  A check can return
+  `Err(Violation::new("approved document").with_reason("reopen"))`.
+  The gate id remains stable across rules. Only a nonempty listed tag reaches
+  `ErrorSpec::gate_reason` and the optional HTTP `gate_reason` field.
+  Other refusals omit the tag. Messages and witnesses stay private.
+  Pick tags that every caller may see. Never select distinct tags based
+  on a hidden value, identity or row's existence.
 
 ## 9. Effects and schedules
 
@@ -1041,11 +1233,12 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   it began with, and writes in the same draft: a recurring task copies its
   template rows. The query refuses a definer that may not enter the
   branch. The query's whole table, and every grant deciding who sees its
-  rows, joins the attempt's read set: when a commit changes either before
-  the firing lands, `tick_schedules` returns that `Conflict` and leaves
-  the occurrence due, so the next tick fires it again on the new head.
-  Any action's draft can query the same way; `Session::act` runs such an
-  attempt again by itself.
+  rows, joins the attempt's read set. A competing commit that changes
+  either can invalidate the firing. A handler that reads a field can also
+  cross a grant boundary before sealing, including expiry without a new
+  commit. In that case the host reports a `ReadSetChanged` conflict.
+  On conflict, `tick_schedules` leaves the occurrence due so the next tick
+  can retry with current authority. A fresh `Session::act` retries internally.
 
 ## 10. Inspect and certify
 

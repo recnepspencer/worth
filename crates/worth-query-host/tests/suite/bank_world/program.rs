@@ -187,6 +187,11 @@ pub struct Teller {}
 #[worth(action = "bank.relabel", writes(Account::LABEL, Account::NOTE))]
 pub struct Relabel {}
 
+/// A draw against a guarantee edits only the balance and the edge's cap.
+#[derive(WorthAction)]
+#[worth(action = "bank.draw", writes(Account::BALANCE, Guarantees::CAP))]
+pub struct Draw {}
+
 /// An account's headroom, memoized over its balance and credit limit
 /// alone: an edit of any other field never moves it.
 #[derive(WorthProducer)]
@@ -209,7 +214,7 @@ worth_program! {
     indexes: [ByCreditLimit],
     queries: [Dashboard, Accounts],
     rules: [CreditFloor],
-    actions: [Teller, Relabel],
+    actions: [Teller, Relabel, Draw],
     producers: [Headroom, HeadroomAnyField],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

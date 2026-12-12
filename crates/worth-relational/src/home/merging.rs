@@ -231,8 +231,7 @@ impl Home {
         options: &MergeOptions,
         note: Option<super::CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
-        // One fence per operation: a merge, up to date too, is refused once
-        // the home began closing.
+        // Closing also refuses an up-to-date merge.
         let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;
         let rules = self.shared.schema.invariant_digest();
@@ -301,6 +300,7 @@ impl Home {
                         RootDelta::Move {
                             branch: target,
                             movement: Move::FastForward {
+                                source,
                                 to: from,
                                 reconciled,
                             },
@@ -353,8 +353,7 @@ impl Home {
         }
         let (reference, head) = (tx.reference, tx.rows.base().clone());
         let source_ref = *tx.base.reference(source)?;
-        // Everything the merge writes on the target is judged, not only the
-        // source's diff: deletions it settles and holders it reconciles too.
+        // Judge settled deletions and reconciled holders alongside the source diff.
         let mut written = keys.clone();
         written.extend(tx.rows.written());
         let evidence = MergeEvidence {
@@ -380,7 +379,7 @@ impl Home {
             note(&mut tx)?;
         }
         tx.reconcile(carried)?;
-        self.commit_with(&pass, tx, &[source], |_| Ok(()))
+        self.commit_with(&pass, tx, Some(source), |_| Ok(()))
             .into_result()
     }
 }

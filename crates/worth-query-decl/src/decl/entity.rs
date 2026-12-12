@@ -27,7 +27,7 @@ pub enum RowScope {
 /// Global uniqueness is an explicit opt-in that carries an existence signal.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UniqueDecl {
-    fields: &'static [u16],
+    pub(crate) fields: &'static [u16],
     global: bool,
 }
 

@@ -93,13 +93,14 @@ impl Error {
             Self::HoldersRemain(_) => ErrorSpec::new("REL_HOLDERS_REMAIN", Conflict, RETRY, SAFE, 409, "Drop the live holders, then close again."),
             Self::Poisoned => ErrorSpec::new("REL_POISONED", Internal, FINAL, SAFE, 503, "Reopen the home."),
             Self::BranchNeedsReconciliation { .. } => ErrorSpec::new("REL_BRANCH_NEEDS_RECONCILIATION", Stale, FINAL, SAFE, 409, "Reconcile the branch to the program's row rules, then write again."),
+            Self::UploadFinished => ErrorSpec::new("REL_UPLOAD_FINISHED", Unavailable, RETRY, SAFE, 503, "Check the destination field before retrying a completed upload."),
             Self::CorruptBlob { .. } => ErrorSpec::new("REL_CORRUPT_BLOB", Internal, FINAL, SAFE, 500, "Restore the blob from its source; its stored bytes no longer match their hash."),
             Self::ExternalEffectCannotRewind { .. } => ErrorSpec::new("REL_EFFECT_CANNOT_REWIND", Conflict, FINAL, SAFE, 409, "Answer the sent effect with a forward compensating action instead."),
             Self::BreakGlass(_) => ErrorSpec::new("REL_BREAK_GLASS", Validation, FINAL, SAFE, 422, "Give a reason and a positive time of at most a day, through the elevation operation."),
             Self::EffectDispatchHeld { .. } => ErrorSpec::new("REL_EFFECT_DISPATCH_HELD", Protection, FINAL, SAFE, 409, "Set the home's effect posture to admit the effect's destination."),
             Self::EnvironmentForkSharesHome { .. } => ErrorSpec::new("REL_ENVIRONMENT_FORK_SHARES_HOME", Validation, FINAL, SAFE, 400, "Open the environment fork under a home id distinct from its parent's."),
             Self::UnknownBranchPolicy(_) => ErrorSpec::new("REL_UNKNOWN_BRANCH_POLICY", Validation, FINAL, SAFE, 409, "Declare the policy the branch's protection names, or protect the branch with a declared one."),
-            Self::GateRefused { .. } => ErrorSpec::new("REL_GATE_REFUSED", Gate, FINAL, SAFE, 409, "Make the gate hold over the rows the movement leaves, or land it as a principal holding its bypass ability."),
+            Self::GateRefused { reason, .. } => ErrorSpec { gate_reason: *reason, ..ErrorSpec::new("REL_GATE_REFUSED", Gate, FINAL, SAFE, 409, "Make the gate hold over the rows the movement leaves, or land it as a principal holding its bypass ability.") },
         }
     }
 }
@@ -109,6 +110,7 @@ impl Error {
 const fn staged(cause: ErrorSpec) -> ErrorSpec {
     ErrorSpec {
         code: "REL_STAGE",
+        gate_reason: cause.gate_reason,
         kind: cause.kind,
         retryable: cause.retryable,
         s8_oracle_safe: cause.s8_oracle_safe,

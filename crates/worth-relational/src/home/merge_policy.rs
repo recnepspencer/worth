@@ -106,13 +106,9 @@ impl CommitAuthors {
             return self.record_range(root, other, &bases);
         };
         if *remaining == 0 {
-            return Ok(false);
+            return Err(worth_merge::Error::WalkBudgetExhausted.into());
         }
-        let range = root.graph.exclusive_with_budget(other, first, remaining);
-        let commits = match range {
-            Err(Error::Merge(worth_merge::Error::WalkBudgetExhausted)) => return Ok(false),
-            result => result?,
-        };
+        let commits = root.graph.exclusive_with_budget(other, first, remaining)?;
         for commit in commits {
             let touched = commit
                 .writes
@@ -141,7 +137,7 @@ impl CommitAuthors {
             }
             if let Some((_, remaining)) = &mut subject {
                 if *remaining == 0 {
-                    return Ok(AuthorSet::Unknown);
+                    return Err(worth_merge::Error::WalkBudgetExhausted.into());
                 }
                 *remaining -= 1;
             }

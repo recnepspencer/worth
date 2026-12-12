@@ -9,7 +9,6 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::mem;
 
 use worth_authz::{Ability, Audience, BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::Work;
@@ -30,22 +29,18 @@ use crate::Error;
 
 /// Decide on tracked, committed facts even when an operation already
 /// borrows the branch draft (a naming batch may discover a duplicate).
-pub(super) fn committed_facts<R>(
+pub(crate) fn committed_facts<R>(
     home_draft: &mut Draft,
     rows: &mut Draft,
     decide: impl FnOnce(&Facts<'_, Committed<'_>, Committed<'_>>) -> R,
 ) -> Result<R, Error> {
-    let base = rows.base().clone();
-    let (home, branch) = (
-        RefCell::new(mem::replace(home_draft, Draft::new(base.clone()))),
-        RefCell::new(mem::replace(rows, Draft::new(base))),
+    let (home_rows, branch_rows) = (
+        Committed(RefCell::new(home_draft)),
+        Committed(RefCell::new(rows)),
     );
-    let (home_rows, branch_rows) = (Committed(&home), Committed(&branch));
     let facts = Facts::new(&home_rows, &branch_rows);
     let decided = decide(&facts);
     let loaded = facts.settle();
-    drop(facts);
-    (*home_draft, *rows) = (home.into_inner(), branch.into_inner());
     loaded.map(|()| decided)
 }
 

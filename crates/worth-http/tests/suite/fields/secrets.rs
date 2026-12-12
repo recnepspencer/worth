@@ -1,0 +1,102 @@
+use super::*;
+use worth_query_decl::{encode_column, Seal};
+use worth_query_host::KeyVersion;
+
+const CANARY: &str = "never-in-a-page-PIN-7302";
+fn secret(w: &World, who: &str, op: &str, bytes: &[u8], status: u16) -> Test<Vec<u8>> {
+    exchange(
+        w,
+        &request(
+            "POST",
+            "/pin",
+            who,
+            &format!("Secret-Operation: {op}\r\n"),
+            bytes,
+        ),
+        status,
+    )
+}
+
+#[test]
+fn only_a_fresh_reveal_returns_plaintext_even_after_rotation() -> Test {
+    let w = world()?;
+    let read = |who| exchange(&w, &request("GET", "/list", who, "", b""), 200);
+    let before = read("viewer")?;
+    let denied = secret(&w, "viewer", "reveal", b"first", 404)?;
+    let rotate_denied = secret(&w, "viewer", "rotate", b"", 404)?;
+    let bytes = encode_column(&Pin::new(CANARY)?)?.into_vec();
+    let seal = secret(&w, "owner", "seal", &bytes, 204)?;
+    assert_eq!(read("viewer")?, before);
+    assert_eq!(
+        w.home.session(w.viewer)?.pin()?.view(w.vault)?.pin.seal(),
+        &Seal::Withheld
+    );
+    assert_eq!(secret(&w, "viewer", "reveal", b"first", 404)?, denied);
+    assert_eq!(secret(&w, "viewer", "rotate", b"", 404)?, rotate_denied);
+    assert_eq!(secret(&w, "owner", "reveal", b"invalid", 404)?, denied);
+    let revealed = secret(&w, "owner", "reveal", b"first", 200)?;
+    assert_eq!(split(&revealed)?.1, bytes);
+    assert_eq!(header(&revealed, "Cache-Control: ")?, "private, no-store");
+    assert!(header(&revealed, "ETag: ").is_err());
+    assert_eq!(secret(&w, "owner", "reveal", b"first", 404)?, denied);
+    w.keys.activate_version(KeyVersion::new(2), [5; 32])?;
+    let rotated = secret(&w, "owner", "rotate", b"", 204)?;
+    let row = w.home.session(w.owner)?.pin()?.view(w.vault)?;
+    assert_eq!(
+        row.pin.envelope().ok_or("sealed")?.summary().key_version(),
+        KeyVersion::new(2)
+    );
+    assert_eq!(secret(&w, "owner", "reveal", b"first", 404)?, denied);
+    assert_eq!(
+        split(&secret(&w, "owner", "reveal", b"second", 200)?)?.1,
+        bytes
+    );
+    for output in [before, read("owner")?, seal, rotated, denied, rotate_denied] {
+        assert!(!output.windows(CANARY.len()).any(|b| b == CANARY.as_bytes()));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_reusable_policy_never_releases_plaintext() -> Test {
+    let w = open(&RamDisk::new(), 1, false)?;
+    secret(
+        &w,
+        "owner",
+        "seal",
+        encode_column(&Pin::new(CANARY)?)?.as_bytes(),
+        204,
+    )?;
+    secret(&w, "owner", "reveal", b"first", 404)?;
+    Ok(())
+}
+
+#[test]
+fn a_stalled_reveal_spends_once_and_drops_its_reply_on_suspension() -> Test {
+    use super::super::bank::Stalled;
+    let w = world()?;
+    secret(
+        &w,
+        "owner",
+        "seal",
+        encode_column(&Pin::new(CANARY)?)?.as_bytes(),
+        204,
+    )?;
+    let mut reactor = w.server.reactor()?;
+    let id = reactor.connect(None)?;
+    let input = request(
+        "POST",
+        "/pin",
+        "owner",
+        "Secret-Operation: reveal\r\n",
+        b"first",
+    );
+    let progress = reactor.step(id, &input, &mut Stalled)?;
+    assert!(progress.wants_write);
+    exchange(&w, &input, 404)?;
+    w.home.governance().deactivate_principal(w.owner)?;
+    let mut bytes = Vec::new();
+    assert!(reactor.step(id, &[], &mut bytes)?.closed);
+    assert!(bytes.is_empty());
+    Ok(())
+}

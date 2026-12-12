@@ -2,7 +2,7 @@
 //! finished objects share its deadline and the same single-use ticket.
 
 use worth_id::EntityId;
-use worth_store::{BlobWriter, LeaseId};
+use worth_store::{BlobStore, BlobWriter, LeaseId};
 use worth_value::{BlobRef, Timestamp};
 
 use super::Home;
@@ -57,6 +57,13 @@ impl BlobUpload {
         Ok(self.writer.flush()?)
     }
 
+    /// Verify at most one resumed chunk toward commit. The caller may
+    /// yield between steps. Commit finishes any remaining verification.
+    pub fn prepare_commit(&mut self) -> Result<bool, Error> {
+        self.current()?;
+        Ok(self.writer.prepare_commit()?)
+    }
+
     /// Finishes uploading. Custody remains until attachment, abort or expiry.
     pub fn commit(self) -> Result<StagedBlobId, Error> {
         self.current()?;
@@ -102,22 +109,49 @@ impl Home {
         })
     }
 
+    pub fn upload_offset(&self, owner: EntityId, id: StagedBlobId) -> Result<u64, Error> {
+        self.with_upload(owner, id, BlobStore::upload_offset)
+    }
+
     pub fn resume_upload(&self, owner: EntityId, id: StagedBlobId) -> Result<BlobUpload, Error> {
-        let pass = admit::<StageBlobOp>(&self.shared.admission)?;
-        let root = self.root()?;
-        let row = root.home_rows.get(&id.key())?;
-        let fields = row.as_ref().map(|r| r.cell().as_ref());
-        if id.held(root.home, owner, self.now()?, fields)?.is_some() {
-            return Err(unavailable());
-        }
-        let writer = self.store().blobs().resume(id.lease)?;
-        pass.recheck(&self.shared.admission)?;
+        let writer = self.with_upload(owner, id, BlobStore::resume)?;
         Ok(BlobUpload {
             home: self.clone(),
             owner,
             id,
             writer,
         })
+    }
+
+    fn with_upload<T>(
+        &self,
+        owner: EntityId,
+        id: StagedBlobId,
+        access: impl FnOnce(&BlobStore, LeaseId) -> Result<T, worth_store::Error>,
+    ) -> Result<T, Error> {
+        let pass = admit::<StageBlobOp>(&self.shared.admission)?;
+        self.check_upload(owner, id)?;
+        let result = match access(self.store().blobs(), id.lease) {
+            Err(worth_store::Error::LeaseMissing { .. }) => {
+                // A finish may have published custody and retired its log
+                // since the first read. Resolve the outcome at the new root.
+                self.check_upload(owner, id)?;
+                return Err(unavailable());
+            }
+            result => result?,
+        };
+        pass.recheck(&self.shared.admission)?;
+        Ok(result)
+    }
+
+    fn check_upload(&self, owner: EntityId, id: StagedBlobId) -> Result<(), Error> {
+        let root = self.root()?;
+        let row = root.home_rows.get(&id.key())?;
+        let fields = row.as_ref().map(|r| r.cell().as_ref());
+        match id.held(root.home, owner, self.now()?, fields)? {
+            CustodyRow::Uploading(_) => Ok(()),
+            CustodyRow::Finished(..) | CustodyRow::Attached(_) => Err(Error::UploadFinished),
+        }
     }
 
     pub fn abort_upload(&self, owner: EntityId, id: StagedBlobId) -> Result<(), Error> {
@@ -136,23 +170,21 @@ impl Home {
             let row = root.home_rows.get(&key)?;
             let fields = row.as_ref().map(|r| r.cell().as_ref());
             let after = match change {
-                Change::Start if row.is_none() => Some(CustodyRow { owner, blob: None }.cell()),
+                Change::Start if row.is_none() => Some(CustodyRow::Uploading(owner).cell()),
                 Change::Start => return Err(unavailable()),
                 Change::Finish(blob) => {
-                    if id.held(root.home, owner, self.now()?, fields)?.is_some() {
+                    let CustodyRow::Uploading(_) =
+                        id.held(root.home, owner, self.now()?, fields)?
+                    else {
                         return Err(unavailable());
-                    }
-                    Some(
-                        CustodyRow {
-                            owner,
-                            blob: Some(blob),
-                        }
-                        .cell(),
-                    )
+                    };
+                    Some(CustodyRow::Finished(owner, blob).cell())
                 }
                 Change::Abort => {
-                    if id.held(root.home, owner, self.now()?, fields)?.is_none() {
-                        self.discard_log(id.lease)?;
+                    match id.held(root.home, owner, self.now()?, fields)? {
+                        CustodyRow::Uploading(_) => self.discard_log(id.lease)?,
+                        CustodyRow::Finished(..) => {}
+                        CustodyRow::Attached(_) => return Err(unavailable()),
                     }
                     None
                 }

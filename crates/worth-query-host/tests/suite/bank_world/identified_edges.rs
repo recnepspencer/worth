@@ -12,7 +12,7 @@ use worth_query_host::{ConflictKind, Error, Resolutions, Session, Side};
 use super::super::fixture::text;
 use super::program::{
     act, diverge, home, member, merge, open_account, open_hub, Account, Bank, ClearingHub,
-    Customer, Guarantees, Opened, Teller, NORTH, SOUTH, TELLER,
+    Customer, Draw, Guarantees, Opened, Teller, NORTH, SOUTH, TELLER,
 };
 
 /// Two north customers, the first guaranteeing the second's account up
@@ -82,6 +82,45 @@ fn an_identified_edge_reads_back_its_endpoints_and_payload() {
     let read = edge(&world);
     assert_eq!(read, Some((world.guarantor, world.north.account, 1_000)));
     assert!(guarantees(&world, world.guarantor));
+}
+
+// OWNER and CAP both occupy position zero, on different layouts.
+impl worth_query_decl::WritesField<Account, { Account::OWNER.position() }> for Draw {}
+
+#[test]
+fn a_declared_counter_and_edge_payload_do_not_grant_other_rows_the_same_slot() {
+    let world = world();
+    let id = world.north.account;
+    act::<Draw, _>(&world.teller, |w| {
+        w.add(id, Account::BALANCE, 25)?;
+        w.set_payload(world.guarantee, Guarantees::CAP, 975)
+    })
+    .unwrap();
+    assert_eq!(edge(&world), Some((world.guarantor, id, 975)));
+    assert_eq!(
+        world
+            .teller
+            .pin()
+            .unwrap()
+            .view(id)
+            .unwrap()
+            .balance
+            .total(),
+        125
+    );
+    let answer = act::<Draw, _>(&world.teller, |w| {
+        w.set(id, Account::OWNER, world.guarantor)
+    });
+    assert!(
+        matches!(
+            answer,
+            Err(Error::UndeclaredWrite {
+                action: "bank.draw",
+                wrote: "bank.account"
+            })
+        ),
+        "{answer:?}"
+    );
 }
 
 #[test]

@@ -64,6 +64,18 @@ pub(crate) fn require(draft: &mut Draft, entity: EntityId) -> Result<DirectoryRo
 }
 
 impl Draft {
+    /// The same placement and point dependencies for a worker and the writer.
+    pub(crate) fn aspect_cell(
+        &mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+    ) -> Result<Option<Vec<Value>>, Error> {
+        let placement = require(self, entity)?;
+        Ok(self
+            .get(&aspect_key(placement, entity, aspect))?
+            .map(|fields| fields.to_vec()))
+    }
+
     /// Write the placement and establish presence only on entry to a cluster.
     pub(crate) fn place(
         &mut self,

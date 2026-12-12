@@ -8,6 +8,7 @@ use rustls::{
     ServerConfig,
 };
 use std::sync::Arc;
+use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Clone)]
 pub struct TlsConfig(Arc<ServerConfig>);
@@ -34,7 +35,7 @@ impl TlsConfig {
             UnbufferedServerConnection::new(self.0.clone()).map_err(|_| Error::Configuration)?;
         Ok(Tls {
             state,
-            incoming: Vec::new(),
+            incoming: Zeroizing::default(),
             pending: Vec::new(),
             ready: false,
         })
@@ -43,7 +44,7 @@ impl TlsConfig {
 
 pub(crate) struct Tls {
     state: UnbufferedServerConnection,
-    incoming: Vec<u8>,
+    incoming: Zeroizing<Vec<u8>>,
     pub pending: Vec<u8>,
     pub ready: bool,
 }
@@ -53,12 +54,18 @@ impl Tls {
         !self.incoming.is_empty()
     }
 
-    pub fn receive(&mut self, data: &[u8], scratch: &mut [u8]) -> Result<Vec<u8>, Error> {
+    pub fn receive(
+        &mut self,
+        data: &[u8],
+        scratch: &mut [u8],
+        plain: &mut Zeroizing<Vec<u8>>,
+    ) -> Result<(), Error> {
         if self.incoming.len().saturating_add(data.len()) > 128 * 1024 {
             return Err(Error::TooLarge);
         }
         self.incoming.extend_from_slice(data);
-        let mut plain = Vec::new();
+        let available = self.incoming.len();
+        let mut first = true;
         loop {
             let status = self.state.process_tls_records(&mut self.incoming);
             let mut discard = status.discard;
@@ -72,6 +79,17 @@ impl Tls {
                 ConnectionState::TransmitTlsData(tx) => tx.done(),
                 ConnectionState::BlockedHandshake => blocked = true,
                 ConnectionState::ReadTraffic(mut records) => {
+                    if first {
+                        first = false;
+                        // Unbuffered rustls decrypts in place. Keep plaintext in wiped
+                        // owners, including the tail deferred behind a pipelined response.
+                        if plain.capacity() - plain.len() < available {
+                            let mut next =
+                                Zeroizing::new(Vec::with_capacity(plain.len() + available));
+                            next.extend_from_slice(plain);
+                            *plain = next;
+                        }
+                    }
                     while let Some(record) = records.next_record() {
                         let record = record.map_err(|_| Error::Transport)?;
                         discard += record.discard;
@@ -87,15 +105,19 @@ impl Tls {
                 | ConnectionState::ReadEarlyData(_) => return Err(Error::Transport),
                 _ => return Err(Error::Transport),
             }
+            self.incoming
+                .get_mut(..discard)
+                .ok_or(Error::Transport)?
+                .zeroize();
             self.incoming.drain(..discard);
             if blocked {
                 break;
             }
         }
         if self.incoming.is_empty() {
-            self.incoming = Vec::new();
+            self.incoming = Zeroizing::default();
         }
-        Ok(plain)
+        Ok(())
     }
 
     pub fn encrypt(&mut self, plain: &[u8], scratch: &mut [u8]) -> Result<(), Error> {
