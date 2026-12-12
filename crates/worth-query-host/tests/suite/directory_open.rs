@@ -1,6 +1,7 @@
 //! A drive owner creates and enrolls once. Opening an existing drive must
 //! never turn absence or incompatible storage into a new drive.
 
+mod branch_deletion;
 mod trace;
 
 use std::collections::BTreeMap;
@@ -324,40 +325,5 @@ fn incompatible_wal_payload_precedes_wal_blob_and_lease_repair() {
         assert_eq!(report.replayed, 1);
         assert_eq!(fs::read(segment).unwrap(), intact);
         assert!(!orphan.exists() && !lease.exists());
-    });
-}
-
-#[test]
-fn a_decodable_delta_for_a_deleted_branch_refuses_before_reservation() {
-    use super::fixture::grant;
-    use worth_query_host::{Ability, GrantTarget};
-    use worth_store::{Durability, Store, StoreConfig};
-
-    in_directory("replay", |path| {
-        {
-            let (home, _) = open(path, CreateOnly, HOME).unwrap();
-            let owner = principal(&home, "editor", EDITOR);
-            let session = home.session(owner).unwrap();
-            let branch = session.branches().create("feature").unwrap();
-            grant(
-                &home,
-                ("delete", owner),
-                &[Ability::Delete],
-                GrantTarget::Branch(branch),
-            );
-            session.branches().delete("feature").unwrap();
-        }
-        // Repeat the real deletion in a new, checksummed WAL frame. Only
-        // applying the second delta can discover that the branch is gone.
-        let (store, recovery) =
-            Store::open(FsMedia::open(path).unwrap(), StoreConfig::new(HOME)).unwrap();
-        let deletion = recovery.records().last().unwrap();
-        store
-            .commit(deletion.payload(), Durability::StrictFullSync, ())
-            .unwrap()
-            .durable()
-            .unwrap();
-        drop(store);
-        refused(path, ExistingOnly, HOME, "REL_UNKNOWN_BRANCH");
     });
 }

@@ -15,7 +15,7 @@ use worth_value::{decode_admitted, DecodeBudget};
 use super::checkpoint::load;
 use super::lanes::LaneSet;
 use super::{Home, HomeConfig, Shared, Writer};
-use crate::commit::{apply, DbRoot, LogPosition, LoggedDelta, RootDelta};
+use crate::commit::{apply, DbRoot, LogPosition, LoggedDelta, RootDelta, MAIN};
 use crate::lifecycle::{admit, OpenOp};
 use crate::pages::Pages;
 use crate::rows::RowSpace;
@@ -79,6 +79,8 @@ fn rebuild(
         };
         root = apply(&root, schema, &logged.delta, at, None)?;
     }
+    // Every home needs MAIN, even when the checkpoint has no WAL suffix.
+    root.reference(MAIN)?;
     let last = records.last().map_or(0, |record| record.lsn().get());
     let incarnation = root
         .incarnation
