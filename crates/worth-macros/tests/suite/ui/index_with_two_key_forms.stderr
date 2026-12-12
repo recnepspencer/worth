@@ -1,4 +1,4 @@
-error: declare exactly one key form: `ordered(field, ...)` or `interval(start, end)`
+error: declare exactly one key form: `ordered(field, ...)`, `interval(start, end)` or `group_sum(owner, bucket, amount)`
  --> tests/suite/ui/index_with_two_key_forms.rs:2:65
   |
 2 | #[worth(index = "acme.by_window", on = Booking, ordered(start), interval(start, end))]

@@ -62,11 +62,7 @@ fn group_sum_observes_only_committed_images_including_after_crash() {
         match op {
             "start" => {}
             "abort" => drop(pending.take().unwrap()),
-            "commit" => match online
-                .as_ref()
-                .unwrap()
-                .commit(pending.take().unwrap(), None)
-            {
+            "commit" => match online.as_ref().unwrap().commit(pending.take().unwrap()) {
                 CommitOutcome::Committed(_) => {}
                 CommitOutcome::ProvenNoEffect(Error::Law { .. }) => outcome = "refused",
                 other => panic!("unexpected outcome {other:?}"),
