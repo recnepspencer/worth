@@ -1,0 +1,74 @@
+-- ── generation_guard.rs ─────────────────────────────────────────────────────
+-- The page-slot generation fence: reuse only after a completed retirement,
+-- with no overlapping writeback in flight, at a generation above every
+-- overlapping one seen; a frame serves only its exact identity (no ABA).
+
+-- One arena range `[offset, offset + length)`.
+record GuardRange
+  arena: UInt64
+  offset: UInt64
+  length: UInt64
+end
+
+record GuardIdentity
+  range: GuardRange
+  generation: UInt64
+end
+
+-- The durable barrier that last moved a range toward reuse. The store never
+-- presents `RetirementIncomplete`; it is the case reuse must refuse.
+choice ReuseBarrier
+  RetirementIncomplete
+  CompletedRetirement
+end
+
+-- `x < start + length`, evaluated without overflow (laws pin it to the sum).
+function beforeEnd(x: UInt64, start: UInt64, length: UInt64) returns Bool
+  return x < start or x - start < length
+end
+
+-- Exact, split and coalesced sub/super-range overlap in one arena.
+function rangesOverlap(a: GuardRange, b: GuardRange) returns Bool
+  return a.arena == b.arena and beforeEnd(a.offset, b.offset, b.length) and beforeEnd(b.offset, a.offset, a.length)
+end
+
+-- No in-flight writeback overlaps `range`.
+function writebacksDrained(range: GuardRange, writes: Slice<GuardRange>) returns Bool
+  for i in 0..sliceLength(writes)
+    if rangesOverlap(range, sliceGet(writes, i))
+      return false
+    end
+  end
+  return true
+end
+
+-- `next` is strictly above every generation seen on an overlapping range.
+function exceedsSeenGenerations(range: GuardRange, seen: Slice<GuardIdentity>, next: UInt64) returns Bool
+  for i in 0..sliceLength(seen)
+    let entry = sliceGet(seen, i)
+    if rangesOverlap(range, entry.range) and entry.generation >= next
+      return false
+    end
+  end
+  return true
+end
+
+-- Whether `range` may be handed to the allocator at generation `next`.
+function canAdmitForReuse(
+  range: GuardRange,
+  writes: Slice<GuardRange>,
+  barrier: ReuseBarrier,
+  seen: Slice<GuardIdentity>,
+  next: UInt64
+) returns Bool
+  ensures (not result) or barrier == CompletedRetirement
+  return barrier == CompletedRetirement and writebacksDrained(range, writes) and exceedsSeenGenerations(range, seen, next)
+end
+
+-- A frame serves a request only at the exact identity it was filled under.
+-- (Verus `ensures result == (frame == request)` is the law
+-- `aFrameMatchesExactlyItsIdentity`.)
+function frameLookupMatches(frame: GuardIdentity, request: GuardIdentity) returns Bool
+  return frame == request
+end
+

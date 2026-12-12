@@ -1,0 +1,151 @@
+-- ── pin_transitions.rs ──────────────────────────────────────────────────────
+-- The per-record decisions are loop-free leaves (Lean proves them); the table
+-- transitions find the record, ask its leaf, and write it back.
+
+-- Why an `Active` pin refuses one more reader loan (`Expiring` fences loans).
+function loanRefusal(entry: PinRecord) returns Option<PinTransitionError>
+  ensures isNone(result) == (entry.state == Active and entry.activeReaderLoans < 0xFFFFFFFFFFFFFFFF)
+  if entry.state != Active
+    return Some(LeaseNotActive)
+  end
+  if entry.activeReaderLoans == 0xFFFFFFFFFFFFFFFF
+    return Some(CounterOverflow)
+  end
+  return None
+end
+
+-- Why a parent pin refuses one more live child.
+function childRefusal(parent: PinRecord) returns Option<PinTransitionError>
+  ensures isNone(result) == (parent.state == Active and parent.liveChildPins < 0xFFFFFFFFFFFFFFFF)
+  if parent.state != Active
+    return Some(ParentPinNotActive)
+  end
+  if parent.liveChildPins == 0xFFFFFFFFFFFFFFFF
+    return Some(CounterOverflow)
+  end
+  return None
+end
+
+-- The state `expireLease` moves a pin to: `Active -> Expiring`, and
+-- `Expiring -> Expired` only once no reader loan and no child pin is live.
+function nextLeaseState(entry: PinRecord) returns PinLifecycleState
+  ensures entry.state != Active or result == Expiring
+  ensures entry.state != Expired or result == Expired
+  ensures entry.state != Expiring or (result == Expired) == (entry.activeReaderLoans == 0 and entry.liveChildPins == 0)
+  ensures result != Expired or entry.state == Expired or (entry.activeReaderLoans == 0 and entry.liveChildPins == 0)
+  return match entry.state
+    case Active
+      Expiring
+    case Expiring
+      if entry.activeReaderLoans == 0 and entry.liveChildPins == 0
+        Expired
+      else
+        Expiring
+      end
+    case Expired
+      Expired
+  end
+end
+
+-- Acquire a fresh `Active` pin on `rootId`, optionally linked to an active
+-- parent pin. A refusal leaves the table unchanged.
+function acquirePin(edit table: Slice<PinRecord>, edit count: Int, pinId: UInt64, rootId: UInt64, parentPinId: Option<UInt64>) returns Result<Unit, PinTransitionError>
+  requires count >= 0
+  requires count < sliceLength(table)
+  ensures not isOk(result) or count == old(count) + 1
+  ensures isOk(result) or count == old(count)
+  ensures not isOk(result) or sliceGet(table, old(count)) == PinRecord(pinId: pinId, rootId: rootId, parentPinId: parentPinId, state: Active, activeReaderLoans: 0, liveChildPins: 0)
+  if isSome(findIndex(table, count, pinId))
+    return Err(DuplicatePinId)
+  end
+  if isSome(parentPinId)
+    let found = findIndex(table, count, unwrapOr(parentPinId, 0))
+    if isNone(found)
+      return Err(ParentPinNotActive)
+    end
+    let parentIdx = unwrapOr(found, 0)
+    var parent = sliceGet(table, parentIdx)
+    let refusal = childRefusal(parent)
+    if isSome(refusal)
+      return Err(unwrapOr(refusal, ParentPinNotActive))
+    end
+    parent.liveChildPins = parent.liveChildPins + 1
+    sliceSet(edit table, parentIdx, parent)
+  end
+  sliceSet(edit table, count, PinRecord(
+    pinId: pinId,
+    rootId: rootId,
+    parentPinId: parentPinId,
+    state: Active,
+    activeReaderLoans: 0,
+    liveChildPins: 0
+  ))
+  count = count + 1
+  return Ok()
+end
+
+-- Admit an in-process reader loan against an `Active` pin.
+function acquireReaderLoan(edit table: Slice<PinRecord>, count: Int, pinId: UInt64) returns Result<Unit, PinTransitionError>
+  requires count >= 0 and count <= sliceLength(table)
+  let found = findIndex(table, count, pinId)
+  if isNone(found)
+    return Err(PinNotFound)
+  end
+  let idx = unwrapOr(found, 0)
+  var entry = sliceGet(table, idx)
+  let refusal = loanRefusal(entry)
+  if isSome(refusal)
+    return Err(unwrapOr(refusal, LeaseNotActive))
+  end
+  entry.activeReaderLoans = entry.activeReaderLoans + 1
+  sliceSet(edit table, idx, entry)
+  return Ok()
+end
+
+-- Release one in-process reader loan from `pinId` (none left: no change).
+function releaseReaderLoan(edit table: Slice<PinRecord>, count: Int, pinId: UInt64) returns Result<Unit, PinTransitionError>
+  requires count >= 0 and count <= sliceLength(table)
+  let found = findIndex(table, count, pinId)
+  if isNone(found)
+    return Err(PinNotFound)
+  end
+  let idx = unwrapOr(found, 0)
+  var entry = sliceGet(table, idx)
+  if entry.activeReaderLoans > 0
+    entry.activeReaderLoans = entry.activeReaderLoans - 1
+    sliceSet(edit table, idx, entry)
+  end
+  return Ok()
+end
+
+-- Advance `pinId` along `Active -> Expiring -> Expired`; on `Expiring ->
+-- Expired` the linked parent (if found, and not the pin itself) releases one
+-- live child, never below zero.
+function expireLease(edit table: Slice<PinRecord>, count: Int, pinId: UInt64) returns Result<PinLifecycleState, PinTransitionError>
+  requires count >= 0 and count <= sliceLength(table)
+  let found = findIndex(table, count, pinId)
+  if isNone(found)
+    return Err(PinNotFound)
+  end
+  let idx = unwrapOr(found, 0)
+  var entry = sliceGet(table, idx)
+  let next = nextLeaseState(entry)
+  if next != entry.state
+    let expiring = entry.state == Expiring
+    entry.state = next
+    sliceSet(edit table, idx, entry)
+    if expiring and isSome(entry.parentPinId)
+      let parentFound = findIndex(table, count, unwrapOr(entry.parentPinId, 0))
+      if isSome(parentFound) and unwrapOr(parentFound, idx) != idx
+        let parentIdx = unwrapOr(parentFound, 0)
+        var parent = sliceGet(table, parentIdx)
+        if parent.liveChildPins > 0
+          parent.liveChildPins = parent.liveChildPins - 1
+          sliceSet(edit table, parentIdx, parent)
+        end
+      end
+    end
+  end
+  return Ok(next)
+end
+

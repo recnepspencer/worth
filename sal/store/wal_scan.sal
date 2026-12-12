@@ -1,0 +1,89 @@
+-- ── wal_scan.rs ─────────────────────────────────────────────────────────────
+-- Cutting a WAL segment into frames by their declared lengths. Total: each
+-- step consumes one whole frame or stops, and every frame consumes at least
+-- a header. Positions are `UInt64` (Rust `usize`).
+
+-- Payload length, CRC32C, LSN, epoch, kind and three reserved bytes.
+function frameHeaderBytes() returns UInt64
+  return 24
+end
+
+function maxFramePayload() returns UInt64
+  return 16777216
+end
+
+record FrameSpans
+  count: Int
+  stop: UInt64
+  outputFull: Bool
+  steps: UInt64
+end
+
+-- The little-endian `UInt32` at `at`.
+function readU32(bytes: Slice<UInt8>, at: Int) returns UInt32
+  requires at >= 0
+  requires at <= sliceLength(bytes) - 4
+  return (sliceGet(bytes, at) as UInt32)
+    | ((sliceGet(bytes, at + 1) as UInt32) << 8)
+    | ((sliceGet(bytes, at + 2) as UInt32) << 16)
+    | ((sliceGet(bytes, at + 3) as UInt32) << 24)
+end
+
+-- The end of the frame whose header starts at `at`, if its declared payload
+-- fits both the input and the frame ceiling.
+function frameEnd(at: UInt64, total: UInt64, payload: UInt32) returns Option<UInt64>
+  ensures isNone(result) or (at <= total and total - at >= 24)
+  ensures isNone(result) or unwrapOr(result, 0) <= total
+  ensures isSome(result) or at > total or total - at < 24 or (payload as UInt64) > 16777216 or (payload as UInt64) > total - at - 24
+  let bytes = payload as UInt64
+  if at > total or total - at < 24
+    return None
+  end
+  if payload == 0
+    return Some(at + 24)
+  end
+  if bytes <= min(16777216, total - at - 24)
+    return Some(at + 24 + bytes)
+  end
+  return None
+end
+
+-- Write whole frame ends in order. If a valid frame will not fit in ends,
+-- outputFull is true and stop is the byte offset to resume from.
+function frameSpans(bytes: Slice<UInt8>, start: UInt64, edit ends: Slice<UInt64>) returns FrameSpans
+  requires start <= (sliceLength(bytes) as UInt64)
+  ensures start <= result.stop and result.stop <= (sliceLength(bytes) as UInt64)
+  ensures (result.count as UInt64) * 24 <= result.stop - start
+  ensures result.steps <= (result.count as UInt64) + 1
+  ensures result.count >= 0 and result.count <= sliceLength(ends)
+  ensures not result.outputFull or result.count == sliceLength(ends)
+  ensures result.count == 0 or sliceGet(ends, result.count - 1) == result.stop
+  let total = sliceLength(bytes) as UInt64
+  var spans = FrameSpans(count: 0, outputFull: false, stop: start, steps: 0)
+  var at = start
+  var open = true
+  while open and at < total
+    if total - at < 24
+      open = false
+    else
+      let found = frameEnd(at, total, readU32(bytes, at as Int))
+      if isSome(found) and spans.count == sliceLength(ends)
+        spans.outputFull = true
+        open = false
+      else if isSome(found)
+        let frameStop = unwrapOr(found, 0)
+        sliceSet(edit ends, spans.count, frameStop)
+        spans.count = spans.count + 1
+        at = frameStop
+      else
+        open = false
+      end
+    end
+    spans.steps = spans.steps + 1
+  end
+  spans.stop = at
+  return spans
+end
+
+-- ════ PORT END ══════════════════════════════════════════════════════════════
+

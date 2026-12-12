@@ -1,0 +1,90 @@
+-- ── reclamation.rs ──────────────────────────────────────────────────────────
+-- A candidate is admitted exactly when none of its spans meets the protected
+-- reach, a canonical successor covers it, and no unresolved obligation meets
+-- it. Spans are opaque coordinates.
+
+-- `key` is an exact coordinate within `space`; `[first, last]` is inclusive.
+record ReachSpan
+  space: UInt64
+  key: UInt64
+  first: UInt64
+  last: UInt64
+end
+
+-- Rust's `ReclaimCoverage::Uncovered`: SAL variant names share one scope per
+-- file, and `ReclaimVerdict::Uncovered` keeps the name.
+choice ReclaimCoverage
+  CanonicalSuccessor
+  NoSuccessor
+end
+
+record ReclaimBudget
+  maxArtifacts: UInt64
+  maxBytes: UInt64
+end
+
+-- The reclaim-intent decision, in refusal priority order.
+choice ReclaimVerdict
+  Admit
+  Reachable
+  Uncovered
+  Obligated
+end
+
+-- Same space, same exact key, intersecting inclusive ranges.
+function spansOverlap(a: ReachSpan, b: ReachSpan) returns Bool
+  return a.space == b.space
+    and a.key == b.key
+    and max(a.first, b.first) <= min(a.last, b.last)
+end
+
+-- `c` meets no span of `reach`.
+function spanClear(c: ReachSpan, reach: Slice<ReachSpan>) returns Bool
+  for j in 0..sliceLength(reach)
+    if spansOverlap(c, sliceGet(reach, j))
+      return false
+    end
+  end
+  return true
+end
+
+-- `candidate ∩ reach == ∅`.
+function candidateDisjoint(candidate: Slice<ReachSpan>, reach: Slice<ReachSpan>) returns Bool
+  for i in 0..sliceLength(candidate)
+    if not spanClear(sliceGet(candidate, i), reach)
+      return false
+    end
+  end
+  return true
+end
+
+-- The `ReclaimIntent` admission: reach first, then canonical coverage, then
+-- unresolved obligations.
+function planReclaimIntent(
+  candidate: Slice<ReachSpan>,
+  reach: Slice<ReachSpan>,
+  obligations: Slice<ReachSpan>,
+  coverage: ReclaimCoverage
+) returns ReclaimVerdict
+  ensures result != Admit or coverage == CanonicalSuccessor
+  ensures result != Uncovered or coverage == NoSuccessor
+  ensures result != Obligated or coverage == CanonicalSuccessor
+  if not candidateDisjoint(candidate, reach)
+    return Reachable
+  else if coverage != CanonicalSuccessor
+    return Uncovered
+  else if not candidateDisjoint(candidate, obligations)
+    return Obligated
+  end
+  return Admit
+end
+
+-- Whether one more artifact of `nextBytes` still fits this pass.
+function budgetAdmits(selectedArtifacts: UInt64, selectedBytes: UInt64, nextBytes: UInt64, budget: ReclaimBudget) returns Bool
+  ensures (not result) or selectedArtifacts < budget.maxArtifacts
+  ensures (not result) or selectedBytes + nextBytes <= budget.maxBytes
+  return selectedArtifacts < budget.maxArtifacts
+    and selectedBytes <= budget.maxBytes
+    and nextBytes <= budget.maxBytes - selectedBytes
+end
+
