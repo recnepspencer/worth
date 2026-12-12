@@ -1,5 +1,6 @@
 //! The same bank with a floor activated. The original signed-measure
 //! program remains available for pre-activation and negative read tests.
+mod disclosure;
 use super::super::fixture::{clock, grant, text, HOME};
 use super::pocket_totals::allocation;
 use super::program::*;
@@ -155,28 +156,6 @@ fn departure_and_last_positive_removal_check_the_old_group() {
 }
 
 #[test]
-fn write_only_twins_never_get_a_balance_oracle_even_on_an_equal_write() {
-    for cents in [40, 100] {
-        let (home, teller) = bank();
-        let p = pocket(&teller, NORTH, cents);
-        let blind = session(&home, "blind", &[NORTH], &[Ability::Write]);
-        for amount in [0, -60] {
-            assert!(matches!(
-                replace_hold(&blind, p.left, amount),
-                Err(Error::NotFound(_))
-            ));
-        }
-        assert_eq!(total(&teller, &p), i128::from(cents));
-        let result = replace_hold(&teller, p.left, -60);
-        if cents == 40 {
-            floor(result);
-        } else {
-            result.unwrap();
-        }
-    }
-}
-
-#[test]
 fn merged_invariants_decide_the_resolved_holds_once() {
     for right in [-60, -40] {
         let (_home, teller) = bank();
@@ -200,37 +179,6 @@ fn merged_invariants_decide_the_resolved_holds_once() {
                 .merge_branch(fork, &choices, Some(review.unwrap().digest()), None)
                 .unwrap();
             assert_eq!(total(&teller, &p), 0);
-        }
-    }
-}
-
-#[test]
-fn disclosure_twins_hide_a_failing_class_without_masking_a_visible_violation() {
-    for hidden in [-60, -40] {
-        for visible in [-60, -40] {
-            let (home, teller) = bank();
-            let reviewer = session(&home, "limited", &[NORTH, HUB], TELLER);
-            let north = pocket(&teller, NORTH, 100);
-            let south = pocket(&teller, SOUTH, 100);
-            let branches = teller.branches();
-            let fork = branches.create("other").unwrap();
-            branches.switch(fork).unwrap();
-            replace_hold(&teller, north.right, visible).unwrap();
-            replace_hold(&teller, south.right, hidden).unwrap();
-            branches.switch(MAIN).unwrap();
-            for p in [&north, &south] {
-                replace_hold(&teller, p.left, -60).unwrap();
-            }
-            let choices = Resolutions::new();
-            let review = reviewer.branches().preview_merge(fork, &choices);
-            if visible == -60 {
-                floor(review);
-            } else {
-                assert!(review.unwrap().conflicts().is_empty());
-            }
-            let landed = reviewer.branches().merge_branch(fork, &choices, None, None);
-            assert!(landed.is_err() && !matches!(landed, Err(Error::Invariant { .. })));
-            assert_eq!(total(&teller, &north), 40);
         }
     }
 }

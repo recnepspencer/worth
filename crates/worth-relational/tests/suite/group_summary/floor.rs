@@ -106,6 +106,16 @@ fn floor_authority_covers_equal_edits_deletions_cascade_and_destination() {
     let (home, owner, [credit, hold, _]) = seeded(&RamDisk::new());
     let actor = principal(2);
     admit(&home, actor, SCOPE, &[Ability::Write]);
+    let refused = |outcome| {
+        matches!(
+            outcome,
+            CommitOutcome::ProvenNoEffect(Error::Authz(worth_authz::Error::RowsOutOfReach {
+                ability: Ability::Read,
+                branch: MAIN,
+                unreachable: 1,
+            }))
+        )
+    };
     for operation in 0..4 {
         let mut tx = home.begin(MAIN, Some(actor)).unwrap();
         match operation {
@@ -119,17 +129,12 @@ fn floor_authority_covers_equal_edits_deletions_cascade_and_destination() {
             }
         }
         let outcome = home.commit(tx);
-        assert!(
-            matches!(outcome,CommitOutcome::ProvenNoEffect(Error::UnknownEntity(e)) if e==owner),
-            "{outcome:?}"
-        );
+        assert!(refused(outcome));
     }
     admit(&home, principal(1), HIDDEN, &[Ability::Write]);
     let mut tx = home.begin(MAIN, Some(principal(1))).unwrap();
     tx.move_scope(owner, HIDDEN).unwrap();
-    assert!(
-        matches!(home.commit(tx),CommitOutcome::ProvenNoEffect(Error::UnknownEntity(e)) if e==owner)
-    );
+    assert!(refused(home.commit(tx)));
     assert_eq!(total(&home, owner, 7), (3, 100));
 }
 

@@ -156,13 +156,9 @@ impl Home {
             let rows = touched_rows(&keys, [before, after])?;
             let reader = Audience::new(by.actor, by.source, self.now()?);
             read_source(&mut tx, reader, &root.head(by.source)?.snapshot.rows, &rows)?;
-            let protected: Vec<_> = rows
-                .into_iter()
-                .filter(|row| tx.schema.protects_group(row.entity().table()))
-                .collect();
-            if !protected.is_empty() {
+            if tx.schema.has_floors() {
                 for side in [before, after] {
-                    read_source(&mut tx, reader, side, &protected)?;
+                    read_protected(&mut tx, reader, side, &keys)?;
                 }
             }
         }
@@ -281,19 +277,12 @@ impl Home {
         if let Some(actor) = by
             && tx.schema.has_floors()
         {
-            let rows = touched_rows(&inputs.source_keys, [tx.rows.base(), &inputs.source])?;
-            let protected: Vec<_> = rows
-                .into_iter()
-                .filter(|row| tx.schema.protects_group(row.entity().table()))
-                .collect();
-            if !protected.is_empty() {
-                read_source(
-                    &mut tx,
-                    Audience::new(actor, gesture, self.now()?),
-                    &inputs.source,
-                    &protected,
-                )?;
-            }
+            read_protected(
+                &mut tx,
+                Audience::new(actor, gesture, self.now()?),
+                &inputs.source,
+                &inputs.source_keys,
+            )?;
         }
         (tx.kind, tx.advancing) = (
             CommitKind::GestureAdopt,
@@ -317,6 +306,22 @@ impl Home {
         }
         self.commit_checked(&pass, tx, |_| Ok(())).into_result()
     }
+}
+
+// An inherited grant reaches the child only on the side where the child
+// and its owner edge exist. The target's own edits pass floor admission.
+fn read_protected(
+    tx: &mut Tx,
+    reader: Audience,
+    side: &crate::rows::RowSpace,
+    keys: &BTreeSet<crate::rows::RowKey>,
+) -> Result<(), Error> {
+    let mut rows = touched_rows(keys, [side])?;
+    rows.retain(|row| tx.schema.protects_group(row.entity().table()));
+    if !rows.is_empty() {
+        read_source(tx, reader, side, &rows)?;
+    }
+    Ok(())
 }
 
 fn read_source(

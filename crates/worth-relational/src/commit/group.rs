@@ -13,9 +13,26 @@ use crate::rows::{
 };
 use crate::schema::{contribution, IndexDecl, InvariantInput, Schema};
 use crate::Error;
-use worth_authz::{Audience, Authorizer, Disclosure, RowRef, RowShape};
+use worth_authz::{Ability, Audience, Authorizer, Disclosure, RowRef, RowShape};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::GraphBreach;
+
+struct Subject {
+    id: EntityId,
+    old: Option<DirectoryRow>,
+    new: Option<DirectoryRow>,
+}
+
+// Stop at the first undisclosed class. Neither the parent identity nor the
+// number of hidden classes is part of the caller's write request.
+fn unreadable(actor: Audience) -> Error {
+    worth_authz::Error::RowsOutOfReach {
+        ability: Ability::Read,
+        branch: actor.branch(),
+        unreachable: 1,
+    }
+    .into()
+}
 
 struct Projection {
     table: TableId,
@@ -60,17 +77,19 @@ impl Tx {
         Ok(edits)
     }
 
-    fn admit_floor(
-        &mut self,
-        owners: BTreeSet<EntityId>,
-        writes: BTreeSet<RowRef>,
-    ) -> Result<(), Error> {
-        if owners.is_empty() {
+    fn admit_floor(&mut self, via: u32, subjects: &[Subject]) -> Result<(), Error> {
+        if subjects.is_empty() {
             return Ok(());
         }
         let actor = if self.actor.is_some() {
             let actor = self.group_audience()?;
             self.decide_required()?;
+            let mut writes = BTreeSet::new();
+            for subject in subjects {
+                for at in subject.old.into_iter().chain(subject.new) {
+                    writes.insert(RowRef::new(subject.id, at.scope));
+                }
+            }
             admit_writes(self, actor, &Vec::from_iter(writes), &[])?;
             actor
         } else if let Some(mover) = self.governed.mover {
@@ -78,13 +97,29 @@ impl Tx {
         } else {
             return Ok(());
         };
+        // Follow actual class edges before comparing a possibly guessed
+        // owner field with them. A deletion has only a committed edge.
+        let mut owners = BTreeSet::new();
+        for subject in subjects {
+            let range = out_range(subject.id, via);
+            if subject.old.is_some() {
+                self.rows.scan_committed(&range, |key, _| {
+                    owners.insert(key.item());
+                })?;
+            }
+            if subject.new.is_some() {
+                self.rows.scan(&range, |key, _| {
+                    owners.insert(key.item());
+                })?;
+            }
+        }
         let mut destinations = Vec::new();
         for owner in owners {
             let old = self.committed_placement(owner)?;
             let new = locate(&mut self.rows, owner)?;
             if old.is_none() && self.transition == crate::lifecycle::Transition::Commit {
                 // Only an action's own birth may rely on creation authority.
-                let at = new.ok_or(Error::UnknownEntity(owner))?;
+                let at = new.ok_or_else(|| unreadable(actor))?;
                 admit_writes(self, actor, &[RowRef::new(owner, at.scope)], &[])?;
                 continue;
             }
@@ -105,7 +140,7 @@ impl Tx {
                 home: &mut self.home,
             };
             if rows.is_empty() || !reader.decide_rows(&rows)?.into_iter().all(|v| v) {
-                return Err(Error::UnknownEntity(owner));
+                return Err(unreadable(actor));
             }
         }
         if !destinations.is_empty() {
@@ -125,7 +160,7 @@ impl Tx {
                 let reader = Disclosure::at_head(Authorizer::new(&landed, &policy).access(actor)?);
                 for &owner in owners {
                     if !reader.row(owner, &RowShape::new([]))?.is_visible() {
-                        return Err(Error::UnknownEntity(owner.entity()));
+                        return Err(unreadable(actor));
                     }
                 }
                 Ok(())
@@ -235,17 +270,25 @@ impl Projection {
     }
 
     fn changes(&self, tx: &mut Tx, purpose: Purpose) -> Result<Vec<GroupEdit>, Error> {
-        let (mut owners, mut writes) = (BTreeSet::new(), BTreeSet::new());
-        let subjects: BTreeSet<_> = tx
+        let ids: BTreeSet<_> = tx
             .rows
             .written()
             .into_iter()
             .filter_map(|key| self.affected(key))
             .collect();
+        let mut subjects = Vec::with_capacity(ids.len());
+        for id in ids {
+            subjects.push(Subject {
+                id,
+                old: tx.committed_placement(id)?,
+                new: locate(&mut tx.rows, id)?,
+            });
+        }
+        if let Purpose::Floor = purpose {
+            tx.admit_floor(self.via, &subjects)?;
+        }
         let mut changes = Vec::new();
-        for id in subjects {
-            let old = tx.committed_placement(id)?;
-            let new = locate(&mut tx.rows, id)?;
+        for Subject { id, old, new } in subjects {
             let before = old.map(|at| self.project(tx, id, at, true)).transpose()?;
             let after = new.map(|at| self.project(tx, id, at, false)).transpose()?;
             let pair = match purpose {
@@ -261,21 +304,12 @@ impl Projection {
                     }
                     (before.filter(matches), after.filter(matches))
                 }
-                Purpose::Floor => {
-                    owners.extend(before.iter().chain(&after).map(|((o, _, _), _)| *o));
-                    writes.extend(
-                        old.into_iter()
-                            .chain(new)
-                            .map(|at| RowRef::new(id, at.scope)),
-                    );
-                    (before, after)
-                }
+                Purpose::Floor => (before, after),
             };
             if pair.0 != pair.1 {
                 changes.push(pair);
             }
         }
-        tx.admit_floor(owners, writes)?;
         Ok(changes)
     }
 

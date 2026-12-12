@@ -50,18 +50,18 @@ impl MergeGovernance {
 /// of an edge, rights-bearing edges included — at its partition on each of
 /// `sides` where it exists there, so moving an entity across partitions
 /// touches both.
-pub(super) fn touched_rows(
+pub(super) fn touched_rows<const N: usize>(
     keys: &BTreeSet<RowKey>,
-    sides: [&RowSpace; 2],
+    sides: [&RowSpace; N],
 ) -> Result<Vec<RowRef>, Error> {
     Ok(touches(keys, sides)?.0)
 }
 
 /// Naming changes also need read on the target, just as a direct split
 /// does. Include last placements, even when a directory is already gone.
-pub(super) fn touches(
+pub(super) fn touches<const N: usize>(
     keys: &BTreeSet<RowKey>,
-    sides: [&RowSpace; 2],
+    sides: [&RowSpace; N],
 ) -> Result<(Vec<RowRef>, BTreeSet<RowRef>), Error> {
     let mut touched = BTreeSet::new();
     let mut holders = BTreeSet::new();
