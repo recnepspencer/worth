@@ -1,14 +1,23 @@
-//! Preconditions inside an action: optimistic checks on a
-//! row's stamp or one field, judged only once the writer is known to
-//! observe them.
+//! Preconditions inside an action on a branch head, row stamp or field
+//! value, judged only once the writer is known to observe them.
 
+use worth_authz::Ability;
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
+use worth_relational::ExpectedHeadToken;
 
 use super::Draft;
 use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
+    /// Require the reviewed Home, branch, head and movement generation
+    /// through publication. A mismatch returns [`Error::HeadMoved`] without
+    /// retrying. A keyed replay skips the draft entirely.
+    pub fn expect_head(&mut self, expected: &ExpectedHeadToken) -> Result<(), Error> {
+        self.view.require_on_branch(Ability::Enter)?;
+        Ok(self.tx.expect_head(expected)?)
+    }
+
     /// Commits only if row `id`'s newest stamp is still `stamp`. The row
     /// must be visible: a precondition on a row the writer may not see
     /// refuses exactly as one on an absent row ([`Error::NotFound`]).

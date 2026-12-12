@@ -37,6 +37,8 @@ pub struct Tx {
     pub(crate) base: Arc<DbRoot>,
     pub(crate) branch: BranchId,
     pub(crate) reference: BranchRef,
+    /// Publication must still see the exact opening reference.
+    pub(super) head_fenced: bool,
     pub(crate) actor: Option<Audience>,
     /// Whom [`Tx::view`] discloses to without an actor: the principal an
     /// unauthenticated program transition was authorized for.
@@ -108,6 +110,7 @@ impl Tx {
             schema,
             branch,
             reference,
+            head_fenced: false,
             actor,
             observer: None,
             rows: Draft::new(head.snapshot.rows.clone()),

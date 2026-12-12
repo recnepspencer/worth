@@ -1113,10 +1113,22 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   Untouched, absent and withheld fields return `None`, as does an ordinary
   commit. A stable name reference can report `LineagePrecedence` when
   its disclosed record changes.
-- **Conditional actions.** Take `let expected = session.expected_head()?`
-  and pass it in place of `Run::Fresh` to `act_expected` or
-  `try_act_expected`. A head move, even away and back, returns
-  `Error::HeadMoved` without publishing or retrying the draft.
+- **Conditional actions.** Capture `let basis = session.expected_head()?`
+  when reviewing an edit. Call `draft.expect_head(&basis)?` before staging
+  it in `act` or `try_act`, with either `Run::Fresh` or `Run::Keyed`. For a
+  fresh action, `act_expected` and `try_act_expected` do this for you.
+  A different Home or branch, or a head move through publication (even
+  away and back), returns `Error::HeadMoved` without retrying, publishing
+  or consuming a new key. Review the changed head before resubmitting.
+- **Keyed retries.** WORTH binds the principal, action and subject. Include
+  all inputs and the complete reviewed basis in the request digest. Retry
+  an uncertain outcome with the identical key and request. After current
+  authorization, a matching receipt replays without entering the draft,
+  even after undo or a restart.
+  `Acted::Executed(_, committed)` gives the same `committed.stamp()` as the
+  `stamp` in `Acted::Replayed`. This identifies the original WAL publication.
+  Read current state separately. Branch policy determines durability.
+  A fresh action that wrote nothing returns `Stamp::ZERO`.
 
 ## 7. Keep it live with `Session::live`
 

@@ -8,6 +8,7 @@ use worth_id::{usize_to_u64, Derivation, Domain, EntityId, SchemaAspectId, Stamp
 use worth_value::{encode_column, Value};
 
 use super::tx::Tx;
+use crate::git::ExpectedHeadToken;
 use crate::rows::{aspect_key, directory_key, DirectoryRow, RowKey, Scope};
 use crate::Error;
 
@@ -26,6 +27,24 @@ pub(crate) enum Expectation {
 }
 
 impl Tx {
+    /// Pin publication to the head this transaction actually read. The
+    /// opening reference is immutable, so repeating the same token is safe
+    /// and no other token can replace it.
+    pub fn expect_head(&mut self, expected: &ExpectedHeadToken) -> Result<(), Error> {
+        if self.reference.token(self.base.home) != *expected {
+            return Err(Error::HeadMoved {
+                branch: self.branch,
+            });
+        }
+        self.head_fenced = true;
+        Ok(())
+    }
+
+    /// A fenced attempt may neither rebase nor retry on a different head.
+    pub fn head_fenced(&self) -> bool {
+        self.head_fenced
+    }
+
     /// Commits only if `entity`'s newest row the writer observes on the
     /// head this action read is stamped `stamp` (`None`: the entity does
     /// not exist or is hidden), as [`ReadView::stamp`](crate::ReadView::stamp)

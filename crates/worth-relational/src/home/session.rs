@@ -139,6 +139,7 @@ impl Home {
         if let Err(error) = tx.check_lease_standing() {
             return CommitOutcome::ProvenNoEffect(error);
         }
+        let expected = tx.head_fenced().then(|| tx.reference.token(tx.base.home));
         let lease_deadline = tx.lease_deadline;
         let observations = std::mem::take(&mut tx.observations);
         match seal(
@@ -158,6 +159,12 @@ impl Home {
                 let (derived, affected) = (prepared.derived, prepared.affected);
                 let mut stages = prepared.stages.clone();
                 let admitted = |root: &DbRoot| {
+                    let branch = prepared.branch;
+                    if let Some(expected) = expected
+                        && root.reference(branch)?.token(root.home) != expected
+                    {
+                        return Err(Error::HeadMoved { branch });
+                    }
                     check(root)?;
                     admit_prepared(root, &prepared, !observations.is_empty())
                 };
