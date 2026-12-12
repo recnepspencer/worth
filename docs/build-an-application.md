@@ -1168,7 +1168,11 @@ match live.poll()? {
   moment the view opens. It stays silent for edits this reader cannot see,
   and for any field the query neither selects, compares, filters nor
   orders by: declare `select(title, number)` on the query to show and
-  watch only those.
+  watch only those. Use the callback to schedule a poll. The publishing
+  thread can still own the branch lane, so avoid a synchronous write back
+  to it. A disclosure failure or authority change can wake a page with
+  unread data. Overlapping wakes for one registration coalesce into a
+  later pass. A callback already captured can finish after close.
 - **Equality parameters.** A query with one bound integer equality on
   the leading field of an ordered index can skip unrelated wakes when
   that field is open. For example, a rank edit wakes a page for code 1

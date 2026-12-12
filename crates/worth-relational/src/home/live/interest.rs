@@ -1,32 +1,34 @@
 //! Each query on one audience watch owns its predicate, footprint and delivery window.
 use super::{
-    Destination, Error, FieldRange, Interest, Live, Polled, Posting, RangeKey, Subscription, Wake,
-    Watch,
+    Destination, Error, FieldRange, Interest, Live, Polled, Posting, RangeKey, Subscription, Watch,
 };
-use std::{num::NonZeroUsize, sync::Arc};
-use worth_signal::{Delivery, DeliveryWindow};
+use std::num::NonZeroUsize;
+use worth_signal::{Delivery, DeliveryWindow, Wakes};
 
 impl Interest {
-    pub(super) fn new(
-        capacity: NonZeroUsize,
-        range: Option<FieldRange>,
-        dirty: Option<Wake>,
-    ) -> Self {
-        let window = dirty.is_none().then(|| {
-            let mut window = DeliveryWindow::new(capacity);
-            let subscriber = window.subscribe();
-            Box::new((window, subscriber))
-        });
+    pub(super) fn new(capacity: NonZeroUsize, range: Option<FieldRange>) -> Self {
+        let mut window = DeliveryWindow::new(capacity);
+        let subscriber = window.subscribe();
         Self {
             range,
             footprint: None,
             window,
+            subscriber,
+            invalidations_only: false,
             lagged: 0,
             readopted: false,
             interrupted: false,
             withdrawn: false,
-            dirty,
         }
+    }
+
+    // The sole subscriber lives as long as its window. An interrupt must
+    // reach it even if a data publish has already consumed the dirty edge.
+    pub(super) fn wake(&self) -> Option<Wakes> {
+        self.window
+            .wake(self.subscriber)
+            .ok()
+            .filter(|w| !w.is_empty())
     }
 
     fn drain(&mut self, posture: super::AuthorityPosture) -> Result<Polled, Error> {
@@ -36,14 +38,7 @@ impl Interest {
         let readopted = std::mem::take(&mut self.readopted)
             .then_some(posture)
             .filter(|_| lagged == 0);
-        let Some((window, subscriber)) = self.window.as_deref_mut() else {
-            return Ok(Polled {
-                lagged,
-                readopted,
-                ..Polled::default()
-            });
-        };
-        match window.poll(*subscriber)? {
+        match self.window.poll(self.subscriber)? {
             Delivery::Items(changes) if lagged == 0 => {
                 return Ok(Polled {
                     changes,
@@ -55,7 +50,7 @@ impl Interest {
             Delivery::Lagged { missed } => {
                 // Resync reads the current head. Discard the retained tail
                 // and rearm the next wake while publication is still locked.
-                drop(window.poll(*subscriber)?);
+                drop(self.window.poll(self.subscriber)?);
                 lagged += missed;
             }
         }
@@ -138,7 +133,7 @@ impl Subscription {
                 None,
                 Some(Posting::of(range, watch.posture)),
             );
-        let mut delivery = Interest::new(self.home.shared.config.live_capacity, range, None);
+        let mut delivery = Interest::new(self.home.shared.config.live_capacity, range);
         delivery.footprint = Some(Box::default());
         watch.shared.insert(interest, Box::new(delivery));
         live.next = next;
@@ -151,18 +146,18 @@ impl Subscription {
         })
     }
 
-    /// Calls the callback once when this interest leaves the caught-up state.
+    /// Wake on the first unread change and on authority or disclosure
+    /// interrupts, even with unread data. Overlapping raises coalesce.
     pub fn on_dirty(&self, callback: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
-        let callback: Wake = Arc::new(callback);
-        self.with(|watch| {
+        let displaced = self.with(|watch| {
             let interest = watch.interest(self.interest)?;
-            if let Some((window, subscriber)) = interest.window.as_deref_mut() {
-                let wake = callback.clone();
-                window.on_dirty(*subscriber, move || wake())?;
-            }
-            interest.dirty = Some(callback);
-            Ok(())
-        })
+            let held = interest.window.wake(interest.subscriber)?;
+            interest.window.on_dirty(interest.subscriber, callback)?;
+            Ok(held)
+        })?;
+        // A captured subscription can take the live lock in its destructor.
+        drop(displaced);
+        Ok(())
     }
 
     /// Return just this query's observable changes and missed deliveries.

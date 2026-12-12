@@ -109,12 +109,46 @@ This fixture does not time either cost, cold reopen, checkpoint depth,
 multiple readers, HTTP dispatch or socket fan-out. No wall-clock gate
 or overall logarithmic commit bound follows from these measurements.
 
-The dispatch change selects destinations and passes them to the existing
-release and window code. Data publications use the signal path. Disclosure
-failures and posture changes still invoke captured callbacks directly.
-Routing these interrupts through `DirtySignal` and checking overlapping
-raises are separate delivery work. These measurements establish no
-callback serialization guarantee for those interrupts.
+## Delivery interrupts
+
+A selected interest now uses the same dirty signal for data, failed
+disclosure and posture changes. An interrupt leaves the subscriber's
+cursor and publish arm intact. A raise during a running callback requests
+another pass. The authority fence takes effect before notification and
+survives regrant. The timings above predate this change.
+
+Run the Rust overlap and resync checks with
+`cargo nextest run --locked -j 4 -p worth-query-host -p worth-signal -E 'test(host_quint_trace::delivery) | test(delivery_window) | test(one_slot_resync)'`.
+The host trace holds a data callback on a fork while governance revokes
+the reader on main. It records actual callback entries, queued delivery
+validity and the rank reconstructed from page frames. Replay it with
+`python -B tools/quint/run_quint.py trace proofs/quint/host/WatchDeliveryTrace.qnt proofs/quint/host/delivery.itf.json`.
+
+## Rechecking the traversal ceiling at 7ff3cb5fe3
+
+This revision already dispatches the ordered destination union. To
+isolate traversal cost, a disposable fixture kept that union and compared
+two ways to consume it. One traversed the branch's watches and interests
+in order, removing matching destinations from the union. The other
+removed the known opener directly. Both asserted an empty remainder
+and passed the selected entry through the same judgment and release.
+Neither variant is a timing of the shipping implementation.
+
+A shared controller held 10,000 immediate pages at capacity one. Each
+fresh process timed 200 rank commits through callback return, excluding
+setup and polls. Each edit produced one callback and one evaluation.
+Applying its frame gave the edited rank. All other pages stayed quiet.
+These runs used Windows x86-64, Rust 1.99.1 release and a Ryzen 7 9700X
+with 16 logical CPUs. CPU percentages were sampled before each launch.
+
+| Trial | Walk ms | CPU | Known destination ms | CPU |
+|---|---:|---:|---:|---:|
+| 1 | 21.8708 | 100% | 10.6127 | 83% |
+| 2 | 13.9899 | 28% | 7.6215 | 45% |
+| 3 | 13.4939 | 34% | 6.5889 | 31% |
+
+Trial two ran direct lookup first. Contention varied across launches.
+Use the historical visit counts above for the scaling comparison.
 
 ## Original measurement at `0c866023ff`
 

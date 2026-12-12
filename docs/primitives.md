@@ -249,7 +249,7 @@ Undo cannot restore the deleted records.
 | HTTP boundaries | `worth-http/src/framing.rs::head` | Parse and bound one unambiguous HTTP/1.1 head before allocating a body. |
 | Error disclosure | `worth-http/src/error.rs::Error::problem` | Project host refusal specs to RFC 9457 and normalize unsafe refusals. |
 | Audience subscription | `worth-query-host/src/live/controller.rs::LiveStreamController` | Share one watch for a fixed branch, principal and purpose. |
-| Query delivery windows | `worth-relational/src/home/live.rs::Home::notify_live` | Route each query through its predicate, footprint and disclosure fence before counting wakes or lag. |
+| Query delivery windows | `worth-relational/src/home/live.rs::Home::notify_live` | Each interest owns a subscriber. Data uses `DeliveryWindow::publish`. Disclosure failures, authority interrupts and rebuild-only invalidations collect `DeliveryWindow::wake` on the same `DirtySignal`. `Interest::drain` consumes the retained tail on lag. |
 | Live fan-out | `worth-http/src/live.rs::Streams` | Share a typed projection per audience, posture, mount and canonical input. Preserve sparse row and bucket changes. |
 | WorthBin and cursors | `worth-http/src/wire.rs::WorthBin`, `cursor` | Version and bound frames. Bind ETag, resume and deduplication to the same disclosed page bytes. |
 | Queued output | `worth-http/src/connection/outbound.rs::Outbound` | Bound pending frames, resynchronize lagging consumers and fence unsent bytes on revocation. |

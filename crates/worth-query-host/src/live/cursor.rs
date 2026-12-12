@@ -158,8 +158,11 @@ impl LiveCursor {
             wakes.fetch_add(1, Ordering::Relaxed);
             wake();
         });
+        let mut registered = self.wake.lock()?;
         arm(self.subscription()?, &wake)?;
-        *self.wake.lock()? = Some(wake);
+        let displaced = registered.replace(wake);
+        drop(registered);
+        drop(displaced);
         Ok(())
     }
 
@@ -240,6 +243,7 @@ impl LiveCursor {
     /// Releases the subscription; every later call refuses.
     pub(crate) fn close(&mut self) {
         self.subscription = None;
+        self.wake = Mutex::default();
         self.footprint = None;
     }
 

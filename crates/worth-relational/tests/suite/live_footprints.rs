@@ -6,6 +6,7 @@
 //! whatever it watches. A commit creating or deleting only rows of tables it
 //! does not watch never reaches its disclosure at all.
 
+mod interrupts;
 mod shared;
 
 use std::sync::atomic::{AtomicUsize, Ordering};

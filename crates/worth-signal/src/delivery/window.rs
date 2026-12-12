@@ -139,6 +139,20 @@ impl<T> DeliveryWindow<T> {
         Ok(())
     }
 
+    /// Collect the current callback even when this subscriber has unread
+    /// items. This leaves the cursor, retained data and next publish arm
+    /// untouched. Notify after unlocking. Keeping the returned wakes alive
+    /// across replacement or removal also defers the old callback's drop.
+    pub fn wake(&self, subscriber: SubscriberId) -> Result<Wakes, Error> {
+        let state = self
+            .subscribers
+            .get(&subscriber.0)
+            .ok_or(Error::UnknownSubscriber {
+                subscriber: subscriber.0,
+            })?;
+        Ok(Wakes(state.signal.iter().cloned().collect()))
+    }
+
     /// Calls `callback` once each time an item arrives for `subscriber`
     /// after it caught up, so it knows to poll. A callback never runs
     /// nested in itself: a wake raised while it runs runs it again after.

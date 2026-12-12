@@ -4,10 +4,11 @@ mutant and replay every recorded trace.
 
 Usage: python3 proofs/quint/host/check_models.py [--jobs N] [--part PART]
 
-`HostSessionLifecycle.qnt` is one model of the worth-query-host session
-lifecycle. Each module under `configs/` instantiates it once, either as built
-(`Production*`) or with one planted defect, and narrows the environment with
-`FOCUS` to the operation family that defect lives in. Every module sits in its
+`HostSessionLifecycle.qnt` checks the session lifecycle and an independent
+projection of a single Watch delivery window. Each module under `configs/`
+instantiates one of those models, either as built
+(`Production*`) or with one planted defect. Session configs use `FOCUS`
+to narrow the environment to the affected family. Every module sits in its
 own file because Quint serialises the whole compile unit for each Apalache
 call. Narrowing keeps each Apalache call small. `Production` (every operation
 offered) is simulated against `safety`, the conjunction of the four
@@ -21,7 +22,7 @@ revoke, end and refresh); its 24-step simulation covers the longer runs. Each
 witness scenario must be reached on an unmutated config by simulation, so no
 invariant holds vacuously. Then the ITF traces the worth-query-host suite
 records from a real home (`tests/suite/host_quint_trace.rs`) are replayed
-through `HostSessionTrace.qnt`. Rows run concurrently through
+through `HostSessionTrace.qnt` or `WatchDeliveryTrace.qnt`. Rows run concurrently through
 `tools/quint/run_batch.py` (`--jobs N`, default min(4, CPU count)). Each
 `run_quint.py` call runs in its own scratch directory with its own Apalache
 server, and rows print in the fixed order below. Needs quint on PATH (or
@@ -33,7 +34,7 @@ after each transition apart, in far fewer solver calls.
 (`QUINT_PARTS` in tools/proof_scope.py) with every bound unchanged: `verify`
 (the as-built configs but schedules, the witnesses and the trace replays),
 `schedules` (the schedule family's config: its 5-step verification, the
-longest single Apalache call, and its witness), `mutants-reads` (the memo, watch and aggregate mutants) and
+longest single Apalache call, and its witness), `mutants-reads` (the memo, watch, delivery and aggregate mutants) and
 `mutants-writes` (the keyed-run, effect and schedule mutants).
 """
 
@@ -57,14 +58,15 @@ SCHEDULES = "ScheduleNonJammingAndDefinerIsolation"
 
 # Apalache step bounds per operation family (the FOCUS of its configs): every
 # run of VERIFY steps on the as-built config, and REFUTE steps for its mutants.
-VERIFY = {"Memo": "5", "Watch": "4", "Aggregate": "4", "Keyed": "5", "Effects": "5", "Schedules": "5"}
-REFUTE = {"Memo": "5", "Watch": "4", "Aggregate": "5", "Keyed": "5", "Effects": "5", "Schedules": "5"}
+VERIFY = {"Delivery": "6", "Memo": "5", "Watch": "4", "Aggregate": "4", "Keyed": "5", "Effects": "5", "Schedules": "5"}
+REFUTE = {"Delivery": "4", "Memo": "5", "Watch": "4", "Aggregate": "5", "Keyed": "5", "Effects": "5", "Schedules": "5"}
 
 # (as-built config, family), each simulated and then verified against `safety`.
 PRODUCTION: list[tuple[str, str | None]] = [
     ("Production", None),
     ("ProductionMemo", "Memo"),
     ("ProductionWatch", "Watch"),
+    ("ProductionDelivery", "Delivery"),
     ("ProductionAggregate", "Aggregate"),
     ("ProductionKeyed", "Keyed"),
     ("ProductionEffects", "Effects"),
@@ -77,6 +79,9 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("WindowExpiryUntracked", NO_STALE, "Memo"),
     ("IndeterminateSkipsPostureAdvance", NO_STALE, "Memo"),
     ("RelationMoveSkipsWatchOrPin", NO_STALE, "Aggregate"),
+    ("WatchLeavesTail", "safety", "Delivery"),
+    ("WatchDirectInterrupt", "safety", "Delivery"),
+    ("WatchRestoresAuthority", "safety", "Delivery"),
     ("WatchPreRevocationReadyCache", NO_STALE, "Watch"),
     ("WatchHoldsPostureMove", NO_STALE, "Watch"),
     ("AggregateViewBeforePosture", NO_STALE, "Aggregate"),
@@ -97,6 +102,9 @@ WITNESSES: list[tuple[str, str]] = [
     ("ProductionMemo", "witnessIndeterminateRecovery"),
     ("ProductionKeyed", "witnessRetiredKeyUnknown"),
     ("ProductionKeyed", "witnessUnboundedSurvives"),
+    ("ProductionDelivery", "witnessOverflowRearm"),
+    ("ProductionDelivery", "witnessRunningRaise"),
+    ("ProductionDelivery", "witnessClosedWake"),
     ("ProductionWatch", "witnessDebounceDelivery"),
     ("ProductionWatch", "witnessLeadingThrottleDelivery"),
     ("ProductionWatch", "witnessTrailingThrottleDelivery"),
@@ -112,7 +120,7 @@ TRACES = [HERE / "drive_session.itf.json", HERE / "ops_session.itf.json"]
 Row = tuple[str, str, str, list[str], str, str]
 
 PARTS = ("verify", "schedules", "mutants-reads", "mutants-writes")
-READS = {"Memo", "Watch", "Aggregate"}
+READS = {"Delivery", "Memo", "Watch", "Aggregate"}
 
 
 def part_of(row: Row) -> str:
@@ -152,6 +160,9 @@ def rows() -> list[Row]:
         args = ["trace", str(TRACE), str(trace)]
         table.append(("trace", "HostSessionTrace", f"matches on {trace.name}", args, "replayed",
                       "quint test (TypeScript), 1 sample"))
+    delivery = ["trace", str(HERE / "WatchDeliveryTrace.qnt"), str(HERE / "delivery.itf.json")]
+    table.append(("trace", "WatchDeliveryTrace", "delivery.itf.json", delivery, "replayed",
+                  "quint test (TypeScript), 1 sample"))
     return table
 
 

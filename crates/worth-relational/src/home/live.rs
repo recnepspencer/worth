@@ -1,15 +1,14 @@
 //! Live subscriptions. Each subscription is one audience on one branch with
 //! one delivery window per query; a commit wakes it only when the release fence
 //! says the audience can observe at least one of its changes, so a commit
-//! that touches only hidden rows costs the subscriber nothing. Wakes are
-//! delivered after every lock is released. A commit whose disclosure cannot
-//! be decided (the clock or a fact failed) delivers nothing and leaves the
+//! that touches only hidden rows costs the subscriber nothing. Callbacks run
+//! outside the registry and writer locks, possibly still on the branch lane.
+//! When clock or fact lookup fails, the commit delivers nothing and leaves the
 //! subscriber lagged, so it resynchronizes instead of missing a change.
 //! A subscription narrowed to a [`crate::WatchFootprint`] is told nothing of a
 //! commit that changes none of what it reads.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
@@ -47,21 +46,20 @@ pub struct LiveChange {
     pub rows: Vec<RowRef>,
 }
 
-type Wake = Arc<dyn Fn() + Send + Sync>;
-
 struct Interest {
     range: Option<FieldRange>,
     // A whole-audience watch never narrows to a query footprint.
     footprint: Option<Box<WatchFootprint>>,
-    // Rebuilding consumers need only the dirty edge and interruption fence.
-    window: Option<Box<(DeliveryWindow<LiveChange>, SubscriberId)>>,
+    window: DeliveryWindow<LiveChange>,
+    subscriber: SubscriberId,
+    // Immediate pages rebuild on a dirty edge without retaining changes.
+    invalidations_only: bool,
     lagged: u64,
     readopted: bool,
     /// A real authority change permanently invalidates queued output from
     /// this interest, even if a later grant restores the original digest.
     interrupted: bool,
     withdrawn: bool,
-    dirty: Option<Wake>,
 }
 
 struct Watch {
@@ -113,7 +111,12 @@ impl Home {
         branch: BranchId,
         reader: impl Into<Reader>,
     ) -> Result<Subscription, Error> {
-        self.watch(branch, reader.into(), None, None)
+        self.watch(
+            branch,
+            reader.into(),
+            None,
+            Interest::new(self.shared.config.live_capacity, None),
+        )
     }
 
     /// Invalidate a page rebuilt from the head on every wake. Each visible
@@ -124,7 +127,10 @@ impl Home {
         reader: Reader,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Subscription, Error> {
-        self.watch(branch, reader, None, Some(Arc::new(wake)))
+        let mut first = Interest::new(self.shared.config.live_capacity, None);
+        first.invalidations_only = true;
+        first.window.on_dirty(first.subscriber, wake)?;
+        self.watch(branch, reader, None, first)
     }
 
     /// Only changes to rows whose `Int` `field` of `aspect` is, before or
@@ -142,7 +148,7 @@ impl Home {
             branch,
             reader.into(),
             Some((RangeKey::Aspect(aspect, field), range)),
-            None,
+            Interest::new(self.shared.config.live_capacity, None),
         )
     }
 
@@ -164,7 +170,7 @@ impl Home {
         branch: BranchId,
         reader: Reader,
         range: Option<(RangeKey, (i64, i64))>,
-        wake: Option<Wake>,
+        mut first: Interest,
     ) -> Result<Subscription, Error> {
         // Checked under the lock the close's census reads, so a watch is
         // either counted or refused.
@@ -178,7 +184,7 @@ impl Home {
             }),
             None => None,
         };
-        let first = Interest::new(self.shared.config.live_capacity, range, wake);
+        first.range = range;
         let id = live.next;
         live.next = id.checked_add(1).ok_or(Error::Poisoned)?;
         live.ranges.entry(branch).or_default().replace(
@@ -218,7 +224,7 @@ impl Home {
         changes: &[RowChange],
     ) {
         let mut wakes: Vec<Wakes> = Vec::new();
-        let mut lagged: Vec<Arc<dyn Fn() + Send + Sync>> = Vec::new();
+        let mut lagged = Vec::new();
         if let Ok(mut live) = self.shared.live.lock() {
             let at = self.now();
             let roots = (before, after);
@@ -249,28 +255,26 @@ impl Home {
                     self.disclosed_change(audience, interest.range, (before, after), relevant)
                 });
                 match observed {
-                    Ok(Some(change)) => match interest.window.as_deref_mut() {
-                        Some((window, _)) => wakes.push(window.publish(change)),
-                        None => {
-                            if interest.lagged == 0 {
-                                lagged.extend(interest.dirty.clone());
-                            }
-                            interest.lagged += 1;
+                    Ok(Some(change)) if !interest.invalidations_only => {
+                        wakes.push(interest.window.publish(change));
+                    }
+                    Ok(Some(_)) => {
+                        if interest.lagged == 0 {
+                            lagged.extend(interest.wake());
                         }
-                    },
+                        interest.lagged += 1;
+                    }
                     Ok(None) => {}
                     Err(_) => {
                         interest.lagged += 1;
-                        lagged.extend(interest.dirty.clone());
+                        lagged.extend(interest.wake());
                     }
                 }
             }
         }
-        for wake in wakes {
+        // Preserve publication order: data first, then invalidations.
+        for wake in wakes.into_iter().chain(lagged) {
             wake.notify();
-        }
-        for dirty in lagged {
-            dirty();
         }
     }
 
