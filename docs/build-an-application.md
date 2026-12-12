@@ -885,6 +885,8 @@ the call is synchronous. A successful result has the ETag and a page of
 rows with `id` and `fields.owner`. Ordering alone never adds
 `fields.region`. Hidden and absent selected fields both arrive as null.
 Handle a server `Problem` separately from a local `decode` failure.
+Generated TypeScript uses extensionless imports for CommonJS or bundlers.
+NodeNext in ESM mode requires explicit file extensions.
 
 Use `ClientTarget::Python` for exact 64-bit integers or
 `ClientTarget::OpenApi` for an OpenAPI 3.1 document. TypeScript refuses
@@ -895,13 +897,16 @@ unsupported scalars fail generation with the method, path and reason.
 Names that collide after normalization also fail. These checks run before
 any output is written.
 
-Commit `.worth-client-manifest.json` alongside generated files. Verification
-compares actual bytes and reports missing, changed and retired paths.
+Commit `.worth-client-manifest.json` alongside generated files. It records
+a domain-separated SHA-256 digest from `worth_id::Derivation` for each file.
+Verification compares actual bytes and reports missing, changed and retired paths.
 Sync preserves unchanged mtimes, replaces each changed file by a sibling
 rename, removes only retired manifest entries and publishes the manifest
 last. Each replacement is atomic. An I/O failure can leave a mix of old
 and new files, so rerun sync after resolving the failure. Keep handwritten
 files at distinct paths. Symlinks and parent traversal are refused.
+On macOS, canonicalize `/tmp` before joining the output path because
+`sync_dir` rejects symlinked ancestors.
 
 ### Serve files and protected fields over HTTP
 

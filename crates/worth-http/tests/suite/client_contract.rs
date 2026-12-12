@@ -266,27 +266,3 @@ fn symlinks_in_current_and_retired_paths_abort_the_entire_sync() -> Test {
     assert!(bundle.verify_dir(&root).is_err());
     Ok(())
 }
-
-#[test]
-fn manifest_addresses_the_exact_emitted_bytes_with_blake3() -> Test {
-    let dir = Output::new("hash")?;
-    let routes = WorthHttpRouter::<Bank>::new();
-    let bundle = routes.client_contract()?.plan(ClientTarget::TypeScript)?;
-    bundle.sync_dir(&dir.0)?;
-    let manifest: Value =
-        serde_json::from_slice(&fs::read(dir.0.join(".worth-client-manifest.json"))?)?;
-    // Independent BLAKE3-256 vectors for the short entry point and multi-chunk runtime.
-    assert_eq!(
-        manifest.get("index.ts"),
-        Some(&json!(
-            "15ab5fb894d40f15b43228c7dc56af81474da7e97eb3d08d89af3eeeb5f5ace2"
-        ))
-    );
-    assert_eq!(
-        manifest.get("runtime.ts"),
-        Some(&json!(
-            "e5885a0c856ad03c5808d85cd41902e2366e343ec346005dac6430df5eb8b7a1"
-        ))
-    );
-    Ok(())
-}

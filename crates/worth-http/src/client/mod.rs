@@ -1,5 +1,4 @@
 //! A closed plan over the router's mounted JSON pages.
-mod blake3;
 mod directory;
 mod openapi;
 mod python;

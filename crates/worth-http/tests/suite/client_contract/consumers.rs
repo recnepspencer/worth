@@ -20,7 +20,12 @@ fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>) -> Test {
             let result = command.env("BANK", addr.to_string()).status();
             // EOF wakes accept even when the consumer failed before its first call.
             drop(TcpStream::connect(addr)?);
-            result
+            result.map_err(|e| {
+                io::Error::new(
+                    e.kind(),
+                    format!("failed to run {:?}: {e}", command.get_program()),
+                )
+            })
         });
         let mut count = 0;
         loop {
@@ -71,18 +76,6 @@ fn python_reads_disclosed_pages_and_preserves_full_width_integers() -> Test {
 
 #[test]
 fn strict_typescript_reads_only_selected_fields_and_checks_responses() -> Test {
-    for tool in ["tsc", "node"] {
-        if let Err(e) = Command::new(tool).arg("--version").output() {
-            if e.kind() == io::ErrorKind::NotFound {
-                writeln!(
-                    io::stderr(),
-                    "skipping TypeScript consumer: {tool} unavailable"
-                )?;
-                return Ok(());
-            }
-            return Err(e.into());
-        }
-    }
     let dir = Output::new("ts")?;
     let routes = router("/flags")?;
     routes
@@ -97,7 +90,8 @@ fn strict_typescript_reads_only_selected_fields_and_checks_responses() -> Test {
     assert!(Command::new("tsc")
         .current_dir(&dir.0)
         .args(["--strict", "--incremental"])
-        .status()?
+        .status()
+        .map_err(|e| format!("failed to run tsc: {e}"))?
         .success());
     let mut node = Command::new("node");
     node.current_dir(&dir.0).arg("consumer.js");

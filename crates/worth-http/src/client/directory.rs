@@ -1,10 +1,12 @@
-use super::{blake3, ClientBundle};
+use super::ClientBundle;
 use std::{
     collections::BTreeMap,
     fs::{self, File},
     io::{self, ErrorKind, Write},
     path::{Component, Path},
+    sync::atomic::{AtomicU64, Ordering},
 };
+use worth_query_host::{Derivation, Domain};
 
 const MANIFEST: &str = ".worth-client-manifest.json";
 type Manifest = BTreeMap<String, String>;
@@ -75,8 +77,11 @@ fn read(root: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
-fn hex(data: &[u8]) -> String {
-    blake3::hash(data)
+fn file_digest(data: &[u8]) -> String {
+    Derivation::new(Domain::HttpRepresentation)
+        .framed(b"client-file")
+        .framed(data)
+        .finish()
         .iter()
         .fold(String::with_capacity(64), |mut out, b| {
             out.push_str(&format!("{b:02x}"));
@@ -124,7 +129,7 @@ impl ClientBundle {
         for (name, content) in &self.files {
             let tracked = owned.remove(name);
             let bytes = content.as_bytes();
-            let digest = hex(bytes);
+            let digest = file_digest(bytes);
             if tracked.as_ref() != Some(&digest) {
                 drift.push(format!("manifest entry {name}"));
             }
@@ -212,8 +217,17 @@ fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .parent()
         .ok_or_else(|| invalid(path, "no parent directory"))?;
     fs::create_dir_all(parent)?;
-    let temp = path.with_extension(format!("worth-{}.tmp", std::process::id()));
-    let mut file = File::create_new(&temp)?;
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let (temp, mut file) = loop {
+        let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+        let temp = path.with_extension(format!("worth-{}-{id}.tmp", std::process::id()));
+        match File::create_new(&temp) {
+            Ok(file) => break (temp, file),
+            // A crashed writer may have used the same PID and counter.
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    };
     let result = file.write_all(bytes).and_then(|()| {
         drop(file);
         fs::rename(&temp, path)
