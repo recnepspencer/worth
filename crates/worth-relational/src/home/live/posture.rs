@@ -116,7 +116,7 @@ impl Home {
         live: &mut Live,
         transition: &Transition,
         touched: &Touched,
-        woken: &mut Vec<Arc<dyn Fn() + Send + Sync>>,
+        woken: &mut Vec<worth_signal::Wakes>,
     ) {
         if live.watches.is_empty() {
             return;
@@ -153,7 +153,7 @@ impl Home {
                                 interest.withdrawn = true;
                             }
                         }
-                        woken.extend(watch.interests().filter_map(|(_, i)| i.dirty.clone()));
+                        woken.extend(watch.interests().filter_map(|(_, i)| i.wake()));
                     }
                 }
             }

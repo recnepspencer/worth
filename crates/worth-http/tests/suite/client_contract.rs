@@ -3,7 +3,9 @@ use serde_json::{json, Value};
 use std::{fs, path::PathBuf};
 use worth_http::*;
 
+mod actions;
 mod consumers;
+mod feed;
 mod wire_keys;
 
 struct Page;
@@ -76,14 +78,19 @@ fn partial_and_ambiguous_contracts_are_refused_before_emission() -> Test {
     ));
     let mut routes = router("/flags")?;
     routes.action::<Update, Json>("/deposit", |_, n| Ok(*n))?;
+    let dir = Output::new("unsupported-action")?;
     assert!(matches!(
-        routes.client_contract(),
+        routes
+            .client_contract()
+            .and_then(|contract| contract.plan(ClientTarget::Python))
+            .map(|bundle| bundle.sync_dir(&dir.0)),
         Err(ClientContractError::UnsupportedCodec {
             method: "POST",
             path: "/deposit",
             ..
         })
     ));
+    assert_eq!(fs::read_dir(&dir.0)?.count(), 0);
     let mut routes = router("/some-flags")?;
     routes.query::<Owners, Page>("/some_flags")?;
     assert!(matches!(

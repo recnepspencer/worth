@@ -20,7 +20,38 @@ both the undo/redo round trip and the older-edge deletion below).
 Only common witnesses also require
 random discovery. A longer simulation cannot extend a solver bound.
 
-## What the checks mean
+## Exact totals and disclosure in Lean
+
+[GroupSum.lean](../../lean/relational/GroupSum.lean) proves
+`GroupSum.group_range_eq_source` by induction over build, incremental feed,
+root reuse and replay. Given complete settled changes, distinct member
+identities and a representable tree length, the measured answer equals
+the count and mathematical integer sum of matching live rows.
+[GroupTree.lean](../../lean/relational/GroupTree.lean) proves inclusive
+tuple coverage and checked addition for any permutation and page split.
+The typed round trip checks the slot binding, length, count and signed
+envelope. It assumes the store returns the addressed entries.
+
+[GroupPin.lean](../../lean/relational/GroupPin.lean) uses the existing
+`CommitExactness.summary_exact` theorem on a forward branch history.
+`admitted_pin` derives the current edge needed for each selected child's
+inherited rights. `deleted_edge_counterexample` gives the older-deletion
+case below. The Quint checks exercise the surrounding branch and release
+protocol.
+
+The [Rust suite](../../../crates/worth-relational/tests/suite/formal_vectors/groups.rs)
+reads [the proved lists](../../lean/relational/GroupVectors.lean) directly.
+It compares signed results through the public home, including a sum of
+2^63 before cancellation, checkpoint and WAL replay, and stale or hidden
+pins after edge deletion or a scope move.
+
+```sh
+python3 -B tools/lean/run_lean.py build proofs/lean/relational --manifest proofs/lean/relational/theorems.json
+python3 -B proofs/lean/relational/mutants.py
+cargo nextest run -p worth-relational -E 'test(formal_vectors) | test(group_summary)'
+```
+
+## What the Quint checks mean
 
 * **Publication.** One fixed class, members A and B and two pockets. Three
   cells in canonical key order represent the entire allowed map. B can
@@ -77,19 +108,18 @@ either stamp field.
 ## Assumptions and code paths
 
 Paths below are relative to `crates/worth-relational/src` unless qualified.
-Existing symbols locate integration points. The aggregate-specific obligations
-in this table are **proposed**.
+The table maps each Quint witness and mutant to the corresponding Rust path.
 
-| Existing path and required extension | Positive witness suffixes | Rejected defects |
+| Production path | Positive witness suffixes | Rejected defects |
 |---|---|---|
 | `commit/seal.rs::seal`, `commit/stage.rs::stage_commit`, `commit/feed.rs::feed_indexes` must feed final rows and expose the root only with them. `home/merging.rs::three_way_on` supplies field winners. | Swap, Merge, Waiting, Abort, Rollback | EarlyRoot, WalLeaks, KeepsEqualPair, LeavesDeparture, KeepsPrice, UsesParent |
 | `constraints/disclosure.rs::check_classes`, `check_entity`, `owner_of` check the via and placement. Include owner-field-only writes in the work set and compare the final reference with that via. | Field, Edge | TrustsField, TrustsEdge |
 | `home/checkpoint.rs::open_manifest`, `home/open.rs::rebuild` must restore matching rows and index after a durable suffix. Assume authenticated storage, correct declaration admission and atomic checkpoint replacement. | Recovery, Wal, Rollback | DropsTail, TornRoot |
 | Host `src/home/fenced.rs::Core::open_view`, `src/disclose/pinned.rs::Pinned::disclosed` and `refenced` must retain acquisition evidence. `commit/root.rs::branch_commit` establishes reachability only. `git/transition.rs::transition` and `commit/stage.rs::stage` advance rewind counters. | Second, Tip, ABA | RetroactivePin, AllowsABA |
-| `view/mod.rs::ReadView::disclose_commit`, `rows/space.rs::RowSpace::range_stamp`, `commit/tx_scope.rs::Tx::move_scope` must jointly establish whole-class visibility before a selected-root probe. | Empty, Retained, Replacement, OlderDeletion, Scope, Hidden, MovedOut | CheckCountOnly, CheckNewestOnly, OldPlacement, ProbeHidden, SelectedOnly, LatestValue |
+| `view/group.rs::ReadView::group_total`, `view/mod.rs::ReadView::disclose_commit`, `rows/space.rs::RowSpace::range_stamp`, `commit/tx_scope.rs::Tx::move_scope` must jointly establish whole-class visibility before a selected-root probe. | Empty, Retained, Replacement, OlderDeletion, Scope, Hidden, MovedOut | CheckCountOnly, CheckNewestOnly, OldPlacement, ProbeHidden, SelectedOnly, LatestValue |
 | Recheck ref and movement generation with `view/posture.rs::ReadView::posture` at release even on a cached pin. | Race, Revoked | MissesGeneration, MissesRevocation |
 
-The checks assume valid fixed scalar layouts and exact small integers. They
+The Quint checks assume valid fixed scalar layouts and exact small integers. They
 do not exercise declaration or page codecs, slot ordering, overflow, tree
 shape, arbitrary signed bounds, placement fanout limits, incomplete media,
 cache eviction, callback order, diagnostics, timing, effects or costs.
@@ -98,8 +128,8 @@ their existing checks. Their coverage remains distinct from the two aggregate tr
 
 ## Binding the Rust implementation
 
-1. Extend `crates/worth-relational/tests/suite/quint_traces.rs` using its
-   `itf` and `same_as_committed` helpers. Use real operations and independently
+1. `crates/worth-relational/tests/suite/quint_traces/groups.rs` uses the
+   suite's `itf` and `same_as_committed` helpers. Use real operations and independently
    read rows, both ranges, public denial outcomes, ref choices and recovered
    media. The first ITF state marks setup and the runner skips it. Each
    subsequent `op` is the actual input from the script. Only externally
@@ -138,7 +168,6 @@ their existing checks. Their coverage remains distinct from the two aggregate tr
    recheck, WAL and release. Fold signed authored values independently.
    Save each failing seed and minimized sequence. Run 64–256 seeds per
    slice and at least 10,000 at milestone close and nightly. Separate
-   obligations include the relational Lean proof and compiled vectors,
-   relevant inline Verus kernels, disclosure twins, fresh-process bank
+   obligations include relevant inline Verus kernels, disclosure twins, fresh-process bank
    journey, locality and adversarial scaling courts. Phase 2 writer probes
    and phase 3 rule coverage require their own model extensions.

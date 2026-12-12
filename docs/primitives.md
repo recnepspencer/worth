@@ -251,15 +251,16 @@ Undo cannot restore the deleted records.
 |---|---|---|
 | Typed mounts | `worth-http/src/router.rs::WorthHttpRouter` | Require program membership, map action keys to `Run`, validate disclosed heads in the draft. |
 | JSON pages | `worth-http/src/codec.rs::selected`, `Scalar` | The page, sparse patch and mounted client projection share the selected slots and scalar representations. Missing and hidden selected fields both encode as null. |
-| Typed HTTP clients | `worth-http/src/router.rs::WorthHttpRouter::client_contract`, `client/mod.rs::ClientContract::plan` | Capture a projection before erasing the query and codec. Validate all mounts and target precision before emitting TypeScript, Python or OpenAPI. |
-| Generated file ownership | `worth-http/src/client/directory.rs::ClientBundle` | Compare actual bytes and the manifest's SHA-256 digests from `worth_id::Derivation`. Verify read-only or atomically replace changed files and prune retired generated paths. |
+| Typed HTTP clients | `worth-http/src/router.rs::WorthHttpRouter::client_contract`, `client/mod.rs::ClientContract::plan` | Capture query projections and opt-in `DescribableActionCodec` input/output records before erasure. Validate every mount and target precision before emitting TypeScript, Python or OpenAPI 3.1. POST clients distinguish execution, replay, server problems and local decode failures. |
+| Generated file ownership | `worth-http/src/client/directory.rs::ClientBundle` | Compare actual bytes and the manifest's domain-separated SHA-256 digests from `worth_query_host::Derivation`. Verify read-only or atomically replace changed files and prune retired generated paths. |
+| Development contract feed | `worth-http/src/router/dev_feed.rs::WorthHttpRouter::mount_dev_client_feed` | Explicit per-target opt-in freezes application mounts. Authenticated GETs under `/_devtools/client-contract/<target>/` serve a contract digest, plain SHA-256 file hashes and only listed in-memory bytes. No feed by default. |
 | Caller identity | `worth-http/src/admission.rs::authenticate` | Verify credentials and look up an active directory key. Recheck standing at dispatch. |
 | Admission and drain | `worth-http/src/server.rs::WorthHttpServer` | Share request and connection permits across reactors. Close the home after all holders leave. |
 | Socket state machine | `worth-http/src/reactor.rs::Reactor::step` | Drive the same slab entries, TLS records and protocol transitions from readiness or a deterministic byte pipe. |
 | HTTP boundaries | `worth-http/src/framing.rs::head` | Parse and bound one unambiguous HTTP/1.1 head before allocating a body. |
 | Error disclosure | `worth-http/src/error.rs::Error::problem` | Project host refusal specs to RFC 9457 and normalize unsafe refusals. |
 | Audience subscription | `worth-query-host/src/live/controller.rs::LiveStreamController` | Share one watch for a fixed branch, principal and purpose. |
-| Query delivery windows | `worth-relational/src/home/live.rs::Home::notify_live` | Route each query through its predicate, footprint and disclosure fence before counting wakes or lag. |
+| Query delivery windows | `worth-relational/src/home/live.rs::Home::notify_live` | Streaming queries use `DeliveryWindow::publish` for data and `DeliveryWindow::wake` for disclosure failures and authority changes. `Interest::drain` consumes the retained tail on lag. Rebuild-only queries use `DirtySignal::wake` directly and retain no window. |
 | Live fan-out | `worth-http/src/live.rs::Streams` | Share a typed projection per audience, posture, mount and canonical input. Preserve sparse row and bucket changes. |
 | WorthBin and cursors | `worth-http/src/wire.rs::WorthBin`, `cursor` | Version and bound frames. Bind ETag, resume and deduplication to the same disclosed page bytes. |
 | Queued output | `worth-http/src/connection/outbound.rs::Outbound` | Bound pending frames, resynchronize lagging consumers and fence unsent bytes on revocation. |

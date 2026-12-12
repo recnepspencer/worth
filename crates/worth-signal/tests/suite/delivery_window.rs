@@ -5,7 +5,7 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use worth_signal::{Delivery, DeliveryWindow, Error};
+use worth_signal::{Delivery, DeliveryWindow, DirtySignal, Error};
 
 fn window(capacity: usize) -> DeliveryWindow<u64> {
     DeliveryWindow::new(NonZeroUsize::new(capacity).expect("nonzero"))
@@ -205,4 +205,79 @@ fn concurrent_publishers_never_lose_a_dirty_wake() {
         publisher.join().expect("publisher");
     }
     assert_eq!(received.load(Ordering::SeqCst), 4 * PER_THREAD as usize);
+}
+
+#[test]
+fn interrupts_preserve_retained_items_and_the_next_publish_arm() {
+    let mut log = window(1);
+    let id = log.subscribe();
+    assert!(log.wake(id).unwrap().is_empty());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let observed = calls.clone();
+    log.on_dirty(id, move || {
+        observed.fetch_add(1, Ordering::SeqCst);
+    })
+    .unwrap();
+    log.wake(id).unwrap().notify();
+    assert_eq!(log.next_sequence(), 0);
+    log.publish(7).notify();
+    log.wake(id).unwrap().notify();
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert!(log.publish(8).is_empty());
+    assert_eq!(log.poll(id).unwrap(), Delivery::Lagged { missed: 1 });
+    log.wake(id).unwrap().notify();
+    assert_eq!(items(log.poll(id).unwrap()), [8]);
+    let captured = log.wake(id).unwrap();
+    log.on_dirty(id, || panic!("retired signal reached a replacement"))
+        .unwrap();
+    log.unsubscribe(id).unwrap();
+    assert!(matches!(log.wake(id), Err(Error::UnknownSubscriber { .. })));
+    captured.notify();
+    assert_eq!(calls.load(Ordering::SeqCst), 5);
+    assert!(log.publish(9).is_empty());
+}
+
+#[test]
+fn concurrent_interrupts_coalesce_while_a_data_callback_is_running() {
+    use std::sync::Barrier;
+    let mut log = window(1);
+    let id = log.subscribe();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let gate = Arc::new(Barrier::new(2));
+    let observed = calls.clone();
+    let hold = gate.clone();
+    log.on_dirty(id, move || {
+        if observed.fetch_add(1, Ordering::SeqCst) == 0 {
+            hold.wait();
+            hold.wait();
+        }
+    })
+    .unwrap();
+    let data = log.publish(1);
+    std::thread::scope(|scope| {
+        scope.spawn(move || data.notify());
+        gate.wait();
+        log.wake(id).unwrap().notify();
+        log.wake(id).unwrap().notify();
+        let during = calls.load(Ordering::SeqCst);
+        gate.wait();
+        assert_eq!(during, 1);
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(items(log.poll(id).unwrap()), [1]);
+}
+
+#[test]
+fn a_captured_invalidation_can_run_after_its_registration_is_gone() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = calls.clone();
+    let signal = DirtySignal::new(move || {
+        seen.fetch_add(1, Ordering::SeqCst);
+    });
+    let wake = signal.wake();
+    drop(signal);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    wake.notify();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(Arc::strong_count(&calls), 1);
 }

@@ -40,3 +40,42 @@ fn a_revocation_inside_a_debounce_window_wakes_at_once_and_drops_the_rows() {
     assert_eq!(page.stats().evaluations, before + 1, "evaluated at once");
     matches_fresh(&page, &viewer);
 }
+
+#[test]
+fn restoring_the_same_grant_cannot_release_output_queued_before_revocation() {
+    use super::super::fixture::{grant, VIEWER};
+    use super::OpenByCode;
+    let World {
+        home,
+        editor,
+        viewer,
+        ..
+    } = world();
+    let row = insert(&editor, "visible", 1);
+    let controller = viewer.live_streams().unwrap();
+    let open = || {
+        controller
+            .live(OpenByCode { code: 1 }, Pace::immediate())
+            .unwrap()
+    };
+    let (mut page, calls) = held(open());
+    assert_eq!(page.poll(), Seen::Rows(1));
+    let queued = page.delivery().unwrap();
+    assert!(queued.posture().unwrap().is_some());
+    set(&editor, row, Account::RANK, 5);
+    let target = GrantTarget::Scope(SCOPE);
+    let gov = home.governance();
+    gov.revoke(target, gov.grant_id(b"viewer")).unwrap();
+    assert!(queued.posture().unwrap().is_none());
+    grant(&home, ("viewer", viewer.principal()), VIEWER, target);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert!(queued.posture().unwrap().is_none());
+    assert_eq!(page.poll(), Seen::Rows(1));
+    assert_eq!(
+        page.rows()[0].value(Account::RANK).unwrap().present(),
+        Some(5)
+    );
+    assert!(queued.posture().unwrap().is_none());
+    let fresh = open();
+    assert!(fresh.delivery().unwrap().posture().unwrap().is_some());
+}

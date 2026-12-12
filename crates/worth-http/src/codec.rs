@@ -1,4 +1,7 @@
+mod action;
 use crate::{wire::id, Error};
+pub(crate) use action::ActionShape;
+pub use action::{DescribableActionCodec, JsonAction, JsonRecord};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value as Json};
 use std::collections::BTreeMap;
@@ -59,6 +62,8 @@ pub(crate) fn decode<Q: WorthQuery, C: QueryCodec<Q>>(params: &Json) -> Result<Q
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub(crate) enum Scalar {
     Bool,
+    I32,
+    U32,
     Signed,
     Unsigned,
     Text,
@@ -106,6 +111,7 @@ impl Scalar {
 /// The remote action input, disclosed result and authorization subject.
 // v2-guard: law-trait
 pub trait ActionCodec<A: WorthAction>: 'static {
+    const JSON: Option<JsonAction<A, Self>> = None;
     type Input: DeserializeOwned;
     type Output: Serialize;
     fn subject(_input: &Self::Input, principal: EntityId) -> EntityId {

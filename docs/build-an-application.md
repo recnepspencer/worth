@@ -848,7 +848,7 @@ keeps its bytes available after the pin drops, so drop it when done.
 For maintenance, pass only the deletion limits to
 `home.storage().reclaim_within_budget(limits)?`.
 
-### Keep HTTP clients in sync with mounted queries
+### Keep HTTP clients in sync with mounted queries and actions
 
 Generate from the same router you pass to `WorthHttpServer::new`. For a
 parameterless query, opt its codec into the built-in JSON page format.
@@ -890,17 +890,60 @@ Handle a server `Problem` separately from a local `decode` failure.
 Generated TypeScript uses extensionless imports for CommonJS or bundlers.
 NodeNext in ESM mode requires explicit file extensions.
 
+For an action, describe the serde records beside the codec that uses them.
+For example, suppose `Flag` deserializes an `enabled: bool` field and
+`Receipt` serializes an `applied: bool` field. Mount the action before
+calling `client_contract()`:
+
+```rust
+use worth_http::{ActionCodec, DescribableActionCodec, JsonAction, JsonRecord};
+
+struct SetFlag;
+impl ActionCodec<Update> for SetFlag {
+    type Input = Flag;
+    type Output = Receipt;
+    const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
+}
+impl DescribableActionCodec<Update> for SetFlag {
+    fn input() -> JsonRecord<Flag> {
+        JsonRecord::<Flag>::default().boolean("enabled", |flag| &flag.enabled)
+    }
+    fn output() -> JsonRecord<Receipt> {
+        JsonRecord::<Receipt>::default().boolean("applied", |receipt| &receipt.applied)
+    }
+}
+routes.action::<Update, SetFlag>("/flags", set_flag)?;
+```
+
+Use the exact wire keys, including serde renames. The selectors check
+Rust field types without reflection. The supported shape is a flat record
+of required `boolean`, `text` (`String`), `i32`, `u32`, `i64` or `u64`
+fields. The router checks incoming JSON before decoding and the serialized
+result before commit. Each `routes/post_flags` module owns both types and
+their validators, so changing this shape leaves other route modules alone.
+
+An `ActionAdapter` receives method, path, JSON body text and headers. Add
+authentication and forward the supplied headers unchanged. Call
+`await post_flags(send, {enabled: true}, {idempotencyKey: 'edit-1'})` in
+TypeScript or `post_flags(send, post_flags_input(True), idempotency_key="edit-1")`
+in Python. For `conditional_action`, pass the quoted ETag as `ifMatch` or
+`if_match`. Unconditional actions reject that header. An `Executed` result
+has a typed value; `Replayed` confirms the route and commit without returning
+the value again. Handle `problem` (including a 409 key conflict or 412 stale
+ETag) separately from `decode` (invalid input or malformed response).
+
 Use `ClientTarget::Python` for exact 64-bit integers or
 `ClientTarget::OpenApi` for an OpenAPI 3.1 document. TypeScript refuses
-selected signed and unsigned 64-bit integers and microsecond timestamps
-with `LossyNumber`. Every mount must be describable. Custom codecs without
-`PAGE`, parameterized queries, grouped streams, actions, media mounts and
+signed and unsigned 64-bit integers in action inputs, outputs and selected
+query fields, and microsecond timestamps, with `LossyNumber`. Every mount
+must be describable. Custom codecs without `PAGE` or `JSON`, parameterized
+queries, grouped streams, media mounts and
 unsupported scalars fail generation with the method, path and reason.
 Names that collide after normalization also fail. These checks run before
 any output is written.
 
 Commit `.worth-client-manifest.json` alongside generated files. It records
-a domain-separated SHA-256 digest from `worth_id::Derivation` for each file.
+a domain-separated SHA-256 digest from `worth_query_host::Derivation` for each file.
 Verification compares actual bytes and reports missing, changed and retired paths.
 Sync preserves unchanged mtimes, replaces each changed file by a sibling
 rename, removes only retired manifest entries and publishes the manifest
@@ -909,6 +952,29 @@ and new files, so rerun sync after resolving the failure. Keep handwritten
 files at distinct paths. Symlinks and parent traversal are refused.
 On macOS, canonicalize `/tmp` before joining the output path because
 `sync_dir` rejects symlinked ancestors.
+
+### Serve a development contract feed
+
+Only in a trusted development server, after mounting the application, call
+`routes.mount_dev_client_feed(ClientTarget::Python)?;`. Repeat for other
+targets as needed. The first successful plan freezes the application routes;
+rebuild the router to publish changes. The feed uses normal authentication,
+reads only the planned bundle in memory and is absent by default (404).
+
+For a mounted target (`python`, `typescript` or `openapi`), use:
+
+- `GET /_devtools/client-contract/<target>/manifest` for JSON with a hex
+  `contract_digest` and a `files` map from relative path to hex SHA-256 of
+  the exact UTF-8 bytes. Unlike the local sync manifest, these file hashes
+  are plain SHA-256 so a downloader can use `hashlib.sha256` directly.
+- `GET /_devtools/client-contract/<target>/file?path=routes%2Fpost_flags.py`
+  for one listed file. Unknown targets and files are refused.
+
+Compare each digest with local bytes, fetch only missing or changed files,
+and verify each download before replacement. Keep a separate list of paths
+owned by the downloader. Prune only retired entries from that list, never
+unlisted siblings, then publish the new list last. If a rebuild changes a
+file during transfer, restart from the manifest.
 
 ### Serve files and protected fields over HTTP
 
@@ -1339,7 +1405,11 @@ match live.poll()? {
   moment the view opens. It stays silent for edits this reader cannot see,
   and for any field the query neither selects, compares, filters nor
   orders by: declare `select(title, number)` on the query to show and
-  watch only those.
+  watch only those. Use the callback to schedule a poll. The publishing
+  thread can still own the branch lane, so avoid a synchronous write back
+  to it. A disclosure failure or authority change can wake a page with
+  unread data. Overlapping wakes for one registration coalesce into a
+  later pass. A callback already captured can finish after close.
 - **Equality parameters.** A query with one bound integer equality on
   the leading field of an ordered index can skip unrelated wakes when
   that field is open. For example, a rank edit wakes a page for code 1

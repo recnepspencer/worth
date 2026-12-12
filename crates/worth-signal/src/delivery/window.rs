@@ -28,7 +28,7 @@ pub enum Delivery<T> {
 
 struct Subscriber {
     cursor: u64,
-    signal: Option<Arc<DirtySignal>>,
+    signal: Option<DirtySignal>,
     /// The publish count at which it caught up and asked to be woken.
     armed_at: Option<u64>,
 }
@@ -58,7 +58,7 @@ pub struct DeliveryWindow<T> {
     retained_bytes: u128,
     subscribers: BTreeMap<u64, Subscriber>,
     next_subscriber: u64,
-    armed: Vec<Arc<DirtySignal>>,
+    armed: Vec<DirtySignal>,
 }
 
 impl<T> DeliveryWindow<T> {
@@ -137,6 +137,20 @@ impl<T> DeliveryWindow<T> {
             })?;
         self.disarm(state.signal.as_ref());
         Ok(())
+    }
+
+    /// Collect the current callback even when this subscriber has unread
+    /// items. This leaves the cursor, retained data and next publish arm
+    /// untouched. Notify after unlocking. Keeping the returned wakes alive
+    /// across replacement or removal also defers the old callback's drop.
+    pub fn wake(&self, subscriber: SubscriberId) -> Result<Wakes, Error> {
+        let state = self
+            .subscribers
+            .get(&subscriber.0)
+            .ok_or(Error::UnknownSubscriber {
+                subscriber: subscriber.0,
+            })?;
+        Ok(Wakes(state.signal.iter().cloned().collect()))
     }
 
     /// Calls `callback` once each time an item arrives for `subscriber`
@@ -281,9 +295,9 @@ impl<T> DeliveryWindow<T> {
     }
 
     /// Drops a wake owed through `signal`.
-    fn disarm(&mut self, signal: Option<&Arc<DirtySignal>>) {
+    fn disarm(&mut self, signal: Option<&DirtySignal>) {
         if let Some(signal) = signal {
-            self.armed.retain(|armed| !Arc::ptr_eq(armed, signal));
+            self.armed.retain(|armed| !armed.same(signal));
         }
     }
 
@@ -298,7 +312,7 @@ impl<T> DeliveryWindow<T> {
         }
         if let Some(signal) = &state.signal {
             state.armed_at = Some(next);
-            self.armed.push(Arc::clone(signal));
+            self.armed.push(signal.clone());
         }
     }
 }
