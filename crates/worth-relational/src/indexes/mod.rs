@@ -136,7 +136,7 @@ impl IndexSet {
 
     /// Cold slots are positional. A partial zip or an absent probe would
     /// silently turn a damaged snapshot into a plausible incomplete answer.
-    fn check_slots(&self, schema: &Schema) -> Result<(), Error> {
+    pub(crate) fn check_slots(&self, schema: &Schema) -> Result<(), Error> {
         if schema.indexes().len() != self.slots.len() {
             return Err(Error::Corrupt("index slot count"));
         }

@@ -62,6 +62,7 @@ impl TextIndex {
         pages: &Pages,
         roots: CorpusRootPages,
     ) -> Result<Self, Error> {
+        super::corpus::inspect_roots(pages, roots)?;
         let corpus =
             ScopedCorpus::from_cold_roots(policy, CorpusPages::over(pages), corpus_roots(roots))
                 .map_err(corpus_error)?;

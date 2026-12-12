@@ -17,6 +17,15 @@ pub struct HomeStorage<'h> {
 }
 
 impl<'h> HomeStorage<'h> {
+    pub fn backup(
+        &self,
+        dst: &mut super::BackupArchive,
+        request: worth_store::BackupRequest,
+    ) -> Result<worth_store::BackupReceipt, Error> {
+        let release = super::backup::release(&self.core.program, request.deployment);
+        Ok(self.core.rel.backup(&mut dst.0, request, release)?)
+    }
+
     pub(super) fn new(core: &'h Core) -> Self {
         Self { core }
     }

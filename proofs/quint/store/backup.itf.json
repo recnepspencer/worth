@@ -1,0 +1,10 @@
+{
+  "vars": ["s"],
+  "states": [
+    {},
+    { "op": "uncertain", "visible": true, "verified": true },
+    { "op": "retry", "visible": true, "verified": true },
+    { "op": "confirm", "visible": true, "verified": true },
+    { "op": "crash", "visible": true, "verified": true }
+  ]
+}

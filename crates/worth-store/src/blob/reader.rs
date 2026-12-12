@@ -80,6 +80,34 @@ impl BlobReader {
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
+
+    pub fn visit_chunks(
+        &self,
+        mut visit: impl FnMut(&[u8]) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let mut left = self.len;
+        for id in &self.chunks {
+            let chunk = self.pin.store.read_chunk(id)?;
+            let len = usize_to_u64(chunk.len());
+            if len == 0 || len != left.min(usize_to_u64(CHUNK_BYTES)) {
+                return Err(Error::corrupt(
+                    "blob object",
+                    self.len - left,
+                    "chunk length",
+                ));
+            }
+            visit(&chunk)?;
+            left -= len;
+        }
+        if left != 0 {
+            return Err(Error::corrupt(
+                "blob object",
+                self.len - left,
+                "missing chunk",
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl Read for BlobReader {

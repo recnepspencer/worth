@@ -15,7 +15,8 @@ bound, so no invariant holds vacuously. Then replay the ITF traces:
 through `DirectoryOpenTrace`, and the worth-store traces: `recovery.itf.json`
 (tests/suite/formal_vectors.rs) through `DoubleCrashRecoveryTrace`, and
 `checkpoint.itf.json` and `blob_gc.itf.json` (tests/suite/quint_traces.rs)
-through `UnifiedCheckpointTrace` and `BlobStagingGcTrace`. Rows run
+through `UnifiedCheckpointTrace` and `BlobStagingGcTrace`, and `backup.itf.json`
+(tests/suite/backup.rs) through `CheckpointBackupTrace`. Rows run
 concurrently through `tools/quint/run_batch.py` (`--jobs N`, default
 min(4, CPU count)), each `run_quint.py` call in its own scratch directory with
 its own Apalache server, and print in the fixed order below. Needs quint on
@@ -70,6 +71,9 @@ RUNS: list[tuple[str, str, bool, str]] = [
     ("IgnoresReaders", "ReadersResolve", False, BLOBS),
     ("IgnoresLeases", "StagedChunksPresent", False, BLOBS),
     ("CollectsYoungBlobs", "ReferencesResolve", False, BLOBS),
+    ("BacksUp", "CompleteMeansReachable", True, CHECKPOINT),
+    ("DropsBackupPin", "CompleteMeansReachable", False, CHECKPOINT),
+    ("PublishesBackupEarly", "CompleteMeansReachable", False, CHECKPOINT),
 ]
 
 # (module, witness scenario, Apalache step bound)
@@ -85,6 +89,7 @@ WITNESSES: list[tuple[str, str, str]] = [
     ("Checkpoints", "witnessPublishedAndRetired", CHECKPOINT),
     ("Collects", "witnessReaderAlone", BLOBS),
     ("Collects", "witnessLeaseSurvivesSweep", BLOBS),
+    ("BacksUp", "witnessRetiredMidCopy", CHECKPOINT),
 ]
 
 # (model file, trace module, recorded trace)
@@ -94,6 +99,7 @@ TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (HERE / "DoubleCrashRecoveryTrace.qnt", "DoubleCrashRecoveryTrace", HERE / "recovery.itf.json"),
     (HERE / "UnifiedCheckpoint.qnt", "UnifiedCheckpointTrace", HERE / "checkpoint.itf.json"),
     (HERE / "BlobStagingGc.qnt", "BlobStagingGcTrace", HERE / "blob_gc.itf.json"),
+    (HERE / "CheckpointBackup.qnt", "CheckpointBackupTrace", HERE / "backup.itf.json"),
 ]
 
 

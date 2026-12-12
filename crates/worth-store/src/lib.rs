@@ -34,6 +34,8 @@
 
 #![forbid(unsafe_code)]
 
+mod archive;
+mod backup_id;
 mod blob;
 mod cache;
 mod checkpoint;
@@ -50,6 +52,11 @@ mod recovery;
 mod store;
 mod wal;
 
+pub use archive::{
+    BackupArchive, BackupCut, BackupParts, BackupReceipt, BackupRequest, RecoveryLimits,
+    VerifiedCheckpoint,
+};
+pub use backup_id::BackupId;
 pub use blob::{
     BlobId, BlobInventory, BlobPin, BlobReader, BlobStore, BlobWriter, LeaseId, ReclaimLimits,
     ReclaimReport, ScrubReport,

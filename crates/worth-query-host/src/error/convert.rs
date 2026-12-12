@@ -4,6 +4,8 @@ impl From<worth_relational::Error> for Error {
     fn from(error: worth_relational::Error) -> Self {
         use worth_relational::Error as Rel;
         match error {
+            Rel::SpeculativeBranches => Self::SpeculativeBranches,
+            Rel::Store(error @ worth_store::Error::BackupIndeterminate { .. }) => Self::from(error),
             Rel::Store(error @ worth_store::Error::LeaseMissing { .. }) => Self::from(error),
             Rel::Conflict(worth_relational::ConflictReason::ObservationUnavailable) => {
                 Self::ObservationUnavailable
@@ -130,6 +132,9 @@ impl From<worth_merge::Error> for Error {
 
 impl From<worth_store::Error> for Error {
     fn from(error: worth_store::Error) -> Self {
+        if let worth_store::Error::BackupIndeterminate { id } = error {
+            return Self::BackupIndeterminate { id };
+        }
         Self::Store(Box::new(error))
     }
 }

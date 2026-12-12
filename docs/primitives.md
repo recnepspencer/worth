@@ -200,6 +200,9 @@ Undo cannot restore the deleted records.
 | Page frames | `worth-relational/src/pages/body.rs::write_body` | Inline, chunked and chunk frames of a checkpoint page. |
 | Page security | `worth-relational/src/pages/security.rs::PageSecurity` | The key scope, tenant and authenticity header of every page. |
 | Page copies | `worth-relational/src/pages/body.rs::transplant` | Copies a page graph between stores, bounded in depth. |
+| Exact backup | `worth-query-host::HomeStorage::backup` | Publishes a pinned checkpoint and retained content to an exclusively locked `BackupArchive`. Save the receipt's 64-byte `BackupId` externally. |
+| Completion recovery | `BackupArchive::confirm_completion` | Verifies and reinstalls the expected descriptor after uncertain replacement. Discovery alone is untrusted. |
+| Offline inspection | `BackupArchive::verify`, `VerifiedBase::inspect` | Checks the immutable closure, then the installed release and structural invariants in private scratch. Returns a `CheckpointReport`, not a live Home. |
 | Write-ahead log | `worth-store/src/wal/group_commit.rs::WalLog` | Group commit, sealing and recovery order of the journal. |
 | Directory storage | `worth-store/src/media/fs_media.rs::FsMedia` | Confined artifact names, writer lock, staged replacement and file and namespace sync through the platform's `os_synchronization` module. |
 | Shared media ownership | `worth-store/src/media/seam.rs::WriterLease` | `Media::lock` grants one open per locked device handle. Wrappers forward its lease to `FusedMedia`. |

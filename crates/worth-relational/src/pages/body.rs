@@ -76,13 +76,22 @@ pub(crate) fn read_body(
                 .try_into()
                 .map_err(|_| Error::Corrupt("page chunk header"))?;
             let count = u32_to_usize(u32::from_le_bytes(count));
-            if count == 0 || count > links.len() {
+            let limit = worth_value::DecodeBudget::STORED.bytes();
+            if count < 2 || count > links.len() || count > limit.div_ceil(CHUNK_BYTES) {
                 return Err(Error::Corrupt("page chunk count"));
             }
-            let mut body = Vec::with_capacity(count * CHUNK_BYTES);
-            for chunk in links.drain(..count) {
+            let mut body = Vec::new();
+            for (position, chunk) in links.drain(..count).enumerate() {
                 match unframed(&store.read(chunk)?)? {
-                    (CHUNK, part) => body.extend_from_slice(part),
+                    (CHUNK, part)
+                        if !part.is_empty()
+                            && part.len() <= CHUNK_BYTES
+                            && body.len() + part.len() <= limit
+                            && (position + 1 == count || part.len() == CHUNK_BYTES)
+                            && store.children(chunk)?.is_empty() =>
+                    {
+                        body.extend_from_slice(part)
+                    }
                     (_, _) => return Err(Error::Corrupt("page chunk frame tag")),
                 }
             }
@@ -96,34 +105,39 @@ pub(crate) fn read_body(
 /// page with remapped links, without decoding a body. Pages reached twice
 /// are copied once; a graph deeper than [`MAX_PAGE_DEPTH`] is refused as
 /// corrupt.
-pub(crate) fn transplant(
+pub(crate) fn transplant<T: Copy>(
     from: &PagedNodeStore,
-    to: &PagedNodeStore,
     root: PageRef,
-    copied: &mut BTreeMap<PageRef, PageRef>,
-) -> Result<PageRef, Error> {
-    copy(from, to, (root, MAX_PAGE_DEPTH), copied)
-}
-
-fn copy(
-    from: &PagedNodeStore,
-    to: &PagedNodeStore,
-    (root, depth): (PageRef, usize),
-    copied: &mut BTreeMap<PageRef, PageRef>,
-) -> Result<PageRef, Error> {
-    if let Some(page) = copied.get(&root) {
-        return Ok(*page);
+    copied: &mut BTreeMap<PageRef, T>,
+    mut write: impl FnMut(&[u8], &[T]) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let mut work = vec![(root, 1, false)];
+    while let Some((page, depth, returning)) = work.pop() {
+        if copied.contains_key(&page) {
+            continue;
+        }
+        if depth > MAX_PAGE_DEPTH {
+            return Err(Error::Corrupt("page graph depth"));
+        }
+        let children = from.children(page)?;
+        if returning {
+            let links = children
+                .iter()
+                .map(|child| {
+                    copied
+                        .get(child)
+                        .copied()
+                        .ok_or(Error::Corrupt("missing child"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            copied.insert(page, write(&from.read(page)?, &links)?);
+        } else {
+            work.push((page, depth, true));
+            work.extend(children.into_iter().map(|child| (child, depth + 1, false)));
+        }
     }
-    let Some(below) = depth.checked_sub(1) else {
-        return Err(Error::Corrupt(
-            "a page graph nests deeper than any checkpoint writes",
-        ));
-    };
-    let mut links = Vec::new();
-    for link in from.children(root)? {
-        links.push(copy(from, to, (link, below), copied)?);
-    }
-    let page = to.write(&from.read(root)?, &links)?;
-    copied.insert(root, page);
-    Ok(page)
+    copied
+        .get(&root)
+        .copied()
+        .ok_or(Error::Corrupt("missing root"))
 }

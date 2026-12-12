@@ -18,6 +18,7 @@ use crate::MediaOp;
 /// What happens at the operation a plan names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FaultEffect {
+    VisibleReplaceSyncFailure,
     /// The operation never happens.
     CrashBefore,
     /// The operation completes, then the device loses power.
@@ -25,7 +26,9 @@ pub enum FaultEffect {
     /// A write or append lands only its first `keep` bytes, which reach the
     /// platter; then the device loses power. On other operations it acts as
     /// `CrashBefore`.
-    TornWrite { keep: usize },
+    TornWrite {
+        keep: usize,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -215,6 +215,7 @@ pub enum Error {
     /// The home's single writer was poisoned by a panic or by a WAL append
     /// whose outcome is unknown.
     Poisoned,
+    SpeculativeBranches,
     /// The home rolls row rules out strictly and `branch` is not yet
     /// reconciled to the program's rule set.
     BranchNeedsReconciliation {
@@ -325,6 +326,7 @@ impl fmt::Display for Error {
             Self::HomeClosed => f.write_str("the home is closing; it admits no new session, snapshot, gesture, subscription, lease or commit"),
             Self::HoldersRemain(census) => write!(f, "the home still has live holders ({}); drop them, then close again", Census(*census)),
             Self::Poisoned => f.write_str("the home writer panicked; reopen the home"),
+            Self::SpeculativeBranches => f.write_str("checkpoint backup requires durable branches and no gestures"),
             Self::BranchNeedsReconciliation { branch } => write!(f, "branch {} is not reconciled to the program's row rules and the home rolls rules out strictly; reconcile the branch first", branch.get()),
             Self::UploadFinished => f.write_str("the upload has finished; check the destination field"),
             Self::CorruptBlob { chunk } => write!(f, "blob chunk {chunk} no longer matches its content hash. Restore the blob from its source"),

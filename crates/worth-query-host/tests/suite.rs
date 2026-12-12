@@ -18,6 +18,7 @@ mod suite {
     mod actions_and_producers;
     mod atomic_branch_records;
     mod attempt_queries;
+    mod backup;
     mod bank_world;
     mod blob_custody;
     mod block_depth;

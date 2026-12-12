@@ -3,42 +3,63 @@
 //! empty, so the union of those writes covers every historical snapshot,
 //! including materialized producer outputs. Home rows never rewind.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_id::CommitId;
-use worth_store::{BlobId, BlobStore, ReclaimLimits, ReclaimReport, RootPin};
+use worth_store::{BlobId, BlobReader, BlobStore, ReclaimLimits, ReclaimReport, RootPin};
 use worth_value::Value;
 
+use super::backup::{durable_main, PublishedCut};
 use super::Home;
 use crate::commit::{DbRoot, Staged, Step};
 use crate::effects::EffectPayload;
-use crate::lifecycle::{admit, CheckpointOp};
-use crate::rows::{RowKey, Scope, SystemCluster, TagRow};
+use crate::lifecycle::{admit, CheckpointOp, PinSnapshotOp, Role};
+use crate::rows::{CustodyRow, RowKey, Scope, SystemCluster, TagRow};
 use crate::Error;
 
 /// One visited set for the root and any additional commits needed by GC.
 #[derive(Default)]
-struct Reachability {
+pub(super) struct Reachability {
     live: BTreeSet<BlobId>,
-    seen: BTreeSet<CommitId>,
+    pub(super) seen: BTreeSet<CommitId>,
     tips: Vec<CommitId>,
+    pub(super) retained: Option<BTreeMap<BlobId, u64>>,
+    pub(super) uploading: u64,
+    pub(super) finished: u64,
+    pub(super) attached: u64,
+    pub(super) tags: u64,
 }
 
 impl Reachability {
-    fn mark(&mut self, fields: &[Value]) {
+    fn mark(&mut self, fields: &[Value]) -> Result<(), Error> {
         for field in fields {
             if let Value::Blob(blob) = field {
-                self.live.insert(BlobId::from_bytes(blob.chunk_root()));
+                let id = BlobId::from_bytes(blob.chunk_root());
+                self.live.insert(id);
+                if let Some(retained) = &mut self.retained {
+                    let length = retained.entry(id).or_insert(blob.length());
+                    if *length != blob.length() {
+                        return Err(Error::Corrupt("conflicting retained blob lengths"));
+                    }
+                }
             }
         }
+        Ok(())
     }
 
     fn home_row(&mut self, key: &RowKey, fields: &[Value]) -> Result<(), Error> {
         if key.cluster() == SystemCluster::Tags.id() {
+            self.tags += 1;
             self.tips.push(TagRow::decode(fields)?.commit);
+        } else if self.retained.is_some() && key.cluster() == SystemCluster::BlobCustody.id() {
+            match CustodyRow::decode(fields)? {
+                CustodyRow::Uploading(_) => self.uploading += 1,
+                CustodyRow::Finished(..) => self.finished += 1,
+                CustodyRow::Attached(_) => self.attached += 1,
+            }
         } else {
-            self.mark(fields);
+            self.mark(fields)?;
         }
         Ok(())
     }
@@ -78,7 +99,7 @@ impl Reachability {
             self.tips.extend(&node.parents);
             for write in node.writes.load()?.iter() {
                 if let Some(fields) = &write.after {
-                    self.mark(fields);
+                    self.mark(fields)?;
                 }
             }
         }
@@ -86,7 +107,19 @@ impl Reachability {
     }
 
     fn trace(root: &DbRoot) -> Result<Self, Error> {
-        let mut reach = Self::default();
+        Self::default().collect(root)
+    }
+
+    pub(super) fn backup(root: &DbRoot) -> Result<Self, Error> {
+        Self {
+            retained: Some(BTreeMap::new()),
+            ..Self::default()
+        }
+        .collect(root)
+    }
+
+    fn collect(self, root: &DbRoot) -> Result<Self, Error> {
+        let mut reach = self;
         for branch in root.branches.values() {
             reach.tips.push(branch.head);
             reach.tips.extend(branch.redo_tip);
@@ -112,21 +145,56 @@ impl Reachability {
 impl Home {
     /// Publish a checkpoint and lend its LSN, pinned manifest and exact
     /// retained blob and commit IDs. Reader pins and later WAL entries
-    /// belong only to GC. Writers continue while `read` runs, but it must
-    /// not call checkpoint, blob GC, environment fork or close on this home.
+    /// belong only to GC. Writers and checkpoints continue during `read`.
     pub fn with_checkpoint_inventory<R>(
         &self,
         read: impl FnOnce(u64, &RootPin, &BTreeSet<BlobId>, &BTreeSet<CommitId>) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        let pass = admit::<CheckpointOp>(&self.shared.admission)?;
-        let _one = self.checkpoint_guard()?;
+        self.pinned_inventory(false, |cut, reach, _, _| {
+            read(cut.lsn, &cut.pin, &reach.live, &reach.seen)
+        })
+    }
+
+    pub(super) fn pinned_inventory<R>(
+        &self,
+        backup: bool,
+        read: impl FnOnce(
+            PublishedCut,
+            Reachability,
+            Vec<BlobReader>,
+            (CommitId, u64),
+        ) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
+        let _held = self.hold(&pass, Role::PinnedSnapshot)?;
+        let guard = self.checkpoint_guard()?;
+        let writer = self.writer()?;
         pass.recheck(&self.shared.admission)?;
-        let ((lsn, pin), reach) = self.checkpoint_locked(
-            self.writer()?,
-            Reachability::trace,
+        let main = durable_main(&writer.root)?;
+        let incarnation = writer.root.incarnation.get();
+        let (cut, reach) = self.checkpoint_locked(
+            writer,
+            if backup {
+                Reachability::backup
+            } else {
+                Reachability::trace
+            },
             |checkpoint, reach, _, _| Ok((checkpoint, reach)),
         )?;
-        read(lsn, &pin, &reach.live, &reach.seen)
+        let mut readers = Vec::new();
+        for id in &reach.live {
+            let reader = self.store().blobs().reader(*id)?;
+            if reach
+                .retained
+                .as_ref()
+                .is_some_and(|refs| refs.get(id) != Some(&reader.len()))
+            {
+                return Err(Error::Corrupt("retained blob length"));
+            }
+            readers.push(reader);
+        }
+        drop(guard);
+        read(cut, reach, readers, (main, incarnation))
     }
 
     /// Retire one batch of expired uploads, then collect against a durable
@@ -156,9 +224,13 @@ impl Home {
                     if Arc::ptr_eq(pinned, &root) || Arc::ptr_eq(pinned, previous) {
                         continue;
                     }
-                    pinned
-                        .home_rows
-                        .scan(&records, |_, row| reach.mark(row.cell()))?;
+                    let mut marked = Ok(());
+                    pinned.home_rows.scan(&records, |_, row| {
+                        if marked.is_ok() {
+                            marked = reach.mark(row.cell());
+                        }
+                    })?;
+                    marked?;
                     previous = pinned;
                 }
                 for staged in &pending {
@@ -187,21 +259,9 @@ impl Home {
 /// through verified readers, never staging tickets or abandoned uploads.
 pub(super) fn seed_blobs(root: &DbRoot, from: &BlobStore, to: &BlobStore) -> Result<(), Error> {
     for id in Reachability::trace(root)?.live {
-        let mut reader = from.reader(id)?;
+        let reader = from.reader(id)?;
         let mut writer = to.writer()?;
-        let mut buffer = vec![0; 64 * 1024];
-        loop {
-            let count = std::io::Read::read(&mut reader, &mut buffer)
-                .map_err(|_| Error::Corrupt("forked blob chunk"))?;
-            if count == 0 {
-                break;
-            }
-            writer.push(
-                buffer
-                    .get(..count)
-                    .ok_or(Error::Corrupt("forked blob length"))?,
-            )?;
-        }
+        reader.visit_chunks(|chunk| writer.push(chunk))?;
         if writer.commit()? != id {
             return Err(Error::Corrupt("forked blob digest"));
         }

@@ -116,6 +116,7 @@ every_variant! {
     Error::UnknownBranchPolicy(_) => Error::UnknownBranchPolicy(worth_authz::BranchPolicyId::new(7)),
     Error::GateRefused { .. } => Error::GateRefused { gate: worth_authz::GateId::new(9), reason: None },
     Error::Poisoned => Error::Poisoned,
+    Error::SpeculativeBranches => Error::SpeculativeBranches,
 }
 
 #[test]

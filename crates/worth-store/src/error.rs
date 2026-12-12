@@ -41,9 +41,14 @@ pub enum Error {
         detail: String,
     },
     /// A named artifact does not exist.
-    NotFound { name: String },
+    NotFound {
+        name: String,
+    },
     /// A name would leave the media root or is not a plain relative path.
-    InvalidName { name: String, reason: &'static str },
+    InvalidName {
+        name: String,
+        reason: &'static str,
+    },
     /// Another writer holds the media's mutation lock.
     WriterLocked,
     /// The media crashed (a fault plan fired); reopen it to recover.
@@ -55,13 +60,21 @@ pub enum Error {
         reason: &'static str,
     },
     /// The media belongs to another home.
-    ForeignHome { expected: HomeId, found: HomeId },
+    ForeignHome {
+        expected: HomeId,
+        found: HomeId,
+    },
     /// A create-only open found an occupied directory.
     DirectoryOccupied,
+    BackupIndeterminate {
+        id: crate::BackupId,
+    },
     /// A seeded open found media that already holds a store.
     SeedOverHistory,
     /// A configuration value is outside its legal range.
-    InvalidConfig { reason: &'static str },
+    InvalidConfig {
+        reason: &'static str,
+    },
     /// A request would overrun one budget of the storage envelope.
     BudgetExceeded {
         resource: BudgetResource,
@@ -69,7 +82,10 @@ pub enum Error {
         limit: u64,
     },
     /// Every frame of a cache shard is pinned; the probe gave up.
-    CacheSaturated { shard: usize, probes: usize },
+    CacheSaturated {
+        shard: usize,
+        probes: usize,
+    },
     /// A page reference names a slot that has since been reused.
     StaleGeneration {
         slot: u64,
@@ -77,32 +93,54 @@ pub enum Error {
         current: u64,
     },
     /// A page reference names a slot that holds no live page.
-    PageMissing { slot: u64, generation: u64 },
+    PageMissing {
+        slot: u64,
+        generation: u64,
+    },
     /// A record or page is larger than its frame can carry.
-    TooLarge { bytes: u64, limit: u64 },
+    TooLarge {
+        bytes: u64,
+        limit: u64,
+    },
     /// A pending commit was issued by another store or recovery epoch.
     ForeignCommit,
     /// A checkpoint names records the WAL has not assigned yet.
-    CheckpointAhead { through: u64, last: u64 },
+    CheckpointAhead {
+        through: u64,
+        last: u64,
+    },
     /// A checkpoint was requested below the one already published.
-    CheckpointBehind { through: u64, checkpointed: u64 },
+    CheckpointBehind {
+        through: u64,
+        checkpointed: u64,
+    },
     /// A blob is not stored.
-    BlobMissing { blob: String },
+    BlobMissing {
+        blob: String,
+    },
     /// A chunk's bytes no longer hash to its name.
-    ChunkCorrupt { chunk: String },
+    ChunkCorrupt {
+        chunk: String,
+    },
     /// A staging lease is unknown or already closed.
-    LeaseMissing { lease: u64 },
+    LeaseMissing {
+        lease: u64,
+    },
     /// Another writer still owns this upload.
     LeaseBusy,
     /// A seek before the start of a blob.
     SeekBeforeStart,
     /// A root pin transition refused.
-    PinRefused { reason: &'static str },
+    PinRefused {
+        reason: &'static str,
+    },
     /// A durable write failed earlier; the store refuses further writes until reopened.
     Poisoned,
     /// A full sync returned without power-loss durability, so nothing it
     /// covered may be reported durable.
-    FullSyncUnavailable { name: String },
+    FullSyncUnavailable {
+        name: String,
+    },
     /// A stamp or identity counter would wrap.
     Exhausted,
 }
@@ -155,6 +193,7 @@ impl fmt::Display for Error {
                 f,
                 "the media holds home {found} but home {expected} was requested; open the media that belongs to this home"
             ),
+            Self::BackupIndeterminate { .. } => f.write_str("backup completion durability unknown"),
             Self::DirectoryOccupied => f.write_str(
                 "the directory is occupied; create a home in an empty directory",
             ),
@@ -240,6 +279,7 @@ impl Error {
             Self::Corrupt { .. } => ErrorSpec::new("STORE_CORRUPT", Internal, FINAL, true, 500, "Restore the artifact from a replica or run scrub."),
             Self::ForeignHome { .. } => ErrorSpec::new("STORE_FOREIGN_HOME", Validation, FINAL, true, 409, "Open the media that belongs to this home."),
             Self::DirectoryOccupied => ErrorSpec::new("STORE_DIRECTORY_OCCUPIED", Conflict, FINAL, true, 409, "Create a home in an empty directory."),
+            Self::BackupIndeterminate { .. } => ErrorSpec::new("STORE_BACKUP_INDETERMINATE", Conflict, FINAL, true, 409, "Confirm completion with the original backup ID."),
             Self::SeedOverHistory => ErrorSpec::new("STORE_SEED_OVER_HISTORY", Validation, FINAL, true, 409, "Seed a store only onto empty media."),
             Self::InvalidConfig { .. } => ErrorSpec::new("STORE_INVALID_CONFIG", Validation, FINAL, true, 422, "Correct the configuration value the message names."),
             Self::BudgetExceeded { .. } => ErrorSpec::new("STORE_BUDGET_EXCEEDED", Unavailable, RETRY, true, 503, "Retry after pins are released or a checkpoint runs, or raise the budget."),
@@ -277,6 +317,7 @@ impl From<Error> for io::Error {
             Error::DirectoryOccupied => io::ErrorKind::AlreadyExists,
             Error::SeekBeforeStart => io::ErrorKind::InvalidInput,
             Error::InvalidName { .. }
+            | Error::BackupIndeterminate { .. }
             | Error::WriterLocked
             | Error::Crashed
             | Error::Corrupt { .. }

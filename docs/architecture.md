@@ -660,6 +660,45 @@ pending publications and all branch, home and effect references appended
 to the WAL since the checkpoint cut. Even a reference overwritten in that
 suffix survives until a later checkpoint covers its replay.
 
+### Exact offline checkpoint backup
+
+`HomeStorage::backup` admits a pinned snapshot for the entire operation.
+At the writer cut it refuses speculative branches and gestures and captures
+MAIN. The checkpoint supplies the generation, through-LSN, owned page pin and
+authority floor from the base manifest, not the writer after suffix replay.
+With the writer released, the spine pins verified readers for the retained
+blob set before releasing the checkpoint guard. Both locks are free during
+archive I/O. Another checkpoint may retire that generation; close waits for
+the admitted hold. No subsequent WAL suffix belongs to this archive.
+
+Store owns a separate, exclusively locked flat directory. Names come from
+the attempt and object identity, never from archive paths. `WRTBASE1` uses
+little-endian integers. Its 272-byte completion descriptor contains the
+eight-byte magic, version 1 and zero flags (u16 each), Home (16 bytes),
+lineage, release and ordered declaration digests (32 each), generation and
+through-LSN (u64), reserved epoch (u32), incarnation (u64), authority floor
+(i64), canonical MAIN CommitId, top page and inventory digests, part count
+and total immutable part bytes (both u64).
+
+The inventory digest binds a u64 count then sorted, unique `(kind: u8,
+digest: 32 bytes, length: u64)` entries. Page parts (1) contain a u64-framed
+original body including its security header, a u32 link count and ordered
+child digests instead of Store slots. Blob descriptors (2) contain BlobId,
+u64 length, u64 chunk count and ordered native chunk IDs. Chunk bodies (3)
+are stored once, including any partial final chunk. Verification checks the
+complete page closure, exact chunk lengths and recomputed content IDs. The
+empty blob has no chunks. Store syncs parts, inventory and names, rereads
+the closure, then atomically replaces the descriptor and syncs the namespace.
+
+Offline inspection checks the expected deployment and declarations before
+decoding program data in a private RAM store. It walks cold trees, recomputes
+leaf measures and checks every parent edge, including GroupSum totals and
+child lengths. Graph history remains structurally checkable even when its
+unretained blobs have been collected. Branches, redo tips, tags and attached
+records retain content; upload tickets alone do not. Custody rows are
+historical evidence, not resumable uploads. Inspection neither opens a
+session nor runs application callbacks, effects or secret reveals.
+
 ## 4. Four-layer verification
 
 | Layer | Mechanism | Scope on `master` |

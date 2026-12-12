@@ -97,6 +97,7 @@ impl Error {
             Self::HomeClosed => ErrorSpec::new("REL_HOME_CLOSED", Unavailable, FINAL, SAFE, 503, "Reopen the home."),
             Self::HoldersRemain(_) => ErrorSpec::new("REL_HOLDERS_REMAIN", Conflict, RETRY, SAFE, 409, "Drop the live holders, then close again."),
             Self::Poisoned => ErrorSpec::new("REL_POISONED", Internal, FINAL, SAFE, 503, "Reopen the home."),
+            Self::SpeculativeBranches => ErrorSpec::new("REL_SPECULATIVE_BRANCHES", Validation, FINAL, SAFE, 409, "Adopt or discard speculative branches before backup."),
             Self::BranchNeedsReconciliation { .. } => ErrorSpec::new("REL_BRANCH_NEEDS_RECONCILIATION", Stale, FINAL, SAFE, 409, "Reconcile the branch to the program's row rules, then write again."),
             Self::UploadFinished => ErrorSpec::new("REL_UPLOAD_FINISHED", Unavailable, RETRY, SAFE, 503, "Check the destination field before retrying a completed upload."),
             Self::CorruptBlob { .. } => ErrorSpec::new("REL_CORRUPT_BLOB", Internal, FINAL, SAFE, 500, "Restore the blob from its source; its stored bytes no longer match their hash."),
