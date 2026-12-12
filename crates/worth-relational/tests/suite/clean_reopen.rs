@@ -1,4 +1,5 @@
 //! Cold admission, the first writer, and the boundary between them.
+mod wal_adoption;
 use std::time::Duration;
 
 use worth_relational::{
@@ -116,8 +117,8 @@ fn only_the_first_writer_after_repeated_reads_advances_the_epoch_and_incarnation
 fn interrupted_activation_never_issues_a_lease_or_reuses_a_reserved_epoch() {
     use MediaOp::*;
     for (op, nth, edge, epoch, replayed) in [
-        (Sync, 1, CrashBefore, 1, 0),
-        (SyncNamespace, 1, CrashAfter, 1, 0),
+        (Sync, 1, CrashBefore, 2, 0),
+        (Sync, 1, CrashAfter, 3, 1),
         (AtomicReplace, 1, CrashBefore, 1, 0),
         (AtomicReplace, 1, CrashAfter, 2, 0),
         (Append, 1, CrashBefore, 2, 0),

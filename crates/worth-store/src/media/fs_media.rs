@@ -49,6 +49,7 @@ pub struct FsMedia {
     lock: Mutex<Option<File>>,
     writer: Arc<AtomicBool>,
     known_dirs: Mutex<BTreeSet<String>>,
+    observed_dirs: Mutex<BTreeSet<String>>,
     appends: ArtifactAppendHandleCache,
     counters: Arc<MediaCounters>,
     /// Numbers `atomic_replace` staging files, so concurrent replaces (of
@@ -296,7 +297,7 @@ impl Media for FsMedia {
             drop(dir.remove_file(&staged));
             return Err(fail(namespace_error(error)));
         }
-        self.flush_dir(&dir).map_err(fail)?;
+        self.flush_publication(parent, &dir).map_err(fail)?;
         self.counters.atomic_replace(bytes.len());
         Ok(())
     }
@@ -357,6 +358,9 @@ impl Media for FsMedia {
             {
                 names.push(name.to_owned());
             }
+        }
+        if !dir.is_empty() && !dir.contains('/') {
+            Self::guard(&self.observed_dirs).insert(dir.to_owned());
         }
         names.sort();
         Ok(names)

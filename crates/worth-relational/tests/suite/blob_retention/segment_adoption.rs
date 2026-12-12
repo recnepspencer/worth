@@ -40,7 +40,7 @@ fn interruption_on_either_side_of_the_segment_directory_sync_issues_no_lease_or_
     for (op, nth, edge, epoch) in [
         (MediaOp::SyncNamespace, 1, CrashBefore, 1),
         (MediaOp::SyncNamespace, 1, CrashAfter, 1),
-        (MediaOp::SyncNamespace, 2, CrashBefore, 1),
+        (MediaOp::AtomicReplace, 1, CrashBefore, 1),
         (MediaOp::AtomicReplace, 1, CrashAfter, 2),
     ] {
         let (disk, id) = checkpoint();

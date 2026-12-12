@@ -86,7 +86,7 @@ fn a_failed_invariant_leaves_the_first_publication_for_a_later_valid_action() {
     labelled(&home, "good", 1);
     assert_eq!(home.store().durable_lsn(), base + 2);
     let io = home.store().media_counters();
-    assert_eq!((io.writes, io.full_syncs, io.atomic_replaces), (1, 2, 2));
+    assert_eq!((io.writes, io.full_syncs, io.atomic_replaces), (1, 1, 2));
 }
 
 #[test]
@@ -220,6 +220,9 @@ fn a_shared_first_append_recovers_only_complete_frames_and_never_reuses_their_ep
         (Append, 1, CrashBefore, 0),
         (Append, 1, TornWrite { keep: 7 }, 0),
         (Append, 1, TornWrite { keep: 512 }, 1),
+        (Sync, 1, CrashBefore, 0),
+        (Sync, 1, CrashAfter, 2),
+        (AtomicReplace, 2, CrashBefore, 2),
         (AtomicReplace, 2, CrashAfter, 2),
     ] {
         let (disk, time) = (RamDisk::new(), clock());

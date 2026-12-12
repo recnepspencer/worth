@@ -278,10 +278,17 @@ impl OpenManifest {
                 if let Some(dir) = directory {
                     media.sync_namespace(dir)?;
                 }
+                // A checkpoint advancing past the recovery cut sealed
+                // this empty successor (header and name) before publishing
+                // it. Recreating it would first have advanced the recovery
+                // cut to the checkpoint, even if repair then lost power.
+                let sealed = current.recovery_cut < current.checkpoint_lsn
+                    && current.wal_first_segment == segment.index
+                    && current.checkpoint_lsn.checked_add(1) == Some(segment.first_lsn);
                 *current = reserve(
                     media,
                     &current,
-                    Some(segment),
+                    (!sealed).then_some(segment),
                     current.checkpoint_lsn,
                     epoch,
                 )?;

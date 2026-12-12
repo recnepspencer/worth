@@ -119,8 +119,13 @@ one enrollment allocation.
 The writer decides the first action against a private root with the next
 incarnation. Refusals and empty actions discard that prefix without I/O.
 Sealing names producer blobs by digest and retains their bytes in memory.
-After admission the writer syncs any adopted blob directory and the retained
-WAL and its directory, then reserves the epoch and cut by atomic replacement.
+After admission the writer syncs any adopted blob directory. When the
+checkpoint advanced past the recovery cut, its seal already synced the
+sole empty WAL successor and its name. Repair must first record a cut at
+least as high as that checkpoint, so a recreated tip never borrows the
+old seal. Without this evidence the writer syncs the WAL and its directory.
+It then reserves the epoch and cut by atomic replacement. The root directory
+flush also covers top-level directories already listed during recovery.
 Producer commits retain their branch lanes while staging and pinning blobs
 outside the writer lock and commit queue. They recheck the latest Home rows
 and deadlines under the writer before publication. If a fence moved, dropping

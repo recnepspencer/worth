@@ -48,6 +48,21 @@ impl FsMedia {
         Ok(media)
     }
 
+    /// A root replacement also syncs the names of top-level directories
+    /// already opened during recovery. Take the set before the flush:
+    /// a concurrent later lookup cannot borrow this durability barrier.
+    pub(super) fn flush_publication(&self, parent: &str, dir: &Dir) -> std::io::Result<()> {
+        if !parent.is_empty() {
+            return self.flush_dir(dir);
+        }
+        let observed = std::mem::take(&mut *Self::guard(&self.observed_dirs));
+        self.flush_dir(dir)?;
+        if !observed.is_empty() {
+            Self::guard(&self.known_dirs).extend(observed);
+        }
+        Ok(())
+    }
+
     pub(crate) fn require_plain_files(&self) -> Result<(), Error> {
         let fail = |error| Error::io(MediaOp::List, "", &error);
         for entry in self.root.entries().map_err(fail)? {
@@ -84,6 +99,7 @@ impl FsMedia {
             lock: Mutex::new(None),
             writer: Arc::default(),
             known_dirs: Mutex::new(BTreeSet::from([String::new()])),
+            observed_dirs: Mutex::default(),
             appends: ArtifactAppendHandleCache::default(),
             counters: Arc::default(),
             staging: AtomicU64::new(0),
