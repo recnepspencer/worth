@@ -87,6 +87,7 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("WatchHoldsPostureMove", NO_STALE, "Watch"),
     ("AggregateViewBeforePosture", NO_STALE, "Aggregate"),
     ("RetiredWindowedKeyReexecutes", HONEST, "Keyed"),
+    ("NewerReceiptAnswersRetiredKey", HONEST, "Keyed"),
     ("UnboundedKeyRetired", HONEST, "Keyed"),
     ("KeyedEffectsUnprunedResurrection", HONEST, "Keyed"),
     ("StillUncertainRedispatches", HONEST, "Effects"),

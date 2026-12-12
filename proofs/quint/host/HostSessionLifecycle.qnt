@@ -107,7 +107,8 @@
 //      effect ids: a keyed `Session::act` (write/keyed.rs), `HomeStorage::
 //      retire_keyed_runs` (home/storage.rs), crates/worth-relational/src/
 //      home/keyed.rs. Mutants `RetiredWindowedKeyReexecutes`,
-//      `UnboundedKeyRetired`, `KeyedEffectsUnprunedResurrection`.
+//      `NewerReceiptAnswersRetiredKey`, `UnboundedKeyRetired`,
+//      `KeyedEffectsUnprunedResurrection`.
 //   A7 Only a pending effect is claimed, and reconciling an uncertain one
 //      as still uncertain keeps it uncertain: `EffectLedger::claim_effect`,
 //      `EffectLedger::reconcile_effect` (effects.rs), the report table of
@@ -180,6 +181,7 @@ module HostSessionLifecycle {
   const POSTURE_IMMEDIATE: bool
   const VIEW_FIRST: bool
   const CHECK_WATERMARK: bool
+  const RECEIPT_FIRST: bool
   const RETIRE_UNBOUNDED: bool
   const PRUNE_EFFECTS: bool
   const STILL_RESETS: bool
@@ -577,10 +579,11 @@ module HostSessionLifecycle {
     val found = w.receipts.filter(r => r.raw == raw)
     val answer = if (w.crashed) say(w, "run", "crashed", 0, 0)
     else if (not(mayWrite(w, who, MAIN))) say(w, "run", "denied", 0, 0)
-    else if (CHECK_WATERMARK and issued < w.watermark) say(w, "run", "unknown", 0, 0)
+    else if (CHECK_WATERMARK and issued < w.watermark and not(RECEIPT_FIRST and found.size() > 0))
+      say(w, "run", "unknown", 0, 0)
     else if (found.size() > 0) {
       val receipt = found.fold({ raw: -1, issued: -1, who: -1, runId: -1 }, (acc, r) => r)
-      if (receipt.who != who or receipt.issued != issued) say(w, "run", "conflict", 0, 0)
+      if (receipt.who != who) say(w, "run", "conflict", 0, 0)
       else {
         val named = effectsOf(w, raw)
         val first = named.fold(-1, (acc, e) => if (acc == -1 or e < acc) e else acc)

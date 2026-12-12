@@ -95,6 +95,9 @@ pub(super) fn ops() -> Vec<Op> {
         run(EDITOR, 1, 0, 0),
         // A later issue occupies the slot. Alice's old issue stays unknown.
         run(ALICE, 1, 3, 1),
+        // A live retry replays the first issue, whatever instant it carries.
+        e("advance", (1, 0, 0)),
+        run(EDITOR, 1, 0, 0),
         run(EDITOR, 2, 1, 0),
     ]);
     steps.extend([e("retire", (0, 0, 0)), run(EDITOR, 2, 1, 0)]);
