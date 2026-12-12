@@ -77,7 +77,7 @@ impl Watch {
             self.posture = posture;
         }
         if moved {
-            for listener in self.interests.values_mut() {
+            for (_, listener) in self.interests_mut() {
                 listener.interrupted = true;
                 listener.lagged += 1;
             }
@@ -90,8 +90,8 @@ impl Watch {
     fn adopt(&mut self, id: u64, routes: &mut BranchRoutes, posture: AuthorityPosture) {
         routes.rekey(id, self, posture);
         self.posture = posture;
-        for listener in self.interests.values_mut() {
-            listener.readopted = Some(posture);
+        for (_, listener) in self.interests_mut() {
+            listener.readopted = true;
         }
     }
 }
@@ -133,11 +133,11 @@ impl Home {
                         if change.authority
                             && lost_assignment(watch, before, after).unwrap_or(false)
                         {
-                            for interest in watch.interests.values_mut() {
+                            for (_, interest) in watch.interests_mut() {
                                 interest.withdrawn = true;
                             }
                         }
-                        woken.extend(watch.interests.values().filter_map(|i| i.dirty.clone()));
+                        woken.extend(watch.interests().filter_map(|(_, i)| i.dirty.clone()));
                     }
                 }
             }

@@ -209,8 +209,8 @@ banned tokens on every PR.
 | | `worth-macros` | Declaration derives and `worth_program!` | 2.8k |
 | | `worth-query-decl` | **Consumer facade:** declarations as types | 5.8k |
 | | `worth-query-host` | **Consumer facade:** `Home`, `Session`, the write/read/live doors | 10.9k |
-| | `worth-http` | Typed HTTP, SSE, WebSocket and shared binary framing | 3.3k |
-| | `worth-net` | Mutual TLS, binary live projections and the daemon | 1.8k |
+| | `worth-http` | Typed HTTP, SSE, WebSocket and shared binary framing | 4.7k |
+| | `worth-net` | Mutual TLS, binary live projections and the daemon | 2.1k |
 | | `worth-devtools` | Governed inspector dock, transaction tap, offline store inspection CLI | 3.0k |
 | `packages/` | `worth-review-pkg` | Userland change review built on the two facades alone (the firewall proof) | — |
 | `courts/` | `dst-court`, `store-perf-court`, `signal-perf-court`, `cad-graph-court` | Deterministic simulation and allocation/perf gates, outside the core | — |

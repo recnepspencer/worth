@@ -96,7 +96,7 @@ impl Subscription {
                 );
         }
         interest.range = next;
-        interest.footprint = Some(footprint);
+        **interest.footprint.get_or_insert_default() = footprint;
         Ok(())
     }
 }

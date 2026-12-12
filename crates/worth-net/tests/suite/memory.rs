@@ -54,7 +54,13 @@ fn watch_bytes(w: &World, principals: &[PrincipalId]) -> Test<i64> {
     Ok(bytes.bytes_current)
 }
 
-fn park(s: &mut Server, server: &Keys, client: &Keys, amount: u8, rows: usize) -> Test<i64> {
+fn park(
+    s: &mut Server,
+    server: &Keys,
+    client: &Keys,
+    amount: u8,
+    rows: usize,
+) -> Test<(ConnectionId, i64)> {
     let mut c = Client::new(
         client.identity(server)?,
         "localhost".try_into()?,
@@ -88,15 +94,16 @@ fn park(s: &mut Server, server: &Keys, client: &Keys, amount: u8, rows: usize) -
         return Err("missing page".into());
     };
     assert_eq!(page.len(), rows);
-    Ok(bytes.bytes_current)
+    Ok((id, bytes.bytes_current))
 }
 
-fn profile(distinct: bool) -> Test {
+fn profile(distinct: bool, multi: bool) -> Test {
     let w = World::new()?;
     let mut principals = Vec::new();
     if distinct {
         principals = readers(&w)?;
-    } else {
+    }
+    if multi {
         for amount in 1..=N {
             insert(&w.home, w.author, i64::from(amount))?;
         }
@@ -142,12 +149,15 @@ fn profile(distinct: bool) -> Test {
     }
     let (first, rest) = clients.split_first().ok_or("no clients")?;
     park(&mut s, &server, first, 50, 1)?;
+    let mut parked = Vec::with_capacity(rest.len());
     let mut subscription = 0;
     let mut result: Test = Ok(());
     let stats = allocation_counter::measure(|| {
         result = (1..=N).zip(rest).try_for_each(|(i, client)| {
-            let rows = if distinct { 1 } else { usize::from(N + 2 - i) };
-            subscription += park(&mut s, &server, client, i, rows)?;
+            let rows = if multi { usize::from(N + 2 - i) } else { 1 };
+            let (id, bytes) = park(&mut s, &server, client, i, rows)?;
+            parked.push(id);
+            subscription += bytes;
             Ok(())
         });
     });
@@ -168,15 +178,79 @@ fn profile(distinct: bool) -> Test {
         total - watch
     )?;
     assert!(total <= n * 3072);
+    if !distinct {
+        // The warm reader keeps the first row and the watch alive. All
+        // other rows and pool nodes must retire with their final owner.
+        let released = allocation_counter::measure(|| {
+            for &id in &parked {
+                s.disconnect(id);
+            }
+        });
+        assert_eq!(stats.bytes_current + released.bytes_current, 0);
+    }
     Ok(())
 }
 
 #[test]
 fn distinct_principals_fit_three_kib_per_parked_peer() -> Test {
-    profile(true)
+    profile(true, false)
 }
 
 #[test]
 fn overlapping_multi_row_pages_fit_three_kib_per_parked_peer() -> Test {
-    profile(false)
+    profile(false, true)
+}
+
+#[test]
+fn distinct_principals_with_overlapping_multi_row_pages_fit_three_kib() -> Test {
+    profile(true, true)
+}
+
+#[test]
+fn replacing_a_page_retires_its_departed_rows_and_preserves_survivor_ids() -> Test {
+    let w = World::new()?;
+    let (server, client) = (Keys::new()?, Keys::new()?);
+    let mut s = w.server(&server, &client, b"reader")?;
+    let (id, mut c, initial) = open(&mut s, &server, &client, None)?;
+    let WorthFrame::Reset {
+        page: ProjectionValue::Page(first),
+        ..
+    } = initial
+    else {
+        return Err("missing initial page".into());
+    };
+    let survivor = first.first().ok_or("missing row")?.id;
+    let mut deliver = || -> Test<_> {
+        c.credit(LIVE, 1)?;
+        let mut request = Vec::new();
+        c.step(&[], &mut request, now())?;
+        let mut out = Vec::with_capacity(2 * MAX_FRAME_BYTES);
+        let mut result = Ok(());
+        let stats = allocation_counter::measure(|| {
+            result = s.step(id, &request, Some(&mut out)).map(|_| ());
+        });
+        result?;
+        let frames = c.step(&out, &mut Vec::new(), now())?;
+        let [WorthFrame::Delta { changes, .. }] = frames.as_slice() else {
+            return Err("expected delta".into());
+        };
+        Ok((stats.bytes_current, changes.clone()))
+    };
+    let added = (1..=N)
+        .map(|i| insert(&w.home, w.author, i64::from(i)))
+        .collect::<Test<Vec<_>>>()?;
+    let (growth, enters) = deliver()?;
+    assert_eq!(enters.len(), added.len());
+    for row in added {
+        w.remove(row)?;
+    }
+    let (retired, leaves) = deliver()?;
+    assert_eq!(leaves.len(), enters.len());
+    // Only the nonconsecutive identifier of the original survivor
+    // may remain in addition to the original one-row baseline.
+    assert!(growth + retired <= 8, "retained {} bytes", growth + retired);
+    w.balance(81)?;
+    let (_, update) = deliver()?;
+    assert!(matches!(update.as_slice(), [ProjectionValue::Update(row)] if row.id == survivor));
+    Ok(())
 }

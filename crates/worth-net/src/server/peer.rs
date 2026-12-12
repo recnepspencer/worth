@@ -24,7 +24,7 @@ pub(crate) struct Peer {
 struct Subscription {
     slot: Slot,
     sequence: u64,
-    resume: Option<[u8; 32]>,
+    resume: Option<Box<[u8; 32]>>,
 }
 impl Peer {
     pub(super) fn new(tls: Arc<ServerConfig>, now: i64) -> Result<Self, Error> {
@@ -162,7 +162,7 @@ impl Peer {
         self.stream = Some(Box::new(Subscription {
             slot,
             sequence,
-            resume: previous.filter(|l| l.until > now).map(|l| l.page),
+            resume: previous.filter(|l| l.until > now).map(|l| Box::new(l.page)),
         }));
         Ok(())
     }
@@ -193,7 +193,7 @@ impl Peer {
         if renew {
             queue.ack(sub.sequence)?;
         }
-        let current = sub.resume.take() == Some(page);
+        let current = sub.resume.take().as_deref() == Some(&page);
         if let Some(latest) = latest
             && !current
         {

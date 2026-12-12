@@ -73,7 +73,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// every attached page. A commit can require a fresh evaluation of any of
 /// them, but equivalent disclosures are still suppressed by evaluate_page.
 pub struct ImmediatePages<P> {
-    audience: (Arc<Core>, BranchId, Reader),
+    core: Arc<Core>,
     subscription: Arc<Subscription>,
     revision: Arc<AtomicU64>,
     program: std::marker::PhantomData<fn() -> P>,
@@ -97,7 +97,7 @@ impl<P> LiveStreamController<P> {
                     wake();
                 })?;
         Ok(ImmediatePages {
-            audience: (self.core.clone(), self.branch, self.reader),
+            core: self.core.clone(),
             subscription: Arc::new(subscription),
             revision,
             program: std::marker::PhantomData,
@@ -112,8 +112,8 @@ impl<P: 'static> ImmediatePages<P> {
         Ok(LiveDelivery(Arc::downgrade(&self.subscription)))
     }
     pub fn next_posture_boundary(&self) -> Result<Option<worth_value::Timestamp>, Error> {
-        let (core, branch, reader) = &self.audience;
-        core.open_view(*branch, *reader, None)?;
+        let (branch, reader) = self.subscription.audience();
+        self.core.open_view(branch, reader, None)?;
         Ok(self.subscription.next_posture_boundary()?)
     }
 
@@ -147,8 +147,9 @@ impl<P: 'static> ImmediatePages<P> {
         if revision == *seen && prior.is_some() {
             return Ok((Frame::Quiet, Vec::new()));
         }
-        let audience = &self.audience;
-        audience.0.open_view(audience.1, audience.2, None)?;
+        let (branch, reader) = self.subscription.audience();
+        self.core.open_view(branch, reader, None)?;
+        let audience = (self.core.clone(), branch, reader);
         self.subscription.poll()?;
         let mut held = prior.map(|rows| Held::Page {
             rows: rows
@@ -164,7 +165,7 @@ impl<P: 'static> ImmediatePages<P> {
             admitted: &mut Admitted::new(true, None),
             retry: &mut retry,
         };
-        let frame = evaluate_page::<P, Q>(audience, &mut state, false)?;
+        let frame = evaluate_page::<P, Q>(&audience, &mut state, false)?;
         if retry {
             return Ok((
                 Frame::Pending {

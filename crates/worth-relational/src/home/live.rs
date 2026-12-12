@@ -50,11 +50,12 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 
 struct Interest {
     range: Option<FieldRange>,
-    footprint: Option<WatchFootprint>,
+    // A whole-audience watch never narrows to a query footprint.
+    footprint: Option<Box<WatchFootprint>>,
     // Rebuilding consumers need only the dirty edge and interruption fence.
     window: Option<Box<(DeliveryWindow<LiveChange>, SubscriberId)>>,
     lagged: u64,
-    readopted: Option<AuthorityPosture>,
+    readopted: bool,
     /// A real authority change permanently invalidates queued output from
     /// this interest, even if a later grant restores the original digest.
     interrupted: bool,
@@ -66,8 +67,10 @@ struct Watch {
     branch: BranchId,
     /// Who observes, for the purpose it reads for.
     reader: Reader,
-    /// Each query routes independently. Only its audience and posture are shared.
-    interests: BTreeMap<u64, Box<Interest>>,
+    // Keep the opening interest directly. Allocate a tree only when
+    // another query shares the audience, preserving interest-id order.
+    first: Option<(u64, Box<Interest>)>,
+    shared: BTreeMap<u64, Box<Interest>>,
     /// The audience's posture on the branch as last decided: a move of it
     /// leaves the subscription lagged, so nothing decided under the old
     /// authority is delivered under the new.
@@ -173,7 +176,8 @@ impl Home {
             Watch {
                 branch,
                 reader,
-                interests: BTreeMap::from([(id, Box::new(first))]),
+                first: Some((id, Box::new(first))),
+                shared: BTreeMap::new(),
                 posture,
             },
         );
@@ -206,7 +210,8 @@ impl Home {
                 let Some(watch) = live.watches.get_mut(&destination.watch) else {
                     continue;
                 };
-                let Some(interest) = watch.interests.get_mut(&destination.interest) else {
+                let reader = watch.reader;
+                let Ok(interest) = watch.interest(destination.interest) else {
                     continue;
                 };
                 let relevant = coverage.candidates(changes, &mut selected);
@@ -222,7 +227,7 @@ impl Home {
                     }
                 };
                 let observed = at.clone().and_then(|at| {
-                    let audience = watch.reader.on(branch, at);
+                    let audience = reader.on(branch, at);
                     self.disclosed_change(audience, interest.range, (before, after), relevant)
                 });
                 match observed {

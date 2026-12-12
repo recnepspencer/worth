@@ -1,7 +1,9 @@
 //! An audience shares the host watch. Each stream tracks its own disclosed
-//! page and delivery count. Identical immutable pages can share storage.
+//! page and delivery count. Identical disclosed rows can share storage.
+mod rows;
 use crate::{lease, Error, ProjectedRow, ProjectionValue as Data, Scalar, WorthBin, WorthFrame};
 use mio::Waker;
+use rows::{Baseline, Pool};
 use std::{
     collections::BTreeMap,
     marker::PhantomData,
@@ -9,8 +11,8 @@ use std::{
 };
 use worth_http::{Declares, WorthQuery};
 use worth_query_host::{
-    DisclosedEntity, DisclosedField, EntityId, Frame, ImmediatePages, LiveDelivery, PageFrame,
-    PrincipalId, RowDelta, Session, Value,
+    DisclosedEntity, DisclosedField, Frame, ImmediatePages, LiveDelivery, PageFrame, PrincipalId,
+    RowDelta, Session, Value,
 };
 
 pub struct ProjectionStream<Q> {
@@ -152,9 +154,8 @@ impl Slot {
 // The host and the wire encoder use the same disclosed baseline. Only
 // the peer-local identifiers are specific to this stream. A reset for a
 // renewed lease reuses the identifiers, even when the host is quiet.
-type Rows<E> = BTreeMap<EntityId, Weak<DisclosedEntity<E>>>;
 struct Page<E> {
-    rows: Option<Box<[Arc<DisclosedEntity<E>>]>>,
+    rows: Baseline<E>,
     ids: Vec<u64>,
     next: u64,
 }
@@ -173,12 +174,14 @@ impl<E> Page<E> {
         &mut self,
         frame: PageFrame<E>,
         rows: Vec<DisclosedEntity<E>>,
-        recent: &Mutex<Rows<E>>,
         reset: bool,
     ) -> Result<Update, worth_http::Error> {
         let changes = match frame {
             Frame::Quiet if !reset => return Ok(Update::Quiet),
-            Frame::Quiet => None,
+            Frame::Quiet => {
+                self.expand_ids()?;
+                None
+            }
             Frame::Pending { until } => {
                 return Ok(Update::Pending(
                     i64::try_from(until.get()).unwrap_or(i64::MAX),
@@ -189,16 +192,20 @@ impl<E> Page<E> {
                 for at in 0..rows.len() {
                     self.insert(at)?;
                 }
-                self.replace(rows, recent)?;
+                self.rows.replace(rows)?;
                 None
             }
             Frame::Delta(deltas) => {
+                self.expand_ids()?;
                 let changes = self.apply::<Q>(deltas)?;
-                self.replace(rows, recent)?;
+                self.rows.replace(rows)?;
                 Some(changes)
             }
         };
-        let rows = self.rows.as_deref().ok_or(worth_http::Error::Encoding)?;
+        let rows = self.rows.current().ok_or(worth_http::Error::Encoding)?;
+        if self.ids.len() != rows.len() {
+            return Err(worth_http::Error::Encoding);
+        }
         let page = Data::Page(
             rows.iter()
                 .zip(&self.ids)
@@ -210,6 +217,19 @@ impl<E> Page<E> {
                 })
                 .collect::<Result<_, worth_http::Error>>()?,
         );
+        // A consecutive suffix is fully determined by next and page length.
+        // Keep explicit IDs only for pages with gaps or reordered inserts.
+        if self
+            .ids
+            .iter()
+            .rev()
+            .copied()
+            .eq((1..=self.next).rev().take(rows.len()))
+        {
+            self.ids = Vec::new();
+        } else {
+            self.ids.shrink_to_fit();
+        }
         let bytes = WorthBin::encode(&WorthFrame::Reset {
             page: page.clone(),
             cursor: "0".repeat(lease::CURSOR_LEN),
@@ -221,33 +241,14 @@ impl<E> Page<E> {
         }))
     }
 
-    fn replace(
-        &mut self,
-        rows: Vec<DisclosedEntity<E>>,
-        recent: &Mutex<Rows<E>>,
-    ) -> Result<(), worth_http::Error> {
-        if self.ids.len() != rows.len() {
-            return Err(worth_http::Error::Encoding);
+    fn expand_ids(&mut self) -> Result<(), worth_http::Error> {
+        use worth_http::Error::Encoding;
+        if self.ids.is_empty() {
+            let len = self.rows.current().ok_or(Encoding)?.len();
+            let count = u64::try_from(len).map_err(|_| Encoding)?;
+            let base = self.next.checked_sub(count).ok_or(Encoding)?;
+            self.ids.extend((1..=count).map(|i| base + i));
         }
-        self.ids.shrink_to_fit();
-        // Compare the entire independently disclosed row. A matching entity
-        // alone never authorizes reuse of another reader's fields.
-        let mut pool = recent.lock().map_err(|_| worth_http::Error::Transport)?;
-        self.rows = Some(
-            rows.into_iter()
-                .map(|row| {
-                    if let Some(shared) = pool.get(&row.entity()).and_then(Weak::upgrade)
-                        && shared.fields().eq(row.fields())
-                    {
-                        return shared;
-                    }
-                    let row = Arc::new(row);
-                    pool.insert(row.entity(), Arc::downgrade(&row));
-                    row
-                })
-                .collect(),
-        );
-        pool.retain(|_, row| row.strong_count() != 0);
         Ok(())
     }
 
@@ -256,7 +257,7 @@ impl<E> Page<E> {
         deltas: Vec<RowDelta<E>>,
     ) -> Result<Vec<Data>, worth_http::Error> {
         use worth_http::Error::Encoding;
-        let prior = self.rows.as_deref().ok_or(Encoding)?;
+        let prior = self.rows.current().ok_or(Encoding)?;
         let mut order: Vec<_> = prior.iter().map(|row| row.entity()).collect();
         let mut changes = Vec::new();
         for delta in deltas {
@@ -285,7 +286,7 @@ impl<E> Page<E> {
                     let id = *self.ids.get(at).ok_or(Encoding)?;
                     let old = self
                         .rows
-                        .as_deref()
+                        .current()
                         .and_then(|rows| rows.iter().find(|row| row.entity() == entity))
                         .ok_or(Encoding)?;
                     // Distinct disclosure states can both encode as Null.
@@ -348,15 +349,15 @@ fn projection<Q: WorthQuery>(
     mut poll: impl FnMut(Option<&[Arc<DisclosedEntity<Q::From>>]>) -> Evaluation<Q::From>
         + Send
         + 'static,
-    recent: Arc<Mutex<Rows<Q::From>>>,
+    recent: Pool<Q::From>,
 ) -> Poll {
     let mut page = Page {
-        rows: None,
+        rows: Baseline::new(recent),
         ids: Vec::new(),
         next: 0,
     };
     Box::new(move |reset| {
-        let (frame, rows) = poll(page.rows.as_deref())?;
-        page.update::<Q>(frame, rows, &recent, reset)
+        let (frame, rows) = poll(page.rows.current())?;
+        page.update::<Q>(frame, rows, reset)
     })
 }
