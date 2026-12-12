@@ -16,8 +16,7 @@ use super::splice::{Node, Staged, StagedNode, Step};
 use crate::git::{commit_id, transition, BranchRef, Movement, Snapshot};
 use crate::pages::Spilled;
 use crate::rows::{
-    ClusterSpec, DisclosureInput, LoggedWrite, MergeReviewRow, RowChange, RowSpace, SystemCluster,
-    AUTHORED,
+    ClusterSpec, DisclosureInput, LoggedWrite, MergeReviewRow, RowChange, SystemCluster,
 };
 use crate::schema::Schema;
 use crate::Error;
@@ -82,7 +81,7 @@ pub(crate) fn stage(
                 origin: (*branch, moved.clock),
             });
             staged.steps.push(Step::Ref(*branch, Some(moved)));
-            staged.changes = diff_rows(&before, &after.snapshot.rows)?;
+            staged.changes = before.move_changes(&after.snapshot.rows)?;
             if moved.head != reference.head {
                 let mut scratch = base.derived.only(*branch);
                 match after.snapshot.derived.as_ref() {
@@ -370,21 +369,6 @@ pub(crate) fn moves_relation(compared: &[SchemaAspectId], change: &RowChange) ->
                     && compared.binary_search(&change.key.aspect()).is_ok())
         }
     }
-}
-
-/// The branch rows whose versions differ between two heads.
-fn diff_rows(before: &RowSpace, after: &RowSpace) -> Result<Vec<RowChange>, Error> {
-    Ok(before
-        .diff(after)?
-        .0
-        .into_iter()
-        .map(|row| RowChange {
-            key: row.key,
-            after: row.after.map(|row| row.cell().clone()),
-            before: row.before,
-            phase: AUTHORED,
-        })
-        .collect())
 }
 
 /// The branches `footprint` names, ascending and once each.

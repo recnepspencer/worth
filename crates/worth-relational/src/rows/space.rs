@@ -13,7 +13,7 @@ use worth_id::{SchemaAspectId, Stamp};
 use worth_ptree::{CountAndMaxStamp, PTree};
 
 use super::bundle::{bundle_diff, EntityBundle};
-use super::cell::{Atom, Cell, Phase, RowVersion};
+use super::cell::{Atom, Cell, Phase, RowVersion, AUTHORED};
 use super::key::{RowKey, NO_ITEM};
 use super::lease_expiry::LeaseWake;
 use crate::pages::{PagedTreeStore, Pages};
@@ -245,6 +245,31 @@ impl RowSpace {
     /// is expanded into the aspects that differ, so two heads `k` rows
     /// apart cost O(k log N).
     pub(crate) fn diff(&self, after: &RowSpace) -> Result<(Vec<RowDiffed>, usize), Error> {
+        self.diff_entries(after, false)
+    }
+
+    /// A head move must also invalidate scans when a put followed by a
+    /// removal advanced a bundle's newest stamp but left every atom intact.
+    /// The physical key lies in the scanned cluster and names no declared
+    /// aspect. Both sides are absent so publication drops this marker.
+    pub(crate) fn move_changes(&self, after: &RowSpace) -> Result<Vec<RowChange>, Error> {
+        let (rows, _) = self.diff_entries(after, true)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| RowChange {
+                key: row.key,
+                after: row.after.map(|row| row.cell().clone()),
+                before: row.before,
+                phase: AUTHORED,
+            })
+            .collect())
+    }
+
+    fn diff_entries(
+        &self,
+        after: &RowSpace,
+        include_bundle_stamps: bool,
+    ) -> Result<(Vec<RowDiffed>, usize), Error> {
         let mut found = Vec::new();
         let mut corrupt = None;
         let entered =
@@ -265,6 +290,17 @@ impl RowSpace {
                 match (as_bundle(before), as_bundle(now)) {
                     (Ok(before), Ok(now)) => {
                         let changed = bundle_diff(before.map(Arc::as_ref), now.map(Arc::as_ref));
+                        if include_bundle_stamps
+                            && changed.is_empty()
+                            && let (Some(old), Some(new)) = (before, now)
+                            && old.newest() != new.newest()
+                        {
+                            found.push(RowDiffed {
+                                key: *key,
+                                before: None,
+                                after: None,
+                            });
+                        }
                         found.extend(changed.into_iter().map(|(aspect, before, after)| {
                             RowDiffed {
                                 key: aspect_of(key, aspect),
