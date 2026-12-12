@@ -19,6 +19,7 @@ mod identified;
 mod logged;
 mod observations;
 mod pins;
+mod prefix;
 mod probes;
 mod record;
 mod relation;

@@ -4,28 +4,11 @@
 //! refuses the commit when the answer moved — including when the action's
 //! own answer was empty and a racing commit put an entity in the box.
 
-use worth_id::{EntityId, SchemaAspectId};
-use worth_ptree::Aabb;
-
 use crate::indexes::IndexSet;
 use crate::schema::Schema;
 use crate::{ConflictReason, Error};
 
-pub(super) use crate::indexes::{IndexProbe, SpatialProbe};
-
-/// The entities of the spatial `aspect` meeting `query` in `indexes`, in
-/// id order.
-pub(super) fn spatial_answer(
-    schema: &Schema,
-    indexes: &IndexSet,
-    aspect: SchemaAspectId,
-    query: &Aabb,
-) -> Result<Vec<EntityId>, Error> {
-    let mut found = indexes.spatial(schema, aspect, query)?.unwrap_or_default();
-    found.sort_unstable();
-    found.dedup();
-    Ok(found)
-}
+pub(super) use crate::indexes::{IndexProbe, IndexQuery};
 
 /// Refuses when any probe answers differently on `now`.
 pub(super) fn probes_hold(
@@ -35,7 +18,11 @@ pub(super) fn probes_hold(
 ) -> Result<(), Error> {
     for probe in probes {
         let changed = match probe {
-            IndexProbe::Spatial(p) => spatial_answer(schema, now, p.aspect, &p.query)? != p.seen,
+            IndexProbe::Selection {
+                aspect,
+                query,
+                seen,
+            } => query.answer(schema, now, *aspect)? != *seen,
             IndexProbe::Group {
                 aspect,
                 owner,

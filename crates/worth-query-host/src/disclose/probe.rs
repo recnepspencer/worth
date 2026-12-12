@@ -1,7 +1,8 @@
 //! Disclosed rows from postings, interval and spatial probes.
 
 use worth_authz::DisclosedField;
-use worth_relational::{DisclosedFields, KeyProbe};
+use worth_id::SchemaAspectId;
+use worth_relational::{DisclosedFields, IndexQuery, KeyProbe};
 use worth_value::Value;
 
 use super::{entity::decode, DisclosedEntity, Pinned};
@@ -46,64 +47,89 @@ pub(crate) fn probe<E>(
     let layout = pinned.core.lowered.layout(lowered.table)?;
     let view = &*pinned.view()?;
     let fields = layout.field_aspects();
-    let rows = match (lowered.plan, probe) {
-        (IndexPlan::Postings { aspect }, IndexProbe::Exact(key)) => {
-            view.probe_fields(aspect, KeyProbe::Exact(key), &fields)?
-        }
-        (IndexPlan::Postings { aspect }, IndexProbe::All(keys)) => {
-            view.probe_fields(aspect, KeyProbe::All(keys), &fields)?
-        }
-        (IndexPlan::Postings { aspect }, IndexProbe::Any(keys)) => {
-            view.probe_fields(aspect, KeyProbe::Any(keys), &fields)?
-        }
-        (IndexPlan::Postings { aspect }, IndexProbe::Range(low, high)) => {
-            view.probe_fields(aspect, KeyProbe::Range(low, high), &fields)?
-        }
-        (IndexPlan::Interval { aspect }, IndexProbe::Stab(point)) => {
-            view.stab_fields(aspect, point, &fields)?
-        }
-        (
-            IndexPlan::Spatial {
-                aspect,
-                field,
-                axes,
-            },
-            IndexProbe::Overlaps(area),
-        ) => return overlapping(view, layout, (aspect, field, axes), area, &fields),
-        _ => {
-            return Err(Error::unsupported(
-                index,
-                "the probe does not fit the declared index kind",
-            ))
-        }
+    let predicate = Predicate::new(index, lowered.plan, probe)?;
+    let aspect = predicate.aspect;
+    let rows = match &predicate.query {
+        IndexQuery::Exact(k) => view.probe_fields(aspect, KeyProbe::Exact(k), &fields)?,
+        IndexQuery::All(k) => view.probe_fields(aspect, KeyProbe::All(k), &fields)?,
+        IndexQuery::Any(k) => view.probe_fields(aspect, KeyProbe::Any(k), &fields)?,
+        IndexQuery::Range(a, b) => view.probe_fields(aspect, KeyProbe::Range(a, b), &fields)?,
+        IndexQuery::Stab(p) => view.stab_fields(aspect, p, &fields)?,
+        IndexQuery::Spatial(area) => view.spatial_fields(aspect, area, &fields)?,
     };
-    entities(layout, rows)
+    Ok(entities(layout, rows)?
+        .into_iter()
+        .filter(|row| predicate.matches(row))
+        .collect())
 }
 
-/// The grid candidates of a spatial index narrowed by the exact test on the
-/// box each reader observes; a withheld box never matches.
-fn overlapping<E>(
-    view: &worth_relational::ReadView,
-    layout: &EntityLayout,
-    (aspect, field, axes): (worth_id::SchemaAspectId, usize, u8),
-    area: &Value,
-    fields: &[worth_id::SchemaAspectId],
-) -> Result<Vec<DisclosedEntity<E>>, Error> {
-    let refused = Error::unsupported("probe", "the area is not a box of the index's axes");
-    let area = bounds(area, axes).ok_or(refused)?;
-    let Some(cells) = grid(area) else {
-        return Ok(Vec::new());
-    };
-    let rows = entities(layout, view.spatial_fields(aspect, &cells, fields)?)?;
-    Ok(rows
-        .into_iter()
-        .filter(|row| match row.slots().get(field) {
-            Some(Some(DisclosedField::Value(value))) => {
-                bounds(value, axes).is_some_and(|found| overlaps(&found, &area))
+/// One physical lookup, followed for a spatial index by exact refinement.
+pub(crate) struct Predicate {
+    pub(crate) aspect: SchemaAspectId,
+    pub(crate) query: IndexQuery,
+    exact: Option<(usize, u8, ([f64; 3], [f64; 3]))>,
+}
+
+impl Predicate {
+    pub(crate) fn new(
+        index: &'static str,
+        plan: IndexPlan,
+        probe: &IndexProbe,
+    ) -> Result<Self, Error> {
+        let unsupported = || {
+            Error::unsupported(
+                index,
+                "the probe does not fit the declared index kind or key",
+            )
+        };
+        let key = |value: &Value| Value::ordered_key(value).is_some();
+        let mut exact = None;
+        let (aspect, query) = match (plan, probe) {
+            (IndexPlan::Postings { aspect }, IndexProbe::Exact(k)) if key(k) => {
+                (aspect, IndexQuery::Exact(k.clone()))
             }
-            _ => false,
+            (IndexPlan::Postings { aspect }, IndexProbe::All(k)) if k.iter().all(key) => {
+                (aspect, IndexQuery::All(k.clone()))
+            }
+            (IndexPlan::Postings { aspect }, IndexProbe::Any(k)) if k.iter().all(key) => {
+                (aspect, IndexQuery::Any(k.clone()))
+            }
+            (IndexPlan::Postings { aspect }, IndexProbe::Range(a, b)) if key(a) && key(b) => {
+                (aspect, IndexQuery::Range(a.clone(), b.clone()))
+            }
+            (IndexPlan::Interval { aspect }, IndexProbe::Stab(p)) if key(p) => {
+                (aspect, IndexQuery::Stab(p.clone()))
+            }
+            (
+                IndexPlan::Spatial {
+                    aspect,
+                    field,
+                    axes,
+                },
+                IndexProbe::Overlaps(area),
+            ) => {
+                let area = bounds(area, axes).ok_or_else(unsupported)?;
+                exact = Some((field, axes, area));
+                (
+                    aspect,
+                    IndexQuery::Spatial(grid(area).ok_or_else(unsupported)?),
+                )
+            }
+            _ => return Err(unsupported()),
+        };
+        Ok(Self {
+            aspect,
+            query,
+            exact,
         })
-        .collect())
+    }
+
+    pub(crate) fn matches<E>(&self, row: &DisclosedEntity<E>) -> bool {
+        let Some((field, axes, area)) = self.exact else {
+            return true;
+        };
+        matches!(row.slots().get(field),Some(Some(DisclosedField::Value(value))) if bounds(value,axes).is_some_and(|found|overlaps(&found,&area)))
+    }
 }
 
 fn entities<E>(

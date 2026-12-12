@@ -10,7 +10,8 @@ use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::{BlobRef, Value};
 
-use super::{StagedBlobId, Tx};
+use super::{prefix::PrefixReader, StagedBlobId, Tx};
+use crate::indexes::{IndexProbe, IndexSet};
 use crate::rows::{aspect_key, locate, require, Cell, Draft, ReadSet, RowKey};
 use crate::schema::Schema;
 use crate::Error;
@@ -23,10 +24,13 @@ struct FieldSnapshot {
     home: Draft,
     schema: Schema,
     audience: Audience,
+    base: IndexSet,
+    current: IndexSet,
 }
 
 /// A point reader of ordinary or speculative draft rows.
 pub struct FieldReader<'a> {
+    pub(super) prefix: Option<PrefixReader<'a>>,
     pub(crate) rows: &'a mut Draft,
     pub(crate) home: &'a mut Draft,
     pub(crate) schema: &'a Schema,
@@ -38,6 +42,7 @@ struct FieldReads {
     rows: ReadSet,
     home: ReadSet,
     panicked: bool,
+    probes: Vec<IndexProbe>,
 }
 
 /// Field keys whose cells changed during one successful stage.
@@ -48,6 +53,7 @@ impl FieldReads {
         // Home reads decide authority on the committed basis. A staged
         // record reference cannot affect what the evaluator may read.
         self.panicked
+            || (!self.probes.is_empty() && !prior.is_empty())
             || prior
                 .iter()
                 .any(|write| write.0.iter().any(|key| self.rows.observes(key)))
@@ -58,7 +64,13 @@ impl FieldSnapshot {
     fn evaluate<D>(&self, run: impl FnOnce(FieldReader<'_>) -> D) -> (Option<D>, FieldReads) {
         let mut rows = self.rows.fork();
         let mut home = self.home.fork();
+        let mut probes = Vec::new();
         let reader = FieldReader {
+            prefix: Some(PrefixReader {
+                base: &self.base,
+                current: &self.current,
+                probes: &mut probes,
+            }),
             rows: &mut rows,
             home: &mut home,
             schema: &self.schema,
@@ -72,6 +84,7 @@ impl FieldSnapshot {
             answer,
             FieldReads {
                 panicked,
+                probes,
                 rows: rows.into_reads(),
                 home: home.into_reads(),
             },
@@ -99,6 +112,7 @@ impl FieldReader<'_> {
 impl Tx {
     pub fn field_reader(&mut self) -> Result<FieldReader<'_>, Error> {
         Ok(FieldReader {
+            prefix: None,
             audience: self.audience()?,
             schema: &self.schema,
             rows: &mut self.rows,
@@ -139,7 +153,17 @@ impl Tx {
     }
 
     fn field_checkpoint(&mut self) -> Result<(Rollback<'_>, FieldSnapshot), Error> {
+        let mut current = self.indexes.clone();
+        let original = self
+            .rows
+            .changes()?
+            .into_iter()
+            .map(|c| (c.key, c.before.map(|a| a.cell().clone())))
+            .collect();
+        current.advance_prefix(&self.schema, &mut self.rows, &original)?;
         let base = FieldSnapshot {
+            base: self.indexes.clone(),
+            current,
             rows: self.rows.fork(),
             home: self.home.fork(),
             schema: self.schema.clone(),
@@ -184,7 +208,8 @@ impl Tx {
                 let (writer, apply, index) = &mut *serial.borrow_mut();
                 // Release the last reference to the prior prefix before
                 // staging. Only the first change copies the opening overlay.
-                state.clone_from(&base);
+                state.rows = base.rows.fork();
+                state.home = base.home.fork();
                 writer.apply(state, reads, |tx| {
                     let value =
                         proposal.ok_or(worth_exec::Error::WorkerPanicked { index: *index })??;
@@ -206,6 +231,7 @@ impl FieldWrites<'_> {
         reads: FieldReads,
         stage: impl FnOnce(FieldWrites<'_>) -> Result<(), E>,
     ) -> Result<FieldChanges, E> {
+        self.tx.probes.get_mut().extend(reads.probes);
         self.tx.rows.adopt(reads.rows);
         self.tx.home.adopt(reads.home);
         let mut originals = BTreeMap::new();
@@ -213,6 +239,9 @@ impl FieldWrites<'_> {
             tx: self.tx,
             before: Some(&mut originals),
         })?;
+        state
+            .current
+            .advance_prefix(&state.schema, &mut self.tx.rows, &originals)?;
         let mut changed = Vec::new();
         for (key, before) in originals {
             if self.tx.rows.peek(&key)? != before {

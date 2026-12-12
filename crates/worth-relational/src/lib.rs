@@ -76,7 +76,7 @@ pub use home::{
     ReplicaGrant, ReplicaStatus, RetainedEffects, SessionHold, Subscription,
     MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
-pub use indexes::{Arena, KeyProbe};
+pub use indexes::{Arena, IndexQuery, KeyProbe};
 pub use lifecycle::{
     BranchPrecondition, CommitLifecycle, CommitStageSpec, ConflictSurface, EditConflict,
     EntityLifecycle, EntityStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,

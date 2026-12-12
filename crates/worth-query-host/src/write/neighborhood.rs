@@ -1,13 +1,50 @@
 //! Disclosed entities over the tracked prefix of one ordered edit.
 use worth_authz::DisclosedOptional;
 use worth_id::EntityId;
-use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthRelation};
+use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthIndex, WorthRelation};
 use worth_relational::WalkDirection;
 
 use super::EditView;
 use crate::{DisclosedEntity, Error, Walk};
 
 impl<P, A> EditView<'_, P, A> {
+    /// Probe a declared index on the accepted prefix. Empty predicates
+    /// are tracked too. Only visible hits may spend the caller's allowance.
+    pub fn probe<I: WorthIndex>(
+        &mut self,
+        probe: &crate::IndexProbe,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    where
+        P: Declares<I>,
+        I::On: WorthEntity,
+    {
+        let name = I::INDEX.name();
+        let index = self.fields.core.lowered.index(name)?;
+        let predicate = crate::disclose::Predicate::new(name, index.plan, probe)?;
+        let aspect = predicate.aspect;
+        self.work().charge(1, worth_exec::ChargedBytes::ZERO)?;
+        let ids = self.fields.tx.probe(aspect, predicate.query.clone())?;
+        let mut hits = Vec::new();
+        for id in ids {
+            if !self.fields.created.contains(&id)
+                && !self
+                    .fields
+                    .tx
+                    .disclosed_aspects(id, &[aspect])?
+                    .is_some_and(|a| a == [true])
+            {
+                continue;
+            }
+            if let Some(row) = self.disclosed(id)?
+                && predicate.matches(&row)
+            {
+                self.work().charge(1, worth_exec::ChargedBytes::ZERO)?;
+                hits.push(row);
+            }
+        }
+        Ok(hits)
+    }
+
     /// At most `limit` visible outgoing neighbors, in entity order.
     /// Check [`Walk::truncated`] before treating this as the whole adjacency.
     pub fn neighbors<R: WorthRelation>(

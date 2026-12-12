@@ -1,20 +1,34 @@
 //! The edges and rows seen by an ordered edit belong to one attempt.
 use super::super::fixture::{clock, principal, EDITOR, HOME};
-use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema};
+use std::collections::BTreeSet;
+use worth_query_decl::{
+    worth_program, BranchAuthorization, RebacPolicy, SpatialBox, WorthAction, WorthManagedIndex,
+    WorthMultikeyIndex, WorthSchema,
+};
 use worth_query_host::{
-    Acted, CursorKey, Error, ExecutionRequestPolicy, Home, HomeConfig, RamDisk, RamMedia, Run,
+    Acted, CursorKey, Error, ExecutionRequestPolicy, Home, HomeConfig, IndexProbe, RamDisk,
+    RamMedia, Run, Value,
 };
 
 #[derive(WorthSchema)]
 #[worth(entity = "records.entry")]
 pub struct Entry {
     pub number: i64,
+    pub end: i64,
+    pub area: SpatialBox<2>,
+    pub tags: BTreeSet<i64>,
     #[worth(sensitive)]
     pub note: i64,
 }
 
 fn entry(number: i64) -> Entry {
-    Entry { number, note: 19 }
+    Entry {
+        number,
+        note: 19,
+        end: number + 2,
+        area: area(i32::try_from(number).unwrap()),
+        tags: BTreeSet::from([number, number + 10]),
+    }
 }
 
 #[derive(WorthSchema)]
@@ -25,11 +39,26 @@ pub struct Link;
 #[worth(action = "records.change", writes(Entry, Link))]
 pub struct Change {}
 
+fn area(at: i32) -> SpatialBox<2> {
+    SpatialBox::new([f64::from(at), 0.0], [f64::from(at) + 0.4, 1.0]).unwrap()
+}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "records.area", on = Entry, spatial(area))]
+pub struct ByArea;
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "records.tags", on = Entry, each(tags))]
+pub struct ByTag;
+#[derive(WorthManagedIndex)]
+#[worth(index = "records.span", on = Entry, interval(number,end))]
+pub struct BySpan;
+
 worth_program! {
     pub struct Records;
     name: "records",
     entities: [Entry],
     relations: [Link],
+    indexes: [ByArea,ByTag,BySpan],
     actions: [Change],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -77,6 +106,79 @@ fn adjacency_sees_own_writes_in_both_directions_and_marks_omissions() {
                     assert!(!omitted);
                     Ok::<_, Error>(())
                 },
+            )
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+}
+
+#[test]
+fn predicates_use_prefix_membership_and_disclose_only_visible_hits() {
+    use super::super::fixture::{grant, EDITED_ELSEWHERE};
+    use worth_query_decl::Disclosed;
+    use worth_query_host::{Ability, GrantTarget};
+    let home = open(&RamDisk::new());
+    let actor = principal(&home, "writer", EDITOR);
+    let writer = home.session(actor).unwrap();
+    let hidden = EDITED_ELSEWHERE[0];
+    grant(&home, ("other", actor), EDITOR, GrantTarget::Scope(hidden));
+    let (id, _) = writer
+        .act::<Change, _>(Run::Fresh, actor, None, |d| {
+            let id = d.insert(entry(2))?;
+            d.in_scope(hidden).insert(entry(2))?;
+            Ok(id)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
+    home.session(reader)
+        .unwrap()
+        .act::<Change, _>(Run::Fresh, reader, None, |d| {
+            let added = d.insert(entry(3))?;
+            d.set(added, Entry::AREA, area(2))?;
+            d.set(id, Entry::END, 9)?;
+            d.edit_ordered(
+                &[()],
+                |v, _| {
+                    let hits = v.probe::<ByArea>(&IndexProbe::overlapping(area(2))?)?;
+                    assert_eq!(hits.len(), 2);
+                    assert_eq!(
+                        hits.iter()
+                            .find(|r| r.entity() == id.id())
+                            .unwrap()
+                            .value(Entry::NOTE)?,
+                        Disclosed::Withheld
+                    );
+                    assert_eq!(
+                        v.probe::<BySpan>(&IndexProbe::Stab(Value::Int(8)))?[0].id()?,
+                        id
+                    );
+                    assert_eq!(
+                        v.probe::<ByTag>(&IndexProbe::Exact(Value::Int(3)))?[0].id()?,
+                        added
+                    );
+                    assert_eq!(
+                        v.probe::<ByTag>(&IndexProbe::All(vec![Value::Int(2), Value::Int(12)]))?
+                            .len(),
+                        1
+                    );
+                    assert_eq!(
+                        v.probe::<ByTag>(&IndexProbe::Any(vec![Value::Int(13), Value::Int(12)]))?
+                            .len(),
+                        2
+                    );
+                    assert_eq!(
+                        v.probe::<ByTag>(&IndexProbe::Range(Value::Int(2), Value::Int(3)))?
+                            .len(),
+                        2
+                    );
+                    assert!(matches!(
+                        v.probe::<ByArea>(&IndexProbe::Exact(Value::Int(0))),
+                        Err(Error::Unsupported { .. })
+                    ));
+                    Ok::<_, Error>(())
+                },
+                |_, ()| Ok(()),
             )
         })
         .and_then(Acted::executed)

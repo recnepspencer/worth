@@ -48,14 +48,30 @@ impl Projection {
 
     pub(super) fn install_index(self, builder: SchemaBuilder, aspect: AspectDecl) -> SchemaBuilder {
         let output = aspect.id();
-        let inputs = self.fields().iter().map(|slot| slot.aspect).collect();
+        let inputs: Box<[_]> = self.fields().iter().map(|slot| slot.aspect).collect();
         let spatial_axes = match &self {
             Self::Corners { axes, .. } => Some(*axes),
             Self::Key { .. } | Self::Joined(_) | Self::Interval(_) => None,
         };
+        // The same fixed-input producer feeds the draft index and the sealed graph.
+        let projection = DerivedDecl::new(output, &inputs, move |_, cells| {
+            let parts = self
+                .fields()
+                .iter()
+                .zip(cells)
+                .map(|(slot, cell)| {
+                    slot.value(cell.unwrap_or_default())
+                        .map_err(|e| e.to_string())
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(self
+                .project_values(parts, None)
+                .map_err(|_| "invalid index projection".to_owned())?
+                .map_or(DerivedOutput::Absent, DerivedOutput::Inline))
+        });
         builder
             .aspect(aspect.projected_from(inputs, spatial_axes))
-            .derived(self.settled_into(output))
+            .derived(projection)
     }
 
     /// The spine's derived output keeping `aspect` this projection of its
@@ -76,19 +92,28 @@ impl Projection {
         reads: &mut DerivedReads<'_, '_>,
         row: EntityId,
     ) -> Result<Option<Vec<Value>>, Unproduced> {
-        let mut parts = self
+        let parts = self
             .fields()
             .iter()
             .map(|slot| value(reads, row, Some(slot)))
             .collect::<Result<Vec<_>, _>>()?;
+        let parent = match self {
+            Self::Key {
+                parent: Some(owner),
+                ..
+            } => Some(reads.get(row, *owner)?),
+            _ => None,
+        };
+        self.project_values(parts, parent.as_ref().map(|cell| cell.as_deref()))
+    }
+
+    fn project_values(
+        &self,
+        mut parts: Vec<Option<Value>>,
+        parent: Option<Option<&[Value]>>,
+    ) -> Result<Option<Vec<Value>>, Unproduced> {
         Ok(match self {
-            Self::Key { parent, .. } => {
-                let parent = match parent {
-                    Some(owner) => Some(reads.get(row, *owner)?),
-                    None => None,
-                };
-                digest(parent.as_ref().map(|cell| cell.as_deref()), &parts)?
-            }
+            Self::Key { .. } => digest(parent, &parts)?,
             Self::Joined(_) => {
                 let texts: Vec<String> = parts
                     .into_iter()
