@@ -33,6 +33,7 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::Contended { .. } => "worth.contended",
         HostError::NotExecuted { .. } => "worth.not_executed",
         HostError::UnknownBookmark => "worth.unknown_bookmark",
+        HostError::CreationNoLongerVisible => "worth.creation_no_longer_visible",
         HostError::BranchName { .. } => "worth.branch_name",
         HostError::StepUpRequired(_) => "worth.step_up_required",
         HostError::Withheld { .. } => "worth.withheld",

@@ -99,7 +99,7 @@ pub use posture::{PostureChange, PostureWatch};
 pub use readiness::{ApprovalProgress, GateReadiness, MergeReadiness};
 pub use receipt::{CommitOutcome, Receipt};
 pub use reconcile::{ReconciliationStatus, ReconciliationWatch};
-pub use record_edit::{no_note, no_record, RecordEdit};
+pub use record_edit::{no_note, no_record, BranchBinding, RecordEdit};
 pub use replay::{CommitNote, ReplayAs};
 pub use schedules::Fired;
 pub use uploads::BlobUpload;

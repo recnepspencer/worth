@@ -21,6 +21,13 @@ fn outcomes(views: &[TapView]) -> Vec<(String, &'static str)> {
 }
 
 #[test]
+fn a_hidden_creation_has_one_code_distinct_from_a_name_collision() {
+    let code = refusal_code(&HostError::CreationNoLongerVisible);
+    assert_eq!(code, "worth.creation_no_longer_visible");
+    assert_ne!(code, refusal_code(&HostError::BranchName { exists: true }));
+}
+
+#[test]
 fn backup_refusals_have_distinct_stable_codes() {
     let id = worth_query_host::BackupId::from_bytes([1; 64]);
     let error = HostError::from(worth_store::Error::BackupIndeterminate { id });

@@ -29,7 +29,7 @@ pub use effect::EffectDisposition;
 pub(crate) use effect::{EffectProgress, EffectRow, PayloadCell};
 pub(crate) use grant::GrantRow;
 pub(crate) use home::{CustodyRow, MergeReviewRow, ReferenceMarkerRow, TagRow};
-pub(crate) use keyed::{KeyedReceiptRow, RetentionRow};
+pub(crate) use keyed::{KeyedReceiptRow, KeyedResult, RetentionRow};
 pub use lease::LeaseState;
 pub(crate) use name::NameHolderRow;
 pub(crate) use principal::PrincipalRow;

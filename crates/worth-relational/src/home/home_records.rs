@@ -14,7 +14,7 @@ use crate::Error;
 
 /// Every global record as of one published root.
 pub struct HomeRecords {
-    root: Arc<DbRoot>,
+    pub(super) root: Arc<DbRoot>,
     _held: Holder,
     _pin: Arc<SnapshotPin>,
 }

@@ -51,6 +51,18 @@ pub struct ForkPlan {
     pub by: Option<EntityId>,
 }
 
+impl ForkPlan {
+    /// A durable environment bound to one authenticated reader.
+    pub fn environment(reader: crate::Reader, protection: BranchProtection) -> Self {
+        Self {
+            durability: DurabilityPolicy::PowerLossDurable,
+            ceiling: ForkGrantCeiling::inherit_all(),
+            protection: ForkProtection::Environment(protection, reader),
+            by: Some(reader.principal()),
+        }
+    }
+}
+
 /// A fork of `durability` with every branch grant and the protection of
 /// its source, made by no principal.
 impl From<DurabilityPolicy> for ForkPlan {
@@ -107,66 +119,79 @@ impl Home {
     ) -> Result<BranchId, E> {
         let mut forked = None;
         self.moved_with(pass, &[from], |root| {
-            pass.clear(from, root.protection(from)?)?;
-            if let ForkProtection::Environment(_, reader) = plan.protection {
-                if plan.by != Some(reader.principal())
-                    || plan.durability != DurabilityPolicy::PowerLossDurable
-                {
-                    return Err(Error::Schema("environment fork binding").into());
-                }
-                require_branch_right(
-                    root,
-                    &self.shared.schema,
-                    Some(reader.on(from, self.now()?)),
-                    Ability::Fork,
-                )?;
-            } else {
-                self.require_right(root, (from, plan.by), Ability::Fork)?;
-            }
-            let branch = BranchId::new(root.next_branch);
-            let ceiling = match plan.protection {
-                ForkProtection::HistoryLine => ForkGrantCeiling::inherit_all(),
-                ForkProtection::Inherit
-                | ForkProtection::Set(_)
-                | ForkProtection::Environment(..) => plan.ceiling,
-            };
-            let mut home = fork_plane(&root.home_rows, from, branch)?;
-            let protection = match plan.protection {
-                ForkProtection::Inherit => None,
-                ForkProtection::Set(protection) | ForkProtection::Environment(protection, _) => {
-                    Some(protection)
-                }
-                ForkProtection::HistoryLine => Some(
-                    root.protection(from)?
-                        .without(ProtectionRule::Forbid(BranchOperation::Delete)),
-                ),
-            };
-            if let Some(protection) = protection {
-                let row = (protection != BranchProtection::open())
-                    .then(|| BranchSharingRow::of(protection).cell());
-                home.push(LoggedWrite::authored(protection_key(branch), row));
-            }
-            let mut records = RecordEdit::over(&root.home_rows);
-            note(&mut records, branch, root.head(from)?.id)?;
-            if !root.reference(from)?.is_live() {
-                records.check_lifecycle(
-                    branch,
-                    true,
-                    plan.protection == ForkProtection::HistoryLine && plan.by.is_none(),
-                )?;
-            }
-            forked = Some(branch);
-            Ok::<_, E>(RootDelta::Fork {
-                branch,
-                from,
-                durability: plan.durability,
-                gesture_of: None,
-                live: false,
-                ceiling: ceiling.masks(),
-                home: records.settled(home)?,
-            })
+            forked = Some(BranchId::new(root.next_branch));
+            self.fork_delta(pass, root, from, plan, None, note)
         })?;
         Ok(forked.ok_or(Error::Poisoned)?)
+    }
+
+    pub(super) fn fork_delta<Op: GatedOp, E: From<Error>>(
+        &self,
+        pass: &GatePass<Op>,
+        root: &DbRoot,
+        from: BranchId,
+        plan: ForkPlan,
+        receipt: Option<LoggedWrite>,
+        note: impl FnOnce(&mut RecordEdit<'_>, BranchId, CommitId) -> Result<(), E>,
+    ) -> Result<RootDelta, E> {
+        pass.clear(from, root.protection(from)?)?;
+        if let ForkProtection::Environment(_, reader) = plan.protection {
+            if plan.by != Some(reader.principal())
+                || plan.durability != DurabilityPolicy::PowerLossDurable
+            {
+                return Err(Error::Schema("environment fork binding").into());
+            }
+            require_branch_right(
+                root,
+                &self.shared.schema,
+                Some(reader.on(from, self.now()?)),
+                Ability::Fork,
+            )?;
+        } else {
+            self.require_right(root, (from, plan.by), Ability::Fork)?;
+        }
+        let branch = BranchId::new(root.next_branch);
+        let ceiling = match plan.protection {
+            ForkProtection::HistoryLine => ForkGrantCeiling::inherit_all(),
+            ForkProtection::Inherit | ForkProtection::Set(_) | ForkProtection::Environment(..) => {
+                plan.ceiling
+            }
+        };
+        let mut home = fork_plane(&root.home_rows, from, branch)?;
+        let protection = match plan.protection {
+            ForkProtection::Inherit => None,
+            ForkProtection::Set(protection) | ForkProtection::Environment(protection, _) => {
+                Some(protection)
+            }
+            ForkProtection::HistoryLine => Some(
+                root.protection(from)?
+                    .without(ProtectionRule::Forbid(BranchOperation::Delete)),
+            ),
+        };
+        if let Some(protection) = protection {
+            let row = (protection != BranchProtection::open())
+                .then(|| BranchSharingRow::of(protection).cell());
+            home.push(LoggedWrite::authored(protection_key(branch), row));
+        }
+        let mut records = RecordEdit::over(&root.home_rows);
+        note(&mut records, branch, root.head(from)?.id)?;
+        if receipt.is_some() || !root.reference(from)?.is_live() {
+            records.check_lifecycle(
+                branch,
+                true,
+                plan.protection == ForkProtection::HistoryLine && plan.by.is_none(),
+            )?;
+        }
+        home.extend(receipt);
+        Ok(RootDelta::Fork {
+            branch,
+            from,
+            durability: plan.durability,
+            gesture_of: None,
+            live: false,
+            ceiling: ceiling.masks(),
+            home: records.settled(home)?,
+        })
     }
 
     /// Deletes `branch`, writing the records `note` edits in the same

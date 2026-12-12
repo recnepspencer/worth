@@ -44,6 +44,10 @@ pub enum Error {
     AggregateOverflow,
     SnapshotStale(CommitId),
     UnknownBranch(BranchId),
+    /// No original creation is visible to the caller.
+    CreationNoLongerVisible,
+    /// No receipt remains for a key older than the retention watermark.
+    IdempotencyUnknown,
     UnknownCommit(CommitId),
     UnknownTable(TableId),
     UnknownAspect(SchemaAspectId),
@@ -271,6 +275,8 @@ impl fmt::Display for Error {
             Self::Store(e) => write!(f, "store: {e}"),
             Self::AggregateOverflow=>f.write_str("group measure overflow"),
             Self::SnapshotStale(commit)=>write!(f,"group pin {commit} no longer has a continuous class basis"),
+            Self::CreationNoLongerVisible => f.write_str("no original environment creation is visible"),
+            Self::IdempotencyUnknown => f.write_str("the keyed receipt may have retired"),
             Self::UnknownBranch(b) => write!(f, "branch {} does not exist; list the home's branches and name one of them", b.get()),
             Self::UnknownCommit(c) => write!(f, "commit {c} is not retained by this home"),
             Self::UnknownTable(t) => write!(f, "table {} is not declared in the schema; declare it before writing to it", t.get()),

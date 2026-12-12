@@ -14,7 +14,6 @@ use worth_value::Timestamp;
 
 use super::action::ActionRun;
 use super::{Acted, Draft};
-use crate::error::IdempotencyUnknownReason;
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
@@ -65,7 +64,7 @@ impl RunKey {
 
     /// The issue instant the spine keeps: an unbounded key's lies past
     /// every retention watermark.
-    fn issued(&self) -> Timestamp {
+    pub(crate) fn issued(&self) -> Timestamp {
         self.issued.unwrap_or(KeyedRun::NEVER_RETIRED)
     }
 }
@@ -122,11 +121,20 @@ pub(super) fn run<P, A, R, E: From<Error>>(
         Ok::<_, Refused<E>>(answer)
     });
     let outcome = outcome.map_err(Refused::raised)?;
+    Ok(acted(core, outcome, |receipt| {
+        super::act::landed(core, (branch, actor), receipt, attempts)
+    })?)
+}
+
+/// Keep the action account specific to actions while sharing replay,
+/// conflict and retention semantics with keyed branch creation.
+pub(crate) fn acted<R>(
+    core: &Core,
+    outcome: KeyedOutcome<R>,
+    landed: impl FnOnce(worth_relational::Receipt) -> Result<super::Committed, Error>,
+) -> Result<Acted<R>, Error> {
     Ok(match outcome {
-        KeyedOutcome::Executed(answer, receipt) => {
-            let committed = super::act::landed(core, (branch, actor), receipt, attempts)?;
-            Acted::Executed(answer, committed)
-        }
+        KeyedOutcome::Executed(answer, receipt) => Acted::Executed(answer, landed(receipt)?),
         KeyedOutcome::Replayed {
             stamp,
             issued,
@@ -140,8 +148,7 @@ pub(super) fn run<P, A, R, E: From<Error>>(
         KeyedOutcome::Conflict => Acted::Conflict,
         KeyedOutcome::Indeterminate(error) => Acted::Indeterminate(error.into()),
         KeyedOutcome::IdempotencyUnknown => {
-            let reason = IdempotencyUnknownReason::RetentionExpired;
-            return Err(Error::IdempotencyUnknown { reason }.into());
+            return Err(worth_relational::Error::IdempotencyUnknown.into());
         }
     })
 }

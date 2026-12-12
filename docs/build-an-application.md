@@ -1850,12 +1850,19 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Same-Home previews.** `home.fork_environment(&session, "rollout")?`
   captures the current head and returns a new branch ID. Switch with
   `session.branches().switch(id)?` and inspect `session.branches().effect_posture()?`.
-  After a lost reply, check `session.branches().lookup("rollout")?` before
-  retrying. Every non-genesis branch is permanently inert. A durable preview
-  may enqueue held effects, but cannot dispatch, reveal secrets, change
-  schedules or write shared application records or governance. Use domain
-  actions and synthetic inputs to rehearse a change. Shared Home data
-  remains visible under the current disclosure policy.
+  The name-only call never retries. Every non-genesis branch is permanently
+  inert. A durable preview may enqueue held effects, but cannot dispatch,
+  reveal secrets, change schedules or write shared application records or
+  governance. Use domain actions and synthetic inputs to rehearse a change.
+  Shared Home data remains visible under the current disclosure policy.
+- **Retry a preview after a lost reply.** Capture `expected = session.expected_head()?`
+  once. Save it with the name and a `RunKey`, then call
+  `session.branches().fork_environment_keyed("rollout", key, expected)?`.
+  Retry the identical request from the same source, principal and purpose.
+  `Acted::Executed(id, _)` gives the new ID. On `Acted::Replayed { .. }`,
+  use `session.branches().created_environment(key)?` to recover it.
+  A name can be reused. Never substitute a name lookup or a new key for
+  `CreationNoLongerVisible` or `IdempotencyUnknown`.
 - **Replay a preview.** Only the trusted Home operator can inspect or set
   schedule posture. A primary starts `Running`. While paused, a valid branch
   has no wake and a tick leaves its frontier unchanged. Starting timers can

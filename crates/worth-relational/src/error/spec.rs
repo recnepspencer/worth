@@ -37,6 +37,8 @@ impl Error {
             Self::Signal(_) => ErrorSpec::new("REL_SIGNAL", Internal, FINAL, SAFE, 500, "Re-subscribe; the reactive graph refused the request."),
             Self::Authz(error) => error.spec(),
             Self::Store(error) => error.spec(),
+            Self::CreationNoLongerVisible => ErrorSpec::new("REL_CREATION_NO_LONGER_VISIBLE", NotFound, FINAL, SAFE, 404, "Check access to the original source and environment."),
+            Self::IdempotencyUnknown => ErrorSpec::new("REL_IDEMPOTENCY_UNKNOWN", Conflict, FINAL, SAFE, 409, "Reconcile the original request before issuing another."),
             Self::UnknownBranch(_) => ErrorSpec::new("REL_UNKNOWN_BRANCH", NotFound, FINAL, SAFE, 404, "List the home's branches and name one of them."),
             Self::UnknownCommit(_) => ErrorSpec::new("REL_UNKNOWN_COMMIT", NotFound, FINAL, SAFE, 404, "Name a commit this home still retains."),
             Self::UnknownTable(_) => ErrorSpec::new("REL_UNKNOWN_TABLE", Validation, FINAL, SAFE, 404, "Declare the table in the schema before using it."),
