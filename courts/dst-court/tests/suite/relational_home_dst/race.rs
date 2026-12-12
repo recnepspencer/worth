@@ -76,7 +76,7 @@ pub(super) fn race(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
     for act in &theirs {
         must(apply(&mut other, act), "concurrent edit")?;
     }
-    let receipt = landed(sim.home().commit(other, None), &after)?
+    let receipt = landed(sim.home().commit(other), &after)?
         .unwrap_or_else(|error| panic!("concurrent edit refused: {error:?}"));
     sim.model.land(
         branch,
@@ -95,7 +95,7 @@ pub(super) fn race(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
     mine.iter().for_each(|act| apply_model(&mut rebased, act));
     let mut after = sim.model.clone();
     after.advance(branch, UNSEEN, rebased.clone(), Vec::new(), None, None);
-    match landed(sim.home().commit(tx, None), &after)? {
+    match landed(sim.home().commit(tx), &after)? {
         Ok(receipt) if idle => {
             assert_eq!(
                 commit_of(&receipt),

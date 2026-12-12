@@ -12,7 +12,7 @@ use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::{ActionDecl, ActionWrite, EffectPosture, WorthAction};
 use worth_relational::{ActionPlan, Reader, StepUp, Tx};
 
-use super::WriteLog;
+use super::{Run, WriteLog};
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
@@ -46,6 +46,7 @@ impl ActionRun {
         (decl, subject, intent): (ActionDecl, EntityId, IntentDigest),
         proof: Option<&FreshAuthProof>,
         approved: Option<(ActionPlan, [u8; 32])>,
+        mode: Run,
     ) -> Result<Self, Error> {
         core.admit(FrontDoorOp::Act)?;
         if let Some(rule) = decl.approval_rule()
@@ -68,10 +69,18 @@ impl ActionRun {
             admission: None,
             approved,
         };
-        if decl.required_ability().is_none() && decl.fresh_auth_policy().is_none() {
+        // Even an action without a declared subject ability must not
+        // disclose a keyed outcome after the caller lost branch access.
+        if mode == Run::Fresh
+            && decl.required_ability().is_none()
+            && decl.fresh_auth_policy().is_none()
+        {
             return Ok(run);
         }
         let view = core.open_view(branch, super::writer(actor), None)?.view;
+        if matches!(mode, Run::Keyed { .. }) {
+            view.require_on_branch(Ability::Commit)?;
+        }
         if let Some(ability) = decl.required_ability() {
             let permitted = view.permits(ability, GrantTarget::Entity(subject))?;
             run.decide(permitted, actor.principal())?;

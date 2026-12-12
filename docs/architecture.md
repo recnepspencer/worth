@@ -268,9 +268,11 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   or a cluster change concurrent with an edit produce a directory
   `PlacementConflict`. Choosing a side selects its placement and fields together.
 - **Idempotency.** `Run::Fresh` commits anew on every call.
-  `Run::Keyed { key: RunKey, request }` commits at most once per principal
-  and request. A retry replays the receipt (`Acted::Replayed`). Reusing a key
-  for another request is a conflict.
+  `Run::Keyed { key: RunKey, request }` commits at most once per branch key.
+  The receipt binds the principal, action, subject and request. A matching
+  retry replays it (`Acted::Replayed`). Reusing the key with any of those
+  changed is a conflict. Every keyed attempt requires both `Enter` and
+  `Commit` on the branch before the host checks the key.
 - **Effects on speculative branches.** An action declared with
   `effect = external` is refused on a speculative branch (a memory-only fork
   or an unadopted gesture). Environment forks start with an inert effect
@@ -358,6 +360,16 @@ live views at once.
 - `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one
   principal, immutable and shareable. `pin_at(commit)` and
   `diff_commits(from, to)` read history under the authority that holds today.
+- `pin.group_total::<I>(owner, bucket)` reads a whole co-disclosed class
+  bucket from the pin's measured tree. The relational view checks branch
+  entry and the owner under current authority at both placements before
+  probing. Missing and hidden owners both yield `NotFound`. A retained
+  head can survive repricing and bucket edits on its forward line.
+  The branch, original head selection, rewind generation, owner placement,
+  grant basis and incoming via range (count and newest write) must still
+  support disclosure. A failed continuity check yields `SnapshotStale`.
+  A concurrent change of head, movement generation or disclosure posture
+  during the read forces fresh admission before releasing a value or error.
 - `pin.diff_from(&earlier)` compares two disclosed projections. The views
   must share a home, principal and purpose. Each update carries the exact
   `FieldId`s in declaration order. Commit diffs, previews and change streams

@@ -19,7 +19,6 @@ use worth_id::{EntityId, SchemaAspectId};
 
 use super::{DerivedReads, Unproduced};
 use crate::rows::{out_range, NO_ITEM};
-use crate::schema::AspectDecl;
 
 /// An entity's discloser: the owner entity every audience sees it with,
 /// once the owner of the subject's is known.
@@ -58,17 +57,19 @@ impl DerivedReads<'_, '_> {
     /// `p_out` alone. An output of no fields still shows whether it was
     /// produced, so it reads as one open field.
     pub(super) fn admit_fields(&self, aspect: SchemaAspectId) -> Result<(), Unproduced> {
-        let policies = |id| self.schema.aspect(id).map(AspectDecl::policies);
-        let (Ok(read), Ok(output)) = (policies(aspect), policies(self.output)) else {
+        // A measured output may read its source fields, but no producer
+        // can address the internal projection as an input.
+        let input = self.schema.aspect(aspect).ok().filter(|a| !a.measured);
+        let (Some(read), Ok(output)) = (input, self.schema.aspect(self.output)) else {
             return Err(Unproduced::refused(
                 "a derived output read an undeclared aspect",
             ));
         };
-        let output = match output {
+        let output = match output.policies() {
             [] => &[FieldPolicy::Open][..],
             fields => fields,
         };
-        let dominated = (read.iter()).all(|&p_in| {
+        let dominated = read.policies().iter().all(|&p_in| {
             (output.iter()).all(|&p_out| FieldPolicy::fed([p_out, p_in]) == Some(p_out))
         });
         match dominated {

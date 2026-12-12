@@ -147,7 +147,7 @@ fn switching_a_batch_to_another_producer_fences_its_output_even_on_cutoff() {
     // writes overlap the winner. Only the new producer read can conflict.
     home.act(MAIN, |tx| tx.put(next, VALUE, int(8))).unwrap();
     assert!(matches!(
-        home.commit(switch, None),
+        home.commit(switch),
         CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged))
     ));
     assert_eq!(shown(&home, next, DOUBLED), Some(int(16)));
@@ -252,7 +252,7 @@ fn shared_parent_reads_fence_an_equal_product() {
     let (_, winner) = home.act(MAIN, |tx| tx.put(vendor, PRICE, int(7))).unwrap();
     assert_eq!(winner.derived().cut_off, 2);
     assert!(matches!(
-        home.commit(pending, None),
+        home.commit(pending),
         CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged))
     ));
     for lot in children {

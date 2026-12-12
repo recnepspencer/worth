@@ -2,34 +2,103 @@ use crate::{wire::id, Error};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value as Json};
 use std::collections::BTreeMap;
-use worth_query_decl::{FieldType, WorthAction, WorthQuery, WorthRow};
+use worth_query_decl::{FieldDecl, FieldType, ValueKind, WorthAction, WorthQuery, WorthRow};
 use worth_query_host::{
     Aggregate, DisclosedEntity, DisclosedField, EntityId, Frame, GroupDelta, GroupFrame, Grouped,
     Live, PageFrame, RowDelta, Tick, Value,
 };
 
-/// Decode the canonical query parameters and encode its selected scalar values.
+/// A parameterless GET using the built-in scalar encoder. The same typed
+/// constructor supplies the live query and opts its codec into generation.
+// v2-guard: law-trait
+pub trait DescribableCodec<Q: WorthQuery>: QueryCodec<Q> {
+    fn query() -> Q;
+}
+
+pub struct JsonPage<Q>(fn() -> Q);
+
+impl<Q: WorthQuery> JsonPage<Q> {
+    pub const fn of<C: DescribableCodec<Q>>() -> Self {
+        Self(C::query)
+    }
+
+    fn decode(self, params: &Json) -> Result<Q, Error> {
+        if params.is_null() {
+            Ok((self.0)())
+        } else {
+            Err(Error::Invalid)
+        }
+    }
+}
+
+/// Custom codecs serve normally. Setting PAGE selects the canonical wire
+/// format for this mount, including the null parameter.
 // v2-guard: law-trait
 pub trait QueryCodec<Q: WorthQuery>: 'static {
-    fn decode(params: &Json) -> Result<Q, Error>;
+    const PAGE: Option<JsonPage<Q>> = None;
+
+    fn decode(params: &Json) -> Result<Q, Error> {
+        Self::PAGE.ok_or(Error::Invalid)?.decode(params)
+    }
 
     fn value(value: &Value) -> Result<Json, Error> {
-        match value {
-            Value::Bool(v) => Ok(json!(v)),
-            Value::Int(v) => Ok(json!(v)),
-            Value::UInt(v) => Ok(json!(v)),
-            Value::Text(v) => Ok(json!(v.as_ref())),
-            Value::Entity(v) => Ok(json!(id(*v))),
-            Value::Timestamp(v) => Ok(json!(v.unix_micros())),
-            Value::Decimal(v) => Ok(json!(v.to_string())),
-            Value::BigInt(_)
-            | Value::Float(_)
-            | Value::Date(_)
-            | Value::Bytes(_)
-            | Value::Blob(_)
-            | Value::Name(_)
-            | Value::Stamp(_)
-            | Value::Secret(_) => Err(Error::Encoding),
+        Scalar::of(value.kind())
+            .ok_or(Error::Encoding)?
+            .encode(value)
+    }
+}
+
+pub(crate) fn decode<Q: WorthQuery, C: QueryCodec<Q>>(params: &Json) -> Result<Q, Error> {
+    match C::PAGE {
+        Some(page) => page.decode(params),
+        None => C::decode(params),
+    }
+}
+
+/// The JSON representation, including the range of each integer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+pub(crate) enum Scalar {
+    Bool,
+    Signed,
+    Unsigned,
+    Text,
+    Entity,
+    Decimal,
+    Timestamp,
+}
+
+impl Scalar {
+    fn of(kind: ValueKind) -> Option<Self> {
+        use ValueKind as K;
+        Some(match kind {
+            K::Bool => Self::Bool,
+            K::Int => Self::Signed,
+            K::UInt => Self::Unsigned,
+            K::Text => Self::Text,
+            K::Entity => Self::Entity,
+            K::Timestamp => Self::Timestamp,
+            K::Decimal => Self::Decimal,
+            K::BigInt
+            | K::Float
+            | K::Date
+            | K::Bytes
+            | K::Blob
+            | K::Name
+            | K::Stamp
+            | K::Secret => return None,
+        })
+    }
+
+    fn encode(self, value: &Value) -> Result<Json, Error> {
+        match (self, value) {
+            (Self::Bool, Value::Bool(v)) => Ok(json!(v)),
+            (Self::Signed, Value::Int(v)) => Ok(json!(v)),
+            (Self::Unsigned, Value::UInt(v)) => Ok(json!(v)),
+            (Self::Text, Value::Text(v)) => Ok(json!(v.as_ref())),
+            (Self::Entity, Value::Entity(v)) => Ok(json!(id(*v))),
+            (Self::Timestamp, Value::Timestamp(v)) => Ok(json!(v.unix_micros())),
+            (Self::Decimal, Value::Decimal(v)) => Ok(json!(v.to_string())),
+            _ => Err(Error::Encoding),
         }
     }
 }
@@ -52,19 +121,62 @@ pub trait GroupCodec<Q: WorthQuery>: QueryCodec<Q> {
     fn key(key: &Self::Key) -> Json;
 }
 
+fn selected<Q: WorthQuery, T>(
+    slots: impl Iterator<Item = (usize, T)>,
+) -> impl Iterator<Item = Result<(&'static FieldDecl, T), Error>> {
+    let selection = Q::QUERY.selected();
+    slots
+        .filter(move |(i, _)| selection.is_empty() || selection.iter().any(|f| f.index() == *i))
+        .map(|(i, slot)| Ok((Q::From::FIELDS.get(i).ok_or(Error::Encoding)?, slot)))
+}
+
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct Projection {
+    pub(crate) entity: &'static str,
+    pub(crate) fields: Vec<(&'static str, Scalar)>,
+}
+
+#[derive(Debug)]
+pub(crate) enum Unsupported {
+    Codec,
+    Shape(&'static str),
+}
+
+pub(crate) fn projection<Q: WorthQuery, C: QueryCodec<Q>>() -> Result<Projection, Unsupported> {
+    if C::PAGE.is_none() {
+        return Err(Unsupported::Codec);
+    }
+    if !Q::QUERY.param_decls().is_empty() {
+        return Err(Unsupported::Shape("query parameters"));
+    }
+    let fields = selected::<Q, _>(Q::From::FIELDS.iter().enumerate())
+        .map(|item| {
+            let (field, _) = item.map_err(|_| Unsupported::Shape("field index"))?;
+            Ok((
+                field.name(),
+                Scalar::of(field.shape().kind()).ok_or(Unsupported::Shape(field.name()))?,
+            ))
+        })
+        .collect::<Result<_, Unsupported>>()?;
+    Ok(Projection {
+        entity: Q::From::ROW_NAME,
+        fields,
+    })
+}
+
 fn fields<'a, Q: WorthQuery, C: QueryCodec<Q>>(
     slots: impl Iterator<Item = (usize, Option<&'a DisclosedField>)>,
 ) -> Result<Json, Error> {
     let mut values = serde_json::Map::new();
-    for (index, field) in slots {
-        let selected = Q::QUERY.selected();
-        if !selected.is_empty() && !selected.iter().any(|f| f.index() == index) {
-            continue;
-        }
-        let name = Q::From::FIELDS.get(index).ok_or(Error::Encoding)?.name();
+    for item in selected::<Q, _>(slots) {
+        let (decl, field) = item?;
+        let name = decl.name();
         let value = match field.and_then(DisclosedField::value) {
             None => Json::Null,
             Some(Value::Stamp(_) | Value::Secret(_)) => return Err(Error::Encoding),
+            Some(value) if C::PAGE.is_some() => Scalar::of(decl.shape().kind())
+                .ok_or(Error::Encoding)?
+                .encode(value)?,
             Some(value) => C::value(value)?,
         };
         values.insert(name.to_owned(), value);

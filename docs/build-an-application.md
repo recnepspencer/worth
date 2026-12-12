@@ -574,8 +574,10 @@ session.act::<Plan, _>(Run::Fresh, ada, None, |draft| draft.reparent(task, beta)
 **Arguments.** `act::<A, _>(run, subject, proof, write)` takes:
 
 - `run`: `Run::Fresh` commits on every call. `Run::Keyed { key: RunKey,
-  request }` commits at most once per principal and request digest. A retry
-  returns `Acted::Replayed` with the original receipt. Build keys with
+  request }` commits at most once for that key on the branch. Every attempt
+  needs `Enter` and `Commit` on the branch. A retry with the same principal,
+  action, subject and request digest returns `Acted::Replayed` with the original
+  receipt. Changing any of them returns `Acted::Conflict`. Build keys with
   `RunKey::uuid_v7`, `RunKey::windowed` or `RunKey::unbounded`.
 - `subject`: the entity the action is about.
 - `proof`: the `FreshAuthProof` that `fresh_auth` actions require.
@@ -846,6 +848,68 @@ keeps its bytes available after the pin drops, so drop it when done.
 For maintenance, pass only the deletion limits to
 `home.storage().reclaim_within_budget(limits)?`.
 
+### Keep HTTP clients in sync with mounted queries
+
+Generate from the same router you pass to `WorthHttpServer::new`. For a
+parameterless query, opt its codec into the built-in JSON page format.
+For example, `Owners` selects `owner` and orders by `region`.
+
+```rust
+use worth_http::{ClientTarget, DescribableCodec, JsonPage, QueryCodec, WorthHttpRouter};
+
+struct Page;
+
+impl DescribableCodec<Owners> for Page {
+    fn query() -> Owners { Owners }
+}
+impl QueryCodec<Owners> for Page {
+    const PAGE: Option<JsonPage<Owners>> = Some(JsonPage::of::<Self>());
+}
+
+let mut routes = WorthHttpRouter::<Bank>::new();
+routes.query::<Owners, Page>("/owners")?;
+let contract = routes.client_contract()?;
+let bundle = contract.plan(ClientTarget::TypeScript)?;
+if check_only {
+    bundle.verify_dir("web/src/bank")?;
+} else {
+    let report = bundle.sync_dir("web/src/bank")?;
+    // report.written, report.unchanged and report.removed contain relative paths.
+}
+```
+
+Run sync on startup or rebuild and use the check-only branch in CI. Give
+each target its own output directory and a single writer. The generated
+`get_owners` takes a request adapter that supplies the service URL and
+credentials and returns status, body text and ETag. In TypeScript it
+returns a promise. In Python 3.10+ the adapter returns `Response` and
+the call is synchronous. A successful result has the ETag and a page of
+rows with `id` and `fields.owner`. Ordering alone never adds
+`fields.region`. Hidden and absent selected fields both arrive as null.
+Handle a server `Problem` separately from a local `decode` failure.
+Generated TypeScript uses extensionless imports for CommonJS or bundlers.
+NodeNext in ESM mode requires explicit file extensions.
+
+Use `ClientTarget::Python` for exact 64-bit integers or
+`ClientTarget::OpenApi` for an OpenAPI 3.1 document. TypeScript refuses
+selected signed and unsigned 64-bit integers and microsecond timestamps
+with `LossyNumber`. Every mount must be describable. Custom codecs without
+`PAGE`, parameterized queries, grouped streams, actions, media mounts and
+unsupported scalars fail generation with the method, path and reason.
+Names that collide after normalization also fail. These checks run before
+any output is written.
+
+Commit `.worth-client-manifest.json` alongside generated files. It records
+a domain-separated SHA-256 digest from `worth_id::Derivation` for each file.
+Verification compares actual bytes and reports missing, changed and retired paths.
+Sync preserves unchanged mtimes, replaces each changed file by a sibling
+rename, removes only retired manifest entries and publishes the manifest
+last. Each replacement is atomic. An I/O failure can leave a mix of old
+and new files, so rerun sync after resolving the failure. Keep handwritten
+files at distinct paths. Symlinks and parent traversal are refused.
+On macOS, canonicalize `/tmp` before joining the output path because
+`sync_dir` rejects symlinked ancestors.
+
 ### Serve files and protected fields over HTTP
 
 In the HTTP service, mount a declared action and its writable field.
@@ -1113,10 +1177,62 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   Untouched, absent and withheld fields return `None`, as does an ordinary
   commit. A stable name reference can report `LineagePrecedence` when
   its disclosed record changes.
-- **Conditional actions.** Take `let expected = session.expected_head()?`
-  and pass it in place of `Run::Fresh` to `act_expected` or
-  `try_act_expected`. A head move, even away and back, returns
-  `Error::HeadMoved` without publishing or retrying the draft.
+- **Conditional actions.** Capture `let basis = session.expected_head()?`
+  when reviewing an edit. Call `draft.expect_head(&basis)?` before staging
+  it in `act` or `try_act`, with either `Run::Fresh` or `Run::Keyed`. For a
+  fresh action, `act_expected` and `try_act_expected` do this for you.
+  A different Home or branch, or a head move through publication (even
+  away and back), returns `Error::HeadMoved` without retrying, publishing
+  or consuming a new key. Review the changed head before resubmitting.
+- **Keyed retries.** WORTH binds the principal, action and subject. Include
+  all inputs and the complete reviewed basis in the request digest. Retry
+  an uncertain outcome with the identical key and request. After current
+  authorization, a matching receipt replays without entering the draft,
+  even after undo or a restart.
+  `Acted::Executed(_, committed)` gives the same `committed.stamp()` as the
+  `stamp` in `Acted::Replayed`. This identifies the original WAL publication.
+  Read current state separately. Branch policy determines durability.
+  A fresh action that wrote nothing returns `Stamp::ZERO`.
+
+### Read an account's pocket in cents
+
+For a bank program with an `Account` owner, put `Allocation` in the program's
+entities and `ByPocket` in its indexes. The owner reference is immutable.
+All three fields must be open, single-valued and authored. Bucket and
+amount are exactly `i64`. Pick one fixed unit for the amount field.
+
+```rust
+#[derive(WorthSchema)]
+#[worth(entity = "bank.allocation", disclosed_with = Account)]
+pub struct Allocation {
+    pub account: EntityRef<Account>,
+    pub pocket: i64,
+    pub usd_cents: i64,
+}
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "bank.by_pocket", on = Allocation,
+        group_sum(account, pocket, usd_cents), unit = "bank.usd_cent")]
+pub struct ByPocket;
+
+fn balance(session: &Session<Bank>, account: EntityRef<Account>)
+    -> Result<(u64, i128), worth_query_host::Error>
+{
+    let total = session.pin()?.group_total::<ByPocket>(account, 7)?;
+    Ok((total.count(), total.sum()))
+}
+```
+
+A zero-cent allocation counts as a member. An empty pocket of a visible
+account returns `(0, 0)`. A missing or hidden account gives `NotFound`.
+The class must disclose every allocation with its account. For a selection
+that can hide individual members, use a disclosed query instead.
+
+A pin acquired at the head retains its original cents across a price or
+pocket edit. Membership changes, a rewind (even undo followed by redo),
+a fast-forward or an arbitrary historical selection can yield
+`SnapshotStale`. Acquire a new head pin if the current balance is acceptable.
+Never substitute today's balance for an unavailable historical one.
 
 ## 7. Keep it live with `Session::live`
 
@@ -1374,6 +1490,34 @@ before closing the home. Release any independently held sessions first.
   shows rows, history, branches and tapped transactions exactly as that
   session may see them. The `worth-devtools` binary inspects, verifies and
   scrubs a closed home directory offline.
+- **Inspect one poll.** In a developer tool, sample the same handle around
+  the poll you already perform. Keep using `frame` for normal delivery.
+
+  ```rust
+  use worth_devtools::{DevToolsDock, LiveReport};
+
+  let before = live.stats();
+  let frame = live.poll()?;
+  let report = LiveReport::from_frame(before, live.stats(), &frame);
+  let fragment = report.as_ref().map(DevToolsDock::<Planner>::render_live);
+  ```
+
+  Use `from_groups` for a grouped handle. A counter moving backwards gives
+  `None`. Wakes count only within the sampling interval, not necessarily
+  the wake that prompted the poll. Work describes the last evaluation and
+  is omitted if there was none, even after a rebuild. Only a page reset
+  reports a plan. A fold-only delta can have zero row changes.
+- **Inspect causes.** On one pin, obtain `forward` from `pin.impact` and
+  `backward` from `pin.why_derived` with explicit budgets (see **Inspect a
+  field**). Get `readers` from `session.live_impact(field)` in that same
+  session and purpose. Pass `DevToolsDock::<Planner>::render_causes(&forward,
+  backward.as_ref(), &readers, label)` a function mapping each returned
+  field ID to display text. Each direction has its own `truncated` flag;
+  `None` means no explanation is available. Reader IDs denote open handles
+  watching the field, not causes of a particular edit. Never join IDs across
+  sessions, even for the same principal. Refresh the list on refold or close.
+  Neither fragment is saved in the dock or rechecks access. Discard stale
+  output on a viewer, purpose or authority change or any refused read.
 - **Certification.** `courts/dst-court`'s `certify` kit certifies a program
   against the host's laws. You supply a world and a workload. Twin worlds
   then check fresh-view equivalence, zero-write reads and S8

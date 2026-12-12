@@ -5,6 +5,7 @@
 //! `WORTH_BLESS_TRACES=1` to rewrite them after an intended change.
 
 mod declaration_binding;
+mod groups;
 mod incarnation_wire;
 
 use worth_id::{BranchId, EntityId};
@@ -144,7 +145,7 @@ impl Git {
                 self.prepared[slot] = Some(tx);
                 "ok"
             }
-            "commit" => outcome(self.home.commit(self.prepared[slot].take().unwrap(), None)),
+            "commit" => outcome(self.home.commit(self.prepared[slot].take().unwrap())),
             "undo" => self.home.undo(MAIN, None).map_or("none", |_| "ok"),
             "redo" => self.home.redo(MAIN, None).map_or("none", |_| "ok"),
             "fork" => {

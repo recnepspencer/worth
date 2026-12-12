@@ -64,7 +64,7 @@ fn moving_a_link_target_with_or_without_a_name_needs_no_access_to_the_source() {
         }
         let mut tx = home.begin(MAIN, Some(curator)).unwrap();
         tx.move_scope(to, dest).unwrap();
-        home.commit(tx, None).into_result().unwrap();
+        home.commit(tx).into_result().unwrap();
         let mut landed = home.begin(MAIN, None).unwrap();
         assert_eq!(landed.scope_of(to).unwrap(), Some(dest));
         assert_eq!(landed.targets(LINK, from).unwrap(), [to]);
@@ -126,7 +126,7 @@ fn a_repeated_preserve_before_a_move_still_requires_holder_disclosure() {
     tx.name(&batch).unwrap();
     tx.move_scope(from, dest).unwrap();
     assert!(matches!(
-        home.commit(tx, None).into_result(),
+        home.commit(tx).into_result(),
         Err(worth_relational::Error::Authz(_))
     ));
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
@@ -163,7 +163,7 @@ fn explicit_edits_of_a_named_edge_are_not_detach_cleanup() {
     tx.unrelate(LINK, from, to).unwrap();
     tx.delete(to).unwrap();
     assert!(matches!(
-        home.commit(tx, None).into_result(),
+        home.commit(tx).into_result(),
         Err(worth_relational::Error::Authz(_))
     ));
     // Editing the name is the actor's write even if deletion also
@@ -186,7 +186,7 @@ fn explicit_edits_of_a_named_edge_are_not_detach_cleanup() {
         }
         assert!(
             matches!(
-                home.commit(tx, None).into_result(),
+                home.commit(tx).into_result(),
                 Err(worth_relational::Error::Authz(_))
             ),
             "delete first {delete_first}"
@@ -200,7 +200,7 @@ fn named_edges_preserve_link_and_detach_authority() {
     let (writer, curator) = (principal(1), principal(2));
     let mut tx = home.begin(MAIN, Some(writer)).unwrap();
     tx.unrelate(LINK, from, to).unwrap();
-    home.commit(tx, None).into_result().unwrap();
+    home.commit(tx).into_result().unwrap();
     home.undo(MAIN, None).unwrap();
     let edge = RelationEdge::new(LINK, from, to);
     assert!(home
@@ -211,7 +211,7 @@ fn named_edges_preserve_link_and_detach_authority() {
         .is_some());
     let mut tx = home.begin(MAIN, Some(curator)).unwrap();
     tx.delete(to).unwrap();
-    home.commit(tx, None).into_result().unwrap();
+    home.commit(tx).into_result().unwrap();
     assert!(home
         .begin(MAIN, None)
         .unwrap()
@@ -248,7 +248,7 @@ fn transferring_a_name_requires_the_prior_source_even_after_detach() {
             tx.name(&batch).unwrap();
             tx.delete(to).unwrap();
         }
-        let result = home.commit(tx, None).into_result();
+        let result = home.commit(tx).into_result();
         assert!(
             matches!(result, Err(worth_relational::Error::Authz(_))),
             "detach first {detach_first}, got {result:?}"
@@ -279,7 +279,7 @@ fn continuation_after_source_deletion_needs_only_the_declared_target_ability() {
     let mut batch = NamingBatch::<OfRelation>::new();
     batch.birth(replacement, NameSpec::new(NAMES, b"link"));
     assert_eq!(tx.name(&batch).unwrap()[0][0], name);
-    home.commit(tx, None).into_result().unwrap();
+    home.commit(tx).into_result().unwrap();
     let view = home.view(MAIN, writer, None).unwrap();
     assert_eq!(view.relation_name_of(replacement).unwrap(), Some(name));
     assert_eq!(

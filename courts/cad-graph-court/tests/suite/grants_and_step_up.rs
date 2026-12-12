@@ -160,7 +160,7 @@ fn an_author_may_not_write_its_part_nor_approve_its_own_work() {
     let write = |who: EntityId, part: EntityId| {
         let mut tx = parts.home.begin(MAIN, Some(who)).unwrap();
         tx.put(part, SHAPE, vec![Value::Int(5)])?;
-        parts.home.commit(tx, None).into_result().map(|_| ())
+        parts.home.commit(tx).into_result().map(|_| ())
     };
     assert!(matches!(write(author, own), Err(Error::Authz(_))));
     write(author, other).unwrap();
@@ -274,7 +274,7 @@ fn a_write_of_a_rows_own_value_refuses_whoever_may_not_write_it() {
     let rewrite = |who: EntityId| {
         let mut tx = parts.home.begin(MAIN, Some(who)).unwrap();
         tx.put(own, SHAPE, vec![Value::Int(1)]).unwrap();
-        parts.home.commit(tx, None).into_result()
+        parts.home.commit(tx).into_result()
     };
     assert!(matches!(rewrite(READER), Err(Error::Authz(_))), "read-only");
     assert!(

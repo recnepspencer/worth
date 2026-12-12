@@ -20,7 +20,6 @@ const fn reads_a_source(op: CommitLifecycle) -> bool {
         | CommitLifecycle::ReapplyMerge => true,
         CommitLifecycle::Act
         | CommitLifecycle::ActAsPrincipal
-        | CommitLifecycle::CommitExpected
         | CommitLifecycle::PreviewMerge
         | CommitLifecycle::Undo
         | CommitLifecycle::Redo

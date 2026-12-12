@@ -44,7 +44,7 @@ impl<'h> Governance<'h> {
     ) -> Result<(), Error> {
         let mut tx = self.core.open_home_tx(FrontDoorOp::Governance)?;
         write(&mut tx)?;
-        self.core.rel.commit(tx, None).into_result()?;
+        self.core.rel.commit(tx).into_result()?;
         Ok(())
     }
 

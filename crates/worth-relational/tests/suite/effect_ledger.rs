@@ -193,7 +193,7 @@ fn effect_decided_from(
     assert!(tx.get(node, LABEL).unwrap().is_some());
     tx.enqueue_effect(intent(1));
     meanwhile(home, node);
-    home.commit(tx, None)
+    home.commit(tx)
 }
 
 #[test]

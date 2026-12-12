@@ -133,8 +133,8 @@ impl ReadView {
 
     /// Every visible row the selection reads, filtered, before paging.
     fn disclosed(&self, select: &Select<'_>) -> Result<Vec<DisclosedRow>, Error> {
-        let found = self.aspect_rows(select.aspect, select.cluster)?;
         let shape = self.shape(select.aspect)?;
+        let found = self.aspect_rows(select.aspect, select.cluster)?;
         let rows = self.disclose(|disclosure| self.project(disclosure, &shape, &found))?;
         Ok(match select.filter {
             Some(filter) => filter.retain(rows)?,

@@ -1,8 +1,10 @@
 # Group totals on a retained pin
 
-This is a **pre-implementation protocol check** at public base `24466661f5`.
-There is no `group_total` API or Rust trace here. The two models check complementary
-projections of a history. Neither checks their composition in the running system.
+The two models check complementary projections of a history.
+`crates/worth-relational/tests/suite/quint_traces/groups.rs` records the
+publication and pin observations against the production Rust implementation.
+Each replay checks one finite history. It does not prove composition or
+unbounded arithmetic.
 
 ```sh
 python3 -B tools/proof_scope.py --check
@@ -92,7 +94,7 @@ do not exercise declaration or page codecs, slot ordering, overflow, tree
 shape, arbitrary signed bounds, placement fanout limits, incomplete media,
 cache eviction, callback order, diagnostics, timing, effects or costs.
 DeclarationBinding, Semantic Git, scope movement and workspace undo retain
-their existing checks. None supplies the missing aggregate Rust evidence.
+their existing checks. Their coverage remains distinct from the two aggregate traces.
 
 ## Binding the Rust implementation
 
@@ -120,11 +122,11 @@ their existing checks. None supplies the missing aggregate Rust evidence.
    released result. Non-results use zero placeholders. Use real controlled
    interleavings for races. Keep internal probe absence as a separate
    media observation in disclosure tests. Never expose a new test door.
-4. Add both generated files under `proofs/quint/conformance/` to the
+4. Both generated files under `proofs/quint/conformance/` belong to the
    relational entry in `tools/proof_scope.py` and to `TRACES` in this runner.
    Require byte equality, replay and negative controls changing an amount,
    rollback or grant. Use `WORTH_BLESS_TRACES=1` only to record intended Rust
-   histories. The future replay commands are
+   histories. Replay with
 
    ```sh
    python3 -B tools/quint/run_quint.py trace proofs/quint/relational/GroupSum.qnt proofs/quint/conformance/group_sum.itf.json --module GroupSumTrace

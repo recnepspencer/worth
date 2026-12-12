@@ -220,7 +220,7 @@ pub(crate) fn act_as(
 ) -> Result<Option<CommitId>, Error> {
     let mut tx = home.begin(branch, Some(principal(who)))?;
     action(&mut tx)?;
-    Ok(home.commit(tx, None).into_result()?.commit())
+    Ok(home.commit(tx).into_result()?.commit())
 }
 
 /// The newest account on `branch`, as a reader holding every right there

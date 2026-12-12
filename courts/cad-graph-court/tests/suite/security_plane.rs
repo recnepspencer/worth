@@ -62,7 +62,7 @@ fn bob_writes(
 ) -> Result<(), Error> {
     let mut tx = home.begin(branch, Some(BOB))?;
     tx.put(item, VALUE, vec![Value::Int(value)])?;
-    home.commit(tx, None).into_result().map(|_| ())
+    home.commit(tx).into_result().map(|_| ())
 }
 
 #[test]

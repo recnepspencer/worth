@@ -68,6 +68,7 @@ mod suite {
     mod gate_transitions;
     mod gesture_adoption;
     mod graph_laws;
+    mod group_summary;
     mod hop_predicate_policies;
     mod inherited_rights;
     mod law_parity;

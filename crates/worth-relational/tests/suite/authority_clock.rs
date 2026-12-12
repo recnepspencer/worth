@@ -120,6 +120,6 @@ fn a_transaction_begun_before_its_grant_lapses_commits_nothing_after() {
     tx.put(node, LABEL, vec![text("late"), Value::Int(2)])
         .unwrap();
     clock.shift(20 * SECOND);
-    let outcome = home.commit(tx, None).into_result();
+    let outcome = home.commit(tx).into_result();
     assert!(matches!(outcome, Err(Error::Authz(_))), "{outcome:?}");
 }

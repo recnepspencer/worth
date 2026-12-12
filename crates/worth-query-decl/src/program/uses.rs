@@ -55,7 +55,18 @@ pub(super) fn check_uses(
     for producer in parts.producers {
         check_producer(catalog, producer)?;
     }
+    let mut units = BTreeMap::new();
     for index in indexes {
+        if let IndexKind::GroupSum { amount, unit, .. } = index.kind()
+            && units
+                .insert((index.on(), amount), unit)
+                .is_some_and(|previous| previous != unit)
+        {
+            return Err(Error::invalid(
+                index.name(),
+                "one amount field has one fixed unit",
+            ));
+        }
         index.validate(catalog.fields(index.name(), index.on())?)?;
     }
     for rule in parts.rules {

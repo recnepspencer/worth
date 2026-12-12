@@ -86,7 +86,7 @@ pub(super) fn run(policy: ExecutionRequestPolicy) -> Run {
                     scope.spawn(move || {
                         barrier.wait();
                         edit(&mut tx, shared, at, round).unwrap();
-                        usize::from(!home.commit(tx, None).is_committed())
+                        usize::from(!home.commit(tx).is_committed())
                     })
                 })
                 .collect();

@@ -18,19 +18,19 @@ type Race = Box<dyn FnOnce() + Send>;
 
 /// A clock that, armed, runs a racing operation to completion on another
 /// thread at the arming thread's `nth` wall reading.
-struct RaceClock {
+pub(super) struct RaceClock {
     time: ManualClock,
     armed: Mutex<Option<(ThreadId, usize, Race)>>,
 }
 
 impl RaceClock {
-    fn arm(&self, nth: usize, race: impl FnOnce() + Send + 'static) {
+    pub(super) fn arm(&self, nth: usize, race: impl FnOnce() + Send + 'static) {
         let armed = (thread::current().id(), nth, Box::new(race) as Race);
         *self.armed.lock().unwrap_or_else(PoisonError::into_inner) = Some(armed);
     }
 
     /// Whether the armed race ran.
-    fn ran(&self) -> bool {
+    pub(super) fn ran(&self) -> bool {
         self.armed
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -72,7 +72,7 @@ fn raced_home(clock: &Arc<RaceClock>) -> (Home<Cad>, Session<Cad>, Session<Cad>)
     (home, tested, racing)
 }
 
-fn race_clock() -> Arc<RaceClock> {
+pub(super) fn race_clock() -> Arc<RaceClock> {
     Arc::new(RaceClock {
         time: ManualClock::new(Timestamp::from_unix_micros(1_000_000)),
         armed: Mutex::new(None),

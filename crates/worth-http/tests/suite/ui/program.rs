@@ -38,3 +38,14 @@ impl ActionCodec<Order> for Json {
     type Input = ();
     type Output = ();
 }
+
+#[derive(WorthQuery)]
+#[worth(query="mount.audit",from=Item,public,order_by(count),select(count),limit=5)]
+pub struct Audit;
+
+pub struct OtherCodec;
+impl QueryCodec<Audit> for OtherCodec {
+    fn decode(_: &serde_json::Value) -> Result<Audit, Error> {
+        Ok(Audit)
+    }
+}

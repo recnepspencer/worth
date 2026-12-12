@@ -35,7 +35,7 @@ impl<'s, P> DelegatedGovernance<'s, P> {
         let op = FrontDoorOp::DelegatedGovernance;
         let mut tx = (session.core).open_tx(MAIN, session.reader(), op)?;
         tx.govern(change)?;
-        session.core.rel.commit(tx, None).into_result()?;
+        session.core.rel.commit(tx).into_result()?;
         Ok(())
     }
 

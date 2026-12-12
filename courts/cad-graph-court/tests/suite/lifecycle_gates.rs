@@ -64,10 +64,6 @@ fn the_fence_table_admits_drains_while_closing_and_maintenance_in_every_state() 
     }
 }
 
-const fn sealed(state: HomeLifecycle) -> bool {
-    matches!(state, HomeLifecycle::Sealed | HomeLifecycle::Closed)
-}
-
 /// Asserts `reached` is refused as closed exactly where `fence` refuses
 /// `state`, and is unreached exactly where `unreached` says. A sealed home's
 /// failed final checkpoint fused its store, so staging a blob, which takes
@@ -100,14 +96,7 @@ fn every_operation_is_refused_as_closed_exactly_where_its_fence_refuses_the_stat
         for &op in CommitLifecycle::ALL {
             let mut world = World::new(state, GRANTED);
             let reached = commit_op(&mut world, op);
-            let unreached = op == CommitLifecycle::CommitExpected && sealed(state);
-            judge(
-                &format!("{op:?}"),
-                op.spec().fence,
-                state,
-                reached,
-                unreached,
-            );
+            judge(&format!("{op:?}"), op.spec().fence, state, reached, false);
         }
         for &op in HomeOperation::ALL {
             let mut world = World::new(state, GRANTED);

@@ -228,7 +228,7 @@ fn a_refused_field_write_leaves_the_same_ticket_available_in_the_draft() {
     gate.arm();
     let committing = {
         let home = home.clone();
-        spawn(move || home.commit(tx, None).into_result())
+        spawn(move || home.commit(tx).into_result())
     };
     gate.await_parked();
     let sessions = home.census().unwrap().sessions;

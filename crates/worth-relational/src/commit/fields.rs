@@ -89,6 +89,9 @@ impl FieldReader<'_> {
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Result<Option<Vec<Value>>, Error> {
+        if self.schema.measured(aspect) {
+            return Err(Error::UnknownAspect(aspect));
+        }
         self.rows.aspect_cell(entity, aspect)
     }
 }

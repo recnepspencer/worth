@@ -68,6 +68,8 @@ pub(crate) struct Pinned {
     /// never inside a write attempt, which answers under the authority it
     /// began with and is fenced by the transaction instead.
     follows_head: bool,
+    // Immutable acquisition evidence, never replaced by a refenced view.
+    origin: Arc<ReadView>,
     current: Mutex<Disclosed>,
     /// Rows disclosed by views this snapshot let go of.
     disclosed_before: AtomicU64,
@@ -95,15 +97,48 @@ impl Pinned {
 
     fn fenced_by(core: Arc<Core>, fenced: Fenced, reader: Reader, follows_head: bool) -> Self {
         let Fenced { posture, view } = fenced;
+        let view = Arc::new(view);
         Self {
             core,
             reader,
             follows_head,
-            current: Mutex::new(Disclosed {
-                posture,
-                view: Arc::new(view),
-            }),
+            origin: view.clone(),
+            current: Mutex::new(Disclosed { posture, view }),
             disclosed_before: AtomicU64::new(0),
+        }
+    }
+
+    /// Fence the entire observation, including errors, against a fresh head.
+    /// The selected root is retained directly, without a history walk.
+    pub(crate) fn group_total(
+        &self,
+        slot: usize,
+        owner: EntityId,
+        bucket: i64,
+        index: &'static str,
+    ) -> Result<(u64, i128), Error> {
+        let stale = || Error::SnapshotStale {
+            commit: self.origin.commit(),
+        };
+        if !self.follows_head {
+            return Err(stale());
+        }
+        let open = || {
+            self.core
+                .try_open_view(self.origin.branch(), self.reader, None)?
+                .ok_or_else(stale)
+        };
+        let mut head = open()?;
+        loop {
+            let result = head.view.group_total(&self.origin, slot, owner, bucket);
+            let release = open()?;
+            if head.posture == release.posture && head.view.same_movement(&release.view)? {
+                if matches!(result, Err(worth_relational::Error::AggregateOverflow)) {
+                    return Err(Error::AggregateOverflow { index });
+                }
+                return result.map_err(Error::from);
+            }
+            head = release;
         }
     }
 

@@ -76,7 +76,7 @@ fn world(scope: InvariantScope) -> (Home, Seen, Vec<EntityId>) {
 fn rename(home: &Home, item: EntityId, name: &str) -> Result<(), Error> {
     let mut tx = home.begin(MAIN, Some(principal(ALICE)))?;
     tx.put(item, NAME, vec![Value::text(name)])?;
-    home.commit(tx, None).into_result().map(drop)
+    home.commit(tx).into_result().map(drop)
 }
 
 fn text(name: &str) -> Option<Vec<Value>> {
@@ -97,7 +97,7 @@ fn a_changed_rows_gate_reads_only_what_a_commit_changed_with_how_it_stood() {
     seen.lock().unwrap().clear();
     let mut tx = home.begin(MAIN, Some(principal(ALICE))).unwrap();
     let fresh = item(&mut tx, "fresh", 1).unwrap();
-    home.commit(tx, None).into_result().unwrap();
+    home.commit(tx).into_result().unwrap();
     let decided = seen.lock().unwrap().clone();
     let created = (fresh, Some(RowBefore::Absent), text("fresh"));
     assert_eq!(decided[0].1, vec![created], "a created row stood nowhere");
@@ -126,7 +126,7 @@ fn concurrent_rename_lands(scope: InvariantScope) -> Result<(), ConflictReason> 
     tx.put(items[0], NAME, vec![Value::text("mine")]).unwrap();
     tx.stage(|_| Ok(())).unwrap();
     rename(&home, items[1], "theirs").unwrap();
-    match home.commit(tx, None) {
+    match home.commit(tx) {
         CommitOutcome::ProvenNoEffect(Error::Conflict(reason)) => Err(reason),
         other => other.into_result().map(drop).map_err(|e| panic!("{e:?}")),
     }
@@ -148,12 +148,7 @@ fn a_gate_learns_who_moves_the_ref_and_tells_a_revert_from_a_commit_and_an_undo(
     let mut tx = home.begin(MAIN, Some(principal(ALICE))).unwrap();
     tx.put(items[0], NAME, vec![Value::text("renamed")])
         .unwrap();
-    let commit = home
-        .commit(tx, None)
-        .into_result()
-        .unwrap()
-        .commit()
-        .unwrap();
+    let commit = home.commit(tx).into_result().unwrap().commit().unwrap();
     home.revert_commit(MAIN, commit, None, None).unwrap();
     home.undo(MAIN, Some(principal(ALICE))).unwrap();
     let moves: Vec<_> = (seen.lock().unwrap().iter())
@@ -175,7 +170,7 @@ fn a_changed_rows_gate_reads_a_deleted_row_as_it_stood() {
     let (home, seen, items) = world(InvariantScope::Changed);
     let mut tx = home.begin(MAIN, Some(principal(ALICE))).unwrap();
     tx.delete(items[4]).unwrap();
-    home.commit(tx, None).into_result().unwrap();
+    home.commit(tx).into_result().unwrap();
     let stood = RowBefore::Stood {
         scope: SCOPE,
         aspects: vec![text("item 4")],

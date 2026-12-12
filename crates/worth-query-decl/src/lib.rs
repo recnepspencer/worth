@@ -49,15 +49,15 @@ mod row;
 
 pub use decl::{
     admit_written, custom_slot, reads_itself, AbilitySetDecl, ActionDecl, ActionPlanDigest,
-    ActionWrite, AllOpen, ApprovalRule, ApprovalTrigger, BranchPattern, BranchRuleDecl, CompareOp,
-    DisclosedWith, EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, Formula,
-    FormulaRead, FormulaRefusal, IdentifiableRelation, IndexDecl, IndexKind, LineagePosture,
-    ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, Openness, OrderDecl,
-    OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder,
-    RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, SplitsWith,
-    UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor,
-    WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection,
-    WorthQuery, WorthRecord, WorthRelation, WritableField, Writes, WritesField,
+    ActionWrite, AllOpen, ApprovalRule, ApprovalTrigger, BranchPattern, BranchRuleDecl, ClassChild,
+    CompareOp, DisclosedWith, EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl,
+    Formula, FormulaRead, FormulaRefusal, GroupIndex, IdentifiableRelation, IndexDecl, IndexKind,
+    LineagePosture, ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl,
+    Openness, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, QueryParam,
+    RankOrder, RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule,
+    SplitsWith, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity,
+    WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer,
+    WorthProjection, WorthQuery, WorthRecord, WorthRelation, WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{

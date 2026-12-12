@@ -47,7 +47,7 @@ pub(super) fn schedule(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<
         tx.define_schedule(ScheduleSpec::new(id, temporal, ACTION)),
         "define_schedule",
     )?;
-    let receipt = landed(sim.home().commit(tx, None), &after)?
+    let receipt = landed(sim.home().commit(tx), &after)?
         .unwrap_or_else(|error| panic!("schedule refused: {error:?}"));
     sim.model.schedule = Some(id);
     sim.model

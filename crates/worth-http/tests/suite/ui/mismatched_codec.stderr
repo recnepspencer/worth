@@ -1,0 +1,20 @@
+error[E0277]: the trait bound `program::OtherCodec: QueryCodec<program::Stock>` is not satisfied
+ --> tests/suite/ui/mismatched_codec.rs:7:27
+  |
+7 |     routes.query::<Stock, OtherCodec>("/items")?;
+  |            -----          ^^^^^^^^^^ unsatisfied trait bound
+  |            |
+  |            required by a bound introduced by this call
+  |
+help: the trait `QueryCodec<program::Stock>` is not implemented for `program::OtherCodec`
+      but trait `QueryCodec<Audit>` is implemented for it
+ --> tests/suite/ui/program.rs
+  |
+  | impl QueryCodec<Audit> for OtherCodec {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: for that trait implementation, expected `Audit`, found `program::Stock`
+note: required by a bound in `WorthHttpRouter::<P>::query`
+ --> src/router.rs
+  |
+  |     pub fn query<Q: WorthQuery, C: QueryCodec<Q>>(
+  |                                    ^^^^^^^^^^^^^ required by this bound in `WorthHttpRouter::<P>::query`

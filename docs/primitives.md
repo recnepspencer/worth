@@ -93,11 +93,13 @@ that owner; a second implementation is a review blocker. Paths are under
 | Query plan | `worth-query-host/src/query/matcher.rs::Matcher::candidates` | Report the ordered index used or the disclosed scan. |
 | Row and field names | `worth-query-decl/src/row/mod.rs::WorthRow` | `ROW_NAME` identifies the persisted row type. The derive generates `NAME` for a field called `name`. |
 | Single-row reads | `worth-query-host/src/read/access.rs::PinnedSnapshot`, `worth-query-host/src/write/reads.rs::Draft` | `row` requires a full row and `get` returns an optional full row. Snapshots require `AllOpen` for both and offer `view` for disclosed fields. |
+| Exact group total | `worth-query-host/src/read/group.rs::PinnedSnapshot::group_total` | Resolve the installed slot and unit, then check current and pinned owner visibility and class membership in `worth-relational/src/view/group.rs` before reading any measured page. |
 | Batch projection | `worth-query-host/src/read/fields.rs::PinnedSnapshot::project_many` | Return one `(EntityRef<M::Of>, M)` per distinct visible ID in order. Omit hidden and missing rows. |
 | Batch adjacency | `worth-query-host/src/read/graph.rs::NeighborBatch` | Attribute visible neighbors to each source and share target projections in either direction. |
 | Disclosed selection | `worth-relational/src/view/query.rs::Select` | Filter, order, page and aggregate after disclosure. |
 | Aspect rows | `worth-relational/src/view/query.rs::ReadView::aspect_rows` | The rows of one aspect, scanning only its table. |
-| Index set | `worth-relational/src/indexes/mod.rs::IndexSet` | Every index a head keeps, fed incrementally by row changes. |
+| Index set | `worth-relational/src/indexes/mod.rs::IndexSet` | Every index a head keeps. The measured slot in `indexes/group.rs` removes departed members and inserts final contributions by owner, bucket and child ID. Subtree summaries carry an exact `u64` count and `i128` sum. |
+| Group contribution | `worth-relational/src/schema/group.rs::install` | Reserve the projection and track the child's class reference, bucket and amount. The class law checks the final reference against the actual via edge. |
 | Synthetic projections | `worth-query-host/src/schema/projection.rs::Projection` | A unique key's digest, joined texts, interval bounds and box corners, lowered as tracked derived outputs of their source fields; never written by a draft, never merged. |
 | Query matcher | `worth-query-host/src/query/matcher.rs::Matcher` | Which rows a declared query admits, the fields it reads, its footprint. |
 | Row space | `worth-relational/src/rows/space.rs::RowSpace` | The keyed rows of one head and their structural diff. |
@@ -213,10 +215,13 @@ Undo cannot restore the deleted records.
 | Reads | `worth-query-host/src/session/mod.rs::Session::pin` | `ReadView` through `Core::open_view`. |
 | Typed causal inspection | `worth-query-host/src/read/causal.rs::PinnedSnapshot` | `why_derived`, `impact` and `lineage_of` use the pin's fenced view and the program's field coordinates. |
 | Session watches | `worth-query-host/src/session/watches.rs::Session::live_impact` | Matches only the session's own open handles against their current `WatchFootprint`. |
+| Live poll report | `worth-devtools/src/live.rs::LiveReport` | `from_frame` and `from_groups` compare two `LiveStats` samples around one caller-owned poll. Count only delivered changes, include work only after evaluation and take a plan only from a page reset. |
+| Developer dock | `worth-devtools/src/dock/html.rs::DevToolsDock` | `render_live` and `render_causes` escape independent fragments from a report or the pin's disclosed answers and session-local readers. Neither polls, subscribes nor changes the saved dock model. |
 | Field revisions | `worth-query-host/src/read/history.rs::PinnedSnapshot::why_changed` | `ReadView::why_changed`, `commit_meta` and disclosed field cells. |
 | Snapshot differences | `worth-query-host/src/session/changes.rs::PinnedSnapshot::diff_from` | `ReadView::diff_from` and the field registry. |
 | Merge decisions | `worth-query-host/src/read/history.rs::PinnedSnapshot::why_merged` | `ReadView::why_merged` and `git/decision.rs::MergeSides::resolve` over all merge bases. |
-| Conditional actions | `worth-query-host/src/session/mod.rs::Session::expected_head` | `Home::expected_head` and the expected-head commit fence for `act_expected` and `try_act_expected`. |
+| Conditional actions | `worth-query-host/src/write/preconditions.rs::Draft::expect_head` | `Session::expected_head` obtains the token from `Home::expected_head`. Both fresh and keyed drafts use `Tx::expect_head` on their opening reference and `Home::commit_with` at publication. The fresh shortcuts `act_expected` and `try_act_expected` use the same draft check. |
+| Action publication stamp | `worth-query-host/src/write/outcome.rs::Committed::stamp` | The publishing store's fixed recovery epoch and the relational receipt's WAL position identify the same publication as the keyed row stamp read by `Home::run_with_key`. |
 | Merge replay | `worth-query-host/src/session/merges.rs::SessionBranches::reapply_undone_merge` | `Home::reapply_undone_merge` and `CommitRecord::replayed_from`. |
 | Live queries | `worth-query-host/src/live/page.rs::Session::live` | `WatchFootprint`, `changed_rows_within`, `DensityAdaptive`. |
 | Live evaluation budget | `worth-query-host/src/live/admitted.rs::Admitted::update` | One `worth-exec` `Work` per evaluation under `HomeConfig::execution_budget`, shared by candidate projection and reduction trees. |
@@ -243,6 +248,9 @@ Undo cannot restore the deleted records.
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|
 | Typed mounts | `worth-http/src/router.rs::WorthHttpRouter` | Require program membership, map action keys to `Run`, validate disclosed heads in the draft. |
+| JSON pages | `worth-http/src/codec.rs::selected`, `Scalar` | The page, sparse patch and mounted client projection share the selected slots and scalar representations. Missing and hidden selected fields both encode as null. |
+| Typed HTTP clients | `worth-http/src/router.rs::WorthHttpRouter::client_contract`, `client/mod.rs::ClientContract::plan` | Capture a projection before erasing the query and codec. Validate all mounts and target precision before emitting TypeScript, Python or OpenAPI. |
+| Generated file ownership | `worth-http/src/client/directory.rs::ClientBundle` | Compare actual bytes and the manifest's SHA-256 digests from `worth_id::Derivation`. Verify read-only or atomically replace changed files and prune retired generated paths. |
 | Caller identity | `worth-http/src/admission.rs::authenticate` | Verify credentials and look up an active directory key. Recheck standing at dispatch. |
 | Admission and drain | `worth-http/src/server.rs::WorthHttpServer` | Share request and connection permits across reactors. Close the home after all holders leave. |
 | Socket state machine | `worth-http/src/reactor.rs::Reactor::step` | Drive the same slab entries, TLS records and protocol transitions from readiness or a deterministic byte pipe. |

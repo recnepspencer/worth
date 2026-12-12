@@ -76,14 +76,14 @@ fn an_edge_a_write_adds_does_not_admit_that_write() {
     let mut tx = home.begin(MAIN, Some(principal(WRITER))).unwrap();
     tx.relate(OWNS, victim, parent).unwrap();
     relabel(&mut tx, victim).unwrap();
-    let outcome = home.commit(tx, None);
+    let outcome = home.commit(tx);
     assert!(refused(&outcome), "{outcome:?}");
     home.act(MAIN, |tx| tx.relate(OWNS, victim, parent))
         .unwrap();
     let mut owned = home.begin(MAIN, Some(principal(WRITER))).unwrap();
     relabel(&mut owned, victim).unwrap();
     assert!(
-        home.commit(owned, None).is_committed(),
+        home.commit(owned).is_committed(),
         "once the edge is committed, the parent's grant covers the victim"
     );
 }
@@ -95,14 +95,14 @@ fn an_edge_a_write_removes_does_not_lift_a_denial_from_that_write() {
     let mut tx = home.begin(MAIN, Some(principal(WRITER))).unwrap();
     tx.unrelate(OWNS, victim, parent).unwrap();
     relabel(&mut tx, victim).unwrap();
-    let outcome = home.commit(tx, None);
+    let outcome = home.commit(tx);
     assert!(refused(&outcome), "{outcome:?}");
     home.act(MAIN, |tx| tx.unrelate(OWNS, victim, parent))
         .unwrap();
     let mut freed = home.begin(MAIN, Some(principal(WRITER))).unwrap();
     relabel(&mut freed, victim).unwrap();
     assert!(
-        home.commit(freed, None).is_committed(),
+        home.commit(freed).is_committed(),
         "once the edge is gone, the denial no longer reaches the victim"
     );
 }
@@ -219,7 +219,7 @@ fn an_ownership_edge_confined_to_a_fork_grants_no_home_lease_rights() {
     let grant = home
         .acquire_lease(&mut tx, subject, controller, None, ttl)
         .unwrap();
-    home.commit(tx, None).into_result().unwrap();
+    home.commit(tx).into_result().unwrap();
 
     let fork = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
