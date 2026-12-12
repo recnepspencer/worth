@@ -236,7 +236,12 @@ impl ReadView {
     /// The posture this view discloses under: its audience's on its branch,
     /// from the very root and instant the view reads, fenced by its head.
     pub fn posture(&self) -> Result<AuthorityPosture, Error> {
-        posture_of(&self.root, self.schema.policy(), self.audience, &self.head)
+        match &self.access {
+            Some(cache) => {
+                cache.posture(&self.root, self.schema.policy(), self.audience, &self.head)
+            }
+            None => posture_of(&self.root, self.schema.policy(), self.audience, &self.head),
+        }
     }
 
     /// The basis this view discloses on, its branch unnamed: equal for a

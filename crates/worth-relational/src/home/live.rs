@@ -8,7 +8,7 @@
 //! A subscription narrowed to a [`crate::WatchFootprint`] is told nothing of a
 //! commit that changes none of what it reads.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef};
@@ -80,6 +80,9 @@ struct Watch {
 #[derive(Default)]
 pub(crate) struct Live {
     watches: BTreeMap<u64, Watch>,
+    /// One id per watch, independent of the number of sibling interests.
+    by_principal: BTreeMap<EntityId, BTreeSet<u64>>,
+    posture_checks: u64,
     next: u64,
     /// Every interest posts once on its branch, even when sharing a watch.
     ranges: BTreeMap<BranchId, BranchRoutes>,
@@ -171,6 +174,10 @@ impl Home {
             None,
             Some(Posting::of(range, posture)),
         );
+        live.by_principal
+            .entry(reader.principal())
+            .or_default()
+            .insert(id);
         live.watches.insert(
             id,
             Watch {

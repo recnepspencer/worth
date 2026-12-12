@@ -95,6 +95,20 @@ impl FactReader for CountingFacts<'_> {
         self.world.grant(target, id)
     }
 
+    fn partition_only(&self, inheriting: &[RelationKind]) -> bool {
+        matches!(self.voucher, Voucher::Honest)
+            && !self
+                .world
+                .grants
+                .iter()
+                .any(|g| matches!(g.target(), GrantTarget::Entity(_)))
+            && !self
+                .world
+                .relations
+                .iter()
+                .any(|(_, kind, _)| inheriting.contains(kind))
+    }
+
     fn scope_has_row_denies(&self, scope: ScopeKey) -> bool {
         self.world.scope_has_row_denies(scope)
     }

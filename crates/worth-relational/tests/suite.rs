@@ -18,6 +18,7 @@ mod suite {
     mod governance_twins;
     mod governed;
 
+    mod access_reuse;
     mod approval_evidence;
     mod authority_clock;
     mod authority_posture;

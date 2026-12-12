@@ -4,6 +4,7 @@
 //! revocation reaches history too. Secret fields stay sealed unless
 //! explicitly revealed with the `Reveal` ability.
 
+mod access;
 mod branch_rights;
 mod causal;
 mod commit_meta;
@@ -38,6 +39,7 @@ use crate::rows::{RowCursor, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
+pub(crate) use access::AccessCache;
 pub(crate) use branch_rights::require_branch_right;
 pub use causal::{CausalField, DerivedCauseTree, ImpactReport};
 pub use commit_meta::{CommitLog, DisclosedCommit};
@@ -68,6 +70,7 @@ pub struct ReadView {
     pub(crate) audience: Audience,
     /// Rows this view and its clones have projected through disclosure.
     projected: Arc<AtomicU64>,
+    access: Option<Arc<AccessCache>>,
     /// Rows of those its audience observes.
     disclosed: Arc<AtomicU64>,
     /// Row-tree nodes diffs on this view and its clones have entered.
@@ -99,6 +102,7 @@ impl ReadView {
             head,
             audience,
             projected: Arc::default(),
+            access: None,
             disclosed: Arc::default(),
             entered: Arc::default(),
             aspects_read: Arc::default(),
@@ -106,7 +110,13 @@ impl ReadView {
         })
     }
 
-    pub(crate) fn held(mut self, holder: Holder, pins: &Arc<SnapshotPins>) -> Result<Self, Error> {
+    pub(crate) fn held(
+        mut self,
+        holder: Holder,
+        pins: &Arc<SnapshotPins>,
+        access: Arc<AccessCache>,
+    ) -> Result<Self, Error> {
+        self.access = Some(access);
         self.held = Some((holder, pins.retain(Some(self.commit()), None)?));
         Ok(self)
     }
@@ -196,13 +206,18 @@ impl ReadView {
         read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let home = RowCursor::new(&self.root.home_rows);
-        let selected_rows = RowCursor::new(&commit.snapshot.rows);
+        let selected_rows;
         let head_rows = RowCursor::new(&self.head.snapshot.rows);
-        let selected = Facts::new(&home, &selected_rows);
-        let head = Facts::new(&home, &head_rows);
-        let fence = (commit.id != self.head.id).then_some(&head);
-        let read = self.disclosed_by(&selected, fence, read);
-        selected.settle()?;
+        let head = self.head_facts(&home, &head_rows)?;
+        let read = if commit.id == self.head.id {
+            self.disclosed_by(&head, None, read)
+        } else {
+            selected_rows = RowCursor::new(&commit.snapshot.rows);
+            let selected = Facts::new(&home, &selected_rows);
+            let read = self.disclosed_by(&selected, Some(&head), read);
+            selected.settle()?;
+            read
+        };
         head.settle()?;
         read
     }

@@ -121,6 +121,7 @@ pub(crate) struct Shared {
     pub(crate) shown: Condvar,
     /// The root readers see.
     pub(crate) published: RwLock<Arc<DbRoot>>,
+    access: Arc<crate::view::AccessCache>,
     /// The newest LSN a sync of this home covered.
     pub(crate) synced: AtomicU64,
     /// Each live branch's writer lane.
@@ -220,6 +221,12 @@ impl Home {
         Ok(self.root()?.branches.values().copied().collect())
     }
 
+    /// Physical subject resolutions by the shared read cache. Operator
+    /// diagnostics only, never disclosed to a reader.
+    pub fn access_resolutions(&self) -> u64 {
+        self.shared.access.resolutions()
+    }
+
     /// `reader`'s view of `branch`'s head, or with `at` of an earlier
     /// commit of `branch`, disclosed no further than the head's rights
     /// allow. A commit outside `branch`'s history (head or redo tip) is
@@ -236,7 +243,7 @@ impl Home {
         // Register the snapshot before a ref move can retire its root.
         let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
         ReadView::at(self.shared.schema.clone(), root.clone(), audience, at)
-            .and_then(|view| view.held(held, &self.shared.pins))
+            .and_then(|view| view.held(held, &self.shared.pins, self.shared.access.clone()))
     }
 
     /// Registers what schedule action `id` does when it fires.

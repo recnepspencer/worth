@@ -272,3 +272,93 @@ fn a_lag_beside_a_silent_readoption_drains_without_it_in_either_order() {
         }
     }
 }
+
+#[test]
+fn one_revocation_rechecks_only_its_watch_and_wakes_all_remaining_interests() {
+    let home = home();
+    let reader = principal(3);
+    let grant = admit(&home, reader, SCOPE, &[Ability::Read]);
+    let others: Vec<_> = (10..1034)
+        .map(|i| home.subscribe(MAIN, principal(i)).unwrap())
+        .collect();
+    let original = home.subscribe(MAIN, reader).unwrap();
+    let siblings = [original.share().unwrap(), original.share().unwrap()];
+    let wakes = siblings.each_ref().map(woken);
+    drop(original);
+    let before = home.live_posture_checks().unwrap();
+    home.act(MAIN, |tx| tx.revoke(GrantTarget::Scope(SCOPE), grant))
+        .unwrap();
+    assert_eq!(home.live_posture_checks().unwrap() - before, 1);
+    for (page, count) in siblings.into_iter().zip(wakes) {
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        assert_eq!(page.poll().unwrap().lagged, 1);
+    }
+    assert!(others.iter().all(|page| page.poll().unwrap().lagged == 0));
+}
+
+#[test]
+fn moving_a_role_grant_rechecks_both_holders_and_nested_members() {
+    let home = home();
+    let (user, team, role, new, other) = (
+        principal(1),
+        principal(2),
+        principal(3),
+        principal(4),
+        principal(5),
+    );
+    let grant = |who| {
+        Grant::allow(
+            principal(8),
+            who,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Scope(SCOPE),
+        )
+    };
+    home.act(MAIN, |tx| {
+        tx.add_member(user, team)?;
+        tx.add_member(team, role)?;
+        tx.grant(&grant(role))
+    })
+    .unwrap();
+    let pages = [user, team, role, new, other].map(|p| home.subscribe(MAIN, p).unwrap());
+    let wakes = pages.each_ref().map(woken);
+    let start = home.live_posture_checks().unwrap();
+    home.act(MAIN, |tx| tx.grant(&grant(new))).unwrap();
+    assert_eq!(home.live_posture_checks().unwrap() - start, 4);
+    assert_eq!(
+        wakes.each_ref().map(|n| n.load(Ordering::SeqCst)),
+        [1, 1, 1, 1, 0]
+    );
+    assert_eq!(
+        pages.each_ref().map(|p| p.poll().unwrap().lagged),
+        [1, 1, 1, 1, 0]
+    );
+    home.act(MAIN, |tx| tx.remove_member(team, role)).unwrap();
+    assert_eq!(home.live_posture_checks().unwrap() - start, 9);
+    assert_eq!(
+        wakes.each_ref().map(|n| n.load(Ordering::SeqCst)),
+        [2, 2, 1, 1, 0]
+    );
+}
+
+#[test]
+fn a_window_crossed_during_an_unrelated_authority_commit_still_wakes() {
+    let time = clock();
+    let home = open(&RamDisk::new(), schema(), &time);
+    let reader = principal(1);
+    let grant = Grant::allow(
+        principal(4),
+        reader,
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Scope(SCOPE),
+    )
+    .expiring_at(Timestamp::from_unix_micros(1_000_001));
+    home.act(MAIN, |tx| tx.grant(&grant)).unwrap();
+    let page = home.subscribe(MAIN, reader).unwrap();
+    let wakes = woken(&page);
+    time.advance(Duration::from_micros(1)).unwrap();
+    home.act(MAIN, |tx| tx.set_principal(principal(9), true))
+        .unwrap();
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    assert_eq!(page.poll().unwrap().lagged, 1);
+}

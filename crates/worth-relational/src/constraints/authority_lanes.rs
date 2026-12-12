@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 use worth_id::{BranchId, EntityId, Stamp};
 use worth_value::Timestamp;
 
-use super::grant_rows::granted_branch;
+use super::grant_rows::{granted_branch, ENTITY_TARGET};
 use crate::rows::{
     Cell, ClusterSpec, DisclosureInput, GrantRow, RowChange, RowKey, RowSpace, Scope, SystemCluster,
 };
@@ -58,11 +58,32 @@ pub(crate) struct LaneRow {
 pub(crate) struct Lanes {
     rows: BTreeMap<Lane, BTreeMap<RowKey, LaneRow>>,
     placed: BTreeMap<RowKey, Lane>,
+    entity_grants: usize,
+    delegated: usize,
+    timed: usize,
     /// Grant id to the rows installing it, each with its subject.
     holders: BTreeMap<EntityId, BTreeMap<RowKey, EntityId>>,
 }
 
 impl Lanes {
+    pub(crate) fn has_entity_grants(&self) -> bool {
+        self.entity_grants != 0
+    }
+
+    pub(crate) fn has_windows(&self) -> bool {
+        self.timed != 0
+    }
+
+    pub(crate) fn has_delegations(&self) -> bool {
+        self.delegated != 0
+    }
+
+    pub(crate) fn subject(&self, key: &RowKey) -> Option<EntityId> {
+        self.placed.get(key).map(|&lane| match lane {
+            Lane::Subject(subject) | Lane::SubjectOn(subject, _) => subject,
+        })
+    }
+
     /// The rows of `lane`, in key order.
     pub(crate) fn lane(&self, lane: Lane) -> impl Iterator<Item = (&RowKey, &LaneRow)> {
         self.rows.get(&lane).into_iter().flatten()
@@ -80,10 +101,16 @@ impl Lanes {
     /// Places the row at `key`, as `after` holds it stamped `stamp`, or
     /// removes it when `after` is `None`.
     fn place(&mut self, key: RowKey, after: Option<(&Cell, Stamp)>) -> Result<(), Error> {
+        let entity_grant =
+            key.cluster() == SystemCluster::HomeGrants.id() && key.aspect() == ENTITY_TARGET;
         if let Some(lane) = self.placed.remove(&key)
             && let Some(rows) = self.rows.get_mut(&lane)
         {
-            rows.remove(&key);
+            if let Some(old) = rows.remove(&key) {
+                self.entity_grants -= usize::from(entity_grant);
+                self.delegated -= usize::from(matches!(old.reach, Reach::Parent(_)));
+                self.timed -= usize::from(old.window != [None, None]);
+            }
             if rows.is_empty() {
                 self.rows.remove(&lane);
             }
@@ -109,6 +136,9 @@ impl Lanes {
                 .or_default()
                 .insert(key, subject);
         }
+        self.entity_grants += usize::from(entity_grant);
+        self.delegated += usize::from(matches!(row.reach, Reach::Parent(_)));
+        self.timed += usize::from(row.window != [None, None]);
         self.rows.entry(lane).or_default().insert(key, row);
         self.placed.insert(key, lane);
         Ok(())

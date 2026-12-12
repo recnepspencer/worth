@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::Arc;
 
 use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
@@ -141,12 +142,15 @@ impl<'a> Authorizer<'a> {
     pub fn access(&self, audience: Audience) -> Result<Access<'a>, Error> {
         let principal = audience.principal();
         let active = self.facts.principal_status(principal) == PrincipalStatus::Active;
-        let mut subjects = if active {
-            self.groups_of(principal)?
+        let subjects = if !active {
+            Arc::new(BTreeSet::from([principal]))
+        } else if let Some(resolved) = self.facts.resolved_subjects(principal) {
+            resolved
         } else {
-            BTreeSet::new()
+            let mut subjects = self.groups_of(principal)?;
+            subjects.insert(principal);
+            Arc::new(subjects)
         };
-        subjects.insert(principal);
         let deny_free = active && !self.facts.subjects_have_any_deny(&subjects, audience.at());
         let standing = Standing { active, deny_free };
         Ok(Access::new(*self, audience, subjects, standing))

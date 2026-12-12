@@ -1,6 +1,7 @@
 //! The borrowed seam authorization reads facts through.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use worth_id::{EntityId, ScopeKey};
 use worth_value::{Timestamp, Value};
@@ -25,6 +26,18 @@ pub enum PrincipalStatus {
 /// are harmless.
 pub trait FactReader {
     fn principal_status(&self, principal: EntityId) -> PrincipalStatus;
+
+    /// Optional exact closure including the principal itself. Like a maintained
+    /// membership index, this must cover the reader's own immutable snapshot.
+    fn resolved_subjects(&self, _principal: EntityId) -> Option<Arc<BTreeSet<EntityId>>> {
+        None
+    }
+
+    /// Whether the snapshot has neither entity grants (including denies)
+    /// nor inheritance edges. Unknown readers must take the full row walk.
+    fn partition_only(&self, _inheriting: &[RelationKind]) -> bool {
+        false
+    }
 
     /// The groups `member` (a principal or a group) belongs to directly.
     fn groups_of(&self, member: EntityId, groups: &mut Vec<EntityId>);

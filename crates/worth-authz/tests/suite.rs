@@ -32,6 +32,7 @@ mod suite {
     mod page_store;
     mod paged_corpus;
     mod parallel_decisions;
+    mod partition_tallies;
     mod path_rules;
     mod purpose_binding;
     mod quint_traces;

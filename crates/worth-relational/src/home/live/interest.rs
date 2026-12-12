@@ -197,6 +197,13 @@ impl Drop for Subscription {
         };
         if watch.first.is_none() && watch.shared.is_empty() {
             live.watches.remove(&self.id);
+            let principal = self.reader.principal();
+            if let Some(ids) = live.by_principal.get_mut(&principal) {
+                ids.remove(&self.id);
+                if ids.is_empty() {
+                    live.by_principal.remove(&principal);
+                }
+            }
         }
         if let Some(query) = &retired
             && let Some(routes) = live.ranges.get_mut(&self.branch)
