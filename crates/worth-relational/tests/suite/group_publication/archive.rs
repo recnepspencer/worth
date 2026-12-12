@@ -63,7 +63,7 @@ fn archive_drain_cannot_split_a_group_or_release_its_charges() {
     )
     .unwrap();
     let base = home.start_archive(&mut archive, plan, [3; 32]).unwrap();
-    home.activate_archive(&base).unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
     let leader = pause(&home, &gate);
     let start = home.last_lsn().get();
     let before = home.media_counters();

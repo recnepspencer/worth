@@ -225,7 +225,7 @@ impl Home {
                     Ok(lanes) => lanes,
                     Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
                 };
-                let mut wakes = super::posture::PostureWakes::default();
+                let mut wakes = Vec::new();
                 let outcome = self.publish_submission(pass, &lanes, action, &mut wakes);
                 self.release_lanes(lanes, wakes);
                 outcome

@@ -176,13 +176,13 @@ fn lifecycle_notes_cannot_overwrite_or_remove_production_records() {
     };
     let preview = home.fork(MAIN, plan, ForkNote::None).unwrap();
     let fork = home.fork(preview, plan, ForkNote::Bookmark("illegal".into()));
-    assert!(matches!(fork, Err(Error::EffectPosture { .. })));
+    assert!(matches!(fork, Err(Error::Schema(_))));
     let delete = home.delete_branch(
         preview,
         Some(actor),
         worth_relational::DeleteNote::Name("another".into()),
     );
-    assert!(matches!(delete, Err(Error::EffectPosture { .. })));
+    assert!(matches!(delete, Err(Error::Schema(_))));
     assert_eq!(home.home_records().unwrap().get(record).unwrap(), original);
     home.branch(preview).unwrap();
 }

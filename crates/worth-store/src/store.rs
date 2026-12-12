@@ -24,13 +24,13 @@ pub enum StoreSource {
     Directory(PathBuf, DirectoryMode),
 }
 
-/// One home's physical storage.
-///
-/// Opening a store recovers it (see [`Recovery`]); while it is open it holds
-/// the media's exclusive writer lock. Records are committed to the WAL at a
-/// chosen [`Durability`], tree pages live in the [`PagedNodeStore`] and
-/// large values in the [`BlobStore`]; [`Store::checkpoint`] persists the
-/// pages and lets the WAL before a cutoff go.
+/// Borrowed permission to inspect or activate archive enrollment.
+pub struct ArchiveControl<'a> {
+    pub(crate) store: &'a Store,
+}
+
+/// One home's physical storage, recovered under an exclusive writer lock.
+/// [`Store::checkpoint`] persists pages and releases the preceding WAL.
 pub struct Store {
     pub(crate) media: Arc<dyn Media>,
     pub(crate) home: HomeId,
@@ -98,12 +98,8 @@ impl Store {
         Self::writer(source, config, None, admit).map(|(store, _, value)| (store, value))
     }
 
-    /// Starts a store on empty `media` whose log resumes strictly above
-    /// `floor`: every LSN it issues exceeds the floor's, and every stamp
-    /// carries a later epoch, so a store seeded with another store's state
-    /// as of `floor` never reissues a stamp, or an id derived from an LSN,
-    /// that the state already holds. Media that already hold a store refuse
-    /// with [`Error::SeedOverHistory`].
+    /// Seed empty media strictly above the supplied LSN and epoch.
+    /// Existing stores refuse with [`Error::SeedOverHistory`].
     pub fn open_above(
         source: StoreSource,
         config: StoreConfig,
@@ -241,7 +237,6 @@ impl Store {
     pub const MAX_BATCH_BYTES: usize = 256 << 10;
 
     /// Check single-frame admission without assigning a WAL position.
-    /// A caller building a batch can refuse this record independently.
     pub fn validate_record(record: &[u8]) -> Result<(), Error> {
         RecordPayload::new(record).map(drop)
     }
@@ -259,8 +254,7 @@ impl Store {
         self.complete(pending, durability)
     }
 
-    /// Reserve a batch without requesting coverage. A spill after
-    /// reservation can fail even though the positions are already taken.
+    /// Reserve a batch. A spill can fail after its positions are taken.
     pub fn assign_with_blobs(
         &self,
         records: &[&[u8]],
@@ -269,7 +263,9 @@ impl Store {
     ) -> Result<PendingCommit<()>, AppendFailure> {
         use AppendFailure::Rejected;
         if !blobs.is_empty() && records.len() != blobs.len() {
-            return Err(Rejected(Error::ArchiveState));
+            return Err(Rejected(Error::InvalidConfig {
+                reason: "blob charges must match the WAL batch",
+            }));
         }
         if !(1..=Self::MAX_BATCH_RECORDS).contains(&records.len()) {
             return Err(Rejected(Error::InvalidConfig {
@@ -360,6 +356,10 @@ impl Store {
         }
         self.wal.drive(pending.lsn().get(), Need::Durable)?;
         self.receipt(pending)
+    }
+
+    pub fn archive_control(&self) -> ArchiveControl<'_> {
+        ArchiveControl { store: self }
     }
 
     /// The LSN of the last record committed.

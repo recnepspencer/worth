@@ -1,17 +1,15 @@
 //! Only a covered, installed reservation may cross into provider code.
 use super::{Need, Released};
-use crate::effects::deadline;
 use crate::home::{
-    driving::{current, reserve, Reservation},
+    driving::{reserve, Reservation},
     due,
-    effects::{record, rewrite, rewrite_with},
+    effects::rewrite_with,
     lanes::LaneSet,
-    DriveReport, EffectDriver, Home, ProviderFence,
+    Home, ProviderFence,
 };
-use crate::lifecycle::{admit, DriveEffectsOp, GatePass};
-use crate::{DriverOutcome, EffectPin, EffectRetry, EffectState, Error, IdempotencyKey};
+use crate::lifecycle::{DriveEffectsOp, GatePass};
+use crate::{EffectIntent, EffectPin, Error, IdempotencyKey};
 use std::cell::Cell;
-use worth_value::Timestamp;
 
 /// Metadata for the authenticated provider channel only.
 pub struct ProviderAttempt<'a> {
@@ -45,37 +43,12 @@ impl Dispatch<'_> {
             ..self.pin
         }
     }
-    pub fn renew(&self) -> Result<Timestamp, Error> {
-        let home = self.home;
-        let pass = admit::<DriveEffectsOp>(&home.shared.admission)?;
-        let pin = self.pin();
-        let (pin, end) = home.publish_change(&pass, LaneSet::none(), |root| {
-            let mut row = record(root, pin.effect)?;
-            let now = home.effect_time()?;
-            let stale = || Error::StaleClaim { effect: pin.effect };
-            if !current(root, &row, &pin, now, false)? {
-                return Err(stale());
-            }
-            let policy = EffectRetry::load(&root.home_rows, row.policy_revision())?;
-            let ceiling = deadline(row.progress.start, policy.max_runtime)?;
-            let end = deadline(now, policy.lease.min(ceiling.saturating_sub(now)))?;
-            if end <= row.progress.due {
-                return Err(stale());
-            }
-            row.bump()?;
-            row.progress.due = end;
-            row.state = EffectState::InFlight {
-                incarnation: root.incarnation,
-                claim: row.claims,
-                lease_until: end,
-            };
-            Ok((rewrite(&row), (EffectPin::new(root.home, &row), end)))
-        })?;
-        if !home.may_dispatch(&pass, &pin, false)? {
-            return Err(Error::StaleClaim { effect: pin.effect });
-        }
+    pub(in crate::home) fn home(&self) -> &Home {
+        self.home
+    }
+    pub(in crate::home) fn confirm_renewal(&self, pin: EffectPin) -> Result<(), Error> {
         self.revision.set(pin.revision.ok_or(Error::Poisoned)?);
-        due::timestamp(end)
+        Ok(())
     }
 }
 
@@ -98,16 +71,43 @@ impl Probe<'_> {
     }
 }
 
-struct AdmittedDriver<'a> {
-    home: &'a Home,
-    driver: &'a dyn EffectDriver,
-    pass: GatePass<DriveEffectsOp>,
+pub(in crate::home) enum ProviderCall<'a> {
+    Send(Dispatch<'a>, &'a EffectIntent),
+    Probe(Probe<'a>),
 }
-impl AdmittedDriver<'_> {
-    fn run(
+
+impl Home {
+    /// The adapter receives a single borrowed call only after installation
+    /// and a fresh check of the claim and the published posture.
+    pub(in crate::home) fn with_provider_call(
         &self,
+        pass: &GatePass<DriveEffectsOp>,
+        invoke: impl FnOnce(ProviderCall<'_>) -> Result<(), Error>,
+    ) -> Result<bool, Error> {
+        let released = self.release_home(pass, LaneSet::none(), |root| {
+            let now = self.effect_time()?;
+            let page = due::lanes(root)?;
+            for (index, &(dest, lane)) in page.lanes.iter().enumerate() {
+                let Some((_, id)) = due::first(root, dest, lane, now)? else {
+                    continue;
+                };
+                let mut additions = vec![page.turn(index, (dest, lane))];
+                let (row, job) = reserve(root, dest, lane, now, id, &mut additions)?;
+                let delta = rewrite_with(&row, additions);
+                return Ok::<_, Error>((Some((delta, None)), job));
+            }
+            Ok((None, None))
+        })?;
+        Dispatch::issue(self, pass, released, invoke)
+    }
+}
+
+impl<'a> Dispatch<'a> {
+    fn issue(
+        home: &'a Home,
+        pass: &GatePass<DriveEffectsOp>,
         released: Released<Option<Reservation>>,
-        counts: &mut DriveReport,
+        invoke: impl FnOnce(ProviderCall<'_>) -> Result<(), Error>,
     ) -> Result<bool, Error> {
         let job = match released {
             Released::Applied(receipt, job) if receipt.need == Some(Need::Covered) => job,
@@ -120,64 +120,25 @@ impl AdmittedDriver<'_> {
             return Ok(true);
         };
         let Reservation { row, pin, probe } = job;
-        let allowed = self.home.may_dispatch(&self.pass, &pin, probe);
+        let allowed = home.may_dispatch(pass, &pin, probe);
         if !matches!(allowed, Ok(true)) {
             if !probe {
-                self.home.finish_send(pin, None)?;
+                home.finish_send(pin, None)?;
             }
             return allowed.map(|_| true);
         }
         if probe {
-            let outcome = self.driver.reconcile(&Probe { pin: &pin });
-            self.home.finish_probe(pin, outcome)?;
-            counts.reconciled += 1;
+            invoke(ProviderCall::Probe(Probe { pin: &pin }))?;
         } else {
-            let send = Dispatch {
-                home: self.home,
-                pin,
-                revision: Cell::new(row.revision()),
-            };
-            let outcome = self.driver.dispatch(&send, &row.intent);
-            self.home.finish_send(send.pin(), Some(outcome))?;
-            counts.dispatched += 1;
-            counts.uncertain += usize::from(outcome == DriverOutcome::Uncertain);
+            invoke(ProviderCall::Send(
+                Self {
+                    home,
+                    pin,
+                    revision: Cell::new(row.revision()),
+                },
+                &row.intent,
+            ))?;
         }
         Ok(true)
-    }
-}
-
-impl Home {
-    pub fn drive_effects(
-        &self,
-        driver: &dyn EffectDriver,
-        limit: usize,
-    ) -> Result<DriveReport, Error> {
-        let pass = admit::<DriveEffectsOp>(&self.shared.admission)?;
-        let admitted = AdmittedDriver {
-            home: self,
-            driver,
-            pass,
-        };
-        let mut counts = DriveReport::default();
-        for _ in 0..limit {
-            let released = self.release_home(&admitted.pass, LaneSet::none(), |root| {
-                let now = self.effect_time()?;
-                let page = due::lanes(root)?;
-                for (index, &(dest, lane)) in page.lanes.iter().enumerate() {
-                    let Some((_, id)) = due::first(root, dest, lane, now)? else {
-                        continue;
-                    };
-                    let mut additions = vec![page.turn(index, (dest, lane))];
-                    let (row, job) = reserve(root, dest, lane, now, id, &mut additions)?;
-                    let delta = rewrite_with(&row, additions);
-                    return Ok::<_, Error>((Some((delta, None)), job));
-                }
-                Ok((None, None))
-            })?;
-            if !admitted.run(released, &mut counts)? {
-                break;
-            }
-        }
-        Ok(counts)
     }
 }

@@ -288,7 +288,7 @@ impl Records<'_> {
                 )
             }
             ForkNote::HistoryLine { .. } | ForkNote::Bookmark(_) => {
-                Err(Error::EffectPosture { branch: id })
+                Err(Error::Schema("history note requires a history fork"))
             }
         }
     }
@@ -300,7 +300,7 @@ impl Records<'_> {
         history: bool,
     ) -> Result<(), Error> {
         let key = id.get().to_le_bytes();
-        let refused = Error::EffectPosture { branch: id };
+        let refused = Error::Schema("deletion note does not match the branch");
         match note {
             DeleteNote::None => self.discard(id),
             DeleteNote::Name(name) => {

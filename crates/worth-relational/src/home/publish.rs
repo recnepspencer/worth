@@ -19,14 +19,15 @@ mod cut;
 use std::sync::atomic::Ordering;
 
 use worth_id::BranchId;
-use worth_value::{encode_column, Timestamp};
+use worth_value::encode_column;
 
 use super::lanes::LaneSet;
 use super::Home;
-use crate::commit::{stage, DbRoot, LoggedDelta, Observations, RootDelta, Staged};
+use crate::commit::{stage, DbRoot, LoggedDelta, RootDelta, Staged};
 use crate::git::{DurabilityPolicy, Snapshot};
 use crate::Error;
 pub(super) use cut::Details;
+pub(in crate::home) use cut::ProviderCall;
 pub use cut::{Dispatch, Probe, ProviderAttempt, Receipt};
 
 /// Whether `delta` must survive a power loss before it is shown.
@@ -113,9 +114,11 @@ impl Home {
     /// directly because an empty observation set needs no clock reading.
     fn check_publication_time(
         &self,
-        observations: &Observations,
-        lease_deadline: Option<Timestamp>,
+        action: Option<&super::group::Submission>,
     ) -> Result<(), Error> {
+        let Some(action) = action else { return Ok(()) };
+        let observations = &action.prepared.observations;
+        let lease_deadline = action.lease_deadline;
         let now = || {
             let at = self.now()?;
             if lease_deadline.is_some_and(|deadline| at >= deadline) {

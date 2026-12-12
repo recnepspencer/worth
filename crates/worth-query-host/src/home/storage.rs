@@ -38,10 +38,15 @@ impl<'h> HomeStorage<'h> {
         &self,
         receipt: &worth_store::BackupReceipt,
     ) -> Result<worth_store::ArchiveStatus, Error> {
-        Ok(self.core.rel.activate_archive(receipt)?)
+        Ok(worth_store::Store::activate_archive(
+            self.core.rel.archive_control(),
+            receipt,
+        )?)
     }
     pub fn archive_status(&self) -> Result<Option<worth_store::ArchiveStatus>, Error> {
-        Ok(self.core.rel.archive_status()?)
+        Ok(worth_store::Store::archive_status(
+            self.core.rel.archive_control(),
+        )?)
     }
     pub fn archive_step(
         &self,

@@ -31,7 +31,7 @@ fn partial_archive_acknowledgment_survives_double_crash() {
     let base = home
         .start_archive(&mut dst, plan(1 << 20), [3; 32])
         .unwrap();
-    home.activate_archive(&base).unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
     let key = principal(4);
     let id = home.blobs().put(b"r").unwrap();
     home.act(MAIN, |tx| tx.put_record(key, vec![reference(id)]))
@@ -52,8 +52,7 @@ fn partial_archive_acknowledgment_survives_double_crash() {
             "inspect" => {}
             _ => unreachable!(),
         }
-        let tip = home
-            .archive_status()
+        let tip = worth_store::Store::archive_status(home.archive_control())
             .unwrap()
             .unwrap()
             .acknowledged
@@ -107,7 +106,7 @@ fn archive_keeps_replaced_content_through_delete_gc_and_restart() {
     let base = home
         .start_archive(&mut dst, plan(1 << 20), [3; 32])
         .unwrap();
-    home.activate_archive(&base).unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
     let branch = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
@@ -121,7 +120,13 @@ fn archive_keeps_replaced_content_through_delete_gc_and_restart() {
     drop(home);
     disk.crash();
     let home = open(&disk, schema(), &clock());
-    assert!(home.archive_status().unwrap().unwrap().held_bytes > 140_000);
+    assert!(
+        worth_store::Store::archive_status(home.archive_control())
+            .unwrap()
+            .unwrap()
+            .held_bytes
+            > 140_000
+    );
     // Even raw collection with an empty final-root set encounters the
     // restored suffix pins before it may reclaim either blob.
     let blobs = home.blobs();
@@ -174,7 +179,7 @@ fn archive_pressure_before_assignment_preserves_writer_and_close_retry() {
     let home = open(&RamDisk::new(), schema(), &clock());
     let mut dst = archive(&RamDisk::new());
     let base = home.start_archive(&mut dst, plan(8192), [3; 32]).unwrap();
-    home.activate_archive(&base).unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
     let big = home.blobs().put(&vec![1; 8192]).unwrap();
     let mut tx = home.begin(MAIN, None).unwrap();
     let node = tx.create(NODE, 0, SCOPE).unwrap();
@@ -231,7 +236,7 @@ fn archive_refuses_roll_forward_before_an_incarnation_or_replay() {
     let base = home
         .start_archive(&mut dst, plan(1 << 20), release)
         .unwrap();
-    home.activate_archive(&base).unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
     drop(home);
     let before = disk.contents("manifest").unwrap();
     assert!(matches!(start(2), Err(Error::Schema(_))));

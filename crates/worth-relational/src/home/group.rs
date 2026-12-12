@@ -9,7 +9,7 @@ use worth_id::{BranchId, EntityId};
 use worth_store::Store;
 use worth_value::Timestamp;
 
-use super::posture::PostureWakes;
+use super::posture::notify_all;
 use super::session::FenceCheck;
 use super::{CommitOutcome, Home};
 use crate::commit::{DbRoot, Prepared};
@@ -131,18 +131,18 @@ impl Home {
         // Install deliveries in publication order, but call user code only
         // once all lanes, replies and leadership have left scope. A wake
         // can synchronously submit another action, or unwind its caller.
-        let mut wakes = PostureWakes::default();
+        let mut wakes = Vec::new();
         match catch_unwind(AssertUnwindSafe(|| {
             self.admit_group(pass, action, &mut wakes)
         })) {
             Ok(outcome) => {
-                wakes.notify();
+                notify_all(wakes);
                 outcome
             }
             Err(failure) => {
                 // Previous cuts still owe their wakes. Preserve the original
                 // failure even if a subscriber also unwinds.
-                drop(catch_unwind(AssertUnwindSafe(|| wakes.notify())));
+                drop(catch_unwind(AssertUnwindSafe(|| notify_all(wakes))));
                 resume_unwind(failure)
             }
         }
@@ -152,7 +152,7 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         action: Submission,
-        wakes: &mut PostureWakes,
+        wakes: &mut Vec<worth_signal::Wakes>,
     ) -> CommitOutcome {
         let queue = &self.shared.group;
         let mut state = queue.state.lock().unwrap_or_else(PoisonError::into_inner);

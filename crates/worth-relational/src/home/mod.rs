@@ -266,15 +266,9 @@ impl Home {
         self.store().pages().cache_pool()
     }
 
-    pub fn activate_archive(
-        &self,
-        receipt: &worth_store::BackupReceipt,
-    ) -> Result<worth_store::ArchiveStatus, worth_store::Error> {
-        self.store().activate_archive(receipt)
-    }
-
-    pub fn archive_status(&self) -> Result<Option<worth_store::ArchiveStatus>, worth_store::Error> {
-        self.store().archive_status()
+    /// Borrow archive enrollment without granting WAL or checkpoint access.
+    pub fn archive_control(&self) -> worth_store::ArchiveControl<'_> {
+        self.store().archive_control()
     }
 
     pub fn branch(&self, branch: BranchId) -> Result<BranchRef, Error> {

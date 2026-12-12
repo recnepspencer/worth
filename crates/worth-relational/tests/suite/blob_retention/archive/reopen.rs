@@ -19,8 +19,7 @@ fn reopen(home: Home, disk: &RamDisk, iteration: usize) -> Home {
 
 fn drain(home: &Home, dst: &mut BackupArchive) {
     let last = home.last_lsn().get();
-    let mut through = home
-        .archive_status()
+    let mut through = worth_store::Store::archive_status(home.archive_control())
         .unwrap()
         .unwrap()
         .acknowledged
@@ -43,7 +42,7 @@ fn archive_pressure_allows_45_reopens_then_drain_and_normal_writes() {
         let mut dst = archive(&RamDisk::new());
         let base = home.start_archive(&mut dst, plan(CAP), [3; 32]).unwrap();
         if !starting {
-            home.activate_archive(&base).unwrap();
+            worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
         }
         let mut last = 0;
         for n in 1..=CAP {
@@ -55,10 +54,15 @@ fn archive_pressure_allows_45_reopens_then_drain_and_normal_writes() {
         }
         assert!((1..CAP).contains(&last));
         let tip = home.last_lsn().get();
-        let mut held = home.archive_status().unwrap().unwrap().held_bytes;
+        let mut held = worth_store::Store::archive_status(home.archive_control())
+            .unwrap()
+            .unwrap()
+            .held_bytes;
         for i in 1..=45 {
             home = reopen(home, &disk, i);
-            let status = home.archive_status().unwrap().unwrap();
+            let status = worth_store::Store::archive_status(home.archive_control())
+                .unwrap()
+                .unwrap();
             assert!(status.held_bytes > held);
             held = status.held_bytes;
             assert_eq!(status.acknowledged.is_none(), starting);
@@ -81,7 +85,7 @@ fn archive_pressure_allows_45_reopens_then_drain_and_normal_writes() {
             Err(Error::Store(Storage::ArchiveBehind))
         ));
         if starting {
-            home.activate_archive(&base).unwrap();
+            worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
         }
         drain(&home, &mut dst);
         assert_eq!(home.checkpoint().unwrap(), tip + 45);
@@ -99,7 +103,7 @@ fn archive_reopen_bounds_an_acknowledged_incarnation_run() {
     let base = home
         .start_archive(&mut dst, plan(1 << 20), [3; 32])
         .unwrap();
-    home.activate_archive(&base).unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
     for i in 1..=129 {
         home = reopen(home, &disk, i);
     }
@@ -122,7 +126,7 @@ fn archive_close_can_discard_a_speculative_branch_above_the_cap() {
     let mut dst = archive(&RamDisk::new());
     let plan = plan(5000);
     let base = home.start_archive(&mut dst, plan, [3; 32]).unwrap();
-    home.activate_archive(&base).unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
     let branch = home
         .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
@@ -131,7 +135,10 @@ fn archive_close_can_discard_a_speculative_branch_above_the_cap() {
     for i in 1..=45 {
         home = reopen(home, &disk, i);
     }
-    let before = home.archive_status().unwrap().unwrap().held_bytes;
+    let before = worth_store::Store::archive_status(home.archive_control())
+        .unwrap()
+        .unwrap()
+        .held_bytes;
     assert!(before > plan.hold_bytes_cap);
     assert!(home.branch(branch).is_ok());
     assert!(matches!(
@@ -139,7 +146,13 @@ fn archive_close_can_discard_a_speculative_branch_above_the_cap() {
         Err(Error::Store(Storage::ArchiveBehind))
     ));
     assert!(home.branch(branch).is_err());
-    assert!(home.archive_status().unwrap().unwrap().held_bytes > before);
+    assert!(
+        worth_store::Store::archive_status(home.archive_control())
+            .unwrap()
+            .unwrap()
+            .held_bytes
+            > before
+    );
     drain(&home, &mut dst);
     home.close().unwrap();
 }

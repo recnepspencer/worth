@@ -3,15 +3,20 @@
 mod batch;
 mod decide;
 mod provider;
+pub(in crate::home) use provider::ProviderCall;
 pub use provider::{Dispatch, Probe, ProviderAttempt};
 
 use super::{Decided, Prepared};
-use crate::commit::{CommitStage, DbRoot, LogPosition, Observations, Staged};
+use crate::commit::{CommitStage, DbRoot, LogPosition, Staged};
 use crate::derived::DerivedReport;
-use crate::home::{close::WriterGuard, posture::PostureWakes, shown::Need, CommitOutcome, Home};
+use crate::home::{close::WriterGuard, shown::Need, CommitOutcome, Home};
+use crate::home::{
+    group::{Submission, Waiting},
+    lanes::LaneSet,
+};
+use crate::lifecycle::{GatePass, GatedOp};
 use std::sync::Arc;
 use worth_id::{BranchId, CommitId, Stamp};
-use worth_value::Timestamp;
 
 use crate::rows::{SystemCluster, PRESENCE};
 use crate::Error;
@@ -134,14 +139,14 @@ enum Released<T> {
     Indeterminate(Error),
 }
 
-impl Released<()> {
-    fn outcome(self) -> CommitOutcome {
-        match self {
-            Self::Applied(receipt, ()) | Self::Unchanged(receipt, ()) => {
-                CommitOutcome::Committed(receipt)
+impl From<Released<()>> for CommitOutcome {
+    fn from(released: Released<()>) -> Self {
+        match released {
+            Released::Applied(receipt, ()) | Released::Unchanged(receipt, ()) => {
+                Self::Committed(receipt)
             }
-            Self::ProvenNoEffect(error) => CommitOutcome::ProvenNoEffect(error),
-            Self::Indeterminate(error) => CommitOutcome::Indeterminate(error),
+            Released::ProvenNoEffect(error) => Self::ProvenNoEffect(error),
+            Released::Indeterminate(error) => Self::Indeterminate(error),
         }
     }
 }
@@ -149,7 +154,7 @@ impl Released<()> {
 struct Cut<'a, E, T> {
     home: &'a Home,
     writer: WriterGuard<'a>,
-    wakes: &'a mut PostureWakes,
+    wakes: &'a mut Vec<worth_signal::Wakes>,
     batch: Batch,
     candidates: Vec<Candidate<E, T>>,
 }
@@ -158,7 +163,7 @@ impl<'a, E, T> Cut<'a, E, T> {
     fn new(
         home: &'a Home,
         writer: WriterGuard<'a>,
-        wakes: &'a mut PostureWakes,
+        wakes: &'a mut Vec<worth_signal::Wakes>,
         maintenance: bool,
     ) -> Self {
         let batch = Batch::new(home, &writer.root, maintenance);
@@ -177,17 +182,14 @@ impl<'a, E, T> Cut<'a, E, T> {
         decided: Decided<E>,
         answer: T,
         details: Details,
-        observations: &Observations,
-        deadline: Option<Timestamp>,
+        action: Option<&Submission>,
     ) -> bool {
         let value = match decided {
-            Decided::Ready(prepared) => {
-                match self.batch.add(self.home, prepared, observations, deadline) {
-                    Ok(change) => DecisionValue::Change(change, answer),
-                    Err(error) => DecisionValue::NoEffect(error),
-                }
-            }
-            Decided::Nothing => match self.home.check_publication_time(observations, deadline) {
+            Decided::Ready(prepared) => match self.batch.add(self.home, prepared, action) {
+                Ok(change) => DecisionValue::Change(change, answer),
+                Err(error) => DecisionValue::NoEffect(error),
+            },
+            Decided::Nothing => match self.home.check_publication_time(action) {
                 Ok(()) => DecisionValue::Unchanged(answer),
                 Err(error) => DecisionValue::NoEffect(error),
             },
@@ -301,4 +303,67 @@ fn changes(staged: &Staged) -> usize {
         })
         .sum::<usize>();
     (branch + home).max(1)
+}
+
+impl Home {
+    pub(in crate::home) fn publish_group<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
+        lanes: &LaneSet,
+        group: Vec<Waiting>,
+        wakes: &mut Vec<worth_signal::Wakes>,
+    ) {
+        let mut waiting = group.into_iter();
+        while !waiting.as_slice().is_empty() {
+            let writer = match self.enter_writer(pass) {
+                Ok(writer) => writer,
+                Err(error) => {
+                    for caller in waiting {
+                        caller.finish(CommitOutcome::ProvenNoEffect(error.clone()));
+                    }
+                    return;
+                }
+            };
+            let mut cut = Cut::new(self, writer, wakes, false);
+            let mut used = 0;
+            for caller in waiting.as_mut_slice() {
+                let action = &mut caller.action;
+                let basis = if let Some(root) = action.published.clone() {
+                    Basis::Published(root)
+                } else if used > 0 {
+                    Basis::Writer {
+                        through: cut.batch.last,
+                    }
+                } else {
+                    Basis::writer(&cut.writer)
+                };
+                let decided = if action.fence.admits(self.lifecycle()) {
+                    self.prepare(basis.root(&cut.batch.root), lanes, |root| {
+                        action.decide(root)
+                    })
+                } else {
+                    Decided::NoEffect(Error::HomeClosed)
+                };
+                let cost = if let Decided::Ready(prepared) = &decided {
+                    let cost = changes(&prepared.staged);
+                    if cut.batch.full(prepared.bytes.len(), used + cost) {
+                        break;
+                    }
+                    cost
+                } else {
+                    0
+                };
+                if cut.accept(basis, decided, (), action.details(), Some(action)) {
+                    used += cost;
+                }
+            }
+            for (result, caller) in cut.resolve().into_iter().zip(waiting.by_ref()) {
+                caller.finish(
+                    result
+                        .map(CommitOutcome::from)
+                        .unwrap_or_else(CommitOutcome::ProvenNoEffect),
+                );
+            }
+        }
+    }
 }

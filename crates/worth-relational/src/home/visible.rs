@@ -6,7 +6,7 @@ use std::sync::{Arc, MutexGuard};
 use worth_id::BranchId;
 
 use super::lanes::LaneSet;
-use super::posture::PostureWakes;
+use super::posture::notify_all;
 use super::shown::{Publication, Shown};
 use super::{Home, Writer};
 use crate::commit::DbRoot;
@@ -22,7 +22,7 @@ impl Home {
     pub(super) fn show(
         &self,
         writer: &mut Writer,
-        wakes: &mut PostureWakes,
+        wakes: &mut Vec<worth_signal::Wakes>,
         step: impl FnOnce(&mut Shown, Roots<'_>) -> Result<Option<Publication>, Error>,
     ) -> Result<(), Error> {
         let published = self.root()?;
@@ -38,7 +38,7 @@ impl Home {
     pub(super) fn synced_through(
         &self,
         proof: &worth_store::DurablyCommitted<()>,
-        wakes: &mut PostureWakes,
+        wakes: &mut Vec<worth_signal::Wakes>,
     ) -> Result<(), Error> {
         let mut writer = self.writer()?;
         self.show(&mut writer, wakes, |shown, roots| {
@@ -125,7 +125,7 @@ impl Home {
     /// Releases `lanes` once their delta is shown, forgetting the lanes of
     /// branches it removed. A poisoned root keeps them: nothing commits on
     /// a poisoned home.
-    pub(super) fn release_lanes(&self, lanes: LaneSet, wakes: PostureWakes) {
+    pub(super) fn release_lanes(&self, lanes: LaneSet, wakes: Vec<worth_signal::Wakes>) {
         let held: Vec<BranchId> = lanes.branches().collect();
         drop(lanes);
         if !held.is_empty()
@@ -138,7 +138,7 @@ impl Home {
             }
         }
         // A callback can need any released lane, including via a queued leader.
-        wakes.notify();
+        notify_all(wakes);
     }
 
     /// Branch lanes the home keeps now, idle or held.

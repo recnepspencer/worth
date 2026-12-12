@@ -269,7 +269,7 @@ impl Home {
             let reconciled = if fenced { rules } else { carried };
             let lanes = self.lanes(&[target, source])?;
             return self
-                .publish(&pass, lanes, &Default::default(), None, |now| {
+                .publish(&pass, lanes, |now| {
                     // Recheck whether the latest policy needs a commit for approvals.
                     if now.reference(target)?.head != into
                         || self.lands_by_commit(now, target, &inputs, keys)?

@@ -1,18 +1,20 @@
 //! A reservation is durable before the sole provider call site consumes
 //! it. Renewals and replies compare the current revision under the writer.
 //! No writer, lifecycle or publication lock crosses provider I/O.
+use super::{due, publish::ProviderCall};
 use super::{
     effects::{record, rewrite},
     lanes::LaneSet,
     Dispatch, Home, Probe,
 };
 use crate::commit::DbRoot;
-use crate::effects::report;
+use crate::effects::{deadline, report};
 use crate::lifecycle::{admit, DriveEffectsOp, GatePass, ReportEffectOp};
 use crate::{
     DriverOutcome, EffectIntent, EffectPin, EffectPosture, EffectRecord, EffectRetry, EffectState,
     Error, Inbound, ReconcileOutcome,
 };
+use worth_value::Timestamp;
 
 /// What one bounded turn did.
 // v2-guard: plain-data
@@ -41,7 +43,7 @@ fn eligible(root: &DbRoot, row: &EffectRecord, probe: bool) -> bool {
         }
 }
 
-pub(super) fn current(
+fn current(
     root: &DbRoot,
     row: &EffectRecord,
     pin: &EffectPin,
@@ -177,11 +179,7 @@ impl Home {
         .map(drop)
     }
 
-    pub(super) fn finish_probe(
-        &self,
-        pin: EffectPin,
-        outcome: ReconcileOutcome,
-    ) -> Result<(), Error> {
+    fn finish_probe(&self, pin: EffectPin, outcome: ReconcileOutcome) -> Result<(), Error> {
         let pass = admit::<ReportEffectOp>(&self.shared.admission)?;
         self.publish_home(&pass, LaneSet::none(), |root| {
             let row = record(root, pin.effect)?;
@@ -219,4 +217,87 @@ pub trait EffectDriver: Send + Sync {
     /// the indicated generation, including delayed sends and accepted queues.
     /// Without that fence an empty status lookup is StillUncertain.
     fn reconcile(&self, probe: &Probe<'_>) -> ReconcileOutcome;
+}
+
+impl Dispatch<'_> {
+    pub fn renew(&self) -> Result<Timestamp, Error> {
+        let home = self.home();
+        let pass = admit::<DriveEffectsOp>(&home.shared.admission)?;
+        let pin = self.pin();
+        let (pin, end) = home.publish_change(&pass, LaneSet::none(), |root| {
+            let mut row = record(root, pin.effect)?;
+            let now = home.effect_time()?;
+            let stale = || Error::StaleClaim { effect: pin.effect };
+            if !current(root, &row, &pin, now, false)? {
+                return Err(stale());
+            }
+            let policy = EffectRetry::load(&root.home_rows, row.policy_revision())?;
+            let ceiling = deadline(row.progress.start, policy.max_runtime)?;
+            let end = deadline(now, policy.lease.min(ceiling.saturating_sub(now)))?;
+            if end <= row.progress.due {
+                return Err(stale());
+            }
+            row.bump()?;
+            row.progress.due = end;
+            row.state = EffectState::InFlight {
+                incarnation: root.incarnation,
+                claim: row.claims,
+                lease_until: end,
+            };
+            Ok((rewrite(&row), (EffectPin::new(root.home, &row), end)))
+        })?;
+        if !home.may_dispatch(&pass, &pin, false)? {
+            return Err(Error::StaleClaim { effect: pin.effect });
+        }
+        self.confirm_renewal(pin)?;
+        due::timestamp(end)
+    }
+}
+
+struct AdmittedDriver<'a> {
+    home: &'a Home,
+    driver: &'a dyn EffectDriver,
+    pass: GatePass<DriveEffectsOp>,
+}
+impl AdmittedDriver<'_> {
+    fn run(&self, counts: &mut DriveReport) -> Result<bool, Error> {
+        self.home.with_provider_call(&self.pass, |call| {
+            match call {
+                ProviderCall::Probe(probe) => {
+                    let outcome = self.driver.reconcile(&probe);
+                    self.home.finish_probe(probe.pin(), outcome)?;
+                    counts.reconciled += 1;
+                }
+                ProviderCall::Send(send, intent) => {
+                    let outcome = self.driver.dispatch(&send, intent);
+                    self.home.finish_send(send.pin(), Some(outcome))?;
+                    counts.dispatched += 1;
+                    counts.uncertain += usize::from(outcome == DriverOutcome::Uncertain);
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+impl Home {
+    pub fn drive_effects(
+        &self,
+        driver: &dyn EffectDriver,
+        limit: usize,
+    ) -> Result<DriveReport, Error> {
+        let pass = admit::<DriveEffectsOp>(&self.shared.admission)?;
+        let admitted = AdmittedDriver {
+            home: self,
+            driver,
+            pass,
+        };
+        let mut counts = DriveReport::default();
+        for _ in 0..limit {
+            if !admitted.run(&mut counts)? {
+                break;
+            }
+        }
+        Ok(counts)
+    }
 }

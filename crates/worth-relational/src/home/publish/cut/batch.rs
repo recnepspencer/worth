@@ -1,14 +1,12 @@
 //! Splice privately, assign the whole WAL batch, then install under the writer.
 use super::{Change, Need, Prepared};
-use crate::commit::{splice, DbRoot, LogPosition, Observations, Staged};
-use crate::home::{
-    blob_gc::Reachability, close::WriterGuard, posture::PostureWakes, shown::Showing, Home,
-};
+use crate::commit::{splice, DbRoot, LogPosition, Staged};
+use crate::home::group::Submission;
+use crate::home::{blob_gc::Reachability, close::WriterGuard, shown::Showing, Home};
 use crate::Error;
 use std::sync::Arc;
 use worth_id::{CommitSeq, Stamp};
 use worth_store::{AppendFailure, Error as StoreError, Store};
-use worth_value::Timestamp;
 
 pub(super) enum Failure {
     Rejected(Error),
@@ -71,8 +69,7 @@ impl Batch {
         &mut self,
         home: &Home,
         mut prepared: Prepared,
-        observations: &Observations,
-        lease_deadline: Option<Timestamp>,
+        action: Option<&Submission>,
     ) -> Result<Change, Error> {
         // This is the last size refusal with proof of no effect. The same
         // error from media during append or receipt publication is ambiguous.
@@ -85,7 +82,7 @@ impl Batch {
         let mut next = (*self.root).clone();
         let effects = splice(&mut next, &mut prepared.staged, at)?;
         // The decision point. Release all revision locks before any I/O.
-        home.check_publication_time(observations, lease_deadline)?;
+        home.check_publication_time(action)?;
         if let Some(charges) = &mut self.charges {
             let logged = Reachability::logged(&prepared.bytes)?;
             charges.push(Reachability::suffix(&next, &logged.delta)?);
@@ -124,7 +121,7 @@ impl Batch {
         self,
         home: &Home,
         writer: WriterGuard<'_>,
-        wakes: &mut PostureWakes,
+        wakes: &mut Vec<worth_signal::Wakes>,
     ) -> Result<(), Failure> {
         if self.steps.is_empty() {
             return Ok(());
@@ -142,7 +139,7 @@ impl Batch {
         self,
         home: &Home,
         mut writer: WriterGuard<'_>,
-        wakes: &mut PostureWakes,
+        wakes: &mut Vec<worth_signal::Wakes>,
     ) -> Result<(), Failure> {
         let store = home.store();
         let records: Vec<_> = self.steps.iter().map(|s| s.bytes.as_slice()).collect();
