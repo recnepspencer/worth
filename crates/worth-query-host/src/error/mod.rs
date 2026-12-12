@@ -96,6 +96,8 @@ pub enum Error {
     },
     /// The operation needs a named bookmark that does not exist.
     UnknownBookmark,
+    /// No original environment binding is visible under this key.
+    CreationNoLongerVisible,
     /// A branch name is taken, or names no branch.
     BranchName {
         exists: bool,
@@ -209,6 +211,7 @@ impl fmt::Display for Error {
             Self::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
             Self::NotExecuted { outcome } => write!(f, "the keyed write ran nothing on this call ({outcome}); match on Acted to read the outcome"),
             Self::UnknownBookmark => f.write_str("no bookmark has that name; list them with SessionUndo::bookmarks"),
+            Self::CreationNoLongerVisible => worth_relational::Error::CreationNoLongerVisible.fmt(f),
             Self::BranchName { exists: true } => f.write_str("a branch already has that name; pick another"),
             Self::BranchName { exists: false } => f.write_str("no branch has that name; list them with SessionBranches::list"),
             Self::StepUpRequired(entity) => write!(f, "{entity} needs a fresh step-up proof from the home's trusted issuer"),
@@ -265,6 +268,7 @@ impl Error {
             | Self::Contended { .. }
             | Self::NotExecuted { .. }
             | Self::UnknownBookmark
+            | Self::CreationNoLongerVisible
             | Self::BranchName { .. }
             | Self::StepUpRequired(_)
             | Self::Withheld { .. }
@@ -333,6 +337,7 @@ impl Error {
             | Self::Contended { .. }
             | Self::NotExecuted { .. }
             | Self::UnknownBookmark
+            | Self::CreationNoLongerVisible
             | Self::BranchName { .. }
             | Self::StepUpRequired(_)
             | Self::Withheld { .. }

@@ -48,6 +48,7 @@ impl Error {
             Self::Contended { .. } => ErrorSpec::new("HOST_CONTENDED", Conflict, RETRY, SAFE, 409, "Retry the write later."),
             Self::NotExecuted { .. } => ErrorSpec::new("HOST_NOT_EXECUTED", Conflict, FINAL, SAFE, 409, "Match on Acted: the keyed run was replayed, is in flight or conflicts."),
             Self::UnknownBookmark => ErrorSpec::new("HOST_UNKNOWN_BOOKMARK", NotFound, FINAL, SAFE, 404, "List the bookmarks and name one of them."),
+            Self::CreationNoLongerVisible => worth_relational::Error::CreationNoLongerVisible.spec(),
             Self::BranchName { exists: true } => ErrorSpec::new("HOST_BRANCH_NAME_TAKEN", Conflict, FINAL, ORACLE, 409, "Pick another branch name, or list the branches."),
             Self::BranchName { exists: false } => ErrorSpec::new("HOST_BRANCH_NAME_UNKNOWN", NotFound, FINAL, ORACLE, 404, "List the branches and name one of them."),
             Self::StepUpRequired(_) => ErrorSpec::new("HOST_STEP_UP_REQUIRED", Authz, FINAL, SAFE, 401, "Present a fresh step-up proof from the trusted issuer."),

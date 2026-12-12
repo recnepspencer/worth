@@ -26,9 +26,9 @@ pub(crate) use bundle::EntityBundle;
 pub(crate) use cell::{cell, phase_stamp, Atom, Cell, RowVersion, AUTHORED, OUTPUTS, REPOINTED};
 pub(crate) use codec::{
     ApprovalRow, BranchSharingRow, CustodyRow, DirectoryRow, EffectProgress, EffectRow,
-    FrontierRow, GrantRow, KeyedReceiptRow, LoggedWrite, MergeReviewRow, NameHolderRow,
-    PayloadCell, PrincipalRow, ReferenceMarkerRow, RetentionRow, ScheduleRow, TagRow,
-    UniqueClaimRow,
+    FrontierRow, GrantRow, KeyedReceiptRow, KeyedResult, LoggedWrite, MergeReviewRow,
+    NameHolderRow, PayloadCell, PrincipalRow, ReferenceMarkerRow, RetentionRow, ScheduleRow,
+    TagRow, UniqueClaimRow,
 };
 pub use codec::{EffectDisposition, LeaseState};
 pub(crate) use draft::{Draft, ReadCheck, ReadSet};

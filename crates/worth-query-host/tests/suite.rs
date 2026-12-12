@@ -65,6 +65,7 @@ mod suite {
     mod home_wide_protection;
     mod host_quint_trace;
     mod inherited_catalog;
+    mod keyed_environment;
     mod keyed_expected_head;
     mod keyed_idempotency;
     mod lean_vectors;

@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use worth_id::EntityId;
+use worth_id::{BranchId, EntityId};
 use worth_value::{InlineBytes, Timestamp, Value};
 
 use super::super::cell::{cell, Cell};
@@ -11,58 +11,67 @@ use super::super::key::{SystemCluster, PRESENCE};
 use super::LoggedWrite;
 use crate::Error;
 
-/// A keyed run's receipt: who ran it, the digest it is bound to, when
-/// the caller first issued it, and the ledger ids of the effects its own
-/// commit enqueued — recorded as that commit is applied, so the receipt
-/// and its effects land, replay and retire as one row.
+/// Operation-specific evidence retires with the receipt.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum KeyedResult {
+    Effects(Vec<u64>),
+    Environment(BranchId),
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct KeyedReceiptRow {
     pub(crate) principal: EntityId,
     pub(crate) bound: [u8; 32],
     pub(crate) issued: Timestamp,
-    pub(crate) effects: Vec<u64>,
+    pub(crate) result: KeyedResult,
 }
 
 impl KeyedReceiptRow {
     pub(crate) fn cell(self) -> Cell {
-        let Self {
-            principal,
-            bound,
-            issued,
-            effects,
-        } = self;
-        let head = [
-            Value::Entity(principal),
-            Value::Bytes(InlineBytes::from_array(&bound)),
-            Value::Timestamp(issued),
+        let mut fields = vec![
+            Value::Entity(self.principal),
+            Value::Bytes(InlineBytes::from_array(&self.bound)),
+            Value::Timestamp(self.issued),
         ];
-        cell(
-            head.into_iter()
-                .chain(effects.into_iter().map(Value::UInt))
-                .collect(),
-        )
+        match self.result {
+            KeyedResult::Effects(ids) => {
+                fields.extend(ids.into_iter().map(Value::UInt));
+            }
+            KeyedResult::Environment(branch) => {
+                fields.extend([Value::Bool(true), Value::UInt(branch.get())]);
+            }
+        }
+        cell(fields)
     }
 
     pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
         let refuse = || Error::Corrupt("keyed run receipt");
-        let [Value::Entity(principal), Value::Bytes(bound), Value::Timestamp(issued), effects @ ..] =
+        let [Value::Entity(principal), Value::Bytes(bound), Value::Timestamp(issued), result @ ..] =
             fields
         else {
             return Err(refuse());
         };
-        let effects = (effects.iter())
-            .map(|effect| {
-                let Value::UInt(id) = effect else {
-                    return Err(refuse());
-                };
-                Ok(*id)
-            })
-            .collect::<Result<_, _>>()?;
+        // Action results contain only unsigned effect IDs. A tagged
+        // branch ID cannot be decoded as an effect, even for one effect.
+        let result = match result {
+            [Value::Bool(true), Value::UInt(id)] => KeyedResult::Environment(BranchId::new(*id)),
+            effects => KeyedResult::Effects(
+                effects
+                    .iter()
+                    .map(|effect| {
+                        let Value::UInt(id) = effect else {
+                            return Err(refuse());
+                        };
+                        Ok(*id)
+                    })
+                    .collect::<Result<_, _>>()?,
+            ),
+        };
         Ok(Self {
             principal: *principal,
             bound: bound.as_bytes().try_into().map_err(|_| refuse())?,
             issued: *issued,
-            effects,
+            result,
         })
     }
 
@@ -87,7 +96,10 @@ impl KeyedReceiptRow {
         for write in recorded.iter_mut().filter(|write| receipt(write)) {
             if let Some(after) = write.after.take() {
                 let mut row = Self::decode(&after)?;
-                row.effects = effects.to_vec();
+                let KeyedResult::Effects(ids) = &mut row.result else {
+                    return Err(Error::Corrupt("environment receipt with effects"));
+                };
+                *ids = effects.to_vec();
                 write.after = Some(row.cell());
             }
         }

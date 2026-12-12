@@ -4,7 +4,7 @@
 //! naming a speculative branch it discards, in that branch's own delta.
 
 use worth_id::{BranchId, CommitId};
-use worth_relational::RecordEdit;
+use worth_relational::{BranchBinding, RecordEdit};
 use worth_value::{InlineBytes, Value};
 
 use super::{corrupt, HostRecord, RecordTxn};
@@ -12,8 +12,8 @@ use crate::Error;
 
 /// The branch a name names.
 pub(crate) struct BranchName {
-    pub(crate) name: String,
-    pub(crate) branch: BranchId,
+    name: String,
+    pub(crate) binding: BranchBinding,
 }
 
 impl HostRecord for BranchName {
@@ -25,32 +25,32 @@ impl HostRecord for BranchName {
     }
 
     fn fields(&self) -> Vec<Value> {
-        vec![Value::UInt(self.branch.get())]
+        self.binding.fields()
     }
 
     fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
         let name = String::from_utf8(key.to_vec()).map_err(|_| corrupt("branch name key"))?;
-        match fields {
-            [Value::UInt(branch)] => Ok(Self {
-                name,
-                branch: BranchId::new(*branch),
-            }),
-            _ => Err(corrupt("branch name record")),
-        }
+        Ok(Self {
+            name,
+            binding: BranchBinding::decode(fields)?,
+        })
     }
 }
 
 /// The reverse index is one entry per branch. No fork rewrites a directory.
-pub(super) struct BranchLabel(pub(super) BranchName);
+pub(super) struct BranchLabel {
+    pub(super) name: String,
+    pub(super) branch: BranchId,
+}
 
 impl HostRecord for BranchLabel {
     const SPACE: &'static str = "worth.host.branch-label";
     const INDEXED: bool = false;
     fn key(&self) -> Vec<u8> {
-        line_key(self.0.branch)
+        line_key(self.branch)
     }
     fn fields(&self) -> Vec<Value> {
-        vec![Value::Text(self.0.name.clone().into())]
+        vec![Value::Text(self.name.clone().into())]
     }
     fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
         let [Value::Text(name)] = fields else {
@@ -59,20 +59,41 @@ impl HostRecord for BranchLabel {
         let branch = BranchId::new(u64::from_le_bytes(
             key.try_into().map_err(|_| corrupt("branch label"))?,
         ));
-        Ok(Self(BranchName {
+        Ok(Self {
             name: name.to_string(),
             branch,
-        }))
+        })
     }
 }
+
 impl BranchName {
-    pub(crate) fn install(self, records: &mut RecordTxn<'_, '_>) -> Result<(), Error> {
-        records.put(&self)?;
-        records.put(&BranchLabel(self))
+    pub(crate) fn install(
+        edit: &mut RecordEdit<'_>,
+        name: &str,
+        binding: BranchBinding,
+    ) -> Result<(), Error> {
+        let mut records = RecordTxn::new(edit);
+        if records.get::<Self>(name.as_bytes())?.is_some() {
+            return Err(Error::BranchName { exists: true });
+        }
+        let named = Self {
+            name: name.to_owned(),
+            binding,
+        };
+        records.put(&named)?;
+        records.put(&BranchLabel {
+            name: named.name,
+            branch: binding.branch(),
+        })
     }
-    pub(crate) fn forget(&self, records: &mut RecordTxn<'_, '_>) -> Result<(), Error> {
-        records.remove::<Self>(self.name.as_bytes())?;
-        records.remove::<BranchLabel>(&line_key(self.branch))
+
+    pub(crate) fn forget(
+        records: &mut RecordTxn<'_, '_>,
+        name: &str,
+        branch: BranchId,
+    ) -> Result<(), Error> {
+        records.remove::<Self>(name.as_bytes())?;
+        records.remove::<BranchLabel>(&line_key(branch))
     }
 }
 
@@ -202,7 +223,7 @@ impl HostRecord for Bookmark {
 pub(super) fn forget_discarded(edit: &mut RecordEdit<'_>, branch: BranchId) -> Result<(), Error> {
     let mut records = RecordTxn::new(edit);
     if let Some(label) = records.get::<BranchLabel>(&line_key(branch))? {
-        label.0.forget(&mut records)?;
+        BranchName::forget(&mut records, &label.name, branch)?;
     }
     if records.get::<HistoryLine>(&line_key(branch))?.is_some() {
         records.remove::<HistoryLine>(&line_key(branch))?;

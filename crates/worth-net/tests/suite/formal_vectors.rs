@@ -31,7 +31,7 @@ fn host_session_lifecycle_immediate_watch_and_revocation() -> Test {
     let (server, client) = (Keys::new()?, Keys::new()?);
     let mut s = w.server(&server, &client, b"reader")?;
     let (id, mut c, reset) = open(&mut s, &server, &client, None)?;
-    observation(56, "watch", 0, 0, "ok", (0, 0))?;
+    observation(59, "watch", 0, 0, "ok", (0, 0))?;
     let WorthFrame::Reset {
         page: ProjectionValue::Page(rows),
         ..
@@ -40,7 +40,7 @@ fn host_session_lifecycle_immediate_watch_and_revocation() -> Test {
         return Err("expected initial page".into());
     };
     observation(
-        57,
+        60,
         "poll",
         0,
         0,
@@ -50,7 +50,7 @@ fn host_session_lifecycle_immediate_watch_and_revocation() -> Test {
     c.credit(LIVE, 2)?;
     send(&mut c, &mut s, id)?;
     w.balance(0)?;
-    observation(58, "edit", 2, 0, "ok", (0, 0))?;
+    observation(61, "edit", 2, 0, "ok", (0, 0))?;
     let WorthFrame::Delta { changes, .. } = read(&mut c, &mut s, id)? else {
         return Err("missing delta".into());
     };
@@ -58,7 +58,7 @@ fn host_session_lifecycle_immediate_watch_and_revocation() -> Test {
         matches!(changes.as_slice(),[ProjectionValue::Update(row)] if row.fields==[(2,Scalar::Int(0))] && rows.iter().any(|old|old.id==row.id))
     );
     observation(
-        59,
+        62,
         "poll",
         0,
         0,
@@ -69,7 +69,7 @@ fn host_session_lifecycle_immediate_watch_and_revocation() -> Test {
     s.step(id, &[], Some(&mut output))?;
     assert!(output.is_empty());
     observation(
-        60,
+        63,
         "poll",
         0,
         0,
@@ -78,7 +78,7 @@ fn host_session_lifecycle_immediate_watch_and_revocation() -> Test {
     )?;
     let g = w.home.governance();
     g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"enter"))?;
-    observation(72, "revoke", 0, 0, "ok", (0, 0))?;
+    observation(75, "revoke", 0, 0, "ok", (0, 0))?;
     assert_eq!(read(&mut c, &mut s, id)?, WorthFrame::Revoked);
     assert_eq!(w.home.census()?.total(), 0);
     Ok(())

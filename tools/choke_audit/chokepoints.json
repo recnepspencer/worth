@@ -327,6 +327,8 @@
      "why": "a disclosed row's fields come only from `DisclosedRow::project`"},
     {"id": "commit-seal", "file": "crates/worth-relational/src/commit/seal.rs", "item": "seal", "max": "pub(crate)",
      "why": "sealing a transaction is the spine's own pipeline stage"},
+    {"id": "fork-delta", "file": "crates/worth-relational/src/home/noted.rs", "item": "Home::fork_delta", "max": "pub(super)",
+     "why": "only the Home owner may compose a fork delta with its keyed receipt"},
     {"id": "publish-decided", "file": "crates/worth-relational/src/home/publish.rs", "item": "Home::publish_decided", "max": "private",
      "why": "a decided publication runs only behind `Home::publish` and its siblings in publish.rs"},
     {"id": "merge-gate-verdict", "file": "crates/worth-relational/src/constraints/gates.rs", "item": "gate_holds", "max": "private",

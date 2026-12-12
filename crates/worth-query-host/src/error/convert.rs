@@ -20,6 +20,10 @@ impl From<worth_relational::Error> for Error {
                 Self::ObservationUnavailable
             }
             Rel::SnapshotStale(commit) => Self::SnapshotStale { commit },
+            Rel::CreationNoLongerVisible => Self::CreationNoLongerVisible,
+            Rel::IdempotencyUnknown => Self::IdempotencyUnknown {
+                reason: super::IdempotencyUnknownReason::RetentionExpired,
+            },
             Rel::HeadMoved { branch } => Self::HeadMoved { branch },
             Rel::InvalidInitialOwner(why) => Self::unsupported("initial_owner", why),
             Rel::LeaseChanged => Self::LeaseChanged,

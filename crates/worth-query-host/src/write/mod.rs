@@ -35,6 +35,7 @@ pub(crate) use act::act;
 pub use action::action_intent;
 pub use draft::Draft;
 pub(crate) use effect::{action_id, schedulable};
+pub(crate) use keyed::acted;
 pub use keyed::RunKey;
 pub use ordered::{EditStage, EditView};
 pub use outcome::{Acted, Committed, Run};

@@ -12,12 +12,14 @@ claims, settlements and reconciliation reports
 A receipt row per `(branch, raw key)` binds the principal and request and
 records the ledger ids of the effects its run's commit sent. Retiring
 raises a durable watermark that never falls and deletes every receipt
-issued before it, with the ids it records. A run whose key has no receipt
-but was issued before the watermark is answered `IdempotencyUnknown`; an
-unbounded key is kept at the instant past every watermark.
+issued before it, with the ids it records. A run whose key was issued
+before the watermark is answered `IdempotencyUnknown`, even when a newer
+issue of the same raw key holds a receipt; an unbounded key is kept at the
+instant past every watermark.
 
 `no_double_execution`, `retired_key_is_unknown`: no key ever executes
-twice, and a retired windowed key is answered unknown.
+twice, and a key whose own receipt is retired is answered unknown, whoever
+holds the slot now.
 `unbounded_never_retired`: an unbounded key's receipt survives every
 retirement. `replay_never_resurrects`: a replay reports only the effects of
 the run that wrote the live receipt, never a retired run's.
@@ -31,11 +33,12 @@ System guarantee: `no_double_execution`, `retired_key_is_unknown`,
 `still_uncertain_never_redispatched`.
 
 Assumptions:
-  A1 A run whose key has a receipt replays (same principal and request) or
-     conflicts, without running; with no receipt, a key issued before the
-     durable watermark is unknown (`Home::run_keyed`,
-     crates/worth-relational/src/home/keyed.rs). Mutant: the watermark
-     check is dropped.
+  A1 A key issued before the durable watermark is unknown, whatever receipt
+     its raw bytes hold. Any other run whose key has a receipt replays (same
+     principal and request, whatever instant the retry carries) or
+     conflicts, without running (`Home::run_keyed`,
+     crates/worth-relational/src/home/keyed.rs). Mutants: the watermark
+     check is dropped, a newer receipt answers before it.
   A2 Retirement deletes the receipts issued strictly before the raised
      watermark, with the effect ids they record, and the watermark never
      falls (`Home::retire_keyed_runs`). Mutants: the watermark may fall,
@@ -156,11 +159,11 @@ def predates (w : Option Nat) (issued : Nat) : Bool :=
 /-- `Home::run_keyed`: principal `p` runs `k` for request `req`, its commit
 sending `n` effects; `lands` is whether the commit landed. -/
 def run (L : Ledger) (p : Nat) (k : RunKey) (req n : Nat) (lands : Bool) : Ledger × Outcome :=
-  match L.receipts k.raw with
+  if predates L.watermark k.issued then (L, .unknown)
+  else match L.receipts k.raw with
   | some r => (L, if r.principal = p ∧ r.bound = req then .replayed (L.recorded k.raw) else .conflict)
   | none =>
-    if predates L.watermark k.issued then (L, .unknown)
-    else if lands then
+    if lands then
       let ids := List.range' L.next n
       ({ L with
           receipts := upd L.receipts k.raw (some ⟨p, req, k.issued⟩),
@@ -260,7 +263,7 @@ structure Good (L : Ledger) : Prop where
   markBound : ∀ m, L.watermark = some m → m ≤ MAXT
   receiptBound : ∀ raw r, L.receipts raw = some r → r.issued ≤ MAXT
   runIssued : ∀ y ∈ L.runs, y.unbounded = true → y.issued = MAXT
-  covered : ∀ y ∈ L.runs, (∃ r, L.receipts y.raw = some r ∧ y.issued ≤ r.issued) ∨
+  covered : ∀ y ∈ L.runs, (∃ r, L.receipts y.raw = some r ∧ y.issued = r.issued) ∨
     (∃ m, L.watermark = some m ∧ y.issued < m)
   nodup : (L.runs.map keyOf).Nodup
   noReceipt : ∀ raw, L.receipts raw = none → L.recorded raw = []
@@ -289,12 +292,12 @@ theorem mem_range' {x a n : Nat} : x ∈ List.range' a n ↔ a ≤ x ∧ x < a +
 theorem good_run {L : Ledger} (g : Good L) (p : Nat) (k : RunKey) (req n : Nat) (lands : Bool) :
     Good (run L p k req n lands).1 := by
   unfold run
-  cases hr : L.receipts k.raw with
-  | some r => exact g
-  | none =>
-    by_cases pre : predates L.watermark k.issued = true
-    · simp only [pre, ite_true]; exact g
-    · simp only [pre, Bool.false_eq_true, ite_false]
+  by_cases pre : predates L.watermark k.issued = true
+  · simp only [pre, ite_true]; exact g
+  · simp only [pre, Bool.false_eq_true, ite_false]
+    cases hr : L.receipts k.raw with
+    | some r => exact g
+    | none =>
       cases lands with
       | false => exact g
       | true =>
@@ -318,7 +321,7 @@ theorem good_run {L : Ledger} (g : Good L) (p : Nat) (k : RunKey) (req n : Nat) 
           | tail _ hy => exact g.runIssued y hy u
         · intro y hy
           cases hy with
-          | head => exact Or.inl ⟨⟨p, req, k.issued⟩, by simp [upd], Nat.le_refl _⟩
+          | head => exact Or.inl ⟨⟨p, req, k.issued⟩, by simp [upd], rfl⟩
           | tail _ hy =>
             rcases g.covered y hy with ⟨r', h', le⟩ | right
             · refine Or.inl ⟨r', ?_, le⟩
@@ -525,15 +528,17 @@ theorem reachable_good {L : Ledger} (h : Reachable L) : Good L := by
 theorem no_double_execution {L : Ledger} (h : Reachable L) : (L.runs.map keyOf).Nodup :=
   (reachable_good h).nodup
 
-/-- A key that executed and whose receipt is gone is answered unknown. -/
+/-- A key that executed and whose own receipt is gone is answered unknown,
+whether its raw bytes hold no receipt or a newer issue's. -/
 theorem retired_key_is_unknown {L : Ledger} (h : Reachable L) (p : Nat) (k : RunKey) (req n : Nat)
     (lands : Bool) (ran : ∃ y ∈ L.runs, y.raw = k.raw ∧ y.issued = k.issued)
-    (retired : L.receipts k.raw = none) : (run L p k req n lands).2 = .unknown := by
+    (retired : ∀ r, L.receipts k.raw = some r → r.issued ≠ k.issued) :
+    (run L p k req n lands).2 = .unknown := by
   obtain ⟨y, hy, raw, iss⟩ := ran
-  rcases (reachable_good h).covered y hy with ⟨r, hr, _⟩ | ⟨m, hm, lt⟩
-  · rw [raw, retired] at hr; cases hr
+  rcases (reachable_good h).covered y hy with ⟨r, hr, same⟩ | ⟨m, hm, lt⟩
+  · rw [raw] at hr; exact absurd (same.symm.trans iss) (retired r hr)
   · have : predates L.watermark k.issued = true := by simp [predates, hm]; omega
-    simp [run, retired, this]
+    simp [run, this]
 
 /-- **Unbounded survival.** An unbounded key that ran keeps its receipt
 through every retirement. -/
@@ -558,12 +563,13 @@ theorem replay_never_resurrects {L : Ledger} (h : Reachable L) (p : Nat) (k : Ru
       ids = y.effects ∧ ∀ z ∈ L.runs, keyOf z ≠ keyOf y → ∀ id ∈ ids, id ∉ z.effects := by
   have g := reachable_good h
   unfold run at replay
+  by_cases pre : predates L.watermark k.issued = true
+  · simp [pre] at replay
+  simp only [pre, Bool.false_eq_true, ite_false] at replay
   cases hr : L.receipts k.raw with
   | none =>
     simp only [hr] at replay
-    by_cases pre : predates L.watermark k.issued = true
-    · simp [pre] at replay
-    · cases lands <;> simp [pre] at replay
+    cases lands <;> simp at replay
   | some r =>
     simp only [hr] at replay
     by_cases b : r.principal = p ∧ r.bound = req
@@ -617,12 +623,17 @@ def tag : Outcome → Nat
 theorem keyed_vector : (outcomes empty keyedScript).map tag = [1, 2, 4, 3, 1, 4, 2] := by decide
 
 /-- A key reused after retirement by another principal sends nothing; its
-replay reports nothing of the retired run's effect. -/
+replay reports nothing of the retired run's effect, also for a retry that
+carries a later instant. The retired issue stays unknown to both principals
+while the newer receipt is live. -/
 def reuseScript : List Op :=
   [.run 1 (.windowed 1000000 5) 3 1 true, .retire 31000000,
-   .run 2 (.windowed 61000000 5) 3 0 true, .run 2 (.windowed 61000000 5) 3 0 true]
+   .run 2 (.windowed 61000000 5) 3 0 true, .run 2 (.windowed 61000000 5) 3 0 true,
+   .run 2 (.windowed 62000000 5) 3 0 true, .run 2 (.windowed 1000000 5) 3 0 true,
+   .run 1 (.windowed 1000000 5) 3 1 true]
 
 theorem reuse_vector : outcomes empty reuseScript =
-    [.executed [0], .recorded, .executed [], .replayed []] := by decide
+    [.executed [0], .recorded, .executed [], .replayed [], .replayed [], .unknown, .unknown] := by
+  decide
 
 end WatermarkIdempotency

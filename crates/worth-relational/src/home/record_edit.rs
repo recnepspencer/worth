@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_value::Value;
+use worth_value::{InlineBytes, Value};
 
 use super::receipt::Receipt;
 use super::Home;
@@ -14,6 +14,82 @@ use crate::commit::{record_key, RootDelta};
 use crate::lifecycle::{admit, WriteRecordsOp};
 use crate::rows::{cell, LoggedWrite, RowKey, RowSpace};
 use crate::Error;
+
+/// The forward branch-name record. Both the host and the lifecycle
+/// fence use this codec, including when deleting an inert branch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BranchBinding {
+    Named(BranchId),
+    Environment {
+        branch: BranchId,
+        digest: [u8; 32],
+        creator: crate::Reader,
+        source: BranchId,
+        head: CommitId,
+        generation: u64,
+    },
+}
+
+impl BranchBinding {
+    pub fn branch(self) -> BranchId {
+        match self {
+            Self::Named(branch) | Self::Environment { branch, .. } => branch,
+        }
+    }
+
+    pub fn fields(self) -> Vec<Value> {
+        let mut fields = vec![Value::UInt(self.branch().get())];
+        match self {
+            Self::Named(_) => {}
+            Self::Environment {
+                digest,
+                creator,
+                source,
+                head,
+                generation,
+                ..
+            } => {
+                fields.extend([
+                    Value::Bytes(InlineBytes::from_array(&digest)),
+                    Value::Entity(creator.principal()),
+                    Value::UInt(source.get()),
+                    Value::Bytes(InlineBytes::from_array(&head.to_bytes())),
+                    Value::UInt(generation),
+                ]);
+                if let Some(purpose) = creator.purpose() {
+                    fields.push(Value::UInt(u64::from(purpose.get())));
+                }
+            }
+        }
+        fields
+    }
+
+    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
+        let bad = || Error::Corrupt("branch name record");
+        match fields {
+            [Value::UInt(id)] => Ok(Self::Named(BranchId::new(*id))),
+            [Value::UInt(id), Value::Bytes(digest), Value::Entity(principal), Value::UInt(source), Value::Bytes(head), Value::UInt(generation), purpose @ ..] =>
+            {
+                let purpose = match purpose {
+                    [] => None,
+                    [Value::UInt(p)] => Some(worth_authz::PurposeId::new(
+                        u32::try_from(*p).map_err(|_| bad())?,
+                    )),
+                    _ => return Err(bad()),
+                };
+                Ok(Self::Environment {
+                    branch: BranchId::new(*id),
+                    digest: digest.as_bytes().try_into().map_err(|_| bad())?,
+                    creator: crate::Reader::new(*principal).for_purpose(purpose),
+                    source: BranchId::new(*source),
+                    head: CommitId::from_bytes(head.as_bytes().try_into().map_err(|_| bad())?),
+                    generation: *generation,
+                })
+            }
+            _ => Err(bad()),
+        }
+    }
+}
 
 /// The global records one root delta reads and writes.
 pub struct RecordEdit<'r> {
@@ -50,6 +126,37 @@ impl<'r> RecordEdit<'r> {
             return Ok(write.after.as_ref().map(|fields| fields.to_vec()));
         }
         Ok(self.home.get(&key)?.map(|row| row.cell().to_vec()))
+    }
+
+    /// Join the reverse label to the current forward binding at this cut.
+    pub(super) fn binding(
+        &self,
+        branch: BranchId,
+    ) -> Result<Option<(String, BranchBinding)>, Error> {
+        let line = branch.get().to_le_bytes();
+        let label = self.get(Self::record_id("worth.host.branch-label", &line))?;
+        let Some([Value::Bytes(key), Value::Text(name)]) = label.as_deref() else {
+            return Ok(None);
+        };
+        if key.as_bytes() != line {
+            return Ok(None);
+        }
+        let row = self.get(Self::record_id("worth.host.branch-name", name.as_bytes()))?;
+        let Some([Value::Bytes(tag), fields @ ..]) = row.as_deref() else {
+            return Ok(None);
+        };
+        if tag.as_bytes() != name.as_bytes() {
+            return Ok(None);
+        }
+        let binding = BranchBinding::decode(fields)?;
+        Ok((binding.branch() == branch).then(|| (name.to_string(), binding)))
+    }
+
+    pub(super) fn require_binding(&self, name: &str, binding: BranchBinding) -> Result<(), Error> {
+        match self.binding(binding.branch())? {
+            Some((label, stored)) if label == name && stored == binding => Ok(()),
+            _ => Err(Error::Schema("environment name binding")),
+        }
     }
 
     /// Writes global record `record` (`None` deletes it). A later write of
@@ -152,7 +259,7 @@ impl RecordEdit<'_> {
             } else {
                 previous.as_ref().map(|a| a.cell().as_ref())
             };
-            if fields == [Value::UInt(id)]
+            if BranchBinding::decode(fields).is_ok_and(|binding| binding.branch() == branch)
                 && second.key == label
                 && tail.is_empty()
                 && previous.is_none() == adding

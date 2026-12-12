@@ -553,6 +553,20 @@ Inspection never publishes a revision or wakes subscribers.
   remembers the newest fork that excluded it. A later fork can narrow
   inherited rights without walking grants or past branches. Lookups still
   evaluate current principal standing, memberships, windows and row policy.
+- `SessionBranches::fork_environment_keyed` reserves a creation key for one
+  principal across all sources in the Home. Action keys stay branch-local.
+  For both, an issue before the retention watermark always answers unknown,
+  even if a newer issue holds the same bytes. Under the fork writer fence,
+  the watermark and any existing receipt are checked
+  before the expected head is tested. A new fork binds the captured source,
+  full head token, target name and protection, principal and purpose. The
+  name records that identity and original cut, and the same delta records
+  the new branch ID as the keyed receipt result. Replay and
+  `created_environment` require current source entry and fork rights and
+  target entry. Both follow the original ID through its reverse label and
+  check the forward binding. Deletion, name reuse and lost access give the
+  same `CreationNoLongerVisible` refusal. A first submission from a source
+  that forbids branching answers that protection, as the unkeyed fork does.
 - Only the home owner can drive providers or seed a separate Home. The
   spine claims before dispatch and reconciles uncertain or orphaned claims
   by key. A separate Home fork shares the lowered program and binds schedule

@@ -43,6 +43,8 @@ every_variant! {
     Error::Signal(_) => Error::Signal(worth_signal::Error::UnknownSubscriber { subscriber: 1 }),
     Error::Authz(_) => Error::Authz(worth_authz::Error::SecretFieldNotIndexable),
     Error::Store(_) => Error::Store(worth_store::Error::WriterLocked),
+    Error::CreationNoLongerVisible => Error::CreationNoLongerVisible,
+    Error::IdempotencyUnknown => Error::IdempotencyUnknown,
     Error::UnknownBranch(_) => Error::UnknownBranch(BranchId::new(9)),
     Error::AggregateOverflow => Error::AggregateOverflow,
     Error::SnapshotStale(_) => Error::SnapshotStale(CommitId::from_bytes([4;32])),

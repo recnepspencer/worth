@@ -11,10 +11,12 @@
 //! revocation landing after this door's own check still refuses it. A branch the principal may not read is not found by
 //! name and is never listed.
 
-use crate::{EffectPosture, Home};
+use crate::{Acted, Committed, EffectPosture, ExpectedHeadToken, Home, RunKey};
 use worth_authz::{Ability, BranchProtection};
 use worth_id::BranchId;
-use worth_relational::{DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Sharing};
+use worth_relational::{
+    BranchBinding, DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Sharing,
+};
 
 use super::Session;
 use crate::home::{BranchName, Core, RecordTxn};
@@ -28,39 +30,12 @@ pub struct SessionBranches<'s, P> {
 
 fn lookup(core: &Core, name: &str) -> Result<Option<BranchId>, Error> {
     let named = core.records().get::<BranchName>(name.as_bytes())?;
-    Ok(named.map(|named| named.branch))
+    Ok(named.map(|named| named.binding.branch()))
 }
 
-/// Forks `from` as `name` by `by`: the name, its protection and the fork
-/// land in one delta, which the spine admits only while `by` holds fork on
-/// `from`.
-fn fork_named(
-    core: &Core,
-    (from, by): (BranchId, worth_id::EntityId),
-    protection: ForkProtection,
-    name: &str,
-    durability: DurabilityPolicy,
-    ceiling: ForkGrantCeiling,
-) -> Result<BranchId, Error> {
-    let plan = ForkPlan {
-        durability,
-        ceiling,
-        protection,
-        by: Some(by),
-    };
-    // The name is checked and taken in the fork's own edit, against the
-    // root it publishes onto: two forks racing for one name never both
-    // win it.
+fn fork_named(core: &Core, from: BranchId, name: &str, plan: ForkPlan) -> Result<BranchId, Error> {
     core.rel.fork(from, plan, |edit, branch, _| {
-        let mut records = RecordTxn::new(edit);
-        if records.get::<BranchName>(name.as_bytes())?.is_some() {
-            return Err(Error::BranchName { exists: true });
-        }
-        BranchName {
-            name: name.to_owned(),
-            branch,
-        }
-        .install(&mut records)
+        BranchName::install(edit, name, BranchBinding::Named(branch))
     })
 }
 
@@ -72,21 +47,52 @@ impl<P: worth_query_decl::WorthProgram> Home<P> {
         }
         self.core.admit(FrontDoorOp::Branches)?;
         let from = source.branch()?;
-        let reader = source.reader();
-        let protection =
-            ForkProtection::Environment(self.core.program.protection_for(name), reader);
-        fork_named(
-            &self.core,
-            (from, reader.principal()),
-            protection,
-            name,
-            DurabilityPolicy::PowerLossDurable,
-            ForkGrantCeiling::inherit_all(),
-        )
+        let plan = ForkPlan::environment(source.reader(), self.core.program.protection_for(name));
+        fork_named(&self.core, from, name, plan)
     }
 }
 
 impl<'s, P> SessionBranches<'s, P> {
+    /// Create a permanently inert preview once per principal and key. Keep
+    /// the original key and expected head across retries. On
+    /// [`Acted::Replayed`] recover the ID with [`Self::created_environment`]
+    /// from the same source. The token cannot outlive the process, so after
+    /// a restart ask `created_environment` first. A source that forbids
+    /// branching refuses a first submission as it does the unkeyed fork.
+    pub fn fork_environment_keyed(
+        &self,
+        name: &str,
+        key: RunKey,
+        expected: ExpectedHeadToken,
+    ) -> Result<Acted<BranchId>, Error> {
+        let core = self.core();
+        core.admit(FrontDoorOp::Branches)?;
+        let from = self.session.branch()?;
+        let outcome = core.rel.fork_environment_keyed(
+            from,
+            self.session.reader(),
+            (name, core.program.protection_for(name)),
+            (key.raw(), key.issued()),
+            expected,
+            |edit, binding| BranchName::install(edit, name, binding),
+        )?;
+        crate::write::acted(core, outcome, |receipt| {
+            Ok(Committed::new(receipt, core.rel.store().epoch(), from, 1))
+        })
+    }
+
+    /// Resolve only the original creation for this source, principal and
+    /// purpose. Missing access, deletion and name reuse all return
+    /// [`Error::CreationNoLongerVisible`]. Retired keys remain unknown.
+    pub fn created_environment(&self, key: RunKey) -> Result<BranchId, Error> {
+        self.core().admit(FrontDoorOp::Branches)?;
+        Ok(self.core().rel.created_environment(
+            self.session.branch()?,
+            self.session.reader(),
+            (key.raw(), key.issued()),
+        )?)
+    }
+
     /// The effective dispatch policy at the captured branch.
     pub fn effect_posture(&self) -> Result<EffectPosture, Error> {
         let branch = self.session.branch()?;
@@ -139,15 +145,13 @@ impl<'s, P> SessionBranches<'s, P> {
     ) -> Result<BranchId, Error> {
         let from = self.session.branch()?;
         self.require(from, Ability::Fork)?;
-        let by = self.session.principal();
-        fork_named(
-            self.core(),
-            (from, by),
-            ForkProtection::Set(self.core().program.protection_for(name)),
-            name,
+        let plan = ForkPlan {
             durability,
             ceiling,
-        )
+            protection: ForkProtection::Set(self.core().program.protection_for(name)),
+            by: Some(self.session.principal()),
+        };
+        fork_named(self.core(), from, name, plan)
     }
 
     /// The branch named `name`; a branch the principal may not read is
@@ -166,7 +170,7 @@ impl<'s, P> SessionBranches<'s, P> {
         let core = self.core();
         core.admit(FrontDoorOp::Branches)?;
         let mut named = Vec::new();
-        for BranchName { name, branch } in core.records().names()? {
+        for (name, branch) in core.records().names()? {
             if name.starts_with(prefix) && self.readable(branch)? {
                 named.push((name, branch));
             }
@@ -199,11 +203,7 @@ impl<'s, P> SessionBranches<'s, P> {
         let core = self.core();
         core.rel
             .delete_branch(branch, Some(self.session.principal()), |edit| {
-                BranchName {
-                    name: name.to_owned(),
-                    branch,
-                }
-                .forget(&mut RecordTxn::new(edit))
+                BranchName::forget(&mut RecordTxn::new(edit), name, branch)
             })?;
         Ok(())
     }

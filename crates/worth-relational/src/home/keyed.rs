@@ -4,7 +4,9 @@
 //! and no undo of the branch rewinds it; a retry answers from the receipt,
 //! which also records the ledger ids of the effects the run's commit sent.
 //! Receipts issued before the durable retention watermark may have been
-//! retired, so a key that old with no receipt is answered as unknown.
+//! retired, so a key that old always answers unknown, even after reuse.
+
+mod environment;
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;
@@ -17,8 +19,8 @@ use crate::commit::{expectation_digest, Expectation, RootDelta, Tx};
 use crate::kernel::{admit_key, raised, retires, KeyAdmission, UNBOUNDED};
 use crate::lifecycle::{admit, KeyedRunOp, RetireKeyedRunsOp};
 use crate::rows::{
-    key_entities, KeyedReceiptRow, LoggedWrite, RetentionRow, RowKey, Scope, SystemCluster,
-    PRESENCE,
+    key_entities, KeyedReceiptRow, KeyedResult, LoggedWrite, RetentionRow, RowKey, Scope,
+    SystemCluster, PRESENCE,
 };
 use crate::{ConflictReason, Error};
 
@@ -110,8 +112,8 @@ pub enum KeyedOutcome<R> {
     Conflict,
     /// The commit reached the WAL but its outcome is left to recovery.
     Indeterminate(Error),
-    /// No receipt answers the key, but it was issued before the retention
-    /// watermark, so a retired receipt may once have.
+    /// The key predates the retention watermark. Any current receipt
+    /// belongs to a different issue.
     IdempotencyUnknown,
 }
 
@@ -164,11 +166,20 @@ impl InFlight {
     }
 }
 
-fn run_key(branch: BranchId, key: [u8; 32]) -> RowKey {
-    let digest = Derivation::new(Domain::KeyedRun)
-        .fixed(&branch.get().to_le_bytes())
-        .fixed(&key)
-        .finish();
+// A creation key spans one principal's sources. The fixed prefixes
+// are disjoint by length (8 bytes for a branch, 16 for a principal).
+enum KeyScope {
+    Action(BranchId),
+    Creation(EntityId),
+}
+
+fn run_key(scope: KeyScope, key: [u8; 32]) -> RowKey {
+    let hash = Derivation::new(Domain::KeyedRun);
+    let hash = match scope {
+        KeyScope::Action(branch) => hash.fixed(&branch.get().to_le_bytes()),
+        KeyScope::Creation(principal) => hash.fixed(&principal.to_le_bytes()),
+    };
+    let digest = hash.fixed(&key).finish();
     let (entity, item) = key_entities(digest);
     RowKey::system(SystemCluster::KeyedRuns, entity, PRESENCE).with_item(item)
 }
@@ -198,6 +209,11 @@ fn bound(run: &KeyedRun) -> Result<[u8; 32], Error> {
 fn watermark_of(fields: Option<&[Value]>) -> Option<Timestamp> {
     let RetentionRow { watermark } = RetentionRow::decode(fields?).ok()?;
     Some(watermark)
+}
+
+fn admission(found: bool, issued: Timestamp, watermark: Option<&[Value]>) -> KeyAdmission {
+    let mark = watermark_of(watermark).map(Timestamp::unix_micros);
+    admit_key(found, issued.unix_micros(), mark)
 }
 
 /// Whether a receipt row was issued before `mark`; an unreadable receipt
@@ -239,16 +255,25 @@ impl Home {
         // `HomeClosed`, never `InFlight`, and claims nothing.
         let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
         let Some(_claim) = self.shared.keyed.claim((run.branch, run.key))? else {
-            return Ok(KeyedOutcome::InFlight);
+            // A newer issue may be running under the same raw bytes.
+            let mark = self
+                .idempotency_retention_watermark()?
+                .map(Timestamp::unix_micros);
+            return Ok(
+                if admit_key(false, run.issued.unix_micros(), mark) == KeyAdmission::Unknown {
+                    KeyedOutcome::IdempotencyUnknown
+                } else {
+                    KeyedOutcome::InFlight
+                },
+            );
         };
-        let key = run_key(run.branch, run.key);
+        let key = run_key(KeyScope::Action(run.branch), run.key);
         for _ in 0..ATTEMPTS {
             let mut tx = self.begin_tx(&pass, run.branch, Some(run.principal))?;
             let digest = bound(&run)?;
             let found = tx.home.get(&key)?;
             let watermark = tx.home.get(&watermark_key())?;
-            let mark = watermark_of(watermark.as_deref()).map(Timestamp::unix_micros);
-            let admission = admit_key(found.is_some(), run.issued.unix_micros(), mark);
+            let admission = admission(found.is_some(), run.issued, watermark.as_deref());
             if let (KeyAdmission::Answer, Some(fields)) = (admission, found) {
                 let stamp = tx.home.base().get(&key)?.map(|row| row.stamp());
                 return Ok(match (KeyedReceiptRow::decode(&fields), stamp) {
@@ -257,7 +282,7 @@ impl Home {
                             principal,
                             bound,
                             issued,
-                            effects,
+                            result: KeyedResult::Effects(effects),
                         }),
                         Some(stamp),
                     ) if principal == run.principal && bound == digest => KeyedOutcome::Replayed {
@@ -278,7 +303,7 @@ impl Home {
                 principal: run.principal,
                 bound: digest,
                 issued: run.issued,
-                effects: Vec::new(),
+                result: KeyedResult::Effects(Vec::new()),
             };
             tx.home.put(key, receipt.cell())?;
             let fenced = tx.head_fenced();

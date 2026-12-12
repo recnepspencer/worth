@@ -193,7 +193,7 @@ impl HomeRecords<'_> {
         decoded(self.row(RecordEdit::record_id(R::SPACE, key))?, key)
     }
 
-    pub(crate) fn names(&self) -> Result<Vec<super::BranchName>, Error> {
+    pub(crate) fn names(&self) -> Result<Vec<(String, worth_id::BranchId)>, Error> {
         use super::branch_records::{line_key, BranchLabel};
         let snapshot = self.core.rel.home_records()?;
         let mut names = Vec::new();
@@ -201,7 +201,7 @@ impl HomeRecords<'_> {
             let key = line_key(id);
             let row = snapshot.get(RecordEdit::record_id(BranchLabel::SPACE, &key))?;
             if let Some(label) = decoded::<BranchLabel>(row, &key)? {
-                names.push(label.0);
+                names.push((label.name, label.branch));
             }
         }
         Ok(names)

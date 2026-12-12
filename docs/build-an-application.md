@@ -1857,12 +1857,30 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Same-Home previews.** `home.fork_environment(&session, "rollout")?`
   captures the current head and returns a new branch ID. Switch with
   `session.branches().switch(id)?` and inspect `session.branches().effect_posture()?`.
-  After a lost reply, check `session.branches().lookup("rollout")?` before
-  retrying. Every non-genesis branch is permanently inert. A durable preview
-  may enqueue held effects, but cannot dispatch, reveal secrets, change
-  schedules or write shared application records or governance. Use domain
-  actions and synthetic inputs to rehearse a change. Shared Home data
-  remains visible under the current disclosure policy.
+  The name-only call never retries. Every non-genesis branch is permanently
+  inert. A durable preview may enqueue held effects, but cannot dispatch,
+  reveal secrets, change schedules or write shared application records or
+  governance. Use domain actions and synthetic inputs to rehearse a change.
+  Shared Home data remains visible under the current disclosure policy.
+- **Retry a preview after a lost reply.** Capture `expected = session.expected_head()?`
+  once. Save the name, the `RunKey` (its `raw()` bytes and `issued_at()`),
+  source, principal and purpose before you call
+  `session.branches().fork_environment_keyed("rollout", key, expected)?`.
+  `Acted::Executed(id, _)` gives the new ID. While the process runs, retry
+  the identical request with the same `expected`. On `Acted::Replayed { .. }`,
+  use `session.branches().created_environment(key)?` to recover the ID.
+  `ExpectedHeadToken` lives only in memory and cannot be saved. After a
+  restart, reopen a session on the same source and ask
+  `created_environment(key)` first. If it answers an ID, that is the original
+  preview. If it answers `CreationNoLongerVisible`, review the source again,
+  capture a new expected head and submit the same key once more. That creates
+  the preview only if the first call never landed. `Acted::Conflict` or
+  another `CreationNoLongerVisible` means it did land and this session can no
+  longer recover it, or that access is missing.
+  A name can be reused. Never substitute a name lookup or a new key for
+  `CreationNoLongerVisible` or `IdempotencyUnknown`. On a first submission a
+  source that forbids branching answers `BranchFromForbidden`. Keys belong to
+  one principal, so another principal's use of the same bytes never matters.
 - **Replay a preview.** Only the trusted Home operator can inspect or set
   schedule posture. A primary starts `Running`. While paused, a valid branch
   has no wake and a tick leaves its frontier unchanged. Starting timers can
