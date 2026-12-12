@@ -242,6 +242,10 @@ fn a_bounded_diff_counts_only_watched_rows_its_audience_sees_change() {
 }
 
 fn indexed(policy: RebacPolicy) -> (Home, EntityId) {
+    indexed_at(policy, &clock())
+}
+
+fn indexed_at(policy: RebacPolicy, time: &Arc<worth_value::ManualClock>) -> (Home, EntityId) {
     let schema = Schema::builder()
         .table(NODE)
         .table(OTHER)
@@ -255,7 +259,7 @@ fn indexed(policy: RebacPolicy) -> (Home, EntityId) {
         .policy(policy)
         .build()
         .unwrap();
-    let home = open(&RamDisk::new(), schema, &clock());
+    let home = open(&RamDisk::new(), schema, time);
     admit(&home, principal(READER), SCOPE, &[Ability::Read]);
     let node = home
         .act(MAIN, |tx| {

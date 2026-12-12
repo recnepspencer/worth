@@ -1,6 +1,11 @@
 {
   "imports": ["LiveFootprint"],
   "theorems": [
+    {"name": "LiveFootprint.Dispatch.destination_bound", "type": "∀ d : LiveFootprint.Dispatch.Destination, d.1.toNat < 2^64 ∧ d.2.toNat < 2^64"},
+    {"name": "LiveFootprint.Dispatch.registration_exact", "type": "∀ es : List LiveFootprint.Dispatch.Edit, LiveFootprint.Dispatch.Exact (LiveFootprint.Dispatch.registered es)"},
+    {"name": "LiveFootprint.Dispatch.dispatch_equivalent", "type": "∀ {Result : Type} (es : List LiveFootprint.Dispatch.Edit) (d : LiveFootprint.Dispatch.Destination) (xs : List LiveFootprint.Dispatch.Position) (observe : List LiveFootprint.Dispatch.Position → Result), observe (LiveFootprint.Dispatch.union (LiveFootprint.Dispatch.registered es) d xs) = observe (LiveFootprint.Dispatch.scan (LiveFootprint.Dispatch.registered es) d xs)"},
+    {"name": "LiveFootprint.Dispatch.dispatch_vector_conforms", "type": "LiveFootprint.Dispatch.dispatchTrace = LiveFootprint.Dispatch.dispatchVector"},
+    {"name": "LiveFootprint.Dispatch.dispatch_steps", "type": "∀ (ws : List LiveFootprint.Dispatch.Work) (m s destinations : Nat), s + LiveFootprint.Dispatch.steps m ws + destinations * (2 * m + 1) ≤ s + ws.length + LiveFootprint.Dispatch.total ws LiveFootprint.Dispatch.Work.nodes + (LiveFootprint.Dispatch.total ws LiveFootprint.Dispatch.Work.hits + LiveFootprint.Dispatch.total ws LiveFootprint.Dispatch.Work.fallback + 2 * destinations) * (m + 1) + LiveFootprint.Dispatch.total ws LiveFootprint.Dispatch.Work.positions"},
     {"name": "LiveFootprint.scope_move_disclosure", "type": "∀ (visible : Nat → Bool) (src dst : Nat) (presenceChanged : Bool), src ≠ dst → LiveFootprint.scopeWake visible src dst presenceChanged = (visible src || visible dst)"},
     {"name": "LiveFootprint.scope_vector_conforms", "type": "LiveFootprint.scopeTrace true = LiveFootprint.scopeVector ∧ LiveFootprint.scopeTrace false = LiveFootprint.scopeVector"},
     {"name": "LiveFootprint.predicate_change_wakes", "type": "∀ (key : Int) (fallback : Bool) (old new : LiveFootprint.Endpoint), LiveFootprint.contribution key old ≠ LiveFootprint.contribution key new → LiveFootprint.routed key fallback old new = true"},

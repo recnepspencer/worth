@@ -105,10 +105,25 @@ fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
     .unwrap();
     let subscription = home.subscribe(MAIN, reader).unwrap();
     let wakes = woken(&subscription);
+    // Even a range miss with no footprint must settle authority. A narrowed
+    // sibling has an empty judgment and never reaches this failed release.
+    let range = home
+        .subscribe_range(MAIN, reader, LABEL, 1, (10, 20))
+        .unwrap();
+    let narrowed = range.share().unwrap();
+    narrowed
+        .narrow(worth_relational::WatchFootprint::new().with(NODE, LABEL))
+        .unwrap();
+    let range_calls = woken(&range);
+    let narrowed_calls = woken(&narrowed);
     clock.time.advance(Duration::from_secs(5)).unwrap();
     clock.failing.store(true, Ordering::SeqCst);
     labelled(&home, "after expiry", 1);
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken to resynchronize");
+    assert_eq!(range_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(narrowed_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(range.poll().unwrap().lagged, 2);
+    assert_eq!(narrowed.poll().unwrap().lagged, 2);
     let (changes, missed) = told(&subscription);
     assert!(changes.is_empty(), "the expired reader is told nothing");
     assert_eq!(

@@ -13,13 +13,13 @@ use std::sync::Arc;
 
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
+use worth_ptree::Interval;
 use worth_signal::{DeliveryWindow, SubscriberId, Wakes};
 
 use super::Home;
 use crate::commit::DbRoot;
 use crate::constraints::Facts;
 use crate::git::CommitNode;
-use crate::indexes::InversePredicates;
 use crate::lifecycle::{admit, SubscribeOp};
 use crate::rows::{RowChange, RowSpace};
 use crate::view::{AuthorityPosture, Reader, WatchFootprint};
@@ -29,12 +29,14 @@ mod footprint;
 mod interest;
 mod posture;
 mod range;
+mod registration;
 mod release;
 
 pub use posture::Polled;
 pub(in crate::home) use posture::Touched;
 
 use range::{FieldRange, RangeKey};
+use registration::{BranchRoutes, Destination, Posting};
 
 /// The rows of one commit an audience can observe.
 // v2-guard: plain-data
@@ -75,8 +77,8 @@ struct Watch {
 pub(crate) struct Live {
     watches: BTreeMap<u64, Watch>,
     next: u64,
-    /// Per watched field, the inverse predicate tree of subscription ranges.
-    ranges: BTreeMap<RangeKey, InversePredicates>,
+    /// Every interest posts once on its branch, even when sharing a watch.
+    ranges: BTreeMap<BranchId, BranchRoutes>,
 }
 
 impl Live {
@@ -119,11 +121,7 @@ impl Home {
         self.watch(
             branch,
             reader.into(),
-            Some(FieldRange {
-                key: RangeKey::Aspect(aspect, field),
-                low: range.0,
-                high: range.1,
-            }),
+            Some((RangeKey::Aspect(aspect, field), range)),
         )
     }
 
@@ -131,19 +129,31 @@ impl Home {
         &self,
         branch: BranchId,
         reader: Reader,
-        range: Option<FieldRange>,
+        range: Option<(RangeKey, (i64, i64))>,
     ) -> Result<Subscription, Error> {
         // Checked under the lock the close's census reads, so a watch is
         // either counted or refused.
         let mut live = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
         admit::<SubscribeOp>(&self.shared.admission)?;
         let posture = self.posture(branch, reader)?;
+        let range = match range {
+            Some((key, (low, high))) => Some(FieldRange {
+                key,
+                bounds: Interval::new(low, high)?,
+            }),
+            None => None,
+        };
         let first = Interest::new(self.shared.config.live_capacity, range);
         let id = live.next;
-        if let Some(narrow) = range {
-            live.register(id, narrow)?;
-        }
-        live.next += 1;
+        live.next = id.checked_add(1).ok_or(Error::Poisoned)?;
+        live.ranges.entry(branch).or_default().replace(
+            Destination {
+                watch: id,
+                interest: id,
+            },
+            None,
+            Some(Posting::of(range, posture)),
+        );
         live.watches.insert(
             id,
             Watch {
@@ -177,36 +187,36 @@ impl Home {
             let at = self.now();
             let roots = (before, after);
             let matched = live.matched(self, branch, roots, changes, at.as_ref().ok().copied());
-            for watch in live
-                .watches
-                .values_mut()
-                .filter(|watch| watch.branch == branch)
-            {
-                for (id, interest) in &mut watch.interests {
-                    let narrowed = matched.candidates(*id, interest.range, watch.posture, changes);
-                    let relevant = narrowed.as_deref().unwrap_or(changes);
-                    let watched: Vec<RowChange>;
-                    let relevant = match &interest.footprint {
-                        None => relevant,
-                        Some(footprint) => {
-                            watched = footprint.judged(relevant);
-                            if watched.is_empty() {
-                                continue;
-                            }
-                            &watched
+            let mut selected = Vec::new();
+            for (destination, coverage) in matched.destinations {
+                let Some(watch) = live.watches.get_mut(&destination.watch) else {
+                    continue;
+                };
+                let Some(interest) = watch.interests.get_mut(&destination.interest) else {
+                    continue;
+                };
+                let relevant = coverage.candidates(changes, &mut selected);
+                let watched: Vec<RowChange>;
+                let relevant = match &interest.footprint {
+                    None => relevant,
+                    Some(footprint) => {
+                        watched = footprint.judged(relevant);
+                        if watched.is_empty() {
+                            continue;
                         }
-                    };
-                    let observed = at.clone().and_then(|at| {
-                        let audience = watch.reader.on(branch, at);
-                        self.disclosed_change(audience, interest.range, (before, after), relevant)
-                    });
-                    match observed {
-                        Ok(Some(change)) => wakes.push(interest.window.publish(change)),
-                        Ok(None) => {}
-                        Err(_) => {
-                            interest.lagged += 1;
-                            lagged.extend(interest.dirty.clone());
-                        }
+                        &watched
+                    }
+                };
+                let observed = at.clone().and_then(|at| {
+                    let audience = watch.reader.on(branch, at);
+                    self.disclosed_change(audience, interest.range, (before, after), relevant)
+                });
+                match observed {
+                    Ok(Some(change)) => wakes.push(interest.window.publish(change)),
+                    Ok(None) => {}
+                    Err(_) => {
+                        interest.lagged += 1;
+                        lagged.extend(interest.dirty.clone());
                     }
                 }
             }

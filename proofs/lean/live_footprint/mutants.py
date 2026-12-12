@@ -22,6 +22,11 @@ MODEL = "LiveFootprint.lean"
 
 # (label, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str]] = [
+    ("wrong shared sibling", "x = (d.1, d.2)", "x = (d.1, d.1)"),
+    ("retire leaves a stale posting", "installed.erase p", "installed"),
+    ("a stale posture prunes", "if p.stable == some held then", "if true then"),
+    ("uncertain positions omitted", "some k) || p.uncertain", "some k)"),
+    ("only the after tree is stabbed", "(p.old == some k || p.new == some k)", "(p.new == some k)"),
     ("the old row uses the destination scope", "&& (visible src || visible dst)", "&& visible dst"),
     ("the new row uses the source scope", "&& (visible src || visible dst)", "&& visible src"),
     ("only physical presence moves count", "(presenceChanged || src != dst)", "presenceChanged"),

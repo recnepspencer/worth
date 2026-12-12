@@ -1415,4 +1415,192 @@ def directoryVector : List Nat := [1, 2, 1, 1, 0, 0]
 
 theorem directory_vector_conforms : directoryTrace = directoryVector := by decide
 
+/-! ## Destination traversal
+
+Assumptions & Code-Path Map
+* registration_exact starts empty. A step is one accepted posting change
+  under shared.live (home/live/registration.rs, BranchRoutes::replace).
+  Open/share install, narrow/refold replace, drop retires. Repost and
+  silent adoption apply one step per row sibling before unlocking. Failed
+  validation, unchanged postings and failed posture reads leave postings
+  alone. posted is the projection of the ordinary set and interval trees
+  at one destination, not another map. Mutants alias siblings and keep a
+  stale posting. Destination order is watch then interest as in notify_live.
+* dispatch_equivalent compares the ordered subsequence per destination
+  with exhaustive judgment, for any downstream observation (including
+  release failure and lag). Position inputs are supplied per branch,
+  table, reader including purpose, and aspect by Live::matched,
+  Matches::route, probes and with_live_disclosures (home/live/range.rs).
+  An untouched table contributes no judged positions. Unsettled groups
+  use no stable digest. A missing key on a present row is uncertain,
+  an absent row supplies no key. IntervalIndex::stab returns all and only
+  enclosing intervals, tree iteration all members (environment contracts).
+  Mutants drop uncertainty or ignore the held digest. predicateVector,
+  scopeVector (including downward returns) and dispatchVector exercise
+  these premises in live_footprints/{predicates,placements,sharing}.rs.
+* dispatch_steps bounds abstract selection work given actual tree visits,
+  emitted hits, fallback visits and ordered-map/sort costs. No bound on
+  disclosure, storage, allocation, scheduling, concurrency or postures.
+-/
+namespace Dispatch
+
+abbrev Destination := UInt64 × UInt64
+
+theorem destination_bound (d : Destination) :
+    d.1.toNat < 2^64 ∧ d.2.toNat < 2^64 := ⟨d.1.toNat_lt, d.2.toNat_lt⟩
+
+inductive Posting where
+  | ordinary (branch : Nat)
+  | aspect (branch field : Nat) (lo hi : Int)
+  | row (branch table reader aspect held : Nat) (key : Int)
+  deriving DecidableEq
+
+structure Registry where
+  current : Destination → Option Posting
+  posted : Destination → List Posting
+
+def Exact (r : Registry) : Prop := ∀ d, r.posted d = (r.current d).toList
+
+abbrev Edit := Destination × Option Posting
+
+def empty : Registry := ⟨fun _ => none, fun _ => []⟩
+
+def replace (r : Registry) (edit : Edit) : Registry :=
+  let (d, next) := edit
+  let old := r.current d
+  if old = next then r else
+  let installed := next.toList ++ r.posted d
+  let kept := old.elim installed (fun p => installed.erase p)
+  ⟨fun x => if x = d then next else r.current x,
+   fun x => if x = (d.1, d.2) then kept else r.posted x⟩
+
+theorem preserves (r : Registry) (e : Edit) (h : Exact r) : Exact (replace r e) := by
+  obtain ⟨d, next⟩ := e
+  intro x
+  by_cases here : x = d
+  · subst x
+    cases old : r.current d <;> cases next <;> simp [replace, old, h d]
+    rename_i p q
+    by_cases eq : p = q
+    · simp [eq, h d, old]
+    · simp [eq, Ne.symm eq]
+  · simp [replace]
+    split <;> simp [here, h x]
+
+def registered (edits : List Edit) : Registry := edits.foldl replace empty
+
+theorem registration_exact (edits : List Edit) : Exact (registered edits) := by
+  suffices ∀ (es : List Edit) (r : Registry), Exact r → Exact (es.foldl replace r) from
+    this edits empty (fun _ => rfl)
+  intro es
+  induction es with
+  | nil => exact fun _ h => h
+  | cons e es ih => exact fun r h => ih (replace r e) (preserves r e h)
+
+structure Probe where
+  stable : Option Nat
+  uncertain : Bool
+  old : Option Int
+  new : Option Int
+
+structure Position where
+  branch : Nat
+  table : Nat
+  field : Nat
+  moved : Bool
+  cells : List Int
+  read : Nat → Nat → Probe
+
+def exhaustive (x : Position) : Posting → Bool
+  | .ordinary b => b == x.branch
+  | .aspect b f lo hi => b == x.branch && (x.moved ||
+      (x.field == f && x.cells.any fun v => lo <= v && v <= hi))
+  | .row b t r a held k =>
+    let p := x.read r a
+    b == x.branch && t == x.table &&
+      (p.stable != some held || p.uncertain || p.old == some k || p.new == some k)
+
+def selected (x : Position) : Posting → Bool
+  | .ordinary b => b == x.branch
+  | .aspect b f lo hi => b == x.branch && ((x.field == f &&
+      x.cells.any fun v => lo <= v && v <= hi) || x.moved)
+  | .row b t r a held k =>
+    let p := x.read r a
+    b == x.branch && t == x.table &&
+      (if p.stable == some held then
+        (p.old == some k || p.new == some k) || p.uncertain
+       else true)
+
+theorem selection (x : Position) (p : Posting) : selected x p = exhaustive x p := by
+  cases p with
+  | ordinary => rfl
+  | aspect => simp [selected, exhaustive, Bool.or_comm]
+  | row b t r a held k =>
+    by_cases same : (x.read r a).stable = some held <;>
+      simp [selected, exhaustive, same, Bool.or_comm, Bool.or_left_comm]
+
+-- Filtering unique delta positions denotes ordered union, regardless of
+-- repeated stabs. An absent posting contributes no data decision.
+def union (r : Registry) (d : Destination) (xs : List Position) :=
+  xs.filter fun x => (r.posted d).any (selected x)
+
+def scan (r : Registry) (d : Destination) (xs : List Position) :=
+  xs.filter fun x => (r.current d).any (exhaustive x)
+
+theorem dispatch_equivalent {Result : Type} (es : List Edit) (d : Destination) (xs : List Position)
+    (observe : List Position → Result) :
+    observe (union (registered es) d xs) = observe (scan (registered es) d xs) := by
+  unfold union scan
+  rw [registration_exact es d]
+  cases (registered es).current d <;> simp [selection]
+
+-- One ordinary sibling, two equalities sharing a watch and a second
+-- independent watch. The opener drops after the first rank change.
+def one : Posting := .row 0 0 0 0 1 1
+def two : Posting := .row 0 0 0 0 1 2
+def listeners : List Edit :=
+  [((0,0), some one), ((1,1), some two), ((0,2), some two),
+   ((0,3), some (.ordinary 0)), ((0,2), some two)]
+def sample (old new : Int) : Position :=
+  ⟨0,0,0,false,[],fun _ _ => ⟨some 1,false,some old,some new⟩⟩
+def callbacks (es : List Edit) (x : Position) : List Nat :=
+  [(0,0),(0,2),(0,3),(1,1)].filterMap fun d =>
+    if (union (registered es) d [x]).isEmpty then none else some d.2.toNat
+def dispatchTrace :=
+  callbacks listeners (sample 1 1) ++ callbacks listeners (sample 1 2) ++
+  callbacks (listeners ++ [((0,0), none)]) (sample 2 2)
+def dispatchVector : List Nat := [0,3,0,2,3,1,2,3,1]
+theorem dispatch_vector_conforms : dispatchTrace = dispatchVector := by decide
+
+-- Per relevant group, charge one routing decision, actual traversed nodes,
+-- each pre-union hit and fallback emission, and their position fan-out.
+-- m bounds comparisons per ordered insertion or lookup. s includes sorts
+-- and grouping. Each unique destination takes two lookups and one visit.
+structure Work where
+  nodes : Nat
+  hits : Nat
+  fallback : Nat
+  positions : Nat
+
+def steps (m : Nat) : List Work → Nat
+  | [] => 0
+  | w :: ws => 1 + w.nodes + w.hits * (m + 1) + w.fallback * (m + 1) +
+      w.positions + steps m ws
+
+def total (ws : List Work) (f : Work → Nat) := (ws.map f).sum
+
+theorem dispatch_steps (ws : List Work) (m s destinations : Nat) :
+    s + steps m ws + destinations * (2 * m + 1) ≤
+      s + ws.length + total ws Work.nodes +
+      (total ws Work.hits + total ws Work.fallback + 2 * destinations) * (m + 1) +
+      total ws Work.positions := by
+  induction ws with
+  | nil => simp only [steps, total, List.length_nil, List.map_nil, List.sum_nil, Nat.zero_add, Nat.add_zero, Nat.mul_add, Nat.mul_one, Nat.mul_assoc, Nat.mul_left_comm destinations 2]; omega
+  | cons w ws ih =>
+    simp only [total, steps, List.length_cons, List.map_cons, List.sum_cons,
+      Nat.add_mul] at ih ⊢
+    omega
+
+end Dispatch
+
 end LiveFootprint
