@@ -4,9 +4,11 @@
 use worth_authz::RowRef;
 use worth_id::{EntityId, ScopeKey};
 
-use super::tx::Tx;
+use super::{Advance, Tx};
 use crate::constraints::move_claims;
-use crate::rows::{aspect_key, cluster_of, directory_key, locate, require, DirectoryRow, PRESENCE};
+use crate::rows::{
+    aspect_key, cluster_of, directory_key, locate, require, Cell, DirectoryRow, RowKey, PRESENCE,
+};
 use crate::Error;
 
 impl Tx {
@@ -34,16 +36,7 @@ impl Tx {
     /// the destination scope's cluster. Edges and identities survive.
     pub fn move_scope(&mut self, entity: EntityId, scope: ScopeKey) -> Result<(), Error> {
         let old = require(&mut self.rows, entity)?;
-        if (self.actor.is_some() || self.observer.is_some())
-            && self.rows.get_committed(&directory_key(entity))?.is_some()
-            && !self.visible(entity)?
-        {
-            return Err(Error::UnknownEntity(entity));
-        }
-        if let Some(actor) = self.actor {
-            let rows = [old.scope, scope].map(|at| RowRef::new(entity, at));
-            super::authorized::admit_writes(self, actor, &rows, &[])?;
-        }
+        self.admit_move(entity, old.scope, scope)?;
         let members = self.move_members(entity, old.scope != scope)?;
         if old.scope == scope {
             return self.rows.place(entity, Some(old), old);
@@ -89,5 +82,54 @@ impl Tx {
             }
             move_claims(&self.schema, rows, (&released, &taken), None)
         })
+    }
+
+    /// A direct move and an adopted move both read the original placement
+    /// on this transaction's head. The destination only requires write.
+    fn admit_move(&mut self, entity: EntityId, from: ScopeKey, to: ScopeKey) -> Result<(), Error> {
+        if (self.actor.is_some() || self.observer.is_some())
+            && self.rows.get_committed(&directory_key(entity))?.is_some()
+            && !self.visible(entity)?
+        {
+            return Err(Error::UnknownEntity(entity));
+        }
+        if let Some(actor) = self.actor {
+            let rows = [from, to].map(|at| RowRef::new(entity, at));
+            super::authorized::admit_writes(self, actor, &rows, &[])?;
+        }
+        Ok(())
+    }
+
+    /// Check adopted moves before probing claims. For every merge, retire
+    /// outputs at departed keys so settlement can derive them at the new ones.
+    pub(crate) fn prepare_merged_placements(
+        &mut self,
+        writes: &[(RowKey, Option<Cell>)],
+    ) -> Result<(), Error> {
+        for (key, after) in writes {
+            if *key != directory_key(key.entity()) {
+                continue;
+            }
+            let (Some(before), Some(after)) = (self.rows.get_committed(key)?, after) else {
+                continue;
+            };
+            let old = DirectoryRow::decode(&before)?;
+            let new = DirectoryRow::decode(after)?;
+            if self.advancing.advance == Advance::GestureAdopt && old.scope != new.scope {
+                self.admit_move(key.entity(), old.scope, new.scope)?;
+            }
+            if old.cluster != new.cluster {
+                for decl in self.schema.derived() {
+                    if self.schema.derived_table(decl)? != key.entity().table() {
+                        continue;
+                    }
+                    let output = aspect_key(old, key.entity(), decl.output);
+                    if self.rows.contains(&output)? {
+                        self.rows.delete(output)?;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
