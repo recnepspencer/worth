@@ -1,0 +1,167 @@
+use super::{Data, Payload, Reply, Route};
+use crate::{
+    framing::{get, Body, Head},
+    Error, WorthHttpRouter,
+};
+use bytes::Bytes;
+use http::StatusCode;
+use serde_json::Value;
+use std::sync::Arc;
+use worth_query_decl::{
+    decode_admitted, encode_column, Declares, DecodeBudget, EntityRef, FieldRef, WorthAction,
+    WorthEntity, WorthProgram, WritableField, WritesField,
+};
+use worth_query_host::{
+    reveal_intent, FreshAuthProof, GrantTarget, IntentDigest, KeyProvider, KmsScope, PrincipalId,
+    Run, SecretSlot, Session,
+};
+use zeroize::Zeroizing;
+
+impl<P: WorthProgram> WorthHttpRouter<P> {
+    /// POST a bounded canonical column to seal, an empty body to rotate
+    /// to the provider's active key, or a fresh credential to reveal.
+    /// The trusted issuer must bind the proof to the verified event,
+    /// retaining its nonce and time across repeated presentations.
+    pub fn secret<A, E, S, const I: u16>(
+        &mut self,
+        path: &'static str,
+        target: impl Fn(&Value) -> Result<EntityRef<E>, Error> + Send + Sync + 'static,
+        field: FieldRef<E, S, I>,
+        custody: (Arc<dyn KeyProvider>, KmsScope),
+        authenticate: impl Fn(PrincipalId, IntentDigest, GrantTarget, &[u8]) -> Option<FreshAuthProof>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Result<(), Error>
+    where
+        P: Declares<E> + Declares<A>,
+        A: WorthAction + WritesField<E, I>,
+        E: WorthEntity + WritableField<I> + 'static,
+        S: SecretSlot + 'static,
+    {
+        let authority = Arc::new(Authority {
+            keys: custody.0,
+            kms: custody.1,
+            issue: Box::new(authenticate),
+        });
+        self.mount_field(
+            path,
+            Route::Secret(Box::new(move |session, head, params, _| {
+                let (op, size) = Operation::parse(head)?;
+                let id = target(params)?;
+                let authority = authority.clone();
+                // One allocation, so growth cannot leave a released copy.
+                Ok(Payload::Secret(
+                    Zeroizing::new(Vec::with_capacity(size)),
+                    Box::new(move |body| {
+                        authority.execute::<P, A, E, S, I>(&session, id, field, op, body)
+                    }),
+                ))
+            })),
+        )
+    }
+}
+
+enum Operation {
+    Seal,
+    Rotate,
+    Reveal,
+}
+
+impl Operation {
+    fn parse(head: &Head) -> Result<(Self, usize), Error> {
+        let Body::Fixed(size) = head.body else {
+            return Err(Error::Invalid);
+        };
+        if !head.post
+            || head.headers.contains_key("if-match")
+            || head.headers.contains_key("if-none-match")
+        {
+            return Err(Error::Invalid);
+        }
+        let op = match get(&head.headers, "secret-operation")? {
+            Some("seal") if size > 0 => Operation::Seal,
+            Some("rotate") if size == 0 => Operation::Rotate,
+            Some("reveal") if size > 0 => Operation::Reveal,
+            _ => return Err(Error::Invalid),
+        };
+        Ok((op, size))
+    }
+}
+
+type Issue =
+    dyn Fn(PrincipalId, IntentDigest, GrantTarget, &[u8]) -> Option<FreshAuthProof> + Send + Sync;
+
+struct Authority {
+    keys: Arc<dyn KeyProvider>,
+    kms: KmsScope,
+    issue: Box<Issue>,
+}
+
+impl Authority {
+    fn execute<P, A, E, S, const I: u16>(
+        &self,
+        session: &Session<P>,
+        id: EntityRef<E>,
+        field: FieldRef<E, S, I>,
+        op: Operation,
+        body: &[u8],
+    ) -> Result<Reply, Error>
+    where
+        P: Declares<E> + Declares<A>,
+        A: WorthAction + WritesField<E, I>,
+        E: WorthEntity + WritableField<I>,
+        S: SecretSlot,
+    {
+        let Self { keys, kms, issue } = self;
+        let custody = (keys.as_ref(), kms);
+        match op {
+            Operation::Seal => {
+                let plain = Zeroizing::new(
+                    decode_admitted::<S::Plain>(body, DecodeBudget::STORED)
+                        .map_err(|_| Error::Invalid)?,
+                );
+                session
+                    .act::<A, _>(Run::Fresh, id.id(), None, |d| {
+                        d.seal(id, field, &plain, custody)
+                    })
+                    .and_then(|a| a.executed())
+                    .map_err(|_| Error::Missing)?;
+            }
+            Operation::Rotate => {
+                let version = keys.active_version(kms).map_err(|_| Error::Transport)?;
+                session
+                    .act::<A, _>(Run::Fresh, id.id(), None, |d| {
+                        // Require disclosure before even a no-op rotation
+                        // can distinguish a populated slot from absence.
+                        d.field(id, field)?;
+                        d.rotate(id, field, custody, version)
+                    })
+                    .and_then(|a| a.executed())
+                    .map_err(|_| Error::Missing)?;
+            }
+            Operation::Reveal => {
+                let proof = issue(
+                    session.principal(),
+                    reveal_intent(id, field),
+                    GrantTarget::Entity(id.id()),
+                    body,
+                )
+                .ok_or(Error::Missing)?;
+                let plain = session
+                    .secrets()
+                    .reveal(id, field, &proof, keys.as_ref(), kms)
+                    .map_err(|_| Error::Missing)?;
+                let bytes = encode_column(plain.expose())
+                    .map_err(|_| Error::Encoding)?
+                    .into_vec();
+                return Ok(Reply {
+                    status: StatusCode::OK,
+                    headers: String::new(),
+                    data: Data::Secret(Bytes::from_owner(Zeroizing::new(bytes))),
+                });
+            }
+        }
+        Ok(Reply::committed())
+    }
+}

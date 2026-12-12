@@ -173,8 +173,11 @@ fn drive<P: WorthProgram>(
         let mut plain = if let Some(tls) = conn.tls.as_mut() {
             if !input.is_empty() {
                 consumed = input.len().min(SCRATCH);
-                deferred
-                    .extend(tls.receive(input.get(..consumed).ok_or(Error::Transport)?, scratch)?);
+                tls.receive(
+                    input.get(..consumed).ok_or(Error::Transport)?,
+                    scratch,
+                    &mut deferred,
+                )?;
             }
             deferred.as_slice()
         } else {
@@ -192,7 +195,7 @@ fn drive<P: WorthProgram>(
             if plain.len() > SCRATCH * 2 {
                 return Err(Error::TooLarge);
             }
-            conn.deferred = plain.to_vec();
+            conn.deferred.extend_from_slice(plain);
         } else {
             consumed = original - plain.len();
         }

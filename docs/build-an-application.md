@@ -663,6 +663,53 @@ the same key and request digest. Open the attached content with
 when done. For maintenance, pass only the deletion limits to
 `home.storage().reclaim_within_budget(limits)?`.
 
+### Serve files and protected fields over HTTP
+
+In the HTTP service, mount a declared action and its writable field.
+Resolve the target from the route's optional base64url JSON `params`.
+For a fixed vault, the mounts can look like this.
+
+```rust
+routes.blob::<Edit, _, _, _>(
+    "/drawing", move |_| Ok((MAIN, vault)), Vault::DRAWING, upload_key,
+)?;
+routes.secret::<Edit, _, _, _>(
+    "/pin", move |_| Ok(vault), Vault::PIN, (keys, kms),
+    move |who, intent, target, credential| {
+        issuer.issue(credential, who, intent, [target]).ok()
+    },
+)?;
+```
+
+Keep the service's 32-byte upload signing key secret and stable across
+restarts. Send the same application credentials on every request. Field
+routes reject `Idempotency-Key` and WebSocket upgrades.
+
+| Request to the blob route | Result |
+|---|---|
+| POST `multipart/form-data` with one part named `drawing` | 204 after attachment. A filename is optional and ignored. |
+| POST an empty body with `Upload-Operation: create` | 201 with `Upload-Token` and `Upload-Offset`. |
+| GET with `Upload-Token` | 204 with the durable `Upload-Offset`. |
+| POST raw bytes with `Upload-Operation: append`, `Upload-Token` and `Upload-Offset` | 204 with the flushed offset. A stale offset returns 409. |
+| POST the remaining bytes with the same headers and operation `finish` | 204 after committing the tail and attaching the file. |
+| GET without an upload token | 200, or 206 for a single byte range. A matching `If-None-Match` returns 304. Unsupported or unsatisfiable ranges return 416. |
+
+Use whole 64 KiB chunks for intermediate appends. After interruption,
+query the offset and resend from that byte. Only `finish` retains a short
+tail. The upload cap covers the complete multipart body or the cumulative
+resumable file. `max_body_bytes` bounds JSON and secret requests.
+
+Configure a trusted `FreshAuthIssuer` with a single-use challenge policy.
+The issuer must verify the credential for the principal, intent and target
+and recognize repeat presentations of one event by its original nonce
+and time. POST to the secret route with a fixed content length and
+`Secret-Operation` set to `seal`, `rotate` or `reveal`. Seal takes the
+declared plaintext's `encode_column` bytes. Rotate takes an empty body
+and uses the provider's active version. Both return 204. Reveal takes
+the fresh credential and returns a private, non-cacheable canonical
+column. Decode it with `decode_admitted` and wipe the client buffers
+after use. Ordinary queries expose no plaintext.
+
 ## 6. Read through `Session::pin`
 
 ```rust

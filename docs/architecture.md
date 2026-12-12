@@ -71,22 +71,22 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,259 | 1,500 | 123,967 |
-| `worth-value` | 4,081 | 12,000 | 92,319 |
-| `worth-expr` | 12,098 | 16,000 | 42,373 |
-| `worth-ptree` | 2,681 | 8,000 | 88,270 |
-| `worth-exec` | 3,164 | 7,000 | 71,857 |
-| `worth-merge` | 4,954 | 8,500 | 64,198 |
-| `worth-signal` | 9,449 | 20,000 | 68,693 |
-| `worth-store` | 10,103 | 42,000 | 69,347 |
-| `worth-authz` | 8,242 | 10,000 | 76,140 |
-| `worth-relational` | 37,623 | 58,000 | 59,244 |
-| `worth-macros` | 3,202 | 10,000 | 33,477 |
-| `worth-query-decl` | 8,654 | 10,000 | 30,275 |
-| `worth-query-host` | 15,621 | 24,000 | 21,621 |
-| `worth-http` | 3,048 | 8,000 | 3,048 |
+| `worth-id` | 1,259 | 1,500 | 125,588 |
+| `worth-value` | 4,081 | 12,000 | 93,935 |
+| `worth-expr` | 12,098 | 16,000 | 43,516 |
+| `worth-ptree` | 2,681 | 8,000 | 89,886 |
+| `worth-exec` | 3,164 | 7,000 | 73,473 |
+| `worth-merge` | 4,954 | 8,500 | 65,814 |
+| `worth-signal` | 9,449 | 20,000 | 70,309 |
+| `worth-store` | 10,108 | 42,000 | 70,968 |
+| `worth-authz` | 8,242 | 10,000 | 77,756 |
+| `worth-relational` | 38,096 | 58,000 | 60,860 |
+| `worth-macros` | 3,202 | 10,000 | 34,620 |
+| `worth-query-decl` | 8,654 | 10,000 | 31,418 |
+| `worth-query-host` | 15,642 | 24,000 | 22,764 |
+| `worth-http` | 4,170 | 8,000 | 4,170 |
 | `worth-devtools` | 2,952 | 7,000 | 2,952 |
-| **total** | **127,131** | 246,000 | |
+| **total** | **128,752** | 246,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -731,6 +731,22 @@ acknowledges the earlier commit without inventing its return value.
 The validator is a domain-separated SHA-256 digest of canonical disclosed
 page bytes. It carries no commit position.
 
+A blob mount selects a branch, entity and declared field. The edge signs
+the host staging ticket together with those coordinates, the route,
+action and principal. The host verifies custody on resume and attachment.
+Fixed-length and chunked bodies share one decoder. Multipart holds only a
+bounded part head or candidate delimiter and passes file slices directly
+to the host writer. An unfinished form aborts on drop. A resumable writer
+parks its durable prefix. A download opens through disclosure before
+evaluating validators or ranges. Its ETag derives from the pinned content
+digest. The outbound packet owns the reader and request permit through
+the final write, including a partially written TLS record.
+
+Protected mounts seal and rotate through declared actions. Reveal spends
+a fresh single-use proof in the host before decryption. A reusable policy
+cannot release plaintext. The edge keeps canonical secret bytes in
+zeroizing buffers and never sends them through the JSON or live codecs.
+
 Use `Accept: text/event-stream` for SSE, or upgrade `/ws` and send
 `Subscribe` or `Resume` for one live mount. Unsubscribe before changing
 mounts. WorthBin v1 carries a version byte, a type byte and a canonical
@@ -748,6 +764,12 @@ registrations. One reactor owns its slab and 16 KiB scratch buffers.
 Handlers run synchronously on its thread. Multiple reactors can share the
 server's admission limits. Dirty callbacks wake the poller, which also
 waits for the earliest posture, pacing, read, write or keepalive deadline.
+
+The parked-subscriber test charges the connection slab and retained Rust
+allocations. Its 3 KiB limit excludes native AWS-LC allocations and
+allocator overhead. Measure process RSS separately with warmed connections
+before sizing a deployment.
+
 A slow peer resynchronizes from a reset or disconnects. Each live write checks
 `LiveDelivery` against the watch's adopted posture and the authority clock.
 The engine publishes each authority change and the affected watches' new

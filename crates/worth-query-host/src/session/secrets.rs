@@ -108,6 +108,10 @@ impl<'s, P> SessionSecrets<'s, P> {
         let FreshAuthDecision::Allowed(admission) = decided else {
             return Err(Error::StepUpRequired(cell.entity));
         };
+        // A reusable action challenge cannot authorize plaintext release.
+        if admission.spends().is_none() {
+            return Err(Error::StepUpRequired(cell.entity));
+        }
         let mut tx = core.open_home_tx(FrontDoorOp::Secrets)?;
         let spent = tx
             .spend_fresh_auth(self.session.principal(), admission)

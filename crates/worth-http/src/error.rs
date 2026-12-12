@@ -13,6 +13,7 @@ pub enum Error {
     Precondition,
     InFlight,
     Conflict,
+    Offset,
     Indeterminate,
     Busy,
     Draining,
@@ -101,6 +102,13 @@ impl Error {
                 Conflict,
                 true,
                 "Retry the same keyed request later.",
+            ),
+            Self::Offset => (
+                409,
+                "UPLOAD_OFFSET",
+                Conflict,
+                true,
+                "Query the durable upload offset.",
             ),
             Self::Conflict => (
                 409,

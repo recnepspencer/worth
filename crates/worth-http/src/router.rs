@@ -1,3 +1,5 @@
+pub(crate) mod media;
+use self::media::Route;
 use crate::{
     codec,
     live::{Peer, Signal, Source, Streams},
@@ -35,6 +37,7 @@ pub struct WorthHttpRouter<P> {
     queries: BTreeMap<&'static str, Query<P>>,
     actions: BTreeMap<&'static str, Box<Write<P>>>,
     streams: Mutex<Streams<P>>,
+    pub(crate) fields: BTreeMap<&'static str, Route<P>>,
 }
 
 impl<P> Default for WorthHttpRouter<P> {
@@ -43,11 +46,19 @@ impl<P> Default for WorthHttpRouter<P> {
             queries: BTreeMap::new(),
             actions: BTreeMap::new(),
             streams: Mutex::default(),
+            fields: BTreeMap::new(),
         }
     }
 }
 
 impl<P: WorthProgram> WorthHttpRouter<P> {
+    pub(crate) fn mount_field(&mut self, path: &'static str, route: Route<P>) -> Result<(), Error> {
+        if self.actions.contains_key(path) || self.queries.contains_key(path) || path == "/ws" {
+            return Err(Error::Configuration);
+        }
+        insert(&mut self.fields, path, route)
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -81,6 +92,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 codec::rows::<Q, C>(&mut held, live.poll()?)
             })
         });
+        self.check_path(path)?;
         insert(
             &mut self.queries,
             path,
@@ -108,6 +120,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 codec::groups::<Q, C>(&mut held, live.poll()?)
             })
         });
+        self.check_path(path)?;
         insert(
             &mut self.queries,
             path,
@@ -193,7 +206,15 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 Acted::Indeterminate(_) => Err(Error::Indeterminate),
             }
         });
+        self.check_path(path)?;
         insert(&mut self.actions, path, write)
+    }
+
+    fn check_path(&self, path: &str) -> Result<(), Error> {
+        if self.fields.contains_key(path) {
+            return Err(Error::Configuration);
+        }
+        Ok(())
     }
 
     pub(crate) fn read(

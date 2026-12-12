@@ -67,6 +67,11 @@ impl BlobReader {
         self.pin
     }
 
+    /// SHA-256 of the complete representation held by this reader's pin.
+    pub fn content_digest(&self) -> [u8; 32] {
+        self.pin.id().to_bytes()
+    }
+
     /// The blob's length in bytes.
     pub fn len(&self) -> u64 {
         self.len
