@@ -41,7 +41,7 @@ pub(crate) struct WalScan {
     pub(crate) active_len: u64,
     pub(crate) records: Vec<RecoveredRecord>,
     pub(crate) repair: TailRepair,
-    /// Segments a published checkpoint retired whose removal was cut short.
+    /// Segments retired by a checkpoint or a pending suffix trim.
     pub(crate) stale: Vec<u64>,
     pub(crate) frames_scanned: usize,
     pub(crate) scan_steps: usize,
@@ -84,7 +84,13 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
         .map(|p| p.lsn);
     for (position, &index) in kept.iter().enumerate() {
         if trim.is_some_and(|lsn| scan.last_lsn >= lsn) {
-            scan.stale.push(index);
+            // A trim back to the checkpoint reuses the first name. Let
+            // tail repair replace it before retiring the rest of the suffix.
+            if index == manifest.wal_first_segment {
+                scan.repair = TailRepair::Recreate { index };
+            } else {
+                scan.stale.push(index);
+            }
             continue;
         }
         let last = position + 1 == kept.len();

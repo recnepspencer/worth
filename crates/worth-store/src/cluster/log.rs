@@ -1,9 +1,8 @@
 use super::{epoch, refused, ClusterStore};
 use crate::little_endian::{LeReader, LeWriter};
-use crate::manifest::{Manifest, MANIFEST_NAME};
-use crate::media::sync_full;
-use crate::recovery::{repair_tail, scan_log};
-use crate::wal::{segment_name, strict_kind, Need, RecordPayload, WalTip, CLUSTER_FRAME, WAL_DIR};
+use crate::manifest::Manifest;
+use crate::recovery::{reserve_wal, scan_log};
+use crate::wal::{strict_kind, Need, RecordPayload, WalTip, CLUSTER_FRAME};
 use crate::{BlobId, BlobStore, ClusterConfig, Error, LogCoord, Media};
 use std::collections::VecDeque;
 
@@ -138,26 +137,7 @@ pub(super) fn recover(
     {
         return Err(Error::ArchiveDiverged);
     }
-    for &index in &scan.stale {
-        media.remove(&segment_name(index))?;
-    }
-    if !scan.stale.is_empty() {
-        media.sync_namespace(WAL_DIR)?;
-    }
-    let (mut tip, _) = repair_tail(media, m.home, &scan)?;
-    tip.ends = std::mem::take(&mut scan.ends);
-    sync_full(media, &tip.active.name())?;
-    media.sync_namespace(WAL_DIR)?;
-    // A later idempotent replay can acknowledge this entire synced prefix
-    // without another manifest write. Keep the commit point independent.
-    m.durable_through = m.durable_through.max(scan.last_lsn);
-    if d.pending_trim.is_some() {
-        m.voter
-            .as_deref_mut()
-            .ok_or(Error::ForeignCommit)?
-            .pending_trim = None;
-        media.atomic_replace(MANIFEST_NAME, &m.encode()?)?;
-    }
+    let (tip, _) = reserve_wal(media, m, &mut scan)?;
     Ok((tip, coords))
 }
 
@@ -236,9 +216,13 @@ impl ClusterStore {
             {
                 return Err(refused("cannot replace committed history"));
             }
-            self.durable.pending_trim = Some(prev);
-            self.persist()?;
-            self.reload(self.manifest()?)?;
+            let mut next = self.manifest()?;
+            next.voter
+                .as_deref_mut()
+                .ok_or(Error::ForeignCommit)?
+                .pending_trim = Some(prev);
+            next.durable_through = prev.lsn;
+            self.reload(next)?;
         }
         if self.last() != prev {
             return Err(Error::OutsideCoverage);

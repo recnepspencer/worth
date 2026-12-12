@@ -86,13 +86,18 @@ barrier. An independent request and matching reply fence each read. The managed
 voter listener authenticates each peer. The host port passes bounded
 packets to Store, which alone decides votes, matches and commitment.
 
-A voter persists its term before accepting frames. A replacement first
-records the matching prefix as a trim intent. Reopening completes the cut,
-syncs the segment names and clears the intent before appending. A snapshot
-carries a committed coordinate, an authority floor and a content-addressed
-image. Its caller supplies a complete application image and stages it on
-the recipient. Installation preserves the local vote and term. When an
-archive hold is active, the archive owner must verify the external prefix
+A voter persists its term before accepting frames. Replacing a conflicting
+suffix records the matching prefix as a trim intent. A failed directory flush
+can leave the new manifest visible until a power loss restores its predecessor.
+Voter open, snapshot installation and suffix replacement share the standalone
+recovery ordering. They sync the retained WAL and durably replace the manifest
+before removing or truncating any segment. They clear a trim intent only after
+the repaired WAL and its segment names are durable.
+
+A snapshot carries a committed coordinate, an authority floor and a
+content-addressed image. Its caller supplies a complete application image
+and stages it on the recipient. Installation preserves the local vote and
+term. With an active archive hold, the owner must verify the external prefix
 again after a restart or leadership change before compaction can proceed.
 The voter checks that observation against the local committed log.
 A lagging follower can verify an external range from its exact committed

@@ -1,0 +1,15 @@
+{
+  "#meta": { "format": "ITF", "source": "crates/worth-store/tests/suite/voter_recovery/restart.rs" },
+  "vars": ["s"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "init", "kind": "none", "reserved": false, "oldBytes": true, "crashed": false, "opened": false },
+    { "#meta": { "index": 1 }, "op": "failed", "kind": "snapshot", "reserved": false, "oldBytes": true, "crashed": false, "opened": false },
+    { "#meta": { "index": 2 }, "op": "reserve", "kind": "snapshot", "reserved": true, "oldBytes": true, "crashed": false, "opened": false },
+    { "#meta": { "index": 3 }, "op": "cleanupCrash", "kind": "snapshot", "reserved": true, "oldBytes": false, "crashed": true, "opened": false },
+    { "#meta": { "index": 4 }, "op": "reopen", "kind": "snapshot", "reserved": true, "oldBytes": false, "crashed": false, "opened": true },
+    { "#meta": { "index": 5 }, "op": "failed", "kind": "trim", "reserved": false, "oldBytes": true, "crashed": false, "opened": false },
+    { "#meta": { "index": 6 }, "op": "reserve", "kind": "trim", "reserved": true, "oldBytes": true, "crashed": false, "opened": false },
+    { "#meta": { "index": 7 }, "op": "cleanupCrash", "kind": "trim", "reserved": true, "oldBytes": false, "crashed": true, "opened": false },
+    { "#meta": { "index": 8 }, "op": "reopen", "kind": "trim", "reserved": true, "oldBytes": false, "crashed": false, "opened": true }
+  ]
+}

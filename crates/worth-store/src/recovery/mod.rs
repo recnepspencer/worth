@@ -20,7 +20,7 @@ use crate::manifest::{Manifest, MANIFEST_NAME};
 use crate::media::{read_all, sync_full, FusedMedia};
 use crate::pages::{index_name, PageTable};
 use crate::recovery::scan::{TailRepair, WalScan};
-use crate::wal::{create_segment, Segment, WalTip, SEGMENT_HEADER_BYTES, WAL_DIR};
+use crate::wal::{create_segment, segment_name, Segment, WalTip, SEGMENT_HEADER_BYTES, WAL_DIR};
 use crate::{DirectoryMode, Error, Lsn, Media, PageRef};
 
 /// One record the WAL held beyond the last checkpoint.
@@ -211,33 +211,15 @@ pub(crate) fn inspect(
 fn reserve(media: &dyn Media, AdmittedRepair(pending): AdmittedRepair) -> Result<Recovered, Error> {
     let PendingRecovery {
         previous,
-        scan,
+        mut scan,
         epoch,
     } = pending;
-    if let Some(segment) = scan.chain.last() {
-        sync_full(media, &segment.name())?;
-        // A process may have exited after syncing the header but before
-        // persisting its name. Even an empty retained tip will serve appends.
-        media.sync_namespace(WAL_DIR)?;
-    }
-    let manifest = Manifest {
+    let mut manifest = Manifest {
         epoch: epoch.get(),
         recovery_cut: scan.last_lsn,
-        durable_through: scan.last_lsn,
         ..previous
     };
-    media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
-    let (mut tip, truncated_bytes) = repair_tail(media, manifest.home, &scan)?;
-    tip.ends = scan.ends;
-    for &index in &scan.stale {
-        media.remove(
-            &Segment {
-                index,
-                first_lsn: 0,
-            }
-            .name(),
-        )?;
-    }
+    let (tip, truncated_bytes) = reserve_wal(media, &mut manifest, &mut scan)?;
     remove_unpublished_indexes(media, &manifest)?;
     let report = RecoveryReport {
         epoch,
@@ -258,6 +240,42 @@ fn reserve(media: &dyn Media, AdmittedRepair(pending): AdmittedRepair) -> Result
         tip,
         recovery,
     })
+}
+
+/// Common ordering for an admitted standalone or voter prefix. A visible
+/// rename can still roll back on power loss. Even a manifest read at open
+/// must be durably replaced before deleting any bytes its predecessor needs.
+/// The voter commit point is independent of this physical recovery cut.
+pub(crate) fn reserve_wal(
+    media: &dyn Media,
+    manifest: &mut Manifest,
+    scan: &mut WalScan,
+) -> Result<(WalTip, u64), Error> {
+    if let Some(segment) = scan.chain.last() {
+        sync_full(media, &segment.name())?;
+        // A process may have exited after syncing the header but before
+        // persisting its name. Even an empty retained tip will serve appends.
+        media.sync_namespace(WAL_DIR)?;
+    }
+    manifest.durable_through = scan.last_lsn;
+    media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
+
+    let (mut tip, truncated) = repair_tail(media, manifest.home, scan)?;
+    tip.ends = std::mem::take(&mut scan.ends);
+    for &index in &scan.stale {
+        media.remove(&segment_name(index))?;
+    }
+    if let Some(voter) = manifest.voter.as_deref_mut()
+        && voter.pending_trim.is_some()
+    {
+        // A failed clear can leave either manifest. Both must describe a
+        // fully repaired log, including the names of any removed segments.
+        sync_full(media, &tip.active.name())?;
+        media.sync_namespace(WAL_DIR)?;
+        voter.pending_trim = None;
+        media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
+    }
+    Ok((tip, truncated))
 }
 
 /// Cuts the torn tail (only after the epoch reservation is durable) and

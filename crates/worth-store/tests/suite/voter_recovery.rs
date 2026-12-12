@@ -6,6 +6,7 @@ use worth_store::{
 
 mod conformance;
 mod persistence;
+mod restart;
 
 const A: MemberKey = [1; 32];
 const B: MemberKey = [2; 32];

@@ -13,7 +13,10 @@ reached on the unmutated model by simulation and by Apalache within the same
 bound, so no invariant holds vacuously. The three-voter check explores five
 macro-steps and four terms. Replay cluster.itf.json from worth-store
 (tests/suite/voter_recovery/conformance.rs) through ClusterTrace and require
-an early publication in the same trace to fail. Also replay the ITF traces
+an early publication in the same trace to fail. Check the voter recovery
+projection through eight steps, replay voter_cleanup.itf.json from
+tests/suite/voter_recovery/restart.rs, and reject rollback after WAL loss.
+Also replay the ITF traces
 `directory.itf.json` from worth-query-host (tests/suite/directory_open/trace.rs)
 through `DirectoryOpenTrace`, and the worth-store traces: `recovery.itf.json`
 (tests/suite/formal_vectors.rs) through `DoubleCrashRecoveryTrace`, and
@@ -114,6 +117,7 @@ WITNESSES: list[tuple[str, str, str]] = [
 # (model file, trace module, recorded trace)
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (HERE / "ClusterFailover.qnt", "ClusterTrace", HERE / "cluster.itf.json"),
+    (HERE / "ClusterFailover.qnt", "VoterRecoveryTrace", HERE / "voter_cleanup.itf.json"),
     (HERE / "RecursiveRecovery.qnt", "RecursiveRecoveryTrace", HERE / "recursive.itf.json"),
     (HERE / "DirectoryOpen.qnt", "DirectoryOpenTrace", HERE / "directory.itf.json"),
     (HERE / "DoubleCrashRecoveryTrace.qnt", "DoubleCrashRecoveryTrace", HERE / "recovery.itf.json"),
@@ -159,6 +163,14 @@ def rows() -> list[Row]:
     table: list[Row] = []
     cluster = str(HERE / "ClusterFailover.qnt")
     for mode, module, prop, bound in [
+        ("check", "DurableRecovery", "Reopenable", "8"),
+        ("witness", "DurableRecovery", "witnessRollback", "3"),
+        ("witness", "DurableRecovery", "witnessSnapshot", "4"),
+        ("witness", "DurableRecovery", "witnessTrim", "4"),
+        ("witness", "DurableRecovery", "witnessClear", "7"),
+        ("refute", "RemoveBeforeReserve", "Reopenable", "2"),
+        ("refute", "TruncateBeforeReserve", "Reopenable", "2"),
+        ("refute", "ClearBeforeRepair", "Reopenable", "4"),
         ("check", "Agreement", "Safe", "5"),
         ("witness", "Agreement", "witnessSupersededMinority", "3"),
         ("witness", "Agreement", "witnessLostClaim", "2"),
@@ -205,17 +217,17 @@ def rows() -> list[Row]:
     return table + replica_rows()
 
 
-def rejects_early_publication() -> bool:
-    trace = json.loads((HERE / "cluster.itf.json").read_text(encoding="utf-8"))
-    trace["states"][2]["committed"] = 1
+def rejects_tampering(name: str, module: str, index: int, field: str, value: object) -> bool:
+    trace = json.loads((HERE / name).read_text(encoding="utf-8"))
+    trace["states"][index][field] = value
     with tempfile.TemporaryDirectory() as tmp:
         path = pathlib.Path(tmp) / "premature.itf.json"
         path.write_text(json.dumps(trace), encoding="utf-8")
-        args = ["trace", str(HERE / "ClusterFailover.qnt"), str(path), "--module", "ClusterTrace"]
+        args = ["trace", str(HERE / "ClusterFailover.qnt"), str(path), "--module", module]
         outcome = next(run_batch.outcomes([args], 1))
     rejected = outcome.returncode == 1 and "QNT508" in outcome.output
     verdict = "rejected" if rejected else "FAILED"
-    print(f"| trace | ClusterTrace | premature publication | {verdict} | quint test, 1 sample |")
+    print(f"| trace | {module} | changed {field} at step {index} | {verdict} | quint test, 1 sample |")
     return rejected
 
 
@@ -229,7 +241,8 @@ def main(argv: list[str]) -> int:
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
-    passed.append(rejects_early_publication())
+    passed.append(rejects_tampering("cluster.itf.json", "ClusterTrace", 2, "committed", 1))
+    passed.append(rejects_tampering("voter_cleanup.itf.json", "VoterRecoveryTrace", 3, "reserved", False))
     return 0 if all(passed) else 1
 
 

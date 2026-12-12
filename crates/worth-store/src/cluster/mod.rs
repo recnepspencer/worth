@@ -128,7 +128,6 @@ impl ClusterStore {
         })?;
         let health = media.health();
         let (tip, coords) = log::recover(media.as_ref(), &mut manifest, &blobs)?;
-        media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
         for repair in repairs {
             repair.apply(media.as_ref())?;
         }
@@ -202,7 +201,7 @@ impl ClusterStore {
             epoch: epoch(self.durable.term)?,
             wal_first_segment: self.first,
             checkpoint_lsn: self.durable.snapshot_boundary.lsn,
-            durable_through: self.durable.pending_trim.unwrap_or_else(|| self.last()).lsn,
+            durable_through: self.last().lsn,
             ..Manifest::fresh(self.config.home)
         })
     }

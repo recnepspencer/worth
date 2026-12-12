@@ -13,7 +13,8 @@
 // Provider is an external atomic stable-key deduper with monotone fence
 // (NoFence omits term check), not a Store implementation. Non-Byzantine
 // authenticated identities, full sync, nonrollback and collision-free hashes.
-// Outside model: byte corruption, partial trims, staged object transfer,
+// VoterRecovery below refines the local snapshot/trim publication boundary.
+// Outside Agreement: byte corruption, partial trims, staged object transfer,
 // read pins, transport, simultaneous active workers and host claim admission.
 // Four terms, three voters, one contested first slot, five macro-steps.
 // Break initial symmetry (A campaigns with B). A win may immediately
@@ -136,4 +137,98 @@ module ClusterTrace {
     o.leader == s.leader, o.vote == node(2).vote, o.firstA == node(1).log.first,
     o.firstB == node(2).log.first, o.firstC == node(3).log.first,
     o.committed == s.committed, o.snap == node(1).log.snap }
+}
+
+// Assumptions & Code-Path Map (local refinement of snapshot and replicate)
+// Reopenable: after a power loss, the selected manifest's dependencies
+// remain readable. Model one voter after validating a complete prefix.
+// cluster/snapshot.rs install and cluster/log.rs store_entry select a cut.
+// media/ram_media.rs VisibleReplaceSyncFailure exposes a replacement but
+// keeps the prior durable name. Environment assumption: atomic replacement
+// can recover either complete file. The old file may require every WAL byte.
+// cluster/mod.rs start and reload both reach recovery/mod.rs reserve_wal.
+// RemoveBeforeReserve and TruncateBeforeReserve skip its durable reservation.
+// ClearBeforeRepair forgets pending_trim before repair_tail and WAL sync.
+// Media::remove and truncate are durable on return. Collapse the first
+// destructive operation to loss of the old prefix, and all remaining work
+// to repair. A failed trim clear can also be visible without being durable.
+// Ghost flags crashed and opened distinguish power loss from process restart.
+// Bound: eight steps cover a failed rename, reserve, cleanup, repair,
+// clear, crash and reopen. Also witness rollback before cleanup.
+// Rust trace: tests/suite/voter_recovery/restart.rs observes a successful
+// manifest publication, a crash at the first WAL change and a fresh open.
+// Outside: byte validation, multiple segments, object custody, term and vote
+// transitions, elections and user-visible results (see Agreement above).
+module VoterRecovery {
+  const bug: str
+  // 0 = predecessor, 1 = snapshot or pending trim, 2 = completed trim.
+  type Recovery = { kind: str, visible: int, durable: int, oldBytes: bool,
+                    repaired: bool, crashed: bool, opened: bool }
+  var r: Recovery
+  pure val initial = { kind: "none", visible: 0, durable: 0, oldBytes: true,
+                       repaired: false, crashed: false, opened: false }
+  action init = r' = initial
+  action failedRename(kind: str): bool = all {
+    r.kind == "none" or r.opened,
+    kind == "snapshot" or kind == "trim",
+    r' = { ...initial, kind: kind, visible: 1 }
+  }
+  val active = not(r.crashed) and not(r.opened)
+  action reserve = all { active, r.visible > r.durable,
+    r' = { ...r, durable: r.visible } }
+  action cleanup(powerLoss: bool): bool = all {
+    active, r.visible == 1, r.oldBytes,
+    r.durable == 1 or (r.kind == "snapshot" and bug == "early-remove")
+      or (r.kind == "trim" and bug == "early-truncate"),
+    r' = { ...r, oldBytes: false, crashed: powerLoss,
+           visible: if (powerLoss) r.durable else r.visible }
+  }
+  action repair = all { active, not(r.oldBytes), r.visible == 1,
+    r' = { ...r, repaired: true } }
+  action clear(flushed: bool): bool = all {
+    active, r.kind == "trim", r.durable == 1, r.visible == 1,
+    r.repaired or bug == "early-clear",
+    r' = { ...r, visible: 2, durable: if (flushed) 2 else 1 }
+  }
+  action crash(keep: bool): bool = {
+    val recovered = if (keep) r.visible else r.durable
+    all { active, r.kind != "none",
+      r' = { ...r, crashed: true, visible: recovered, durable: recovered } }
+  }
+  val Reopenable = not(r.crashed) or and {
+    r.visible == r.durable,
+    r.durable != 0 or r.oldBytes,
+    r.durable != 2 or r.repaired
+  }
+  action reopen = all { r.crashed, Reopenable,
+    r' = { ...r, opened: true, crashed: false } }
+  action step = {
+    nondet choice = Set(true,false).oneOf()
+    any { failedRename("trim"), failedRename("snapshot"), reserve,
+          cleanup(choice), repair, clear(choice), crash(choice), reopen, r' = r }
+  }
+  val witnessRollback = r.opened and r.durable == 0 and r.oldBytes
+  val witnessSnapshot = r.opened and r.kind == "snapshot" and not(r.oldBytes)
+  val witnessTrim = r.opened and r.kind == "trim" and not(r.oldBytes) and r.durable == 1
+  val witnessClear = r.opened and r.durable == 2
+}
+module DurableRecovery { import VoterRecovery(bug = "none").* }
+module RemoveBeforeReserve { import VoterRecovery(bug = "early-remove").* }
+module TruncateBeforeReserve { import VoterRecovery(bug = "early-truncate").* }
+module ClearBeforeRepair { import VoterRecovery(bug = "early-clear").* }
+
+module VoterRecoveryTrace {
+  import VoterRecovery(bug = "none").*
+  type Observation = { op: str, kind: str, reserved: bool, oldBytes: bool, crashed: bool, opened: bool }
+  action start = init
+  action replay(o: Observation): bool = any {
+    all { o.op == "failed", failedRename(o.kind) },
+    all { o.op == "reserve", reserve },
+    all { o.op == "cleanupCrash", cleanup(true) },
+    all { o.op == "reopen", reopen }
+  }
+  def matches(o: Observation): bool = and {
+    Reopenable, o.kind == r.kind, o.reserved == (r.durable > 0),
+    o.oldBytes == r.oldBytes, o.crashed == r.crashed, o.opened == r.opened
+  }
 }
