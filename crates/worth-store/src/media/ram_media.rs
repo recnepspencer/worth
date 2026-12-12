@@ -1,5 +1,6 @@
 //! Deterministic in-memory [`Media`] with programmable crash points.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use crate::media::counters::MediaCounters;
@@ -20,6 +21,7 @@ use crate::{
 pub struct RamMedia {
     disk: RamDisk,
     handle: u64,
+    writer: Arc<AtomicBool>,
     /// The disk's crash count when the handle opened.
     born: u64,
     plan: FaultPlan,
@@ -49,6 +51,7 @@ impl RamMedia {
         Self {
             disk: disk.clone(),
             handle,
+            writer: Arc::default(),
             born,
             plan,
             clock: Mutex::new(FaultClock::default()),
@@ -131,9 +134,11 @@ fn land(
 }
 
 impl Media for RamMedia {
-    fn lock(&self) -> Result<(), Error> {
+    fn lock(&self) -> Result<crate::WriterLease, Error> {
+        let lease = crate::WriterLease::acquire(&self.writer)?;
         let handle = self.handle;
-        self.run(MediaOp::Lock, "lock", |state, _| state.lock(handle))
+        self.run(MediaOp::Lock, "lock", |state, _| state.lock(handle))?;
+        Ok(lease)
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {

@@ -7,7 +7,7 @@ mod windows_namespace;
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, Write};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use cap_std::fs::{Dir, OpenOptions};
@@ -46,6 +46,7 @@ pub struct FsMedia {
     root: Dir,
     mode: Option<crate::DirectoryMode>,
     lock: Mutex<Option<File>>,
+    writer: Arc<AtomicBool>,
     known_dirs: Mutex<BTreeSet<String>>,
     appends: ArtifactAppendHandleCache,
     counters: Arc<MediaCounters>,
@@ -155,8 +156,10 @@ impl FsMedia {
 }
 
 impl Media for FsMedia {
-    fn lock(&self) -> Result<(), Error> {
-        self.lock_directory()
+    fn lock(&self) -> Result<crate::WriterLease, Error> {
+        let lease = crate::WriterLease::acquire(&self.writer)?;
+        self.lock_directory()?;
+        Ok(lease)
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {

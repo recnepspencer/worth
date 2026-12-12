@@ -35,6 +35,7 @@ impl FsMedia {
             root,
             mode,
             lock: Mutex::new(None),
+            writer: Arc::default(),
             known_dirs: Mutex::new(BTreeSet::from([String::new()])),
             appends: ArtifactAppendHandleCache::default(),
             counters: Arc::default(),

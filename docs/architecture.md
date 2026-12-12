@@ -42,6 +42,12 @@ work the same way for every table, including the engine's own system rows.
 
 ### WAL receipts and recovery
 
+One device handle holds the filesystem or RAM writer lock. Each open also
+requires that handle's exclusive `WriterLease`, returned by `Media::lock`
+and forwarded by wrappers. The fused media owns it through admission and
+until the last store, page or blob handle drops. Keeping a raw media
+`Arc` allows later reuse without admitting two simultaneous writers.
+
 Store records a separate little-endian `u64` durable end immediately after
 the recovery cut in the CRC32C-protected `WRSTMAN2` manifest. A fresh home
 starts at zero and a seeded home starts at its seed LSN. Older manifests

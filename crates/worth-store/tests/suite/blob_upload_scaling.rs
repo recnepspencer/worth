@@ -51,7 +51,7 @@ impl<M: Media> Ledger<M> {
 }
 
 impl<M: Media> Media for Ledger<M> {
-    fn lock(&self) -> Result<(), Error> {
+    fn lock(&self) -> Result<worth_store::WriterLease, Error> {
         self.inner.lock()
     }
 

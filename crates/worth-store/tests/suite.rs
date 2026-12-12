@@ -34,6 +34,7 @@ mod suite {
     mod ram_media;
     mod recovery_oracle;
     mod refusal_specs;
+    mod writer_ownership;
 }
 
 use std::path::PathBuf;
@@ -309,7 +310,7 @@ impl<M: Media> ScriptedMedia<M> {
 }
 
 impl<M: Media> Media for ScriptedMedia<M> {
-    fn lock(&self) -> Result<(), Error> {
+    fn lock(&self) -> Result<worth_store::WriterLease, Error> {
         self.plain(MediaOp::Lock, "")?;
         self.inner.lock()
     }

@@ -6,8 +6,7 @@ use std::sync::{Arc, Mutex};
 use worth_id::{CommitSeq, HomeId, RecoveryEpoch, Stamp};
 
 use crate::manifest::OpenManifest;
-use crate::media::FusedMedia;
-use crate::recovery::{inspect, reserve, Recovered, RecoveredRecord, RecoveryReader};
+use crate::recovery::{inspect, lock_media, reserve, Recovered, RecoveredRecord, RecoveryReader};
 use crate::wal::{Need, RecordPayload, WalLog, WalSettings};
 use crate::{
     BlobStore, Commit, DirectoryMode, Durability, DurablyCommitted, Error, FsMedia, Lsn, Media,
@@ -105,10 +104,10 @@ impl Store {
                 (Arc::new(FsMedia::open_path(&path, Some(mode))?), Some(mode))
             }
         };
-        let fused = FusedMedia::new(media);
+        let fused = lock_media(media, mode)?;
         let health = fused.health();
+        let (pending, table) = inspect(&fused, config.home, floor, mode)?;
         let media: Arc<dyn Media> = Arc::new(fused);
-        let (pending, table) = inspect(media.as_ref(), config.home, floor, mode)?;
         let pages = PagedNodeStore::open(media.clone(), config.home, config.cache_pool(), table);
         let (blobs, repairs) = BlobStore::scan(
             media.clone(),

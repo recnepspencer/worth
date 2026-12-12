@@ -134,10 +134,12 @@ fn crash_before_a_sync_loses_the_unsynced_append() {
 fn only_one_writer_holds_the_media_lock_at_a_time() {
     let disk = RamDisk::new();
     let (first, second) = (RamMedia::new(&disk), RamMedia::new(&disk));
-    first.lock().unwrap();
+    let lease = first.lock().unwrap();
+    assert!(matches!(first.lock(), Err(Error::WriterLocked)));
     assert!(matches!(second.lock(), Err(Error::WriterLocked)));
+    drop(lease);
     drop(first);
-    second.lock().unwrap();
+    let _lease = second.lock().unwrap();
     drop(second);
     let (store, _) = Store::open(RamMedia::new(&disk), config(1)).unwrap();
     assert!(matches!(

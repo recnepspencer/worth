@@ -121,7 +121,7 @@ impl GatedMedia {
 }
 
 impl Media for GatedMedia {
-    fn lock(&self) -> Result<(), Error> {
+    fn lock(&self) -> Result<worth_store::WriterLease, Error> {
         self.inner.lock()
     }
 

@@ -1,6 +1,29 @@
 //! The `Media` seam: the only way storage bytes reach a device.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use crate::{Error, MediaCounterObserver};
+
+/// Exclusive use of an already locked device handle by one open. Wrappers
+/// forward the inner lease so sharing the same handle cannot bypass it.
+#[must_use = "dropping the lease releases the handle for another open"]
+pub struct WriterLease(Arc<AtomicBool>);
+
+impl WriterLease {
+    pub(super) fn acquire(active: &Arc<AtomicBool>) -> Result<Self, Error> {
+        active
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .map_err(|_| Error::WriterLocked)?;
+        Ok(Self(active.clone()))
+    }
+}
+
+impl Drop for WriterLease {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
 
 /// How strongly a sync flushes written bytes toward the device.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -31,9 +54,10 @@ pub enum AchievedDurability {
 /// durable when they return. Every operation is counted by the media itself,
 /// so a [`MediaCounterObserver`] sees every read and sync a store performs.
 pub trait Media: Send + Sync {
-    /// Takes the exclusive mutation lock for this media handle; refuses with
-    /// [`Error::WriterLocked`] while another handle holds it.
-    fn lock(&self) -> Result<(), Error>;
+    /// Locks the device for this handle's lifetime and leases the handle
+    /// to one writer. A competing handle or lease returns [`Error::WriterLocked`].
+    /// Wrappers must return the underlying device's lease.
+    fn lock(&self) -> Result<WriterLease, Error>;
 
     /// `len` bytes at `offset`; refuses a range past the end.
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error>;

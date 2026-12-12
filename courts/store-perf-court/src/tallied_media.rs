@@ -92,7 +92,7 @@ impl<M: Media> TalliedMedia<M> {
 }
 
 impl<M: Media> Media for TalliedMedia<M> {
-    fn lock(&self) -> Result<(), Error> {
+    fn lock(&self) -> Result<worth_store::WriterLease, Error> {
         self.inner.lock()
     }
 
