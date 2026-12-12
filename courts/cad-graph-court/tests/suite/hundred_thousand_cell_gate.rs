@@ -83,7 +83,7 @@ fn a_hundred_thousand_cell_graph_meets_its_gates() {
         )
     })
     .unwrap();
-    let (fenced, revalidated) = timed(|| home.commit(tx, None));
+    let (fenced, revalidated) = timed(|| home.commit(tx));
     assert!(fenced.is_committed(), "{fenced:?}");
 
     // A 2,000-row batch commit.
@@ -99,7 +99,7 @@ fn a_hundred_thousand_cell_graph_meets_its_gates() {
             .unwrap();
     }
     let ((receipt, batch_time), batch_allocations) =
-        allocations_during(|| timed(|| home.commit(tx, None).into_result().unwrap()));
+        allocations_during(|| timed(|| home.commit(tx).into_result().unwrap()));
     assert!(receipt.changed());
 
     // Spatial queries on the committed head.

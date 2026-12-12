@@ -205,11 +205,9 @@ impl CommitLifecycle {
     /// [`Transition::FastForward`] where it moves the ref.
     pub(crate) const fn transition(self) -> Transition {
         match self {
-            Self::Act
-            | Self::ActAsPrincipal
-            | Self::CommitExpected
-            | Self::KeyedRun
-            | Self::FireSchedule => Transition::Commit,
+            Self::Act | Self::ActAsPrincipal | Self::KeyedRun | Self::FireSchedule => {
+                Transition::Commit
+            }
             Self::MergeBranch | Self::PreviewMerge => Transition::ThreeWayMerge,
             Self::CherryPick => Transition::CherryPick,
             Self::RevertCommit => Transition::Revert,

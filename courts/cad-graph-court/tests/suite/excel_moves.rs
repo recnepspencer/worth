@@ -40,7 +40,7 @@ fn a_commit_racing_a_formula_retargeted_at_the_cell_it_writes_never_publishes_a_
     assert_eq!(shown(&home, formula, RESULT), 1, "the formula now reads X");
     assert!(
         matches!(
-            home.commit(slow, None),
+            home.commit(slow),
             CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged))
         ),
         "a rebase that leaves the retargeted formula unsettled is refused"
@@ -171,20 +171,17 @@ fn a_commit_rebased_onto_a_head_an_earlier_rebase_left_unsettled_is_refused() {
     slow.put(x, VALUE, int(20)).unwrap();
 
     assert!(matches!(
-        home.commit(unrelated, None),
+        home.commit(unrelated),
         CommitOutcome::Committed(_)
     ));
-    assert!(matches!(
-        home.commit(repoint, None),
-        CommitOutcome::Committed(_)
-    ));
+    assert!(matches!(home.commit(repoint), CommitOutcome::Committed(_)));
     assert_eq!(
         shown(&home, formula, RESULT),
         1,
         "the rebased repoint reads X"
     );
     assert!(
-        refused(home.commit(slow, None)),
+        refused(home.commit(slow)),
         "a head a rebase left unsettled cannot hold a second rebase"
     );
     assert_eq!(
@@ -222,13 +219,10 @@ fn a_formula_an_undo_left_unsettled_fences_its_reads_in_the_commit_that_settles_
     repoint
         .put(formula, TARGET, vec![Value::Entity(b)])
         .unwrap();
-    assert!(matches!(
-        first.commit(repoint, None),
-        CommitOutcome::Committed(_)
-    ));
+    assert!(matches!(first.commit(repoint), CommitOutcome::Committed(_)));
     assert_eq!(shown(&first, formula, RESULT), 1, "the formula now reads B");
     assert!(
-        refused(first.commit(edit, None)),
+        refused(first.commit(edit)),
         "the edit settled the formula through a target the repoint changed"
     );
     assert_eq!(

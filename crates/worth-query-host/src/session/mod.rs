@@ -150,6 +150,7 @@ impl<P> Session<P> {
     /// ([`Run::Fresh`]) or at most once per idempotency key
     /// ([`Run::Keyed`]); a commit another landed before reruns `write` on
     /// the new head only when that commit moved a row `write` read.
+    /// [`Draft::expect_head`] disables rebasing and retry for that attempt.
     pub fn act<A: WorthAction, R>(
         &self,
         run: Run,
@@ -179,14 +180,7 @@ impl<P> Session<P> {
         P: Declares<A>,
     {
         let target = (self.branch()?, self.actor);
-        crate::write::act(
-            &self.core,
-            target,
-            (subject, proof),
-            None,
-            crate::write::ActionMode::Run(run),
-            write,
-        )
+        crate::write::act(&self.core, target, (subject, proof), None, run, write)
     }
 
     /// The latest committed state, including expired or released grants.
@@ -228,20 +222,15 @@ impl<P> Session<P> {
         expected: ExpectedHeadToken,
         subject: EntityId,
         proof: Option<&FreshAuthProof>,
-        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+        mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
     ) -> Result<Acted<R>, E>
     where
         P: Declares<A>,
     {
-        let target = (self.branch()?, self.actor);
-        crate::write::act(
-            &self.core,
-            target,
-            (subject, proof),
-            None,
-            crate::write::ActionMode::Expected(expected),
-            write,
-        )
+        self.try_act(Run::Fresh, subject, proof, |draft| {
+            draft.expect_head(&expected)?;
+            write(draft)
+        })
     }
 
     /// The one read door: pins the session's branch head as the principal

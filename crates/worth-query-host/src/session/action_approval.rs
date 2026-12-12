@@ -137,7 +137,7 @@ impl<P> Session<P> {
             (self.branch()?, self.reader()),
             (plan.subject, proof),
             Some((plan.bound, plan.digest.to_bytes())),
-            write::ActionMode::Run(run),
+            run,
             |draft| write(draft, &input),
         )
     }

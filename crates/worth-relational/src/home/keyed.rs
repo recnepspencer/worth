@@ -281,12 +281,14 @@ impl Home {
                 effects: Vec::new(),
             };
             tx.home.put(key, receipt.cell())?;
+            let fenced = tx.head_fenced();
             match self.commit_checked(&pass, tx, |_| Ok(())) {
                 CommitOutcome::Committed(receipt) => {
                     return Ok(KeyedOutcome::Executed((), receipt))
                 }
-                CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged))
-                | CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::WriteWrite)) => {}
+                CommitOutcome::ProvenNoEffect(Error::Conflict(
+                    ConflictReason::ReadSetChanged | ConflictReason::WriteWrite,
+                )) if !fenced => {}
                 CommitOutcome::ProvenNoEffect(refused) => return Err(refused.into()),
                 CommitOutcome::Indeterminate(error) => {
                     return Ok(KeyedOutcome::Indeterminate(error))

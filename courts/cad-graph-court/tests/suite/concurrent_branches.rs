@@ -83,7 +83,7 @@ fn run(threads: usize) -> Run {
                         let begun = clock.monotonic();
                         let mut tx = home.begin(branch, None).unwrap();
                         tx.put(cell, VALUE, int(at as i64)).unwrap();
-                        match home.commit(tx, None) {
+                        match home.commit(tx) {
                             CommitOutcome::Committed(receipt) => {
                                 assert_eq!(receipt.derived().evaluated, 1);
                             }

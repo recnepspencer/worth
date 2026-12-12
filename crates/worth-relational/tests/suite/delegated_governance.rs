@@ -64,7 +64,7 @@ fn a_governance_change_alone_needs_no_commit_on_a_protected_branch() {
     let (home, _, delegator) = delegating();
     let mut tx = home.begin(MAIN, Some(delegator)).unwrap();
     tx.govern(child(principal(2))).unwrap();
-    home.commit(tx, None).into_result().unwrap();
+    home.commit(tx).into_result().unwrap();
     assert!(granted(&home));
 }
 
@@ -74,7 +74,7 @@ fn a_governance_change_beside_a_row_write_still_needs_the_branch() {
     let mut tx = home.begin(MAIN, Some(delegator)).unwrap();
     tx.govern(child(principal(2))).unwrap();
     label(&mut tx, "smuggled", 1);
-    let refused = home.commit(tx, None).into_result();
+    let refused = home.commit(tx).into_result();
     assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
     assert!(!granted(&home), "nothing landed");
 }
@@ -85,7 +85,7 @@ fn a_parent_lapsing_between_begin_and_seal_refuses_the_delegation() {
     let mut tx = home.begin(MAIN, Some(delegator)).unwrap();
     tx.govern(child(principal(2))).unwrap();
     clock.advance(std::time::Duration::from_secs(2)).unwrap();
-    let refused = home.commit(tx, None).into_result();
+    let refused = home.commit(tx).into_result();
     assert!(
         matches!(
             refused,
@@ -131,7 +131,7 @@ fn a_rows_protection_revokes_its_grants_from_main_alone() {
     );
     let mut on_main = home.begin(MAIN, Some(protector)).unwrap();
     on_main.govern(revoke).unwrap();
-    home.commit(on_main, None).into_result().unwrap();
+    home.commit(on_main).into_result().unwrap();
     assert!(home.grants_on(target).unwrap().is_empty());
 }
 

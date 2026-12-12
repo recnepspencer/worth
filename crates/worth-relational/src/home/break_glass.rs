@@ -253,7 +253,7 @@ impl Home {
         };
         tx.grant(&grant)?;
         tx.audit(audit.intent()?);
-        let receipt = self.commit(tx, None).into_result()?;
+        let receipt = self.commit(tx).into_result()?;
         Ok(Elevation { grant, receipt })
     }
 }

@@ -63,7 +63,7 @@ fn an_expected_stamp_admits_the_commit_only_while_the_entity_is_unchanged() {
     tagged(&mut tx, face, 2).unwrap();
     court
         .home
-        .commit(tx, None)
+        .commit(tx)
         .into_result()
         .expect("the stamp still holds");
 
@@ -71,7 +71,7 @@ fn an_expected_stamp_admits_the_commit_only_while_the_entity_is_unchanged() {
     stale.expect_stamp(face, seen);
     tagged(&mut stale, face, 3).unwrap();
     assert!(matches!(
-        court.home.commit(stale, None).into_result(),
+        court.home.commit(stale).into_result(),
         Err(Error::ExpectationFailed { entity }) if entity == face
     ));
 }
@@ -91,7 +91,7 @@ fn an_expected_stamp_read_before_a_racing_commit_refuses_at_the_fence() {
     tagged(&mut slow, other, 9).unwrap();
     court.home.act(MAIN, |tx| tagged(tx, face, 5)).unwrap();
     assert_eq!(
-        conflict(court.home.commit(slow, None)),
+        conflict(court.home.commit(slow)),
         ConflictReason::ReadSetChanged
     );
 }
@@ -104,7 +104,7 @@ fn an_expected_field_refuses_a_commit_when_the_field_holds_another_value() {
     wrong.expect_cell(face, TAG, vec![Value::Int(7)]);
     tagged(&mut wrong, face, 2).unwrap();
     assert!(matches!(
-        court.home.commit(wrong, None).into_result(),
+        court.home.commit(wrong).into_result(),
         Err(Error::ExpectationFailed { .. })
     ));
     let mut right = court.home.begin(MAIN, None).unwrap();
@@ -112,7 +112,7 @@ fn an_expected_field_refuses_a_commit_when_the_field_holds_another_value() {
     tagged(&mut right, face, 2).unwrap();
     court
         .home
-        .commit(right, None)
+        .commit(right)
         .into_result()
         .expect("the field holds 1");
 }
@@ -160,7 +160,7 @@ fn an_empty_spatial_probe_conflicts_with_a_racing_commit_that_fills_the_box() {
         })
         .unwrap();
     assert_eq!(
-        conflict(court.home.commit(slow, None)),
+        conflict(court.home.commit(slow)),
         ConflictReason::ReadSetChanged
     );
 }
@@ -176,7 +176,7 @@ fn a_spatial_probe_elsewhere_lets_an_unrelated_racing_commit_through() {
     court.home.act(MAIN, |tx| tagged(tx, other, 8)).unwrap();
     court
         .home
-        .commit(slow, None)
+        .commit(slow)
         .into_result()
         .expect("the box is still empty");
 }
@@ -193,7 +193,7 @@ fn a_write_to_an_entity_with_no_adjacency_conflicts_with_a_racing_edge_to_it() {
         .act(MAIN, |tx| tx.relate(ADJACENT, lonely, neighbour))
         .unwrap();
     assert_eq!(
-        conflict(court.home.commit(slow, None)),
+        conflict(court.home.commit(slow)),
         ConflictReason::ReadSetChanged
     );
 }

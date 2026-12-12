@@ -218,7 +218,8 @@ Undo cannot restore the deleted records.
 | Field revisions | `worth-query-host/src/read/history.rs::PinnedSnapshot::why_changed` | `ReadView::why_changed`, `commit_meta` and disclosed field cells. |
 | Snapshot differences | `worth-query-host/src/session/changes.rs::PinnedSnapshot::diff_from` | `ReadView::diff_from` and the field registry. |
 | Merge decisions | `worth-query-host/src/read/history.rs::PinnedSnapshot::why_merged` | `ReadView::why_merged` and `git/decision.rs::MergeSides::resolve` over all merge bases. |
-| Conditional actions | `worth-query-host/src/session/mod.rs::Session::expected_head` | `Home::expected_head` and the expected-head commit fence for `act_expected` and `try_act_expected`. |
+| Conditional actions | `worth-query-host/src/write/preconditions.rs::Draft::expect_head` | `Session::expected_head` obtains the token from `Home::expected_head`. Both fresh and keyed drafts use `Tx::expect_head` on their opening reference and `Home::commit_with` at publication. The fresh shortcuts `act_expected` and `try_act_expected` use the same draft check. |
+| Action publication stamp | `worth-query-host/src/write/outcome.rs::Committed::stamp` | The publishing store's fixed recovery epoch and the relational receipt's WAL position identify the same publication as the keyed row stamp read by `Home::run_with_key`. |
 | Merge replay | `worth-query-host/src/session/merges.rs::SessionBranches::reapply_undone_merge` | `Home::reapply_undone_merge` and `CommitRecord::replayed_from`. |
 | Live queries | `worth-query-host/src/live/page.rs::Session::live` | `WatchFootprint`, `changed_rows_within`, `DensityAdaptive`. |
 | Live evaluation budget | `worth-query-host/src/live/admitted.rs::Admitted::update` | One `worth-exec` `Work` per evaluation under `HomeConfig::execution_budget`, shared by candidate projection and reduction trees. |

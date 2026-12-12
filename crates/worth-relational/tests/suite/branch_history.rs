@@ -2,14 +2,16 @@
 //! fast-forward), cherry-picks, reverts, re-applied merges, gestures, tags
 //! and compare-and-set program transitions.
 
+use worth_authz::{Ability, GrantTarget, RebacPolicy};
 use worth_id::EntityId;
 use worth_relational::{
-    no_note, CommitKind, ConflictKind, DurabilityPolicy, Error, MergeOptions, Resolutions, Side,
-    MAIN,
+    no_note, BranchPolicyDecl, ConflictKind, DurabilityPolicy, Error, MergeOptions, Resolutions,
+    Side, MAIN,
 };
 use worth_value::Value;
 
-use super::fixture::{home, label, labelled, text, LABEL, SCORE};
+use super::fixture::{home, label, labelled, principal, text, LABEL, SCORE};
+use super::governed::{self, ALICE, POLICY};
 
 fn rank(
     home: &worth_relational::Home,
@@ -39,7 +41,7 @@ fn undo_rewinds_a_whole_group_and_redo_replays_it() {
         tx.set_undo_group(7);
         tx.put(node, LABEL, vec![text("n"), Value::Int(rank)])
             .unwrap();
-        home.commit(tx, None).into_result().unwrap();
+        home.commit(tx).into_result().unwrap();
     }
     home.undo(MAIN, None).unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(1)));
@@ -246,16 +248,18 @@ fn a_tag_moves_only_from_the_expected_commit() {
 
 #[test]
 fn a_program_transition_refuses_when_the_head_moved() {
-    let home = home();
-    let mut tx = home.begin(MAIN, None).unwrap();
-    let expected = home.expected_head(MAIN).unwrap();
-    label(&mut tx, "program", 1);
-    labelled(&home, "meanwhile", 1);
-    let outcome = home.commit(tx, Some((expected, CommitKind::ProgramTransition)));
-    assert!(matches!(
-        outcome.into_result(),
-        Err(Error::HeadMoved { .. })
-    ));
+    let schema = governed::builder(BranchPolicyDecl::new(POLICY), None, &[])
+        .program_transitions(Ability::Approve)
+        .policy(RebacPolicy::new())
+        .build()
+        .unwrap();
+    let home = governed::home(schema);
+    governed::grant(&home, ALICE, &[Ability::Approve], GrantTarget::Branch(MAIN));
+    let outcome = home.with_program_transition(principal(ALICE), MAIN, |tx| {
+        governed::item(tx, "program", 1)?;
+        home.act(MAIN, |peer| governed::item(peer, "meanwhile", 1))
+    });
+    assert!(matches!(outcome, Err(Error::HeadMoved { branch: MAIN })));
 }
 
 #[test]
@@ -269,7 +273,11 @@ fn a_head_token_cannot_fence_a_different_branch_with_the_same_head() {
     assert_eq!(before.head(), expected.head());
     let mut tx = home.begin(fork, None).unwrap();
     label(&mut tx, "foreign", 1);
-    let outcome = home.commit(tx, Some((expected, CommitKind::User)));
+    assert_eq!(
+        tx.expect_head(&expected),
+        Err(Error::HeadMoved { branch: fork })
+    );
+    let outcome = home.commit(tx);
     assert!(matches!(
         outcome.into_result(),
         Err(Error::HeadMoved { branch }) if branch == fork

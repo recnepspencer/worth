@@ -115,7 +115,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         let mut tx = core.open_home_tx(FrontDoorOp::Secrets)?;
         let spent = tx
             .spend_fresh_auth(self.session.principal(), admission)
-            .and_then(|()| core.rel.commit(tx, None).into_result());
+            .and_then(|()| core.rel.commit(tx).into_result());
         match spent {
             Ok(_) => {}
             // A spent proof, or a race to spend it, refuses like a missing
