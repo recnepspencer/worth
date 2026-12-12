@@ -8,6 +8,7 @@ mod authorized;
 mod blobs;
 mod detach;
 pub(crate) use detach::Destination;
+mod adjacency;
 mod expect;
 mod feed;
 mod fence;

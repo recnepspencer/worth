@@ -77,7 +77,7 @@ impl<E> Walk<E> {
         Self::from_rows(walked, crate::query::entities(view, layout, &ids)?)
     }
 
-    fn from_rows(
+    pub(crate) fn from_rows(
         walked: Walked,
         rows: impl IntoIterator<Item = DisclosedEntity<E>>,
     ) -> Result<Self, Error> {

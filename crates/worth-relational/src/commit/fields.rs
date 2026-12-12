@@ -169,6 +169,7 @@ impl Tx {
     where
         E: From<Error> + From<worth_exec::Error> + Send,
     {
+        self.follow_written_edges()?;
         let (mut rollback, base) = self.field_checkpoint()?;
         // Workers have no handle to this borrow. A domain refusal is data
         // until its dependencies have been validated against prior stages.

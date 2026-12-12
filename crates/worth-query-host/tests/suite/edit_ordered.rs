@@ -336,6 +336,7 @@ fn only_declared_fields_can_be_staged_and_evaluation_is_read_only() {
 }
 
 mod conformance;
+mod linked;
 
 #[test]
 fn hidden_and_withheld_fields_use_the_opening_authority_and_a_grant_forces_retry() {

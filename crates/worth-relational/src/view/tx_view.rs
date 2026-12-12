@@ -232,6 +232,36 @@ impl FieldReader<'_> {
         self.committed_visibility(entity)
     }
 
+    /// Field decisions on the opening placement. Track the facts behind
+    /// field-specific grants as well as the row's visibility.
+    pub fn disclosed_aspects(
+        &mut self,
+        entity: EntityId,
+        aspects: &[worth_id::SchemaAspectId],
+    ) -> Result<Option<Vec<bool>>, Error> {
+        self.rows.note_disclosure();
+        let Some(at) = self.rows.get_committed(&directory_key(entity))? else {
+            return Ok(None);
+        };
+        let row = RowRef::new(entity, DirectoryRow::decode(&at)?.scope);
+        let (schema, audience) = (self.schema, self.audience);
+        crate::commit::committed_facts(self.home, self.rows, |facts| {
+            let disclosure =
+                Disclosure::at_head(Authorizer::new(facts, schema.policy()).access(audience)?);
+            if !disclosure.row(row, &RowShape::new([]))?.is_visible() {
+                return Ok(None);
+            }
+            let mut allowed = Vec::with_capacity(aspects.len());
+            for &aspect in aspects {
+                let shape = schema.aspect(aspect)?.shape();
+                let grant = disclosure.row(row, &shape)?;
+                allowed
+                    .push((0..shape.len()).all(|i| grant.optional(i, || Some(())).influence_bit()));
+            }
+            Ok(Some(allowed))
+        })?
+    }
+
     fn committed_visibility(&mut self, entity: EntityId) -> Result<bool, Error> {
         let Some(placement) = self.rows.get_committed(&directory_key(entity))? else {
             return Ok(false);

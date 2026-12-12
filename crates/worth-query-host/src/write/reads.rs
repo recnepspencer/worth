@@ -14,7 +14,7 @@ use worth_id::{EntityId, TableId};
 use worth_query_decl::{
     Declares, EntityRef, FieldRef, FieldType, FormulaRead, GroupIndex, WorthEntity, WorthQuery,
 };
-use worth_relational::{FieldReader, ReadView, Reader};
+use worth_relational::{FieldReader, Reader};
 use worth_value::Value;
 
 use super::Draft;
@@ -84,7 +84,6 @@ impl<P, A> Draft<'_, P, A> {
         Ok(Fields {
             tx: self.tx.field_reader()?,
             core: self.core,
-            view: self.view,
             created: &self.log.created,
         })
     }
@@ -135,7 +134,6 @@ impl<P, A> Draft<'_, P, A> {
 pub(super) struct Fields<'a> {
     pub(super) tx: FieldReader<'a>,
     pub(super) core: &'a Core,
-    pub(super) view: &'a ReadView,
     pub(super) created: &'a BTreeSet<EntityId>,
 }
 
@@ -158,45 +156,72 @@ impl Fields<'_> {
         (table, id): (TableId, EntityId),
         fields: &[usize],
     ) -> Result<Option<Vec<Option<Value>>>, Error> {
-        let created = self.created.contains(&id);
-        if (!created && !self.tx.visible(id)?) || !self.tx.exists(id)? {
+        let Some(slots) = self.verdicts((table, id), fields)? else {
+            return Ok(None);
+        };
+        let layout = self.core.lowered.layout(table)?;
+        let mut values = Vec::with_capacity(fields.len());
+        for (&field, verdict) in fields.iter().zip(slots) {
+            if !verdict.influence_bit() {
+                return Err(Error::Withheld {
+                    field: layout
+                        .fields
+                        .get(field)
+                        .map_or(layout.name, |decl| decl.name()),
+                });
+            }
+            values.push(verdict.present());
+        }
+        Ok(Some(values))
+    }
+
+    pub(super) fn verdicts(
+        &mut self,
+        (table, id): (TableId, EntityId),
+        fields: &[usize],
+    ) -> Result<Option<Vec<DisclosedOptional<Value>>>, Error> {
+        if !self.tx.exists(id)? {
             return Ok(None);
         }
-        let core = self.core;
-        let layout = core.lowered.layout(table)?;
-        let aspects = (fields.iter())
+        let layout = self.core.lowered.layout(table)?;
+        let aspects = fields
+            .iter()
             .map(|field| layout.aspect_of(*field))
             .collect::<Result<Vec<_>, _>>()?;
-        if !created {
-            let verdicts = self.view.fields(id, &aspects)?;
-            for (field, verdict) in fields
-                .iter()
-                .zip(verdicts.map(|(_, v)| v).unwrap_or_default())
-            {
-                if verdict == DisclosedOptional::Withheld {
-                    let name = layout
-                        .fields
-                        .get(*field)
-                        .map_or(layout.name, |decl| decl.name());
-                    return Err(Error::Withheld { field: name });
-                }
-            }
-        }
+        let allowed = if self.created.contains(&id) {
+            vec![true; fields.len()]
+        } else if let Some(mask) = self.tx.disclosed_aspects(id, &aspects)? {
+            mask
+        } else {
+            return Ok(None);
+        };
         let mut slots = Vec::with_capacity(fields.len());
-        for (field, aspect) in fields.iter().zip(aspects) {
+        for ((field, aspect), visible) in fields.iter().zip(aspects).zip(allowed) {
+            if !visible {
+                slots.push(DisclosedOptional::Withheld);
+                continue;
+            }
             if let Some(formula) = layout.derivations.get(field) {
-                let value = evaluate(formula, |read| self.operand((layout, id), read))?;
-                slots.push(Some(value.map_err(|reason| Error::Formula {
-                    entity: layout.name,
-                    field: layout.fields.get(*field).map_or("", |f| f.name()),
-                    span: None,
-                    reason: reason.into(),
+                let value = match evaluate(formula, |read| self.operand((layout, id), read)) {
+                    Err(Error::Withheld { .. }) => {
+                        slots.push(DisclosedOptional::Withheld);
+                        continue;
+                    }
+                    other => other?,
+                };
+                slots.push(DisclosedOptional::Present(value.map_err(|reason| {
+                    Error::Formula {
+                        entity: layout.name,
+                        field: layout.fields.get(*field).map_or("", |f| f.name()),
+                        span: None,
+                        reason: reason.into(),
+                    }
                 })?));
                 continue;
             }
             let cell = self.tx.get(id, aspect)?.unwrap_or_default();
-            let slot = layout.slots.get(*field).map(|slot| slot.value(&cell));
-            slots.push(slot.transpose()?.flatten());
+            let slot = layout.slot(*field)?.value(&cell)?;
+            slots.push(slot.map_or(DisclosedOptional::Absent, DisclosedOptional::Present));
         }
         Ok(Some(slots))
     }

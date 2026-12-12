@@ -12,6 +12,7 @@ mod effect;
 mod keyed;
 mod leases;
 mod naming;
+mod neighborhood;
 mod observed;
 mod ordered;
 mod outcome;

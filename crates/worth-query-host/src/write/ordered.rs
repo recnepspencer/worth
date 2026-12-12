@@ -1,4 +1,4 @@
-//! A field-only ordered batch inside the enclosing action attempt.
+//! An ordered batch inside the enclosing action attempt.
 use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
@@ -16,7 +16,7 @@ use crate::Error;
 
 /// Read-only evaluation at a candidate prefix, under the action's opening authority.
 pub struct EditView<'a, P, A> {
-    fields: Fields<'a>,
+    pub(super) fields: Fields<'a>,
     work: &'a Work,
     program: PhantomData<fn() -> (P, A)>,
 }
@@ -26,16 +26,10 @@ impl<'a, P, A> EditView<'a, P, A> {
         work: &'a Work,
         tx: FieldReader<'a>,
         core: &'a Core,
-        view: &'a ReadView,
         created: &'a BTreeSet<EntityId>,
     ) -> Self {
         Self {
-            fields: Fields {
-                tx,
-                core,
-                view,
-                created,
-            },
+            fields: Fields { tx, core, created },
             work,
             program: PhantomData,
         }
@@ -153,7 +147,7 @@ impl<P, A> Draft<'_, P, A> {
                 &action_work(core),
                 items,
                 |child, tx, item| {
-                    let mut reader = EditView::new(child, tx, core, view, created);
+                    let mut reader = EditView::new(child, tx, core, created);
                     evaluate(&mut reader, item).map_err(Refused)
                 },
                 |tx, delta| {
