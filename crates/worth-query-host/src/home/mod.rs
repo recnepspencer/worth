@@ -7,6 +7,7 @@ mod due;
 pub use due::DueWork;
 mod fenced;
 mod governance;
+mod observed;
 mod records;
 mod standing;
 mod storage;
@@ -29,6 +30,7 @@ pub use fenced::DisclosureFingerprint;
 pub(crate) use fenced::{discloses_alike, Fenced, Mark};
 pub(crate) use governance::grant_named;
 pub use governance::{Governance, PrincipalId};
+pub use observed::{ObservedValue, ReportStatus};
 pub(crate) use records::{corrupt, program_record, program_space, HostRecord, RecordTxn};
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
@@ -49,6 +51,7 @@ pub(crate) struct Core {
     pub(crate) config: HomeConfig,
     /// How many volatile entities this process has minted.
     pub(crate) volatile: AtomicU64,
+    observations: observed::Channels,
     pub(crate) transactions: Arc<Mutex<TransactionLog>>,
     /// Where live sessions stand.
     pub(crate) occupied: Occupancy,
@@ -274,6 +277,7 @@ impl Core {
         config: HomeConfig,
     ) -> Result<Arc<Self>, Error> {
         let core = Self {
+            observations: observed::Channels::new(program.parts().observed),
             memo: Mutex::new(MemoStore::new(config.memo_budget)),
             footprints: Mutex::new(FootprintClock::default()),
             ticking: Mutex::new(()),

@@ -26,6 +26,7 @@ mod suite {
     mod ledger_program;
     mod naming_schemes;
     mod netlist_program;
+    mod observed_channels;
     mod persistent_names;
     mod principal_entities;
     mod query_plan;

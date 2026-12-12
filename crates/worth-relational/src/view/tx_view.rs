@@ -166,10 +166,17 @@ impl Tx {
     /// same grant boundaries as pinned reads, on this attempt's own root.
     pub(crate) fn refresh_authority(&mut self, now: Timestamp) -> Result<(), Error> {
         let opening = self.audience()?;
-        if self.rows.reads().disclosure && now != opening.at() {
+        let observed = !self.observations.is_empty();
+        if self.rows.reads().disclosure && (observed || now != opening.at()) {
             let earlier = opening.as_of(now.min(opening.at()));
-            if next_boundary(&self.base, earlier)?.is_some_and(|at| at <= now.max(opening.at())) {
+            let boundary = next_boundary(&self.base, earlier)?;
+            if boundary.is_some_and(|at| at <= now.max(opening.at())) {
                 return Err(Error::Conflict(ConflictReason::ReadSetChanged));
+            }
+            // Publication must still be inside this authority window,
+            // including both branch Enter and subject Read.
+            if observed {
+                self.observations.valid_until = boundary;
             }
         }
         self.actor = self.actor.map(|actor| actor.as_of(now));

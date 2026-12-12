@@ -71,6 +71,7 @@ impl ProgramDecl {
             branches: _,
             policies: _,
             naming: _,
+            observed: _,
         } = *parts;
         let mut schemas = BTreeMap::new();
         for entity in entities {

@@ -82,6 +82,7 @@ mod suite {
     mod moved_uniqueness;
     mod named_edge_authority;
     mod naming_replay;
+    mod observed_publication;
     mod ordered_key_parity;
     mod page_frames;
     mod page_security_headers;

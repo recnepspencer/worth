@@ -1,0 +1,17 @@
+error: `max_entries` must be positive
+ --> tests/suite/ui/observed_bounds.rs:4:41
+  |
+4 | #[worth(observed = "cell.zero_entries", max_entries = 0, max_bytes = 64, stale_after_micros = 1)]
+  |                                         ^^^^^^^^^^^
+
+error: `max_bytes` must be positive
+ --> tests/suite/ui/observed_bounds.rs:8:56
+  |
+8 | #[worth(observed = "cell.zero_bytes", max_entries = 1, max_bytes = 0, stale_after_micros = 1)]
+  |                                                        ^^^^^^^^^
+
+error: `stale_after_micros` must be positive
+  --> tests/suite/ui/observed_bounds.rs:12:75
+   |
+12 | #[worth(observed = "cell.zero_interval", max_entries = 1, max_bytes = 64, stale_after_micros = 0)]
+   |                                                                           ^^^^^^^^^^^^^^^^^^

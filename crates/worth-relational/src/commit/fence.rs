@@ -121,10 +121,11 @@ fn branch_reads_hold(
 pub(crate) fn admit_prepared(
     now: &DbRoot,
     prepared: &Prepared,
+    observed: bool,
 ) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error> {
-    let Some(delta) = prepared.delta.clone() else {
+    if prepared.delta.is_none() && !observed {
         return Ok(None);
-    };
+    }
     validate(&prepared.home_reads, &now.home_rows, false)?;
     // A home-only delta (records, effects) still rests on every branch row
     // its action read: an effect enqueued for a row since rewritten, undone
@@ -139,8 +140,10 @@ pub(crate) fn admit_prepared(
             return Err(Error::HeadMoved { branch: gesture });
         }
     }
-    let RootDelta::Commit(record, _) = &delta else {
-        if !prepared.reads.is_empty() || !prepared.probes.0.is_empty() {
+    // An observation-dependent answer can disclose a decision even
+    // when the action produced no writes.
+    let Some(delta @ RootDelta::Commit(record, _)) = &prepared.delta else {
+        if observed || !prepared.reads.is_empty() || !prepared.probes.0.is_empty() {
             branch_reads_hold(now, prepared.branch, &prepared.seen, &prepared.reads)?;
             let head = now.head(prepared.branch)?;
             probes_hold(
@@ -149,8 +152,9 @@ pub(crate) fn admit_prepared(
                 &head.snapshot.indexes,
             )?;
         }
-        return Ok(Some((delta, None)));
+        return Ok(prepared.delta.clone().map(|delta| (delta, None)));
     };
+    let delta = delta.clone();
     let current = now
         .branches
         .get(&prepared.branch)

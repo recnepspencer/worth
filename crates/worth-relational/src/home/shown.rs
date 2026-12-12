@@ -15,6 +15,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use worth_id::BranchId;
+
 use super::PostureChange;
 use crate::commit::{resplice, DbRoot, LogPosition, Staged};
 use crate::Error;
@@ -31,6 +33,7 @@ struct Waiting {
 pub(super) struct Publication {
     pub root: Arc<DbRoot>,
     pub transitions: Vec<Transition>,
+    pub rewinds: Vec<(BranchId, u64)>,
 }
 
 pub(super) struct Transition {
@@ -45,10 +48,14 @@ impl Publication {
         Self {
             root: root.clone(),
             transitions: Vec::new(),
+            rewinds: Vec::new(),
         }
     }
 
     fn advance(&mut self, waiting: Waiting, newest: Option<&Arc<DbRoot>>) -> Result<(), Error> {
+        if let Some(branch) = waiting.staged.rewind {
+            self.rewinds.push((branch, waiting.at.lsn));
+        }
         let before = waiting
             .showing
             .posture
@@ -163,7 +170,12 @@ impl Shown {
             return Ok(None);
         }
         let complete = shown.len() == self.waiting.len();
-        if complete && self.waiting.values().all(|w| w.showing.posture.is_none()) {
+        if complete
+            && self
+                .waiting
+                .values()
+                .all(|w| w.showing.posture.is_none() && w.staged.rewind.is_none())
+        {
             self.waiting.clear();
             return Ok(Some(Publication::at(newest)));
         }

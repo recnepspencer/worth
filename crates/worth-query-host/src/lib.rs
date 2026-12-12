@@ -69,7 +69,10 @@ pub(crate) use error::Unknown;
 pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
-pub use home::{DisclosureFingerprint, DueWork, Governance, Home, HomeStorage, PrincipalId};
+pub use home::{
+    DisclosureFingerprint, DueWork, Governance, Home, HomeStorage, ObservedValue, PrincipalId,
+    ReportStatus,
+};
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
     Aggregate, Changes, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame,

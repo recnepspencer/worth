@@ -134,6 +134,7 @@ impl Home {
         {
             return CommitOutcome::ProvenNoEffect(error);
         }
+        let observations = std::mem::take(&mut tx.observations);
         match seal(
             tx,
             merge_from,
@@ -152,9 +153,9 @@ impl Home {
                 let mut stages = prepared.stages.clone();
                 let admitted = |root: &DbRoot| {
                     check(root)?;
-                    admit_prepared(root, &prepared)
+                    admit_prepared(root, &prepared, !observations.is_empty())
                 };
-                match self.publish(pass, &lanes, admitted) {
+                match self.publish(pass, &lanes, &observations, admitted) {
                     CommitOutcome::Committed(mut receipt) => {
                         // An adoption removes its gesture: its lane goes too.
                         self.release_lanes(lanes);

@@ -172,7 +172,13 @@ impl Home {
                 self.live_postures_moved(live, transition, &touched, &mut wakes.live);
             }
         }
-        *self.shared.published.write().map_err(|_| Error::Poisoned)? = next.root;
+        {
+            let mut published = self.shared.published.write().map_err(|_| Error::Poisoned)?;
+            for (branch, lsn) in next.rewinds {
+                self.shared.lanes.note_rewind(branch, lsn)?;
+            }
+            *published = next.root;
+        }
         drop(live);
         if !next.transitions.is_empty() {
             let mut state = self.shared.posture.state();

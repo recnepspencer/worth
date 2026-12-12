@@ -12,6 +12,7 @@ mod fence;
 mod fields;
 mod governed;
 mod identified;
+mod observations;
 mod pins;
 mod probes;
 mod record;
@@ -39,6 +40,8 @@ pub(crate) use fence::admit_prepared;
 pub use fields::{FieldReader, FieldWrites};
 pub(crate) use governed::{with_bypass, ActionQuorum};
 pub(crate) use identified::follow_identified_edges;
+pub use observations::ObservationRevision;
+pub(crate) use observations::Observations;
 pub(crate) use pins::{SnapshotPin, SnapshotPins};
 pub(crate) use record::{
     sharing_fields, sharing_of, Advance, DeclarationBinding, LoggedDelta, Move, RootDelta,

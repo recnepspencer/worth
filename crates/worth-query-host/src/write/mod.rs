@@ -11,6 +11,7 @@ mod draft;
 mod effect;
 mod keyed;
 mod naming;
+mod observed;
 mod ordered;
 mod outcome;
 mod preconditions;

@@ -80,6 +80,7 @@ pub struct Tx {
     pub(crate) delegated: Vec<super::DelegatedChange>,
     /// Abilities the actor must hold on visible rows when the commit seals.
     pub(crate) required: Vec<(Ability, EntityId)>,
+    pub(crate) observations: super::Observations,
     /// A merge preview's reader: only what it observes refuses (S8).
     pub(crate) previewer: Option<Observes>,
     pub(super) blobs: super::blobs::Attachments,
@@ -133,6 +134,7 @@ impl Tx {
             governed: Governed::default(),
             delegated: Vec::new(),
             required: Vec::new(),
+            observations: Default::default(),
             previewer: None,
             blobs: Default::default(),
             nonce,

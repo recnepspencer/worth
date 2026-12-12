@@ -67,6 +67,8 @@ pub(crate) struct Staged {
     pub(crate) steps: Vec<Step>,
     pub(crate) commit: Option<CommitId>,
     pub(crate) branch: Option<BranchId>,
+    /// Undo/redo resets volatile state when this delta becomes visible.
+    pub(crate) rewind: Option<BranchId>,
     /// The branch rows the delta changes, for live subscribers.
     pub(crate) changes: Vec<RowChange>,
     /// Every published branch whose lane the delta needs. Opening a new
