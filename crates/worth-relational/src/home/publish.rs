@@ -93,11 +93,14 @@ impl Home {
         lanes: &LaneSet,
         decide: &mut impl FnMut(&DbRoot) -> Result<Decision, E>,
     ) -> Decided<E> {
-        let (delta, sealed) = match decide(base) {
+        let (mut delta, sealed) = match decide(base) {
             Ok(Some(decided)) => decided,
             Ok(None) => return Decided::Nothing,
             Err(refused) => return Decided::Refused(refused),
         };
+        if let Err(error) = self.bind_effect_policy(base, &mut delta) {
+            return Decided::NoEffect(error);
+        }
         let staged = match stage(base, &self.shared.schema, &delta, sealed) {
             Ok(staged) => staged,
             Err(refused) => return Decided::NoEffect(refused),

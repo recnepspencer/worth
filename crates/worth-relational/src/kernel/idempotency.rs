@@ -157,3 +157,33 @@ verus_fn! {
         }
     }
 }
+
+verus_loop_fn! {
+    /// One-based failure count. Even the largest counter needs at most
+    /// 64 doublings. Subtract first so the cap comparison cannot wrap.
+    pub(crate) fn retry_delay(base:u64,cap:u64,n:u32,hash:u64) -> (delay:u64);
+    requires { 0 < base <= cap, }
+    ensures {
+        0 < delay <= cap,
+        delay >= base - base / 2,
+        n <= 1 ==> delay == base - base / 2 + (hash as int) % (base / 2 + 1),
+        n >= 2 && base >= cap - base ==> delay == cap - cap / 2 + (hash as int) % (cap / 2 + 1),
+    }
+    init { let mut d=base; let mut i=1u32; }
+    while (i < n && i <= 64 && d < cap)
+    invariant {
+        1 <= i <= 65, base <= d <= cap,
+        i == 1 ==> d == base,
+        i > 1 && base >= cap - base ==> d == cap,
+        n <= 1 ==> i == 1,
+    }
+    decreases { 65 - i }
+    step {
+        d = if d >= cap - d { cap } else { d + d };
+        i += 1;
+    }
+    after {
+        let half = d / 2;
+        d - half + hash % (half + 1)
+    }
+}

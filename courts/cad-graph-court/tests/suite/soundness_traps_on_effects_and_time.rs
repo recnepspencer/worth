@@ -59,14 +59,14 @@ impl<F: Fn()> Provider<F> {
 }
 
 impl<F: Fn() + Send + Sync> EffectDriver for Provider<F> {
-    fn dispatch(&self, key: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, send: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         (self.during)();
-        self.sent.lock().unwrap().push(*key);
+        self.sent.lock().unwrap().push(*send.key());
         DriverOutcome::Completed
     }
 
-    fn reconcile(&self, _: &IdempotencyKey) -> DriverOutcome {
-        DriverOutcome::Completed
+    fn reconcile(&self, _: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
+        worth_relational::ReconcileOutcome::Confirmed
     }
 }
 
@@ -91,15 +91,20 @@ fn a_claim_is_durable_before_its_effect_is_sent() {
 fn a_claim_from_a_dead_incarnation_cannot_settle_its_effect() {
     let court = Court::new();
     let effect = enqueue(&court, 1);
-    let claim = court.home.claim_effect(effect).unwrap();
+    let old = super::effect_reports::abandon(&court.home);
     let court = court.crash_and_reopen();
-    assert!(matches!(
-        court.home.settle_effect(claim, DriverOutcome::Failed),
-        Err(Error::StaleClaim { .. })
-    ));
-    assert!(matches!(
+    let worker = Provider::new(|| panic!("reopened claim resent"));
+    assert_eq!(court.home.drive_effects(&worker, 1).unwrap().reconciled, 1);
+    assert_eq!(
         court.home.effect(effect).unwrap().state(),
-        EffectState::InFlight { .. }
+        EffectState::Completed
+    );
+    assert!(matches!(
+        court
+            .home
+            .report(old, worth_relational::ReconcileOutcome::ProvenNotExecuted)
+            .unwrap(),
+        worth_relational::Inbound::ConflictingReport { .. }
     ));
 }
 

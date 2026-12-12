@@ -261,12 +261,14 @@ fn effects(sim: &Sim, chosen: &mut Model, crash: &Crash) -> Result<(), Crash> {
         let (before, after) = (sim.model.effects.get(&id).copied(), chosen.effects[&id]);
         let claimed =
             state == Effect::InFlight && matches!(before, Some(Effect::Pending | Effect::InFlight));
+        let reserved = state == Effect::Uncertain
+            && matches!(before, Some(Effect::InFlight | Effect::Accepted));
         let reached = Some(state) == before
             || crash
                 .afters
                 .iter()
                 .any(|model| model.effects.get(&id) == Some(&state));
-        let admitted = state == after || (crash.loose && (reached || claimed));
+        let admitted = state == after || (crash.loose && (reached || claimed || reserved));
         assert!(admitted, "effect {id} recovered {state:?}; acknowledged {before:?}, candidate {after:?}, loose={}", crash.loose);
         chosen.effects.insert(id, state);
     }

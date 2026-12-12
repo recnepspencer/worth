@@ -5,8 +5,22 @@
       "id": "exec-worker-creation",
       "match": {"kind": "path", "paths": [["thread", "spawn"], ["thread", "scope"], ["thread", "Builder"]],
                 "crate_paths": ["rayon"]},
-      "allow": [{"crate": "worth-exec"}],
+      "allow": [{"crate": "worth-exec"}, {"file": "crates/worth-net/src/daemon/worker.rs", "fn": "Worker::new"}],
       "why": "starts or imports parallel work outside worth-exec; use Work so nested calls share the request's worker lease"
+    },
+    {
+      "id": "relational-effect-dispatch",
+      "crates": ["worth-relational"],
+      "match": {"kind": "method", "names": ["dispatch", "reconcile"]},
+      "allow": [
+        {"file": "crates/worth-relational/src/home/driving.rs", "fn": "AdmittedDriver::run"},
+        {"file": "crates/worth-relational/src/home/merging.rs", "fn": "Home::merge_branch"},
+        {"file": "crates/worth-relational/src/home/transition.rs", "fn": "Home::with_program_transition"},
+        {"file": "crates/worth-relational/src/home/reconcile.rs", "fn": "Home::reconcile_branch"},
+        {"file": "crates/worth-relational/src/git/counter.rs", "fn": "SharedCounters::between"},
+        {"file": "crates/worth-relational/src/git/counter.rs", "fn": "SharedCounters::weigh_replay"}
+      ],
+      "why": "calls the provider outside durable single-use admission"
     },
     {
       "id": "exec-thread-import",

@@ -9,8 +9,9 @@ use std::{
 };
 use worth_net::*;
 use worth_query_host::{
-    DriverOutcome, EffectDriver, EffectIntent, EffectPayload, Error as HostError, IdempotencyKey,
-    InlineBytes, MissedTicks, Run, Temporal, TickSpan, MAIN,
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, Error as HostError,
+    IdempotencyKey, InlineBytes, MissedTicks, Probe, ReconcileOutcome, Run, Temporal, TickSpan,
+    MAIN,
 };
 
 fn schedule(w: &World, name: &[u8], at: u64) -> Test {
@@ -136,13 +137,13 @@ fn contention_retries_next_turn_and_handler_failure_backs_off_without_losing_sub
 
 struct Provider(mpsc::Sender<(bool, IdempotencyKey)>);
 impl EffectDriver for Provider {
-    fn dispatch(&self, key: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
-        let _result = self.0.send((false, *key));
+    fn dispatch(&self, send: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+        let _result = self.0.send((false, *send.key()));
         DriverOutcome::Uncertain
     }
-    fn reconcile(&self, key: &IdempotencyKey) -> DriverOutcome {
-        let _result = self.0.send((true, *key));
-        DriverOutcome::Completed
+    fn reconcile(&self, probe: &Probe<'_>) -> ReconcileOutcome {
+        let _result = self.0.send((true, *probe.key()));
+        ReconcileOutcome::Confirmed
     }
 }
 #[test]
@@ -168,25 +169,35 @@ fn bounded_driver_settles_and_reconciles_by_key_without_resending() -> Test {
     let ledger = w.home.effects();
     assert!(ledger.due_effects(0)?.is_empty());
     assert_eq!(ledger.due_effects(2)?.len(), 2);
-    assert!(d.server().wait(Some(Duration::ZERO))?);
-    assert!(!d.pump()?);
-    assert_eq!(ledger.due_effects(20)?.len(), 1);
-    assert!(!d.pump()?);
-    let sent = rx.try_iter().collect::<Vec<_>>();
-    assert_eq!(sent.len(), 17);
+    let receive = |d: &mut WorthNetDaemon<bank_program::Bank>| -> Test<_> {
+        let mut observed = Vec::new();
+        for _ in 0..64 {
+            assert!(!d.pump()?);
+            observed.extend(rx.try_iter());
+            if observed.len() == 17 {
+                return Ok(observed);
+            }
+            assert!(d.server().wait(Some(Duration::from_secs(5)))?);
+        }
+        Err("worker did not finish".into())
+    };
+    let sent = receive(&mut d)?;
     assert!(sent.iter().all(|(reconcile, _)| !*reconcile));
     assert!(ledger.due_effects(1)?.is_empty());
-    w.clock.advance(Duration::from_secs(1))?;
-    for _ in 0..2 {
-        assert!(!d.pump()?);
+    // Wait for settlement before advancing the authority clock.
+    for _ in 0..8 {
+        if w.home.census()?.in_flight_effects == 0 {
+            break;
+        }
+        assert!(d.server().wait(Some(Duration::from_secs(5)))?);
     }
-    let observed = rx.try_iter().collect::<Vec<_>>();
-    assert_eq!(
-        observed,
-        sent.into_iter()
-            .map(|(_, key)| (true, key))
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(w.home.census()?.in_flight_effects, 0);
+    w.clock.advance(Duration::from_secs(1))?;
+    let observed = receive(&mut d)?;
+    assert!(observed.iter().all(|(reconcile, _)| *reconcile));
+    let mut dispatched: Vec<_> = sent.into_iter().map(|(_, key)| key).collect();
+    let mut asked: Vec<_> = observed.into_iter().map(|(_, key)| key).collect();
+    dispatched.sort();
+    asked.sort();
+    assert_eq!(dispatched, asked);
     Ok(())
 }

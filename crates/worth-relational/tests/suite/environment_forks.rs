@@ -10,11 +10,10 @@ use std::time::Duration;
 
 use worth_id::HomeId;
 use worth_relational::{
-    no_note, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPosture,
-    EffectState, Error, Home, HomeConfig, IdempotencyKey, MAIN,
+    no_note, Dispatch, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPosture,
+    EffectState, Error, Home, HomeConfig, Probe, ReconcileOutcome, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
-use worth_value::{Clock, ManualClock, MonotonicInstant, Timestamp};
 
 use super::effect_ledger::{intent, provider};
 use super::fixture::{clock, config, home, label, on, schema};
@@ -48,16 +47,16 @@ struct Asked {
 }
 
 impl EffectDriver for Asked {
-    fn dispatch(&self, _: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, _: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         self.before_call.pass();
         self.calls.fetch_add(1, Ordering::SeqCst);
         DriverOutcome::Uncertain
     }
 
-    fn reconcile(&self, _: &IdempotencyKey) -> DriverOutcome {
+    fn reconcile(&self, _: &Probe<'_>) -> ReconcileOutcome {
         self.before_call.pass();
         self.calls.fetch_add(1, Ordering::SeqCst);
-        DriverOutcome::Completed
+        ReconcileOutcome::Confirmed
     }
 }
 
@@ -128,9 +127,7 @@ fn an_effect_enqueued_in_an_inert_fork_is_held_until_the_fork_opts_in() {
     assert_eq!(fork.drive_effects(&driver, 10).unwrap().dispatched, 0);
     assert!(driver.sent.lock().unwrap().is_empty());
     assert_eq!(fork.effect(effect).unwrap().state(), EffectState::Pending);
-    let held = fork.claim_effect(effect).unwrap_err();
-    assert_eq!(held, Error::EffectDispatchHeld { effect });
-    assert_eq!(held.spec().code, "REL_EFFECT_DISPATCH_HELD");
+    assert_eq!(fork.next_due().unwrap(), None);
     // A scope that leaves the effect's destination out still holds it.
     fork.set_effect_posture(EffectPosture::Scoped(BTreeSet::from([4])))
         .unwrap();
@@ -141,36 +138,24 @@ fn an_effect_enqueued_in_an_inert_fork_is_held_until_the_fork_opts_in() {
     assert_eq!(fork.effect(effect).unwrap().state(), EffectState::Completed);
 }
 
-struct GatedClock {
-    time: Arc<ManualClock>,
-    gate: Arc<Gate>,
-}
-
-impl Clock for GatedClock {
-    fn monotonic(&self) -> MonotonicInstant {
-        self.time.monotonic()
-    }
-
-    fn wall(&self) -> Result<Timestamp, worth_value::Error> {
-        self.gate.pass();
-        self.time.wall()
-    }
-}
-
 #[test]
-fn a_durable_claim_losing_posture_or_lease_before_dispatch_returns_to_pending() {
-    for posture in [EffectPosture::Inert, EffectPosture::Live] {
+fn a_durable_claim_losing_its_lease_before_dispatch_returns_to_pending() {
+    {
         let sync = Arc::new(Gate::default());
         let media = GatedMedia::new(&RamDisk::new(), Gated::WalSync, &sync);
         let asked = Arc::new(Asked::default());
-        // If the driver skips the lease check, stop at provider entry
-        // instead, before settlement can take the writer lock.
-        let clock = Arc::new(GatedClock {
-            time: clock(),
-            gate: asked.before_call.clone(),
-        });
-        let config =
-            HomeConfig::new(HomeId::from_bytes([9; 16]), clock.clone()).effect_lease_micros(1);
+        let clock = clock();
+        let config = HomeConfig::new(HomeId::from_bytes([9; 16]), clock.clone()).effect_retry(
+            worth_relational::EffectRetry::new(
+                Duration::from_micros(1),
+                Duration::from_secs(1),
+                5,
+                32,
+                Duration::from_micros(1),
+                Duration::from_secs(60),
+            )
+            .unwrap(),
+        );
         let home = Home::open_shared(media, schema(), config).unwrap().0;
         let effect = enqueue(&home, 1);
         sync.arm();
@@ -183,20 +168,8 @@ fn a_durable_claim_losing_posture_or_lease_before_dispatch_returns_to_pending() 
         assert_eq!(asked.calls.load(Ordering::SeqCst), 0);
         // Both writes need the WAL. Hand off to the lease check so the
         // posture write can finish while the driver is still paused.
-        clock.gate.arm();
+        clock.advance(Duration::from_micros(1)).unwrap();
         sync.release();
-        clock.gate.await_parked();
-        assert!(matches!(
-            home.effect(effect).unwrap().state(),
-            EffectState::InFlight { .. }
-        ));
-        if posture == EffectPosture::Inert {
-            home.set_effect_posture(EffectPosture::Inert).unwrap();
-        } else {
-            clock.time.advance(Duration::from_micros(1)).unwrap();
-        }
-        assert_eq!(home.effect_posture().unwrap(), posture);
-        clock.gate.release();
         let report = driving.finish("dispatch after claim durability").unwrap();
         assert_eq!(asked.calls.load(Ordering::SeqCst), 0, "no provider call");
         assert_eq!(report.dispatched, 0);

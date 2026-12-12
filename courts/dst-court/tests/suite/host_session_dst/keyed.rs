@@ -6,7 +6,8 @@
 
 use dst_court::Rng;
 use worth_query_host::{
-    Acted, Clock, EffectState, Error, Inbound, ReconcileOutcome, Run, RunKey, Timestamp,
+    Acted, Clock, Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectState, Error, Inbound,
+    Probe, ReconcileOutcome, Run, RunKey, Timestamp,
 };
 
 use super::ops::Answer;
@@ -109,22 +110,29 @@ fn describe<R>(outcome: &Result<Acted<R>, Error>) -> String {
     }
 }
 
-/// Drives the effect ledger: claims and completes, claims and leaves in
-/// flight, or reconciles a sent effect with a provider's report.
+struct Provider(u8);
+impl EffectDriver for Provider {
+    fn dispatch(&self, _: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+        if self.0 == 0 {
+            DriverOutcome::Completed
+        } else {
+            DriverOutcome::Accepted
+        }
+    }
+    fn reconcile(&self, _: &Probe<'_>) -> ReconcileOutcome {
+        ReconcileOutcome::StillUncertain
+    }
+}
+/// Drive a single admitted turn or authenticate a provider report.
 pub fn drive(world: &World, (plan, twin): (&Plan, usize), effect: usize, choice: u8) -> Answer {
     let ledger = world.home.effects();
     if choice < 2 {
-        let due = ledger.due_effects(4).expect("due effects");
-        let Some(first) = due.first() else {
-            return Answer::Note("nothing due".into());
-        };
-        let claim = ledger
-            .claim_effect(first.id())
-            .expect("claims a due effect");
-        if choice == 0 {
-            ledger.complete_effect(claim).expect("completes");
+        let due = ledger.due_effects(1).expect("due");
+        let report = ledger.drive_effects(&Provider(choice), 1).expect("drive");
+        if report.dispatched == 1 {
+            return Answer::Effect(due[0].id());
         }
-        return Answer::Effect(first.id());
+        return Answer::Note(format!("{} questions", report.reconciled));
     }
     let Some(id) = plan.effects.get(effect).map(|ids| ids[twin]) else {
         return Answer::Note("no effect".into());
@@ -135,7 +143,13 @@ pub fn drive(world: &World, (plan, twin): (&Plan, usize), effect: usize, choice:
         _ => ReconcileOutcome::StillUncertain,
     };
     let before = ledger.effect(id).expect("an effect").state();
-    let answered = ledger.reconcile_effect(id, report);
+    let key = ledger
+        .effect(id)
+        .expect("intent")
+        .intent()
+        .key(super::program::HOME);
+    let pin = ledger.effect_pin(id, &key).expect("pin");
+    let answered = ledger.report(pin, report);
     let after = ledger.effect(id).expect("an effect").state();
     if report == ReconcileOutcome::StillUncertain && before != EffectState::Pending {
         assert_ne!(

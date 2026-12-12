@@ -209,3 +209,80 @@ fn busy_socket_cannot_starve_another_readers_revocation_or_listener_shutdown() -
     worker.join().map_err(|_| "listener failed")??;
     result
 }
+
+#[test]
+fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> Test {
+    use std::io::Read;
+    use std::sync::{mpsc, Mutex};
+    use worth_query_host::{
+        Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, InlineBytes, Probe,
+        ReconcileOutcome,
+    };
+    struct Blocked(mpsc::Sender<u64>, Mutex<mpsc::Receiver<()>>);
+    impl EffectDriver for Blocked {
+        fn dispatch(&self, send: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+            let _result = self.0.send(send.key().operation);
+            if let Ok(wait) = self.1.lock()
+                && wait.recv_timeout(Duration::from_secs(10)).is_ok()
+            {
+                DriverOutcome::Completed
+            } else {
+                DriverOutcome::Uncertain
+            }
+        }
+        fn reconcile(&self, _: &Probe<'_>) -> ReconcileOutcome {
+            ReconcileOutcome::StillUncertain
+        }
+    }
+    let w = World::new()?;
+    let (server, device) = (Keys::new()?, Keys::new()?);
+    let s = w.server(&server, &device, b"reader")?;
+    let key = s.verifying_key();
+    let mut daemon = WorthNetDaemon::new(s)?;
+    let (send, entered) = mpsc::channel();
+    let (finish, wait) = mpsc::channel();
+    daemon.set_effect_driver(Blocked(send, Mutex::new(wait)));
+    let listener = mio::net::TcpListener::bind("127.0.0.1:0".parse()?)?;
+    let addr = listener.local_addr()?;
+    let stop = daemon.shutdown();
+    let worker = std::thread::spawn(move || daemon.serve(listener));
+    let result = (|| -> Test {
+        let (mut client, mut socket) = network_peer(addr, &server, &device, key)?;
+        w.home
+            .session(w.author)?
+            .act::<bank_program::Notify, _>(Run::Fresh, w.row.id(), None, |draft| {
+                for operation in 1..=2 {
+                    draft.send_effect(EffectIntent {
+                        destination: 7,
+                        operation,
+                        payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+                    })?;
+                }
+                Ok(())
+            })?
+            .executed()?;
+        assert_eq!(entered.recv_timeout(Duration::from_secs(5))?, 1);
+        w.home.governance().deactivate_principal(w.reader)?;
+        let mut buf = [0; 2048];
+        loop {
+            let n = socket.read(&mut buf)?;
+            if n == 0 {
+                return Err("revocation lost".into());
+            }
+            let frames = client.step(buf.get(..n).ok_or("read overflow")?, &mut socket, now())?;
+            if !frames.is_empty() {
+                assert_eq!(frames, [WorthFrame::Revoked]);
+                break;
+            }
+        }
+        let pending = w.home.effects().due_effects(2)?;
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending.first().ok_or("pending")?.generation(), 0);
+        assert!(entered.try_recv().is_err());
+        Ok(())
+    })();
+    stop.request()?;
+    let _result = finish.send(());
+    worker.join().map_err(|_| "listener failed")??;
+    result
+}

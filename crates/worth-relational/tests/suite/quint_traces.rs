@@ -5,13 +5,15 @@
 //! `WORTH_BLESS_TRACES=1` to rewrite them after an intended change.
 
 mod declaration_binding;
+mod effects;
 mod groups;
 mod incarnation_wire;
 
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    no_note, CommitOutcome, ConflictReason, DriverOutcome, DurabilityPolicy, EffectDriver,
-    EffectIntent, EffectPayload, EffectState, Error, Home, IdempotencyKey, MergeOptions, Tx, MAIN,
+    no_note, CommitOutcome, ConflictReason, Dispatch, DriverOutcome, DurabilityPolicy,
+    EffectDriver, EffectIntent, EffectPayload, EffectState, Error, Home, MergeOptions, Probe,
+    ReconcileOutcome, Tx, MAIN,
 };
 use worth_value::{InlineBytes, Value};
 
@@ -217,12 +219,12 @@ fn semantic_git_history_matches_the_quint_trace() {
 struct Provider;
 
 impl EffectDriver for Provider {
-    fn dispatch(&self, _: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, _: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         DriverOutcome::Completed
     }
 
-    fn reconcile(&self, _: &IdempotencyKey) -> DriverOutcome {
-        DriverOutcome::Completed
+    fn reconcile(&self, _: &Probe<'_>) -> ReconcileOutcome {
+        ReconcileOutcome::Confirmed
     }
 }
 

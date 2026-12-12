@@ -33,6 +33,7 @@ import run_batch  # noqa: E402  (the shared Quint scheduler, beside run_quint.py
 
 CONFORMANCE = HERE.parent / "conformance"
 GIT = HERE / "SemanticGitVerify.qnt"
+EFFECTS = HERE / "Effects.qnt"
 UNDO = HERE / "WorkspaceUndo.qnt"
 OWNER = HERE / "InitialOwner.qnt"
 BINDING = HERE / "DeclarationBinding.qnt"
@@ -63,6 +64,10 @@ RUNS: list[tuple[pathlib.Path, str, bool]] = [
     (GIT, "AdmitsStaleReads", False),
     (GIT, "IgnoresRewinds", False),
     (GIT, "MergesOverConflicts", False),
+    (EFFECTS, "AdmittedEffects", True),
+    (EFFECTS, "ExpiryResends", False),
+    (EFFECTS, "SkipOrigin", False),
+    (EFFECTS, "RenewTransfers", False),
     (UNDO, "Undoes", True),
     (UNDO, "UndoesPartOfAGroup", False),
     (UNDO, "UndoesSentEffects", False),
@@ -87,6 +92,10 @@ WITNESSES: list[tuple[pathlib.Path, str, str]] = [
     (GIT, "SemanticGit", "witnessMergeConflict"),
     (GIT, "SemanticGit", "witnessStaleCommitFenced"),
     (GIT, "SemanticGit", "witnessRewoundCommitFenced"),
+    (EFFECTS, "AdmittedEffects", "witnessRetry"),
+    (EFFECTS, "AdmittedEffects", "witnessLate"),
+    (EFFECTS, "AdmittedEffects", "witnessHeld"),
+    (EFFECTS, "AdmittedEffects", "witnessRenew"),
     (UNDO, "Undoes", "witnessRedoReenqueues"),
     (UNDO, "Undoes", "witnessSentEffectFencesUndo"),
 ]
@@ -96,6 +105,7 @@ TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (BINDING, "DeclarationTrace", HERE / "declaration_binding.itf.json"),
     (GIT, "ScopeMoveTrace", HERE / "scope_move.itf.json"),
     (GIT, "SemanticGitTrace", CONFORMANCE / "semantic_git.itf.json"),
+    (EFFECTS, "EffectsTrace", HERE / "effects.itf.json"),
     (UNDO, "WorkspaceUndoTrace", CONFORMANCE / "workspace_undo.itf.json"),
 ]
 

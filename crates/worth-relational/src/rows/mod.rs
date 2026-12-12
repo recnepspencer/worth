@@ -6,6 +6,10 @@ mod candidate;
 mod cell;
 mod codec;
 mod draft;
+mod effect_index;
+mod effect_posture;
+pub(crate) use effect_posture::posture_key;
+pub use effect_posture::EffectPosture;
 mod graph;
 mod key;
 mod lease_expiry;
@@ -16,13 +20,18 @@ mod write;
 
 pub(crate) use bundle::EntityBundle;
 pub(crate) use cell::{cell, phase_stamp, Atom, Cell, RowVersion, AUTHORED, OUTPUTS, REPOINTED};
-pub use codec::LeaseState;
 pub(crate) use codec::{
-    ApprovalRow, BranchSharingRow, CustodyRow, DirectoryRow, EffectRow, FrontierRow, GrantRow,
-    KeyedReceiptRow, LoggedWrite, MergeReviewRow, NameHolderRow, PayloadCell, PrincipalRow,
-    ReferenceMarkerRow, RetentionRow, ScheduleRow, TagRow, UniqueClaimRow,
+    ApprovalRow, BranchSharingRow, CustodyRow, DirectoryRow, EffectProgress, EffectRow,
+    FrontierRow, GrantRow, KeyedReceiptRow, LoggedWrite, MergeReviewRow, NameHolderRow,
+    PayloadCell, PrincipalRow, ReferenceMarkerRow, RetentionRow, ScheduleRow, TagRow,
+    UniqueClaimRow,
 };
+pub use codec::{EffectDisposition, LeaseState};
 pub(crate) use draft::{Draft, ReadCheck, ReadSet};
+pub(crate) use effect_index::{
+    dead_key, due_key, flight_key, ordered_time, policy_key, turn_key, wait_key, ALL_DESTINATIONS,
+    MAX_DESTINATIONS,
+};
 pub(crate) use graph::{
     all_edges, aspect_key, directory_key, directory_range, in_key, in_range, incident, locate,
     named, out_key, out_range, presence_key, require, scope_updates, sources, targets, Edge,
