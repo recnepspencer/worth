@@ -21,7 +21,7 @@ fn crash_at_second_sync(
 ) {
     let opening = open_on(RamMedia::new(disk), config())
         .media_counters()
-        .syncs();
+        .file_syncs();
     {
         let plan = FaultPlan::crash_at(MediaOp::Sync, opening + 2, FaultEffect::CrashBefore);
         let home = open_on(RamMedia::with_faults(disk, plan), config());

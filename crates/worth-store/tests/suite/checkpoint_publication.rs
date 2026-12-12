@@ -1,7 +1,7 @@
 //! The unified checkpoint: one manifest publication, then WAL retirement.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
 use worth_store::{
@@ -18,6 +18,36 @@ fn page_indexes(disk: &RamDisk) -> Vec<String> {
         .into_iter()
         .filter(|name| name.starts_with("index-"))
         .collect()
+}
+
+#[test]
+fn a_checkpoint_preserves_receipts_published_during_page_flush() {
+    let disk = RamDisk::new();
+    let gate = Arc::new(Barrier::new(2));
+    let flushing = gate.clone();
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_hook(move |op, name, at| {
+        if op == MediaOp::Write && name == "pages/slots.dat" && at == Landing::Before {
+            flushing.wait();
+            flushing.wait();
+        }
+        Ok(())
+    });
+    let (store, _) = Store::open(media, crate::config(1)).unwrap();
+    let root = store.pages().write(b"root", &[]).unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(|| store.checkpoint(&[root], Lsn::ZERO).unwrap());
+        gate.wait();
+        let receipt = store.commit(b"later", Durability::StrictFullSync, ());
+        gate.wait();
+        assert_eq!(receipt.unwrap().durable().unwrap().lsn().get(), 1);
+    });
+    drop(store);
+    disk.crash();
+    // Losing the later frame must refuse even though the checkpoint needs none.
+    RamMedia::new(&disk)
+        .remove("wal/0000000000000001.wal")
+        .unwrap();
+    super::acknowledged_wal::refuses_unchanged(&disk);
 }
 
 /// One deterministic history: commits, a checkpoint, more commits, then a

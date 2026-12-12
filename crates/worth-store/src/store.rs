@@ -1,13 +1,11 @@
 //! The open store: one home's WAL, pages and blobs on one media.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use worth_id::{CommitSeq, HomeId, RecoveryEpoch, Stamp};
 
-use crate::durability::mint;
-use crate::manifest::Manifest;
+use crate::manifest::{OpenManifest, MANIFEST_NAME};
 use crate::media::FusedMedia;
 use crate::recovery::{inspect, reserve, Recovered, RecoveredRecord, RecoveryReader};
 use crate::wal::{Need, RecordPayload, WalLog, WalSettings};
@@ -15,11 +13,6 @@ use crate::{
     BlobStore, Commit, DirectoryMode, Durability, DurablyCommitted, Error, FsMedia, Lsn, Media,
     MediaCounterSnapshot, PageRef, PagedNodeStore, PendingCommit, Recovery, StoreConfig,
 };
-
-/// Numbers every open in this process, so a [`PendingCommit`] names the one
-/// open that issued it: two stores may share a home and an epoch (two copies
-/// of one home on different media), but never an open.
-static NEXT_OPEN: AtomicU64 = AtomicU64::new(1);
 
 /// The target of one open. Keep the path unopened until the caller's
 /// program and configuration have been admitted.
@@ -39,12 +32,11 @@ pub struct Store {
     pub(crate) media: Arc<dyn Media>,
     pub(crate) home: HomeId,
     pub(crate) epoch: RecoveryEpoch,
-    /// This open's number from `NEXT_OPEN`.
-    open: u64,
     pub(crate) wal: WalLog,
     pub(crate) pages: PagedNodeStore,
     pub(crate) blobs: BlobStore,
-    pub(crate) manifest: Mutex<Manifest>,
+    pub(crate) manifest: OpenManifest,
+    pub(crate) checkpoints: Mutex<()>,
 }
 
 impl Store {
@@ -113,10 +105,17 @@ impl Store {
                 (Arc::new(FsMedia::open_path(&path, Some(mode))?), Some(mode))
             }
         };
-        let fused = FusedMedia::new(media);
+        // Don't take the lock between the creator's exclusive file creation
+        // and try_lock. Only a read under the lock can admit the manifest.
+        if mode == Some(DirectoryMode::ExistingOnly) && media.stat(MANIFEST_NAME)?.is_none() {
+            return Err(E::from(Error::NotFound {
+                name: MANIFEST_NAME.into(),
+            }));
+        }
+        let fused = FusedMedia::new(media)?;
         let health = fused.health();
+        let (pending, table) = inspect(&fused, config.home, floor, mode)?;
         let media: Arc<dyn Media> = Arc::new(fused);
-        let (pending, table) = inspect(media.as_ref(), config.home, floor, mode)?;
         let pages = PagedNodeStore::open(media.clone(), config.home, config.cache_pool(), table);
         let (blobs, repairs) = BlobStore::scan(
             media.clone(),
@@ -145,16 +144,16 @@ impl Store {
             segment_bytes: config.segment_bytes,
             envelope: config.envelope,
         };
-        let wal = WalLog::open(media.clone(), health, settings, tip);
+        let wal = WalLog::open(media.clone(), health.clone(), settings, tip);
         let store = Self {
             media,
             home: config.home,
             epoch: RecoveryEpoch::new(manifest.epoch),
-            open: NEXT_OPEN.fetch_add(1, Ordering::Relaxed),
             wal,
             pages,
             blobs,
-            manifest: Mutex::new(manifest),
+            manifest: OpenManifest::new(manifest, health),
+            checkpoints: Mutex::new(()),
         };
         Ok((store, recovery, value))
     }
@@ -168,16 +167,6 @@ impl Store {
         durability: Durability,
         value: T,
     ) -> Result<Commit<T>, Error> {
-        let (lsn, durable) = self.append(record, durability)?;
-        let stamp = Stamp::new(self.epoch, CommitSeq::new(lsn.get()));
-        Ok(if durable {
-            Commit::Durable(mint(value, lsn, stamp))
-        } else {
-            Commit::Pending(PendingCommit::new(value, lsn, stamp, self.open))
-        })
-    }
-
-    fn append(&self, record: &[u8], durability: Durability) -> Result<(Lsn, bool), Error> {
         let record = RecordPayload::new(record)?;
         let need = match durability {
             Durability::StrictFullSync => Some(Need::Durable),
@@ -185,19 +174,32 @@ impl Store {
             Durability::CheckpointSync => Some(Need::Written),
             Durability::MemoryOnly => None,
         };
-        let lsn = self.wal.append(record, need)?;
-        Ok((Lsn::new(lsn), self.wal.reached(lsn, Need::Durable)))
+        let lsn = Lsn::new(self.wal.append(record, need)?);
+        let stamp = Stamp::new(self.epoch, CommitSeq::new(lsn.get()));
+        let pending = PendingCommit::new(value, lsn, stamp, self.manifest.issuer());
+        if durability != Durability::StrictFullSync && self.wal.synced_through() < lsn.get() {
+            return Ok(Commit::Pending(pending));
+        }
+        self.receipt(pending).map(Commit::Durable)
+    }
+
+    // Enter publication without WAL leadership or the WAL state lock.
+    fn receipt<T>(&self, pending: PendingCommit<T>) -> Result<DurablyCommitted<T>, Error> {
+        let coverage = self
+            .manifest
+            .cover(self.media.as_ref(), &self.wal, pending.lsn().get())?;
+        pending.settle(coverage)
     }
 
     /// Waits for a full sync covering `pending` and returns the proof.
     /// Refuses a commit any other open issued, even one of the same home at
     /// the same epoch.
     pub fn make_durable<T>(&self, pending: PendingCommit<T>) -> Result<DurablyCommitted<T>, Error> {
-        if !pending.issued_by(self.open) {
+        if !pending.issued_by(self.manifest.issuer()) {
             return Err(Error::ForeignCommit);
         }
         self.wal.drive(pending.lsn().get(), Need::Durable)?;
-        Ok(pending.settle())
+        self.receipt(pending)
     }
 
     /// The LSN of the last record committed.
@@ -225,11 +227,5 @@ impl Store {
     /// What the media has done so far.
     pub fn media_counters(&self) -> MediaCounterSnapshot {
         self.media.observer().snapshot()
-    }
-
-    pub(crate) fn manifest(&self) -> MutexGuard<'_, Manifest> {
-        self.manifest
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }

@@ -118,9 +118,14 @@ pub struct MediaCounterSnapshot {
 }
 
 impl MediaCounterSnapshot {
+    /// File flushes of either strength, matching `MediaOp::Sync` fault plans.
+    pub fn file_syncs(&self) -> u64 {
+        self.full_syncs + self.barrier_syncs
+    }
+
     /// Every flush: file syncs of either strength and namespace syncs.
     pub fn syncs(&self) -> u64 {
-        self.full_syncs + self.barrier_syncs + self.namespace_syncs
+        self.file_syncs() + self.namespace_syncs
     }
 
     /// The operations performed between `earlier` and `self`.

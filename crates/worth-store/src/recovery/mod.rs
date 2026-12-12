@@ -16,10 +16,10 @@ pub use reader::RecoveryReader;
 use worth_id::{usize_to_u64, HomeId, RecoveryEpoch, Stamp};
 
 use crate::manifest::{Manifest, MANIFEST_NAME};
-use crate::media::{read_all, sync_full};
+use crate::media::{read_all, sync_full, FusedMedia};
 use crate::pages::{index_name, PageTable};
 use crate::recovery::scan::{TailRepair, WalScan};
-use crate::wal::{create_segment, Segment, WalTip, SEGMENT_HEADER_BYTES};
+use crate::wal::{create_segment, Segment, WalTip, SEGMENT_HEADER_BYTES, WAL_DIR};
 use crate::{DirectoryMode, Error, Lsn, Media, PageRef};
 
 /// One record the WAL held beyond the last checkpoint.
@@ -97,23 +97,13 @@ pub(crate) struct Recovered {
     pub(crate) recovery: Recovery,
 }
 
-/// Establish ownership before any recovery effect, including cleanup.
 fn admitted_manifest(
-    media: &dyn Media,
+    media: &FusedMedia,
     home: HomeId,
     floor: Option<Stamp>,
     mode: Option<DirectoryMode>,
 ) -> Result<Manifest, Error> {
-    // A competing reopen must not take the lock between the creator's
-    // exclusive creation of the lock file and its try_lock. Absence can
-    // refuse early, but only read_all under the lock can admit a manifest.
     let existing = mode == Some(DirectoryMode::ExistingOnly);
-    if existing && media.stat(MANIFEST_NAME)?.is_none() {
-        return Err(Error::NotFound {
-            name: MANIFEST_NAME.into(),
-        });
-    }
-    media.lock()?;
     let previous = match (existing || media.stat(MANIFEST_NAME)?.is_some(), floor) {
         (true, None) if mode == Some(DirectoryMode::CreateOnly) => {
             return Err(Error::DirectoryOccupied)
@@ -149,10 +139,10 @@ impl PendingRecovery {
     }
 }
 
-/// Lock the media and read the image without repairing it. With a `floor`,
+/// Read the locked image without repairing it. With a `floor`,
 /// the media must be empty and the log resumes strictly above the floor.
 pub(crate) fn inspect(
-    media: &dyn Media,
+    media: &FusedMedia,
     home: HomeId,
     floor: Option<Stamp>,
     mode: Option<DirectoryMode>,
@@ -191,10 +181,14 @@ pub(crate) fn reserve(media: &dyn Media, pending: PendingRecovery) -> Result<Rec
     } = pending;
     if let Some(segment) = scan.chain.last() {
         sync_full(media, &segment.name())?;
+        // A process may have exited after syncing the header but before
+        // persisting its name. Even an empty retained tip will serve appends.
+        media.sync_namespace(WAL_DIR)?;
     }
     let manifest = Manifest {
         epoch: epoch.get(),
         recovery_cut: scan.last_lsn,
+        durable_through: scan.last_lsn,
         ..previous
     };
     media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;

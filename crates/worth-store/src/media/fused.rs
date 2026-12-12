@@ -75,17 +75,22 @@ fn fuses(error: &Error) -> bool {
 
 pub(crate) struct FusedMedia {
     inner: Arc<dyn Media>,
+    // Every writable page and blob handle shares this open, even if it
+    // outlives Store. Bare media Arcs and counter observers do not.
+    _writer: crate::WriterLease,
     health: Health,
     syncs: [Mutex<()>; STRIPES],
 }
 
 impl FusedMedia {
-    pub(crate) fn new(inner: Arc<dyn Media>) -> Self {
-        Self {
+    pub(crate) fn new(inner: Arc<dyn Media>) -> Result<Self, Error> {
+        let writer = inner.lock()?;
+        Ok(Self {
             inner,
+            _writer: writer,
             health: Health::default(),
             syncs: std::array::from_fn(|_| Mutex::new(())),
-        }
+        })
     }
 
     pub(crate) fn health(&self) -> Health {
@@ -129,8 +134,8 @@ impl FusedMedia {
 }
 
 impl Media for FusedMedia {
-    fn lock(&self) -> Result<(), Error> {
-        self.observe(|| self.inner.lock())
+    fn lock(&self) -> Result<crate::WriterLease, Error> {
+        Err(Error::WriterLocked)
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {

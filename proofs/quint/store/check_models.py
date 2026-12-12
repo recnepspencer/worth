@@ -34,7 +34,7 @@ import run_batch  # noqa: E402  (the shared Quint scheduler, beside run_quint.py
 
 MODELS = HERE / "StoreModels.qnt"
 DIRECTORY = "11"  # two five-phase creates separated by a close
-RECOVERY, CHECKPOINT, BLOBS = "10", "10", "6"
+RECOVERY, CHECKPOINT, BLOBS = "13", "10", "6"  # repeated recovery needs 13 steps
 SAMPLES, STEPS = "5000", "14"
 
 # (module, invariant, must hold, Apalache step bound)
@@ -51,6 +51,10 @@ RUNS: list[tuple[str, str, bool, str]] = [
     ("ReservesInMemory", "FramesWithinReservation", False, RECOVERY),
     ("RecordsAnUnsyncedCut", "ReplayedPrefixKept", False, RECOVERY),
     ("MintsBeforeSync", "ReceiptsDurable", False, RECOVERY),
+    ("AnswersOnSync", "ReceiptsCovered", False, RECOVERY),
+    ("ResetsCoverage", "ReceiptsCovered", False, RECOVERY),
+    ("RepairsBeforeChecking", "EvidenceKept", False, RECOVERY),
+    ("SkipsTailRepair", "RepairedBeforeServing", False, RECOVERY),
     ("Checkpoints", "Recoverable", True, CHECKPOINT),
     ("DeletesBeforePublishing", "Recoverable", False, CHECKPOINT),
     ("PublishesBeforeTheIndex", "Recoverable", False, CHECKPOINT),
@@ -71,6 +75,8 @@ WITNESSES: list[tuple[str, str, str]] = [
     ("OpensDirectory", "witnessInterrupted", DIRECTORY),
     ("OpensDirectory", "witnessUpper", DIRECTORY),
     ("Recovers", "witnessDoubleCrashReplay", RECOVERY),
+    ("Recovers", "witnessDamageRefusal", RECOVERY),
+    ("Recovers", "witnessRepeatedRecovery", RECOVERY),
     ("Checkpoints", "witnessPublishedAndRetired", CHECKPOINT),
     ("Collects", "witnessReaderAlone", BLOBS),
     ("Collects", "witnessLeaseSurvivesSweep", BLOBS),
@@ -109,9 +115,10 @@ def rows() -> list[Row]:
             args = ["refute", str(MODELS), module, invariant, "--verify", steps]
             table.append(("refute", module, invariant, args, "refuted", f"Apalache {steps} steps"))
     for module, scenario, steps in WITNESSES:
-        args = ["witness", str(MODELS), module, scenario, "--samples", SAMPLES, "--steps", STEPS,
+        depth = "24" if module == "Recovers" else STEPS
+        args = ["witness", str(MODELS), module, scenario, "--samples", SAMPLES, "--steps", depth,
                 "--verify", steps]
-        table.append(("witness", module, scenario, args, "reached", f"{simulated}; Apalache {steps} steps"))
+        table.append(("witness", module, scenario, args, "reached", f"quint run {SAMPLES} samples x {depth} steps; Apalache {steps} steps"))
     for spec, module, trace in TRACES:
         args = ["trace", str(spec), str(trace), "--module", module]
         table.append(("trace", module, f"matches on {trace.name}", args, "replayed",

@@ -90,7 +90,7 @@ pub fn fault(
     (after, size): (bool, i64),
 ) -> (World, Answer) {
     let (world, _) = crash(world, (plan, twin));
-    let opening = world.home.media_counters().syncs();
+    let opening = world.home.media_counters().file_syncs();
     let editor_docs = |world: &World| {
         world
             .editor

@@ -21,7 +21,7 @@ pub use faults::{FaultEffect, FaultPlan};
 pub use fs_media::FsMedia;
 pub use ram_disk::RamDisk;
 pub use ram_media::RamMedia;
-pub use seam::{AchievedDurability, Media, SyncStrength};
+pub use seam::{AchievedDurability, Media, SyncStrength, WriterLease};
 
 pub(crate) use fused::{FusedMedia, Health};
 pub(crate) use seam::{read_all, sync_full};

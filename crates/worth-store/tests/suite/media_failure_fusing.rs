@@ -30,7 +30,7 @@ struct ForgetfulMedia {
 }
 
 impl Media for ForgetfulMedia {
-    fn lock(&self) -> Result<(), Error> {
+    fn lock(&self) -> Result<worth_store::WriterLease, Error> {
         self.inner.lock()
     }
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {

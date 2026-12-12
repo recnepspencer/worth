@@ -1,5 +1,5 @@
-//! Gate 4: a 5,000-operation burst, a close and a reclaim publish the
-//! manifest a fixed number of times, and each reclaim pass deletes at most
+//! Gate 4: a 5,000-operation burst publishes once per strict receipt
+//! plus fixed open and checkpoint costs. Each reclaim pass deletes at most
 //! its budget with media work that does not grow with what it deletes: a
 //! pass drops index entries and persists the segment indexes it changed,
 //! and removes files only when a whole segment died.
@@ -37,11 +37,13 @@ fn burst(ops: usize) -> Burst {
                     .put(&(op as u64).to_le_bytes().repeat(16))
                     .unwrap(),
             ),
-            9 => drop(
+            9 => {
                 store
                     .commit(&op.to_le_bytes(), Durability::StrictFullSync, ())
-                    .unwrap(),
-            ),
+                    .unwrap()
+                    .durable()
+                    .unwrap();
+            }
             _ => drop(
                 store
                     .commit(&op.to_le_bytes(), Durability::MemoryOnly, ())
@@ -102,14 +104,13 @@ fn burst(ops: usize) -> Burst {
 }
 
 #[test]
-fn a_burst_close_and_reclaim_publish_flat_manifests_within_the_reclaim_budget() {
+fn burst_publications_follow_strict_receipts_and_reclaim_stays_within_budget() {
     let small = burst(500);
     let large = burst(5_000);
-    // Open, the closing checkpoint and the reopen: nothing during the burst
-    // (WAL segments roll every 4 KiB without touching the manifest) and
-    // nothing during reclaim.
-    assert_eq!(small.whole.count("replace", "manifest"), 3);
-    assert_eq!(large.whole.count("replace", "manifest"), 3);
+    // One publication per ten operations plus open, checkpoint and reopen.
+    // No extras from buffered writes, segment rolls or reclaim.
+    assert_eq!(small.whole.count("replace", "manifest"), 50 + 3);
+    assert_eq!(large.whole.count("replace", "manifest"), 500 + 3);
     // Half of 500 blobs is garbage: 250 objects and their 250 chunks.
     assert_eq!(large.deleted, 500);
     assert_eq!(large.passes, 500usize.div_ceil(PASS_ARTIFACTS as usize));

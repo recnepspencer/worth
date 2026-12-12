@@ -10,6 +10,7 @@
               and discard commit receipts whose content the scenario does not inspect"
 )]
 mod suite {
+    mod acknowledged_wal;
     mod blob_compaction_crashes;
     mod blob_disk;
     mod blob_lease_log_bounds;
@@ -33,6 +34,7 @@ mod suite {
     mod ram_media;
     mod recovery_oracle;
     mod refusal_specs;
+    mod writer_ownership;
 }
 
 use std::path::PathBuf;
@@ -308,7 +310,7 @@ impl<M: Media> ScriptedMedia<M> {
 }
 
 impl<M: Media> Media for ScriptedMedia<M> {
-    fn lock(&self) -> Result<(), Error> {
+    fn lock(&self) -> Result<worth_store::WriterLease, Error> {
         self.plain(MediaOp::Lock, "")?;
         self.inner.lock()
     }

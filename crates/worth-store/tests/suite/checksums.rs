@@ -37,10 +37,9 @@ proptest! {
     }
 }
 
-/// Flipping any bit of the last frame loses exactly that record: recovery
-/// never returns altered bytes and never refuses the store.
+/// Even the active tail must verify through every strict receipt.
 #[test]
-fn every_single_bit_flip_in_the_last_frame_drops_only_that_record() {
+fn every_single_bit_flip_in_the_last_acknowledged_frame_refuses_recovery() {
     let payload = b"guarded!";
     let segment = "wal/0000000000000001.wal";
     let frame_start = {
@@ -64,13 +63,7 @@ fn every_single_bit_flip_in_the_last_frame_drops_only_that_record() {
         let at = frame_start + bit / 8;
         let byte = disk.contents(segment).unwrap()[at] ^ (1 << (bit % 8));
         assert!(disk.corrupt(segment, at, &[byte]));
-        let (_, recovery) = open_ram(&disk, config(1));
-        let payloads: Vec<&[u8]> = recovery
-            .records()
-            .iter()
-            .map(|record| record.payload())
-            .collect();
-        assert_eq!(payloads, [b"first".as_slice()], "bit {bit}");
+        super::acknowledged_wal::refuses_unchanged(&disk);
     }
 }
 

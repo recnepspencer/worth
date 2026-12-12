@@ -8,7 +8,7 @@
 //! content-addressed, deduplicating [`BlobStore`].
 //!
 //! Only this crate can mint [`DurablyCommitted`]: holding one proves the
-//! record's sync completed.
+//! record's WAL sync and manifest publication completed.
 //!
 //! ```
 //! use worth_id::HomeId;
@@ -64,7 +64,7 @@ pub use durability::{Commit, Durability, DurablyCommitted, Lsn, PendingCommit};
 pub use error::{BudgetResource, Error, MediaOp};
 pub use media::{
     AchievedDurability, DirectoryMode, FaultEffect, FaultPlan, FsMedia, Media,
-    MediaCounterObserver, MediaCounterSnapshot, RamDisk, RamMedia, SyncStrength,
+    MediaCounterObserver, MediaCounterSnapshot, RamDisk, RamMedia, SyncStrength, WriterLease,
 };
 pub use pages::{PageRef, PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES};
 pub use recovery::{RecoveredRecord, Recovery, RecoveryReader, RecoveryReport};

@@ -262,20 +262,21 @@ fn damage_checkpoint(path: &Path) -> Vec<u8> {
     bytes
 }
 
-fn append_incompatible_record(path: &Path) -> Vec<u8> {
+fn append_incompatible_record(path: &Path) -> (Vec<u8>, Vec<u8>) {
     use worth_store::{Durability, Store, StoreConfig};
     let (store, recovery) =
         Store::open(FsMedia::open(path).unwrap(), StoreConfig::new(HOME)).unwrap();
     assert!(!recovery.records().is_empty());
     let wal = only_file(path, "wal", "");
     let bytes = fs::read(wal).unwrap();
+    let manifest = fs::read(path.join("manifest")).unwrap();
     store
         .commit(b"not a LoggedDelta", Durability::StrictFullSync, ())
         .unwrap()
         .durable()
         .unwrap();
     store.blobs().put(b"preserve this segment").unwrap();
-    bytes
+    (bytes, manifest)
 }
 
 fn only_file(path: &Path, dir: &str, suffix: &str) -> PathBuf {
@@ -309,7 +310,7 @@ fn incompatible_wal_payload_precedes_wal_blob_and_lease_repair() {
     use std::io::Write;
     in_directory("payload", |path| {
         drop(open(path, CreateOnly, HOME).unwrap());
-        let valid = append_incompatible_record(path);
+        let (valid, manifest) = append_incompatible_record(path);
         let wal = only_file(path, "wal", "");
         let segment = only_file(path, "blobs/segments", ".seg");
         let intact = fs::read(&segment).unwrap();
@@ -327,7 +328,10 @@ fn incompatible_wal_payload_precedes_wal_blob_and_lease_repair() {
         fs::create_dir_all(path.join("blobs/leases")).unwrap();
         fs::write(&lease, b"torn").unwrap();
         refused(path, ExistingOnly, HOME, "REL_VALUE");
+        // The strict fixture append advanced the manifest past this WAL.
         fs::write(&wal, valid).unwrap();
+        refused(path, ExistingOnly, HOME, "STORE_CORRUPT");
+        fs::write(path.join("manifest"), manifest).unwrap();
         let (_home, report) = open(path, ExistingOnly, HOME).unwrap();
         assert_eq!(report.epoch, 3);
         assert_eq!(report.replayed, 1);

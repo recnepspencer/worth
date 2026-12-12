@@ -29,7 +29,13 @@ impl Store {
     /// Publishes `roots` as the durable page state that reflects every
     /// record through `through`, and retires the WAL before it.
     pub fn checkpoint(&self, roots: &[PageRef], through: Lsn) -> Result<CheckpointReceipt, Error> {
-        let mut manifest = self.manifest();
+        // Serialize generation selection through retirement, but let durable
+        // receipts publish while we prepare the checkpoint and clean up.
+        let _checkpoint = self
+            .checkpoints
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let manifest = self.manifest.lock()?;
         let last = self.wal.last_lsn();
         if through.get() > last {
             return Err(Error::CheckpointAhead {
@@ -43,30 +49,23 @@ impl Store {
                 checkpointed: manifest.checkpoint_lsn,
             });
         }
-        self.blobs.persist_index()?;
-        self.wal.seal()?;
         let generation = manifest.checkpoint_generation + 1;
+        drop(manifest);
+        self.blobs.persist_index()?;
+        let sealed = self.wal.seal()?;
         let pages = self.pages.checkpoint(roots, generation)?;
         let (retired, wal_first_segment) = self.wal.retirement(through.get());
-        let next = Manifest {
-            checkpoint_lsn: through.get(),
-            checkpoint_generation: generation,
-            wal_first_segment,
-            page_index: generation,
-            roots: roots.to_vec(),
-            ..manifest.clone()
-        };
-        let published = next
-            .encode()
-            .and_then(|bytes| self.media.atomic_replace(MANIFEST_NAME, &bytes));
-        if let Err(error) = published {
-            self.pages.abandoned();
-            return Err(error);
-        }
+        let previous_index =
+            match self.publish_checkpoint(roots, through, generation, sealed, wal_first_segment) {
+                Ok(index) => index,
+                Err(error) => {
+                    self.pages.abandoned();
+                    return Err(error);
+                }
+            };
         // Published: apply every in-memory effect before any deletion can
         // fail. A file a failed deletion leaves behind is stale to the next
         // recovery, which removes it.
-        let previous_index = std::mem::replace(&mut *manifest, next).page_index;
         self.wal.forget(&retired);
         self.blobs.checkpointed();
         let mut deleted = self.pages.published(previous_index);
@@ -80,5 +79,28 @@ impl Store {
             retired_segments: retired.len(),
             retired_pages: pages.retired,
         })
+    }
+
+    fn publish_checkpoint(
+        &self,
+        roots: &[PageRef],
+        through: Lsn,
+        generation: u64,
+        sealed: u64,
+        wal_first_segment: u64,
+    ) -> Result<u64, Error> {
+        // Recheck health and preserve every receipt published since sealing.
+        let mut manifest = self.manifest.lock()?;
+        let next = Manifest {
+            durable_through: manifest.durable_through.max(sealed).max(through.get()),
+            checkpoint_lsn: through.get(),
+            checkpoint_generation: generation,
+            wal_first_segment,
+            page_index: generation,
+            roots: roots.to_vec(),
+            ..*manifest
+        };
+        self.media.atomic_replace(MANIFEST_NAME, &next.encode()?)?;
+        Ok(std::mem::replace(&mut *manifest, next).page_index)
     }
 }

@@ -357,8 +357,8 @@ impl WalLog {
         self.lock().next_lsn - 1
     }
 
-    pub(crate) fn reached(&self, lsn: u64, need: Need) -> bool {
-        self.lock().reached(lsn, need)
+    pub(crate) fn synced_through(&self) -> u64 {
+        self.lock().durable
     }
 
     /// The segments a checkpoint through `cutoff` retires, and the index of

@@ -500,6 +500,21 @@ Compatible releases may change the program version. Memo reuse and rule
 rollout still apply their own checks. Deployment remains responsible for
 the code behind extractors and producers.
 
+**Durability and restart.** A durable receipt requires a synced journal
+and a durably published manifest covering its position. Pending writes can
+survive as a prefix. If a write loses its reply or returns
+`Acted::Indeterminate`, reopen and reconcile using the original operation
+key. Retrying under a new key can apply the operation twice.
+
+On a single-writer filesystem that honors file sync, atomic replacement
+and directory sync, another interruption during recovery can be followed
+by another open. An unreadable required journal prefix returns
+`STORE_CORRUPT` before repair. Preserve that image and use an independently
+verified recovery source. Checksums cannot identify a complete rollback,
+recover lost media or compensate for a device that reports false flushes.
+This preproduction format requires `WRSTMAN2`. Recreate disposable older
+homes or use an independently verified export.
+
 **Configuration.** `HomeConfig::desktop_default` and `server_default` choose
 production clocks and budgets. Builder methods tune the config further:
 `workers`, `storage_budget`, `execution_budget`, `live_capacity`, `fresh_auth`, `memo_budget`,

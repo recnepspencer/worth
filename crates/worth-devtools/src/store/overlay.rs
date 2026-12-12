@@ -108,7 +108,7 @@ impl OverlayMedia {
 impl Media for OverlayMedia {
     /// Refuses with `WriterLocked` while a writer holds the directory: what
     /// a live home is writing is no state to report on.
-    fn lock(&self) -> Result<(), StoreError> {
+    fn lock(&self) -> Result<worth_store::WriterLease, StoreError> {
         let mut reader = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
         if reader.is_none() {
             match File::open(self.source(WRITER_LOCK)?) {

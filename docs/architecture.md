@@ -40,6 +40,40 @@ work the same way for every table, including the engine's own system rows.
 | 9 | **One commit pipeline** | `worth-relational` | Every change is a typed root delta, validated against the current root under one writer fence. This covers ordinary writes, three-way `merge_branch`, `cherry_pick`, `revert_commit`, gesture adoption and program transitions. |
 | 10 | **Commit journal + cursor** | `worth-store`, `worth-relational` | One WAL with `(RecoveryEpoch, CommitSeq)` stamps and a bounded change window. It feeds live queries, exact change streams (a lagging stream resets), `on_dirty` wakes (which stay silent on edits the reader cannot see) and crash recovery. Each page frame carries a security header (key scope and version, tenant scope, authenticity class; plaintext and local today) and every digest is domain-tagged. |
 
+### WAL receipts and recovery
+
+One device handle holds the filesystem or RAM writer lock. Each open also
+requires that handle's exclusive `WriterLease`, returned by `Media::lock`
+and forwarded by wrappers. The fused media owns it through admission and
+until the last store, page or blob handle drops. Keeping a raw media
+`Arc` allows later reuse without admitting two simultaneous writers.
+
+Store records a separate little-endian `u64` durable end immediately after
+the recovery cut in the CRC32C-protected `WRSTMAN2` manifest. A fresh home
+starts at zero and a seeded home starts at its seed LSN. Older manifests
+lack this evidence and are refused. The recovery cut still names the last
+open's accepted prefix.
+
+A WAL leader syncs a cohort and releases its turn. Before issuing any
+durable proof, including a barrier promotion or pending upgrade, Store
+takes the manifest lock, then briefly locks the WAL to sample the contiguous
+synced end, including cohorts synced while it waited. It releases the WAL
+lock before reusing existing coverage or atomically replacing the
+current manifest and flushes its directory. This adds a staged file sync
+and namespace flush per publication. Failure fuses the open. Checkpoints
+serialize separately. They release the manifest lock during WAL sealing,
+page flush and cleanup. Publication retains both the sealed end and the
+latest receipt floor. Only the checkpoint cut permits retirement.
+
+Recovery verifies a gap-free sequence from the checkpoint through the
+greatest of checkpoint, recovery cut and durable end before changing bytes.
+It syncs the accepted prefix and retained WAL directory entries, then
+publishes its cut and floor together with
+a new epoch before repairing any torn suffix. A crash can interrupt this
+sequence again. Loss of protected bytes is corruption and prevents open.
+The guarantee assumes surviving media that honor sync and atomic replace.
+It does not authenticate history or certify unread lazy pages.
+
 ## 2. The Cargo DAG
 
 `tools/v2_guard.py` pins the dependency edges, the size ceilings and the token

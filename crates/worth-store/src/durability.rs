@@ -1,10 +1,13 @@
 //! The four durability tiers and the receipts a commit returns.
 //!
 //! [`DurablyCommitted`] has no public constructor: the store mints one only
-//! after the sync that makes its record survive power loss has completed, so
+//! after WAL sync and durable publication of its manifest floor, so
 //! holding one is proof of durability any upper layer can demand.
 
 use worth_id::Stamp;
+
+use crate::manifest::Coverage;
+use crate::Error;
 
 /// How durable a commit must be before [`crate::Store::commit`] returns.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -62,13 +65,34 @@ impl<T> DurablyCommitted<T> {
     }
 }
 
-/// Mints the durability proof; called only after the promised sync returned.
-pub(crate) fn mint<T>(value: T, lsn: Lsn, stamp: Stamp) -> DurablyCommitted<T> {
-    DurablyCommitted { value, lsn, stamp }
+fn mint<T>(pending: PendingCommit<T>, coverage: Coverage) -> Result<DurablyCommitted<T>, Error> {
+    if !coverage.covers(pending.issuer, pending.lsn.get()) {
+        return Err(Error::ForeignCommit);
+    }
+    Ok(DurablyCommitted {
+        value: pending.value,
+        lsn: pending.lsn,
+        stamp: pending.stamp,
+    })
 }
 
-/// A commit that is appended but not yet power-loss durable.
-#[must_use = "a pending commit is lost on crash unless settled with Store::make_durable"]
+/// An appended record without proof of durability. Only its issuing open
+/// can upgrade it, even if a later cohort already flushed its bytes.
+///
+/// ```compile_fail,E0308
+/// use worth_store::{DurablyCommitted, PendingCommit};
+/// fn bypass(pending: PendingCommit<()>) -> DurablyCommitted<()> {
+///     pending
+/// }
+/// ```
+///
+/// ```
+/// use worth_store::{DurablyCommitted, Error, PendingCommit, Store};
+/// fn upgrade(store: &Store, pending: PendingCommit<()>) -> Result<DurablyCommitted<()>, Error> {
+///     Ok(store.make_durable(pending)?)
+/// }
+/// ```
+#[must_use = "a pending commit may be lost on crash unless settled with Store::make_durable"]
 #[derive(Debug, Eq, PartialEq)]
 pub struct PendingCommit<T> {
     value: T,
@@ -105,8 +129,8 @@ impl<T> PendingCommit<T> {
         self.issuer == issuer
     }
 
-    pub(crate) fn settle(self) -> DurablyCommitted<T> {
-        mint(self.value, self.lsn, self.stamp)
+    pub(crate) fn settle(self, coverage: Coverage) -> Result<DurablyCommitted<T>, Error> {
+        mint(self, coverage)
     }
 }
 

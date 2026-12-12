@@ -48,6 +48,11 @@ pub(super) struct WalScan {
 
 /// Scans every segment the manifest still needs.
 pub(super) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Error> {
+    // A seeded store must have room for its first WAL position. Reject
+    // exhaustion before the epoch reservation or segment creation.
+    if manifest.checkpoint_lsn == u64::MAX {
+        return Err(Error::Exhausted);
+    }
     let mut indexes: Vec<u64> = media
         .list(WAL_DIR)?
         .iter()
@@ -146,11 +151,16 @@ pub(super) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
     if !chain_ascends(&scan.chain) {
         return Err(Error::corrupt(WAL_DIR, 0, "WAL segments do not ascend"));
     }
-    if scan.last_lsn < manifest.checkpoint_lsn.max(manifest.recovery_cut) {
+    if scan.last_lsn
+        < manifest
+            .checkpoint_lsn
+            .max(manifest.recovery_cut)
+            .max(manifest.durable_through)
+    {
         return Err(Error::corrupt(
             WAL_DIR,
             0,
-            "the WAL lost records an earlier recovery or checkpoint saw",
+            "the readable WAL ends before the manifest requires",
         ));
     }
     Ok(scan)

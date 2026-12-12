@@ -54,7 +54,7 @@ struct Faulting {
 }
 
 impl Media for Faulting {
-    fn lock(&self) -> Result<(), StoreError> {
+    fn lock(&self) -> Result<worth_store::WriterLease, StoreError> {
         self.inner.lock()
     }
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, StoreError> {

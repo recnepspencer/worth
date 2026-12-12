@@ -4,6 +4,7 @@
 //! no producer, that every open is a newer epoch, and that a claim the dead
 //! process held is fenced and reconciled rather than sent again.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -159,6 +160,10 @@ fn a_spawned_child_dies_where_its_scenario_says() {
                 .effects()[0];
             home.claim_effect(effect).unwrap();
         }
+        "four" => {
+            home.act(MAIN, reader).unwrap();
+            (1..=4).for_each(|at| tag(&home, at));
+        }
         "five" => {
             home.act(MAIN, reader).unwrap();
             (1..=5).for_each(|at| tag(&home, at));
@@ -189,7 +194,33 @@ fn a_kill_after_the_sync_but_before_the_ack_keeps_the_commit() {
 #[test]
 fn a_torn_wal_tail_recovers_its_prefix_through_repeated_recovery() {
     let directory = directory("torn-tail");
-    let (first, _) = crash("five", &directory);
+    let (first, _) = crash("four", &directory);
+    let last = fs::read_dir(directory.join("wal"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .max()
+        .unwrap();
+    // Append an unacknowledged torn tail past the durable manifest floor.
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&last)
+        .unwrap()
+        .write_all(&[0xA5; 19])
+        .unwrap();
+    let (second, _) = crash("opened", &directory);
+    let (home, third) = reopen(&directory);
+    assert_eq!(tags(&home), [1, 2, 3, 4]);
+    tag(&home, 6);
+    drop(home);
+    let (home, fourth) = reopen(&directory);
+    assert_eq!(tags(&home), [1, 2, 3, 4, 6]);
+    assert!(first < second && second < third.epoch && third.epoch < fourth.epoch);
+}
+
+#[test]
+fn a_truncated_acknowledged_wal_tail_refuses_without_mutating_the_log() {
+    let directory = directory("truncated-acknowledged-tail");
+    let _ = crash("five", &directory);
     let last = fs::read_dir(directory.join("wal"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -202,14 +233,19 @@ fn a_torn_wal_tail_recovers_its_prefix_through_repeated_recovery() {
         .unwrap()
         .set_len(length - 5)
         .unwrap();
-    let (second, _) = crash("opened", &directory);
-    let (home, third) = reopen(&directory);
-    assert_eq!(tags(&home), [1, 2, 3, 4]);
-    tag(&home, 6);
-    drop(home);
-    let (home, fourth) = reopen(&directory);
-    assert_eq!(tags(&home), [1, 2, 3, 4, 6]);
-    assert!(first < second && second < third.epoch && third.epoch < fourth.epoch);
+    let damaged = fs::read(&last).unwrap();
+    let err = Home::open(
+        FsMedia::open(&directory).unwrap(),
+        schema_observed(|_| {}),
+        config(&clock()),
+    )
+    .err()
+    .expect("truncating an acknowledged WAL record must fail closed");
+    assert!(
+        matches!(err, Error::Store(worth_store::Error::Corrupt { .. })),
+        "unexpected error: {err:?}"
+    );
+    assert_eq!(fs::read(&last).unwrap(), damaged);
 }
 
 /// Records every key it is asked to send or to reconcile.

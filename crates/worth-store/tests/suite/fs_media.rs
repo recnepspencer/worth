@@ -14,13 +14,15 @@ mod windows_namespace;
 fn a_second_fs_writer_is_refused_until_the_first_lets_go() {
     let dir = scratch_dir("lock");
     let first = FsMedia::open(&dir).unwrap();
-    first.lock().unwrap();
+    let lease = first.lock().unwrap();
+    assert!(matches!(first.lock(), Err(Error::WriterLocked)));
     let second = FsMedia::open(&dir).unwrap();
     assert!(matches!(second.lock(), Err(Error::WriterLocked)));
     #[cfg(windows)]
     assert!(std::fs::remove_file(dir.join("lock")).is_err());
+    drop(lease);
     drop(first);
-    second.lock().unwrap();
+    let _lease = second.lock().unwrap();
 }
 
 #[cfg(windows)]
@@ -172,7 +174,7 @@ fn removing_an_open_artifact_cannot_report_success_while_the_name_is_pending_del
 #[test]
 fn fs_media_appends_writes_truncates_and_removes_durably() {
     let media = FsMedia::open(scratch_dir("operations")).unwrap();
-    media.lock().unwrap();
+    let _lease = media.lock().unwrap();
     assert_eq!(media.append("a/b/log", b"hello").unwrap(), 0);
     assert_eq!(media.append("a/b/log", b" world").unwrap(), 5);
     media.write_at("a/b/log", 0, b"J").unwrap();
@@ -208,7 +210,7 @@ fn fs_media_appends_writes_truncates_and_removes_durably() {
 #[test]
 fn fs_namespace_sync_flushes_real_directories_and_refuses_files() {
     let media = FsMedia::open(scratch_dir("namespace-sync")).unwrap();
-    media.lock().unwrap();
+    let _lease = media.lock().unwrap();
     media.write_at("a/b/log", 0, b"x").unwrap();
     let before = media.observer().snapshot();
     media.sync_namespace("").unwrap();
