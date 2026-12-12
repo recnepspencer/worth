@@ -25,7 +25,7 @@ impl EffectDriver for Driver {
         assert!(self
             .called
             .lock()
-            .unwrap()
+            .expect("provider call recording")
             .replace((s.pin().effect(), true))
             .is_none());
         self.send
@@ -34,7 +34,7 @@ impl EffectDriver for Driver {
         assert!(self
             .called
             .lock()
-            .unwrap()
+            .expect("provider call recording")
             .replace((q.pin().effect(), false))
             .is_none());
         self.question
@@ -60,7 +60,7 @@ pub(super) fn drive(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
                 DriverOutcome::Uncertain,
                 DriverOutcome::Failed,
             ])
-            .unwrap();
+            .expect("dispatch outcomes are nonempty");
         let question = *sim
             .rng
             .pick(&[
@@ -68,14 +68,14 @@ pub(super) fn drive(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
                 ReconcileOutcome::Confirmed,
                 ReconcileOutcome::ProvenNotExecuted,
             ])
-            .unwrap();
+            .expect("question outcomes are nonempty");
         let driver = Driver {
             send,
             question,
             called: Mutex::new(None),
         };
         let result = sim.home().drive_effects(&driver, 1);
-        let call = driver.called.into_inner().unwrap();
+        let call = driver.called.into_inner().expect("provider call recording");
         trace.op(
             step,
             format_args!("drive {call:?} dispatch={send:?} question={question:?}"),
@@ -139,33 +139,39 @@ pub(super) fn complete(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<
             ReconcileOutcome::ProvenNotExecuted,
             ReconcileOutcome::StillUncertain,
         ])
-        .expect("a pick from a non-empty pool");
-    let state = sim.model.effects[&id];
-    use Effect as S;
-    use ReconcileOutcome as O;
-    let expected = match (state, outcome) {
-        (S::Pending, O::Confirmed) if must(sim.home().effect(id), "effect")?.generation() > 0 => {
-            Err("conflicting")
-        }
-        (S::Pending, _) => Err("retry"),
-        (S::Uncertain, O::StillUncertain)
-        | (S::Completed, O::Confirmed | O::StillUncertain)
-        | (S::Failed | S::Cancelled, O::ProvenNotExecuted | O::StillUncertain) => Err("already"),
-        (S::Completed | S::Failed | S::Cancelled, _) => Err("conflicting"),
-        (S::InFlight | S::Accepted | S::Uncertain, O::Confirmed) => Ok(S::Completed),
-        (S::InFlight | S::Accepted | S::Uncertain, O::ProvenNotExecuted) => Ok(S::Pending),
-        (S::InFlight | S::Accepted, O::StillUncertain) => Ok(S::Uncertain),
-    };
-    trace.op(
-        step,
-        format_args!("report {id} ({state:?}) with {outcome:?}: expect {expected:?}"),
-    );
+        .expect("callback outcomes are nonempty");
     let observed = must(sim.home().effect(id), "effect")?;
     if !observed.is_dispatchable() {
         return Ok(MAIN);
     }
     let key = observed.intent().key(sim.home().store().home());
     let pin = must(sim.home().effect_pin(id, &key), "pin")?;
+    if outcome != ReconcileOutcome::Confirmed {
+        trace.op(
+            step,
+            format_args!("lookup pin refuses {outcome:?} for {id}"),
+        );
+        let result = attempt_after(sim.home().report(pin, outcome), &sim.model)?;
+        assert!(matches!(
+            result,
+            Err(worth_relational::Error::EffectPinMismatch { .. })
+        ));
+        assert_eq!(must(sim.home().effect(id), "unchanged")?, observed);
+        return Ok(MAIN);
+    }
+    let state = sim.model.effects[&id];
+    use Effect as S;
+    let expected = match state {
+        S::Pending if observed.generation() > 0 => Err("conflicting"),
+        S::Pending => Err("retry"),
+        S::Completed => Err("already"),
+        S::Failed | S::Cancelled => Err("conflicting"),
+        S::InFlight | S::Accepted | S::Uncertain => Ok(S::Completed),
+    };
+    trace.op(
+        step,
+        format_args!("report {id} ({state:?}) with {outcome:?}: expect {expected:?}"),
+    );
     let mut after = sim.model.clone();
     if let Ok(next) = expected {
         after.effects.insert(id, next);

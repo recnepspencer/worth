@@ -1,6 +1,8 @@
 //! The trusted driver sees only durable claims, and forked schedules
 //! enqueue under the fork's own effect authority.
 
+mod isolation;
+
 use std::sync::Mutex;
 use std::time::Duration;
 use worth_query_host::{Dispatch, EffectPin, Probe};
@@ -287,9 +289,12 @@ fn a_late_provider_answer_never_overwrites_a_newer_claim() {
         },
     };
     ledger.drive_effects(&driver, 1).unwrap();
-    assert!(ledger
-        .report(first, ReconcileOutcome::ProvenNotExecuted)
-        .is_err());
+    assert_eq!(
+        ledger
+            .report(first, ReconcileOutcome::ProvenNotExecuted)
+            .unwrap(),
+        Inbound::AlreadyRecorded
+    );
     assert_eq!(ledger.effect(id).unwrap().generation(), 2);
     assert_eq!(ledger.effect(id).unwrap().state(), EffectState::Uncertain);
 }

@@ -3,25 +3,92 @@
 use super::{effects::record, Home};
 use crate::commit::{DbRoot, RootDelta};
 use crate::rows::{cell, dead_key, due_key, flight_key, turn_key, LoggedWrite};
+use crate::rows::{key_entities, RowKey, SystemCluster, ALL_DESTINATIONS, MAX_DESTINATIONS};
 use crate::{EffectPosture, EffectRecord, EffectRetry, Error};
+use worth_id::{Derivation, Domain, HomeId, SchemaAspectId};
 use worth_value::{Timestamp, Value};
+
+/// The provider sees a logical operation, independent of enqueue row and
+/// generation. Bind the entire key in the same writer turn as first claim.
+fn operation_key(home: HomeId, row: &EffectRecord) -> RowKey {
+    let key = row.intent().key(home);
+    let digest = Derivation::new(Domain::Effect)
+        .fixed(b"owner\0")
+        .fixed(&key.home.to_bytes())
+        .fixed(&key.destination.to_le_bytes())
+        .fixed(&key.operation.to_le_bytes())
+        .fixed(&key.payload_digest)
+        .finish();
+    let (entity, item) = key_entities(digest);
+    RowKey::system(
+        SystemCluster::EffectOperation,
+        entity,
+        SchemaAspectId::new(0),
+    )
+    .with_item(item)
+}
+
+pub(super) fn owns_operation(root: &DbRoot, row: &EffectRecord) -> Result<bool, Error> {
+    let owner = root.home_rows.get(&operation_key(root.home, row))?;
+    match owner.as_ref().map(|v| v.cell().as_ref()) {
+        None if row.generation() == 0 => Ok(true),
+        Some([Value::UInt(id)]) if *id == row.id() => Ok(true),
+        Some([Value::UInt(_)]) if row.generation() == 0 => Ok(false),
+        _ => Err(Error::Corrupt("effect operation owner")),
+    }
+}
+pub(super) fn bind_operation(home: HomeId, row: &EffectRecord) -> LoggedWrite {
+    LoggedWrite::authored(
+        operation_key(home, row),
+        Some(cell(vec![Value::UInt(row.id())])),
+    )
+}
 
 pub(super) fn lanes(root: &DbRoot) -> Result<Vec<(u64, u32)>, Error> {
     let rows = &root.home_rows;
-    let destinations = match EffectPosture::of(rows)? {
+    let posture = EffectPosture::of(rows)?;
+    let last = if let Some(turn) = rows.get(&turn_key())? {
+        let [Value::UInt(d), Value::UInt(l)] = turn.cell().as_ref() else {
+            return Err(Error::Corrupt("effect turn"));
+        };
+        Some((*d, *l))
+    } else {
+        None
+    };
+    let destinations = match posture {
         EffectPosture::Inert => return Ok(Vec::new()),
-        EffectPosture::Scoped(set) => set.into_iter().collect(),
-        EffectPosture::Live => rows.destinations()?,
+        EffectPosture::Scoped(set) => set
+            .into_iter()
+            .filter(|dest| *dest != ALL_DESTINATIONS)
+            .collect(),
+        EffectPosture::Live => {
+            let start = last.map_or(0, |(dest, lane)| {
+                if lane == 0 {
+                    dest
+                } else {
+                    dest.saturating_add(1)
+                }
+            });
+            let mut page = rows.destinations(start)?;
+            if page.len() == MAX_DESTINATIONS - 2 {
+                // A page of future deadlines must not hide ready work.
+                for lane in [0, 1] {
+                    if let Some((_, id)) = first(root, ALL_DESTINATIONS, lane, u64::MAX)? {
+                        page.push(record(root, id)?.intent().destination);
+                    }
+                }
+            }
+            page.sort_unstable();
+            page.dedup();
+            page
+        }
     };
     let mut lanes: Vec<_> = destinations
         .into_iter()
         .flat_map(|d| [(d, 0), (d, 1)])
         .collect();
-    if let Some(turn) = rows.get(&turn_key())? {
-        let [Value::UInt(d), Value::UInt(l)] = turn.cell().as_ref() else {
-            return Err(Error::Corrupt("effect turn"));
-        };
-        let start = lanes.partition_point(|&(dest, lane)| (dest, u64::from(lane)) <= (*d, *l));
+    if let Some(cursor) = last {
+        let start = lanes.partition_point(|&(dest, lane)| (dest, u64::from(lane)) <= cursor);
         lanes.rotate_left(start);
     }
     Ok(lanes)
@@ -104,7 +171,12 @@ impl Home {
     pub fn next_due(&self) -> Result<Option<Timestamp>, Error> {
         let root = self.root()?;
         let mut earliest = None;
-        for (d, l) in lanes(&root)? {
+        let enabled = match EffectPosture::of(&root.home_rows)? {
+            EffectPosture::Live => vec![(ALL_DESTINATIONS, 0), (ALL_DESTINATIONS, 1)],
+            EffectPosture::Inert => return Ok(None),
+            EffectPosture::Scoped(_) => lanes(&root)?,
+        };
+        for (d, l) in enabled {
             if let Some((time, _)) = first(&root, d, l, u64::MAX)? {
                 earliest = Some(earliest.map_or(time, |v: u64| v.min(time)));
                 if time == 0 {

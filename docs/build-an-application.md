@@ -1442,6 +1442,9 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   and the Home's due-work notification to wake the worker. Register the
   driver with `WorthNetDaemon::set_effect_driver` when serving over Net.
   Keep keys, provider evidence and diagnostics off session projections.
+  The first claim binds the provider key to one ledger row. A duplicate
+  enqueue cannot start another delivery or reset that row's retry budget.
+  Use a distinct operation for each new business decision.
 - **Sending once.** Authenticate the destination, stable key and
   `send.attempt().generation()` together on the provider channel. Start
   work once inside `dispatch`. Poll with a bounded timeout and call
@@ -1457,7 +1460,11 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   none executed. An empty lookup or lost answer means `StillUncertain`.
   The next turn can only ask again. For callbacks, save `send.pin()` or
   `probe.pin()` before I/O, authenticate the reply and call
-  `home.effects().report(pin, outcome)?`. Conflicting evidence parks
+  `home.effects().report(pin, outcome)?`. A pin obtained by looking up
+  an id and key with `effect_pin` can only confirm completion. A negative
+  covering an older, already closed generation is redundant. Deleting
+  the origin branch stops sends and renewals while preserving questions
+  and completion for outstanding operations. Conflicting evidence parks
   delivery and preserves the recorded terminal fact.
 - **Operating the ledger.** Set `HomeConfig::effect_retry` to change the
   policy for future enqueues. Each row keeps its original policy and
@@ -1471,7 +1478,9 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 - **Emergency hold and forks.** Call
   `home.effects().set_effect_posture(EffectPosture::Inert)?` to stop new
   releases, renewals and probes. A hold cannot recall an earlier send.
-  Restore selected destinations with `Scoped` or all with `Live`.
+  Restore up to 256 selected destinations with `Scoped`. With `Live`,
+  the driver rotates through bounded pages across all destinations.
+  Neither setting limits how many destinations sessions can enqueue.
   Ordinary branches share the Home ledger. To create a separate Home,
   call `home.environment_fork(media, config)?` with fresh media, a
   different Home id and the same program transition policy. A media

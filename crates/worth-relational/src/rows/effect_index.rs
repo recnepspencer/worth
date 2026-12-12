@@ -7,6 +7,10 @@ use worth_value::Value;
 
 pub(crate) const MAX_DESTINATIONS: usize = 256;
 
+// The audit destination is never dispatched. Its prefixes index the
+// earliest deadline across all destinations for the Live posture.
+pub(crate) const ALL_DESTINATIONS: u64 = u64::MAX;
+
 fn single(cluster: SystemCluster, id: u64) -> RowKey {
     RowKey::system(
         cluster,
@@ -47,17 +51,21 @@ pub(crate) fn flight_key(dest: u64, owner: u64, id: u64) -> RowKey {
 }
 
 impl EffectRow {
-    fn projections(&self) -> [Option<RowKey>; 2] {
+    fn projections(&self) -> [Option<RowKey>; 4] {
         if !self.dispatchable {
-            return [None, None];
+            return [None; 4];
         }
         let p = self.progress;
-        if p.disposition.parked() {
-            return [Some(dead_key(self.id)), None];
-        }
         let [state, owner, ..] = self.state;
-        if !matches!(state, 0 | 1 | 2 | 4) {
-            return [None, None];
+        // Terminal rows leave both queues, except for contradictory evidence.
+        // Preserve an exhausted budget on undo in case redo restores Pending.
+        if !matches!(state, 0 | 1 | 2 | 4)
+            && p.disposition != super::EffectDisposition::Contradictory
+        {
+            return [None; 4];
+        }
+        if p.disposition.parked() {
+            return [Some(dead_key(self.id)), None, None, None];
         }
         [
             Some(due_key(
@@ -67,6 +75,13 @@ impl EffectRow {
                 self.id,
             )),
             (state == 1).then(|| flight_key(self.destination, owner, self.id)),
+            Some(due_key(
+                ALL_DESTINATIONS,
+                u32::from(state != 0),
+                p.due,
+                self.id,
+            )),
+            (state == 1).then(|| flight_key(ALL_DESTINATIONS, owner, self.id)),
         ]
     }
 }
@@ -79,39 +94,31 @@ impl RowSpace {
     /// Count outstanding releases even if their destinations are disabled.
     pub(crate) fn current_flights(&self, owner: u64) -> Result<u64, Error> {
         let mut count = 0;
-        let range = RowKey::cluster_range(super::Scope::Home, SystemCluster::EffectFlight.id());
-        self.scan(&range, |key, _| {
-            if ordered_time(key) == owner {
-                count += 1;
-            }
-        })?;
+        let key = |id| flight_key(ALL_DESTINATIONS, owner, id);
+        self.scan(&(key(0)..=key(u64::MAX)), |_, _| count += 1)?;
         Ok(count)
     }
 
-    /// Seek over each destination in one jump, regardless of backlog size.
-    pub(crate) fn destinations(&self) -> Result<Vec<u64>, Error> {
-        let mut result = Vec::new();
-        let mut start = 0;
-        loop {
-            let mut found = None;
-            self.scan_while(
-                &(due_key(start, 0, 0, 0)..=due_key(u64::MAX, 1, u64::MAX, u64::MAX)),
-                |key, _| {
-                    found = Some(key.entity().slot());
-                    Ok(false)
-                },
-            )?;
-            let Some(dest) = found else { break };
-            result.push(dest);
-            if result.len() > MAX_DESTINATIONS {
-                return Err(Error::Schema("too many active effect destinations"));
+    /// One bounded page starting at the durable cursor. Reserve two slots
+    /// for the globally earliest send and question if the page overflows.
+    pub(crate) fn destinations(&self, start: u64) -> Result<Vec<u64>, Error> {
+        let mut page = Vec::new();
+        for (mut low, high) in [(start, ALL_DESTINATIONS), (0, start)] {
+            while low < high && page.len() < MAX_DESTINATIONS - 2 {
+                let mut found = None;
+                self.scan_while(
+                    &(due_key(low, 0, 0, 0)..=due_key(high - 1, 1, u64::MAX, u64::MAX)),
+                    |key, _| {
+                        found = Some(key.entity().slot());
+                        Ok(false)
+                    },
+                )?;
+                let Some(dest) = found else { break };
+                page.push(dest);
+                low = dest + 1;
             }
-            let Some(next) = dest.checked_add(1) else {
-                break;
-            };
-            start = next;
         }
-        Ok(result)
+        Ok(page)
     }
 
     /// Bind once at insertion, including the delta that installs a new policy.
@@ -152,20 +159,19 @@ impl RowSpace {
         Ok((before, after))
     }
 
-    pub(super) fn project_effects(&self, changes: &mut Vec<RowChange>) -> Result<bool, Error> {
+    pub(super) fn project_effects(&self, changes: &mut Vec<RowChange>) -> Result<(), Error> {
         let setting = changes
             .iter()
             .find(|c| c.key == policy_key(0))
             .and_then(|c| c.after.clone());
         let mut extra = Vec::new();
-        let mut inserted = false;
         for change in changes
             .iter_mut()
             .filter(|c| c.key.cluster() == SystemCluster::Effects.id())
         {
             let (before, after) = self.bind_revision(change, setting.as_ref())?;
-            let old = before.as_ref().map_or([None, None], EffectRow::projections);
-            let new = after.as_ref().map_or([None, None], EffectRow::projections);
+            let old = before.as_ref().map_or([None; 4], EffectRow::projections);
+            let new = after.as_ref().map_or([None; 4], EffectRow::projections);
             for key in old
                 .into_iter()
                 .flatten()
@@ -183,11 +189,6 @@ impl RowSpace {
                 .flatten()
                 .filter(|k| !old.contains(&Some(*k)))
             {
-                inserted |= key.cluster() == SystemCluster::EffectDue.id()
-                    && !old
-                        .iter()
-                        .flatten()
-                        .any(|k| k.cluster() == SystemCluster::EffectDue.id());
                 extra.push(RowChange {
                     key,
                     before: None,
@@ -197,6 +198,6 @@ impl RowSpace {
             }
         }
         changes.extend(extra);
-        Ok(inserted)
+        Ok(())
     }
 }

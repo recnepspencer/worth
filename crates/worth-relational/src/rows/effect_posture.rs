@@ -60,7 +60,9 @@ impl EffectPosture {
         match (tag, destinations.is_empty()) {
             (0, true) => Ok(Self::Live),
             (1, true) => Ok(Self::Inert),
-            (2, _) => Ok(Self::Scoped(destinations)),
+            (2, _) if destinations.len() <= super::MAX_DESTINATIONS => {
+                Ok(Self::Scoped(destinations))
+            }
             _ => Err(CORRUPT),
         }
     }

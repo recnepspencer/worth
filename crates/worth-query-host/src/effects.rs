@@ -68,7 +68,8 @@ impl HomeEffectLedger<'_> {
         self.core.due.notify();
         Ok(receipt)
     }
-    /// Capture the observed ledger revision before callback authentication.
+    /// Correlate a completion only. A lookup pin accepts only Confirmed.
+    /// Capture Dispatch::pin or Probe::pin before I/O for negative evidence.
     pub fn effect_pin(&self, id: u64, key: &crate::IdempotencyKey) -> Result<EffectPin, Error> {
         self.core.admit(FrontDoorOp::Effects)?;
         Ok(self.core.rel.effect_pin(id, key)?)

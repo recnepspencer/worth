@@ -132,7 +132,13 @@ fn disabled_destinations_do_not_consume_the_enabled_bound() {
     })
     .unwrap();
     assert_eq!(home.next_due().unwrap(), None);
-    assert!(home.set_effect_posture(EffectPosture::Live).is_err());
+    // The audit destination must not expose the global wake projection.
+    home.set_effect_posture(EffectPosture::Scoped([u64::MAX].into()))
+        .unwrap();
+    assert_eq!(home.next_due().unwrap(), None);
+    assert!(home.due_effects(1).unwrap().is_empty());
+    home.set_effect_posture(EffectPosture::Live).unwrap();
+    assert!(home.next_due().unwrap().is_some());
     assert!(home
         .set_effect_posture(EffectPosture::Scoped((1..=257).collect()))
         .is_err());
@@ -189,4 +195,42 @@ fn single_turns_rotate_past_a_send_backlog_to_due_questions_and_other_destinatio
             .collect::<Vec<_>>(),
         [21, 2]
     );
+}
+
+#[test]
+fn a_full_page_of_sleeping_questions_cannot_hide_an_earlier_send() {
+    let clock = clock();
+    let home = open(&RamDisk::new(), schema(), &clock);
+    home.act(MAIN, |tx| {
+        label(tx, "many", 1);
+        for destination in 1..=256 {
+            tx.enqueue_effect(EffectIntent {
+                destination,
+                ..intent(destination)
+            });
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        home.drive_effects(&provider(Sent::Accepted), 256)
+            .unwrap()
+            .dispatched,
+        256
+    );
+    let future = home.next_due().unwrap().unwrap();
+    home.act(MAIN, |tx| {
+        label(tx, "ready", 1);
+        tx.enqueue_effect(EffectIntent {
+            destination: 255,
+            ..intent(1000)
+        });
+        Ok(())
+    })
+    .unwrap();
+    assert!(home.next_due().unwrap().unwrap() < future);
+    let driver = provider(Sent::Completed);
+    assert_eq!(home.drive_effects(&driver, 1).unwrap().dispatched, 1);
+    assert_eq!(driver.sent.lock().unwrap()[0].operation, 1000);
+    assert_eq!(home.next_due().unwrap(), Some(future));
 }

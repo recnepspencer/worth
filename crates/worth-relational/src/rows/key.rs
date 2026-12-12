@@ -167,6 +167,9 @@ system_clusters! {
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
     EffectFlight = 29 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// The one ledger owner of a provider operation, including its retries.
+    EffectOperation = 30 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
 }
 
 impl SystemCluster {

@@ -1,4 +1,5 @@
 //! Provider evidence, reservation races, and durable retry schedules.
+mod custody;
 mod policy;
 
 use super::{
@@ -269,10 +270,8 @@ fn completion_during_a_reserved_question_wins_and_conflicts_are_quarantined() {
     let clock = clock();
     let home = open(&RamDisk::new(), schema(), &clock);
     let id = enqueue(&home, 1);
-    home.drive_effects(&provider(Sent::Accepted), 1).unwrap();
-    let pin = home
-        .effect_pin(id, &intent(1).key(home.store().home()))
-        .unwrap();
+    let pin = custody::dispatch(&home, Sent::Accepted);
+    assert_eq!(pin.effect(), id);
     advance(&clock, &home);
     let question = Adapter(no_send, |_: &Probe<'_>| {
         assert_eq!(

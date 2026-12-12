@@ -64,7 +64,14 @@ fn adjudicate(
     outcome: ReconcileOutcome,
 ) -> Result<Inbound<EffectRecord>, Error> {
     check_pin(found, home, pin)?;
-    let exact = pin.generation == found.claims && pin.revision == found.revision();
+    if pin.revision.is_none() && outcome != ReconcileOutcome::Confirmed {
+        return Err(Error::EffectPinMismatch { effect: pin.effect });
+    }
+    if outcome == ReconcileOutcome::ProvenNotExecuted && pin.generation < found.claims {
+        // A newer release already required closure through this generation.
+        return Ok(Inbound::AlreadyRecorded);
+    }
+    let exact = pin.generation == found.claims && pin.revision == Some(found.revision());
     let confirmed = outcome == ReconcileOutcome::Confirmed;
     let contradiction = confirmed
         && found.claims > 0
@@ -150,10 +157,7 @@ impl Home {
             return Err(Error::Schema("too many enabled effect destinations"));
         }
         let row = posture.cell();
-        self.publish_home(&pass, &LaneSet::none(), |root| {
-            if posture == EffectPosture::Live {
-                root.home_rows.destinations()?;
-            }
+        self.publish_home(&pass, &LaneSet::none(), |_| {
             Ok::<_, Error>(Some((
                 RootDelta::Home {
                     writes: vec![LoggedWrite::authored(posture_key(), Some(row))],
@@ -165,8 +169,9 @@ impl Home {
         .into_result()
     }
 
-    /// Capture the observation before authenticating a callback. The
-    /// caller must already know which provider operation it is answering.
+    /// Correlate an authenticated completion only. A lookup cannot prove
+    /// nonexecution. Capture Dispatch::pin or Probe::pin before provider I/O
+    /// for generation-specific evidence.
     pub fn effect_pin(&self, id: u64, key: &crate::IdempotencyKey) -> Result<EffectPin, Error> {
         let root = self.root()?;
         let row = record(&root, id)?;
@@ -174,7 +179,10 @@ impl Home {
         if pin.key != *key {
             return Err(Error::EffectPinMismatch { effect: id });
         }
-        Ok(pin)
+        Ok(EffectPin {
+            revision: None,
+            ..pin
+        })
     }
 
     /// The trusted adapter authenticates the response on its provider

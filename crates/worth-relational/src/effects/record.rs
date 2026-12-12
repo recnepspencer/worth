@@ -205,8 +205,8 @@ impl EffectRecord {
         self.origin
     }
 
-    /// Whether a worker of this home may claim it (false for effects an
-    /// environment fork inherited).
+    /// Whether the ledger permits driving this row. Inherited effects and
+    /// duplicate operations owned by another ledger row stay inactive.
     pub fn is_dispatchable(&self) -> bool {
         self.dispatchable
     }

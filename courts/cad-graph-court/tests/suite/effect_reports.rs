@@ -80,32 +80,43 @@ fn a_proven_not_executed_report_makes_an_uncertain_effect_sendable_again() {
     let court = Court::new();
     let effect = enqueue(&court);
     court.home.drive_effects(&Unsure, 10).unwrap();
-    let pin = court
-        .home
-        .effect_pin(
-            effect,
-            &court
-                .home
-                .effect(effect)
-                .unwrap()
-                .intent()
-                .key(court.home.store().home()),
-        )
-        .unwrap();
-    assert_eq!(
-        court
-            .home
-            .report(pin, ReconcileOutcome::StillUncertain)
-            .unwrap(),
-        Inbound::AlreadyRecorded
+    // Authenticate the negative while its pre-I/O question still owns
+    // this exact revision. Keep its pin to deliver a duplicate callback.
+    struct Closing<'a>(
+        &'a Court,
+        std::sync::Mutex<Option<worth_relational::EffectPin>>,
     );
-    assert!(matches!(
-        court
-            .home
-            .report(pin, ReconcileOutcome::ProvenNotExecuted)
-            .unwrap(),
-        Inbound::Recorded(_)
-    ));
+    impl EffectDriver for Closing<'_> {
+        fn dispatch(&self, _: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+            panic!("unexpected dispatch")
+        }
+        fn reconcile(&self, probe: &worth_relational::Probe<'_>) -> ReconcileOutcome {
+            let pin = probe.pin();
+            *self.1.lock().unwrap() = Some(pin);
+            assert_eq!(
+                self.0
+                    .home
+                    .report(pin, ReconcileOutcome::StillUncertain)
+                    .unwrap(),
+                Inbound::AlreadyRecorded
+            );
+            assert!(matches!(
+                self.0
+                    .home
+                    .report(pin, ReconcileOutcome::ProvenNotExecuted)
+                    .unwrap(),
+                Inbound::Recorded(_)
+            ));
+            ReconcileOutcome::ProvenNotExecuted
+        }
+    }
+    court
+        .clock
+        .advance(std::time::Duration::from_secs(1))
+        .unwrap();
+    let driver = Closing(&court, std::sync::Mutex::new(None));
+    assert_eq!(court.home.drive_effects(&driver, 1).unwrap().reconciled, 1);
+    let pin = driver.1.into_inner().unwrap().unwrap();
     assert_eq!(
         court.home.effect(effect).unwrap().state(),
         EffectState::Pending
@@ -125,10 +136,10 @@ fn a_proven_not_executed_report_makes_an_uncertain_effect_sendable_again() {
             .home
             .report(pin, ReconcileOutcome::ProvenNotExecuted)
             .unwrap(),
-        Inbound::ConflictingReport {
-            recorded: EffectState::Completed
-        }
+        Inbound::AlreadyRecorded
     );
+    assert!(court.home.dead_letters(None, 1).unwrap().is_empty());
+    assert_eq!(court.home.effect(effect).unwrap().generation(), 2);
     assert_eq!(
         court.home.report(pin, ReconcileOutcome::Confirmed).unwrap(),
         Inbound::AlreadyRecorded

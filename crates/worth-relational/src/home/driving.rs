@@ -57,7 +57,7 @@ impl Dispatch<'_> {
     }
     pub fn pin(&self) -> EffectPin {
         EffectPin {
-            revision: self.revision.get(),
+            revision: Some(self.revision.get()),
             ..self.pin
         }
     }
@@ -94,7 +94,7 @@ impl Dispatch<'_> {
         if !home.may_dispatch(&pass, &pin, false)? {
             return Err(Error::StaleClaim { effect: pin.effect });
         }
-        self.revision.set(pin.revision);
+        self.revision.set(pin.revision.ok_or(Error::Poisoned)?);
         due::timestamp(end)
     }
 }
@@ -118,14 +118,18 @@ impl Probe<'_> {
     }
 }
 
-fn active(root: &DbRoot, row: &EffectRecord) -> bool {
+// A durable parent remains active when it owns an open gesture. The
+// gesture itself has no provider authority. Deleted origins retain only
+// status questions for issued attempts. Branch ids never recycle.
+fn eligible(root: &DbRoot, row: &EffectRecord, probe: bool) -> bool {
     row.dispatchable
-        && root.branches.get(&row.origin).is_some_and(|b| {
-            // Checkpoint recovery refreshes the live branch reference's
-            // boot incarnation. Branch ids never recycle. Callback identity
-            // stays bound to the immutable enqueue incarnation in the row.
-            b.gesture().is_none() && b.durability() == crate::DurabilityPolicy::PowerLossDurable
-        })
+        && match root.branches.get(&row.origin) {
+            Some(branch) => {
+                branch.gesture_of.is_none()
+                    && branch.durability() == crate::DurabilityPolicy::PowerLossDurable
+            }
+            None => probe && row.generation() > 0,
+        }
 }
 
 fn current(
@@ -135,7 +139,7 @@ fn current(
     now: u64,
     probe: bool,
 ) -> Result<bool, Error> {
-    Ok(active(root, row)
+    Ok(eligible(root, row, probe)
         && row.progress.disposition == crate::EffectDisposition::Waiting
         && EffectPin::new(root.home, row) == *pin
         && EffectPosture::of(&root.home_rows)?.admits(row.intent.destination)
@@ -178,7 +182,21 @@ fn reserve(
     {
         return Err(Error::Corrupt("inconsistent effect index"));
     }
-    if !active(root, &row) {
+    if !eligible(root, &row, probe) {
+        if probe {
+            return Err(Error::Corrupt("inactive origin in effect probe index"));
+        }
+        if row.generation() == 0 {
+            row.bump()?;
+            row.dispatchable = false;
+        } else {
+            // The provider already closed every attempt. Deletion withdraws
+            // the remaining unsent retry, just as undo would.
+            row = crate::effects::cancel(row)?;
+        }
+        return Ok((row, None));
+    }
+    if !probe && !due::owns_operation(root, &row)? {
         row.bump()?;
         row.dispatchable = false;
         return Ok((row, None));
@@ -217,7 +235,7 @@ impl AdmittedDriver<'_> {
             let send = Dispatch {
                 home: self.home,
                 pin,
-                revision: Cell::new(pin.revision),
+                revision: Cell::new(row.revision()),
             };
             let outcome = self.driver.dispatch(&send, &row.intent);
             self.home.finish_send(send.pin(), Some(outcome))?;
@@ -256,7 +274,10 @@ impl Home {
                     job = reserved;
                     let mut delta = rewrite(&row);
                     if let RootDelta::Home { writes, .. } = &mut delta {
-                        writes.push(due::turn(dest, lane))
+                        writes.push(due::turn(dest, lane));
+                        if job.as_ref().is_some_and(|job| !job.probe) && row.generation() == 1 {
+                            writes.push(due::bind_operation(root.home, &row));
+                        }
                     }
                     return Ok::<_, Error>(Some((delta, None)));
                 }
@@ -295,20 +316,26 @@ impl Home {
         let pass = admit::<ReportEffectOp>(&self.shared.admission)?;
         self.publish_home(&pass, &LaneSet::none(), |root| {
             let mut row = record(root, pin.effect)?;
-            if EffectPin::new(root.home, &row) != pin {
-                return Ok(None);
-            }
             let EffectState::InFlight {
                 incarnation,
                 lease_until,
-                ..
+                claim,
             } = row.state
             else {
                 return Ok(None);
             };
             let now = self.effect_time()?;
-            if incarnation != root.incarnation || (outcome.is_some() && now >= lease_until) {
+            if incarnation != root.incarnation || claim != pin.generation {
                 return Ok(None);
+            }
+            // A durable renewal can race close before its revision reaches
+            // Dispatch. Retire only this flight, never a newer generation or
+            // a probe. An expired or superseded worker cannot settle a fact.
+            if EffectPin::new(root.home, &row) != pin || (outcome.is_some() && now >= lease_until) {
+                row.bump()?;
+                row.state = EffectState::Uncertain;
+                // Keep the last proven deadline. Expired work is due now.
+                return Ok(Some((rewrite(&row), None)));
             }
             row.state = outcome.map_or(EffectState::Pending, DriverOutcome::state);
             let policy = EffectRetry::load(&root.home_rows, row.policy_revision())?;
