@@ -18,7 +18,9 @@ through `DirectoryOpenTrace`, and the worth-store traces: `recovery.itf.json`
 through `UnifiedCheckpointTrace` and `BlobStagingGcTrace`, and `backup.itf.json`
 (tests/suite/backup.rs) through `CheckpointBackupTrace`. Replay `archive.itf.json`
 from worth-relational (tests/suite/blob_retention/archive.rs) through
-`ContinuousArchiveTrace`. Rows run
+`ContinuousArchiveTrace`. WitnessedAudit checks the independently expected
+terminal and pending rollover. Replay `audit.itf.json` from worth-devtools
+(tests/suite/audit.rs) through `WitnessedAuditTrace`. Rows run
 concurrently through `tools/quint/run_batch.py` (`--jobs N`, default
 min(4, CPU count)), each `run_quint.py` call in its own scratch directory with
 its own Apalache server, and print in the fixed order below. Needs quint on

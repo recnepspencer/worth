@@ -1989,6 +1989,12 @@ Use little-endian integers. Never reconstruct these inputs from the package.
 admission. Read `records()` and `original_payload(lsn)` in custody. Missing
 accounts remain `Unattributed`. Use `gate_evidence` with the exact landing,
 row key, expected scope, source, bases and your trusted application decoder.
+The landing records the target and source head. Supply merge bases from
+independent review. The verifier compares them with the decoded evidence
+row because the landing delta does not list the bases. An undo, redo or
+fast-forward on the target can change branch rows without logging their
+new values. Only branch writes after the last such move can establish
+inclusion. Home rows remain eligible across branch moves.
 `EvidenceUnavailable` affects only that claim. Inclusion authenticates
 neither the CI issuer nor the actor's identity. For a separate semantic
 pass, call `history.replay(&installed_release)` in isolation with your

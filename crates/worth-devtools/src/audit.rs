@@ -4,7 +4,7 @@ use aws_lc_rs::signature::{UnparsedPublicKey, ED25519};
 use std::collections::BTreeMap;
 use std::io::Read;
 use worth_query_host::{
-    AuditPublication, AuditSigner, BranchId, CommitId, InstalledRelease, PrefixReport,
+    AuditEvent, AuditPublication, AuditSigner, BranchId, CommitId, InstalledRelease, PrefixReport,
     RecordedAccount, RecoveryLimits, SignedAnchor, Value,
 };
 use worth_store::{AuditPackage, VerifiedChain};
@@ -248,6 +248,8 @@ pub enum EvidenceCoverage {
 pub struct GateEvidence {
     pub target: BranchId,
     pub source_head: CommitId,
+    /// Independently expected merge bases, compared with the application's
+    /// recorded evidence. The landing delta does not list merge bases.
     pub bases: Vec<CommitId>,
     pub scope: Vec<u8>,
     pub producer: Option<Vec<u8>>,
@@ -290,20 +292,35 @@ impl VerifiedHistory {
         {
             return None;
         }
-        through
-            .iter()
-            .rev()
-            .flat_map(|p| {
-                p.writes
-                    .iter()
-                    .rev()
-                    .filter(move |w| w.home || p.target == Some(expected.target))
-            })
-            .find(|w| w.key == key)
-            .and_then(|w| w.after.as_deref())
+        // Moving a head replaces the branch view without logging its rows.
+        // Earlier Home writes still apply, even across such a move.
+        let mut branch_known = true;
+        for p in through.iter().rev() {
+            let target = p.target == Some(expected.target);
+            if target
+                && matches!(
+                    p.event,
+                    AuditEvent::Undo | AuditEvent::Redo | AuditEvent::FastForward
+                )
+            {
+                branch_known = false;
+            }
+            if let Some(write) = p
+                .writes
+                .iter()
+                .rev()
+                .find(|w| (w.home || (target && branch_known)) && w.key == key)
+            {
+                return write.after.as_deref();
+            }
+        }
+        None
     }
 
-    /// Inclusion only. Never authenticates a producer or executes packaged code.
+    /// Checks the landing's target and source head, then the decoded cell
+    /// against the entire expected claim. Branch evidence must be written
+    /// after the target's last undo, redo or fast-forward. Home rows persist
+    /// across those moves. Never authenticates a producer or runs package code.
     pub fn gate_evidence(
         &self,
         landing: u64,

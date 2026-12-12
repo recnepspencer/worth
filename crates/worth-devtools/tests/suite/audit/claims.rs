@@ -1,3 +1,4 @@
+mod movements;
 use super::{plan, A};
 use crate::suite::fixture::{config, owner, text, TempDir};
 use worth_devtools::{
@@ -54,19 +55,7 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
         .expect("home")
         .0;
     let actor = owner(&home);
-    let gov = home.governance();
-    for (label, target) in [
-        (b"branch", GrantTarget::Branch(MAIN)),
-        (b"public", GrantTarget::Scope(crate::suite::fixture::PUBLIC)),
-    ] {
-        gov.grant(&Grant::allow(
-            gov.grant_id(label),
-            actor.principal(),
-            Rights::of(&[Ability::Merge, BuildAbility::Override.ability()]),
-            target,
-        ))
-        .expect("authority");
-    }
+    grant_merge(&home, &actor);
     let mut dst = BackupArchive::create(&dir.0).expect("archive");
     let storage = home.storage();
     let base = storage.start_archive(&mut dst, plan()).expect("base");
@@ -115,44 +104,14 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
     let coverage = dst
         .coverage(tip, RecoveryLimits::default())
         .expect("complete");
-    let start = coverage
-        .anchor_request(None, base.cut.through, A, None)
-        .expect("start");
-    let end = coverage
-        .anchor_request(Some(&start), tip.through(), A, None)
-        .expect("end");
     use super::vectors::{BUILD_ID0, BUILD_ID1, BUILD_KEY, BUILD_SIG0, BUILD_SIG1};
-    let anchors = vec![
-        SignedAnchor {
-            request: start,
-            signatures: vec![BUILD_SIG0],
-        },
-        SignedAnchor {
-            request: end,
-            signatures: vec![BUILD_SIG1],
-        },
-    ];
-    let mut bytes = Vec::new();
-    coverage
-        .export_audit(
-            AuditInterval {
-                anchors,
-                rollovers: vec![],
-            },
-            &mut bytes,
-        )
-        .expect("export");
-    let mut pins = TrustedAuditPolicy::default();
-    pins.pin(A, BUILD_KEY).expect("pin");
     let expected = ExpectedInterval {
         enrollment: BUILD_ID0,
         terminal: BUILD_ID1,
         base_lsn: 8,
         last_lsn: 13,
     };
-    let history = AuditVerifier::new(pins, RecoveryLimits::default())
-        .verify(&mut bytes.as_slice(), expected)
-        .expect("verified");
+    let history = verify(&coverage, expected, BUILD_KEY, [BUILD_SIG0, BUILD_SIG1]);
     let last = history.records().last().expect("waiver");
     assert!(
         matches!(&last.account,RecordedAccount::Recorded(m) if m.bypassed==[CHECK.id()] && m.actor==actor.principal())
@@ -208,4 +167,59 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
     ] {
         assert_eq!(inclusion(&changed), EvidenceCoverage::EvidenceUnavailable);
     }
+}
+
+fn grant_merge(home: &Home<Builds>, actor: &worth_query_host::Session<Builds>) {
+    let gov = home.governance();
+    for (label, target) in [
+        (b"branch", GrantTarget::Branch(MAIN)),
+        (b"public", GrantTarget::Scope(crate::suite::fixture::PUBLIC)),
+    ] {
+        gov.grant(&Grant::allow(
+            gov.grant_id(label),
+            actor.principal(),
+            Rights::of(&[Ability::Merge, BuildAbility::Override.ability()]),
+            target,
+        ))
+        .expect("authority");
+    }
+}
+
+fn verify(
+    coverage: &worth_query_host::Coverage<'_>,
+    expected: ExpectedInterval,
+    key: [u8; 32],
+    [first, last]: [[u8; 64]; 2],
+) -> worth_devtools::VerifiedHistory {
+    let start = coverage
+        .anchor_request(None, expected.base_lsn, A, None)
+        .expect("start");
+    let end = coverage
+        .anchor_request(Some(&start), expected.last_lsn, A, None)
+        .expect("end");
+    let anchors = vec![
+        SignedAnchor {
+            request: start,
+            signatures: vec![first],
+        },
+        SignedAnchor {
+            request: end,
+            signatures: vec![last],
+        },
+    ];
+    let mut bytes = Vec::new();
+    coverage
+        .export_audit(
+            AuditInterval {
+                anchors,
+                rollovers: vec![],
+            },
+            &mut bytes,
+        )
+        .expect("export");
+    let mut pins = TrustedAuditPolicy::default();
+    pins.pin(A, key).expect("pin");
+    AuditVerifier::new(pins, RecoveryLimits::default())
+        .verify(&mut bytes.as_slice(), expected)
+        .expect("verified")
 }

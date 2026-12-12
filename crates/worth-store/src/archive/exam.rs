@@ -82,8 +82,12 @@ impl BackupArchive {
             .get(..ranges)
             .ok_or(Error::OutsideCoverage)?;
         let base = chain.base().receipt();
-        let mut count =
-            base.parts + 2 + usize_to_u64(interval.anchors.len()) + usize_to_u64(bases.len());
+        let mut count = base
+            .parts
+            .checked_add(2) // enrollment descriptor and inventory
+            .and_then(|n| n.checked_add(usize_to_u64(interval.anchors.len())))
+            .and_then(|n| n.checked_add(usize_to_u64(bases.len())))
+            .ok_or(Error::Exhausted)?;
         for (_, range) in selected {
             count = count
                 .checked_add(range.parts)
