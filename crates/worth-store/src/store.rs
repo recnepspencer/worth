@@ -197,15 +197,14 @@ impl Store {
         let health = media.health();
         let reader = pending.reader(&pages, &blobs);
         let epoch = pending.epoch;
-        let directory = crate::blob::recover::BlobRepair::deferred_directory(&repairs);
-        let clean = may_defer && (repairs.is_empty() || directory.is_some());
+        let clean = may_defer && crate::blob::recover::BlobRepair::clean(&repairs);
         let (recovered, value) = pending.admit(media.as_ref(), reader, clean, admit)?;
         let Recovered {
             manifest,
             tip,
             recovery,
         } = recovered;
-        let deferred = (manifest.epoch != epoch.get()).then_some((tip.active, epoch, directory));
+        let deferred = (manifest.epoch != epoch.get()).then_some((tip.active, epoch));
         if deferred.is_none() {
             for repair in repairs {
                 repair.apply(media.as_ref())?;

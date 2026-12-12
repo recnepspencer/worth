@@ -76,6 +76,30 @@ fn a_producer_sync_panic_unlocks_and_poison_wakes_the_home() {
 }
 
 #[test]
+fn even_an_active_writer_refuses_a_stale_head_before_staging_a_blob() {
+    let home = reopened(Gated::BlobSync, &Arc::default());
+    let mut producer = home.begin(MAIN, None).unwrap();
+    producer
+        .expect_head(&home.expected_head(MAIN).unwrap())
+        .unwrap();
+    label(&mut producer, "stale", 1);
+    home.act(MAIN, |tx| {
+        let node = tx.create(NODE, 0, SCOPE)?;
+        tx.put(node, SCORE, vec![Value::Int(1)])
+    })
+    .unwrap();
+    assert!(home.store().epoch_reserved());
+    let before = home.store().media_counters();
+    assert!(matches!(
+        home.commit(producer),
+        CommitOutcome::ProvenNoEffect(Error::HeadMoved { branch: MAIN })
+    ));
+    let io = home.store().media_counters().since(&before);
+    assert_eq!((io.writes, io.syncs(), io.atomic_replaces), (0, 0, 0));
+    assert!(home.store().blobs().blob_ids().is_empty());
+}
+
+#[test]
 fn a_revision_lost_during_staging_refuses_the_row_and_releases_the_blob_pin() {
     let gate = Arc::new(Gate::default());
     let home = reopened(Gated::BlobSync, &gate);

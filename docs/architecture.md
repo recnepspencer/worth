@@ -119,8 +119,7 @@ one enrollment allocation.
 The writer decides the first action against a private root with the next
 incarnation. Refusals and empty actions discard that prefix without I/O.
 Sealing names producer blobs by digest and retains their bytes in memory.
-After admission the writer syncs any adopted blob directory. When the
-checkpoint advanced past the recovery cut, its seal already synced the
+When the checkpoint advanced past the recovery cut, its seal already synced the
 sole empty WAL successor and its name. Repair must first record a cut at
 least as high as that checkpoint, so a recreated tip never borrows the
 old seal. Without this evidence the writer syncs the WAL and its directory.
@@ -143,12 +142,15 @@ authority clock. In that case close checkpoints the higher floor.
 
 Creation, suffix replay, abandoned gestures, speculative branches and
 outstanding repairs keep eager recovery. A surviving staging lease needs
-repair on every open, so its expiry still counts each reservation. An
-otherwise clean image with fully indexed blob segments can defer their
-directory sync until reservation. Recovery of a dirty image syncs the
-accepted prefix and retained WAL directory entries, then publishes its
-cut and floor together with a new epoch before repairing any torn suffix. A crash can interrupt this
-sequence again. Loss of protected bytes is corruption and prevents open.
+repair on every open, so its expiry still counts each reservation.
+A fully indexed blob tip proves that rollover or a previous recovery
+already synced its directory before indexing. A process that exits
+between renaming the header and syncing its name leaves an unindexed
+tip. Recovery syncs that file and directory before admitting appends.
+Recovery of a dirty image syncs the accepted prefix and retained WAL
+directory entries, then publishes its cut and floor together with a new
+epoch before repairing any torn suffix. A crash can interrupt this sequence
+again. Loss of protected bytes is corruption and prevents open.
 The guarantee assumes surviving media that honor sync and atomic replace.
 It does not authenticate history or certify unread lazy pages.
 

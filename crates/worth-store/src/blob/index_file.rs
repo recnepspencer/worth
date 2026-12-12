@@ -171,12 +171,15 @@ pub(crate) fn load(
         let is_newest = Some(segment) == newest;
         let found = recover(media, &mut index, &mut objects, segment, is_newest, repairs)?;
         index.adopt(segment, found.len, found.tail, is_newest && found.valid);
-    }
-    // A process can exit inside roll after the rename. The adopted tip
-    // may serve new appends without another directory flush, even when
-    // recovery found just its header.
-    if newest.is_some() {
-        repairs.push(BlobRepair::SyncNamespace(SEGMENTS_DIR));
+        if is_newest {
+            // A crash inside roll can expose a renamed header before its
+            // directory flush. Only after roll's atomic replace returns
+            // (or recovery syncs that name) can an index be written.
+            // A fully covered tip therefore witnesses the earlier flush.
+            repairs.push(BlobRepair::SyncSegments {
+                indexed: found.valid && !found.tail,
+            });
+        }
     }
     let mut committed = BTreeSet::new();
     for object in objects {

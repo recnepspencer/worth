@@ -231,8 +231,7 @@ pub(crate) struct OpenManifest {
     open: u64,
     current: Mutex<Manifest>,
     durable_epoch: AtomicU32,
-    // Empty WAL and, if present, the directory of fully indexed blob segments.
-    deferred: Option<(Segment, RecoveryEpoch, Option<&'static str>)>,
+    deferred: Option<(Segment, RecoveryEpoch)>,
     health: Health,
 }
 
@@ -252,7 +251,7 @@ impl OpenManifest {
     pub(crate) fn new(
         current: Manifest,
         health: Health,
-        deferred: Option<(Segment, RecoveryEpoch, Option<&'static str>)>,
+        deferred: Option<(Segment, RecoveryEpoch)>,
     ) -> Self {
         Self {
             open: NEXT_OPEN.fetch_add(1, Ordering::Relaxed),
@@ -270,14 +269,11 @@ impl OpenManifest {
     /// WAL stamps and blob lease IDs share this gate, including through
     /// cloned blob handles that outlive the original Store.
     pub(crate) fn reserve(&self, media: &dyn Media) -> Result<(), Error> {
-        if let Some((segment, epoch, directory)) = self.deferred
+        if let Some((segment, epoch)) = self.deferred
             && self.epoch() != epoch
         {
             let mut current = self.lock()?;
             if current.epoch != epoch.get() {
-                if let Some(dir) = directory {
-                    media.sync_namespace(dir)?;
-                }
                 // A checkpoint advancing past the recovery cut sealed
                 // this empty successor (header and name) before publishing
                 // it. Recreating it would first have advanced the recovery
