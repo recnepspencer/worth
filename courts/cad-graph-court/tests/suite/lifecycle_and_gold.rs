@@ -76,10 +76,13 @@ fn operator(parts: &Parts) {
 }
 
 /// Commits an enqueued effect; answers its id.
-fn enqueue(parts: &Parts) -> u64 {
+fn enqueue(parts: &Parts, operation: u64) -> u64 {
     let receipt = parts.home.act(MAIN, |tx| {
         part(tx, SEEN)?;
-        tx.enqueue_effect(intent());
+        tx.enqueue_effect(EffectIntent {
+            operation,
+            ..intent()
+        });
         Ok(())
     });
     receipt.unwrap().1.effects()[0]
@@ -280,7 +283,7 @@ fn refused<T>(result: Result<T, Error>) {
 fn a_closed_home_publishes_nothing_of_any_kind() {
     let parts = Parts::new(blank());
     let target = parts.parts(1)[0];
-    let effect = enqueue(&parts);
+    let effect = enqueue(&parts, 1);
     // Durable: a clean close discards a memory-only fork itself.
     let fork = parts
         .home
@@ -317,7 +320,7 @@ fn a_closed_home_publishes_nothing_of_any_kind() {
 #[test]
 fn a_closing_home_drains_a_provider_report_for_an_effect_in_flight_then_seals() {
     let parts = Parts::new(blank());
-    let (effect, other) = (enqueue(&parts), enqueue(&parts));
+    let (effect, other) = (enqueue(&parts, 1), enqueue(&parts, 2));
     let pin = super::effect_reports::abandon(&parts.home);
     match parts.home.close(worth_relational::no_record) {
         Err(Error::HoldersRemain(census)) => assert_eq!(census.in_flight_effects, 1),
@@ -341,7 +344,7 @@ fn a_closing_home_drains_a_provider_report_for_an_effect_in_flight_then_seals() 
 #[test]
 fn a_closing_or_closed_home_asks_no_provider_anything() {
     let parts = Parts::new(blank());
-    let (uncertain, held) = (enqueue(&parts), enqueue(&parts));
+    let (uncertain, held) = (enqueue(&parts, 1), enqueue(&parts, 2));
     parts.home.drive_effects(&Unsure, 1).unwrap();
     let pin = super::effect_reports::abandon(&parts.home);
     assert_eq!(pin.effect(), held);

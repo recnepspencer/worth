@@ -1,3 +1,12 @@
 use worth_query_host::Dispatch;
-fn leak(send: &Dispatch<'_>) { std::thread::spawn(move || send.key()); }
+
+// Keep the diagnostic's bound in this fixture even without rust-src.
+fn spawn(job: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(job);
+}
+
+fn leak(send: &Dispatch<'_>) {
+    spawn(move || { let _ = send.key(); });
+}
+
 fn main() {}
