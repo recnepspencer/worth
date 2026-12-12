@@ -1,5 +1,6 @@
 //! Linked messages in a mailbox. A digest uses the current body of each
 //! linked message, including bodies materialized out of line.
+mod ranked;
 use super::fixture::{config, principal, EDITOR, VIEWER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,

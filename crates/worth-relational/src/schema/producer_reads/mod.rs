@@ -20,6 +20,7 @@
 //! earlier settlement left, so a chain of outputs settles in one pass.
 
 mod disclosure;
+mod rank;
 
 use std::ops::RangeInclusive;
 use std::sync::Arc;
@@ -117,6 +118,8 @@ pub struct DerivedReads<'r, 'g> {
     // The first lookup records the directory dependency for this
     // evaluation. All the subject's other aspects share that placement.
     subject_placement: Option<Option<DirectoryRow>>,
+    position: Option<rank::Position>,
+    forward_read: bool,
 }
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
@@ -134,6 +137,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             schema,
             discloser_of_subject: None,
             subject_placement: None,
+            position: None,
+            forward_read: false,
         }
     }
 
@@ -176,6 +181,10 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         let Some(placement) = self.placement(entity)? else {
             return Ok(None);
         };
+        if self.position.is_some() {
+            let derived = self.schema.derived().iter().any(|d| d.output() == aspect);
+            self.check_order(entity, placement, derived.then_some(aspect))?;
+        }
         self.tracked(&aspect_key(placement, entity, aspect))
     }
 
@@ -195,6 +204,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         let Some(place) = self.placement(entity)? else {
             return Ok(None);
         };
+        self.check_order(entity, place, Some(aspect))?;
         let key = aspect_key(place, entity, aspect);
         match self.reads.producer_value(self.source, &key)? {
             Some(Ok(DerivedOutput::Absent)) => Ok(None),
@@ -283,6 +293,16 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         self.admit_fields(aspect)?;
         if !self.admit_cluster(cluster)? {
             return Ok(0);
+        }
+        if self.position.is_some()
+            && (self.schema.derived().iter().any(|d| d.output() == aspect)
+                || self
+                    .schema
+                    .aspect(aspect)
+                    .is_ok_and(|a| a.table() == self.subject.table()))
+        {
+            self.forward_read = true;
+            return Err(Unproduced::refused("use earlier to scan ranked subjects"));
         }
         let range = RowKey::cluster_range(Scope::Branch, cluster);
         let part = RowKey::new(Scope::Branch, cluster, NO_ITEM, aspect);

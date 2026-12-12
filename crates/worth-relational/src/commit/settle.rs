@@ -29,7 +29,9 @@ use super::seal::store_blob;
 use super::tx::Tx;
 use crate::constraints::{check_shape, move_claims, Held};
 use crate::derived::{blob_ref, commit_phase, signal, DerivedReport, DerivedState, Target};
-use crate::rows::{aspect_key, locate, phase_stamp, Cell, RowChange, AUTHORED, OUTPUTS};
+use crate::rows::{
+    aspect_key, locate, phase_stamp, Cell, RowChange, RowKey, Scope, AUTHORED, OUTPUTS,
+};
 use crate::schema::{DerivedOutput, Schema};
 use crate::Error;
 
@@ -213,10 +215,21 @@ fn fence_reads(tx: &mut Tx, state: &DerivedState, touched: &[NodeId]) -> Result<
                     key
                 }
                 SettledRead::Range { low, high, .. } => {
-                    fence.range(low, high)?;
+                    // Rank postings live only in the graph source. Fence the
+                    // owner's authored cluster against concurrent gap inserts.
+                    if low.scope() == Scope::Volatile {
+                        let range = RowKey::cluster_range(Scope::Branch, low.cluster());
+                        fence.range(*range.start(), *range.end())?;
+                    } else {
+                        fence.range(low, high)?;
+                    }
                     continue;
                 }
             };
+            // A posting is reached through its fenced prefix.
+            if key.scope() == Scope::Volatile {
+                continue;
+            }
             if let Some(prior) = fenced.get_mut(at)
                 && prior.replace(key) == Some(key)
             {
@@ -270,6 +283,13 @@ fn materialize(
             }
             (Err(reason), _) => return Err(Error::Producer(reason.clone())),
         };
+        // A rank posting belongs only to the graph's produced-key index.
+        if state
+            .output_of(*node)
+            .is_some_and(|key| key.scope() == Scope::Volatile)
+        {
+            continue;
+        }
         let Some(placement) = locate(&mut tx.rows, entity)? else {
             continue;
         };

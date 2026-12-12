@@ -19,8 +19,8 @@ use super::fault::signal;
 use super::parts::{Dirty, PartsTree};
 use super::persist::{Base, Deferred, Read, Settled};
 use crate::rows::{
-    aspect_key, directory_key, DirectoryRow, RowChange, RowKey, RowSpace, RowVersion, Scope,
-    SystemCluster, AUTHORED, RESERVED_CLUSTERS,
+    directory_key, DirectoryRow, RowChange, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
+    AUTHORED, RESERVED_CLUSTERS,
 };
 use crate::schema::{row_layout, DerivedOutput, DerivedReads, Produced, RowStore, Schema};
 use crate::Error;
@@ -140,7 +140,7 @@ impl DerivedState {
             .map(|atom| DirectoryRow::decode(atom.cell()))
             .transpose()?
             .ok_or(Error::UnknownEntity(entity))?;
-        let output = aspect_key(placement, entity, declared.output);
+        let output = super::advance::output_key(schema, rows, declared, placement, entity)?;
         let (producer, source) = (declared.producer.clone(), self.source);
         let (schema, written) = (schema.clone(), declared.output);
         let node = FreshNode::new(move |reads: &mut GraphReads<'_>| {
@@ -153,7 +153,7 @@ impl DerivedState {
         let node = self
             .graph
             .add(node.produces(source, output, output_row))
-            .map_err(signal)?;
+            .map_err(|error| super::advance::declaration_error(output, error))?;
         let Ok(nodes) = self.nodes.insert(target, node);
         let Ok(targets) = self.targets.insert(node, (target, output));
         (self.nodes, self.targets) = (nodes, targets);

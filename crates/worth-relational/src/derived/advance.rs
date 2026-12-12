@@ -8,12 +8,13 @@ use std::collections::BTreeSet;
 
 use worth_id::{EntityId, Stamp};
 use worth_signal::{Batch, NodeId, RowChange as Change};
+use worth_value::Value;
 
 use super::fault::signal;
 use super::state::{decl_numbers, DerivedState, Target};
 use crate::rows::{
-    phase_stamp, DirectoryRow, RowChange, RowKey, RowSpace, Scope, SystemCluster, AUTHORED,
-    RESERVED_CLUSTERS,
+    aspect_key, phase_stamp, DirectoryRow, RowChange, RowKey, RowSpace, Scope, SystemCluster,
+    AUTHORED, RESERVED_CLUSTERS,
 };
 use crate::schema::Schema;
 use crate::Error;
@@ -55,17 +56,28 @@ pub(crate) fn commit_phase(
         state.forget(node);
     }
     let mut declared = Vec::with_capacity(targets.declare.len());
+    let mut posted = false;
     for target in &targets.declare {
-        declared.push(state.declare(schema, rows, *target)?);
+        let node = state.declare(schema, rows, *target)?;
+        posted |= state
+            .output_of(node)
+            .is_some_and(|key| key.scope() == Scope::Volatile);
+        declared.push(node);
+    }
+    // Registering a new produced key marks previously empty ranges
+    // after graph.commit. Include those readers in replay and rebase.
+    if posted {
+        declared = state.unsettled();
+    } else {
+        declared.extend_from_slice(invalidation.entered());
     }
     if state.base.is_some() {
-        for node in invalidation.entered() {
+        for node in &declared {
             if let Some(target) = state.target_of(*node) {
                 state.touch(target);
             }
         }
     }
-    declared.extend_from_slice(invalidation.entered());
     Ok(declared)
 }
 
@@ -166,7 +178,10 @@ fn target_changes(
             // a fresh node replaces the one whose output no longer matches.
             for (decl, derived) in decl_numbers(decls) {
                 let target = (decl, key.entity());
-                if derived.output == key.aspect()
+                // Changing rank replaces the posting at its old key. All
+                // old keys are released before any new ones are registered.
+                if (derived.output == key.aspect()
+                    || derived.rank_input(schema) == Some(key.aspect()))
                     && let Some(node) = state.node_of(target)
                 {
                     found.remove.push(node);
@@ -205,4 +220,48 @@ pub(super) fn declare_for(
 
 pub(super) fn is_directory(key: &RowKey) -> bool {
     key.scope() == Scope::Branch && key.cluster() == SystemCluster::Directory.id()
+}
+
+/// Each rank has one producer key, independent of the number of stages.
+/// Its place is known before any user output is evaluated.
+pub(super) fn output_key(
+    schema: &Schema,
+    rows: &RowSpace,
+    declared: &crate::schema::DerivedDecl,
+    place: DirectoryRow,
+    entity: EntityId,
+) -> Result<RowKey, Error> {
+    let Some(field) = declared.rank_input(schema) else {
+        return Ok(aspect_key(place, entity, declared.output()));
+    };
+    if schema.classes().child(entity.table()).is_none()
+        || schema.aspect(field)?.table() != entity.table()
+        || schema.derived().iter().any(|d| d.output() == field)
+    {
+        return Err(Error::Schema(
+            "rank requires an authored field on an owned table",
+        ));
+    }
+    let atom = rows.get(&aspect_key(place, entity, field))?;
+    let Some([Value::UInt(rank)]) = atom.as_ref().map(|a| a.cell().as_ref()) else {
+        return Err(Error::Producer("missing or invalid authored rank".into()));
+    };
+    Ok(RowKey::rank_key(
+        place.cluster,
+        entity.table(),
+        field,
+        *rank,
+    ))
+}
+
+pub(super) fn declaration_error(output: RowKey, error: worth_signal::Error<Error>) -> Error {
+    if output.scope() == Scope::Volatile
+        && matches!(error, worth_signal::Error::DuplicateObligation { .. })
+    {
+        return Error::RuleViolated {
+            rule: "distinct_subject_ranks",
+            message: "two subjects of one owner have the same rank".into(),
+        };
+    }
+    signal(error)
 }

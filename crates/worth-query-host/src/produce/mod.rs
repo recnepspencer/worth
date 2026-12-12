@@ -14,7 +14,7 @@ mod reads;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_id::{EntityId, TableId};
+use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
     EntityDecl, EntityRef, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
 };
@@ -23,7 +23,7 @@ use worth_value::{encode_column, InlineBytes, Value};
 
 pub use reads::ProducerReads;
 
-use crate::schema::{aspect_id, EntityLayout, ProducedOutput};
+use crate::schema::{aspect_id, ClassSide, EntityLayout, ProducedOutput};
 use crate::Error;
 
 /// One producer's implementation, its output type and subject erased.
@@ -37,6 +37,14 @@ struct Registration {
     decl: ProducerDecl,
     subject: (&'static str, TableId),
     run: Run,
+}
+
+/// One shared order per subject table. Its owner is the table's
+/// disclosure owner, already bound to one cluster by the spine.
+struct Order {
+    field: SchemaAspectId,
+    stages: Arc<BTreeMap<SchemaAspectId, u16>>,
+    index: ProducedOutput,
 }
 
 /// The producer implementations a home is opened with, by name.
@@ -89,9 +97,78 @@ impl ProducerRegistry {
                 });
             }
         }
-        (self.registered.values())
-            .map(|registration| self.output(program, layouts, registration))
-            .collect()
+        let orders = self.orders(layouts)?;
+        let mut outputs = Vec::new();
+        for registration in self.registered.values() {
+            let mut output = self.output(program, layouts, registration)?;
+            if let Some(order) = orders.get(&output.table)
+                && registration.decl.rank().is_some()
+            {
+                output.derived = output
+                    .derived
+                    .ranked(order.field, Arc::clone(&order.stages));
+            }
+            outputs.push(output);
+        }
+        outputs.extend(orders.into_values().map(|order| order.index));
+        Ok(outputs)
+    }
+
+    fn orders(
+        &self,
+        layouts: &BTreeMap<TableId, EntityLayout>,
+    ) -> Result<BTreeMap<TableId, Order>, Error> {
+        let mut orders = BTreeMap::new();
+        for registration in self.registered.values() {
+            let Some((rank, owner, stage)) = registration.decl.rank() else {
+                continue;
+            };
+            let (subject, table) = registration.subject;
+            let name = registration.decl.name();
+            let layout = layouts
+                .get(&table)
+                .ok_or(Error::unsupported(name, "unknown rank subject"))?;
+            let Some(source) = layout.fields.get(rank.index()) else {
+                return Err(Error::unsupported(name, "unknown rank field"));
+            };
+            if rank.row() != subject
+                || owner.row() != subject
+                || !matches!(layout.class, Some(ClassSide::Child { via, .. }) if via == owner.index())
+                || source.derivation().is_some()
+                || source.formula().is_some()
+                || source.identity() != <u64 as worth_query_decl::FieldType>::IDENTITY
+            {
+                return Err(Error::unsupported(
+                    name,
+                    "rank requires an authored u64 and the subject's disclosure owner",
+                ));
+            }
+            let field = layout.aspect_of(rank.index())?;
+            let order = orders.entry(table).or_insert_with(|| {
+                let (aspect, derived) =
+                    DerivedDecl::rank_index(table, field, source.shape().policy());
+                // Program names are unique across entities and producers.
+                let index = ProducedOutput {
+                    producer: subject,
+                    table,
+                    aspect,
+                    derived,
+                };
+                Order {
+                    field,
+                    stages: Arc::default(),
+                    index,
+                }
+            });
+            if order.field != field {
+                return Err(Error::unsupported(
+                    name,
+                    "all stages of one subject use the same rank field",
+                ));
+            }
+            Arc::make_mut(&mut order.stages).insert(aspect_id(name, "produced", 0), stage);
+        }
+        Ok(orders)
     }
 
     fn output(

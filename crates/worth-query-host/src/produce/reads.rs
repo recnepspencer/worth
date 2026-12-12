@@ -75,6 +75,21 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         self.reads.exists(id.id())
     }
 
+    /// Subjects of this producer strictly before its authored rank, in
+    /// rank order within this owner. Even an empty prefix is tracked.
+    pub fn earlier<E: WorthEntity>(&mut self) -> Result<Vec<EntityRef<E>>, Unproduced> {
+        if E::ENTITY.table() != self.subject.table() {
+            return Err(Unproduced::refused(
+                "earlier requires the producer's subject type",
+            ));
+        }
+        self.reads
+            .earlier()?
+            .into_iter()
+            .map(|id| EntityRef::new(id).map_err(refusal))
+            .collect()
+    }
+
     /// Direct targets in entity order. Both endpoint types must be in
     /// `reads`. The dependency includes the empty adjacency range.
     pub fn neighbors<R: WorthRelation>(
