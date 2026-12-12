@@ -120,10 +120,17 @@ fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
     clock.failing.store(true, Ordering::SeqCst);
     labelled(&home, "after expiry", 1);
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken to resynchronize");
-    assert_eq!(range_calls.load(Ordering::SeqCst), 1);
-    assert_eq!(narrowed_calls.load(Ordering::SeqCst), 0);
-    assert_eq!(range.poll().unwrap().lagged, 2);
-    assert_eq!(narrowed.poll().unwrap().lagged, 2);
+    let observed = [
+        range_calls.load(Ordering::SeqCst) as u64,
+        narrowed_calls.load(Ordering::SeqCst) as u64,
+        range.poll().unwrap().lagged,
+        narrowed.poll().unwrap().lagged,
+    ];
+    assert_eq!(observed, [1, 0, 2, 2]);
+    assert_eq!(
+        observed.as_slice(),
+        super::formal_vectors::live_vector("clockVector")
+    );
     let (changes, missed) = told(&subscription);
     assert!(changes.is_empty(), "the expired reader is told nothing");
     assert_eq!(
