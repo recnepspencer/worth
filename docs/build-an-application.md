@@ -895,9 +895,11 @@ match live.poll()? {
   counts callbacks, polls every page (including quiet ones) and compares
   the change in `live.stats().evaluations`. Each rank edit costs one
   wake, one evaluation and one field patch. The move costs two wakes
-  and two evaluations. These are delivery counts. Notification still
-  [visits each query on the branch](live-query-fanout.md), including
-  queries that share a watch.
+  and two evaluations. On a stable rank edit WORTH looks up just
+  the matching query in either layout. Each additional matching page
+  has its own delivery window. Uncertain rows and authority changes can
+  still require every query in the affected group. See the
+  [separate traversal and delivery counts](live-query-fanout.md).
 - **Revocation.** When a reader's rights are revoked, their live views move
   on the next poll. Snapshots pinned before the revocation drop the revoked
   rows and fields at their next read.

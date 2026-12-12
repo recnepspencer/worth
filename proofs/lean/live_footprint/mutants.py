@@ -22,6 +22,17 @@ MODEL = "LiveFootprint.lean"
 
 # (label, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str]] = [
+    ("wrong shared sibling", "x = (d.1, d.2)", "x = (d.1, d.1)"),
+    ("retire leaves a stale posting", "installed.erase p", "installed"),
+    ("a stale posture prunes", "if v.stable == some held then", "if true then"),
+    ("uncertain positions omitted", "if v.uncertain then !after", "if v.uncertain then false"),
+    ("only the after tree is stabbed", "if after then v.new else v.old", "if after then v.new else none"),
+    ("empty aspect misses skip release", "| .aspect branch .. => branch == b", "| .aspect branch .. => false"),
+    ("a narrowed empty judgment lags", "if ys.isEmpty then none else some ys", "some ys"),
+    ("interleaved entities repeated", "List Nat) := refs.eraseDups", "List Nat) := refs"),
+    ("redundant walk of every registration",
+     "traverse (searches index b xs) ++",
+     "traverse (index (fun _ => true)) ++ traverse (searches index b xs) ++"),
     ("the old row uses the destination scope", "&& (visible src || visible dst)", "&& visible dst"),
     ("the new row uses the source scope", "&& (visible src || visible dst)", "&& visible src"),
     ("only physical presence moves count", "(presenceChanged || src != dst)", "presenceChanged"),

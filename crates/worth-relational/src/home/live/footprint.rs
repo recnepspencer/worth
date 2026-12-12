@@ -14,10 +14,11 @@ use std::collections::BTreeSet;
 
 use worth_authz::FieldPolicy;
 use worth_id::EntityId;
+use worth_ptree::Interval;
 
 use super::range::{FieldRange, RangeKey};
 use super::release::moved;
-use super::Subscription;
+use super::{Live, Posting, Subscription};
 use crate::rows::{RowChange, PRESENCE, RESERVED_CLUSTERS};
 use crate::schema::IndexDecl;
 use crate::view::WatchFootprint;
@@ -36,9 +37,8 @@ impl WatchFootprint {
                 .indexes()
                 .contains(&IndexDecl::Ordered { aspect, field: 0 }))
         .then_some(FieldRange {
-            key: RangeKey::Row(subscription.branch, subscription.reader, table, aspect),
-            low: key,
-            high: key,
+            key: RangeKey::Row(table, subscription.reader, aspect),
+            bounds: Interval::new(key, key).ok()?,
         })
     }
 
@@ -70,12 +70,13 @@ impl Subscription {
     /// whatever the footprint.
     pub fn narrow(&self, footprint: WatchFootprint) -> Result<(), Error> {
         let mut live = self.home.shared.live.lock().map_err(|_| Error::Poisoned)?;
-        let old = live
-            .watches
-            .get_mut(&self.id)
-            .ok_or(Error::Poisoned)?
-            .interest(self.interest)?
-            .range;
+        let Live {
+            watches, ranges, ..
+        } = &mut *live;
+        let watch = watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
+        let posture = watch.posture;
+        let interest = watch.interest(self.interest)?;
+        let old = interest.range;
         // A subscription opened as an aspect range retains that restriction.
         let next = match old {
             Some(FieldRange {
@@ -85,15 +86,15 @@ impl Subscription {
             _ => footprint.predicate(self),
         };
         if old != next {
-            if let Some(range) = next {
-                live.register(self.interest, range)?;
-            }
-            if let Some(range) = old {
-                live.unregister(self.interest, range);
-            }
+            ranges
+                .get_mut(&self.branch)
+                .ok_or(Error::Poisoned)?
+                .replace(
+                    self.destination(),
+                    Some(Posting::of(old, posture)),
+                    Some(Posting::of(next, posture)),
+                );
         }
-        let watch = live.watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
-        let interest = watch.interest(self.interest)?;
         interest.range = next;
         interest.footprint = Some(footprint);
         Ok(())
