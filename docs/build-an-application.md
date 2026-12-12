@@ -1671,6 +1671,10 @@ match live.poll()? {
   (`Frame<u64, Vec<RowChange>>`). A stream that falls behind gets `Reset`.
   That poll resumes at the head and rearms `on_dirty` for the next
   observable edit. No extra poll is needed to drain older items.
+  `session.changes_on(branch)?` stays on `branch` when the session
+  switches. `session.watch_access(branch, cb)?` calls back only when the
+  session's rights on `branch` move, for a UI that keeps showing a
+  branch's name.
 - **History moves.** Live pages, folds and change streams follow the
   session: after `history().undo()`, `redo()` or `branches().switch(b)`, the
   next poll delivers a `Delta` of what differs, not a `Reset`. A switch to
@@ -2143,34 +2147,82 @@ locally admitted deployment. The CLI executes no application code.
   shows rows, history, branches and tapped transactions exactly as that
   session may see them. The `worth-devtools` binary inspects, verifies and
   scrubs a closed home directory offline.
-- **Inspect one poll.** In a developer tool, sample the same handle around
-  the poll you already perform. Keep using `frame` for normal delivery.
 
   ```rust
-  use worth_devtools::{DevToolsDock, LiveReport};
+  use worth_devtools::{DevToolsDock, FieldCell, RowView, TransactionTapConfig};
 
-  let before = live.stats();
-  let frame = live.poll()?;
-  let report = LiveReport::from_frame(before, live.stats(), &frame);
-  let fragment = report.as_ref().map(DevToolsDock::<Planner>::render_live);
+  let config = TransactionTapConfig::new().with_refusals();
+  let mut dock = DevToolsDock::attach(&home, config, move || repaint.request())?;
+  // On each repaint:
+  if dock.refresh(&session)? {
+      let row = session.pin()?.view(task)?;
+      dock.inspect(RowView::new(Task::ROW_NAME, task.id())
+          .field("title", FieldCell::open(&row.title)));
+  }
+  for panel in dock.model().panels() { draw(panel); }   // or dock.render_html()
+  let repaint_at = dock.next_posture_boundary();
   ```
 
-  Use `from_groups` for a grouped handle. A counter moving backwards gives
-  `None`. Wakes count only within the sampling interval, not necessarily
-  the wake that prompted the poll. Work describes the last evaluation and
-  is omitted if there was none, even after a rebuild. Only a page reset
-  reports a plan. A fold-only delta can have zero row changes.
+  Pass `refresh` the session the user is acting through. Another
+  principal, purpose or branch starts an empty dock. When the session's
+  rights move, the inspected rows and row changes are dropped, so inspect
+  again after every refresh that returns `true`. A refused refresh, or
+  `detach`, drops everything. A wake announces all of this except a right
+  that lapses with time: repaint at `next_posture_boundary` for that one.
+  A branch or bookmark the session gains elsewhere appears at the next
+  wake or `invalidate`.
+
+  A row that a later commit changed is titled `(stale)` and has no values
+  until you inspect it again. The dock keeps 256 rows and counts the rest
+  in `rows_dropped`. Route writes through `dock.tap().run(..)` to see
+  refusals and the time each commit took.
+
+  The dock shows no home-wide figure, because such a figure moves with work
+  the session may not see. If you operate the home, read
+  `home.census()`, `home.storage()` and `home.media_counters()` yourself.
+  `home.diagnostics().on_transaction(sink)` hands you every landed
+  transaction. Disclose one through a session before showing it.
+- **Inspect one poll.** In a developer tool, wrap the live query in a
+  `SampledLive` and poll that instead. Use `frame` as before.
+
+  ```rust
+  use worth_devtools::SampledLive;
+
+  let live = session.live(SearchTasks { prefix }, Pace::immediate())?;
+  live.on_dirty(move || repaint.request())?;
+  let mut live = SampledLive::new(live);
+  // On each wake:
+  let (frame, report) = live.poll()?;
+  draw(&report.panel());
+  ```
+
+  Use `poll_groups` for a grouped query. The counts run from the previous
+  poll, so they include the wake that prompted this one. A refused poll
+  has no report, and the next counts from the refusal. A poll that follows
+  the session to another branch leaves out the old branch's wakes.
+  `SampledLive` owns its handle, so wrap the new handle when you fold a
+  query or replace it for another user, purpose or parameter. Drop it to
+  close the query.
+
+  Work describes the last evaluation and is omitted if there was none.
+  Only a page reset reports a plan. A fold-only delta can have zero row
+  changes. A page that took its rows from a sibling query still reports a
+  rebuild: whether it could take them depends on commits the session may
+  not see.
 - **Inspect causes.** On one pin, obtain `forward` from `pin.impact` and
   `backward` from `pin.why_derived` with explicit budgets (see **Inspect a
   field**). Get `readers` from `session.live_impact(field)` in that same
-  session and purpose. Pass `DevToolsDock::<Planner>::render_causes(&forward,
-  backward.as_ref(), &readers, label)` a function mapping each returned
-  field ID to display text. Each direction has its own `truncated` flag;
-  `None` means no explanation is available. Reader IDs denote open handles
-  watching the field, not causes of a particular edit. Never join IDs across
-  sessions, even for the same principal. Refresh the list on refold or close.
-  Neither fragment is saved in the dock or rechecks access. Discard stale
-  output on a viewer, purpose or authority change or any refused read.
+  session and purpose. `worth_devtools::cause_panels(&forward,
+  backward.as_ref(), &readers, label)` returns the tables, where `label`
+  maps a field ID to display text. Each direction has its own `truncated`
+  flag; `None` means no explanation is available. Reader IDs denote open
+  handles watching the field, not causes of a particular edit. Never join
+  IDs across sessions, even for the same principal.
+
+  The panels do not recheck access and the dock does not keep them. Ask
+  again whenever `dock.model().generation` moves: it does on every commit
+  the session sees, and whenever the dock drops what it showed.
+  `Panel::html(&panels)` writes any panels as one escaped fragment.
 - **Certification.** `courts/dst-court`'s `certify` kit certifies a program
   against the host's laws. You supply a world and a workload. Twin worlds
   then check fresh-view equivalence, zero-write reads and S8

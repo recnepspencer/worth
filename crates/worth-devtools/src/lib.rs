@@ -1,11 +1,14 @@
 //! Governed developer tools for WORTH homes. A [`DevToolsDock`] docks one
 //! inspector on a [`worth_query_host::Session`]: it is woken only by
-//! commits the session's principal can observe, never polls, and shows
-//! rows, history, branches and tapped transactions exactly as the session
-//! discloses them — secrets as `<redacted>`, withheld fields as withheld,
-//! hidden rows not at all. A [`TransactionTap`] records commits and, with
-//! [`TransactionTapConfig::with_refusals`], typed refusals in a bounded
-//! ring; a [`SchemaCatalog`] lists what the program declares. Offline, a
+//! commits the session's principal can observe and moves of its rights,
+//! and shows rows, history, branches and tapped transactions exactly as
+//! the session discloses them — secrets as `<redacted>`, withheld fields
+//! as withheld, hidden rows not at all — until it no longer may. A
+//! [`TransactionTap`] records commits and, with
+//! [`TransactionTapConfig::with_refusals`], typed refusals; a
+//! [`SampledLive`] reports what each poll of a live query cost;
+//! [`cause_panels`] tabulates why a field holds its value; a
+//! [`SchemaCatalog`] lists what the program declares. Offline, a
 //! [`StoreDirectory`] inspects, verifies, recovers (dry-run) and scrubs a
 //! closed home's directory without changing a byte; the `worth-devtools`
 //! binary prints its reports as text or `--json`.
@@ -50,25 +53,28 @@ pub use audit::{
     TrustedAuditPolicy, VerifiedHistory,
 };
 mod catalog;
+mod causes;
 mod dock;
 mod error;
 mod field;
 mod json;
 mod live;
+mod panel;
 mod refusal;
 mod store;
 mod tap;
+mod viewer;
 
 pub use catalog::{FieldEntry, NamedEntry, RelationEntry, SchemaCatalog, TableEntry};
-pub use dock::{
-    BranchView, CommitView, DevToolsDock, DockModel, HealthView, InspectorView, LineView,
-};
+pub use causes::cause_panels;
+pub use dock::{BranchView, CommitView, DevToolsDock, DockModel, InspectorView, LineView};
 pub use error::Error;
 pub use field::{FieldCell, RowView, ABSENT, REDACTED, WITHHELD};
-pub use live::{LiveFrame, LiveReport, LiveWork};
+pub use live::{LiveFrame, LiveReport, LiveWork, SampledLive};
+pub use panel::Panel;
 pub use refusal::refusal_code;
 pub use store::{
     Artifact, BlobCensus, Check, CheckStatus, RecoveryDryRun, RecoverySummary, ScrubRun, ScrubStep,
     StoreDirectory, StoreInspection, VerifyReport,
 };
-pub use tap::{TapOutcome, TapView, TransactionTap, TransactionTapConfig, WorkMetrics};
+pub use tap::{TapOutcome, TapView, TransactionTap, TransactionTapConfig};

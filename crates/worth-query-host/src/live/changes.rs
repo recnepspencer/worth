@@ -3,16 +3,19 @@
 //! and the field identifiers of updates. A stream that falls behind or
 //! loses its earlier view resets from the current head.
 
+use std::sync::{Mutex, Weak};
+
 use worth_id::BranchId;
+use worth_relational::WatchFootprint;
 use worth_value::Timestamp;
 
 use super::{Frame, LiveCursor};
-use crate::home::{discloses_alike, Mark};
+use crate::home::{discloses_alike, Mark, Standing};
 use crate::lifecycle::FrontDoorOp;
 use crate::session::{changes_between, RowChange, Session};
 use crate::{Error, Unknown};
 
-/// One principal's change stream over the branch its session stands on.
+/// One principal's change stream over a branch.
 pub struct Changes {
     cursor: LiveCursor,
     seen: Mark,
@@ -22,11 +25,50 @@ impl<P> Session<P> {
     /// A change stream over the session's branch from its head now; it
     /// follows the session onto any branch it later stands on.
     pub fn changes(&self) -> Result<Changes, Error> {
-        let (branch, reader) = (self.branch()?, self.reader());
+        self.stream(self.branch()?, self.standing())
+    }
+
+    /// A change stream that stays on `branch` wherever the session goes:
+    /// [`Session::changes`] as [`Session::pin_branch`] is to
+    /// [`Session::pin`]. It stands for what the session's principal and
+    /// purpose may observe there, so any session with both may read it.
+    pub fn changes_on(&self, branch: BranchId) -> Result<Changes, Error> {
+        self.stream(branch, Weak::new())
+    }
+
+    fn stream(&self, branch: BranchId, follows: Weak<Mutex<Standing>>) -> Result<Changes, Error> {
         self.core.admit(FrontDoorOp::Subscribe)?;
-        let cursor = LiveCursor::open(&self.core, (branch, reader), self.standing())?;
-        let seen = self.core.open_view(branch, reader, None)?.mark();
+        let cursor = LiveCursor::open(&self.core, (branch, self.reader()), follows)?;
+        let seen = (self.core.open_view(branch, self.reader(), None)?).mark();
         Ok(Changes { cursor, seen })
+    }
+
+    /// Calls `wake` whenever what the session's principal may do on
+    /// `branch` moves, the branch's deletion included, and for no commit:
+    /// for a caller that keeps showing a branch's name. `wake` should only
+    /// schedule a re-read. Refused unless the principal may enter it.
+    pub fn watch_access(
+        &self,
+        branch: BranchId,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<AccessWatch, Error> {
+        self.core.admit(FrontDoorOp::Subscribe)?;
+        let audience = (branch, self.reader());
+        let mut cursor = LiveCursor::open(&self.core, audience, Weak::new())?;
+        cursor.narrow(WatchFootprint::new())?;
+        cursor.on_dirty(wake)?;
+        Ok(AccessWatch(cursor))
+    }
+}
+
+/// Keeps one [`Session::watch_access`] callback subscribed.
+pub struct AccessWatch(LiveCursor);
+
+impl AccessWatch {
+    /// When the principal's rights on the branch next move with no commit
+    /// and no wake: re-read then. Refused once it may not enter the branch.
+    pub fn next_posture_boundary(&self) -> Result<Option<Timestamp>, Error> {
+        self.0.next_posture_boundary()
     }
 }
 

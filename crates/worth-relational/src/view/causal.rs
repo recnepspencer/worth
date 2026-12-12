@@ -41,8 +41,9 @@ impl From<SchemaAspectId> for CausalField<'_, SchemaAspectId> {
 }
 
 /// A breadth-first explanation. Each edge goes from an output to a
-/// dependency. Shared inputs appear once, under their first reader.
-/// The requested root does not consume the dependency budget.
+/// dependency. An input several outputs read has one edge from each, and
+/// is itself explained once. `max_nodes` bounds the edges, so a tree that
+/// is not `truncated` holds every one of them.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DerivedCauseTree<F = SchemaAspectId> {
@@ -64,11 +65,12 @@ impl<F: Copy + Ord> DerivedCauseTree<F> {
             truncated: false,
         };
         let mut queue = VecDeque::from([(root, node, 0)]);
-        let mut seen = BTreeSet::from([root]);
+        let mut seen = BTreeSet::new();
         let mut scheduled = BTreeSet::from([node]);
         while let Some((output, reader, depth)) = queue.pop_front() {
             for (input, upstream) in dependencies(reader)? {
-                if seen.insert(input) {
+                // A formula's source and its value can be one field here.
+                if input != output && seen.insert((output, input)) {
                     if depth >= budget.max_depth || tree.edges.len() >= budget.max_nodes {
                         tree.truncated = true;
                         return Ok(tree);

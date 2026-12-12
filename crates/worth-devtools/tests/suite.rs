@@ -8,6 +8,11 @@
 mod suite {
     mod audit;
     mod causal_inspection;
+    mod dock_rights;
+    mod dock_rows;
+    mod dock_twins;
+    mod dock_viewers;
+    mod docked;
     mod fixture;
     mod governed_dock;
     mod inspection;

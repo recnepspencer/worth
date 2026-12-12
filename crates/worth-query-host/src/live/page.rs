@@ -218,6 +218,11 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
         self.id
     }
 
+    /// The branch the last poll read; the next one follows the session.
+    pub fn branch(&self) -> BranchId {
+        self.pacer.cursor().branch()
+    }
+
     /// Calls `wake` whenever a commit the principal may observe lands on
     /// the branch, or its authority there moves; `wake` should only
     /// schedule a poll.

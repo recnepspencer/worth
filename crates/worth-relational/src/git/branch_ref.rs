@@ -142,6 +142,11 @@ impl BranchRef {
         self.gesture
     }
 
+    /// The branch this gesture branch will be adopted into.
+    pub fn gesture_of(&self) -> Option<BranchId> {
+        self.gesture_of
+    }
+
     /// The rule set this branch's rows are known to keep. An undo, redo or
     /// checkout restores the stamp of the commit it moves to.
     pub fn reconciled_invariants(&self) -> InvariantSetDigest {

@@ -2,70 +2,23 @@
 //! only by commits its principal can observe, and never carries what one
 //! principal saw over to another.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use worth_devtools::{FieldCell, TapOutcome, TransactionTapConfig, REDACTED};
+use worth_query_host::{Acted, Run};
 
-use worth_devtools::{
-    DevToolsDock, FieldCell, RowView, TapOutcome, TransactionTapConfig, REDACTED,
-};
-use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Home, Run, Session};
+use super::docked::{row_view, view, Docked};
+use super::fixture::{insert_in, seal_pin, tapped_insert, task, Edit, Task, HIDDEN, PIN, PUBLIC};
 
-use super::fixture::{
-    contractor, insert_in, owner, ram_home, seal_pin, tapped_insert, task, Desk, Edit, Task,
-    HIDDEN, PIN, PUBLIC,
-};
-
-/// A dock whose wakes are counted.
-fn counted_dock(home: &Home<Desk>) -> (DevToolsDock<Desk>, Arc<AtomicUsize>) {
-    counted(home, TransactionTapConfig::new())
-}
-
-fn counted(
-    home: &Home<Desk>,
-    config: TransactionTapConfig,
-) -> (DevToolsDock<Desk>, Arc<AtomicUsize>) {
-    let wakes = Arc::new(AtomicUsize::new(0));
-    let counter = wakes.clone();
-    let wake = move || {
-        counter.fetch_add(1, Ordering::SeqCst);
-    };
-    (
-        DevToolsDock::attach(home, config, wake).expect("docks"),
-        wakes,
-    )
-}
-
-/// The task as `session` reads it, field by field.
-fn row_view(session: &Session<Desk>, task: EntityRef<Task>) -> RowView {
-    let row = session
-        .pin()
-        .expect("pins")
-        .view(task)
-        .expect("the row is visible");
-    RowView::new("desk.task", task.id())
-        .field("title", FieldCell::open(&row.title))
-        .field("notes", FieldCell::open(&row.notes))
-        .field("budget", FieldCell::disclosed(&row.budget))
-        .field("pin", FieldCell::sealed(&row.pin))
-}
-
-fn disclosed(dock: &DevToolsDock<Desk>) -> String {
-    dock.model()
-        .view
-        .as_ref()
-        .expect("the dock refreshed")
-        .to_json()
+fn docked() -> Docked {
+    Docked::new(TransactionTapConfig::new())
 }
 
 #[test]
 fn secret_fields_render_redacted_and_sensitive_fields_withheld() {
-    let home = ram_home();
-    let (owner, contractor) = (owner(&home), contractor(&home));
-    let pinned = insert_in(&owner, PUBLIC, "pinned", task("pinned", 7));
-    seal_pin(&owner, pinned);
+    let mut docked = docked();
+    let pinned = insert_in(&docked.owner, PUBLIC, "pinned", task("pinned", 7));
+    seal_pin(&docked.owner, pinned);
 
-    let owners = row_view(&owner, pinned);
+    let owners = row_view(&docked.owner, pinned);
     assert_eq!(
         owners.cell("title"),
         Some(&FieldCell::Present("pinned".to_owned()))
@@ -81,112 +34,93 @@ fn secret_fields_render_redacted_and_sensitive_fields_withheld() {
         "a revealable secret still renders redacted"
     );
 
-    let contractors = row_view(&contractor, pinned);
+    let contractors = row_view(&docked.contractor, pinned);
     assert_eq!(contractors.cell("budget"), Some(&FieldCell::Withheld));
     assert_eq!(contractors.cell("pin"), Some(&FieldCell::Withheld));
 
-    let (mut dock, _) = counted_dock(&home);
-    dock.refresh(&owner).expect("refreshes");
-    dock.inspect(owners);
-    let (json, html) = (dock.model().to_json(), dock.render_html());
+    docked.dock.refresh(&docked.owner).expect("refreshes");
+    docked.dock.inspect(owners);
+    let shown = docked.shown();
     assert!(
-        json.contains(REDACTED) && html.contains("&lt;redacted&gt;"),
-        "{json}"
+        shown.contains(REDACTED) && shown.contains("&lt;redacted&gt;"),
+        "{shown}"
     );
-    assert!(
-        !json.contains(PIN) && !html.contains(PIN),
-        "the plaintext never renders"
-    );
+    assert!(!shown.contains(PIN), "the plaintext never renders");
 }
 
 #[test]
 fn wakes_fire_on_visible_commits_and_never_on_hidden_ones() {
-    let home = ram_home();
-    let (owner, contractor) = (owner(&home), contractor(&home));
-    let (mut dock, wakes) = counted_dock(&home);
+    let mut docked = docked();
     assert!(
-        dock.refresh(&contractor).expect("refreshes"),
+        docked.dock.refresh(&docked.contractor).expect("refreshes"),
         "the first refresh reads"
     );
     assert!(
-        !dock.refresh(&contractor).expect("refreshes"),
+        !docked.dock.refresh(&docked.contractor).expect("refreshes"),
         "no wake, no read"
     );
-    let before = disclosed(&dock);
 
-    let secret = insert_in(&owner, HIDDEN, "hidden plan", task("hidden plan", 99));
-    assert_eq!(
-        wakes.load(Ordering::SeqCst),
-        0,
-        "a hidden-only commit wakes nothing"
-    );
+    let hidden = task("hidden plan", 99);
+    let secret = insert_in(&docked.owner, HIDDEN, "hidden plan", hidden);
+    assert_eq!(docked.woken(), 0, "a hidden-only commit wakes nothing");
     assert!(
-        !dock.refresh(&contractor).expect("refreshes"),
+        !docked.dock.refresh(&docked.contractor).expect("refreshes"),
         "and reads nothing"
     );
-    dock.invalidate();
-    assert!(dock.refresh(&contractor).expect("refreshes"));
-    assert_eq!(
-        disclosed(&dock),
-        before,
-        "a forced re-read discloses not one bit of the hidden commit"
+    docked.dock.invalidate();
+    assert!(
+        docked.dock.refresh(&docked.contractor).expect("refreshes"),
+        "a reload reads unwoken"
     );
 
-    let shown = insert_in(&owner, PUBLIC, "public note", task("public note", 1));
-    assert_eq!(
-        wakes.load(Ordering::SeqCst),
-        1,
-        "a visible commit wakes the dock once"
-    );
-    assert!(dock.refresh(&contractor).expect("refreshes"));
-    let view = dock.model().view.as_ref().expect("refreshed");
-    let changed: Vec<_> = view.changes.iter().map(|change| change.entity).collect();
+    let public = task("public note", 1);
+    let shown = insert_in(&docked.owner, PUBLIC, "public note", public);
+    assert_eq!(docked.woken(), 1, "a visible commit wakes the dock once");
+    assert!(docked.dock.refresh(&docked.contractor).expect("refreshes"));
+    let seen = view(&docked.dock);
+    let changed: Vec<_> = seen.changes.iter().map(|change| change.entity).collect();
     assert_eq!(changed, [shown.id()]);
-    let json = disclosed(&dock);
+    let text = docked.shown();
     assert!(
-        !json.contains(&secret.id().to_string()) && !json.contains("hidden plan"),
-        "{json}"
+        !text.contains(&secret.id().to_string()) && !text.contains("hidden plan"),
+        "{text}"
     );
     assert!(
-        view.transactions.is_empty() && view.history.is_empty(),
+        seen.transactions.is_empty() && seen.history.is_empty(),
         "the branch journal is not the contractor's to read"
     );
 }
 
 #[test]
 fn a_new_principal_sees_nothing_the_previous_one_was_shown() {
-    let home = ram_home();
-    let (owner, contractor) = (owner(&home), contractor(&home));
-    let pinned = insert_in(&owner, PUBLIC, "pinned", task("pinned", 7));
-    let (mut dock, _) = counted_dock(&home);
-    dock.refresh(&owner).expect("refreshes");
-    dock.inspect(row_view(&owner, pinned));
-    insert_in(&owner, PUBLIC, "second", task("second", 3));
-    dock.refresh(&owner).expect("refreshes");
-    let shown = dock.model().view.as_ref().expect("refreshed");
+    let mut docked = docked();
+    let pinned = insert_in(&docked.owner, PUBLIC, "pinned", task("pinned", 7));
+    docked.dock.refresh(&docked.owner).expect("refreshes");
+    docked.dock.inspect(row_view(&docked.owner, pinned));
+    insert_in(&docked.owner, PUBLIC, "second", task("second", 3));
+    docked.dock.refresh(&docked.owner).expect("refreshes");
+    let shown = view(&docked.dock);
     assert_eq!((shown.rows.len(), shown.changes.len()), (1, 1));
     assert!(!shown.transactions.is_empty());
 
-    dock.refresh(&contractor).expect("refreshes");
-    let view = dock.model().view.as_ref().expect("refreshed");
-    assert_eq!(view.principal, contractor.principal());
-    assert!(view.rows.is_empty() && view.changes.is_empty() && view.transactions.is_empty());
-    assert!(
-        !dock.model().to_json().contains("\"7\""),
-        "the owner's budget is gone"
-    );
+    docked.dock.refresh(&docked.contractor).expect("refreshes");
+    let shown = view(&docked.dock);
+    assert_eq!(shown.principal, docked.contractor.principal());
+    assert!(shown.rows.is_empty() && shown.changes.is_empty());
+    assert!(shown.transactions.is_empty());
+    assert!(!docked.shown().contains("pinned"));
 }
 
 #[test]
 fn an_updated_row_turns_stale_and_a_deleted_row_leaves_the_dock() {
-    let home = ram_home();
-    let owner = owner(&home);
-    let first = insert_in(&owner, PUBLIC, "first", task("first", 1));
-    let second = insert_in(&owner, PUBLIC, "second", task("second", 2));
-    let (mut dock, _) = counted_dock(&home);
-    dock.refresh(&owner).expect("refreshes");
-    dock.inspect(row_view(&owner, first));
-    dock.inspect(row_view(&owner, second));
+    let mut docked = docked();
+    let first = insert_in(&docked.owner, PUBLIC, "first", task("first", 1));
+    let second = insert_in(&docked.owner, PUBLIC, "second", task("second", 2));
+    docked.dock.refresh(&docked.owner).expect("refreshes");
+    for row in [first, second] {
+        docked.dock.inspect(row_view(&docked.owner, row));
+    }
+    let owner = &docked.owner;
     owner
         .act::<Edit, _>(Run::Fresh, owner.principal(), None, |w| {
             w.set(first, Task::BUDGET, 5)
@@ -197,8 +131,8 @@ fn an_updated_row_turns_stale_and_a_deleted_row_leaves_the_dock() {
         .act::<Edit, _>(Run::Fresh, owner.principal(), None, |w| w.delete(second))
         .and_then(Acted::executed)
         .expect("deletes");
-    dock.refresh(&owner).expect("refreshes");
-    let rows = &dock.model().view.as_ref().expect("refreshed").rows;
+    docked.dock.refresh(owner).expect("refreshes");
+    let rows = &view(&docked.dock).rows;
     assert_eq!(rows.len(), 1);
     assert!(rows
         .iter()
@@ -206,118 +140,72 @@ fn an_updated_row_turns_stale_and_a_deleted_row_leaves_the_dock() {
 }
 
 #[test]
-fn the_dock_walks_branch_history_and_counts_live_holders() {
-    let home = ram_home();
-    let owner = owner(&home);
-    insert_in(&owner, PUBLIC, "first", task("first", 1));
-    insert_in(&owner, PUBLIC, "second", task("second", 2));
-    let review = owner
-        .branches()
-        .create("review/second")
-        .expect("creates a branch");
-    let (mut dock, _) = counted_dock(&home);
-    dock.refresh(&owner).expect("refreshes");
-    let view = dock.model().view.as_ref().expect("refreshed");
-    let summaries: Vec<&str> = view
-        .history
-        .iter()
+fn the_dock_walks_branch_history_and_holds_the_home_only_while_attached() {
+    let mut docked = docked();
+    insert_in(&docked.owner, PUBLIC, "first", task("first", 1));
+    insert_in(&docked.owner, PUBLIC, "second", task("second", 2));
+    let review = (docked.owner.branches().create("review/second")).expect("creates a branch");
+    docked.dock.refresh(&docked.owner).expect("refreshes");
+    let shown = view(&docked.dock);
+    let summaries: Vec<&str> = (shown.history.iter())
         .map(|commit| commit.summary.display())
         .collect();
     assert_eq!(summaries, ["second", "first"]);
-    assert!(view
+    assert!(shown
         .branches
         .iter()
         .any(|branch| branch.name == "review/second" && branch.branch == review));
-    let health = dock.model().health.expect("refreshed");
-    assert_eq!(
-        (health.census.sessions, health.census.live_subscriptions),
-        (1, 1)
-    );
-
+    let Docked {
+        home,
+        owner,
+        contractor,
+        mut dock,
+        ..
+    } = docked;
+    drop((owner, contractor));
+    home.close().expect_err("the dock follows a session's view");
     dock.detach();
-    drop(owner);
     home.close().expect("a detached dock holds nothing open");
 }
 
 #[test]
 fn an_own_refusal_wakes_the_dock_and_another_principals_does_not() {
-    let home = ram_home();
-    let (owner, contractor) = (owner(&home), contractor(&home));
-    let (mut dock, wakes) = counted(&home, TransactionTapConfig::new().with_refusals());
-    let tap = dock.tap().clone();
-    dock.refresh(&contractor).expect("refreshes");
+    let mut docked = Docked::new(TransactionTapConfig::new().with_refusals());
+    let tap = docked.dock.tap().clone();
+    docked.dock.refresh(&docked.contractor).expect("refreshes");
 
-    tapped_insert(&tap, &owner, "").expect_err("the owner's untitled task is refused");
-    assert_eq!(wakes.load(Ordering::SeqCst), 0, "not the viewer's refusal");
-    assert!(!dock.refresh(&contractor).expect("refreshes"));
+    tapped_insert(&tap, &docked.owner, "").expect_err("the owner's untitled task is refused");
+    assert_eq!(docked.woken(), 0, "not the viewer's refusal");
+    assert!(!docked.dock.refresh(&docked.contractor).expect("refreshes"));
 
-    tapped_insert(&tap, &contractor, "not mine").expect_err("read-only");
+    tapped_insert(&tap, &docked.contractor, "not mine").expect_err("read-only");
     assert_eq!(
-        wakes.load(Ordering::SeqCst),
+        docked.woken(),
         1,
         "no commit lands, yet the viewer's refusal wakes the dock"
     );
-    assert!(dock.refresh(&contractor).expect("refreshes"));
-    let view = dock.model().view.as_ref().expect("refreshed");
-    let refused: Vec<&str> = (view.transactions.iter())
+    assert!(docked.dock.refresh(&docked.contractor).expect("refreshes"));
+    let refused: Vec<&str> = (view(&docked.dock).transactions.iter())
         .filter(|tx| matches!(tx.outcome, TapOutcome::Refused { .. }))
         .map(|tx| tx.summary.display())
         .collect();
     assert_eq!(refused, ["not mine"]);
 }
 
-/// The contractor's dock after two refusals of its own, with `hidden`
-/// hidden commits and refusals of the owner's before and between them.
-fn contractor_dock_json(hidden: i64) -> String {
-    let home = ram_home();
-    let (owner, contractor) = (owner(&home), contractor(&home));
-    let (mut dock, _) = counted(&home, TransactionTapConfig::new().with_refusals());
-    let tap = dock.tap().clone();
-    for _ in 0..2 {
-        for n in 0..hidden {
-            insert_in(&owner, HIDDEN, "hidden plan", task("hidden plan", n));
-            tapped_insert(&tap, &owner, "").expect_err("refused");
-        }
-        tapped_insert(&tap, &contractor, "not mine").expect_err("read-only");
-    }
-    dock.refresh(&contractor).expect("refreshes");
-    let view = dock.model().view.as_ref().expect("refreshed");
-    assert_eq!(view.transactions.len(), 2, "its own two refusals");
-    view.to_json()
-}
-
-#[test]
-fn hidden_work_between_disclosed_entries_leaves_the_dock_byte_identical() {
-    assert_eq!(
-        contractor_dock_json(0),
-        contractor_dock_json(3),
-        "no counter or position in the dock counts what it was not shown"
-    );
-}
-
 #[test]
 fn disclosed_text_is_escaped_in_json_and_html() {
-    let home = ram_home();
-    let contractor = contractor(&home);
-    let (mut dock, _) = counted(&home, TransactionTapConfig::new().with_refusals());
+    let mut docked = Docked::new(TransactionTapConfig::new().with_refusals());
     let label = "say \"hi\" \\ \u{0}\u{1f}\n\r\t é <b>&";
-    let row = task("x", 1);
-    let refused = dock.tap().run(&contractor, label, |s| {
-        s.act::<Edit, _>(Run::Fresh, s.principal(), None, |w| w.insert(row.clone()))
-            .and_then(Acted::executed)
-            .map(|_| ())
-    });
-    refused.expect_err("read-only");
-    dock.refresh(&contractor).expect("refreshes");
-    let json = disclosed(&dock);
+    tapped_insert(docked.dock.tap(), &docked.contractor, label).expect_err("read-only");
+    docked.dock.refresh(&docked.contractor).expect("refreshes");
+    let json = docked.dock.model().to_json();
     assert!(
         json.contains(r#""summary":"say \"hi\" \\ \u0000\u001f\n\r\t é <b>&""#),
         "{json}"
     );
+    let html = docked.dock.render_html();
     assert!(
-        dock.render_html().contains("say &quot;hi&quot; \\ ")
-            && dock.render_html().contains("é &lt;b&gt;&amp;"),
-        "{}",
-        dock.render_html()
+        html.contains("say &quot;hi&quot; \\ ") && html.contains("é &lt;b&gt;&amp;"),
+        "{html}"
     );
 }

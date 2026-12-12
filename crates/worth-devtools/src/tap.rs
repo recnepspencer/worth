@@ -1,26 +1,25 @@
-//! The transaction tap: a bounded ring of the commits a home published
-//! and, when configured, the refusals of the writes routed through it,
-//! with the clock time and media work each write took. The ring holds raw
-//! events; it is read only through a session, which discloses each commit
-//! through its own journal read (S8) and each refusal only to the
-//! principal that met it, on the branch it met it. A disclosed entry
-//! carries nothing home-wide (no tap counter, no WAL position) from which
-//! the number of undisclosed entries between two disclosed ones could be
-//! read.
+//! The transaction tap: the commits a home published and, when configured,
+//! the refusals of the writes routed through it, with the clock time each
+//! routed write took. It is read only through a session, which discloses
+//! each commit through its own journal read (S8) and each refusal only to
+//! the viewer that met it. Commits are kept apart per branch and refusals
+//! per viewer, so what a session may not see neither evicts what it may
+//! nor leaves a count, a position or a cost behind.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
+use std::thread::{self, ThreadId};
 
 use worth_query_host::{
-    BranchId, CommitId, EntityId, Error as HostError, Home, MediaCounterSnapshot, Session,
-    Timestamp, TransactionEvent, TransactionFeed, TransactionKind,
+    BranchId, CommitId, EntityId, Error as HostError, Home, Session, Timestamp, TransactionEvent,
+    TransactionKind, TransactionWatch,
 };
 
 use crate::error::Error;
 use crate::field::FieldCell;
 use crate::refusal::refusal_code;
+use crate::viewer::{Bell, Viewer};
 
 const DEFAULT_CAPACITY: NonZeroUsize = match NonZeroUsize::new(256) {
     Some(capacity) => capacity,
@@ -41,7 +40,7 @@ impl Default for TransactionTapConfig {
 }
 
 impl TransactionTapConfig {
-    /// A ring of 256 entries that records commits only.
+    /// Shows a session its newest 256 entries, commits only.
     pub const fn new() -> Self {
         Self {
             capacity: DEFAULT_CAPACITY,
@@ -49,7 +48,9 @@ impl TransactionTapConfig {
         }
     }
 
-    /// Keeps at most `capacity` entries, dropping the oldest first.
+    /// Shows a session at most `capacity` entries, the newest it may see.
+    /// The tap keeps as many commits of each branch, and as many refusals
+    /// of each viewer, as were tapped.
     pub const fn with_capacity(mut self, capacity: NonZeroUsize) -> Self {
         self.capacity = capacity;
         self
@@ -69,16 +70,6 @@ impl TransactionTapConfig {
     pub const fn records_refusals(&self) -> bool {
         self.refusals
     }
-}
-
-/// The clock time and media work one routed write took.
-// v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct WorkMetrics {
-    /// Home-clock microseconds from start to finish.
-    pub elapsed_micros: u64,
-    /// Media reads, writes and syncs the write caused.
-    pub media: MediaCounterSnapshot,
 }
 
 /// What a tapped transaction did.
@@ -106,76 +97,99 @@ pub struct TapView {
     pub summary: FieldCell,
     /// The committing principal; withheld without `ReadSensitive`.
     pub actor: FieldCell,
-    /// Present for writes routed through [`TransactionTap::run`].
-    pub work: Option<WorkMetrics>,
+    /// Home-clock microseconds this entry took of the write routed through
+    /// [`TransactionTap::run`] that made it: since the write began, or
+    /// since the commit it landed before. `None` for any other commit.
+    pub elapsed_micros: Option<u64>,
 }
 
-#[derive(Clone)]
-enum Captured {
-    Commit {
-        event: TransactionEvent,
-        work: Option<WorkMetrics>,
-    },
-    Refusal {
-        principal: EntityId,
-        branch: BranchId,
-        label: String,
-        code: &'static str,
-        message: String,
-        at: Option<Timestamp>,
-        work: WorkMetrics,
-    },
+/// One landed commit, undisclosed.
+#[derive(Clone, Copy)]
+struct Landed {
+    kind: TransactionKind,
+    commit: CommitId,
+    elapsed: Option<u64>,
 }
 
-/// Where a routed write began.
-struct Started {
+/// Entries of one branch or one viewer, oldest first, each with the
+/// tap-wide sequence that orders it among the others. The sequence counts
+/// undisclosed entries, so no view carries it.
+type Lane<T> = VecDeque<(u64, T)>;
+
+/// A routed write under way.
+struct Running {
+    id: u64,
+    thread: ThreadId,
     principal: EntityId,
-    branch: Option<BranchId>,
-    media: MediaCounterSnapshot,
-    at: Option<Timestamp>,
+    /// When it began, or last landed a commit.
+    since: Option<Timestamp>,
 }
 
-/// A dock following one principal on one branch: told of each refusal
-/// that principal meets there, which no commit wake would announce.
+/// A dock following one viewer: told of each refusal that viewer meets,
+/// which no commit wake would announce.
 pub(crate) struct Watcher {
-    pub(crate) viewer: (EntityId, BranchId),
-    pub(crate) dirty: Arc<AtomicBool>,
-    pub(crate) wake: Arc<dyn Fn() + Send + Sync>,
+    pub(crate) viewer: Viewer,
+    pub(crate) bell: Weak<Bell>,
 }
 
 struct TapState {
     config: TransactionTapConfig,
-    feed: TransactionFeed,
-    entries: VecDeque<Captured>,
-    /// Events the home's window evicted before the tap read them.
-    missed: u64,
+    feed: Option<TransactionWatch>,
+    next: u64,
+    landed: BTreeMap<BranchId, Lane<Landed>>,
+    refused: BTreeMap<Viewer, Lane<TapView>>,
+    running: Vec<Running>,
     watcher: Option<Watcher>,
 }
 
 impl TapState {
-    fn push(&mut self, captured: Captured) {
-        if self.entries.len() >= self.config.capacity() {
-            self.entries.pop_front();
-        }
-        self.entries.push_back(captured);
+    fn take_next(&mut self) -> u64 {
+        let next = self.next;
+        self.next += 1;
+        next
     }
 
-    /// Moves every published event into the ring; returns how many.
-    fn drain(&mut self) -> Result<usize, Error> {
-        match self.feed.poll()? {
-            Ok(events) => {
-                let count = events.len();
-                for event in events {
-                    self.push(Captured::Commit { event, work: None });
-                }
-                Ok(count)
-            }
-            Err(missed) => {
-                self.missed += missed;
-                Ok(0)
+    /// Keeps a published commit, with its share of the write it landed in.
+    fn land(&mut self, event: &TransactionEvent) {
+        let thread = thread::current().id();
+        let mut elapsed = None;
+        // Newest first: a write routed within another is the one to credit.
+        for running in self.running.iter_mut().rev() {
+            if running.thread == thread && Some(running.principal) == event.actor {
+                elapsed = elapsed.or_else(|| micros(running.since, event.at));
+                running.since = event.at;
             }
         }
+        // A movement that made no commit has no journal entry to disclose.
+        let Some(commit) = event.commit else {
+            return;
+        };
+        let (seq, capacity) = (self.take_next(), self.config.capacity());
+        let landed = Landed {
+            kind: event.kind,
+            commit,
+            elapsed,
+        };
+        push(
+            self.landed.entry(event.branch).or_default(),
+            (seq, landed),
+            capacity,
+        );
     }
+}
+
+fn push<T>(lane: &mut Lane<T>, entry: (u64, T), capacity: usize) {
+    if lane.len() >= capacity {
+        lane.pop_front();
+    }
+    lane.push_back(entry);
+}
+
+/// The microseconds from `since` to `at`, if the clock answered for both.
+fn micros(since: Option<Timestamp>, at: Option<Timestamp>) -> Option<u64> {
+    let (since, at) = since.zip(at)?;
+    let elapsed = at.unix_micros().saturating_sub(since.unix_micros());
+    Some(u64::try_from(elapsed).unwrap_or(0))
 }
 
 /// A shareable tap on one home: clone it into the code that writes, and
@@ -197,17 +211,28 @@ impl<P> Clone for TransactionTap<P> {
 impl<P> TransactionTap<P> {
     /// Taps every transaction `home` publishes from now on.
     pub fn open(home: &Home<P>, config: TransactionTapConfig) -> Result<Self, Error> {
-        let feed = home.diagnostics().subscribe_transactions()?;
-        let state = TapState {
+        let state = Arc::new(Mutex::new(TapState {
             config,
-            feed,
-            entries: VecDeque::new(),
-            missed: 0,
+            feed: None,
+            next: 0,
+            landed: BTreeMap::new(),
+            refused: BTreeMap::new(),
+            running: Vec::new(),
             watcher: None,
-        };
+        }));
+        // Weak: the state holds the watch, so the last tap to go ends it.
+        let sink = Arc::downgrade(&state);
+        let feed = home.diagnostics().on_transaction(move |event| {
+            if let Some(state) = sink.upgrade()
+                && let Ok(mut state) = state.lock()
+            {
+                state.land(event);
+            }
+        })?;
+        state.lock()?.feed = Some(feed);
         Ok(Self {
             home: home.clone(),
-            state: Arc::new(Mutex::new(state)),
+            state,
         })
     }
 
@@ -216,153 +241,149 @@ impl<P> TransactionTap<P> {
     }
 
     /// Replaces the dock told of its viewer's refusals.
-    pub(crate) fn watch(&self, watcher: Option<Watcher>) -> Result<(), Error> {
-        self.state.lock()?.watcher = watcher;
+    pub(crate) fn watch(&self, watcher: Watcher) -> Result<(), Error> {
+        self.state.lock()?.watcher = Some(watcher);
         Ok(())
     }
 
-    /// Runs `write` on `session`, recording the time and media work it took
-    /// on the commits it landed, and its refusal when the tap records
-    /// refusals. The result is `write`'s own, untouched.
+    /// Runs `write` on `session`, recording on each commit it lands from
+    /// this thread the time that commit took, and its refusal when the tap
+    /// records refusals. The result is `write`'s own, untouched.
     pub fn run<T>(
         &self,
         session: &Session<P>,
         label: &str,
         write: impl FnOnce(&Session<P>) -> Result<T, HostError>,
     ) -> Result<T, HostError> {
-        let started = Started {
-            principal: session.principal(),
-            branch: session.branch().ok(),
-            media: self.home.media_counters(),
-            at: self.home.clock().ok(),
-        };
+        let viewer = Viewer::of(session).ok();
+        let routed = self.begin(session.principal());
         let result = write(session);
-        self.finish(started, label, result.as_ref().err());
+        let end = self.home.clock().ok();
+        let elapsed = routed.and_then(|routed| routed.finish(end));
+        if let (Err(error), Some(viewer)) = (&result, viewer) {
+            self.refuse(
+                viewer,
+                TapView {
+                    branch: viewer.branch,
+                    outcome: TapOutcome::Refused {
+                        code: refusal_code(error),
+                        message: error.to_string(),
+                    },
+                    at: end,
+                    summary: FieldCell::Present(label.to_owned()),
+                    actor: FieldCell::Present(viewer.principal.to_string()),
+                    elapsed_micros: elapsed,
+                },
+            );
+        }
         result
     }
 
-    /// Records what the write that began at `started` did.
-    fn finish(&self, started: Started, label: &str, refusal: Option<&HostError>) {
-        let end = self.home.clock().ok();
-        let elapsed = (started.at.zip(end)).map_or(0, |(start, end)| {
-            end.unix_micros().saturating_sub(start.unix_micros())
+    fn begin(&self, principal: EntityId) -> Option<Routed> {
+        let since = self.home.clock().ok();
+        let mut state = self.state.lock().ok()?;
+        let id = state.take_next();
+        state.running.push(Running {
+            id,
+            thread: thread::current().id(),
+            principal,
+            since,
         });
-        let work = WorkMetrics {
-            elapsed_micros: u64::try_from(elapsed).unwrap_or(0),
-            media: self.home.media_counters().since(&started.media),
-        };
+        drop(state);
+        Some(Routed {
+            state: self.state.clone(),
+            id,
+        })
+    }
+
+    /// Keeps `viewer`'s refusal and tells the dock following it.
+    fn refuse(&self, viewer: Viewer, view: TapView) {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
-        let landed = state.drain().unwrap_or(0);
-        let refused = match (refusal, started.branch) {
-            (None, _) => {
-                attach(&mut state, landed, started.principal, work);
-                return;
-            }
-            (Some(error), Some(branch)) if state.config.records_refusals() => (error, branch),
-            (Some(_), Some(_) | None) => return,
-        };
-        let (error, branch) = refused;
-        state.push(Captured::Refusal {
-            principal: started.principal,
-            branch,
-            label: label.to_owned(),
-            code: refusal_code(error),
-            message: error.to_string(),
-            at: end,
-            work,
-        });
-        let notify = (state.watcher.as_ref())
-            .filter(|watcher| watcher.viewer == (started.principal, branch))
-            .map(|watcher| (watcher.dirty.clone(), watcher.wake.clone()));
+        if !state.config.records_refusals() {
+            return;
+        }
+        let (seq, capacity) = (state.take_next(), state.config.capacity());
+        push(
+            state.refused.entry(viewer).or_default(),
+            (seq, view),
+            capacity,
+        );
+        let bell = (state.watcher.as_ref())
+            .filter(|watcher| watcher.viewer == viewer)
+            .and_then(|watcher| watcher.bell.upgrade());
         drop(state);
-        if let Some((dirty, wake)) = notify {
-            dirty.store(true, Ordering::SeqCst);
-            wake();
+        if let Some(bell) = bell {
+            bell.ring();
         }
     }
 
-    /// The tapped transactions `session` may observe, oldest first: commits
-    /// on its branch whose journal entry it may read, and its principal's
-    /// own refusals. Every other entry stays undisclosed.
+    /// The newest tapped transactions `session` may observe, oldest first:
+    /// commits on its branch whose journal entry it may read, and the
+    /// refusals its principal met there acting for its purpose.
     pub fn disclosed(&self, session: &Session<P>) -> Result<Vec<TapView>, Error> {
-        let entries: Vec<Captured> = {
-            let mut state = self.state.lock()?;
-            state.drain()?;
-            state.entries.iter().cloned().collect()
+        let viewer = Viewer::of(session)?;
+        let (capacity, landed, refused) = {
+            let state = self.state.lock()?;
+            let landed = state.landed.get(&viewer.branch).cloned();
+            let refused = state.refused.get(&viewer).cloned();
+            (state.config.capacity(), landed, refused)
         };
-        let (principal, branch) = (session.principal(), session.branch()?);
-        let mut views = Vec::new();
-        for captured in entries {
-            if let Some(view) = disclose(session, (principal, branch), captured)? {
-                views.push(view);
+        let mut entries: Vec<_> = refused.unwrap_or_default().into();
+        for (seq, landed) in landed.unwrap_or_default() {
+            if let Some(view) = disclose(session, viewer.branch, landed)? {
+                entries.push((seq, view));
             }
         }
-        Ok(views)
-    }
-
-    /// How many published events the home's bounded window dropped before
-    /// the tap read them.
-    pub fn missed(&self) -> Result<u64, Error> {
-        Ok(self.state.lock()?.missed)
+        entries.sort_by_key(|(seq, _)| *seq);
+        let older = entries.len().saturating_sub(capacity);
+        Ok((entries.into_iter().skip(older))
+            .map(|(_, view)| view)
+            .collect())
     }
 }
 
-/// Gives the last of the `landed` newest commits by `principal` the work
-/// of the write that landed it.
-fn attach(state: &mut TapState, landed: usize, principal: EntityId, metrics: WorkMetrics) {
-    let newest = state.entries.iter_mut().rev().take(landed);
-    for captured in newest {
-        if let Captured::Commit { event, work } = captured
-            && event.actor == Some(principal)
-        {
-            *work = Some(metrics);
-            return;
+/// One routed write; dropped, even by a panic, it is no longer credited.
+struct Routed {
+    state: Arc<Mutex<TapState>>,
+    id: u64,
+}
+
+impl Routed {
+    /// The time since the write began or last landed a commit.
+    fn finish(self, end: Option<Timestamp>) -> Option<u64> {
+        let state = self.state.lock().ok()?;
+        let running = state.running.iter().find(|running| running.id == self.id)?;
+        micros(running.since, end)
+    }
+}
+
+impl Drop for Routed {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.running.retain(|running| running.id != self.id);
         }
     }
 }
 
 fn disclose<P>(
     session: &Session<P>,
-    (principal, branch): (EntityId, BranchId),
-    captured: Captured,
+    branch: BranchId,
+    landed: Landed,
 ) -> Result<Option<TapView>, Error> {
-    Ok(match captured {
-        Captured::Commit { event, work } => {
-            let Some(commit) = event.commit.filter(|_| event.branch == branch) else {
-                return Ok(None);
-            };
-            let Some(record) = session.commit_info(commit)? else {
-                return Ok(None);
-            };
-            Some(TapView {
-                branch,
-                outcome: TapOutcome::Committed {
-                    kind: event.kind,
-                    commit,
-                },
-                at: Some(record.timestamp()),
-                summary: FieldCell::summary(record.summary()),
-                actor: FieldCell::of(Some(record.actor())),
-                work,
-            })
-        }
-        Captured::Refusal {
-            principal: refused,
-            branch: on,
-            label,
-            code,
-            message,
-            at,
-            work,
-        } => (refused == principal && on == branch).then(|| TapView {
-            branch,
-            outcome: TapOutcome::Refused { code, message },
-            at,
-            summary: FieldCell::Present(label),
-            actor: FieldCell::Present(refused.to_string()),
-            work: Some(work),
-        }),
-    })
+    let Landed {
+        kind,
+        commit,
+        elapsed,
+    } = landed;
+    let record = session.commit_info(commit)?;
+    Ok(record.map(|record| TapView {
+        branch,
+        outcome: TapOutcome::Committed { kind, commit },
+        at: Some(record.timestamp()),
+        summary: FieldCell::summary(record.summary()),
+        actor: FieldCell::of(Some(record.actor())),
+        elapsed_micros: elapsed,
+    }))
 }

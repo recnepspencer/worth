@@ -62,7 +62,7 @@ mod write;
 pub use builder::HomeBuilder;
 pub use compute::{JobContext, ManagedComputeJob};
 pub use config::{CursorKey, HomeConfig};
-pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
+pub use diagnostics::{Diagnostics, TransactionEvent, TransactionKind, TransactionWatch};
 pub use disclose::{DisclosedEntity, FieldRevision, IndexProbe};
 pub use effects::HomeEffectLedger;
 pub(crate) use error::Unknown;
@@ -77,9 +77,9 @@ pub use home::{
 };
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
-    Aggregate, Changes, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame,
-    Grouped, ImmediatePages, Live, LiveDelivery, LiveStats, LiveStreamController, Pace, PageFrame,
-    Paged, RowDelta, Unfolded,
+    AccessWatch, Aggregate, Changes, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta,
+    GroupFrame, Grouped, ImmediatePages, Live, LiveDelivery, LiveStats, LiveStreamController, Pace,
+    PageFrame, Paged, RowDelta, Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;
@@ -91,7 +91,9 @@ pub use session::{
     LiveId, MergeApproval, MergeReview, RowChange, Session, SessionBlobs, SessionBranches,
     SessionSecrets, SessionUndo, TagChange,
 };
-pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
+pub use worth_query_decl::{
+    BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel, WorthQuery,
+};
 pub use write::{
     action_intent, Acted, Committed, Draft, EditStage, EditView, Run, RunKey, SecretSlot,
     Transition,

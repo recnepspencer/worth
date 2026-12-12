@@ -7,7 +7,7 @@ use worth_query_host::{
     MAIN,
 };
 
-use super::fixture::{config, editor_home, part, principal, ram_home, Edit, Part, EDITOR, SCOPE};
+use super::fixture::{config, editor_home, part, principal, Edit, Part, EDITOR};
 
 #[test]
 fn close_refuses_with_a_census_until_every_holder_drops() {
@@ -189,33 +189,4 @@ fn diff_commits_names_inserted_updated_and_removed_rows() {
         3,
         "the commit record is not a program row: {changes:?}"
     );
-}
-
-#[test]
-fn transaction_feed_reports_batches_and_undo() {
-    let home = ram_home();
-    let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let feed = home.diagnostics().subscribe_transactions().unwrap();
-    session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
-            w.insert(part("bolt", 1, 1))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-    session.history().undo().unwrap();
-    let kinds: Vec<_> = feed
-        .poll()
-        .unwrap()
-        .unwrap()
-        .into_iter()
-        .map(|event| event.kind)
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            worth_query_host::TransactionKind::Action,
-            worth_query_host::TransactionKind::Undo
-        ]
-    );
-    let _ = SCOPE;
 }

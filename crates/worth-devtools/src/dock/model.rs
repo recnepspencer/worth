@@ -1,15 +1,17 @@
 //! The dock's state model: plain data a UI renders however it likes
-//! (egui, HTML, a terminal), split into what the inspecting session
-//! disclosed and the home's operational health, which holds counts only.
+//! (egui, HTML, a terminal), all of it disclosed by the inspecting session.
+//! Home-wide figures are not here: they move with what a session may not
+//! see, so they are read from the [`worth_query_host::Home`] by whoever
+//! holds it.
 
 use worth_query_host::{
-    BranchId, CacheStats, ChangeKind, CommitId, EntityId, HolderCensus, MediaCounterSnapshot,
-    RowChange, StorageBudgetEnvelope, Timestamp, TransactionKind,
+    BranchId, ChangeKind, CommitId, EntityId, PurposeId, RowChange, Timestamp, TransactionKind,
 };
 
 use crate::field::{FieldCell, RowView};
-use crate::json::{budget_json, media_json, Json};
-use crate::tap::{TapOutcome, TapView, WorkMetrics};
+use crate::json::Json;
+use crate::panel::Panel;
+use crate::tap::{TapOutcome, TapView};
 
 /// One journaled commit of the session's branch history.
 // v2-guard: plain-data
@@ -51,6 +53,8 @@ pub struct LineView {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InspectorView {
     pub principal: EntityId,
+    /// The purpose the session acts for, which decides what it may see.
+    pub purpose: Option<PurposeId>,
     pub branch: BranchId,
     /// The branch history from its head, newest first, as far as the
     /// journal discloses it.
@@ -58,35 +62,29 @@ pub struct InspectorView {
     pub branches: Vec<BranchView>,
     pub lines: Vec<LineView>,
     pub bookmarks: Vec<LineView>,
-    /// The row changes delivered since the dock attached, newest last.
+    /// The row changes delivered since the dock began following this
+    /// viewer or its rights last moved, newest last.
     pub changes: Vec<RowChange>,
-    /// Commits the change stream missed and resynchronized past.
+    /// Commits the change stream missed, and moves of the viewer's rights,
+    /// that it resynchronized past.
     pub lagged: u64,
     /// The rows the app handed the dock, as their session disclosed them.
     pub rows: Vec<RowView>,
+    /// How many more it handed over than the dock keeps.
+    pub rows_dropped: usize,
     pub transactions: Vec<TapView>,
 }
 
-/// The home's live holders and storage, as counts.
-// v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct HealthView {
-    pub census: HolderCensus,
-    pub cache: CacheStats,
-    pub budget: StorageBudgetEnvelope,
-    pub media: MediaCounterSnapshot,
-    /// Transaction events the tap's window dropped before it read them.
-    pub tap_missed: u64,
-}
-
-/// What the dock shows: `None` before its first refresh.
+/// What the dock shows.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct DockModel {
-    /// Bumped by every refresh that read the home.
+    /// Bumped whenever `view` is read or dropped: what the app derived from
+    /// one generation is out of date in the next.
     pub generation: u64,
+    /// `None` before the first refresh, and once nothing vouches for it: a
+    /// refused refresh or a detach.
     pub view: Option<InspectorView>,
-    pub health: Option<HealthView>,
 }
 
 impl DockModel {
@@ -95,9 +93,16 @@ impl DockModel {
         Json::Obj(vec![
             ("generation", Json::UInt(self.generation)),
             ("view", Json::opt(self.view.as_ref(), InspectorView::json)),
-            ("health", Json::opt(self.health.as_ref(), HealthView::json)),
         ])
         .to_string()
+    }
+
+    /// The model as tables, for a UI to draw.
+    pub fn panels(&self) -> Vec<Panel> {
+        match &self.view {
+            Some(view) => view.panels(),
+            None => vec![Panel::note("Nothing disclosed")],
+        }
     }
 }
 
@@ -108,9 +113,13 @@ impl InspectorView {
         self.json().to_string()
     }
 
-    pub(crate) fn json(&self) -> Json {
+    fn json(&self) -> Json {
         Json::Obj(vec![
             ("principal", Json::str(self.principal.to_string())),
+            (
+                "purpose",
+                Json::opt(self.purpose, |purpose| Json::UInt(purpose.get().into())),
+            ),
             ("branch", Json::UInt(self.branch.get())),
             ("history", Json::arr(&self.history, commit_json)),
             ("branches", Json::arr(&self.branches, branch_json)),
@@ -119,43 +128,69 @@ impl InspectorView {
             ("changes", Json::arr(&self.changes, change_json)),
             ("lagged", Json::UInt(self.lagged)),
             ("rows", Json::arr(&self.rows, RowView::json)),
+            ("rows_dropped", Json::usize(self.rows_dropped)),
             ("transactions", Json::arr(&self.transactions, tap_json)),
         ])
     }
-}
 
-impl HealthView {
-    pub(crate) fn json(&self) -> Json {
-        let (census, cache, budget, media) = (&self.census, &self.cache, &self.budget, &self.media);
-        Json::Obj(vec![
-            (
-                "census",
-                Json::Obj(vec![
-                    ("sessions", Json::UInt(census.sessions)),
-                    ("pinned_snapshots", Json::UInt(census.pinned_snapshots)),
-                    ("workspace_gestures", Json::UInt(census.workspace_gestures)),
-                    ("live_subscriptions", Json::UInt(census.live_subscriptions)),
-                    (
-                        "blob_staging_leases",
-                        Json::UInt(census.blob_staging_leases),
-                    ),
-                    ("in_flight_effects", Json::UInt(census.in_flight_effects)),
-                ]),
+    fn panels(&self) -> Vec<Panel> {
+        let purpose = (self.purpose).map_or_else(String::new, |p| format!(" for {}", p.get()));
+        let (principal, branch) = (self.principal, self.branch.get());
+        let history = self.history.iter().map(|c| {
+            vec![
+                c.commit.to_string(),
+                format!("{:?}", c.kind),
+                c.summary.display().to_owned(),
+                c.actor.display().to_owned(),
+            ]
+        });
+        let transactions = self.transactions.iter().map(|t| {
+            vec![
+                outcome_text(&t.outcome),
+                t.summary.display().to_owned(),
+                t.actor.display().to_owned(),
+                (t.elapsed_micros).map_or_else(String::new, |micros| micros.to_string()),
+            ]
+        });
+        let changes = (self.changes.iter())
+            .map(|c| vec![c.entity.to_string(), c.row.to_owned(), change_kind(&c.kind)]);
+        let mut panels = vec![
+            Panel::note(format!("principal {principal}{purpose} on branch {branch}")),
+            Panel::new("History", &["commit", "kind", "summary", "actor"], history),
+            Panel::new(
+                "Transactions",
+                &["outcome", "summary", "actor", "elapsed µs"],
+                transactions,
             ),
-            (
-                "cache",
-                Json::Obj(vec![
-                    ("frames", Json::usize(cache.frames)),
-                    ("resident_bytes", Json::UInt(cache.resident_bytes)),
-                    ("hits", Json::UInt(cache.hits)),
-                    ("misses", Json::UInt(cache.misses)),
-                    ("evictions", Json::UInt(cache.evictions)),
-                ]),
-            ),
-            ("budget", budget_json(budget)),
-            ("media", media_json(media)),
-            ("tap_missed", Json::UInt(self.tap_missed)),
-        ])
+            Panel::new("Row changes", &["entity", "row", "change"], changes),
+        ];
+        if self.lagged > 0 {
+            panels.push(Panel::note(format!(
+                "{} commits or moves of rights resynchronized past",
+                self.lagged
+            )));
+        }
+        panels.extend(self.rows.iter().map(row_panel));
+        if self.rows_dropped > 0 {
+            panels.push(Panel::note(format!(
+                "{} more inspected rows not shown",
+                self.rows_dropped
+            )));
+        }
+        let branches = self.branches.iter().map(|b| {
+            vec![
+                b.name.clone(),
+                b.branch.get().to_string(),
+                b.current.to_string(),
+            ]
+        });
+        let bookmarks = (self.bookmarks.iter())
+            .map(|b| vec![b.name.clone().unwrap_or_default(), b.commit.to_string()]);
+        panels.extend([
+            Panel::new("Branches", &["name", "id", "current"], branches),
+            Panel::new("Bookmarks", &["name", "commit"], bookmarks),
+        ]);
+        panels
     }
 }
 
@@ -193,7 +228,19 @@ fn line_json(line: &LineView) -> Json {
     ])
 }
 
-pub(super) fn change_kind(kind: &ChangeKind) -> String {
+fn row_panel(row: &RowView) -> Panel {
+    let stale = match row.is_stale() {
+        true => " (stale)",
+        false => "",
+    };
+    Panel::new(
+        format!("{} {}{stale}", row.row(), row.entity()),
+        &["field", "value"],
+        (row.fields().iter()).map(|(name, cell)| vec![name.clone(), cell.display().to_owned()]),
+    )
+}
+
+fn change_kind(kind: &ChangeKind) -> String {
     match kind {
         ChangeKind::Inserted => "inserted".to_owned(),
         ChangeKind::Updated { fields } => format!(
@@ -212,7 +259,7 @@ fn change_json(change: &RowChange) -> Json {
     ])
 }
 
-pub(super) fn outcome_text(outcome: &TapOutcome) -> String {
+fn outcome_text(outcome: &TapOutcome) -> String {
     match outcome {
         TapOutcome::Committed { kind, commit } => format!("{kind:?} {commit}"),
         TapOutcome::Refused { code, message } => format!("refused {code}: {message}"),
@@ -220,12 +267,6 @@ pub(super) fn outcome_text(outcome: &TapOutcome) -> String {
 }
 
 fn tap_json(view: &TapView) -> Json {
-    let work = |work: &WorkMetrics| {
-        Json::Obj(vec![
-            ("elapsed_micros", Json::UInt(work.elapsed_micros)),
-            ("media", media_json(&work.media)),
-        ])
-    };
     let (outcome, code) = match &view.outcome {
         TapOutcome::Committed { .. } => ("committed", Json::Null),
         TapOutcome::Refused { code, .. } => ("refused", Json::str(*code)),
@@ -238,6 +279,6 @@ fn tap_json(view: &TapView) -> Json {
         ("at", Json::opt(view.at, |at| Json::Int(at.unix_micros()))),
         ("summary", view.summary.json()),
         ("actor", view.actor.json()),
-        ("work", Json::opt(view.work.as_ref(), work)),
+        ("elapsed_micros", Json::opt(view.elapsed_micros, Json::UInt)),
     ])
 }

@@ -43,22 +43,29 @@ pub(crate) fn settle_movement(
 }
 
 impl Core {
-    /// Announces a published movement of `branch` by `actor` on the
-    /// transaction feed.
+    /// Announces a published movement of `branch` by `actor` to every
+    /// transaction sink. A gesture's own commits land nowhere yet: its
+    /// adoption is what is announced.
     pub(crate) fn announce(
         &self,
         (kind, actor): (crate::diagnostics::TransactionKind, EntityId),
         branch: BranchId,
         receipt: &worth_relational::Receipt,
     ) -> Result<(), Error> {
-        let event = crate::diagnostics::TransactionEvent {
-            kind,
-            branch,
-            commit: receipt.commit(),
-            actor: Some(actor),
-            lsn: receipt.lsn(),
-        };
-        self.transactions.lock()?.publish(event);
+        // Called unlocked, so a sink may read the home.
+        let sinks = self.transactions.lock()?.sinks();
+        let speculative = || (self.rel.branch(branch)).is_ok_and(|b| b.gesture_of().is_some());
+        if !sinks.is_empty() && !speculative() {
+            let event = crate::diagnostics::TransactionEvent {
+                kind,
+                branch,
+                commit: receipt.commit(),
+                actor: Some(actor),
+                lsn: receipt.lsn(),
+                at: self.now().ok(),
+            };
+            sinks.iter().for_each(|sink| sink(&event));
+        }
         if receipt.changed() {
             self.due.notify();
         }

@@ -319,7 +319,7 @@ impl Core {
             lowered,
             config,
             volatile: AtomicU64::new(0),
-            transactions: Arc::new(Mutex::new(TransactionLog::new())),
+            transactions: Arc::new(Mutex::new(TransactionLog::default())),
             occupied: Occupancy::default(),
         };
         // The main branch is born with the protection the program's rules

@@ -1,17 +1,25 @@
-//! Reports summarize one real poll without driving the query themselves.
+//! A sampled live query reports each poll from the poll before it, so the
+//! wake that scheduled a poll is in that poll's report.
 
-use worth_devtools::{DevToolsDock, LiveFrame, LiveReport, LiveWork, TransactionTapConfig};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use worth_devtools::{LiveFrame, LiveReport, LiveWork, Panel, SampledLive};
 use worth_query_decl::{EntityRef, WorthQuery};
 use worth_query_host::{
-    Acted, Frame, Live, LiveStats, Pace, Paged, QueryPlan, Run, Session, TickSpan,
+    Ability, Acted, Grant, GrantTarget, Pace, Paged, QueryPlan, Rights, Run, Session, TickSpan,
+    MAIN,
 };
 
+use super::fixture::contractor;
 use super::inspection::{insert, trace, AtX, Row, Rows, Trace, Write};
 
-fn poll<Q: WorthQuery, F: Paged>(live: &mut Live<Trace, Q, F>) -> LiveReport {
-    let before = live.stats();
-    let frame = live.poll().expect("page poll");
-    LiveReport::from_frame(before, live.stats(), &frame).expect("monotone counters")
+fn poll<Q: WorthQuery, F: Paged>(live: &mut SampledLive<Trace, Q, F>) -> LiveReport {
+    live.poll().expect("page poll").1
+}
+
+fn shown(report: &LiveReport) -> String {
+    Panel::html(&[report.panel()])
 }
 
 fn change(writer: &Session<Trace>, id: EntityRef<Row>, value: i64) {
@@ -23,6 +31,79 @@ fn change(writer: &Session<Trace>, id: EntityRef<Row>, value: i64) {
         .expect("edits x");
 }
 
+/// An application's page, polled only when a wake scheduled it.
+fn scheduled(reader: &Session<Trace>) -> (SampledLive<Trace, Rows>, Arc<AtomicBool>) {
+    let live = reader.live(Rows, Pace::immediate()).expect("page");
+    let due = Arc::new(AtomicBool::new(false));
+    let wake = due.clone();
+    live.on_dirty(move || wake.store(true, Ordering::SeqCst))
+        .expect("wake callback");
+    let mut page = SampledLive::new(live);
+    poll(&mut page);
+    (page, due)
+}
+
+#[test]
+fn the_wake_that_schedules_a_poll_is_in_its_report_and_in_no_other() {
+    let (_home, writer) = trace();
+    let (mut page, due) = scheduled(&writer);
+    for value in [1, 2] {
+        insert(&writer, value);
+        assert!(
+            due.swap(false, Ordering::SeqCst),
+            "the commit woke the page"
+        );
+        let report = poll(&mut page);
+        assert_eq!((report.wakes_delivered, report.evaluations), (1, 1));
+        assert!(shown(&report).contains("wakes delivered</td><td>1"));
+        assert_eq!(poll(&mut page).wakes_delivered, 0);
+    }
+}
+
+#[test]
+fn a_refused_poll_takes_its_wakes_with_it() {
+    let (home, writer) = trace();
+    let reader = contractor(&home);
+    let (mut page, due) = scheduled(&reader);
+    insert(&writer, 1);
+    let (governance, main) = (home.governance(), GrantTarget::Branch(MAIN));
+    let enter = governance.grant_id(b"contractor@main");
+    governance.revoke(main, enter).expect("revokes");
+    assert!(page.poll().is_err(), "the branch may not be entered");
+    due.store(false, Ordering::SeqCst);
+    let rights = Rights::of(&[Ability::Enter]);
+    let restored = Grant::allow(enter, reader.principal(), rights, main);
+    governance.grant(&restored).expect("grants");
+    assert!(
+        due.load(Ordering::SeqCst),
+        "the restored right woke the page"
+    );
+    let report = poll(&mut page);
+    assert_eq!(
+        (report.wakes_delivered, report.evaluations),
+        (1, 1),
+        "only what followed the refusal"
+    );
+    assert!(matches!(
+        report.frame,
+        LiveFrame::PageDelta { enters: 1, .. }
+    ));
+}
+
+#[test]
+fn a_poll_that_follows_its_session_counts_no_wake_of_the_branch_it_left() {
+    let (_home, writer) = trace();
+    let review = writer.branches().create("review").expect("a branch");
+    let (mut page, due) = scheduled(&writer);
+    insert(&writer, 1);
+    assert!(due.load(Ordering::SeqCst), "main's commit woke the page");
+    writer.branches().switch(review).expect("switches");
+    let moved = poll(&mut page);
+    assert_eq!((moved.wakes_delivered, moved.evaluations), (0, 1));
+    insert(&writer, 2);
+    assert_eq!(poll(&mut page).wakes_delivered, 1);
+}
+
 #[test]
 fn idle_quiet_drops_rebuild_work_but_evaluated_quiet_keeps_its_own() {
     let (_home, writer) = trace();
@@ -30,7 +111,7 @@ fn idle_quiet_drops_rebuild_work_but_evaluated_quiet_keeps_its_own() {
         insert(&writer, value);
     }
     let last = insert(&writer, 4);
-    let mut page = writer.live(Rows, Pace::immediate()).expect("page");
+    let mut page = SampledLive::new(writer.live(Rows, Pace::immediate()).expect("page"));
     let reset = poll(&mut page);
     assert_eq!(
         reset.frame,
@@ -49,12 +130,12 @@ fn idle_quiet_drops_rebuild_work_but_evaluated_quiet_keeps_its_own() {
             used_bulk_rebuild: true,
         })
     );
-    let html = DevToolsDock::<Trace>::render_live(&reset);
+    let html = shown(&reset);
     assert!(html.contains("page plan at reset</td><td>Scan"));
     let idle = poll(&mut page);
     assert_eq!(idle.frame, LiveFrame::Quiet);
     assert_eq!((idle.evaluations, idle.work), (0, None));
-    let html = DevToolsDock::<Trace>::render_live(&idle);
+    let html = shown(&idle);
     assert!(!html.contains("rebuild") && !html.contains("plan"));
     change(&writer, last, 5);
     let quiet = poll(&mut page);
@@ -63,7 +144,7 @@ fn idle_quiet_drops_rebuild_work_but_evaluated_quiet_keeps_its_own() {
     let work = quiet.work.expect("evaluated");
     assert_eq!(work.last_rows_touched, 1);
     assert!(!work.used_bulk_rebuild);
-    assert!(DevToolsDock::<Trace>::render_live(&quiet).contains("last rows touched</td><td>1"));
+    assert!(shown(&quiet).contains("last rows touched</td><td>1"));
 }
 
 #[test]
@@ -71,8 +152,9 @@ fn debounced_pending_counts_the_wake_without_repeating_work_or_plan() {
     let (_home, writer) = trace();
     insert(&writer, 7);
     let pace = Pace::debounce(TickSpan::new(1_000_000).expect("span"));
-    let mut page = writer.live(AtX { x: 7 }, pace).expect("page");
-    page.on_dirty(|| {}).expect("wake callback");
+    let live = writer.live(AtX { x: 7 }, pace).expect("page");
+    live.on_dirty(|| {}).expect("wake callback");
+    let mut page = SampledLive::new(live);
     let reset = poll(&mut page);
     assert_eq!(
         reset.frame,
@@ -83,11 +165,9 @@ fn debounced_pending_counts_the_wake_without_repeating_work_or_plan() {
             },
         }
     );
-    assert!(DevToolsDock::<Trace>::render_live(&reset).contains("Ordered: trace.by_x"));
-    let before = page.stats();
+    assert!(shown(&reset).contains("Ordered: trace.by_x"));
     insert(&writer, 7);
-    let frame = page.poll().expect("poll");
-    let report = LiveReport::from_frame(before, page.stats(), &frame).expect("report");
+    let report = poll(&mut page);
     assert_eq!(
         report,
         LiveReport {
@@ -97,7 +177,7 @@ fn debounced_pending_counts_the_wake_without_repeating_work_or_plan() {
             frame: LiveFrame::Pending,
         }
     );
-    let html = DevToolsDock::<Trace>::render_live(&report);
+    let html = shown(&report);
     assert!(html.contains("Pending") && !html.contains("touched") && !html.contains("plan"));
     assert_eq!(poll(&mut page).wakes_delivered, 0);
 }
@@ -108,15 +188,13 @@ fn off_page_fold_change_delivers_a_delta_without_inventing_rows() {
     insert(&writer, 1);
     insert(&writer, 2);
     let last = insert(&writer, 3);
-    let mut page = writer
-        .live(Rows, Pace::immediate())
-        .expect("page")
-        .fold(Row::X);
+    let live = writer.live(Rows, Pace::immediate()).expect("page");
+    let mut page = SampledLive::new(live.fold(Row::X));
     poll(&mut page);
-    let prior = page.folded().expect("initial fold");
+    let prior = page.live().folded().expect("initial fold");
     change(&writer, last, 4);
     let report = poll(&mut page);
-    assert_ne!(page.folded().expect("new fold"), prior);
+    assert_ne!(page.live().folded().expect("new fold"), prior);
     assert_eq!(
         report.frame,
         LiveFrame::PageDelta {
@@ -128,7 +206,7 @@ fn off_page_fold_change_delivers_a_delta_without_inventing_rows() {
     );
     let work = report.work.expect("fold work");
     assert!(work.fold_work > 0);
-    assert_eq!(work.fold_work, page.stats().fold_work);
+    assert_eq!(work.fold_work, page.live().stats().fold_work);
 }
 
 #[test]
@@ -136,7 +214,7 @@ fn retained_rows_sum_every_patched_slot_and_replacements_count_separately() {
     let (_home, writer) = trace();
     let first = insert(&writer, 10);
     let second = insert(&writer, 20);
-    let mut page = writer.live(Rows, Pace::immediate()).expect("page");
+    let mut page = SampledLive::new(writer.live(Rows, Pace::immediate()).expect("page"));
     poll(&mut page);
     change(&writer, first, 11);
     change(&writer, second, 21);
@@ -150,7 +228,7 @@ fn retained_rows_sum_every_patched_slot_and_replacements_count_separately() {
             patched_fields: 6,
         }
     );
-    let html = DevToolsDock::<Trace>::render_live(&report);
+    let html = shown(&report);
     assert!(html.contains("patched fields</td><td>6") && !html.contains("plan"));
     insert(&writer, 1);
     assert_eq!(
@@ -170,19 +248,12 @@ fn grouped_frames_count_buckets_not_rows_and_distinguish_removes() {
     insert(&writer, 1);
     insert(&writer, 1);
     let last = insert(&writer, 2);
-    let mut groups = writer
-        .live(Rows, Pace::immediate())
-        .expect("page")
-        .group_by(Row::X)
-        .fold(Row::Y);
-    let mut sample = || {
-        let before = groups.stats();
-        let frame = groups.poll().expect("group poll");
-        LiveReport::from_groups(before, groups.stats(), &frame).expect("report")
-    };
+    let live = writer.live(Rows, Pace::immediate()).expect("page");
+    let mut groups = SampledLive::new(live.group_by(Row::X).fold(Row::Y));
+    let mut sample = || groups.poll_groups().expect("group poll").1;
     let reset = sample();
     assert_eq!(reset.frame, LiveFrame::GroupReset { buckets: 2 });
-    assert!(!DevToolsDock::<Trace>::render_live(&reset).contains("plan"));
+    assert!(!shown(&reset).contains("plan"));
     assert_eq!(sample().work, None);
     change(&writer, last, 1);
     insert(&writer, 3);
@@ -195,59 +266,6 @@ fn grouped_frames_count_buckets_not_rows_and_distinguish_removes() {
         }
     );
     assert_eq!(report.work.expect("buckets").last_buckets_touched, 3);
-    let html = DevToolsDock::<Trace>::render_live(&report);
+    let html = shown(&report);
     assert!(html.contains("bucket upserts</td><td>2") && html.contains("bucket removes</td><td>1"));
-}
-
-#[test]
-fn either_counter_regressing_refuses_both_report_kinds() {
-    let before = LiveStats {
-        evaluations: 3,
-        wakes_delivered: 5,
-        ..LiveStats::default()
-    };
-    for after in [
-        LiveStats {
-            evaluations: 2,
-            ..before
-        },
-        LiveStats {
-            wakes_delivered: 4,
-            ..before
-        },
-    ] {
-        assert_eq!(
-            LiveReport::from_frame::<()>(before, after, &Frame::Quiet),
-            None
-        );
-        assert_eq!(
-            LiveReport::from_groups::<()>(before, after, &Frame::Quiet),
-            None
-        );
-    }
-}
-
-#[test]
-fn repeated_render_neither_polls_nor_reads_storage_nor_alters_the_dock() {
-    let (home, writer) = trace();
-    insert(&writer, 1);
-    let mut dock = DevToolsDock::attach(&home, TransactionTapConfig::new(), || {}).expect("dock");
-    dock.refresh(&writer).expect("refresh");
-    let mut live = writer.live(Rows, Pace::immediate()).expect("page");
-    let report = poll(&mut live);
-    insert(&writer, 2);
-    let model = dock.model().to_json();
-    let stats = live.stats();
-    let holders = home.census().expect("census").live_subscriptions;
-    let media = home.media_counters();
-    let html = DevToolsDock::<Trace>::render_live(&report);
-    assert_eq!(html, DevToolsDock::<Trace>::render_live(&report));
-    assert_eq!(media, home.media_counters());
-    assert_eq!(stats, live.stats());
-    assert_eq!(holders, home.census().expect("census").live_subscriptions);
-    assert_eq!(model, dock.model().to_json());
-    assert!(matches!(
-        poll(&mut live).frame,
-        LiveFrame::PageDelta { enters: 1, .. }
-    ));
 }

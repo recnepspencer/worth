@@ -4,7 +4,7 @@
 
 use std::fmt::{self, Write as _};
 
-use worth_store::{MediaCounterSnapshot, StorageBudgetEnvelope};
+use worth_store::StorageBudgetEnvelope;
 
 /// A JSON value with ordered object keys.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -162,15 +162,5 @@ pub(crate) fn budget_json(budget: &StorageBudgetEnvelope) -> Json {
         ("pinned_bytes", Json::UInt(budget.pinned_bytes())),
         ("dirty_bytes", Json::UInt(budget.dirty_bytes())),
         ("wal_tail_bytes", Json::UInt(budget.wal_tail_bytes())),
-    ])
-}
-
-pub(crate) fn media_json(media: &MediaCounterSnapshot) -> Json {
-    Json::Obj(vec![
-        ("reads", Json::UInt(media.reads)),
-        ("read_bytes", Json::UInt(media.read_bytes)),
-        ("writes", Json::UInt(media.writes)),
-        ("write_bytes", Json::UInt(media.write_bytes)),
-        ("syncs", Json::UInt(media.syncs())),
     ])
 }

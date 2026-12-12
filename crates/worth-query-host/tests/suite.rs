@@ -32,6 +32,7 @@ mod suite {
     mod branch_pins;
     mod branch_policies;
     mod branch_probes;
+    mod branch_streams;
     mod branch_tags;
     mod budgeted_decoding;
     mod capability_probes;
@@ -110,6 +111,7 @@ mod suite {
     mod speculative_branches_at_close;
     mod spine_projections;
     mod tier_one_producers;
+    mod transaction_feed;
     mod transition_gates;
     mod typed_batches;
     mod typed_splits;

@@ -168,14 +168,16 @@ impl RowView {
         (self.fields.iter()).find_map(|(field, cell)| (field == name).then_some(cell))
     }
 
-    /// Whether a later commit changed the row since it was read; the app
-    /// re-reads it to refresh the view.
+    /// Whether a later commit changed the row since it was read. Its values
+    /// are gone with it, since that commit may have moved the row out of
+    /// the reader's reach field by field; the app reads it again.
     pub fn is_stale(&self) -> bool {
         self.stale
     }
 
-    pub(crate) fn mark_stale(&mut self) {
+    pub(crate) fn expire(&mut self) {
         self.stale = true;
+        self.fields.clear();
     }
 
     pub(crate) fn json(&self) -> Json {

@@ -124,6 +124,12 @@ impl Bookmark {
     pub fn origin(&self) -> BranchId {
         self.origin
     }
+
+    /// The branch that pins its commit: whoever may enter it sees the
+    /// bookmark.
+    pub fn pin(&self) -> BranchId {
+        self.pin
+    }
 }
 
 fn commit_of(value: &Value) -> Option<CommitId> {

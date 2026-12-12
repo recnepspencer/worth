@@ -28,7 +28,7 @@ mod reduce;
 use worth_query_decl::{Counter, FieldType};
 use worth_signal::{Temporal, Tick, TickSpan};
 
-pub use changes::Changes;
+pub use changes::{AccessWatch, Changes};
 pub use controller::{ImmediatePages, LiveStreamController};
 pub(crate) use cursor::LiveCursor;
 pub use cursor::LiveDelivery;
@@ -54,7 +54,11 @@ pub enum Frame<R, D> {
 }
 
 /// What a live query has cost, as its principal observes it: commits
-/// outside what it reads or may see are never counted.
+/// outside what it reads or may see are never counted. The last
+/// evaluation's figures are those of this query alone. One that took the
+/// rows a sibling of its session had just read reports reading them
+/// itself, because whether it could take them depends on commits its
+/// principal may not see.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LiveStats {

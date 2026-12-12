@@ -1,9 +1,10 @@
 //! The drill-down shows only the pin's answers and this session's readers.
 
-use worth_devtools::DevToolsDock;
+use worth_devtools::{cause_panels, Panel};
 use worth_query_decl::{EntityRef, FieldId};
 use worth_query_host::{
-    Acted, CausalBudget, EntityId, Error, GrantTarget, Pace, PurposeId, Run, Session, MAIN,
+    Acted, CausalBudget, DerivedCauseTree, EntityId, Error, GrantTarget, ImpactReport, LiveId,
+    Pace, PurposeId, Run, Session, MAIN,
 };
 
 use super::fixture::{contractor, PUBLIC};
@@ -26,6 +27,15 @@ fn label(field: FieldId) -> String {
     }
 }
 
+fn causes<F: Copy>(
+    forward: &ImpactReport<F>,
+    backward: Option<&DerivedCauseTree<F>>,
+    readers: &[LiveId],
+    label: impl Fn(F) -> String,
+) -> String {
+    Panel::html(&cause_panels(forward, backward, readers, label))
+}
+
 fn add_sensitive_dependent(writer: &Session<Trace>, id: EntityRef<Row>) -> EntityRef<Detail> {
     let (detail, _) = writer
         .act::<Write, _>(Run::Fresh, writer.principal(), None, |draft| {
@@ -45,10 +55,7 @@ fn add_sensitive_dependent(writer: &Session<Trace>, id: EntityRef<Row>) -> Entit
         .why_derived(detail, Detail::HIDDEN, FULL)
         .expect("owner cause");
     assert!(cause.is_some());
-    assert!(
-        DevToolsDock::<Trace>::render_causes(&visible, cause.as_ref(), &[], label)
-            .contains("private detail")
-    );
+    assert!(causes(&visible, cause.as_ref(), &[], label).contains("private detail"));
     detail
 }
 
@@ -89,15 +96,12 @@ fn hidden_dependents_and_absent_twins_give_identical_escaped_panels_at_each_budg
             (count, truncated)
         );
         assert_eq!((tree.edges.len(), tree.truncated), (count, truncated));
-        let html = DevToolsDock::<Trace>::render_causes(&forward, Some(&tree), &[], label);
+        let html = causes(&forward, Some(&tree), &[], label);
         let twin = absent.impact(id, Row::X, budget).expect("absent impact");
         let twin_tree = absent
             .why_derived(id, Row::Z, budget)
             .expect("absent causes");
-        assert_eq!(
-            html,
-            DevToolsDock::<Trace>::render_causes(&twin, twin_tree.as_ref(), &[], label)
-        );
+        assert_eq!(html, causes(&twin, twin_tree.as_ref(), &[], label));
         assert_visible_chain(&html, id.id(), count, truncated);
         assert!(!html.contains("private detail") && !html.contains(&detail.id().to_string()));
         let unavailable = hidden
@@ -107,11 +111,8 @@ fn hidden_dependents_and_absent_twins_give_identical_escaped_panels_at_each_budg
             .why_derived(detail, Detail::HIDDEN, budget)
             .expect("absent");
         assert_eq!((unavailable.as_ref(), missing.as_ref()), (None, None));
-        let none = DevToolsDock::<Trace>::render_causes(&forward, unavailable.as_ref(), &[], label);
-        assert_eq!(
-            none,
-            DevToolsDock::<Trace>::render_causes(&twin, missing.as_ref(), &[], label)
-        );
+        let none = causes(&forward, unavailable.as_ref(), &[], label);
+        assert_eq!(none, causes(&twin, missing.as_ref(), &[], label));
         assert!(
             none.contains("no explanation available")
                 && !none.contains("Backward causes (truncated")
@@ -121,12 +122,12 @@ fn hidden_dependents_and_absent_twins_give_identical_escaped_panels_at_each_budg
 
 #[test]
 fn the_renderer_escapes_invariant_text_even_outside_the_declaration_alphabet() {
-    let forward = worth_query_host::ImpactReport::<()> {
+    let forward = ImpactReport::<()> {
         derived: Vec::new(),
         invariants: vec!["trace.<increasing>&\"'"],
         truncated: false,
     };
-    let html = DevToolsDock::<Trace>::render_causes(&forward, None, &[], |()| String::new());
+    let html = causes(&forward, None, &[], |()| String::new());
     assert!(html.contains("trace.&lt;increasing&gt;&amp;&quot;&#39;"));
     assert!(!html.contains("<increasing>"));
 }
@@ -143,7 +144,7 @@ fn truncation_is_independent_in_each_direction() {
     for (down, up) in [(short, FULL), (FULL, short)] {
         let forward = pin.impact(id, Row::X, down).expect("impact");
         let tree = pin.why_derived(id, Row::Z, up).expect("tree");
-        let html = DevToolsDock::<Trace>::render_causes(&forward, tree.as_ref(), &[], label);
+        let html = causes(&forward, tree.as_ref(), &[], label);
         assert!(html.contains(&format!(
             "Forward impact (truncated: {})",
             down.max_nodes == 1
@@ -160,12 +161,7 @@ fn panel(reader: &Session<Trace>, id: EntityRef<Row>) -> Result<String, Error> {
     let forward = pin.impact(id, Row::X, FULL)?;
     let tree = pin.why_derived(id, Row::Z, FULL)?;
     let readers = reader.live_impact(Row::X)?;
-    Ok(DevToolsDock::<Trace>::render_causes(
-        &forward,
-        tree.as_ref(),
-        &readers,
-        label,
-    ))
+    Ok(causes(&forward, tree.as_ref(), &readers, label))
 }
 
 #[test]

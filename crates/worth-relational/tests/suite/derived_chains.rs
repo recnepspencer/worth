@@ -110,6 +110,52 @@ fn a_chain_explains_and_predicts_the_same_two_hops_across_rows() {
     assert!(!tree.truncated && !impact.truncated);
 }
 
+/// A field one output reads directly and through another has an edge to
+/// each of its readers, so a tree that says it is whole omits neither.
+#[test]
+fn an_input_two_outputs_read_is_explained_under_both() {
+    const NEXT: SchemaAspectId = SchemaAspectId::new(4);
+    const SUM: SchemaAspectId = SchemaAspectId::new(5);
+    let open_field = [FieldPolicy::Open];
+    let builder = Schema::builder()
+        .table(CHAIN)
+        .table(LINKED.owner)
+        .policy(LINKED.inherited(RebacPolicy::new()));
+    let builder = [VALUE, NEXT, SUM]
+        .into_iter()
+        .fold(LINKED.declare(builder), |builder, aspect| {
+            builder.aspect(AspectDecl::fields(aspect, CHAIN, &open_field))
+        });
+    let schema = builder
+        .derived(DerivedDecl::tracked(NEXT, |reads, entity| {
+            let value = int_of(reads.get(entity, VALUE)?.as_deref());
+            Ok(DerivedOutput::Inline(int(value + 1)))
+        }))
+        .derived(DerivedDecl::tracked(SUM, |reads, entity| {
+            let value = int_of(reads.get(entity, VALUE)?.as_deref());
+            let next = int_of(reads.get(entity, NEXT)?.as_deref());
+            Ok(DerivedOutput::Inline(int(value + next)))
+        }))
+        .build()
+        .expect("the diamond schema is valid");
+    let home = open(&RamDisk::new(), schema, &clock());
+    let link = chain(&home, 1)[0];
+    let who = super::fixture::principal(1);
+    super::fixture::admit(&home, who, SCOPE, &[worth_authz::Ability::Read]);
+    let view = home.view(MAIN, who, None).unwrap();
+    let edge = |output, input| ((link, output), (link, input));
+    let whole = [edge(SUM, VALUE), edge(SUM, NEXT), edge(NEXT, VALUE)];
+    for max_nodes in 0..5 {
+        let budget = worth_relational::CausalBudget {
+            max_depth: 3,
+            max_nodes,
+        };
+        let tree = view.why_derived(link, SUM, budget).unwrap().unwrap();
+        assert_eq!(tree.edges, whole[..max_nodes.min(3)]);
+        assert_eq!(tree.truncated, max_nodes < 3, "at {max_nodes}");
+    }
+}
+
 #[test]
 fn a_two_hundred_link_chain_under_one_declaration_settles_in_one_phase() {
     let home = chain_home();

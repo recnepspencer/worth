@@ -299,7 +299,13 @@ fn isolated_backup_and_restore_are_quiet_for_hidden_edit_twins() {
                 act::<Teller, _>(&teller, |w| w.set(account, Account::SSN, Some(text("123"))))
                     .unwrap();
             }
-            let feed = source.diagnostics().subscribe_transactions().unwrap();
+            let announced = Arc::new(AtomicUsize::new(0));
+            let landed = announced.clone();
+            let _feed = (source.diagnostics())
+                .on_transaction(move |_| {
+                    landed.fetch_add(1, Ordering::SeqCst);
+                })
+                .unwrap();
             let mut archive = BackupArchive::create(path).unwrap();
             let request = plan().request;
             let receipt = source.storage().backup(&mut archive, request).unwrap();
@@ -319,7 +325,7 @@ fn isolated_backup_and_restore_are_quiet_for_hidden_edit_twins() {
             child.close().unwrap();
             assert_eq!(count.load(Ordering::SeqCst), 0);
             assert!(matches!(stream.poll().unwrap(), Frame::Quiet));
-            assert!(feed.poll().unwrap().unwrap().is_empty());
+            assert_eq!(announced.load(Ordering::SeqCst), 0);
         });
     }
 }

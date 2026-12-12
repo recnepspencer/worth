@@ -1,13 +1,13 @@
-//! Diagnostics: a bounded feed of the transactions the front door
-//! published, for inspection panels and tests, delivered through the same
-//! release-fenced window live queries use.
+//! Diagnostics: the transactions the front door published, handed to each
+//! subscriber as they land. The home retains none, so no subscriber's view
+//! depends on how many others' transactions came between two of its own.
 
-use std::num::NonZeroUsize;
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::CommitKind;
-use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
+use worth_value::Timestamp;
 
 use crate::Error;
 
@@ -51,25 +51,22 @@ pub struct TransactionEvent {
     pub actor: Option<EntityId>,
     /// The WAL position; `0` when nothing was written.
     pub lsn: u64,
+    /// The home's clock when it was announced, if the clock answered.
+    pub at: Option<Timestamp>,
 }
 
-/// How many transaction events the window keeps.
-const WINDOW: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1023);
+type Sink = Arc<dyn Fn(&TransactionEvent) + Send + Sync>;
 
-/// The home's bounded transaction window.
+/// Who is told of the home's transactions.
+#[derive(Default)]
 pub(crate) struct TransactionLog {
-    window: DeliveryWindow<TransactionEvent>,
+    sinks: BTreeMap<u64, Sink>,
+    next: u64,
 }
 
 impl TransactionLog {
-    pub(crate) fn new() -> Self {
-        Self {
-            window: DeliveryWindow::new(WINDOW),
-        }
-    }
-
-    pub(crate) fn publish(&mut self, event: TransactionEvent) {
-        self.window.publish(event).notify();
+    pub(crate) fn sinks(&self) -> Vec<Sink> {
+        self.sinks.values().cloned().collect()
     }
 }
 
@@ -83,47 +80,40 @@ impl Diagnostics {
         Self { log }
     }
 
-    /// Every transaction published from now on, until the feed is dropped.
-    pub fn subscribe_transactions(&self) -> Result<TransactionFeed, Error> {
-        let subscriber = self.log.lock()?.window.subscribe();
-        Ok(TransactionFeed {
+    /// Calls `sink` with every transaction published from now on, until
+    /// the returned watch is dropped. It runs on the thread that landed
+    /// the transaction, before that call returns, and should only record.
+    /// The feed is home-wide: disclose an event through a session before
+    /// showing it.
+    pub fn on_transaction(
+        &self,
+        sink: impl Fn(&TransactionEvent) + Send + Sync + 'static,
+    ) -> Result<TransactionWatch, Error> {
+        let mut log = self.log.lock()?;
+        let id = log.next;
+        log.next += 1;
+        log.sinks.insert(id, Arc::new(sink));
+        Ok(TransactionWatch {
             log: self.log.clone(),
-            subscriber,
+            id,
         })
     }
 }
 
-/// One subscriber's view of the transaction window.
-pub struct TransactionFeed {
+/// Keeps one [`Diagnostics::on_transaction`] sink subscribed.
+pub struct TransactionWatch {
     log: Arc<Mutex<TransactionLog>>,
-    subscriber: SubscriberId,
+    id: u64,
 }
 
-impl TransactionFeed {
-    /// The transactions since the last poll, or how many were missed when
-    /// the window evicted them first.
-    pub fn poll(&self) -> Result<Result<Vec<TransactionEvent>, u64>, Error> {
-        let delivered = self
-            .log
-            .lock()?
-            .window
-            .poll(self.subscriber)
-            .map_err(|_| worth_relational::Error::Poisoned)?;
-        Ok(match delivered {
-            Delivery::Items(items) => Ok(items.iter().map(|event| (**event).clone()).collect()),
-            Delivery::Lagged { missed } => Err(missed),
-        })
-    }
-}
-
-impl Drop for TransactionFeed {
+impl Drop for TransactionWatch {
     fn drop(&mut self) {
-        if let Ok(mut log) = self.log.lock() {
-            match log.window.unsubscribe(self.subscriber) {
-                // A drop cannot report; a subscriber the window no longer
-                // knows has nothing left to release.
-                Ok(()) | Err(_) => {}
-            }
-        }
+        let removed = self
+            .log
+            .lock()
+            .ok()
+            .and_then(|mut log| log.sinks.remove(&self.id));
+        // Dropped unlocked: the sink may own what holds another watch.
+        drop(removed);
     }
 }

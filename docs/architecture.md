@@ -505,8 +505,8 @@ the selected derived graph or hydrates it from the same commit's rows.
 Inspection never publishes a revision or wakes subscribers.
 
 - `why_derived` follows the recorded reads from `Graph::explain` breadth
-  first. The result names each distinct input once, under its first
-  reader. A range contributes only disclosed fields within its bounds.
+  first. The result has one edge for each reader of an input, and
+  `truncated` is false only when it holds them all. A range contributes only disclosed fields within its bounds.
   Formula admission reads stored expressions to rule out cycles. The
   explanation follows evaluated values, while invariant matching uses
   the declared field for both the stored expression and its value.
@@ -631,7 +631,8 @@ Inspection never publishes a revision or wakes subscribers.
   a fold or grouping and expire on close or drop. A separate session
   has its own list, even for the same principal.
 - `session.changes()` is the exact change stream. `on_dirty(cb)` wakes a host
-  without polling.
+  without polling. `changes_on(branch)` stays on that branch when the
+  session moves.
 - Live handles follow their session. An undo, a redo or a switch of branch
   arrives as a `Delta` of what differs between the commit last delivered
   and the head now, from one structural diff; a move of the reader's
