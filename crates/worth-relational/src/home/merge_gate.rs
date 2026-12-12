@@ -196,6 +196,17 @@ impl Home {
         actor: Option<worth_id::EntityId>,
     ) -> Result<(), Error> {
         let writes = Writes::landing(tx, inputs, keys)?;
+        self.admit_conflict_writes(tx, (target, source), &inputs.source, writes, actor)
+    }
+
+    pub(super) fn admit_conflict_writes(
+        &self,
+        tx: &mut Tx,
+        (target, source): (&BranchRef, &BranchRef),
+        source_rows: &RowSpace,
+        writes: Writes,
+        actor: Option<worth_id::EntityId>,
+    ) -> Result<(), Error> {
         let touched = writes.touched();
         let now = self.now()?;
         let policy = self.shared.schema.policy().clone();
@@ -218,7 +229,7 @@ impl Home {
                 true => BranchProtection::open().forbid_merge_into(),
                 false => BranchProtection::open(),
             };
-            let at_source = facts.with_branch(&inputs.source);
+            let at_source = facts.with_branch(source_rows);
             let audience = Audience::new(actor, target.id, now);
             let request = MergeRequest::new(audience, source.id, &touched)
                 .target_rights(&writes.required)

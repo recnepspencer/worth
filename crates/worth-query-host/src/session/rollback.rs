@@ -1,6 +1,7 @@
 //! A rollback is a reviewed merge of exactly one attributed revert.
 use super::branches::{fork_named, SessionBranches};
 use crate::diagnostics::TransactionKind;
+use crate::home::{BranchName, RecordTxn};
 use crate::Error;
 use worth_authz::Ability;
 use worth_id::{BranchId, CommitId};
@@ -25,7 +26,15 @@ impl<P> SessionBranches<'_, P> {
             DurabilityPolicy::PowerLossDurable,
             ForkGrantCeiling::inherit_all(),
         )?;
-        let receipt = core.rel.prepare_revert(proposal, target, merged, reader)?;
+        let receipt = core
+            .rel
+            .prepare_revert(proposal, target, merged, reader, |edit| {
+                BranchName {
+                    name: name.to_owned(),
+                    branch: proposal,
+                }
+                .forget(&mut RecordTxn::new(edit))
+            })?;
         core.announce(
             (TransactionKind::Revert, reader.principal()),
             proposal,

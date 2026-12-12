@@ -121,7 +121,7 @@ impl Writes {
         Self::merging(&tx.schema, &judged, [tx.rows.base(), &inputs.source])
     }
 
-    pub(super) fn merging(
+    pub(in crate::home) fn merging(
         schema: &Schema,
         keys: &BTreeSet<RowKey>,
         sides: [&RowSpace; 2],

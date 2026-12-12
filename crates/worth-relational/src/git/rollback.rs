@@ -81,6 +81,9 @@ impl Rollback {
         proposal: &BranchRef,
         choices: &Resolutions,
     ) -> Result<MergePlanDigest, Error> {
+        if !choices.keeps_source() {
+            return Err(Error::MergePlanChanged);
+        }
         let mut plan = choices.plan(home, self.base, proposal.head, &[self.base])?;
         let binding = worth_value::encode_column(&Self {
             state: RollbackState::Prepared,

@@ -217,13 +217,34 @@ impl Home {
         by: Option<EntityId>,
         note: impl FnOnce(&mut RecordEdit<'_>) -> Result<(), E>,
     ) -> Result<Receipt, E> {
+        self.delete_with(branch, by, None, note)
+    }
+
+    /// On preparation failure the fork owner can release only this exact
+    /// incomplete reference. A completed or replaced proposal never qualifies.
+    pub(super) fn delete_with<E: From<Error>>(
+        &self,
+        branch: BranchId,
+        by: Option<EntityId>,
+        cancelling: Option<crate::git::Rollback>,
+        note: impl FnOnce(&mut RecordEdit<'_>) -> Result<(), E>,
+    ) -> Result<Receipt, E> {
         let pass = admit::<DeleteBranchOp>(&self.shared.admission)?;
         let mut branches = vec![branch];
         branches.extend(self.root()?.reference(branch)?.gesture_of);
         self.moved_with(&pass, &branches, |root| {
             deletable(root, branch)?;
             pass.clear(branch, root.protection(branch)?)?;
-            self.require_right(root, (branch, by), Ability::Delete)?;
+            if let Some(undo) = cancelling {
+                if undo.state != crate::git::RollbackState::Incomplete
+                    || by != Some(undo.author)
+                    || root.reference(branch)?.rollback != Some(undo)
+                {
+                    return Err(Error::MergePlanChanged.into());
+                }
+            } else {
+                self.require_right(root, (branch, by), Ability::Delete)?;
+            }
             let mut records = RecordEdit::over(&root.home_rows);
             note(&mut records)?;
             records.check_lifecycle(branch, false, by.is_none())?;

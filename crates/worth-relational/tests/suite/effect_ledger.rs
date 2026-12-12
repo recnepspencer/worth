@@ -328,7 +328,8 @@ fn undo_merge_rechecks_custody_when_an_effect_escapes_during_review() {
         ..durable.into()
     };
     let proposal = home.fork(MAIN, fork, no_note).unwrap();
-    home.prepare_revert(proposal, MAIN, merged, reader).unwrap();
+    home.prepare_revert(proposal, MAIN, merged, reader, |_| Ok::<_, Error>(()))
+        .unwrap();
     let review = home
         .preview_merge(MAIN, proposal, &Resolutions::new())
         .unwrap();

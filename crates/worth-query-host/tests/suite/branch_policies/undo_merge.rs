@@ -49,6 +49,16 @@ fn reviewed(
     let mut choices = Resolutions::new();
     let review = b.preview_merge(proposal, &choices).unwrap();
     assert_eq!(review.conflicts().len(), 1);
+    let mut skip = Resolutions::new();
+    skip.choose(&review.conflicts()[0], Side::Target);
+    assert!(b.preview_merge(proposal, &skip).is_err());
+    assert!(b
+        .save_merge_review_choices(proposal, &skip, review.digest())
+        .is_err());
+    assert!(qa
+        .branches()
+        .approve_plan((MAIN, proposal), &skip, review.digest())
+        .is_err());
     choices.choose(&review.conflicts()[0], Side::Source);
     let resolved = b.preview_merge(proposal, &choices).unwrap();
     assert!(resolved.conflicts().is_empty());

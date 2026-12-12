@@ -141,7 +141,7 @@ impl Home {
             .ok_or(Error::Schema("the root commit changes nothing"))?;
         let parent = root.commit(parent)?;
         let (before, after) = (&parent.snapshot.rows, &node.snapshot.rows);
-        let mut keys = node.writes.load()?.iter().map(|write| write.key).collect();
+        let mut keys = node.authored_keys(&tx.schema)?;
         let shared = SharedCounters::replay(
             &root.graph,
             tx.reference.head,
@@ -184,6 +184,11 @@ impl Home {
             super::merge_inputs::Planning::Compute,
         )?;
         if !conflicts.is_empty() {
+            if let Some((undo, reader)) = rollback {
+                keys.extend(tx.rows.written());
+                keys.extend(conflicts.iter().map(|conflict| conflict.key));
+                self.admit_rollback_conflicts(&mut tx, undo, reader, &keys)?;
+            }
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),
             });
@@ -248,7 +253,7 @@ impl Home {
     }
 
     /// Complete a registered rollback fork through the ordinary revert.
-    pub fn prepare_revert(
+    pub(super) fn revert_proposal(
         &self,
         proposal: BranchId,
         target: BranchId,

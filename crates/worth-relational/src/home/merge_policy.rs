@@ -237,6 +237,11 @@ impl Home {
         let facts = Facts::new(&root.home_rows, head);
         let protection = facts.protection(target, reference.sharing.protection());
         facts.settle()?;
+        // Protected promotions need a first parent for rollback and a
+        // durable account of the approving principals, even on a straight line.
+        if protection.forbids_direct_writes() || protection.requires_distinct_approver() {
+            return Ok(true);
+        }
         let Some(policy) = schema.branch_policy(protection.policy())? else {
             return Ok(false);
         };

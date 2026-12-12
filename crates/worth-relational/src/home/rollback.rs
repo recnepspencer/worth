@@ -8,6 +8,71 @@ use worth_authz::Ability;
 use worth_id::{BranchId, CommitId};
 
 impl Home {
+    /// Finish the attributed revert or release the incomplete fork together
+    /// with its name. A crash can leave an inert fork for an owner to discard.
+    pub fn prepare_revert<E: From<Error>>(
+        &self,
+        proposal: BranchId,
+        target: BranchId,
+        merged: CommitId,
+        reader: Reader,
+        forget: impl FnOnce(&mut super::record_edit::RecordEdit<'_>) -> Result<(), E>,
+    ) -> Result<Receipt, E> {
+        let undo = self
+            .root()?
+            .reference(proposal)?
+            .rollback
+            .ok_or(Error::MergePlanChanged)?;
+        if undo.author != reader.principal()
+            || undo.purpose != reader.purpose()
+            || undo.merged != merged
+            || undo.target != target
+            || undo.state != RollbackState::Incomplete
+        {
+            return Err(Error::MergePlanChanged.into());
+        }
+        match self.revert_proposal(proposal, target, merged, reader) {
+            Ok(receipt) => Ok(receipt),
+            Err(error) => {
+                self.delete_with(proposal, Some(undo.author), Some(undo), forget)?;
+                Err(error.into())
+            }
+        }
+    }
+
+    /// A dependent edge or placement can conflict without appearing in
+    /// the original merge. Require disclosure on both snapshots and the
+    /// ordinary merge gate for the entire affected set before counting.
+    pub(super) fn admit_rollback_conflicts(
+        &self,
+        tx: &mut crate::commit::Tx,
+        undo: Rollback,
+        reader: Reader,
+        keys: &std::collections::BTreeSet<crate::rows::RowKey>,
+    ) -> Result<(), Error> {
+        let root = tx.base.clone();
+        let actor = reader.on(undo.target, self.now()?);
+        let view = |id| ReadView::at(tx.schema.clone(), root.clone(), actor, Some(id));
+        let parent = view(undo.parent)?;
+        let current = view(undo.base)?;
+        for key in keys {
+            if !super::merge_review::visible([&current, &parent], key)? {
+                return Err(Error::MergePlanChanged);
+            }
+        }
+        let writes =
+            super::merge_gate::Writes::merging(&tx.schema, keys, [current.rows(), parent.rows()])?;
+        let target = tx.reference;
+        let source = root.reference(undo.target)?;
+        self.admit_conflict_writes(
+            tx,
+            (&target, source),
+            current.rows(),
+            writes,
+            Some(undo.author),
+        )
+    }
+
     /// Land only the named rollback, with a mandatory reviewed plan.
     pub fn undo_merge(
         &self,
@@ -60,21 +125,16 @@ impl Home {
         let [parent, _] = node.parents.as_slice() else {
             return Err(Error::UnknownCommit(merged));
         };
-        if node.kind != CommitKind::Merge || node.branch != target {
+        if node.kind != CommitKind::Merge {
             return Err(Error::UnknownCommit(merged));
         }
         let view = |id| ReadView::at(schema.clone(), root.clone(), actor, Some(id));
         let before = view(*parent)?;
         let after = view(merged)?;
         let current = &root.head(target)?.snapshot.rows;
-        let derived = schema.derived().iter().map(|decl| decl.output).collect();
         let mut changed = false;
         let mut conflict = false;
-        for write in node.writes.load()?.iter() {
-            let key = &write.key;
-            if !crate::git::authored(&derived, key)? {
-                continue;
-            }
+        for key in &node.authored_keys(schema)? {
             let old = before.rows().get(key)?;
             let new = after.rows().get(key)?;
             if old.as_ref().map(|r| r.cell()) == new.as_ref().map(|r| r.cell()) {
@@ -84,8 +144,7 @@ impl Home {
                 return Err(Error::UnknownCommit(merged));
             }
             changed = true;
-            conflict |=
-                current.get(key)?.as_ref().map(|r| r.cell()) != new.as_ref().map(|r| r.cell());
+            conflict |= !crate::git::unchanged(schema, key, &new, &current.get(key)?);
         }
         super::replay::custody_admits(&root, &node, true)?;
         if !changed || conflict {

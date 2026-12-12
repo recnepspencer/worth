@@ -211,3 +211,20 @@ pub(crate) fn authored(derived: &BTreeSet<SchemaAspectId>, key: &RowKey) -> Resu
     Ok(ClusterSpec::of(key)?.merge == RowMergeMode::Raw
         && !(key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect())))
 }
+
+impl super::CommitNode {
+    /// Replay admission and reconciliation use the same authored rows.
+    pub(crate) fn authored_keys(
+        &self,
+        schema: &crate::schema::Schema,
+    ) -> Result<BTreeSet<RowKey>, Error> {
+        let derived = schema.derived().iter().map(|decl| decl.output).collect();
+        let mut keys = BTreeSet::new();
+        for write in self.writes.load()?.iter() {
+            if authored(&derived, &write.key)? {
+                keys.insert(write.key);
+            }
+        }
+        Ok(keys)
+    }
+}

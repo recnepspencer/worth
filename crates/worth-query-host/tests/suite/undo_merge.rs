@@ -16,16 +16,20 @@ fn write(s: &Session<Cad>, service: EntityRef<Part>, revision: i64) -> Result<Co
     .map(|(_, receipt)| receipt.commit().unwrap())
 }
 
-fn deployed(
-    disk: &RamDisk,
-) -> (
+mod preparation;
+type Deployment = (
     Home<Cad>,
     Session<Cad>,
     EntityRef<Part>,
     EntityRef<Part>,
     CommitId,
-) {
-    let home = open_on(RamMedia::new(disk), config());
+);
+
+fn deployed(disk: &RamDisk) -> Deployment {
+    deployed_on(open_on(RamMedia::new(disk), config()))
+}
+
+fn deployed_on(home: Home<Cad>) -> Deployment {
     principal(&home, "revoked", OWNER);
     let s = home.session(principal(&home, "ops", OWNER)).unwrap();
     let ((a, b), _) = s

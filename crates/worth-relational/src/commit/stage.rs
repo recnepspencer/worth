@@ -265,7 +265,12 @@ fn stage_commit(
 ) -> Result<(), Error> {
     let reference = *base.reference(commit.branch)?;
     if let Some(undo) = reference.rollback {
-        undo.check_base(base.reference(undo.target)?)?;
+        // Staging owns only the proposal lane. The live admission fences
+        // the target, which can move before append. Replay must depend
+        // only on this proposal's frozen base, never the later target.
+        if reference.head != undo.base {
+            return Err(Error::MergePlanChanged);
+        }
         if undo.state != crate::git::RollbackState::Incomplete
             || commit.kind != crate::git::CommitKind::Revert
             || commit.meta.account().and_then(|m| m.replayed_from) != Some(undo.merged)
