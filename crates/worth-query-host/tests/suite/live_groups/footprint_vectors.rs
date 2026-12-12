@@ -12,8 +12,11 @@ use std::sync::Arc;
 use worth_query_decl::{Counter, EntityRef, WorthQuery};
 use worth_query_host::{EntityId, Frame, GroupDelta, Live, Pace, RowDelta, Session};
 
-use super::super::fixture::text;
-use super::{commit, key, region_board, world, Account, Desk, OpenAccounts, OpenLabels, World};
+use super::super::fixture::{text, SCOPE};
+use super::{
+    commit, key, region_board, world, Account, Desk, FirstAccounts, OpenAccounts, OpenLabels,
+    World, BRANCH_OFFICE,
+};
 
 const MODEL: &str = include_str!("../../../../../proofs/lean/live_footprint/LiveFootprint.lean");
 
@@ -66,7 +69,8 @@ fn desk(editor: &Session<Desk>) -> Vec<EntityRef<Account>> {
 }
 
 /// The model's `edit`: field `field` of row `row` set to `value`, or, for
-/// field 8, row `row` inserted labelled `value`.
+/// field 8, row `row` inserted labelled `value`; field 9 moves row `row`
+/// to the shared scope or the branch office, which the viewer reads alike.
 fn edit(
     editor: &Session<Desk>,
     rows: &mut Vec<EntityRef<Account>>,
@@ -86,6 +90,7 @@ fn edit(
         5 => w.set(at, Account::OPEN, value as i64),
         6 => w.set(at, Account::DESK, Some(key(&format!("d{value}")))),
         7 => w.set(at, Account::EXPOSURE, value as i64),
+        9 => w.move_scope(at, [SCOPE, BRANCH_OFFICE][value as usize]),
         other => panic!("the model edits no field {other}"),
     });
 }
@@ -138,44 +143,75 @@ fn production_wakes_exactly_as_the_footprint_model_proves() {
     assert_eq!(told, list("wakeVector"));
 }
 
+/// The frame `live` delivers now, as the model's `frameCode` writes it.
+fn frame_code(rows: &[EntityRef<Account>], live: &mut Live<Desk, OpenAccounts>) -> Vec<u64> {
+    let id = ids(rows);
+    let mut told = Vec::new();
+    match live.poll().unwrap() {
+        Frame::Reset(page) => {
+            told.extend([1, page.rows().len() as u64]);
+            told.extend(page.rows().iter().map(|row| id[&row.entity()]));
+        }
+        Frame::Delta(deltas) => {
+            told.extend([2, deltas.len() as u64]);
+            for delta in deltas {
+                match delta {
+                    RowDelta::Leave(entity) => told.extend([0, id[&entity]]),
+                    RowDelta::Enter { at, row } => told.extend([1, at as u64, id[&row.entity()]]),
+                    RowDelta::Update { entity, fields } => {
+                        told.extend([2, id[&entity], fields.len() as u64]);
+                        told.extend(fields.iter().map(|(field, _)| field as u64));
+                    }
+                }
+            }
+        }
+        Frame::Quiet => told.push(0),
+        Frame::Pending { .. } => panic!("an immediate page never holds a change"),
+    }
+    told
+}
+
 #[test]
 fn production_page_frames_exactly_as_the_patch_model_proves() {
     let World { editor, viewer, .. } = world();
     let mut rows = desk(&editor);
     let mut live = viewer.live(OpenAccounts, Pace::immediate()).unwrap();
-    let mut told = Vec::new();
-    let mut tell = |rows: &[EntityRef<Account>], live: &mut Live<Desk, OpenAccounts>| {
-        let id = ids(rows);
-        match live.poll().unwrap() {
-            Frame::Reset(page) => {
-                told.extend([1, page.rows().len() as u64]);
-                told.extend(page.rows().iter().map(|row| id[&row.entity()]));
-            }
-            Frame::Delta(deltas) => {
-                told.extend([2, deltas.len() as u64]);
-                for delta in deltas {
-                    match delta {
-                        RowDelta::Leave(entity) => told.extend([0, id[&entity]]),
-                        RowDelta::Enter { at, row } => {
-                            told.extend([1, at as u64, id[&row.entity()]])
-                        }
-                        RowDelta::Update { entity, fields } => {
-                            told.extend([2, id[&entity], fields.len() as u64]);
-                            told.extend(fields.iter().map(|(field, _)| field as u64));
-                        }
-                    }
-                }
-            }
-            Frame::Quiet => told.push(0),
-            Frame::Pending { .. } => panic!("an immediate page never holds a change"),
-        }
-    };
-    tell(&rows, &mut live);
+    let mut told = frame_code(&rows, &mut live);
     for change in edits("pageEdits") {
         edit(&editor, &mut rows, change);
-        tell(&rows, &mut live);
+        told.extend(frame_code(&rows, &mut live));
     }
     assert_eq!(told, list("pageVector"));
+}
+
+#[test]
+fn production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves() {
+    let World { editor, viewer, .. } = world();
+    // The model breaks ties by id, so its rows are named in entity order.
+    let mut rows = commit(&editor, |w| {
+        (0..6_u64)
+            .map(|i| w.insert(account(10, i % 3, i + 1)))
+            .collect::<Result<Vec<_>, _>>()
+    });
+    rows.sort_by_key(|row| row.id());
+    let id = ids(&rows);
+    let mut live = viewer.live(OpenAccounts, Pace::immediate()).unwrap();
+    live.poll().unwrap();
+    let mut told = Vec::new();
+    for change in edits("moveEdits") {
+        let before = viewer.pin().unwrap().query(FirstAccounts).unwrap();
+        edit(&editor, &mut rows, change);
+        told.extend(frame_code(&rows, &mut live));
+        let pin = viewer.pin().unwrap();
+        for page in [
+            pin.query(FirstAccounts).unwrap(),
+            (pin.query_after(FirstAccounts, before.next().unwrap())).unwrap(),
+        ] {
+            told.push(page.rows().len() as u64);
+            told.extend(page.rows().iter().map(|row| id[&row.entity()]));
+        }
+    }
+    assert_eq!(told, list("moveVector"));
 }
 
 #[test]

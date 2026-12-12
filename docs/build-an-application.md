@@ -1236,6 +1236,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `QueryPlan::Ordered` takes the name of the first query that needs it.
   An empty membership list matches no rows. The query's `limit` still
   controls page size.
+- **Row order.** Rows tie-break by entity, so a page's order is total. Moving a
+  row between scopes its reader sees alike changes no page and no cursor.
 - **More reads.** `query_after(cursor)` continues a page. `search` and
   `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
   aspects, stamps and names. `produce::<W>(Reading::of(b".."), |confined| ..)` returns a

@@ -287,7 +287,9 @@ impl Admitted {
             let mut key = None;
             let mut rows = Vec::with_capacity(admitted.len());
             for (row, slots) in admitted {
-                let position = reading.order.key(row, |field| query::slot(&slots, field));
+                let position = reading
+                    .order
+                    .key(row.entity(), |field| query::slot(&slots, field));
                 position.to_bytes()?;
                 reading.work.charge(1, ChargedBytes::ZERO)?;
                 key = Some(position);

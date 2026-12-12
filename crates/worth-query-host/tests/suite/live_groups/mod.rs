@@ -74,6 +74,12 @@ pub struct OpenLabels;
         order_by(label), limit = 500)]
 pub struct OpenAccounts;
 
+/// The first three of them.
+#[derive(WorthQuery)]
+#[worth(query = "desk.first_accounts", from = Account, public, filter = "open > 0",
+        order_by(label), limit = 3)]
+pub struct FirstAccounts;
+
 #[derive(WorthQuery)]
 #[worth(query = "desk.orders", from = Order, public, order_by(color), select(color))]
 pub struct Orders;
@@ -87,7 +93,7 @@ worth_program! {
     name: "desk.core",
     version: 1,
     entities: [Account, Customer, Order],
-    queries: [Labels, OpenLabels, OpenAccounts, Orders],
+    queries: [Labels, OpenLabels, OpenAccounts, FirstAccounts, Orders],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

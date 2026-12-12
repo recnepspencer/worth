@@ -237,7 +237,10 @@ impl<'q> VisibleCorpus<'q> {
                 }
             })
             .collect();
-        ranked.sort_by(|left, right| right.score.cmp(&left.score).then(left.row.cmp(&right.row)));
+        // Equal scores rank by entity, never by the scope that holds them.
+        ranked.sort_by(|left, right| {
+            (right.score.cmp(&left.score)).then(left.row.entity().cmp(&right.row.entity()))
+        });
         ranked.truncate(limit);
         ranked
     }

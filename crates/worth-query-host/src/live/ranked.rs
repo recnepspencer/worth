@@ -91,9 +91,9 @@ pub(super) enum Rows {
     Members(BTreeSet<EntityId>),
 }
 
-/// The position of `row`, read as `slots`, under `order`.
-fn place(order: &Arc<RowOrder>, row: RowRef, slots: &Slots) -> Result<Place, Error> {
-    Place::new(order, order.key(row, |field| slot(slots, field)))
+/// The position of `entity`, read as `slots`, under `order`.
+fn place(order: &Arc<RowOrder>, entity: EntityId, slots: &Slots) -> Result<Place, Error> {
+    Place::new(order, order.key(entity, |field| slot(slots, field)))
 }
 
 impl Rows {
@@ -145,7 +145,7 @@ impl Rows {
     ) -> Result<(), Error> {
         match self {
             Self::Ranked { tree, places } => {
-                let place = place(order, row, &slots)?;
+                let place = place(order, row.entity(), &slots)?;
                 places.insert(row.entity(), place.clone());
                 tree.insert(work, place, slots)?;
             }
@@ -167,7 +167,7 @@ impl Rows {
             Self::Ranked { .. } => {
                 let (mut entries, mut places) = (Vec::new(), BTreeMap::new());
                 for (row, slots) in admitted {
-                    let place = place(order, row, &slots)?;
+                    let place = place(order, row.entity(), &slots)?;
                     places.insert(row.entity(), place.clone());
                     entries.push((place, slots));
                 }
@@ -187,7 +187,7 @@ impl Rows {
             return Vec::new();
         };
         (tree.prefix(limit).into_iter())
-            .map(|(place, slots)| (place.key.clone(), (place.key.row().entity(), slots.clone())))
+            .map(|(place, slots)| (place.key.clone(), (place.key.entity(), slots.clone())))
             .collect()
     }
 }

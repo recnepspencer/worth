@@ -2,10 +2,11 @@
 
 use std::cmp::Ordering;
 
+use worth_id::EntityId;
 use worth_value::Value;
 
 use crate::disclosure::{DisclosedField, DisclosedRow};
-use crate::facts::{compare_values, RowRef};
+use crate::facts::compare_values;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum SortDirection {
@@ -13,12 +14,14 @@ pub enum SortDirection {
     Descending,
 }
 
-/// Sort keys over disclosed fields, ending in the row reference so the order
+/// Sort keys over disclosed fields, ending in the row's entity so the order
 /// is total and keyset pagination never skips or repeats a row.
 ///
 /// Values sort before sealed secrets, which sort before withheld fields (and
 /// a field past a row's width counts as withheld), so a row's position depends
-/// only on what the audience observes of it.
+/// only on what the audience observes of it. The scope that discloses a row
+/// is never part of its position: a row moved between scopes the audience
+/// reads alike keeps its place.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct RowOrder {
     keys: Vec<(usize, SortDirection)>,
@@ -60,21 +63,21 @@ impl KeyField {
 }
 
 /// A row's position under one order: what the audience observes of its
-/// sort-key fields, then the row.
+/// sort-key fields, then the entity.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SortKey {
     pub(crate) fields: Vec<KeyField>,
-    pub(crate) row: RowRef,
+    pub(crate) entity: EntityId,
 }
 
 impl SortKey {
-    pub fn row(&self) -> RowRef {
-        self.row
+    pub fn entity(&self) -> EntityId {
+        self.entity
     }
 }
 
 impl RowOrder {
-    /// Row-reference order alone.
+    /// Entity order alone.
     pub fn new() -> Self {
         Self::default()
     }
@@ -97,25 +100,25 @@ impl RowOrder {
 
     /// The position of `row` under this order.
     pub fn key_of(&self, row: &DisclosedRow) -> SortKey {
-        self.key(row.row(), |field| row.field(field))
+        self.key(row.row().entity(), |field| row.field(field))
     }
 
-    /// The position of `row`, whose disclosed fields `field` reads (`None`
-    /// for one past its width, which sorts as withheld).
+    /// The position of the row of `entity`, whose disclosed fields `field`
+    /// reads (`None` for one past its width, which sorts as withheld).
     pub fn key<'f>(
         &self,
-        row: RowRef,
+        entity: EntityId,
         field: impl Fn(usize) -> Option<&'f DisclosedField>,
     ) -> SortKey {
         SortKey {
             fields: (self.keys.iter())
                 .map(|&(index, _)| KeyField::of(field(index)))
                 .collect(),
-            row,
+            entity,
         }
     }
 
-    /// How many sort-key fields precede the row.
+    /// How many sort-key fields precede the entity.
     pub(super) fn width(&self) -> usize {
         self.keys.len()
     }
@@ -133,6 +136,6 @@ impl RowOrder {
                 return ordering;
             }
         }
-        left.row.cmp(&right.row)
+        left.entity.cmp(&right.entity)
     }
 }

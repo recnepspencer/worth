@@ -45,7 +45,7 @@ pub(crate) fn search<E>(
     let layout = pinned.core.lowered.layout(lowered.table)?;
     let terms: Vec<String> = terms.iter().map(|term| term.to_lowercase()).collect();
     let terms: Vec<&str> = terms.iter().map(String::as_str).collect();
-    // Equal scores break by the declared field, then by row.
+    // Equal scores break by the declared field, then by entity.
     let (order, resort) = match rank {
         worth_query_decl::RankOrder::RelevanceThen { field } => (
             RowOrder::new().then_by(usize::from(field), SortDirection::Ascending),
@@ -75,7 +75,7 @@ pub(crate) fn search<E>(
     let mut hits = Vec::new();
     for hit in ranked {
         if let Some(row) = rows.remove(&hit.row().entity()) {
-            let key = order.key(hit.row(), |field| {
+            let key = order.key(hit.row().entity(), |field| {
                 row.slots().get(field).and_then(Option::as_ref)
             });
             hits.push((

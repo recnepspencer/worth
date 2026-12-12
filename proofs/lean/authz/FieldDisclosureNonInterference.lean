@@ -47,6 +47,9 @@ Assumptions:
   A2 Post-disclosure operations read only the disclosed view: the
      operations of crates/worth-authz/src/disclosed/ (filter.rs, order.rs,
      page.rs, aggregate.rs, fence.rs) and ranking/ take a `DisclosedRow`.
+     Rows tied on every key are placed by entity, never by the scope that
+     discloses them (`SortKey`), so the model's rows need no scope; the
+     conformance run stands each fixture row in a scope of its own.
   A3 Rights per row are an input here; how they were decided is
      RebacReachability.lean / RebacEarlyExit.lean and Rebac.qnt.
   Reachability: the fixtures `optional_vector`, `page_order_vector` and

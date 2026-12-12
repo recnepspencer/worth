@@ -7,7 +7,7 @@ mod cursor;
 mod matcher;
 mod search;
 
-use worth_authz::{DisclosedField, PageCursor, RowOrder, RowRef, SortDirection, SortKey};
+use worth_authz::{DisclosedField, PageCursor, RowOrder, SortDirection, SortKey};
 use worth_id::EntityId;
 use worth_query_decl::{QueryDecl, QueryParam};
 use worth_value::encode_column;
@@ -89,7 +89,7 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
     let mut found = Vec::with_capacity(rows.len().min(paging.limit));
     for (row, slots) in rows {
         if matcher.admits(&slots)? {
-            found.push((paging.key(row, &slots), (row.entity(), slots)));
+            found.push((paging.key(row.entity(), &slots), (row.entity(), slots)));
         }
     }
     paging.page(pinned, (found, after.as_ref()), plan)
@@ -124,9 +124,9 @@ impl Paging {
         self.limit
     }
 
-    /// The position of `row`, disclosed as `slots`, in the query's order.
-    pub(crate) fn key(&self, row: RowRef, slots: &Slots) -> SortKey {
-        self.order.key(row, |field| slot(slots, field))
+    /// The position of `entity`, disclosed as `slots`, in the query's order.
+    pub(crate) fn key(&self, entity: EntityId, slots: &Slots) -> SortKey {
+        self.order.key(entity, |field| slot(slots, field))
     }
 
     /// The page of the `found` rows (by position) that follow `after`, with

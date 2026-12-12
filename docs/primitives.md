@@ -33,7 +33,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Branch-right probe | `worth-relational/src/view/branch_rights.rs::ReadView::require_on_branch` | The one refusal for a missing branch ability. |
 | Branch-admin rights | `worth-relational/src/view/branch_rights.rs::require_branch_right` | A fork's, deletion's or protection change's branch right, decided on the root the door publishes onto. |
 | Release fence | `worth-authz/src/disclosed/fence.rs::ReleaseFence` | Whether a commit changed what an audience observes, before anything is released. |
-| Disclosed row order | `worth-authz/src/disclosed/order.rs::RowOrder` | Sort keys over disclosed fields, total by row reference. |
+| Disclosed row order | `worth-authz/src/disclosed/order.rs::RowOrder` | Sort keys over disclosed fields, total by entity. The scope that discloses a row never places it. |
 | Authority posture | `worth-relational/src/view/posture.rs::AuthorityPosture` | The digest of exactly what decides what one principal sees on one branch. |
 | Pinned disclosure | `worth-query-host/src/disclose/pinned.rs::Pinned` | A pinned snapshot's commit, disclosed afresh whenever its principal's posture moves. |
 | Expression filters | `worth-query-decl/src/filter.rs::ExpressionFilter` | `where` filters lowered into the disclosed-row predicate seam. |

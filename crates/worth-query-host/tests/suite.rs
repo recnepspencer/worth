@@ -78,6 +78,7 @@ mod suite {
     mod live_presence_wakes;
     mod live_queries;
     mod live_revocation;
+    mod live_scope_moves;
     mod live_switch_disclosure;
     mod lowering_refusals;
     mod merge_preview_and_log;

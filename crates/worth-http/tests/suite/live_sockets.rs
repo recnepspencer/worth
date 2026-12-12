@@ -1,0 +1,276 @@
+//! What a socket and an event stream hold after a row moves between two
+//! scopes their reader sees: every frame applied in turn is the page a
+//! fresh request answers, in order, and its cursor is that page's.
+
+use std::sync::Arc;
+
+use super::bank::{binary, payload, request, subscribe, upgrade, Auth, Test, HIDDEN, MAIN_SCOPE};
+use serde_json::{json, Value};
+use worth_http::{
+    ConnectionId, Error, HttpLimits, QueryCodec, Reactor, WorthBin, WorthFrame, WorthHttpRouter,
+    WorthHttpServer,
+};
+use worth_query_decl::{
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthQuery,
+    WorthSchema,
+};
+use worth_query_host::{
+    Ability, CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, Pace,
+    RamDisk, RamMedia, Rights, Run, Session, Timestamp, MAIN,
+};
+
+#[derive(WorthSchema)]
+#[worth(entity = "shelf.book")]
+pub struct Book {
+    pub rank: i64,
+    pub copies: i64,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "shelf.edit", writes(Book))]
+pub struct Edit {}
+
+/// Four of the books; every one ties on its rank.
+#[derive(Default, WorthQuery)]
+#[worth(query = "shelf.top", from = Book, public, order_by(rank), select(rank, copies), limit = 4)]
+pub struct Top;
+
+// No right is inherited through a relation here, so a move between readable
+// scopes leaves the reader's authority, and its open streams, as they were.
+worth_program! {
+    pub struct Shelf;
+    name: "shelf",
+    entities: [Book],
+    actions: [Edit],
+    queries: [Top],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+impl QueryCodec<Top> for Auth {
+    fn decode(_: &Value) -> Result<Top, Error> {
+        Ok(Top)
+    }
+}
+
+struct World {
+    server: WorthHttpServer<Shelf>,
+    editor: Session<Shelf>,
+    /// The books, in entity order.
+    books: Vec<EntityRef<Book>>,
+}
+
+fn edit<R>(
+    editor: &Session<Shelf>,
+    edit: impl FnMut(&mut Draft<'_, Shelf, Edit>) -> Result<R, worth_query_host::Error>,
+) -> Test<R> {
+    Ok(
+        (editor.act::<Edit, _>(Run::Fresh, editor.principal(), None, edit)?)
+            .executed()?
+            .0,
+    )
+}
+
+fn shelf(count: i64) -> Test<World> {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
+    let key = CursorKey::new([3; 32]);
+    let config = HomeConfig::new(HomeId::from_bytes([9; 16]), clock, key);
+    let home = Home::<Shelf>::open(RamMedia::new(&RamDisk::new()), config)?.0;
+    let g = home.governance();
+    let clerk = g.register_principal(b"clerk")?;
+    let teller = g.register_principal(b"teller")?;
+    let branch = Rights::of(&[Ability::Enter, Ability::Commit]);
+    let rows = Rights::of(&[Ability::Read, Ability::Write]);
+    let grants = [
+        (GrantTarget::Branch(MAIN), branch),
+        (GrantTarget::Scope(MAIN_SCOPE), rows),
+        (GrantTarget::Scope(HIDDEN), rows),
+    ];
+    for (at, (target, rights)) in grants.into_iter().enumerate() {
+        for (name, who) in [("clerk", clerk), ("teller", teller)] {
+            let id = g.grant_id(format!("{name}{at}").as_bytes());
+            g.grant(&Grant::allow(id, who, rights, target))?;
+        }
+    }
+    let editor = home.session(teller)?;
+    let mut books = edit(&editor, |w| {
+        (0..count)
+            .map(|copies| w.insert(Book { rank: 1, copies }))
+            .collect::<Result<Vec<_>, _>>()
+    })?;
+    books.sort_by_key(|book| book.id());
+    let mut routes = WorthHttpRouter::<Shelf>::new();
+    routes.paced_query::<Top, Auth>("/board", Pace::immediate())?;
+    Ok(World {
+        server: WorthHttpServer::new(home, routes, Auth, HttpLimits::default())?,
+        editor,
+        books,
+    })
+}
+
+fn turn(r: &mut Reactor<'_, Shelf>, id: ConnectionId, input: &[u8]) -> Test<Vec<u8>> {
+    let mut out = Vec::new();
+    assert!(
+        !r.step(id, input, &mut out)?.closed,
+        "the stream stays open"
+    );
+    Ok(out)
+}
+
+fn event(bytes: &[u8]) -> Test<WorthFrame> {
+    let text = std::str::from_utf8(bytes)?;
+    let (_, data) = text.split_once("data: ").ok_or("missing event data")?;
+    Ok(serde_json::from_str(data.trim())?)
+}
+
+/// What a client builds from the frames it receives.
+#[derive(Debug, Default, PartialEq)]
+struct Mirror {
+    rows: Vec<Value>,
+    cursor: String,
+}
+
+impl Mirror {
+    fn apply(&mut self, frame: WorthFrame) -> Test {
+        if let WorthFrame::Reset { page, cursor } = frame {
+            self.rows = page.as_array().ok_or("missing page")?.clone();
+            self.cursor = cursor;
+        } else if let WorthFrame::Delta { changes, cursor } = frame {
+            for change in &changes {
+                self.change(change)?;
+            }
+            self.cursor = cursor;
+        } else {
+            return Err(format!("no page in {frame:?}").into());
+        }
+        Ok(())
+    }
+
+    fn change(&mut self, change: &Value) -> Test {
+        if let Some(update) = change.get("Update") {
+            let held = (self.rows.iter_mut()).find(|row| row.get("id") == update.get("id"));
+            let fields = held.and_then(|row| row.get_mut("fields"));
+            let fields = (fields.and_then(Value::as_object_mut)).ok_or("an unknown row")?;
+            for (field, now) in update["patch"].as_object().ok_or("missing patch")? {
+                fields.insert(field.clone(), now.clone());
+            }
+        } else if let Some(enter) = change.get("Enter") {
+            let at = usize::try_from(enter["at"].as_u64().ok_or("missing place")?)?;
+            self.rows.insert(at, enter["row"].clone());
+        } else {
+            let left = change.get("Leave").ok_or("unknown change")?;
+            self.rows.retain(|row| row["id"] != *left);
+        }
+        Ok(())
+    }
+}
+
+/// The page and its tag as a fresh request answers them.
+fn fresh(r: &mut Reactor<'_, Shelf>) -> Test<Mirror> {
+    let id = r.connect(None)?;
+    let answer = String::from_utf8(turn(r, id, &request("GET", "/board", "", ""))?)?;
+    r.disconnect(id);
+    let (head, body) = answer.split_once("\r\n\r\n").ok_or("missing body")?;
+    let tag = (head.lines())
+        .find_map(|line| line.strip_prefix("ETag: "))
+        .ok_or("missing tag")?;
+    let page: Value = serde_json::from_str(body)?;
+    Ok(Mirror {
+        rows: page.as_array().ok_or("missing page")?.clone(),
+        cursor: tag.trim_matches('"').to_owned(),
+    })
+}
+
+/// One field of each row of a page, in the page's order.
+fn column(rows: &[Value], field: &str) -> Test<Vec<Value>> {
+    let values = (rows.iter()).map(|row| row.get("fields")?.get(field).cloned());
+    Ok(values.collect::<Option<_>>().ok_or("missing field")?)
+}
+
+#[test]
+fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
+    let w = shelf(6)?;
+    let mut r = w.server.reactor()?;
+    let (socket, events) = (r.connect(None)?, r.connect(None)?);
+    turn(&mut r, socket, &upgrade())?;
+    let (mut binary_page, mut event_page) = (Mirror::default(), Mirror::default());
+    let reset = turn(&mut r, socket, &binary(&subscribe())?)?;
+    binary_page.apply(WorthBin::decode(payload(&reset)?)?)?;
+    let accept = "Accept: text/event-stream\r\n";
+    let reset = turn(&mut r, events, &request("GET", "/board", accept, ""))?;
+    event_page.apply(event(&reset)?)?;
+    let opened = fresh(&mut r)?;
+    assert_eq!(binary_page, opened);
+    let last = *w.books.get(3).ok_or("missing book")?;
+    for (at, &book) in w.books.iter().enumerate() {
+        let before = fresh(&mut r)?;
+        for scope in [HIDDEN, MAIN_SCOPE, HIDDEN] {
+            edit(&w.editor, |d| d.move_scope(book, scope))?;
+            for stream in [socket, events] {
+                assert!(
+                    turn(&mut r, stream, &[])?.is_empty(),
+                    "a move tells nothing"
+                );
+            }
+            assert_eq!(fresh(&mut r)?, before, "nor changes the page or its tag");
+        }
+        // Patch the last book on the page.
+        let count = 100 + i64::try_from(at)?;
+        edit(&w.editor, |d| d.set(last, Book::COPIES, count))?;
+        let update = turn(&mut r, socket, &[])?;
+        let update = WorthBin::decode(payload(&update)?)?;
+        let WorthFrame::Delta { changes, .. } = &update else {
+            return Err(format!("expected one sparse patch, not {update:?}").into());
+        };
+        let patches: Vec<_> = (changes.iter())
+            .map(|change| change.pointer("/Update/patch"))
+            .collect();
+        assert_eq!(patches, [Some(&json!({ "copies": count }))]);
+        binary_page.apply(update)?;
+        event_page.apply(event(&turn(&mut r, events, &[])?)?)?;
+        let now = fresh(&mut r)?;
+        assert_eq!(column(&now.rows, "copies")?.last(), Some(&json!(count)));
+        assert_eq!(binary_page, now);
+        assert_eq!(event_page, now);
+    }
+    Ok(())
+}
+
+/// Where rights are inherited through a relation, a visible move may move
+/// any of them, so the open stream is closed rather than trusted; the
+/// client purges, and the page it subscribes to next is the fresh one.
+#[test]
+fn a_visible_move_under_inherited_rights_closes_the_socket_for_a_fresh_page() -> Test {
+    use super::bank::{create, open, step, ws, Account, Board, Update};
+    let w = open()?;
+    let g = w.home.governance();
+    let read = Rights::of(&[Ability::Read]);
+    let at = GrantTarget::Scope(HIDDEN);
+    g.grant(&Grant::allow(g.grant_id(b"second"), w.clerk, read, at))?;
+    let editor = w.home.session(w.teller)?;
+    let second = create(&editor, MAIN_SCOPE, 60)?;
+    let first = std::cmp::min_by_key(second, w.account, |row| row.id());
+    let mut r = w.server.reactor()?;
+    let (socket, _) = ws(&mut r)?;
+    editor
+        .act::<Update, _>(Run::Fresh, w.teller, None, |d| d.move_scope(first, HIDDEN))?
+        .executed()?;
+    let mut out = Vec::new();
+    assert!(r.step(socket, &[], &mut out)?.closed);
+    assert_eq!(out, [0x82, 2, 1, 9, 0x88, 2, 0x0f, 0xa3]);
+    w.balance(77)?;
+    let (again, reset) = ws(&mut r)?;
+    let WorthFrame::Reset { page, .. } = WorthBin::decode(payload(&reset)?)? else {
+        return Err("missing reset".into());
+    };
+    let fresh = w.home.session(w.clerk)?.pin()?.query(Board)?;
+    let expected = (fresh.rows().iter())
+        .map(|row| Ok(json!(row.value(Account::BALANCE)?.present())))
+        .collect::<Test<Vec<Value>>>()?;
+    let shown = column(page.as_array().ok_or("missing page")?, "balance")?;
+    assert_eq!(shown, expected);
+    let mut balances = [(second, json!(60)), (w.account, json!(77))];
+    balances.sort_by_key(|(row, _)| row.id());
+    assert_eq!(shown, balances.map(|(_, balance)| balance));
+    assert!(step(&mut r, again, &[])?.is_empty());
+    Ok(())
+}

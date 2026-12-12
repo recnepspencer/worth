@@ -36,7 +36,12 @@ fn oracle(visible: &BTreeMap<RowRef, Vec<&str>>, query: &[&str]) -> Vec<(RowRef,
             matched.then_some((at, score))
         })
         .collect();
-    scored.sort_by(|left, right| right.1.total_cmp(&left.1).then(left.0.cmp(&right.0)));
+    scored.sort_by(|left, right| {
+        right
+            .1
+            .total_cmp(&left.1)
+            .then(left.0.entity().cmp(&right.0.entity()))
+    });
     scored
 }
 
@@ -194,6 +199,23 @@ fn a_sensitive_text_field_counts_only_for_readers_of_sensitive_fields() {
         ScopedCorpus::new(FieldPolicy::Secret).err(),
         Some(Error::SecretFieldNotIndexable)
     );
+}
+
+#[test]
+fn equal_scores_rank_by_entity_in_whatever_scope_each_row_is() {
+    let mut world = FactWorld::new();
+    world.allow_scopes(principal(1), &[Ability::Read], &[1, 2, 3]);
+    for scopes in [[1, 1, 1, 1], [3, 1, 2, 1], [3, 2, 1, 1]] {
+        let mut corpus = ScopedCorpus::new(FieldPolicy::Open).expect("indexes");
+        for (scope, slot) in scopes.into_iter().zip(0..) {
+            let at = RowRef::new(row(1, slot).entity(), ScopeKey::new(scope));
+            let Ok(()) = corpus.upsert(TextDocument::new(at, ["alpha", "beta"]));
+        }
+        let best: Vec<u64> = (rank(&world, &corpus, &["alpha"], 2).expect("ranks").iter())
+            .map(|hit| hit.row().entity().slot())
+            .collect();
+        assert_eq!(best, [0, 1], "{scopes:?}");
+    }
 }
 
 #[test]

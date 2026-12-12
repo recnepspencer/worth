@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use worth_authz::{
     Ability, Aggregate, AggregateValue, Audience, Authorizer, Comparison, DisclosedRow, Disclosure,
-    Error, FieldPolicy, GrantTarget, PageCursor, RebacPolicy, RowFilter, RowOrder, RowShape,
-    SortDirection,
+    Error, FieldPolicy, GrantTarget, PageCursor, RebacPolicy, RowFilter, RowOrder, RowRef,
+    RowShape, SortDirection,
 };
 use worth_id::ScopeKey;
 use worth_value::Value;
@@ -94,6 +94,54 @@ fn keyset_pages_visit_every_row_once_despite_ties() {
         Some(Error::CursorOrderMismatch)
     );
     assert_eq!(order.page(rows, 0, None).err(), Some(Error::ZeroLimit));
+}
+
+/// Rows alike in every field, the one of each slot in `scopes`' scope for
+/// it, as an audience reading scopes 1 to 3 alike sees them.
+fn tied_in(scopes: [u64; 6]) -> Vec<DisclosedRow> {
+    let mut world = FactWorld::new();
+    world.allow_scopes(principal(1), &[Ability::Read], &[1, 2, 3]);
+    let policy = RebacPolicy::new();
+    let access = Authorizer::new(&world, &policy)
+        .access(Audience::new(principal(1), MAIN, at(0)))
+        .expect("access");
+    let disclosure = Disclosure::at_head(access);
+    let shape = RowShape::new([FieldPolicy::Open, FieldPolicy::Sensitive]);
+    (scopes.iter().zip(0..))
+        .map(|(&scope, slot)| {
+            let at = RowRef::new(row(1, slot).entity(), ScopeKey::new(scope));
+            disclosure
+                .project(at, &shape, &[Value::Int(5), Value::Int(5)])
+                .expect("projects")
+                .expect("visible")
+        })
+        .collect()
+}
+
+#[test]
+fn a_tied_row_keeps_its_place_and_cursor_in_every_scope() {
+    let orders = [
+        RowOrder::new(),
+        RowOrder::new().then_by(0, SortDirection::Descending),
+        RowOrder::new().then_by(1, SortDirection::Ascending),
+    ];
+    for order in orders {
+        let listing = |scopes| {
+            let rows = tied_in(scopes);
+            let first = order.page(rows.clone(), 2, None).expect("pages");
+            let after = first.next().expect("more rows follow");
+            let rest = order.page(rows, 9, Some(after)).expect("pages");
+            let slots: Vec<u64> = (first.rows().iter().chain(rest.rows()))
+                .map(|shown| shown.row().entity().slot())
+                .collect();
+            (slots, after.to_bytes().expect("encodes"))
+        };
+        let (slots, cursor) = listing([1; 6]);
+        assert_eq!(slots, [0, 1, 2, 3, 4, 5]);
+        for scopes in [[3, 1, 2, 1, 3, 2], [3, 3, 2, 2, 1, 1], [1, 2, 3, 1, 2, 3]] {
+            assert_eq!(listing(scopes), (slots.clone(), cursor.clone()));
+        }
+    }
 }
 
 #[test]
