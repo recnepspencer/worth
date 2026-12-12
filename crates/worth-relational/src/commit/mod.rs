@@ -48,7 +48,7 @@ pub(crate) use identified::follow_identified_edges;
 pub(crate) use logged::LoggedDelta;
 pub use observations::ObservationRevision;
 pub(crate) use observations::Observations;
-pub(crate) use pins::{SnapshotPin, SnapshotPins};
+pub(crate) use pins::{Retained, SnapshotPin, SnapshotPins};
 pub(crate) use record::{sharing_fields, sharing_of, Advance, DeclarationBinding, Move, RootDelta};
 pub(crate) use relation::moves_relation;
 pub(crate) use root::DbRoot;

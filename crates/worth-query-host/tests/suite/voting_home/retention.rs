@@ -78,8 +78,11 @@ fn pressure_stops_before_append_and_verified_tail_restores_space() {
 fn archived_extension_allows_compacted_snapshot_rejoin() {
     let isolated = Arc::new(AtomicBool::new(false));
     let disconnected = isolated.clone();
+    let lost = Arc::new(AtomicBool::new(false));
+    let leader_down = lost.clone();
     let world = World::network(Some(1 << 20), move |i, j| {
-        (i != 2 && j != 2) || !disconnected.load(Ordering::Acquire)
+        ((i != 2 && j != 2) || !disconnected.load(Ordering::Acquire))
+            && ((i != 0 && j != 0) || !leader_down.load(Ordering::Acquire))
     });
     let [a, b, c] = &world.nodes;
     a.synchronize().unwrap();
@@ -134,21 +137,39 @@ fn archived_extension_allows_compacted_snapshot_rejoin() {
     home.checkpoint().unwrap();
     a.synchronize().unwrap();
     assert_eq!(c.status().unwrap().store.committed.lsn, 1);
+    // The available archive now extends past the installed image.
+    home.governance()
+        .register_principal(b"after-compaction")
+        .unwrap();
+    let tip = a.archive_step(&mut dst, tip, limits).unwrap();
+    assert_eq!(tip.through(), 21);
+    let mut observations = Vec::new();
+    let mut observe = |op: &str, accepted: bool| {
+        let state = c.status().unwrap().store;
+        let joined = state.snapshot_boundary.lsn == 20;
+        let advanced = state.archived.unwrap().lsn == 20;
+        let caught = state.committed.lsn >= 21;
+        let progressed = state.committed.lsn > 21;
+        observations.push(format!(r#"    {{ "op": "{op}", "accepted": {accepted}, "joined": {joined}, "advanced": {advanced}, "caught": {caught}, "progressed": {progressed} }}"#));
+    };
+    observe("start", false);
     isolated.store(false, Ordering::Release);
-    assert!(a.synchronize().is_err());
+    let early = a.synchronize();
+    observe("install", early.is_ok());
+    assert!(early.is_err());
     assert_eq!(c.status().unwrap().store.committed.lsn, 1);
     let held = c.status().unwrap().store.archived;
     c.confirm_archive(&dst, tip, limits).unwrap();
     assert_eq!(c.status().unwrap().store.committed.lsn, 1);
     assert_eq!(c.status().unwrap().store.archived, held);
+    observe("verify", true);
     a.synchronize().unwrap();
+    observe("install", true);
     let joined = c.status().unwrap().store;
-    assert_eq!(
-        joined.snapshot_boundary,
-        a.status().unwrap().store.committed
-    );
-    assert_eq!(joined.committed, joined.snapshot_boundary);
-    assert_eq!(joined.archived, Some(joined.committed));
+    assert_eq!(joined.snapshot_boundary.lsn, 20);
+    assert_eq!(joined.committed, a.status().unwrap().store.committed);
+    assert_eq!(joined.archived, Some(joined.snapshot_boundary));
+    lost.store(true, Ordering::Release);
     world.elect(2);
     c.leader()
         .unwrap()
@@ -157,9 +178,26 @@ fn archived_extension_allows_compacted_snapshot_rejoin() {
         .unwrap();
     c.synchronize().unwrap();
     assert_eq!(
-        a.status().unwrap().store.committed,
+        b.status().unwrap().store.committed,
         c.status().unwrap().store.committed
     );
+    observe("survive", true);
+    let trace=format!("{{\n  \"#meta\": {{ \"format\": \"ITF\" }},\n  \"vars\": [\"op\",\"accepted\",\"joined\",\"advanced\",\"caught\",\"progressed\"],\n  \"states\": [\n{}\n  ]\n}}\n",observations.join(",\n"));
+    if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
+        std::fs::write(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../proofs/quint/store/archive_rejoin.itf.json"
+            ),
+            trace,
+        )
+        .unwrap();
+    } else {
+        assert_eq!(
+            trace,
+            include_str!("../../../../../proofs/quint/store/archive_rejoin.itf.json")
+        );
+    }
     drop(dst);
     std::fs::remove_dir_all(path).unwrap();
 }

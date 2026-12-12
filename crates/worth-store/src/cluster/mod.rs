@@ -8,6 +8,7 @@ mod replication;
 mod rounds;
 mod snapshot;
 mod wire;
+pub use log::CommittedEntry;
 pub use rounds::Voter;
 
 pub use election::{ClusterLeaderToken, RequestVote, Vote};
@@ -53,7 +54,7 @@ pub struct ClusterStore {
     // Indexed prefix commitments only. Payloads stay in the WAL.
     coords: std::collections::VecDeque<LogCoord>,
     role: Role,
-    archive_verified: Option<(LogCoord, LogCoord)>,
+    archive_verified: Vec<LogCoord>,
     serial: u64,
     pending: Option<(u64, LogCoord)>,
     read: Option<(u64, LogCoord)>,
@@ -89,6 +90,38 @@ impl ClusterStore {
         member: ClusterConfig,
         create: bool,
     ) -> Result<Self, Error> {
+        Self::start_with(source, config, member, create, None)
+    }
+
+    /// Offline content repair. Requires the original readable voter manifest
+    /// and WAL. Only exact missing/damaged objects can come from the donor.
+    /// No vote, term, log coordinate or archive acknowledgement is imported.
+    pub fn repair_from(
+        media: impl Media + 'static,
+        config: StoreConfig,
+        member: ClusterConfig,
+        donor: &Self,
+    ) -> Result<Self, Error> {
+        donor.health.check()?;
+        let other = donor.durable.config;
+        if member.digest != other.digest || member.local == other.local {
+            return Err(Error::ForeignCommit);
+        }
+        Self::start_with(
+            StoreSource::Shared(Arc::new(media)),
+            config,
+            member,
+            false,
+            Some(&donor.storage.blobs),
+        )
+    }
+    fn start_with(
+        source: StoreSource,
+        config: StoreConfig,
+        member: ClusterConfig,
+        create: bool,
+        donor: Option<&crate::BlobStore>,
+    ) -> Result<Self, Error> {
         if config.home != member.genesis.home {
             return Err(refused("cluster home mismatch"));
         }
@@ -104,8 +137,12 @@ impl ClusterStore {
                 return Err(refused("voter directory mode"));
             }
             let mut manifest = if create {
-                if !media.list("")?.is_empty() {
-                    return Err(Error::DirectoryOccupied);
+                // A killed first atomic_replace can leave only its staging
+                // file. Never treat any published state as fresh membership.
+                match media.list("")?.as_slice() {
+                    [] => {}
+                    [name] if name == "manifest.0.tmp" => media.remove(name)?,
+                    _ => return Err(Error::DirectoryOccupied),
                 }
                 let mut m = Manifest::fresh(config.home);
                 m.voter = Some(Box::new(VoterState::new(member)));
@@ -127,7 +164,7 @@ impl ClusterStore {
             Ok((manifest, Default::default(), epochs))
         })?;
         let health = media.health();
-        let (tip, coords) = log::recover(media.as_ref(), &mut manifest, &blobs)?;
+        let (tip, coords) = log::recover(media.as_ref(), &mut manifest, &blobs, donor)?;
         for repair in repairs {
             repair.apply(media.as_ref())?;
         }
@@ -152,12 +189,13 @@ impl ClusterStore {
             first,
             coords,
             role: Role::Follower(None),
-            archive_verified: None,
+            archive_verified: Vec::new(),
             serial: 0,
             pending: None,
             read: None,
         };
         store.restore_hold()?;
+        store.reclaim_images()?;
         Ok(store)
     }
 
@@ -223,6 +261,7 @@ impl ClusterStore {
             self.storage.media.as_ref(),
             &mut m,
             &self.storage.blobs,
+            None,
         ))?;
         self.storage.wal.reset_tip(tip);
         self.coords = coords;
@@ -236,15 +275,14 @@ impl ClusterStore {
     pub fn stage(&mut self, bytes: &[u8]) -> Result<BlobId, Error> {
         self.storage.blobs.put(bytes)
     }
+    /// Keep the object and its chunks live across checkpoint installation.
+    pub fn object_reader(&self, id: BlobId) -> Result<crate::BlobReader, Error> {
+        self.storage.blobs.reader(id)
+    }
     pub fn object(&self, id: BlobId) -> Result<Vec<u8>, Error> {
         self.storage.blobs.read_all(id)
     }
     pub fn committed_record(&self, lsn: u64) -> Result<Vec<u8>, Error> {
-        self.health.check()?;
-        if lsn > self.durable.committed.lsn {
-            return Err(Error::OutsideCoverage);
-        }
-        let bytes = self.frame(lsn)?;
-        Ok(log::decode(&bytes)?.payload.to_vec())
+        Ok(self.committed_entry(lsn)?.payload)
     }
 }

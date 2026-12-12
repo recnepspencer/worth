@@ -232,3 +232,68 @@ module VoterRecoveryTrace {
     o.oldBytes == r.oldBytes, o.crashed == r.crashed, o.opened == r.opened
   }
 }
+
+// Assumptions & Code-Path Map: fixed member at prefix 1, checkpoint 20,
+// verified range through 21. ArchiveRejoin is independent of election
+// scheduling in Agreement. SafeRejoin includes availability: a verified
+// matching chain must allow the attempted installation. Atomic publication
+// and crash rollback within that install are covered by VoterRecovery.
+// archive/chain.rs verify_chain authenticates range contents. Matching
+// group/anchor and image coordinates are inputs to cluster/snapshot.rs
+// accept_archive and install. The two healthy voters share one history.
+// The surviving pair may elect and advance after rounds.rs catch_up.
+// Simulate a restart by forgetting evidence. Five steps cover refusal,
+// verification, restart, verification and retry. The production trace is
+// worth-query-host/tests/suite/voting_home/retention.rs. Outside: hashes,
+// segment bytes, reader retention, TLS delivery and election timing.
+module ArchiveRejoin {
+  const bug: str
+  type State = { anchored: bool, verified: bool, accepted: bool, joined: bool, advanced: bool,
+                 progressed: bool, broken: bool }
+  var a: State
+  action init = a' = { anchored:false, verified:false, accepted:false, joined:false,
+                       advanced:false, progressed:false, broken:false }
+  action verify(anchor:bool):bool = all {
+    not(a.joined),
+    a' = { ...a, accepted: anchor or bug == "fork", verified: anchor or bug == "fork",
+           anchored: anchor }
+  }
+  action install(matchesPoint:bool):bool = {
+    val valid = a.verified and matchesPoint
+    val allow = (valid and bug != "local-only") or bug == "bare"
+      or (a.verified and bug == "tip-only")
+    all { not(a.joined),
+      a' = { ...a, accepted:allow, joined:allow, advanced:allow,
+             broken:a.broken or allow != valid } }
+  }
+  action restart = a' = { ...a, verified:false, accepted:false }
+  action survive = all { a.joined, a' = { ...a, progressed:true, accepted:true } }
+  action step = {
+    nondet choice = Set(true,false).oneOf()
+    any { verify(choice), install(choice), restart, survive }
+  }
+  val SafeRejoin = not(a.broken) and (a.joined == a.advanced)
+    and (not(a.verified) or a.anchored)
+    and (not(a.progressed) or a.joined)
+  val witnessSurvive = a.progressed
+}
+module VerifiedRejoin { import ArchiveRejoin(bug="none").* }
+module BarePosition { import ArchiveRejoin(bug="bare").* }
+module AcceptFork { import ArchiveRejoin(bug="fork").* }
+module TipWithoutPoint { import ArchiveRejoin(bug="tip-only").* }
+module LocalCoverageOnly { import ArchiveRejoin(bug="local-only").* }
+module RejoinTrace {
+  import ArchiveRejoin(bug="none").*
+  type Observation = { op:str, accepted:bool, joined:bool, advanced:bool,
+                       caught:bool, progressed:bool }
+  action start = init
+  action replay(o:Observation):bool = any {
+    all { o.op == "verify", verify(true) },
+    all { o.op == "install", install(true) },
+    all { o.op == "survive", survive }
+  }
+  def matches(o:Observation):bool = and {
+    SafeRejoin, o.accepted == a.accepted, o.joined == a.joined,
+    o.advanced == a.advanced, o.caught == a.joined, o.progressed == a.progressed
+  }
+}

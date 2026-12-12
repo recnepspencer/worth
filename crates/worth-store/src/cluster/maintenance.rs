@@ -15,31 +15,17 @@ impl Voter {
         }
         Ok((s.wire_frame(lsn)?, s.coord(lsn)?, s.references(lsn)?))
     }
-    pub(crate) fn verify_tip(&self, through: u64, digest: [u8; 32]) -> Result<(), Error> {
+    pub(crate) fn verify_coverage(
+        &self,
+        t: &ClusterLeaderToken,
+        coverage: Vec<LogCoord>,
+    ) -> Result<(), Error> {
         let mut s = self.lock()?;
-        let point = s.coord(through)?;
-        if point.lsn > s.durable.committed.lsn || point.digest != digest {
-            return Err(Error::ArchiveDiverged);
-        }
-        if s.durable.archived.is_some() {
-            s.acknowledge_archive(point)?
-        }
-        Ok(())
+        s.authorize(t)?;
+        s.accept_archive(coverage)
     }
-    pub(crate) fn verify_extension(&self, anchor: LogCoord, tip: LogCoord) -> Result<(), Error> {
-        let mut s = self.lock()?;
-        s.health.check()?;
-        if s.durable.archived.is_none()
-            || !matches!(s.role, super::Role::Follower(_))
-            || s.durable.committed != anchor
-            || tip.lsn <= anchor.lsn
-            || tip.term < anchor.term
-        {
-            return Err(Error::ArchiveDiverged);
-        }
-        // Volatile until the exact snapshot and archive cut publish together.
-        s.archive_verified = Some((anchor, tip));
-        Ok(())
+    pub(crate) fn confirm_chain(&self, coverage: Vec<LogCoord>) -> Result<(), Error> {
+        self.lock()?.confirm_chain(coverage)
     }
     pub fn genesis(&self) -> Result<ClusterGenesis, Error> {
         Ok(self.lock()?.durable.config.genesis)

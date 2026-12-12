@@ -34,9 +34,9 @@ impl ClusterStore {
         if self.durable.archived.is_some() {
             return Err(Error::ArchiveState);
         }
-        if cap == 0 {
-            return Err(Error::ArchivePressure);
-        }
+        self.storage
+            .wal
+            .check_hold_capacity(cap, super::log::ENVELOPE_BYTES + 1)?;
         self.durable.archive_cap = cap;
         self.durable.archived = Some(self.durable.snapshot_boundary);
         // Rebuild the existing WAL budget and pins before accepting work.
@@ -48,22 +48,50 @@ impl ClusterStore {
         }
         self.persist()
     }
-    /// The trusted archive owner presents its freshly verified external
-    /// prefix. A reboot or leadership change invalidates that observation.
-    pub fn acknowledge_archive(&mut self, point: LogCoord) -> Result<(), Error> {
+    pub(crate) fn archive_genesis(&self) -> crate::ClusterGenesis {
+        self.durable.config.genesis
+    }
+
+    pub(crate) fn confirm_chain(&mut self, coverage: Vec<LogCoord>) -> Result<(), Error> {
+        self.durable.archived.ok_or(Error::ArchiveState)?;
+        self.accept_archive(coverage)
+    }
+
+    // The archive owner has verified the range outside consensus locks.
+    // Check its anchor again under the lock before recording any evidence.
+    pub(super) fn accept_archive(&mut self, coverage: Vec<LogCoord>) -> Result<(), Error> {
         self.health.check()?;
-        let prior = self.durable.archived.ok_or(Error::ArchiveState)?;
-        if point.lsn < prior.lsn
-            || point.lsn > self.durable.committed.lsn
-            || self.coord(point.lsn)? != point
+        let local = self.durable.committed;
+        let end = coverage.last().ok_or(Error::OutsideCoverage)?.lsn;
+        let start = end.min(local.lsn);
+        let point = self.coord(start)?;
+        // The local hash chain starts at the full genesis configuration
+        // digest, binding membership, cluster and epoch as well as lineage.
+        if coverage.first() != Some(&point) {
+            return Err(Error::ArchiveDiverged);
+        }
+        if end > local.lsn
+            && (!matches!(self.role, Role::Follower(_)) || self.durable.archived.is_none())
         {
             return Err(Error::ArchiveDiverged);
         }
-        self.durable.archived = Some(point);
-        self.persist()?;
-        self.storage.wal.acknowledged(point.lsn);
-        self.archive_verified = Some((point, point));
+        if let Some(prior) = self.durable.archived {
+            if start < prior.lsn {
+                return Err(Error::ArchiveDiverged);
+            }
+            if end <= local.lsn {
+                self.durable.archived = Some(point);
+                self.persist()?;
+                self.storage.wal.acknowledged(start);
+            }
+            self.archive_verified = coverage;
+        }
         Ok(())
+    }
+    fn covered(&self, point: LogCoord) -> bool {
+        self.archive_verified
+            .binary_search_by_key(&point.lsn, |p| p.lsn)
+            .is_ok_and(|i| self.archive_verified.get(i) == Some(&point))
     }
     pub fn snapshot(&mut self, applied: LogCoord, image: &[u8]) -> Result<ClusterSnapshot, Error> {
         self.health.check()?;
@@ -115,7 +143,7 @@ impl ClusterStore {
         // The verified range must start at this exact local prefix and
         // end at the donor's coordinate. A future archive tip alone never
         // advances retention or authorizes retirement of an unrelated log.
-        if d.archived.is_some() && self.archive_verified != Some((d.committed, p)) {
+        if d.archived.is_some() && (!self.covered(d.committed) || !self.covered(p)) {
             return Err(Error::ArchiveBehind);
         }
         self.storage.blobs.verify_object(snapshot.image)?;
@@ -146,7 +174,23 @@ impl ClusterStore {
             m.durable_through = p.lsn;
         }
         self.reload(m)?;
-        self.archive_verified = d.archived.map(|_| (p, p));
-        Ok(())
+        self.checked(self.reclaim_images())
+    }
+
+    // Called only after the manifest and all retained WAL dependencies
+    // are durable. An interrupted pass repeats on the next open.
+    pub(super) fn reclaim_images(&self) -> Result<(), Error> {
+        let Some(image) = self.durable.image else {
+            return Ok(());
+        };
+        let mut live = vec![image];
+        let base = self.durable.snapshot_boundary.lsn;
+        for lsn in base + 1..=self.last().lsn {
+            let bytes = self.frame(lsn)?;
+            let ids = super::log::decode(&bytes)?.dependencies.as_chunks::<32>().0;
+            live.extend(ids.iter().map(|id| BlobId::from_bytes(*id)));
+        }
+        self.storage.blobs.adopted(live.iter().copied())?;
+        self.storage.blobs.reclaim_voter(&live)
     }
 }

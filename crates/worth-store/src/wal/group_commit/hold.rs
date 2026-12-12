@@ -88,10 +88,17 @@ impl Hold {
 }
 
 impl WalLog {
-    pub(crate) fn begin_hold(&self, cut: u64, cap: u64) -> Result<(), Error> {
-        if cap < MAINTENANCE + HEADER + usize_to_u64(crate::kernel::FRAME_HEADER_BYTES) {
+    pub(crate) fn check_hold_capacity(&self, cap: u64, envelope: usize) -> Result<(), Error> {
+        let minimum =
+            MAINTENANCE + HEADER + usize_to_u64(crate::kernel::FRAME_HEADER_BYTES + envelope);
+        if cap < minimum {
             return Err(Error::ArchivePressure);
         }
+        Ok(())
+    }
+
+    pub(crate) fn begin_hold(&self, cut: u64, cap: u64) -> Result<(), Error> {
+        self.check_hold_capacity(cap, 0)?;
         self.seal()?;
         let mut s = self.lock();
         if s.hold.is_some()

@@ -25,7 +25,7 @@ impl BlobStore {
     pub(crate) fn verify_object(&self, id: BlobId) -> Result<(), Error> {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
-        self.reader(id)?.visit_chunks(|chunk| {
+        self.reader(id)?.visit_verified(false, |chunk| {
             hash.update(chunk);
             Ok(())
         })?;
@@ -124,13 +124,17 @@ impl BlobReader {
         self.len == 0
     }
 
-    pub fn visit_chunks(
+    pub fn visit_chunks(&self, visit: impl FnMut(&[u8]) -> Result<(), Error>) -> Result<(), Error> {
+        self.visit_verified(true, visit)
+    }
+    fn visit_verified(
         &self,
+        quarantine: bool,
         mut visit: impl FnMut(&[u8]) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let mut left = self.len;
         for id in &self.chunks {
-            let chunk = self.pin.store.read_chunk(id)?;
+            let chunk = self.pin.store.checked_chunk(id, quarantine)?;
             let len = usize_to_u64(chunk.len());
             if len == 0 || len != left.min(usize_to_u64(CHUNK_BYTES)) {
                 return Err(Error::corrupt(

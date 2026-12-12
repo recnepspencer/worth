@@ -61,7 +61,7 @@ impl ClusterStore {
         }
     }
     pub fn step_down(&mut self) {
-        self.archive_verified = None;
+        self.archive_verified.clear();
         self.role = Role::Follower(None);
         self.pending = None;
         self.read = None;
@@ -153,7 +153,7 @@ impl ClusterStore {
             return Err(Error::ForeignCommit);
         }
         let generation = Arc::new(());
-        self.archive_verified = None;
+        self.archive_verified.clear();
         self.role = Role::Leader(generation.clone());
         Ok(ClusterLeaderToken {
             term: reply.term,

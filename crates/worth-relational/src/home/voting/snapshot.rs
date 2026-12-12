@@ -82,6 +82,7 @@ impl Home {
         if point.digest != image.point().prefix_digest() {
             return Err(Error::HomeClosed);
         }
+        let _readers = self.voter_readers()?;
         voter.checkpoint(t, point, &image.into_bytes())?;
         Ok(point.lsn)
     }

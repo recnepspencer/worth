@@ -41,6 +41,27 @@ impl BlobRepair {
 }
 
 impl BlobStore {
+    /// Repair an immutable object from independently verified bytes. An
+    /// unreadable frame can still have an index entry. Bypass deduplication
+    /// for these chunks and roll past any tail awaiting recovery repairs.
+    pub(crate) fn restore_object(&self, id: crate::BlobId, donor: &Self) -> Result<(), Error> {
+        let bytes = donor.read_bytes(id, false)?;
+        if super::sha256(&bytes) != id.to_bytes() {
+            return Err(Error::ArchiveDiverged);
+        }
+        {
+            let mut state = self.inner.state()?;
+            state.index.detach_tail();
+            for chunk in bytes.chunks(super::CHUNK_BYTES) {
+                state.index.remove_chunk(&super::sha256(chunk));
+            }
+        }
+        if self.put(&bytes)? != id {
+            return Err(Error::ArchiveDiverged);
+        }
+        self.verify_object(id)
+    }
+
     /// Read the index and leases as they will stand after repair.
     pub(crate) fn scan(
         media: Arc<dyn Media>,

@@ -8,6 +8,20 @@ use std::collections::VecDeque;
 
 use worth_id::{usize_to_u64, CommitSeq, RecoveryEpoch, Stamp};
 
+pub(super) const ENVELOPE_BYTES: usize = 53;
+
+/// One committed operation, with the authority and closure of this frame.
+/// Followers can apply a batch even when it crosses election boundaries.
+// v2-guard: plain-data
+#[derive(Debug)]
+pub struct CommittedEntry {
+    pub point: LogCoord,
+    pub barrier: bool,
+    pub floor: u64,
+    pub attachments: Vec<BlobId>,
+    pub payload: Vec<u8>,
+}
+
 pub(crate) struct Entry<'a> {
     config: [u8; 32],
     pub(crate) term: u64,
@@ -25,7 +39,7 @@ pub(super) fn encode(
     objects: &[BlobId],
     payload: &[u8],
 ) -> Result<Vec<u8>, Error> {
-    let len = 53usize
+    let len = ENVELOPE_BYTES
         .saturating_add(objects.len().saturating_mul(32))
         .saturating_add(payload.len());
     if len > crate::kernel::MAX_FRAME_PAYLOAD {
@@ -75,15 +89,26 @@ fn extend(
     blobs: &BlobStore,
 ) -> Result<LogCoord, Error> {
     let entry = decode(bytes)?;
+    for id in entry.dependencies.as_chunks::<32>().0 {
+        blobs.verify_object(BlobId::from_bytes(*id))?;
+    }
+    coordinate(config, prev, bytes, entry)
+}
+
+// A durable frame already passed full closure validation at append/open.
+// Check the exact WAL bytes on every match without streaming its blobs.
+fn coordinate(
+    config: ClusterConfig,
+    prev: LogCoord,
+    bytes: &[u8],
+    entry: Entry<'_>,
+) -> Result<LogCoord, Error> {
     if entry.config != config.digest
         || entry.term < prev.term
         || entry.barrier != (entry.term > prev.term)
         || entry.term <= u64::from(config.genesis.epoch_floor)
     {
         return Err(Error::ArchiveDiverged);
-    }
-    for id in entry.dependencies.as_chunks::<32>().0 {
-        blobs.verify_object(BlobId::from_bytes(*id))?;
     }
     let lsn = prev.lsn.checked_add(1).ok_or(Error::Exhausted)?;
     let stamp = Stamp::new(RecoveryEpoch::new(epoch(entry.term)?), CommitSeq::new(lsn));
@@ -101,11 +126,10 @@ pub(super) fn recover(
     media: &dyn Media,
     m: &mut Manifest,
     blobs: &BlobStore,
+    donor: Option<&BlobStore>,
 ) -> Result<(WalTip, VecDeque<LogCoord>), Error> {
     let d = m.voter.as_deref().ok_or(Error::ForeignCommit)?;
-    if let Some(id) = d.image {
-        blobs.verify_object(id)?;
-    }
+    let mut objects = std::collections::BTreeSet::from_iter(d.image);
     // While intent is live scan_log reads only through the matched boundary.
     // Segments after it may already have disappeared in any order.
     let mut scan = scan_log(media, m)?;
@@ -115,12 +139,21 @@ pub(super) fn recover(
     let mut floor = d.snapshot_floor;
     let mut committed_floor = floor;
     for record in &scan.records {
-        let next_floor = decode(record.payload())?.floor;
+        let entry = decode(record.payload())?;
+        objects.extend(
+            entry
+                .dependencies
+                .as_chunks::<32>()
+                .0
+                .iter()
+                .map(|id| BlobId::from_bytes(*id)),
+        );
+        let next_floor = entry.floor;
         if next_floor < floor {
             return Err(Error::ArchiveDiverged);
         }
         floor = next_floor;
-        last = extend(d.config, last, record.payload(), blobs)?;
+        last = coordinate(d.config, last, record.payload(), entry)?;
         if last.lsn != record.lsn().get() || last.term != u64::from(record.stamp().epoch().get()) {
             return Err(Error::ArchiveDiverged);
         }
@@ -137,6 +170,32 @@ pub(super) fn recover(
     {
         return Err(Error::ArchiveDiverged);
     }
+    // Repair never rewrites a log entry. Validate the complete local
+    // history before asking the donor for any content, and reserve this
+    // open's lease generation before issuing the first blob writer.
+    let mut reserved = false;
+    for id in objects {
+        if let Err(error) = blobs.verify_object(id) {
+            let Some(source) = donor else {
+                return Err(error);
+            };
+            if !matches!(
+                error,
+                Error::BlobMissing { .. }
+                    | Error::ChunkCorrupt { .. }
+                    | Error::Corrupt { .. }
+                    | Error::ArchiveDiverged
+                    | Error::NotFound { .. }
+            ) {
+                return Err(error);
+            }
+            if !reserved {
+                media.atomic_replace(crate::manifest::MANIFEST_NAME, &m.encode()?)?;
+                reserved = true;
+            }
+            blobs.restore_object(id, source)?;
+        }
+    }
     let (tip, _) = reserve_wal(media, m, &mut scan)?;
     Ok((tip, coords))
 }
@@ -151,6 +210,27 @@ fn pins(blobs: &BlobStore, bytes: &[u8]) -> Result<crate::PinnedBlobs, Error> {
 }
 
 impl ClusterStore {
+    pub fn committed_entry(&self, lsn: u64) -> Result<CommittedEntry, Error> {
+        self.health.check()?;
+        if lsn > self.durable.committed.lsn {
+            return Err(Error::OutsideCoverage);
+        }
+        let bytes = self.frame(lsn)?;
+        let entry = decode(&bytes)?;
+        Ok(CommittedEntry {
+            point: self.coord(lsn)?,
+            barrier: entry.barrier,
+            floor: entry.floor,
+            attachments: entry
+                .dependencies
+                .as_chunks::<32>()
+                .0
+                .iter()
+                .map(|id| BlobId::from_bytes(*id))
+                .collect(),
+            payload: entry.payload.to_vec(),
+        })
+    }
     pub(super) fn restore_hold(&self) -> Result<(), Error> {
         if let Some(ack) = self.durable.archived {
             if self.coord(ack.lsn)? != ack {
@@ -187,11 +267,11 @@ impl ClusterStore {
         let bytes = self.storage.media.read_range(&name, loan.starts_at, len)?;
         let term = epoch(point.term)?;
         let frame = strict_kind(&bytes, lsn, term, term, CLUSTER_FRAME)?;
-        if extend(
+        if coordinate(
             self.durable.config,
             prev,
             frame.payload,
-            &self.storage.blobs,
+            decode(frame.payload)?,
         )? != point
         {
             return Err(Error::ArchiveDiverged);
@@ -242,6 +322,14 @@ impl ClusterStore {
             return self.checked(Err(Error::ForeignCommit));
         }
         self.coords.push_back(point);
+        self.storage.blobs.adopted(
+            decode(bytes)?
+                .dependencies
+                .as_chunks::<32>()
+                .0
+                .iter()
+                .map(|id| BlobId::from_bytes(*id)),
+        )?;
         // A match promises readable, exact bytes, including the object closure.
         self.checked(self.frame(point.lsn))?;
         self.persist()?;

@@ -117,6 +117,7 @@ WITNESSES: list[tuple[str, str, str]] = [
 # (model file, trace module, recorded trace)
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (HERE / "ClusterFailover.qnt", "ClusterTrace", HERE / "cluster.itf.json"),
+    (HERE / "ClusterFailover.qnt", "RejoinTrace", HERE / "archive_rejoin.itf.json"),
     (HERE / "ClusterFailover.qnt", "VoterRecoveryTrace", HERE / "voter_cleanup.itf.json"),
     (HERE / "RecursiveRecovery.qnt", "RecursiveRecoveryTrace", HERE / "recursive.itf.json"),
     (HERE / "DirectoryOpen.qnt", "DirectoryOpenTrace", HERE / "directory.itf.json"),
@@ -163,6 +164,12 @@ def rows() -> list[Row]:
     table: list[Row] = []
     cluster = str(HERE / "ClusterFailover.qnt")
     for mode, module, prop, bound in [
+        ("check", "VerifiedRejoin", "SafeRejoin", "5"),
+        ("witness", "VerifiedRejoin", "witnessSurvive", "3"),
+        ("refute", "BarePosition", "SafeRejoin", "1"),
+        ("refute", "AcceptFork", "SafeRejoin", "1"),
+        ("refute", "TipWithoutPoint", "SafeRejoin", "2"),
+        ("refute", "LocalCoverageOnly", "SafeRejoin", "2"),
         ("check", "DurableRecovery", "Reopenable", "8"),
         ("witness", "DurableRecovery", "witnessRollback", "3"),
         ("witness", "DurableRecovery", "witnessSnapshot", "4"),
@@ -242,6 +249,7 @@ def main(argv: list[str]) -> int:
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
     passed.append(rejects_tampering("cluster.itf.json", "ClusterTrace", 2, "committed", 1))
+    passed.append(rejects_tampering("archive_rejoin.itf.json", "RejoinTrace", 2, "advanced", True))
     passed.append(rejects_tampering("voter_cleanup.itf.json", "VoterRecoveryTrace", 3, "reserved", False))
     return 0 if all(passed) else 1
 

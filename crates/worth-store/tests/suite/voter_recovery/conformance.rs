@@ -24,7 +24,7 @@ fn vote_replay_conflict_and_snapshot_decisions_match_lean() {
     b.enroll_archive(65536).unwrap();
     let image = b.snapshot(point, b"materialized").unwrap();
     let held = b.install(B, image);
-    b.acknowledge_archive(point).unwrap();
+    b.acknowledge_archive(&custody::evidence(point)).unwrap();
     let admitted = b.install(B, image);
     let stale = b.vote(C, c.campaign().unwrap()).unwrap();
     // Another election starts with C one position behind in the same term.

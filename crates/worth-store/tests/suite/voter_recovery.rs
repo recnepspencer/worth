@@ -5,6 +5,8 @@ use worth_store::{
 };
 
 mod conformance;
+mod custody;
+mod donor;
 mod persistence;
 mod restart;
 

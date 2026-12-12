@@ -1,0 +1,11 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["op","accepted","joined","advanced","caught","progressed"],
+  "states": [
+    { "op": "start", "accepted": false, "joined": false, "advanced": false, "caught": false, "progressed": false },
+    { "op": "install", "accepted": false, "joined": false, "advanced": false, "caught": false, "progressed": false },
+    { "op": "verify", "accepted": true, "joined": false, "advanced": false, "caught": false, "progressed": false },
+    { "op": "install", "accepted": true, "joined": true, "advanced": true, "caught": true, "progressed": false },
+    { "op": "survive", "accepted": true, "joined": true, "advanced": true, "caught": true, "progressed": true }
+  ]
+}

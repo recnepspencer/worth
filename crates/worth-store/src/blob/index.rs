@@ -324,6 +324,22 @@ impl BlobIndex {
         self.settle(segment, len, synced)
     }
 
+    pub(super) fn detach_tail(&mut self) {
+        self.active = None;
+    }
+
+    // Snapshot turnover can strand many images in a single large active
+    // segment. Make it eligible for the same copy-forward pass as a roll.
+    pub(super) fn seal_dead_tail(&mut self) {
+        if self
+            .active
+            .and_then(|id| self.segment(id))
+            .is_some_and(|s| s.dead() > 0)
+        {
+            self.active = None;
+        }
+    }
+
     /// The sealed segments: every one but the active one.
     pub(crate) fn sealed(&self) -> impl Iterator<Item = (u64, SegmentState)> + '_ {
         self.segments

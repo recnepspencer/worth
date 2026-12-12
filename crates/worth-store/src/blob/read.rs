@@ -121,7 +121,11 @@ impl BlobStore {
         self.checked_chunk(chunk, true)
     }
 
-    fn checked_chunk(&self, chunk: &ChunkId, quarantine: bool) -> Result<Vec<u8>, Error> {
+    pub(super) fn checked_chunk(
+        &self,
+        chunk: &ChunkId,
+        quarantine: bool,
+    ) -> Result<Vec<u8>, Error> {
         let locate = |index: &BlobIndex| index.chunk(chunk);
         match self.read_verified(locate, |frame| verified_chunk(frame, chunk))? {
             Checked::Sound(bytes) => Ok(bytes),

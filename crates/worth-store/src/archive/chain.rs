@@ -195,7 +195,13 @@ impl BackupArchive {
         tip: RangeReceipt,
         limits: RecoveryLimits,
     ) -> Result<VerifiedChain, Error> {
-        self.check_chain(tip, limits, &mut None)
+        let chain = self.check_chain(tip, limits, &mut None)?;
+        if chain.base().receipt().voter_prefix.is_some() {
+            // A visible successor may have lost the reply to its namespace
+            // flush. Make its name durable before it can release a voter hold.
+            self.media.sync_namespace("")?;
+        }
+        Ok(chain)
     }
 
     pub(super) fn check_chain(

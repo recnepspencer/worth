@@ -103,6 +103,13 @@ The voter checks that observation against the local committed log.
 A lagging follower can verify an external range from its exact committed
 prefix through a newer snapshot. The observation stays volatile until
 installation publishes the snapshot, commit and archive cut atomically.
+A verified range may continue beyond that cut. The follower checks both
+coordinates against the same chain. It retains the current image and the
+attachments of every surviving WAL entry, including the private suffix.
+The blob collector respects pinned readers, archive holds and staging leases.
+Recovery repeats an interrupted collection after reserving the manifest.
+Offline repair reads the original term and vote, validates the local log,
+then copies only objects matching the hashes already recorded there.
 
 A WAL leader syncs a cohort and releases its turn. Before issuing any
 durable proof, including a barrier promotion or pending upgrade, Store

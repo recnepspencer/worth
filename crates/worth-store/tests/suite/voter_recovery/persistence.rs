@@ -90,7 +90,7 @@ fn snapshot_turnover_preserves_local_vote_term_hold_and_object() {
         b.campaign().unwrap();
         drop(b);
         let mut b = fault(&disk, B, MediaOp::AtomicReplace, 2, effect);
-        b.acknowledge_archive(point).unwrap();
+        b.acknowledge_archive(&custody::evidence(point)).unwrap();
         assert!(matches!(b.install(A, snapshot), Err(Error::Crashed)));
         drop(b);
         let mut b = reopen(&disk, B);
@@ -105,7 +105,7 @@ fn snapshot_turnover_preserves_local_vote_term_hold_and_object() {
             effect == FaultEffect::CrashAfter
         );
         assert!(matches!(b.install(A, snapshot), Err(Error::ArchiveBehind)));
-        b.acknowledge_archive(point).unwrap();
+        b.acknowledge_archive(&custody::evidence(point)).unwrap();
         b.install(A, snapshot).unwrap();
         assert_eq!(
             b.object(b.installed().unwrap().unwrap().image()).unwrap(),
@@ -216,7 +216,7 @@ fn archive_pressure_refuses_before_assignment_and_compaction_releases_capacity()
         Err(Error::ArchivePressure)
     ));
     assert_eq!(a.status().unwrap().last_durable, point);
-    a.acknowledge_archive(point).unwrap();
+    a.acknowledge_archive(&custody::evidence(point)).unwrap();
     let image = a.snapshot(point, b"base").unwrap();
     a.install(A, image).unwrap();
     a.publish(&t, 2, b"admitted", &[]).unwrap();

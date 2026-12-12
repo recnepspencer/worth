@@ -310,15 +310,15 @@ impl Voter {
     pub fn record(&self, t: &ClusterLeaderToken, lsn: u64) -> Result<RecoveredRecord, Error> {
         let s = self.lock()?;
         s.authorize(t)?;
-        let payload = s.committed_record(lsn)?;
+        let entry = s.committed_entry(lsn)?;
         let stamp = Stamp::new(
-            RecoveryEpoch::new(super::epoch(s.coord(lsn)?.term)?),
+            RecoveryEpoch::new(super::epoch(entry.point.term)?),
             CommitSeq::new(lsn),
         );
         Ok(RecoveredRecord {
             lsn: crate::Lsn::new(lsn),
             stamp,
-            payload,
+            payload: entry.payload,
         })
     }
 }

@@ -32,6 +32,31 @@ pub(super) struct Reachability {
 }
 
 impl Reachability {
+    fn include_readers(
+        &mut self,
+        root: &Arc<DbRoot>,
+        pins: &[crate::commit::Retained],
+    ) -> Result<(), Error> {
+        self.tips.extend(pins.iter().filter_map(|pin| pin.commit));
+        let records = RowKey::cluster_range(Scope::Home, SystemCluster::Records.id());
+        // Pins are registered in snapshot order. Skip the current
+        // root and repeated registrations of the same record tree.
+        let mut previous = root;
+        for pinned in pins.iter().filter_map(|pin| pin.records.as_ref()) {
+            if Arc::ptr_eq(pinned, root) || Arc::ptr_eq(pinned, previous) {
+                continue;
+            }
+            let mut marked = Ok(());
+            pinned.home_rows.scan(&records, |_, row| {
+                if marked.is_ok() {
+                    marked = self.mark(row.cell());
+                }
+            })?;
+            marked?;
+            previous = pinned;
+        }
+        Ok(())
+    }
     fn mark(&mut self, fields: &[Value]) -> Result<(), Error> {
         for field in fields {
             if let Value::Blob(blob) = field {
@@ -201,6 +226,20 @@ impl Reachability {
 }
 
 impl Home {
+    // The image embeds its own closure. The live Home and older pins
+    // still read individual objects while Store retires the preceding image.
+    pub(super) fn voter_readers(&self) -> Result<Vec<BlobReader>, Error> {
+        let root = self.root()?;
+        let mut reach = Reachability::backup(&root)?;
+        reach.include_readers(&root, &self.shared.pins.retained()?)?;
+        reach.walk(&root)?;
+        reach
+            .live
+            .into_iter()
+            .map(|id| Ok(self.store().blobs().reader(id)?))
+            .collect()
+    }
+
     /// Publish a checkpoint and lend its LSN, pinned manifest and exact
     /// retained blob and commit IDs. Reader pins and later WAL entries
     /// belong only to GC. Writers and checkpoints continue during `read`.
@@ -279,26 +318,7 @@ impl Home {
             None,
             |cut| {
                 let mut reach = Reachability::trace(&root)?;
-                reach
-                    .tips
-                    .extend(snapshots.iter().filter_map(|pin| pin.commit));
-                let records = RowKey::cluster_range(Scope::Home, SystemCluster::Records.id());
-                // Pins are registered in snapshot order. Skip the current
-                // root and repeated registrations of the same record tree.
-                let mut previous = &root;
-                for pinned in snapshots.iter().filter_map(|pin| pin.records.as_ref()) {
-                    if Arc::ptr_eq(pinned, &root) || Arc::ptr_eq(pinned, previous) {
-                        continue;
-                    }
-                    let mut marked = Ok(());
-                    pinned.home_rows.scan(&records, |_, row| {
-                        if marked.is_ok() {
-                            marked = reach.mark(row.cell());
-                        }
-                    })?;
-                    marked?;
-                    previous = pinned;
-                }
+                reach.include_readers(&root, &snapshots)?;
                 for staged in &pending {
                     reach.staged(staged)?;
                 }

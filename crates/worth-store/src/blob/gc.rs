@@ -110,6 +110,18 @@ impl BlobStore {
         if self.inner.clustered {
             return Err(Error::ForeignCommit);
         }
+        self.collect(live, limits)
+    }
+
+    /// Only ClusterStore constructs the complete post-publication live set.
+    pub(crate) fn reclaim_voter(&self, live: &[BlobId]) -> Result<(), Error> {
+        if !self.inner.clustered {
+            return Err(Error::ForeignCommit);
+        }
+        self.collect(live, ReclaimLimits::UNBOUNDED).map(drop)
+    }
+
+    fn collect(&self, live: &[BlobId], limits: ReclaimLimits) -> Result<ReclaimReport, Error> {
         let mut state = self.inner.state()?;
         let budget = ReclaimBudget {
             max_artifacts: limits.max_artifacts,
@@ -185,6 +197,9 @@ impl BlobStore {
         report: &mut ReclaimReport,
     ) -> Result<(), Error> {
         let media = self.inner.media.as_ref();
+        if self.inner.clustered {
+            state.index.seal_dead_tail();
+        }
         if self.compact_one(&mut state.index)? {
             report.segments_compacted += 1;
         }

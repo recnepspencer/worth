@@ -263,6 +263,16 @@ impl BlobStore {
         self.inner.state_unchecked().young.clear();
     }
 
+    /// The replicated WAL or installed image now owns these IDs. Concurrent
+    /// uploads and unrelated staged objects keep their young protection.
+    pub(crate) fn adopted(&self, ids: impl IntoIterator<Item = BlobId>) -> Result<(), Error> {
+        let mut state = self.inner.state()?;
+        for id in ids {
+            state.young.remove(&id);
+        }
+        Ok(())
+    }
+
     /// Persists the index of every segment whose entries changed: at most
     /// one sync and one index file per such segment (called by a
     /// checkpoint).

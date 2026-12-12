@@ -36,14 +36,11 @@ impl BackupArchive {
             if next.through() > through {
                 return Err(Error::ArchiveDiverged);
             }
-            self.verify_chain(next, limits)?;
-            // The first attempt may have lost its namespace sync.
-            self.media.sync_namespace("")?;
-            voter.authorize(token)?;
-            voter.verify_tip(next.through(), next.prefix_digest())?;
+            let verified = self.verify_chain(next, limits)?;
+            voter.verify_tip(token, &verified)?;
             return Ok(next);
         }
-        voter.verify_tip(prev.through(), prev.prefix_digest())?;
+        voter.verify_tip(token, &chain)?;
         if through == prev.through {
             return Ok(prev);
         }
@@ -95,9 +92,8 @@ impl BackupArchive {
         };
         let (storage, _) = voter.recovery(token)?;
         let next = self.finish_range(&storage, pending, refs)?;
-        self.verify_chain(next, limits)?;
-        voter.authorize(token)?;
-        voter.verify_tip(next.through(), next.prefix_digest())?;
+        let verified = self.verify_chain(next, limits)?;
+        voter.verify_tip(token, &verified)?;
         Ok(next)
     }
 }
@@ -110,28 +106,56 @@ impl Voter {
         limits: crate::RecoveryLimits,
     ) -> Result<(), Error> {
         let chain = archive.verify_chain(tip, limits)?;
-        let base = chain.base().receipt();
-        let g = self.genesis()?;
+        let coverage = chain.voter_coverage(self.genesis()?, self.status()?.committed.lsn)?;
+        self.confirm_chain(coverage)
+    }
+    fn verify_tip(
+        &self,
+        token: &ClusterLeaderToken,
+        chain: &crate::VerifiedChain,
+    ) -> Result<(), Error> {
+        let coverage = chain.voter_coverage(self.genesis()?, self.status()?.committed.lsn)?;
+        self.verify_coverage(token, coverage)
+    }
+}
+
+impl crate::ClusterStore {
+    /// Only a verified voter archive can release local retention.
+    pub fn acknowledge_archive(&mut self, chain: &crate::VerifiedChain) -> Result<(), Error> {
+        let coverage =
+            chain.voter_coverage(self.archive_genesis(), self.status()?.committed.lsn)?;
+        self.confirm_chain(coverage)
+    }
+}
+
+impl crate::VerifiedChain {
+    fn voter_coverage(
+        &self,
+        g: crate::ClusterGenesis,
+        local: u64,
+    ) -> Result<Vec<crate::LogCoord>, Error> {
+        let base = self.base().receipt();
         if base.voter_prefix.is_none()
             || (base.cut.home, base.cut.lineage, base.cut.release) != (g.home, g.lineage, g.release)
+            || self.point(base.cut.through)?.archive_id().is_none()
         {
             return Err(Error::ArchiveDiverged);
         }
-        let local = self.status()?.committed;
-        if tip.through() <= local.lsn {
-            return self.verify_tip(tip.through(), tip.prefix_digest());
-        }
-        let coordinate = |lsn| -> Result<crate::LogCoord, Error> {
-            let p = chain.point(lsn)?;
-            Ok(crate::LogCoord {
+        let end = base
+            .cut
+            .through
+            .checked_add(worth_id::usize_to_u64(self.records().len()))
+            .ok_or(Error::Exhausted)?;
+        let start = end.min(local);
+        let mut coverage = Vec::new();
+        for lsn in start..=end {
+            let p = self.point(lsn)?;
+            coverage.push(crate::LogCoord {
                 lsn,
                 term: u64::from(p.epoch().unwrap_or(base.cut.epoch)),
                 digest: p.prefix_digest(),
-            })
-        };
-        if coordinate(local.lsn)? != local {
-            return Err(Error::ArchiveDiverged);
+            });
         }
-        self.verify_extension(local, coordinate(tip.through())?)
+        Ok(coverage)
     }
 }

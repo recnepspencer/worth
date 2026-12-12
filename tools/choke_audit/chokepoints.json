@@ -9,6 +9,34 @@
       "why": "starts or imports parallel work outside worth-exec; use Work so nested calls share the request's worker lease"
     },
     {
+      "id": "verified-voter-archive",
+      "crates": ["worth-store"],
+      "match": {"kind": "method", "names": ["verify_coverage", "confirm_chain", "accept_archive"]},
+      "allow": [
+        {"file": "crates/worth-store/src/archive/range/voter.rs", "fn": "ClusterStore::acknowledge_archive"},
+        {"file": "crates/worth-store/src/archive/range/voter.rs", "fn": "Voter::confirm_archive"},
+        {"file": "crates/worth-store/src/archive/range/voter.rs", "fn": "Voter::verify_tip"},
+        {"file": "crates/worth-store/src/cluster/maintenance.rs", "fn": "Voter::confirm_chain"},
+        {"file": "crates/worth-store/src/cluster/maintenance.rs", "fn": "Voter::verify_coverage"},
+        {"file": "crates/worth-store/src/cluster/snapshot.rs", "fn": "ClusterStore::confirm_chain"}
+      ],
+      "why": "only a verified archive chain can release a voter hold"
+    },
+    {
+      "id": "voter-object-repair",
+      "crates": ["worth-store"],
+      "match": {"kind": "method", "names": ["restore_object"]},
+      "allow": [{"file": "crates/worth-store/src/cluster/log.rs", "fn": "recover"}],
+      "why": "only recovery of locally authenticated dependencies may import donor objects"
+    },
+    {
+      "id": "voter-object-collection",
+      "crates": ["worth-store"],
+      "match": {"kind": "method", "names": ["reclaim_voter"]},
+      "allow": [{"file": "crates/worth-store/src/cluster/snapshot.rs", "fn": "ClusterStore::reclaim_images"}],
+      "why": "voter collection requires the entire retained log and installed image after durable publication"
+    },
+    {
       "id": "voter-packet-workers",
       "match": {"kind": "path", "paths": [["PacketLane", "start"]]},
       "allow": [{"file": "crates/worth-store/src/cluster/rounds/peers.rs", "fn": "Pair::open"}],
@@ -287,6 +315,8 @@
   "seals": [
     {"id": "leader-admission-token", "file": "crates/worth-relational/src/lifecycle/leader.rs", "item": "LeaderAdmission.token", "max": "private",
      "why": "only the live Home admission can lend its Store generation"},
+    {"id": "voter-archive-observation", "file": "crates/worth-store/src/cluster/mod.rs", "item": "ClusterStore.archive_verified", "max": "private",
+     "why": "volatile coverage stays inside the current voter generation"},
     {"id": "quorum-receipt-point", "file": "crates/worth-store/src/cluster/replication.rs", "item": "QuorumCommitted.point", "max": "private",
      "why": "only a matching current-term quorum mints a committed position"},
     {"id": "dispatch-term", "file": "crates/worth-relational/src/home/driving/fence.rs", "item": "ProviderFence.term", "max": "private",
