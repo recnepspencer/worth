@@ -133,6 +133,9 @@ pub(super) fn replay_prefix(
     from_checkpoint: bool,
     archive_after: Option<u64>,
 ) -> Result<Replay, Error> {
+    // Validate the checkpoint control before a later WAL edit can replace it.
+    // RowSpace::write checks each replacement, including intermediate ones.
+    crate::rows::HomePosture::of(&root.home_rows)?;
     let mut charges = Vec::new();
     // A checkpoint binds its plain suffix. Otherwise the first record
     // must establish the binding before any mutation.

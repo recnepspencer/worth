@@ -88,7 +88,7 @@ pub use naming::{
 };
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
-pub use rows::{EffectDisposition, EffectPosture};
+pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
 pub use schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangedRow,
     DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, FollowHop, GateDecl,

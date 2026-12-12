@@ -107,6 +107,7 @@ fn forked_schedules_dispatch_only_new_intents_after_explicit_opt_in() {
         })
         .and_then(Acted::executed)
         .unwrap();
+    assert!(home.tick_schedules(MAIN).unwrap().is_empty());
     let parent = home.effects().due_effects(8).unwrap();
     let inherited = parent[0].id();
     let fork_id = HomeId::from_bytes([19; 16]);
@@ -122,6 +123,9 @@ fn forked_schedules_dispatch_only_new_intents_after_explicit_opt_in() {
     assert_eq!(ledger.effect_posture().unwrap(), EffectPosture::Inert);
     assert!(fork.tick_schedules(MAIN).unwrap().is_empty());
     clock.advance(Duration::from_secs(1)).unwrap();
+    assert!(fork.tick_schedules(MAIN).unwrap().is_empty());
+    fork.set_schedule_posture(worth_query_host::SchedulePosture::Running)
+        .unwrap();
     let fired = fork.tick_schedules(MAIN).unwrap();
     assert_eq!(fired.len(), 1);
     assert!(fired[0].refused.is_none());

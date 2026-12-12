@@ -199,3 +199,46 @@ fn a_sealed_value_does_not_displace_a_visible_clear_from_limited_history() {
     assert_eq!(history(1), history(10));
     assert!(history(0).is_empty());
 }
+
+#[test]
+fn environment_fork_rejects_copied_ciphertext_even_after_authorized_step_up() {
+    use super::fixture::{clock, Invoice};
+    use worth_query_host::{AuthChallengePolicy, CursorKey, HomeConfig, HomeId, RamDisk, RamMedia};
+    let (source, owner) = guarded_home();
+    let keys = LocalKmsProvider::from_master_key([9; 32]);
+    let row = vault(&owner);
+    owner
+        .act::<Edit, _>(Run::Fresh, row.id(), None, |w| {
+            w.seal(row, Vault::PIN, &text("1234"), (&keys, &kms()))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let config = HomeConfig::new(
+        HomeId::from_bytes([18; 16]),
+        clock(),
+        CursorKey::new([7; 32]),
+    )
+    .action_issuer::<Invoice, _>(issuer())
+    .fresh_auth(
+        AuthChallengePolicy::new(60_000_000)
+            .trusting(issuer())
+            .single_use(),
+    );
+    let (child, _) = source
+        .environment_fork(RamMedia::new(&RamDisk::new()), config)
+        .unwrap();
+    let copied = child.session(owner.principal()).unwrap();
+    assert_eq!(
+        owner.pin().unwrap().view(row).unwrap().pin,
+        copied.pin().unwrap().view(row).unwrap().pin
+    );
+    let authorized = proof(51, &copied, row);
+    let reveal = |s: &Session<Cad>| {
+        s.secrets()
+            .reveal(row, Vault::PIN, &authorized, &keys, &kms())
+    };
+    assert_eq!(reveal(&owner).unwrap().expose().as_str(), "1234");
+    assert!(matches!(reveal(&copied), Err(Error::Relational(e))
+        if matches!(*e, worth_relational::Error::Value(worth_value::Error::SecretTampered))));
+    assert!(matches!(reveal(&copied), Err(Error::StepUpRequired(_))));
+}

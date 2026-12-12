@@ -532,8 +532,22 @@ Inspection never publishes a revision or wakes subscribers.
 - Only the home owner can drive providers or seed a separate Home. The
   spine claims before dispatch and reconciles uncertain or orphaned claims
   by key. A separate Home fork shares the lowered program and binds schedule
-  handlers to its own core. Its distinct home id separates provider keys.
-  Only newly enqueued effects can dispatch after opt-in.
+  handlers to its own core. Its distinct Home id separates provider keys
+  and binds secret decryption. Copied history and ordinary data remain
+  subject to the same disclosure policy. Only new effects can dispatch
+  after opt-in.
+- One durable Home row controls schedule execution and effect destinations
+  independently. A primary defaults to `Running` and `Live`. Every separate
+  environment fork seeds `Paused` and `Inert`, including a fork of an
+  already enabled preview. Both operator edits read and update the latest
+  row under the Home writer. Branch history cannot rewind it. A same-Home
+  preview stays permanently inert without changing the parent's controls.
+- A paused tick or wake lookup checks lifecycle and branch before skipping
+  the definition scan. Each running attempt reads the row through its draft.
+  The publication fence checks the original stamp even for first activation
+  and the frontier-only commit of a refused occurrence. A racing pause
+  leaves unfinished work due. Resuming preserves each schedule's missed-tick
+  policy and never enables dispatch.
 
 ### One live primitive: `Session::live`
 

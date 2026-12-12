@@ -31,6 +31,11 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
             })
             .and_then(Acted::executed)
             .unwrap();
+        home.set_schedule_posture(worth_query_host::SchedulePosture::Paused)
+            .unwrap();
+        home.effects()
+            .set_effect_posture(worth_query_host::EffectPosture::Scoped([7, 12].into()))
+            .unwrap();
         let main = session.pin().unwrap().commit();
         let mut archive = BackupArchive::create(&dir).unwrap();
         assert!(BackupArchive::open(&dir).is_err());
@@ -48,6 +53,8 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
     let id = BackupId::from_bytes(receipt.id.to_bytes());
     let archive = BackupArchive::open(&dir).unwrap();
     let verified = archive.verify(id, limits).unwrap();
+    // Unix can unlink the archive while the verified handle is live.
+    #[cfg(not(windows))]
     std::fs::remove_dir_all(dir).unwrap();
     assert!(verified.inspect(&wrong, limits).is_err());
     let report = verified.inspect(&release, limits).unwrap();
@@ -76,6 +83,12 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
                 }
             )
             .is_err());
+    }
+    #[cfg(windows)]
+    {
+        drop(verified);
+        drop(archive);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
 
@@ -180,8 +193,16 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
     }
     let archive = BackupArchive::open(&dir).unwrap();
     let verified = archive.verify(receipt.id, limits).unwrap();
+    // Unix can unlink the archive while the verified handle is live.
+    #[cfg(not(windows))]
     std::fs::remove_dir_all(dir).unwrap();
     assert_eq!(verified.inspect(&release, limits).unwrap().branches, 2);
+    #[cfg(windows)]
+    {
+        drop(verified);
+        drop(archive);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     let held = home.effects().effect(id).unwrap();
     assert_eq!(held.origin(), branch);
     assert!(!held.is_dispatchable());

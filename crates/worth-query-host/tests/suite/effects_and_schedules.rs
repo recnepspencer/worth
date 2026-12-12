@@ -4,6 +4,8 @@
 //! the home's clock, each firing one commit as its definer, with no
 //! sleeping anywhere.
 
+mod posture;
+
 use std::sync::Arc;
 use std::time::Duration;
 

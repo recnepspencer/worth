@@ -60,13 +60,7 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
             }
             Ok(())
         }
-        SystemCluster::EffectPosture => {
-            let posture = rows::EffectPosture::decode(fields)?;
-            if *key != rows::posture_key() || posture.cell() != *fields {
-                return Err(Error::Corrupt("effect posture"));
-            }
-            Ok(())
-        }
+        SystemCluster::EffectPosture => rows::HomePosture::validate(key, Some(fields)),
         SystemCluster::EffectPolicy => {
             let slot = key.entity().slot();
             if *key != rows::policy_key(slot) {

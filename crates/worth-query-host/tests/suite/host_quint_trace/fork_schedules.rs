@@ -1,0 +1,143 @@
+//! Real operator transitions, including a handler suspended across pause.
+use super::super::effect_dispatch::DuringCall;
+use super::super::effects_and_schedules::{intent, ops, ticket, Notify, Ops};
+use super::super::fixture::clock;
+use super::{flag, op, same_as_committed, Trace};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Barrier,
+};
+use std::time::Duration;
+use worth_query_host::{
+    Acted, CursorKey, Dispatch, DriverOutcome, EffectPosture, EffectState, Home, HomeConfig,
+    HomeId, Probe, RamDisk, RamMedia, Run,
+    SchedulePosture::{Paused, Running},
+    Temporal, Tick, MAIN,
+};
+
+fn observe(trace: &mut Trace, home: &Home<Ops>, event: &'static str, fired: usize, sent: usize) {
+    let values = (
+        flag(home.schedule_posture().unwrap() == Running),
+        flag(home.effects().effect_posture().unwrap().admits(7)),
+        flag(home.next_wake(MAIN).unwrap().is_some()),
+    );
+    let outcome = if event == "finish" { "conflict" } else { "ok" };
+    trace.push(
+        op(event, 0, values),
+        (outcome, fired.try_into().unwrap(), sent.try_into().unwrap()),
+    );
+}
+
+#[test]
+fn replay_preview_requires_separate_schedule_and_provider_opt_in() {
+    let clock = clock();
+    let (source, session, _) = ops(&clock);
+    let subject = ticket(&session);
+    let (_, receipt) = session
+        .act::<Notify, _>(Run::Fresh, subject.id(), None, |w| {
+            w.send_effect(intent(90))?;
+            w.schedule::<Notify>(b"reminder", Temporal::AtOrAfter(Tick::new(2_000_000)))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let inherited = receipt.effects()[0];
+    assert!(source.tick_schedules(MAIN).unwrap().is_empty());
+    clock.advance(Duration::from_secs(1)).unwrap();
+    assert_eq!(source.schedule_posture().unwrap(), Running);
+    assert_eq!(
+        source.effects().effect_posture().unwrap(),
+        EffectPosture::Live
+    );
+    assert_eq!(source.next_wake(MAIN).unwrap(), Some(Tick::new(2_000_000)));
+    let disk = RamDisk::new();
+    let config = HomeConfig::new(HomeId::from_bytes([73; 16]), clock, CursorKey::new([9; 32]));
+    let (preview, _) = source
+        .environment_fork(RamMedia::new(&disk), config.clone())
+        .unwrap();
+    let mut trace = Trace::new();
+    assert_eq!(preview.schedule_posture().unwrap(), Paused);
+    assert_eq!(preview.next_wake(MAIN).unwrap(), None);
+    assert_eq!(
+        preview.effects().effect_posture().unwrap(),
+        EffectPosture::Inert
+    );
+    observe(&mut trace, &preview, "seed", 0, 0);
+    let paused = preview.tick_schedules(MAIN).unwrap();
+    assert!(paused.is_empty());
+    observe(&mut trace, &preview, "tick", paused.len(), 0);
+    drop(preview);
+    disk.crash();
+
+    let gate = Arc::new(Barrier::new(2));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (block, counter) = (gate.clone(), calls.clone());
+    let (preview, _) = Home::<Ops>::builder(RamMedia::new(&disk), config)
+        .on_schedule::<Notify>(move |w, occurrence| {
+            w.send_effect(intent(occurrence.ordinal()))?;
+            if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+                block.wait();
+                block.wait();
+            }
+            Ok(())
+        })
+        .open()
+        .unwrap();
+    observe(&mut trace, &preview, "restart", 0, 0);
+    let resume = preview.set_schedule_posture(Running).unwrap();
+    observe(&mut trace, &preview, "resume", 0, 0);
+    let pause = std::thread::scope(|scope| {
+        let attempt = scope.spawn(|| preview.tick_schedules(MAIN));
+        gate.wait();
+        observe(&mut trace, &preview, "begin", 0, 0);
+        let pause = preview.set_schedule_posture(Paused).unwrap();
+        observe(&mut trace, &preview, "pause", 0, 0);
+        gate.wait();
+        let error = attempt.join().unwrap().unwrap_err();
+        assert!(error.is_conflict(), "{error:?}");
+        observe(&mut trace, &preview, "finish", 0, 0);
+        pause
+    });
+    assert!(pause.lsn() > resume.lsn());
+    let again = preview.set_schedule_posture(Running).unwrap();
+    observe(&mut trace, &preview, "resume", 0, 0);
+    let fired = preview.tick_schedules(MAIN).unwrap();
+    assert_eq!(fired.len(), 1);
+    assert_eq!(fired[0].occurrence.ordinal(), 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    observe(&mut trace, &preview, "tick", fired.len(), 0);
+    let stop = preview.set_schedule_posture(Paused).unwrap();
+    assert!(pause.lsn() < again.lsn() && again.lsn() < fired[0].receipt.lsn());
+    assert!(fired[0].receipt.lsn() < stop.lsn());
+    observe(&mut trace, &preview, "pause", 0, 0);
+
+    let ledger = preview.effects();
+    let local = fired[0].receipt.effects()[0];
+    assert_eq!(ledger.effect(local).unwrap().state(), EffectState::Pending);
+    let sends = AtomicUsize::new(0);
+    let provider = DuringCall {
+        send: |d: &Dispatch<'_>| {
+            assert_eq!(d.pin().effect(), local);
+            sends.fetch_add(1, Ordering::SeqCst);
+            DriverOutcome::Completed
+        },
+        poll: |_: &Probe<'_>| panic!("no uncertain effects"),
+    };
+    let held = ledger.drive_effects(&provider, 8).unwrap();
+    assert_eq!(sends.load(Ordering::SeqCst), 0);
+    observe(&mut trace, &preview, "claim", 0, held.dispatched);
+    ledger
+        .set_effect_posture(EffectPosture::Scoped([7].into()))
+        .unwrap();
+    observe(&mut trace, &preview, "enable", 0, 0);
+    let sent = ledger.drive_effects(&provider, 8).unwrap();
+    assert_eq!(sends.load(Ordering::SeqCst), 1);
+    assert!(!ledger.effect(inherited).unwrap().is_dispatchable());
+    observe(&mut trace, &preview, "claim", 0, sent.dispatched);
+    preview.checkpoint().unwrap();
+    preview.close().unwrap();
+    same_as_committed(
+        "fork_schedules.itf.json",
+        include_str!("../../../../../proofs/quint/host/fork_schedules.itf.json"),
+        &trace.render(),
+    );
+}

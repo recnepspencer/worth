@@ -183,3 +183,181 @@ fn a_schedule_removed_by_an_earlier_firing_of_the_same_pass_does_not_fire() {
     );
     assert!(home.fire_due(MAIN).unwrap().is_empty());
 }
+
+#[test]
+fn catch_up_stops_at_the_budget_and_restarts_exactly_after_the_last_receipt() {
+    use worth_relational::SchedulePosture::{Paused, Running};
+    let (disk, clock) = (RamDisk::new(), clock());
+    let reopen = || {
+        let home = open(&disk, schema(), &clock);
+        home.register_action(TICKER, |_, _| Ok(())).unwrap();
+        home
+    };
+    let home = reopen();
+    home.act(MAIN, |tx| tx.define_schedule(spec())).unwrap();
+    assert!(home.fire_due(MAIN).unwrap().is_empty());
+    home.set_schedule_posture(Paused).unwrap();
+    clock.advance(Duration::from_secs(1027)).unwrap();
+    assert_eq!(home.next_wake(MAIN).unwrap(), None);
+    assert!(home.fire_due(MAIN).unwrap().is_empty());
+    home.set_schedule_posture(Running).unwrap();
+    let first = home.fire_due(MAIN).unwrap();
+    assert!(first.iter().map(|f| f.occurrence.ordinal()).eq(1..=1024));
+    let stop = home.set_schedule_posture(Paused).unwrap();
+    assert!(first.last().unwrap().receipt.lsn() < stop.lsn());
+    disk.crash();
+    drop(home);
+    let home = reopen();
+    assert_eq!(home.schedule_posture().unwrap(), Paused);
+    assert!(home.fire_due(MAIN).unwrap().is_empty());
+    home.set_schedule_posture(Running).unwrap();
+    let rest = home.fire_due(MAIN).unwrap();
+    assert!(rest.iter().map(|f| f.occurrence.ordinal()).eq(1025..=1027));
+    assert_eq!(
+        home.next_wake(MAIN).unwrap(),
+        Some(Tick::new(1029 * SECOND))
+    );
+}
+
+#[test]
+fn even_a_refused_handler_cannot_spend_an_occurrence_across_pause_and_resume() {
+    use worth_relational::SchedulePosture::{Paused, Running};
+    let clock = clock();
+    let home = open(&RamDisk::new(), schema(), &clock);
+    let gate = Arc::new(Barrier::new(2));
+    let worker = gate.clone();
+    let calls = AtomicU64::new(0);
+    home.register_action(TICKER, move |_, _| {
+        if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            worker.wait();
+            worker.wait();
+        }
+        Err(Error::UnknownEntity(spec().id()))
+    })
+    .unwrap();
+    home.act(MAIN, |tx| tx.define_schedule(spec())).unwrap();
+    home.fire_due(MAIN).unwrap();
+    clock.advance(Duration::from_secs(1)).unwrap();
+    thread::scope(|scope| {
+        let attempt = scope.spawn(|| home.fire_due(MAIN));
+        gate.wait();
+        home.set_schedule_posture(Paused).unwrap();
+        home.set_schedule_posture(Running).unwrap();
+        gate.wait();
+        assert!(matches!(attempt.join().unwrap(), Err(Error::Conflict(_))));
+    });
+    let retry = home.fire_due(MAIN).unwrap();
+    assert_eq!(retry[0].occurrence.ordinal(), 1);
+    assert_eq!(retry[0].refused, Some(Error::UnknownEntity(spec().id())));
+    assert!(home.fire_due(MAIN).unwrap().is_empty());
+}
+
+#[test]
+fn posture_recovery_refuses_either_malformed_tag_even_before_a_valid_replacement() {
+    use super::fixture::config;
+    use worth_relational::{EffectPosture, Home, SchedulePosture};
+    use worth_store::{Durability, RamMedia, Store, StoreConfig};
+    let (disk, clock) = (RamDisk::new(), clock());
+    let home = open(&disk, schema(), &clock);
+    let id = home.store().home();
+    home.set_schedule_posture(SchedulePosture::Paused).unwrap();
+    home.set_schedule_posture(SchedulePosture::Running).unwrap();
+    home.set_effect_posture(EffectPosture::Inert).unwrap();
+    drop(home);
+    let (_, log) = Store::open(RamMedia::new(&disk), StoreConfig::new(id)).unwrap();
+    let [start, paused, running, inert] = log.records() else {
+        panic!("expected three posture writes")
+    };
+    // Identify each tag by changing just that control on a fixed clock.
+    for (old, new) in [(paused, running), (running, inert)] {
+        let mut bytes = old.payload().to_vec();
+        let mut changes = bytes
+            .iter_mut()
+            .zip(new.payload())
+            .filter(|(a, b)| **a != **b);
+        *changes.next().unwrap().0 = 99;
+        assert!(changes.next().is_none());
+        let bad = RamDisk::new();
+        let (store, _) = Store::open(RamMedia::new(&bad), StoreConfig::new(id)).unwrap();
+        for payload in [start.payload(), &bytes, new.payload()] {
+            assert!(matches!(
+                store
+                    .commit(payload, Durability::StrictFullSync, ())
+                    .unwrap(),
+                worth_store::Commit::Durable(_)
+            ));
+        }
+        drop(store);
+        assert_eq!(
+            Home::open(RamMedia::new(&bad), schema(), config(&clock)).err(),
+            Some(Error::Corrupt("home posture row"))
+        );
+    }
+}
+
+#[test]
+fn first_activation_after_a_pause_keeps_an_already_due_absolute_reminder() {
+    use worth_relational::SchedulePosture::{Paused, Running};
+    let clock = clock();
+    let home = open(&RamDisk::new(), schema(), &clock);
+    ready(&home);
+    let at = Tick::new(2 * SECOND);
+    let reminder = ScheduleSpec::new(spec().id(), Temporal::AtOrAfter(at), TICKER);
+    home.set_schedule_posture(Paused).unwrap();
+    home.act(MAIN, |tx| tx.define_schedule(reminder)).unwrap();
+    assert!(home.fire_due(MAIN).unwrap().is_empty());
+    clock.advance(Duration::from_secs(1)).unwrap();
+    home.set_schedule_posture(Running).unwrap();
+    assert_eq!(home.next_wake(MAIN).unwrap(), Some(at));
+    assert_eq!(home.fire_due(MAIN).unwrap().len(), 1);
+    assert_eq!(home.next_wake(MAIN).unwrap(), None);
+    assert!(home.fire_due(MAIN).unwrap().is_empty());
+}
+
+#[test]
+fn seeded_posture_changes_preserve_due_work_across_rewinds_and_crashes() {
+    use worth_relational::{
+        EffectPosture,
+        SchedulePosture::{Paused, Running},
+    };
+    // Every three-turn combination of timer admission and crash placement.
+    for seed in 0_u64..64 {
+        let (disk, clock) = (RamDisk::new(), clock());
+        let reopen = || {
+            let home = open(&disk, schema(), &clock);
+            home.register_action(TICKER, |_, _| Ok(())).unwrap();
+            home
+        };
+        let mut home = reopen();
+        home.act(MAIN, |tx| tx.define_schedule(spec())).unwrap();
+        home.fire_due(MAIN).unwrap();
+        let mut through = 0;
+        for turn in 1..=3 {
+            clock.advance(Duration::from_secs(1)).unwrap();
+            let bits = seed >> (2 * (turn - 1));
+            let timer = if bits & 1 == 0 { Paused } else { Running };
+            home.set_schedule_posture(timer).unwrap();
+            let outbound = EffectPosture::Scoped([turn].into());
+            home.set_effect_posture(outbound.clone()).unwrap();
+            home.undo(MAIN, None).unwrap();
+            assert_eq!(home.schedule_posture().unwrap(), timer, "seed {seed}");
+            home.redo(MAIN, None).unwrap();
+            if bits & 2 != 0 {
+                disk.crash();
+                drop(home);
+                home = reopen();
+            }
+            assert_eq!(home.effect_posture().unwrap(), outbound, "seed {seed}");
+            let fired = home.fire_due(MAIN).unwrap();
+            let end = if timer == Running { turn } else { through };
+            assert!(
+                fired
+                    .iter()
+                    .map(|f| f.occurrence.ordinal())
+                    .eq(through + 1..=end),
+                "seed {seed}, turn {turn}"
+            );
+            through = end;
+        }
+    }
+}

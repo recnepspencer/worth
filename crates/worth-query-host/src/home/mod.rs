@@ -218,7 +218,8 @@ impl<P> Home<P> {
 
     /// Seeds fresh media with this home's published state under a distinct
     /// home id. Reuses the program and rebinds schedule handlers to the new
-    /// home. Inherited effects cannot dispatch and new effects start held.
+    /// home. Schedules start paused. Inherited effects cannot dispatch
+    /// and new effects start held.
     pub fn environment_fork(
         &self,
         media: impl Media + 'static,
