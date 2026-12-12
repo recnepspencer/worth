@@ -71,15 +71,17 @@ impl<P> Follower<P> {
                 }
             }
             READ => {
-                let answer = self
-                    .replica
-                    .respond(&msg.data)
-                    .map_err(|_| Error::Invalid)?;
-                self.executed = self.executed.saturating_add(1);
-                if answer.len() > CHUNK {
-                    return Err(Error::TooLarge);
+                let (digest, _) = msg.data.split_first_chunk::<32>().ok_or(Error::Invalid)?;
+                if let Ok(answer) = self.replica.respond(&msg.data)
+                    && answer.len() <= CHUNK
+                {
+                    self.executed = self.executed.saturating_add(1);
+                    sealed.control(ANSWER, &answer)?
+                } else {
+                    // Decline only this placement. The digest wakes the source
+                    // to reopen locally without interrupting WAL delivery.
+                    sealed.control(ANSWER, digest)?
                 }
-                sealed.control(ANSWER, &answer)?
             }
             RESEED if msg.data.is_empty() => {
                 self.replica.retired()?;

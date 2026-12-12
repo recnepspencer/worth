@@ -111,3 +111,19 @@ fn replica_cursor_does_not_prevent_checkpoint_retirement() {
     append(&store, 2);
     assert!(store.archive_status().unwrap().is_none());
 }
+
+#[test]
+fn replica_missing_blob_is_fatal_until_its_frame_is_checkpointed() {
+    let (store, _) = open_ram(&RamDisk::new(), config(1));
+    append(&store, 1);
+    let cut = export(&store).point();
+    append(&store, 1);
+    let missing = worth_store::BlobId::from_bytes([42; 32]);
+    let send =
+        || store.replica_extension(binding(), cut, |_| Ok::<_, Error>([(missing, 1)].into()));
+    assert!(matches!(send(), Err(Error::BlobMissing { .. })));
+    let covered = store.last_lsn();
+    append(&store, 1); // Keep the segment spanning the checkpoint.
+    assert_eq!(store.checkpoint(&[], covered).unwrap().retired_segments, 0);
+    assert!(matches!(send(), Err(Error::OutsideCoverage)));
+}

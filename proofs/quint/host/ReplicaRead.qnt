@@ -11,6 +11,7 @@ module ReaderProtocol {
   action init = s' = { active: true, current: true, live: true, phase: 0,
     executed: 0, released: 0, escaped: false, denied: false }
   val valid = s.active and s.current and s.live
+  val released = valid or stale
   action admit = all { s.phase == 0, valid, s' = { ...s, phase: 1 } }
   action buffer = all { s.phase == 1, s' = { ...s, phase: 2, executed: s.executed + 1 } }
   action revoke = s' = { ...s, active: false }
@@ -18,8 +19,8 @@ module ReaderProtocol {
   action expire = s' = { ...s, live: false }
   action finish = all {
     s.phase == 2, s' = { ...s, phase: 0, denied: not(s.active),
-      escaped: s.escaped or (stale and not(valid)),
-      released: if (valid or stale) s.released + 1 else s.released }
+      escaped: s.escaped or (released and not(valid)),
+      released: if (released) s.released + 1 else s.released }
   }
   action step = any { admit, buffer, revoke, invalidate, expire, finish }
   val ReleaseRequiresCurrentReader = not(s.escaped) and s.released <= s.executed

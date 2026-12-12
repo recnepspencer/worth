@@ -40,7 +40,21 @@ impl Home {
         if let Some(point) = after {
             self.store().replica_extension(binding, point, |r| {
                 let root = self.writer()?.root.clone();
-                Reachability::suffix(&root, &Reachability::logged(r.payload())?.delta)
+                let logged = Reachability::logged(r.payload())?;
+                // A historical tag may name a commit or page already pruned
+                // from the checkpoint. Decode and integrity errors stay fatal.
+                match Reachability::suffix(&root, &logged.delta) {
+                    Err(
+                        Error::UnknownCommit(_)
+                        | Error::Store(
+                            worth_store::Error::PageMissing { .. }
+                            | worth_store::Error::BlobMissing { .. },
+                        ),
+                    ) if r.lsn().get() <= self.store().checkpoint_reader()?.checkpoint_lsn() => {
+                        Err(worth_store::Error::OutsideCoverage.into())
+                    }
+                    result => result,
+                }
             })
         } else {
             let request = BackupRequest {

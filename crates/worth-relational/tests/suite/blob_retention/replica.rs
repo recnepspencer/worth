@@ -148,3 +148,87 @@ fn replica_grant_keeps_one_old_row_coherent_during_apply() {
         matches!(&fields[..],[DisclosedOptional::Present(cell)] if cell.as_ref()==[reference(old)])
     );
 }
+
+#[test]
+fn replica_reclaimed_branch_blob_ends_coverage_even_with_readable_wal() {
+    let home = open(&RamDisk::new(), schema(), &clock());
+    let store = home.store();
+    let send = |after| home.replica_transfer(binding(), DEPLOYMENT, after);
+    let disk = RamDisk::new();
+    let r = follower(&disk, FaultPlan::none());
+    let base = send(None).unwrap().unwrap();
+    let cut = r.receive(&base.into_bytes(), [0; 32]).unwrap();
+    r.apply().unwrap();
+    drop(r);
+
+    let branch = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    let id = store.blobs().put(b"temporary attachment").unwrap();
+    insert_blob(&home, branch, id);
+    home.delete_branch::<Error>(branch, None, |_| Ok(()))
+        .unwrap();
+    // A concurrent WAL reader keeps the segment, without pinning objects.
+    let loan = store
+        .read_durable_range(cut.lsn(), store.durable_lsn())
+        .unwrap();
+    assert_eq!(sweep(&home), 1);
+    drop(loan);
+
+    let r = follower(&disk, FaultPlan::none());
+    let (resume, _) = r.resume().unwrap().unwrap();
+    assert_eq!(resume, cut);
+    let fork = send(Some(resume)).unwrap().unwrap();
+    let before = r.receive(&fork.into_bytes(), [1; 32]).unwrap();
+    r.apply().unwrap();
+    assert!(store
+        .read_durable_range(before.lsn(), before.lsn() + 1)
+        .is_ok());
+    assert!(matches!(
+        send(Some(before)),
+        Err(Error::Store(worth_store::Error::OutsideCoverage))
+    ));
+    assert_eq!(r.status().unwrap().applied, Some(before));
+}
+
+#[test]
+fn replica_pruned_tag_target_only_ends_coverage_when_checkpointed() {
+    // Use a genuine tag delta with a target absent from the shipping graph.
+    // The same lookup failure in live history must remain a hard error.
+    let donor = open(&RamDisk::new(), schema(), &clock());
+    let (_, target) = insert_blob(&donor, MAIN, donor.store().blobs().put(b"x").unwrap());
+    let start = donor.store().durable_lsn();
+    donor
+        .tag_frontier_expected(principal(7), None, target)
+        .unwrap();
+    let tag = donor
+        .store()
+        .read_durable_range(start, start + 1)
+        .unwrap()
+        .records()
+        .unwrap()
+        .pop()
+        .unwrap();
+
+    let home = open(&RamDisk::new(), schema(), &clock());
+    let store = home.store();
+    let cut = home
+        .replica_transfer(binding(), DEPLOYMENT, None)
+        .unwrap()
+        .unwrap()
+        .point();
+    let _receipt = store
+        .commit(tag.payload(), worth_store::Durability::StrictFullSync, ())
+        .unwrap();
+    let send = || home.replica_transfer(binding(), DEPLOYMENT, Some(cut));
+    assert!(matches!(send(), Err(Error::UnknownCommit(id)) if id == target));
+    let loan = store
+        .read_durable_range(cut.lsn(), store.durable_lsn())
+        .unwrap();
+    home.checkpoint().unwrap();
+    assert_eq!(loan.records().unwrap().len(), 1);
+    assert!(matches!(
+        send(),
+        Err(Error::Store(worth_store::Error::OutsideCoverage))
+    ));
+}

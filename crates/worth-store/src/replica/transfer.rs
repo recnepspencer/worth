@@ -128,7 +128,14 @@ impl Store {
         bytes: Vec<u8>,
         refs: BlobCharges,
     ) -> Result<ReplicaTransfer, Error> {
-        let _pins = self.blobs.pin_charges(&refs)?;
+        // A WAL loan keeps frames readable even after a checkpoint has
+        // released the last reference to an object in those frames.
+        let _pins = match self.blobs.pin_charges(&refs) {
+            Err(Error::BlobMissing { .. }) if point.lsn <= self.manifest.lock()?.checkpoint_lsn => {
+                return Err(Error::OutsideCoverage);
+            }
+            pins => pins?,
+        };
         let mut total = usize_to_u64(bytes.len());
         for len in refs.values() {
             total = total.checked_add(*len).ok_or(Error::Exhausted)?;

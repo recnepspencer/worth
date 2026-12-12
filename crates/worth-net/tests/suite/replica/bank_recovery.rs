@@ -7,7 +7,7 @@ use std::{
     process::{ChildStderr, ChildStdin, Command, Stdio},
 };
 use worth_query_host::{Ability, DirectoryMode, GrantTarget, Resolutions, Run, MAIN};
-use worth_query_host::{Error, ManualClock};
+use worth_query_host::{Error, KeyProvider, LocalKmsProvider, ManualClock};
 
 pub(super) fn changes(w: &World) -> Test {
     let g = w.home.governance();
@@ -193,7 +193,13 @@ fn merged_bank_history_and_home_revocation_survive_a_cold_process() -> Test {
     if let Some(path) = env::var_os(CHILD) {
         return follow(Path::new(&path));
     }
-    let dir = env::temp_dir().join(format!("worth-replica-{}", std::process::id()));
+    let mut nonce = [0; 16];
+    LocalKmsProvider::from_master_key([0; 32]).fill_random(&mut nonce)?;
+    let dir = env::temp_dir().join(format!(
+        "worth-replica-{}-{:032x}",
+        std::process::id(),
+        u128::from_le_bytes(nonce)
+    ));
     fs::create_dir(&dir)?;
     let mut child=Command::new(env::current_exe()?)
         .env(CHILD,&dir)

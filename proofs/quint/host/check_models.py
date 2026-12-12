@@ -152,8 +152,10 @@ def replica_rows() -> list[Row]:
     invariant = "ReleaseRequiresCurrentReader"
     table: list[Row] = []
     for mode, prop, result in [("check", invariant, "holds"), ("witness", "witnessRevocation", "reached")]:
-        args = [mode, spec, model, prop, "--samples", "2000", "--steps", "10", "--verify", "8"]
-        table.append((mode, model, prop, args, result, "quint run 2000 x 10, Apalache 8 steps"))
+        # The witness needs a successful read followed by revocation during a second read.
+        samples = "50000" if mode == "witness" else "2000"
+        args = [mode, spec, model, prop, "--samples", samples, "--steps", "10", "--verify", "8"]
+        table.append((mode, model, prop, args, result, f"quint run {samples} x 10, Apalache 8 steps"))
     for mutant in ['StaleRelease']:
         args = ["refute", spec, mutant, invariant, "--verify", "8"]
         table.append(("refute", mutant, invariant, args, "refuted", "Apalache 8 steps"))

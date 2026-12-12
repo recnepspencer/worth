@@ -73,7 +73,10 @@ impl Shipping {
         if self.retired {
             return Ok(None);
         }
-        if let Some(request) = self.route.take_request()? {
+        // An unacknowledged extension can advance the follower past the grant.
+        if self.pending.is_none()
+            && let Some(request) = self.route.take_request()?
+        {
             return self.sealed.control(READ, &request).map(Some);
         }
         if !self.credit {
