@@ -8,7 +8,7 @@ Each model as built is simulated (`quint run`) and then verified by Apalache
 up to its step bound; each mutant must be refuted (Apalache finds the
 invariant violated) within the same bound. The bound covers every
 counterexample the mutants need (a second creation takes 11 steps, a reused epoch takes 9;
-the blob mutants take at most 6). Each model's witness scenario must be
+the blob mutants take at most 6). Except for the solver-only recursive witnesses, each scenario must be
 reached on the unmutated model by simulation and by Apalache within the same
 bound, so no invariant holds vacuously. Then replay the ITF traces:
 `directory.itf.json` from worth-query-host (tests/suite/directory_open/trace.rs)
@@ -47,6 +47,11 @@ RUNS: list[tuple[str, str, bool, str]] = [
     ("WritesOnRefusal", "Safe", False, DIRECTORY),
     ("StealsLock", "Safe", False, DIRECTORY),
     ("Recovers", "Safe", True, RECOVERY),
+    ("Retries", "Safe", True, "20"),
+    ("ReusesReservation", "Fresh", False, "4"),
+    ("DropsNamespace", "Repaired", False, "6"),
+    ("DeletesBeforeAdmission", "Admitted", False, "1"),
+    ("StallsAfterFailure", "Progress", False, "13"),
     ("ReusesTheEpoch", "StampsNeverReissued", False, RECOVERY),
     ("ReservesInMemory", "FramesWithinReservation", False, RECOVERY),
     ("RecordsAnUnsyncedCut", "ReplayedPrefixKept", False, RECOVERY),
@@ -84,6 +89,7 @@ WITNESSES: list[tuple[str, str, str]] = [
 
 # (model file, trace module, recorded trace)
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
+    (HERE / "RecursiveRecovery.qnt", "RecursiveRecoveryTrace", HERE / "recursive.itf.json"),
     (HERE / "DirectoryOpen.qnt", "DirectoryOpenTrace", HERE / "directory.itf.json"),
     (HERE / "DoubleCrashRecoveryTrace.qnt", "DoubleCrashRecoveryTrace", HERE / "recovery.itf.json"),
     (HERE / "UnifiedCheckpoint.qnt", "UnifiedCheckpointTrace", HERE / "checkpoint.itf.json"),
@@ -119,6 +125,11 @@ def rows() -> list[Row]:
         args = ["witness", str(MODELS), module, scenario, "--samples", SAMPLES, "--steps", depth,
                 "--verify", steps]
         table.append(("witness", module, scenario, args, "reached", f"quint run {SAMPLES} samples x {depth} steps; Apalache {steps} steps"))
+    # The three specific interruptions require twenty steps even without
+    # stuttering. Use the solver directly for these deep witnesses.
+    for scenario in ("witnessThreeCuts", "witnessProgress"):
+        args = ["witness", str(MODELS), "Retries", scenario, "--samples", "0", "--verify", "20"]
+        table.append(("witness", "Retries", scenario, args, "reached", "Apalache 20 steps"))
     for spec, module, trace in TRACES:
         args = ["trace", str(spec), str(trace), "--module", module]
         table.append(("trace", module, f"matches on {trace.name}", args, "replayed",

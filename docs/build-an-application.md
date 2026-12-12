@@ -522,12 +522,33 @@ survive as a prefix. If a write loses its reply or returns
 `Acted::Indeterminate`, reopen and reconcile using the original operation
 key. Retrying under a new key can apply the operation twice.
 
-On a single-writer filesystem that honors file sync, atomic replacement
-and directory sync, another interruption during recovery can be followed
-by another open. An unreadable required journal prefix returns
-`STORE_CORRUPT` before repair. Preserve that image and use an independently
-verified recovery source. Checksums cannot identify a complete rollback,
-recover lost media or compensate for a device that reports false flushes.
+**Interrupted recovery.** Use a filesystem with exclusive writer locks,
+power-loss durable file and directory sync, atomic same-directory replacement
+and durable truncation and removal. A process exit can leave a renamed file
+visible even though its name would disappear on power loss. Recovery flushes
+the retained WAL and its directory before publishing the cut. It reserves
+a fresh epoch before trimming tails, retiring files and flushing the names
+of adopted blob segments and upload logs. A custom medium must honor the
+same guarantees. A shared mount or a synchronized folder is suitable only
+if it provides all of them.
+
+After another interruption, reopen with `ExistingOnly`. Each attempt scans
+the current checkpoint and retained journal under the lock. There is no
+saved repair cursor. A reserved epoch can be spent even when open fails.
+This can expire a staged upload. Committed blobs remain governed by their
+retained references. In-process snapshot pins end with the process.
+
+Each open publishes one incarnation before returning. A lost reply can leave
+that record durable. After 128 consecutive incarnation records, the next
+open checkpoints the recovered state before adding another. Allow space for
+that checkpoint. An interrupted checkpoint can be retried without adding
+another incarnation. Continue to checkpoint ordinary application writes.
+
+On `STORE_MEDIA`, stop automatic retries, restore free space or correct
+the I/O fault, then open a fresh handle. A damaged or missing required
+journal prefix returns `STORE_CORRUPT` before repair. Preserve that image
+and use an independently verified recovery source. Checksums cannot identify
+a complete rollback, recover lost media or compensate for false flushes.
 This preproduction format requires `WRSTMAN2`. Recreate disposable older
 homes or use an independently verified export.
 

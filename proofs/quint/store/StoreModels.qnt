@@ -138,3 +138,19 @@ module WritesOnRefusal {
 module StealsLock {
   import DirectoryOpen(defect = "steal").* from "./DirectoryOpen"
 }
+
+module Retries {
+  import RecursiveRecovery(defect = "none").* from "./RecursiveRecovery"
+}
+module ReusesReservation {
+  import RecursiveRecovery(defect = "reuse").* from "./RecursiveRecovery"
+}
+module DropsNamespace {
+  import RecursiveRecovery(defect = "drop").* from "./RecursiveRecovery"
+}
+module DeletesBeforeAdmission {
+  import RecursiveRecovery(defect = "delete").* from "./RecursiveRecovery"
+}
+module StallsAfterFailure {
+  import RecursiveRecovery(defect = "stall").* from "./RecursiveRecovery"
+}

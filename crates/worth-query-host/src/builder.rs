@@ -46,6 +46,14 @@ impl<P: WorthProgram> Home<P> {
     /// touches the path until [`HomeBuilder::open`] admits the program.
     /// [`HomeBuilder::initial_owner`] can enroll a creator atomically.
     /// [`DirectoryMode::ExistingOnly`] never initializes missing or empty media.
+    ///
+    /// ```no_run
+    /// use worth_query_decl::WorthProgram;
+    /// use worth_query_host::{DirectoryMode::ExistingOnly, Home, HomeConfig};
+    /// fn reopen<P: WorthProgram>(path: &std::path::Path, config: HomeConfig) {
+    ///     let _opened = Home::<P>::directory(path, ExistingOnly, config).open();
+    /// }
+    /// ```
     pub fn directory(
         path: impl Into<PathBuf>,
         mode: DirectoryMode,

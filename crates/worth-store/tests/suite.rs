@@ -33,6 +33,7 @@ mod suite {
     mod quint_traces;
     mod ram_media;
     mod recovery_oracle;
+    mod recursive_recovery;
     mod refusal_specs;
     mod writer_ownership;
 }

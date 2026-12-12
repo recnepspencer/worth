@@ -94,6 +94,7 @@ mod suite {
     mod partition_moves;
     mod quint_traces;
     mod readiness_twins;
+    mod recovery_scaling;
     mod refusal_specs;
     mod reopen_recovery;
     mod replay_fencing;

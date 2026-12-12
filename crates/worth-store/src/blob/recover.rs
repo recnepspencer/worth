@@ -26,7 +26,7 @@ pub(crate) enum BlobRepair {
     Remove(String),
     Truncate(String, u64),
     Sync(String),
-    SyncLeases,
+    SyncNamespace(&'static str),
 }
 
 impl BlobRepair {
@@ -35,7 +35,7 @@ impl BlobRepair {
             Self::Remove(name) => media.remove(&name),
             Self::Truncate(name, end) => media.truncate(&name, end),
             Self::Sync(name) => sync_full(media, &name),
-            Self::SyncLeases => media.sync_namespace(LEASES_DIR),
+            Self::SyncNamespace(dir) => media.sync_namespace(dir),
         }
     }
 }
@@ -73,7 +73,7 @@ impl BlobStore {
             leases.insert(lease, OpenLease::new(log.record, false, LeaseLog::Current));
         }
         if !leases.is_empty() {
-            repairs.push(BlobRepair::SyncLeases);
+            repairs.push(BlobRepair::SyncNamespace(LEASES_DIR));
         }
         let blobs = Self::assemble(
             media,

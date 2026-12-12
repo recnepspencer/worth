@@ -199,3 +199,72 @@ fn torn_bytes_past_a_sealed_segment_never_resurrect_collected_blobs() {
     assert!(!store.blobs().blob_ids().contains(&dead));
     assert_exactly(store.blobs(), &[(kept[0], &small), (kept[1], &other)]);
 }
+
+/// Stop a roll with a fully synced header visible under its new name, but
+/// without a directory flush. Process exit preserves this volatile mapping.
+/// A later put reuses the header, so its own file sync cannot save the name.
+#[test]
+fn a_renamed_segment_adopted_after_process_exit_survives_power_loss() {
+    use std::fs;
+    use std::io::Write;
+    use worth_store::FsMedia;
+
+    const CHILD: &str = "WORTH_SEGMENT_RENAME";
+    if let Some(root) = std::env::var_os(CHILD) {
+        let media = ScriptedMedia::new(FsMedia::open(&root).unwrap()).with_payload_hook(Box::new(
+            move |op, name, at, header| {
+                if op == MediaOp::AtomicReplace && is_segment(name) && at == crate::Landing::Before
+                {
+                    let path = std::path::Path::new(&root).join(name);
+                    fs::create_dir_all(path.parent().unwrap()).unwrap();
+                    let staged = path.with_extension("tmp");
+                    let mut file = fs::File::create_new(&staged).unwrap();
+                    file.write_all(header).unwrap();
+                    file.sync_all().unwrap();
+                    drop(file);
+                    fs::rename(staged, path).unwrap();
+                    std::process::exit(43);
+                }
+                Ok(())
+            },
+        ));
+        let (store, _) = Store::open(media, config(1)).unwrap();
+        store.blobs().put(b"interrupted").unwrap();
+        panic!("roll did not reach rename");
+    }
+
+    let dir = crate::scratch_dir("blob-rename");
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact","suite::blob_recovery_index::a_renamed_segment_adopted_after_process_exit_survives_power_loss"])
+        .env(CHILD,&dir).status().unwrap();
+    assert_eq!(status.code(), Some(43));
+
+    // Carry the child's actual bytes onto the power-loss simulator.
+    // Only the newly renamed file lacks a durable directory entry.
+    let disk = RamDisk::new();
+    let device = RamMedia::new(&disk);
+    let media = FsMedia::open(&dir).unwrap();
+    for folder in ["wal", "blobs/segments"] {
+        for file in media.list(folder).unwrap() {
+            let name = format!("{folder}/{file}");
+            let bytes = fs::read(dir.join(&name)).unwrap();
+            device.write_at(&name, 0, &bytes).unwrap();
+            device.sync(&name, SyncStrength::Full).unwrap();
+        }
+    }
+    device.sync_namespace("wal").unwrap();
+    device
+        .atomic_replace("manifest", &fs::read(dir.join("manifest")).unwrap())
+        .unwrap();
+    drop(media);
+    fs::remove_dir_all(dir).unwrap();
+    let names = segment_files(&disk);
+    assert_eq!(names.len(), 1);
+    let (store, _) = open_ram(&disk, config(1));
+    let blob = store.blobs().put(b"accepted").unwrap();
+    assert_eq!(segment_files(&disk), names);
+    drop(store);
+    disk.crash();
+    let (store, _) = open_ram(&disk, config(1));
+    assert_exactly(store.blobs(), &[(blob, b"accepted")]);
+}

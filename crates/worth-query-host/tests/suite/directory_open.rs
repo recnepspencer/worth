@@ -60,15 +60,17 @@ pub(super) fn image(path: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
 
 fn refused(path: &Path, mode: DirectoryMode, id: HomeId, code: &str) {
     let before = image(path);
-    let error = open(path, mode, id).err().expect("must refuse");
-    assert_eq!(error.spec().code, code);
-    let after = image(path);
-    let changed: Vec<_> = before
-        .keys()
-        .chain(after.keys().filter(|k| !before.contains_key(*k)))
-        .filter(|file| before.get(*file) != after.get(*file))
-        .collect();
-    assert!(changed.is_empty(), "{code} changed {changed:?}");
+    for _ in 0..2 {
+        let error = open(path, mode, id).err().expect("must refuse");
+        assert_eq!(error.spec().code, code);
+        let after = image(path);
+        let changed: Vec<_> = before
+            .keys()
+            .chain(after.keys().filter(|k| !before.contains_key(*k)))
+            .filter(|file| before.get(*file) != after.get(*file))
+            .collect();
+        assert!(changed.is_empty(), "{code} changed {changed:?}");
+    }
 }
 
 #[test]
@@ -136,9 +138,13 @@ fn incompatible_page_index_refuses_before_repair_or_epoch_reservation() {
             .map(Result::unwrap)
             .find(|entry| entry.file_name().to_string_lossy().starts_with("index-"))
             .unwrap();
+        let valid = fs::read(index.path()).unwrap();
         fs::write(index.path(), b"invalid index").unwrap();
         fs::write(pages.join("index-unpublished"), b"keep").unwrap();
         refused(path, ExistingOnly, HOME, "STORE_CORRUPT");
+        fs::write(index.path(), valid).unwrap();
+        assert_eq!(open(path, ExistingOnly, HOME).unwrap().1.epoch, 2);
+        assert!(!pages.join("index-unpublished").exists());
     });
 }
 
@@ -344,4 +350,35 @@ fn incompatible_wal_payload_precedes_wal_blob_and_lease_repair() {
         assert_eq!(fs::read(segment).unwrap(), intact);
         assert!(!orphan.exists() && !lease.exists());
     });
+}
+
+#[test]
+fn reopen_for_owner() {
+    super::fixture::directory::reopen(
+        "suite::directory_open::reopen_for_owner",
+        |path| {
+            for (dir, size) in [(path.to_owned(), 31), (path.with_file_name("twin"), 97)] {
+                let (home, _) = Home::<Drive>::directory(dir, CreateOnly, config(HOME))
+                    .initial_owner(b"owner", initial_owner::grants())
+                    .open()
+                    .unwrap();
+                super::fixture::entrant(&home, "guest");
+                let owner = home.governance().find_principal(b"owner").unwrap().0;
+                home.session(owner)
+                    .unwrap()
+                    .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+                        draft.insert(Doc { size })
+                    })
+                    .and_then(worth_query_host::Acted::executed)
+                    .unwrap();
+                home.checkpoint().unwrap();
+            }
+            Vec::new()
+        },
+        |path, _| {
+            let left = initial_owner::read_then_edit(path, 31);
+            let right = initial_owner::read_then_edit(&path.with_file_name("twin"), 97);
+            assert_eq!(left, right);
+        },
+    );
 }

@@ -129,13 +129,19 @@ pub(crate) struct PendingRecovery {
     pub(crate) epoch: RecoveryEpoch,
 }
 
-impl PendingRecovery {
-    pub(crate) fn roots(&self) -> &[PageRef] {
-        &self.previous.roots
-    }
+/// Only a successful rebuild can turn a scan into permission to repair.
+/// Neither the scan nor the permission survives this open.
+struct AdmittedRepair(PendingRecovery);
 
-    pub(crate) fn records(&self) -> &[RecoveredRecord] {
-        &self.scan.records
+impl PendingRecovery {
+    pub(crate) fn admit<T, E: From<Error>>(
+        self,
+        media: &dyn Media,
+        reader: RecoveryReader,
+        rebuild: impl FnOnce(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
+    ) -> Result<(Recovered, T), E> {
+        let value = rebuild(reader, &self.previous.roots, &self.scan.records)?;
+        Ok((reserve(media, AdmittedRepair(self))?, value))
     }
 }
 
@@ -173,7 +179,7 @@ pub(crate) fn inspect(
 
 /// Make the accepted prefix durable before publishing its cut. Only the
 /// durable reservation permits repair, retirement and further appends.
-pub(crate) fn reserve(media: &dyn Media, pending: PendingRecovery) -> Result<Recovered, Error> {
+fn reserve(media: &dyn Media, AdmittedRepair(pending): AdmittedRepair) -> Result<Recovered, Error> {
     let PendingRecovery {
         previous,
         scan,

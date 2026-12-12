@@ -1,0 +1,12 @@
+{
+  "#meta": { "format": "ITF", "source": "crates/worth-store/tests/suite/recursive_recovery.rs" },
+  "vars": ["s"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "epoch": { "#bigint": "1" }, "stale": true, "end": { "#bigint": "1" }, "namespaces": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "prefix", "epoch": { "#bigint": "1" }, "stale": true, "end": { "#bigint": "1" }, "namespaces": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "publish", "epoch": { "#bigint": "1" }, "stale": true, "end": { "#bigint": "1" }, "namespaces": { "#bigint": "1" } },
+    { "#meta": { "index": 3 }, "op": "cleanup", "epoch": { "#bigint": "2" }, "stale": true, "end": { "#bigint": "1" }, "namespaces": { "#bigint": "1" } },
+    { "#meta": { "index": 4 }, "op": "namespace", "epoch": { "#bigint": "3" }, "stale": false, "end": { "#bigint": "1" }, "namespaces": { "#bigint": "1" } },
+    { "#meta": { "index": 5 }, "op": "append", "epoch": { "#bigint": "4" }, "stale": false, "end": { "#bigint": "2" }, "namespaces": { "#bigint": "2" } }
+  ]
+}

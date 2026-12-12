@@ -172,6 +172,12 @@ pub(crate) fn load(
         let found = recover(media, &mut index, &mut objects, segment, is_newest, repairs)?;
         index.adopt(segment, found.len, found.tail, is_newest && found.valid);
     }
+    // A process can exit inside roll after the rename. The adopted tip
+    // may serve new appends without another directory flush, even when
+    // recovery found just its header.
+    if newest.is_some() {
+        repairs.push(BlobRepair::SyncNamespace(SEGMENTS_DIR));
+    }
     let mut committed = BTreeSet::new();
     for object in objects {
         let chunks = object.scanned.as_deref().unwrap_or_default();
