@@ -1,0 +1,45 @@
+-- Worth ptree shape kernel (64-bit usize): balanced chunk counts, widths,
+-- node admission, and exact bit-length height ceiling via leadingZeros.
+
+function chunkCount(n: UInt64) returns UInt64
+  requires n > 0
+  ensures result >= 1
+  -- Dividing n - 1 avoids the overflowing capacity of the last partial node.
+  ensures result - 1 == (n - 1) / 32
+  ensures n <= 32 or (result >= 2 and (result - 1) * 32 < n)
+  ensures n > 32 or result == 1
+  if n % 32 == 0
+    return n / 32
+  end
+  return n / 32 + 1
+end
+
+function extra(index: UInt64, remainder: UInt64) returns UInt64
+  if index < remainder
+    return 1
+  end
+  return 0
+end
+
+function chunkWidth(n: UInt64, chunks: UInt64, index: UInt64) returns UInt64
+  requires n > 0
+  requires chunks == chunkCount(n)
+  requires index < chunks
+  ensures result == n / chunks + extra(index, n % chunks)
+  ensures result >= 1 and result <= 32
+  ensures n < 16 or result >= 16
+  return n / chunks + extra(index, n % chunks)
+end
+
+function nodeWidthAdmitted(width: UInt64) returns Bool
+  ensures result == (width >= 1 and width <= 32)
+  return width >= 1 and width <= 32
+end
+
+-- Exact bit length implies the tree bound, even at the top bit.
+function heightCeiling(len: UInt64) returns UInt32
+  ensures result <= 64
+  ensures result == 64 or (len >> (result as UInt64)) == 0
+  ensures result == 0 or (len >> ((result - 1) as UInt64)) == 1
+  return (64 - leadingZeros(len)) as UInt32
+end
