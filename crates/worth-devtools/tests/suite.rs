@@ -6,8 +6,11 @@
 )]
 
 mod suite {
+    mod causal_inspection;
     mod fixture;
     mod governed_dock;
+    mod inspection;
+    mod live_report;
     mod offline_store;
     mod schema_catalog;
     mod store_bitrot;

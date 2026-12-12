@@ -1370,6 +1370,34 @@ before closing the home. Release any independently held sessions first.
   shows rows, history, branches and tapped transactions exactly as that
   session may see them. The `worth-devtools` binary inspects, verifies and
   scrubs a closed home directory offline.
+- **Inspect one poll.** In a developer tool, sample the same handle around
+  the poll you already perform. Keep using `frame` for normal delivery.
+
+  ```rust
+  use worth_devtools::{DevToolsDock, LiveReport};
+
+  let before = live.stats();
+  let frame = live.poll()?;
+  let report = LiveReport::from_frame(before, live.stats(), &frame);
+  let fragment = report.as_ref().map(DevToolsDock::<Planner>::render_live);
+  ```
+
+  Use `from_groups` for a grouped handle. A counter moving backwards gives
+  `None`. Wakes count only within the sampling interval, not necessarily
+  the wake that prompted the poll. Work describes the last evaluation and
+  is omitted if there was none, even after a rebuild. Only a page reset
+  reports a plan. A fold-only delta can have zero row changes.
+- **Inspect causes.** On one pin, obtain `forward` from `pin.impact` and
+  `backward` from `pin.why_derived` with explicit budgets (see **Inspect a
+  field**). Get `readers` from `session.live_impact(field)` in that same
+  session and purpose. Pass `DevToolsDock::<Planner>::render_causes(&forward,
+  backward.as_ref(), &readers, label)` a function mapping each returned
+  field ID to display text. Each direction has its own `truncated` flag;
+  `None` means no explanation is available. Reader IDs denote open handles
+  watching the field, not causes of a particular edit. Never join IDs across
+  sessions, even for the same principal. Refresh the list on refold or close.
+  Neither fragment is saved in the dock or rechecks access. Discard stale
+  output on a viewer, purpose or authority change or any refused read.
 - **Certification.** `courts/dst-court`'s `certify` kit certifies a program
   against the host's laws. You supply a world and a workload. Twin worlds
   then check fresh-view equivalence, zero-write reads and S8

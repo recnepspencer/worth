@@ -213,6 +213,8 @@ Undo cannot restore the deleted records.
 | Reads | `worth-query-host/src/session/mod.rs::Session::pin` | `ReadView` through `Core::open_view`. |
 | Typed causal inspection | `worth-query-host/src/read/causal.rs::PinnedSnapshot` | `why_derived`, `impact` and `lineage_of` use the pin's fenced view and the program's field coordinates. |
 | Session watches | `worth-query-host/src/session/watches.rs::Session::live_impact` | Matches only the session's own open handles against their current `WatchFootprint`. |
+| Live poll report | `worth-devtools/src/live.rs::LiveReport` | `from_frame` and `from_groups` compare two `LiveStats` samples around one caller-owned poll. Count only delivered changes, include work only after evaluation and take a plan only from a page reset. |
+| Developer dock | `worth-devtools/src/dock/html.rs::DevToolsDock` | `render_live` and `render_causes` escape independent fragments from a report or the pin's disclosed answers and session-local readers. Neither polls, subscribes nor changes the saved dock model. |
 | Field revisions | `worth-query-host/src/read/history.rs::PinnedSnapshot::why_changed` | `ReadView::why_changed`, `commit_meta` and disclosed field cells. |
 | Snapshot differences | `worth-query-host/src/session/changes.rs::PinnedSnapshot::diff_from` | `ReadView::diff_from` and the field registry. |
 | Merge decisions | `worth-query-host/src/read/history.rs::PinnedSnapshot::why_merged` | `ReadView::why_merged` and `git/decision.rs::MergeSides::resolve` over all merge bases. |
