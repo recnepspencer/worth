@@ -14,6 +14,11 @@ class RequestAdapter(Protocol):
     def __call__(self, method: Literal["GET"], path: str, /) -> Response: ...
 
 
+class ActionAdapter(Protocol):
+    def __call__(self, method: Literal["POST"], path: str, body: str,
+                 headers: dict[str, str], /) -> Response: ...
+
+
 @dataclass(frozen=True, slots=True)
 class Problem:
     type: str
@@ -37,6 +42,16 @@ class ClientResult(Generic[T]):
     error: Literal["problem", "decode"] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ActionResult(Generic[T]):
+    outcome: Literal["Executed", "Replayed"] | None = None
+    value: T | None = None
+    route: str | None = None
+    committed: bool | None = None
+    problem: Problem | None = None
+    error: Literal["problem", "decode"] | None = None
+
+
 def record(v: object, keys: tuple[str, ...]) -> dict[str, object]:
     if not isinstance(v, dict) or v.keys() != set(keys):
         raise ValueError
@@ -55,11 +70,19 @@ def boolean(v: object) -> bool:
     return v
 
 
-def integer(v: object, unsigned: bool = False) -> int:
-    low, high = (0, 1 << 64) if unsigned else (-(1 << 63), 1 << 63)
+def integer(v: object, unsigned: bool = False, bits: int = 64) -> int:
+    low, high = (0, 1 << bits) if unsigned else (-(1 << (bits - 1)), 1 << (bits - 1))
     if type(v) is not int or not low <= v < high:
         raise ValueError
     return v
+
+
+def problem(v: object, status: int) -> Problem:
+    if not isinstance(v, dict) or integer(v["status"]) != status:
+        raise ValueError
+    return Problem(text(v["type"]), text(v["title"]), status,
+                   text(v["code"]), text(v["kind"]), boolean(v["retryable"]),
+                   text(v["fix_hint"]), text(v["gate_reason"]) if "gate_reason" in v else None)
 
 
 def get(request: RequestAdapter, path: str, row: Callable[[object], T]) -> ClientResult[list[T]]:
@@ -70,11 +93,30 @@ def get(request: RequestAdapter, path: str, row: Callable[[object], T]) -> Clien
             if not isinstance(v, list):
                 raise ValueError
             return ClientResult(value=[row(item) for item in v], etag=text(response.etag))
-        if not isinstance(v, dict) or integer(v["status"]) != response.status:
-            raise ValueError
-        problem = Problem(text(v["type"]), text(v["title"]), response.status,
-                          text(v["code"]), text(v["kind"]), boolean(v["retryable"]),
-                          text(v["fix_hint"]), text(v["gate_reason"]) if "gate_reason" in v else None)
-        return ClientResult(problem=problem, error="problem")
+        return ClientResult(problem=problem(v, response.status), error="problem")
     except (KeyError, ValueError, RecursionError):
         return ClientResult(error="decode")
+
+
+def post(request: ActionAdapter, path: str, data: dict[str, object], output: Callable[[object], T],
+         idempotency_key: str | None, if_match: str | None) -> ActionResult[T]:
+    headers = {"Content-Type": "application/json"}
+    if idempotency_key is not None:
+        headers["Idempotency-Key"] = idempotency_key
+    if if_match is not None:
+        headers["If-Match"] = if_match
+    response = request("POST", path, json.dumps(data), headers)
+    try:
+        value: object = json.loads(response.body)
+        if response.status != 200:
+            return ActionResult(problem=problem(value, response.status), error="problem")
+        if not isinstance(value, dict):
+            raise ValueError
+        if value["outcome"] == "Executed" and len(value) == 2:
+            return ActionResult(outcome="Executed", value=output(value["result"]))
+        if (value["outcome"] == "Replayed" and len(value) == 3 and
+                value["committed"] is True and value["route"] == path):
+            return ActionResult(outcome="Replayed", committed=True, route=path)
+        raise ValueError
+    except (KeyError, ValueError, RecursionError):
+        return ActionResult(error="decode")

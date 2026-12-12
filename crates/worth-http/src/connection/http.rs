@@ -10,7 +10,7 @@ use bytes::Bytes;
 use http::StatusCode;
 use mio::Waker;
 use serde_json::Value;
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 use worth_query_decl::WorthProgram;
 use worth_query_host::Session;
 
@@ -175,7 +175,7 @@ impl ParkedConn {
         let headers = &head.headers;
         let expected = get(headers, "if-match")?;
         let key = get(headers, "idempotency-key")?;
-        let (answer, tag) = if head.post {
+        let (media, content, tag) = if head.post {
             let expected = expected.map(strong_tag).transpose()?;
             let input = serde_json::from_slice(&body).map_err(|_| Error::Invalid)?;
             let action = Action {
@@ -184,11 +184,16 @@ impl ParkedConn {
                 key: key.map(str::to_owned),
                 expected,
             };
-            (server.router.write(&session, action)?, None)
-        } else {
-            if key.is_some() {
-                return Err(Error::Invalid);
+            let result = server.router.write(&session, action)?;
+            ("application/json", Cow::Owned(result.to_string()), None)
+        } else if key.is_some() {
+            return Err(Error::Invalid);
+        } else if let Some((media, content)) = server.router.dev_resource(&head.path)? {
+            if expected.is_some() {
+                return Err(Error::Precondition);
             }
+            (media, Cow::Borrowed(content), None)
+        } else {
             let (path, params) = params(&head.path)?;
             if token(headers, "accept", "text/event-stream") {
                 if expected.is_some() {
@@ -207,12 +212,17 @@ impl ParkedConn {
             {
                 return Err(Error::Precondition);
             }
-            (page, Some(cursor))
+            (
+                "application/json",
+                Cow::Owned(page.to_string()),
+                Some(cursor),
+            )
         };
         let close = head.close || server.draining();
         self.out.control(framing::reply(
             StatusCode::OK,
-            &answer,
+            media,
+            &content,
             tag.as_deref(),
             close,
         ));
