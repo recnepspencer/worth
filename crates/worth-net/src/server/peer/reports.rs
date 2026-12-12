@@ -5,7 +5,23 @@ use crate::{
     Error, WorthFrame,
 };
 use worth_http::WorthProgram;
-use worth_query_host::{ReportConnection, Session, Timestamp};
+use worth_query_host::{Error as HostError, RefusalKind, ReportConnection, Session, Timestamp};
+
+// Only the local server sees these errors. A failed command closes the
+// connection without sending a receipt or exposing host diagnostics.
+fn refusal(error: HostError) -> Error {
+    if matches!(error, HostError::ObservationCapacity) {
+        Error::Busy
+    } else if matches!(error, HostError::ObservationUnavailable)
+        || error.spec().kind == RefusalKind::Authz
+    {
+        Error::Unauthorized
+    } else if matches!(error, HostError::InvalidReport | HostError::Declaration(_)) {
+        Error::Invalid
+    } else {
+        Error::Host(error)
+    }
+}
 
 pub(super) struct Reporter {
     channel: &'static str,
@@ -27,10 +43,7 @@ impl Peer {
             .channels
             .get_key_value(name)
             .ok_or(Error::Unauthorized)?;
-        session
-            .branches()
-            .switch(branch)
-            .map_err(|_| Error::Unauthorized)?;
+        session.branches().switch(branch).map_err(refusal)?;
         // Use the original connection deadline. Delayed handshakes and
         // buffered heartbeats cannot buy an extension by arriving late.
         let audience = report::audience(&identity.fingerprint, name);
@@ -41,8 +54,8 @@ impl Peer {
         }
         .issue(&service.signer, &audience)?;
         let bytes = wire::encode(&WorthFrame::UpToDate { cursor })?;
-        let connection = enroll(&session, Timestamp::from_unix_micros(self.until))
-            .map_err(|_| Error::Unauthorized)?;
+        let connection =
+            enroll(&session, Timestamp::from_unix_micros(self.until)).map_err(refusal)?;
         self.reporter = Some(Box::new(Reporter {
             channel,
             connection,
@@ -59,10 +72,7 @@ impl Peer {
         if self.started || self.queue.is_some() {
             return Err(Error::Busy);
         }
-        let status = reporter
-            .connection
-            .report(seq, value)
-            .map_err(|_| Error::Unauthorized)?;
+        let status = reporter.connection.report(seq, value).map_err(refusal)?;
         self.queue
             .get_or_insert_default()
             .reply(report::receipt(seq, status)?)

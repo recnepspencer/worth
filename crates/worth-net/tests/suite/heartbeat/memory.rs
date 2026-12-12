@@ -2,6 +2,9 @@ use super::*;
 use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
 use std::io::Write;
 
+const PEERS: u16 = 512;
+const BATCH: usize = 16;
+
 fn enrolled_clients(w: &World) -> Test<(Server, Vec<Keys>)> {
     let g = w.home.governance();
     let mut params = CertificateParams::new(Vec::new())?;
@@ -12,11 +15,11 @@ fn enrolled_clients(w: &World) -> Test<(Server, Vec<Keys>)> {
         key: key.serialize_der(),
     };
     let issuer = Issuer::new(params, key);
-    let clients = (0..128u8)
+    let clients = (0..PEERS)
         .map(|i| -> Test<_> {
-            let who = g.register_principal(&[i])?;
+            let who = g.register_principal(&i.to_be_bytes())?;
             g.grant(&Grant::allow(
-                g.grant_id(&[i]),
+                g.grant_id(&i.to_be_bytes()),
                 who,
                 Rights::of(&[Ability::Enter]),
                 GrantTarget::Branch(MAIN),
@@ -30,7 +33,7 @@ fn enrolled_clients(w: &World) -> Test<(Server, Vec<Keys>)> {
             })
         })
         .collect::<Test<Vec<_>>>()?;
-    let mapping: Vec<_> = (0u8..)
+    let mapping: Vec<_> = (0u16..)
         .zip(&clients)
         .map(|(i, k)| (k.cert.clone(), i))
         .collect();
@@ -41,10 +44,10 @@ fn enrolled_clients(w: &World) -> Test<(Server, Vec<Keys>)> {
             mapping
                 .iter()
                 .find(|(cert, _)| cert.as_ref() == der)
-                .map(|(_, i)| vec![*i])
+                .map(|(_, i)| i.to_be_bytes().to_vec())
         },
         [1; 32],
-        128,
+        usize::from(PEERS),
     )?;
     server.register_report::<Load>(MAIN)?;
     Ok((server, clients))
@@ -74,7 +77,9 @@ fn parked_distinct_reporters_include_transport_bindings_and_live_slots() -> Test
     let (mut server, clients) = enrolled_clients(&w)?;
     // Warm up TLS and the registry. Count the slab once, including
     // growth during the measured interval, by starting at half capacity.
-    let (warm, measured) = clients.split_at_checked(64).ok_or("missing clients")?;
+    let (warm, measured) = clients
+        .split_at_checked(clients.len() / 2)
+        .ok_or("missing clients")?;
     for key in warm {
         park(&mut server, &w.server, key)?;
     }
@@ -83,11 +88,11 @@ fn parked_distinct_reporters_include_transport_bindings_and_live_slots() -> Test
             .map(|s| s.physical_mem)
             .ok_or("no process counters")
     };
-    let mut samples = Vec::with_capacity(17);
+    let mut samples = Vec::with_capacity(1 + measured.len() / BATCH);
     samples.push(rss()?);
     let mut result: Test = Ok(());
     let stats = allocation_counter::measure(|| {
-        result = measured.chunks(4).try_for_each(|chunk| {
+        result = measured.chunks(BATCH).try_for_each(|chunk| {
             for key in chunk {
                 park(&mut server, &w.server, key)?;
             }
@@ -97,10 +102,11 @@ fn parked_distinct_reporters_include_transport_bindings_and_live_slots() -> Test
     });
     result?;
     let allocated = usize::try_from(stats.bytes_current)?.div_ceil(measured.len());
+    // Median pairwise slope across batches smooths page-sized RSS jumps.
     let mut slopes = Vec::new();
     for (i, &before) in samples.iter().enumerate() {
         for (j, &after) in samples.iter().enumerate().skip(i + 1) {
-            slopes.push(after.saturating_sub(before).div_ceil(4 * (j - i)));
+            slopes.push(after.saturating_sub(before).div_ceil(BATCH * (j - i)));
         }
     }
     slopes.sort_unstable();

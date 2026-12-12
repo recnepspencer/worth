@@ -2,18 +2,22 @@
 //! A branch rewind invalidates its slots, even if redo restores the same
 //! commit. Ordinary expiry retains the sequence and canonical bytes so a
 //! late duplicate cannot bring a stale worker back to life.
+mod connection;
+
+use connection::Enrollment;
+pub use connection::ReportConnection;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use worth_authz::{Ability, GrantTarget};
-use worth_id::{BranchId, RecoveryEpoch, Stamp};
+use worth_id::{BranchId, Stamp};
 use worth_query_decl::{ObservedChannelDecl, WorthObservedChannel};
 use worth_relational::{ObservationRevision, Reader, Tx};
 use worth_value::Timestamp;
 
-use super::{Core, DisclosureFingerprint, PrincipalId};
-use crate::{Error, FrontDoorOp};
+use super::{Core, PrincipalId};
+use crate::Error;
 
 /// The current report as of the home's clock. Stale payloads are withheld.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -40,29 +44,77 @@ fn deadline(now: Timestamp, ttl: u64) -> Result<Timestamp, Error> {
 }
 
 struct Slot {
-    registration: Stamp,
     revision: Arc<ObservationRevision>,
     bytes: Arc<[u8]>,
     observed_at: Timestamp,
     deadline: Timestamp,
 }
 
+// Enrollment reserves the same entry as a local report. A reservation
+// alone has no value, deadline or sequence and is invisible to readers.
+struct Entry {
+    registration: Stamp,
+    owner: Option<Arc<Enrollment>>,
+    slot: Option<Slot>,
+}
+
+impl Entry {
+    fn retained(
+        &self,
+        core: &Core,
+        branch: BranchId,
+        subject: PrincipalId,
+        now: Timestamp,
+    ) -> Result<bool, Error> {
+        if !core.rel.registration_current(subject, self.registration)? {
+            return Ok(false);
+        }
+        if self.slot.is_some() {
+            return Ok(true);
+        }
+        let Some(owner) = &self.owner else {
+            return Ok(false);
+        };
+        Ok(owner.valid(core, now) && core.try_open_view(branch, owner.actor, None)?.is_some())
+    }
+}
+
 #[derive(Default)]
 struct BranchSlots {
     epoch: u64,
-    entries: BTreeMap<PrincipalId, Slot>,
-    reporters: BTreeMap<PrincipalId, Arc<Enrollment>>,
+    entries: BTreeMap<PrincipalId, Entry>,
 }
 
 impl BranchSlots {
-    /// A stale worker retains its floor. Only the end of a registration
-    /// frees capacity, checked lazily when a new worker needs the space.
-    fn make_room(&mut self, core: &Core, limit: usize) -> Result<(), Error> {
-        if self.entries.len() < limit {
-            return Ok(());
+    fn reserve(
+        &mut self,
+        core: &Core,
+        branch: BranchId,
+        subject: PrincipalId,
+        registration: Stamp,
+        limit: usize,
+        now: Timestamp,
+    ) -> Result<&mut Entry, Error> {
+        if self.entries.len() >= limit && !self.entries.contains_key(&subject) {
+            self.reclaim(core, branch, now)?;
         }
-        for (&subject, slot) in &self.entries {
-            if !core.rel.registration_current(subject, slot.registration)? {
+        let new = || Entry {
+            registration,
+            owner: None,
+            slot: None,
+        };
+        let entry = self.entries.entry(subject).or_insert_with(new);
+        if entry.registration != registration {
+            *entry = new();
+        }
+        Ok(entry)
+    }
+
+    // Expired observations keep their floor until registration loss.
+    // An unused reservation only lasts as long as its stream authority.
+    fn reclaim(&mut self, core: &Core, branch: BranchId, now: Timestamp) -> Result<(), Error> {
+        for (&subject, entry) in &self.entries {
+            if !entry.retained(core, branch, subject, now)? {
                 self.entries.remove(&subject);
                 return Ok(());
             }
@@ -121,19 +173,19 @@ impl Core {
         let registration = self.rel.report_registration(&fenced.view)?;
         let local = self.branch_slots(&mut slots, branch, epoch);
         let now = self.now()?;
-        let owner = local
-            .reporters
+        let entry = local
+            .entries
             .get(&subject)
-            .filter(|owner| owner.valid(self, registration, fenced.posture, now));
+            .filter(|e| e.registration == registration);
+        let owner = entry
+            .and_then(|e| e.owner.as_ref())
+            .filter(|owner| owner.valid(self, now));
         match (connection, owner) {
             (None, None) => {}
             (Some(conn), Some(current)) if Arc::ptr_eq(current, &conn.generation) => {}
             _ => return Err(Error::InvalidReport),
         }
-        let prior = local
-            .entries
-            .get(&subject)
-            .filter(|slot| slot.registration == registration);
+        let prior = entry.and_then(|e| e.slot.as_ref());
         if let Some(slot) = prior {
             match sequence.cmp(&slot.revision.current()?) {
                 Ordering::Less => return Ok(ReportStatus::Superseded),
@@ -143,32 +195,31 @@ impl Core {
             }
         }
         let deadline = deadline(now, declaration.stale_after_micros())?;
-        let revision = match prior {
+        let entry = local.reserve(
+            self,
+            branch,
+            subject,
+            registration,
+            declaration.max_entries(),
+            now,
+        )?;
+        let revision = match &entry.slot {
             Some(slot) => {
                 slot.revision.advance(sequence)?;
                 slot.revision.clone()
             }
-            None => {
-                if !local.entries.contains_key(&subject) {
-                    local.make_room(self, declaration.max_entries())?;
-                }
-                Arc::new(ObservationRevision::new(
-                    declaration.name(),
-                    subject,
-                    sequence,
-                ))
-            }
+            None => Arc::new(ObservationRevision::new(
+                declaration.name(),
+                subject,
+                sequence,
+            )),
         };
-        local.entries.insert(
-            subject,
-            Slot {
-                registration,
-                revision,
-                bytes: bytes.into(),
-                observed_at: now,
-                deadline,
-            },
-        );
+        entry.slot = Some(Slot {
+            revision,
+            bytes: bytes.into(),
+            observed_at: now,
+            deadline,
+        });
         Ok(ReportStatus::Accepted)
     }
 
@@ -191,7 +242,6 @@ impl Core {
         let local = slots.entry(branch).or_default();
         if local.epoch != epoch {
             local.entries.clear();
-            local.reporters.clear();
             local.epoch = epoch;
         }
         local
@@ -217,14 +267,17 @@ impl Core {
             return Err(Error::NotFound(subject));
         }
         let epoch = self.rel.observation_epoch(&view)?;
-        let Some(slot) = slots
+        let Some(entry) = slots
             .get(&branch)
             .filter(|local| local.epoch == epoch)
             .and_then(|local| local.entries.get(&subject))
         else {
             return Ok(ObservedValue::Absent);
         };
-        if !self.rel.registration_current(subject, slot.registration)? {
+        let Some(slot) = &entry.slot else {
+            return Ok(ObservedValue::Absent);
+        };
+        if !self.rel.registration_current(subject, entry.registration)? {
             return Ok(ObservedValue::Absent);
         }
         if view.audience().at() >= slot.deadline {
@@ -241,143 +294,5 @@ impl Core {
             value: C::decode_report(&bytes)?,
             observed_at,
         })
-    }
-}
-
-/// A single authenticated report stream. The generation is an allocation
-/// identity, never a number supplied by a reporter. Dropping an old
-/// connection cannot release its replacement's binding.
-pub struct ReportConnection {
-    core: Arc<Core>,
-    branch: BranchId,
-    actor: Reader,
-    channel: ObservedChannelDecl,
-    generation: Arc<Enrollment>,
-    validate: fn(&[u8]) -> Result<(), Error>,
-}
-
-struct Enrollment {
-    registration: Stamp,
-    posture: DisclosureFingerprint,
-    epoch: RecoveryEpoch,
-    until: Timestamp,
-}
-
-impl Enrollment {
-    fn valid(
-        &self,
-        core: &Core,
-        registration: Stamp,
-        posture: DisclosureFingerprint,
-        now: Timestamp,
-    ) -> bool {
-        self.registration == registration
-            && self.posture == posture
-            && self.epoch == core.rel.store().epoch()
-            && now < self.until
-    }
-}
-
-impl Core {
-    pub(crate) fn enroll_reporter(
-        self: &Arc<Self>,
-        branch: BranchId,
-        actor: Reader,
-        declaration: ObservedChannelDecl,
-        until: Timestamp,
-        validate: fn(&[u8]) -> Result<(), Error>,
-    ) -> Result<ReportConnection, Error> {
-        let channel = self.observations.channel(declaration)?;
-        let mut slots = channel.slots.lock()?;
-        let fenced = self.open_view(branch, actor, None)?;
-        let epoch = self.rel.observation_epoch(&fenced.view)?;
-        let registration = self.rel.report_registration(&fenced.view)?;
-        if self.now()? >= until {
-            return Err(Error::InvalidReport);
-        }
-        let generation = Arc::new(Enrollment {
-            registration,
-            posture: fenced.posture,
-            epoch: self.rel.store().epoch(),
-            until,
-        });
-        let local = self.branch_slots(&mut slots, branch, epoch);
-        local
-            .reporters
-            .insert(actor.principal(), generation.clone());
-        Ok(ReportConnection {
-            core: self.clone(),
-            branch,
-            actor,
-            channel: declaration,
-            generation,
-            validate,
-        })
-    }
-}
-
-impl ReportConnection {
-    fn owns(&self, local: &BranchSlots) -> bool {
-        local
-            .reporters
-            .get(&self.actor.principal())
-            .is_some_and(|current| Arc::ptr_eq(current, &self.generation))
-    }
-
-    /// Recheck delivery authority before flushing any queued reply.
-    pub fn is_current(&self) -> bool {
-        self.check().is_ok()
-    }
-
-    fn check(&self) -> Result<(), Error> {
-        self.core.admit(FrontDoorOp::HomeRows)?;
-        let channel = self.core.observations.channel(self.channel)?;
-        let slots = channel.slots.lock()?;
-        let fenced = self.core.open_view(self.branch, self.actor, None)?;
-        let epoch = self.core.rel.observation_epoch(&fenced.view)?;
-        let local = slots
-            .get(&self.branch)
-            .filter(|local| local.epoch == epoch)
-            .ok_or(Error::InvalidReport)?;
-        if !self.owns(local)
-            || !self.generation.valid(
-                &self.core,
-                self.core.rel.report_registration(&fenced.view)?,
-                fenced.posture,
-                self.core.now()?,
-            )
-        {
-            return Err(Error::InvalidReport);
-        }
-        Ok(())
-    }
-
-    /// Admit one canonical payload through the same slot as Session::report.
-    pub fn report(&self, sequence: u64, bytes: Vec<u8>) -> Result<ReportStatus, Error> {
-        self.core.admit(FrontDoorOp::HomeRows)?;
-        if sequence == 0 || bytes.len() > self.channel.max_bytes() {
-            return Err(Error::InvalidReport);
-        }
-        (self.validate)(&bytes)?;
-        self.core.report(
-            self.branch,
-            self.actor,
-            self.channel,
-            sequence,
-            bytes,
-            Some(self),
-        )
-    }
-}
-
-impl Drop for ReportConnection {
-    fn drop(&mut self) {
-        if let Ok(channel) = self.core.observations.channel(self.channel)
-            && let Ok(mut slots) = channel.slots.lock()
-            && let Some(local) = slots.get_mut(&self.branch)
-            && self.owns(local)
-        {
-            local.reporters.remove(&self.actor.principal());
-        }
     }
 }

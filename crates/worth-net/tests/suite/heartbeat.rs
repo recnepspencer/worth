@@ -8,7 +8,8 @@ use worth_net::{
     ConnectionId, Error, ReportStatus, WorthFrame, WorthNetClient, WorthNetDaemon, WorthNetServer,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthObservedChannel, WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthObservedChannel,
+    WorthRelation, WorthSchema,
 };
 use worth_query_host::{
     Ability, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, ObservedValue,
@@ -27,7 +28,7 @@ struct Health(u32);
 #[derive(WorthObservedChannel)]
 #[worth(
     observed = "cell.load",
-    max_entries = 256,
+    max_entries = 512,
     max_bytes = 16,
     stale_after_micros = 1_000_000
 )]
@@ -39,14 +40,18 @@ struct Worker {
     assigned: u32,
 }
 
+#[derive(WorthSchema)]
+#[worth(relation = "cell.link", from = Worker, to = Worker)]
+struct Link;
+
 #[derive(WorthAction)]
-#[worth(action = "cell.place", writes(Worker))]
+#[worth(action = "cell.place", writes(Worker, Link))]
 struct Place {}
 
 worth_program! {
     struct Cell;
-    name: "cell", entities: [Worker], actions: [Place], observed: [Health, Load],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    name: "cell", entities: [Worker], relations: [Link], actions: [Place], observed: [Health, Load],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(Link::RELATION.kind())),
 }
 
 type Server = WorthNetServer<Cell>;
@@ -225,7 +230,7 @@ fn equal_and_lower_sequences_cannot_refresh_or_change_the_observation() -> Test 
     let mismatch = stream.request(4, 100)?;
     assert!(matches!(
         s.step(stream.id, &mismatch, None),
-        Err(Error::Unauthorized)
+        Err(Error::Invalid)
     ));
     assert_eq!(w.read()?, stale);
     let mut next = w.open(&mut s)?;

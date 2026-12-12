@@ -96,19 +96,20 @@ impl Peer {
             now,
         )
     }
-    fn authorized<P: WorthProgram>(&self, service: &Service<P>, now: i64) -> bool {
-        self.tls
-            .identity()
-            .and_then(|id| service.active(&id.directory))
-            .is_ok_and(|id| self.stream.as_ref().is_none_or(|s| s.slot.principal == id))
-            && self
-                .reporter
-                .as_ref()
-                .is_none_or(|r| r.connection.is_current())
-            && self
-                .stream
-                .as_ref()
-                .is_none_or(|s| s.slot.boundary.is_none_or(|t| now < t) && s.slot.authorized())
+    fn authorized<P: WorthProgram>(&self, service: &Service<P>, now: i64) -> Result<bool, Error> {
+        let principal = match service.active(&self.tls.identity()?.directory) {
+            Ok(id) => id,
+            Err(Error::Unauthorized) => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        if let Some(reporter) = &self.reporter {
+            return Ok(reporter.connection.is_current()?);
+        }
+        Ok(self.stream.as_ref().is_none_or(|s| {
+            s.slot.principal == principal
+                && s.slot.boundary.is_none_or(|t| now < t)
+                && s.slot.authorized()
+        }))
     }
     fn command<P: WorthProgram>(
         &mut self,
@@ -264,7 +265,7 @@ impl Peer {
             service.active(&self.tls.identity()?.directory)?;
             self.authenticated = true;
         }
-        if !self.authorized(service, now) {
+        if !self.authorized(service, now)? {
             return self.deny(service, now);
         }
         if now >= self.until {
@@ -281,7 +282,7 @@ impl Peer {
                 if matches!(error, Error::Edge(worth_http::Error::TooLarge)) {
                     return self.finish(WorthFrame::PageTooLarge, now);
                 }
-                if !self.authorized(service, now) {
+                if !self.authorized(service, now)? {
                     return self.deny(service, now);
                 }
                 return Err(error);
@@ -318,7 +319,7 @@ impl Peer {
             self.started = false;
             if !self.closing
                 && (self.stream.is_some() || self.reporter.is_some())
-                && !self.authorized(service, now)
+                && !self.authorized(service, now)?
             {
                 self.deny(service, now)?;
             }

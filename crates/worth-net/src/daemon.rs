@@ -221,10 +221,15 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
                 break;
             }
             let mut io = self.server.core.take_socket(id)?;
-            if let Ok(Some(interest)) = self.service(id, &mut io, scratch, writable)
-                && self.server.core.rearm(id, io, interest).is_ok()
-            {
-                continue;
+            match self.service(id, &mut io, scratch, writable) {
+                Ok(Some(interest)) if self.server.core.rearm(id, io, interest).is_ok() => continue,
+                Err(Error::Host(error)) if error.is_fatal() => {
+                    self.fatal = Some(Error::Host(error));
+                    self.shutdown.request()?;
+                    break;
+                }
+                Err(Error::Host(error)) => (self.report)(&error),
+                Ok(_) | Err(_) => {}
             }
             self.server.disconnect(id);
         }

@@ -1870,6 +1870,7 @@ dependencies = [
  "rcgen",
  "rustls",
  "worth-http",
+ "worth-query-decl",
  "worth-query-host",
 ]
 
