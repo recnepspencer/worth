@@ -2,7 +2,8 @@
 
 use crate::{
     AbilitySetDecl, ActionDecl, BranchPolicyDecl, BranchRuleDecl, EntityDecl, IndexDecl,
-    NamingSchemeDecl, ProducerDecl, QueryDecl, RecordDecl, RelationDecl, RuleDecl,
+    NamingSchemeDecl, ObservedChannelDecl, ProducerDecl, QueryDecl, RecordDecl, RelationDecl,
+    RuleDecl,
 };
 
 /// Everything a program declares, as `worth_program!` lists it. A consumer
@@ -22,6 +23,7 @@ pub struct ProgramParts {
     pub abilities: &'static [AbilitySetDecl],
     pub branches: &'static [BranchRuleDecl],
     pub policies: &'static [BranchPolicyDecl],
+    pub observed: &'static [ObservedChannelDecl],
     pub naming: &'static [NamingSchemeDecl],
 }
 
@@ -45,6 +47,7 @@ impl ProgramParts {
             abilities: &[],
             branches: &[],
             policies: &[],
+            observed: &[],
             naming: &[],
         }
     }
@@ -94,6 +97,10 @@ impl ProgramParts {
     /// The policies branch rules govern their branches by.
     pub const fn policies(self, policies: &'static [BranchPolicyDecl]) -> Self {
         Self { policies, ..self }
+    }
+
+    pub const fn observed(self, observed: &'static [ObservedChannelDecl]) -> Self {
+        Self { observed, ..self }
     }
 
     pub const fn naming(self, naming: &'static [NamingSchemeDecl]) -> Self {

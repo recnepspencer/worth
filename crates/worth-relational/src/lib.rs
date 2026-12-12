@@ -46,7 +46,10 @@ mod time;
 mod view;
 mod walks;
 
-pub use commit::{CommitStage, DelegatedChange, FieldReader, FieldWrites, StagedBlobId, Tx, MAIN};
+pub use commit::{
+    CommitStage, DelegatedChange, FieldReader, FieldWrites, ObservationRevision, StagedBlobId, Tx,
+    MAIN,
+};
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::DerivedReport;
 pub use effects::{
@@ -82,7 +85,7 @@ pub use naming::{
     PersistentName, RelationEdge, RelationName, ResolvedName, SplitPosture,
 };
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
-pub use rows::{cluster_of, PRESENCE};
+pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
 pub use schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangedRow,
     DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, FollowHop, GateDecl,

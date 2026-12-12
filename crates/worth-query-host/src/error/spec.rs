@@ -33,6 +33,7 @@ impl Error {
             Self::Cursor(_) => ErrorSpec::new("HOST_CURSOR", Validation, FINAL, SAFE, 400, "Restart the query from its first page."),
             Self::Invariant { .. } => ErrorSpec::new("HOST_INVARIANT", Validation, FINAL, ORACLE, 409, "Change the write so the declared invariant holds."),
             Self::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.spec(),
+            Self::LeaseChanged => worth_relational::Error::LeaseChanged.spec(),
             Self::ForeignView => worth_relational::Error::ForeignView.spec(),
             Self::Contended { .. } => ErrorSpec::new("HOST_CONTENDED", Conflict, RETRY, SAFE, 409, "Retry the write later."),
             Self::NotExecuted { .. } => ErrorSpec::new("HOST_NOT_EXECUTED", Conflict, FINAL, SAFE, 409, "Match on Acted: the keyed run was replayed, is in flight or conflicts."),
@@ -51,6 +52,9 @@ impl Error {
             Self::Formula { .. } => ErrorSpec::new("HOST_FORMULA_REFUSED", Validation, FINAL, SAFE, 422, "Correct the formula at the reported span: name fields of the row or its owner, of matching types, disclosed no more strictly than the field."),
             Self::OutsideFootprint { .. } => ErrorSpec::new("HOST_OUTSIDE_FOOTPRINT", Validation, FINAL, SAFE, 422, "Declare every row a memoized reading reads in its Footprint."),
             Self::UndeclaredEffect => ErrorSpec::new("HOST_UNDECLARED_EFFECT", Validation, FINAL, SAFE, 422, "Send external effects only from an action declaring `effect = external`."),
+            Self::ObservationUnavailable => ErrorSpec::new("HOST_OBSERVATION_UNAVAILABLE", Conflict, RETRY, SAFE, 409, "Retry after a fresh report."),
+            Self::InvalidReport => ErrorSpec::new("HOST_INVALID_REPORT", Validation, FINAL, SAFE, 422, "Use a positive increasing sequence and a representable deadline."),
+            Self::ObservationCapacity => ErrorSpec::new("HOST_OBSERVATION_CAPACITY", Unavailable, FINAL, ORACLE, 503, "Review the channel entry limit on this branch."),
             Self::LiveClosed => ErrorSpec::new("HOST_LIVE_CLOSED", Unavailable, FINAL, SAFE, 410, "Open a new live handle with Session::live or Session::changes."),
         }
     }

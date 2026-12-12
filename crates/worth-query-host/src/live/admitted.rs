@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use worth_authz::RowOrder;
-use worth_exec::{CancellationSource, DensityAdaptive, Work};
+use worth_exec::{CancellationSource, ChargedBytes, DensityAdaptive, Work};
 use worth_id::{usize_to_u64, EntityId};
 use worth_query_decl::QueryParam;
 
@@ -26,7 +26,7 @@ use super::reduce::Aggregate;
 use crate::disclose::Pinned;
 use crate::home::{discloses_alike, DisclosureFingerprint, Mark};
 use crate::query::{self, Matcher, Paging, QueryPage, QueryPlan, Serves};
-use crate::session::{SharedPage, Transition};
+use crate::session::{Point, SharedPage, Transition};
 use crate::{Error, Unknown};
 
 /// What the last evaluation did to the admitted rows.
@@ -56,8 +56,9 @@ pub(super) struct Admitted {
     /// observes, while no move it observes came between.
     adopted: Option<DisclosureFingerprint>,
     rows: Rows,
+    point: Option<Arc<Point>>,
     plan: QueryPlan,
-    fold: Option<FoldTree>,
+    fold: Option<Box<FoldTree>>,
     touched: Touched,
 }
 
@@ -70,8 +71,9 @@ impl Admitted {
             shared: None,
             adopted: None,
             rows: Rows::new(ranked),
+            point: None,
             plan: QueryPlan::Scan,
-            fold,
+            fold: fold.map(Box::new),
             touched: Touched::default(),
         }
     }
@@ -89,7 +91,10 @@ impl Admitted {
 
     /// The fields the fold reads, if any.
     pub(super) fn folding(&self) -> Vec<usize> {
-        self.fold.as_ref().map(FoldTree::fields).unwrap_or_default()
+        self.fold
+            .as_deref()
+            .map(FoldTree::fields)
+            .unwrap_or_default()
     }
 
     /// What an evaluation serves of the rows, also reading `folding`: the
@@ -102,15 +107,15 @@ impl Admitted {
     }
 
     pub(super) fn folded(&self) -> Option<Aggregate> {
-        self.fold.as_ref().map(FoldTree::answer)
+        self.fold.as_deref().map(FoldTree::answer)
     }
 
     pub(super) fn fold(&self) -> Option<&FoldTree> {
-        self.fold.as_ref()
+        self.fold.as_deref()
     }
 
     pub(super) fn fold_work(&self) -> u64 {
-        self.fold.as_ref().map_or(0, FoldTree::work)
+        self.fold.as_deref().map_or(0, FoldTree::work)
     }
 
     pub(super) fn touched(&self) -> Touched {
@@ -147,16 +152,6 @@ impl Admitted {
         params: &[QueryParam],
     ) -> Result<(), Error> {
         let posture = matcher.posture;
-        let reading = Reading {
-            pinned,
-            matcher,
-            order: Arc::new(query::order(matcher.decl)),
-            work: Work::new(
-                pinned.core.config.workers,
-                pinned.core.config.execution_budget,
-                CancellationSource::new().token(),
-            ),
-        };
         let now = Mark {
             branch: pinned.branch(),
             commit: pinned.commit(),
@@ -171,6 +166,10 @@ impl Admitted {
             true => Mark { posture, ..at },
             false => at,
         });
+        let len = self
+            .point
+            .as_ref()
+            .map_or_else(|| self.rows.len(), |p| p.rows.len());
         let transition = self.shared.clone().and_then(|shared| {
             Transition::new(
                 shared,
@@ -179,17 +178,28 @@ impl Admitted {
                 params,
                 at?,
                 now,
-                self.rows.len(),
+                len,
             )
         });
-        if let Some((rows, plan)) = transition.as_ref().and_then(Transition::lookup) {
-            self.install(&reading, rows, plan)?;
+        if let Some(point) = transition.as_ref().and_then(Transition::lookup) {
+            self.install(point);
             self.at = Some(now);
             return Ok(());
         }
+        let reading = Reading {
+            pinned,
+            matcher,
+            order: Arc::new(query::order(matcher.decl)),
+            work: Work::new(
+                pinned.core.config.workers,
+                pinned.core.config.execution_budget,
+                CancellationSource::new().token(),
+            ),
+        };
         let moved = match at {
             Some(at) if at == now => Ok(()),
-            Some(at) => match changed(&reading, at, self.rows.len()) {
+            Some(at) => match changed(&reading, at, len) {
+                Ok(Some(rows)) if rows.is_empty() => Ok(()),
                 Ok(Some(rows)) => self.apply(&reading, &rows),
                 Ok(None) => self.rebuild(&reading, transition),
                 Err(refused) => Err(refused),
@@ -204,10 +214,22 @@ impl Admitted {
         Ok(())
     }
 
+    pub(super) fn point(&self) -> Option<&Point> {
+        self.point.as_deref()
+    }
+
     /// The first page of the admitted rows: one row past the page is
     /// listed so the page knows whether another follows.
     pub(super) fn page<E>(&self, pinned: &Pinned, paging: &Paging) -> Result<QueryPage<E>, Error> {
-        let found = self.rows.prefix(paging.limit().saturating_add(1));
+        let found = match &self.point {
+            Some(point) => point
+                .key
+                .iter()
+                .cloned()
+                .zip(point.rows.iter().cloned())
+                .collect(),
+            None => self.rows.prefix(paging.limit().saturating_add(1)),
+        };
         paging.page(pinned, (found, None), self.plan)
     }
 
@@ -259,27 +281,44 @@ impl Admitted {
         for (_, slots) in &mut admitted {
             reading.matcher.show(slots);
         }
-        let share = transition
-            .filter(|_| admitted.len() <= 1)
-            .map(|key| (key, admitted.clone()));
-        self.install(reading, admitted, plan)?;
-        if let Some((key, rows)) = share {
-            key.remember(rows, plan);
+        // A point has zero incremental budget. Its first actual change
+        // therefore always rebuilds, including a transition to many rows.
+        if self.shared.is_some() && admitted.len() <= 1 {
+            let mut key = None;
+            let mut rows = Vec::with_capacity(admitted.len());
+            for (row, slots) in admitted {
+                let position = reading.order.key(row, |field| query::slot(&slots, field));
+                position.to_bytes()?;
+                reading.work.charge(1, ChargedBytes::ZERO)?;
+                key = Some(position);
+                rows.push((row.entity(), slots));
+            }
+            let point = Arc::new(Point {
+                rows: rows.into(),
+                key,
+                plan,
+                patch: Default::default(),
+            });
+            if let Some(transition) = transition {
+                transition.remember(point.clone());
+            }
+            self.install(point);
+        } else {
+            self.point = None;
+            self.touched.rows = usize_to_u64(admitted.len());
+            self.touched.rebuilt = true;
+            self.rows.rebuild(&reading.work, &reading.order, admitted)?;
+            self.plan = plan;
         }
         Ok(())
     }
 
-    fn install(
-        &mut self,
-        reading: &Reading<'_>,
-        admitted: Vec<(worth_authz::RowRef, crate::disclose::Slots)>,
-        plan: QueryPlan,
-    ) -> Result<(), Error> {
-        self.touched.rows = usize_to_u64(admitted.len());
+    fn install(&mut self, point: Arc<Point>) {
+        self.touched.rows = usize_to_u64(point.rows.len());
         self.touched.rebuilt = true;
-        self.rows.rebuild(&reading.work, &reading.order, admitted)?;
-        self.plan = plan;
-        Ok(())
+        self.plan = point.plan;
+        self.rows = Rows::new(true);
+        self.point = Some(point);
     }
 }
 

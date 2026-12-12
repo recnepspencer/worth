@@ -4,8 +4,8 @@
 //! the newest root, staged (its head, indexes and derived graph built) and
 //! encoded; no other branch waits on any of it. The home lane is then held
 //! only to take the next log position, splice the staged delta onto the
-//! newest root and append its record to the WAL in memory. Outside the home
-//! lane the record is synced when its own branch asks for it — the store's
+//! newest root and append its record to the WAL, which may spill. Outside
+//! the home lane the record is synced if its branch asks for it — the store's
 //! group commit lets syncs of several branches share one flush — and the
 //! delta is shown to readers (see [`super::shown`]). Readers never see a
 //! change a power loss could take back from a durable branch, and no branch
@@ -21,14 +21,16 @@ use std::sync::Arc;
 
 use worth_id::{BranchId, CommitSeq, Stamp};
 use worth_store::{Commit, Durability, Error as StoreError};
-use worth_value::encode_column;
+use worth_value::{encode_column, Timestamp};
 
 use super::close::WriterGuard;
 use super::lanes::LaneSet;
 use super::receipt::{CommitOutcome, Receipt};
 use super::shown::Showing;
 use super::Home;
-use crate::commit::{splice, stage, DbRoot, LogPosition, LoggedDelta, RootDelta, Staged};
+use crate::commit::{
+    splice, stage, DbRoot, LogPosition, LoggedDelta, Observations, RootDelta, Staged,
+};
 use crate::git::{DurabilityPolicy, Snapshot};
 use crate::lifecycle::{GatePass, GatedOp};
 use crate::Error;
@@ -77,9 +79,11 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         lanes: &LaneSet,
+        observations: &Observations,
+        lease_deadline: Option<Timestamp>,
         decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
     ) -> CommitOutcome {
-        self.publish_decided(pass, lanes, decide)
+        self.publish_decided(pass, lanes, decide, observations, lease_deadline)
             .unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
 
@@ -130,6 +134,8 @@ impl Home {
         pass: &GatePass<Op>,
         lanes: &LaneSet,
         mut decide: impl FnMut(&DbRoot) -> Result<Decision, E>,
+        observations: &Observations,
+        lease_deadline: Option<Timestamp>,
     ) -> Result<CommitOutcome, E> {
         let (base, version) = match self.enter_writer(pass) {
             Ok(writer) => (writer.root.clone(), writer.home_version),
@@ -140,12 +146,15 @@ impl Home {
             Ok(writer) => writer,
             Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
-        if matches!(decided, Decided::Ready(_)) && writer.home_version != version {
+        if writer.home_version != version
+            && (matches!(decided, Decided::Ready(_))
+                || matches!(decided, Decided::Nothing) && !observations.is_empty())
+        {
             let base = writer.root.clone();
             let decided = self.prepare(&base, lanes, &mut decide);
-            return self.publish_prepared(writer, base, decided);
+            return self.publish_prepared(writer, base, decided, observations, lease_deadline);
         }
-        self.publish_prepared(writer, base, decided)
+        self.publish_prepared(writer, base, decided, observations, lease_deadline)
     }
 
     /// Decides a delta once, under the home lane, and publishes it: for
@@ -167,7 +176,29 @@ impl Home {
             Some(decide) => decide(&base),
             None => Err(Error::Poisoned.into()),
         });
-        self.publish_prepared(writer, base, decided)
+        self.publish_prepared(writer, base, decided, &Observations::default(), None)
+    }
+
+    /// Judge both deadlines at one instant under the writer. With observations,
+    /// sample only after locking the last revision. Without them, check a lease
+    /// directly because an empty observation set needs no clock reading.
+    fn check_publication_time(
+        &self,
+        observations: &Observations,
+        lease_deadline: Option<Timestamp>,
+    ) -> Result<(), Error> {
+        let now = || {
+            let at = self.now()?;
+            if lease_deadline.is_some_and(|deadline| at >= deadline) {
+                return Err(Error::LeaseChanged);
+            }
+            Ok(at)
+        };
+        if observations.is_empty() && lease_deadline.is_some() {
+            now().map(drop)
+        } else {
+            observations.check_fresh(now)
+        }
     }
 
     /// Splices and appends a decided delta under the home lane `writer`,
@@ -177,11 +208,20 @@ impl Home {
         mut writer: WriterGuard<'_>,
         base: Arc<DbRoot>,
         decided: Decided<E>,
+        observations: &Observations,
+        lease_deadline: Option<Timestamp>,
     ) -> Result<CommitOutcome, E> {
         let shared = &self.shared;
         let mut prepared = match decided {
             Decided::Ready(prepared) => prepared,
-            Decided::Nothing => return Ok(CommitOutcome::Committed(Receipt::unchanged())),
+            Decided::Nothing => {
+                return Ok(
+                    match self.check_publication_time(observations, lease_deadline) {
+                        Ok(()) => CommitOutcome::Committed(Receipt::unchanged()),
+                        Err(refused) => CommitOutcome::ProvenNoEffect(refused),
+                    },
+                )
+            }
             Decided::Refused(refused) => return Err(refused),
             Decided::NoEffect(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
@@ -198,6 +238,11 @@ impl Home {
             Ok(effects) => effects,
             Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
+        // This check under the writer is the decision point. Release all
+        // revisions before even a MemoryOnly append, which can spill to disk.
+        if let Err(refused) = self.check_publication_time(observations, lease_deadline) {
+            return Ok(CommitOutcome::ProvenNoEffect(refused));
+        }
         let appended = match shared
             .store
             .commit(&prepared.bytes, Durability::MemoryOnly, ())

@@ -59,6 +59,8 @@ pub enum Error {
     HeadMoved {
         branch: BranchId,
     },
+    /// The lease generation or expiry no longer admits this operation.
+    LeaseChanged,
     /// Snapshots differ in home, principal or purpose.
     ForeignView,
     /// The write kept losing the race for its branch head.
@@ -137,6 +139,13 @@ pub enum Error {
     /// A batch sent an external effect without running an action whose
     /// declared effect posture is external.
     UndeclaredEffect,
+    /// A required observation is absent, stale or replaced.
+    ObservationUnavailable,
+    /// A report has an invalid sequence, conflicts with its predecessor
+    /// or cannot have a representable deadline.
+    InvalidReport,
+    /// This channel has reached its declared subject capacity.
+    ObservationCapacity,
     /// The live handle was closed; open a new one.
     LiveClosed,
 }
@@ -163,6 +172,7 @@ impl fmt::Display for Error {
             Self::Cursor(refusal) => write!(f, "pagination cursor refused ({refusal:?}); restart the query from its first page"),
             Self::Invariant { rule, message } => write!(f, "invariant `{rule}` refused the write: {message}"),
             Self::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.fmt(f),
+            Self::LeaseChanged => worth_relational::Error::LeaseChanged.fmt(f),
             Self::ForeignView => worth_relational::Error::ForeignView.fmt(f),
             Self::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
             Self::NotExecuted { outcome } => write!(f, "the keyed write ran nothing on this call ({outcome}); match on Acted to read the outcome"),
@@ -182,6 +192,9 @@ impl fmt::Display for Error {
             Self::Formula { entity, field, span: None, reason } => write!(f, "the formula written to `{entity}.{field}` does not admit: {reason}"),
             Self::OutsideFootprint { reading, row } => write!(f, "reading `{reading}` read `{row}`, outside its declared footprint; declare it in the reading's Footprint"),
             Self::UndeclaredEffect => f.write_str("a write sent an external effect from an action that does not declare `effect = external`"),
+            Self::ObservationUnavailable => f.write_str("a required observation is unavailable"),
+            Self::InvalidReport => f.write_str("invalid observation sequence or deadline"),
+            Self::ObservationCapacity => f.write_str("observation channel at capacity"),
             Self::LiveClosed => f.write_str("the live handle is closed; open another with Session::live or Session::changes"),
         }
     }
@@ -204,6 +217,7 @@ impl Error {
             | Self::Cursor(_)
             | Self::Invariant { .. }
             | Self::HeadMoved { .. }
+            | Self::LeaseChanged
             | Self::ForeignView
             | Self::Contended { .. }
             | Self::NotExecuted { .. }
@@ -221,6 +235,9 @@ impl Error {
             | Self::Formula { .. }
             | Self::OutsideFootprint { .. }
             | Self::UndeclaredEffect
+            | Self::ObservationUnavailable
+            | Self::InvalidReport
+            | Self::ObservationCapacity
             | Self::LiveClosed => None,
         }
     }
@@ -235,8 +252,12 @@ impl From<worth_relational::Error> for Error {
         use worth_relational::Error as Rel;
         match error {
             Rel::Store(error @ worth_store::Error::LeaseMissing { .. }) => Self::from(error),
+            Rel::Conflict(worth_relational::ConflictReason::ObservationUnavailable) => {
+                Self::ObservationUnavailable
+            }
             Rel::HeadMoved { branch } => Self::HeadMoved { branch },
             Rel::InvalidInitialOwner(why) => Self::unsupported("initial_owner", why),
+            Rel::LeaseChanged => Self::LeaseChanged,
             Rel::ForeignView => Self::ForeignView,
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
             Rel::Producer(reason) => Self::ProducerRefused {

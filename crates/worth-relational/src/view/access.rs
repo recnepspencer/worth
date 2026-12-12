@@ -1,0 +1,144 @@
+//! One reusable head seed per open home. A weak reference identifies the
+//! exact immutable publication without retaining any rows or snapshot pins.
+//! Historical selections and speculative overlays still resolve independently.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+
+use worth_authz::{Audience, FactReader, PrincipalStatus, RebacPolicy};
+use worth_value::Timestamp;
+
+use super::{next_boundary, posture_of, AuthorityPosture, ReadView, ViewFacts};
+use crate::commit::DbRoot;
+use crate::constraints::Resolved;
+use crate::git::CommitNode;
+use crate::rows::{RowCursor, RowKey, Scope, SystemCluster};
+use crate::Error;
+
+#[derive(Default)]
+pub(crate) struct AccessCache {
+    slot: Mutex<Option<Seed>>,
+    resolutions: AtomicU64,
+}
+
+struct Seed {
+    root: Weak<DbRoot>,
+    audience: Audience,
+    until: Option<Timestamp>,
+    facts: Arc<Resolved>,
+    posture: Option<AuthorityPosture>,
+}
+
+impl Seed {
+    fn covers(&self, root: &Arc<DbRoot>, audience: Audience) -> bool {
+        // The weak pointer prevents address reuse. The root fixes every
+        // branch head, including its relation tree, and the home rows.
+        self.root
+            .upgrade()
+            .is_some_and(|held| Arc::ptr_eq(&held, root))
+            && self.audience.as_of(audience.at()) == audience
+            && self.audience.at() <= audience.at()
+            && self.until.is_none_or(|end| audience.at() < end)
+    }
+}
+
+impl AccessCache {
+    /// Pinning and refencing ask for the same digest. Its only time input
+    /// is the grant boundaries of the very lanes used by next_boundary.
+    /// Never hold the slot lock across a page read. A concurrent replacement
+    /// can receive the result only if it covers this exact snapshot and time.
+    pub(crate) fn posture(
+        &self,
+        root: &Arc<DbRoot>,
+        policy: &RebacPolicy,
+        audience: Audience,
+        head: &CommitNode,
+    ) -> Result<AuthorityPosture, Error> {
+        if let Ok(slot) = self.slot.lock()
+            && let Some(seed) = slot.as_ref()
+            && seed.covers(root, audience)
+            && let Some(posture) = seed.posture
+        {
+            return Ok(posture);
+        }
+        let posture = posture_of(root, policy, audience, head)?;
+        if let Ok(mut slot) = self.slot.lock()
+            && let Some(seed) = slot.as_mut()
+            && seed.covers(root, audience)
+        {
+            seed.posture = Some(posture);
+        }
+        Ok(posture)
+    }
+
+    pub(crate) fn resolutions(&self) -> u64 {
+        self.resolutions.load(Ordering::Relaxed)
+    }
+}
+
+impl ReadView {
+    pub(super) fn head_facts<'a>(
+        &self,
+        home: &'a RowCursor<'a>,
+        head: &'a RowCursor<'a>,
+    ) -> Result<ViewFacts<'a>, Error> {
+        let root = &self.root;
+        let rows = &self.head.snapshot.rows;
+        let facts = ViewFacts::new(home, head);
+        let Some(cache) = &self.access else {
+            return Ok(facts);
+        };
+        if let Ok(slot) = cache.slot.lock()
+            && let Some(seed) = slot.as_ref()
+            && seed.covers(root, self.audience)
+        {
+            return Ok(facts.with_resolved(seed.facts.clone()));
+        }
+
+        // The summary is optional. An unavailable proof must never turn
+        // into a voucher, nor make an unrelated cold page a read dependency.
+        let Ok(lanes) = root.authority.of(&root.home_rows) else {
+            return Ok(facts);
+        };
+        let until = if lanes.has_windows() {
+            let Ok(boundary) = next_boundary(root, self.audience) else {
+                return Ok(facts);
+            };
+            boundary
+        } else {
+            None
+        };
+        let principal = self.audience.principal();
+        let status = facts.principal_status(principal);
+        facts.settle()?;
+        cache.resolutions.fetch_add(1, Ordering::Relaxed);
+        let mut subjects = std::collections::BTreeSet::from([principal]);
+        if status == PrincipalStatus::Active {
+            subjects.extend(
+                root.membership
+                    .of(&root.home_rows)?
+                    .reachable_from(principal),
+            );
+        }
+        let edges = RowKey::cluster_range(Scope::Branch, SystemCluster::RelationOut.id());
+        let partition_only = !lanes.has_entity_grants()
+            && (self.schema.policy().inheriting().is_empty()
+                || rows.range_stamp(&edges).is_ok_and(|stamp| stamp.count == 0));
+        let resolved = Arc::new(Resolved {
+            principal,
+            status,
+            subjects: Arc::new(subjects),
+            partition_only,
+        });
+        if let Ok(mut slot) = cache.slot.lock() {
+            *slot = Some(Seed {
+                root: Arc::downgrade(root),
+                audience: self.audience,
+                until,
+                facts: resolved.clone(),
+                posture: None,
+            });
+        }
+        Ok(facts.with_resolved(resolved))
+    }
+}

@@ -16,6 +16,7 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::NotFound(_) => "worth.not_found",
         HostError::Cursor(_) => "worth.cursor",
         HostError::Invariant { .. } => "worth.invariant",
+        HostError::LeaseChanged => "worth.lease_changed",
         HostError::HeadMoved { .. } => "worth.head_moved",
         HostError::ForeignView => "worth.foreign_view",
         HostError::Contended { .. } => "worth.contended",
@@ -35,6 +36,9 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::OutsideFootprint { .. } => "worth.outside_footprint",
         HostError::UndeclaredEffect => "worth.undeclared_effect",
         HostError::LiveClosed => "worth.live_closed",
+        HostError::ObservationUnavailable => "worth.observation_unavailable",
+        HostError::InvalidReport => "worth.invalid_report",
+        HostError::ObservationCapacity => "worth.observation_capacity",
     }
 }
 

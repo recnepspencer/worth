@@ -202,6 +202,7 @@ impl Home {
             keyed: Default::default(),
             admission: Default::default(),
             pins: Default::default(),
+            access: Default::default(),
             store,
         };
         let home = Self {

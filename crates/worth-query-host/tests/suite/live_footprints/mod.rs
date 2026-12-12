@@ -31,6 +31,40 @@ use worth_query_host::{
 
 use super::fixture::{clock, principal, text, Held, EDITOR, HOME, VIEWER};
 
+/// A caller's decoder can remember which value it borrowed without
+/// dereferencing that address after the call.
+#[derive(Debug)]
+pub struct Amount(pub i64, pub *const worth_query_host::Value);
+
+impl worth_query_decl::FieldType for Amount {
+    const SHAPE: worth_query_decl::FieldShape = i64::SHAPE;
+    const IDENTITY: worth_query_decl::TypeFingerprint =
+        worth_query_decl::TypeFingerprint::new("ledger.amount", 1);
+
+    fn to_value(self) -> Result<worth_query_host::Value, worth_query_decl::Error> {
+        self.0.to_value()
+    }
+
+    fn from_value(value: &worth_query_host::Value) -> Result<Self, worth_query_decl::Error> {
+        Ok(Self(i64::from_value(value)?, std::ptr::from_ref(value)))
+    }
+}
+
+#[derive(Debug, WorthSchema)]
+#[worth(entity = "ledger.entry")]
+pub struct Entry {
+    pub amount: Amount,
+    pub label: BoundedString<32>,
+    #[worth(merge = "additive_set")]
+    pub tags: std::collections::BTreeSet<i64>,
+    #[worth(sensitive)]
+    pub risk: i64,
+}
+
+#[derive(WorthQuery)]
+#[worth(query = "ledger.entries", from = Entry, public, select(amount, label, tags, risk))]
+pub struct Entries;
+
 #[derive(Debug, WorthSchema)]
 #[worth(entity = "ledger.account")]
 pub struct Account {
@@ -128,7 +162,10 @@ pub struct MemberCode;
 pub struct Codes;
 
 #[derive(WorthAction)]
-#[worth(action = "ledger.edit", writes(Account, Customer, Sheet, Member))]
+#[worth(
+    action = "ledger.edit",
+    writes(Account, Customer, Sheet, Member, Entry)
+)]
 pub struct Edit {}
 
 #[derive(worth_query_decl::WorthManagedIndex)]
@@ -155,8 +192,8 @@ worth_program! {
     pub struct Ledger;
     name: "ledger.core",
     version: 1,
-    entities: [Account, Customer, Sheet, Member],
-    queries: [TopAccounts, OpenByCode, Labels, Titles, ByRank, AtRisk, MembersByCode, Codes],
+    entities: [Account, Customer, Sheet, Member, Entry],
+    queries: [TopAccounts, OpenByCode, Labels, Titles, ByRank, AtRisk, MembersByCode, Codes, Entries],
     indexes: [ByCode, ByRisk, MemberCode],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -212,6 +249,77 @@ pub fn commit<R>(
 
 pub fn insert(session: &Session<Ledger>, label: &str, rank: i64) -> EntityRef<Account> {
     commit(session, |w| w.insert(account(label, rank)))
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Intervening {
+    None,
+    WithheldField,
+    HiddenRow,
+}
+
+/// Keep both deliveries alive across the caller's pointer comparisons.
+pub fn with_entry_patches(
+    edit: Intervening,
+    check: impl FnOnce([worth_query_host::FieldPatch<Entry>; 2]),
+) {
+    use worth_query_host::{Ability, Frame, Grant, GrantTarget, Pace, Rights, RowDelta};
+
+    let World {
+        home,
+        editor,
+        viewer,
+        ..
+    } = world();
+    let entry = || Entry {
+        amount: Amount(1, std::ptr::null()),
+        label: text("old"),
+        tags: [1].into(),
+        risk: 5,
+    };
+    let (row, other) = commit(&editor, |w| Ok((w.insert(entry())?, w.insert(entry())?)));
+    let gov = home.governance();
+    gov.grant(&Grant::deny(
+        gov.grant_id(b"private"),
+        viewer.principal(),
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Entity(other.id()),
+    ))
+    .unwrap();
+    let mut twins = [0, 1].map(|index| {
+        let mut live = viewer.live(Entries, Pace::immediate()).unwrap();
+        let Frame::Reset(page) = live.poll().unwrap() else {
+            panic!("expected initial page")
+        };
+        assert_eq!(page.rows().len(), 1);
+        (index, live)
+    });
+    commit(&editor, |w| {
+        w.set(row, Entry::AMOUNT, Amount(42, std::ptr::null()))?;
+        w.set(row, Entry::LABEL, text("updated"))?;
+        w.set(row, Entry::TAGS, [1, 2].into())
+    });
+    let patches = twins.each_mut().map(|(index, live)| {
+        if *index == 1 {
+            match edit {
+                Intervening::None => {}
+                Intervening::WithheldField => commit(&editor, |w| w.set(row, Entry::RISK, 9)),
+                Intervening::HiddenRow => {
+                    commit(&editor, |w| w.set(other, Entry::LABEL, text("private")))
+                }
+            }
+        }
+        let Frame::Delta(changes) = live.poll().unwrap() else {
+            panic!("expected delta")
+        };
+        let [RowDelta::Update { entity, fields }]: [_; 1] = changes.try_into().unwrap() else {
+            panic!("expected one update")
+        };
+        assert_eq!(entity, row.id());
+        assert_eq!(fields.len(), 3);
+        fields
+    });
+    check(patches);
 }
 
 /// Inserts `count` accounts ranked `0..count` in one commit.

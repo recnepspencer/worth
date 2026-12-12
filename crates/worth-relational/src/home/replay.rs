@@ -176,6 +176,7 @@ impl Home {
             &keys,
             (&Resolutions::new(), &BTreeSet::new()),
             shared,
+            super::merge_inputs::Planning::Compute,
         )?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
@@ -275,7 +276,8 @@ impl Home {
         );
         let unjudged = BTreeSet::new();
         let decided = (&Resolutions::new(), &unjudged);
-        let (mut tx, conflicts) = self.merge_on(tx, &inputs, decided)?;
+        let (mut tx, conflicts) =
+            self.merge_on(tx, &inputs, decided, super::merge_inputs::Planning::Compute)?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),

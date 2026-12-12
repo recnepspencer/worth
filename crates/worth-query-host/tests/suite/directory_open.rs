@@ -6,6 +6,7 @@ mod enrollment_wire;
 mod initial_owner;
 mod owner_recovery;
 mod trace;
+mod wide_history;
 
 use std::collections::BTreeMap;
 use std::fs;

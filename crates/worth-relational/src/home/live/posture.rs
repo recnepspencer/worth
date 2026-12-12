@@ -24,7 +24,8 @@ use worth_value::Timestamp;
 use super::{scope_of, BranchRoutes, Live, LiveChange, Subscription, Watch};
 use crate::commit::{moves_relation, DbRoot, Staged};
 use crate::constraints::Facts;
-use crate::home::{Home, PostureChange};
+use crate::home::shown::Transition;
+use crate::home::Home;
 use crate::rows::{RowChange, NO_ITEM};
 use crate::schema::Schema;
 use crate::view::{posture_of, AuthorityPosture};
@@ -97,34 +98,49 @@ impl Watch {
 }
 
 impl Home {
+    /// Physical watch rechecks during publication, for operator diagnostics.
+    pub fn live_posture_checks(&self) -> Result<u64, Error> {
+        Ok(self
+            .shared
+            .live
+            .lock()
+            .map_err(|_| Error::Poisoned)?
+            .posture_checks)
+    }
+
     /// Re-decides, on `after`, the posture of every subscription `change`
     /// may have moved, and defers each wake until publication, unless
     /// only its branch's relation epoch moved and through nothing it sees.
     pub(in crate::home) fn live_postures_moved(
         &self,
         live: &mut Live,
-        change: &PostureChange,
-        (before, after): (&DbRoot, &DbRoot),
+        transition: &Transition,
         touched: &Touched,
         woken: &mut Vec<Arc<dyn Fn() + Send + Sync>>,
     ) {
+        if live.watches.is_empty() {
+            return;
+        }
+        let change = &transition.change;
+        let (before, after) = (&*transition.before, &*transition.after);
         let at = self.now().ok();
+        let affected = at.and_then(|at| live.authority.affected_watches(transition, at));
         let policy = self.shared.schema.policy();
-        for (&id, watch) in live.watches.iter_mut().filter(|(_, watch)| {
-            change.authority || change.branches.binary_search(&watch.branch).is_ok()
-        }) {
+        let mut recheck = |id, watch: &mut Watch| {
+            live.posture_checks = live.posture_checks.saturating_add(1);
             let audience = at.map(|at| watch.reader.on(watch.branch, at));
             let posture = |root: &DbRoot| {
                 let head = root.head(watch.branch).ok()?;
                 posture_of(root, policy, audience?, &head).ok()
             };
-            let now = posture(after);
+            let state = audience.and_then(|a| super::authority::observe(after, policy, a).ok());
             let unseen = !change.authority
                 && touched.branch == Some(watch.branch)
                 && posture(before) == Some(watch.posture)
                 && audience.is_some_and(|audience| {
                     matches!(self.sees_any(audience, (before, after), touched), Ok(false))
                 });
+            let now = live.authority.update(id, watch, state);
             let routes = live.ranges.entry(watch.branch).or_default();
             match (unseen, now) {
                 (true, Some(now)) => watch.adopt(id, routes, now),
@@ -139,6 +155,19 @@ impl Home {
                         }
                         woken.extend(watch.interests().filter_map(|(_, i)| i.dirty.clone()));
                     }
+                }
+            }
+        };
+        if let Some(ids) = affected {
+            for id in ids {
+                if let Some(watch) = live.watches.get_mut(&id) {
+                    recheck(id, watch);
+                }
+            }
+        } else {
+            for (&id, watch) in &mut live.watches {
+                if change.authority || change.branches.binary_search(&watch.branch).is_ok() {
+                    recheck(id, watch);
                 }
             }
         }

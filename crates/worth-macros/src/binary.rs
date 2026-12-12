@@ -18,9 +18,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 }
 
 /// The codec impls, taking `namespace` and `version` from `attrs`.
-pub(crate) fn emit(mut input: DeriveInput, attrs: &mut Attrs) -> Result<TokenStream> {
+pub(crate) fn emit(input: DeriveInput, attrs: &mut Attrs) -> Result<TokenStream> {
     let namespace = attrs.name("namespace", "acme.point")?;
     let version = attrs.version()?;
+    emit_named(input, namespace, version)
+}
+
+pub(crate) fn emit_named(
+    mut input: DeriveInput,
+    namespace: String,
+    version: u16,
+) -> Result<TokenStream> {
     let codec = match &input.data {
         Data::Struct(data) => struct_codec(&input, &data.fields)?,
         Data::Enum(data) => enum_codec(&input, data)?,

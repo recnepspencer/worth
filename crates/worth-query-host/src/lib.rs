@@ -69,7 +69,10 @@ pub(crate) use error::Unknown;
 pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
-pub use home::{DisclosureFingerprint, DueWork, Governance, Home, HomeStorage, PrincipalId};
+pub use home::{
+    DisclosureFingerprint, DueWork, Governance, Home, HomeStorage, ObservedValue, PrincipalId,
+    ReportStatus,
+};
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
     Aggregate, Changes, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame,
@@ -112,8 +115,8 @@ pub use worth_query_decl::{ActionPlanDigest, ProgramDecl};
 pub use worth_relational::MAX_FOLLOW_NODES;
 pub use worth_relational::{
     ActionReadiness, ApprovalOutcome, ApprovalProgress, BlobUpload, CausalBudget, DerivedCauseTree,
-    DerivedReport, EntityLineage, GateReadiness, ImpactReport, MergeReadiness, ReadinessReason,
-    StagedBlobId,
+    DerivedReport, EntityLineage, GateReadiness, ImpactReport, LeaseGrant, LeaseState,
+    MergeReadiness, ReadinessReason, StagedBlobId,
 };
 pub use worth_relational::{
     AspectMerge, Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind,

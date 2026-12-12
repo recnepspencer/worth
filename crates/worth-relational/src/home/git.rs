@@ -79,7 +79,7 @@ impl Home {
         let mut decide = |root: &DbRoot| delta(root).map(|delta| Some((delta, None)));
         let outcome = match branches.is_empty() {
             true => self.publish_home(pass, &lanes, |root| decide(root))?,
-            false => self.publish(pass, &lanes, decide),
+            false => self.publish(pass, &lanes, &Default::default(), None, decide),
         };
         outcome.into_result()
     }
@@ -132,7 +132,7 @@ impl Home {
             .ok_or(Error::NotAGesture(gesture))?;
         let lanes = self.lanes(&[gesture, parent])?;
         let receipt = self
-            .publish(&pass, &lanes, |root| {
+            .publish(&pass, &lanes, &Default::default(), None, |root| {
                 root.reference(gesture)?
                     .gesture_of
                     .ok_or(Error::NotAGesture(gesture))?;

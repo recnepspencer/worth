@@ -18,6 +18,7 @@ mod suite {
     mod governance_twins;
     mod governed;
 
+    mod access_reuse;
     mod approval_evidence;
     mod authority_clock;
     mod authority_posture;
@@ -50,6 +51,7 @@ mod suite {
     mod disclosed_counts;
     mod disclosed_lineage;
     mod disclosed_reads;
+    mod durable_leases;
     mod effect_ledger;
     mod elevation_confinement;
     mod emergency_elevation;
@@ -81,6 +83,7 @@ mod suite {
     mod moved_uniqueness;
     mod named_edge_authority;
     mod naming_replay;
+    mod observed_publication;
     mod ordered_key_parity;
     mod page_frames;
     mod page_security_headers;

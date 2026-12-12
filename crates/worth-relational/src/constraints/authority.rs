@@ -6,6 +6,7 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use worth_authz::{
     BranchProtection, FactReader, FieldRef, Grant, GrantTarget, PrincipalStatus, RelationKind,
@@ -48,6 +49,14 @@ const FULLY: BranchProtection = BranchProtection::open()
     .forbid_merge_into()
     .forbid_branch_from();
 
+/// Only immutable inputs to a committed read. Tracked drafts never use this.
+pub(crate) struct Resolved {
+    pub(crate) principal: EntityId,
+    pub(crate) status: PrincipalStatus,
+    pub(crate) subjects: Arc<BTreeSet<EntityId>>,
+    pub(crate) partition_only: bool,
+}
+
 /// The facts of one branch: home rows `H` and branch rows `B`.
 ///
 /// [`FactReader`] cannot refuse, so a fact that fails to load (or a grant
@@ -59,6 +68,7 @@ pub(crate) struct Facts<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> {
     home: &'a H,
     branch: &'a B,
     failure: RefCell<Option<Error>>,
+    resolved: Option<Arc<Resolved>>,
     /// Where grants on single entities may deny, read once.
     row_denies: OnceCell<RowDenies>,
 }
@@ -69,8 +79,14 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
             home,
             branch,
             failure: RefCell::new(None),
+            resolved: None,
             row_denies: OnceCell::new(),
         }
+    }
+
+    pub(crate) fn with_resolved(mut self, resolved: Arc<Resolved>) -> Self {
+        self.resolved = Some(resolved);
+        self
     }
 
     /// The same home's facts read with `branch`'s rows: what another
@@ -178,7 +194,21 @@ enum Reach {
 }
 
 impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
+    fn resolved_subjects(&self, principal: EntityId) -> Option<Arc<BTreeSet<EntityId>>> {
+        let resolved = self.resolved.as_ref()?;
+        (resolved.principal == principal).then(|| resolved.subjects.clone())
+    }
+
+    fn partition_only(&self, _inheriting: &[RelationKind]) -> bool {
+        self.resolved.as_ref().is_some_and(|r| r.partition_only)
+    }
+
     fn principal_status(&self, principal: EntityId) -> PrincipalStatus {
+        if let Some(resolved) = &self.resolved
+            && resolved.principal == principal
+        {
+            return resolved.status;
+        }
         match self
             .noted(self.home.row(&principal_key(principal)))
             .map(|fields| PrincipalRow::decode(&fields))

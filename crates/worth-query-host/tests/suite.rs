@@ -44,6 +44,7 @@ mod suite {
     mod directory_open;
     mod disclosure_twins;
     mod display_history;
+    mod durable_leases;
     mod edit_ordered;
     mod effect_dispatch;
     mod effects_and_schedules;
@@ -81,6 +82,7 @@ mod suite {
     mod merge_review_rights;
     mod merged_invariants;
     mod merged_relation_invariants;
+    mod observed_channels;
     mod pinned_revocation;
     mod placed_principals;
     mod posture_isolation;

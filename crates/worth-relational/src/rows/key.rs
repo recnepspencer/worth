@@ -152,6 +152,12 @@ system_clusters! {
     /// Expiring, principal-owned uploads in deadline order.
     BlobCustody = 22 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// One durable generation high-water per lease subject.
+    Leases = 23 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// Unreleased leases ordered by deadline and subject.
+    LeaseExpiries = 24 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
 }
 
 impl SystemCluster {

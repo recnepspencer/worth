@@ -20,7 +20,7 @@ use worth_authz::BranchAuthorization;
 use crate::Error;
 
 /// The program `Self` declares `D` (an entity, record, relation, action,
-/// query, producer, index, rule or naming scheme). `worth_program!` emits
+/// query, producer, index, rule, naming scheme or observed channel). `worth_program!` emits
 /// one impl per listed declaration, and every typed host operation is
 /// bounded by it, so naming an undeclared row is a compile error.
 #[diagnostic::on_unimplemented(

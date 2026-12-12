@@ -75,6 +75,8 @@ impl Gate {
 pub(crate) enum Gated {
     /// A sync of the write-ahead log.
     WalSync,
+    /// A spill of the in-memory WAL tail.
+    WalAppend,
     /// A write to the page file: what a checkpoint's flush does first.
     PageWrite,
 }
@@ -136,6 +138,9 @@ impl Media for GatedMedia {
 
     fn append(&self, name: &str, bytes: &[u8]) -> Result<u64, Error> {
         self.page_write(name)?;
+        if matches!(self.gated, Gated::WalAppend) && name.starts_with("wal") && !bytes.is_empty() {
+            self.gate.pass();
+        }
         self.inner.append(name, bytes)
     }
 

@@ -43,6 +43,7 @@ mod handles;
 mod invariant;
 mod names;
 mod naming;
+mod observed;
 mod program;
 mod row;
 
@@ -74,6 +75,7 @@ pub use invariant::{
 };
 pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};
+pub use observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use program::{Declares, ProgramDecl, ProgramParts, WorthProgram};
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,
@@ -89,8 +91,8 @@ pub use worth_authz::{
 pub use worth_id::{EntityId, ScopeKey, TableId};
 pub use worth_macros::{
     worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch, WorthManagedIndex,
-    WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer,
-    WorthProjection, WorthQuery, WorthRecord, WorthSchema,
+    WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
+    WorthObservedChannel, WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthSchema,
 };
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;

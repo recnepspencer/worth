@@ -64,7 +64,8 @@ impl<P> LiveStreamController<P> {
 
 use super::{
     admitted::Admitted,
-    page::{evaluate_page, Held, State},
+    delta::evaluate_page,
+    page::{Held, State},
     Frame, LiveDelivery, PageFrame,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -182,7 +183,8 @@ impl<P: 'static> ImmediatePages<P> {
             return Err(Error::LiveClosed);
         };
         let rows = rows
-            .into_iter()
+            .iter()
+            .cloned()
             .map(|(id, slots)| DisclosedEntity::new(id, slots))
             .collect();
         Ok((frame, rows))

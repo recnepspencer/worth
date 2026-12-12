@@ -136,6 +136,7 @@ where
                 child.refresh();
             }
             rebalance(children, store)?;
+            children.shrink_to_fit();
         }
     }
     node.refresh();
@@ -161,5 +162,8 @@ fn merged<K: Ord, V>(entries: Vec<(K, V)>, changes: Vec<Change<K, V>>) -> Vec<(K
         }
     }
     out.extend(entries);
+    // Replacements and removals consume no extra slots. This leaf may
+    // remain reachable from historical roots long after the batch ends.
+    out.shrink_to_fit();
     out
 }

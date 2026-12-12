@@ -5,7 +5,7 @@
 use std::num::NonZeroUsize;
 
 use worth_devtools::{refusal_code, TapOutcome, TapView, TransactionTap, TransactionTapConfig};
-use worth_query_host::{TransactionKind, MAIN};
+use worth_query_host::{Error as HostError, TransactionKind, MAIN};
 
 use super::fixture::{contractor, insert_in, owner, ram_home, tapped_insert, task, PUBLIC};
 
@@ -18,6 +18,22 @@ fn outcomes(views: &[TapView]) -> Vec<(String, &'static str)> {
         .iter()
         .map(|view| (view.summary.display().to_owned(), outcome(view)))
         .collect()
+}
+
+#[test]
+fn observation_refusals_have_distinct_stable_codes() {
+    assert_eq!(
+        refusal_code(&HostError::ObservationUnavailable),
+        "worth.observation_unavailable"
+    );
+    assert_eq!(
+        refusal_code(&HostError::InvalidReport),
+        "worth.invalid_report"
+    );
+    assert_eq!(
+        refusal_code(&HostError::ObservationCapacity),
+        "worth.observation_capacity"
+    );
 }
 
 #[test]

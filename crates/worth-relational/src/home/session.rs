@@ -119,8 +119,10 @@ impl Home {
         if let Err(closed) = pass.recheck(&self.shared.admission) {
             return CommitOutcome::ProvenNoEffect(closed);
         }
-        if tx.base.home != self.store().home() {
-            return CommitOutcome::ProvenNoEffect(Error::Corrupt("transaction home"));
+        // Two open instances can share a logical id but have independent
+        // clocks and publication fences. Only the originating one may seal.
+        if tx.base.home != self.store().home() || !tx.held.1.belongs_to(&self.shared.pins) {
+            return CommitOutcome::ProvenNoEffect(Error::ForeignView);
         }
         if let Err(refused) = self.rollout_admits(&mut tx) {
             return CommitOutcome::ProvenNoEffect(refused);
@@ -134,6 +136,11 @@ impl Home {
         {
             return CommitOutcome::ProvenNoEffect(error);
         }
+        if let Err(error) = tx.check_lease_standing() {
+            return CommitOutcome::ProvenNoEffect(error);
+        }
+        let lease_deadline = tx.lease_deadline;
+        let observations = std::mem::take(&mut tx.observations);
         match seal(
             tx,
             merge_from,
@@ -152,9 +159,9 @@ impl Home {
                 let mut stages = prepared.stages.clone();
                 let admitted = |root: &DbRoot| {
                     check(root)?;
-                    admit_prepared(root, &prepared)
+                    admit_prepared(root, &prepared, !observations.is_empty())
                 };
-                match self.publish(pass, &lanes, admitted) {
+                match self.publish(pass, &lanes, &observations, lease_deadline, admitted) {
                     CommitOutcome::Committed(mut receipt) => {
                         // An adoption removes its gesture: its lane goes too.
                         self.release_lanes(lanes);

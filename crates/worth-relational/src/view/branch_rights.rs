@@ -15,6 +15,7 @@ use super::lookup::DisclosedLookup;
 use super::ReadView;
 use crate::commit::{DbRoot, MAIN};
 use crate::constraints::Facts;
+use crate::rows::RowCursor;
 use crate::schema::Schema;
 use crate::Error;
 
@@ -23,7 +24,7 @@ impl ReadView {
     /// through a grant on the branch, not on one of its rows or scopes. A
     /// suspended principal holds nothing.
     pub fn allows_on_branch(&self, ability: Ability) -> Result<bool, Error> {
-        allows(&self.root, &self.schema, self.audience, ability)
+        self.on_branch(|access| access.check_branch(ability, self.branch).is_allowed())
     }
 
     /// [`Self::allows_on_branch`], refusing with the missing right on the
@@ -86,7 +87,10 @@ impl ReadView {
     }
 
     fn on_branch<T>(&self, decide: impl FnOnce(&Access<'_>) -> T) -> Result<T, Error> {
-        on_branch(&self.root, &self.schema, self.audience, decide)
+        let home = RowCursor::new(&self.root.home_rows);
+        let rows = RowCursor::new(&self.head.snapshot.rows);
+        let head = self.head_facts(&home, &rows)?;
+        decide_on_head(&self.root, &self.schema, self.audience, &head, decide)
     }
 }
 
@@ -189,10 +193,22 @@ fn on_branch<T>(
     decide: impl FnOnce(&Access<'_>) -> T,
 ) -> Result<T, Error> {
     let at = root.head(audience.branch())?;
-    let head = Facts::new(&root.home_rows, &at.snapshot.rows);
+    let home = RowCursor::new(&root.home_rows);
+    let rows = RowCursor::new(&at.snapshot.rows);
+    let head = Facts::new(&home, &rows);
+    decide_on_head(root, schema, audience, &head, decide)
+}
+
+fn decide_on_head<T>(
+    root: &DbRoot,
+    schema: &Schema,
+    audience: Audience,
+    head: &super::ViewFacts<'_>,
+    decide: impl FnOnce(&Access<'_>) -> T,
+) -> Result<T, Error> {
     let decided = (|| {
         let membership = root.membership.of(&root.home_rows)?;
-        let access = Authorizer::new(&head, schema.policy())
+        let access = Authorizer::new(head, schema.policy())
             .with_membership_closure(membership)
             .access(audience)?;
         Ok(decide(&access))

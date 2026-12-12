@@ -8,6 +8,7 @@ mod codec;
 mod draft;
 mod graph;
 mod key;
+mod lease_expiry;
 mod read;
 mod space;
 mod spec;
@@ -15,6 +16,7 @@ mod write;
 
 pub(crate) use bundle::EntityBundle;
 pub(crate) use cell::{cell, phase_stamp, Atom, Cell, RowVersion, AUTHORED, OUTPUTS, REPOINTED};
+pub use codec::LeaseState;
 pub(crate) use codec::{
     ApprovalRow, BranchSharingRow, CustodyRow, DirectoryRow, EffectRow, FrontierRow, GrantRow,
     KeyedReceiptRow, LoggedWrite, MergeReviewRow, NameHolderRow, PayloadCell, PrincipalRow,
@@ -29,6 +31,7 @@ pub(crate) use graph::{
 pub use key::RESERVED_CLUSTERS;
 pub use key::{cluster_of, PRESENCE};
 pub(crate) use key::{key_entities, RowKey, Scope, SystemCluster, NO_ITEM};
+pub(crate) use lease_expiry::expiry_key;
 pub(crate) use read::{Committed, RowCursor, RowRead};
 pub(crate) use space::{aspect_of, RangeStamp, RowChange, RowSpace};
 pub(crate) use spec::{ClusterSpec, DisclosureInput, OnDelete, ReferentialRule, RowMergeMode};

@@ -16,7 +16,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use worth_id::BranchId;
 
+use super::Home;
 use crate::commit::{lanes_of, DbRoot};
+use crate::{ConflictReason, Error, ReadView};
 
 /// One branch's lane: held or free.
 #[derive(Default)]
@@ -47,10 +49,19 @@ impl Lane {
     }
 }
 
+#[derive(Default)]
+struct Registered {
+    lane: Arc<Lane>,
+    /// Last published undo/redo, independent of fast-forward read validation.
+    last_rewind: u64,
+}
+
 /// The lanes of a home's live branches.
 #[derive(Default)]
 pub(crate) struct Lanes {
-    lanes: Mutex<BTreeMap<BranchId, Arc<Lane>>>,
+    lanes: Mutex<BTreeMap<BranchId, Registered>>,
+    /// One speculative merge across all branch pairs, independent of lane ownership.
+    pub(super) preview: super::merge_inputs::PreviewSlot,
 }
 
 /// Lanes one operation holds, released when dropped — by a panic too.
@@ -59,7 +70,7 @@ pub(crate) struct LaneSet {
 }
 
 impl Lanes {
-    fn map(&self) -> MutexGuard<'_, BTreeMap<BranchId, Arc<Lane>>> {
+    fn map(&self) -> MutexGuard<'_, BTreeMap<BranchId, Registered>> {
         self.lanes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -73,11 +84,19 @@ impl Lanes {
             if !root.branches.contains_key(&branch) {
                 continue;
             }
-            let lane = Arc::clone(self.map().entry(branch).or_default());
+            let lane = Arc::clone(&self.map().entry(branch).or_default().lane);
             lane.take();
             set.held.push((branch, lane));
         }
         set
+    }
+
+    /// Called with the publication write lock and the branch lane held.
+    pub(super) fn note_rewind(&self, branch: BranchId, lsn: u64) -> Result<(), Error> {
+        let mut lanes = self.map();
+        let lane = lanes.get_mut(&branch).ok_or(Error::Poisoned)?;
+        lane.last_rewind = lsn;
+        Ok(())
     }
 
     /// Forgets a deleted branch's lane. A holder keeps the lane it has;
@@ -89,6 +108,24 @@ impl Lanes {
     /// Lanes the registry holds now, idle or not.
     pub(crate) fn len(&self) -> usize {
         self.map().len()
+    }
+}
+
+impl Home {
+    /// The volatile epoch at the disclosed head. Pair it with the same
+    /// publication as the view or refuse a concurrent head replacement.
+    pub fn observation_epoch(&self, view: &ReadView) -> Result<u64, Error> {
+        let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
+        let branch = view.branch();
+        if root.reference(branch)?.rewinds != view.root.reference(branch)?.rewinds {
+            return Err(Error::Conflict(ConflictReason::ObservationUnavailable));
+        }
+        Ok(self
+            .shared
+            .lanes
+            .map()
+            .get(&branch)
+            .map_or(0, |lane| lane.last_rewind))
     }
 }
 
