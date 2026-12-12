@@ -273,8 +273,13 @@ impl Home {
         let home = Self {
             shared: Arc::new(shared),
         };
-        if checkpoint_before_open && !home.store().archive_holding() {
-            home.checkpoint()?;
+        if checkpoint_before_open {
+            // The checkpoint fence already compares this exact writer tip
+            // with durable coverage. Defer only while the archive lags.
+            match home.checkpoint() {
+                Ok(_) | Err(Error::Store(worth_store::Error::ArchiveBehind)) => {}
+                Err(error) => return Err(error),
+            }
         }
         let pass = admit::<OpenOp>(&home.shared.admission)?;
         home.publish_home(&pass, LaneSet::none(), |_| {

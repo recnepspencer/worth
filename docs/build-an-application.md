@@ -1909,6 +1909,8 @@ On `ArchiveBehind` or `ArchivePressure`, drain through the writer tip,
 then checkpoint to release retained segments or retry close. The cap
 includes WAL headers, a segment overlapping a cut and outstanding blob
 content. Leave room for the largest transaction and 4 KiB of maintenance.
+Recovery and close can take held bytes above the cap. Keep free disk space
+for them and drain the backlog before resuming ordinary writes.
 Stop writes for a final drain and call
 `storage.end_archive(archive_id, ArchiveEnd::Drain)`. A deliberate break
 releases the hold with a recorded gap. Never infer coverage from poll time.

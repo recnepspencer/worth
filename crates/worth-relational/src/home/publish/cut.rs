@@ -79,20 +79,22 @@ pub(super) struct Cut {
     bytes: usize,
     steps: Vec<Step>,
     reconcile: bool,
-    charges: Vec<worth_store::BlobCharges>,
+    charges: Option<Vec<worth_store::BlobCharges>>,
     maintenance: bool,
 }
 
 impl Cut {
-    pub(super) fn new(home: &Home, root: &Arc<DbRoot>) -> Self {
+    pub(super) fn new(home: &Home, root: &Arc<DbRoot>, maintenance: bool) -> Self {
         Self {
             root: root.clone(),
             last: home.store().last_lsn().get(),
             bytes: 0,
             steps: Vec::new(),
             reconcile: false,
-            charges: Vec::new(),
-            maintenance: true,
+            // Enrollment starts under the writer. A provisional hold can
+            // disappear, but a cut must charge every record or none.
+            charges: home.store().archive_holding().then(Vec::new),
+            maintenance,
         }
     }
 
@@ -136,13 +138,9 @@ impl Cut {
         let effects = splice(&mut next, &mut prepared.staged, at)?;
         // The decision point. Release all revision locks before any I/O.
         home.check_publication_time(observations, lease_deadline)?;
-        if home.store().archive_holding() {
+        if let Some(charges) = &mut self.charges {
             let logged = Reachability::logged(&prepared.bytes)?;
-            self.charges
-                .push(Reachability::suffix(&next, &logged.delta)?);
-            self.maintenance &=
-                matches!(logged.delta, crate::commit::RootDelta::Incarnation { .. })
-                    || home.lifecycle() == crate::lifecycle::HomeLifecycle::Closing;
+            charges.push(Reachability::suffix(&next, &logged.delta)?);
         }
         let staged = Arc::new(prepared.staged);
         let showing = Showing {
@@ -199,7 +197,7 @@ impl Cut {
         let appended = match store.commit_with_blobs(
             &records,
             Durability::MemoryOnly,
-            &self.charges,
+            self.charges.as_deref().unwrap_or_default(),
             self.maintenance,
         ) {
             Err(StoreError::ArchivePressure) => return Err(StoreError::ArchivePressure.into()),
@@ -269,7 +267,7 @@ impl Home {
                     return;
                 }
             };
-            let mut cut = Cut::new(self, &writer.root);
+            let mut cut = Cut::new(self, &writer.root, false);
             let mut count = 0;
             let mut used = 0;
             for caller in waiting.as_mut_slice() {

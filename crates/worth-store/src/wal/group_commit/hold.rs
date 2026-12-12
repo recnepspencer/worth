@@ -38,10 +38,10 @@ impl Hold {
                 rolls.push((index, len));
                 index = index.checked_add(1).ok_or(Error::Exhausted)?;
                 len = HEADER;
-                total = total.checked_add(HEADER).ok_or(Error::ArchivePressure)?;
+                total = total.checked_add(HEADER).ok_or(Error::Exhausted)?;
             }
-            total = total.checked_add(size).ok_or(Error::ArchivePressure)?;
-            len = len.checked_add(size).ok_or(Error::ArchivePressure)?;
+            total = total.checked_add(size).ok_or(Error::Exhausted)?;
+            len = len.checked_add(size).ok_or(Error::Exhausted)?;
         }
         let mut touched = BTreeMap::new();
         for (lsn, row) in (first..).zip(charges) {
@@ -55,12 +55,14 @@ impl Hold {
                         return Err(Error::ArchiveDiverged);
                     }
                 } else {
-                    total = total.checked_add(length).ok_or(Error::ArchivePressure)?;
+                    total = total.checked_add(length).ok_or(Error::Exhausted)?;
                 }
             }
         }
-        let reserve = if maintenance { HEADER } else { MAINTENANCE };
-        if total > self.cap.saturating_sub(reserve) {
+        // Incarnations and closing discards keep the drain path reachable
+        // even after repeated crashes consume the reserve. Charge them in
+        // full so ordinary appends stay blocked until turnover.
+        if !maintenance && total > self.cap.saturating_sub(MAINTENANCE) {
             return Err(Error::ArchivePressure);
         }
         self.segments.extend(rolls);

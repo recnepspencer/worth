@@ -1,3 +1,4 @@
+mod reopen;
 use super::*;
 use worth_relational::inspect_prefix;
 use worth_store::{

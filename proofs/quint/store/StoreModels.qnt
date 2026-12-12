@@ -5,8 +5,9 @@
 //
 // System guarantee: DirectoryOpen.qnt (Safe, OpensDirectory) and
 // the conjunction of DoubleCrashRecovery.qnt (`Safe`),
-// UnifiedCheckpoint.qnt (`Recoverable`) and BlobStagingGc.qnt (`Safe`) for the
-// production parameters (`Recovers`, `Checkpoints`, `Collects`).
+// UnifiedCheckpoint.qnt (`Recoverable`), BlobStagingGc.qnt (`Safe`) and
+// ContinuousArchive.qnt (`PromisedPrefixSurvives`, `AppliedEqualsSelected`)
+// for the production parameters (`Recovers`, `Checkpoints`, `Collects`, `Archives`).
 // Assumptions: each mutant below negates one assumption the models list in
 // their own headers, each tied there to the Rust symbol enforcing it:
 //   Directory mutants                 -> DirectoryOpen.qnt header
@@ -18,9 +19,12 @@
 //   RetiresPastTheCutoff               -> wal/segments.rs `retirable`
 //   AbortDeletesChunks                 -> blob/store.rs `abort_staged`
 //   IgnoresLeases, CollectsYoungBlobs  -> blob/gc.rs `reclaim_within_budget`
+//   RetireBeforeAck                    -> checkpoint.rs `Store::check_checkpoint`
+//   SkipOneFrame                       -> worth-relational/src/home/open.rs `replay_prefix`
+//   FinalRootOnlyRetention             -> worth-relational/src/home/blob_gc.rs `Reachability::suffix`
 // Reachability: check_models.py witnesses `witnessDoubleCrashReplay`,
-// `witnessPublishedAndRetired` and `witnessLeaseSurvivesSweep` on the
-// production modules.
+// `witnessPublishedAndRetired`, `witnessLeaseSurvivesSweep` and
+// `witnessPartialDoubleCrash` on the production modules.
 // Modeled and unmodeled Rust paths: as listed in each model's header.
 module Recovers {
   import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "none").*

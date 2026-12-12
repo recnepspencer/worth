@@ -317,7 +317,7 @@ impl Home {
     pub(super) fn checkpoint_locked<T, R>(
         &self,
         mut writer: MutexGuard<'_, Writer>,
-        start: Option<worth_store::ArchiveStart<'_>>,
+        mut start: Option<worth_store::ArchiveStart<'_>>,
         trace: impl FnOnce(&DbRoot) -> Result<T, Error>,
         finish: impl FnOnce(PublishedCut, T, &DbRoot, &[(Arc<Staged>, LogPosition)]) -> Result<R, Error>,
     ) -> Result<R, Error> {
@@ -327,9 +327,11 @@ impl Home {
         let lsn = self.shared.store.last_lsn();
         drop(writer);
         let cold = self
-            .cold_root(&base, lsn, start)
+            .cold_root(&base, lsn, start.as_mut())
             .map(|root| (root, trace(&base)));
         let mut writer = self.writer()?;
+        // Roll back a failed reservation only between writer cuts.
+        drop(start);
         let logged = writer.since_checkpoint.take().unwrap_or_default();
         let ((mut cold, cut), traced) = cold?;
         for (staged, at) in &logged {
@@ -350,7 +352,7 @@ impl Home {
         &self,
         base: &DbRoot,
         lsn: worth_store::Lsn,
-        start: Option<worth_store::ArchiveStart<'_>>,
+        start: Option<&mut worth_store::ArchiveStart<'_>>,
     ) -> Result<(DbRoot, PublishedCut), Error> {
         let store = &self.shared.store;
         // The clock read now: no later reading is ever earlier, so the
@@ -358,7 +360,7 @@ impl Home {
         let (body, links) = flush(base, self.now()?.unix_micros(), self.shared.declarations)?;
         let top = write_body(store.pages(), &body, &links)?;
         let receipt = match start {
-            Some(reserved) => reserved.publish(&[top])?,
+            Some(reserved) => reserved.publish_held(&[top])?,
             None => store.checkpoint(&[top], lsn)?,
         };
         let opened = open_manifest(&base.pages, top, self.shared.declarations)?;

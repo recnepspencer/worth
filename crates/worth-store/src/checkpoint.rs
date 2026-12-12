@@ -28,15 +28,25 @@ pub struct CheckpointReceipt {
 }
 
 /// A provisional reservation covering the interval while the captured
-/// root is flushing. Publication consumes it in the same manifest edit.
+/// root is flushing. Publication binds it in the same manifest edit.
 pub struct ArchiveStart<'a> {
     store: &'a Store,
     enrollment: Enrollment,
+    attempted: bool,
     _guard: MutexGuard<'a, ()>,
 }
 
 impl ArchiveStart<'_> {
-    pub fn publish(self, roots: &[PageRef]) -> Result<CheckpointReceipt, Error> {
+    pub fn publish(mut self, roots: &[PageRef]) -> Result<CheckpointReceipt, Error> {
+        self.publish_held(roots)
+    }
+
+    /// Attempt publication once, retaining the reservation until the
+    /// caller has reacquired its writer, even on a failed flush.
+    pub fn publish_held(&mut self, roots: &[PageRef]) -> Result<CheckpointReceipt, Error> {
+        if std::mem::replace(&mut self.attempted, true) {
+            return Err(Error::ArchiveState);
+        }
         self.store
             .checkpoint_inner(roots, Lsn::new(self.enrollment.cut), Some(self.enrollment))
     }
@@ -80,6 +90,7 @@ impl Store {
         Ok(ArchiveStart {
             store: self,
             enrollment,
+            attempted: false,
             _guard: guard,
         })
     }

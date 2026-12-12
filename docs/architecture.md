@@ -718,9 +718,12 @@ After activation it cannot pass the acknowledged LSN. GC checks that fence
 before upload expiry. Close can retry after the operator drains the tail.
 
 The WAL lock protects projected segment lengths, encoded frame and header
-charges, and the last unacknowledged use of each distinct blob. A 4 KiB
-reserve leaves room for maintenance. Checkpoint retirement releases whole
-segments. A cursor borrows immutable frame offsets from the durable prefix,
+charges, and the last unacknowledged use of each distinct blob. Ordinary
+appends leave 4 KiB for maintenance. Incarnation records and closing branch
+discards still count toward held bytes and can exceed the cap so the owner
+can reopen and drain. Once the archive covers the tip, the normal checkpoint
+bound on consecutive incarnations applies again. Checkpoint retirement
+releases whole segments. A cursor borrows immutable frame offsets from the durable prefix,
 including an active segment. A borrowed generation stops prefix retirement
 until drop. Recovery rebuilds offsets from admitted spans and charges
 from every uncovered delta. A tag can bring older history back into scope.

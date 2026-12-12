@@ -2,13 +2,17 @@ mod integrity;
 use super::*;
 use worth_store::{ArchiveEnd, ArchivePlan, ArchiveState, ArchiveStatus, Durability, Store};
 
-fn start(store: &Store, dst: &mut BackupArchive, cap: u64) -> BackupReceipt {
-    let plan = ArchivePlan {
+fn plan(cap: u64) -> ArchivePlan {
+    ArchivePlan {
         archive_id: [8; 32],
         request: request(),
         hold_bytes_cap: cap,
         max_frames_per_range: 16,
-    };
+    }
+}
+
+fn start(store: &Store, dst: &mut BackupArchive, cap: u64) -> BackupReceipt {
+    let plan = plan(cap);
     let reservation = store
         .prepare_archive(plan, cut().lineage, cut().release)
         .unwrap();
@@ -290,4 +294,20 @@ fn archive_abort_without_custody_preserves_the_gap() {
     assert_eq!(store.archive_status().unwrap(), Some(status));
     append(&store, 1);
     store.checkpoint(&[], store.last_lsn()).unwrap();
+}
+
+#[test]
+fn archive_reservation_publishes_only_once_while_held() {
+    let (store, _) = open_ram(&RamDisk::new(), config(1));
+    let mut held = store
+        .prepare_archive(plan(1 << 20), cut().lineage, cut().release)
+        .unwrap();
+    held.publish_held(&[]).unwrap();
+    assert_eq!(held.publish_held(&[]), Err(Error::ArchiveState));
+    drop(held);
+    assert!(store.archive_holding());
+    assert_eq!(
+        store.archive_status().unwrap().unwrap().state,
+        ArchiveState::Starting
+    );
 }

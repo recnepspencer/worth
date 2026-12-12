@@ -30,7 +30,7 @@ use super::receipt::CommitOutcome;
 use super::Home;
 use crate::commit::{stage, DbRoot, LoggedDelta, Observations, RootDelta, Staged};
 use crate::git::{DurabilityPolicy, Snapshot};
-use crate::lifecycle::{GatePass, GatedOp};
+use crate::lifecycle::{CloseOp, GatePass, GatedOp, OpenOp};
 use crate::Error;
 use cut::Cut;
 
@@ -187,9 +187,16 @@ impl Home {
         {
             let base = writer.root.clone();
             let decided = self.prepare(&base, lanes, &mut decide);
-            return self.publish_prepared(writer, decided, observations, lease_deadline, wakes);
+            return self.publish_prepared(
+                writer,
+                decided,
+                observations,
+                lease_deadline,
+                wakes,
+                false,
+            );
         }
-        self.publish_prepared(writer, decided, observations, lease_deadline, wakes)
+        self.publish_prepared(writer, decided, observations, lease_deadline, wakes, false)
     }
 
     /// Decides a delta once, under the home lane, and publishes it: for
@@ -212,8 +219,16 @@ impl Home {
             None => Err(Error::Poisoned.into()),
         });
         let mut wakes = PostureWakes::default();
-        let result =
-            self.publish_prepared(writer, decided, &Observations::default(), None, &mut wakes);
+        // A concurrent close cannot give a normal write maintenance capacity.
+        let maintenance = matches!(Op::LIFECYCLE, OpenOp::LIFECYCLE | CloseOp::LIFECYCLE);
+        let result = self.publish_prepared(
+            writer,
+            decided,
+            &Observations::default(),
+            None,
+            &mut wakes,
+            maintenance,
+        );
         self.release_lanes(lanes, wakes);
         result
     }
@@ -250,8 +265,9 @@ impl Home {
         observations: &Observations,
         lease_deadline: Option<Timestamp>,
         wakes: &mut PostureWakes,
+        maintenance: bool,
     ) -> Result<CommitOutcome, E> {
-        let mut cut = Cut::new(self, &writer.root);
+        let mut cut = Cut::new(self, &writer.root, maintenance);
         let outcome = cut.accept(self, decided, observations, lease_deadline)?;
         Ok(match cut.flush(self, writer, wakes) {
             Ok(()) => outcome,
