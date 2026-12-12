@@ -33,6 +33,20 @@ remained. Judge success by reduced recurring certification work.
 
 ## Necessity and scope
 
+Trace waiting, retries, delivery and release to their owners in the
+[primitive registry](docs/primitives.md#ownership-and-removal). The guard
+counts known references. Review aliases, macros, predicate helpers and
+new state that could independently decide what work is owed. Distinguish
+a wake, an issued write or an expiry refusal from a second scheduler.
+Check the actual publication and dispatch boundaries and what happens on
+cancellation, revocation, crash or late reply.
+
+Check each inventory reduction and scanner edit against the source.
+Verify that the retired dependency is gone and the surviving decisions
+still hold, including cancellation, deadline equality and earliest wake.
+Remove obsolete callers and formats in the cutover. Keep regression tests
+for current behavior.
+
 Judge whether the work is needed before judging how thoroughly it is built.
 
 - Identify the user outcome, real consumer or explicit platform promise.

@@ -1,19 +1,14 @@
 #!/usr/bin/env python3
 """Plant one violation per v2_guard rule in a scratch copy and require each to be reported.
 
-Usage: python3 tools/v2_guard_selftest.py [--check-anchors | --edge | --cycles | --shard INDEX COUNT]
+Usage: python3 tools/v2_guard_selftest.py [--check-anchors | --ownership | --edge | --cycles | --shard INDEX COUNT]
 
 `--check-anchors` only checks, in the checkout and without running the guard,
 that every file a case edits exists and still holds the text the case plants at.
 
-The guard runs once on the unchanged scratch copy first: the base output. The
-tree need not be clean, since other work may be in flight. A mutant is KILLED
-when its output has more lines carrying the expected message than the base
-output has, so a message the tree already earns cannot pass for a kill, and a
-line shift in a file with an existing error is not a new report. A control is
-held when that count does not grow. After every mutant is restored the output
-must equal the base output exactly; on a clean tree that is `0 errors`, which
-the full gate requires.
+Count new reports over the unchanged scratch tree and check that restoring
+every edit restores the output. --ownership calls the ownership check
+directly. The complete suite runs the guard CLI for every case.
 """
 
 import pathlib, re, shutil, subprocess, sys, tempfile
@@ -25,11 +20,15 @@ S = ROOT if ANCHORS_ONLY else pathlib.Path(SCRATCH.name)
 if not ANCHORS_ONLY:
     for part in ("crates", "packages", "tools", "proofs", "courts"):
         shutil.copytree(ROOT / part, S / part, ignore=shutil.ignore_patterns("target", ".lake"))
-    shutil.copy(ROOT / "Cargo.toml", S / "Cargo.toml")
-    shutil.copy(ROOT / "Cargo.lock", S / "Cargo.lock")
-
+    for file in ("Cargo.toml", "Cargo.lock"):
+        shutil.copy(ROOT / file, S / file)
 
 def run():
+    if sys.argv[1:] == ['--ownership']:
+        from v2_guard import Guard, v2_guard_ownership
+        guard = Guard()
+        v2_guard_ownership.check(guard, S)
+        return '\n'.join([*guard.errors, f'{len(guard.errors)} ownership errors'])
     return subprocess.run([sys.executable, str(S/'tools/v2_guard.py')], capture_output=True, text=True).stdout
 
 def hits(out, expect):
@@ -247,8 +246,9 @@ cases += [
 
 # The front door keeps no shadow of spine truth (v2_guard_host_cases.py).
 from v2_guard_host_cases import HOST_CASES, HOST_CONTROLS  # noqa: E402
-cases += HOST_CASES
-controls += HOST_CONTROLS
+from v2_guard_ownership_cases import OWNERSHIP_CASES, OWNERSHIP_CONTROLS  # noqa: E402
+cases += HOST_CASES + OWNERSHIP_CASES
+controls += HOST_CONTROLS + OWNERSHIP_CONTROLS
 
 def edited(rel, old, new):
     """(text, text with one edit applied); a missing file or anchor raises."""
@@ -310,12 +310,13 @@ def mutate(rel, old, new):
         restore()
     return out
 
-fails = 0
-shard = 0
+fails = shard = 0
 if sys.argv[1:2] == ['--shard']:
     shard, count = map(int, sys.argv[2:])
     assert 0 <= shard < count <= len(cases)
     cases, controls = cases[shard::count], controls[shard::count]
+elif sys.argv[1:] == ['--ownership']:
+    cases, controls, shard = OWNERSHIP_CASES, OWNERSHIP_CONTROLS, 1
 elif sys.argv[1:] == ['--edge']:
     cases = edge_cases
 elif sys.argv[1:] == ['--cycles']:
