@@ -23,6 +23,7 @@ mod suite {
     mod lean_vectors;
     mod marked_nodes;
     mod node_lifecycle;
+    mod paced_requests;
     mod parallel_waves;
     pub(crate) mod plant;
     mod produced_key_relinking;

@@ -77,11 +77,30 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         marked.into_iter().map(|node| self.id(node)).collect()
     }
 
-    /// The output `node` last settled to, current or not.
+    /// The last displayable output, including a held formula but excluding
+    /// an expired stale result.
     pub fn peek(&self, node: NodeId) -> Result<Option<&V>, Error<N::Error>> {
         self.check(node)?;
-        let slot = self.branch.slots.get(node.index());
-        Ok(slot.ok_or(Error::UnknownNode { node })?.value.as_ref())
+        Ok(self.displayed(node.index()).map(|(value, _)| value))
+    }
+
+    /// A formula may display a held or stale value. Preserve that distinction
+    /// through ordinary reads so a downstream request still requires freshness.
+    pub(super) fn displayed(&self, node: usize) -> Option<(&V, bool)> {
+        if !self.branch.obligations.is_empty()
+            && self
+                .schema
+                .derived(node)
+                .is_some_and(|d| d.asynchronous.is_some())
+        {
+            return match self.served(node) {
+                super::Serving::Ready(v) => Some((v, false)),
+                super::Serving::StaleWhileRevalidating(v) => Some((v, true)),
+                super::Serving::Loading | super::Serving::Failed => None,
+            };
+        }
+        let slot = self.branch.slots.get(node)?;
+        Some((slot.value.as_ref()?, slot.withheld()))
     }
 
     /// `None` for an input.

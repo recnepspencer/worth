@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::graph::obligation::policy::{AsyncPolicy, AttemptId, RetryLimit, Supersede};
+use crate::graph::obligation::policy::{AsyncPolicy, AttemptId, Supersede};
 use crate::time::Tick;
 use crate::Error;
 
@@ -37,6 +37,8 @@ pub(crate) enum Event {
     Await { waiter: usize },
     /// The request changed: any result so far is stale.
     Invalidate,
+    /// A replacement is waiting for its temporal gate.
+    Defer,
     /// The clock moved: timeouts and backoffs may be due.
     Elapse,
 }
@@ -71,6 +73,8 @@ pub(crate) struct Record {
     pub(crate) stale_since: Option<Tick>,
     /// An invalidation arrived during an attempt allowed to finish.
     pub(crate) rerun: bool,
+    /// The next request cannot start until its candidate becomes eligible.
+    pub(crate) deferred: bool,
 }
 
 impl Record {
@@ -83,6 +87,7 @@ impl Record {
             published: false,
             stale_since: None,
             rerun: false,
+            deferred: false,
         }
     }
 
@@ -97,7 +102,8 @@ impl Record {
                     next.start(1, now, &mut effects)?;
                 }
             }
-            Event::Invalidate => next.invalidate(now, &mut effects)?,
+            Event::Invalidate => next.invalidate(now, false, &mut effects)?,
+            Event::Defer => next.invalidate(now, true, &mut effects)?,
             Event::Elapse => next.elapse(now, &mut effects)?,
         }
         Ok((next, effects))
@@ -121,7 +127,7 @@ impl Record {
         matches!(self.phase, Phase::Running { deadline: Some(end), .. } if now >= end)
     }
 
-    fn running(&self) -> Option<AttemptId> {
+    pub(super) fn running(&self) -> Option<AttemptId> {
         match self.phase {
             Phase::Running { attempt, .. } => Some(attempt),
             Phase::Idle
@@ -135,7 +141,10 @@ impl Record {
     /// Whether a waiter is owed a start: nothing is running or scheduled,
     /// nothing current is published, and the current request has not
     /// already failed.
-    fn needs_start(&self) -> bool {
+    pub(super) fn needs_start(&self) -> bool {
+        if self.deferred {
+            return false;
+        }
         match self.phase {
             Phase::Idle | Phase::Cancelled => true,
             Phase::Ready => self.stale_since.is_some(),
@@ -184,6 +193,7 @@ impl Record {
     }
 
     pub(in crate::graph) fn withdraw(&mut self) {
+        self.deferred = false;
         self.published = false;
         self.stale_since = None;
         if self.next_attempt != 0 {
@@ -192,13 +202,32 @@ impl Record {
     }
 
     /// An idle obligation has nothing computed or published to go stale.
-    fn invalidate<E>(&mut self, now: Tick, effects: &mut Vec<Effect>) -> Result<(), Error<E>> {
+    fn invalidate<E>(
+        &mut self,
+        now: Tick,
+        deferred: bool,
+        effects: &mut Vec<Effect>,
+    ) -> Result<(), Error<E>> {
+        self.deferred = deferred;
         if self.phase == Phase::Idle {
             return Ok(());
         }
         let since = *self.stale_since.get_or_insert(now);
         if let Some(window) = self.policy.stale_while_revalidate {
             since.after(window).ok_or(Error::TimeOverflow)?;
+        }
+        if deferred {
+            // Keep a serialized attempt, but even its completion cannot
+            // dispatch a replacement until the pacing gate opens.
+            self.rerun = false;
+            if let Phase::Running { attempt, .. } = self.phase {
+                if self.policy.supersede == Supersede::AfterCurrent {
+                    return Ok(());
+                }
+                effects.push(Effect::Abort(attempt));
+            }
+            self.phase = Phase::Cancelled;
+            return Ok(());
         }
         match (self.phase, self.policy.supersede) {
             (Phase::Running { attempt, .. }, Supersede::Restart) => {
@@ -245,7 +274,9 @@ impl Record {
         }
         if succeeded {
             self.published = true;
-            if std::mem::take(&mut self.rerun) {
+            if self.deferred {
+                self.phase = Phase::Ready;
+            } else if std::mem::take(&mut self.rerun) {
                 self.start(1, now, effects)?;
             } else {
                 self.stale_since = None;
@@ -263,6 +294,10 @@ impl Record {
         now: Tick,
         effects: &mut Vec<Effect>,
     ) -> Result<(), Error<E>> {
+        if self.deferred {
+            self.phase = Phase::Cancelled;
+            return Ok(());
+        }
         if std::mem::take(&mut self.rerun) {
             return self.start(1, now, effects);
         }
@@ -336,52 +371,5 @@ impl Record {
             _ => None,
         };
         elapse.into_iter().chain(expiry).min()
-    }
-
-    /// Whether the record could have come from transitions: each phase's
-    /// own shape, enough attempts issued for it, nobody waiting on a record owed a start, a current result only
-    /// while ready, and a rerun only of a stale result.
-    pub(crate) fn is_consistent(&self, reconciling: bool) -> bool {
-        // A removed reader's slot is gone immediately. Its replacement
-        // can still be discovered in this settlement.
-        let demanded = reconciling || !self.waiters.is_empty();
-        let limit = self.policy.retry.limit;
-        let next = self.next_attempt;
-        let issued = |count: u32| next >= u64::from(count);
-        let phase_ok = match self.phase {
-            Phase::Idle => !self.published && next == 0,
-            Phase::Running {
-                attempt,
-                try_number,
-                deadline,
-            } => {
-                // The running attempt is always the last one issued.
-                attempt.get().checked_add(1) == Some(next)
-                    && issued(try_number)
-                    && try_number > 0
-                    && limit.permits_retry(try_number - 1)
-                    && deadline.is_some() == self.policy.timeout.is_some()
-                    && demanded
-            }
-            Phase::Backoff { failed, .. } => {
-                failed > 0 && limit.permits_retry(failed) && issued(failed) && demanded
-            }
-            Phase::Ready => self.published && issued(1),
-            Phase::Failed { tries } => {
-                matches!(limit, RetryLimit::Attempts(n) if tries == n.get()) && issued(tries)
-            }
-            Phase::Cancelled => issued(1),
-        };
-        let rerun_ok = !self.rerun
-            || (self.running().is_some()
-                && self.policy.supersede == Supersede::AfterCurrent
-                && self.stale_since.is_some());
-        let current_only_ready =
-            !self.published || self.stale_since.is_some() || self.phase == Phase::Ready;
-        phase_ok
-            && rerun_ok
-            && current_only_ready
-            && !(self.needs_start() && !self.waiters.is_empty())
-            && (self.stale_since.is_none() || next > 0)
     }
 }

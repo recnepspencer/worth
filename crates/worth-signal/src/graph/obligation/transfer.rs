@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{Command, ObligationParts, ObligationTable, Phase};
+use super::{Command, ObligationParts, ObligationTable, Phase, RetryLimit, Supersede};
 use crate::graph::obligation::record::Record;
 use crate::graph::NodeId;
 use crate::Error;
@@ -30,6 +30,7 @@ impl<V: Clone> ObligationTable<V> {
                     result: obligation.result.clone(),
                     stale_since: record.stale_since,
                     rerun: record.rerun,
+                    deferred: record.deferred,
                 }
             })
             .collect()
@@ -57,6 +58,7 @@ impl<V: Clone> ObligationTable<V> {
             published: part.result.is_some(),
             stale_since: part.stale_since,
             rerun: part.rerun,
+            deferred: part.deferred,
             waiters,
         };
         let starts_need_request = part.request.is_some() || record.waiters.is_empty();
@@ -86,6 +88,7 @@ impl<V: Clone> ObligationTable<V> {
         let new = record.waiters.clone();
         let Some(old) = self.update(node, |obligation| {
             obligation.issued = part.issued;
+            obligation.pending_refresh = false;
             obligation.request = part.request;
             obligation.result = part.result;
             std::mem::replace(&mut obligation.record, record)
@@ -104,5 +107,66 @@ impl<V: Clone> ObligationTable<V> {
         for waiter in new {
             self.await_on(waiter, node);
         }
+    }
+}
+
+impl Record {
+    /// Whether the record could have come from transitions: each phase's
+    /// own shape, enough attempts issued for it, nobody waiting on a record owed a start, a current result only
+    /// while ready, and a rerun only of a stale result.
+    pub(crate) fn is_consistent(&self, reconciling: bool) -> bool {
+        // A removed reader's slot is gone immediately. Its replacement
+        // can still be discovered in this settlement.
+        let demanded = reconciling || !self.waiters.is_empty();
+        let limit = self.policy.retry.limit;
+        let next = self.next_attempt;
+        let issued = |count: u32| next >= u64::from(count);
+        let phase_ok = match self.phase {
+            Phase::Idle => !self.published && next == 0,
+            Phase::Running {
+                attempt,
+                try_number,
+                deadline,
+            } => {
+                // The running attempt is always the last one issued.
+                attempt.get().checked_add(1) == Some(next)
+                    && issued(try_number)
+                    && try_number > 0
+                    && limit.permits_retry(try_number - 1)
+                    && deadline.is_some() == self.policy.timeout.is_some()
+                    && demanded
+            }
+            Phase::Backoff { failed, .. } => {
+                failed > 0 && limit.permits_retry(failed) && issued(failed) && demanded
+            }
+            Phase::Ready => self.published && issued(1),
+            Phase::Failed { tries } => {
+                matches!(limit, RetryLimit::Attempts(n) if tries == n.get()) && issued(tries)
+            }
+            Phase::Cancelled => issued(1),
+        };
+        let rerun_ok = !self.rerun
+            || (self.running().is_some()
+                && self.policy.supersede == Supersede::AfterCurrent
+                && self.stale_since.is_some());
+        let deferred_ok = !self.deferred
+            || (!self.rerun
+                && match self.phase {
+                    Phase::Idle => true,
+                    Phase::Running { .. } => {
+                        self.policy.supersede == Supersede::AfterCurrent
+                            && self.stale_since.is_some()
+                    }
+                    Phase::Ready | Phase::Cancelled => self.stale_since.is_some(),
+                    Phase::Failed { .. } | Phase::Backoff { .. } => false,
+                });
+        let current_only_ready =
+            !self.published || self.stale_since.is_some() || self.phase == Phase::Ready;
+        phase_ok
+            && deferred_ok
+            && rerun_ok
+            && current_only_ready
+            && !(self.needs_start() && !self.waiters.is_empty())
+            && (self.stale_since.is_none() || next > 0)
     }
 }

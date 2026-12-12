@@ -246,7 +246,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let result = self.conclude(savepoint, result);
         result?;
         self.assert_structure();
-        let slot = self.branch.slots.get(node.index());
-        Ok(slot.ok_or(Error::UnknownNode { node })?.value.as_ref())
+        self.peek(node)
     }
 }

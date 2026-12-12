@@ -158,6 +158,14 @@ impl<'a, K: Clone + Eq> Recording<'a, K> {
         }
     }
 
+    /// The predicate was refreshed, but the remaining observations still hold.
+    pub(super) fn retain_suffix(mut self, previous: &Recorded<K>) -> Recorded<K> {
+        for dep in previous.observed().skip(self.len()) {
+            self.push(dep.into_owned());
+        }
+        self.finish()
+    }
+
     pub(super) fn finish(self) -> Recorded<K> {
         if let Some(mut owned) = self.owned {
             owned.shrink_to_fit();

@@ -32,18 +32,25 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     pub(super) fn served(&self, node: usize) -> Serving<'_, V> {
-        // Every node served has a slot; a missing one would serve no value.
-        let value = self
-            .branch
-            .slots
-            .get(node)
-            .filter(|slot| !slot.withheld())
-            .and_then(|slot| slot.value.as_ref());
-        let view = self
-            .branch
-            .obligations
-            .get(node)
-            .map_or(View::Ready, |obligation| obligation.view);
+        let Some(slot) = self.branch.slots.get(node) else {
+            return Serving::Loading;
+        };
+        let value = slot.value.as_ref();
+        let view = if let Some(obligation) = self.branch.obligations.get(node) {
+            // Unread subjects have no expiry wake. Recheck on the first read
+            // before demand reconciliation can reinstall a timer.
+            if obligation.view == View::Stale
+                && obligation.view_at(self.branch.clock) != View::Stale
+            {
+                View::Loading
+            } else {
+                obligation.view
+            }
+        } else if slot.withheld() {
+            View::Loading
+        } else {
+            View::Ready
+        };
         match (view, value) {
             (View::Ready, Some(value)) => Serving::Ready(value),
             (View::Stale, Some(value)) => Serving::StaleWhileRevalidating(value),
@@ -156,7 +163,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// Takes a newly computed request; whether it differs from the last.
     pub(super) fn take_request(&mut self, node: usize, request: Option<V>) -> bool {
         match self.branch.obligations.get(node) {
-            Some(obligation) if obligation.request != request => {}
+            Some(obligation) if obligation.request != request || obligation.record.deferred => {}
             _ => return false,
         }
         Arc::make_mut(&mut self.branch.obligations)
@@ -197,8 +204,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
         // A poll while busy is one bit of work. A retry consumes it, and
         // only a later period can reopen a failed generation.
-        let refresh =
-            !request_changed && before.request.is_some() && (poll || before.pending_refresh);
+        let refresh = !request_changed
+            && !before.record.deferred
+            && before.request.is_some()
+            && (poll || before.pending_refresh);
         let busy = matches!(before.record.phase, Phase::Running { .. });
         let pending = refresh && busy && !before.record.expired(now);
         if pending != before.pending_refresh {

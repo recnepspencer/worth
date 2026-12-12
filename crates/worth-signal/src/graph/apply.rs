@@ -13,9 +13,10 @@ use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Scratch;
 use crate::graph::dependency::{pack, unpack, Dep};
 use crate::graph::edges::replace_reads;
-use crate::graph::evaluate::{Outcome, Verdict};
+use crate::graph::evaluate::{Hold, Outcome, Verdict};
 use crate::graph::hot::{ChangeStamps, Hot};
 use crate::graph::node::NodeId;
+use crate::graph::obligation::Event;
 use crate::graph::report::SettleReport;
 use crate::graph::slot::Slot;
 use crate::graph::Graph;
@@ -53,42 +54,23 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let mut poll = false;
         self.track_demand(node);
         match outcome.verdict {
-            Verdict::Clean => report.verified += 1,
-            Verdict::Held {
-                deps,
-                closed,
-                withdraw,
-            } => {
-                if withdraw {
-                    request_changed = self.take_request(node, None);
-                }
-                if let Some(deps) = deps {
-                    self.reindex_reads(node, &deps.targets);
-                    if let Some(slot) = self.branch.slots.get_mut(node) {
-                        replace_reads(slot, &mut self.branch.scratch, node, deps);
-                    }
-                }
-                // The gate took the change in: held back, or pending.
-                if let Some(slot) = self.branch.slots.get_mut(node) {
-                    slot.held = closed;
-                    slot.recompute = false;
-                }
-                // Invalidate serving and producer reads on withdrawal.
-                // Ordinary get() retains the last published value.
-                if !withheld
-                    && self.branch.obligations.get(node).is_none()
-                    && let Some(slot) = self.branch.slots.get(node)
-                    && slot.withheld()
-                    && slot.value.is_some()
+            Verdict::Clean(deps) => {
+                if let Some(deps) = deps
+                    && let Some(slot) = self.branch.slots.get_mut(node)
                 {
-                    self.publish(node, slot.value.clone(), true, report);
+                    replace_reads(slot, &mut self.branch.scratch, node, deps);
                 }
+                report.verified += 1;
+            }
+            Verdict::Held { deps, hold } => {
+                request_changed = self.apply_hold(node, hold, deps, withheld, report)?;
                 report.held += 1;
             }
             Verdict::Computed {
                 value,
                 deps,
                 refresh,
+                inherited_hold,
             } => {
                 poll = refresh;
                 let output = match self.branch.obligations.get(node) {
@@ -101,13 +83,21 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 report.evaluated += 1;
                 self.reindex_reads(node, &deps.targets);
                 if let Some(value) = output {
-                    self.publish(node, value, withheld, report);
+                    if self
+                        .schema
+                        .derived(node)
+                        .is_some_and(|d| matches!(d.compute, super::node::Compute::History(_)))
+                        && let Some(slot) = self.branch.slots.get_mut(node)
+                    {
+                        slot.update_history(value.is_some());
+                    }
+                    self.publish(node, value, withheld != inherited_hold, report);
                 }
                 let branch = &mut self.branch;
                 if let Some(slot) = branch.slots.get_mut(node) {
                     replace_reads(slot, &mut branch.scratch, node, deps);
                     slot.evaluated = true;
-                    slot.held = false;
+                    slot.held = inherited_hold;
                     slot.recompute = false;
                 }
             }
@@ -117,6 +107,61 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         self.set_forwarded(node, false);
         self.track_demand(node);
         self.settle_async(node, request_changed, poll, report)
+    }
+
+    /// Observe the candidate without publishing it. Only a closed gate or
+    /// unavailable input withdraws the request and its stale result.
+    fn apply_hold(
+        &mut self,
+        node: usize,
+        hold: Hold,
+        deps: Option<super::recorded::Recorded<K>>,
+        withheld: bool,
+        report: &mut SettleReport<V>,
+    ) -> Result<bool, crate::Error<N::Error>> {
+        let mut request_changed = false;
+        match hold {
+            Hold::Closed | Hold::Withdraw => request_changed = self.take_request(node, None),
+            Hold::Defer
+                if self
+                    .branch
+                    .obligations
+                    .get(node)
+                    .is_some_and(|o| o.request.is_some()) =>
+            {
+                std::sync::Arc::make_mut(&mut self.branch.obligations).step(
+                    node,
+                    Event::Defer,
+                    self.branch.clock,
+                )?;
+            }
+            Hold::Unchanged | Hold::Inherited | Hold::Defer => {}
+        }
+        if let Some(deps) = deps {
+            self.reindex_reads(node, &deps.targets);
+            if let Some(slot) = self.branch.slots.get_mut(node) {
+                replace_reads(slot, &mut self.branch.scratch, node, deps);
+                slot.evaluated = !matches!(hold, Hold::Closed);
+            }
+        }
+        // The gate took the change in: held back, or pending.
+        if let Some(slot) = self.branch.slots.get_mut(node) {
+            if !matches!(hold, Hold::Unchanged) {
+                slot.held = matches!(hold, Hold::Closed | Hold::Inherited);
+            }
+            slot.recompute = false;
+        }
+        // Invalidate serving and producer reads on withdrawal.
+        // Ordinary get() retains the last published value.
+        if !withheld
+            && self.branch.obligations.get(node).is_none()
+            && let Some(slot) = self.branch.slots.get(node)
+            && slot.withheld()
+            && slot.value.is_some()
+        {
+            self.publish(node, slot.value.clone(), true, report);
+        }
+        Ok(request_changed)
     }
 
     /// All three modes share output equality and tolerance. Availability
@@ -165,7 +210,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         while let Some(&reader) = self.branch.frontier.since(at).first() {
             at += 1;
             let owed = self.branch.slots.get(reader).is_some_and(|slot| {
-                slot.deps.targets.iter().any(|dep| {
+                slot.deps.targets.iter().enumerate().any(|(at, dep)| {
+                    if at == 0 && self.read_role(reader, at) == super::ReadRole::Predicate {
+                        return false;
+                    }
                     matches!(dep, Dep::Node { node: upstream, tolerant, .. }
                         if *upstream == node
                             && if *tolerant { restamped.tolerant } else { restamped.exact })

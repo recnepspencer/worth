@@ -26,20 +26,40 @@ pub(crate) struct Outcome<K, V> {
 
 pub(crate) enum Verdict<K, V> {
     /// Every dependency held: the output stands as it is.
-    Clean,
+    Clean(Option<Recorded<K>>),
     /// A gate kept the output back. `deps` replaces the recorded reads
     /// when the gate re-observed them.
     Held {
         deps: Option<Recorded<K>>,
-        withdraw: bool,
-        closed: bool,
+        hold: Hold,
     },
     /// The computation ran.
     Computed {
         value: Option<V>,
         deps: Recorded<K>,
         refresh: bool,
+        inherited_hold: bool,
     },
+}
+
+pub(crate) enum Hold {
+    /// Predicate or boundary unavailable. Forget the entire request.
+    Closed,
+    /// Body unavailable or a restored request awaiting validation.
+    Withdraw,
+    /// New candidate. Preserve the supersession and stale policies.
+    Defer,
+    /// A held input can be displayed but cannot advance history.
+    Inherited,
+    /// No new candidate on this clock or predicate observation.
+    Unchanged,
+}
+
+#[derive(Default)]
+struct Verification {
+    changed: bool,
+    predicate_changed: bool,
+    range_checks: u64,
 }
 
 /// Why evaluation stopped before deciding.
@@ -70,7 +90,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             })?;
         let Some(derived) = self.schema.derived(node) else {
             return Ok(Outcome {
-                verdict: Verdict::Clean,
+                verdict: Verdict::Clean(None),
                 timing: None,
                 range_checks: 0,
             });
@@ -94,18 +114,24 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             return Ok(Outcome {
                 verdict: Verdict::Held {
                     deps: Some(reads.finish().map_err(Error::SourceRead)?),
-                    closed: true,
-                    withdraw: true,
+                    hold: Hold::Closed,
                 },
                 timing: derived.temporal.map(|_| (TemporalState::default(), None)),
                 range_checks: 0,
             });
         }
 
-        let (changed, range_checks) = if slot.held || slot.recompute {
-            (true, 0)
+        let Verification {
+            changed,
+            predicate_changed,
+            range_checks,
+        } = if !slot.evaluated || slot.recompute {
+            Verification {
+                changed: true,
+                ..Verification::default()
+            }
         } else {
-            self.verify(&slot.deps, wave)?
+            self.verify(node, &slot.deps, wave)?
         };
         let mut timing = None;
         let mut refresh = false;
@@ -118,20 +144,19 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             timing = Some((decision.state(), decision.wake()));
             deferred = decision.gate() != Gate::Eligible;
             refresh = matches!(policy, Temporal::Interval { .. } | Temporal::StaleAfter(_));
-            if deferred && !changed && slot.timing() != TemporalState::default() {
+            if deferred && !changed {
                 return Ok(Outcome {
                     verdict: Verdict::Held {
-                        deps: None,
-                        closed: false,
-                        withdraw: false,
+                        deps: predicate_changed.then(|| reads.retain_suffix(&slot.deps)),
+                        hold: Hold::Unchanged,
                     },
                     timing,
                     range_checks,
                 });
             }
-        } else if slot.evaluated && !changed {
+        } else if !changed {
             return Ok(Outcome {
-                verdict: Verdict::Clean,
+                verdict: Verdict::Clean(predicate_changed.then(|| reads.retain_suffix(&slot.deps))),
                 timing,
                 range_checks,
             });
@@ -141,23 +166,38 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         // A later change can then restart debounce or replace the selected path.
         let result = match &derived.compute {
             Compute::Fresh(compute) => compute(&mut reads),
-            Compute::History(compute) => compute(&mut reads, slot.value.as_ref()),
+            Compute::History(compute) => compute(
+                &mut reads,
+                slot.value
+                    .as_ref()
+                    .or_else(|| slot.prior().map(AsRef::as_ref)),
+            ),
         };
         // A failed row read refuses the evaluation, whatever the
         // computation made of the `Pending` it was handed.
+        let inherited_hold = reads.inherited_hold;
         let deps = reads.finish().map_err(Error::SourceRead)?;
         let value = resolve(result)?;
         let verdict = if deferred {
             Verdict::Held {
                 deps: Some(deps),
-                closed: false,
-                withdraw: changed,
+                hold: if !slot.evaluated || value.is_none() {
+                    Hold::Withdraw
+                } else {
+                    Hold::Defer
+                },
+            }
+        } else if inherited_hold && matches!(derived.compute, Compute::History(_)) {
+            Verdict::Held {
+                deps: Some(deps),
+                hold: Hold::Inherited,
             }
         } else {
             Verdict::Computed {
                 value,
                 deps,
                 refresh,
+                inherited_hold,
             }
         };
         Ok(Outcome {
@@ -169,24 +209,28 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     fn verify(
         &self,
+        node: usize,
         deps: &Recorded<K>,
         wave: Option<&Wave<'_, K, R>>,
-    ) -> Result<(bool, u64), Interrupt<N::Error>> {
-        let (mut changed, mut range_checks) = (false, 0);
+    ) -> Result<Verification, Interrupt<N::Error>> {
+        let mut result = Verification::default();
         for (at, dep) in deps.observed().enumerate() {
             if matches!(*dep, Dep::Range { .. }) {
-                range_checks += 1;
+                result.range_checks += 1;
             }
             match self.holds(&dep, wave, at)? {
                 Holds::Yes => {}
+                Holds::No if at == 0 && self.read_role(node, at) == super::ReadRole::Predicate => {
+                    result.predicate_changed = true;
+                }
                 Holds::No => {
-                    changed = true;
+                    result.changed = true;
                     break;
                 }
                 Holds::After(upstream) => return Err(Interrupt::Blocked(upstream)),
             }
         }
-        Ok((changed, range_checks))
+        Ok(result)
     }
 }
 

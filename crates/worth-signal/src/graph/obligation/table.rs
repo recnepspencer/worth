@@ -185,7 +185,7 @@ impl<V: Clone> ObligationTable<V> {
         let (record, effects) = obligation.record.step(event, now)?;
         match event {
             Event::Await { waiter } => self.await_on(waiter, node),
-            Event::Invalidate | Event::Elapse => {}
+            Event::Invalidate | Event::Defer | Event::Elapse => {}
         }
         self.install(node, record, effects);
         Ok(())

@@ -286,9 +286,20 @@ jobs:
         if: matrix.track == 'async'
         run: |
           python3 tools/quint/run_batch.py <<'EOF'
-          check proofs/quint/AsyncAndTemporalLifecycle.qnt Production safety --samples 20000 --steps 24 --verify 12
-          witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessRetryRejectsStale --samples 20000 --steps 24 --verify 8
-          witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessDebounceResetThenFire --samples 20000 --steps 24 --verify 8
+          check proofs/quint/AsyncAndTemporalLifecycle.qnt Production safety --samples 20000 --steps 32 --verify 16 --invariants-after
+          witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessFinite --samples 20000 --steps 32 --verify 8
+          witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessReopen --samples 20000 --steps 32 --verify 8
+          witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessCombined --samples 20000 --steps 32 --verify 8
+          witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessSwitch --samples 20000 --steps 32 --verify 8
+          witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessUnbounded --samples 20000 --steps 32 --verify 8
+          witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessRetryRejectsStale --samples 20000 --steps 32 --verify 8
+          witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessDebounceResetThenFire --samples 20000 --steps 32 --verify 8
+          refute proofs/quint/AsyncAndTemporalLifecycle.qnt KeepEdges safety --verify 8
+          refute proofs/quint/AsyncAndTemporalLifecycle.qnt OverwritePredicate safety --verify 8
+          refute proofs/quint/AsyncAndTemporalLifecycle.qnt FirstDeparture safety --verify 8
+          refute proofs/quint/AsyncAndTemporalLifecycle.qnt UnsafeRelease safety --verify 8
+          refute proofs/quint/AsyncAndTemporalLifecycle.qnt NoRearm safety --verify 8
+          refute proofs/quint/AsyncAndTemporalLifecycle.qnt ExtraTry safety --verify 8
           refute proofs/quint/AsyncAndTemporalLifecycle.qnt StaleAttemptAccepted safety --verify 8
           refute proofs/quint/AsyncAndTemporalLifecycle.qnt DebounceWithoutReset safety --verify 8
           trace proofs/quint/AsyncAndTemporalLifecycle.qnt proofs/quint/conformance/obligation_lifecycle.itf.json --module ObligationTrace

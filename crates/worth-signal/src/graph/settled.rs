@@ -224,6 +224,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         !self.branch.marks[node]
             && slot.evaluated
             && !slot.held
+            && slot.prior().is_none()
             && slot.wake().is_none()
             && derived.mode() != EvaluationMode::Async
             && derived.temporal.is_none()

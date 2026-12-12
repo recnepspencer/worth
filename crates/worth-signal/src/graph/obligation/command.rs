@@ -84,4 +84,5 @@ pub struct ObligationParts<V> {
     /// An invalidation arrived during an attempt allowed to finish.
     pub rerun: bool,
     pub(super) issued: Option<CompletionToken>,
+    pub(super) deferred: bool,
 }

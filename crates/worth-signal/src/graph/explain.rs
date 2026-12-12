@@ -60,7 +60,7 @@ pub struct Explanation<K> {
     /// When the output last changed exactly, and beyond tolerance.
     pub changed_at: Stamp,
     pub tolerant_changed_at: Stamp,
-    /// A closed `when` gate is holding a change back.
+    /// A closed predicate or a held upstream limits the value to display.
     pub held: bool,
     pub readings: Vec<Reading<K>>,
 }
@@ -93,6 +93,23 @@ pub enum Cause<K> {
 }
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+    /// Gate operands are an ordered prefix, even if the body reads the same node.
+    pub(super) fn read_role(&self, node: usize, at: usize) -> ReadRole {
+        let Some(spec) = self.schema.derived(node) else {
+            return ReadRole::Body;
+        };
+        let predicate = spec.predicate.is_some();
+        if predicate && at == 0 {
+            ReadRole::Predicate
+        } else if at == usize::from(predicate)
+            && matches!(spec.temporal, Some(super::node::Timing::At(..)))
+        {
+            ReadRole::Boundary
+        } else {
+            ReadRole::Body
+        }
+    }
+
     pub fn explain(&self, node: NodeId) -> Result<Explanation<K>, Error<N::Error>> {
         self.check(node)?;
         let slot = self
@@ -100,24 +117,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .slots
             .get(node.index())
             .ok_or(Error::UnknownNode { node })?;
-        let spec = self.schema.derived(node.index());
-        let predicate = spec.is_some_and(|d| d.predicate.is_some());
-        let boundary =
-            spec.is_some_and(|d| matches!(d.temporal, Some(super::node::Timing::At(..))));
         let readings = slot
             .deps
             .observed()
             .enumerate()
-            .map(|(at, dep)| {
-                let role = if predicate && at == 0 {
-                    ReadRole::Predicate
-                } else if boundary && at == usize::from(predicate) {
-                    ReadRole::Boundary
-                } else {
-                    ReadRole::Body
-                };
-                self.reading(&dep, role)
-            })
+            .map(|(at, dep)| self.reading(&dep, self.read_role(node.index(), at)))
             .collect::<Result<_, _>>()?;
         Ok(Explanation {
             node,
