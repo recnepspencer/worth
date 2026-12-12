@@ -264,11 +264,19 @@ impl AspectDecl {
 }
 
 /// Only complete disclosure admits a row to the action digest.
-pub(crate) struct ActionSubject(RowRef);
+pub(crate) struct ActionSubject {
+    row: RowRef,
+    schema: Schema,
+}
 
 impl ActionSubject {
     pub(crate) fn row(&self) -> RowRef {
-        self.0
+        self.row
+    }
+
+    /// Hash exactly the subject admitted by this schema, including presence.
+    pub(crate) fn includes(&self, aspect: SchemaAspectId) -> bool {
+        !self.schema.measured(aspect)
     }
 }
 
@@ -284,11 +292,19 @@ impl Schema {
             return Ok(None);
         }
         for aspect in self.0.aspects.values() {
-            if aspect.table() == row.entity().table() && !aspect.observed_by(disclosure, row)? {
+            // The measured projection is private index state. Its authored
+            // inputs still pass the same disclosure check as every other field.
+            if aspect.table() == row.entity().table()
+                && !aspect.measured
+                && !aspect.observed_by(disclosure, row)?
+            {
                 return Ok(None);
             }
         }
-        Ok(Some(ActionSubject(row)))
+        Ok(Some(ActionSubject {
+            row,
+            schema: self.clone(),
+        }))
     }
 
     pub(crate) fn require_action_subject(

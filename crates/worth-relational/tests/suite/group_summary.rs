@@ -1,5 +1,6 @@
 //! Independent source, class and page observations on real branch heads.
 mod media;
+mod subjects;
 use super::co_disclosure_world::{CELL, CELLS, HIDDEN, SHEET};
 use super::fixture::{admit, clock, config, open, principal, SCOPE};
 use std::sync::Arc;

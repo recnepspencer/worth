@@ -159,7 +159,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
             let other = if multikey {
                 "`spatial(field)`, `bm25(field, ...)`, `each(field)` or `postings(field)`"
             } else {
-                "`ordered(field, ...)` or `interval(start, end)`"
+                "`ordered(field, ...)`, `interval(start, end)` or `group_sum(owner, bucket, amount)`"
             };
             let span = kinds
                 .get(1)

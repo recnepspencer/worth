@@ -204,6 +204,18 @@ pub struct Accounts;
 )]
 pub struct Teller {}
 
+const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
+    count: std::num::NonZeroU8::MIN,
+    ability: Ability::Merge,
+    distinct_from_authors: true,
+};
+
+#[derive(WorthAction, Clone, Copy)]
+#[worth(action = "bank.reprice", writes(Allocation::USD_CENTS), quorum = REVIEW)]
+pub struct Reprice {
+    pub cents: i64,
+}
+
 /// Renames an account and annotates it, and writes nothing else.
 #[derive(WorthAction)]
 #[worth(action = "bank.relabel", writes(Account::LABEL, Account::NOTE))]
@@ -236,7 +248,7 @@ worth_program! {
     indexes: [ByCreditLimit, CreditAlias, ByPocket, ByMemo],
     queries: [Dashboard, Accounts],
     rules: [CreditFloor],
-    actions: [Teller, Relabel, Draw],
+    actions: [Teller, Relabel, Draw, Reprice],
     producers: [Headroom, HeadroomAnyField],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

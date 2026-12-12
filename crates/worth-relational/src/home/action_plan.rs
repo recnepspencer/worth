@@ -122,6 +122,10 @@ impl ActionPlan {
             .u64(branch.get())
             .fixed(&self.input);
         for (aspect, atom) in bundle.atoms() {
+            // Bind the source fields once, independently of measured indexes.
+            if !subject.includes(aspect) {
+                continue;
+            }
             let bytes = encode_column(&atom.cell().to_vec())?;
             hash = hash
                 .fixed(&aspect.get().to_le_bytes())

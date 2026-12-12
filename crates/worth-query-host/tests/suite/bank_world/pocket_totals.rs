@@ -1,4 +1,6 @@
 //! The account is the authority boundary. Allocations alone supply the amounts.
+mod subjects;
+
 use super::program::{
     act, diverge, home, member, merge, open_account, open_hub, Account, Allocation, Bank, ByPocket,
     Teller, NORTH, TELLER,
