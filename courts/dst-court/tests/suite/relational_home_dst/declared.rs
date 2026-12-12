@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use super::aggregates::{AMOUNT, BUCKET, PARENT, SUM};
 use worth_authz::FieldPolicy;
 use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, IndexDecl, Schema};
 use worth_value::Value;
@@ -20,9 +21,9 @@ fn int_in(fields: Option<Arc<[Value]>>) -> i64 {
     }
 }
 
-pub(super) fn schema((low, high): (usize, usize)) -> Schema {
+pub(super) fn schema((low, high): (usize, usize), floor: bool) -> Schema {
     let open = FieldPolicy::Open;
-    classes::declare(
+    let schema = classes::declare(
         Schema::builder()
             .table(CELL)
             .table(DOC)
@@ -36,6 +37,9 @@ pub(super) fn schema((low, high): (usize, usize)) -> Schema {
             .aspect(AspectDecl::fields(NOTE, CELL, &[FieldPolicy::Sensitive]))
             .aspect(AspectDecl::fields(TEXT, DOC, &[open]))
             .aspect(AspectDecl::fields(TARGET, FORMULA, &[open]))
+            .aspect(AspectDecl::field(PARENT, FORMULA, open))
+            .aspect(AspectDecl::field(BUCKET, FORMULA, open))
+            .aspect(AspectDecl::field(AMOUNT, FORMULA, open))
             .aspect(AspectDecl::fields(RESULT, FORMULA, &[open]))
             .aspect(AspectDecl::fields(UPSTREAM, STAGE, &[open]))
             .aspect(AspectDecl::fields(STAGED, STAGE, &[open]))
@@ -72,6 +76,17 @@ pub(super) fn schema((low, high): (usize, usize)) -> Schema {
         aspect: TEXT,
         field: 0,
     })
-    .build()
-    .expect("the simulator schema is valid")
+    .index(IndexDecl::GroupSum {
+        aspect: SUM,
+        sources: [PARENT, BUCKET, AMOUNT],
+        unit: "points",
+    });
+    let schema = if floor {
+        schema.invariant(worth_relational::InvariantDecl::nonnegative(
+            "points", FORMULA, SUM,
+        ))
+    } else {
+        schema
+    };
+    schema.build().expect("the simulator schema is valid")
 }

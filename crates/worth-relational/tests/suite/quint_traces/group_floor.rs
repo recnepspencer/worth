@@ -3,7 +3,7 @@
 use super::super::fixture::{clock, open, principal};
 use super::super::group_summary::{
     floor::{protected, seeded},
-    total, PRICE,
+    schema, total, PRICE,
 };
 use super::{int, itf, same_as_committed, string};
 use worth_relational::{CommitOutcome, ConflictReason, Error, MAIN};
@@ -15,12 +15,17 @@ fn pocket_floor_blind_probe_and_recovery() {
     let disk = RamDisk::new();
     let (home, owner, [_, left, right]) = seeded(&disk);
     let mut states = Vec::new();
+    let floor = home.schema().invariant_digest();
     let mut record = |home: &worth_relational::Home, op: &str, result: &str| {
+        let status = home.reconciliation_status().unwrap();
+        let stamp = home.branch(MAIN).unwrap().reconciled_invariants();
         states.push(vec![
             ("op", string(op)),
             ("result", string(result)),
             ("sum7", int(total(home, owner, 7).1.try_into().unwrap())),
             ("sum8", int(total(home, owner, 8).1.try_into().unwrap())),
+            ("floor", (status.target == floor).to_string()),
+            ("covered", stamp.covers(floor).to_string()),
         ]);
     };
     record(&home, "start", "ok");
@@ -62,6 +67,24 @@ fn pocket_floor_blind_probe_and_recovery() {
     disk.crash();
     let reopened = open(&disk, protected(), &clock());
     record(&reopened, "recover", "ok");
+    drop(reopened);
+    let old = open(&disk, schema(), &clock());
+    record(&old, "rollback", "ok");
+    old.act(MAIN, |tx| tx.put(left, PRICE, vec![Value::Int(-101)]))
+        .unwrap();
+    record(&old, "debit", "ok");
+    drop(old);
+    disk.crash();
+    let current = open(&disk, protected(), &clock());
+    record(&current, "forward", "ok");
+    assert!(matches!(
+        current.reconcile_branch(MAIN),
+        Err(Error::RuleViolated {
+            rule: "bank.pocket_floor",
+            ..
+        })
+    ));
+    record(&current, "reconcile", "floor");
     same_as_committed(
         "conformance/group_floor.itf.json",
         include_str!("../../../../../proofs/quint/conformance/group_floor.itf.json"),

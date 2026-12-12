@@ -1009,6 +1009,11 @@ proofs are either inline or checked by executable vectors and traces.
   A fast-forward reuses compatible coverage, while an unchecked source
   requires whole reconciliation. Personal undo and redo select the actual
   historical root and rule digest, even across activation.
+- A branch stamp covers one rule set. Switching releases without changing
+  branch rows preserves the stamp. A ratchet write under different rules
+  leaves the branch pending under both sets, even after switching back.
+  Sealing and rebasing make this decision from the receiving head and
+  the write set in constant time. A whole check restores coverage.
 - `preview_merge` computes the whole merge in memory over one root. It
   returns the conflicts and the landed rows and edges, and seals the plan as
   a `MergePlanDigest`.

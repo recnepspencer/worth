@@ -105,6 +105,44 @@ fn write(home: &Home, branch: BranchId, rank: i64) -> Result<(), Error> {
 }
 
 #[test]
+fn rebasing_a_rollback_write_cannot_inherit_the_rank_cap() {
+    let fleet = Fleet::before_the_rule(&[]);
+    let capped = fleet.open(RolloutPosture::Strict, None);
+    write(&capped, MAIN, 1).unwrap();
+    let stamp = capped.schema().invariant_digest();
+    drop(capped);
+    let (old, _) = Home::open(
+        RamMedia::new(&fleet.disk),
+        program(false, None),
+        config(&fleet.clock),
+    )
+    .unwrap();
+    let mut tx = old.begin(MAIN, None).unwrap();
+    label(&mut tx, "violates cap", 10);
+    // Adoption moves the head without changing its rows or their coverage.
+    let gesture = old.begin_gesture(MAIN).unwrap();
+    let adopted = old.adopt_gesture(gesture, None, None).unwrap();
+    assert!(adopted.commit().is_some());
+    assert_eq!(old.branch(MAIN).unwrap().reconciled_invariants(), stamp);
+    assert!(old.commit(tx).is_committed());
+    drop(old);
+    fleet.disk.crash();
+    let home = fleet.open(RolloutPosture::Strict, None);
+    assert_eq!(pending(&home), [MAIN]);
+    assert!(matches!(
+        home.reconcile_branch(MAIN),
+        Err(Error::RuleViolated {
+            rule: "rank below ten",
+            ..
+        })
+    ));
+    home.undo(MAIN, None).unwrap();
+    assert!(pending(&home).is_empty());
+    home.redo(MAIN, None).unwrap();
+    assert_eq!(pending(&home), [MAIN]);
+}
+
+#[test]
 fn branches_checked_against_another_rule_set_are_pending() {
     let fleet = Fleet::before_the_rule(&[&[1], &[2]]);
     let home = fleet.open(RolloutPosture::Ratchet, None);

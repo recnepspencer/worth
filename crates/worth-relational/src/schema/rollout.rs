@@ -18,7 +18,7 @@ use worth_id::SchemaAspectId;
 /// each framed and sorted, so the same rules declared in any order name
 /// the same set.
 ///
-/// A commit carries the set its rows were checked against; a branch is
+/// A commit carries the set known to cover all its rows, if any. A branch is
 /// reconciled to the home's program when its head carries the program's
 /// set, or [`InvariantSetDigest::VACUOUS`], which the empty root commit
 /// carries: no rows break any rule.
@@ -28,6 +28,10 @@ pub struct InvariantSetDigest([u8; 32]);
 impl InvariantSetDigest {
     /// The set an empty history holds: it satisfies every program's rules.
     pub const VACUOUS: Self = Self([0; 32]);
+
+    // Mixed coverage has no known whole-branch rule set. Reserve a distinct
+    // encoding in the existing stamp so replay never needs the old schema.
+    const UNKNOWN: Self = Self([0xff; 32]);
 
     pub const fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(bytes)
@@ -40,7 +44,19 @@ impl InvariantSetDigest {
     /// Whether rows checked against `self` are known to keep `target`'s
     /// rules: the same set, or an empty history.
     pub fn covers(self, target: Self) -> bool {
-        self == target || self == Self::VACUOUS
+        self == Self::VACUOUS || (self != Self::UNKNOWN && self == target)
+    }
+
+    /// Incremental checks cover only the edited rows. The receiving head
+    /// must already cover the same rules for that evidence to compose.
+    pub(crate) fn after_edits(self, target: Self, changed: bool) -> Self {
+        if !changed {
+            self
+        } else if self.covers(target) {
+            target
+        } else {
+            Self::UNKNOWN
+        }
     }
 
     /// The digest of `invariants`, `unique`, `one_of`, the `isolated`
@@ -135,7 +151,10 @@ impl InvariantSetDigest {
             })
             .u64(usize_to_u64(rules.len()))
             .finish();
-        Ok(Self(set))
+        match Self(set) {
+            Self::VACUOUS | Self::UNKNOWN => Err(Error::Schema("reserved rule set digest")),
+            digest => Ok(digest),
+        }
     }
 }
 

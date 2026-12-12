@@ -38,6 +38,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "member 1 credit 8, member 2 debit", "member 1 credit 7, member 2 debit"),
     ("floor: stamp unchecked history", "GroupFloor.lean",
      "(selected : History h c) : History h c", "(selected : History h c) : History h true"),
+    ("floor: keep the previous release stamp", "GroupFloor.lean",
+     "covered && installed", "covered"),
     ("prefix: omit touched source equality", "CommitExactness.lean",
      "(land : current.Perm (old ++ right))", "(land : current.Perm right)"),
     ("group: skip old-key removal", "GroupSum.lean",

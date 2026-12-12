@@ -121,6 +121,43 @@ fn total(teller: &Session<Bank>, p: &Pocket) -> i128 {
 }
 
 #[test]
+fn a_rollback_write_cannot_bypass_the_floor_on_strict_roll_forward() {
+    use worth_query_host::RolloutPosture;
+    let disk = RamDisk::new();
+    let config = || HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
+    let (who, p) = {
+        let home = Home::<Bank>::open(RamMedia::new(&disk), config())
+            .unwrap()
+            .0;
+        let teller = session(&home, "teller", &[NORTH, SOUTH, HUB], TELLER);
+        (teller.principal(), pocket(&teller, NORTH, 100))
+    };
+    {
+        let (old, _) = Home::<super::program::Bank>::open(RamMedia::new(&disk), config()).unwrap();
+        old.session(who)
+            .unwrap()
+            .act::<Teller, _>(Run::Fresh, p.left.id(), None, |w| {
+                w.set(p.left, Allocation::USD_CENTS, -101)
+            })
+            .unwrap();
+        old.checkpoint().unwrap();
+    }
+    let (home, report) = Home::<Bank>::open(
+        RamMedia::new(&disk),
+        config().rollout(RolloutPosture::Strict),
+    )
+    .unwrap();
+    assert!(report.from_checkpoint);
+    let teller = home.session(who).unwrap();
+    assert_eq!(total(&teller, &p), -1);
+    assert_eq!(home.reconciliation_status().unwrap().pending, [MAIN]);
+    let refusal = replace_hold(&teller, p.left, 0).err().unwrap();
+    assert_eq!(refusal.spec().code, "REL_BRANCH_NEEDS_RECONCILIATION");
+    floor(home.reconcile_branch(MAIN));
+    assert_eq!(total(&teller, &p), -1);
+}
+
+#[test]
 fn check_limit_refuses_a_blind_overdraft_and_accepts_zero() {
     let (_home, teller) = bank();
     let p = pocket(&teller, NORTH, 100);

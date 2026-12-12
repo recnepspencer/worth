@@ -18,6 +18,7 @@
 //! committed model exactly (or, for the step a crash cut short, exactly
 //! the state before or after it).
 
+mod aggregates;
 mod branches;
 mod checks;
 mod classes;
@@ -233,6 +234,10 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) -> Tally {
         tally: Tally::default(),
     };
     setup(&mut sim);
+    // Mix release histories with empty histories that can still hit genesis.
+    if seed % 2 == 1 {
+        aggregates::rollout(&mut sim, trace);
+    }
     recovery::recover(&mut sim, Crash::lost(), trace);
     for step in 0..steps {
         let advance = Duration::from_micros(sim.rng.range(1, 4_000));

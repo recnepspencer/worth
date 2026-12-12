@@ -72,6 +72,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Staged group total | `worth-relational/src/commit/group.rs::Tx::group_total` | `Draft::group_total` resolves the same installed declaration as a pin. Track owner visibility and affected member inputs, project with `schema/group.rs::contribution`, and reuse `indexes/group.rs::GroupSlot::apply_members` on a temporary root. |
 | Commit boundary | `worth-relational/src/home/session.rs::Home::commit_with` | Every commit: rechecks admission and rollout, judges the actor as of the seal, seals and publishes under its lanes. |
 | Commit seal | `worth-relational/src/commit/seal.rs::seal` | Turns a transaction into one prepared, sealed commit. |
+| Incremental rule coverage | `worth-relational/src/schema/rollout.rs::InvariantSetDigest::after_edits` | Seal and rebase retain the receiving head's stamp for unchanged rows. Changed rows require matching rules or a whole check to claim coverage. |
 | Ref publication | `worth-relational/src/home/publish.rs::Home::publish` | Decides a delta under its lanes and moves heads behind the admitted operation's fence. |
 | Ref moves | `worth-relational/src/schema/policy.rs::RefMove` | How a head moves: commit, merge, fast-forward or rewind. |
 | Transitions | `worth-relational/src/lifecycle/transition.rs::Transition` | Every way a branch changes, and the one table of laws each obeys. |

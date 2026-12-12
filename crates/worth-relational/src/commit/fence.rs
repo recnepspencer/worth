@@ -192,7 +192,7 @@ pub(crate) fn admit_prepared(
                 &head.snapshot.rows,
             )?;
             let target = prepared.probes.1.invariant_digest();
-            let reconciled = restamped(record.reconciled, (&prepared.seen, current), target)?;
+            let reconciled = restamped(record, (&prepared.seen, current), target)?;
             let mut delta = delta;
             if let RootDelta::Commit(rebased, _) = &mut delta {
                 rebased.reconciled = reconciled;
@@ -219,24 +219,24 @@ fn check_retirement_clock(record: &CommitRecord, predicted: u64) -> Result<(), E
     Ok(())
 }
 
-/// The rule set a commit sealed with `stamp` on `seen` carries once
-/// rebased onto `current`. A commit lands reconciled on a reconciled head;
-/// one that reconciled the branch itself (every row it read still holds)
-/// stays reconciled; one that only inherited the stamp of a head since
-/// rewound past its reconciliation is refused, as what it relied on
-/// changed; any other lands with the head's own set.
+/// A whole check on a pending head stands after read validation. Otherwise
+/// refuse lost coverage and apply the same incremental rule as sealing,
+/// using the head that will actually receive the writes.
 fn restamped(
-    stamp: InvariantSetDigest,
+    record: &CommitRecord,
     (seen, current): (&BranchRef, &BranchRef),
     target: InvariantSetDigest,
 ) -> Result<InvariantSetDigest, Error> {
-    let reconciling = stamp == target && !seen.reconciled.covers(target);
-    match (current.reconciled.covers(target), stamp == target) {
-        (true, _) => Ok(target),
-        (false, true) if reconciling => Ok(target),
-        (false, true) => Err(Error::Conflict(ConflictReason::ReadSetChanged)),
-        (false, false) => Ok(current.reconciled),
+    if seen.reconciled.covers(target) {
+        if !current.reconciled.covers(target) {
+            return Err(Error::Conflict(ConflictReason::ReadSetChanged));
+        }
+    } else if record.reconciled == target {
+        return Ok(target);
     }
+    Ok(current
+        .reconciled
+        .after_edits(target, !record.writes.is_empty()))
 }
 
 /// Refuses a commit rebased onto a moved head when the head's derived

@@ -1487,6 +1487,10 @@ floor still fails, correct the source allocations and preview again.
 When adding the rule to existing data, reconcile each branch before
 relying on full coverage. Repair a negative pocket under the prior
 program or in an authorized migration and retry the transition.
+After a rollback that changes branch rows under different rules, check
+`reconciliation_status` again on roll-forward. Budget a full branch
+check for each affected branch. Under strict rollout, reconcile before
+resuming ordinary writes.
 
 ### Guard a withdrawal with the staged balance
 

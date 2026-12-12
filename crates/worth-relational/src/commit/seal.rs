@@ -128,12 +128,13 @@ pub(crate) fn seal(
     if governs {
         tx.check_policy()?;
     }
-    // Sealing checked every edited row against the program's rules; a
-    // branch whose other rows were known to keep them still does.
     let target = tx.schema.invariant_digest();
-    let reconciled = match tx.reconciles || tx.reference.reconciled.covers(target) {
-        true => target,
-        false => tx.reference.reconciled,
+    let reconciled = if tx.reconciles {
+        target
+    } else {
+        tx.reference
+            .reconciled
+            .after_edits(target, !writes.is_empty())
     };
     let snapshot = if commits {
         let mut snapshot = tx.candidate(materialized)?;

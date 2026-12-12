@@ -124,3 +124,8 @@ jobs:
         run: cargo test --release -p signal-perf-court
       - name: Deterministic simulation court (seeded crash, merge and authority matrix)
         run: cargo test --release -p dst-court
+      - name: Extended relational home simulation
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          WORTH_DST_SEEDS: 10000
+        run: cargo test --release -p dst-court relational_home_dst

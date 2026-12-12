@@ -2,13 +2,17 @@
   "#meta": { "format": "ITF" },
   "vars": ["trace"],
   "states": [
-    { "#meta": { "index": 0 }, "op": "start", "result": "ok", "sum7": { "#bigint": "100" }, "sum8": { "#bigint": "0" } },
-    { "#meta": { "index": 1 }, "op": "prepare", "result": "ok", "sum7": { "#bigint": "100" }, "sum8": { "#bigint": "0" } },
-    { "#meta": { "index": 2 }, "op": "rival", "result": "ok", "sum7": { "#bigint": "40" }, "sum8": { "#bigint": "0" } },
-    { "#meta": { "index": 3 }, "op": "publish", "result": "lost", "sum7": { "#bigint": "40" }, "sum8": { "#bigint": "0" } },
-    { "#meta": { "index": 4 }, "op": "retry", "result": "floor", "sum7": { "#bigint": "40" }, "sum8": { "#bigint": "0" } },
-    { "#meta": { "index": 5 }, "op": "zero", "result": "ok", "sum7": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
-    { "#meta": { "index": 6 }, "op": "crash", "result": "ok", "sum7": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
-    { "#meta": { "index": 7 }, "op": "recover", "result": "ok", "sum7": { "#bigint": "0" }, "sum8": { "#bigint": "0" } }
+    { "#meta": { "index": 0 }, "op": "start", "result": "ok", "sum7": { "#bigint": "100" }, "sum8": { "#bigint": "0" }, "floor": true, "covered": true },
+    { "#meta": { "index": 1 }, "op": "prepare", "result": "ok", "sum7": { "#bigint": "100" }, "sum8": { "#bigint": "0" }, "floor": true, "covered": true },
+    { "#meta": { "index": 2 }, "op": "rival", "result": "ok", "sum7": { "#bigint": "40" }, "sum8": { "#bigint": "0" }, "floor": true, "covered": true },
+    { "#meta": { "index": 3 }, "op": "publish", "result": "lost", "sum7": { "#bigint": "40" }, "sum8": { "#bigint": "0" }, "floor": true, "covered": true },
+    { "#meta": { "index": 4 }, "op": "retry", "result": "floor", "sum7": { "#bigint": "40" }, "sum8": { "#bigint": "0" }, "floor": true, "covered": true },
+    { "#meta": { "index": 5 }, "op": "zero", "result": "ok", "sum7": { "#bigint": "0" }, "sum8": { "#bigint": "0" }, "floor": true, "covered": true },
+    { "#meta": { "index": 6 }, "op": "crash", "result": "ok", "sum7": { "#bigint": "0" }, "sum8": { "#bigint": "0" }, "floor": true, "covered": true },
+    { "#meta": { "index": 7 }, "op": "recover", "result": "ok", "sum7": { "#bigint": "0" }, "sum8": { "#bigint": "0" }, "floor": true, "covered": true },
+    { "#meta": { "index": 8 }, "op": "rollback", "result": "ok", "sum7": { "#bigint": "0" }, "sum8": { "#bigint": "0" }, "floor": false, "covered": true },
+    { "#meta": { "index": 9 }, "op": "debit", "result": "ok", "sum7": { "#bigint": "-61" }, "sum8": { "#bigint": "0" }, "floor": false, "covered": false },
+    { "#meta": { "index": 10 }, "op": "forward", "result": "ok", "sum7": { "#bigint": "-61" }, "sum8": { "#bigint": "0" }, "floor": true, "covered": false },
+    { "#meta": { "index": 11 }, "op": "reconcile", "result": "floor", "sum7": { "#bigint": "-61" }, "sum8": { "#bigint": "0" }, "floor": true, "covered": false }
   ]
 }

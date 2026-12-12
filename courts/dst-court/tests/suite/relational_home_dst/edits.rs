@@ -8,6 +8,7 @@ use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{EffectIntent, EffectPayload, Error, Tx};
 use worth_value::{InlineBytes, Value};
 
+use super::aggregates::{AMOUNT, BUCKET, PARENT};
 use super::classes;
 use super::model::{entities, entity_of, int_of, Rows, DIR};
 use super::{
@@ -215,7 +216,12 @@ fn insert(sim: &mut Sim, rows: &Rows, table: TableId) -> Act {
             aspects
         }
         (DOC, _) => vec![(TEXT, text(sim))],
-        (FORMULA, Some(owner)) => vec![(TARGET, class_pointer(sim, rows, owner, CELL))],
+        (FORMULA, Some(owner)) => vec![
+            (TARGET, class_pointer(sim, rows, owner, CELL)),
+            (PARENT, vec![Value::Entity(owner)]),
+            (BUCKET, int(sim.rng.index(2) as i64)),
+            (AMOUNT, int(signed(sim, 50))),
+        ],
         (_, Some(owner)) => vec![(UPSTREAM, class_pointer(sim, rows, owner, FORMULA))],
         (_, None) => unreachable!("a formula or stage is placed under a cell"),
     };
@@ -271,10 +277,17 @@ pub(super) fn random_act(sim: &mut Sim, rows: &mut Rows) -> Act {
                 fields: cell_fields(sim, aspect),
             }
         }),
-        5 => pick(sim, rows, FORMULA).map(|entity| Act::Put {
-            entity,
-            aspect: TARGET,
-            fields: repoint(sim, rows, entity, CELL),
+        5 => pick(sim, rows, FORMULA).map(|entity| {
+            let (aspect, fields) = match sim.rng.index(4) {
+                0 => (AMOUNT, int(signed(sim, 50))),
+                1 => (BUCKET, int(sim.rng.index(2) as i64)),
+                _ => (TARGET, repoint(sim, rows, entity, CELL)),
+            };
+            Act::Put {
+                entity,
+                aspect,
+                fields,
+            }
         }),
         6 => pick(sim, rows, STAGE).map(|entity| Act::Put {
             entity,

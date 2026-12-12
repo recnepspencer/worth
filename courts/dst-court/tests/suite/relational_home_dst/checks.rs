@@ -12,6 +12,7 @@ use worth_ptree::Aabb;
 use worth_relational::ReadView;
 use worth_value::Value;
 
+use super::aggregates::{self, AMOUNT, BUCKET, PARENT};
 use super::classes::{result_of, staged_of};
 use super::edits::WORDS;
 use super::model::{entities, entity_of, int_of, Effect, Rows, DIR, READ, SENSITIVE};
@@ -35,7 +36,7 @@ fn aspects_of(entity: EntityId) -> &'static [SchemaAspectId] {
     match entity.table() {
         CELL => &[VALUE, SPAN, BOX, TAGS, NOTE],
         DOC => &[TEXT],
-        FORMULA => &[TARGET, RESULT],
+        FORMULA => &[TARGET, RESULT, PARENT, BUCKET, AMOUNT],
         STAGE => &[UPSTREAM, STAGED],
         _ => &[FIRED],
     }
@@ -190,6 +191,9 @@ fn audience(sim: &Sim, branch: BranchId, principal: EntityId) -> Result<(), Cras
         if seen {
             visible.push(entity);
         }
+    }
+    if principal == ADMIN {
+        aggregates::check(&view, &rows)?;
     }
     queries(sim, &view, &rows, &visible)
 }

@@ -75,6 +75,45 @@ pub(super) fn total(home: &Home, owner: EntityId, bucket: i64) -> (u64, i128) {
 }
 
 #[test]
+fn a_fork_of_a_rollback_pick_cannot_fast_forward_below_the_floor() {
+    use worth_relational::{no_note, DurabilityPolicy, MergeOptions};
+    let disk = RamDisk::new();
+    let (home, owner, [_, hold, _]) = floor::seeded(&disk);
+    let fork = |home: &Home, from| {
+        home.fork(from, DurabilityPolicy::PowerLossDurable, no_note)
+            .unwrap()
+    };
+    let source = fork(&home, MAIN);
+    let target = fork(&home, MAIN);
+    drop(home);
+    let old = open(&disk, schema(), &clock());
+    let debit = old
+        .act(source, |tx| tx.put(hold, PRICE, vec![Value::Int(-101)]))
+        .unwrap()
+        .1
+        .commit()
+        .unwrap();
+    old.cherry_pick(target, debit, None, None).unwrap();
+    drop(old);
+    let home = open(&disk, floor::protected(), &clock());
+    let child = fork(&home, target);
+    let before = view(&home).commit();
+    assert!(matches!(
+        home.merge_branch(MAIN, child, &MergeOptions::default(), None),
+        Err(Error::RuleViolated {
+            rule: "bank.pocket_floor",
+            ..
+        })
+    ));
+    assert_eq!(
+        home.reconciliation_status().unwrap().pending,
+        [source, target, child]
+    );
+    assert_eq!(view(&home).commit(), before);
+    assert_eq!(total(&home, owner, 7), (3, 100));
+}
+
+#[test]
 fn only_the_class_projection_can_write_a_group() {
     let fake = DerivedDecl::tracked(SUM, |reads, row| {
         for aspect in [OWNER, BUCKET, PRICE] {

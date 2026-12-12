@@ -164,6 +164,35 @@ fn retained_group_reads_need_the_older_edge_and_current_scope() {
 }
 
 #[test]
+fn floor_coverage_after_rollback_repair_and_reconciliation() {
+    use super::super::group_summary::floor::{protected, seeded};
+    let lean = include_str!("../../../../../proofs/lean/relational/GroupFloor.lean");
+    let disk = RamDisk::new();
+    let (home, owner, [_, hold, _]) = seeded(&disk);
+    drop(home);
+    let old = open(&disk, schema(), &clock());
+    old.act(MAIN, |tx| tx.put(hold, PRICE, vec![Value::Int(-101)]))
+        .unwrap();
+    drop(old);
+    let home = open(&disk, protected(), &clock());
+    let observe = || {
+        [
+            total(&home, owner, 7).1,
+            i128::from(home.reconciliation_status().unwrap().all_reconciled),
+        ]
+    };
+    let written = observe();
+    home.act(MAIN, |tx| tx.put(hold, PRICE, vec![Value::Int(-100)]))
+        .unwrap();
+    let repaired = observe();
+    home.reconcile_branch(MAIN).unwrap();
+    assert_eq!(
+        [written, repaired, observe()].as_flattened(),
+        lean_vector::<i128>(lean, "releaseVector")
+    );
+}
+
+#[test]
 fn pocket_floor_vectors_preserve_member_images_and_check_combined_groups() {
     use super::super::group_summary::floor::seeded;
     use worth_relational::{

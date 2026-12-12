@@ -47,7 +47,7 @@ pub(super) fn open(
         trace.note(format_args!("open with {plan:?}"));
         match Home::open(
             RamMedia::with_faults(disk, plan),
-            schema((0, 1)),
+            schema((0, 1), false),
             config(clock, pool),
         ) {
             Ok((home, _)) => {
@@ -81,7 +81,7 @@ pub(super) fn reopen_final(sim: &mut Sim, trace: &mut Trace) {
     assert!(matches!(
         Home::open(
             RamMedia::new(&sim.disk),
-            schema((1, 0)),
+            schema((1, 0), false),
             config(&sim.clock, &sim.pool),
         ),
         Err(worth_relational::Error::Schema(_))
@@ -95,7 +95,7 @@ pub(super) fn reopen_final(sim: &mut Sim, trace: &mut Trace) {
         let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, edge);
         let opened = Home::open(
             RamMedia::with_faults(&sim.disk, plan),
-            schema((0, 1)),
+            schema((0, 1), false),
             config(&sim.clock, &sim.pool),
         );
         assert!(opened.is_err());
@@ -124,12 +124,16 @@ pub(super) fn recover(sim: &mut Sim, crash: Crash, trace: &mut Trace) {
 }
 
 /// Check the recovered refs as returned, before any caller can repair them.
-fn settle(sim: &mut Sim, crash: &Crash, trace: &mut Trace) -> Result<(), Crash> {
+pub(super) fn settle(sim: &mut Sim, crash: &Crash, trace: &mut Trace) -> Result<(), Crash> {
     let refs = must(sim.home().branches(), "branches")?;
     assert!(refs.iter().all(|reference| reference.gesture().is_none()));
     let mut chosen = None;
     for candidate in std::iter::once(&sim.model).chain(&crash.afters) {
-        if let Some(found) = matching(sim, candidate.clone(), &refs)? {
+        // A provider report can commit without moving any ref. The whole
+        // ledger must agree with the same candidate before choosing it.
+        if let Some(mut found) = matching(sim, candidate.clone(), &refs)?
+            && effects(sim, &mut found, crash)?
+        {
             chosen = Some(found);
             break;
         }
@@ -160,14 +164,13 @@ fn settle(sim: &mut Sim, crash: &Crash, trace: &mut Trace) -> Result<(), Crash> 
                 )
             })
             .collect();
-        panic!("the recovered refs match no candidate ({} after the step)\n recovered: {found:#?}\n acknowledged: {wanted:#?}", crash.afters.len());
+        panic!("the recovered refs and effects match no candidate ({} after the step)\n recovered: {found:#?}\n acknowledged: {wanted:#?}", crash.afters.len());
     };
     if let (Some(regrant), Some(after)) = (crash.regrant, crash.afters.first()) {
         trace.note("re-issue the grant the crash left ambiguous");
         regrant.issue(sim, after)?;
         chosen.grants = after.grants.clone();
     }
-    effects(sim, &mut chosen, crash)?;
     trace.note(format_args!(
         "recovered to {} branches",
         chosen.branches.len()
@@ -235,7 +238,7 @@ fn rename(candidate: &mut Model, id: CommitId) {
 /// Adopts the recovered effect ledger: each effect at the candidate's
 /// state (or, for a step that drove effects, at either end or claimed),
 /// with the ids of effects an unseen commit enqueued filled in.
-fn effects(sim: &Sim, chosen: &mut Model, crash: &Crash) -> Result<(), Crash> {
+fn effects(sim: &Sim, chosen: &mut Model, crash: &Crash) -> Result<bool, Crash> {
     let ledger: Vec<(u64, Effect)> = must(sim.home().effects(), "effects")?
         .iter()
         .map(|record| (record.id(), effect_state(record.state())))
@@ -252,11 +255,9 @@ fn effects(sim: &Sim, chosen: &mut Model, crash: &Crash) -> Result<(), Crash> {
         .map(|(id, _)| *id)
         .filter(|id| !chosen.effects.contains_key(id))
         .collect();
-    assert_eq!(
-        fresh.len(),
-        placeholders.len(),
-        "effects the recovered ledger holds beyond the candidate: {fresh:?}"
-    );
+    if fresh.len() != placeholders.len() || ledger.len() != chosen.effects.len() {
+        return Ok(false);
+    }
     for (placeholder, id) in placeholders.iter().zip(&fresh) {
         let state = chosen.effects.remove(placeholder).expect("a placeholder");
         chosen.effects.insert(*id, state);
@@ -269,11 +270,6 @@ fn effects(sim: &Sim, chosen: &mut Model, crash: &Crash) -> Result<(), Crash> {
                 .for_each(|effect| *effect = *id);
         }
     }
-    assert_eq!(
-        ledger.len(),
-        chosen.effects.len(),
-        "the recovered ledger's size"
-    );
     for (id, state) in ledger {
         let (before, after) = (sim.model.effects.get(&id).copied(), chosen.effects[&id]);
         let claimed =
@@ -287,8 +283,10 @@ fn effects(sim: &Sim, chosen: &mut Model, crash: &Crash) -> Result<(), Crash> {
                 .any(|model| model.effects.get(&id) == Some(&state));
         let admitted = state == after
             || (crash.loose && chosen.origins[&id] == MAIN && (reached || claimed || reserved));
-        assert!(admitted, "effect {id} recovered {state:?}; acknowledged {before:?}, candidate {after:?}, loose={}", crash.loose);
+        if !admitted {
+            return Ok(false);
+        }
         chosen.effects.insert(id, state);
     }
-    Ok(())
+    Ok(true)
 }
