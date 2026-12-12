@@ -295,7 +295,7 @@ fn naming_refused(scheme: NamingSchemeDecl, reason: &str) {
 }
 
 #[test]
-fn a_naming_scheme_names_one_entity_with_default_postures_and_no_split() {
+fn entity_schemes_admit_typed_splits_only_with_default_postures() {
     let plain = NamingSchemeDecl::new::<Role>("store.names", 1, NamedKind::Entity("store.label"));
     let naming: &'static [NamingSchemeDecl] = Box::leak(Box::new([plain]));
     let parts = ProgramParts::new()
@@ -303,7 +303,16 @@ fn a_naming_scheme_names_one_entity_with_default_postures_and_no_split() {
         .naming(naming);
     ProgramDecl::assemble("store.program", 1, &parts).expect("a plain entity scheme lowers");
     const SPLIT: &[SplitRule] = &[SplitRule::new(1, TypeFingerprint::new("store.ordinal", 1))];
-    naming_refused(plain.splits(SPLIT), "split discriminators are not lowered");
+    let naming = Box::leak(Box::new([plain.splits(SPLIT)]));
+    ProgramDecl::assemble("store.program", 1, &parts.naming(naming))
+        .expect("one declared role admits multiple values");
+    const HOME: &[NamingSchemeDecl] =
+        &[
+            NamingSchemeDecl::new::<Role>("store.names", 1, NamedKind::Entity("store.yard"))
+                .splits(SPLIT),
+        ];
+    let home = ProgramParts::new().entities(&[Yard::ENTITY]).naming(HOME);
+    refused_as(&home, "store.names", "branch entity");
     naming_refused(
         plain.on_split(LineagePosture::KeepParent),
         "other than mint_new",

@@ -37,6 +37,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         ::worth_query_decl::NamingSchemeDecl::new::<#role>(#name, #version, ::worth_query_decl::NamedKind::#kind)
     };
     let mut checks = Vec::new();
+    let mut associations = Vec::new();
+    let mut types = BTreeSet::new();
+    let ident = &input.ident;
     if let Some(entry) = attrs.take("split")? {
         let rules = entry.list("split(Role = Discriminator, ...)")?;
         let mut seen = BTreeSet::new();
@@ -61,7 +64,12 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                     <#discriminator as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT,
                 )
             });
-            checks.push(quote!(splits::<#discriminator>();));
+            if types.insert(quote!(#discriminator).to_string()) {
+                associations.push(
+                    quote!(impl ::worth_query_decl::SplitsWith<#discriminator> for #ident {}),
+                );
+                checks.push(quote!(splits::<#discriminator>();));
+            }
         }
         decl.extend(quote!(.splits(&[#(#splits),*])));
     }
@@ -118,7 +126,6 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
     }
     attrs.finish(KEYS)?;
-    let ident = &input.ident;
     let checks = (!checks.is_empty()).then(|| {
         quote! {
             const _: fn() = || {
@@ -134,6 +141,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             const SCHEME: ::worth_query_decl::NamingSchemeDecl = #decl;
         }
         #checks
+        #(#associations)*
     })
 }
 

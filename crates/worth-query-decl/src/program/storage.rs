@@ -68,7 +68,9 @@ pub(super) fn check_storage(
     for index in parts.indexes.iter().chain(parts.declared_indexes()) {
         check_index(catalog, index)?;
     }
-    parts.naming.iter().try_for_each(check_naming)?;
+    for scheme in parts.naming {
+        check_naming(catalog, scheme)?;
+    }
     for query in parts.queries {
         check_query_reads(catalog, query, filters.get(query.name()))?;
     }
@@ -240,14 +242,16 @@ fn check_index(catalog: &Catalog<'_>, index: &IndexDecl) -> Result<(), Error> {
     }
 }
 
-/// The naming schemes the spine enforces as declared: one entity's rows,
-/// with no split discriminator and the default lineage postures. Anything
-/// else is refused rather than silently weakened.
-fn check_naming(scheme: &NamingSchemeDecl) -> Result<(), Error> {
-    let why = if !matches!(scheme.kind(), NamedKind::Entity(_)) {
-        "only entity naming schemes are lowered yet; relation and group names are not"
-    } else if !scheme.split_rules().is_empty() {
-        "split discriminators are not lowered yet; drop `split(..)`"
+/// Lineage lives on the branch alongside the rows it names.
+fn check_naming(catalog: &Catalog<'_>, scheme: &NamingSchemeDecl) -> Result<(), Error> {
+    let NamedKind::Entity(entity) = scheme.kind() else {
+        return Err(Error::invalid(
+            scheme.name(),
+            "only entity naming schemes are lowered yet; relation and group names are not",
+        ));
+    };
+    let why = if catalog.entity(scheme.name(), entity)?.scope() != RowScope::Branch {
+        "a naming scheme names branch entity rows"
     } else if scheme.split_posture() != LineagePosture::default()
         || scheme.merge_posture() != LineagePosture::default()
     {

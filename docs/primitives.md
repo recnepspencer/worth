@@ -71,6 +71,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Transitions | `worth-relational/src/lifecycle/transition.rs::Transition` | Every way a branch changes, and the one table of laws each obeys. |
 | Law reconciliation | `worth-relational/src/constraints/mod.rs::reconcile_by_law` | Re-runs every rule a movement can break before it lands. |
 | Host write door | `worth-query-host/src/home/mod.rs::Core::open_tx` | Every authenticated host transaction opens here. |
+| Entity splits | `worth-relational/src/naming/split.rs::Naming::split` | Retires or continues the parent, mints the children and records the posture. Typed splits prepare all births first and persist successors in name order. |
 | Declared actions | `worth-query-host/src/session/mod.rs::Session::act` | Typed, idempotent writes bounded by `Writes<E>`. |
 | Blob attachment | `worth-relational/src/commit/blobs.rs::Tx::consume_blobs` | Checks the settled target and spends the principal's ticket in the row's own commit. |
 | Upload custody | `worth-relational/src/home/uploads.rs` | Owns non-rewinding deadlines, finish, abort and bounded expiry. |
@@ -124,9 +125,13 @@ that owner; a second implementation is a review blocker. Paths are under
 | Fast-forward rule | `worth-merge/src/history/advance.rs::merge_advance` | Up to date, fast-forward (ancestry through either parent) or diverged. |
 | Commit ancestry | `worth-relational/src/git/history.rs::CommitGraph::advance` | Runs the walk and the rule over the retained graph. |
 | Generations | `worth-merge/src/history/merge_parents.rs::successor_generation` | A commit's generation: one past its newest parent. |
-| Conflict kinds | `worth-relational/src/git/merge.rs::ConflictKind` | Every reason a key does not merge. |
+| Conflict kinds | `worth-relational/src/git/conflict.rs::ConflictKind` | Every reason a key does not merge. |
 | Plan digests | `worth-merge/src/plan.rs::MergePlan` | Names a merge's decisions, independent of build order. |
-| Naming precedence | `worth-merge/src/algebra/naming.rs::decide_naming` | How concurrent persistent names resolve. |
+| Persistent name grammar | `worth-relational/src/naming/name.rs::Grammar::mint` | Binds the kind, scheme, occurrence, roles, parents and finite or typed discriminator to one 32-byte name. |
+| Typed split label | `worth-relational/src/schema/naming.rs::NamingScheme::label` | Validates the declared role and type and frames the full fingerprint and bounded column for minting and selection. |
+| Split conflicts | `worth-relational/src/git/splits.rs::settle_splits` | Chooses a disputed subtree before holder reconciliation and checks that changed parent and child links agree. |
+| Naming precedence | `worth-merge/src/algebra/naming.rs::decide_naming` | Decides whether concurrent lineage changes can proceed to field reconciliation. |
+| Retirement clocks | `worth-relational/src/naming/precedence.rs::Record::current_retirement` | Only a currently retired name has a clock that replay can rewrite and cross-history comparison can disregard. All other fields must match. |
 | Effect custody | `worth-merge/src/algebra/custody_gate.rs::check_effect_rewind` | Refuses rewinding a commit that sent an external effect. |
 | Approval quorums | `worth-authz/src/governance/quorum.rs::quorum_progress` | One tally for `MergeRequest` and `ActionApprovalRequest` via `ApprovalSubject`. Both `quorum_progress` and `require_quorum` use it. |
 | Branch protection | `worth-authz/src/governance/protection.rs::BranchProtection` | Every protection flag and governing policy; `require` is the one refusal for a forbidden operation. |
@@ -187,6 +192,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Placement conflict | `worth-relational/src/git/placement.rs::Placements::decide` | Checks directory changes against the merge bases before applying field laws. Divergent moves and concurrent edits across clusters require a placement choice. |
 | Directory wake | `worth-relational/src/home/live/release.rs::Home::observed_rows` | Presents departure and arrival to the release fence at their original and destination heads, including unchanged fields of a directory-only move. |
 | Principal placement | `worth-query-host/src/write/rows.rs::Draft::place_principal` | `Tx::insert` under the registered id, `Tx::principal_registered`, `Tx::visible`. |
+| Typed entity splits | `Draft::split_entity`, `PinnedSnapshot::resolve_side` | `Tx::split_entity` checks live writable holders. `Schema::split_label` and `ReadView::resolve` select a direct sibling before following its descendants. |
 | Graph reads | `worth-query-host/src/read/graph.rs::Walk` | `walks::breadth_first` through `ReadView`. |
 | Declarations | `worth-query-decl/src/program/assembled.rs::ProgramDecl` | `SchemaBuilder`, `claim_tables`, `AspectMerge`. |
 

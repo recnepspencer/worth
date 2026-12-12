@@ -161,24 +161,28 @@ impl Home {
             source: rows.1,
             manual,
             target_descends,
+            single_parent: tx.advancing.merge_source.is_none(),
         };
-        let outcome = merge_rows(schema, &sides, &keys, resolutions)?;
+        let mut outcome = merge_rows(schema, &sides, &keys, resolutions)?;
         tx.governed.resolved = outcome.resolved;
-        // A merge commit makes the source's history its ancestry, so every
-        // key it writes takes the merge clock, even a cell the target
-        // already holds (`FieldMerge.keepTarget`; only a key the merge may
-        // keep is left out of the writes). That holds for a reapplied merge
-        // too, which joins its source again; a pick or revert has one
-        // parent, and a cell the target already holds stays as it is.
-        let joins = target_descends || tx.advancing.merge_source.is_some();
-        for (key, after) in &outcome.writes {
+        // Merges (including reapplications) and adoptions restamp the
+        // writes left by FieldMerge.keepTarget. Picks and reverts do not.
+        let restamp = target_descends || !sides.single_parent;
+        let clock = tx.commit_clock()?;
+        for (key, after) in &mut outcome.writes {
+            if sides.single_parent
+                && crate::naming::is_lineage_row(key)
+                && let Some(cell) = after
+            {
+                let prior = tx.rows.get_committed(key)?;
+                crate::naming::Record::replay_retirement(cell, prior.as_ref(), clock)?;
+            }
             match after {
-                Some(fields) if joins => tx.rows.restamp(*key, fields.clone())?,
+                Some(fields) if restamp => tx.rows.restamp(*key, fields.clone())?,
                 Some(fields) => tx.rows.put(*key, fields.clone())?,
                 None => tx.rows.delete(*key)?,
             }
         }
-        let clock = tx.commit_clock()?;
         let (mut writes, mut conflicts) = (outcome.writes, outcome.conflicts);
         conflicts.extend(reconcile_holders(
             &mut tx.rows,
@@ -202,7 +206,7 @@ impl Home {
         // Claims are decided for a complete merge only; until every conflict
         // is resolved there is none to commit, only conflicts to report.
         if conflicts.is_empty() {
-            tx.remove_departed_outputs(&writes)?;
+            tx.prepare_merged_placements(&writes)?;
             reclaim_merged(&tx.schema, &mut tx.rows, &writes, tx.previewer.as_ref())?;
         }
         Ok((tx, conflicts))

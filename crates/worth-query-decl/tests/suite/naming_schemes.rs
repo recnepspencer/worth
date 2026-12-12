@@ -99,12 +99,10 @@ fn naming_schemes_declare_kind_roles_splits_and_postures() {
         [ContinuityRule::Anchor, ContinuityRule::ProducerRole]
     );
     assert_eq!(shells.merge_posture(), LineagePosture::KeepParent);
-    // The spine names one entity's rows, with no split discriminator and
-    // the default postures; assembly refuses the rest rather than weaken it.
-    let refused = Solid::declaration().expect_err("split discriminators are not lowered yet");
+    let refused = Solid::declaration().expect_err("keep_parent is not lowered");
     assert_eq!(
         refused.to_string(),
-        "`solid.faces`: split discriminators are not lowered yet; drop `split(..)`"
+        "`solid.faces`: lineage postures other than mint_new are not lowered yet"
     );
 }
 

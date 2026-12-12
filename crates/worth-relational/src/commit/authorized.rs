@@ -7,7 +7,9 @@
 //! every attempted write was judged, so it can never hide a refused write
 //! as a silent success that would confirm a guessed value.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::mem;
 
 use worth_authz::{Ability, Audience, BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::Work;
@@ -18,9 +20,34 @@ use worth_value::DeleteRule;
 use super::settle::{settle_derived, Settlement};
 use super::tx::Tx;
 use super::tx_graph::EdgeOrigin;
-use crate::constraints::check_referential_integrity;
-use crate::rows::{directory_key, DirectoryRow, Edge, LoggedWrite, RowChange, RowKey};
+use crate::constraints::{check_referential_integrity, Facts};
+use crate::naming::{NameHolder, Record};
+use crate::rows::{
+    directory_key, Committed, DirectoryRow, Draft, Edge, LoggedWrite, RowChange, RowKey,
+    SystemCluster,
+};
 use crate::Error;
+
+/// Decide on tracked, committed facts even when an operation already
+/// borrows the branch draft (a naming batch may discover a duplicate).
+pub(super) fn committed_facts<R>(
+    home_draft: &mut Draft,
+    rows: &mut Draft,
+    decide: impl FnOnce(&Facts<'_, Committed<'_>, Committed<'_>>) -> R,
+) -> Result<R, Error> {
+    let base = rows.base().clone();
+    let (home, branch) = (
+        RefCell::new(mem::replace(home_draft, Draft::new(base.clone()))),
+        RefCell::new(mem::replace(rows, Draft::new(base))),
+    );
+    let (home_rows, branch_rows) = (Committed(&home), Committed(&branch));
+    let facts = Facts::new(&home_rows, &branch_rows);
+    let decided = decide(&facts);
+    let loaded = facts.settle();
+    drop(facts);
+    (*home_draft, *rows) = (home.into_inner(), branch.into_inner());
+    loaded.map(|()| decided)
+}
 
 /// A draft whose every attempted entity write the actor was admitted for.
 pub(super) struct AuthorizedDraft<'t> {
@@ -82,7 +109,10 @@ impl AuthorizedDraft<'_> {
 /// it made or removed to a row of a relation naming a target ability. The
 /// facts are read through the tracked drafts, so a concurrent
 /// revocation of what admitted the write refuses it at the fence.
-pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
+pub(super) fn authorize<'t>(
+    tx: &'t mut Tx,
+    refreshed: &BTreeSet<RowKey>,
+) -> Result<AuthorizedDraft<'t>, Error> {
     tx.decide_required()?;
     if let Some(quorum) = tx.governed.action.take() {
         tx.require_action_subject(quorum.row)?;
@@ -101,10 +131,15 @@ pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
     // would, or its silent success would confirm a guessed value.
     let (mut written, mut linked) = (BTreeSet::new(), BTreeSet::new());
     for key in tx.rows.written() {
-        let needed = match Edge::from_row(&key) {
-            Some(edge) => edge_needs(tx, &key, edge)?,
-            None => Some(Ability::Write),
-        };
+        if crate::naming::is_lineage_row(&key) {
+            // A scope refresh follows the directory write checked below.
+            // It edits neither the name nor a relation's other endpoint.
+            if !refreshed.contains(&key) {
+                authorize_holders(tx, &key, &mut written, &mut linked)?;
+            }
+            continue;
+        }
+        let needed = row_needs(tx, &key)?;
         let Some(needed) = needed else {
             continue;
         };
@@ -146,11 +181,70 @@ pub(super) fn admit_writes(
     })??)
 }
 
+fn row_needs(tx: &mut Tx, key: &RowKey) -> Result<Option<Ability>, Error> {
+    Ok(match Edge::from_row(key) {
+        Some(edge) => edge_needs(tx, key, edge)?,
+        // An edge name is indexed on its source. Dropping that
+        // index with a detached edge is the same cleanup.
+        None if key.cluster() == SystemCluster::EdgeNames.id() => {
+            let edge = Edge {
+                kind: key.aspect().get(),
+                from: key.entity(),
+                to: key.item(),
+            };
+            let [forward, _] = edge.keys();
+            edge_needs(tx, &forward, edge)?
+        }
+        None => Some(Ability::Write),
+    })
+}
+
+/// A name is keyed by its digest. Check both holders, including the
+/// prior holder of a removal. A new placement has no committed audience.
+fn authorize_holders(
+    tx: &mut Tx,
+    key: &RowKey,
+    written: &mut BTreeSet<RowRef>,
+    linked: &mut BTreeSet<(RowRef, Ability)>,
+) -> Result<(), Error> {
+    for cell in [tx.rows.get_committed(key)?, tx.rows.peek(key)?]
+        .into_iter()
+        .flatten()
+    {
+        let record = Record::decode(&cell)?;
+        for (position, row) in record.holder_rows().enumerate() {
+            let mut needed = Ability::Write;
+            if let NameHolder::Relation(holder) = record.state.holder() {
+                let edge = Edge::from(holder);
+                let [forward, reverse] = edge.keys();
+                let half = if position == 0 { forward } else { reverse };
+                let Some(ability) = edge_needs(tx, &half, edge)? else {
+                    continue;
+                };
+                needed = ability;
+            }
+            if needed == Ability::Write {
+                written.insert(row);
+            } else {
+                linked.insert((row, needed));
+            }
+            if tx
+                .rows
+                .get_committed(&directory_key(row.entity()))?
+                .is_some()
+            {
+                linked.insert((row, Ability::Read));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What a written half of `edge` needs on the row it is keyed by: write,
 /// unless its relation names a target ability. Then the source half needs
 /// write and the target half that ability. A half only the erase of a
-/// deleted endpoint removed, never one the action related or unrelated
-/// itself, needs nothing of its own: the endpoint's own rows are admitted
+/// deleted endpoint removed, never one the action related, unrelated
+/// or named itself, needs nothing of its own: the endpoint's own rows are admitted
 /// as its delete, so detaching a deleted target never reaches sources the
 /// deleter cannot see. Only a detaching target's delete, or a source's
 /// that its relation does not own, removes such a half.

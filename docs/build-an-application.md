@@ -550,6 +550,88 @@ it instead of matching the error's text or nested variants. For a `Gate`
 refusal, `Error::gate()` names the gate: compare it with `MyGate::DECL.id()`. A
 row withheld from the reader and a row that never existed are both `NotFound`.
 
+### Persistent entity names and typed splits
+
+A branch entity can have a persistent name. List its scheme in the program's
+`naming` list. Each split role declares one discriminator type and accepts
+many values of that type. For example, a program with a `Parcel` entity can
+declare a numbered side.
+
+```rust
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(namespace = "lot.roles")]
+#[repr(u16)]
+pub enum Role { Side = 7 }
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
+#[worth(namespace = "lot.ordinal", role = Role)]
+pub struct Ordinal { pub index: u128 }
+
+#[derive(WorthNamingScheme)]
+#[worth(scheme = "lot.names", entity = Parcel, role = Role, split(Side = Ordinal))]
+pub struct Names;
+```
+
+In an action declaring `writes(Parcel)`, give the original row a stable
+occurrence key. Split it now or in a later action using its `EntityName`.
+
+```rust
+let (parent, _) = draft.name_entity(original, "lot.names", b"plan-42")?;
+let parts = [(Ordinal { index: 1 }, west), (Ordinal { index: 2 }, east)];
+let children = draft.split_entity::<Names, _>(parent, Role::Side, &parts)?;
+```
+
+The default `mint_new` posture retires the parent name and leaves its row
+in place. Supply at least two distinct labels and distinct live, unnamed
+holders other than the original. Each committed holder, including the
+parent, must be visible and writable. Rows created by the action can also
+hold names. A refusal leaves the split unapplied. Each discriminator's
+complete `encode_column` result, including its wire tag, must fit in 4096
+bytes. The returned names follow the input order. Reordering the pairs
+preserves the identity of each side.
+
+On a pinned snapshot,
+`pin.resolve_side::<Names, _>(parent, Role::Side, &Ordinal { index: 2 })?`
+selects a direct child of `parent`, then follows only that child's lineage.
+Suppose P splits into A (17) and B (91), and B splits into C (17) and D (42).
+Side 17 of P selects A. Side 17 of B selects C. Deleting A leaves side 17
+of P retired, even while C is live. Finite `KeepSide` still searches live
+descendants by their finite discriminator.
+
+`NameSelection::AllDescendants` follows nested splits. An exact lookup
+reports `Ambiguous` when multiple live descendants remain, even if only
+one is visible. A missing or withheld side cannot select a sibling. Only
+disclosed candidates appear in the answer. A duplicate occurrence reports
+`DuplicateBirth` only when its existing holder is visible. A withheld name
+returns `UnknownName`. Moving between disclosure scopes does not change
+the identity minted from a scheme and occurrence.
+
+Undo, redo, merge and replay check the affected holders even when only
+names changed. A merge preview identifies a disputed split by its parent's
+holder and shows it only to readers of both competing lineages. Choosing
+`Side::Source` or `Side::Target` selects that lineage as a unit. The losing
+names leave the holder index, while the entities follow their own merge
+rules. A conflict that remains unresolved prevents publication.
+
+Deleting a holder retires its name. `Retired { at_commit }` reports the
+branch clock of the retirement. If an intervening commit moves that clock,
+the host retries the action. A cherry-pick, revert or gesture adoption
+that newly retires a name uses the receiving commit's clock. This applies
+to explicit retirement, holder deletion and names consumed by a split
+or merge. Raw naming batches cannot change names under a typed split scheme.
+
+When both branches retire the same name identically, even independently,
+merging them keeps the target's retirement clock. Replaying the same
+retirement also keeps that clock. A later pick can therefore recognize
+the landed retirement as its base and undo it. Only the clock of a
+currently retired name may differ. The operation, last holder, disclosure
+scopes, parents, successors and every other field must agree.
+
+A live name retains its retirement history for comparison. A branch
+merge also compares each side with its common ancestor using the recorded
+history. If only the source restored a retired name and retired it again,
+the merge carries that later retirement.
+
 ### Attach a blob
 
 For a row with an optional `drawing: Option<BlobField<Drawing>>`, insert

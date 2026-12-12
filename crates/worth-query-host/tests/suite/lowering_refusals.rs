@@ -1,7 +1,7 @@
 //! Declarations the host does not enforce yet refuse to open rather than
 //! open with the law silently dropped (assembly refuses the naming ones, so
 //! the home never lowers them): orbit relations, relation and group
-//! naming schemes, split discriminators, keep-parent postures, more than
+//! naming schemes, keep-parent postures, more than
 //! one continuity rule and relation validity windows.
 
 use worth_query_decl::{
@@ -126,7 +126,8 @@ fn refused<P: WorthProgram>() -> (String, String) {
 }
 
 #[test]
-fn a_plain_entity_naming_scheme_opens() {
+fn plain_and_splittable_entity_naming_schemes_open() {
+    open::<Split>().expect("a declared typed split opens");
     open::<Plain>().expect("a scheme the host enforces opens");
 }
 
@@ -140,13 +141,7 @@ fn an_orbit_relation_refuses_to_open_until_orbits_are_enforced() {
 }
 
 #[test]
-fn naming_schemes_with_split_discriminators_or_kept_parents_refuse_to_open() {
-    let (item, why) = refused::<Split>();
-    assert_eq!(item, "lower.split");
-    assert!(
-        why.contains("split discriminators are not lowered"),
-        "{why}"
-    );
+fn naming_schemes_with_kept_parents_refuse_to_open() {
     for (scheme, (item, why)) in [
         ("lower.kept", refused::<Kept>()),
         ("lower.merged", refused::<Merged>()),

@@ -1,0 +1,86 @@
+error[E0277]: action `Move` does not declare that it writes `Parcel`
+  --> tests/suite/ui/typed_split.rs:51:15
+   |
+51 |     let _ = w.split_entity::<Names, Side>(name, Role::Part, &[]);
+   |               ^^^^^^^^^^^^ this write is outside the action's declaration
+   |
+   = note: add `Parcel` to the action's `#[worth(writes(..))]`, or run the write as an action that declares it
+help: the trait `Writes<Parcel>` is not implemented for `Move`
+      but trait `Writes<Owner>` is implemented for it
+  --> tests/suite/ui/typed_split.rs:40:10
+   |
+40 | #[derive(WorthAction)]
+   |          ^^^^^^^^^^^
+   = help: for that trait implementation, expected `Owner`, found `Parcel`
+note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
+  --> src/write/naming.rs
+   |
+   |     pub fn split_entity<S, D>(
+   |            ------------ required by a bound in this associated function
+...
+   |         A: Writes<S::Target>,
+   |            ^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
+   = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Names: SplitsWith<Wrong>` is not satisfied
+  --> tests/suite/ui/typed_split.rs:55:30
+   |
+55 |     let _ = w.split_entity::<Names, Wrong>(name, Role::Part, &[]);
+   |               ------------   ^^^^^ unsatisfied trait bound
+   |               |
+   |               required by a bound introduced by this call
+   |
+help: the trait `SplitsWith<Wrong>` is not implemented for `Names`
+      but trait `SplitsWith<Side>` is implemented for it
+  --> tests/suite/ui/typed_split.rs:28:10
+   |
+28 | #[derive(WorthNamingScheme)]
+   |          ^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `Side`, found `Wrong`
+note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
+  --> src/write/naming.rs
+   |
+   |     pub fn split_entity<S, D>(
+   |            ------------ required by a bound in this associated function
+...
+   |         S: SplitsWith<D>,
+   |            ^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
+   = note: this error originates in the derive macro `WorthNamingScheme` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Lots` does not declare `Unlisted`
+  --> tests/suite/ui/typed_split.rs:56:15
+   |
+56 |     let _ = w.split_entity::<Unlisted, Side>(name, Role::Part, &[]);
+   |               ^^^^^^^^^^^^ not listed in this program
+   |
+help: the trait `Declares<Unlisted>` is not implemented for `Lots`
+  --> tests/suite/ui/typed_split.rs:44:1
+   |
+44 | / worth_program! {
+45 | |     pub struct Lots;
+   | |___________________^
+   = note: add `Unlisted` to the program's worth_program! lists
+   = help: `Lots` implements trait `Declares<D>`:
+             Declares<Edit>
+             Declares<Move>
+             Declares<Names>
+             Declares<Owner>
+             Declares<Parcel>
+note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
+  --> src/write/naming.rs
+   |
+   |     pub fn split_entity<S, D>(
+   |            ------------ required by a bound in this associated function
+...
+   |         P: Declares<S> + Declares<S::Target>,
+   |            ^^^^^^^^^^^ required by this bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
+   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/typed_split.rs:57:79
+   |
+57 |     let _ = w.split_entity::<Names, Side>(name, Role::Part, &[(Side { n: 1 }, row)]);
+   |                                                                               ^^^ expected `EntityRef<Parcel>`, found `EntityRef<Owner>`
+   |
+   = note: expected struct `EntityRef<Parcel>`
+              found struct `EntityRef<Owner>`

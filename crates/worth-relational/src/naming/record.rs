@@ -9,8 +9,9 @@
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId, ScopeKey};
 use worth_value::{InlineBytes, PersistentNameId, Value};
 
-use super::name::{Grammar, NameHolder, RelationEdge};
+use super::name::{Discriminator, Grammar, NameHolder, RelationEdge};
 use crate::rows::{cell, key_entities, Cell, Draft, NameHolderRow, RowKey, Scope, SystemCluster};
+use crate::schema::SplitLabel;
 use crate::Error;
 
 /// How a name came to be, or what last happened to it.
@@ -96,7 +97,7 @@ pub(crate) struct Record {
     pub(crate) scheme: u32,
     pub(crate) occurrence: [u8; 32],
     pub(crate) roles: Vec<u32>,
-    pub(crate) discriminator: u64,
+    pub(crate) discriminator: Discriminator,
     /// Sorted, distinct.
     pub(crate) parents: Vec<PersistentNameId>,
     /// The names it split or merged into; a live name keeps those of a
@@ -123,7 +124,7 @@ impl Record {
             occurrence: &self.occurrence,
             roles: &self.roles,
             parents: &self.parents,
-            discriminator: self.discriminator,
+            discriminator: self.discriminator.clone(),
         }
         .mint()
             == self.name
@@ -167,9 +168,15 @@ impl Record {
         out.extend([
             Value::UInt(u64::from(self.scheme)),
             Value::Bytes(InlineBytes::from_array(&self.occurrence)),
-            Value::UInt(self.discriminator),
-            Value::UInt(self.retired),
         ]);
+        match &self.discriminator {
+            Discriminator::Finite(word) => out.push(Value::UInt(*word)),
+            Discriminator::Typed(side) => out.extend([
+                Value::Bytes(side.context.clone()),
+                Value::Bytes(side.column.clone()),
+            ]),
+        }
+        out.push(Value::UInt(self.retired));
         out.push(Value::UInt(usize_to_u64(self.roles.len())));
         out.extend(self.roles.iter().map(|role| Value::UInt(u64::from(*role))));
         for list in [&self.parents, &self.successors, &self.members] {
@@ -215,7 +222,8 @@ impl Record {
             return Err(corrupt());
         };
         let occurrence = occurrence.as_bytes().try_into().map_err(|_| corrupt())?;
-        let (discriminator, retired) = (at.uint()?, at.uint()?);
+        let discriminator = at.discriminator(scheme)?;
+        let retired = at.uint()?;
         let roles = (0..at.uint()?)
             .map(|_| u32::try_from(at.uint()?).map_err(|_| corrupt()))
             .collect::<Result<_, _>>()?;
@@ -274,6 +282,28 @@ impl Reader<'_> {
             return Err(corrupt());
         };
         Ok(*value)
+    }
+
+    fn discriminator(&mut self, scheme: u32) -> Result<Discriminator, Error> {
+        let field = self.next()?;
+        if let Value::UInt(word) = field {
+            return Ok(Discriminator::Finite(*word));
+        }
+        let Value::Bytes(context) = field else {
+            return Err(corrupt());
+        };
+        let context = context.clone();
+        let Value::Bytes(column) = self.next()? else {
+            return Err(corrupt());
+        };
+        if !(9..=SplitLabel::MAX_COLUMN).contains(&column.len()) {
+            return Err(corrupt());
+        }
+        Ok(Discriminator::Typed(SplitLabel {
+            scheme,
+            context,
+            column: column.clone(),
+        }))
     }
 
     fn name(&mut self) -> Result<PersistentNameId, Error> {

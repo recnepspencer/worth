@@ -150,3 +150,47 @@ fn two_live_names_claiming_one_holder_conflict_and_the_losing_name_retires() {
     let kept = view.resolve(source, NameSelection::Exact).unwrap();
     assert_eq!(kept, ResolvedName::Exact(holder));
 }
+
+#[test]
+fn a_cherry_picked_retirement_cannot_rebase_past_its_predicted_clock() {
+    let parts = Parts::new(blank());
+    let holders = parts.parts(5);
+    let parent = named(&parts, holders[0], "parent");
+    let fork = fork(&parts);
+    on(&parts, fork, |tx| name(tx, holders[3], "ahead"));
+    on(&parts, fork, |tx| {
+        let mut batch = NamingBatch::<OfEntity>::new();
+        batch.split(
+            NameInput::Existing(parent),
+            SplitPosture::MintNew,
+            &[(0, holders[1]), (1, holders[2])],
+        );
+        tx.name(&batch).map(drop)
+    });
+    let picked = parts.home.branch(fork).unwrap().head();
+    let mut race = |_: &mut Tx| {
+        on(&parts, MAIN, |tx| name(tx, holders[4], "intervening"));
+        Ok(())
+    };
+    let result = parts.home.cherry_pick(MAIN, picked, None, Some(&mut race));
+    assert!(
+        matches!(
+            result,
+            Err(worth_relational::Error::HeadMoved { branch: MAIN })
+        ),
+        "{result:?}"
+    );
+    let view = parts.home.view(MAIN, READER, None).unwrap();
+    assert_eq!(view.name_of(holders[0]).unwrap(), Some(parent));
+    assert!(view.name_of(holders[4]).unwrap().is_some());
+    parts.home.cherry_pick(MAIN, picked, None, None).unwrap();
+    assert_eq!(
+        parts
+            .home
+            .view(MAIN, READER, None)
+            .unwrap()
+            .name_of(holders[0])
+            .unwrap(),
+        None
+    );
+}
