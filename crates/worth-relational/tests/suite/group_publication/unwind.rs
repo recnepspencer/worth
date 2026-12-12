@@ -9,6 +9,48 @@ use crate::suite::fixture::NODE;
 use worth_relational::no_record;
 use worth_store::{SharedCachePool, StorageBudgetEnvelope};
 
+#[test]
+fn strict_commit_during_unrelated_unwind_leads_a_group_and_answers_its_follower() {
+    struct CommitOnDrop<'a>(&'a Home, Option<Tx>, &'a mut Option<CommitOutcome>);
+
+    impl Drop for CommitOnDrop<'_> {
+        fn drop(&mut self) {
+            *self.2 = self.1.take().map(|tx| self.0.commit(tx, None));
+        }
+    }
+
+    let gate = Arc::new(Gate::default());
+    let media = GatedMedia::new(&RamDisk::new(), Gated::Manifest, &gate);
+    let home = Home::open_shared(media, schema(), config(&clock()))
+        .unwrap()
+        .0;
+    let lead = pause(&home, &gate);
+    let mut tx = home.begin(MAIN, None).unwrap();
+    label(&mut tx, "cleanup", 1);
+    let owner = home.clone();
+    let mut cleanup = spawn(move || {
+        let mut result = None;
+        let failed = catch_unwind(AssertUnwindSafe(|| {
+            let _cleanup = CommitOnDrop(&owner, Some(tx), &mut result);
+            panic!("application failed");
+        }));
+        assert!(failed.is_err());
+        result.unwrap()
+    });
+    await_admission(&home, 0, &mut cleanup);
+    let mut tx = home.begin(MAIN, None).unwrap();
+    label(&mut tx, "follower", 2);
+    let follower = enqueue(&home, tx);
+    gate.release();
+    let start = lead.finish("leader").into_result().unwrap().lsn();
+    for (i, worker) in [cleanup, follower].into_iter().enumerate() {
+        let receipt = worker.finish("group member").into_result().unwrap();
+        assert_eq!(receipt.lsn(), start + 1 + i as u64);
+    }
+    home.act(MAIN, |tx| Ok(label(tx, "after", 3))).unwrap();
+    home.close(no_record).unwrap();
+}
+
 fn interrupted_leader(home: &Home, tx: Tx) -> Running<bool> {
     let owner = home.clone();
     let mut next =

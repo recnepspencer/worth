@@ -62,12 +62,12 @@ struct Step {
 
 /// A device panic leaves the assigned prefix to recovery. Wake readers
 /// and close even if a pending publication will never become visible.
-struct Publishing<'a>(&'a Home);
+struct Publishing<'a>(Option<&'a Home>);
 
 impl Drop for Publishing<'_> {
     fn drop(&mut self) {
-        if std::thread::panicking() {
-            self.0.poisoned_by(Error::Poisoned);
+        if let Some(home) = self.0 {
+            home.poisoned_by(Error::Poisoned);
         }
     }
 }
@@ -166,10 +166,21 @@ impl Cut {
         if self.steps.is_empty() {
             return Ok(());
         }
-        // Move the writer inside the guard's scope so it always unlocks
-        // before the guard reacquires it, including on a tail spill.
-        let _publishing = Publishing(home);
-        let mut writer = writer;
+        // A gesture can be cancelled during an unrelated unwind. Disarm
+        // on every ordinary return, including a handled storage error.
+        let mut publishing = Publishing(Some(home));
+        let result = self.flush_inner(home, writer, wakes);
+        publishing.0 = None;
+        result
+    }
+
+    // Own the writer here so it unlocks before the guard reacquires it.
+    fn flush_inner(
+        self,
+        home: &Home,
+        mut writer: WriterGuard<'_>,
+        wakes: &mut PostureWakes,
+    ) -> Result<(), Error> {
         let store = home.store();
         let records: Vec<_> = self.steps.iter().map(|s| s.bytes.as_slice()).collect();
         let appended = match store.commit_batch(&records, Durability::MemoryOnly) {
@@ -232,8 +243,9 @@ impl Home {
             let writer = match self.enter_writer(pass) {
                 Ok(writer) => writer,
                 Err(error) => {
-                    for caller in waiting.as_mut_slice() {
+                    for mut caller in waiting {
                         caller.outcome = Some(CommitOutcome::ProvenNoEffect(error.clone()));
+                        caller.finish();
                     }
                     return;
                 }
@@ -287,6 +299,7 @@ impl Home {
                 {
                     caller.outcome = Some(CommitOutcome::Indeterminate(failed.clone()));
                 }
+                caller.finish();
             }
         }
     }

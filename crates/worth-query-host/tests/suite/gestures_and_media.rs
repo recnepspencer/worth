@@ -6,6 +6,26 @@ use worth_query_host::{Acted, Run};
 use super::fixture::{editor_home, part, Edit, Part};
 
 #[test]
+fn gesture_cancelled_during_unrelated_unwind_keeps_the_home_writable() {
+    let (home, session) = editor_home();
+    let gesture = session.begin_gesture().unwrap();
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _gesture = gesture;
+        panic!("abandon the drag");
+    }));
+    assert!(failed.is_err());
+    assert_eq!(home.census().unwrap().workspace_gestures, 0);
+    session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(part("bolt", 0, 0))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    drop(session);
+    home.close().unwrap();
+}
+
+#[test]
 fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
     let (home, session) = editor_home();
     let (bolt, _) = session

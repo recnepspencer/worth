@@ -60,17 +60,30 @@ pub(super) struct Waiting {
     pub action: Submission,
     reply: Arc<Reply>,
     pub outcome: Option<CommitOutcome>,
+    finished: bool,
+}
+
+impl Waiting {
+    pub(super) fn finish(mut self) {
+        let outcome = self
+            .outcome
+            .take()
+            .unwrap_or(CommitOutcome::Indeterminate(Error::Poisoned));
+        self.reply.send(Answer::Finished(outcome));
+        self.finished = true;
+    }
 }
 
 impl Drop for Waiting {
     fn drop(&mut self) {
-        // Unwinding a panicking leader must never strand a caller.
-        let outcome = self
-            .outcome
-            .take()
-            .filter(|_| !std::thread::panicking())
-            .unwrap_or(CommitOutcome::Indeterminate(Error::Poisoned));
-        self.reply.send(Answer::Finished(outcome));
+        // Only a leader that left without finalizing this reply can
+        // strand the caller. Its tentative outcome is not a receipt.
+        if !self.finished {
+            self.reply
+                .send(Answer::Finished(CommitOutcome::Indeterminate(
+                    Error::Poisoned,
+                )));
+        }
     }
 }
 
@@ -165,6 +178,7 @@ impl Home {
             action,
             reply: reply.clone(),
             outcome: None,
+            finished: false,
         });
         drop(state);
         match reply.wait() {
@@ -186,10 +200,10 @@ impl Home {
         match self.lanes(&branches) {
             Ok(lanes) => self.publish_group(pass, &lanes, group, wakes),
             Err(error) => {
-                for waiting in &mut group {
+                for mut waiting in group {
                     waiting.outcome = Some(CommitOutcome::ProvenNoEffect(error.clone()));
+                    waiting.finish();
                 }
-                drop(group);
             }
         }
         match reply.wait() {
