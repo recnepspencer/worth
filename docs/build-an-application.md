@@ -753,13 +753,15 @@ match live.poll()? {
   A branch switch rebinds the watch. Revocation always takes priority.
 - **Measuring fan-out.** Run
   `cargo nextest run -p worth-query-host -E 'test(a_parameter_move_leaves)'`.
-  One viewer holds 2, 10 and 100 immediate pages for distinct codes
-  with only one matching the edited row. The test
+  One viewer holds 2, 10 and 100 immediate pages for distinct codes,
+  first as independent watches and then through one `live_streams()`
+  controller. Only one page matches the edited row. The test
   counts callbacks, polls every page (including quiet ones) and compares
   the change in `live.stats().evaluations`. Each rank edit costs one
   wake, one evaluation and one field patch. The move costs two wakes
   and two evaluations. These are delivery counts. Notification still
-  visits the branch's watches.
+  [visits each query on the branch](live-query-fanout.md), including
+  queries that share a watch.
 - **Revocation.** When a reader's rights are revoked, their live views move
   on the next poll. Snapshots pinned before the revocation drop the revoked
   rows and fields at their next read.

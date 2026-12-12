@@ -411,6 +411,13 @@ Inspection never publishes a revision or wakes subscribers.
   no change a view shows is missed, that deltas rebuild the fresh page,
   and that grouped folds match a fresh grouping touching at most two
   buckets per changed row, alike for withheld and absent fields.
+- **Predicate routing.** For eligible indexed integer equalities the
+  inverse tree probes both disclosed heads. A stable nonmatch can skip
+  release and delivery. Uncertain positions still go through judgment.
+  `Home::notify_live` visits every interest on the branch, even when
+  `session.live_streams()` shares one watch among them. The
+  [fan-out measurements](live-query-fanout.md) separate these visits
+  from evaluations and patches.
 - `session.live_impact(field)` returns session-local `LiveId` values in
   opening order. Weak references follow the current footprint through
   a fold or grouping and expire on close or drop. A separate session

@@ -104,7 +104,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Derived heads | `worth-relational/src/derived/heads.rs::DerivedHeads` | Each branch head's settled derived graph. |
 | Output settlement | `worth-relational/src/commit/settle.rs::settle_derived` | Settles and materializes a transaction's outputs (and a merge preview's, storing no blob), moving the unique claims they hold. |
 | Watch footprints | `worth-relational/src/view/footprint.rs::WatchFootprint` | The tables and aspects a live reader depends on. |
-| Live predicate routing | `worth-relational/src/home/live/range.rs::Live::matched` | Stabs inverse ranges on changed cells or disclosed equality keys from both heads. Only `Home::notify_live` judges candidates through the footprint and release fence. |
+| Live predicate routing | `worth-relational/src/home/live/range.rs::Live::matched` | Stabs inverse ranges on changed cells or disclosed equality keys from both heads. Only `Home::notify_live` judges candidates through the footprint and release fence. It [visits each interest](live-query-fanout.md) even on a shared watch. |
 | Forward cone | `worth-signal/src/graph/impact.rs::Graph::impact` | Seeds the verified `extend_cone` from the existing producer, row, range and node indexes under a finite `CausalBudget`. |
 | Disclosed causes and impact | `worth-relational/src/view/causal.rs::ReadView` | Projects recorded dependencies and forward readers to visible fields before counting them. Matches declared invariant reads and follows. |
 | Disclosed entity lineage | `worth-relational/src/view/naming.rs::ReadView::lineage_of` | Applies `LineageSource::visible` to a live name and each adjacent name. |
