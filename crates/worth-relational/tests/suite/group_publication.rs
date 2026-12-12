@@ -1,6 +1,7 @@
 //! Park an unrelated durable action at manifest replacement. Queue exact
 //! actions behind it in a known order, then let the next leader proceed.
 mod archive;
+mod blob_sync;
 mod direct;
 mod limits;
 mod unwind;

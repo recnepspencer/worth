@@ -178,3 +178,36 @@ fn a_refused_archive_start_or_full_hold_cannot_activate_a_clean_writer() {
     let m = home.store().media_counters();
     assert_eq!((m.writes, m.syncs(), m.atomic_replaces), (0, 0, 0));
 }
+
+#[test]
+fn an_archive_must_fit_both_activation_and_upload_custody_before_issuing_a_lease() {
+    for cap in [4300, 8192] {
+        let disk = RamDisk::new();
+        let home = open(&disk, schema(), &clock());
+        let mut dst = archive(&RamDisk::new());
+        let base = home.start_archive(&mut dst, plan(cap), [3; 32]).unwrap();
+        home.store().activate_archive(&base).unwrap();
+        home.close(no_record).unwrap();
+        drop(home);
+        let home = open(&disk, schema(), &clock());
+        let before = home.store().last_lsn();
+        let upload = home.begin_upload(principal(8));
+        if cap == 4300 {
+            assert!(matches!(
+                upload,
+                Err(Error::Store(Storage::ArchivePressure))
+            ));
+            assert_eq!(home.store().last_lsn(), before);
+            assert!(!home.store().epoch_reserved());
+            assert_eq!(home.store().blobs().open_leases(), 0);
+            home.close(no_record).unwrap();
+            let m = home.store().media_counters();
+            assert_eq!((m.writes, m.syncs(), m.atomic_replaces), (0, 0, 0));
+        } else {
+            let mut upload = upload.unwrap();
+            assert_eq!(home.store().durable_lsn(), before.get() + 2);
+            upload.push(b"data").unwrap();
+            upload.commit().unwrap();
+        }
+    }
+}

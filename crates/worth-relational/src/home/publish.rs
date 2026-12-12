@@ -76,7 +76,7 @@ enum Decided<E> {
 }
 
 /// The decider of a publication: `None` when there is nothing to do. It may
-/// run twice — again under the home lane when home rows moved first.
+/// repeat after producer staging or when home rows moved first.
 pub(crate) type Decision = Option<(RootDelta, Option<Snapshot>)>;
 
 impl Home {
@@ -89,12 +89,53 @@ impl Home {
         pass: &GatePass<Op>,
         lanes: LaneSet,
         checks: Requirements,
-        decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
+        mut decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
     ) -> CommitOutcome {
         let mut wakes = PostureWakes::default();
-        let result = self.publish_decided(pass, &lanes, decide, checks, &mut wakes);
+        let result = self
+            .stage_outputs(pass, &lanes, &mut decide, &checks)
+            .and_then(|_pins| self.publish_decided(pass, &lanes, decide, checks, &mut wakes));
         self.release_lanes(lanes, wakes);
         result.unwrap_or_else(CommitOutcome::ProvenNoEffect)
+    }
+
+    /// Price and fence producer work before the first byte. Keep its
+    /// branch lanes, but neither the Home writer nor group leadership,
+    /// across blob sync. Re-decide against the latest Home rows and
+    /// deadlines at publication. Pins bridge staging to the WAL.
+    fn stage_outputs<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
+        lanes: &LaneSet,
+        decide: &mut impl FnMut(&DbRoot) -> Result<Decision, Error>,
+        checks: &Requirements,
+    ) -> Result<Vec<worth_store::BlobPin>, Error> {
+        if checks.produced.is_empty() {
+            return Ok(Vec::new());
+        }
+        flush::guarded(self, || {
+            {
+                let writer = self.enter_writer(pass)?;
+                let mut cut = Cut::new(self, &writer.root, false)?;
+                let decided = self.prepare(&cut.root, lanes, decide);
+                cut.accept(self, decided, checks)?.into_result()?;
+                if cut.empty() {
+                    return Ok(Vec::new());
+                }
+                cut.reserve(self)?;
+            }
+            let mut pins = Vec::new();
+            for (id, bytes) in &checks.produced {
+                let mut writer = self.store().blobs().writer()?;
+                writer.push(bytes)?;
+                let pin = writer.commit_pinned()?;
+                if pin.id() != *id {
+                    return Err(Error::Corrupt("producer blob digest changed"));
+                }
+                pins.push(pin);
+            }
+            Ok(pins)
+        })
     }
 
     /// The idle queue leader owns a single branch and delivers wakes
@@ -253,11 +294,52 @@ impl Home {
         checks: Requirements,
         wakes: &mut PostureWakes,
     ) -> Result<CommitOutcome, E> {
-        let outcome = cut.accept(self, decided, checks)?;
+        let outcome = cut.accept(self, decided, &checks)?;
         Ok(match cut.flush(self, writer, wakes) {
             Ok(()) => outcome,
             Err(failed) => failed.outcome(),
         })
+    }
+
+    /// Price the custody row and any incarnation together, then issue
+    /// the lease and publish both in this cut. No other writer can use
+    /// the available archive space between projection and assignment.
+    pub(super) fn publish_upload(
+        &self,
+        pass: &GatePass<crate::lifecycle::WriteRecordsOp>,
+        custody: impl Fn(worth_store::LeaseId) -> (crate::rows::RowKey, RootDelta),
+    ) -> Result<worth_store::BlobWriter, Error> {
+        let writer = self.enter_writer(pass)?;
+        let cut = Cut::new(self, &writer.root, false)?;
+        if cut.charges.is_some() {
+            // Lease IDs have fixed width. Price the upper endpoint
+            // without issuing a lease or storing that endpoint.
+            let frame = encode_column(&LoggedDelta {
+                clock: self.shared.latest.load(Ordering::SeqCst),
+                delta: custody(worth_store::LeaseId::new(u64::MAX)).1,
+            })?;
+            cut.check_capacity(self, Some(frame.as_bytes()))?;
+        }
+        let (writer, upload) = flush::guarded(self, move || {
+            let upload = self.store().blobs().writer()?;
+            Ok::<_, Error>((writer, upload))
+        })?;
+        let decided = self.prepare(&cut.root, &LaneSet::none(), &mut |root| {
+            let (key, delta) = custody(upload.lease());
+            if root.home_rows.get(&key)?.is_some() {
+                return Err(crate::commit::unavailable());
+            }
+            Ok(Some((delta, None)))
+        });
+        let mut wakes = PostureWakes::default();
+        let result =
+            self.publish_prepared(writer, cut, decided, Requirements::default(), &mut wakes);
+        wakes.notify();
+        if let Err(error) = result.and_then(CommitOutcome::into_result) {
+            upload.abort()?;
+            return Err(error);
+        }
+        Ok(upload)
     }
 
     /// A backup or staging lease needs its own durable identity even

@@ -179,12 +179,17 @@ impl BlobStore {
         }
     }
 
-    /// Reserve before handing out even an unflushed lease. A resumed
-    /// writer always had a lease repair, hence an eager reservation.
-    pub fn writer(&self) -> Result<BlobWriter, Error> {
+    pub(super) fn reserve(&self) -> Result<(), Error> {
         if let Some(reservation) = &self.reservation {
             reservation(self.inner.media.as_ref())?;
         }
+        Ok(())
+    }
+
+    /// Reserve before handing out even an unflushed lease. A resumed
+    /// writer always had a lease repair, hence an eager reservation.
+    pub fn writer(&self) -> Result<BlobWriter, Error> {
+        self.reserve()?;
         let mut state = self.inner.state()?;
         let lease = state.issue_lease(self.inner.epoch)?;
         state.writers += 1;

@@ -30,6 +30,15 @@ pub(crate) enum BlobRepair {
 }
 
 impl BlobRepair {
+    /// A fully indexed segment needs its name synced before the next
+    /// append. Any other work, including lease aging, remains eager.
+    pub(crate) fn deferred_directory(repairs: &[Self]) -> Option<&'static str> {
+        match repairs {
+            [Self::SyncNamespace(dir)] if *dir == super::segment::SEGMENTS_DIR => Some(dir),
+            _ => None,
+        }
+    }
+
     pub(crate) fn apply(self, media: &dyn Media) -> Result<(), Error> {
         match self {
             Self::Remove(name) => media.remove(&name),

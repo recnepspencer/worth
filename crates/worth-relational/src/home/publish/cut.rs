@@ -67,14 +67,12 @@ pub(super) struct Cut {
     pub(super) charges: Option<Vec<worth_store::BlobCharges>>,
     pub(super) maintenance: bool,
     pub(super) opening: bool,
-    pub(super) produced: std::collections::BTreeMap<worth_store::BlobId, Vec<u8>>,
 }
 
 impl Cut {
     pub(super) fn new(home: &Home, root: &Arc<DbRoot>, maintenance: bool) -> Result<Self, Error> {
         let mut cut = Self {
             opening: !home.owns_flights(root),
-            produced: Default::default(),
             root: root.clone(),
             last: home.store().last_lsn().get(),
             bytes: 0,
@@ -101,7 +99,7 @@ impl Cut {
                     None,
                 )))
             });
-            cut.accept(home, prefix, Requirements::default())?
+            cut.accept(home, prefix, &Requirements::default())?
                 .into_result()?;
         }
         Ok(cut)
@@ -115,7 +113,7 @@ impl Cut {
         &mut self,
         home: &Home,
         decided: Decided<E>,
-        checks: Requirements,
+        checks: &Requirements,
     ) -> Result<CommitOutcome, E> {
         let result = match decided {
             Decided::Ready(prepared) => self.add(home, prepared, checks),
@@ -135,7 +133,7 @@ impl Cut {
         &mut self,
         home: &Home,
         mut prepared: Prepared,
-        checks: Requirements,
+        checks: &Requirements,
     ) -> Result<Receipt, Error> {
         // This is the last size refusal with proof of no effect. The same
         // error from media during append or receipt publication is ambiguous.
@@ -159,7 +157,6 @@ impl Cut {
             let logged = Reachability::logged(&prepared.bytes)?;
             charges.push(Reachability::suffix(&next, &logged.delta)?);
         }
-        self.produced.extend(checks.produced);
         let staged = Arc::new(prepared.staged);
         let showing = Showing {
             posture: home.posture_change(lsn, &staged, (&self.root, &next)),
@@ -234,7 +231,7 @@ impl Home {
                     0
                 };
                 caller.outcome = Some(
-                    cut.accept(self, decided, std::mem::take(&mut action.checks))
+                    cut.accept(self, decided, &action.checks)
                         .unwrap_or_else(CommitOutcome::ProvenNoEffect),
                 );
                 if caller

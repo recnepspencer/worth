@@ -82,7 +82,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Volatile observations | `worth-query-host/src/home/observed.rs`, `worth-relational/src/commit/observations.rs` | Each branch bounds worker reports per channel. A decision checks its authority window, revisions and deadlines under the writer before appending any durable result. |
 | Declared actions | `worth-query-host/src/session/mod.rs::Session::act` | Typed, idempotent writes bounded by `Writes<E>` and `WritesField<E, F>`. `write::action::confine` checks ordinary and staged writes against `ActionDecl::written()`. |
 | Blob attachment | `worth-relational/src/commit/blobs.rs::Tx::consume_blobs` | Checks the settled target and spends the principal's ticket in the row's own commit. |
-| Upload custody | `worth-relational/src/home/uploads.rs` | Owns non-rewinding deadlines, finish, abort and bounded expiry. |
+| Upload custody | `worth-relational/src/home/uploads.rs` | Prices activation and custody together in `Home::publish_upload` before lease issue. Owns non-rewinding deadlines, finish, abort and bounded expiry. |
 | Blob reachability | `worth-relational/src/home/blob_gc.rs::Reachability::trace` | Walks branch heads, redo tips, tags and home rows for `Home::with_checkpoint_inventory` and environment copies. GC extends the same visited set with snapshots, pending publications and the WAL suffix. |
 | Streaming and reclamation | `worth-store/src/blob/` | Verifies one chunk at a time on resume and protects leases, young objects and reader pins during collection. |
 

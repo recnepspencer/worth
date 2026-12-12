@@ -34,6 +34,15 @@ impl Drop for Publishing<'_> {
     }
 }
 
+/// The closure owns any writer guard. Its stack unwinds before the
+/// poison guard reacquires the mutex and wakes waiters.
+pub(super) fn guarded<T>(home: &Home, work: impl FnOnce() -> T) -> T {
+    let mut publishing = Publishing(Some(home));
+    let result = work();
+    publishing.0 = None;
+    result
+}
+
 impl Cut {
     pub(super) fn flush(
         self,
@@ -41,52 +50,45 @@ impl Cut {
         writer: WriterGuard<'_>,
         wakes: &mut PostureWakes,
     ) -> Result<(), Failure> {
-        if self.empty() && !self.maintenance || self.steps.is_empty() {
+        if self.steps.is_empty() || self.empty() && !self.maintenance {
             return Ok(());
         }
-        // A gesture can be cancelled during an unrelated unwind. Disarm
-        // on every ordinary return, including a handled storage error.
-        let mut publishing = Publishing(Some(home));
-        let result = self
-            .persist(home)
-            .map_err(|error| Failure {
-                error,
-                attempted: false,
-            })
-            .and_then(|_pins| {
-                self.flush_inner(home, writer, wakes)
-                    .map_err(|error| Failure {
-                        error,
-                        attempted: true,
-                    })
-            });
-        publishing.0 = None;
-        result
+        guarded(home, move || {
+            if self.opening {
+                self.reserve(home).map_err(|error| Failure {
+                    error,
+                    attempted: false,
+                })?;
+            }
+            self.flush_inner(home, writer, wakes)
+                .map_err(|error| Failure {
+                    error,
+                    attempted: true,
+                })
+        })
     }
 
-    fn persist(&self, home: &Home) -> Result<Vec<worth_store::BlobPin>, Error> {
-        let store = home.store();
-        if !self.maintenance
-            && (self.opening || !self.produced.is_empty())
-            && let Some(charges) = &self.charges
-        {
-            let records: Vec<_> = self.steps.iter().map(|s| s.bytes.as_slice()).collect();
-            store.check_archive_batch(&records, charges)?;
+    pub(super) fn reserve(&self, home: &Home) -> Result<(), Error> {
+        if !self.maintenance {
+            self.check_capacity(home, None)?;
         }
-        if self.opening {
-            store.reserve_epoch()?;
+        home.store().reserve_epoch()?;
+        Ok(())
+    }
+
+    /// A custody start has one fixed-width record and no blob references.
+    /// Include it in the hold projection before activating for a lease.
+    pub(super) fn check_capacity(&self, home: &Home, custody: Option<&[u8]>) -> Result<(), Error> {
+        if let Some(charges) = &self.charges {
+            let records: Vec<_> = self
+                .steps
+                .iter()
+                .map(|s| s.bytes.as_slice())
+                .chain(custody)
+                .collect();
+            home.store().check_archive_batch(&records, charges)?;
         }
-        let mut pins = Vec::new();
-        for (id, bytes) in &self.produced {
-            let mut writer = store.blobs().writer()?;
-            writer.push(bytes)?;
-            let pin = writer.commit_pinned()?;
-            if pin.id() != *id {
-                return Err(Error::Corrupt("producer blob digest changed"));
-            }
-            pins.push(pin);
-        }
-        Ok(pins)
+        Ok(())
     }
 
     // Own the writer here so it unlocks before the guard reacquires it.

@@ -234,3 +234,44 @@ fn audit_hidden_elevation_keeps_clerk_frames_cursors_wakes_and_refusals_identica
     };
     assert_eq!(observe(false), observe(true));
 }
+
+#[test]
+fn a_full_archive_refuses_the_first_upload_without_activating_or_blocking_close() {
+    in_directory("small-hold", |path| {
+        let disk = RamDisk::new();
+        let open = || {
+            Home::<Bank>::open(
+                RamMedia::new(&disk),
+                HomeConfig::new(HOME, clock(), CursorKey::new([7; 32])),
+            )
+            .unwrap()
+        };
+        let h = open().0;
+        let who = member(&h, "teller", TELLER).principal();
+        let mut dst = BackupArchive::create(path).unwrap();
+        let plan = ArchivePlan {
+            archive_id: [4; 32],
+            hold_bytes_cap: 4300,
+            max_frames_per_range: 16,
+            request: BackupRequest {
+                attempt: [5; 32],
+                deployment: [2; 32],
+                limits: RecoveryLimits::default(),
+            },
+        };
+        let base = h.storage().start_archive(&mut dst, plan).unwrap();
+        h.storage().activate_archive(&base).unwrap();
+        h.close().unwrap();
+        drop(h);
+        let (h, r) = open();
+        assert!(!r.writer_active);
+        let teller = h.session(who).unwrap();
+        let before = h.media_counters();
+        let error = teller.blobs().writer().err().unwrap();
+        let m = h.media_counters().since(&before);
+        drop(teller);
+        assert!(matches!(error, worth_query_host::Error::ArchivePressure));
+        assert_eq!((m.writes, m.syncs(), m.atomic_replaces), (0, 0, 0));
+        h.close().unwrap();
+    });
+}

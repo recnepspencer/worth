@@ -119,13 +119,19 @@ one enrollment allocation.
 The writer decides the first action against a private root with the next
 incarnation. Refusals and empty actions discard that prefix without I/O.
 Sealing names producer blobs by digest and retains their bytes in memory.
-After admission the writer syncs the retained WAL and its directory, reserves
-the epoch and cut by atomic replacement, then stores any producer blobs.
+After admission the writer syncs any adopted blob directory and the retained
+WAL and its directory, then reserves the epoch and cut by atomic replacement.
+Producer commits retain their branch lanes while staging and pinning blobs
+outside the writer lock and commit queue. They recheck the latest Home rows
+and deadlines under the writer before publication. If a fence moved, dropping
+the pins leaves unreferenced bytes eligible for normal reclamation.
 The incarnation precedes the action in the WAL. Both share a full sync
 under the writer lock before publication or dispatch. Recovery can see
 the incarnation alone if the following frame tore. The WAL and blob lease
 allocator share the reservation, including through a cloned blob handle.
-Backups and staging leases publish the incarnation on their own. Pre-activation flights count as abandoned
+Backups and raw staging leases publish the incarnation on their own. A first
+upload prices and publishes the incarnation with its custody record under
+the same writer lock. Pre-activation flights count as abandoned
 for scheduling and the close census, even through an older pinned root.
 An unchanged close can skip its checkpoint unless a read advanced the
 authority clock. In that case close checkpoints the higher floor.
@@ -133,7 +139,8 @@ authority clock. In that case close checkpoints the higher floor.
 Creation, suffix replay, abandoned gestures, speculative branches and
 outstanding repairs keep eager recovery. A surviving staging lease needs
 repair on every open, so its expiry still counts each reservation. An
-adopted blob segment also requires a namespace sync. Recovery syncs the
+otherwise clean image with fully indexed blob segments can defer their
+directory sync until reservation. Recovery of a dirty image syncs the
 accepted prefix and retained WAL directory entries, then publishes its
 cut and floor together with a new epoch before repairing any torn suffix. A crash can interrupt this
 sequence again. Loss of protected bytes is corruption and prevents open.

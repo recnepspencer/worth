@@ -165,7 +165,7 @@ impl Home {
                     check(root)?;
                     admit_prepared(root, &prepared, observed)
                 };
-                let outcome = if strict && branches.len() == 1 {
+                let outcome = if strict && branches.len() == 1 && checks.produced.is_empty() {
                     self.submit(
                         pass,
                         Submission {
