@@ -274,3 +274,55 @@ fn replica_batches_and_compacts_the_certified_log_on_reopen() {
     assert_eq!(reader.checkpoint_lsn(), 4097);
     assert_eq!(&*reader.read(roots[0]).unwrap(), b"new root");
 }
+
+#[test]
+fn a_torn_or_unconfirmed_group_retries_with_a_longer_source_tip() {
+    use worth_store::{FaultEffect, FaultPlan, MediaOp};
+    for (plan, complete) in [
+        (
+            FaultPlan::crash_at(MediaOp::Append, 1, FaultEffect::TornWrite { keep: 1500 }),
+            false,
+        ),
+        (
+            FaultPlan::crash_at(MediaOp::AtomicReplace, 2, FaultEffect::CrashBefore),
+            true,
+        ),
+    ] {
+        let disk = RamDisk::new();
+        let (source, _) = open_ram(&RamDisk::new(), config(1));
+        append(&source, 1);
+        let mut replica = open(&disk);
+        install(&mut replica, export(&source));
+        let cut = replica.point().unwrap();
+        drop(replica);
+        append(&source, 3);
+        let mut group = next(&source, cut).unwrap();
+        let media = RamMedia::with_faults(&disk, plan);
+        let (mut replica, _) =
+            ReplicaStore::open(StoreSource::Shared(Arc::new(media)), config(1), binding()).unwrap();
+        assert!(receive(&mut replica, &group.part().unwrap().0).is_err());
+        drop(replica);
+        let mut replica = open(&disk);
+        assert_eq!(replica.point(), Some(cut));
+        assert_eq!(
+            replica.received(),
+            Some(if complete { group.point() } else { cut })
+        );
+        append(&source, 1);
+        let mut longer = next(&source, cut).unwrap();
+        assert_eq!(
+            receive(&mut replica, &longer.part().unwrap().0).unwrap(),
+            Some(())
+        );
+        drop(replica);
+        disk.crash();
+        let (replica, records) = ReplicaStore::open(
+            StoreSource::Shared(Arc::new(RamMedia::new(&disk))),
+            config(1),
+            binding(),
+        )
+        .unwrap();
+        assert_eq!(replica.point(), Some(longer.point()));
+        assert_eq!(records.len(), 4);
+    }
+}

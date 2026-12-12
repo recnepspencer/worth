@@ -182,7 +182,8 @@ impl Shipping {
             return Ok(None);
         }
         if self.pending.is_none() {
-            let next = if service.managed && resume.is_empty() {
+            let installing = resume.is_empty();
+            let next = if service.managed && installing {
                 self.seed(service)?
             } else {
                 source.next(self.principal, resume)
@@ -198,6 +199,9 @@ impl Shipping {
                     return self.sealed.control(PING, &[]).map(Some);
                 }
                 Ok(None) => return Ok(None),
+                // Checkpoints can retire the captured cut during export.
+                // There is no installed successor to retire on this peer.
+                Err(HostError::OutsideCoverage) if installing => return Ok(None),
                 Err(error) => {
                     self.refuse(error)?;
                     return self.send_reseed();

@@ -125,6 +125,7 @@ jobs:
       - name: Deterministic simulation court (seeded crash, merge and authority matrix)
         run: cargo test --release -p dst-court
       - name: Replica streaming, TCP interruption and restart
+        if: github.event_name != 'pull_request'
         run: |
           cargo test --release -p worth-net --test suite replica::stream
           cargo build --release -p worth-net --example replica

@@ -283,7 +283,11 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
 
 fn report_error(error: &HostError) {
     use std::io::Write;
-    let _result = writeln!(std::io::stderr(), "worth-net home work failed: {error}");
+    let _result = writeln!(
+        std::io::stderr(),
+        "worth-net home work failed: {}",
+        error.spec().code
+    );
 }
 
 fn subscribe<P>(

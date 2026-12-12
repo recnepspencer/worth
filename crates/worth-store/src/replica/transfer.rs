@@ -85,19 +85,16 @@ impl ReplicaTransfer {
     pub fn part(&mut self) -> Result<(Vec<u8>, bool), Error> {
         let mut out = LeWriter::default();
         match &mut self.contents {
-            Contents::Archive {
-                media,
-                current,
-            } => {
+            Contents::Archive { media, current } => {
                 let mut room = PIECE;
                 out.u8(ARCHIVE);
                 while room > 160 {
-                    let (name,offset)=match current.take(){
-                        Some(entry)=>entry,
-                        None=>match media.next_name()? {
-                            Some(name)=>(name,0),
-                            None=>break,
-                        }
+                    let (name, offset) = match current.take() {
+                        Some(entry) => entry,
+                        None => match media.next_name()? {
+                            Some(name) => (name, 0),
+                            None => break,
+                        },
                     };
                     let length = media.stat(&name)?.ok_or(Error::ArchiveDiverged)?;
                     let count = usize::try_from(length - offset)
@@ -113,7 +110,9 @@ impl ReplicaTransfer {
                     let end = offset + usize_to_u64(count);
                     if end < length {
                         *current = Some((name, end));
-                    } else {media.sent(&name)?;}
+                    } else {
+                        media.sent(&name)?;
+                    }
                 }
                 if room < PIECE {
                     return Ok((out.finish_with_crc(), false));

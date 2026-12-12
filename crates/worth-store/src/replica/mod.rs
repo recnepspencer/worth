@@ -309,7 +309,13 @@ impl ReplicaStore {
         let prior = self.state.prepared.unwrap_or(ext.previous);
         // An in-process retry after a failed WAL sync cannot borrow the
         // prepared marker as proof of durability. Recovery must repair it.
-        if self.wal.as_ref().ok_or(Error::ReplicaRole)?.synced_through() != prior.lsn {
+        if self
+            .wal
+            .as_ref()
+            .ok_or(Error::ReplicaRole)?
+            .synced_through()
+            != prior.lsn
+        {
             return Err(Error::ReplicaRole);
         }
         if prior != ext.point {
