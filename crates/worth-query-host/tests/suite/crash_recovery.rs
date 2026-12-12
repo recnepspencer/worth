@@ -222,3 +222,33 @@ fn a_directory_home_reopens_with_its_rows_names_and_history() {
     drop(home);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_failed_checkpoint_write_rejects_one_unassigned_commit_then_stops_the_driver() {
+    use worth_relational::Error as Rel;
+    let disk = RamDisk::new();
+    let editor = {
+        let home = open_on(RamMedia::new(&disk), config());
+        principal(&home, "editor", EDITOR)
+    };
+    let plan = FaultPlan::crash_at(MediaOp::Write, 1, FaultEffect::CrashBefore);
+    let home = open_on(RamMedia::with_faults(&disk, plan), config());
+    let session = home.session(editor).unwrap();
+    let commit = || {
+        session
+            .act::<Edit, _>(Run::Fresh, editor, None, |w| w.insert(part("lost", 2, 2)))
+            .and_then(Acted::executed)
+            .unwrap_err()
+    };
+    assert!(home.checkpoint().is_err());
+    assert_eq!(disk.crashes(), 1);
+    let first = commit();
+    assert!(
+        matches!(&first, worth_query_host::Error::Relational(e)
+        if matches!(**e, Rel::Store(worth_store::Error::Crashed))),
+        "{first:?}"
+    );
+    let next = commit();
+    assert!(next.is_fatal(), "{next:?}");
+    assert!(matches!(next, worth_query_host::Error::Relational(e) if matches!(*e, Rel::Poisoned)));
+}

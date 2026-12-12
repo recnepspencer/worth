@@ -38,7 +38,7 @@ pub use fenced::DisclosureFingerprint;
 pub(crate) use fenced::{discloses_alike, Fenced, Mark};
 pub use governance::{Governance, PrincipalId};
 pub use observed::{ObservedValue, ReportConnection, ReportStatus};
-pub(crate) use records::{corrupt, program_record, program_space};
+pub(crate) use records::{corrupt, program_space};
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
 

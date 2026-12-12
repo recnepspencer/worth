@@ -81,14 +81,7 @@ pub(super) const INDEX: &[u8] = b"\0index";
 impl HomeRecords {
     /// Canonical address of a keyed host record.
     pub fn record_id(space: &str, key: &[u8]) -> EntityId {
-        use worth_id::{derive, Domain, SystemTable};
-        let [a, b, c, d, e, f, g, h, i, j, k, l, ..] =
-            derive(Domain::Record, &[space.as_bytes(), key]);
-        EntityId::new(
-            SystemTable::HostRecords.table(),
-            u64::from_le_bytes([a, b, c, d, e, f, g, h]) >> 1,
-            u32::from_le_bytes([i, j, k, l]),
-        )
+        crate::commit::record_id(space, key)
     }
 
     fn fields(&self, space: &str, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {

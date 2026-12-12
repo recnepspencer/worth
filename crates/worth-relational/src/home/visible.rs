@@ -41,11 +41,10 @@ impl Home {
         wakes: &mut PostureWakes,
     ) -> Result<(), Error> {
         let mut writer = self.writer()?;
-        let shown = self.show(&mut writer, wakes, |shown, roots| {
+        self.show(&mut writer, wakes, |shown, roots| {
             shown.synced(proof.lsn().get(), roots)
-        });
-        drop(writer);
-        shown.map_err(|failed| self.poisoned_by(failed))
+        })
+        .inspect_err(|_| self.poison_writer(&mut writer))
     }
 
     /// Wait for a specific delta or a prefix, stopping on poison.
@@ -86,20 +85,26 @@ impl Home {
         }
     }
 
-    /// Poisons the writer after `failed` left a delta's fate to recovery,
-    /// waking everyone waiting to be shown.
-    pub(super) fn poisoned_by(&self, failed: Error) -> Error {
-        if let Ok(mut writer) = self.shared.writer.lock() {
-            writer.poisoned = true;
-            // Only recovery can decide the WAL suffix. Retain the last
-            // visible head, including independent speculative branches.
-            if let Ok(visible) = self.root() {
-                writer.root = visible;
-                writer.shown = Shown::default();
-                writer.since_checkpoint = None;
-            }
+    /// Fence admission before unlocking. Recovery owns the suffix, while
+    /// readers retain the visible head including independent speculative work.
+    pub(super) fn poison_writer(&self, writer: &mut Writer) {
+        writer.poisoned = true;
+        if let Ok(visible) = self.root() {
+            writer.root = visible;
+            writer.shown = Shown::default();
+            writer.since_checkpoint = None;
         }
         self.shared.shown.notify_all();
+    }
+
+    /// Sync and unwind failures arrive after the writer was released.
+    pub(super) fn poisoned_by(&self, failed: Error) -> Error {
+        let mut writer = self
+            .shared
+            .writer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.poison_writer(&mut writer);
         failed
     }
 

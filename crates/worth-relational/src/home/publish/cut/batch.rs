@@ -151,10 +151,17 @@ impl Batch {
             self.charges.as_deref().unwrap_or_default(),
             self.maintenance,
         ) {
-            Err(AppendFailure::Rejected(error)) => return Err(Failure::Rejected(error.into())),
+            Err(AppendFailure::Rejected(error)) => {
+                // This batch owns no LSN. A previous device failure can
+                // nevertheless have permanently disabled this Store.
+                if matches!(error, StoreError::Crashed | StoreError::Poisoned) {
+                    home.poison_writer(&mut writer);
+                }
+                return Err(Failure::Rejected(error.into()));
+            }
             Err(AppendFailure::Uncertain(error)) => {
-                drop(writer);
-                return Err(Failure::Uncertain(home.poisoned_by(error.into())));
+                home.poison_writer(&mut writer);
+                return Err(Failure::Uncertain(error.into()));
             }
             Ok(pending)
                 if pending.stamp() == Stamp::new(home.epoch(), CommitSeq::new(self.last)) =>
@@ -162,10 +169,10 @@ impl Batch {
                 pending
             }
             Ok(_) => {
-                drop(writer);
-                return Err(Failure::Uncertain(
-                    home.poisoned_by(Error::Corrupt("unexpected WAL position")),
-                ));
+                home.poison_writer(&mut writer);
+                return Err(Failure::Uncertain(Error::Corrupt(
+                    "unexpected WAL position",
+                )));
             }
         };
         let sync = self
@@ -188,11 +195,14 @@ impl Batch {
             }
             Ok(publication)
         });
+        shown
+            .inspect_err(|_| home.poison_writer(&mut writer))
+            .map_err(Failure::Uncertain)?;
         drop(writer);
-        let fail = |error| Failure::Uncertain(home.poisoned_by(error));
-        shown.map_err(fail)?;
         if sync {
-            let proof = store.make_durable(appended).map_err(|e| fail(e.into()))?;
+            let proof = store
+                .make_durable(appended)
+                .map_err(|e| Failure::Uncertain(home.poisoned_by(e.into())))?;
             home.synced_through(&proof, wakes)
                 .map_err(Failure::Uncertain)?;
         }

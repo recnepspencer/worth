@@ -94,12 +94,11 @@ impl<P, A> Draft<'_, P, A> {
                 self.visible(*entity)?;
             }
         }
-        let (id, stored) = crate::home::program_record(home, &home.key_bytes(key)?, fields)?;
-        match stored {
-            Some(stored) => self.tx.put_record(id, stored)?,
-            None if self.tx.record(id)?.is_some() => self.tx.delete_record(id)?,
-            None => {}
-        }
+        self.tx.write_program_record(
+            &crate::home::program_space(home),
+            &home.key_bytes(key)?,
+            fields,
+        )?;
         Ok(())
     }
 

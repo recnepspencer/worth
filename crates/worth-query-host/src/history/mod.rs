@@ -63,9 +63,12 @@ pub(crate) fn undo(core: &Core, branch: BranchId, by: EntityId) -> Result<Receip
     };
     let receipt = match core.rel.undo(branch, Some(by)) {
         Ok(receipt) => receipt,
+        // Recovery may find the undo. Its keeper must survive with it.
+        Err(unknown @ worth_relational::Error::OutcomeUnknown(_)) => return Err(unknown.into()),
         Err(refused) => {
             if let Some((line, _)) = keeper {
-                forget(core, line, false)?;
+                // Cleanup cannot change the refusal the caller received.
+                drop(forget(core, line, false));
             }
             return Err(refused.into());
         }

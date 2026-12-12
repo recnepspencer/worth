@@ -25,18 +25,6 @@ pub(crate) fn program_space(home: &HomeLayout) -> String {
     format!("worth.record.{}", home.name)
 }
 
-/// The global record a program keyed record of `home` under `key` is, and
-/// the row it stores for `fields` (`None` stores none).
-pub(crate) fn program_record(
-    home: &HomeLayout,
-    key: &[u8],
-    fields: Option<Vec<Value>>,
-) -> Result<(EntityId, Option<Vec<Value>>), Error> {
-    let id = Snapshot::record_id(&program_space(home), key);
-    let stored = fields.map(|fields| key_bytes(key).map(|bytes| stored(bytes, fields)));
-    Ok((id, stored.transpose()?))
-}
-
 /// A record's fields, written under its key bytes so a digest collision
 /// reads as absent rather than as another record.
 fn stored(key: InlineBytes, fields: Vec<Value>) -> Vec<Value> {

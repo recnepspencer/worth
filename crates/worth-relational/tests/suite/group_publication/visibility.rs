@@ -126,3 +126,70 @@ fn closed_operations_publish_their_indexes_with_their_branch_and_checkpoint() {
         }
     }
 }
+
+#[test]
+fn raw_transaction_writes_cannot_replace_or_erase_registry_rows() {
+    let (home, _, _) = setup();
+    let branch = home
+        .fork(
+            MAIN,
+            DurabilityPolicy::PowerLossDurable,
+            ForkNote::Name("kept".into()),
+        )
+        .unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
+    for (space, key) in [
+        ("worth.host.branch-name", b"kept".as_slice()),
+        ("worth.host.branch-label", &branch.get().to_le_bytes()),
+        ("worth.host.history-line", b"\0index"),
+        ("worth.host.history-boundary", b""),
+        ("worth.host.bookmark", b"\0index"),
+        ("worth.host.compute-checkpoint", &[3; 32]),
+    ] {
+        let id = worth_relational::HomeRecords::record_id(space, key);
+        assert!(tx.put_record(id, vec![Value::UInt(0)]).is_err(), "{space}");
+        assert!(tx.delete_record(id).is_err(), "{space}");
+        for fields in [Some(vec![]), None] {
+            assert!(
+                tx.write_program_record(space, key, fields).is_err(),
+                "{space}"
+            );
+        }
+    }
+    assert!(!home.commit(tx).into_result().unwrap().changed());
+    assert_eq!(
+        home.home_records().unwrap().named_branch("kept").unwrap(),
+        Some(branch)
+    );
+}
+
+#[test]
+fn a_fused_store_rejects_the_batch_without_assigning_a_position() {
+    let (home, media, _) = setup();
+    on(&home, MAIN, "base");
+    let start = home.last_lsn();
+    media.fail_next(
+        MediaOp::Sync,
+        Storage::Media {
+            op: MediaOp::Sync,
+            name: "pages/slots".into(),
+            kind: std::io::ErrorKind::Other,
+            detail: "checkpoint writeback failed".into(),
+        },
+    );
+    assert!(home.checkpoint().is_err());
+    let commit = || {
+        let mut tx = home.begin(MAIN, None).unwrap();
+        tx.set_principal(principal(73), true).unwrap();
+        home.commit(tx)
+    };
+    assert!(matches!(
+        commit(),
+        CommitOutcome::ProvenNoEffect(Error::Store(Storage::Poisoned))
+    ));
+    assert!(matches!(
+        commit(),
+        CommitOutcome::ProvenNoEffect(Error::Poisoned)
+    ));
+    assert_eq!(home.last_lsn(), start);
+}
