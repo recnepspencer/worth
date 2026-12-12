@@ -49,6 +49,7 @@ fn refuse_missing_main(path: &Path, checkpoint: bool) {
     let (store, feature, mut deletion) = deleted_feature(path, checkpoint);
     let wal = only_file(path, "wal", "");
     let valid = fs::read(&wal).unwrap();
+    let manifest = fs::read(path.join("manifest")).unwrap();
     // Retarget the real Delete after the fingerprint, clock and tag.
     assert_eq!(deletion[16], 3);
     assert_eq!(deletion[17..25], feature.get().to_le_bytes());
@@ -60,6 +61,8 @@ fn refuse_missing_main(path: &Path, checkpoint: bool) {
     refused(path, ExistingOnly, HOME, "REL_UNKNOWN_BRANCH");
 
     fs::write(wal, valid).unwrap();
+    refused(path, ExistingOnly, HOME, "STORE_CORRUPT");
+    fs::write(path.join("manifest"), manifest).unwrap();
     let (_home, report) = open(path, ExistingOnly, HOME).unwrap();
     assert_eq!(report.from_checkpoint, checkpoint);
     assert_eq!(report.epoch, 3);
