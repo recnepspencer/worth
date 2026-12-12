@@ -343,7 +343,7 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   Policies cannot inherit grants through such a relation.
 - **Approvals for automatic detach.** Deleting a shared target can detach
   hidden links. This cleanup triggers neither `TouchedScope` nor
-  `TouchedTable` on the surviving orders, even when another branch has
+  `TouchedEntity` (`ApprovalTouch::Table`) on the surviving orders, even when another branch has
   already removed the links. Govern the deletion on the target's own scope
   or table. Aspect rules cover application fields and set members only.
   A relation kind sharing an aspect's number cannot trigger its rule.

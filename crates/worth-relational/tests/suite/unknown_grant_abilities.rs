@@ -77,7 +77,7 @@ fn planted(allow: bool) -> (RamDisk, EntityId) {
     (disk, node)
 }
 
-fn corrupt_record(disk: &RamDisk, from: &[u8], to: &[u8]) {
+fn corrupt_record_hits(disk: &RamDisk, from: &[u8], to: &[u8], expected: usize) {
     assert_eq!(from.len(), to.len());
     let config = StoreConfig::new(HomeId::from_bytes([9; 16]));
     let (store, recovery) = Store::open(RamMedia::new(disk), config).unwrap();
@@ -87,8 +87,12 @@ fn corrupt_record(disk: &RamDisk, from: &[u8], to: &[u8]) {
         let (forged, at) = forge(store.pages(), *root, (from, to));
         (*root, found) = (forged, found + at);
     }
-    assert_eq!(found, 1, "the planted record is stored once");
+    assert_eq!(found, expected, "the planted record count matches");
     store.checkpoint(&roots, store.last_lsn()).unwrap();
+}
+
+fn corrupt_record(disk: &RamDisk, from: &[u8], to: &[u8]) {
+    corrupt_record_hits(disk, from, to, 1);
 }
 
 fn corrupt_grant(disk: &RamDisk, allow: bool) {
@@ -199,4 +203,59 @@ fn break_glass_audit_with_unknown_right_is_corrupt_instead_of_absent() {
         BreakGlassAudit::of(&home.effect(id).unwrap()),
         Err(Error::Corrupt("unknown built-in ability"))
     ));
+}
+
+#[test]
+fn backup_inspection_rejects_an_unknown_right_on_a_branch_grant() {
+    use std::sync::Arc;
+    use worth_store::{BackupArchive, BackupRequest, DirectoryMode, RecoveryLimits};
+
+    for allow in [false, true] {
+        let (disk, clock) = (RamDisk::new(), clock());
+        let home = open(&disk, schema(), &clock);
+        home.act(MAIN, |tx| {
+            let id = EntityId::new(TableId::new(95), 2, 0);
+            let (rights, target) = (Rights::of(PLANTED), GrantTarget::Branch(MAIN));
+            let grant = match allow {
+                true => Grant::allow(id, principal(READER), rights, target),
+                false => Grant::deny(id, principal(READER), rights, target),
+            };
+            tx.grant(&grant)
+        })
+        .unwrap();
+        home.checkpoint().unwrap();
+        drop(home);
+        corrupt_record_hits(
+            &disk,
+            &grant_bytes(KNOWN, allow),
+            &grant_bytes(UNKNOWN, allow),
+            2,
+        );
+        let home = open(&disk, schema(), &clock);
+        let mut archive = BackupArchive::on_media(
+            Arc::new(RamMedia::new(&RamDisk::new())),
+            DirectoryMode::CreateOnly,
+        )
+        .unwrap();
+        let limits = RecoveryLimits::default();
+        let request = BackupRequest {
+            attempt: [4; 32],
+            deployment: [5; 32],
+            limits,
+        };
+        let receipt = home.backup(&mut archive, request, [6; 32]).unwrap();
+        let base = archive.verify(receipt.id, limits).unwrap();
+        let checked = worth_relational::inspect_checkpoint(
+            &base,
+            receipt.cut.home,
+            [5; 32],
+            [6; 32],
+            &schema(),
+            limits,
+        );
+        assert!(
+            matches!(checked, Err(Error::Corrupt("unknown built-in ability"))),
+            "allow={allow}: {checked:?}"
+        );
+    }
 }
