@@ -5,9 +5,10 @@
 //! identified edge and no co-disclosure class at either end.
 
 use worth_query_decl::{
-    worth_program, Ability, ActionDecl, BoundedString, BranchAuthorization, DeleteRule, EntityDecl,
-    EntityRef, Error, GraphLaw, ProgramDecl, ProgramParts, RebacPolicy, RelationDecl,
-    WorthAbilities, WorthAction, WorthEntity, WorthProgram, WorthRelation, WorthSchema,
+    worth_program, Ability, ActionDecl, ActionWrite, BoundedString, BranchAuthorization,
+    DeleteRule, EntityDecl, EntityRef, Error, GraphLaw, ProgramDecl, ProgramParts, RebacPolicy,
+    RelationDecl, WorthAbilities, WorthAction, WorthEntity, WorthProgram, WorthRelation,
+    WorthSchema,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -110,7 +111,7 @@ fn an_undeclared_domain_ability_is_refused_for_a_link_or_an_action() {
     const ACTS: ProgramParts = ProgramParts::new()
         .entities(ENDPOINTS)
         .actions(&[ActionDecl::new("shop.link", 1)
-            .writes(&["shop.work_order"])
+            .writes(&[ActionWrite::Row("shop.work_order")])
             .requires(ShopAbility::Link.ability())]);
     let refused = ProgramDecl::assemble("shop.refused", 1, &ACTS).unwrap_err();
     assert_eq!(refused, undeclared("shop.link"));

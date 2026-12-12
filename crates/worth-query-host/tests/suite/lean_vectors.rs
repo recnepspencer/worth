@@ -31,7 +31,7 @@ const RETENTION: Duration = Duration::from_secs(30);
 
 /// The body of the Lean definition `name`: the rest of its line and the
 /// indented lines continuing it.
-fn definition<'a>(lean: &'a str, name: &str) -> &'a str {
+pub(super) fn definition<'a>(lean: &'a str, name: &str) -> &'a str {
     let start = lean
         .find(&format!("\ndef {name} "))
         .unwrap_or_else(|| panic!("Lean defines {name}"));
@@ -61,7 +61,7 @@ fn vector<'a>(lean: &'a str, name: &str) -> &'a str {
 }
 
 /// Every natural number in `text`, in order.
-fn numbers(text: &str) -> Vec<u64> {
+pub(super) fn numbers(text: &str) -> Vec<u64> {
     text.split(|c: char| !c.is_ascii_digit())
         .filter(|digits| !digits.is_empty())
         .map(|digits| digits.parse().expect("a number"))

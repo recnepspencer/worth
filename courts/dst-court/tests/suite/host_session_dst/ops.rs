@@ -11,6 +11,7 @@ use worth_query_host::{
     Acted, BranchId, BranchProtection, Error, Grant, GrantTarget, Rights, Run, Timestamp, MAIN,
 };
 
+use super::hidden::shared_tip;
 use super::keyed::{self, KeyRun};
 use super::plan::Plan;
 use super::program::{intent, Doc, Edit, FiledIn, Flagged, Notify};
@@ -342,17 +343,20 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
                 })
             }
         },
-        Op::Undo => match &world.feature {
+        Op::Undo | Op::Revert => match &world.feature {
             None => Answer::Note("no feature".into()),
-            Some(feature) => done(feature.history().undo()),
-        },
-        Op::Revert => match &world.feature {
-            None => Answer::Note("no feature".into()),
-            Some(feature) => done(
-                feature
-                    .pin()
-                    .and_then(|pin| feature.branches().revert_commit(pin.commit())),
-            ),
+            Some(feature) => done(shared_tip(feature, ids.bob).and_then(|(target, private)| {
+                if matches!(op, Op::Revert) {
+                    return feature.branches().revert_commit(target).map(|_| ());
+                }
+                // Undo moves one group at a time. Each private edit is a
+                // separate action, including both writes of an Unbook.
+                for _ in 0..private {
+                    feature.history().undo()?;
+                }
+                assert_eq!(feature.pin()?.commit(), target);
+                feature.history().undo().map(|_| ())
+            })),
         },
         Op::Protect { forbid } => {
             let protection = match forbid {

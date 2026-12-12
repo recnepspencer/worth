@@ -24,7 +24,7 @@ use worth_query_decl::{
 };
 use worth_relational::{AspectDecl, DerivedDecl, NamingScheme, RelationDecl, Schema};
 
-pub(crate) use cells::RowState;
+pub(crate) use cells::{AspectWrite, RowState};
 pub(crate) use class::ClassSide;
 pub(crate) use entity::{EntityLayout, FieldSlot};
 pub(crate) use formula::{check_written, evaluate, Written};

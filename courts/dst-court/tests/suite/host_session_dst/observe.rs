@@ -4,22 +4,22 @@
 //! under four paces and its sizes folded, judged by the certification
 //! kit's `Lens`, and a memo) answers exactly what a fresh read of the head
 //! answers, and a snapshot she pinned earlier answers every read exactly as
-//! a snapshot of its commit pinned now; a posture move is evaluated at
-//! once, never held back by a live page's pace, unless the driver knows it
-//! a hidden relation move: a step writing only the vault's rows and
-//! relations (no authority, no instant) that leaves everything she reads,
-//! the page and every doc she may see, as it was. That one keeps every pace, as a
-//! commit she cannot see does, so no pace tells of it; the
-//! required producer equals its recomputation; and a moved posture outside
-//! a clock step is told to the posture watch.
+//! a snapshot of its commit pinned now. Observable posture moves bypass
+//! pacing. A hidden relation edit can share a merge with a visible size
+//! change, which keeps its ordinary pace. The required producer equals
+//! its recomputation, and the posture watch reports every posture move
+//! outside a clock step.
 //!
 //! Zero-Write Read-Only Law: all of it, with the commit log, a merge
 //! preview, the devtools dock, the reconciliation status and the effect
 //! posture, moves no durable byte and no head.
 
+use std::collections::BTreeMap;
+
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Disclosed, DisclosedEntity, DisclosureFingerprint, Error, Reading, Resolutions,
+    ChangeKind, Disclosed, DisclosedEntity, DisclosureFingerprint, EntityId, Error, Frame, Reading,
+    Resolutions, RowChange,
 };
 
 use super::ops::Op;
@@ -28,7 +28,71 @@ use super::program::{weight, Doc, Docs, Seen, Vault, Weight};
 use super::world::World;
 
 /// Alice's posture and everything she read under it, at the last step.
-pub type Last = (DisclosureFingerprint, String);
+pub struct Last {
+    posture: DisclosureFingerprint,
+    visible: Vec<(usize, i64)>,
+    page: Vec<(EntityId, i64, Disclosed<i64>)>,
+}
+
+impl Last {
+    fn capture(
+        posture: DisclosureFingerprint,
+        docs: &[(bool, i64)],
+        rows: &[DisclosedEntity<Doc>],
+    ) -> Result<Self, String> {
+        let visible = docs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &(exists, size))| exists.then_some((i, size)))
+            .collect();
+        let mut page = Vec::new();
+        for row in rows {
+            let size = row
+                .value(Doc::SIZE)
+                .map_err(e)?
+                .present()
+                .ok_or("fresh view: withheld open size")?;
+            page.push((row.entity(), size, row.value(Doc::COST).map_err(e)?));
+        }
+        Ok(Self {
+            posture,
+            visible,
+            page,
+        })
+    }
+
+    // A size edit can reorder the page. Compare disclosure per entity.
+    fn disclosure(&self) -> BTreeMap<EntityId, Disclosed<i64>> {
+        self.page.iter().map(|&(id, _, cost)| (id, cost)).collect()
+    }
+
+    /// The unpaced change stream resets on an observable relation move,
+    /// even if a restamped filing leaves all the same docs visible. Only
+    /// accept a mixed merge as paced when that stream reports size edits
+    /// alone and fresh reads independently confirm unchanged access.
+    fn keeps_pace(&self, now: &Self, op: &Op, changes: &Frame<u64, Vec<RowChange>>) -> bool {
+        if !op.writes_vault_only() || matches!(changes, Frame::Reset(_)) {
+            return false;
+        }
+        if self.page == now.page && self.visible == now.visible {
+            return true;
+        }
+        let (Op::Merge, Frame::Delta(rows)) = (op, changes) else {
+            return false;
+        };
+        let size = ChangeKind::Updated {
+            fields: vec![Doc::SIZE.id()],
+        };
+        let visible = |&(i, _): &(usize, i64)| i;
+        self.visible
+            .iter()
+            .map(visible)
+            .eq(now.visible.iter().map(visible))
+            && self.disclosure() == now.disclosure()
+            && !rows.is_empty()
+            && rows.iter().all(|row| row.kind == size)
+    }
+}
 
 /// What alice observes: equal across twins, whatever the hidden writes.
 #[derive(Debug, Eq, PartialEq)]
@@ -40,6 +104,8 @@ pub struct Observed {
     pub docs: Vec<(bool, i64)>,
     /// Whether the immediate live page delivered this step.
     pub immediate: bool,
+    /// Whether the debounced page delivered this step.
+    pub debounce: bool,
     pub posture_moved: bool,
 }
 
@@ -90,14 +156,8 @@ fn read(
     let docs = (plan.docs.iter())
         .map(|doc| memo(&pin, doc[twin]))
         .collect::<Result<Vec<_>, String>>()?;
-    let seen_docs: Vec<_> = (docs.iter().enumerate())
-        .filter(|(_, (exists, _))| *exists)
-        .collect();
-    let read = format!(
-        "{} {seen_docs:?}",
-        digest((pin.query(Docs).map_err(e)?).rows())
-    );
-    let posture_moved = last.as_ref().is_some_and(|(last, _)| *last != posture);
+    let now = Last::capture(posture, &docs, pin.query(Docs).map_err(e)?.rows())?;
+    let posture_moved = last.as_ref().is_some_and(|last| last.posture != posture);
     let clock_step = op.moves_clock();
     let (changes, missed) = world
         .surfaces
@@ -107,13 +167,11 @@ fn read(
     if posture_moved && !clock_step && changes.is_empty() && missed == 0 {
         return Err("fresh view: alice's posture moved and the posture watch was not told".into());
     }
-    // A hidden relation move, known from the step alone: the hidden
-    // writes move only bob's authority, so a step writing only the vault
-    // moved her relation epoch, and through nothing she reads. Any move
-    // of authority or of the instant is judged fresh, whatever she reads.
-    let unchanged = last.as_ref().is_some_and(|(_, before)| *before == read);
-    let hidden_relation_move = op.writes_vault_only() && unchanged;
-    *last = Some((posture, read));
+    let delta = world.surfaces.changes.poll().map_err(e)?;
+    let hidden_relation_move = last
+        .as_ref()
+        .is_some_and(|last| last.keeps_pace(&now, op, &delta));
+    *last = Some(now);
     let seen = (world.surfaces.docs).judge(&world.alice, posture_moved && !hidden_relation_move)?;
     let cold = seen.fold.ok_or("fresh view: the docs lens folds sizes")?;
     let fresh_page = (world.alice.pin().map_err(e)?).query(Docs).map_err(e)?;
@@ -145,6 +203,7 @@ fn read(
         total: (cold.count, cold.sum),
         docs,
         immediate: seen.immediate(),
+        debounce: matches!(seen.frames[1], "reset" | "delta"),
         posture_moved,
     })
 }

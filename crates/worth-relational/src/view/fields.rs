@@ -70,30 +70,40 @@ impl ReadView {
         aspects: &[SchemaAspectId],
         charge: Option<(&Work, ChargedBytes)>,
     ) -> Result<Vec<DisclosedFields>, Error> {
-        let selection = self.selection(aspects)?;
         ids.sort_unstable();
         ids.dedup();
-        self.disclose(|disclosure| {
-            let mut rows = Vec::new();
-            for &entity in &ids {
-                let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
-                    continue;
-                };
-                if cluster.is_some_and(|id| at.cluster() != id) {
-                    continue;
-                }
-                // Refusal is observable. Only a visible candidate may
-                // spend the caller's budget, before reading its fields.
-                if let Some((work, bytes)) = charge {
-                    work.charge(1, bytes)?;
-                }
-                let bundle = self.rows().bundle(&at.key(PRESENCE))?;
-                rows.push(selection.read(disclosure, at.row(), bundle.as_deref(), None)?);
+        self.disclose(|disclosure| self.fields_in(disclosure, &ids, cluster, aspects, charge))
+    }
+
+    /// Project distinct candidates in their supplied order under an existing disclosure.
+    pub(super) fn fields_in(
+        &self,
+        disclosure: &Disclosure<'_>,
+        ids: &[EntityId],
+        cluster: Option<u64>,
+        aspects: &[SchemaAspectId],
+        charge: Option<(&Work, ChargedBytes)>,
+    ) -> Result<Vec<DisclosedFields>, Error> {
+        let selection = self.selection(aspects)?;
+        let mut rows = Vec::new();
+        for &entity in ids {
+            let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
+                continue;
+            };
+            if cluster.is_some_and(|id| at.cluster() != id) {
+                continue;
             }
-            self.note_projected(ids.len(), rows.len());
-            self.note_fields(rows.len(), aspects.len());
-            Ok(rows)
-        })
+            // Refusal is observable. Only a visible candidate may
+            // spend the caller's budget, before reading its fields.
+            if let Some((work, bytes)) = charge {
+                work.charge(1, bytes)?;
+            }
+            let bundle = self.rows().bundle(&at.key(PRESENCE))?;
+            rows.push(selection.read(disclosure, at.row(), bundle.as_deref(), None)?);
+        }
+        self.note_projected(ids.len(), rows.len());
+        self.note_fields(rows.len(), aspects.len());
+        Ok(rows)
     }
 
     pub(super) fn selection(&self, aspects: &[SchemaAspectId]) -> Result<Selection, Error> {

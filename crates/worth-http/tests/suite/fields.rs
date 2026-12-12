@@ -1,0 +1,282 @@
+use super::bank::Test;
+use std::sync::Arc;
+use worth_http::*;
+use worth_query_decl::{
+    worth_program, BlobField, BoundedString, BranchAuthorization, EntityRef, RebacPolicy,
+    SecretField, WorthAction, WorthQuery, WorthSchema,
+};
+use worth_query_host::{
+    Ability, AuthChallengePolicy, AuthenticatedEvent, BranchId, CursorKey, FreshAuthIssuer,
+    FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
+    LocalKmsProvider, ManualClock, PrincipalId, RamDisk, RamMedia, ReclaimLimits, Rights, Run,
+    ScopeKey, Timestamp, MAIN,
+};
+
+mod downloads;
+mod outcomes;
+mod secrets;
+mod uploads;
+
+type Pin = BoundedString<64>;
+
+#[derive(WorthSchema)]
+#[worth(entity = "files.vault")]
+struct Vault {
+    number: i64,
+    #[worth(sensitive)]
+    file: Option<BlobField<i64>>,
+    other: Option<BlobField<i64>>,
+    pin: Option<SecretField<Pin>>,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "files.edit", writes(Vault))]
+struct Edit {}
+
+#[derive(WorthQuery)]
+#[worth(query="files.list",from=Vault,public,order_by(number),select(number,pin),limit=10)]
+struct List;
+
+worth_program! {
+    struct Files;
+    name: "files",
+    entities: [Vault],
+    relations: [],
+    actions: [Edit],
+    queries: [List],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new())
+}
+
+struct Auth;
+impl HttpAuthenticator for Auth {
+    fn authenticate(&self, headers: &http::HeaderMap) -> Option<Vec<u8>> {
+        match headers.get("authorization")?.as_bytes() {
+            b"owner" => Some(b"owner".to_vec()),
+            b"viewer" => Some(b"viewer".to_vec()),
+            _ => None,
+        }
+    }
+}
+
+impl QueryCodec<List> for Auth {
+    fn decode(_: &serde_json::Value) -> Result<List, Error> {
+        Ok(List)
+    }
+}
+
+impl FreshAuthenticator for Auth {
+    type Credential = [u8];
+    fn authenticate(
+        &self,
+        _: FreshAuthRequest<'_>,
+        credential: &[u8],
+    ) -> Option<AuthenticatedEvent> {
+        let nonce = match credential {
+            b"first" => 100,
+            b"second" => 101,
+            _ => return None,
+        };
+        Some(AuthenticatedEvent::new(
+            nonce,
+            Timestamp::from_unix_micros(42),
+        ))
+    }
+}
+
+struct World {
+    server: WorthHttpServer<Files>,
+    home: Home<Files>,
+    owner: PrincipalId,
+    viewer: PrincipalId,
+    vault: EntityRef<Vault>,
+    keys: Arc<LocalKmsProvider>,
+}
+
+fn database(media: RamMedia, home: u8, once: bool) -> Test<(Home<Files>, FreshAuthIssuer<Auth>)> {
+    database_at(
+        media,
+        home,
+        once,
+        Arc::new(ManualClock::new(Timestamp::from_unix_micros(42))),
+    )
+}
+
+fn database_at(
+    media: RamMedia,
+    home: u8,
+    once: bool,
+    clock: Arc<ManualClock>,
+) -> Test<(Home<Files>, FreshAuthIssuer<Auth>)> {
+    let issuer = FreshAuthIssuer::new(Auth);
+    let policy = AuthChallengePolicy::new(1000).trusting(&issuer);
+    let config = HomeConfig::new(
+        HomeId::from_bytes([home; 16]),
+        clock,
+        CursorKey::new([7; 32]),
+    )
+    .fresh_auth(if once { policy.single_use() } else { policy });
+    let (home, _) = Home::<Files>::open(media, config)?;
+    Ok((home, issuer))
+}
+
+fn open(disk: &RamDisk, home: u8, once: bool) -> Test<World> {
+    open_on(RamMedia::new(disk), home, once)
+}
+
+fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
+    let (home, issuer) = database(media, home, once)?;
+    let g = home.governance();
+    let owner = g.register_principal(b"owner")?;
+    let viewer = g.register_principal(b"viewer")?;
+    for (who, name) in [(owner, "owner"), (viewer, "viewer")] {
+        let mut rights = vec![Ability::Enter, Ability::Read];
+        if who == owner {
+            rights.extend([
+                Ability::ReadSensitive,
+                Ability::Write,
+                Ability::Commit,
+                Ability::Reveal,
+                Ability::Fork,
+                Ability::Delete,
+            ]);
+        }
+        for (label, target) in [
+            ("branch", GrantTarget::Branch(MAIN)),
+            ("scope", GrantTarget::Scope(ScopeKey::new(0))),
+        ] {
+            g.grant(&Grant::allow(
+                g.grant_id(format!("{name}.{label}").as_bytes()),
+                who,
+                Rights::of(&rights),
+                target,
+            ))?;
+        }
+    }
+    let session = home.session(owner)?;
+    let vault = session
+        .act::<Edit, _>(Run::Fresh, owner, None, |d| {
+            d.insert(Vault {
+                number: 1,
+                file: None,
+                other: None,
+                pin: None,
+            })
+        })?
+        .executed()?
+        .0;
+    make(home, owner, viewer, vault, issuer, MAIN)
+}
+
+fn make(
+    home: Home<Files>,
+    owner: PrincipalId,
+    viewer: PrincipalId,
+    vault: EntityRef<Vault>,
+    issuer: FreshAuthIssuer<Auth>,
+    branch: BranchId,
+) -> Test<World> {
+    let mut routes = WorthHttpRouter::<Files>::new();
+    routes.query::<List, Auth>("/list")?;
+    routes.blob::<Edit, _, _, _>("/file", move |_| Ok((branch, vault)), Vault::FILE, [6; 32])?;
+    routes.blob::<Edit, _, _, _>(
+        "/other",
+        move |_| Ok((branch, vault)),
+        Vault::OTHER,
+        [6; 32],
+    )?;
+    let keys = Arc::new(LocalKmsProvider::from_master_key([3; 32]));
+    routes.secret::<Edit, _, _, _>(
+        "/pin",
+        move |_| Ok(vault),
+        Vault::PIN,
+        (keys.clone(), KmsScope::new("files")?),
+        move |who, intent, target, input| issuer.issue(input, who, intent, [target]).ok(),
+    )?;
+    let limits = HttpLimits {
+        max_body_bytes: 256,
+        max_header_bytes: 512,
+        max_upload_bytes: 64 * 1024 * 1024,
+        ..HttpLimits::default()
+    };
+    let server = WorthHttpServer::new(home.clone(), routes, Auth, limits)?;
+    Ok(World {
+        server,
+        home,
+        owner,
+        viewer,
+        vault,
+        keys,
+    })
+}
+
+fn world() -> Test<World> {
+    open(&RamDisk::new(), 1, true)
+}
+
+fn request(method: &str, path: &str, who: &str, headers: &str, body: &[u8]) -> Vec<u8> {
+    let mut bytes = format!("{method} {path} HTTP/1.1\r\nHost: files\r\nAuthorization: {who}\r\n{headers}Content-Length: {}\r\n\r\n",body.len()).into_bytes();
+    bytes.extend_from_slice(body);
+    bytes
+}
+
+fn exchange(w: &World, input: &[u8], status: u16) -> Test<Vec<u8>> {
+    let mut r = w.server.reactor()?;
+    let id = r.connect(None)?;
+    let mut out = Vec::new();
+    let mut rest = input;
+    let mut turns = 0;
+    loop {
+        turns += 1;
+        assert!(turns < 2048, "transfer did not finish");
+        let before = out.len();
+        let p = r.step(id, rest, &mut out)?;
+        assert!(p.needs_step || p.consumed > 0 || out.len() > before);
+        rest = rest.split_at(p.consumed).1;
+        if p.closed || (rest.is_empty() && !p.wants_write && !p.needs_step) {
+            break;
+        }
+    }
+    assert!(
+        out.starts_with(format!("HTTP/1.1 {status} ").as_bytes()),
+        "{}",
+        String::from_utf8_lossy(out.split(|b| *b == b'\n').next().ok_or("response")?)
+    );
+    if status < 400 {
+        assert!(rest.is_empty());
+    }
+    Ok(out)
+}
+
+fn split(reply: &[u8]) -> Test<(&str, &[u8])> {
+    let at = reply
+        .windows(4)
+        .position(|s| s == b"\r\n\r\n")
+        .ok_or("head")?;
+    let (head, body) = reply.split_at(at + 4);
+    Ok((std::str::from_utf8(head)?, body))
+}
+
+fn header<'a>(reply: &'a [u8], prefix: &str) -> Test<&'a str> {
+    split(reply)?
+        .0
+        .lines()
+        .find_map(|s| s.strip_prefix(prefix))
+        .ok_or_else(|| "header".into())
+}
+
+const FORM: &str = "Content-Type: multipart/form-data; boundary=\"abc\"\r\n";
+const PART: &[u8] = b"--abc\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a;b\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+const END: &[u8] = b"\r\n--abc--\r\n";
+
+fn post(w: &World, data: &[u8]) -> Test {
+    exchange(
+        w,
+        &request("POST", "/file", "owner", FORM, &[PART, data, END].concat()),
+        204,
+    )?;
+    Ok(())
+}
+
+fn get(w: &World, headers: &str, status: u16) -> Test<Vec<u8>> {
+    exchange(w, &request("GET", "/file", "owner", headers, b""), status)
+}

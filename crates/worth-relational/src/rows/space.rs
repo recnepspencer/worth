@@ -186,31 +186,53 @@ impl RowSpace {
         range: &RangeInclusive<RowKey>,
         mut each: impl FnMut(&RowKey, &Atom),
     ) -> Result<(), Error> {
+        self.scan_while(range, |key, atom| {
+            each(key, atom);
+            Ok(true)
+        })
+    }
+
+    /// Stop at the first refusal and skip the remaining tree pages.
+    pub(crate) fn scan_while(
+        &self,
+        range: &RangeInclusive<RowKey>,
+        mut each: impl FnMut(&RowKey, &Atom) -> Result<bool, Error>,
+    ) -> Result<(), Error> {
         let start = range.start().physical();
-        let mut corrupt = None;
+        let running = std::cell::Cell::new(true);
+        let mut result = Ok(true);
         self.0.visit(
             start..=*range.end(),
-            |_| true,
-            |key, row| match row {
-                RowVersion::Cell { stamp, cell } if !key.bundled() => {
-                    if range.contains(key) {
-                        each(key, &Atom::new(*stamp, Arc::clone(cell)));
-                    }
+            |_| running.get(),
+            |key, row| {
+                if !running.get() {
+                    return;
                 }
-                RowVersion::Bundle(bundle) if key.bundled() => {
-                    for (aspect, atom) in bundle.atoms() {
-                        let logical = aspect_of(key, aspect);
-                        if range.contains(&logical) {
-                            each(&logical, &atom);
+                match row {
+                    RowVersion::Cell { stamp, cell } if !key.bundled() => {
+                        if range.contains(key) {
+                            result = each(key, &Atom::new(*stamp, Arc::clone(cell)));
                         }
                     }
+                    RowVersion::Bundle(bundle) if key.bundled() => {
+                        for (aspect, atom) in bundle.atoms() {
+                            let logical = aspect_of(key, aspect);
+                            if range.contains(&logical) {
+                                result = each(&logical, &atom);
+                                if !matches!(result, Ok(true)) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    RowVersion::Cell { .. } | RowVersion::Bundle(_) => {
+                        result = Err(misshapen());
+                    }
                 }
-                RowVersion::Cell { .. } | RowVersion::Bundle(_) => {
-                    corrupt.get_or_insert_with(misshapen);
-                }
+                running.set(matches!(result, Ok(true)));
             },
         )?;
-        corrupt.map_or(Ok(()), Err)
+        result.map(drop)
     }
 
     /// Every row that differs from `self` to `after`, in key order, with its

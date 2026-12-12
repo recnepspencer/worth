@@ -252,6 +252,72 @@ fn a_firing_an_invariant_refuses_lands_nothing_and_fires_again() {
 }
 
 #[test]
+fn expiry_after_a_field_read_leaves_the_same_occurrence_due() {
+    use worth_query_host::{Grant, GrantTarget, Rights, Timestamp};
+    use worth_relational::ConflictReason;
+    let clock = clock();
+    let during = clock.clone();
+    let config = HomeConfig::new(
+        HOME,
+        clock.clone(),
+        worth_query_host::CursorKey::new([7; 32]),
+    );
+    let (home, _) = Home::<Day>::builder(RamMedia::new(&RamDisk::new()), config)
+        .on_schedule::<Recur>(move |w, occurrence| {
+            let templates = w.query(Templates { active: true })?;
+            for row in templates.rows() {
+                let title = w.field(row.id()?, Template::TITLE)?.unwrap();
+                w.insert(Task {
+                    title,
+                    period: occurrence.ordinal(),
+                })?;
+                during.advance(Duration::from_millis(500)).unwrap();
+            }
+            Ok(())
+        })
+        .open()
+        .unwrap();
+    let author = principal(&home, "author", EDITOR);
+    let definer = principal(&home, "definer", EDITOR);
+    let scope = EDITED_ELSEWHERE[0];
+    grant(
+        &home,
+        ("author elsewhere", author),
+        EDITOR,
+        GrantTarget::Scope(scope),
+    );
+    plan(&home.session(author).unwrap(), |w| {
+        w.in_scope(scope).insert(template("expires", true))
+    });
+    let governance = home.governance();
+    let temporary = Grant::allow(
+        governance.grant_id(b"temporary"),
+        definer,
+        Rights::of(super::fixture::VIEWER),
+        GrantTarget::Scope(scope),
+    )
+    .expiring_at(Timestamp::from_unix_micros(2_500_000));
+    governance.grant(&temporary).unwrap();
+    let planner = home.session(definer).unwrap();
+    recur_every_second(&home, &planner);
+    clock.advance(Duration::from_secs(1)).unwrap();
+    let head = planner.pin().unwrap().commit();
+    let error = home.tick_schedules(MAIN).unwrap_err();
+    assert!(
+        matches!(&error, Error::Relational(inner)
+        if matches!(**inner, worth_relational::Error::Conflict(ConflictReason::ReadSetChanged))),
+        "{error:?}"
+    );
+    assert_eq!(planner.pin().unwrap().commit(), head);
+    let fired = home.tick_schedules(MAIN).unwrap();
+    assert_eq!(fired.len(), 1);
+    // The tick is the current time on retry. The ordinal identifies the firing.
+    assert_eq!(fired[0].occurrence.ordinal(), 1);
+    assert!(fired[0].refused.is_none());
+    assert!(tasks(&planner).is_empty());
+}
+
+#[test]
 fn an_attempt_whose_query_scanned_a_table_runs_again_when_a_commit_adds_to_it() {
     let (home, planner, _) = day();
     plan(&planner, |w| w.insert(template("one", true)).map(drop));

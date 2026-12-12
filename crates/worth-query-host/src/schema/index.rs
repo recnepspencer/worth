@@ -58,6 +58,7 @@ pub(super) fn lower_indexes(
 ) -> Result<(SchemaBuilder, BTreeMap<&'static str, LoweredIndex>), Error> {
     let mut plans = BTreeMap::new();
     let mut extracted = BTreeSet::new();
+    let mut ordered = BTreeSet::new();
     for (position, index) in declared.iter().enumerate() {
         let layout = layouts
             .get(&TableId::derive(index.on()))
@@ -84,10 +85,11 @@ pub(super) fn lower_indexes(
                         "an ordered index orders by at least one field",
                     ));
                 };
-                builder = builder.index(IndexDecl::Ordered {
-                    aspect: layout.aspect_of(usize::from(first))?,
-                    field: 0,
-                });
+                // Named plans can share the same physical leading-key tree.
+                let aspect = layout.aspect_of(usize::from(first))?;
+                if ordered.insert(aspect) {
+                    builder = builder.index(IndexDecl::Ordered { aspect, field: 0 });
+                }
                 IndexPlan::Ordered {
                     leading: index.open_leading_key(layout.fields),
                 }

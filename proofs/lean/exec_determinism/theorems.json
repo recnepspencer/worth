@@ -1,6 +1,11 @@
 {
   "imports": ["ExecDeterminism"],
   "theorems": [
+    {"name": "ExecDeterminism.fields_budget", "type": "ExecDeterminism.BudgetStable ExecDeterminism.fields"},
+    {"name": "ExecDeterminism.fields_sound", "type": "ExecDeterminism.Sound ExecDeterminism.fields"},
+    {"name": "ExecDeterminism.caught_fields", "type": "∀ (base prior : ExecDeterminism.Fields) (key left : Nat), ExecDeterminism.finishFields base (some key, prior, left) = (base.1, prior.2 ++ [key])"},
+    {"name": "ExecDeterminism.ordered_fields", "type": "∀ (base : ExecDeterminism.Fields) (groups : List (List (ExecDeterminism.Slot ExecDeterminism.fields))), ExecDeterminism.finishFields base (ExecDeterminism.waves ExecDeterminism.fields base 0 groups) = ExecDeterminism.finishFields base (ExecDeterminism.serial ExecDeterminism.fields base 0 groups.flatten)"},
+    {"name": "ExecDeterminism.field_vector", "type": "ExecDeterminism.fieldObservations = ExecDeterminism.fieldVector"},
     {"name": "ExecDeterminism.square_budget", "type": "ExecDeterminism.BudgetStable (ExecDeterminism.mapMachine ExecDeterminism.square)"},
     {"name": "ExecDeterminism.keys_budget", "type": "ExecDeterminism.BudgetStable ExecDeterminism.keys"},
     {"name": "ExecDeterminism.keys_sound", "type": "ExecDeterminism.Sound ExecDeterminism.keys"},

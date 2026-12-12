@@ -23,6 +23,8 @@ pub struct HttpLimits {
     pub max_header_bytes: usize,
     pub max_headers: usize,
     pub max_body_bytes: usize,
+    /// Decoded multipart request or cumulative resumable file size.
+    pub max_upload_bytes: usize,
     pub max_queued_frames: usize,
     pub max_queued_bytes: usize,
     pub write_timeout: Duration,
@@ -38,6 +40,7 @@ impl Default for HttpLimits {
             max_headers: 64,
             max_header_bytes: 16384,
             max_body_bytes: 1024 * 1024,
+            max_upload_bytes: 1024 * 1024 * 1024,
             max_queued_frames: 16,
             max_queued_bytes: 256 * 1024,
             write_timeout: Duration::from_secs(10),

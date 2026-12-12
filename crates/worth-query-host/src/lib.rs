@@ -79,7 +79,7 @@ pub use live::{
 pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
-pub use read::{Confined, NeighborBatch, PinnedSnapshot, Reading, Walk};
+pub use read::{Confined, NeighborBatch, PinnedSnapshot, Reading, Walk, WalkRelation};
 pub use session::{
     reveal_intent, ActionPlan, ChangeKind, ChooseField, CommitLogPage, CommitRecord,
     DelegatedGovernance, FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest,
@@ -87,7 +87,10 @@ pub use session::{
     SessionSecrets, SessionUndo, TagChange,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed};
-pub use write::{action_intent, Acted, Committed, Draft, Run, RunKey, SecretSlot, Transition};
+pub use write::{
+    action_intent, Acted, Committed, Draft, EditStage, EditView, Run, RunKey, SecretSlot,
+    Transition,
+};
 
 pub use worth_authz::{
     Ability, ApprovalDiscard, AuthChallengePolicy, AuthenticatedEvent, BranchOperation,

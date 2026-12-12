@@ -1,11 +1,17 @@
 //! Control replies are never coalesced. A lagging peer replaces only
 //! *whole*, not yet started, live frames with the current shared reset.
 use super::ParkedConn;
-use crate::{live::Peer, tls::Tls, BackpressurePolicy, Error, HttpLimits, WorthHttpServer};
+use crate::{
+    live::Peer,
+    router::media::{Data, Reply},
+    server::{Caller, Permit},
+    tls::Tls,
+    BackpressurePolicy, Error, HttpLimits, WorthHttpServer,
+};
 use bytes::{Buf, Bytes};
 use std::{
     collections::VecDeque,
-    io::{self, Write},
+    io::{self, Read, Write},
 };
 use worth_query_decl::WorthProgram;
 
@@ -13,7 +19,14 @@ use worth_query_decl::WorthProgram;
 enum Packet {
     Head,
     Live(Peer),
+    Field(Box<Transfer>),
     Control,
+}
+
+struct Transfer {
+    data: Data,
+    caller: Caller,
+    _permit: Permit,
 }
 
 #[derive(Default)]
@@ -28,7 +41,46 @@ pub(crate) fn after(now: i64, d: std::time::Duration) -> i64 {
     now.saturating_add(i64::try_from(d.as_micros()).unwrap_or(i64::MAX))
 }
 
+impl Transfer {
+    // Only refill after the previous bytes (including TLS ciphertext) have
+    // drained. The final chunk retains the pin until it too has drained.
+    fn refill(&mut self, scratch: &mut [u8], limit: usize) -> Result<Option<Bytes>, Error> {
+        let next = match &mut self.data {
+            Data::Secret(bytes) if !bytes.is_empty() => bytes.split_to(bytes.len().min(limit)),
+            Data::Blob(reader) if reader.limit() > 0 => {
+                let n = scratch.len().min(limit);
+                let n = reader
+                    .read(scratch.get_mut(..n).ok_or(Error::Transport)?)
+                    .map_err(|_| Error::Transport)?;
+                if n == 0 {
+                    return Err(Error::Transport);
+                }
+                Bytes::copy_from_slice(scratch.get(..n).ok_or(Error::Transport)?)
+            }
+            Data::Blob(_) | Data::Secret(_) | Data::Empty => {
+                return Ok(None);
+            }
+        };
+        Ok(Some(next))
+    }
+}
+
 impl Outbound {
+    pub fn transfer(&mut self, reply: Reply, close: bool, caller: Caller, permit: Permit) {
+        self.packets.push_back((
+            reply.head(close),
+            Packet::Field(Box::new(Transfer {
+                data: reply.data,
+                caller,
+                _permit: permit,
+            })),
+        ));
+    }
+
+    pub fn transferring(&self) -> bool {
+        matches!(self.packets.front(), Some((_, Packet::Field(_))))
+    }
+
     pub fn queued(&self) -> (usize, usize) {
         self.packets
             .iter()
@@ -100,12 +152,18 @@ impl Outbound {
         safe
     }
 
-    fn advance(&mut self, n: usize) -> Result<(), Error> {
-        let (bytes, _) = self.packets.front_mut().ok_or(Error::Transport)?;
+    fn advance(&mut self, n: usize, scratch: &mut [u8], limit: usize) -> Result<(), Error> {
+        let (bytes, kind) = self.packets.front_mut().ok_or(Error::Transport)?;
         bytes.advance(n);
         self.partial = !bytes.is_empty();
         if !self.partial {
-            self.packets.pop_front();
+            if let Packet::Field(transfer) = kind
+                && let Some(next) = transfer.refill(scratch, limit)?
+            {
+                *bytes = next;
+            } else {
+                self.packets.pop_front();
+            }
         }
         Ok(())
     }
@@ -117,17 +175,18 @@ impl Outbound {
         scratch: &mut [u8],
         now: i64,
         limits: HttpLimits,
-        authorized: &dyn Fn(Option<&Peer>) -> bool,
+        authorized: &dyn Fn(Option<&Peer>, Option<&Caller>) -> bool,
     ) -> Result<(), Error> {
         loop {
             // A data wake schedules another evaluation. Only loss of
             // authority fences output, including pending ciphertext.
             if let Some((_, kind)) = self.packets.front() {
-                let owner = match kind {
-                    Packet::Live(owner) => Some(owner),
-                    Packet::Control | Packet::Head => None,
+                let (owner, caller) = match kind {
+                    Packet::Live(owner) => (Some(owner), None),
+                    Packet::Field(transfer) => (None, Some(&transfer.caller)),
+                    Packet::Control | Packet::Head => (None, None),
                 };
-                if !authorized(owner) {
+                if !authorized(owner, caller) {
                     return Err(Error::Unauthorized);
                 }
             }
@@ -143,7 +202,7 @@ impl Outbound {
                     tls.pending = Vec::new();
                     if self.encrypted != 0 {
                         let n = std::mem::take(&mut self.encrypted);
-                        self.advance(n)?;
+                        self.advance(n, scratch, limits.max_queued_bytes)?;
                     }
                 }
             } else if let Some((bytes, _)) = self.packets.front_mut() {
@@ -162,7 +221,7 @@ impl Outbound {
                 if n == 0 {
                     break;
                 }
-                self.advance(n)?;
+                self.advance(n, scratch, limits.max_queued_bytes)?;
             } else {
                 self.deadline = None;
                 self.packets = VecDeque::new();
@@ -194,19 +253,29 @@ impl ParkedConn {
         server: &WorthHttpServer<P>,
     ) -> Result<(), Error> {
         while !self.abort {
+            let transferring = self.out.transferring();
             let result = self.out.flush(
                 writer,
                 &mut self.tls,
                 scratch,
                 now,
                 server.limits,
-                &|owner| {
-                    self.mode
-                        .authorized(server, owner.or(self.peer.as_ref()), now)
+                &|owner, caller| {
+                    caller.is_none_or(|c| server.check_standing(c).is_ok())
+                        && self
+                            .mode
+                            .authorized(server, owner.or(self.peer.as_ref()), now)
                 },
             );
+            if transferring && !self.out.transferring() && matches!(self.mode, super::Mode::Http) {
+                self.read_deadline = Some(after(now, server.limits.read_timeout));
+            }
             if !matches!(result, Err(Error::Unauthorized)) {
                 return result;
+            }
+            if self.out.transferring() {
+                self.abort = true;
+                break;
             }
             self.revoke(server.limits);
         }

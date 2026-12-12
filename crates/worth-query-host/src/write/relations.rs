@@ -73,7 +73,8 @@ impl<P, A> Draft<'_, P, A> {
         A: WritesField<R, I>,
     {
         let layout = self.core.lowered.layout(R::RELATION.table())?;
-        self.set_slot(layout, (id.id(), field.index()), value.write_slot()?)
+        self.field_stage()
+            .set_slot(layout, (id.id(), field.index()), value.write_slot()?)
     }
 
     /// Clears optional payload field `field` of edge `id`: an explicit
@@ -88,7 +89,8 @@ impl<P, A> Draft<'_, P, A> {
         A: WritesField<R, I>,
     {
         let layout = self.core.lowered.layout(R::RELATION.table())?;
-        self.set_slot(layout, (id.id(), field.index()), None)
+        self.field_stage()
+            .set_slot(layout, (id.id(), field.index()), None)
     }
 
     /// Removes edge `id`: its row, and with it its edge.
@@ -117,7 +119,10 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<R>,
     {
         let fields: Vec<usize> = (0..R::FIELDS.len()).collect();
-        let Some(payload) = self.read_slots((R::RELATION.table(), id.id()), &fields)? else {
+        let Some(payload) = self
+            .fields()?
+            .read_slots((R::RELATION.table(), id.id()), &fields)?
+        else {
             return Ok(None);
         };
         let (from, to) = self.stored_ends::<R>(id.id())?;

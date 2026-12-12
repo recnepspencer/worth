@@ -1,0 +1,24 @@
+error[E0277]: `Store` does not declare `Alias`
+  --> tests/suite/ui/component_undeclared_alias.rs:25:29
+   |
+25 |     let _ = pin.component::<Alias>(alias, &[], 1, 0);
+   |                             ^^^^^ not listed in this program
+   |
+   = note: add `Alias` to the program's worth_program! lists
+help: the trait `Declares<Alias>` is not implemented for `Store`
+      but trait `Declares<Part>` is implemented for it
+  --> tests/suite/ui/component_undeclared_alias.rs:16:1
+   |
+16 | / worth_program! {
+17 | |     pub struct Store;
+   | |____________________^
+   = help: for that trait implementation, expected `Part`, found `Alias`
+note: required by a bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::component`
+  --> src/read/graph.rs
+   |
+   |     pub fn component<E: WorthEntity>(
+   |            --------- required by a bound in this associated function
+...
+   |         P: Declares<E>,
+   |            ^^^^^^^^^^^ required by this bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::component`
+   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

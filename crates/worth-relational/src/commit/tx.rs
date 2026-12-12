@@ -286,11 +286,7 @@ impl Tx {
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Result<Option<Vec<Value>>, Error> {
-        let placement = require(&mut self.rows, entity)?;
-        Ok(self
-            .rows
-            .get(&aspect_key(placement, entity, aspect))?
-            .map(|fields| fields.to_vec()))
+        self.rows.aspect_cell(entity, aspect)
     }
 
     /// Removes `aspect` from `entity`.

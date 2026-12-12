@@ -115,11 +115,16 @@ impl Tx {
         Ok(self.rows.count(&range)? > 0)
     }
 
-    /// Makes branch entity `from` reference global record `record`.
-    pub fn reference_record(&mut self, from: EntityId, record: EntityId) -> Result<(), Error> {
-        if self.home.get(&record_key(record))?.is_none() {
+    pub(super) fn require_record(&mut self, record: EntityId) -> Result<(), Error> {
+        if !self.home.contains(&record_key(record))? {
             return Err(Error::UnknownEntity(record));
         }
+        Ok(())
+    }
+
+    /// Makes branch entity `from` reference global record `record`.
+    pub fn reference_record(&mut self, from: EntityId, record: EntityId) -> Result<(), Error> {
+        self.require_record(record)?;
         // The marker counts references, so a reference taken again after
         // an unreference still writes it and conflicts a racing deletion.
         let marker = reference_marker(record, self.branch);

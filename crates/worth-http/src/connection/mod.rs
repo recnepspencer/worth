@@ -53,7 +53,7 @@ pub(crate) struct ParkedConn {
     read_deadline: Option<i64>,
     keepalive: Option<i64>,
     pub abort: bool,
-    pub deferred: Vec<u8>,
+    pub deferred: zeroize::Zeroizing<Vec<u8>>,
     // Last to drop so shutdown observes released requests and live holders.
     _permit: Permit,
 }
@@ -73,7 +73,7 @@ impl ParkedConn {
             read_deadline: Some(deadline),
             keepalive: None,
             abort: false,
-            deferred: Vec::new(),
+            deferred: zeroize::Zeroizing::default(),
         }
     }
 
@@ -219,8 +219,9 @@ impl ParkedConn {
         input: &mut &[u8],
         now: i64,
         waker: &Arc<Waker>,
+        verified_chunk: &mut bool,
     ) {
-        while !input.is_empty() && !self.abort {
+        while (!input.is_empty() || self.verifying()) && !self.abort {
             match &self.mode {
                 Mode::Closing(_) => break,
                 Mode::Events => {
@@ -231,17 +232,24 @@ impl ParkedConn {
                     if !self.out.empty() {
                         break;
                     }
-                    if let Err(e) = self.http(server, input, waker) {
+                    if let Err(e) = self.dispatch(server, input, waker, verified_chunk) {
                         self.out.control(framing::problem(&e));
                         self.mode = Mode::Closing(None);
                         self.request = None;
+                        break;
+                    }
+                    if self.verifying() {
                         break;
                     }
                     if matches!(self.mode, Mode::Events | Mode::Socket(_)) {
                         self.keepalive = Some(after(now, std::time::Duration::from_secs(30)));
                         self.read_deadline = None;
                         self.deliver(now, None, server.limits);
-                    } else if self.request.is_none() && self.header.is_empty() {
+                    } else if self.out.transferring() {
+                        self.read_deadline = None;
+                    } else if self.request.as_ref().is_some_and(|req| req.uploading())
+                        || self.request.is_none() && self.header.is_empty()
+                    {
                         self.read_deadline = Some(after(now, server.limits.read_timeout));
                     }
                 }

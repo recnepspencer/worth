@@ -4,7 +4,7 @@
 //! draft reads its own writes back, refusing a field its writer may not
 //! observe.
 
-use worth_query_decl::Counter;
+use worth_query_decl::{ActionWrite, Counter, WorthAction, Writes, WritesField};
 use worth_query_host::{Ability, Error};
 
 use super::super::fixture::text;
@@ -15,6 +15,13 @@ use super::program::{
 
 #[test]
 fn an_action_declaring_two_fields_writes_them() {
+    assert_eq!(
+        Relabel::ACTION.written(),
+        [
+            ActionWrite::Field(Account::LABEL.id()),
+            ActionWrite::Field(Account::NOTE.id()),
+        ]
+    );
     let home = home();
     let teller = member(&home, "teller", TELLER);
     let north = open_account(&teller, NORTH, open_hub(&teller), "north").account;
@@ -26,6 +33,89 @@ fn an_action_declaring_two_fields_writes_them() {
     let account = teller.pin().unwrap().view(north).unwrap();
     assert_eq!(account.label, text("North Prime"));
     assert_eq!(account.note, Some(text("renamed")));
+}
+
+// Deliberately overstate the derived permissions. Runtime confinement must
+// still enforce Relabel's two declared fields, including within a batch.
+impl WritesField<Account, { Account::CREDIT_LIMIT.position() }> for Relabel {}
+impl WritesField<Account, { Account::BALANCE.position() }> for Relabel {}
+impl Writes<Account> for Relabel {}
+
+#[test]
+fn ordered_edits_accept_both_declared_fields() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let id = open_account(&teller, NORTH, open_hub(&teller), "north").account;
+    act::<Relabel, _>(&teller, |w| {
+        w.edit_ordered(
+            &[()],
+            |_, _| Ok(()),
+            |s, ()| {
+                s.set(id, Account::LABEL, text("new"))?;
+                s.set(id, Account::NOTE, Some(text("updated")))
+            },
+        )
+    })
+    .unwrap();
+    let account = teller.pin().unwrap().view(id).unwrap();
+    assert_eq!(account.label, text("new"));
+    assert_eq!(account.note, Some(text("updated")));
+}
+
+fn refused(result: Result<(), Error>) {
+    assert!(
+        matches!(
+            result,
+            Err(Error::UndeclaredWrite {
+                action: "bank.relabel",
+                wrote: "bank.account"
+            })
+        ),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn a_sibling_field_is_refused_in_ordinary_and_ordered_writes() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let id = open_account(&teller, NORTH, open_hub(&teller), "north").account;
+    let head = teller.pin().unwrap().commit();
+    for ordered in [true, false] {
+        refused(act::<Relabel, _>(&teller, |w| {
+            w.set(id, Account::LABEL, text("discard"))?;
+            if ordered {
+                w.edit_ordered(
+                    &[()],
+                    |_, _| Ok(()),
+                    |s, ()| s.set(id, Account::CREDIT_LIMIT, 900),
+                )
+            } else {
+                w.set(id, Account::CREDIT_LIMIT, 900)
+            }
+        }));
+        assert_eq!(teller.pin().unwrap().commit(), head);
+    }
+}
+
+#[test]
+fn field_access_grants_neither_counter_nor_whole_row_writes() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let opened = open_account(&teller, NORTH, hub, "north");
+    let head = teller.pin().unwrap().commit();
+    // Even when only the label changes, put requires a whole-row declaration.
+    refused(act::<Relabel, _>(&teller, |w| {
+        w.put(
+            opened.account,
+            super::program::account(opened.customer, hub, "new"),
+        )
+    }));
+    refused(act::<Relabel, _>(&teller, |w| {
+        w.add(opened.account, Account::BALANCE, 1)
+    }));
+    assert_eq!(teller.pin().unwrap().commit(), head);
 }
 
 #[test]

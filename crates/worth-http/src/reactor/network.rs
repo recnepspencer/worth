@@ -1,4 +1,4 @@
-use super::{ConnectionId, Error, Reactor, TlsConfig, LISTENER, SCRATCH, WAKE};
+use super::{ConnectionId, Error, Reactor, TlsConfig, Turn, LISTENER, SCRATCH, WAKE};
 use mio::{
     net::{TcpListener, TcpStream},
     Events, Interest, Token,
@@ -36,6 +36,9 @@ impl<P: WorthProgram> Reactor<'_, P> {
         let mut events = Events::with_capacity(256);
         let mut buffer = Box::new([0u8; SCRATCH]);
         let mut listening = true;
+        // A socket that yielded before WouldBlock may receive no new edge.
+        // Poll without sleeping and merge it with the next ready cohort.
+        let mut pending = BTreeSet::new();
         loop {
             if listening && self.server.draining() {
                 self.poll
@@ -48,7 +51,11 @@ impl<P: WorthProgram> Reactor<'_, P> {
             if !listening && self.connections.is_empty() {
                 return Ok(());
             }
-            let timeout = self.next_timeout()?;
+            let timeout = if pending.is_empty() {
+                self.next_timeout()?
+            } else {
+                Some(std::time::Duration::ZERO)
+            };
             match self.poll.poll(&mut events, timeout) {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(_) => return Err(Error::Transport),
@@ -59,6 +66,7 @@ impl<P: WorthProgram> Reactor<'_, P> {
                 listening.then_some(&listener),
                 tls,
                 buffer.as_mut(),
+                &mut pending,
             )?;
         }
     }
@@ -69,8 +77,9 @@ impl<P: WorthProgram> Reactor<'_, P> {
         listener: Option<&TcpListener>,
         tls: &TlsConfig,
         buffer: &mut [u8],
+        pending: &mut BTreeSet<usize>,
     ) -> Result<(), Error> {
-        let mut ready = BTreeSet::new();
+        let mut ready = std::mem::take(pending);
         let mut accepting = false;
         for event in events {
             match event.token() {
@@ -104,7 +113,7 @@ impl<P: WorthProgram> Reactor<'_, P> {
             };
             let io = entry.socket.take().ok_or(Error::Transport)?;
             let mut socket = Socket { io, id };
-            if self.service(&mut socket, buffer).unwrap_or(false) {
+            if self.service(&mut socket, buffer, pending).unwrap_or(false) {
                 self.connections
                     .get_mut(index)
                     .ok_or(Error::Transport)?
@@ -167,16 +176,24 @@ impl<P: WorthProgram> Reactor<'_, P> {
         Ok(())
     }
 
-    fn service(&mut self, socket: &mut Socket, buffer: &mut [u8]) -> Result<bool, Error> {
-        let mut progress = self.step(socket.id, &[], &mut socket.io)?;
-        while !progress.closed && !progress.wants_write {
-            match socket.io.read(buffer) {
+    fn service(
+        &mut self,
+        socket: &mut Socket,
+        buffer: &mut [u8],
+        pending: &mut BTreeSet<usize>,
+    ) -> Result<bool, Error> {
+        let mut turn = Turn::new(&mut socket.io);
+        let mut progress = self.advance(socket.id, &[], &mut turn)?;
+        while !progress.closed && !progress.wants_write && !progress.needs_step && !turn.exhausted()
+        {
+            let limit = turn.read_left.min(buffer.len());
+            match turn.output.read(buffer.split_at_mut(limit).0) {
                 Ok(0) => return Ok(false),
                 Ok(n) => {
-                    progress = self.step(
+                    progress = self.advance(
                         socket.id,
                         buffer.get(..n).ok_or(Error::Transport)?,
-                        &mut socket.io,
+                        &mut turn,
                     )?
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
@@ -187,6 +204,7 @@ impl<P: WorthProgram> Reactor<'_, P> {
         if progress.closed {
             return Ok(false);
         }
+        let yielded = turn.exhausted() || progress.needs_step;
         let interest = if progress.wants_write {
             Interest::WRITABLE
         } else {
@@ -196,6 +214,9 @@ impl<P: WorthProgram> Reactor<'_, P> {
             .registry()
             .reregister(&mut socket.io, Token(socket.id.index), interest)
             .map_err(|_| Error::Transport)?;
+        if yielded {
+            pending.insert(socket.id.index);
+        }
         Ok(true)
     }
 }

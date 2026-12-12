@@ -7,17 +7,19 @@
 //! as its formula evaluates over the cells it names as the attempt leaves
 //! them, each read as the writer may read it.
 
+use std::collections::BTreeSet;
+
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
     Declares, EntityRef, FieldRef, FieldType, FormulaRead, WorthEntity, WorthQuery,
 };
-use worth_relational::Reader;
+use worth_relational::{FieldReader, ReadView, Reader};
 use worth_value::Value;
 
 use super::Draft;
 use crate::disclose::Pinned;
-use crate::home::Fenced;
+use crate::home::{Core, Fenced};
 use crate::query::{self, QueryCall, QueryPage};
 use crate::schema::{evaluate, ClassSide, EntityLayout};
 use crate::Error;
@@ -30,7 +32,10 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<E>,
     {
         let fields: Vec<usize> = (0..E::FIELDS.len()).collect();
-        let Some(slots) = self.read_slots((E::ENTITY.table(), id.id()), &fields)? else {
+        let Some(slots) = self
+            .fields()?
+            .read_slots((E::ENTITY.table(), id.id()), &fields)?
+        else {
             return Ok(None);
         };
         Ok(Some(E::from_slots(&slots)?))
@@ -56,10 +61,16 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<E>,
     {
-        let slots = self.read_slots((E::ENTITY.table(), id.id()), &[field.index()])?;
-        let slot = slots.ok_or(Error::NotFound(id.id()))?;
-        let value = slot.into_iter().next().flatten();
-        Ok(value.map(|value| T::from_value(&value)).transpose()?)
+        self.fields()?.field(id, field)
+    }
+
+    pub(super) fn fields(&mut self) -> Result<Fields<'_>, Error> {
+        Ok(Fields {
+            tx: self.tx.field_reader()?,
+            core: self.core,
+            view: self.view,
+            created: &self.log.created,
+        })
     }
 
     /// The first page of declared query `query`, run as
@@ -101,6 +112,28 @@ impl<P, A> Draft<'_, P, A> {
         };
         query::run(&pinned, call)
     }
+}
+
+/// Both ordinary and ordered reads use this decoder, including every
+/// recursive read of a derived field.
+pub(super) struct Fields<'a> {
+    pub(super) tx: FieldReader<'a>,
+    pub(super) core: &'a Core,
+    pub(super) view: &'a ReadView,
+    pub(super) created: &'a BTreeSet<EntityId>,
+}
+
+impl Fields<'_> {
+    pub(super) fn field<E: WorthEntity, T: FieldType, const I: u16>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, T, I>,
+    ) -> Result<Option<T>, Error> {
+        let slots = self.read_slots((E::ENTITY.table(), id.id()), &[field.index()])?;
+        let slot = slots.ok_or(Error::NotFound(id.id()))?;
+        let value = slot.into_iter().next().flatten();
+        Ok(value.map(|value| T::from_value(&value)).transpose()?)
+    }
 
     /// The slots of `fields` of row `id` of `table`, in order, each
     /// field's disclosure judged before its cell is read.
@@ -109,11 +142,8 @@ impl<P, A> Draft<'_, P, A> {
         (table, id): (TableId, EntityId),
         fields: &[usize],
     ) -> Result<Option<Vec<Option<Value>>>, Error> {
-        match self.visible(id) {
-            Err(Error::NotFound(_)) => return Ok(None),
-            seen => seen?,
-        }
-        if !self.tx.exists(id)? {
+        let created = self.created.contains(&id);
+        if (!created && !self.tx.visible(id)?) || !self.tx.exists(id)? {
             return Ok(None);
         }
         let core = self.core;
@@ -121,7 +151,7 @@ impl<P, A> Draft<'_, P, A> {
         let aspects = (fields.iter())
             .map(|field| layout.aspect_of(*field))
             .collect::<Result<Vec<_>, _>>()?;
-        if !self.log.created.contains(&id) {
+        if !created {
             let verdicts = self.view.fields(id, &aspects)?;
             for (field, verdict) in fields
                 .iter()

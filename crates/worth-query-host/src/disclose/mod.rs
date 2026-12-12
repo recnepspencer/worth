@@ -8,8 +8,8 @@ mod probe;
 
 pub use entity::DisclosedEntity;
 pub(crate) use entity::{
-    disclose_fields, disclose_ordered, disclose_rows, disclose_scan, disclosed_cell, observed,
-    projected, record_slots, Slots,
+    decode, disclose_fields, disclose_ordered, disclose_rows, disclose_scan, disclosed_cell,
+    observed, projected, record_slots, Slots,
 };
 pub use pinned::FieldRevision;
 pub(crate) use pinned::Pinned;
