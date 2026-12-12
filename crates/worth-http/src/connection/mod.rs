@@ -116,11 +116,8 @@ impl ParkedConn {
             return;
         }
         if server.draining() && self.request.is_none() {
-            if self.mode.authorized(server, self.peer.as_ref(), now) {
-                self.finish(1001, limits);
-            } else {
-                self.close_revoked(None, limits);
-            }
+            // Flush checks standing before every write, including the first close byte.
+            self.finish(1001, limits);
         } else if self.read_deadline.is_some_and(|at| now >= at) {
             self.abort = true;
         } else if self.peer.is_some() {
@@ -180,10 +177,6 @@ impl ParkedConn {
                 .map(|revoked| self.format(&revoked)),
             Mode::Http | Mode::Closing(_) => None,
         };
-        self.close_revoked(notice, limits);
-    }
-
-    fn close_revoked(&mut self, notice: Option<Bytes>, limits: HttpLimits) {
         self.read_deadline = None;
         self.keepalive = None;
         self.peer = None;
