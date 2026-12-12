@@ -31,7 +31,10 @@ fn an_unready_head_runs_alone_and_a_collision_preserves_later_independent_work()
             Ok::<_, Error>(((key, state.contains(&(key, false))), key))
         },
         |prior, key| prior.contains(key),
-        Vec::push,
+        |state, value, key| {
+            state.push(value);
+            Ok(key)
+        },
     );
     assert_eq!(
         answer,
@@ -41,6 +44,55 @@ fn an_unready_head_runs_alone_and_a_collision_preserves_later_independent_work()
     attempts.sort();
     assert_eq!(attempts, [(0, 0), (1, 1), (1, 1), (1, 2), (2, 1)]);
     assert_eq!(work.ledger().span_units(), 2);
+}
+
+#[test]
+fn a_no_op_preserves_reuse_and_an_extra_write_invalidates_only_its_reader() {
+    for policy in policies().into_iter().chain([automatic(1)]) {
+        let work = Work::new(
+            policy,
+            ExecutionBudget::UNLIMITED,
+            CancellationToken::never(),
+        );
+        let attempts = Mutex::new(Vec::new());
+        let accepted = std::cell::RefCell::new(Vec::new());
+        let result = work.speculate_ordered_waves(
+            &Vec::new(),
+            &[('a', 'z'), ('b', 'a'), ('c', 'x')],
+            |_, _| true,
+            |child, state, &(item, key)| {
+                attempts.lock().unwrap().push(item);
+                let found = state.contains(&key);
+                child.charge(if found { 2 } else { 1 }, ChargedBytes::ZERO)?;
+                let proposal = if found { 'd' } else { item };
+                Ok::<_, Error>((proposal, (key, found)))
+            },
+            |writes: &[Vec<char>], (key, _)| writes.iter().any(|set| set.contains(key)),
+            |state, proposal, read| {
+                accepted.borrow_mut().push((proposal, read));
+                let writes = match proposal {
+                    'a' => vec![],
+                    'b' => vec!['b', 'x'],
+                    other => vec![other],
+                };
+                state.extend(&writes);
+                Ok(writes)
+            },
+        );
+        assert_eq!(result, Ok(vec!['b', 'x', 'd']));
+        assert_eq!(
+            accepted.into_inner(),
+            [('a', ('z', false)), ('b', ('a', false)), ('d', ('x', true))]
+        );
+        assert_eq!(work.ledger().work_units(), 4);
+        let mut calls = attempts.into_inner().unwrap();
+        calls.sort();
+        let mut expected = vec!['a', 'b', 'c'];
+        if policy.max_workers().get() > 1 {
+            expected.push('c');
+        }
+        assert_eq!(calls, expected);
+    }
 }
 
 #[test]
@@ -63,10 +115,13 @@ fn a_retry_replaces_its_footprint_for_every_later_candidate() {
                     0
                 };
                 child.charge(writes, ChargedBytes::new(writes))?;
-                Ok::<_, Error>((writes, (reads, writes)))
+                Ok::<_, Error>((writes, reads))
             },
-            |prior, (reads, _)| prior.iter().any(|(_, writes)| writes & reads != 0),
-            |state, writes| *state |= writes,
+            |prior, reads| prior.iter().any(|writes| writes & reads != 0),
+            |state, writes, _| {
+                *state |= writes;
+                Ok(writes)
+            },
         );
         assert_eq!(state, Ok(7));
         assert_eq!(work.ledger().work_units(), 7);
@@ -96,7 +151,10 @@ fn a_stale_error_cannot_hide_the_first_real_failure_or_prefix_budget_stop() {
                     Ok((1, ()))
                 },
                 |_, _| false,
-                |state, delta| *state += delta,
+                |state, delta, ()| {
+                    *state += delta;
+                    Ok(())
+                },
             );
             if ceiling == 5 {
                 assert_eq!(
@@ -129,7 +187,10 @@ fn a_smaller_serial_allowance_rechecks_a_success_even_without_a_conflict() {
                 Ok::<_, Error>((accepted, ()))
             },
             |_, _| false,
-            Vec::push,
+            |state, value, ()| {
+                state.push(value);
+                Ok(())
+            },
         );
         assert_eq!(answer, Ok(vec![true, false, true]));
         assert_eq!(work.ledger().charged_bytes().get(), 6);
@@ -179,7 +240,10 @@ fn evaluator_panics_are_indexed_in_the_original_input_and_return_every_helper() 
                 Ok((1, ()))
             },
             |_, _| false,
-            |state, delta| *state += delta,
+            |state, delta, ()| {
+                *state += delta;
+                Ok(())
+            },
         );
         let expected = if earlier_error {
             Failure::Item(1)
@@ -217,7 +281,10 @@ fn mid_wave_cancellation_joins_both_workers_and_latches_the_request_stop() {
             Ok::<_, Error>((item, ()))
         },
         |_, _| false,
-        |state, value| *state += value,
+        |state, value, ()| {
+            *state += value;
+            Ok(())
+        },
     );
     assert_eq!(answer, Err(Error::Cancelled));
     assert_eq!(work.check_stop(), Err(Error::Cancelled));
@@ -264,7 +331,10 @@ fn a_full_lease_runs_nested_maps_and_parallel_tree_builds_inline() {
                 Ok::<_, Error>((tree.value().unwrap().0, ()))
             },
             |_, _| false,
-            Vec::push,
+            |state, value, ()| {
+                state.push(value);
+                Ok(())
+            },
         );
         (result, work.ledger())
     };

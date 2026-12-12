@@ -105,7 +105,10 @@ fn a_panicking_ordered_evaluator_keeps_its_original_index_and_nested_charges() {
                 })
             },
             |_, _| false,
-            |s, d| *s += d,
+            |s, d, ()| {
+                *s += d;
+                Ok(())
+            },
         );
         assert_eq!(
             answer,
@@ -137,7 +140,10 @@ fn cancel_after_first(ceiling: u64, expected: Error, spent: u64) {
                 result.map(|()| (1, ()))
             },
             |_, _| false,
-            |s, d| *s += d,
+            |s, d, ()| {
+                *s += d;
+                Ok(())
+            },
         );
         assert_eq!(answer, Err(expected), "{policy:?}");
         let ledger = work.ledger();
@@ -165,6 +171,48 @@ fn cancellation_after_the_first_refusal_preserves_the_budget_error() {
 }
 
 #[test]
+fn a_stage_refusal_discards_scratch_but_keeps_its_reads_and_accepted_charges() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    for policy in widths() {
+        let base = vec![41];
+        let work = Work::new(
+            policy,
+            ExecutionBudget::UNLIMITED,
+            CancellationToken::never(),
+        );
+        let reads = std::cell::RefCell::new(Vec::new());
+        let later_failed = AtomicBool::new(false);
+        let answer = work.speculate_ordered_waves(
+            &base,
+            &[1, 2],
+            |_, _| true,
+            |piece, state, &item| {
+                piece.charge(item, BYTE)?;
+                if item == 2 {
+                    later_failed.store(true, Ordering::Relaxed);
+                    return Err(Failure::Item(2));
+                }
+                Ok((state[0] + 1, state[0]))
+            },
+            |_, _| false,
+            |scratch, proposal, read| {
+                scratch.push(proposal);
+                reads.borrow_mut().push(read);
+                Err::<(), _>(Failure::Item(read))
+            },
+        );
+        assert_eq!(answer, Err(Failure::Item(41)));
+        assert_eq!(base, [41]);
+        assert_eq!(reads.into_inner(), [41]);
+        assert_eq!(later_failed.into_inner(), policy.max_workers().get() > 1);
+        assert_eq!(work.ledger().work_units(), 1);
+        assert_eq!(work.ledger().charged_bytes(), BYTE);
+        assert_eq!(work.ledger().span_units(), 1);
+    }
+}
+
+#[test]
 fn apply_sees_only_the_budget_left_by_its_child() {
     for policy in widths() {
         let work = Work::new(
@@ -182,11 +230,12 @@ fn apply_sees_only_the_budget_left_by_its_child() {
                 Ok::<_, Error>((units, ()))
             },
             |_, _| false,
-            |s, d| {
+            |s, d, ()| {
                 if d == 1 {
                     charged.set(Some(work.charge(1, BYTE)));
                 }
                 *s += d;
+                Ok(())
             },
         );
         assert_eq!(answer, Ok(1));
@@ -217,7 +266,10 @@ fn a_charge_by_apply_reduces_the_next_items_allowance() {
                 Ok::<_, Error>(((), ()))
             },
             |_, _| false,
-            |_, _| work.charge(1, BYTE).unwrap(),
+            |_, _, ()| {
+                work.charge(1, BYTE).unwrap();
+                Ok(())
+            },
         );
         assert_eq!(
             answer,
@@ -251,10 +303,11 @@ fn a_nested_wave_and_its_reentrant_apply_share_the_request_ceiling() {
                         Ok::<_, Error>((cost, ()))
                     },
                     |_, _| false,
-                    |_, cost| {
+                    |_, cost, ()| {
                         if cost == 1 {
                             request.charge(1, BYTE).unwrap();
                         }
+                        Ok(())
                     },
                 )
             });

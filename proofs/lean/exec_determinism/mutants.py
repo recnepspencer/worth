@@ -16,9 +16,16 @@ MUTANTS = [
     ("reuse a stale error", "independent || ps.isEmpty", "true"),
     ("skip the conflict check", "!m.conflict ps p", "true"),
     ("retry on the old base", "then a else m.eval s left x.1", "then a else m.eval base left x.1"),
-    ("drop the new footprint", "(left - a.cost) (ps ++ [p]) xs", "(left - a.cost) ps xs"),
-    ("forget failed work", "| .error e => (some e, s, left - a.cost)\n    | .ok (d, p)",
-     "| .error e => (some e, s, left)\n    | .ok (d, p)"),
+    ("drop the new footprint", "(left - a.cost) (ps ++ [w]) xs", "(left - a.cost) ps xs"),
+    ("forget failed work", "x\n    match a.answer with\n    | .error e => (some e, s, left - a.cost)",
+     "x\n    match a.answer with\n    | .error e => (some e, s, left)"),
+    ("ignore a stage refusal", "| .error e => (some e, s, left - a.cost)\n      | .ok (t, w)",
+     "| .error _ => settle m independent base cap s (left - a.cost) ps xs\n      | .ok (t, w)"),
+    ("omit the empty interval read", "⟨.ok (d, i), i, false⟩",
+     "⟨.ok (d, if i == 6 && !s.contains i then 0 else i), i, false⟩"),
+    ("report the proposal instead of the staged write", ".ok (s ++ [w], w)", ".ok (s ++ [w], d)"),
+    ("report the original key after retry", ".ok (s ++ [w], w)",
+     ".ok (s ++ [w], if r == 6 then r else w)"),
 ]
 
 

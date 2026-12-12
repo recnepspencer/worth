@@ -7,6 +7,7 @@
     {"name": "ExecDeterminism.map_ordered_serial_equiv", "type": "∀ {I D : Type} (f : Nat → I → ExecDeterminism.Attempt D Unit), ExecDeterminism.BudgetStable (ExecDeterminism.mapMachine f) → ∀ (cap : Nat) (xs : List (I × Bool)), ExecDeterminism.settle (ExecDeterminism.mapMachine f) true [] cap [] cap [] xs = ExecDeterminism.serial (ExecDeterminism.mapMachine f) [] cap xs"},
     {"name": "ExecDeterminism.speculate_waves_serial_equiv", "type": "∀ (m : ExecDeterminism.Machine), ExecDeterminism.BudgetStable m → ExecDeterminism.Sound m → ∀ (s : m.S) (left : Nat) (groups : List (List (ExecDeterminism.Slot m))), ExecDeterminism.waves m s left groups = ExecDeterminism.serial m s left groups.flatten"},
     {"name": "ExecDeterminism.map_vector", "type": "ExecDeterminism.mapObservations = ExecDeterminism.mapVector"},
+    {"name": "ExecDeterminism.stage_vector", "type": "ExecDeterminism.stageObservations = ExecDeterminism.stageVector"},
     {"name": "ExecDeterminism.wave_vector", "type": "ExecDeterminism.waveObservations = ExecDeterminism.waveVector"},
     {"name": "ExecDeterminism.missing_conflict_changes_state", "type": "ExecDeterminism.observe (ExecDeterminism.waves ExecDeterminism.blind [] 7 [ExecDeterminism.slots ExecDeterminism.firstWave]) ≠ ExecDeterminism.observe (ExecDeterminism.serial ExecDeterminism.blind [] 7 (ExecDeterminism.slots ExecDeterminism.firstWave))"}
   ]

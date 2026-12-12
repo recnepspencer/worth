@@ -32,20 +32,28 @@ impl Work {
             &mut (),
             |work, (), item| map(work, item),
             |_, _| false,
-            |(), value| value,
+            |(), value| Ok(value),
         )
     }
 
-    /// Applies deltas in input order to a clone of `base`, returning the new
-    /// state. Each wave is the longest contiguous prefix ready on its base.
+    /// Stages proposals in input order on an isolated clone of `base`.
+    /// Each wave is the longest contiguous prefix ready on its base.
     /// If the first item is not ready for speculation, it runs alone on the
     /// current state, where the evaluator can report a missing prerequisite.
     ///
     /// Evaluation must be deterministic and side-effect free apart from
-    /// charges on the supplied child. A false conflict answer must guarantee
-    /// the same delta, footprint and charges after the settled writes. Report
-    /// conflicts conservatively when unsure. An error has no footprint, so
-    /// after any earlier write it too is checked again on the current state.
+    /// charges on the supplied child. It returns a proposal and its observed
+    /// dependencies, including absence. Returning false from `conflicts`
+    /// guarantees the same proposal, observations and charges after the
+    /// preceding staged writes in this wave. Report conflicts conservatively.
+    /// A speculative error after the first item is always re-evaluated.
+    ///
+    /// `apply` receives the accepted proposal and observations, even for a
+    /// no-op. Return the actual write footprint, including any extra writes.
+    /// An error stops settlement and drops the entire candidate. Keep changes
+    /// isolated from `base` and defer external effects. To retain reads behind
+    /// a caught refusal, carry it as a proposal with observations and record
+    /// the accepted reads in the enclosing attempt before returning the error.
     ///
     /// Only the serial prefix counts, including the first failing evaluation.
     /// Each piece settles before `apply` and before checking for cancellation
@@ -61,7 +69,7 @@ impl Work {
     /// let _answer = fresh().speculate_ordered_waves(&(), &[()], |_, _| true, |child, _, _| {
     ///     *child = fresh();
     ///     Ok::<_, Error>(((), ()))
-    /// }, |_, _| false, |_, _| {});
+    /// }, |_, _| false, |_, _, _| Ok(()));
     /// ```
     ///
     /// The conflict check is a pure predicate used only for speculative
@@ -72,22 +80,22 @@ impl Work {
     /// let work = Work::new(ExecutionRequestPolicy::Serial, ExecutionBudget::UNLIMITED, CancellationToken::never());
     /// let _answer = work.speculate_ordered_waves(&(), &[(), ()], |_, _| true,
     ///     |_, _, _| Ok::<_, Error>(((), ())),
-    ///     |_, _| work.charge(1, ChargedBytes::ZERO).is_err(), |_, _| {});
+    ///     |_, _| work.charge(1, ChargedBytes::ZERO).is_err(), |_, _, _| Ok(()));
     /// ```
-    pub fn speculate_ordered_waves<S, T, D, P, E>(
+    pub fn speculate_ordered_waves<S, T, D, R, W, E>(
         &self,
         base: &S,
         items: &[T],
         is_ready: impl Fn(&S, &T) -> bool,
-        evaluate: impl Fn(&Work, &S, &T) -> Result<(D, P), E> + Sync,
-        conflicts: impl Fn(&[P], &P) -> bool + Sync,
-        apply: impl Fn(&mut S, D),
+        evaluate: impl Fn(&Work, &S, &T) -> Result<(D, R), E> + Sync,
+        conflicts: impl Fn(&[W], &R) -> bool + Sync,
+        apply: impl Fn(&mut S, D, R) -> Result<W, E>,
     ) -> Result<S, E>
     where
         S: Clone + Sync,
         T: Sync,
         D: Send,
-        P: Send,
+        R: Send,
         E: From<Error> + Send,
     {
         self.checkpoint()?;
@@ -101,13 +109,10 @@ impl Work {
                 &mut state,
                 &evaluate,
                 |settled, result| match result {
-                    Ok((_, footprint)) => conflicts(settled, footprint),
+                    Ok((_, reads)) => conflicts(settled, reads),
                     Err(_) => true,
                 },
-                |state, (delta, footprint)| {
-                    apply(state, delta);
-                    footprint
-                },
+                |state, (proposal, reads)| apply(state, proposal, reads),
             )?;
             self.checkpoint()?;
             pending = rest;
@@ -125,7 +130,7 @@ impl Work {
         state: &mut S,
         evaluate: impl Fn(&Work, &S, &T) -> Result<R, E> + Sync,
         conflicts: impl Fn(&[A], &Result<R, E>) -> bool,
-        apply: impl Fn(&mut S, R) -> A,
+        apply: impl Fn(&mut S, R) -> Result<A, E>,
     ) -> Result<Vec<A>, E>
     where
         S: Sync,
@@ -161,7 +166,10 @@ impl Work {
                     })
                 });
             let result = self.adopt(attempt, &mut longest, Some(offset + index))?;
-            settled.push(apply(state, result));
+            let staged = apply(state, result);
+            // Honor stops observed by staging without sampling a new one.
+            self.check_stop()?;
+            settled.push(staged?);
         }
         Ok(settled)
     }

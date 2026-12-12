@@ -523,6 +523,16 @@ relation or uniqueness failure leaves the branch unchanged.
 A closure runs again only when another commit moved a row it read, or the
 scope of an invariant it touched.
 
+**Ordered computation.** For a private candidate that you can clone in
+isolation, `Work::speculate_ordered_waves` evaluates proposals on a shared
+base. Return `Ok((proposal, reads))` and include empty probes in `reads`.
+Compare them with the writes accepted so far in the wave. Request a retry
+whenever reuse is uncertain. Serial `apply(candidate, proposal, reads)`
+returns `Ok(actual_writes)`, including an empty footprint for a no-op.
+An error discards the candidate. If you need the reads behind a caught
+refusal, carry that outcome in the proposal and retain the validated reads
+before returning the error from `apply`. Keep publication in the action.
+
 **Outcomes.** Besides `Executed` and `Replayed`, `Acted` reports keyed-run
 `InFlight` and `Conflict`. It reports `Indeterminate` when a commit reached
 the WAL but its outcome is left to recovery.

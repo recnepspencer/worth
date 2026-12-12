@@ -2,8 +2,8 @@
 
 System guarantees
   map_ordered_serial_equiv and speculate_waves_serial_equiv preserve the
-  state, first error and remaining work for arbitrary ordered waves and
-  arbitrary sets of completed worker slots.
+  accepted prefix, first evaluation or stage error and remaining work for
+  arbitrary ordered waves and arbitrary sets of completed worker slots.
 
 Modeled Rust paths under crates/worth-exec/src
   speculate.rs::speculate fills only the slot claimed by that worker. Each
@@ -16,30 +16,37 @@ Modeled Rust paths under crates/worth-exec/src
   Work::speculate_ordered_waves divides the input into consecutive prefixes.
   Proving all divisions covers every readiness predicate, including singletons.
   Work::map_ordered has state-independent evaluation and appends its results.
+  ordered.rs::apply consumes the chosen proposal and observations. History
+  records only its successful writes. On refusal the prefix in Outcome is
+  ghost state: observe hides the entire candidate, as Rust returns only Err.
 
 Assumptions
   BudgetStable models work.rs::Attempt::holds_under. For deterministic
   callbacks observing charges only, no refused charge and total cost fitting
   the smaller balance preserve every charge answer (kernel/ceiling.rs,
   lemma_prefix_admission). Mutants skip the balance or refusal guard.
-  Sound is the caller's obligation on successful observations along a real
-  settled history. The conflict, stale error and replacement footprint
-  mutants exercise ordered.rs. keys_sound and the two budget lemmas
-  establish the contracts for the vector evaluators on arbitrary inputs.
+  Sound assumes complete observations (including absence) and actual
+  staged writes on each reachable history. The caller supplies deterministic
+  evaluation and isolated staging. Mutants drop a negative read, substitute
+  proposed or stale writes, reuse a stale error or swallow a stage refusal.
+  keys_sound and the two budget lemmas establish the contracts for the
+  vector evaluators on arbitrary inputs.
   missing_conflict_changes_state witnesses
   what happens when a caller omits a dependency. The executable vectors
   reach successful reuse, conflicts, a budget stop and a stale error.
+  stageVector inserts into an empty range, forces a second retry on the
+  replacement write and stops at a stage error before a later worker error.
 
 Unmodeled Rust paths
   Thread scheduling, unwind handling, external cancellation, byte and nested
-  ceilings, saturation and critical-path span. The model uses natural work
-  units and one ceiling. Error codes represent deterministic refusals. Rust
+  ceilings, reentrant charges in apply, saturation and critical-path span.
+  The model uses natural work units and one ceiling. Error codes represent deterministic refusals. Rust
   tests in tests/suite/exec_vectors.rs replay this file through both APIs.
 -/
 namespace ExecDeterminism
 
-structure Attempt (D P : Type) where
-  answer : Except Nat (D × P)
+structure Attempt (D R : Type) where
+  answer : Except Nat (D × R)
   cost : Nat
   refused : Bool := false
 
@@ -47,10 +54,11 @@ structure Machine where
   S : Type
   I : Type
   D : Type
-  P : Type
-  eval : S → Nat → I → Attempt D P
-  apply : S → D → S
-  conflict : List P → P → Bool
+  R : Type
+  W : Type
+  eval : S → Nat → I → Attempt D R
+  apply : S → D → R → Except Nat (S × W)
+  conflict : List W → R → Bool
 
 -- An input paired with the presence of a speculative attempt for its index.
 abbrev Slot (m : Machine) := m.I × Bool
@@ -62,13 +70,17 @@ def serial (m : Machine) (s : m.S) (left : Nat) : List (Slot m) → Outcome m
     let a := m.eval s left i
     match a.answer with
     | .error e => (some e, s, left - a.cost)
-    | .ok (d, _) => serial m (m.apply s d) (left - a.cost) xs
+    | .ok (d, r) =>
+      match m.apply s d r with
+      | .error e => (some e, s, left - a.cost)
+      | .ok (t, _) => serial m t (left - a.cost) xs
 
-inductive History (m : Machine) (base : m.S) : m.S → List m.P → Prop
+inductive History (m : Machine) (base : m.S) : m.S → List m.W → Prop
   | start : History m base base []
-  | step {s ps i left d p} : History m base s ps →
-      (m.eval s left i).answer = .ok (d, p) →
-      History m base (m.apply s d) (ps ++ [p])
+  | step {s ps i left d r t w} : History m base s ps →
+      (m.eval s left i).answer = .ok (d, r) →
+      m.apply s d r = .ok (t, w) →
+      History m base t (ps ++ [w])
 
 def BudgetStable (m : Machine) : Prop :=
   ∀ s cap left i, left ≤ cap → (m.eval s cap i).refused = false →
@@ -79,32 +91,35 @@ def Sound (m : Machine) : Prop :=
     (m.eval base cap i).answer = .ok (d, p) → m.conflict ps p = false →
     m.eval base cap i = m.eval s cap i
 
-def valid (m : Machine) (independent : Bool) (ps : List m.P) (a : Attempt m.D m.P) : Bool :=
+def valid (m : Machine) (independent : Bool) (ps : List m.W) (a : Attempt m.D m.R) : Bool :=
   match a.answer with
   | .error _ => independent || ps.isEmpty
   | .ok (_, p) => !m.conflict ps p
 
 def choose (m : Machine) (independent : Bool) (base : m.S) (cap : Nat)
-    (s : m.S) (left : Nat) (ps : List m.P) (x : Slot m) : Attempt m.D m.P :=
+    (s : m.S) (left : Nat) (ps : List m.W) (x : Slot m) : Attempt m.D m.R :=
   let a := m.eval base cap x.1
   if x.2 && !a.refused && decide (a.cost ≤ left) && valid m independent ps a
   then a else m.eval s left x.1
 
 def settle (m : Machine) (independent : Bool) (base : m.S) (cap : Nat)
-    (s : m.S) (left : Nat) (ps : List m.P) : List (Slot m) → Outcome m
+    (s : m.S) (left : Nat) (ps : List m.W) : List (Slot m) → Outcome m
   | [] => (none, s, left)
   | x :: xs =>
     let a := choose m independent base cap s left ps x
     match a.answer with
     | .error e => (some e, s, left - a.cost)
-    | .ok (d, p) => settle m independent base cap (m.apply s d) (left - a.cost) (ps ++ [p]) xs
+    | .ok (d, r) =>
+      match m.apply s d r with
+      | .error e => (some e, s, left - a.cost)
+      | .ok (t, w) => settle m independent base cap t (left - a.cost) (ps ++ [w]) xs
 
 def Safe (m : Machine) (independent : Bool) : Prop :=
   ∀ base s ps cap i, History m base s ps →
     valid m independent ps (m.eval base cap i) = true → m.eval base cap i = m.eval s cap i
 
 theorem choose_eq (m : Machine) (b : Bool) (budget : BudgetStable m) (safe : Safe m b)
-    (base s : m.S) (cap left : Nat) (ps : List m.P) (x : Slot m)
+    (base s : m.S) (cap left : Nat) (ps : List m.W) (x : Slot m)
     (hist : History m base s ps) (le : left ≤ cap) :
     choose m b base cap s left ps x = m.eval s left x.1 := by
   unfold choose
@@ -118,7 +133,7 @@ theorem choose_eq (m : Machine) (b : Bool) (budget : BudgetStable m) (safe : Saf
   · rfl
 
 theorem settle_eq (m : Machine) (b : Bool) (budget : BudgetStable m) (safe : Safe m b)
-    (base s : m.S) (cap left : Nat) (ps : List m.P) (xs : List (Slot m))
+    (base s : m.S) (cap left : Nat) (ps : List m.W) (xs : List (Slot m))
     (hist : History m base s ps) (le : left ≤ cap) :
     settle m b base cap s left ps xs = serial m s left xs := by
   induction xs generalizing s left ps with
@@ -129,16 +144,22 @@ theorem settle_eq (m : Machine) (b : Bool) (budget : BudgetStable m) (safe : Saf
     cases h : (m.eval s left i).answer with
     | error => rfl
     | ok pair =>
-      rcases pair with ⟨d, p⟩
-      exact ih _ _ _ (.step hist h) (Nat.le_trans (Nat.sub_le _ _) le)
+      rcases pair with ⟨d, r⟩
+      dsimp only
+      cases staged : m.apply s d r with
+      | error => rfl
+      | ok accepted =>
+        cases accepted
+        exact ih _ _ _ (.step hist h staged) (Nat.le_trans (Nat.sub_le _ _) le)
 
 def mapMachine {I D : Type} (f : Nat → I → Attempt D Unit) : Machine where
   S := List D
   I := I
   D := D
-  P := Unit
+  R := Unit
+  W := Unit
   eval := fun _ => f
-  apply := fun out d => out ++ [d]
+  apply := fun out d _ => .ok (out ++ [d], ())
   conflict := fun _ _ => false
 
 theorem map_ordered_serial_equiv {I D : Type} (f : Nat → I → Attempt D Unit)
@@ -178,7 +199,12 @@ theorem serial_append (m : Machine) (s : m.S) (left : Nat) (xs ys : List (Slot m
     simp only [List.cons_append, serial]
     cases (m.eval s left i).answer with
     | error => rfl
-    | ok pair => cases pair; exact ih _ _
+    | ok pair =>
+      rcases pair with ⟨d, r⟩
+      dsimp only
+      cases m.apply s d r with
+      | error => rfl
+      | ok accepted => cases accepted; exact ih _ _
 
 theorem speculate_waves_serial_equiv (m : Machine) (budget : BudgetStable m) (sound : Sound m)
     (s : m.S) (left : Nat) (groups : List (List (Slot m))) :
@@ -191,22 +217,28 @@ theorem speculate_waves_serial_equiv (m : Machine) (budget : BudgetStable m) (so
     cases serial m s left xs with
     | mk err pair => cases pair; cases err <;> simp [ih]
 
--- A write to key i emits i on first use and 10+i on repeat. Key 4 also
--- requires key 3. Error 99 is the work ceiling and 98 a missing key.
+-- Probe the singleton interval [i,i+1), even when empty. Key 4 also
+-- requires key 3 (positive membership persists on this append-only state).
+-- A repeat proposes 10+i. Stage redirects proposal 5 into interval 6
+-- and refuses key 7. Errors 99/98/97 denote budget/missing key/stage.
 def writeKey (s : List Nat) (left i : Nat) : Attempt Nat Nat :=
   if left < i then ⟨.error 99, 0, true⟩
   else if i == 4 && !s.contains 3 then ⟨.error 98, i, false⟩
   else
     let d := if s.contains i then 10 + i else i
-    ⟨.ok (d, d), i, false⟩
+    ⟨.ok (d, i), i, false⟩
 
 abbrev keys : Machine where
   S := List Nat
   I := Nat
   D := Nat
-  P := Nat
+  R := Nat
+  W := Nat
   eval := writeKey
-  apply := fun s d => s ++ [d]
+  apply := fun s d r =>
+    if r == 7 then .error 97 else
+      let w := if d == 5 then 6 else d
+      .ok (s ++ [w], w)
   conflict := fun ps i => ps.contains i
 
 def square (left i : Nat) : Attempt Nat Unit :=
@@ -235,17 +267,13 @@ theorem key_history {base s ps} (h : History keys base s ps) :
     s = List.append (α := Nat) base ps := by
   induction h with
   | start => simp
-  | @step s ps i n d p _ answer ih =>
-    have eq : d = p := by
-      simp only [keys, writeKey] at answer
-      split at answer
-      · contradiction
-      · split at answer
-        · contradiction
-        · simp at answer
-          exact answer.1.symm.trans answer.2
-    rw [eq, ih]
-    simp [keys]
+  | @step s ps i n d r t w _ _ staged ih =>
+    simp only [keys] at staged
+    split at staged
+    · contradiction
+    · simp only [Except.ok.injEq, Prod.mk.injEq] at staged
+      rw [← staged.1, ← staged.2, ih]
+      simp
 
 theorem keys_sound : Sound keys := by
   intro base s ps cap i d p hist ok clear
@@ -257,6 +285,7 @@ theorem keys_sound : Sound keys := by
     · contradiction
     · simp only [Except.ok.injEq, Prod.mk.injEq] at ok
       rw [← ok.2] at clear
+      clear ok
       by_cases four : i = 4 <;> by_cases repeatKey : i ∈ base <;> simp_all
 
 def slots (xs : List Nat) := xs.map fun i => (i, true)
@@ -268,6 +297,9 @@ def observe (o : Option Nat × List Nat × Nat) : List Nat :=
 
 def firstWave : List Nat := [1, 2, 1]
 def secondWave : List Nat := [3, 2, 4]
+def insertionWave : List Nat := [5, 6, 16]
+def refusalWave : List Nat := [5, 6, 7, 4]
+def stageVector : List Nat := [6, 16, 26, 0, 0, 97, 9]
 def mapVector : List Nat := [1, 4, 1, 0, 3, 99, 2]
 def waveVector : List Nat := [1, 2, 11, 3, 12, 4, 0, 2, 99, 1]
 
@@ -279,6 +311,11 @@ def waveObservations :=
   let groups := [slots firstWave, slots secondWave]
   observe (waves keys [] 15 groups) ++ observe (waves keys [] 10 groups)
 
+def stageObservations :=
+  observe (waves keys [] 27 [slots insertionWave]) ++
+  observe (waves keys [] 27 [slots refusalWave])
+
+theorem stage_vector : stageObservations = stageVector := by decide
 theorem map_vector : mapObservations = mapVector := by decide
 theorem wave_vector : waveObservations = waveVector := by decide
 

@@ -25,6 +25,7 @@ fn observe(answer: Result<Vec<u64>, Failure>, work: &Work) -> Vec<u64> {
             vec![99]
         }
         Err(Failure::Item(4)) => vec![98],
+        Err(Failure::Item(7)) => vec![97],
         result => {
             let mut values = result.expect("unexpected execution error");
             values.push(0);
@@ -33,6 +34,33 @@ fn observe(answer: Result<Vec<u64>, Failure>, work: &Work) -> Vec<u64> {
     };
     out.push(ceiling - work.ledger().work_units());
     out
+}
+
+fn run_keys(work: &Work, items: &[u64], ready: impl Fn(&Vec<u64>, &u64) -> bool) -> Vec<u64> {
+    let result = work.speculate_ordered_waves(
+        &Vec::new(),
+        items,
+        ready,
+        |child, state, &i| {
+            child.charge(i, ChargedBytes::ZERO)?;
+            if i == 4 && !state.contains(&3) {
+                return Err(Failure::Item(4));
+            }
+            let interval = i..i + 1;
+            let found = state.iter().any(|key| interval.contains(key));
+            Ok((if found { 10 + i } else { i }, interval))
+        },
+        |writes, interval| writes.iter().any(|key| interval.contains(key)),
+        |state, proposal, interval| {
+            if interval.start == 7 {
+                return Err(Failure::Item(7));
+            }
+            let write = if proposal == 5 { 6 } else { proposal };
+            state.push(write);
+            Ok(write)
+        },
+    );
+    observe(result, work)
 }
 
 #[test]
@@ -61,24 +89,16 @@ fn ordered_maps_and_conflicting_waves_replay_the_proved_vectors() {
 
         let mut waves = Vec::new();
         for n in [15, 10] {
-            let work = budget(n);
-            let result = work.speculate_ordered_waves(
-                &Vec::<u64>::new(),
-                &items,
-                |state, &i| i != second[0] || state.len() >= first.len(),
-                |child, state, &i| {
-                    child.charge(i, ChargedBytes::ZERO)?;
-                    if i == 4 && !state.contains(&3) {
-                        return Err(Failure::Item(4));
-                    }
-                    let delta = if state.contains(&i) { 10 + i } else { i };
-                    Ok((delta, delta))
-                },
-                |prior, i| prior.contains(i),
-                Vec::push,
-            );
-            waves.extend(observe(result, &work));
+            waves.extend(run_keys(&budget(n), &items, |state, &i| {
+                i != second[0] || state.len() >= first.len()
+            }));
         }
         assert_eq!(waves, list("waveVector"));
+
+        let mut stages = Vec::new();
+        for input in ["insertionWave", "refusalWave"] {
+            stages.extend(run_keys(&budget(27), &list(input), |_, _| true));
+        }
+        assert_eq!(stages, list("stageVector"), "{policy:?}");
     }
 }
