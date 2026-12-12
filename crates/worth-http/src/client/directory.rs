@@ -228,16 +228,18 @@ impl ClientBundle {
 
     fn sync(&self, root: &Path) -> io::Result<SyncReport> {
         validate_root(root)?;
-        let dir = root.join(".worth-client-sync");
-        let lock = dir.join("writer");
-        if !check(&dir, true)? || !check(&lock, false)? {
-            // Before creating even the lock, refuse a first-sync collision.
-            let initial = self.inspect(root, true)?;
-            if initial.drift.is_empty() {
-                return Ok(initial.report);
-            }
-            fs::create_dir_all(&dir)?;
-        }
+        // Keep coordination metadata outside the managed tree. Even on
+        // first sync a collision must leave every destination untouched.
+        fs::create_dir_all(root)?;
+        let canonical = root.canonicalize()?;
+        let name = canonical
+            .file_name()
+            .ok_or_else(|| invalid(root, "expected output directory"))?;
+        let dir = canonical.with_file_name(".worth-client-sync");
+        check(&dir, true)?;
+        fs::create_dir_all(&dir)?;
+        let lock = dir.join(name);
+        check(&lock, false)?;
         // The watcher uses the same OS lock. Keep its inode stable across
         // writers. Process exit releases the lease even on an interrupted sync.
         let writer = File::options()

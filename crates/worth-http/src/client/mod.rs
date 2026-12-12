@@ -135,6 +135,15 @@ fn validate<'a>(
     ) -> Result<(), ClientContractError> {
         let mut seen = BTreeSet::new();
         for name in names {
+            // In a JS object literal even a quoted __proto__ sets the
+            // prototype instead of creating an own JSON property.
+            if name == "__proto__" {
+                return Err(ClientContractError::UnsupportedShape {
+                    method,
+                    path,
+                    reason: "__proto__",
+                });
+            }
             if !seen.insert(name) {
                 return Err(ClientContractError::NameCollision {
                     method,

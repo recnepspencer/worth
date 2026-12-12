@@ -22,6 +22,7 @@ struct Turn<'a, W> {
     read_left: usize,
     write_left: usize,
     verified_chunk: bool,
+    network: bool,
 }
 
 impl<'a, W> Turn<'a, W> {
@@ -31,6 +32,7 @@ impl<'a, W> Turn<'a, W> {
             read_left: QUANTUM,
             write_left: QUANTUM,
             verified_chunk: false,
+            network: false,
         }
     }
 
@@ -123,7 +125,7 @@ impl<P: WorthProgram> Reactor<'_, P> {
     ) -> Result<Progress, Error> {
         let now = self.now()?;
         let mut result = self.core.step(id, |conn, waker, scratch| {
-            drive(
+            let mut progress = drive(
                 conn,
                 self.server,
                 waker,
@@ -133,7 +135,17 @@ impl<P: WorthProgram> Reactor<'_, P> {
                 // HTTP download refills are bounded by the original 16 KiB
                 // workspace. The binary edge also needs room for TLS overhead.
                 scratch.get_mut(..SCRATCH).ok_or(Error::Transport)?,
-            )
+            )?;
+            // The slab normally retires a closed connection immediately.
+            // Retain only a flushed HTTP refusal on a real socket until
+            // the network owner can half-close and discard the upload tail.
+            if turn.network && progress.closed && conn.refused && !conn.abort {
+                conn.discard_left = QUANTUM;
+                conn.read_deadline = Some(now.saturating_add(250_000));
+                progress.closed = false;
+                progress.needs_step = true;
+            }
+            Ok(progress)
         });
         if let Ok(progress) = &mut result {
             turn.read_left -= progress.consumed;

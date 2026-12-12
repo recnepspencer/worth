@@ -173,7 +173,13 @@ async function media() {
   if (!(await media_file.append(send, appended.value, bytes)).ok) throw Error('partial chunk');
   const probe = await media_file.inspect(send, ticket.value.token);
   if (!probe.ok || probe.value.offset !== appended.value.offset) throw Error('offset');
-  const conflict = await media_file.finish(send, ticket.value, bytes);
+  for (const offset of ['-1', '18446744073709551616']) {
+    const invalid = {...ticket.value, offset};
+    const never = async (): Promise<never> => { throw Error('sent invalid offset'); };
+    if ((await media_file.append(never, invalid, bytes)).ok ||
+        (await media_file.finish(never, invalid, bytes)).ok) throw Error('offset');
+  }
+  const conflict = await media_file.finish(send, ticket.value, new Uint8Array());
   if (conflict.ok || conflict.kind !== 'problem' || conflict.problem.code !== 'UPLOAD_OFFSET') throw Error('offset conflict');
   if (!(await media_file.finish(send, probe.value, bytes)).ok) throw Error('finish');
 }

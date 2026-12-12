@@ -64,10 +64,6 @@ pub(super) fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>, worl
                 live.push((id, stream));
             } else {
                 reactor.disconnect(id);
-                // A stale upload may be rejected at its headers. Drain any
-                // trailing body so a TCP reset cannot discard the response.
-                stream.shutdown(std::net::Shutdown::Write)?;
-                io::copy(&mut stream, &mut io::sink())?;
                 // The next HTTP request after the write is the consumer's
                 // barrier: it has received the deltas and is listening again.
                 if delivered {
@@ -132,6 +128,18 @@ fn python_reads_pages_writes_and_preserves_full_width_integers() -> Test {
         ])
         .status()?
         .success());
+    fs::write(
+        dir.0.join("pyrightconfig.json"),
+        r#"{"typeCheckingMode":"strict","pythonVersion":"3.10","include":["client","awkward"]}"#,
+    )?;
+    assert!(Command::new(if cfg!(windows) {
+        "pyright.cmd"
+    } else {
+        "pyright"
+    })
+    .current_dir(&dir.0)
+    .status()?
+    .success());
     let mut python = python();
     python
         .current_dir(&dir.0)

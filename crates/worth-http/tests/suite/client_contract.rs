@@ -6,6 +6,7 @@ use worth_http::*;
 mod actions;
 mod consumers;
 mod feed;
+mod records;
 mod subscriptions;
 mod wire_keys;
 
@@ -134,19 +135,21 @@ fn losslessness_depends_on_the_target_and_selected_fields() -> Test {
     Ok(())
 }
 
-struct Output(PathBuf);
+struct Output(PathBuf, PathBuf);
 impl Output {
     fn new(name: &str) -> Test<Self> {
         let dir = std::env::temp_dir()
             .canonicalize()?
             .join(format!("worth-client-{name}-{}", std::process::id()));
         fs::create_dir(&dir)?;
-        Ok(Self(dir))
+        let output = dir.join("output");
+        fs::create_dir(&output)?;
+        Ok(Self(output, dir))
     }
 }
 impl Drop for Output {
     fn drop(&mut self) {
-        drop(fs::remove_dir_all(&self.0));
+        drop(fs::remove_dir_all(&self.1));
     }
 }
 
@@ -350,6 +353,36 @@ fn restart_adopts_only_exact_outputs_before_manifest_publication() -> Test {
         fs::write(root.join(path), bundle.files().get(path).ok_or("route")?)?;
         assert!(bundle.sync_dir(root)?.unchanged.iter().any(|n| n == path));
         bundle.verify_dir(root)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn simultaneous_startup_syncs_publish_one_whole_revision() -> Test {
+    let first = router("/all-flags")?
+        .client_contract()?
+        .plan(ClientTarget::TypeScript)?;
+    let second = router("/all_flags")?
+        .client_contract()?
+        .plan(ClientTarget::TypeScript)?;
+    let dir = Output::new("race")?;
+    for attempt in 0..32 {
+        let root = dir.0.join(format!("client-{attempt}"));
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| -> Test {
+            let other = scope.spawn(|| {
+                barrier.wait();
+                first.sync_dir(&root)
+            });
+            barrier.wait();
+            second.sync_dir(&root)?;
+            other.join().map_err(|_| "writer failed")??;
+            Ok(())
+        })?;
+        assert_ne!(
+            first.verify_dir(&root).is_ok(),
+            second.verify_dir(&root).is_ok()
+        );
     }
     Ok(())
 }

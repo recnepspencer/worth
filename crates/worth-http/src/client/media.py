@@ -1,11 +1,15 @@
 from dataclasses import dataclass
 import json
 import re
-from typing import Literal, Mapping, Protocol
+from typing import Literal, Mapping, Protocol, TypeGuard
 
-from .runtime import Decode, Failure, Refused, Result, Success, integer, problem
+from .runtime import Decode, Failure, Refused, Result, Success, problem
 
 _BINARY = "application/octet-stream"
+
+
+def _binary(value: object) -> TypeGuard[bytes]:
+    return isinstance(value, bytes)
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,9 +41,11 @@ class Upload:
     token: str
     offset: int
 
-    def headers(self, operation: str) -> dict[str, str]:
+    def headers(self, operation: str) -> dict[str, str] | None:
+        if type(self.offset) is not int or not 0 <= self.offset < 2**64:
+            return None
         return {"Upload-Operation": operation, "Upload-Token": self.token,
-                "Upload-Offset": str(integer(self.offset, True)), "Content-Type": _BINARY}
+                "Upload-Offset": str(self.offset), "Content-Type": _BINARY}
 
 
 def _refusal(reply: MediaResponse) -> Failure:
@@ -95,19 +101,25 @@ class MediaRoute:
         return _offset(send("GET", self.path, None, {"Upload-Token": token}), token, 204)
 
     def append(self, send: MediaAdapter, upload: Upload, data: bytes) -> Result[Upload]:
-        result = _offset(send("POST", self.path, data, upload.headers("append")), upload.token, 204)
+        headers = upload.headers("append")
+        if headers is None:
+            return Decode()
+        result = _offset(send("POST", self.path, data, headers), upload.token, 204)
         if result.ok is True and not upload.offset <= result.value.offset <= upload.offset + len(data):
             return Decode()
         return result
 
     def finish(self, send: MediaAdapter, upload: Upload, data: bytes) -> Result[int]:
-        reply = send("POST", self.path, data, upload.headers("finish"))
+        headers = upload.headers("finish")
+        if headers is None:
+            return Decode()
+        reply = send("POST", self.path, data, headers)
         if reply.status == 204 and reply.body == b"" and all(k.lower() != "upload-offset" for k in reply.headers):
             return Success(204)
         return _refusal(reply)
 
     def upload(self, send: MediaAdapter, data: bytes) -> Result[int]:
-        if not isinstance(data, bytes):
+        if not _binary(data):
             return Decode()
         start = self.create(send)
         if start.ok is False:
@@ -121,7 +133,7 @@ class MediaRoute:
         status, data, header = reply.status, reply.body, reply.header
         if status not in (200, 206, 304, 416):
             return _refusal(reply)
-        if not isinstance(data, bytes) or header("Accept-Ranges") != "bytes":
+        if not _binary(data) or header("Accept-Ranges") != "bytes":
             return Decode()
         span = header("Content-Range")
         if status == 416:

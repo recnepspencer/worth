@@ -45,8 +45,12 @@ function offset(reply: MediaResponse, token: string | null, status: number): Res
   const next = reply.headers.get('Upload-Offset');
   if (reply.status !== status) return refusal(reply);
   if (!(reply.body instanceof Uint8Array) || reply.body.length || !token || !/^[A-Za-z0-9_-]+$/.test(token) ||
-      !next || !/^[0-9]{1,20}$/.test(next) || BigInt(next) >= (1n << 64n)) return invalid;
+      next === null || !validOffset(next)) return invalid;
   return {ok: true, value: {token, offset: next}};
+}
+
+function validOffset(offset: string): boolean {
+  return typeof offset === 'string' && /^[0-9]{1,20}$/.test(offset) && BigInt(offset) < limit;
 }
 
 function chunk(op: string, upload: Upload) {
@@ -92,7 +96,7 @@ export class MediaRoute {
   }
 
   async append(send: MediaAdapter, upload: Upload, bytes: Uint8Array<ArrayBuffer>): Promise<Result<Upload>> {
-    if (!/^[0-9]{1,20}$/.test(upload.offset) || BigInt(upload.offset) >= limit) return invalid;
+    if (!validOffset(upload.offset)) return invalid;
     const start = BigInt(upload.offset);
     const end = start + BigInt(bytes.length);
     const result = offset(await send('POST', this.path, bytes, chunk('append', upload)), upload.token, 204);
@@ -101,6 +105,7 @@ export class MediaRoute {
   }
 
   async finish(send: MediaAdapter, upload: Upload, bytes: Uint8Array<ArrayBuffer>): Promise<Result<204>> {
+    if (!validOffset(upload.offset)) return invalid;
     const reply = await send('POST', this.path, bytes, chunk('finish', upload));
     if (reply.status === 204 && reply.body instanceof Uint8Array && reply.body.length === 0 &&
         reply.headers.get("Upload-Offset") === null) return {ok: true, value: 204};

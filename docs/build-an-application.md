@@ -988,7 +988,10 @@ unexpected fields before execution and checks results before commit.
 Python action inputs use keyword-only arguments at every depth. Each
 nested constructor uses its enclosing type and field name, so changing
 the declaration order preserves the call.
-Reserved or non-identifier field names use `_key_` plus UTF-8 hex.
+Reserved or non-identifier field names use `key_` plus UTF-8 hex.
+Literal names starting with `key_` are escaped too. The contract rejects
+`__proto__` in query fields and in action records at any depth because
+JavaScript object literals can silently drop it.
 
 An `ActionAdapter` receives method, path, JSON body text and headers. Add
 authentication and forward the supplied headers unchanged. Call
@@ -1025,8 +1028,10 @@ removes only retired entries and publishes the manifest last. Each rename
 is atomic. A failed I/O operation can leave a partially applied bundle.
 Retry the same revision. Both writers accept files that already match the
 incoming bytes, including files written before the first manifest. They
-serialize publication with an OS lock on `.worth-client-sync/writer`.
-The OS releases it on exit. Ignore that directory in version control and
+lock before reading the manifest or inspecting outputs. Each output
+directory has a lock file named after it under `.worth-client-sync` in
+its parent directory. The parent must be writable on first use. The OS
+releases the lock on exit. Ignore that directory in version control and
 leave it in place while writers are running.
 On macOS, canonicalize `/tmp` before joining the output path because
 `sync_dir` rejects symlinked ancestors.
@@ -1199,6 +1204,14 @@ and integers in Python. An append acknowledges only durable bytes. A
 short tail can leave the offset unchanged. Resume from the returned offset
 and include any unacknowledged tail when finishing. The client rejects
 offsets outside the submitted span and ranges inconsistent with the request.
+Invalid ticket offsets return `decode` locally for both `append` and `finish`.
+A finish reply with an append offset also returns `decode`.
+
+After flushing an HTTP refusal, the TLS listener half-closes its write
+side and discards up to 128 KiB of incoming ciphertext for up to 250 ms.
+This lets an in-flight upload receive a refusal before the socket closes.
+A sender that exceeds either bound can still see a transport error.
+
 Download options are `ifMatch`, `ifNoneMatch`,
 `ifRange` and `range` (Python `if_match`, `if_none_match`, `if_range`,
 `byte_range`). Check the returned status before consuming bytes. A 304

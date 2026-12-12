@@ -50,7 +50,9 @@ pub(crate) struct ParkedConn {
     text: bool,
     peer: Option<Peer>,
     out: Outbound,
-    read_deadline: Option<i64>,
+    pub(crate) read_deadline: Option<i64>,
+    pub(crate) refused: bool,
+    pub(crate) discard_left: usize,
     keepalive: Option<i64>,
     pub abort: bool,
     pub deferred: zeroize::Zeroizing<Vec<u8>>,
@@ -71,6 +73,8 @@ impl ParkedConn {
             text: false,
             out: Outbound::default(),
             read_deadline: Some(deadline),
+            refused: false,
+            discard_left: 0,
             keepalive: None,
             abort: false,
             deferred: zeroize::Zeroizing::default(),
@@ -234,6 +238,7 @@ impl ParkedConn {
                     }
                     if let Err(e) = self.dispatch(server, input, waker, verified_chunk) {
                         self.out.control(framing::problem(&e));
+                        self.refused = true;
                         self.mode = Mode::Closing(None);
                         self.request = None;
                         break;

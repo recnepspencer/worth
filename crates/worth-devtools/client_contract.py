@@ -147,10 +147,11 @@ def downloader(url: str, target: str, token: str):
 @contextmanager
 def writer(root: Path):
     root.mkdir(parents=True, exist_ok=True)
-    directory = root / ".worth-client-sync"
+    root = root.resolve()
+    directory = root.with_name(".worth-client-sync")
     check(directory, True)
     directory.mkdir(exist_ok=True)
-    lock = directory / "writer"
+    lock = directory / root.name
     check(lock, False)
     # Compatible with Rust File::lock. Close releases the lock even after
     # process death. Never unlink a lock that another writer can be waiting on.

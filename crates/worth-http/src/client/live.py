@@ -2,7 +2,7 @@ from dataclasses import dataclass
 import json
 from typing import Callable, ClassVar, Generic, TypeVar
 
-from .runtime import Decode, Refused, Result, Success, integer, problem, record, text
+from .runtime import Decode, Refused, Result, Success, integer, is_array, is_record, problem, record, text
 
 T = TypeVar("T")
 D = TypeVar("D")
@@ -75,7 +75,7 @@ class Remove(Generic[K]):
 
 
 def _tag(v: object) -> tuple[str, object]:
-    if not isinstance(v, dict) or len(v) != 1:
+    if not is_record(v) or len(v) != 1:
         raise ValueError
     return next(iter(v.items()))
 
@@ -148,7 +148,7 @@ class LiveRoute(Generic[T, D]):
             if v == "KeepAlive":
                 return Success(KeepAlive())
             tag, body = _tag(v)
-            if tag == "Answer" and isinstance(body, dict):
+            if tag == "Answer" and is_record(body):
                 status = integer(body["status"])
                 if 400 <= status <= 599:
                     return Refused(problem(body, status))
@@ -157,12 +157,12 @@ class LiveRoute(Generic[T, D]):
             if tag == "Reset":
                 data = record(body, ("page", "cursor"))
                 page = data["page"]
-                if isinstance(page, list):
+                if is_array(page):
                     return Success(Reset(tuple(self._item(x) for x in page), text(data["cursor"])))
             if tag == "Delta":
                 data = record(body, ("changes", "cursor"))
                 changes = data["changes"]
-                if isinstance(changes, list):
+                if is_array(changes):
                     return Success(Delta(tuple(self._change(x) for x in changes), text(data["cursor"])))
             raise ValueError
         except (KeyError, ValueError, RecursionError):

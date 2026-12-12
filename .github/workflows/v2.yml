@@ -98,9 +98,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install TypeScript and mypy for the HTTP client round trip
+      - name: Install TypeScript, Pyright and mypy for the HTTP client round trip
         run: |
-          npm install -g typescript@7.0.2
+          npm install -g typescript@7.0.2 pyright@1.1.414
           python3 -B -m pip install mypy==2.4.1
       - name: Tier-1 suites
         # The DST court runs once, optimized, in the release courts job.

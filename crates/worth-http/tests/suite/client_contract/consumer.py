@@ -66,7 +66,7 @@ for bad_tag in ('W/"weak"', 'bare', '"a"b"', '"line\n"', '*'):
     assert get_flags(lambda *_: Response(200, '[]', bad_tag)).kind == "decode"
 written = post_flags(request, flag, idempotency_key="flag", if_match=tag)
 assert written.outcome == "Executed" and written.value == post_flags_output(True, 2**32 - 1)
-assert asdict(get_flags(request).page[0].fields)["_key_636c617373"] is True
+assert asdict(get_flags(request).page[0].fields)["key_636c617373"] is True
 replay = post_flags(request, flag, idempotency_key="flag", if_match=tag)
 assert replay.outcome == "Replayed" and replay.route == "/flags" and replay.committed
 assert not hasattr(replay, "value")
@@ -128,6 +128,12 @@ for length in (5, 2**64):
     assert media_file.download(reply, byte_range="bytes=1-2").kind == "decode"
     assert media_file.download(reply, byte_range="bytes=18446744073709551615-").ok == (length == 5)
 
+from client import Upload
+for offset in (-1, 2**64):
+    invalid = Upload("tok", offset)
+    for operation in (media_file.append, media_file.finish):
+        assert operation(lambda *_: 1 / 0, invalid, data).kind == "decode"
+
 ticket = media_file.create(media).value
 appended = media_file.append(media, ticket, bytes(65536)).value
 assert appended.offset == 65536 and media_file.inspect(media, ticket.token).value == appended
@@ -136,7 +142,7 @@ for n in (0, appended.offset, appended.offset + 6):
     assert media_file.finish(ack, appended, data).kind == "decode"
     assert media_file.append(ack, appended, data).ok == (n == appended.offset)
 assert media_file.append(media, appended, data).value == appended
-assert media_file.finish(media, ticket, data).problem.code == "UPLOAD_OFFSET"
+assert media_file.finish(media, ticket, b"").problem.code == "UPLOAD_OFFSET"
 assert media_file.finish(media, appended, data).value == 204
 
 
@@ -172,7 +178,7 @@ buckets = live_by_owner.hold(lambda event: observed.append((event, buckets.page,
 flags = listen(live_flags, held=held)
 reset = flags()
 assert isinstance(reset, Reset) and reset.page[0].fields.type is None
-assert asdict(reset.page[0].fields)["_key_636c617373"] is True
+assert asdict(reset.page[0].fields)["key_636c617373"] is True
 resume = listen(live_flags, reset.cursor)
 assert resume() == UpToDate(reset.cursor)
 groups = listen(live_by_owner, held=buckets)
@@ -185,13 +191,13 @@ assert isinstance(update, Delta) and update.cursor != reset.cursor
 assert resume() == update
 change, = update.changes
 assert isinstance(change, Update) and change.id == reset.page[0].id
-assert change.patch.type is Omitted.FIELD and asdict(change.patch)["_key_636c617373"] is None
+assert change.patch.type is Omitted.FIELD and asdict(change.patch)["key_636c617373"] is None
 delta = groups()
 assert isinstance(delta, Delta)
 up, = delta.changes
 assert isinstance(up, Upsert) and up.bucket.key == owner.fields.owner
 assert up.bucket.sum == up.bucket.min == up.bucket.max == 2**63 - 2
-assert held.cursor == update.cursor and held.page[0].fields._key_636c617373 is None
+assert held.cursor == update.cursor and held.page[0].fields.key_636c617373 is None
 assert buckets.page == (up.bucket,)
 assert get_owners(request).ok
 assert flags() == Revoked() and groups() == Revoked()
@@ -211,7 +217,7 @@ assert live_by_owner.decode('{"Reset":{"cursor":"c","page":[{"key":"x","count":-
 held = live_flags.hold(lambda _: None)
 held.receive('{"Reset":{"cursor":"a","page":[{"id":"a","fields":{"class":true,"type":true}}]}}')
 held.receive('{"Delta":{"cursor":"b","changes":[{"Update":{"id":"a","patch":{"class":null}}}]}}')
-assert held.page[0].fields.type is True and held.page[0].fields._key_636c617373 is None
+assert held.page[0].fields.type is True and held.page[0].fields.key_636c617373 is None
 held.receive('{"Delta":{"cursor":"d","changes":[{"Leave":{"id":"a"}},{"Enter":{"at":0,"row":{"id":"a","fields":{"type":false,"class":true}}}}]}}')
 assert len(held.page) == 1 and held.page[0].fields.type is False
 held.receive('{"Reset":{"cursor":"c","page":[]}}')

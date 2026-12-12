@@ -105,7 +105,16 @@ impl<P: WorthProgram> Reactor<'_, P> {
         socket: &mut Socket,
         buffer: &mut [u8],
     ) -> Result<Option<(Interest, bool)>, Error> {
+        let conn = self.core.get_mut(socket.id)?;
+        if conn.discard_left != 0 {
+            let now = self.server.home.clock()?.unix_micros();
+            if self.server.draining() || conn.read_deadline.is_none_or(|end| now >= end) {
+                return Ok(None);
+            }
+            return Ok(discard_tail(&mut socket.io, buffer, &mut conn.discard_left));
+        }
         let mut turn = Turn::new(&mut socket.io);
+        turn.network = true;
         let mut progress = self.advance(socket.id, &[], &mut turn)?;
         while !progress.closed && !progress.wants_write && !progress.needs_step && !turn.exhausted()
         {
@@ -127,6 +136,11 @@ impl<P: WorthProgram> Reactor<'_, P> {
         if progress.closed {
             return Ok(None);
         }
+        if progress.needs_step && self.core.get_mut(socket.id)?.discard_left != 0 {
+            turn.output
+                .shutdown(std::net::Shutdown::Write)
+                .map_err(|_| Error::Transport)?;
+        }
         let yielded = turn.exhausted() || progress.needs_step;
         let interest = if progress.wants_write {
             Interest::WRITABLE
@@ -135,4 +149,28 @@ impl<P: WorthProgram> Reactor<'_, P> {
         };
         Ok(Some((interest, yielded)))
     }
+}
+
+fn discard_tail(
+    io: &mut TcpStream,
+    buffer: &mut [u8],
+    left: &mut usize,
+) -> Option<(Interest, bool)> {
+    // Discard ciphertext only. No new request may be dispatched.
+    // A fixed deadline and one read quantum bound the entire drain.
+    while *left != 0 {
+        let limit = buffer.len().min(*left);
+        match io.read(buffer.split_at_mut(limit).0) {
+            Ok(0) => break,
+            Ok(n) => *left -= n,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                return Some((Interest::READABLE, false));
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                return Some((Interest::READABLE, true));
+            }
+            Err(_) => break,
+        }
+    }
+    None
 }

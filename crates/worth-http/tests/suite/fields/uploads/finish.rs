@@ -226,3 +226,55 @@ fn finished_tickets_survive_lost_acknowledgements_until_expiry() -> Test {
     }
     Ok(())
 }
+
+#[test]
+fn listener_delivers_stale_offset_refusal_with_upload_still_in_flight() -> Test {
+    let w = world()?;
+    let token = create(&w)?;
+    let wire = append(&token, CHUNK, "finish", &vec![1; CHUNK]);
+    let (tls, config) = transport::configs()?;
+    let listener = mio::net::TcpListener::bind("127.0.0.1:0".parse()?)?;
+    let addr = listener.local_addr()?;
+    let reactor = w.server.reactor()?;
+    let client = || -> Test {
+        for _ in 0..4 {
+            let socket = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(5))?;
+            socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+            socket.set_write_timeout(Some(Duration::from_secs(5)))?;
+            let conn = rustls::ClientConnection::new(config.clone(), "localhost".try_into()?)?;
+            let mut stream = rustls::StreamOwned::new(conn, socket);
+            stream.write_all(&wire)?;
+            stream.flush()?;
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            let mut length = None;
+            loop {
+                line.clear();
+                if reader.read_line(&mut line)? == 0 {
+                    return Err("incomplete refusal".into());
+                }
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
+                    length = Some(value.trim().parse::<usize>()?);
+                }
+            }
+            let mut body = vec![0; length.ok_or("missing length")?];
+            reader.read_exact(&mut body)?;
+            let problem: serde_json::Value = serde_json::from_slice(&body)?;
+            assert_eq!(
+                problem.get("code").and_then(serde_json::Value::as_str),
+                Some("UPLOAD_OFFSET")
+            );
+        }
+        Ok(())
+    };
+    std::thread::scope(|scope| -> Test {
+        let server = scope.spawn(move || reactor.serve(listener, &tls));
+        let result = client();
+        w.server.begin_drain();
+        server.join().map_err(|_| "listener failed")??;
+        result
+    })
+}

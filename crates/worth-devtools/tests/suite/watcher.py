@@ -20,7 +20,7 @@ def revision(contents):
 
 
 with TemporaryDirectory() as tmp, ThreadPoolExecutor(2) as pool:
-    root = Path(tmp).resolve()
+    root = Path(tmp).resolve() / "output"
     entered, release, waiting, started = Event(), Event(), Event(), Event()
     first = revision({"runtime.py": b"first", "routes/get_old.py": b"old"})
     second = revision({"runtime.py": b"next", "routes/get_new.py": b"new"})
@@ -65,7 +65,7 @@ with TemporaryDirectory() as tmp, ThreadPoolExecutor(2) as pool:
         assert not (root / "routes/get_old.py").exists()
 
 with TemporaryDirectory() as tmp:
-    root = Path(tmp).resolve()
+    root = Path(tmp).resolve() / "output"
     route = root / "runtime.py"
     # Simulate termination after publishing a module but before the manifest.
     subprocess.run([sys.executable, "-B", "-c", """

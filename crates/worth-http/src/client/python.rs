@@ -52,6 +52,7 @@ pub(super) fn module_name(name: String) -> String {
 fn attribute(name: &str) -> String {
     if !matches!(name, "bool" | "int" | "str" | "Omitted")
         && !name.starts_with("nested_")
+        && !name.starts_with("key_")
         && !name.contains("__")
         && !name.ends_with('_')
         && !keyword(name)
@@ -60,7 +61,7 @@ fn attribute(name: &str) -> String {
     {
         return name.to_owned();
     }
-    let mut out = String::from("_key_");
+    let mut out = String::from("key_");
     for byte in name.bytes() {
         out.push_str(&format!("{byte:02x}"));
     }
@@ -91,7 +92,9 @@ pub(super) fn emit(route: &Operation<'_>, types: &mut String, exports: &mut Stri
         ..
     } = route;
     if types.is_empty() {
-        types.push_str("from dataclasses import dataclass, field as _field\nfrom ..runtime import boolean, integer, record, text\n");
+        types.push_str(
+            "from dataclasses import dataclass, field as _field\nfrom .. import runtime as _wire\n",
+        );
     }
     let mut fields = String::new();
     let mut keys = String::new();
@@ -105,7 +108,7 @@ pub(super) fn emit(route: &Operation<'_>, types: &mut String, exports: &mut Stri
             attribute(name)
         ));
         values.push_str(&format!(
-            "        None if f[{key}] is None else {decoder}(f[{key}]{bounds}),\n"
+            "        None if f[{key}] is None else _wire.{decoder}(f[{key}]{bounds}),\n"
         ));
     }
     if fields.is_empty() {
@@ -125,9 +128,9 @@ class {slug}_row:
 
 
 def decode_{slug}(value: object) -> {slug}_row:
-    row = record(value, ("id", "fields"))
-    f = record(row["fields"], ({keys}))
-    return {slug}_row(text(row["id"]), {slug}_fields(
+    row = _wire.record(value, ("id", "fields"))
+    f = _wire.record(row["fields"], ({keys}))
+    return {slug}_row(_wire.text(row["id"]), {slug}_fields(
 {values}    ))
 "#
     ));
@@ -164,7 +167,7 @@ fn record(name: &str, fields: &[JsonField], input: bool, exports: &mut String) -
         let (mut ty, mut decode) = match &field.kind {
             FieldKind::Scalar(kind) => {
                 let (ty, decoder, bounds) = scalar(*kind);
-                (ty.to_owned(), format!("{decoder}({source}{bounds})"))
+                (ty.to_owned(), format!("_wire.{decoder}({source}{bounds})"))
             }
             FieldKind::Record(children) => {
                 let child = format!("nested_{name}__{attr}");
@@ -180,9 +183,9 @@ fn record(name: &str, fields: &[JsonField], input: bool, exports: &mut String) -
         if input {
             let line = format!("data[{key}] = {decode}\n");
             if field.optional() {
-                ty.push_str(" | Omitted = _field(default=Omitted.FIELD)");
+                ty.push_str(" | _wire.Omitted = _field(default=_wire.Omitted.FIELD)");
                 values.push_str(&format!(
-                    "    if {source} is not Omitted.FIELD:\n        {line}"
+                    "    if {source} is not _wire.Omitted.FIELD:\n        {line}"
                 ));
             } else {
                 values.push_str(&format!("    {line}"));
@@ -202,9 +205,9 @@ fn record(name: &str, fields: &[JsonField], input: bool, exports: &mut String) -
         members.push_str("    pass\n");
     }
     let function = if input {
-        format!("def _{name}(value: {name}) -> dict[str, object]:\n    if not isinstance(value, {name}):\n        raise ValueError\n    data: dict[str, object] = {{}}\n{values}    return data")
+        format!("def _{name}(value: object) -> dict[str, object]:\n    if not isinstance(value, {name}):\n        raise ValueError\n    data: dict[str, object] = {{}}\n{values}    return data")
     } else {
-        format!("def _{name}(value: object) -> {name}:\n    fields = record(value, ({keys}))\n    return {name}(\n{values}    )")
+        format!("def _{name}(value: object) -> {name}:\n    fields = _wire.record(value, ({keys}))\n    return {name}(\n{values}    )")
     };
     let kw = if input { ", kw_only=True" } else { "" };
     format!(
@@ -234,17 +237,17 @@ pub(super) fn action(route: &Post<'_>, exports: &mut String) -> String {
     format!(
         r#"from __future__ import annotations
 from dataclasses import dataclass, field as _field
-from ..runtime import ActionAdapter, ActionResult, Decode, Omitted, boolean, integer, post, record, text
+from .. import runtime as _wire
 
 {slug}_path = {path}
 
 
-{input}{output}def {slug}(request: ActionAdapter, value: {slug}_input, *, idempotency_key: str | None = None{option}) -> ActionResult[{slug}_output]:
+{input}{output}def {slug}(request: _wire.ActionAdapter, value: {slug}_input, *, idempotency_key: str | None = None{option}) -> _wire.ActionResult[{slug}_output]:
     try:
         data = _{slug}_input(value)
     except ValueError:
-        return Decode()
-    return post(request, {slug}_path, data, _{slug}_output, idempotency_key, {tag})
+        return _wire.Decode()
+    return _wire.post(request, {slug}_path, data, _{slug}_output, idempotency_key, {tag})
 "#
     )
 }
@@ -264,16 +267,16 @@ pub(super) fn subscription(route: &Operation<'_>) -> String {
     for &(name, kind) in &projection.fields {
         let attr = attribute(name);
         merged.push_str(&format!(
-            "        row.fields.{attr} if isinstance(patch.{attr}, Omitted) else patch.{attr},\n"
+            "        row.fields.{attr} if isinstance(patch.{attr}, _wire.Omitted) else patch.{attr},\n"
         ));
         let key = quote(name);
         let (ty, decoder, bounds) = scalar(kind);
         keys.push_str(&format!("{key},"));
         fields.push_str(&format!(
-            "    {}: {ty} | None | Omitted = _field()\n",
+            "    {}: {ty} | None | _wire.Omitted = _field()\n",
             attribute(name)
         ));
-        values.push_str(&format!("        Omitted.FIELD if {key} not in f else None if f[{key}] is None else {decoder}(f[{key}]{bounds}),\n"));
+        values.push_str(&format!("        _wire.Omitted.FIELD if {key} not in f else None if f[{key}] is None else _wire.{decoder}(f[{key}]{bounds}),\n"));
     }
     if fields.is_empty() {
         fields.push_str("    pass\n");
@@ -281,7 +284,7 @@ pub(super) fn subscription(route: &Operation<'_>) -> String {
     format!(
         r#"from dataclasses import dataclass, field as _field
 from ..live import page_route
-from ..runtime import Omitted, boolean, integer, text
+from .. import runtime as _wire
 from ..types.{entity} import decode_{slug}, {slug}_row, {slug}_fields
 from .{slug} import {slug}_path
 
@@ -291,7 +294,7 @@ class Patch:
 {fields}
 
 def _patch(f: object) -> Patch:
-    if not isinstance(f, dict) or not f or not f.keys() <= set(({keys})):
+    if not _wire.is_record(f) or not f or not f.keys() <= set(({keys})):
         raise ValueError
     return Patch(
 {values}    )
