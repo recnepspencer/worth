@@ -216,7 +216,7 @@ fn an_input_only_settlement_read_refuses_the_commit_when_it_changed_meanwhile() 
     stale.put(entity, WRITTEN, int(2)).unwrap();
     home.act(MAIN, |tx| tx.put(entity, READ, int(20))).unwrap();
 
-    match home.commit(stale, None) {
+    match home.commit(stale) {
         CommitOutcome::ProvenNoEffect(Error::Conflict(reason)) => {
             assert_eq!(reason, ConflictReason::ReadSetChanged);
         }

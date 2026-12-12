@@ -26,7 +26,7 @@ fn a_commit_built_on_a_stale_read_is_refused() {
         .act(MAIN, |tx| tx.put(read, TAG, vec![Value::Int(9)]))
         .unwrap();
     assert_eq!(
-        conflict(court.home.commit(tx, None)),
+        conflict(court.home.commit(tx)),
         ConflictReason::ReadSetChanged
     );
     assert_eq!(court.tag_of(written), Some(2));
@@ -45,10 +45,7 @@ fn an_undo_that_restores_the_same_head_content_still_refuses_as_rewound() {
         .unwrap();
     court.home.undo(MAIN, None).unwrap();
     assert_eq!(court.tag_of(face), Some(1));
-    assert_eq!(
-        conflict(court.home.commit(tx, None)),
-        ConflictReason::Rewound
-    );
+    assert_eq!(conflict(court.home.commit(tx)), ConflictReason::Rewound);
 }
 
 #[test]
@@ -87,7 +84,7 @@ fn a_write_admitted_before_a_concurrent_revocation_is_refused() {
     tx.put(face, TAG, vec![Value::Int(5)]).unwrap();
     court.revoke(grant);
     assert_eq!(
-        conflict(court.home.commit(tx, None)),
+        conflict(court.home.commit(tx)),
         ConflictReason::ReadSetChanged
     );
     assert_eq!(court.tag_of(face), Some(1));
@@ -136,7 +133,7 @@ fn derived_outputs_never_lag_their_inputs_across_rebase_and_undo() {
             tx.put(second, BOUNDS, [0, 0, 0, 5, 6, 1].map(Value::Int).to_vec())
         })
         .unwrap();
-    assert!(court.home.commit(tx, None).is_committed());
+    assert!(court.home.commit(tx).is_committed());
     assert_eq!(
         (area(first), area(second)),
         (Some(vec![Value::Int(12)]), Some(vec![Value::Int(30)]))
@@ -179,10 +176,7 @@ fn a_merge_surfaces_a_concurrent_edit_instead_of_overwriting_it() {
         tx.put(other, BOUNDS, face_box(0, 7)).unwrap();
         tx
     };
-    assert!(
-        court.home.commit(on_main, None).is_committed()
-            && court.home.commit(on_fork, None).is_committed()
-    );
+    assert!(court.home.commit(on_main).is_committed() && court.home.commit(on_fork).is_committed());
     let preview = court
         .home
         .preview_merge(MAIN, fork, &Resolutions::new())

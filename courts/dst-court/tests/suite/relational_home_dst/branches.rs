@@ -110,7 +110,7 @@ fn commit_on(
     if on == parent {
         after.advance(parent, UNSEEN, rows.clone(), Vec::new(), None, None);
     }
-    let receipt = landed(sim.home().commit(tx, None), &after)?
+    let receipt = landed(sim.home().commit(tx), &after)?
         .unwrap_or_else(|error| panic!("gesture edit refused: {error:?}"));
     working.land(on, commit_of(&receipt), rows, Vec::new(), None);
     if on == parent {

@@ -1,7 +1,155 @@
 //! A self-contained HTML rendering of the dock model, for a web view or a
 //! saved snapshot. Every text it shows is escaped.
 
+use worth_query_host::{DerivedCauseTree, ImpactReport, LiveId, QueryPlan};
+
 use super::model::{change_kind, outcome_text, DockModel};
+use super::DevToolsDock;
+use crate::{LiveFrame, LiveReport};
+
+fn live_measures(report: &LiveReport) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut record = |name: &str, value: String| rows.push(vec![name.to_owned(), value]);
+    record("wakes delivered", report.wakes_delivered.to_string());
+    record("evaluations", report.evaluations.to_string());
+    match report.frame {
+        LiveFrame::PageReset { rows, plan } => {
+            record("frame", "Reset".into());
+            record("reset rows", rows.to_string());
+            let path = match plan {
+                QueryPlan::Scan => "Scan".into(),
+                QueryPlan::Ordered { index } => format!("Ordered: {index}"),
+            };
+            record("page plan at reset", path);
+        }
+        LiveFrame::PageDelta {
+            enters,
+            updates,
+            leaves,
+            patched_fields,
+        } => {
+            record("frame", "Delta".into());
+            record("enters", enters.to_string());
+            record("updates", updates.to_string());
+            record("leaves", leaves.to_string());
+            record("patched fields", patched_fields.to_string());
+        }
+        LiveFrame::GroupReset { buckets } => {
+            record("frame", "Reset".into());
+            record("reset buckets", buckets.to_string());
+        }
+        LiveFrame::GroupDelta { upserts, removes } => {
+            record("frame", "Delta".into());
+            record("bucket upserts", upserts.to_string());
+            record("bucket removes", removes.to_string());
+        }
+        LiveFrame::Pending => record("frame", "Pending".into()),
+        LiveFrame::Quiet => record("frame", "Quiet".into()),
+    }
+    if let Some(work) = report.work {
+        record("last rows touched", work.last_rows_touched.to_string());
+        record(
+            "last buckets touched",
+            work.last_buckets_touched.to_string(),
+        );
+        record("fold work", work.fold_work.to_string());
+        record("used bulk rebuild", work.used_bulk_rebuild.to_string());
+    }
+    rows
+}
+
+impl<P> DevToolsDock<P> {
+    /// An independent fragment for a poll the application already performed.
+    pub fn render_live(report: &LiveReport) -> String {
+        let mut out = String::from("<section class=\"worth-devtools\">");
+        table(
+            &mut out,
+            "Live poll",
+            &["measure", "value"],
+            live_measures(report),
+        );
+        out.push_str("</section>");
+        out
+    }
+
+    /// Render the pin's disclosed results and the same session's current
+    /// readers. Discard the fragment on a viewer change or a refused read.
+    #[cfg_attr(doc, doc = include_str!("../../tests/suite/causal_inspection_requires_the_subject_field.md"))]
+    pub fn render_causes<F: Copy>(
+        forward: &ImpactReport<F>,
+        backward: Option<&DerivedCauseTree<F>>,
+        readers: &[LiveId],
+        label: impl Fn(F) -> String,
+    ) -> String {
+        let mut out = String::from("<section class=\"worth-devtools\">");
+        forward_impact(&mut out, forward, &label);
+        if let Some(tree) = backward {
+            backward_causes(&mut out, tree, &label);
+        } else {
+            out.push_str("<p>Backward causes: no explanation available</p>");
+        }
+        table(
+            &mut out,
+            "Session readers",
+            &["live handle"],
+            readers.iter().map(|id| vec![format!("{id:?}")]),
+        );
+        out.push_str("</section>");
+        out
+    }
+}
+
+fn forward_impact<F: Copy>(
+    out: &mut String,
+    forward: &ImpactReport<F>,
+    label: &dyn Fn(F) -> String,
+) {
+    table(
+        out,
+        &format!("Forward impact (truncated: {})", forward.truncated),
+        &["entity", "derived field"],
+        forward
+            .derived
+            .iter()
+            .map(|(entity, field)| vec![entity.to_string(), label(*field)]),
+    );
+    table(
+        out,
+        "Declared invariants",
+        &["name"],
+        forward
+            .invariants
+            .iter()
+            .map(|name| vec![(*name).to_owned()]),
+    );
+}
+
+fn backward_causes<F: Copy>(
+    out: &mut String,
+    tree: &DerivedCauseTree<F>,
+    label: &dyn Fn(F) -> String,
+) {
+    table(
+        out,
+        &format!("Backward causes (truncated: {})", tree.truncated),
+        &[
+            "output entity",
+            "output field",
+            "input entity",
+            "input field",
+        ],
+        tree.edges
+            .iter()
+            .map(|((output, field), (input, dependency))| {
+                vec![
+                    output.to_string(),
+                    label(*field),
+                    input.to_string(),
+                    label(*dependency),
+                ]
+            }),
+    );
+}
 
 /// The model as one HTML panel.
 pub(super) fn render(model: &DockModel) -> String {

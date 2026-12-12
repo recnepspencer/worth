@@ -1,9 +1,10 @@
 pub(crate) mod media;
 use self::media::Route;
 use crate::{
-    codec,
+    client::ClientContract,
+    codec::{self, Projection, Unsupported},
     live::{Peer, Signal, Source, Streams},
-    wire, ActionCodec, Error, GroupCodec, QueryCodec,
+    wire, ActionCodec, ClientContractError, Error, GroupCodec, QueryCodec,
 };
 use mio::Waker;
 use serde_json::{json, Value};
@@ -29,8 +30,40 @@ pub(crate) struct Action {
 
 struct Query<P> {
     name: &'static str,
+    projection: Result<Projection, Unsupported>,
     read: Option<Box<Read<P>>>,
     subscribe: Box<Subscribe<P>>,
+}
+
+impl<P: WorthProgram> Query<P> {
+    fn page<Q: WorthQuery, C: QueryCodec<Q>>(pace: Pace) -> Self
+    where
+        P: Declares<Q>,
+    {
+        let projection = codec::projection::<Q, C>();
+        let read = |session: &Session<P>, params: &Value| {
+            let page = session.pin()?.query(codec::decode::<Q, C>(params)?)?;
+            codec::page::<Q, C>(page.rows())
+        };
+        let subscribe = move |controller: Arc<worth_query_host::LiveStreamController<P>>,
+                              params: &Value,
+                              signal: Arc<Signal>| {
+            let live = controller.live(codec::decode::<Q, C>(params)?, pace)?;
+            let mut held = Vec::new();
+            Source::new(
+                controller,
+                live,
+                move || signal.wake(),
+                move |live| codec::rows::<Q, C>(&mut held, live.poll()?),
+            )
+        };
+        Self {
+            name: Q::QUERY.name(),
+            projection,
+            read: Some(Box::new(read)),
+            subscribe: Box::new(subscribe),
+        }
+    }
 }
 
 pub struct WorthHttpRouter<P> {
@@ -63,6 +96,22 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         Self::default()
     }
 
+    /// Validate the complete mounted surface before handing it to a generator.
+    pub fn client_contract(&self) -> Result<ClientContract<'_>, ClientContractError> {
+        let queries = self
+            .queries
+            .iter()
+            .map(|(&path, q)| (path, q.projection.as_ref()));
+        let fields = self.fields.iter().map(|(&path, route)| match route {
+            Route::Blob(_) => ("GET", path),
+            Route::Secret(_) => ("POST", path),
+        });
+        ClientContract::new(
+            queries,
+            fields.chain(self.actions.keys().map(|&path| ("POST", path))),
+        )
+    }
+
     pub fn query<Q: WorthQuery, C: QueryCodec<Q>>(
         &mut self,
         path: &'static str,
@@ -81,30 +130,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     where
         P: Declares<Q>,
     {
-        let read = |session: &Session<P>, params: &Value| {
-            let page = session.pin()?.query(C::decode(params)?)?;
-            codec::page::<Q, C>(page.rows())
-        };
-        let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, signal| {
-            let live = controller.live(C::decode(params)?, pace)?;
-            let mut held = Vec::new();
-            Source::new(
-                controller,
-                live,
-                move || signal.wake(),
-                move |live| codec::rows::<Q, C>(&mut held, live.poll()?),
-            )
-        });
         self.check_path(path)?;
-        insert(
-            &mut self.queries,
-            path,
-            Query {
-                name: Q::QUERY.name(),
-                read: Some(Box::new(read)),
-                subscribe,
-            },
-        )
+        insert(&mut self.queries, path, Query::page::<Q, C>(pace))
     }
 
     /// A live-only route exposing one aggregate per disclosed bucket.
@@ -117,7 +144,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         P: Declares<Q>,
     {
         let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, signal| {
-            let live = C::group(controller.live(C::decode(params)?, pace)?);
+            let live = C::group(controller.live(codec::decode::<Q, C>(params)?, pace)?);
             let mut held = BTreeMap::new();
             Source::new(
                 controller,
@@ -132,6 +159,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             path,
             Query {
                 name: Q::QUERY.name(),
+                projection: Err(Unsupported::Shape("live-only grouped query")),
                 read: None,
                 subscribe,
             },

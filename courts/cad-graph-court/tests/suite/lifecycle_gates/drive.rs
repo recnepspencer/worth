@@ -8,10 +8,10 @@ use cad_graph_court::READER;
 use worth_authz::BranchProtection;
 use worth_id::{BranchId, EntityId, HomeId, TableId};
 use worth_relational::{
-    no_note, CommitKind, CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectDriver,
-    EffectIntent, EffectPosture, Error, ForkGrantCeiling, ForkPlan, ForkProtection, Home,
-    HomeConfig, HomeLifecycle, HomeOperation, IdempotencyKey, KeyedOutcome, KeyedRun, MergeOptions,
-    ReconcileOutcome, ReplayAs, Resolutions, Sharing, Tx, MAIN,
+    no_note, CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent,
+    EffectPosture, Error, ForkGrantCeiling, ForkPlan, ForkProtection, Home, HomeConfig,
+    HomeOperation, IdempotencyKey, KeyedOutcome, KeyedRun, MergeOptions, ReconcileOutcome,
+    ReplayAs, Resolutions, Sharing, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Timestamp, Value};
@@ -19,8 +19,7 @@ use worth_value::{Timestamp, Value};
 use super::world::{World, VALUE};
 
 /// What driving an operation came to; `None` when the state cannot hand
-/// it its input: a home's opening runs on no existing home, and no
-/// transaction or read view survives a seal.
+/// it its input: a home's opening runs on no existing home.
 pub(super) type Reached = Option<Result<(), Error>>;
 
 /// Completes every effect it is asked to send.
@@ -44,28 +43,16 @@ fn done<T>(result: Result<T, Error>) -> Reached {
     Some(result.map(drop))
 }
 
-/// A session of `world` to commit through: the one its closing state
-/// holds, a fresh one while open, none once sealed.
-fn session(world: &mut World) -> Option<Result<Tx, Error>> {
-    match (world.session_as.take(), world.state) {
-        (Some(tx), _) => Some(Ok(tx)),
-        (None, HomeLifecycle::Open) => Some(world.home.begin(MAIN, Some(world.who))),
-        (None, HomeLifecycle::Closing | HomeLifecycle::Sealed | HomeLifecycle::Closed) => None,
-    }
-}
-
-fn commit_expected(home: &Home, mut tx: Tx, item: EntityId) -> Result<(), Error> {
-    write(&mut tx, item, 3)?;
-    let expected = home.expected_head(MAIN)?;
-    home.commit(tx, Some((expected, CommitKind::User)))
-        .into_result()
-        .map(drop)
-}
-
-fn act_as(home: &Home, who: EntityId, item: EntityId) -> Result<(), Error> {
-    let mut tx = home.begin(MAIN, Some(who))?;
-    write(&mut tx, item, 2)?;
-    home.commit(tx, None).into_result().map(drop)
+/// While closing, try to publish the transaction opened before close.
+fn act_as(world: &mut World) -> Result<(), Error> {
+    let home = &world.home;
+    let mut tx = match world.session_as.take() {
+        Some(tx) => tx,
+        None => home.begin(MAIN, Some(world.who))?,
+    };
+    tx.expect_head(&home.expected_head(MAIN)?)?;
+    write(&mut tx, world.item, 2)?;
+    home.commit(tx).into_result().map(drop)
 }
 
 fn keyed(world: &World) -> Result<(), Error> {
@@ -102,7 +89,6 @@ pub(super) fn source_of(world: &World, op: CommitLifecycle) -> Option<BranchId> 
         CommitLifecycle::ReapplyMerge => Some(world.merged_line),
         CommitLifecycle::Act
         | CommitLifecycle::ActAsPrincipal
-        | CommitLifecycle::CommitExpected
         | CommitLifecycle::PreviewMerge
         | CommitLifecycle::Undo
         | CommitLifecycle::Redo
@@ -127,10 +113,7 @@ pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
     let (home, item) = (world.home.clone(), world.item);
     match op {
         CommitLifecycle::Act => done(home.act(MAIN, |tx| write(tx, item, 2))),
-        CommitLifecycle::ActAsPrincipal => done(act_as(&home, world.who, item)),
-        CommitLifecycle::CommitExpected => {
-            Some(session(world)?.and_then(|tx| commit_expected(&home, tx, item)))
-        }
+        CommitLifecycle::ActAsPrincipal => done(act_as(world)),
         CommitLifecycle::MergeBranch => {
             let options = MergeOptions {
                 actor: Some(world.who),

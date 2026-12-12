@@ -49,6 +49,7 @@ mod dock;
 mod error;
 mod field;
 mod json;
+mod live;
 mod refusal;
 mod store;
 mod tap;
@@ -59,6 +60,7 @@ pub use dock::{
 };
 pub use error::Error;
 pub use field::{FieldCell, RowView, ABSENT, REDACTED, WITHHELD};
+pub use live::{LiveFrame, LiveReport, LiveWork};
 pub use refusal::refusal_code;
 pub use store::{
     Artifact, BlobCensus, Check, CheckStatus, RecoveryDryRun, RecoverySummary, ScrubRun, ScrubStep,

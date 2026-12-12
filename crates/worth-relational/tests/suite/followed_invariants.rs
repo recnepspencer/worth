@@ -297,7 +297,7 @@ fn a_commit_relying_on_a_neighbourhood_moved_meanwhile_is_refused_to_run_again()
     set(&mut reopen, b, STATE, false).unwrap();
     reopen.stage(|_| Ok(())).unwrap();
     deciding(&world, |tx| set(tx, a, STATE, true)).0.unwrap();
-    match world.0.commit(reopen, None) {
+    match world.0.commit(reopen) {
         worth_relational::CommitOutcome::ProvenNoEffect(Error::Conflict(reason)) => {
             assert_eq!(reason, ConflictReason::ReadSetChanged);
         }
@@ -314,7 +314,7 @@ fn a_commit_relying_on_an_edge_added_meanwhile_is_refused_to_run_again() {
     deciding(&world, |tx| tx.relate(BLOCKED_BY, a, b))
         .0
         .unwrap();
-    match world.0.commit(reopen, None) {
+    match world.0.commit(reopen) {
         worth_relational::CommitOutcome::ProvenNoEffect(Error::Conflict(reason)) => {
             assert_eq!(reason, ConflictReason::ReadSetChanged);
         }

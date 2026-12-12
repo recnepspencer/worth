@@ -55,7 +55,7 @@ fn an_unrelated_home_cannot_supply_a_transactions_lease_time() {
         .acquire_lease(&mut tx, subject, actor, None, ttl)
         .unwrap();
     assert_eq!(first.generation, 1);
-    owner.commit(tx, None).into_result().unwrap();
+    owner.commit(tx).into_result().unwrap();
     assert_eq!(owner.next_lease_expiry().unwrap(), Some(first.expires_at));
 }
 
@@ -87,18 +87,18 @@ fn an_observed_assignment_requires_both_deadlines_and_the_same_revision() {
     let stale = Err(Error::Conflict(ConflictReason::ObservationUnavailable));
     let replaced = prepare(4_000_000, second);
     slot.advance(2).unwrap();
-    assert_eq!(home.commit(replaced, None).into_result(), stale);
+    assert_eq!(home.commit(replaced).into_result(), stale);
 
     let observation_expires = prepare(2_000_000, second * 2);
     let lease_expires = prepare(4_000_000, second);
     time.advance(second).unwrap();
-    assert_eq!(home.commit(observation_expires, None).into_result(), stale);
+    assert_eq!(home.commit(observation_expires).into_result(), stale);
     assert_eq!(
-        home.commit(lease_expires, None).into_result(),
+        home.commit(lease_expires).into_result(),
         Err(Error::LeaseChanged)
     );
     assert_eq!(home.next_lease_expiry().unwrap(), None);
-    home.commit(prepare(4_000_000, second), None)
+    home.commit(prepare(4_000_000, second))
         .into_result()
         .unwrap();
     assert_eq!(
@@ -136,7 +136,7 @@ fn a_clock_jump_skips_an_expired_prefix_and_a_cold_wake_stays_cached() {
         home.acquire_lease(&mut tx, subject, actor, None, Duration::from_micros(micros))
             .unwrap();
     }
-    home.commit(tx, None).into_result().unwrap();
+    home.commit(tx).into_result().unwrap();
     let wake = || {
         home.next_lease_expiry()
             .unwrap()
@@ -179,7 +179,7 @@ fn a_co_committed_suspension_cannot_publish_a_live_grant() {
     home.acquire_lease(&mut tx, subject, holder, None, Duration::from_secs(1))
         .unwrap();
     tx.set_principal(holder, false).unwrap();
-    assert!(home.commit(tx, None).into_result().is_err());
+    assert!(home.commit(tx).into_result().is_err());
     assert_eq!(
         home.view(MAIN, actor, None)
             .unwrap()
@@ -217,7 +217,7 @@ fn a_takeover_prepared_on_a_faster_home_cannot_commit_on_another_instance() {
         let first = home
             .acquire_lease(&mut tx, subject, actor, None, ttl)
             .unwrap();
-        home.commit(tx, None).into_result().unwrap();
+        home.commit(tx).into_result().unwrap();
         (home, time, first)
     };
     let (a, fast, first) = instance();
@@ -231,7 +231,7 @@ fn a_takeover_prepared_on_a_faster_home_cannot_commit_on_another_instance() {
         .unwrap();
     assert_eq!(next.generation, 2);
     assert_eq!(b.next_lease_expiry().unwrap(), Some(live.expires_at));
-    let outcome = b.commit(tx, None);
+    let outcome = b.commit(tx);
     assert!(
         matches!(outcome, CommitOutcome::ProvenNoEffect(Error::ForeignView)),
         "{outcome:?}"

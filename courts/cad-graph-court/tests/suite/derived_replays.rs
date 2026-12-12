@@ -36,7 +36,7 @@ fn reverting_a_rebased_commit_restores_the_output_it_changed() {
     let mut slow = home.begin(MAIN, None).unwrap();
     slow.put(a, VALUE, int(20)).unwrap();
     home.act(MAIN, |tx| tx.put(z, VALUE, int(5))).unwrap();
-    let CommitOutcome::Committed(rebased) = home.commit(slow, None) else {
+    let CommitOutcome::Committed(rebased) = home.commit(slow) else {
         panic!("a commit disjoint from the moved head rebases")
     };
     assert_eq!(shown(&home, formula, RESULT), 20);
@@ -54,7 +54,7 @@ fn a_rebased_retarget_undone_redone_then_edited_shows_the_new_target() {
         .put(formula, TARGET, vec![Value::Entity(b)])
         .unwrap();
     home.act(MAIN, |tx| tx.put(z, VALUE, int(5))).unwrap();
-    assert!(home.commit(retarget, None).is_committed());
+    assert!(home.commit(retarget).is_committed());
     assert_eq!(shown(&home, formula, RESULT), 2);
     home.undo(MAIN, None).unwrap();
     assert_eq!(shown(&home, formula, RESULT), 1);
@@ -71,7 +71,7 @@ fn cherry_picking_onto_a_rebased_head_rewrites_the_output_it_restores() {
     let mut slow = home.begin(MAIN, None).unwrap();
     slow.put(a, VALUE, int(20)).unwrap();
     home.act(MAIN, |tx| tx.put(z, VALUE, int(5))).unwrap();
-    assert!(home.commit(slow, None).is_committed());
+    assert!(home.commit(slow).is_committed());
     let fork = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
         .unwrap();

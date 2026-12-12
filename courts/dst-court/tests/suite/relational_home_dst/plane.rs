@@ -116,7 +116,7 @@ impl Regrant {
             )?,
             None => must(tx.revoke(self.target, self.id), "revoke")?,
         }
-        Ok(landed(sim.home().commit(tx, None), after)?
+        Ok(landed(sim.home().commit(tx), after)?
             .unwrap_or_else(|error| panic!("grant commit refused: {error:?}")))
     }
 }

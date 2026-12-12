@@ -71,7 +71,6 @@ gated_ops! {
     commit {
         ActOp => Act;
         ActAsPrincipalOp => ActAsPrincipal;
-        CommitExpectedOp => CommitExpected;
         MergeBranchOp => MergeBranch;
         PreviewMergeOp => PreviewMerge;
         CherryPickOp => CherryPick;

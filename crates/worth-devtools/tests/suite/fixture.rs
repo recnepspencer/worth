@@ -111,8 +111,8 @@ pub fn ram_home() -> Home<Desk> {
     open_on(RamMedia::new(&RamDisk::new()))
 }
 
-fn grant(
-    home: &Home<Desk>,
+fn grant<P>(
+    home: &Home<P>,
     (label, who): (&str, EntityId),
     abilities: &[Ability],
     target: GrantTarget,
@@ -127,7 +127,7 @@ fn grant(
 
 /// The owner: every data right on both scopes, and on the main branch the
 /// right to enter it, read its history, commit to it and fork it.
-pub fn owner(home: &Home<Desk>) -> Session<Desk> {
+pub fn owner<P>(home: &Home<P>) -> Session<P> {
     let who = home
         .governance()
         .register_principal(b"owner")
@@ -166,7 +166,7 @@ pub fn owner(home: &Home<Desk>) -> Session<Desk> {
 
 /// The contractor: `Read` on the public scope's rows and the right to enter
 /// the main branch, nothing else.
-pub fn contractor(home: &Home<Desk>) -> Session<Desk> {
+pub fn contractor<P>(home: &Home<P>) -> Session<P> {
     let who = home
         .governance()
         .register_principal(b"contractor")

@@ -268,9 +268,11 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   or a cluster change concurrent with an edit produce a directory
   `PlacementConflict`. Choosing a side selects its placement and fields together.
 - **Idempotency.** `Run::Fresh` commits anew on every call.
-  `Run::Keyed { key: RunKey, request }` commits at most once per principal
-  and request. A retry replays the receipt (`Acted::Replayed`). Reusing a key
-  for another request is a conflict.
+  `Run::Keyed { key: RunKey, request }` commits at most once per branch key.
+  The receipt binds the principal, action, subject and request. A matching
+  retry replays it (`Acted::Replayed`). Reusing the key with any of those
+  changed is a conflict. Every keyed attempt requires both `Enter` and
+  `Commit` on the branch before the host checks the key.
 - **Effects on speculative branches.** An action declared with
   `effect = external` is refused on a speculative branch (a memory-only fork
   or an unadopted gesture). Environment forks start with an inert effect

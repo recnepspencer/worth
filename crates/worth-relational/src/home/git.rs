@@ -263,14 +263,11 @@ impl Home {
         kind: CommitKind,
     ) -> CommitOutcome {
         let mut tx = tx;
+        if let Err(refused) = tx.expect_head(&expected) {
+            return CommitOutcome::ProvenNoEffect(refused);
+        }
         tx.kind = kind;
-        let branch = tx.branch();
-        self.commit_checked(pass, tx, |root| {
-            match root.reference(branch)?.token(root.home) == expected {
-                true => Ok(()),
-                false => Err(Error::HeadMoved { branch }),
-            }
-        })
+        self.commit_checked(pass, tx, |_| Ok(()))
     }
 
     /// Writes a tier-two memo row. It reads nothing, so it never conflicts

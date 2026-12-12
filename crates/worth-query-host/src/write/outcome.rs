@@ -3,7 +3,7 @@
 //! commits at most once per idempotency key and answers a retry from the
 //! first run's receipt. Either may leave its outcome to recovery.
 
-use worth_id::{BranchId, CommitId, Stamp};
+use worth_id::{BranchId, CommitId, CommitSeq, RecoveryEpoch, Stamp};
 use worth_relational::{DerivedReport, EffectRecord, Receipt};
 use worth_value::Timestamp;
 
@@ -17,10 +17,9 @@ pub enum Run {
     /// it never learned may commit twice. For callers that never retry,
     /// or whose writes are idempotent by construction.
     Fresh,
-    /// Commits at most once per `key` for one principal and `request`
-    /// (the caller's digest of what the call asks for): a retry replays
-    /// the first outcome, a reuse of the key for another request or
-    /// principal is a conflict.
+    /// Commits at most once per branch and `key`. A retry must match
+    /// the principal, action, subject and `request` (the caller's digest
+    /// of the inputs, including any reviewed basis).
     Keyed { key: RunKey, request: [u8; 32] },
 }
 
@@ -28,14 +27,28 @@ pub enum Run {
 #[derive(Clone, Debug)]
 pub struct Committed {
     receipt: Receipt,
+    stamp: Stamp,
     branch: BranchId,
     attempts: u8,
 }
 
 impl Committed {
-    pub(crate) fn new(receipt: Receipt, branch: BranchId, attempts: u8) -> Self {
+    pub(crate) fn new(
+        receipt: Receipt,
+        epoch: RecoveryEpoch,
+        branch: BranchId,
+        attempts: u8,
+    ) -> Self {
+        // The issuing Store reserves one immutable epoch for its entire
+        // open. Pair it with this receipt's LSN once, before returning.
+        let stamp = if receipt.changed() {
+            Stamp::new(epoch, CommitSeq::new(receipt.lsn()))
+        } else {
+            Stamp::ZERO
+        };
         Self {
             receipt,
+            stamp,
             branch,
             attempts,
         }
@@ -48,6 +61,12 @@ impl Committed {
 
     pub fn branch(&self) -> BranchId {
         self.branch
+    }
+
+    /// The original WAL stamp, identical to a keyed replay's. A fresh
+    /// action that published nothing has [`Stamp::ZERO`].
+    pub fn stamp(&self) -> Stamp {
+        self.stamp
     }
 
     /// The WAL position the commit was logged at.
@@ -90,7 +109,7 @@ pub enum Acted<R> {
     },
     /// A keyed run of the same key is executing now in this home.
     InFlight,
-    /// The key was used by another principal or for another request.
+    /// The principal, action, subject or request differs from the original.
     Conflict,
     /// The commit reached the WAL but its outcome is left to recovery.
     Indeterminate(Error),

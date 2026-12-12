@@ -231,7 +231,7 @@ impl Duties {
         {
             return false;
         }
-        self.home.commit(tx, None).into_result().is_ok()
+        self.home.commit(tx).into_result().is_ok()
     }
 
     /// Whether the reader may write the payment on `branch`, probed on a

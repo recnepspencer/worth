@@ -31,6 +31,9 @@ pub struct Account {
     pub note: i64,
     #[worth(sensitive)]
     pub tax: i64,
+    #[worth(sensitive)]
+    pub r#type: bool,
+    pub r#class: Option<bool>,
 }
 
 #[derive(WorthSchema)]
@@ -41,9 +44,17 @@ pub struct BackedBy;
 #[worth(action = "bank.update", writes(Customer, Account, BackedBy))]
 pub struct Update {}
 
-#[derive(WorthQuery)]
+#[derive(Default, WorthQuery)]
 #[worth(query="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
 pub struct Board;
+
+#[derive(Default, WorthQuery)]
+#[worth(query="bank.owners",from=Account,public,order_by(region),select(owner),limit=20)]
+pub struct Owners;
+
+#[derive(Default, WorthQuery)]
+#[worth(query="bank.flags",from=Account,public,order_by(region),select(r#type,r#class),limit=20)]
+pub struct Flags;
 
 pub struct BalanceLimit;
 
@@ -86,7 +97,7 @@ worth_program! {
     entities: [Customer, Account],
     relations: [BackedBy],
     actions: [Update],
-    queries: [Board],
+    queries: [Board, Owners, Flags],
     branches: [Main], policies: [BankPolicy],
     authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(BackedBy::RELATION.kind()))
 }
@@ -115,7 +126,7 @@ impl ActionCodec<Update> for Json {
     type Output = i64;
 }
 
-struct Auth;
+pub struct Auth;
 impl HttpAuthenticator for Auth {
     fn authenticate(&self, headers: &http::HeaderMap) -> Option<Vec<u8>> {
         match headers.get("authorization")?.as_bytes() {
@@ -229,6 +240,8 @@ pub fn create(session: &Session<Bank>, scope: ScopeKey, balance: i64) -> Test<En
                 balance,
                 note: 9,
                 tax: 42,
+                r#type: true,
+                r#class: None,
             })
         })?
         .executed()?

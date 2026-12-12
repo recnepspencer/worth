@@ -82,7 +82,7 @@ fn a_value_the_resolution_discards_leaves_no_claim_behind() {
     );
     label(&mut tx, "beta", 1);
     assert!(
-        home.commit(tx, None).is_committed(),
+        home.commit(tx).is_committed(),
         "\"beta\" is free again on the target"
     );
     let taken = home.act(MAIN, |tx| {
