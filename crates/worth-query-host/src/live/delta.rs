@@ -7,8 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
-
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use worth_authz::DisclosedField;
 use worth_id::{BranchId, EntityId};
@@ -21,7 +20,7 @@ use crate::disclose::{observed, DisclosedEntity, Slots};
 use crate::home::Core;
 use crate::kernel::{admit_page, PageAdmission};
 use crate::query::{Paging, QueryPage};
-use crate::session::{FieldChanges, PageRows, Point};
+use crate::session::{changed_fields, PageRows, Point};
 use crate::Error;
 
 /// How one row of a live page changed since the last frame.
@@ -58,17 +57,13 @@ impl<E> RowDelta<E> {
 /// The fields of one row of `E` whose disclosure changed, each as it is
 /// disclosed now; `None` where the field now holds nothing.
 pub struct FieldPatch<E> {
-    fields: FieldChanges,
-    // A cache hit depends on the raw commit, which may have moved only
-    // through hidden edits. References handed to callers must never alias
-    // across deliveries based on that hit. Materialize only for iteration.
-    exposed: OnceLock<Box<[(usize, Option<DisclosedField>)]>>,
+    fields: Vec<(usize, Option<DisclosedField>)>,
     row: PhantomData<fn() -> E>,
 }
 
 impl<E> Clone for FieldPatch<E> {
     fn clone(&self) -> Self {
-        Self::new(self.fields.clone())
+        Self::detached(self.iter())
     }
 }
 
@@ -79,24 +74,19 @@ impl<E> std::fmt::Debug for FieldPatch<E> {
 }
 
 impl<E> FieldPatch<E> {
-    fn new(fields: FieldChanges) -> Self {
+    /// Both the decoder and iterator can observe storage identity. Copy
+    /// only the disclosures being delivered, including their nested payloads.
+    fn detached<'a>(changes: impl Iterator<Item = (usize, Option<&'a DisclosedField>)>) -> Self {
         Self {
-            fields,
-            exposed: OnceLock::new(),
+            fields: changes
+                .map(|(at, field)| (at, field.map(DisclosedField::detached)))
+                .collect(),
             row: PhantomData,
         }
     }
 
-    /// The fields whose disclosure differs between `before` and `after`.
-    fn between(before: &Slots, after: &Slots) -> Self {
-        let width = before.len().max(after.len());
-        let fields = (0..width)
-            .filter_map(|field| {
-                let now = after.get(field).and_then(Option::as_ref);
-                (before.get(field).and_then(Option::as_ref) != now).then(|| (field, now.cloned()))
-            })
-            .collect();
-        Self::new(fields)
+    fn from_slots(after: &Slots, indices: impl Iterator<Item = usize>) -> Self {
+        Self::detached(indices.map(|at| (at, after.get(at).and_then(Option::as_ref))))
     }
 
     /// How many fields changed.
@@ -110,12 +100,13 @@ impl<E> FieldPatch<E> {
 
     /// Each changed field's index, and its disclosure now.
     pub fn iter(&self) -> impl Iterator<Item = (usize, Option<&DisclosedField>)> + '_ {
-        let exposed = self.exposed.get_or_init(|| self.fields.as_ref().into());
-        exposed.iter().map(|(field, now)| (*field, now.as_ref()))
+        self.fields
+            .iter()
+            .map(|(field, now)| (*field, now.as_ref()))
     }
 
     fn apply(self, slots: &mut Slots) {
-        for (field, now) in self.fields.iter().cloned() {
+        for (field, now) in self.fields {
             if let Some(slot) = slots.get_mut(field) {
                 *slot = now;
             }
@@ -132,6 +123,18 @@ impl<E: WorthRow> FieldPatch<E> {
     ) -> Result<Option<Disclosed<T>>, Error> {
         let changed = self.fields.iter().find(|(at, _)| *at == field.index());
         changed.map(|(_, now)| observed(now.as_ref())).transpose()
+    }
+}
+
+/// Every field of an entering row is delivered, just as in a reset.
+fn enter<E>(at: usize, entity: EntityId, slots: &Slots) -> RowDelta<E> {
+    let fields = slots
+        .iter()
+        .map(|slot| slot.as_ref().map(DisclosedField::detached))
+        .collect();
+    RowDelta::Enter {
+        at,
+        row: DisclosedEntity::new(entity, fields),
     }
 }
 
@@ -154,17 +157,17 @@ fn frame<E>(
             .collect::<Vec<_>>()
     };
     if kept(last, &after) != kept(now, &before) {
-        return Frame::Reset(page);
+        return Frame::Reset(page.detached());
     }
     let mut deltas: Vec<RowDelta<E>> = (last.iter())
         .filter(|(entity, _)| !after.contains_key(entity))
         .map(|(entity, _)| RowDelta::Leave(*entity))
         .collect();
-    for (at, (row, (entity, slots))) in page.into_rows().into_iter().zip(now).enumerate() {
+    for (at, (entity, slots)) in now.iter().enumerate() {
         match before.get(entity) {
-            None => deltas.push(RowDelta::Enter { at, row }),
+            None => deltas.push(enter(at, *entity, slots)),
             Some(seen) => {
-                let fields = FieldPatch::between(seen, slots);
+                let fields = FieldPatch::from_slots(slots, changed_fields(seen, slots));
                 if !fields.is_empty() {
                     deltas.push(RowDelta::Update {
                         entity: *entity,
@@ -177,19 +180,19 @@ fn frame<E>(
     Frame::Delta(deltas)
 }
 
-/// At most one leave and one enter, or an update. The public frame owns
-/// its vector, but matching updates all borrow the same immutable patch.
+/// At most one leave and one enter, or an update. Matching deliveries
+/// share the diff computation, but each owns its changed values.
 fn point_frame<E>(last: &PageRows, point: &Point) -> PageFrame<E> {
     if let ([(old, before)], [(entity, after)]) = (&**last, &*point.rows)
         && old == entity
     {
-        let (baseline, fields) = point
+        let (baseline, indices) = point
             .patch
-            .get_or_init(|| (last.clone(), FieldPatch::<E>::between(before, after).fields));
+            .get_or_init(|| (last.clone(), changed_fields(before, after).collect()));
         let fields = if baseline == last {
-            FieldPatch::new(fields.clone())
+            FieldPatch::from_slots(after, indices.iter().copied())
         } else {
-            FieldPatch::between(before, after)
+            FieldPatch::from_slots(after, changed_fields(before, after))
         };
         return Frame::Delta(vec![RowDelta::Update {
             entity: *entity,
@@ -197,10 +200,7 @@ fn point_frame<E>(last: &PageRows, point: &Point) -> PageFrame<E> {
         }]);
     }
     let left = last.iter().map(|(id, _)| RowDelta::Leave(*id));
-    let entered = point.rows.iter().map(|(id, slots)| RowDelta::Enter {
-        at: 0,
-        row: DisclosedEntity::new(*id, slots.clone()),
-    });
+    let entered = point.rows.iter().map(|(id, slots)| enter(0, *id, slots));
     Frame::Delta(left.chain(entered).collect())
 }
 
@@ -251,7 +251,7 @@ pub(super) fn evaluate_page<P, Q: WorthQuery>(
                     };
                     match last {
                         Some((last, _)) => frame(last, &rows, page),
-                        None => Frame::Reset(page),
+                        None => Frame::Reset(page.detached()),
                     }
                 }
             };

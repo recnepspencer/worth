@@ -73,6 +73,17 @@ pub(crate) struct Sealed {
 }
 
 impl SecretEnvelope {
+    /// An independent copy of the sealed buffers, without opening the secret.
+    pub fn detached(&self) -> Self {
+        Self {
+            summary: self.summary.clone(),
+            suite: self.suite,
+            wrapped_key: self.wrapped_key.detached(),
+            nonce: self.nonce.detached(),
+            ciphertext: self.ciphertext.detached(),
+        }
+    }
+
     /// Admits `sealed` only when its nonce is its suite's width and its
     /// ciphertext holds at least the salt and tag.
     pub(crate) fn new(summary: SecretSummary, sealed: Sealed) -> Result<Self, Error> {

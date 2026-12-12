@@ -50,6 +50,17 @@ impl<E> QueryPage<E> {
         self.rows
     }
 
+    /// A live reset delivers the whole page. Keep the cursor and plan,
+    /// but let no delivered field share storage with the retained page.
+    pub(crate) fn detached(mut self) -> Self {
+        for row in &mut self.rows {
+            for field in row.slots_mut().iter_mut().flatten() {
+                *field = field.detached();
+            }
+        }
+        self
+    }
+
     /// The cursor of the next page; `None` on the last page.
     pub fn next(&self) -> Option<&Cursor> {
         self.next.as_ref()

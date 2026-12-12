@@ -6,6 +6,62 @@ use std::sync::atomic::Ordering::SeqCst;
 use worth_query_host::Pace;
 
 #[test]
+fn sibling_patch_decoders_always_borrow_distinct_values() {
+    use super::{with_entry_patches, Amount, Entry, Intervening::*};
+
+    for edit in [None, WithheldField, HiddenRow] {
+        with_entry_patches(edit, |patches| {
+            let [a, b] = patches.each_ref().map(|patch| {
+                let amount = patch.get(Entry::AMOUNT).unwrap().unwrap();
+                let Amount(value, address) = amount.present().unwrap();
+                assert_eq!(value, 42);
+                address
+            });
+            assert!(!std::ptr::eq(a, b), "{edit:?}");
+        });
+    }
+}
+
+#[test]
+fn sibling_patch_iterators_own_their_text_and_additive_set_bytes() {
+    use super::{with_entry_patches, Entry, Intervening::*};
+    use std::sync::Arc;
+    use worth_query_host::{FieldPatch, Value};
+
+    fn payloads(patch: &FieldPatch<Entry>) -> (&Arc<str>, &[u8]) {
+        let value = |index| {
+            let (_, field) = patch.iter().find(|(at, _)| *at == index).unwrap();
+            field.unwrap().value().unwrap()
+        };
+        let Value::Text(label) = value(Entry::LABEL.index()) else {
+            panic!("expected text")
+        };
+        let Value::Bytes(tags) = value(Entry::TAGS.index()) else {
+            panic!("expected set bytes")
+        };
+        assert_eq!(&**label, "updated");
+        assert_eq!(
+            patch.get(Entry::TAGS).unwrap().unwrap().present(),
+            Some([1, 2].into())
+        );
+        (label, tags.as_bytes())
+    }
+    for edit in [None, WithheldField, HiddenRow] {
+        with_entry_patches(edit, |[a, b]| {
+            let (label, tags) = payloads(&a);
+            for other in [&b, &a.clone()] {
+                let (other_label, other_tags) = payloads(other);
+                assert_eq!(Arc::strong_count(label), 1, "{edit:?}");
+                assert_eq!(Arc::strong_count(other_label), 1, "{edit:?}");
+                assert!(!Arc::ptr_eq(label, other_label), "{edit:?}");
+                assert_eq!(tags, other_tags);
+                assert!(!std::ptr::eq(tags, other_tags), "{edit:?}");
+            }
+        });
+    }
+}
+
+#[test]
 fn disjoint_fields_wake_and_lag_exactly_as_their_standalone_queries() {
     let World {
         home,

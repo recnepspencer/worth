@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use worth_authz::{DisclosedField, SortKey};
+use worth_authz::SortKey;
 use worth_id::EntityId;
 use worth_query_decl::QueryParam;
 use worth_relational::Reader;
@@ -32,7 +32,17 @@ struct Entry {
 }
 
 pub(crate) type PageRows = Arc<[(EntityId, Slots)]>;
-pub(crate) type FieldChanges = Arc<[(usize, Option<DisclosedField>)]>;
+
+/// Only the positions may be shared. A caller can observe the addresses
+/// and reference counts of values handed to its decoder or iterator.
+pub(crate) fn changed_fields<'a>(
+    before: &'a Slots,
+    after: &'a Slots,
+) -> impl Iterator<Item = usize> + 'a {
+    (0..before.len().max(after.len())).filter(|&at| {
+        before.get(at).and_then(Option::as_ref) != after.get(at).and_then(Option::as_ref)
+    })
+}
 
 /// An unfolded result small enough to need neither a ranking tree nor a
 /// reverse index. Keep the last disclosure itself as the patch key: the
@@ -42,7 +52,7 @@ pub(crate) struct Point {
     pub(crate) rows: PageRows,
     pub(crate) key: Option<SortKey>,
     pub(crate) plan: QueryPlan,
-    pub(crate) patch: OnceLock<(PageRows, FieldChanges)>,
+    pub(crate) patch: OnceLock<(PageRows, Box<[usize]>)>,
 }
 
 pub(crate) struct Transition<'a> {
