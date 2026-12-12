@@ -1,102 +1,66 @@
-//! Decoded nodes, kept by page within a byte budget the store's envelope
-//! sets.
-//!
-//! Each tree store keeps the nodes it decoded, keyed by page: a page is
-//! immutable and its reference names its slot's generation, so a hit is
-//! exactly the node a decode would produce. A hit clones one `Arc` and
-//! allocates nothing. Every cache of a home charges one ledger; a charge
-//! past the budget sweeps the caches with a CLOCK hand, dropping nodes not
-//! read since the hand last passed, until the ledger is back within it.
+//! Decoded immutable nodes share one byte budget across all trees of a home.
+//! New pages enter a probation FIFO. A second access promotes the page
+//! directly, so choosing a victim never searches past referenced pages.
+//! Give protected pages up to three quarters of the budget under pressure,
+//! so new working sets can still enter.
+//! Neither queue records evicted pages. A protected hit only clones
+//! the node under its tree's lock.
 
-use std::collections::BTreeMap;
+#[path = "cache/index.rs"]
+mod index;
+#[path = "cache/queues.rs"]
+mod queues;
+
 use std::mem::{size_of, size_of_val};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_id::usize_to_u64;
 use worth_ptree::{Node, NodeBody};
 use worth_store::PageRef;
 
-/// Asks one cache to free `want` bytes; answers the bytes freed, or `None`
-/// once the cache is gone.
-type Sweep = Arc<dyn Fn(u64) -> Option<u64> + Send + Sync>;
+use index::Index;
+use queues::Queues;
 
-/// The decoded bytes every cache of one home holds, against one budget.
+/// One home-wide order matters here. Sweeping trees in turn lets a cold
+/// traversal in one tree displace the entire working set of another.
 pub(super) struct Ledger {
     budget: u64,
-    held: AtomicU64,
-    caches: Mutex<Vec<Sweep>>,
-    turn: AtomicUsize,
+    queues: Mutex<Queues>,
 }
 
 impl Ledger {
     pub(super) fn new(budget: u64) -> Self {
         Self {
             budget,
-            held: AtomicU64::new(0),
-            caches: Mutex::new(Vec::new()),
-            turn: AtomicUsize::new(0),
+            queues: Mutex::default(),
         }
     }
 
     pub(super) fn held(&self) -> u64 {
-        self.held.load(Ordering::Relaxed)
-    }
-
-    fn caches(&self) -> MutexGuard<'_, Vec<Sweep>> {
-        self.caches.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn register(&self, sweep: Sweep) {
-        let mut caches = self.caches();
-        caches.retain(|sweep| sweep(0).is_some());
-        caches.push(sweep);
-    }
-
-    fn release(&self, bytes: u64) {
-        self.held.fetch_sub(bytes, Ordering::Relaxed);
-    }
-
-    /// Charges `bytes`, sweeping the caches back within the budget.
-    fn charge(&self, bytes: u64) {
-        let held = self.held.fetch_add(bytes, Ordering::Relaxed) + bytes;
-        if held <= self.budget {
-            return;
-        }
-        let mut caches: Vec<Sweep> = self.caches().clone();
-        let start = self.turn.fetch_add(1, Ordering::Relaxed);
-        // Each charge starts its sweep one cache further round the ring.
-        if let Some(turn) = start.checked_rem(caches.len()) {
-            caches.rotate_left(turn);
-        }
-        for sweep in &caches {
-            let over = self.held().saturating_sub(self.budget);
-            if over == 0 {
-                break;
-            }
-            let freed = sweep(over).unwrap_or(0);
-            self.release(freed);
-        }
+        lock(&self.queues).held()
     }
 }
 
-struct Slot<N> {
-    page: PageRef,
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+struct Resident<N> {
     node: Arc<N>,
-    bytes: u64,
-    read: bool,
+    ticket: usize,
+    protected: bool,
 }
 
-struct Ring<N> {
-    index: BTreeMap<PageRef, usize>,
-    slots: Vec<Slot<N>>,
-    hand: usize,
-}
+/// The ledger chooses a page. Its typed owner removes it.
+/// Transfer the guard so a victim (possibly containing
+/// another tree) can be dropped outside *both* locks.
+type Sweep = Arc<dyn Fn(PageRef, MutexGuard<'_, Queues>) + Send + Sync>;
 
 /// One tree store's decoded nodes.
 pub(super) struct NodeCache<K, V, S> {
     ledger: Arc<Ledger>,
-    ring: Mutex<Ring<Node<K, V, S, PageRef>>>,
+    index: Arc<Mutex<Index<Node<K, V, S, PageRef>>>>,
+    sweep: Sweep,
 }
 
 impl<K, V, S> NodeCache<K, V, S>
@@ -105,40 +69,59 @@ where
     V: Send + Sync + 'static,
     S: Send + Sync + 'static,
 {
-    /// An empty cache charging `ledger`.
     pub(super) fn new(ledger: &Arc<Ledger>) -> Arc<Self> {
-        let cache = Arc::new(Self {
-            ledger: ledger.clone(),
-            ring: Mutex::new(Ring {
-                index: BTreeMap::new(),
-                slots: Vec::new(),
-                hand: 0,
-            }),
+        let index = Arc::new(Mutex::new(Index::default()));
+        // Tickets hold the typed index, never the NodeCache itself. Its
+        // last handle unlinks all tickets before releasing the index.
+        let owner = index.clone();
+        let sweep: Sweep = Arc::new(move |page, mut queues| {
+            let mut entries = lock(&owner);
+            let Some(victim) = entries.remove(page) else {
+                return;
+            };
+            queues.remove(victim.ticket);
+            drop(entries);
+            drop(queues);
+            drop(victim);
         });
-        let weak: Weak<Self> = Arc::downgrade(&cache);
-        ledger.register(Arc::new(move |want| {
-            weak.upgrade().map(|cache| cache.evict(want))
-        }));
-        cache
+        Arc::new(Self {
+            ledger: ledger.clone(),
+            index,
+            sweep,
+        })
     }
 }
 
 impl<K, V, S> NodeCache<K, V, S> {
-    fn ring(&self) -> MutexGuard<'_, Ring<Node<K, V, S, PageRef>>> {
-        self.ring.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The node decoded from `page`, if kept.
+    #[inline]
     pub(super) fn get(&self, page: PageRef) -> Option<Arc<Node<K, V, S, PageRef>>> {
-        let mut ring = self.ring();
-        let at = *ring.index.get(&page)?;
-        let slot = ring.slots.get_mut(at)?;
-        slot.read = true;
-        Some(slot.node.clone())
+        let mut index = lock(&self.index);
+        let entry = index.get_mut(page)?;
+        let node = entry.node.clone();
+        if !entry.protected {
+            drop(index);
+            self.promote(page, &node);
+        }
+        Some(node)
     }
 
-    /// Keeps `node`, decoded from `page` of `body` bytes, and answers the
-    /// node kept for the page.
+    #[inline(never)]
+    fn promote(&self, page: PageRef, hit: &Arc<Node<K, V, S, PageRef>>) {
+        let mut queues = lock(&self.ledger.queues);
+        // The page could have been evicted and readmitted while switching
+        // to ledger-first lock order. The old hit belongs to that Arc only.
+        if let Some(entry) = lock(&self.index).get_mut(page)
+            && !entry.protected
+            && Arc::ptr_eq(hit, &entry.node)
+        {
+            queues.promote(entry.ticket);
+            entry.protected = true;
+        }
+    }
+
+    /// Admissions, promotions and removals always lock the ledger first.
+    /// Recheck after releasing a victim. Another loader can have won the
+    /// page or spent the space in the meantime.
     pub(super) fn keep(
         &self,
         page: PageRef,
@@ -147,64 +130,41 @@ impl<K, V, S> NodeCache<K, V, S> {
     ) -> Arc<Node<K, V, S, PageRef>> {
         let bytes = footprint(&node, body);
         let node = Arc::new(node);
-        {
-            let mut ring = self.ring();
-            // The index names only positions of `slots`.
-            if let Some(kept) = ring.index.get(&page).and_then(|at| ring.slots.get(*at)) {
+        let budget = self.ledger.budget;
+        if bytes > budget {
+            return node;
+        }
+        loop {
+            let mut queues = lock(&self.ledger.queues);
+            let mut index = lock(&self.index);
+            if let Some(kept) = index.get_mut(page) {
                 return kept.node.clone();
             }
-            let at = ring.slots.len();
-            ring.slots.push(Slot {
-                page,
-                node: node.clone(),
-                bytes,
-                read: false,
-            });
-            ring.index.insert(page, at);
-        }
-        self.ledger.charge(bytes);
-        node
-    }
-}
-
-impl<K, V, S> NodeCache<K, V, S> {
-    /// Drops nodes not read since the hand last passed them, until `want`
-    /// bytes are freed or the hand has gone round twice; answers the bytes
-    /// freed.
-    fn evict(&self, want: u64) -> u64 {
-        let mut ring = self.ring();
-        let mut freed = 0;
-        let mut steps = 2 * ring.slots.len();
-        while freed < want && steps > 0 && !ring.slots.is_empty() {
-            steps -= 1;
-            let at = ring.hand % ring.slots.len();
-            // `at` is reduced modulo the non-empty ring, so its slot exists.
-            let read = ring
-                .slots
-                .get_mut(at)
-                .is_some_and(|slot| std::mem::take(&mut slot.read));
-            if read {
-                ring.hand = at + 1;
-                continue;
+            if bytes <= budget - queues.held() {
+                let ticket = queues.push(page, bytes, self.sweep.clone());
+                index.insert(
+                    page,
+                    Resident {
+                        node: node.clone(),
+                        ticket,
+                        protected: false,
+                    },
+                );
+                return node;
             }
-            let gone = ring.slots.swap_remove(at);
-            ring.index.remove(&gone.page);
-            if let Some(moved) = ring.slots.get(at) {
-                let page = moved.page;
-                ring.index.insert(page, at);
-            }
-            ring.hand = at;
-            freed += gone.bytes;
+            drop(index);
+            let Some((victim, sweep)) = queues.victim(budget) else {
+                return node;
+            };
+            sweep(victim, queues);
         }
-        freed
     }
 }
 
 impl<K, V, S> Drop for NodeCache<K, V, S> {
     fn drop(&mut self) {
-        let ring = self.ring.get_mut().unwrap_or_else(PoisonError::into_inner);
-        let held: u64 = ring.slots.iter().map(|slot| slot.bytes).sum();
-        self.ledger.release(held);
+        let mut queues = lock(&self.ledger.queues);
+        lock(&self.index).for_each(&mut |entry| queues.remove(entry.ticket));
     }
 }
 
@@ -214,5 +174,5 @@ fn footprint<K, V, S>(node: &Node<K, V, S, PageRef>, body: usize) -> u64 {
         NodeBody::Leaf(entries) => size_of_val(entries),
         NodeBody::Branch(children) => size_of_val(children),
     };
-    usize_to_u64(size_of::<Node<K, V, S, PageRef>>() + body + parts)
+    usize_to_u64(size_of::<Node<K, V, S, PageRef>>() + parts).saturating_add(usize_to_u64(body))
 }

@@ -87,6 +87,7 @@ mod suite {
     mod naming_replay;
     mod observed_publication;
     mod ordered_key_parity;
+    mod page_cache;
     mod page_frames;
     mod page_security_headers;
     mod partition_isolation;
