@@ -95,6 +95,11 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install TypeScript for the HTTP client round trip
+        run: npm install -g typescript@7.0.2
       - name: Tier-1 suites
         # The DST court runs once, optimized, in the release courts job.
         run: cargo nextest run --workspace --exclude dst-court
