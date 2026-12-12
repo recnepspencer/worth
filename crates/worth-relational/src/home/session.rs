@@ -104,7 +104,7 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         mut tx: Tx,
-        merge_from: Option<(BranchId, [u8; 32])>,
+        merge_from: Option<crate::commit::MergeOrigin>,
         check: impl Fn(&DbRoot) -> Result<(), Error> + Send + 'static,
     ) -> CommitOutcome {
         if let Err(closed) = pass.recheck(&self.shared.admission) {

@@ -57,8 +57,8 @@ fn corrupt(what: &'static str) -> ValueError {
 }
 
 impl WorthBinaryValue for Manifest {
-    // v12 persists rollback proposals and their consumption on the reference.
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 12)
+    // Execution tag 2 extends v11 without changing any existing reference bytes.
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 11)
         .field("grants", Vec::<GrantWire>::FINGERPRINT)
         .field("declarations", DeclarationBinding::FINGERPRINT)
         .field("incarnation", u64::FINGERPRINT)

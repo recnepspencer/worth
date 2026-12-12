@@ -85,10 +85,14 @@ impl Staged {
         target: &crate::git::BranchRef,
         source: worth_id::BranchId,
         landed: worth_id::CommitId,
-        digest: [u8; 32],
+        digest: Option<[u8; 32]>,
     ) -> Result<(), Error> {
         let mut proposal = *base.reference(source)?;
-        if let Some(mut undo) = proposal.rollback {
+        self.footprint.push(source);
+        if proposal.rollback.is_some() != digest.is_some() {
+            return Err(Error::MergePlanChanged);
+        }
+        if let (Some(mut undo), Some(digest)) = (proposal.rollback, digest) {
             undo.ready(target, &proposal)?;
             undo.state = crate::git::RollbackState::Consumed(
                 landed,
@@ -96,7 +100,6 @@ impl Staged {
             );
             proposal.rollback = Some(undo);
             self.steps.push(Step::Ref(source, Some(proposal)));
-            self.footprint.push(source);
         }
         Ok(())
     }

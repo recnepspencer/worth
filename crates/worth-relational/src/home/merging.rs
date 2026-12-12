@@ -291,7 +291,7 @@ impl Home {
                             branch: target,
                             movement: Move::FastForward {
                                 source,
-                                digest: digest.to_bytes(),
+                                digest: rollback.map(|_| digest.to_bytes()),
                                 to: from,
                                 reconciled,
                             },
@@ -374,13 +374,18 @@ impl Home {
         }
         tx.reconcile(carried)?;
         let home = self.clone();
-        self.commit_with(&pass, tx, Some((source, digest.to_bytes())), move |now| {
-            home.fence_rollback(now, pair, rollback)?;
-            if fence_source && now.reference(source)?.head != from {
-                return Err(Error::MergePlanChanged);
-            }
-            Ok(())
-        })
+        self.commit_with(
+            &pass,
+            tx,
+            Some((source, rollback.map(|_| digest.to_bytes()))),
+            move |now| {
+                home.fence_rollback(now, pair, rollback)?;
+                if fence_source && now.reference(source)?.head != from {
+                    return Err(Error::MergePlanChanged);
+                }
+                Ok(())
+            },
+        )
         .into_result()
     }
 }

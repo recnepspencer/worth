@@ -259,7 +259,7 @@ fn retire_reviews(
 fn stage_commit(
     base: &DbRoot,
     schema: &Schema,
-    (commit, source): (&CommitRecord, Option<(BranchId, [u8; 32])>),
+    (commit, source): (&CommitRecord, Option<crate::commit::MergeOrigin>),
     sealed: Option<Snapshot>,
     staged: &mut Staged,
 ) -> Result<(), Error> {

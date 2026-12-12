@@ -12,8 +12,12 @@ pub(super) fn put_reference(
 ) -> Result<(), ValueError> {
     let (sharing, bits) = sharing_fields(reference.sharing);
     out.write(&reference.id.get())?;
-    out.write(&reference.rollback)?;
-    out.write(&reference.is_live())?;
+    if let Some(binding) = reference.rollback {
+        out.write_tag_u8(2);
+        out.write(&binding)?;
+    } else {
+        out.write(&reference.is_live())?;
+    }
     out.write(&reference.incarnation.get())?;
     out.write(&reference.movement_generation)?;
     out.write(&reference.head.to_bytes())?;
@@ -34,8 +38,12 @@ pub(super) fn get_reference(
 ) -> Result<BranchRef, Error> {
     let id = BranchId::new(input.read()?);
     // MAIN may be inert only in an isolated manifest, checked by open_manifest.
-    let rollback = input.read()?;
-    let live: bool = input.read()?;
+    let (live, rollback) = match input.read_tag_u8()? {
+        0 => (false, None),
+        1 => (true, None),
+        2 if id != crate::MAIN => (false, Some(input.read()?)),
+        _ => return Err(Error::Corrupt("branch execution")),
+    };
     let execution = if id == crate::MAIN && !live {
         Execution::Inert
     } else {
