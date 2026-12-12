@@ -93,15 +93,19 @@ module PublishesUnsealed {
 }
 
 module BacksUp {
-  import CheckpointBackup(HOLD = true, SYNC_FIRST = true).* from "./CheckpointBackup"
+  import CheckpointBackup(HOLD = true, SYNC_FIRST = true, REQUIRE_VISIBLE = true).* from "./CheckpointBackup"
 }
 
 module DropsBackupPin {
-  import CheckpointBackup(HOLD = false, SYNC_FIRST = true).* from "./CheckpointBackup"
+  import CheckpointBackup(HOLD = false, SYNC_FIRST = true, REQUIRE_VISIBLE = true).* from "./CheckpointBackup"
 }
 
 module PublishesBackupEarly {
-  import CheckpointBackup(HOLD = true, SYNC_FIRST = false).* from "./CheckpointBackup"
+  import CheckpointBackup(HOLD = true, SYNC_FIRST = false, REQUIRE_VISIBLE = true).* from "./CheckpointBackup"
+}
+
+module ConfirmsMissingBackup {
+  import CheckpointBackup(HOLD = true, SYNC_FIRST = true, REQUIRE_VISIBLE = false).* from "./CheckpointBackup"
 }
 
 module Collects {

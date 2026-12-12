@@ -95,7 +95,7 @@ fn reopen(disk: &RamDisk) -> BackupArchive {
 }
 
 fn observe(archive: &BackupArchive, id: BackupId, op: &str) -> String {
-    let visible = archive.discover(ATTEMPT).unwrap() == Some(id);
+    let visible = archive.discover(ATTEMPT).unwrap().is_some();
     let verified = archive.verify(id, RecoveryLimits::default()).is_ok();
     format!(r#"    {{ "op": "{op}", "visible": {visible}, "verified": {verified} }}"#)
 }
@@ -103,6 +103,7 @@ fn observe(archive: &BackupArchive, id: BackupId, op: &str) -> String {
 #[test]
 fn only_a_successful_confirmation_makes_the_visible_replacement_durable() {
     let limits = RecoveryLimits::default();
+    let mut states = Vec::new();
     for confirmations in 0..=2 {
         let disk = RamDisk::new();
         let mut archive = uncertain(&disk, DirectoryMode::CreateOnly);
@@ -111,7 +112,7 @@ fn only_a_successful_confirmation_makes_the_visible_replacement_durable() {
         };
         assert_eq!(archive.discover(ATTEMPT).unwrap(), Some(id));
         assert_eq!(archive.verify(id, limits).unwrap().receipt().cut, cut());
-        let mut states = vec![observe(&archive, id, "uncertain")];
+        states.push(observe(&archive, id, "uncertain"));
         drop(archive);
         if confirmations >= 1 {
             let mut archive = uncertain(&disk, DirectoryMode::ExistingOnly);
@@ -120,9 +121,10 @@ fn only_a_successful_confirmation_makes_the_visible_replacement_durable() {
             assert!(archive
                 .confirm_completion(BackupId::from_bytes(wrong), limits)
                 .is_err());
-            assert!(
-                matches!(archive.confirm_completion(id,limits), Err(Error::BackupIndeterminate{id: same}) if same == id)
-            );
+            assert!(matches!(
+                archive.confirm_completion(id, limits),
+                Err(Error::BackupIndeterminate { id: same }) if same == id
+            ));
             assert_eq!(archive.discover(ATTEMPT).unwrap(), Some(id));
             states.push(observe(&archive, id, "retry"));
         }
@@ -138,20 +140,31 @@ fn only_a_successful_confirmation_makes_the_visible_replacement_durable() {
             (confirmations == 2).then_some(id)
         );
         assert_eq!(archive.verify(id, limits).is_ok(), confirmations == 2);
-        if confirmations == 2 {
-            states.push(observe(&archive, id, "crash"));
-            let trace = format!(
-                "{{\n  \"vars\": [\"s\"],\n  \"states\": [\n    {{}},\n{}\n  ]\n}}\n",
-                states.join(",\n")
-            );
-            super::quint_traces::same_as_committed(
-                "backup.itf.json",
-                include_str!("../../../../proofs/quint/store/backup.itf.json"),
-                &trace,
-            );
+        states.push(observe(&archive, id, "crash"));
+        if confirmations < 2 {
+            assert!(matches!(
+                archive.confirm_completion(id, limits),
+                Err(Error::Corrupt {
+                    reason: "missing or wrong-sized archive object",
+                    ..
+                })
+            ));
+            states.push(observe(&archive, id, "refused"));
         }
-        assert!(archive.begin(request()).is_err());
+        assert!(matches!(
+            archive.begin(request()),
+            Err(Error::DirectoryOccupied)
+        ));
     }
+    let trace = format!(
+        "{{\n  \"vars\": [\"s\"],\n  \"states\": [\n    {{}},\n{}\n  ]\n}}\n",
+        states.join(",\n")
+    );
+    super::quint_traces::same_as_committed(
+        "backup.itf.json",
+        include_str!("../../../../proofs/quint/store/backup.itf.json"),
+        &trace,
+    );
 }
 
 #[test]

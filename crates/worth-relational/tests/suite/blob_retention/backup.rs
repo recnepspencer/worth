@@ -70,11 +70,21 @@ fn inspection_requires_tagged_content_but_not_collected_history() {
 }
 
 #[test]
-fn speculative_fork_refuses_before_reserving_archive_names() {
+fn with_checkpoint_inventory_accepts_a_memory_fork_but_backup_refuses_before_reserving_names() {
     let home = open(&RamDisk::new(), schema(), &clock());
+    let id = home.store().blobs().put(b"a").unwrap();
+    let (_, main) = insert_blob(&home, MAIN, id);
     let branch = home
         .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
         .unwrap();
+    let inventory = home
+        .with_checkpoint_inventory(|_, pin, blobs, commits| {
+            pin.read(pin.root())?;
+            assert!(commits.contains(&main));
+            Ok(blobs.clone())
+        })
+        .unwrap();
+    assert_eq!(inventory, BTreeSet::from([id]));
     let mut archive = BackupArchive::on_media(
         Arc::new(RamMedia::new(&RamDisk::new())),
         DirectoryMode::CreateOnly,
@@ -87,6 +97,39 @@ fn speculative_fork_refuses_before_reserving_archive_names() {
     home.delete_branch::<Error>(branch, None, |_| Ok(()))
         .unwrap();
     home.backup(&mut archive, request(1), [3; 32]).unwrap();
+}
+
+#[test]
+fn offline_inspection_accepts_effect_projections_without_dispatching_pending_work() {
+    use super::super::{effect_ledger, fixture};
+    use worth_relational::{DriverOutcome, EffectPosture};
+
+    let home = fixture::home();
+    effect_ledger::enqueue(&home, 1);
+    let driver = effect_ledger::provider(DriverOutcome::Accepted);
+    assert_eq!(home.drive_effects(&driver, 1).unwrap().dispatched, 1);
+    effect_ledger::enqueue(&home, 2);
+    home.set_effect_posture(EffectPosture::Inert).unwrap();
+    let mut archive = BackupArchive::on_media(
+        Arc::new(RamMedia::new(&RamDisk::new())),
+        DirectoryMode::CreateOnly,
+    )
+    .unwrap();
+    let receipt = home.backup(&mut archive, request(1), [3; 32]).unwrap();
+    drop(home);
+    let limits = request(1).limits;
+    let base = archive.verify(receipt.id, limits).unwrap();
+    let report = inspect_checkpoint(
+        &base,
+        receipt.cut.home,
+        [2; 32],
+        [3; 32],
+        &fixture::schema(),
+        limits,
+    )
+    .unwrap();
+    assert_eq!(report.cut, receipt.cut);
+    assert_eq!(driver.sent.lock().unwrap().len(), 1);
 }
 
 #[test]
@@ -130,7 +173,7 @@ fn retired_tag_survives_copy_and_close_waits_for_archive_drain() {
     gate.release();
     let (mut archive, result) = copy.finish("archive completion");
     assert_eq!(removed, 0);
-    assert!(matches!(close,Err(Error::HoldersRemain(census)) if census.pinned_snapshots == 1));
+    assert!(matches!(close, Err(Error::HoldersRemain(census)) if census.pinned_snapshots == 1));
     assert_eq!(home.census().unwrap().pinned_snapshots, 0);
     assert!(matches!(
         home.backup(&mut archive, request(2), [3; 32]),

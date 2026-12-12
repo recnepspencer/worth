@@ -203,7 +203,7 @@ fn open_manifest(pages: &Pages, top: PageRef, declarations: Declarations) -> Res
     if !manifest
         .branches
         .windows(2)
-        .all(|pair| matches!(pair,[left,right] if left.id < right.id))
+        .all(|pair| matches!(pair, [left, right] if left.id < right.id))
     {
         return Err(Error::Corrupt("branch order"));
     }

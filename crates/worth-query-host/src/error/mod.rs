@@ -173,7 +173,7 @@ impl fmt::Display for Error {
             Self::Relational(e) => write!(f, "{e}"),
             Self::Store(e) => write!(f, "store: {e}"),
             Self::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.fmt(f),
-            Self::BackupIndeterminate{id} => worth_store::Error::BackupIndeterminate{id:*id}.fmt(f),
+            Self::BackupIndeterminate { id } => worth_store::Error::BackupIndeterminate { id: *id }.fmt(f),
             Self::Authz(e) => write!(f, "authorization: {e}"),
             Self::Exec(e) => write!(f, "execution stopped: {e}"),
             Self::Unsupported { item, why } => write!(f, "`{item}` cannot open: {why}"),
@@ -278,7 +278,9 @@ impl Error {
                     None
                 }
             }
-            Self::AggregateOverflow { .. }
+            Self::BackupIndeterminate { .. }
+            | Self::SpeculativeBranches
+            | Self::AggregateOverflow { .. }
             | Self::Declaration(_)
             | Self::Authz(_)
             | Self::Exec(_)

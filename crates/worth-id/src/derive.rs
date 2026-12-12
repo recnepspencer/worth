@@ -119,7 +119,6 @@ domains! {
     RecoveryPart => "worth.recovery.part.v1",
     RecoveryInventory => "worth.recovery.inventory.v1",
     RecoveryBase => "worth.recovery.base.v1",
-    RecoveryRange => "worth.recovery.range.v1",
     RecoveryLineage => "worth.recovery.lineage.v1",
 }
 

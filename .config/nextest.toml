@@ -1,9 +1,17 @@
 nextest-version = "0.9.140"
 
+[test-groups.host-compile-fences]
+max-threads = 1
+
 [profile.default]
 fail-fast = false
 retries = 0
 slow-timeout = { period = "10s", terminate-after = 6, grace-period = "0s" }
+
+[[profile.default.overrides]]
+filter = 'package(worth-query-host) & test(compile_fences)'
+test-group = 'host-compile-fences'
+slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
 [[profile.default.overrides]]
 filter = 'test(/(only_declared_actions_and_queries_mount|::scale::)/)'

@@ -36,6 +36,18 @@ struct Owner {
     floor: u64,
 }
 
+pub(super) fn check_owner(root: &DbRoot, key: RowKey) -> Result<(), Error> {
+    let owner = Owner::load(root, key)?.ok_or(Error::Corrupt("missing effect owner"))?;
+    let current = record(root, owner.current)?;
+    if key.aspect().get() != 0
+        || (current.dispatchable && operation_key(root.home, &current) != key)
+        || record(root, owner.anchor)?.intent() != current.intent()
+    {
+        return Err(Error::Corrupt("effect operation owner"));
+    }
+    Ok(())
+}
+
 impl Owner {
     fn load(root: &DbRoot, key: RowKey) -> Result<Option<Self>, Error> {
         let Some(value) = root.home_rows.get(&key)? else {

@@ -162,7 +162,7 @@ impl Home {
             PublishedCut,
             Reachability,
             Vec<BlobReader>,
-            (CommitId, u64),
+            (Option<CommitId>, u64),
         ) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
@@ -170,7 +170,7 @@ impl Home {
         let guard = self.checkpoint_guard()?;
         let writer = self.writer()?;
         pass.recheck(&self.shared.admission)?;
-        let main = durable_main(&writer.root)?;
+        let main = backup.then(|| durable_main(&writer.root)).transpose()?;
         let incarnation = writer.root.incarnation.get();
         let (cut, reach) = self.checkpoint_locked(
             writer,

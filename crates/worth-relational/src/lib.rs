@@ -64,14 +64,14 @@ pub use git::{
     MAX_COMMIT_SUMMARY,
 };
 pub use home::{
-    inspect_checkpoint, no_note, no_record, ActionPlan, ActionReadiness, ApprovalOutcome, ApprovalProgress, BlobUpload,
-    BreakGlassAudit, BreakGlassReason, BreakGlassRequest, CommitNote, CommitOutcome, Dispatch,
-    CheckpointReport, Divergence, DriveReport, EffectDriver, Elevation, Fired, ForkPlan, ForkProtection,
-    GateReadiness, Home, HomeConfig, HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding,
-    MergeOptions, MergePreview, MergeReadiness, OpenReport, Polled, PostureChange, PostureWatch,
-    Probe, ProviderAttempt, ProviderFence, ReadinessReason, Receipt, ReconciliationStatus,
-    ReconciliationWatch, RecordEdit, ReplayAs, SessionHold, Subscription, MAX_BREAK_GLASS_REASON,
-    MAX_BREAK_GLASS_TTL,
+    inspect_checkpoint, no_note, no_record, ActionPlan, ActionReadiness, ApprovalOutcome,
+    ApprovalProgress, BlobUpload, BreakGlassAudit, BreakGlassReason, BreakGlassRequest,
+    CheckpointReport, CommitNote, CommitOutcome, Dispatch, Divergence, DriveReport, EffectDriver,
+    Elevation, Fired, ForkPlan, ForkProtection, GateReadiness, Home, HomeConfig, HomeRecords,
+    KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview, MergeReadiness,
+    OpenReport, Polled, PostureChange, PostureWatch, Probe, ProviderAttempt, ProviderFence,
+    ReadinessReason, Receipt, ReconciliationStatus, ReconciliationWatch, RecordEdit, ReplayAs,
+    SessionHold, Subscription, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::{Arena, KeyProbe};
 pub use lifecycle::{

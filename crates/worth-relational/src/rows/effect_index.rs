@@ -54,7 +54,7 @@ pub(crate) fn flight_key(dest: u64, owner: u64, id: u64) -> RowKey {
 }
 
 impl EffectRow {
-    fn projections(&self) -> [Option<RowKey>; 4] {
+    pub(crate) fn projections(&self) -> [Option<RowKey>; 4] {
         if !self.dispatchable {
             return [None; 4];
         }

@@ -25,7 +25,7 @@ impl Error {
             Self::Relational(error) => error.spec(),
             Self::Store(error) => error.spec(),
             Self::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.spec(),
-            Self::BackupIndeterminate{id} => worth_store::Error::BackupIndeterminate{id:*id}.spec(),
+            Self::BackupIndeterminate { id } => worth_store::Error::BackupIndeterminate { id: *id }.spec(),
             Self::Declaration(_) => ErrorSpec::new("HOST_DECLARATION", Validation, FINAL, SAFE, 422, "Fix the program declaration or the typed value it names."),
             Self::Authz(error) => error.spec(),
             Self::Exec(_) => ErrorSpec::new("HOST_EXECUTION_STOPPED", Unavailable, FINAL, SAFE, 503, "Raise the work budget or deadline, or narrow the request."),

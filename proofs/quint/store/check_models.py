@@ -71,9 +71,10 @@ RUNS: list[tuple[str, str, bool, str]] = [
     ("IgnoresReaders", "ReadersResolve", False, BLOBS),
     ("IgnoresLeases", "StagedChunksPresent", False, BLOBS),
     ("CollectsYoungBlobs", "ReferencesResolve", False, BLOBS),
-    ("BacksUp", "CompleteMeansReachable", True, CHECKPOINT),
+    ("BacksUp", "Safe", True, CHECKPOINT),
     ("DropsBackupPin", "CompleteMeansReachable", False, CHECKPOINT),
     ("PublishesBackupEarly", "CompleteMeansReachable", False, CHECKPOINT),
+    ("ConfirmsMissingBackup", "LostStaysAbsent", False, CHECKPOINT),
 ]
 
 # (module, witness scenario, Apalache step bound)
@@ -90,6 +91,7 @@ WITNESSES: list[tuple[str, str, str]] = [
     ("Collects", "witnessReaderAlone", BLOBS),
     ("Collects", "witnessLeaseSurvivesSweep", BLOBS),
     ("BacksUp", "witnessRetiredMidCopy", CHECKPOINT),
+    ("BacksUp", "witnessLostCompletion", CHECKPOINT),
 ]
 
 # (model file, trace module, recorded trace)

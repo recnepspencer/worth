@@ -3,6 +3,13 @@
   "states": [
     {},
     { "op": "uncertain", "visible": true, "verified": true },
+    { "op": "crash", "visible": false, "verified": false },
+    { "op": "refused", "visible": false, "verified": false },
+    { "op": "uncertain", "visible": true, "verified": true },
+    { "op": "retry", "visible": true, "verified": true },
+    { "op": "crash", "visible": false, "verified": false },
+    { "op": "refused", "visible": false, "verified": false },
+    { "op": "uncertain", "visible": true, "verified": true },
     { "op": "retry", "visible": true, "verified": true },
     { "op": "confirm", "visible": true, "verified": true },
     { "op": "crash", "visible": true, "verified": true }
