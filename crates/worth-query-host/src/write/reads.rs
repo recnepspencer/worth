@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    Declares, EntityRef, FieldRef, FieldType, FormulaRead, WorthEntity, WorthQuery,
+    Declares, EntityRef, FieldRef, FieldType, FormulaRead, GroupIndex, WorthEntity, WorthQuery,
 };
 use worth_relational::{FieldReader, ReadView, Reader};
 use worth_value::Value;
@@ -22,7 +22,7 @@ use crate::disclose::Pinned;
 use crate::home::{Core, Fenced};
 use crate::query::{self, QueryCall, QueryPage};
 use crate::schema::{evaluate, ClassSide, EntityLayout};
-use crate::Error;
+use crate::{Error, GroupTotal};
 
 impl<P, A> Draft<'_, P, A> {
     /// Row `id` as this attempt leaves it, or `None` when it is absent or
@@ -62,6 +62,22 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<E>,
     {
         self.fields()?.field(id, field)
+    }
+
+    /// Exact count and signed sum after the writes staged so far. A
+    /// publication (including a home effect) revalidates the base predicate.
+    pub fn group_total<I: GroupIndex>(
+        &mut self,
+        owner: EntityRef<I::Owner>,
+        bucket: i64,
+    ) -> Result<GroupTotal<I>, Error>
+    where
+        I::On: WorthEntity,
+        P: Declares<I> + Declares<I::On> + Declares<I::Owner>,
+    {
+        let (_, aspect) = self.core.group_slot::<I>()?;
+        let (count, sum) = self.tx.group_total(aspect, owner.id(), bucket)?;
+        Ok(GroupTotal::new(count, sum))
     }
 
     pub(super) fn fields(&mut self) -> Result<Fields<'_>, Error> {

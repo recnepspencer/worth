@@ -34,7 +34,7 @@ pub(crate) use authority_lanes::{AuthorityLanes, Lane, Lanes, Reach};
 pub use branch_plane::ForkGrantCeiling;
 pub(crate) use branch_plane::{drop_plane, fork_plane, protection_key, stored_protection};
 pub(crate) use cascade::deletion_set;
-pub(crate) use disclosure::{check_class_grants, class_grant};
+pub(crate) use disclosure::{check_class_grants, class_grant, owner_of};
 pub(crate) use gates::{gate_scope, refused_gates, require_gates, Moved};
 pub(crate) use genesis::Genesis;
 pub use genesis::InitialOwner;

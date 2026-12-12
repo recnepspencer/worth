@@ -18,7 +18,16 @@ use crate::Error;
 impl RowSpace {
     /// Writes `changes` in one descent, stamping every written row `stamp`.
     pub(crate) fn apply(&mut self, changes: &[RowChange], stamp: Stamp) -> Result<(), Error> {
-        self.write(changes, |_| stamp)?;
+        if changes
+            .iter()
+            .any(|c| c.key.cluster() == super::SystemCluster::Effects.id())
+        {
+            let mut batch = changes.to_vec();
+            self.project_effects(&mut batch)?;
+            self.write(&batch, |_| stamp)?;
+        } else {
+            self.write(changes, |_| stamp)?;
+        }
         self.1.apply(changes)
     }
 

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use worth_query_decl::{EntityRef, WorthAction};
 use worth_query_host::{
-    Ability, Acted, BranchId, DriverOutcome, EffectClaim, EffectState, EntityId, Error, Grant,
+    Ability, Acted, BranchId, DriverOutcome, EffectPin, EffectState, EntityId, Error, Grant,
     GrantTarget, Home, HomeConfig, Inbound, ManualClock, MissedTicks, RamDisk, RamMedia,
     ReconcileOutcome, Rights, Run, RunKey, Session, Temporal, TickSpan, Timestamp, MAIN,
 };
@@ -31,7 +31,15 @@ struct Script {
     grants: [u32; 2],
     watch: Option<Held<Ops, AllTickets>>,
     effects: Vec<u64>,
-    claims: BTreeMap<i64, EffectClaim>,
+    claims: BTreeMap<
+        i64,
+        (
+            EffectPin,
+            std::sync::mpsc::Sender<DriverOutcome>,
+            std::thread::JoinHandle<()>,
+        ),
+    >,
+    pins: BTreeMap<i64, EffectPin>,
     side: Option<BranchId>,
 }
 
@@ -73,6 +81,7 @@ fn open() -> Script {
         watch: None,
         effects: Vec::new(),
         claims: BTreeMap::new(),
+        pins: BTreeMap::new(),
         side: None,
     }
 }
@@ -195,21 +204,45 @@ impl Script {
                 let retired = self.home.storage().retire_keyed_runs(older).unwrap();
                 ("ok", i64::try_from(retired).unwrap(), 0)
             }
-            "claim" => match self.home.effects().claim_effect(self.effect(a)) {
-                Ok(claim) => {
-                    self.claims.insert(a, claim);
-                    ("ok", 1, 0)
-                }
-                Err(_) => ("refused", 0, 0),
-            },
+            "claim" => {
+                let home = self.home.clone();
+                let (entered, pin) = std::sync::mpsc::channel();
+                let (finish, done) = std::sync::mpsc::channel();
+                let done = std::sync::Mutex::new(done);
+                let worker = std::thread::spawn(move || {
+                    home.effects()
+                        .drive_effects(
+                            &super::super::effect_dispatch::DuringCall {
+                                send: |s: &worth_query_host::Dispatch<'_>| {
+                                    entered.send(s.pin()).unwrap();
+                                    done.lock()
+                                        .unwrap()
+                                        .recv_timeout(Duration::from_secs(10))
+                                        .unwrap()
+                                },
+                                poll: |_: &worth_query_host::Probe<'_>| {
+                                    panic!("unexpected question")
+                                },
+                            },
+                            1,
+                        )
+                        .unwrap();
+                });
+                let pin = pin.recv_timeout(Duration::from_secs(10)).unwrap();
+                self.claims.insert(a, (pin, finish, worker));
+                ("ok", self.state_of(a), 0)
+            }
             "settle" => {
-                let (ledger, claim) = (self.home.effects(), self.claims.remove(&a).unwrap());
-                match b {
-                    0 => ledger.complete_effect(claim).unwrap(),
-                    _ => ledger
-                        .settle_effect(claim, DriverOutcome::Uncertain)
-                        .unwrap(),
-                };
+                let (pin, finish, worker) = self.claims.remove(&a).unwrap();
+                finish
+                    .send(if b == 0 {
+                        DriverOutcome::Completed
+                    } else {
+                        DriverOutcome::Uncertain
+                    })
+                    .unwrap();
+                worker.join().unwrap();
+                self.pins.insert(a, pin);
                 ("ok", self.state_of(a), 0)
             }
             "reconcile" => self.reconcile(a, b),
@@ -287,10 +320,7 @@ impl Script {
             1 => ReconcileOutcome::StillUncertain,
             _ => ReconcileOutcome::ProvenNotExecuted,
         };
-        let answer = self
-            .home
-            .effects()
-            .reconcile_effect(self.effect(slot), report);
+        let answer = self.home.effects().report(self.pins[&slot], report);
         let outcome = match answer.unwrap() {
             Inbound::Recorded(_) => "recorded",
             Inbound::AlreadyRecorded => "already",

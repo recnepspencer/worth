@@ -157,6 +157,22 @@ system_clusters! {
     /// Unreleased leases ordered by deadline and subject.
     LeaseExpiries = 24 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    EffectPolicy = 25 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    EffectDue = 26 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    EffectDead = 27 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    EffectTurn = 28 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    EffectFlight = 29 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// The one ledger owner of a provider operation, including its retries.
+    EffectOperation = 30 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// Deferred duplicates by stable operation anchor, then ledger id.
+    EffectWait = 31 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
 }
 
 impl SystemCluster {

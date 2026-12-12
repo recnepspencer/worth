@@ -102,10 +102,8 @@ gated_ops! {
         MemoPutOp => MemoPut;
         WriteRecordsOp => WriteRecords;
         RecordApprovalOp => RecordApproval;
-        ClaimEffectOp => ClaimEffect;
-        SettleEffectOp => SettleEffect;
-        ReconcileEffectOp => ReconcileEffect;
-        CompleteEffectOp => CompleteEffect;
+        ResumeProbeOp => ResumeProbe;
+        ReportEffectOp => ReportEffect;
         DriveEffectsOp => DriveEffects;
         RetireKeyedRunsOp => RetireKeyedRuns;
         SetEffectPostureOp => SetEffectPosture;

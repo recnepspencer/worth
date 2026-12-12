@@ -5,12 +5,12 @@ use super::{
 use crate::Error;
 use std::collections::BTreeMap;
 use worth_authz::FieldPolicy;
-use worth_id::{usize_to_u64, Derivation, SchemaAspectId, TableId};
+use worth_id::{usize_to_u64, Derivation, EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
 pub(super) fn install(catalog: &mut Catalog) -> Result<(), Error> {
     let mut units = BTreeMap::new();
-    for index in &catalog.indexes {
+    for (slot, index) in catalog.indexes.iter().enumerate() {
         let IndexDecl::GroupSum {
             aspect,
             sources,
@@ -71,7 +71,7 @@ pub(super) fn install(catalog: &mut Catalog) -> Result<(), Error> {
         }
         let mut output = AspectDecl::fields(aspect, table, &[FieldPolicy::Open; 3])
             .projected_from(Box::new(sources), None);
-        output.measured = true;
+        output.group_slot = Some(slot);
         catalog.aspects.insert(aspect, output);
         catalog
             .derived
@@ -81,28 +81,45 @@ pub(super) fn install(catalog: &mut Catalog) -> Result<(), Error> {
                 }
                 let [a, b, c] = sources.map(|key| reads.get(row, key));
                 contribution(owner, [a?.as_deref(), b?.as_deref(), c?.as_deref()])
+                    .map(|(id, key, value)| {
+                        DerivedOutput::Inline(vec![
+                            Value::Entity(id),
+                            Value::Int(key),
+                            Value::Int(value),
+                        ])
+                    })
+                    .map_err(Unproduced::refused)
             }));
     }
     Ok(())
 }
 
-fn contribution(
+pub(crate) fn contribution(
     owner: TableId,
     fields: [Option<&[Value]>; 3],
-) -> Result<DerivedOutput, Unproduced> {
+) -> Result<(EntityId, i64, i64), &'static str> {
     match fields {
-        [Some([a @ Value::Entity(id)]), Some([b @ Value::Int(_)]), Some([c @ Value::Int(_)])]
+        [Some([Value::Entity(id)]), Some([Value::Int(bucket)]), Some([Value::Int(amount)])]
             if id.table() == owner =>
         {
-            Ok(DerivedOutput::Inline(vec![a.clone(), b.clone(), c.clone()]))
+            Ok((*id, *bucket, *amount))
         }
-        _ => Err(Unproduced::refused("missing or invalid group contribution")),
+        _ => Err("missing or invalid group contribution"),
     }
 }
 
 impl Schema {
     pub(crate) fn measured(&self, aspect: SchemaAspectId) -> bool {
-        self.0.aspects.get(&aspect).is_some_and(|a| a.measured)
+        self.0
+            .aspects
+            .get(&aspect)
+            .is_some_and(|a| a.group_slot.is_some())
+    }
+
+    pub(crate) fn group_slot(&self, aspect: SchemaAspectId) -> Result<usize, Error> {
+        self.aspect(aspect)?
+            .group_slot
+            .ok_or(Error::Schema("expected group index"))
     }
 
     pub(crate) fn authored(&self, aspect: SchemaAspectId) -> Result<(), Error> {

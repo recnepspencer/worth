@@ -7,7 +7,7 @@
 //! lane when home rows moved after its first answer — so it reads the
 //! prepared commit and never consumes it.
 
-use worth_id::{BranchId, CommitId, Derivation, Domain, Stamp};
+use worth_id::{CommitId, Derivation, Domain, Stamp};
 use worth_value::encode_column;
 
 use super::apply::changes_of;
@@ -96,23 +96,24 @@ fn overlaps(
 }
 
 /// Whether the branch reads of a home-only delta still hold on `now`.
-fn branch_reads_hold(
-    now: &DbRoot,
-    branch: BranchId,
-    seen: &BranchRef,
-    reads: &ReadSet,
-) -> Result<(), Error> {
+fn branch_reads_hold(now: &DbRoot, prepared: &Prepared) -> Result<(), Error> {
+    let seen = &prepared.seen;
     let current = now
         .branches
-        .get(&branch)
+        .get(&prepared.branch)
         .ok_or(Error::Conflict(ConflictReason::BranchGone))?;
-    if current.movement_generation == seen.movement_generation {
-        return Ok(());
+    let head = now.graph.get(current.head)?;
+    if current.movement_generation != seen.movement_generation {
+        validate(
+            &prepared.reads,
+            &head.snapshot.rows,
+            current.rewinds != seen.rewinds,
+        )?;
     }
-    validate(
-        reads,
-        &now.graph.get(current.head)?.snapshot.rows,
-        current.rewinds != seen.rewinds,
+    probes_hold(
+        &prepared.probes.1,
+        &prepared.probes.0,
+        &head.snapshot.indexes,
     )
 }
 
@@ -144,13 +145,7 @@ pub(crate) fn admit_prepared(
     // when the action produced no writes.
     let Some(delta @ RootDelta::Commit(record, _)) = &prepared.delta else {
         if observed || !prepared.reads.is_empty() || !prepared.probes.0.is_empty() {
-            branch_reads_hold(now, prepared.branch, &prepared.seen, &prepared.reads)?;
-            let head = now.head(prepared.branch)?;
-            probes_hold(
-                &prepared.probes.1,
-                &prepared.probes.0,
-                &head.snapshot.indexes,
-            )?;
+            branch_reads_hold(now, prepared)?;
         }
         return Ok(prepared.delta.clone().map(|delta| (delta, None)));
     };

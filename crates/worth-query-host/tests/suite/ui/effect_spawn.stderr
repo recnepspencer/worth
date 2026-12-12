@@ -1,0 +1,26 @@
+error[E0277]: `Cell<u64>` cannot be shared between threads safely
+ --> tests/suite/ui/effect_spawn.rs:9:11
+  |
+9 |     spawn(move || { let _ = send.key(); });
+  |     ----- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Cell<u64>` cannot be shared between threads safely
+  |     |
+  |     required by a bound introduced by this call
+  |
+  = help: within `Dispatch<'_>`, the trait `Sync` is not implemented for `Cell<u64>`
+  = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` or `std::sync::atomic::AtomicU64` instead
+note: required because it appears within the type `Dispatch<'_>`
+ --> $WORKSPACE/crates/worth-relational/src/home/driving.rs
+  |
+  | pub struct Dispatch<'a> {
+  |            ^^^^^^^^
+  = note: required for `&Dispatch<'_>` to implement `Send`
+note: required because it's used within this closure
+ --> tests/suite/ui/effect_spawn.rs:9:11
+  |
+9 |     spawn(move || { let _ = send.key(); });
+  |           ^^^^^^^
+note: required by a bound in `spawn`
+ --> tests/suite/ui/effect_spawn.rs:4:31
+  |
+4 | fn spawn(job: impl FnOnce() + Send + 'static) {
+  |                               ^^^^ required by this bound in `spawn`

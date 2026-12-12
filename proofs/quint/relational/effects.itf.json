@@ -1,0 +1,15 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "open", "phase": "pending", "gen": { "#bigint": "0" }, "closed": { "#bigint": "0" }, "rejected": false },
+    { "#meta": { "index": 1 }, "op": "send", "phase": "flight", "gen": { "#bigint": "1" }, "closed": { "#bigint": "0" }, "rejected": false },
+    { "#meta": { "index": 2 }, "op": "renew", "phase": "flight", "gen": { "#bigint": "1" }, "closed": { "#bigint": "0" }, "rejected": false },
+    { "#meta": { "index": 3 }, "op": "timeout", "phase": "held", "gen": { "#bigint": "1" }, "closed": { "#bigint": "0" }, "rejected": false },
+    { "#meta": { "index": 4 }, "op": "lost", "phase": "held", "gen": { "#bigint": "1" }, "closed": { "#bigint": "1" }, "rejected": false },
+    { "#meta": { "index": 5 }, "op": "seal", "phase": "pending", "gen": { "#bigint": "1" }, "closed": { "#bigint": "1" }, "rejected": false },
+    { "#meta": { "index": 6 }, "op": "send", "phase": "flight", "gen": { "#bigint": "2" }, "closed": { "#bigint": "1" }, "rejected": false },
+    { "#meta": { "index": 7 }, "op": "late", "phase": "flight", "gen": { "#bigint": "2" }, "closed": { "#bigint": "1" }, "rejected": true },
+    { "#meta": { "index": 8 }, "op": "accept", "phase": "accepted", "gen": { "#bigint": "2" }, "closed": { "#bigint": "1" }, "rejected": true }
+  ]
+}

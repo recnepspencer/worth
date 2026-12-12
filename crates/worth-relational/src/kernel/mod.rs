@@ -29,7 +29,8 @@ pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
 pub use idempotency::ReconcileOutcome;
 pub(crate) use idempotency::{
-    admit_key, raised, reconcile, retires, KeyAdmission, Reconciled, Standing, UNBOUNDED,
+    admit_key, raised, reconcile, retires, retry_delay, KeyAdmission, Reconciled, Standing,
+    UNBOUNDED,
 };
 pub(crate) use mint_order::{check_order, kahn, MAX_BATCH};
 pub(crate) use posture::{reach_step, window, Window};

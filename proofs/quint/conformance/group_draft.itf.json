@@ -1,0 +1,20 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "phase": "idle", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" }, "count7": { "#bigint": "2" }, "sum7": { "#bigint": "100" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "begin", "phase": "open", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" }, "count7": { "#bigint": "2" }, "sum7": { "#bigint": "100" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "read7", "phase": "open", "count": { "#bigint": "2" }, "sum": { "#bigint": "100" }, "count7": { "#bigint": "2" }, "sum7": { "#bigint": "100" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 3 }, "op": "rightRead", "phase": "open", "count": { "#bigint": "2" }, "sum": { "#bigint": "100" }, "count7": { "#bigint": "2" }, "sum7": { "#bigint": "100" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 4 }, "op": "stage", "phase": "open", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" }, "count7": { "#bigint": "2" }, "sum7": { "#bigint": "100" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 5 }, "op": "read7", "phase": "open", "count": { "#bigint": "2" }, "sum": { "#bigint": "40" }, "count7": { "#bigint": "2" }, "sum7": { "#bigint": "100" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 6 }, "op": "prepare", "phase": "prepared", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" }, "count7": { "#bigint": "2" }, "sum7": { "#bigint": "100" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 7 }, "op": "credit", "phase": "prepared", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" }, "count7": { "#bigint": "3" }, "sum7": { "#bigint": "160" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 8 }, "op": "publish", "phase": "lost", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" }, "count7": { "#bigint": "3" }, "sum7": { "#bigint": "160" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 9 }, "op": "retry", "phase": "open", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" }, "count7": { "#bigint": "3" }, "sum7": { "#bigint": "160" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 10 }, "op": "stage", "phase": "open", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" }, "count7": { "#bigint": "3" }, "sum7": { "#bigint": "160" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 11 }, "op": "read7", "phase": "open", "count": { "#bigint": "3" }, "sum": { "#bigint": "100" }, "count7": { "#bigint": "3" }, "sum7": { "#bigint": "160" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 12 }, "op": "prepare", "phase": "prepared", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" }, "count7": { "#bigint": "3" }, "sum7": { "#bigint": "160" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } },
+    { "#meta": { "index": 13 }, "op": "publish", "phase": "done", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" }, "count7": { "#bigint": "3" }, "sum7": { "#bigint": "100" }, "count8": { "#bigint": "0" }, "sum8": { "#bigint": "0" } }
+  ]
+}

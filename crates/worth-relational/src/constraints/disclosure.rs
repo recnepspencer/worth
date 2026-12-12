@@ -120,7 +120,7 @@ fn check_entity(
 
 /// The owner child `entity` points at through `via`, refused unless it
 /// has exactly one, placed in `at`'s scope and cluster.
-fn owner_of(
+pub(crate) fn owner_of(
     draft: &mut Draft,
     entity: EntityId,
     via: u32,

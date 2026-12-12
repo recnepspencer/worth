@@ -9,9 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use cad_graph_court::{clock, config, reader, schema, SCOPE};
-use worth_relational::{
-    DriverOutcome, EffectIntent, EffectPayload, EffectState, Error, Home, MAIN,
-};
+use worth_relational::{EffectIntent, EffectPayload, EffectState, Error, Home, MAIN};
 use worth_store::{
     AchievedDurability, Error as StoreError, Media, MediaCounterObserver, RamDisk, RamMedia,
     SyncStrength,
@@ -134,7 +132,7 @@ fn a_close_during_a_claims_sync_counts_the_claim_and_waits_for_it() {
         .effects()[0];
     gate.armed.store(true, Ordering::SeqCst);
     let (closed, claim) = thread::scope(|scope| {
-        let claiming = scope.spawn(|| home.claim_effect(effect));
+        let claiming = scope.spawn(|| home.drive_effects(&super::effect_reports::Sure, 1));
         gate.await_stalled();
         // The sync resumes on its own: a close that missed the claim and
         // went on to checkpoint would otherwise wait on it forever.
@@ -149,8 +147,7 @@ fn a_close_during_a_claims_sync_counts_the_claim_and_waits_for_it() {
         Err(Error::HoldersRemain(census)) => assert_eq!(census.in_flight_effects, 1),
         other => panic!("a claim in its sync window holds the home open, got {other:?}"),
     }
-    let claim = claim.expect("the claim stands once its sync completes");
-    home.settle_effect(claim, DriverOutcome::Completed).unwrap();
-    assert_eq!(home.effect(effect).unwrap().state(), EffectState::Completed);
+    assert!(matches!(claim, Err(Error::HomeClosed)));
+    assert_eq!(home.effect(effect).unwrap().state(), EffectState::Pending);
     home.close(worth_relational::no_record).unwrap();
 }
