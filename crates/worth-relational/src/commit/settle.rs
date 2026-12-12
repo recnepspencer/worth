@@ -20,14 +20,14 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
-use worth_id::{u32_to_usize, usize_to_u64};
+use worth_id::{u32_to_usize, usize_to_u64, EntityId, SchemaAspectId};
 use worth_signal::{NodeId, SettledRead};
 use worth_store::BlobStore;
 use worth_value::{BlobRef, Value};
 
 use super::seal::store_blob;
 use super::tx::Tx;
-use crate::constraints::{check_shape, move_claims, Held};
+use crate::constraints::{check_shape, move_claims, Held, Observation};
 use crate::derived::{blob_ref, commit_phase, signal, DerivedReport, DerivedState, Target};
 use crate::rows::{
     aspect_key, locate, phase_stamp, Cell, RowChange, RowKey, Scope, AUTHORED, OUTPUTS,
@@ -73,14 +73,21 @@ pub(super) fn settle_derived(
         .state_at(&schema, tx.branch, tx.reference.head, &base)?;
     let clock = tx.commit_clock()?;
     let authored = phase_rows(&base, &changes, clock)?;
+    let previewer = tx.previewer.clone();
+    let observes = |entity, field| match &previewer {
+        Some(sees) => sees(entity, Observation::Field(field)),
+        None => Ok(true),
+    };
     commit_phase(
         &mut state,
         &schema,
         &authored,
         &changes.iter().collect::<Vec<_>>(),
         phase_stamp(clock, AUTHORED),
+        &observes,
     )?;
-    let (touched, changed, report) = settle_passes(&mut state, &schema, &authored, work)?;
+    let (touched, changed, report) =
+        settle_passes(&mut state, &schema, &authored, work, &observes)?;
     fence_reads(tx, &state, &touched)?;
     // Every node settled is reconciled with its row, not only those whose
     // output changed: a head a rebased or replayed commit moved holds rows
@@ -111,6 +118,7 @@ pub(super) fn settle_derived(
             &rows,
             &outputs,
             phase_stamp(clock, OUTPUTS),
+            &observes,
         )?;
         (changes, rows)
     } else {
@@ -142,6 +150,7 @@ fn settle_passes(
     schema: &Schema,
     authored: &crate::rows::RowSpace,
     work: &Work,
+    observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
 ) -> Result<(Vec<NodeId>, Vec<NodeId>, DerivedReport), Error> {
     let (mut touched, mut changed) = (Vec::new(), Vec::new());
     let mut report = DerivedReport::default();
@@ -163,7 +172,7 @@ fn settle_passes(
             return Ok((touched, changed, report));
         }
         for target in woken {
-            state.declare(schema, authored, target)?;
+            state.declare_for_phase(schema, authored, target, observes)?;
         }
     }
 }
@@ -276,11 +285,7 @@ fn materialize(
             (Ok(output), _) => output,
             // A refusal a previewing reader may not observe never decides
             // its preview: the output is left as it stands.
-            (Err(_), Some(observes))
-                if !observes(entity, crate::constraints::Observation::Field(aspect))? =>
-            {
-                continue
-            }
+            (Err(_), Some(observes)) if !observes(entity, Observation::Field(aspect))? => continue,
             (Err(reason), _) => return Err(Error::Producer(reason.clone())),
         };
         // A rank posting belongs only to the graph's produced-key index.

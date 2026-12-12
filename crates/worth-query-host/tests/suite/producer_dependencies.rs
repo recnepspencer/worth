@@ -152,3 +152,27 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     assert_eq!(total(&home), Some(0));
     assert_eq!(edit(right, 8).derived().evaluated, 1);
 }
+
+#[test]
+fn a_full_collection_in_a_blob_survives_checkpoint_and_reopen() {
+    let disk = RamDisk::new();
+    let home = open(&disk);
+    let who = principal(&home, "writer", EDITOR);
+    let (id, _) = home
+        .session(who)
+        .unwrap()
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let mailbox = d.insert(Mailbox { label: 1 })?;
+            d.insert(Message {
+                mailbox,
+                size: 1 << 20,
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    home.checkpoint().unwrap();
+    drop(home);
+    let home = open(&disk);
+    let pin = home.session(who).unwrap().pin().unwrap();
+    assert_eq!(pin.produced::<Body, _>(id).unwrap().unwrap().len(), 1 << 20);
+}

@@ -140,20 +140,16 @@ impl DerivedState {
             .map(|atom| DirectoryRow::decode(atom.cell()))
             .transpose()?
             .ok_or(Error::UnknownEntity(entity))?;
-        let output = super::advance::output_key(schema, rows, declared, placement, entity)?;
-        let (producer, source) = (declared.producer.clone(), self.source);
+        let output = super::advance::output_key(rows, declared, placement, entity)?;
+        let (producer, source) = (declared.clone(), self.source);
         let (schema, written) = (schema.clone(), declared.output);
         let node = FreshNode::new(move |reads: &mut GraphReads<'_>| {
-            let mut tracked = DerivedReads::new(reads, source, (entity, written), &schema);
-            match producer(&mut tracked, entity) {
-                Ok(output) => Ok(Ok(output)),
-                Err(error) => error.into_output(),
-            }
+            DerivedReads::new(reads, source, (entity, written), &schema).evaluate(&producer)
         });
         let node = self
             .graph
             .add(node.produces(source, output, output_row))
-            .map_err(|error| super::advance::declaration_error(output, error))?;
+            .map_err(signal)?;
         let Ok(nodes) = self.nodes.insert(target, node);
         let Ok(targets) = self.targets.insert(node, (target, output));
         (self.nodes, self.targets) = (nodes, targets);
@@ -278,6 +274,7 @@ impl DerivedState {
             })
             .map(|(target, _)| *target)
             .collect();
+        let woken = self.with_inputs(woken);
         let deferred = Arc::make_mut(&mut self.deferred);
         woken
             .iter()
@@ -312,12 +309,13 @@ impl DerivedState {
             })
             .map(|(target, _)| *target)
             .collect();
+        let woken = self.with_inputs(woken);
         let deferred = Arc::make_mut(&mut self.deferred);
         woken
             .iter()
             .for_each(|target| drop(deferred.remove(target)));
         woken.iter().for_each(|target| self.touch(*target));
-        woken
+        woken.into_iter().collect()
     }
 
     /// Forgets `node` once a commit removed it from the graph; a node

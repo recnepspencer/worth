@@ -238,3 +238,101 @@ fn a_schema_of_more_than_a_hundred_and_fifty_field_aspects_wakes_only_readers_of
         Some(int(14))
     );
 }
+
+#[test]
+fn one_subject_table_cannot_have_two_rank_fields() {
+    let builder = Schema::builder()
+        .table(CHAIN)
+        .table(LINKED.owner)
+        .policy(LINKED.inherited(RebacPolicy::new()));
+    let mut builder = LINKED.declare(builder);
+    for field in [VALUE, PREVIOUS] {
+        let (aspect, index) = DerivedDecl::rank_index(CHAIN, field, FieldPolicy::Open);
+        builder = builder
+            .aspect(AspectDecl::field(field, CHAIN, FieldPolicy::Open))
+            .aspect(aspect)
+            .derived(index);
+    }
+    assert!(matches!(builder.build(), Err(Error::Schema(_))));
+}
+
+#[test]
+fn a_faulted_input_defers_its_transitive_readers_but_not_independent_edits() {
+    const MARK: i64 = 0x4355_5252_454e_4359;
+    let disk = RamDisk::new();
+    let builder = Schema::builder()
+        .table(CHAIN)
+        .table(LINKED.owner)
+        .policy(LINKED.inherited(RebacPolicy::new()));
+    let schema = LINKED
+        .declare(builder)
+        .aspect(AspectDecl::field(VALUE, CHAIN, FieldPolicy::Open))
+        .aspect(AspectDecl::field(PREVIOUS, CHAIN, FieldPolicy::Open))
+        .aspect(AspectDecl::field(TOTAL, CHAIN, FieldPolicy::Open))
+        .derived(DerivedDecl::tracked(TOTAL, |r, id| {
+            let value = int_of(r.get(id, VALUE)?.as_deref());
+            let prior = match r.follow(id, PREVIOUS, 0)? {
+                Some(parent) => match r.produced(parent, TOTAL)? {
+                    Some(DerivedOutput::Inline(fields)) => int_of(Some(fields)),
+                    _ => 0,
+                },
+                None => 0,
+            };
+            Ok(DerivedOutput::Inline(int(prior + value.min(10))))
+        }))
+        .build()
+        .unwrap();
+    let home = open(&disk, schema.clone(), &clock());
+    let ((healthy, reader, source), _) = home
+        .act(MAIN, |tx| {
+            // The source belongs to a different leaf from both readers.
+            let mut rows = (0..160)
+                .map(|_| LINKED.create(tx, 0, SCOPE))
+                .collect::<Result<Vec<_>, _>>()?;
+            rows.sort();
+            let (healthy, reader, middle, source) = (rows[0], rows[1], rows[2], rows[100]);
+            for row in rows {
+                tx.put(row, VALUE, int(0))?;
+            }
+            tx.put(source, VALUE, int(MARK))?;
+            tx.put(middle, PREVIOUS, vec![Value::Entity(source)])?;
+            tx.put(reader, PREVIOUS, vec![Value::Entity(middle)])?;
+            Ok((healthy, reader, source))
+        })
+        .unwrap();
+    home.checkpoint().unwrap();
+    drop(home);
+    // Damage only the input leaf, leaving the checkpoint's settled
+    // outputs, directory and the two readers' own inputs intact.
+    let file = "pages/slots.dat";
+    let pages = disk.contents(file).unwrap();
+    let home = pages
+        .windows(8)
+        .enumerate()
+        .filter(|(_, w)| *w == MARK.to_le_bytes())
+        .find_map(|(at, _)| {
+            assert!(disk.corrupt(file, at, &[pages[at] ^ 1]));
+            if let Ok((candidate, _)) = Home::open(
+                worth_store::RamMedia::new(&disk),
+                schema.clone(),
+                super::fixture::config(&clock()),
+            ) && matches!(
+                candidate.act(MAIN, |tx| {
+                    tx.get(reader, VALUE)?;
+                    tx.get(source, VALUE)
+                }),
+                Err(Error::Store(_))
+            ) {
+                return Some(candidate);
+            }
+            assert!(disk.corrupt(file, at, &[pages[at]]));
+            None
+        })
+        .expect("damaged the source leaf");
+    let (_, receipt) = home.act(MAIN, |tx| tx.put(healthy, VALUE, int(7))).unwrap();
+    assert_eq!(receipt.derived().evaluated, 1);
+    assert_eq!(total(&home, healthy), 7);
+    let edit = home.act(MAIN, |tx| tx.put(reader, VALUE, int(2)));
+    assert!(matches!(edit, Err(Error::Store(_))), "{edit:?}");
+    assert_eq!(total(&home, reader), 10);
+}

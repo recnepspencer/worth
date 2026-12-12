@@ -116,10 +116,11 @@ impl DerivedState {
         parts: &DerivedParts,
         base: Base,
     ) -> Result<Self, Error> {
-        match Self::hydrate(schema, rows, parts, base.clone(), |_| Ok(())) {
-            Err(Error::Store(_)) => Self::hydrate(schema, rows, parts, base, |settled| {
-                load_reads(rows, settled)
-            }),
+        match Self::hydrate(schema, rows, parts, base.clone(), BTreeMap::new()) {
+            Err(Error::Store(_)) => {
+                let faults = input_faults(rows, parts)?;
+                Self::hydrate(schema, rows, parts, base, faults)
+            }
             hydrated => hydrated,
         }
     }
@@ -129,7 +130,7 @@ impl DerivedState {
         rows: &RowSpace,
         parts: &DerivedParts,
         base: Base,
-        check: impl Fn(&Settled) -> Result<(), Error>,
+        mut faults: BTreeMap<Target, worth_store::Error>,
     ) -> Result<Self, Error> {
         let mut state = Self::fresh(rows)?;
         let mut kept = Vec::with_capacity(parts.nodes.len());
@@ -137,19 +138,15 @@ impl DerivedState {
         for (target, settled) in &parts.nodes {
             match settled {
                 Some(settled) => {
-                    match check(settled) {
-                        Ok(()) => {}
-                        Err(Error::Store(fault)) => {
-                            state.defer(
-                                *target,
-                                Deferred {
-                                    settled: settled.clone(),
-                                    fault,
-                                },
-                            );
-                            continue;
-                        }
-                        Err(error) => return Err(error),
+                    if let Some(fault) = faults.remove(target) {
+                        state.defer(
+                            *target,
+                            Deferred {
+                                settled: settled.clone(),
+                                fault,
+                            },
+                        );
+                        continue;
                     }
                     let node = state.declare(schema, rows, *target)?;
                     kept.push((*target, node, settled));
@@ -181,6 +178,20 @@ impl DerivedState {
             };
         state.stand_on(admitted.then_some(base).flatten(), unsettled);
         Ok(state)
+    }
+
+    /// A reader waking before its inputs must retry their producers in
+    /// the same graph. Otherwise an unavailable output looks undeclared.
+    pub(super) fn with_inputs(&self, mut pending: Vec<Target>) -> BTreeSet<Target> {
+        let mut reached = BTreeSet::new();
+        while let Some(target) = pending.pop() {
+            if let Some(held) = self.deferred.get(&target)
+                && reached.insert(target)
+            {
+                pending.extend(held.settled.inputs());
+            }
+        }
+        reached
     }
 
     fn by_node(&self, parts: SettledParts<RowKey, Produced>) -> BTreeMap<NodeId, Settled> {
@@ -290,6 +301,51 @@ impl DerivedState {
     }
 }
 
+impl Settled {
+    fn inputs(&self) -> impl Iterator<Item = Target> + '_ {
+        self.reads.iter().filter_map(|read| match read {
+            Read::Output { target, .. } => Some(*target),
+            Read::Row { .. } | Read::Range { .. } => None,
+        })
+    }
+}
+
+/// Only the fault retry builds this reverse map. Propagate the original
+/// store error through every output edge before declaring any producer.
+fn input_faults(
+    rows: &RowSpace,
+    parts: &DerivedParts,
+) -> Result<BTreeMap<Target, worth_store::Error>, Error> {
+    let mut faults = BTreeMap::new();
+    let mut readers: BTreeMap<Target, Vec<Target>> = BTreeMap::new();
+    for (target, part) in &parts.nodes {
+        let Some(settled) = part else { continue };
+        match load_reads(rows, settled) {
+            Ok(()) => {}
+            Err(Error::Store(fault)) => {
+                faults.insert(*target, fault);
+            }
+            Err(error) => return Err(error),
+        }
+        for input in settled.inputs() {
+            readers.entry(input).or_default().push(*target);
+        }
+    }
+    let mut pending: Vec<_> = faults
+        .iter()
+        .map(|(&key, fault)| (key, fault.clone()))
+        .collect();
+    while let Some((target, fault)) = pending.pop() {
+        for reader in readers.remove(&target).unwrap_or_default() {
+            if let std::collections::btree_map::Entry::Vacant(slot) = faults.entry(reader) {
+                slot.insert(fault.clone());
+                pending.push((reader, fault.clone()));
+            }
+        }
+    }
+    Ok(faults)
+}
+
 /// A settled target stands only on outputs that stand too. Both the
 /// parts tree and rewind supply targets in sorted order. Use that order
 /// for upstream lookups instead of rebuilding a map of every target.
@@ -297,16 +353,11 @@ fn fallen_readers(kept: &[(Target, NodeId, &Settled)]) -> BTreeSet<Target> {
     let mut readers: BTreeMap<Target, Vec<Target>> = BTreeMap::new();
     let mut pending = Vec::new();
     for (target, _, settled) in kept {
-        for read in &settled.reads {
-            if let Read::Output {
-                target: upstream, ..
-            } = read
-            {
-                if kept.binary_search_by_key(upstream, |entry| entry.0).is_ok() {
-                    readers.entry(*upstream).or_default().push(*target);
-                } else {
-                    pending.push(*target);
-                }
+        for input in settled.inputs() {
+            if kept.binary_search_by_key(&input, |entry| entry.0).is_ok() {
+                readers.entry(input).or_default().push(*target);
+            } else {
+                pending.push(*target);
             }
         }
     }

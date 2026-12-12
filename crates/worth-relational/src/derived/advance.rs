@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_id::{EntityId, Stamp};
+use worth_id::{EntityId, SchemaAspectId, Stamp};
 use worth_signal::{Batch, NodeId, RowChange as Change};
 use worth_value::Value;
 
@@ -41,6 +41,7 @@ pub(crate) fn commit_phase(
     rows: &RowSpace,
     changes: &[&RowChange],
     stamp: Stamp,
+    observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
 ) -> Result<Vec<NodeId>, Error> {
     let mut targets = target_changes(state, schema, changes)?;
     targets.declare.extend(state.wake(schema, changes));
@@ -58,7 +59,9 @@ pub(crate) fn commit_phase(
     let mut declared = Vec::with_capacity(targets.declare.len());
     let mut posted = false;
     for target in &targets.declare {
-        let node = state.declare(schema, rows, *target)?;
+        let Some(node) = state.declare_for_phase(schema, rows, *target, observes)? else {
+            continue;
+        };
         posted |= state
             .output_of(node)
             .is_some_and(|key| key.scope() == Scope::Volatile);
@@ -129,7 +132,14 @@ pub(super) fn advance_marking(
             .iter()
             .filter(|change| change.phase == phase)
             .collect();
-        let nodes = commit_phase(&mut state, schema, &rows, &named, phase_stamp(clock, phase))?;
+        let nodes = commit_phase(
+            &mut state,
+            schema,
+            &rows,
+            &named,
+            phase_stamp(clock, phase),
+            &|_, _| Ok(true),
+        )?;
         marked.extend(nodes.into_iter().filter_map(|node| state.target_of(node)));
     }
     Ok((state, marked))
@@ -180,8 +190,7 @@ fn target_changes(
                 let target = (decl, key.entity());
                 // Changing rank replaces the posting at its old key. All
                 // old keys are released before any new ones are registered.
-                if (derived.output == key.aspect()
-                    || derived.rank_input(schema) == Some(key.aspect()))
+                if (derived.output == key.aspect() || derived.rank_input() == Some(key.aspect()))
                     && let Some(node) = state.node_of(target)
                 {
                     found.remove.push(node);
@@ -225,23 +234,14 @@ pub(super) fn is_directory(key: &RowKey) -> bool {
 /// Each rank has one producer key, independent of the number of stages.
 /// Its place is known before any user output is evaluated.
 pub(super) fn output_key(
-    schema: &Schema,
     rows: &RowSpace,
     declared: &crate::schema::DerivedDecl,
     place: DirectoryRow,
     entity: EntityId,
 ) -> Result<RowKey, Error> {
-    let Some(field) = declared.rank_input(schema) else {
+    let Some(field) = declared.rank_input() else {
         return Ok(aspect_key(place, entity, declared.output()));
     };
-    if schema.classes().child(entity.table()).is_none()
-        || schema.aspect(field)?.table() != entity.table()
-        || schema.derived().iter().any(|d| d.output() == field)
-    {
-        return Err(Error::Schema(
-            "rank requires an authored field on an owned table",
-        ));
-    }
     let atom = rows.get(&aspect_key(place, entity, field))?;
     let Some([Value::UInt(rank)]) = atom.as_ref().map(|a| a.cell().as_ref()) else {
         return Err(Error::Producer("missing or invalid authored rank".into()));
@@ -254,14 +254,33 @@ pub(super) fn output_key(
     ))
 }
 
-pub(super) fn declaration_error(output: RowKey, error: worth_signal::Error<Error>) -> Error {
-    if output.scope() == Scope::Volatile
-        && matches!(error, worth_signal::Error::DuplicateObligation { .. })
-    {
-        return Error::RuleViolated {
-            rule: "distinct_subject_ranks",
-            message: "two subjects of one owner have the same rank".into(),
-        };
+impl DerivedState {
+    /// A disclosed preview can refuse a rank collision only when its
+    /// reader sees both claims. Keep the existing posting in that private
+    /// graph if either claim is withheld. Real commits always refuse.
+    pub(crate) fn declare_for_phase(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        target: Target,
+        observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
+    ) -> Result<Option<NodeId>, Error> {
+        match self.declare(schema, rows, target) {
+            Err(Error::Signal(worth_signal::Error::DuplicateObligation { node }))
+                if let Some(key) = self.output_of(node)
+                    && key.scope() == Scope::Volatile =>
+            {
+                if let Some((_, holder)) = self.target_of(node)
+                    && (!observes(target.1, key.aspect())? || !observes(holder, key.aspect())?)
+                {
+                    return Ok(None);
+                }
+                Err(Error::RuleViolated {
+                    rule: "distinct_subject_ranks",
+                    message: "two subjects of one owner have the same rank".into(),
+                })
+            }
+            result => result.map(Some),
+        }
     }
-    signal(error)
 }

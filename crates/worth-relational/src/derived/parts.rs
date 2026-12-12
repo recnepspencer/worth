@@ -7,7 +7,8 @@
 use worth_id::{u32_to_usize, Stamp};
 use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 use worth_value::{
-    ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, Value, WorthBinaryValue,
+    ColumnReader, ColumnWriter, Error as ValueError, InlineBytes, TypeFingerprint, Value,
+    WorthBinaryValue,
 };
 
 use super::footprint::Footprint;
@@ -136,7 +137,8 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
         }
         Ok(DerivedOutput::Blob(bytes)) => {
             out.write_tag_u8(1);
-            out.write(bytes)
+            // A payload spends bytes, not one collection item per byte.
+            out.write(&InlineBytes::try_new(bytes.as_slice())?)
         }
         Err(reason) => {
             out.write_tag_u8(2);
@@ -159,7 +161,9 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
             }
             Ok(DerivedOutput::Inline(fields))
         }
-        1 => Ok(DerivedOutput::Blob(input.read()?)),
+        1 => Ok(DerivedOutput::Blob(
+            input.read::<InlineBytes>()?.as_bytes().to_vec(),
+        )),
         2 => Err(input.read()?),
         3 => Ok(DerivedOutput::Absent),
         _ => {

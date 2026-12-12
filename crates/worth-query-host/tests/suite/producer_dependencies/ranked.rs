@@ -1,5 +1,6 @@
 //! An entry can carry a balance from an earlier entry. Selecting the prefix
 //! by scanning emitted amounts would first demand the later entry itself.
+mod boundaries;
 use super::{config, principal, EDITOR, VIEWER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
@@ -36,8 +37,11 @@ pub struct Posted;
         rank = Entry::POSITION, owner = Entry::ACCOUNT, stage = 1)]
 pub struct Statement;
 
+#[derive(WorthSchema)]
+#[worth(relation = "ledger.link", from = Entry, to = Entry)]
+pub struct Link;
 #[derive(WorthAction)]
-#[worth(action = "ledger.write", writes(Account, Entry))]
+#[worth(action = "ledger.write", writes(Account, Entry, Link))]
 pub struct Write {}
 
 worth_program! {
@@ -45,6 +49,7 @@ worth_program! {
     name: "ledger.program",
     entities: [Account, Entry],
     actions: [Write],
+    relations: [Link],
     producers: [Posted, Statement],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

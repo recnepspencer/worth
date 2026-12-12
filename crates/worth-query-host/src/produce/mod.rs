@@ -43,7 +43,7 @@ struct Registration {
 /// disclosure owner, already bound to one cluster by the spine.
 struct Order {
     field: SchemaAspectId,
-    stages: Arc<BTreeMap<SchemaAspectId, u16>>,
+    owner: SchemaAspectId,
     index: ProducedOutput,
 }
 
@@ -102,11 +102,9 @@ impl ProducerRegistry {
         for registration in self.registered.values() {
             let mut output = self.output(program, layouts, registration)?;
             if let Some(order) = orders.get(&output.table)
-                && registration.decl.rank().is_some()
+                && let Some((_, _, stage)) = registration.decl.rank()
             {
-                output.derived = output
-                    .derived
-                    .ranked(order.field, Arc::clone(&order.stages));
+                output.derived = output.derived.ranked(order.field, order.owner, stage);
             }
             outputs.push(output);
         }
@@ -120,7 +118,7 @@ impl ProducerRegistry {
     ) -> Result<BTreeMap<TableId, Order>, Error> {
         let mut orders = BTreeMap::new();
         for registration in self.registered.values() {
-            let Some((rank, owner, stage)) = registration.decl.rank() else {
+            let Some((rank, owner, _)) = registration.decl.rank() else {
                 continue;
             };
             let (subject, table) = registration.subject;
@@ -144,6 +142,7 @@ impl ProducerRegistry {
                 ));
             }
             let field = layout.aspect_of(rank.index())?;
+            let owner = layout.aspect_of(owner.index())?;
             let order = orders.entry(table).or_insert_with(|| {
                 let (aspect, derived) =
                     DerivedDecl::rank_index(table, field, source.shape().policy());
@@ -156,7 +155,7 @@ impl ProducerRegistry {
                 };
                 Order {
                     field,
-                    stages: Arc::default(),
+                    owner,
                     index,
                 }
             });
@@ -166,7 +165,6 @@ impl ProducerRegistry {
                     "all stages of one subject use the same rank field",
                 ));
             }
-            Arc::make_mut(&mut order.stages).insert(aspect_id(name, "produced", 0), stage);
         }
         Ok(orders)
     }

@@ -1,15 +1,13 @@
 //! The rank projection is private to the graph source. Its keys sort by
 //! owner cluster, root table and authored position. The output aspect
 //! never participates in selecting a prefix.
-use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
 use super::{DerivedReads, Unproduced};
 use crate::rows::{aspect_key, DirectoryRow, RowKey, Scope};
-use crate::schema::{AspectDecl, DerivedDecl, DerivedOutput, Schema};
+use crate::schema::{AspectDecl, DerivedDecl, DerivedOutput, Order};
 
 fn projection(field: SchemaAspectId) -> SchemaAspectId {
     let digest = worth_id::derive(
@@ -30,51 +28,30 @@ impl DerivedDecl {
     ) -> (AspectDecl, Self) {
         let aspect = AspectDecl::field(projection(field), table, policy)
             .projected_from(Box::new([field]), None);
-        let derived = Self::tracked(aspect.id(), move |reads, id| {
+        let mut derived = Self::tracked(aspect.id(), move |reads, id| {
             authored_rank(reads.get(id, field)?.as_deref())?;
             Ok(DerivedOutput::Inline(vec![Value::Entity(id)]))
         });
+        derived.order = Order::Index(field);
         (aspect, derived)
     }
 
-    /// Bind an output to its authored rank and the fixed stages of the
-    /// outputs sharing its order. The callback cannot change its stage
-    /// or turn a forbidden read into a successful default.
+    /// Bind an output to its authored rank, disclosure owner and fixed stage.
     #[must_use]
-    pub fn ranked(self, field: SchemaAspectId, stages: Arc<BTreeMap<SchemaAspectId, u16>>) -> Self {
-        let index = projection(field);
-        Self::tracked(self.output(), move |reads, id| {
-            let Some(&stage) = stages.get(&reads.output) else {
-                return Err(Unproduced::refused("undeclared producer stage"));
-            };
-            if reads.position.is_some()
-                || !reads
-                    .schema
-                    .aspect(index)
-                    .is_ok_and(|a| a.table() == id.table() && *a.index_sources == [field])
-            {
-                return Err(Unproduced::refused("missing or inconsistent rank index"));
-            }
-            let rank = authored_rank(reads.get(id, field)?.as_deref())?;
-            reads.position = Some(Position {
-                field,
-                rank,
-                stage,
-                stages: Arc::clone(&stages),
-            });
-            let result = (self.producer)(reads, id);
-            if reads.forward_read {
-                return Err(Unproduced::refused(OUT_OF_ORDER));
-            }
-            result
-        })
+    pub fn ranked(mut self, field: SchemaAspectId, owner: SchemaAspectId, stage: u16) -> Self {
+        self.order = Order::Ranked {
+            field,
+            owner,
+            stage,
+        };
+        self
     }
 
-    pub(crate) fn rank_input(&self, schema: &Schema) -> Option<SchemaAspectId> {
-        let [field] = *schema.aspect(self.output()).ok()?.index_sources else {
-            return None;
-        };
-        (self.output() == projection(field)).then_some(field)
+    pub(crate) fn rank_input(&self) -> Option<SchemaAspectId> {
+        match self.order {
+            Order::Index(field) => Some(field),
+            Order::Ranked { .. } | Order::Unranked => None,
+        }
     }
 }
 
@@ -95,7 +72,6 @@ pub(super) struct Position {
     field: SchemaAspectId,
     rank: u64,
     stage: u16,
-    stages: Arc<BTreeMap<SchemaAspectId, u16>>,
 }
 
 fn authored_rank(cell: Option<&[Value]>) -> Result<u64, Unproduced> {
@@ -106,6 +82,18 @@ fn authored_rank(cell: Option<&[Value]>) -> Result<u64, Unproduced> {
 }
 
 impl DerivedReads<'_, '_> {
+    pub(super) fn run(&mut self, decl: &DerivedDecl) -> Result<DerivedOutput, Unproduced> {
+        if let Order::Ranked { field, stage, .. } = decl.order {
+            let rank = authored_rank(self.get(self.subject, field)?.as_deref())?;
+            self.position = Some(Position { field, rank, stage });
+        }
+        let result = (decl.producer)(self, self.subject);
+        if self.forward_read {
+            return Err(Unproduced::refused(OUT_OF_ORDER));
+        }
+        result
+    }
+
     /// Read the strict prefix, including gaps before, between and after
     /// the returned subjects. Rank zero has no possible predecessor.
     pub fn earlier(&mut self) -> Result<Vec<EntityId>, Unproduced> {
@@ -151,7 +139,7 @@ impl DerivedReads<'_, '_> {
             return Ok(());
         }
         let limit = (position.rank, Some(position.stage));
-        let stage = output.and_then(|key| position.stages.get(&key).copied());
+        let stage = output.and_then(|key| self.schema.stage(key));
         if same_table && (output.is_none() || stage.is_some()) {
             let rank = if id == self.subject {
                 position.rank

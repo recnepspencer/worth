@@ -20,6 +20,7 @@
 //! earlier settlement left, so a chain of outputs settles in one pass.
 
 mod disclosure;
+mod logical;
 mod rank;
 
 use std::ops::RangeInclusive;
@@ -31,11 +32,12 @@ use worth_value::Value;
 
 use worth_ptree::CountAndMaxStamp;
 
-use super::{DerivedOutput, Schema};
+use self::logical::LogicalRows;
+use super::{DerivedDecl, DerivedOutput, Schema};
 use crate::pages::PagedTreeStore;
 use crate::rows::{
-    aspect_key, aspect_of, directory_key, Cell, DirectoryRow, EntityBundle, RowKey, RowVersion,
-    Scope, NO_ITEM, RESERVED_CLUSTERS,
+    aspect_key, directory_key, Cell, DirectoryRow, RowKey, RowVersion, Scope, NO_ITEM,
+    RESERVED_CLUSTERS,
 };
 
 /// The paged row tree a producer reads.
@@ -120,6 +122,7 @@ pub struct DerivedReads<'r, 'g> {
     subject_placement: Option<Option<DirectoryRow>>,
     position: Option<rank::Position>,
     forward_read: bool,
+    pending: Option<Pending>,
 }
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
@@ -139,7 +142,28 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             subject_placement: None,
             position: None,
             forward_read: false,
+            pending: None,
         }
+    }
+
+    /// An incomplete read cannot justify any output, even if the callback
+    /// catches the error. Return the wait to the graph before accepting it.
+    pub(crate) fn evaluate(mut self, decl: &DerivedDecl) -> Result<Produced, Pending> {
+        let result = self.run(decl);
+        if let Some(wait) = self.pending {
+            return Err(wait);
+        }
+        match result {
+            Ok(output) => Ok(Ok(output)),
+            Err(error) => error.into_output(),
+        }
+    }
+
+    fn record<T>(&mut self, read: Result<T, Pending>) -> Result<T, Unproduced> {
+        read.map_err(|wait| {
+            self.pending.get_or_insert(wait);
+            wait.into()
+        })
     }
 
     /// Where `entity` lives on the branch, or `None` if it does not exist.
@@ -162,7 +186,14 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
 
     /// Whether `entity` exists on the branch.
     pub fn exists(&mut self, entity: EntityId) -> Result<bool, Unproduced> {
-        Ok(self.disclosed_with_subject(entity)? && self.placement(entity)?.is_some())
+        if !self.disclosed_with_subject(entity)? {
+            return Ok(false);
+        }
+        let Some(place) = self.placement(entity)? else {
+            return Ok(false);
+        };
+        self.check_order(entity, place, None)?;
+        Ok(true)
     }
 
     /// The fields of `aspect` of `entity`, or `None` when the entity or
@@ -206,7 +237,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         };
         self.check_order(entity, place, Some(aspect))?;
         let key = aspect_key(place, entity, aspect);
-        match self.reads.producer_value(self.source, &key)? {
+        let read = self.reads.producer_value(self.source, &key);
+        match self.record(read)? {
             Some(Ok(DerivedOutput::Absent)) => Ok(None),
             Some(Ok(output)) => Ok(Some(output)),
             Some(Err(reason)) => Err(Unproduced::refused(reason)),
@@ -249,7 +281,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             .reads
             .scan(self.source, &start..=range.end(), |key, row| {
                 rows.push(key, row, &mut shown);
-            })?;
+            });
+        let count = self.record(count)?;
         rows.flush(&mut shown);
         Ok(count)
     }
@@ -257,7 +290,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     /// A tracked read of the logical row at `key`, present or absent,
     /// consuming only that row of its tree entry.
     pub(crate) fn tracked(&mut self, key: &RowKey) -> Result<Option<Arc<[Value]>>, Unproduced> {
-        let row = self.reads.row(self.source, key)?;
+        let read = self.reads.row(self.source, key);
+        let row = self.record(read)?;
         Ok(row.and_then(|row| row.cell_of(key.aspect()).map(Arc::clone)))
     }
 
@@ -314,69 +348,16 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
                 each(key.entity(), cell);
             }
         };
-        self.reads.scan_part(
+        let read = self.reads.scan_part(
             self.source,
             range.start()..=range.end(),
             &part,
             |key, row| {
                 rows.push(key, row, &mut shown);
             },
-        )?;
+        );
+        self.record(read)?;
         rows.flush(&mut shown);
         Ok(matched)
-    }
-}
-
-/// The logical rows of a scan in key order. A produced aspect of an entity
-/// follows the entity's bundle in the scan and stands in place of the
-/// bundle's own row of that aspect, so the bundle is held back until every
-/// aspect produced for its entity has been seen.
-#[derive(Default)]
-struct LogicalRows {
-    held: Option<(RowKey, Arc<EntityBundle>)>,
-    produced: Vec<(SchemaAspectId, Cell)>,
-}
-
-impl LogicalRows {
-    fn push(&mut self, key: &RowKey, row: &RowVersion, each: &mut dyn FnMut(&RowKey, &Cell)) {
-        match row {
-            RowVersion::Cell { cell, .. }
-                if key.bundled()
-                    && self
-                        .held
-                        .as_ref()
-                        .is_some_and(|(entry, _)| *entry == key.physical()) =>
-            {
-                self.produced.push((key.aspect(), Arc::clone(cell)));
-            }
-            RowVersion::Cell { cell, .. } => {
-                self.flush(each);
-                each(key, cell);
-            }
-            RowVersion::Bundle(bundle) => {
-                self.flush(each);
-                self.held = Some((*key, Arc::clone(bundle)));
-            }
-        }
-    }
-
-    /// Shows the held bundle's aspects, each produced one in its place.
-    fn flush(&mut self, each: &mut dyn FnMut(&RowKey, &Cell)) {
-        let Some((entry, bundle)) = self.held.take() else {
-            return;
-        };
-        let mut produced = std::mem::take(&mut self.produced).into_iter().peekable();
-        for (aspect, atom) in bundle.atoms() {
-            while let Some((made, cell)) = produced.next_if(|(made, _)| *made < aspect) {
-                each(&aspect_of(&entry, made), &cell);
-            }
-            match produced.next_if(|(made, _)| *made == aspect) {
-                Some((_, cell)) => each(&aspect_of(&entry, aspect), &cell),
-                None => each(&aspect_of(&entry, aspect), atom.cell()),
-            }
-        }
-        for (made, cell) in produced {
-            each(&aspect_of(&entry, made), &cell);
-        }
     }
 }
