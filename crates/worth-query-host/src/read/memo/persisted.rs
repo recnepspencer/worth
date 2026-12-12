@@ -10,7 +10,9 @@ use worth_id::{CommitId, Derivation, EntityId, SchemaAspectId, SystemTable};
 use worth_query_decl::{decode_atomic, Declares, Evaluation, ProducerDecl, WorthProducer};
 use worth_value::{InlineBytes, Value};
 
-use super::{changed_since, footprint, recipe, Confined, PinnedSnapshot, Reading, Versions};
+use super::{
+    changed_since, footprint, recipe, Confined, MemoDisclosure, PinnedSnapshot, Reading, Versions,
+};
 use crate::disclose::Pinned;
 use crate::home::Home;
 use crate::lifecycle::FrontDoorOp;
@@ -53,7 +55,7 @@ pub(super) struct Slot {
     id: EntityId,
     binding: [u8; 32],
     recipe: Derivation,
-    posture: crate::DisclosureFingerprint,
+    disclosure: MemoDisclosure,
 }
 
 impl Slot {
@@ -64,12 +66,12 @@ impl Slot {
                 "only reusable fresh readings can be persisted",
             ));
         }
-        let (posture, view) = pinned.disclosed()?;
+        let disclosure = MemoDisclosure::capture(pinned)?;
         let program = &pinned.core.program;
-        let recipe = recipe(decl, reading, posture)
+        let recipe = recipe(decl, reading, disclosure.posture)
             .framed(program.name().as_bytes())
             .u64(u64::from(program.version()))
-            .fixed(&view.relation_epoch().to_bytes());
+            .fixed(&disclosure.view.relation_epoch().to_bytes());
         // Constant versions identify the footprint independently of the
         // process-local clock. The saved commit supplies the real versions.
         let base = Versions::fresh(CommitId::from_bytes([0; 32]));
@@ -83,7 +85,7 @@ impl Slot {
             id,
             binding,
             recipe,
-            posture,
+            disclosure,
         })
     }
 
@@ -107,8 +109,7 @@ impl Slot {
         };
         let from = CommitId::from_bytes(bytes);
         if pinned.commit() != from {
-            let view = pinned.view()?;
-            let Some(changed) = changed_since(pinned, &view, from)? else {
+            let Some(changed) = changed_since(pinned, &self.disclosure, from)? else {
                 return Ok(None);
             };
             let base = Versions::fresh(from);
@@ -121,7 +122,7 @@ impl Slot {
                 return Ok(None);
             }
         }
-        Ok((pinned.posture()? == self.posture).then_some(output))
+        Ok(self.disclosure.current(pinned)?.then_some(output))
     }
 
     pub(super) fn save(
@@ -129,17 +130,17 @@ impl Slot {
         pinned: &Pinned,
         decl: ProducerDecl,
         reading: &Reading<'_>,
-        posture: crate::DisclosureFingerprint,
+        disclosure: &MemoDisclosure,
         output: &Value,
     ) -> Result<(), Error> {
-        if posture != self.posture {
+        if !self.disclosure.same_view(disclosure) {
             return Ok(());
         }
         // A plain snapshot may have led the computation. Elect the writer
         // separately, then validate any intervening save at our own commit.
         loop {
             let claim = MemoStore::acquire(&pinned.core.memo, FlightKey::Save(self.binding))?;
-            if self.lookup(pinned, decl, reading)?.is_some() || pinned.posture()? != posture {
+            if self.lookup(pinned, decl, reading)?.is_some() || !self.disclosure.current(pinned)? {
                 return Ok(());
             }
             let Lookup::Lead(_writer) = claim else {

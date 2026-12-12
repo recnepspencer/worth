@@ -202,6 +202,58 @@ fn revoked_during_production_neither_publishes_nor_shares_the_old_answer() {
 }
 
 #[test]
+fn temporary_grant_never_shares_or_persists_a_transient_read() {
+    use worth_query_host::{Ability, Grant, GrantTarget, Rights};
+
+    let (home, editor, reader, (first, second, doc)) = drive();
+    refile(&editor, doc, (first, second));
+    let leader = reader.pin().unwrap();
+    let follower = reader.pin().unwrap();
+    let initial = leader.disclosure_fingerprint().unwrap();
+    assert!(!leader.exists(doc).unwrap());
+    let rows = [doc.id()];
+    let key = Reading::of(b"size").rows(&rows);
+    let start = Barrier::new(2);
+    let (tx, rx) = mpsc::channel();
+    let mut revoked = None;
+    let waited = thread::scope(|s| {
+        s.spawn(|| {
+            start.wait();
+            let size =
+                follower.produce::<SeenSize>(key, |r| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
+            tx.send(size).unwrap();
+        });
+        let result = home.produce_persisted::<SeenSize>(&leader, key, |reads| {
+            start.wait();
+            assert_waiting(&rx);
+            let governance = home.governance();
+            let id = governance.grant_id(b"temporary read");
+            let target = GrantTarget::Entity(second.id());
+            let rights = Rights::of(&[Ability::Read]);
+            governance.grant(&Grant::allow(id, reader.principal(), rights, target))?;
+            assert_ne!(leader.disclosure_fingerprint()?, initial);
+            let size = reads.row(doc)?.size;
+            governance.revoke(target, id)?;
+            assert_eq!(leader.disclosure_fingerprint()?, initial);
+            revoked = Some(home.media_counters());
+            Ok(size)
+        });
+        assert_eq!(result.unwrap(), 7);
+        rx.recv_timeout(LIMIT).unwrap().unwrap()
+    });
+    let writes = home.media_counters().since(&revoked.unwrap()).writes;
+    let fresh = reader.pin().unwrap();
+    assert!(!fresh.exists(doc).unwrap());
+    let resident = fresh.produce::<SeenSize>(key, |r| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
+    let durable =
+        home.produce_persisted::<SeenSize>(&fresh, key, |r| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
+    assert_eq!(
+        (waited, resident.unwrap(), durable.unwrap(), writes),
+        (-1, -1, -1, 0)
+    );
+}
+
+#[test]
 fn persisted_followers_save_once_even_when_the_leader_is_read_only() {
     let (home, editor) = editor_home();
     let pin = editor.pin().unwrap();
