@@ -134,6 +134,10 @@ impl Home {
         {
             return CommitOutcome::ProvenNoEffect(error);
         }
+        if let Err(error) = tx.check_lease_standing() {
+            return CommitOutcome::ProvenNoEffect(error);
+        }
+        let lease_deadline = tx.lease_deadline;
         let observations = std::mem::take(&mut tx.observations);
         match seal(
             tx,
@@ -155,7 +159,7 @@ impl Home {
                     check(root)?;
                     admit_prepared(root, &prepared, !observations.is_empty())
                 };
-                match self.publish(pass, &lanes, &observations, admitted) {
+                match self.publish(pass, &lanes, &observations, lease_deadline, admitted) {
                     CommitOutcome::Committed(mut receipt) => {
                         // An adoption removes its gesture: its lane goes too.
                         self.release_lanes(lanes);

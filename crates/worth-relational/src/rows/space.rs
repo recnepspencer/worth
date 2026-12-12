@@ -15,6 +15,7 @@ use worth_ptree::{CountAndMaxStamp, PTree};
 use super::bundle::{bundle_diff, EntityBundle};
 use super::cell::{Atom, Cell, Phase, RowVersion};
 use super::key::{RowKey, NO_ITEM};
+use super::lease_expiry::LeaseWake;
 use crate::pages::{PagedTreeStore, Pages};
 use crate::Error;
 
@@ -70,7 +71,7 @@ pub(crate) struct RowDiffed {
 }
 
 #[derive(Clone)]
-pub(crate) struct RowSpace(pub(super) RowTree);
+pub(crate) struct RowSpace(pub(super) RowTree, pub(super) LeaseWake);
 
 /// The bundle a tree entry holds at a bundled key; a cell there is corrupt.
 pub(super) fn as_bundle(row: Option<&RowVersion>) -> Result<Option<&Arc<EntityBundle>>, Error> {
@@ -107,11 +108,14 @@ pub(crate) fn aspect_of(physical: &RowKey, aspect: SchemaAspectId) -> RowKey {
 
 impl RowSpace {
     pub(crate) fn new(pages: &Pages) -> Self {
-        Self(PTree::new(PagedTreeStore::over(pages)))
+        Self(
+            PTree::new(PagedTreeStore::over(pages)),
+            LeaseWake::Resident(None),
+        )
     }
 
     pub(crate) fn from_tree(tree: RowTree) -> Self {
-        Self(tree)
+        Self(tree, LeaseWake::Cold(Default::default()))
     }
 
     /// The physical tree, for what persists it or tracks reads on it.

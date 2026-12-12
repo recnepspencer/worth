@@ -54,7 +54,7 @@ use crate::home::{Core, Home, Standing};
 use crate::lifecycle::FrontDoorOp;
 use crate::read::PinnedSnapshot;
 use crate::write::{Acted, Draft, Run};
-use crate::Error;
+use crate::{Error, LeaseState, PrincipalId};
 
 /// One principal's session on a home of program `P`.
 pub struct Session<P> {
@@ -187,6 +187,15 @@ impl<P> Session<P> {
             crate::write::ActionMode::Run(run),
             write,
         )
+    }
+
+    /// The latest committed state, including expired or released grants.
+    /// A hidden subject refuses as absent. Before use, compare the holder,
+    /// generation, release flag and deadline against the Home clock.
+    pub fn lease(&self, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {
+        self.core.admit(FrontDoorOp::Read)?;
+        let fenced = self.core.open_view(self.branch()?, self.reader(), None)?;
+        Ok(fenced.view.lease(subject)?)
     }
 
     /// The current head and movement generation for a conditional action.

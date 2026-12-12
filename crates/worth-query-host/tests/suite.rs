@@ -44,6 +44,7 @@ mod suite {
     mod directory_open;
     mod disclosure_twins;
     mod display_history;
+    mod durable_leases;
     mod edit_ordered;
     mod effect_dispatch;
     mod effects_and_schedules;

@@ -59,6 +59,8 @@ pub enum Error {
     HeadMoved {
         branch: BranchId,
     },
+    /// The lease generation or expiry no longer admits this operation.
+    LeaseChanged,
     /// Snapshots differ in home, principal or purpose.
     ForeignView,
     /// The write kept losing the race for its branch head.
@@ -170,6 +172,7 @@ impl fmt::Display for Error {
             Self::Cursor(refusal) => write!(f, "pagination cursor refused ({refusal:?}); restart the query from its first page"),
             Self::Invariant { rule, message } => write!(f, "invariant `{rule}` refused the write: {message}"),
             Self::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.fmt(f),
+            Self::LeaseChanged => worth_relational::Error::LeaseChanged.fmt(f),
             Self::ForeignView => worth_relational::Error::ForeignView.fmt(f),
             Self::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
             Self::NotExecuted { outcome } => write!(f, "the keyed write ran nothing on this call ({outcome}); match on Acted to read the outcome"),
@@ -214,6 +217,7 @@ impl Error {
             | Self::Cursor(_)
             | Self::Invariant { .. }
             | Self::HeadMoved { .. }
+            | Self::LeaseChanged
             | Self::ForeignView
             | Self::Contended { .. }
             | Self::NotExecuted { .. }
@@ -252,6 +256,7 @@ impl From<worth_relational::Error> for Error {
                 Self::ObservationUnavailable
             }
             Rel::HeadMoved { branch } => Self::HeadMoved { branch },
+            Rel::LeaseChanged => Self::LeaseChanged,
             Rel::ForeignView => Self::ForeignView,
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
             Rel::Producer(reason) => Self::ProducerRefused {

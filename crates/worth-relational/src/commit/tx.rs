@@ -44,6 +44,8 @@ pub struct Tx {
     pub(crate) rows: Draft,
     pub(crate) home: Draft,
     pub(crate) indexes: IndexSet,
+    /// Earliest deadline relied upon by a successful acquisition or renewal.
+    pub(crate) lease_deadline: Option<worth_value::Timestamp>,
     pub(crate) effects: Vec<EffectIntent>,
     pub(crate) kind: CommitKind,
     pub(crate) undo_group: u64,
@@ -111,6 +113,7 @@ impl Tx {
             rows: Draft::new(head.snapshot.rows.clone()),
             home: Draft::new(base.home_rows.clone()),
             indexes: head.snapshot.indexes.clone(),
+            lease_deadline: None,
             effects: Vec::new(),
             kind: CommitKind::User,
             undo_group: reference.undo_group,

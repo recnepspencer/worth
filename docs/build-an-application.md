@@ -404,6 +404,17 @@ branch's edges alone, and an edge added or removed wakes the live reads it
 moves. A home refuses to open on a path rule whose hop predicate compares
 a field that is not open to every reader, whatever table the hop reaches.
 
+**Durable leases.** An action with write access to a placed principal can
+call `draft.acquire_lease(subject, holder, prior, ttl)` alongside its assignment
+writes. Use `None` only for the first grant. After release or expiry, pass
+`Some(generation)` from `session.lease(subject)?`. The holder with read access
+or a controller with write access can call `draft.renew_lease` to extend the
+deadline or `draft.release_lease` to retire the grant. Use a positive TTL in
+whole microseconds. A branch undo leaves the Home lease intact. After commit,
+check the current holder, generation, term and release flag and compare
+`home.clock()?` with `expires_at` before use. Equality means expired.
+`home.next_lease_expiry()?` supplies the next wake for the Home owner.
+
 **Self-service governance.** `session.governance()` changes grants and
 memberships on the session principal's own authority, each change one
 home transaction on `MAIN`, wherever the session stands, judged as it

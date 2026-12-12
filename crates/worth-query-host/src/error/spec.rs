@@ -33,6 +33,7 @@ impl Error {
             Self::Cursor(_) => ErrorSpec::new("HOST_CURSOR", Validation, FINAL, SAFE, 400, "Restart the query from its first page."),
             Self::Invariant { .. } => ErrorSpec::new("HOST_INVARIANT", Validation, FINAL, ORACLE, 409, "Change the write so the declared invariant holds."),
             Self::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.spec(),
+            Self::LeaseChanged => worth_relational::Error::LeaseChanged.spec(),
             Self::ForeignView => worth_relational::Error::ForeignView.spec(),
             Self::Contended { .. } => ErrorSpec::new("HOST_CONTENDED", Conflict, RETRY, SAFE, 409, "Retry the write later."),
             Self::NotExecuted { .. } => ErrorSpec::new("HOST_NOT_EXECUTED", Conflict, FINAL, SAFE, 409, "Match on Acted: the keyed run was replayed, is in flight or conflicts."),
