@@ -340,3 +340,36 @@ fn reopen_before_checkpoint_allows_revoking_a_newly_co_disclosed_owner_grant() {
         assert!(reopened.reconciliation_status().unwrap().pending.is_empty());
     });
 }
+
+pub(super) fn read_then_edit(path: &Path, expected: i64) -> (String, String) {
+    let (home, report) = open(path, ExistingOnly, HOME).unwrap();
+    assert!(report.from_checkpoint);
+    let lookup = |name: &[u8]| {
+        let (who, status) = home.governance().find_principal(name).unwrap();
+        assert_eq!(status, PrincipalStatus::Active);
+        who
+    };
+    let owner = lookup(b"owner");
+    let guest = lookup(b"guest");
+    let sizes = |home: &Home<Drive>, who| {
+        home.session(who)
+            .unwrap()
+            .pin()
+            .unwrap()
+            .query(Docs)
+            .unwrap()
+            .rows()
+            .iter()
+            .map(|row| row.value(Doc::SIZE).unwrap().present().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sizes(&home, owner), [expected]);
+    assert!(sizes(&home, guest).is_empty());
+    let denied = edit(&home, guest).unwrap_err();
+    assert_eq!(denied.kind(), RefusalKind::Authz);
+    edit(&home, owner).unwrap();
+    drop(home);
+    let (home, _) = open(path, ExistingOnly, HOME).unwrap();
+    assert_eq!(sizes(&home, owner), [17, expected]);
+    (format!("{denied:?}"), denied.to_string())
+}

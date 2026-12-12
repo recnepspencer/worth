@@ -7,7 +7,7 @@ use worth_id::{CommitSeq, HomeId, RecoveryEpoch, Stamp};
 
 use crate::manifest::{OpenManifest, MANIFEST_NAME};
 use crate::media::FusedMedia;
-use crate::recovery::{inspect, reserve, Recovered, RecoveredRecord, RecoveryReader};
+use crate::recovery::{inspect, Recovered, RecoveredRecord, RecoveryReader};
 use crate::wal::{Need, RecordPayload, WalLog, WalSettings};
 use crate::{
     BlobStore, Commit, DirectoryMode, Durability, DurablyCommitted, Error, FsMedia, Lsn, Media,
@@ -64,6 +64,14 @@ impl Store {
 
     /// Rebuild the upper layer once, under the writer lock, before the
     /// first recovery write. A refusal drops the scan and all repair work.
+    ///
+    /// Scan access grants no independent permission to reserve or repair.
+    /// ```compile_fail,E0603
+    /// use worth_store::{Media, RecoveryReader};
+    /// fn repair(media: &dyn Media, scan: RecoveryReader) {
+    ///     worth_store::recovery::reserve(media, scan);
+    /// }
+    /// ```
     pub fn open_admitted<T, E: From<Error>>(
         source: StoreSource,
         config: StoreConfig,
@@ -128,12 +136,12 @@ impl Store {
             pages: pages.clone(),
             blobs: blobs.clone(),
         };
-        let value = admit(reader, pending.roots(), pending.records())?;
+        let (recovered, value) = pending.admit(media.as_ref(), reader, admit)?;
         let Recovered {
             manifest,
             tip,
             recovery,
-        } = reserve(media.as_ref(), pending)?;
+        } = recovered;
         for repair in repairs {
             repair.apply(media.as_ref())?;
         }

@@ -5,6 +5,7 @@
 //! state it needs, and a wait that a deadlock would make endless is bounded
 //! by a channel deadline that only ever fails the test.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Condvar, Mutex};
@@ -79,6 +80,8 @@ pub(crate) enum Gated {
     WalAppend,
     /// A write to the page file: what a checkpoint's flush does first.
     PageWrite,
+    /// Count completed reads by artifact on a cold open without parking.
+    RecoveryReads,
 }
 
 /// A [`RamMedia`] with a [`Gate`] in front of one kind of operation, whose
@@ -88,6 +91,7 @@ pub(crate) struct GatedMedia {
     gated: Gated,
     gate: Arc<Gate>,
     dead: AtomicBool,
+    pub(crate) reads: Mutex<BTreeMap<String, usize>>,
 }
 
 impl GatedMedia {
@@ -97,6 +101,7 @@ impl GatedMedia {
             gated,
             gate: Arc::clone(gate),
             dead: AtomicBool::new(false),
+            reads: Mutex::default(),
         })
     }
 
@@ -128,7 +133,16 @@ impl Media for GatedMedia {
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
-        self.inner.read_range(name, offset, len)
+        let bytes = self.inner.read_range(name, offset, len)?;
+        if matches!(self.gated, Gated::RecoveryReads) {
+            *self
+                .reads
+                .lock()
+                .unwrap()
+                .entry(name.to_owned())
+                .or_default() += bytes.len();
+        }
+        Ok(bytes)
     }
 
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {

@@ -272,8 +272,16 @@ fn check_program_name(checkpoint: bool, tail: bool) {
             std::fs::write(&stale, b"pending repair").unwrap();
         }
         let before = image(path);
-        assert_foreign(foreign());
-        assert!(before == image(path));
+        for _ in 0..2 {
+            assert_foreign(foreign());
+            assert!(before == image(path));
+            assert_incompatible(
+                Home::<ChangedSpan>::directory(path, ExistingOnly, config())
+                    .open()
+                    .err(),
+            );
+            assert!(before == image(path));
+        }
 
         let (home, report) = Home::<Slate>::directory(path, ExistingOnly, config())
             .open()

@@ -1,5 +1,6 @@
 //! References remain readable through every retained root and across handoff.
 
+mod interrupted_recovery;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use worth_authz::{Ability, DisclosedOptional, FieldPolicy};
@@ -34,10 +35,12 @@ fn reference(id: BlobId) -> Value {
 }
 
 fn insert_blob(home: &Home, branch: BranchId, id: BlobId) -> (EntityId, CommitId) {
+    let len = home.store().blobs().reader(id).unwrap().len();
+    let blob = BlobRef::new(id.to_bytes(), id.to_bytes(), len);
     let (node, receipt) = home
         .act(branch, |tx| {
             let node = tx.create(NODE, 0, SCOPE)?;
-            tx.put(node, LABEL, vec![reference(id)])?;
+            tx.put(node, LABEL, vec![Value::blob(blob)])?;
             Ok(node)
         })
         .unwrap();

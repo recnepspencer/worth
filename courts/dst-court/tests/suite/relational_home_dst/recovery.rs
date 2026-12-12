@@ -12,7 +12,7 @@ use std::sync::Arc;
 use dst_court::{Rng, Trace};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{BranchRef, Home};
-use worth_store::{FaultEffect, FaultPlan, RamDisk, RamMedia, SharedCachePool};
+use worth_store::{FaultEffect, FaultPlan, MediaOp, RamDisk, RamMedia, SharedCachePool};
 use worth_value::ManualClock;
 
 use super::checks::{self, effect_state};
@@ -86,6 +86,21 @@ pub(super) fn reopen_final(sim: &mut Sim, trace: &mut Trace) {
         ),
         Err(worth_relational::Error::Schema(_))
     ));
+    // Lose two consecutive open replies, one after syncing the
+    // incarnation and one after publishing its receipt. No edits to the
+    // acknowledged model or caller-side gesture retirement are allowed.
+    for edge in [FaultEffect::CrashBefore, FaultEffect::CrashAfter] {
+        trace.note(format_args!("interrupt incarnation coverage {edge:?}"));
+        let before = sim.disk.crashes();
+        let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, edge);
+        let opened = Home::open(
+            RamMedia::with_faults(&sim.disk, plan),
+            schema((0, 1)),
+            config(&sim.clock, &sim.pool),
+        );
+        assert!(opened.is_err());
+        assert_eq!(sim.disk.crashes(), before + 1);
+    }
     let home = open(&sim.disk, &sim.clock, &sim.pool, &mut sim.rng, trace, false);
     sim.process = Some(home);
     if settle(sim, &Crash::lost(), trace).is_err() {

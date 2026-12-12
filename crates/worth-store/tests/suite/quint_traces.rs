@@ -1,9 +1,6 @@
-//! Conformance with the Quint store models: the real store, written as ITF
-//! traces, must equal `proofs/quint/store/checkpoint.itf.json` (replayed
-//! through `UnifiedCheckpointTrace`) and `proofs/quint/store/blob_gc.itf.json`
-//! (replayed through `BlobStagingGcTrace`) by `tools/quint/run_quint.py
-//! trace`. Set `WORTH_BLESS_TRACES=1` to rewrite them after an intended
-//! change.
+//! Rust ITF observations for the checkpoint, recursive recovery and blob
+//! GC models in `proofs/quint/store`. Set `WORTH_BLESS_TRACES=1` only to
+//! record intended changes, then replay through `check_models.py`.
 
 use std::sync::{Arc, Mutex};
 
@@ -22,7 +19,7 @@ const BLOB_TRACE: &str = include_str!("../../../../proofs/quint/store/blob_gc.it
 /// Bytes of one chunk; a chunk's content is its model id repeated.
 const CHUNK: usize = 64 << 10;
 
-fn int(value: u64) -> String {
+pub(super) fn int(value: u64) -> String {
     format!("{{ \"#bigint\": \"{value}\" }}")
 }
 
@@ -37,7 +34,7 @@ fn list(values: impl IntoIterator<Item = u64>) -> String {
 }
 
 /// An ITF trace whose states are flat records, one per line.
-fn itf(states: &[Vec<(&str, String)>]) -> String {
+pub(super) fn itf(source: &str, states: &[Vec<(&str, String)>]) -> String {
     let lines: Vec<String> = states
         .iter()
         .enumerate()
@@ -53,7 +50,7 @@ fn itf(states: &[Vec<(&str, String)>]) -> String {
         })
         .collect();
     format!(
-        "{{\n  \"#meta\": {{ \"format\": \"ITF\", \"source\": \"crates/worth-store/tests/suite/quint_traces.rs\" }},\n  \"vars\": [\"s\"],\n  \"states\": [\n{}\n  ]\n}}\n",
+        "{{\n  \"#meta\": {{ \"format\": \"ITF\", \"source\": \"crates/worth-store/tests/suite/{source}.rs\" }},\n  \"vars\": [\"s\"],\n  \"states\": [\n{}\n  ]\n}}\n",
         lines.join(",\n")
     )
 }
@@ -214,7 +211,11 @@ fn checkpoint_trace_matches_the_committed_model_trace() {
         run.step(op, through);
         states.push(run.observe(op, through));
     }
-    same_as_committed("checkpoint.itf.json", CHECKPOINT_TRACE, &itf(&states));
+    same_as_committed(
+        "checkpoint.itf.json",
+        CHECKPOINT_TRACE,
+        &itf("quint_traces", &states),
+    );
 }
 
 /// A full chunk whose content names model chunk `id`.
@@ -390,5 +391,9 @@ fn blob_gc_trace_matches_the_committed_model_trace() {
         run.step(op, writer, chunk_id, blob);
         states.push(run.observe(op, writer, chunk_id, blob));
     }
-    same_as_committed("blob_gc.itf.json", BLOB_TRACE, &itf(&states));
+    same_as_committed(
+        "blob_gc.itf.json",
+        BLOB_TRACE,
+        &itf("quint_traces", &states),
+    );
 }

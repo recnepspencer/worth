@@ -46,6 +46,11 @@ pub struct OpenReport {
     pub epoch: u32,
 }
 
+/// Bound the suffix added by repeated lost open replies. Checkpoint
+/// before appending again so even an interrupted checkpoint cannot extend
+/// this run. Ordinary edits and their checkpoint policy are independent.
+const MAX_CONSECUTIVE_INCARNATIONS: usize = 128;
+
 /// The accepted root and the facts needed to publish and report this open.
 struct Rebuilt {
     root: DbRoot,
@@ -55,6 +60,7 @@ struct Rebuilt {
     checkpoint_loads: u64,
     replayed: usize,
     incarnation: u64,
+    checkpoint_before_open: bool,
 }
 
 /// One checkpoint load and one pass over the scanned suffix. All format
@@ -78,6 +84,7 @@ fn rebuild(
     // A checkpoint binds its plain suffix. Otherwise the first record
     // must establish the binding before any mutation.
     let mut bound = from_checkpoint;
+    let mut consecutive_incarnations = 0;
     for record in records {
         let logged: LoggedDelta = decode_admitted(record.payload(), DecodeBudget::STORED)?;
         if let RootDelta::Incarnation {
@@ -91,8 +98,12 @@ fn rebuild(
                 return Err(Error::Corrupt("owner enrollment after declaration binding"));
             }
             bound = true;
-        } else if !bound {
-            return Err(Error::Corrupt("WAL mutation before declaration binding"));
+            consecutive_incarnations += 1;
+        } else {
+            if !bound {
+                return Err(Error::Corrupt("WAL mutation before declaration binding"));
+            }
+            consecutive_incarnations = 0;
         }
         clock = clock.max(logged.clock);
         let at = LogPosition {
@@ -116,6 +127,7 @@ fn rebuild(
         from_checkpoint,
         checkpoint_loads,
         replayed: records.len(),
+        checkpoint_before_open: consecutive_incarnations >= MAX_CONSECUTIVE_INCARNATIONS,
         incarnation,
     })
 }
@@ -173,6 +185,7 @@ impl Home {
             checkpoint_loads,
             replayed,
             incarnation,
+            checkpoint_before_open,
         } = recovered;
         let pages = root.pages.clone();
         pages.activate(&store)?;
@@ -208,6 +221,9 @@ impl Home {
         let home = Self {
             shared: Arc::new(shared),
         };
+        if checkpoint_before_open {
+            home.checkpoint()?;
+        }
         let pass = admit::<OpenOp>(&home.shared.admission)?;
         home.publish_home(&pass, &LaneSet::none(), |_| {
             Ok::<_, Error>(Some((

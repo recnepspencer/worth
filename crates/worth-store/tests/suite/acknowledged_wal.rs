@@ -11,7 +11,7 @@ use crate::{config, open_ram, Landing, ScriptedMedia};
 
 const WAL: &str = "wal/0000000000000001.wal";
 
-fn image(disk: &RamDisk, dir: &str) -> Vec<(String, Vec<u8>)> {
+pub(super) fn image(disk: &RamDisk, dir: &str) -> Vec<(String, Vec<u8>)> {
     let mut files = Vec::new();
     for leaf in RamMedia::new(disk).list(dir).unwrap() {
         let path = if dir.is_empty() {

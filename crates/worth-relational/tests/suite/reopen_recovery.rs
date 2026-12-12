@@ -178,3 +178,131 @@ fn a_commit_past_the_stored_items_is_refused_before_it_is_logged() {
     let reopened = open(&disk, wide(), &clock);
     assert_eq!(reopened.branch(MAIN).unwrap().head(), head);
 }
+
+/// A strict incarnation may be durable even though open never returned.
+/// Compare with the live observations before the crash, including the
+/// adoption that must be replayed before retiring the abandoned gesture.
+#[test]
+fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
+    use super::effect_ledger::intent;
+    use super::fixture::{admit, config, principal};
+    use worth_authz::{Ability, GrantTarget};
+    use worth_relational::{no_record, EffectState, KeyedOutcome, KeyedRun};
+
+    let (disk, clock) = (RamDisk::new(), clock());
+    let home = open(&disk, schema(), &clock);
+    let who = principal(1);
+    admit(&home, who, SCOPE, &[Ability::Read, Ability::Write]);
+    let grants = home.grants_on(GrantTarget::Scope(SCOPE)).unwrap();
+    let run = KeyedRun::new(MAIN, who, [7; 32], [8; 32], KeyedRun::NEVER_RETIRED);
+    let KeyedOutcome::Executed(_, receipt) = home
+        .run_with_key::<_, Error>(run.clone(), |tx| {
+            tx.enqueue_effect(intent(99));
+            Ok(label(tx, "parent", 1))
+        })
+        .unwrap()
+    else {
+        panic!("first execution required")
+    };
+    let effects = home.effects().unwrap();
+    assert_eq!(effects.len(), 1);
+    assert_eq!(effects[0].state(), EffectState::Pending);
+    let parent = home.branch(MAIN).unwrap().head();
+    let gesture = home.begin_gesture(MAIN).unwrap();
+    let (node, _) = home.act(gesture, |tx| Ok(label(tx, "adopted", 2))).unwrap();
+    let cut = home.checkpoint().unwrap();
+    home.adopt_gesture(gesture, None, None).unwrap();
+    let head = home.branch(MAIN).unwrap().head();
+    assert_eq!(home.undo_target(MAIN).unwrap(), parent);
+    let abandoned = home.begin_gesture(MAIN).unwrap();
+    let (discard, _) = home
+        .act(abandoned, |tx| Ok(label(tx, "discard", 3)))
+        .unwrap();
+    // Flush even the abandoned gesture so replay, not loss of a volatile
+    // frame, has to clear it.
+    home.act(MAIN, |tx| tx.put_record(principal(5), vec![Value::Int(5)]))
+        .unwrap();
+    let end = home.store().last_lsn().get();
+    drop(home);
+    disk.crash();
+    let home = interrupt_incarnations(&disk, config(&clock), (end - cut) as usize);
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+    assert_eq!(home.undo_target(MAIN).unwrap(), parent);
+    assert!(home.branch(abandoned).is_err());
+    assert_eq!(home.branch(MAIN).unwrap().gesture(), None);
+    let mut tx = home.begin(MAIN, Some(who)).unwrap();
+    assert!(tx.exists(node).unwrap());
+    assert!(!tx.exists(discard).unwrap());
+    drop(tx);
+    assert_eq!(home.grants_on(GrantTarget::Scope(SCOPE)).unwrap(), grants);
+    let replay = home
+        .run_with_key::<(), Error>(run, |_| panic!("ran twice"))
+        .unwrap();
+    assert!(
+        matches!(replay, KeyedOutcome::Replayed { stamp, effects, issued }
+        if stamp.epoch().get() == 1 && stamp.seq().get() == receipt.lsn()
+        && effects == receipt.effects() && issued == KeyedRun::NEVER_RETIRED)
+    );
+    assert_eq!(home.effects().unwrap(), effects);
+    let next = home.begin_gesture(MAIN).unwrap();
+    home.act(next, |tx| Ok(label(tx, "next", 4))).unwrap();
+    home.adopt_gesture(next, None, None).unwrap();
+    home.close(no_record).unwrap();
+}
+
+fn interrupt_incarnations(
+    disk: &RamDisk,
+    config: worth_relational::HomeConfig,
+    suffix: usize,
+) -> worth_relational::Home {
+    use worth_relational::Home;
+    use worth_store::{FaultEffect, FaultPlan, MediaOp, RamMedia};
+
+    const CYCLES: usize = 128;
+    let wal = || disk.contents("wal/0000000000000002.wal").unwrap().len();
+    let baseline = wal();
+    let mut frame = 0;
+    for cycle in 1..=CYCLES {
+        // Before and after manifest coverage of the fully synced record.
+        let edge = if cycle % 2 == 0 {
+            FaultEffect::CrashAfter
+        } else {
+            FaultEffect::CrashBefore
+        };
+        let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, edge);
+        let opened = Home::open(RamMedia::with_faults(disk, plan), schema(), config.clone());
+        assert!(opened.is_err());
+        assert_eq!(disk.crashes(), cycle as u64 + 1);
+        if cycle == 1 {
+            frame = wal() - baseline;
+            assert!(frame > 0);
+        }
+        assert_eq!(
+            wal() - baseline,
+            frame * cycle,
+            "{frame} bytes per incarnation"
+        );
+    }
+    // Fail publication of the checkpoint that bounds a run of lost
+    // replies. A failed checkpoint must not add another incarnation.
+    for _ in 0..2 {
+        let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 3, FaultEffect::CrashBefore);
+        let opened = Home::open(RamMedia::with_faults(disk, plan), schema(), config.clone());
+        assert!(opened.is_err());
+        assert_eq!(wal(), baseline + frame * CYCLES);
+    }
+    assert_eq!(disk.crashes(), CYCLES as u64 + 3);
+    let (home, report) = Home::open(RamMedia::new(disk), schema(), config.clone()).unwrap();
+    assert_eq!(report.incarnation, CYCLES as u64 + 2);
+    assert_eq!(report.epoch, CYCLES as u32 + 4);
+    assert_eq!(report.replayed, suffix + CYCLES);
+    assert!(disk.contents("wal/0000000000000002.wal").is_none());
+    drop(home);
+    disk.crash();
+    let (home, fresh) = Home::open(RamMedia::new(disk), schema(), config.clone()).unwrap();
+    assert_eq!(
+        (fresh.replayed, fresh.incarnation),
+        (1, report.incarnation + 1)
+    );
+    home
+}
