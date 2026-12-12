@@ -42,12 +42,31 @@ fn commits_to_unread_fields_and_tables_never_wake_a_live_page() {
 /// delivery, including quiet polls and both sides of the move.
 #[test]
 fn a_parameter_move_leaves_one_page_and_enters_only_the_other() {
-    for count in [2, 10, 100] {
-        let World { editor, viewer, .. } = world();
+    for shared in [false, true] {
+        disjoint_pages(shared);
+    }
+}
+
+fn disjoint_pages(shared: bool) {
+    for count in [2_u32, 10, 100] {
+        let World {
+            home,
+            editor,
+            viewer,
+            ..
+        } = world();
+        let controller = shared.then(|| viewer.live_streams().unwrap());
         let row = insert(&editor, "bolt", 1);
-        let mut pages: Vec<_> = (1..=count)
+        // Open code 1 last so the rank edit reaches a sibling on the shared watch.
+        let mut pages: Vec<_> = (1..=i64::from(count))
+            .rev()
             .map(|code| {
-                let mut live = viewer.live(OpenByCode { code }, Pace::immediate()).unwrap();
+                let query = OpenByCode { code };
+                let mut live = match &controller {
+                    Some(streams) => streams.live(query, Pace::immediate()),
+                    None => viewer.live(query, Pace::immediate()),
+                }
+                .unwrap();
                 let wakes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
                 let observed = wakes.clone();
                 live.on_dirty(move || {
@@ -62,6 +81,8 @@ fn a_parameter_move_leaves_one_page_and_enters_only_the_other() {
                 (code, live, wakes, before)
             })
             .collect();
+        let watches = if shared { 1 } else { u64::from(count) };
+        assert_eq!(home.census().unwrap().live_subscriptions, watches);
         set(&editor, row, Account::RANK, 9);
         let (mut callbacks, mut evaluations) = (0, 0);
         for (code, live, wakes, before) in &mut pages {
@@ -69,10 +90,11 @@ fn a_parameter_move_leaves_one_page_and_enters_only_the_other() {
             let after = live.stats();
             let called = wakes.swap(0, Ordering::SeqCst);
             assert_eq!(called, after.wakes_delivered - before.wakes_delivered);
+            assert_eq!(called, u64::from(*code == 1));
+            assert_eq!(after.evaluations - before.evaluations, called);
             callbacks += called;
             evaluations += after.evaluations - before.evaluations;
             if *code == 1 {
-                assert!(called > 0, "the matching consumer must wake");
                 let Frame::Delta(changes) = frame else {
                     panic!("the matching page changed")
                 };
@@ -117,6 +139,7 @@ fn a_parameter_move_leaves_one_page_and_enters_only_the_other() {
                 _ => panic!("wrong membership for code {code}"),
             }
         }
+        assert_eq!(home.census().unwrap().live_subscriptions, 0);
     }
 }
 
