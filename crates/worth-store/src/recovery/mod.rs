@@ -97,23 +97,6 @@ pub(crate) struct Recovered {
     pub(crate) recovery: Recovery,
 }
 
-/// Establish ownership before any recovery effect, including cleanup.
-pub(crate) fn lock_media(
-    media: std::sync::Arc<dyn Media>,
-    mode: Option<DirectoryMode>,
-) -> Result<FusedMedia, Error> {
-    // A competing reopen must not take the lock between the creator's
-    // exclusive creation of the lock file and its try_lock. Absence can
-    // refuse early, but only read_all under the lock can admit a manifest.
-    let existing = mode == Some(DirectoryMode::ExistingOnly);
-    if existing && media.stat(MANIFEST_NAME)?.is_none() {
-        return Err(Error::NotFound {
-            name: MANIFEST_NAME.into(),
-        });
-    }
-    FusedMedia::acquire(media)
-}
-
 fn admitted_manifest(
     media: &FusedMedia,
     home: HomeId,

@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use worth_id::{CommitSeq, HomeId, RecoveryEpoch, Stamp};
 
-use crate::manifest::OpenManifest;
-use crate::recovery::{inspect, lock_media, reserve, Recovered, RecoveredRecord, RecoveryReader};
+use crate::manifest::{OpenManifest, MANIFEST_NAME};
+use crate::media::FusedMedia;
+use crate::recovery::{inspect, reserve, Recovered, RecoveredRecord, RecoveryReader};
 use crate::wal::{Need, RecordPayload, WalLog, WalSettings};
 use crate::{
     BlobStore, Commit, DirectoryMode, Durability, DurablyCommitted, Error, FsMedia, Lsn, Media,
@@ -104,7 +105,14 @@ impl Store {
                 (Arc::new(FsMedia::open_path(&path, Some(mode))?), Some(mode))
             }
         };
-        let fused = lock_media(media, mode)?;
+        // Don't take the lock between the creator's exclusive file creation
+        // and try_lock. Only a read under the lock can admit the manifest.
+        if mode == Some(DirectoryMode::ExistingOnly) && media.stat(MANIFEST_NAME)?.is_none() {
+            return Err(E::from(Error::NotFound {
+                name: MANIFEST_NAME.into(),
+            }));
+        }
+        let fused = FusedMedia::new(media)?;
         let health = fused.health();
         let (pending, table) = inspect(&fused, config.home, floor, mode)?;
         let media: Arc<dyn Media> = Arc::new(fused);

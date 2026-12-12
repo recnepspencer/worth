@@ -5,8 +5,8 @@
 // One stable directory, atomic create_new and try_lock, no device faults.
 // Contenders may arrive between phases. A failed contender returns at once.
 // worth-store/src/media/fs_media/opening.rs lock_directory: claim (Recreates),
-// tryLock (IgnoresWriter). recovery/mod.rs lock_media: early absence
-// guard (StealsLock), admitted_manifest: locked HomeId (IgnoresHome),
+// tryLock (IgnoresWriter). store.rs Store::recovered: early absence
+// guard (StealsLock), recovery/mod.rs admitted_manifest: locked HomeId (IgnoresHome),
 // inspect (OpensEmpty). Shared-handle leases (media/seam.rs WriterLease)
 // are outside this directory model and tested by suite/writer_ownership.rs.
 // worth-relational/src/home/open.rs Home::open_from loads the checkpoint

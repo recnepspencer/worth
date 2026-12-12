@@ -83,7 +83,7 @@ pub(crate) struct FusedMedia {
 }
 
 impl FusedMedia {
-    pub(crate) fn acquire(inner: Arc<dyn Media>) -> Result<Self, Error> {
+    pub(crate) fn new(inner: Arc<dyn Media>) -> Result<Self, Error> {
         let writer = inner.lock()?;
         Ok(Self {
             inner,
