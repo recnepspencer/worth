@@ -23,6 +23,30 @@ pub enum Error {
     Transport,
     Encoding,
     Configuration,
+    #[cfg(feature = "http")]
+    UnsupportedCodec {
+        method: &'static str,
+        path: &'static str,
+        reason: &'static str,
+    },
+    #[cfg(feature = "http")]
+    UnsupportedShape {
+        method: &'static str,
+        path: &'static str,
+        reason: &'static str,
+    },
+    #[cfg(feature = "http")]
+    LossyNumber {
+        method: &'static str,
+        path: &'static str,
+        reason: &'static str,
+    },
+    #[cfg(feature = "http")]
+    NameCollision {
+        method: &'static str,
+        path: &'static str,
+        reason: String,
+    },
 }
 
 impl From<host::Error> for Error {
@@ -131,9 +155,13 @@ impl Error {
             ),
             Self::Busy | Self::Draining => (503, "UNAVAILABLE", Unavailable, true, "Retry later."),
             Self::Deadline => (408, "TIMEOUT", Unavailable, true, "Check the connection."),
-            Self::Transport | Self::Configuration | Self::Encoding => {
-                (500, "INTERNAL", Internal, false, "Contact the operator.")
-            }
+            Self::UnsupportedCodec { .. }
+            | Self::UnsupportedShape { .. }
+            | Self::LossyNumber { .. }
+            | Self::NameCollision { .. }
+            | Self::Transport
+            | Self::Configuration
+            | Self::Encoding => (500, "INTERNAL", Internal, false, "Contact the operator."),
         };
         let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         let mut body = json!({"type":format!("urn:worth:problem:{code}"),"title":code,

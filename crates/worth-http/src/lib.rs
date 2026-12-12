@@ -23,6 +23,8 @@
 mod admission;
 mod binary;
 #[cfg(feature = "http")]
+mod client;
+#[cfg(feature = "http")]
 mod codec;
 #[cfg(feature = "http")]
 mod connection;
@@ -50,8 +52,13 @@ pub use admission::{BackpressurePolicy, HttpAuthenticator, HttpLimits};
 pub use binary::{BinaryCodec, BinaryFrame, ExpectedHead, MAX_FRAME_BYTES};
 pub use binary::{ProjectedRow, ProjectionValue, Scalar};
 #[cfg(feature = "http")]
-pub use codec::{ActionCodec, GroupCodec, QueryCodec};
+pub use client::{ClientBundle, ClientContract, ClientTarget, SyncReport};
+#[cfg(feature = "http")]
+pub use codec::{ActionCodec, DescribableCodec, GroupCodec, JsonPage, QueryCodec};
 pub use error::Error;
+/// Contract planning uses the same error enum as the HTTP mount it describes.
+#[cfg(feature = "http")]
+pub use error::Error as ClientContractError;
 #[cfg(feature = "http")]
 pub use reactor::Reactor;
 #[cfg(feature = "http")]

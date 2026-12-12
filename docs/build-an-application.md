@@ -846,6 +846,63 @@ keeps its bytes available after the pin drops, so drop it when done.
 For maintenance, pass only the deletion limits to
 `home.storage().reclaim_within_budget(limits)?`.
 
+### Keep HTTP clients in sync with mounted queries
+
+Generate from the same router you pass to `WorthHttpServer::new`. For a
+parameterless query, opt its codec into the built-in JSON page format.
+For example, `Owners` selects `owner` and orders by `region`.
+
+```rust
+use worth_http::{ClientTarget, DescribableCodec, JsonPage, QueryCodec, WorthHttpRouter};
+
+struct Page;
+
+impl DescribableCodec<Owners> for Page {
+    fn query() -> Owners { Owners }
+}
+impl QueryCodec<Owners> for Page {
+    const PAGE: Option<JsonPage<Owners>> = Some(JsonPage::of::<Self>());
+}
+
+let mut routes = WorthHttpRouter::<Bank>::new();
+routes.query::<Owners, Page>("/owners")?;
+let contract = routes.client_contract()?;
+let bundle = contract.plan(ClientTarget::TypeScript)?;
+if check_only {
+    bundle.verify_dir("web/src/bank")?;
+} else {
+    let report = bundle.sync_dir("web/src/bank")?;
+    // report.written, report.unchanged and report.removed contain relative paths.
+}
+```
+
+Run sync on startup or rebuild and use the check-only branch in CI. Give
+each target its own output directory and a single writer. The generated
+`get_owners` takes a request adapter that supplies the service URL and
+credentials and returns status, body text and ETag. In TypeScript it
+returns a promise. In Python 3.10+ the adapter returns `Response` and
+the call is synchronous. A successful result has the ETag and a page of
+rows with `id` and `fields.owner`. Ordering alone never adds
+`fields.region`. Hidden and absent selected fields both arrive as null.
+Handle a server `Problem` separately from a local `decode` failure.
+
+Use `ClientTarget::Python` for exact 64-bit integers or
+`ClientTarget::OpenApi` for an OpenAPI 3.1 document. TypeScript refuses
+selected signed and unsigned 64-bit integers and microsecond timestamps
+with `LossyNumber`. Every mount must be describable. Custom codecs without
+`PAGE`, parameterized queries, grouped streams, actions, media mounts and
+unsupported scalars fail generation with the method, path and reason.
+Names that collide after normalization also fail. These checks run before
+any output is written.
+
+Commit `.worth-client-manifest.json` alongside generated files. Verification
+compares actual bytes and reports missing, changed and retired paths.
+Sync preserves unchanged mtimes, replaces each changed file by a sibling
+rename, removes only retired manifest entries and publishes the manifest
+last. Each replacement is atomic. An I/O failure can leave a mix of old
+and new files, so rerun sync after resolving the failure. Keep handwritten
+files at distinct paths. Symlinks and parent traversal are refused.
+
 ### Serve files and protected fields over HTTP
 
 In the HTTP service, mount a declared action and its writable field.
