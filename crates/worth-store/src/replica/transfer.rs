@@ -116,7 +116,7 @@ impl Store {
         }
         let through = after.lsn.checked_add(1).ok_or(Error::Exhausted)?;
         let cursor = self.read_durable_range(after.lsn, through)?;
-        let (bytes, record) = cursor.frames()?.pop().ok_or(Error::OutsideCoverage)?;
+        let (bytes, record) = cursor.frames(1)?.pop().ok_or(Error::OutsideCoverage)?;
         let point = after.next(binding.stream(self.home), &record)?;
         let refs = references(&record)?;
         Ok(Some(self.pack_extension(after, point, bytes, refs)?))

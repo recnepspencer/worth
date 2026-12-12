@@ -128,6 +128,7 @@ pub(crate) struct Shared {
     declarations: declarations::Declarations,
     pub(crate) store: Store,
     pub(crate) config: HomeConfig,
+    append_gate: Mutex<()>,
     pub(crate) writer: Mutex<Writer>,
     group: group::Queue,
     /// Woken whenever the root readers see advances, or the writer is

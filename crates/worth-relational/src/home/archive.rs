@@ -9,6 +9,39 @@ use worth_store::{
 };
 
 impl Home {
+    pub fn archive_checkpoint(&self, dst: &mut BackupArchive) -> Result<u64, Error> {
+        crate::lifecycle::admit::<crate::lifecycle::CheckpointOp>(&self.shared.admission)?;
+        self.checkpoint_at(Some(dst))
+    }
+
+    // Called under checkpoint serialization. Only the append door is shut
+    // during destination I/O. Completion of already appended groups uses
+    // the writer directly. Hand the fence back to that writer at capture.
+    pub(super) fn capture_writer(
+        &self,
+        dst: Option<&mut BackupArchive>,
+    ) -> Result<std::sync::MutexGuard<'_, super::Writer>, Error> {
+        let Some(dst) = dst else { return self.writer() };
+        let gate = self
+            .shared
+            .append_gate
+            .lock()
+            .map_err(|_| Error::Poisoned)?;
+        drop(self.await_all_shown()?);
+        let tip = self.store().last_lsn().get();
+        let mut status = self
+            .store()
+            .archive_status()?
+            .ok_or(worth_store::Error::ArchiveState)?;
+        while status.acknowledged.is_none_or(|ack| ack.through() < tip) {
+            status = self.archive_step(dst, u64::MAX)?;
+        }
+        self.store().seal_archive_cut(tip)?;
+        let writer = self.writer()?;
+        drop(gate);
+        Ok(writer)
+    }
+
     pub fn archive_step(
         &self,
         dst: &mut BackupArchive,
@@ -168,6 +201,7 @@ pub(super) fn reconstruct(
         Some(cut.through),
     )?;
     let mut charges = replay.charges.into_iter();
+    let mut covered = chain.base().blobs().clone();
     for (records, inventory) in chain.ranges() {
         let mut expected = BlobCharges::new();
         for record in records.iter().take_while(|r| r.lsn().get() <= point.lsn()) {
@@ -179,6 +213,8 @@ pub(super) fn reconstruct(
             }
             expected.extend(refs);
         }
+        expected.retain(|id, len| covered.get(id) != Some(len));
+        covered.extend(inventory);
         let complete = records.last().is_some_and(|r| r.lsn().get() <= point.lsn());
         if (complete && expected != *inventory)
             || expected

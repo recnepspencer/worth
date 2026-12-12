@@ -33,7 +33,12 @@ fn audit_caps_eof_epochs_and_every_signed_axis() {
         .expect("length")
         .copy_from_slice(&u64::MAX.to_le_bytes());
     rejected(&bad);
-    rejected(&[BANK, b"x"].concat());
+    let trailing = [BANK, b"x"].concat();
+    let error = AuditVerifier::new(pins(), RecoveryLimits::default())
+        .verify(&mut trailing.as_slice(), bank_expected())
+        .err()
+        .expect("reject trailing bytes");
+    assert!(matches!(error, worth_devtools::Error::AuditPackage(_)));
     rejected(BANK.get(..1129).expect("before final signature"));
     for i in [0, 8, 10, 12, 20, 333, 763, 1128, 1129, 1192] {
         let mut bad = BANK.to_vec();

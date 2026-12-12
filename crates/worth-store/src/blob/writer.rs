@@ -161,6 +161,11 @@ impl BlobWriter {
 
     /// Appends `bytes`, flushing each time a batch fills.
     pub fn push(&mut self, mut bytes: &[u8]) -> Result<(), Error> {
+        let length = self
+            .len()
+            .checked_add(usize_to_u64(bytes.len()))
+            .ok_or(Error::Exhausted)?;
+        self.attachment.reserve(length)?;
         while !bytes.is_empty() {
             let room = CHUNK_BYTES - self.buffer.len();
             let (fits, rest) = bytes.split_at_checked(room).unwrap_or((bytes, &[]));

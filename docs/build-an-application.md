@@ -1989,11 +1989,35 @@ end the attempt with `ArchiveEnd::BreakCoverage` before starting over.
 The last acknowledgment records past custody. Verify current availability
 from the external copy before relying on it.
 
+Use `archive.availability(tip, limits)` to diagnose damage. A damaged
+result identifies the last complete interval when possible. Compare its
+receipt with independent custody before selecting a shorter history.
+`storage.verify_archive(&archive, limits)` also updates the live fence.
+After repair repeat verification. `SourceDamaged` means local attachment
+recovery failed. The owner can still open the Home and explicitly break
+coverage. Retired enrollment IDs cannot be reused.
+
+`storage.rotate_archive(&mut archive, request)` returns the old terminal
+receipt and the reloaded successor base. Retain both. After independent
+signature verification and durable retention, attest the request and
+externally retained ID with `storage.confirm_witness(&request, id)`.
+Archiving can advance while the witness is offline. Check
+`witnessed_through`, `unwitnessed`, `verified_through`, `bytes_at_risk`
+and the latest reloaded cut in `last_drill` separately.
+`archive.pin_base(id, true)` protects a chain. Pass `None` to
+`storage.prune_archive(&mut archive, old, limits, None)` for a dry run.
+Applying `Some(report)` rechecks the pin and witness before deletion.
+
 At `ArchiveLimit { required }` retry with at least that many frames.
 A visible successor fixes the interval even if newer writes arrived.
-On `ArchiveBehind` or `ArchivePressure`, drain through the writer tip,
-then checkpoint to release retained segments or retry close. The cap
-includes WAL headers, a segment overlapping a cut and outstanding blob
+Use `storage.archive_checkpoint(&mut archive)` to drain to a stable cut
+and release retained segments with writers running. For collection use
+`storage.archive_reclaim(&mut archive, limits)`. Use
+`home.close_with_archive(&mut archive)` to include closing discards.
+A failed barrier leaves the hold in place. Retry after repairing the
+destination. Calls without a destination still return `ArchiveBehind`
+when further export is required. The cap
+includes staged uploads, WAL headers, a segment overlapping a cut and outstanding blob
 content. Leave room for the largest transaction and 4 KiB of maintenance.
 Recovery and close can take held bytes above the cap. Keep free disk space
 for them and drain the backlog before resuming ordinary writes.
@@ -2062,12 +2086,13 @@ Later provider history remains unknown. Never resend work based on a drill.
 gesture or memory-only branch. Inspect it offline or explicitly choose
 another point.
 
-Reopen the checkpoint child independently of the source and archive.
+Keep the selected point in independent custody. Reopening requires that
+exact point. The child exposes it through `child.point()`.
 
 ```rust
 let child = Home::<Bank>::directory(&child_path, DirectoryMode::ExistingOnly, child_config)
     .recovery_source(source_home, deployment)
-    .open_isolated()?;
+    .open_isolated(report.point())?;
 let pin = child.inspect_branch(principal, MAIN)?;
 if let Some(commit) = pin.tag(7)? {
     let historical = child.inspect_at(principal, MAIN, commit)?;

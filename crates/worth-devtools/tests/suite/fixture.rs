@@ -265,8 +265,10 @@ impl TempDir {
         let alone = DIRECTORY_TESTS
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let path =
-            std::env::temp_dir().canonicalize().expect("temporary directory").join(format!("worth-devtools-{}-{test}", std::process::id()));
+        let path = std::env::temp_dir()
+            .canonicalize()
+            .expect("temporary directory")
+            .join(format!("worth-devtools-{}-{test}", std::process::id()));
         if path.exists() {
             std::fs::remove_dir_all(&path).expect("clears a stale directory");
         }

@@ -37,7 +37,9 @@ impl<P> IsolatedHome<P> {
         }
     }
 
-    pub fn point(&self) -> RecoveryPoint { self.point }
+    pub fn point(&self) -> RecoveryPoint {
+        self.point
+    }
 
     pub fn close(self) -> Result<(), Error> {
         self.home.close()

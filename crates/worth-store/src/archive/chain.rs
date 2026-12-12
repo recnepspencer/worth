@@ -41,6 +41,17 @@ impl RecoveryPoint {
     }
 }
 
+/// An explicit availability result. A damaged export never authorizes
+/// selection. Reopen the reported boundary with independent custody.
+#[derive(Debug)]
+pub enum ArchiveCoverage {
+    Complete(RangeReceipt),
+    Damaged {
+        last_verified: Option<RangeReceipt>,
+        cause: Error,
+    },
+}
+
 pub struct VerifiedChain {
     base: VerifiedCheckpoint,
     scratch: Store,
@@ -54,7 +65,9 @@ pub struct VerifiedChain {
 
 impl VerifiedChain {
     pub(super) fn without_archive_identity(mut self) -> Self {
-        for point in &mut self.points { point.archive = None; }
+        for point in &mut self.points {
+            point.archive = None;
+        }
         self
     }
     pub fn base(&self) -> &VerifiedCheckpoint {
@@ -182,6 +195,17 @@ impl BackupArchive {
         })
     }
 
+    pub fn availability(&self, tip: RangeReceipt, limits: RecoveryLimits) -> ArchiveCoverage {
+        let mut last_verified = None;
+        match self.check_chain(tip, limits, &mut last_verified) {
+            Ok(_) => ArchiveCoverage::Complete(tip),
+            Err(cause) => ArchiveCoverage::Damaged {
+                last_verified,
+                cause,
+            },
+        }
+    }
+
     pub fn verify_chain(
         &self,
         tip: RangeReceipt,
@@ -194,13 +218,20 @@ impl BackupArchive {
         &self,
         tip: RangeReceipt,
         limits: RecoveryLimits,
-        after: &mut Option<u64>,
+        after: &mut Option<RangeReceipt>,
     ) -> Result<VerifiedChain, Error> {
         let mut chain = self.start_chain(tip.base, Some(tip.archive), limits)?;
         let receipt = chain.base.receipt();
         let mut prev = receipt.initial(tip.archive);
+        prev.prefix = tip.base_prefix;
+        prev.base_prefix = tip.base_prefix;
+        chain
+            .points
+            .first_mut()
+            .ok_or(Error::ArchiveDiverged)?
+            .digest = prev.prefix;
         while prev.through < tip.through {
-            *after = Some(prev.through);
+            *after = Some(prev);
             let interval = self
                 .successor(receipt, prev)?
                 .ok_or(Error::OutsideCoverage)?;

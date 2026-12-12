@@ -773,7 +773,19 @@ generation, archive and attempt identities, lineage, release, limits and
 `Starting` in one replacement. An external save followed by activation
 binds the completed base ID. Until then checkpoint turnover is fenced.
 After activation it cannot pass the acknowledged LSN. GC checks that fence
-before upload expiry. Close can retry after the operator drains the tail.
+before upload expiry. The destination-aware checkpoint, GC and close paths
+serialize cuts, stop admission to the writer and finish pending publication.
+The archive pump runs outside the writer lock. The captured writer releases
+admission for suffix work before flushing the pinned root. A failed barrier
+preserves the hold and a sealed close can be retried.
+
+A rotation checkpoints at that barrier, exports a replacement, rehydrates
+its pages and checks the installed schema and blob inventory in isolation.
+The manifest switch compares the old receipt and checkpoint generation.
+The successor starts with the same rolling commitment. Pins live beside
+the immutable archive descriptors. Pruning requires a matching dry run,
+a witnessed replacement and an exclusive borrow. Removing descriptors
+and syncing the directory precedes removal of their private parts.
 
 The WAL lock protects projected segment lengths, encoded frame and header
 charges, and the last unacknowledged use of each distinct blob. Ordinary

@@ -28,7 +28,9 @@ mod reader;
 pub(crate) mod recover;
 mod scrub;
 mod segment;
+mod staging;
 mod store;
+pub(crate) use staging::Capacity;
 mod writer;
 
 pub use gc::{ReclaimLimits, ReclaimReport};

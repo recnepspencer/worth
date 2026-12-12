@@ -32,7 +32,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::AuditPackage(reason) => write!(f,"invalid audit package: {reason}"),
+            Self::AuditPackage(reason) => write!(f, "invalid audit package: {reason}"),
             Self::AuditRange { after } => write!(f, "invalid audit range after LSN {after}"),
             Self::Audit(reason, serial) => write!(f, "audit refused at anchor {serial}: {reason}"),
             Self::Host(error) => write!(f, "host: {error}"),

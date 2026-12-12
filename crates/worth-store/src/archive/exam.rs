@@ -271,7 +271,7 @@ impl AuditPackage {
         let mut after = None;
         let chain = archive
             .check_chain(prev, limits, &mut after)
-            .map_err(|error| after.map_or(error, invalid_range))?;
+            .map_err(|error| after.map_or(error, |a| invalid_range(a.through)))?;
         Ok(Self {
             anchors,
             rollovers,

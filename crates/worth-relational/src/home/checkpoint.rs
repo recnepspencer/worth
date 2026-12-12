@@ -290,9 +290,16 @@ impl Home {
 
     /// [`Home::checkpoint`] past the admission fence, for a close.
     pub(super) fn checkpoint_unlocked(&self) -> Result<u64, Error> {
+        self.checkpoint_at(None)
+    }
+
+    pub(super) fn checkpoint_at(
+        &self,
+        archive: Option<&mut worth_store::BackupArchive>,
+    ) -> Result<u64, Error> {
         let _one = self.checkpoint_guard()?;
         self.checkpoint_locked(
-            self.writer()?,
+            self.capture_writer(archive)?,
             None,
             |_| Ok(()),
             |cut, (), _, _| Ok(cut.lsn),

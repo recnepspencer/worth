@@ -86,19 +86,27 @@ fn rebuild(
         Some((root, clock)) => (root, clock),
         None => (DbRoot::genesis(schema, home, &pages)?, i64::MIN),
     };
+    let covered = if archive_after.is_some() {
+        Reachability::backup(&root)?.retained
+    } else {
+        None
+    };
     let Replay {
         root,
         clock,
         consecutive_incarnations,
-        charges,
+        mut charges,
     } = replay_prefix(
         (root, clock),
         records,
         schema,
         declarations,
         from_checkpoint,
-        archive_after,
+        archive_after.map(|_| 0),
     )?;
+    if let Some(base) = covered {
+        charges.insert(0, (0, base));
+    }
     let last = records.last().map_or(0, |record| record.lsn().get());
     let incarnation = root
         .incarnation
@@ -287,6 +295,7 @@ impl Home {
             declarations,
             schema,
             config,
+            append_gate: Mutex::new(()),
             writer: Mutex::new(Writer {
                 root: Arc::new(root.clone()),
                 home_version: 0,

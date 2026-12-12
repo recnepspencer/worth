@@ -77,6 +77,7 @@ impl Store {
         if manifest
             .archive
             .is_some_and(|a| a.live() || a.archive == enrollment.archive)
+            || manifest.spent.contains(&enrollment.archive)
             || enrollment.max_frames == 0
         {
             return Err(Error::ArchiveState);
@@ -87,6 +88,7 @@ impl Store {
             .ok_or(Error::Exhausted)?;
         drop(manifest);
         self.wal.begin_hold(enrollment.cut, enrollment.cap)?;
+        self.wal.track_staging(&self.blobs);
         Ok(ArchiveStart {
             store: self,
             enrollment,
@@ -97,7 +99,8 @@ impl Store {
 
     pub fn check_checkpoint(&self, through: Lsn) -> Result<(), Error> {
         if let Some(archive) = self.manifest.lock()?.archive.filter(|a| a.live())
-            && archive.ack.is_none_or(|ack| through.get() > ack.through())
+            && (archive.state != crate::ArchiveState::Active
+                || archive.ack.is_none_or(|ack| through.get() > ack.through()))
         {
             return Err(Error::ArchiveBehind);
         }
@@ -194,6 +197,7 @@ impl Store {
             page_index: generation,
             roots: roots.to_vec(),
             voter: None,
+            spent: manifest.spent.clone(),
             ..*manifest
         };
         self.media.atomic_replace(MANIFEST_NAME, &next.encode()?)?;

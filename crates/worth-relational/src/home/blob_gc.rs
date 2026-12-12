@@ -152,6 +152,25 @@ impl Reachability {
         Ok(logged)
     }
 
+    pub(super) fn check_tag(
+        root: &DbRoot,
+        commit: CommitId,
+        blobs: &BlobStore,
+    ) -> Result<(), Error> {
+        let mut reach = Self {
+            tips: vec![commit],
+            retained: Some(BTreeMap::new()),
+            ..Self::default()
+        };
+        reach.walk(root)?;
+        for (id, len) in reach.retained.unwrap_or_default() {
+            if blobs.reader(id)?.len() != len {
+                return Err(Error::Corrupt("tag blob length"));
+            }
+        }
+        Ok(())
+    }
+
     fn walk(&mut self, root: &DbRoot) -> Result<(), Error> {
         while let Some(id) = self.tips.pop() {
             if !self.seen.insert(id) {
@@ -208,26 +227,29 @@ impl Home {
         &self,
         read: impl FnOnce(u64, &RootPin, &BTreeSet<BlobId>, &BTreeSet<CommitId>) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        self.pinned_inventory(false, None, |cut, reach, _, _| {
+        self.pinned_inventory(None, false, None, |cut, reach, _, _, _| {
             read(cut.lsn, &cut.pin, &reach.live, &reach.seen)
         })
     }
 
     pub(super) fn pinned_inventory<R>(
         &self,
-        backup: bool,
+        mut dst: Option<&mut worth_store::BackupArchive>,
+        rotate: bool,
         archive: Option<(worth_store::ArchivePlan, [u8; 32], [u8; 32])>,
         read: impl FnOnce(
             PublishedCut,
             Reachability,
             Vec<BlobReader>,
             (Option<CommitId>, u64),
+            Option<&mut worth_store::BackupArchive>,
         ) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
         let _held = self.hold(&pass, Role::PinnedSnapshot)?;
         let guard = self.checkpoint_guard()?;
-        let writer = self.writer()?;
+        let backup = dst.is_some();
+        let writer = self.capture_writer(if rotate { dst.as_deref_mut() } else { None })?;
         pass.recheck(&self.shared.admission)?;
         let main = backup.then(|| durable_main(&writer.root)).transpose()?;
         let incarnation = writer.root.incarnation.get();
@@ -258,19 +280,29 @@ impl Home {
             readers.push(reader);
         }
         drop(guard);
-        read(cut, reach, readers, (main, incarnation))
+        read(cut, reach, readers, (main, incarnation), dst)
     }
 
     /// Retire one batch of expired uploads, then collect against a durable
     /// cut. Recovery must never replay an extractor against a blob already
     /// collected because a later WAL entry removed its last branch.
     pub fn reclaim_blobs(&self, limits: ReclaimLimits) -> Result<ReclaimReport, Error> {
+        self.reclaim_with_archive(limits, None)
+    }
+
+    pub fn reclaim_with_archive(
+        &self,
+        limits: ReclaimLimits,
+        dst: Option<&mut worth_store::BackupArchive>,
+    ) -> Result<ReclaimReport, Error> {
         let pass = admit::<CheckpointOp>(&self.shared.admission)?;
-        self.store().check_checkpoint(self.store().last_lsn())?;
+        if dst.is_none() {
+            self.store().check_checkpoint(self.store().last_lsn())?;
+        }
         let more = self.expire_uploads()?;
         let _one = self.checkpoint_guard()?;
         pass.recheck(&self.shared.admission)?;
-        let writer = self.writer()?;
+        let writer = self.capture_writer(dst)?;
         let root = self.root()?;
         let snapshots = self.shared.pins.retained()?;
         let pending: Vec<_> = writer.shown.pending().cloned().collect();

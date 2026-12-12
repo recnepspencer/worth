@@ -78,7 +78,12 @@ where
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |remaining| {
             remaining.checked_sub(usize_to_u64(len))
         })
-        .map_err(|_| Error::Store(worth_store::Error::TooLarge { bytes: usize_to_u64(len), limit: audit.remaining.load(Ordering::Relaxed) }))?;
+        .map_err(|_| {
+            Error::Store(worth_store::Error::TooLarge {
+                bytes: usize_to_u64(len),
+                limit: audit.remaining.load(Ordering::Relaxed),
+            })
+        })?;
     let mut stack = vec![(root, len, summary.clone(), None, 0usize)];
     let mut previous = None;
     let mut height = None;

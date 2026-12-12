@@ -63,7 +63,8 @@ impl Home {
         request: BackupRequest,
         release: [u8; 32],
     ) -> Result<BackupReceipt, Error> {
-        self.export(dst, request, release, None)
+        self.export(dst, request, release, None, false)
+            .map(|(_, receipt)| receipt)
     }
 
     pub fn start_archive(
@@ -72,7 +73,18 @@ impl Home {
         plan: worth_store::ArchivePlan,
         release: [u8; 32],
     ) -> Result<BackupReceipt, Error> {
-        self.export(dst, plan.request, release, Some(plan))
+        self.export(dst, plan.request, release, Some(plan), false)
+            .map(|(_, receipt)| receipt)
+    }
+
+    pub fn rotate_archive(
+        &self,
+        dst: &mut BackupArchive,
+        request: BackupRequest,
+        release: [u8; 32],
+    ) -> Result<(worth_store::RangeReceipt, BackupReceipt), Error> {
+        let (old, next) = self.export(dst, request, release, None, true)?;
+        Ok((old.ok_or(worth_store::Error::ArchiveState)?, next))
     }
 
     fn export(
@@ -81,15 +93,33 @@ impl Home {
         request: BackupRequest,
         release: [u8; 32],
         start: Option<worth_store::ArchivePlan>,
-    ) -> Result<BackupReceipt, Error> {
+        rotate: bool,
+    ) -> Result<(Option<worth_store::RangeReceipt>, BackupReceipt), Error> {
         self.shared
             .config
             .check_release(request.deployment, release)?;
         let lineage = recovery_lineage(self.store().home(), request.deployment);
         self.pinned_inventory(
-            true,
+            Some(dst),
+            rotate,
             start.map(|plan| (plan, lineage, release)),
-            |published, _, readers, (main, incarnation)| {
+            |published, reach, readers, (main, incarnation), dst| {
+                let dst = dst.ok_or(worth_store::Error::ArchiveState)?;
+                let previous = if rotate {
+                    Some(
+                        self.store()
+                            .archive_status()?
+                            .and_then(|s| s.acknowledged)
+                            .filter(|p| p.through() == published.lsn)
+                            .ok_or(worth_store::Error::ArchiveDiverged)?,
+                    )
+                } else {
+                    None
+                };
+                if start.is_some() {
+                    self.store()
+                        .recover_archive_blobs(published.lsn, reach.retained.unwrap_or_default())?;
+                }
                 let store = self.store();
                 let cut = BackupCut {
                     home: store.home(),
@@ -113,7 +143,20 @@ impl Home {
                 for reader in readers {
                     parts.blob(reader)?;
                 }
-                Ok(parts.finish(cut, top)?)
+                let receipt = parts.finish(cut, top)?;
+                if let Some(old) = previous {
+                    let verified = dst.verify_base(receipt.id, request.limits)?;
+                    load_base(
+                        verified.base(),
+                        store.home(),
+                        request.deployment,
+                        release,
+                        &self.shared.schema,
+                        (request.limits, Some(verified.blobs().clone())),
+                    )?;
+                    store.rotate_archive(old, &receipt, verified.base())?;
+                }
+                Ok((previous, receipt))
             },
         )
     }

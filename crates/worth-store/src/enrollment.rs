@@ -17,6 +17,8 @@ pub enum ArchiveState {
     Active,
     Drained,
     Broken,
+    SourceDamaged,
+    CoverageLost,
 }
 
 /// A portable custody record. Like BackupId it is a verification input only.
@@ -28,6 +30,7 @@ pub struct RangeReceipt {
     pub(crate) prefix: Digest,
     pub(crate) range: Digest,
     pub(crate) key: Digest,
+    pub(crate) base_prefix: Digest,
 }
 
 impl RangeReceipt {
@@ -50,7 +53,8 @@ impl RangeReceipt {
             .u64(self.through)
             .bytes(&self.prefix)
             .bytes(&self.range)
-            .bytes(&self.key);
+            .bytes(&self.key)
+            .bytes(&self.base_prefix);
         out.finish()
     }
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
@@ -62,6 +66,7 @@ impl RangeReceipt {
             prefix: input.array()?,
             range: input.array()?,
             key: input.array()?,
+            base_prefix: input.array()?,
         };
         input.end()?;
         Ok(receipt)
@@ -76,6 +81,12 @@ pub struct ArchiveStatus {
     pub cut_lsn: u64,
     pub state: ArchiveState,
     pub held_bytes: u64,
+    pub bytes_at_risk: u64,
+    pub verified_through: Option<u64>,
+    pub witnessed_through: Option<u64>,
+    pub last_drill: Option<u64>,
+    pub retired_through: u64,
+    pub unwitnessed: bool,
     pub acknowledged: Option<RangeReceipt>,
 }
 
@@ -90,21 +101,38 @@ pub(crate) struct Enrollment {
     pub(crate) generation: u64,
     pub(crate) state: ArchiveState,
     pub(crate) ack: Option<RangeReceipt>,
+    pub(crate) floor: u32,
+    pub(crate) verified: Option<u64>,
+    pub(crate) witness: Option<u64>,
+    pub(crate) drill: Option<u64>,
     pub(crate) cap: u64,
     pub(crate) max_frames: u64,
 }
 
+fn optional(n: u64) -> Option<u64> {
+    (n != u64::MAX).then_some(n)
+}
+
 impl Enrollment {
     pub(crate) fn live(self) -> bool {
-        matches!(self.state, ArchiveState::Starting | ArchiveState::Active)
+        !matches!(self.state, ArchiveState::Broken | ArchiveState::Drained)
     }
-    pub(crate) fn status(self, held_bytes: u64) -> ArchiveStatus {
+    pub(crate) fn status(
+        self,
+        (held_bytes, bytes_at_risk, retired_through): (u64, u64, u64),
+    ) -> ArchiveStatus {
         ArchiveStatus {
             archive_id: self.archive,
             attempt: self.attempt,
             cut_lsn: self.cut,
             state: self.state,
             held_bytes,
+            bytes_at_risk,
+            retired_through,
+            verified_through: self.verified,
+            witnessed_through: self.witness,
+            last_drill: self.drill,
+            unwitnessed: self.ack.is_some_and(|a| Some(a.through) != self.witness),
             acknowledged: self.ack,
         }
     }
@@ -114,6 +142,8 @@ impl Enrollment {
             ArchiveState::Active => 2,
             ArchiveState::Drained => 3,
             ArchiveState::Broken => 4,
+            ArchiveState::SourceDamaged => 9,
+            ArchiveState::CoverageLost => 10,
         })
         .bytes(&self.archive)
         .bytes(&self.attempt)
@@ -123,7 +153,12 @@ impl Enrollment {
         .u64(self.cut)
         .u64(self.generation)
         .u64(self.cap)
-        .u64(self.max_frames);
+        .u64(self.max_frames)
+        .u32(self.floor);
+        for n in [self.verified, self.witness, self.drill] {
+            out.u64(n.unwrap_or(u64::MAX));
+        }
+        out.u8(u8::from(self.ack.is_some()));
         if let Some(ack) = self.ack {
             out.bytes(&ack.to_bytes());
         }
@@ -142,6 +177,8 @@ impl Enrollment {
             2 => ArchiveState::Active,
             3 => ArchiveState::Drained,
             4 => ArchiveState::Broken,
+            9 => ArchiveState::SourceDamaged,
+            10 => ArchiveState::CoverageLost,
             _ => return Err(bad()),
         };
         let mut value = Self {
@@ -155,10 +192,14 @@ impl Enrollment {
             generation: input.u64()?,
             cap: input.u64()?,
             max_frames: input.u64()?,
+            floor: input.u32()?,
+            verified: optional(input.u64()?),
+            witness: optional(input.u64()?),
+            drill: optional(input.u64()?),
             ack: None,
         };
-        if !input.rest().is_empty() {
-            let ack = RangeReceipt::from_bytes(input.take(200)?)?;
+        if input.u8()? == 1 {
+            let ack = RangeReceipt::from_bytes(input.take(232)?)?;
             if ack.archive != value.archive
                 || ack.base.attempt != value.attempt
                 || !(value.cut..=durable).contains(&ack.through)

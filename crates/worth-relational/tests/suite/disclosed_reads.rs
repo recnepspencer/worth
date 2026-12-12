@@ -169,7 +169,9 @@ fn isolated_effects_and_secrets(
     };
     check(first);
     disk.crash();
-    check(Home::open_isolated(media(), fixture::schema(), config(), identity, report.point).unwrap());
+    check(
+        Home::open_isolated(media(), fixture::schema(), config(), identity, report.point).unwrap(),
+    );
     assert!(driver.sent.lock().unwrap().is_empty());
 }
 

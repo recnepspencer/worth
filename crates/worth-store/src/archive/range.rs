@@ -161,12 +161,21 @@ impl BackupArchive {
         limit: u64,
         references: impl FnOnce(&[RecoveredRecord]) -> Result<BlobCharges, E>,
     ) -> Result<ArchiveStatus, E> {
-        let Some(pending) = self.prepare(store, limit)? else {
-            return store
-                .archive_status()?
-                .ok_or_else(|| Error::ArchiveState.into());
+        let pending = match self.prepare(store, limit) {
+            Ok(Some(pending)) => pending,
+            Ok(None) => return Ok(store.verify_archive(self, RecoveryLimits::default())?),
+            Err(error) => {
+                // Losing the acknowledged descriptor is different from a
+                // conflict in a pending successor. Recheck the held prefix
+                // on the error path before classifying the stop.
+                if matches!(error, Error::ArchiveDiverged | Error::Corrupt { .. }) {
+                    store.verify_archive(self, RecoveryLimits::default())?;
+                }
+                return Err(error.into());
+            }
         };
-        let blobs = references(&pending.records)?;
+        let mut blobs = references(&pending.records)?;
+        store.wal.uncovered(&mut blobs);
         Ok(self.finish_range(store, pending, blobs)?)
     }
 
@@ -178,6 +187,14 @@ impl BackupArchive {
             .filter(|a| a.state == ArchiveState::Active)
             .ok_or(Error::ArchiveState)?;
         let prev = a.ack.ok_or(Error::ArchiveState)?;
+        if store.last_lsn().get() == prev.through {
+            return Ok(None);
+        }
+        // A checkpoint can omit objects from earlier, retired ranges.
+        // Rebuild their membership once, before the first resumed export.
+        if store.wal.needs_inventory() {
+            store.verify_archive(self, RecoveryLimits::default())?;
+        }
         let bytes = self.descriptor(prev.base.attempt)?;
         if crate::BackupId::bind(prev.base.attempt, &bytes) != prev.base {
             return Err(Error::ArchiveDiverged);
@@ -197,7 +214,6 @@ impl BackupArchive {
                 return Err(Error::ArchiveDiverged)
             }
             Some(range) => range.count,
-            None if last == prev.through => return Ok(None),
             None => last
                 .checked_sub(prev.through)
                 .ok_or(Error::ArchiveDiverged)?
@@ -213,7 +229,7 @@ impl BackupArchive {
         let mut bundle = LeWriter::default();
         let mut prefix = prev.prefix;
         let mut records = Vec::new();
-        for (bytes, record) in cursor.frames()? {
+        for (bytes, record) in cursor.frames(a.floor)? {
             bundle.u64(usize_to_u64(bytes.len())).bytes(&bytes);
             prefix = base
                 .stream()
@@ -284,7 +300,7 @@ impl BackupArchive {
             pins: Vec::new(),
             range_retry: Some(retry),
         };
-        for (id, len) in blobs {
+        for (&id, &len) in &blobs {
             let reader = store.blobs().reader(id)?;
             if reader.len() != len {
                 return Err(Error::ArchiveDiverged);
@@ -308,7 +324,18 @@ impl BackupArchive {
         parts
             .archive
             .publish_range(&range, base, prev, &inventory, &frame_bytes, retry)?;
-        store.acknowledge(a, next)
+        store.acknowledge(
+            a,
+            next,
+            pending
+                .records
+                .last()
+                .ok_or(Error::ArchiveDiverged)?
+                .stamp()
+                .epoch()
+                .get(),
+            blobs,
+        )
     }
 
     fn publish_range(

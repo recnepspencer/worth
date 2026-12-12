@@ -147,6 +147,17 @@ pub struct TimeSelection {
 }
 
 impl BackupArchive {
+    pub fn pin_base(&mut self, base: BackupId, retain: bool) -> Result<(), Error> {
+        Ok(self.0.pin_base(base, retain)?)
+    }
+
+    pub fn availability(
+        &self,
+        tip: RangeReceipt,
+        limits: RecoveryLimits,
+    ) -> crate::ArchiveCoverage {
+        self.0.availability(tip, limits)
+    }
     pub fn coverage(
         &self,
         tip: RangeReceipt,

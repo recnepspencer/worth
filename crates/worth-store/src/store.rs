@@ -215,6 +215,7 @@ impl Store {
         };
         if let Some(enrollment) = store.manifest.lock()?.archive.filter(|a| a.live()) {
             store.wal.resume_hold(enrollment.cap)?;
+            store.wal.track_staging(&store.blobs);
         }
         Ok((store, recovery, value))
     }

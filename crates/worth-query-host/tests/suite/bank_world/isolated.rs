@@ -372,10 +372,10 @@ fn speculative_archive_point_is_inspectable_but_never_advanced_by_restore() {
             .restore_through(chain.select(end).unwrap())
             .unwrap();
         assert_eq!(report.point(), end);
-        assert_eq!(child.point(),end);
+        assert_eq!(child.point(), end);
         child.close().unwrap();
         assert!(builder().open_isolated(point).is_err());
-        let child=builder().open_isolated(end).unwrap();
+        let child = builder().open_isolated(end).unwrap();
         child.close().unwrap();
     });
 }

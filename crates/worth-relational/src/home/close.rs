@@ -39,7 +39,13 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
     ) -> Result<WriterGuard<'_>, Error> {
+        let gate = self
+            .shared
+            .append_gate
+            .lock()
+            .map_err(|_| Error::Poisoned)?;
         let writer = self.writer()?;
+        drop(gate);
         pass.recheck(&self.shared.admission)?;
         if !writer.root.reference(crate::MAIN)?.is_live() {
             return Err(Error::EffectPosture {
@@ -113,6 +119,14 @@ impl Home {
     /// memory-only branch, speculative still.
     pub fn close<E: From<Error>>(
         &self,
+        note: impl FnMut(&mut RecordEdit<'_>, BranchId) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.close_with_archive(None, note)
+    }
+
+    pub fn close_with_archive<E: From<Error>>(
+        &self,
+        archive: Option<&mut worth_store::BackupArchive>,
         mut note: impl FnMut(&mut RecordEdit<'_>, BranchId) -> Result<(), E>,
     ) -> Result<(), E> {
         let pass = admit::<CloseOp>(&self.shared.admission)?;
@@ -125,7 +139,7 @@ impl Home {
             return Ok(());
         }
         if self.branch(crate::MAIN)?.is_live() {
-            self.checkpoint_unlocked()?;
+            self.checkpoint_at(archive)?;
         }
         self.shared.admission.advance(HomeLifecycle::Closed);
         Ok(())

@@ -34,6 +34,15 @@ impl<'h> HomeStorage<'h> {
         let release = super::backup::release(&self.core.program, plan.request.deployment);
         Ok(self.core.rel.start_archive(&mut dst.0, plan, release)?)
     }
+    pub fn rotate_archive(
+        &self,
+        dst: &mut super::BackupArchive,
+        request: crate::BackupRequest,
+    ) -> Result<(crate::RangeReceipt, crate::BackupReceipt), Error> {
+        let release = super::backup::release(&self.core.program, request.deployment);
+        Ok(self.core.rel.rotate_archive(&mut dst.0, request, release)?)
+    }
+
     pub fn activate_archive(
         &self,
         receipt: &worth_store::BackupReceipt,
@@ -43,6 +52,47 @@ impl<'h> HomeStorage<'h> {
     pub fn archive_status(&self) -> Result<Option<worth_store::ArchiveStatus>, Error> {
         Ok(self.core.rel.store().archive_status()?)
     }
+    pub fn verify_archive(
+        &self,
+        dst: &super::BackupArchive,
+        limits: crate::RecoveryLimits,
+    ) -> Result<crate::ArchiveStatus, Error> {
+        Ok(self.core.rel.store().verify_archive(&dst.0, limits)?)
+    }
+    pub fn archive_checkpoint(&self, dst: &mut super::BackupArchive) -> Result<u64, Error> {
+        Ok(self.core.rel.archive_checkpoint(&mut dst.0)?)
+    }
+    pub fn archive_reclaim(
+        &self,
+        dst: &mut super::BackupArchive,
+        limits: ReclaimLimits,
+    ) -> Result<ReclaimReport, Error> {
+        Ok(self
+            .core
+            .rel
+            .reclaim_with_archive(limits, Some(&mut dst.0))?)
+    }
+    /// Attest independent signature verification and durable terminal custody.
+    pub fn confirm_witness(
+        &self,
+        request: &crate::AnchorRequest,
+        retained: [u8; 32],
+    ) -> Result<crate::ArchiveStatus, Error> {
+        Ok(self.core.rel.store().confirm_witness(request, retained)?)
+    }
+
+    /// Without a report, only compute the removal plan. Applying a plan
+    /// rechecks current custody, dependencies and pins under exclusive borrow.
+    pub fn prune_archive(
+        &self,
+        dst: &mut super::BackupArchive,
+        old: crate::RangeReceipt,
+        limits: crate::RecoveryLimits,
+        apply: Option<crate::PruneReport>,
+    ) -> Result<crate::PruneReport, Error> {
+        Ok(dst.0.prune(self.core.rel.store(), old, limits, apply)?)
+    }
+
     pub fn archive_step(
         &self,
         dst: &mut super::BackupArchive,
@@ -93,5 +143,14 @@ impl<'h> HomeStorage<'h> {
     /// step stopped.
     pub fn scrub_step(&self, max_chunks: usize) -> Result<ScrubReport, Error> {
         Ok(self.core.rel.store().blobs().scrub_step(max_chunks)?)
+    }
+}
+
+impl<P> super::Home<P> {
+    /// Seal admission, archive closing discards and checkpoint the exact tip.
+    pub fn close_with_archive(&self, dst: &mut super::BackupArchive) -> Result<(), Error> {
+        self.core
+            .rel
+            .close_with_archive(Some(&mut dst.0), super::branch_records::forget_discarded)
     }
 }

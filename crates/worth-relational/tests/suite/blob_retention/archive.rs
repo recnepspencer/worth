@@ -1,4 +1,6 @@
+mod live;
 mod reopen;
+mod turnover;
 use super::*;
 use worth_relational::inspect_prefix;
 use worth_store::{
@@ -175,9 +177,9 @@ fn archive_keeps_replaced_content_through_delete_gc_and_restart() {
 fn archive_pressure_before_assignment_preserves_writer_and_close_retry() {
     let home = open(&RamDisk::new(), schema(), &clock());
     let mut dst = archive(&RamDisk::new());
+    let big = home.store().blobs().put(&vec![1; 8192]).unwrap();
     let base = home.start_archive(&mut dst, plan(8192), [3; 32]).unwrap();
     home.store().activate_archive(&base).unwrap();
-    let big = home.store().blobs().put(&vec![1; 8192]).unwrap();
     let mut tx = home.begin(MAIN, None).unwrap();
     let node = tx.create(NODE, 0, SCOPE).unwrap();
     tx.put(

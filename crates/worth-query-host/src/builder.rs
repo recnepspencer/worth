@@ -246,12 +246,10 @@ impl<P: WorthProgram> HomeBuilder<P> {
             identity,
             point,
         )?;
-        Ok(IsolatedHome::new(Core::attach(
-            rel,
-            program,
-            Arc::new(lowered),
-            self.config,
-        )?,point))
+        Ok(IsolatedHome::new(
+            Core::attach(rel, program, Arc::new(lowered), self.config)?,
+            point,
+        ))
     }
 
     fn isolated_program(&self) -> Result<RecoveryProgram, Error> {

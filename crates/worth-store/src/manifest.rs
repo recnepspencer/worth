@@ -39,6 +39,7 @@ pub(crate) struct Manifest {
     /// The generation of the page index file; zero when no page was checkpointed.
     pub(crate) page_index: u64,
     pub(crate) replica: Option<crate::enrollment::replica::ReplicaEnrollment>,
+    pub(crate) spent: std::collections::BTreeSet<crate::ArchiveId>,
     pub(crate) archive: Option<crate::enrollment::Enrollment>,
     pub(crate) roots: Vec<PageRef>,
 }
@@ -55,6 +56,7 @@ impl Manifest {
             checkpoint_generation: 0,
             wal_first_segment: 1,
             page_index: 0,
+            spent: Default::default(),
             archive: None,
             replica: None,
             roots: Vec::new(),
@@ -116,6 +118,10 @@ impl Manifest {
             value.encode(&mut writer);
         } else if let Some(value) = self.archive {
             value.encode(&mut writer);
+            writer.count(self.spent.len())?;
+            for id in &self.spent {
+                writer.bytes(id);
+            }
         }
         Ok(writer.finish_with_crc())
     }
@@ -182,8 +188,15 @@ impl Manifest {
                 )?,
             )
         };
+        let mut spent = std::collections::BTreeSet::new();
+        if archive.is_some() {
+            for _ in 0..reader.count(32)? {
+                spent.insert(reader.array()?);
+            }
+        }
         reader.end()?;
         Ok(Self {
+            spent,
             voter,
             home,
             epoch,

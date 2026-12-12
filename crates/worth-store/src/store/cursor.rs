@@ -24,15 +24,14 @@ impl Store {
 }
 impl DurableRange<'_> {
     pub fn records(&self) -> Result<Vec<RecoveredRecord>, Error> {
-        self.frames()
+        self.frames(1)
             .map(|frames| frames.into_iter().map(|(_, record)| record).collect())
     }
 
-    pub(crate) fn frames(&self) -> Result<Vec<(Vec<u8>, RecoveredRecord)>, Error> {
+    pub(crate) fn frames(&self, mut epoch: u32) -> Result<Vec<(Vec<u8>, RecoveredRecord)>, Error> {
         let mut frames = Vec::with_capacity(self.loan.ends.len());
         let mut segments = self.loan.segments.iter().peekable();
         let mut offset = self.loan.starts_at;
-        let mut epoch = 1;
         let mut current = None;
         for (expected, &end) in (self.loan.first..).zip(&self.loan.ends) {
             if let Some(segment) = segments.next_if(|seg| seg.first_lsn <= expected) {

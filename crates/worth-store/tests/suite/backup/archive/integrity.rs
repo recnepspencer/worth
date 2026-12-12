@@ -254,3 +254,45 @@ fn archive_cursor_admits_exact_kernel_maximum_and_rejects_overflow() {
         Err(Error::OutsideCoverage)
     ));
 }
+
+#[test]
+fn exported_ranges_reject_a_valid_crc_below_the_last_epoch() {
+    let disk = RamDisk::new();
+    let mut dst = archive(&RamDisk::new());
+    let (store, _) = open_ram(&disk, config(1));
+    let base = start(&store, &mut dst, 1 << 20);
+    store.activate_archive(&base).unwrap();
+    drop(store);
+    let (store, _) = open_ram(&disk, config(1));
+    assert!(store.epoch().get() > 1);
+    append(&store, 2);
+    let first = step(&mut dst, &store, 1).unwrap().acknowledged.unwrap();
+    let media = RamMedia::new(&disk);
+    let (path, mut bytes) = media
+        .list("wal")
+        .unwrap()
+        .into_iter()
+        .find_map(|file| {
+            let path = format!("wal/{file}");
+            let bytes = disk.contents(&path)?;
+            (bytes.len() >= 40 + 1224 && bytes.ends_with(&[1; 1200])).then_some((path, bytes))
+        })
+        .unwrap();
+    let start = bytes.len() - 1224;
+    let frame = bytes.get_mut(start..).unwrap();
+    frame
+        .get_mut(16..20)
+        .unwrap()
+        .copy_from_slice(&1u32.to_le_bytes());
+    let crc = worth_store::crc32c(frame.get(8..).unwrap());
+    frame
+        .get_mut(4..8)
+        .unwrap()
+        .copy_from_slice(&crc.to_le_bytes());
+    assert!(disk.corrupt(&path, start, frame));
+    assert!(step(&mut dst, &store, 1).is_err());
+    assert_eq!(
+        store.archive_status().unwrap().unwrap().acknowledged,
+        Some(first)
+    );
+}

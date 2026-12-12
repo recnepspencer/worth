@@ -105,6 +105,9 @@ impl Home {
             if current != expected || (expected.is_none() && target.is_none()) {
                 return Err(Error::TagMoved);
             }
+            if let Some(commit) = target {
+                super::blob_gc::Reachability::check_tag(root, commit, self.store().blobs())?;
+            }
             let after = target.map(|commit| TagRow { commit }.cell());
             Ok(RootDelta::Home {
                 writes: vec![LoggedWrite::authored(tag_key(tag), after)],

@@ -6,8 +6,10 @@ mod chain;
 mod format;
 mod lifecycle;
 mod range;
-pub use chain::{RecoveryPoint, VerifiedChain};
+mod retention;
+pub use chain::{ArchiveCoverage, RecoveryPoint, VerifiedChain};
 pub use lifecycle::ArchivePlan;
+pub use retention::PruneReport;
 mod verify;
 
 use crate::blob::{hex, sha256, CHUNK_BYTES};

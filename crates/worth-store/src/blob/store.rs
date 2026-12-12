@@ -33,6 +33,7 @@ pub(crate) struct BlobsInner {
     pub(crate) settings: BlobSettings,
     /// Fused by the first media failure; the store refuses from then on.
     health: Health,
+    pub(crate) capacity: Arc<Mutex<super::Capacity>>,
     state: Mutex<BlobsState>,
 }
 
@@ -51,6 +52,7 @@ pub(crate) enum LeaseLog {
 /// One staging lease known to this process.
 pub(crate) struct OpenLease {
     /// The chunks its log durably names.
+    pub(super) reservation: super::staging::Reservation,
     pub(crate) record: LeaseRecord,
     /// Chunks a flush in flight appended to a segment but the log does not
     /// name yet: collection keeps them as it keeps the record's.
@@ -62,6 +64,7 @@ pub(crate) struct OpenLease {
 impl OpenLease {
     pub(crate) fn new(record: LeaseRecord, attached: bool, log: LeaseLog) -> Self {
         Self {
+            reservation: Default::default(),
             record,
             pending: Vec::new(),
             attached,
@@ -87,6 +90,17 @@ impl Attachment {
         }
     }
 
+    pub(super) fn reserve(&self, length: u64) -> Result<(), Error> {
+        self.inner
+            .state()?
+            .leases
+            .get_mut(&self.lease)
+            .ok_or(Error::LeaseMissing {
+                lease: self.lease.get(),
+            })?
+            .reservation
+            .set(length)
+    }
     pub(crate) fn lease(&self) -> LeaseId {
         self.lease
     }
@@ -97,6 +111,7 @@ impl Drop for Attachment {
         let mut state = self.inner.state_unchecked();
         state.writers -= 1;
         if let Some(open) = state.leases.get_mut(&self.lease) {
+            drop(open.reservation.set(open.record.len()));
             open.attached = false;
         }
     }
@@ -160,10 +175,16 @@ impl BlobStore {
         health: Health,
         epoch: u32,
         settings: BlobSettings,
-        state: BlobsState,
+        mut state: BlobsState,
     ) -> Self {
+        let capacity = Arc::default();
+        for open in state.leases.values_mut() {
+            open.reservation =
+                super::staging::Reservation::attach(Arc::clone(&capacity), open.record.len());
+        }
         Self {
             inner: Arc::new(BlobsInner {
+                capacity,
                 media,
                 epoch,
                 settings,
@@ -183,6 +204,11 @@ impl BlobStore {
         state
             .leases
             .insert(lease, OpenLease::new(record, true, LeaseLog::NeedsRewrite));
+        state
+            .leases
+            .get_mut(&lease)
+            .ok_or(Error::Exhausted)?
+            .reservation = super::staging::Reservation::attach(self.inner.capacity.clone(), 0);
         let attachment = Attachment::new(&self.inner, lease);
         Ok(BlobWriter::start(self.clone(), attachment, 0))
     }

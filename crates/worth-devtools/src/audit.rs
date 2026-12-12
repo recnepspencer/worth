@@ -160,7 +160,9 @@ impl AuditVerifier {
     ) -> Result<VerifiedHistory, Error> {
         let transitions = self.policy.endorsements(package.anchors(), expected)?;
         let chain = package.into_chain().map_err(|error| {
-            if let worth_store::Error::Corrupt { name, offset, .. } = error && name=="audit anchor" {
+            if let worth_store::Error::Corrupt { name, offset, .. } = error
+                && name == "audit anchor"
+            {
                 Error::Audit("anchor does not cover archive", offset)
             } else {
                 Error::AuditPackage("anchor interval does not cover archive")

@@ -21,10 +21,14 @@ pub struct AnchorRequest {
     predecessor: Digest,
     end: u64,
     base: Digest,
+    prefix: Digest,
     signer: AuditSigner,
 }
 
 impl AnchorRequest {
+    pub(super) fn covers(&self, base: Digest, through: u64, prefix: Digest) -> bool {
+        self.base == base && self.end == through && self.prefix == prefix
+    }
     pub fn message(&self) -> &[u8] {
         &self.message
     }
@@ -57,7 +61,8 @@ impl AnchorRequest {
         // Skip the complete start point and digest, then the end tag.
         input.take(1 + 8 + 4 + 32 + 1)?;
         let end = input.u64()?;
-        input.take(4 + 32)?;
+        input.take(4)?;
+        let prefix = input.array()?;
         let base = input.array()?;
         input.take(32)?;
         let signer = AuditSigner {
@@ -71,6 +76,7 @@ impl AnchorRequest {
             predecessor,
             end,
             base,
+            prefix,
             signer,
         })
     }

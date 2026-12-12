@@ -47,7 +47,7 @@ impl WalState {
         }
     }
 
-    fn first_lsn(&self) -> u64 {
+    pub(super) fn first_lsn(&self) -> u64 {
         self.sealed.first().unwrap_or(&self.active).first_lsn
     }
 }

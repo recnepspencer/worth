@@ -46,6 +46,14 @@ fn inspection_requires_tagged_content_but_not_collected_history() {
     let inspect =
         |base| inspect_checkpoint(base, receipt.cut.home, [2; 32], [3; 32], &schema(), limits);
     assert_eq!(inspect(&base).unwrap().blobs, 1);
+    let small = RecoveryLimits {
+        max_entries: 0,
+        ..limits
+    };
+    assert!(matches!(
+        inspect_checkpoint(&base, receipt.cut.home, [2; 32], [3; 32], &schema(), small),
+        Err(Error::Store(worth_store::Error::TooLarge { .. }))
+    ));
     let (scratch, _) = Store::open(
         RamMedia::new(&RamDisk::new()),
         StoreConfig::new(receipt.cut.home),
