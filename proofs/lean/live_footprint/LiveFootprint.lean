@@ -1426,23 +1426,37 @@ Assumptions & Code-Path Map
   alone. posted is the projection of the ordinary set and interval trees
   at one destination, not another map. Mutants alias siblings and keep a
   stale posting. Destination order is watch then interest as in notify_live.
-* dispatch_equivalent compares the ordered subsequence per destination
-  with exhaustive judgment, for any downstream observation (including
-  release failure and lag). Position inputs are supplied per branch,
-  table, reader including purpose, and aspect by Live::matched,
-  Matches::route, probes and with_live_disclosures (home/live/range.rs).
-  An untouched table contributes no judged positions. Unsettled groups
-  use no stable digest. A missing key on a present row is uncertain,
-  an absent row supplies no key. IntervalIndex::stab returns all and only
-  enclosing intervals, tree iteration all members (environment contracts).
-  Mutants drop uncertainty or ignore the held digest. predicateVector,
+* dispatch_equivalent compares release inputs after WatchFootprint::judged
+  (home/live/footprint.rs), including the distinction between skipping
+  release and settling authority on an empty slice in Home::notify_live.
+  Row predicates require a footprint on their sole table. Full fallback
+  is projected to that table before judgment. Other system rows cannot
+  pass the footprint. The two sides receive the same release decision,
+  including failure. clockVector in tests/suite/live_and_naming.rs binds
+  the empty aspect miss to a failed wall clock, wake and poll lag. The
+  first_disclosure law applies to observed references after scope choice
+  (home/live/release.rs, Home::observed_rows). interleavedVector in
+  tests/suite/live_footprints/shared.rs covers a same-scope cluster change.
+* Live::matched, Matches::route, probes and with_live_disclosures supply
+  the per-entity probes for one branch (home/live/range.rs). Table,
+  reader including purpose, aspect and held digest partition the trees.
+  Unsettled groups supply no stable digest. A missing key on a present
+  row is uncertain, an absent row supplies no key. Lawful assumes exact
+  IntervalIndex::stab and tree iteration at the posted keys. fixture_lawful
+  instantiates it from arbitrary registration histories. predicateVector,
   scopeVector (including downward returns) and dispatchVector exercise
   these premises in live_footprints/{predicates,placements,sharing}.rs.
-* dispatch_steps bounds abstract selection work given actual tree visits,
-  emitted hits, fallback visits and ordered-map/sort costs. No bound on
-  disclosure, storage, allocation, scheduling, concurrency or postures.
+* dispatch_steps charges the very schedule used to visit destinations.
+  A read returns groups of actual node visits and their emitted IDs.
+  Costs count abstract tree visits and posting/lookup operations, with
+  per-position fan-out and a sort allowance, not internals of the trees,
+  ordered maps or sort. The view expands grouped positions for accounting.
+  No bound on disclosure, storage, allocation, scheduling, concurrency or
+  posture changes. Mutants omit empty visits, uncertainty or an old key,
+  ignore the digest, retain duplicate entities or scan all registrations.
 -/
 namespace Dispatch
+
 
 abbrev Destination := UInt64 × UInt64
 
@@ -1504,102 +1518,338 @@ structure Probe where
   new : Option Int
 
 structure Position where
-  branch : Nat
   table : Nat
+  entity : Nat
   field : Nat
+  presence : Bool
   moved : Bool
-  cells : List Int
+  old : Option Int
+  new : Option Int
   read : Nat → Nat → Probe
 
+-- A batch belongs to one branch. Positions are program cells or directory
+-- moves. A stable row hit includes every position of that entity.
 def exhaustive (x : Position) : Posting → Bool
-  | .ordinary b => b == x.branch
-  | .aspect b f lo hi => b == x.branch && (x.moved ||
-      (x.field == f && x.cells.any fun v => lo <= v && v <= hi))
-  | .row b t r a held k =>
+  | .ordinary _ => true
+  | .aspect _ f lo hi => x.moved || (x.field == f &&
+      [x.old, x.new].any fun side => side.any fun v => lo <= v && v <= hi)
+  | .row _ t r a held k =>
     let p := x.read r a
-    b == x.branch && t == x.table &&
+    t == x.table &&
       (p.stable != some held || p.uncertain || p.old == some k || p.new == some k)
 
-def selected (x : Position) : Posting → Bool
-  | .ordinary b => b == x.branch
-  | .aspect b f lo hi => b == x.branch && ((x.field == f &&
-      x.cells.any fun v => lo <= v && v <= hi) || x.moved)
-  | .row b t r a held k =>
-    let p := x.read r a
-    b == x.branch && t == x.table &&
-      (if p.stable == some held then
-        (p.old == some k || p.new == some k) || p.uncertain
-       else true)
+def Posting.branch : Posting → Nat
+  | .ordinary b | .aspect b .. | .row b .. => b
+
+-- Ordinary and explicit aspect trees are expanded even on an empty miss.
+def seed (b : Nat) : Posting → Bool
+  | .ordinary branch => branch == b
+  | .aspect branch .. => branch == b
+  | .row .. => false
+
+-- Inverse reads return groups of visited nodes, each carrying the IDs
+-- emitted there. Empty nodes count. This interface abstracts tree descent,
+-- never an enumeration of all current watches to discover a match.
+abbrev Groups := List (List (List Destination))
+abbrev Lookup := (Posting → Bool) → Groups
+
+def Lawful (r : Registry) (index : Lookup) : Prop :=
+  ∀ test d, d ∈ (index test).flatten.flatten ↔ (r.posted d).any test = true
+
+-- Keep old and new stabs separate, including duplicate hits. A membership
+-- expansion for uncertain positions is charged on the first side. We
+-- account per position, so sharing a list across a group only saves work.
+def probe (b : Nat) (x : Position) (after : Bool) (p : Posting) : Bool :=
+  p.branch == b && match p with
+  | .ordinary _ => false
+  | .aspect _ f lo hi => x.field == f &&
+      (if after then x.new else x.old).any fun v => lo <= v && v <= hi
+  | .row _ t r a held k =>
+    let v := x.read r a
+    t == x.table &&
+      (if v.stable == some held then
+        (if v.uncertain then !after else (if after then v.new else v.old) == some k)
+       else !after)
+
+-- Extensional coverage of one destination, in original position order.
+def selected (x : Position) (p : Posting) : Bool :=
+  let hit := probe p.branch x false p || probe p.branch x true p
+  match p with
+  | .ordinary _ => true
+  | .aspect .. => hit || x.moved
+  | .row .. => hit
 
 theorem selection (x : Position) (p : Posting) : selected x p = exhaustive x p := by
   cases p with
   | ordinary => rfl
-  | aspect => simp [selected, exhaustive, Bool.or_comm]
+  | aspect => simp [selected, probe, exhaustive]; grind
   | row b t r a held k =>
     by_cases same : (x.read r a).stable = some held <;>
-      simp [selected, exhaustive, same, Bool.or_comm, Bool.or_left_comm]
+      cases uncertain : (x.read r a).uncertain <;>
+      simp [selected, probe, exhaustive, same, uncertain] <;> grind
 
--- Filtering unique delta positions denotes ordered union, regardless of
--- repeated stabs. An absent posting contributes no data decision.
-def union (r : Registry) (d : Destination) (xs : List Position) :=
-  xs.filter fun x => (r.posted d).any (selected x)
+def searches (index : Lookup) (b : Nat) (xs : List Position) : Groups :=
+  index (seed b) ++ xs.flatMap fun x => index (probe b x false) ++ index (probe b x true)
 
-def scan (r : Registry) (d : Destination) (xs : List Position) :=
-  xs.filter fun x => (r.current d).any (exhaustive x)
+-- Only membership and cardinality matter here. The callback vector
+-- enumerates these keys in the watch/interest map's lexicographic order.
+def keys (ids : List Destination) := ids.eraseDups
 
-theorem dispatch_equivalent {Result : Type} (es : List Edit) (d : Destination) (xs : List Position)
-    (observe : List Position → Result) :
-    observe (union (registered es) d xs) = observe (scan (registered es) d xs) := by
+inductive Action where
+  | group
+  | node
+  | post (d : Destination)
+  | visit (d : Destination)
+
+def traverse (gs : Groups) : List Action :=
+  gs.flatMap fun g => .group :: g.flatMap fun node => .node :: node.map Action.post
+
+def schedule (index : Lookup) (b : Nat) (xs : List Position) : List Action :=
+  traverse (searches index b xs) ++ (keys (searches index b xs).flatten.flatten).map Action.visit
+
+def Action.destination : Action → Option Destination
+  | .visit d => some d
+  | _ => none
+
+def destinations (index : Lookup) (b : Nat) (xs : List Position) :=
+  (schedule index b xs).filterMap Action.destination
+
+theorem visits_only (index : Lookup) (b : Nat) (xs : List Position) :
+    destinations index b xs = keys (searches index b xs).flatten.flatten := by
+  have silent (gs : Groups) : (traverse gs).filterMap Action.destination = [] := by
+    simp [traverse, List.filterMap_flatMap, Action.destination]
+    grind
+  simp [destinations, schedule, silent, List.filterMap_map, Function.comp_def, Action.destination]
+
+theorem enumerated (es : List Edit) (index : Lookup) (h : Lawful (registered es) index)
+    (b : Nat) (xs : List Position) (d : Destination) :
+    d ∈ destinations index b xs ↔
+    ((registered es).current d).any (fun p => seed b p ||
+      xs.any fun x => probe b x false p || probe b x true p) = true := by
+  have find (test : Posting → Bool) :
+      d ∈ (index test).flatten.flatten ↔ ((registered es).current d).any test = true := by
+    rw [h, registration_exact es d]
+    cases (registered es).current d <;> simp
+  rw [visits_only]
+  unfold keys searches
+  rw [List.mem_eraseDups]
+  rw [List.flatten_append, List.flatten_append, List.mem_append, find]
+  have more : d ∈ (xs.flatMap fun x => index (probe b x false) ++
+      index (probe b x true)).flatten.flatten ↔
+      ∃ x ∈ xs, d ∈ (index (probe b x false)).flatten.flatten ∨
+        d ∈ (index (probe b x true)).flatten.flatten := by
+    simp only [List.mem_flatten, List.mem_flatMap, List.mem_append]
+    grind
+  rw [more]
+  simp only [find]
+  cases (registered es).current d <;> simp [List.any_eq_true]
+
+-- The footprint owns table presence and expands every aspect of a birth
+-- or removal. A directory move can be judged without any program change.
+structure Footprint where
+  tables : List Nat
+  fields : List (Nat × Nat)
+
+def judged (fp : Footprint) (xs : List Position) :=
+  let born := (xs.filter fun x => x.presence && fp.tables.contains x.table).map
+    fun x => (x.table, x.entity)
+  xs.filter fun x => fp.tables.contains x.table &&
+    (x.moved || x.presence || fp.fields.contains (x.table, x.field) ||
+      born.contains (x.table, x.entity))
+
+-- Only narrow can install a row predicate. It always has a footprint.
+def footprint (fp : Option Footprint) : Posting → Option Footprint
+  | .row _ t _ a .. => some ⟨[t], (t,a) :: (fp.map (·.fields)).getD []⟩
+  | _ => fp
+
+-- None skips disclosure. Some [] still settles authority and can lag.
+def release (fp : Option Footprint) (visit : Option (List Position)) :=
+  visit.bind fun xs => match fp with
+  | none => some xs
+  | some f => let ys := judged f xs; if ys.isEmpty then none else some ys
+
+def union (index : Lookup) (b : Nat) (xs : List Position) (d : Destination) (p : Posting) :=
+  if d ∈ destinations index b xs then some (xs.filter fun x => selected x p) else none
+
+def scan (b : Nat) (xs : List Position) (p : Posting) :=
+  if p.branch == b then some (xs.filter fun x => exhaustive x p) else none
+
+theorem dispatch_equivalent (es : List Edit) (index : Lookup) (h : Lawful (registered es) index)
+    (b : Nat) (xs : List Position) (d : Destination) (p : Posting)
+    (current : (registered es).current d = some p) (fp : Option Footprint) :
+    release (footprint fp p) (union index b xs d p) = release (footprint fp p) (scan b xs p) := by
   unfold union scan
-  rw [registration_exact es d]
-  cases (registered es).current d <;> simp [selection]
+  simp only [enumerated es index h, current, Option.any_some, selection]
+  by_cases branch : p.branch = b
+  · simp only [branch, beq_self_eq_true, ↓reduceIte]
+    split
+    · rfl
+    rename_i skip
+    cases p with
+    | ordinary | aspect => simp [seed, Posting.branch] at branch skip; exact (skip.1 branch).elim
+    | row br t r a held k =>
+      have emptyRows : (xs.filter fun x => exhaustive x (.row br t r a held k)) = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro x mem hit
+        apply skip
+        rw [Bool.or_eq_true]
+        right
+        refine List.any_eq_true.mpr ⟨x, mem, ?_⟩
+        rw [← selection] at hit
+        unfold selected at hit
+        rw [branch] at hit
+        exact hit
+      rw [emptyRows]
+      rfl
+  · have no : seed b p = false := by cases p <;> simp_all [seed, Posting.branch]
+    simp [no, probe, branch]
 
--- One ordinary sibling, two equalities sharing a watch and a second
--- independent watch. The opener drops after the first rank change.
+-- One-node inverse reads for the executable vectors. Only this fixture
+-- materializes the postings to stand in for the trees.
+def fixture (es : List Edit) : Lookup := fun test =>
+  [[(es.map Prod.fst).eraseDups.filter fun d => ((registered es).posted d).any test]]
+
+theorem fixture_lawful (es : List Edit) : Lawful (registered es) (fixture es) := by
+  intro test d
+  simp only [fixture, List.flatten_cons, List.flatten_nil, List.append_nil,
+    List.mem_filter, List.mem_eraseDups, and_iff_right_iff_imp]
+  intro hit
+  apply Classical.byContradiction
+  intro missing
+  have untouched (rs : List Edit) (r : Registry) (no : d ∉ rs.map Prod.fst) :
+      (rs.foldl replace r).current d = r.current d := by
+    induction rs generalizing r with
+    | nil => rfl
+    | cons e rs ih =>
+      simp only [List.map_cons, List.mem_cons, not_or] at no
+      rw [List.foldl_cons, ih _ no.2]
+      simp [replace]
+      split <;> simp [no.1]
+  rw [registration_exact es d, registered, untouched es empty missing] at hit
+  contradiction
+
 def one : Posting := .row 0 0 0 0 1 1
 def two : Posting := .row 0 0 0 0 1 2
 def listeners : List Edit :=
   [((0,0), some one), ((1,1), some two), ((0,2), some two),
    ((0,3), some (.ordinary 0)), ((0,2), some two)]
 def sample (old new : Int) : Position :=
-  ⟨0,0,0,false,[],fun _ _ => ⟨some 1,false,some old,some new⟩⟩
+  ⟨0,0,1,false,false,none,some 9,fun _ _ => ⟨some 1,false,some old,some new⟩⟩
 def callbacks (es : List Edit) (x : Position) : List Nat :=
-  [(0,0),(0,2),(0,3),(1,1)].filterMap fun d =>
-    if (union (registered es) d [x]).isEmpty then none else some d.2.toNat
+  [(0,0),(0,2),(0,3),(1,1)].filterMap fun d => do
+    let p ← (registered es).current d
+    let _ ← release (footprint (some ⟨[0],[(0,1)]⟩) p) (union (fixture es) 0 [x] d p)
+    return d.2.toNat
 def dispatchTrace :=
   callbacks listeners (sample 1 1) ++ callbacks listeners (sample 1 2) ++
   callbacks (listeners ++ [((0,0), none)]) (sample 2 2)
 def dispatchVector : List Nat := [0,3,0,2,3,1,2,3,1]
 theorem dispatch_vector_conforms : dispatchTrace = dispatchVector := by decide
 
--- Per relevant group, charge one routing decision, actual traversed nodes,
--- each pre-union hit and fallback emission, and their position fan-out.
--- m bounds comparisons per ordered insertion or lookup. s includes sorts
--- and grouping. Each unique destination takes two lookups and one visit.
-structure Work where
-  nodes : Nat
-  hits : Nat
-  fallback : Nat
-  positions : Nat
+-- Failed clock on an aspect miss. Each failed poll reposts one lag to
+-- both siblings. Drain the unrestricted opener first, then its sibling.
+def clockTrace : List Nat :=
+  let p := Posting.aspect 0 1 10 20
+  let es := [((0,0), some p), ((0,1), some p)]
+  let birth := { sample 1 1 with presence := true, field := 0, new := none }
+  let label := { sample 1 1 with new := some 1 }
+  let failed := fun d fp => (release fp (union (fixture es) 0 [birth,label] d p)).isSome.toNat
+  let broad := failed (0,0) none
+  let narrow := failed (0,1) (some ⟨[0],[(0,1)]⟩)
+  [broad, narrow, broad + 1, narrow + 2]
 
-def steps (m : Nat) : List Work → Nat
-  | [] => 0
-  | w :: ws => 1 + w.nodes + w.hits * (m + 1) + w.fallback * (m + 1) +
-      w.positions + steps m ws
+def clockVector : List Nat := [1,0,2,2]
+theorem clock_vector_conforms : clockTrace = clockVector := by decide
 
-def total (ws : List Work) (f : Work → Nat) := (ws.map f).sum
+-- observed_rows first resolves scope moves, then discloses program
+-- changes. A physical cluster change within one scope has no move
+-- entry. Use the first disclosed reference for each logical entity.
+def releasedEntities (refs : List Nat) := refs.eraseDups
 
-theorem dispatch_steps (ws : List Work) (m s destinations : Nat) :
-    s + steps m ws + destinations * (2 * m + 1) ≤
-      s + ws.length + total ws Work.nodes +
-      (total ws Work.hits + total ws Work.fallback + 2 * destinations) * (m + 1) +
-      total ws Work.positions := by
-  induction ws with
-  | nil => simp only [steps, total, List.length_nil, List.map_nil, List.sum_nil, Nat.zero_add, Nat.add_zero, Nat.mul_add, Nat.mul_one, Nat.mul_assoc, Nat.mul_left_comm destinations 2]; omega
-  | cons w ws ih =>
-    simp only [total, steps, List.length_cons, List.map_cons, List.sum_cons,
-      Nat.add_mul] at ih ⊢
+theorem first_disclosure (e : Nat) (rest : List Nat) :
+    releasedEntities (e :: rest) =
+      e :: releasedEntities (rest.filter fun x => !x == e) := by
+  exact List.eraseDups_cons
+
+def interleavedVector : List Nat := [0,1]
+theorem interleaved_vector_conforms :
+    releasedEntities [0,0,1,0,0] = interleavedVector := by decide
+
+-- Charge each group, entered node and inverse callback before union.
+-- Each destination lookup pays for watch and interest. The caller
+-- supplies the comparison ceiling m per map operation. For a covered
+-- position at most two head hits enter the sort. Charge that fan-out
+-- even when the fallback list is already ordered and shared.
+def sorting (r : Registry) (xs : List Position) (d : Destination) : Nat :=
+  let n := 2 * (xs.filter fun x => (r.posted d).any (selected x)).length
+  n * (1 + n.log2)
+
+def charge (r : Registry) (xs : List Position) (m : Nat) : Action → Nat
+  | .group | .node => 1
+  | .post _ => m + 1
+  | .visit d => 2 * m + 1 + sorting r xs d
+
+def steps (r : Registry) (xs : List Position) (m : Nat) (actions : List Action) :=
+  (actions.map (charge r xs m)).sum
+
+theorem traversal_cost (r : Registry) (xs : List Position) (m : Nat) (gs : Groups) :
+    steps r xs m (traverse gs) =
+      gs.length + gs.flatten.length + gs.flatten.flatten.length * (m + 1) := by
+  have nodes (g : List (List Destination)) :
+      steps r xs m (g.flatMap fun node => .node :: node.map Action.post) =
+        g.length + g.flatten.length * (m + 1) := by
+    induction g with
+    | nil => simp [steps]
+    | cons node g ih =>
+      have posted : steps r xs m (node.map Action.post) = node.length * (m + 1) := by
+        induction node with
+        | nil => simp [steps]
+        | cons d ds rest => simp only [steps, List.map_cons, List.sum_cons,
+            List.length_cons, Nat.add_mul, Nat.one_mul] at rest ⊢; rw [rest]; simp [charge, Nat.add_comm]
+      simp only [steps, List.flatMap_cons, List.map_append, List.sum_append, List.map_cons,
+        List.sum_cons, List.length_cons, List.flatten_cons, List.length_append, Nat.add_mul]
+        at ih posted ⊢
+      rw [posted, ih, charge]
+      omega
+  induction gs with
+  | nil => simp [steps, traverse]
+  | cons g gs ih =>
+    simp only [steps, traverse, List.flatMap_cons, List.map_append, List.sum_append,
+      List.map_cons, List.sum_cons, List.length_cons, List.flatten_cons, List.flatten_append,
+      List.length_append, Nat.add_mul] at ih ⊢
+    have ng := nodes g
+    unfold steps at ng
+    rw [ng, ih, charge]
     omega
+
+theorem dispatch_steps (es : List Edit) (index : Lookup) (h : Lawful (registered es) index)
+    (b : Nat) (xs : List Position) (m : Nat) :
+    let gs := searches index b xs
+    let ds := keys gs.flatten.flatten
+    (∀ d ∈ destinations index b xs, ((registered es).current d).isSome = true) ∧
+    steps (registered es) xs m (schedule index b xs) ≤
+      gs.length + gs.flatten.length + gs.flatten.flatten.length * (m + 1) +
+      ds.length * (2 * m + 1) + (ds.map (sorting (registered es) xs)).sum := by
+  dsimp only
+  constructor
+  · intro d visit
+    rw [enumerated es index h] at visit
+    cases now : (registered es).current d <;> simp [now] at visit ⊢
+  have visits (ds : List Destination) :
+      steps (registered es) xs m (ds.map Action.visit) =
+        ds.length * (2 * m + 1) + (ds.map (sorting (registered es) xs)).sum := by
+    induction ds with
+    | nil => simp [steps]
+    | cons d ds ih =>
+      simp only [steps, List.map_cons, List.sum_cons, List.length_cons, Nat.add_mul,
+        Nat.one_mul] at ih ⊢
+      rw [ih, charge]
+      omega
+  have walk := traversal_cost (registered es) xs m (searches index b xs)
+  have deliver := visits (keys (searches index b xs).flatten.flatten)
+  simp only [schedule, steps, List.map_append, List.sum_append] at walk deliver ⊢
+  rw [walk, deliver]
+  omega
 
 end Dispatch
 
