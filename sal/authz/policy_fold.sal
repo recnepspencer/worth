@@ -1,0 +1,62 @@
+-- ── policy_fold.rs ──────────────────────────────────────────────────────────
+
+function stricter(left: PolicyFold, right: FieldPolicy) returns PolicyFold
+  return match left
+    case Conflicted
+      Conflicted
+    case Strictest(heldPolicy)
+      match right
+        case Secret
+          Strictest(policy: Secret)
+        case Open
+          left
+        case Sensitive
+          match heldPolicy
+            case Secret
+              Strictest(policy: Secret)
+            case Capability(slot)
+              Conflicted
+            else
+              Strictest(policy: Sensitive)
+          end
+        case Capability(nextSlot)
+          match heldPolicy
+            case Secret
+              Strictest(policy: Secret)
+            case Sensitive
+              Conflicted
+            case Capability(heldSlot)
+              if heldSlot == nextSlot
+                left
+              else
+                Conflicted
+              end
+            case Open
+              Strictest(policy: Capability(slot: nextSlot))
+          end
+      end
+  end
+end
+
+function strictest(policies: Slice<FieldPolicy>) returns PolicyFold
+  var fold: PolicyFold = Strictest(policy: Open)
+  for i in 0..sliceLength(policies)
+    fold = stricter(fold, sliceGet(policies, i))
+  end
+  return fold
+end
+
+function feed(fold: PolicyFold) returns Feed
+  return match fold
+    case Conflicted
+      Refuse
+    case Strictest(policy)
+      match policy
+        case Secret
+          Refuse
+        else
+          Admit(policy: policy)
+      end
+  end
+end
+

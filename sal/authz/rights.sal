@@ -1,0 +1,88 @@
+-- Native SAL port of Worth v2 `crates/worth-authz/src/kernel/`
+-- (rights.rs, tally.rs, field.rs, policy_fold.rs, budget.rs).
+-- Pure `effects none` throughout, with checked arithmetic and contracts.
+
+record Rights
+  builtin: UInt16
+  custom: UInt64
+end
+
+record Tally
+  allow: Rights
+  deny: Rights
+  conflict: Rights
+end
+
+choice FieldPolicy
+  Open
+  Sensitive
+  Capability(slot: UInt32)
+  Secret
+end
+
+record FieldBits
+  disclosed: Bool
+  revealable: Bool
+  sealed: Bool
+end
+
+choice FieldAccess
+  AccessWithheld
+  AccessSealed
+  AccessRevealable
+  AccessObserved
+end
+
+choice FieldView
+  ViewWithheld
+  ViewPlain
+  ViewRedacted
+  ViewRevealable
+  ViewUnsealed
+  ViewMisplaced
+end
+
+choice PolicyFold
+  Strictest(policy: FieldPolicy)
+  Conflicted
+end
+
+choice Feed
+  Admit(policy: FieldPolicy)
+  Refuse
+end
+
+-- ── rights.rs ───────────────────────────────────────────────────────────────
+
+function readBit() returns UInt16
+  return 0
+end
+
+function readSensitiveBit() returns UInt16
+  return 1
+end
+
+function revealBit() returns UInt16
+  return 2
+end
+
+function emptyRights() returns Rights
+  return Rights(builtin: 0, custom: 0)
+end
+
+function rightsUnion(a: Rights, b: Rights) returns Rights
+  return Rights(builtin: a.builtin | b.builtin, custom: a.custom | b.custom)
+end
+
+function rightsNone(rights: Rights) returns Bool
+  return rights.builtin == 0 and rights.custom == 0
+end
+
+function holdsBuiltin(rights: Rights, bit: UInt16) returns Bool
+  return bit < 16 and ((rights.builtin >> bit) & 1) == 1
+end
+
+function holdsCustom(rights: Rights, slot: UInt32) returns Bool
+  return slot < 64 and ((rights.custom >> (slot as UInt64)) & 1) == 1
+end
+
