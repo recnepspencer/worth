@@ -172,3 +172,95 @@ fn removing_a_producer_relinks_to_the_snapshot_without_cancelling_serial_work() 
     assert_eq!(g.serving(n), Ok(Serving::StaleWhileRevalidating(&42)));
     assert_eq!(g.next_wake(), Some(Tick::new(10)));
 }
+
+#[test]
+fn lazy_rerun_is_rechecked_before_handoff_without_pulling_its_reader() {
+    for outcome in [Completion::Succeeded(42), Completion::Failed] {
+        let mut g = Graph::new();
+        let query = g.add_input(1).unwrap();
+        let request = g
+            .add(
+                Signal::request(serialized(), move |r| Ok(*r.get(query)?))
+                    .pace(Temporal::Debounce(span(2)))
+                    .lazy(),
+            )
+            .unwrap();
+        let reader = g
+            .add(Signal::derive(move |r| Ok(*r.get(request)?)).lazy())
+            .unwrap();
+        assert_eq!(g.get(reader, &serial()), Ok(None));
+        let mut first = Vec::new();
+        for now in [2, 3, 5] {
+            let mut b = Batch::new();
+            b.advance_clock(Tick::new(now));
+            if now == 3 {
+                b.set(query, 2);
+            }
+            g.commit(stamp(now), b).unwrap();
+            assert_eq!(g.get(reader, &serial()), Ok(None));
+            first.extend(settle(&mut g));
+        }
+        assert!(matches!(
+            first.as_slice(),
+            [Command::Start { request: 1, .. }]
+        ));
+        assert!(g.export_obligations()[0].rerun);
+
+        let mut edit = Batch::new();
+        edit.advance_clock(Tick::new(6))
+            .complete(request, issued(&first, request, 0), outcome)
+            .set(query, 3);
+        g.commit(stamp(6), edit).unwrap();
+        assert_eq!(settle(&mut g), []);
+        assert_eq!(g.is_current(reader), Ok(false));
+        assert_eq!(g.next_wake(), Some(Tick::new(8)));
+        assert_eq!(tick(&mut g, 8, 8, &[]), []);
+        g.get(reader, &serial()).unwrap();
+        assert!(matches!(
+            settle(&mut g).as_slice(),
+            [Command::Start { request: 3, .. }]
+        ));
+    }
+}
+
+#[test]
+fn extending_stale_expiry_does_not_publish_or_advance_history() {
+    let mut f = Fetch::declare(
+        AsyncPolicy {
+            stale_while_revalidate: Some(span(10)),
+            ..AsyncPolicy::once()
+        },
+        0,
+    );
+    let n = f.fetch;
+    let history = f
+        .graph
+        .add(Signal::history(move |r, prev| {
+            r.serving(n)?;
+            Ok(prev.copied().unwrap_or(0) + 1)
+        }))
+        .unwrap();
+    f.settle();
+    f.complete(0, Completion::Succeeded(42)).unwrap();
+    let second = f.set(f.query, 2);
+    assert_eq!(f.graph.serving(n), Ok(Serving::StaleWhileRevalidating(&42)));
+    assert_eq!(f.graph.next_wake(), Some(Tick::new(10)));
+    assert_eq!(f.graph.peek(history), Ok(Some(&3)));
+
+    let mut edit = Batch::new();
+    edit.advance_clock(Tick::new(5))
+        .complete(n, issued(&second, n, 1), Completion::Succeeded(42))
+        .set(f.query, 3);
+    f.graph.commit(stamp(3), edit).unwrap();
+    let report = f.graph.settle_eager(&serial()).unwrap();
+    assert_eq!(report.changed(), []);
+    assert_eq!(report.evaluated(), 1);
+    assert_eq!(f.graph.peek(history), Ok(Some(&3)));
+    assert_eq!(f.graph.next_wake(), Some(Tick::new(15)));
+    tick(&mut f.graph, 4, 10, &[]);
+    assert_eq!(f.graph.serving(n), Ok(Serving::StaleWhileRevalidating(&42)));
+    assert_eq!(f.graph.peek(history), Ok(Some(&3)));
+    tick(&mut f.graph, 5, 15, &[]);
+    assert_eq!(f.graph.serving(n), Ok(Serving::Loading));
+    assert_eq!(f.graph.peek(history), Ok(Some(&4)));
+}

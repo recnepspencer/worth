@@ -222,12 +222,15 @@ impl<V: Clone> ObligationTable<V> {
         self.install(node, record, effects);
     }
 
+    pub(in crate::graph) fn queued_starts(&self) -> impl Iterator<Item = usize> + '_ {
+        self.outbox.iter().filter_map(|command| match command {
+            Command::Start { node, .. } => Some(node.index()),
+            Command::Cancel { .. } => None,
+        })
+    }
+
     pub(in crate::graph) fn starts(&self) -> u64 {
-        self.outbox
-            .iter()
-            .filter(|cmd| matches!(cmd, Command::Start { .. }))
-            .map(|_| 1u64)
-            .sum()
+        self.queued_starts().map(|_| 1u64).sum()
     }
 
     /// Applies the end of `attempt` at `now`. A refused completion changes

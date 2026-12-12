@@ -227,17 +227,19 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             View::Ready | View::Stale(_) => obligation.result.clone(),
             View::Loading | View::Failed => None,
         };
-        let view_changed = obligation.view != view;
-        if view_changed {
+        // A new stale expiry changes the wake without changing what readers see.
+        let availability_changed =
+            std::mem::discriminant(&obligation.view) != std::mem::discriminant(&view);
+        if obligation.view != view {
             obligations.update(node, |obligation| obligation.view = view);
         }
-        if view_changed
+        if availability_changed
             || branch
                 .slots
                 .get(node)
                 .is_some_and(|slot| slot.value != served)
         {
-            self.publish(node, served, view_changed, report);
+            self.publish(node, served, availability_changed, report);
         }
         Ok(())
     }
