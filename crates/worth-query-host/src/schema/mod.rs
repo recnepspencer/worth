@@ -73,7 +73,9 @@ impl Lowered {
     ) -> Result<Self, Error> {
         let inherited = policy.inheriting().to_vec();
         let policy = class::inheriting(program.parts().entities, policy);
-        let mut builder = Schema::builder().policy(policy);
+        let mut builder = Schema::builder()
+            .program_name(program.name())
+            .policy(policy);
         if let Some(ability) = transitions {
             builder = builder.program_transitions(ability);
         }

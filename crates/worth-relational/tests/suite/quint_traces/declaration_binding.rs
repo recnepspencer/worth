@@ -33,6 +33,9 @@ fn schema(change: &str) -> Schema {
         NODE,
         &[FieldPolicy::Open; 2],
     ));
+    if change == "program" {
+        builder = builder.program_name("named");
+    }
     for id in [LENGTH, ROUND, SQUARE] {
         builder = builder.aspect(AspectDecl::field(id, NODE, FieldPolicy::Open));
     }
@@ -75,7 +78,7 @@ fn check(home: &Home, id: EntityId, rank: i64) {
 }
 
 #[test]
-fn each_recovery_prefix_refuses_changed_slots_and_producer_ordinals() {
+fn each_recovery_prefix_binds_the_program_slots_and_producer_ordinals() {
     let disk = RamDisk::new();
     let clock = clock();
     let open = |change| Home::open(RamMedia::new(&disk), schema(change), config(&clock));
@@ -108,19 +111,17 @@ fn each_recovery_prefix_refuses_changed_slots_and_producer_ordinals() {
         drop(home);
         disk.crash();
         for change in [
-            "index", "insert", "swap", "remove", "add", "kind", "reorder",
+            "index", "insert", "swap", "program", "remove", "add", "kind", "reorder",
         ] {
-            let result = open(change);
-            assert!(
-                matches!(
-                    result,
-                    Err(Error::Schema("incompatible index or derived declarations"))
-                ),
-                "{prefix} accepted {change} or gave the wrong refusal: {:?}",
-                result.as_ref().err()
-            );
-            if matches!(change, "index" | "insert" | "swap") {
-                record(change, result.is_ok(), -1, false);
+            let error = open(change).err();
+            let reason = if change == "program" {
+                "incompatible program name"
+            } else {
+                "incompatible index or derived declarations"
+            };
+            assert_eq!(error, Some(Error::Schema(reason)), "{prefix} {change}");
+            if matches!(change, "index" | "insert" | "swap" | "program") {
+                record(change, error.is_none(), -1, false);
             }
         }
         let (recovered, report) = open("open").unwrap();
@@ -254,18 +255,14 @@ fn a_matching_manifest_does_not_excuse_missing_extra_or_wrong_cold_slots() {
 
 #[test]
 fn empty_sequences_bind_the_same_digest_in_the_incarnation_and_top_page() {
-    let expected = Derivation::new(Domain::Declarations).u64(0).u64(0).finish();
+    let unnamed = Derivation::new(Domain::Name).framed(b"program").finish();
+    let empty = Derivation::new(Domain::Declarations).u64(0).u64(0).finish();
+    let expected = [unnamed, empty].concat();
     let disk = RamDisk::new();
-    let open = || {
-        Home::open(
-            RamMedia::new(&disk),
-            Schema::builder().build().unwrap(),
-            config(&clock()),
-        )
-        .unwrap()
-        .0
-    };
-    let home = open();
+    let schema = Schema::builder().build().unwrap();
+    let clock = clock();
+    let open = || Home::open(RamMedia::new(&disk), schema.clone(), config(&clock));
+    let (home, _) = open().unwrap();
     let id = home.store().home();
     drop(home);
     let inspect = || Store::open(RamMedia::new(&disk), StoreConfig::new(id)).unwrap();
@@ -276,7 +273,7 @@ fn empty_sequences_bind_the_same_digest_in_the_incarnation_and_top_page() {
         };
         assert!(record.payload().ends_with(&expected));
     }
-    open().checkpoint().unwrap();
+    open().unwrap().0.checkpoint().unwrap();
     let (store, recovery) = inspect();
     assert!(recovery.records().is_empty());
     let body = store.pages().read(recovery.roots()[0]).unwrap();
@@ -367,7 +364,10 @@ fn recovery_refuses_previous_incarnation_layouts_by_fingerprint() {
     // branch used a plain v9 tag, while master at 4f1b7bc2d0 nested the
     // commit fingerprint in v9 and still omitted the digest.
     const COUNTER_V9: u64 = 726_621_899_258_659_106;
+    // v10 nested the commit fingerprint and bound only the layout.
+    const LAYOUT_V10: u64 = 2_497_149_754_475_306_080;
     let mut old = record.payload().to_vec();
+    old.drain(old.len() - 64..old.len() - 32); // Remove only the program digest.
     let expected = u64::from_le_bytes(old[..8].try_into().unwrap());
     let bound = old.len();
     let unbound = bound - 32;
@@ -376,6 +376,7 @@ fn recovery_refuses_previous_incarnation_layouts_by_fingerprint() {
         (tag(8), unbound),
         (tag(9), bound),
         (COUNTER_V9, unbound),
+        (LAYOUT_V10, bound),
     ] {
         old[..8].copy_from_slice(&found.to_le_bytes());
         let bytes = &old[..len];

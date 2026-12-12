@@ -1,4 +1,4 @@
-//! Opening a store: reserve a recovery epoch, then repair the log.
+//! Inspect the image under lock, reserve an epoch after admission, then repair.
 //!
 //! The order is the point. Recovery finds the WAL's valid prefix, makes it
 //! durable, and then durably reserves the next recovery epoch together with
@@ -8,7 +8,10 @@
 //! second recovery finds the same prefix and reserves a fresh epoch again:
 //! no `(epoch, LSN)` stamp is ever issued for two different records.
 
+mod reader;
 mod scan;
+
+pub use reader::RecoveryReader;
 
 use worth_id::{usize_to_u64, HomeId, RecoveryEpoch, Stamp};
 
@@ -17,7 +20,7 @@ use crate::media::{read_all, sync_full};
 use crate::pages::{index_name, PageTable};
 use crate::recovery::scan::{TailRepair, WalScan};
 use crate::wal::{create_segment, Segment, WalTip, SEGMENT_HEADER_BYTES};
-use crate::{Error, Lsn, Media, PageRef};
+use crate::{DirectoryMode, Error, Lsn, Media, PageRef};
 
 /// One record the WAL held beyond the last checkpoint.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -91,23 +94,34 @@ impl Recovery {
 pub(crate) struct Recovered {
     pub(crate) manifest: Manifest,
     pub(crate) tip: WalTip,
-    pub(crate) table: PageTable,
     pub(crate) recovery: Recovery,
 }
 
-/// Locks the media and runs recovery. With a `floor`, the media must be
-/// empty, and the store it starts resumes strictly above the floor.
-pub(crate) fn recover(
+/// Establish ownership before any recovery effect, including cleanup.
+fn admitted_manifest(
     media: &dyn Media,
     home: HomeId,
     floor: Option<Stamp>,
-) -> Result<Recovered, Error> {
+    mode: Option<DirectoryMode>,
+) -> Result<Manifest, Error> {
+    // A competing reopen must not take the lock between the creator's
+    // exclusive creation of the lock file and its try_lock. Absence can
+    // refuse early, but only read_all under the lock can admit a manifest.
+    let existing = mode == Some(DirectoryMode::ExistingOnly);
+    if existing && media.stat(MANIFEST_NAME)?.is_none() {
+        return Err(Error::NotFound {
+            name: MANIFEST_NAME.into(),
+        });
+    }
     media.lock()?;
-    let previous = match (media.stat(MANIFEST_NAME)?, floor) {
-        (Some(_), None) => Manifest::decode(&read_all(media, MANIFEST_NAME)?)?,
-        (Some(_), Some(_)) => return Err(Error::SeedOverHistory),
-        (None, None) => Manifest::fresh(home),
-        (None, Some(floor)) => Manifest::above(home, floor),
+    let previous = match (existing || media.stat(MANIFEST_NAME)?.is_some(), floor) {
+        (true, None) if mode == Some(DirectoryMode::CreateOnly) => {
+            return Err(Error::DirectoryOccupied)
+        }
+        (true, None) => Manifest::decode(&read_all(media, MANIFEST_NAME)?)?,
+        (true, Some(_)) => return Err(Error::SeedOverHistory),
+        (false, None) => Manifest::fresh(home),
+        (false, Some(floor)) => Manifest::above(home, floor),
     };
     if previous.home != home {
         return Err(Error::ForeignHome {
@@ -115,18 +129,76 @@ pub(crate) fn recover(
             found: previous.home,
         });
     }
+    Ok(previous)
+}
+
+/// The valid prefix and proposed epoch, private until admission succeeds.
+pub(crate) struct PendingRecovery {
+    previous: Manifest,
+    scan: WalScan,
+    pub(crate) epoch: RecoveryEpoch,
+}
+
+impl PendingRecovery {
+    pub(crate) fn roots(&self) -> &[PageRef] {
+        &self.previous.roots
+    }
+
+    pub(crate) fn records(&self) -> &[RecoveredRecord] {
+        &self.scan.records
+    }
+}
+
+/// Lock the media and read the image without repairing it. With a `floor`,
+/// the media must be empty and the log resumes strictly above the floor.
+pub(crate) fn inspect(
+    media: &dyn Media,
+    home: HomeId,
+    floor: Option<Stamp>,
+    mode: Option<DirectoryMode>,
+) -> Result<(PendingRecovery, PageTable), Error> {
+    let previous = admitted_manifest(media, home, floor, mode)?;
     let scan = scan::scan(media, &previous)?;
+    // An interrupted initialization may have reserved an epoch and
+    // written a segment header without ever committing a home.
+    if mode == Some(DirectoryMode::ExistingOnly)
+        && previous.roots.is_empty()
+        && scan.records.is_empty()
+    {
+        return Err(Error::NotFound {
+            name: "committed home".into(),
+        });
+    }
+    let table = load_pages(media, &previous)?;
+    let epoch = RecoveryEpoch::new(previous.epoch).next()?;
+    Ok((
+        PendingRecovery {
+            previous,
+            scan,
+            epoch,
+        },
+        table,
+    ))
+}
+
+/// Make the accepted prefix durable before publishing its cut. Only the
+/// durable reservation permits repair, retirement and further appends.
+pub(crate) fn reserve(media: &dyn Media, pending: PendingRecovery) -> Result<Recovered, Error> {
+    let PendingRecovery {
+        previous,
+        scan,
+        epoch,
+    } = pending;
     if let Some(segment) = scan.chain.last() {
         sync_full(media, &segment.name())?;
     }
-    let epoch = RecoveryEpoch::new(previous.epoch).next()?;
     let manifest = Manifest {
         epoch: epoch.get(),
         recovery_cut: scan.last_lsn,
         ..previous
     };
     media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
-    let (tip, truncated_bytes) = repair_tail(media, home, &scan)?;
+    let (tip, truncated_bytes) = repair_tail(media, manifest.home, &scan)?;
     for &index in &scan.stale {
         media.remove(
             &Segment {
@@ -136,7 +208,7 @@ pub(crate) fn recover(
             .name(),
         )?;
     }
-    let table = load_pages(media, &manifest)?;
+    remove_unpublished_indexes(media, &manifest)?;
     let report = RecoveryReport {
         epoch,
         recovery_cut: Lsn::new(scan.last_lsn),
@@ -154,7 +226,6 @@ pub(crate) fn recover(
     Ok(Recovered {
         manifest,
         tip,
-        table,
         recovery,
     })
 }
@@ -208,9 +279,17 @@ fn repair_tail(media: &dyn Media, home: HomeId, scan: &WalScan) -> Result<(WalTi
     ))
 }
 
-/// The page table the manifest names; index files of unpublished
-/// checkpoints are removed.
+/// Decode the published index before reserving the epoch. A broken
+/// index must not advance the manifest or discard other indexes.
 fn load_pages(media: &dyn Media, manifest: &Manifest) -> Result<PageTable, Error> {
+    if manifest.page_index == 0 {
+        return Ok(PageTable::default());
+    }
+    let current = index_name(manifest.page_index);
+    PageTable::decode_index(&current, &read_all(media, &current)?)
+}
+
+fn remove_unpublished_indexes(media: &dyn Media, manifest: &Manifest) -> Result<(), Error> {
     let current = index_name(manifest.page_index);
     for file in media.list("pages")? {
         let name = format!("pages/{file}");
@@ -218,8 +297,5 @@ fn load_pages(media: &dyn Media, manifest: &Manifest) -> Result<PageTable, Error
             media.remove(&name)?;
         }
     }
-    if manifest.page_index == 0 {
-        return Ok(PageTable::default());
-    }
-    PageTable::decode_index(&current, &read_all(media, &current)?)
+    Ok(())
 }

@@ -18,6 +18,16 @@ pub(super) fn require_dos_path(dir: &Dir) -> io::Result<()> {
     verify_identity(dir, &path.to_os_string())
 }
 
+pub(super) fn require_component(name: &OsStr) -> io::Result<()> {
+    if name.to_str().is_none_or(|part| part.ends_with(['.', ' '])) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "ambiguous Windows directory path",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn verify_identity(dir: &Dir, path: &OsStr) -> io::Result<()> {
     let ambiguous = || {
         io::Error::new(
@@ -29,10 +39,11 @@ pub(super) fn verify_identity(dir: &Dir, path: &OsStr) -> io::Result<()> {
         .to_str()
         .and_then(|s| s.strip_prefix(r"\\?\"))
         .ok_or_else(ambiguous)?;
-    if !matches!(dos.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', b'\\', ..])
-        || dos.split('\\').any(|part| part.ends_with(['.', ' ']))
-    {
+    if !matches!(dos.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', b'\\', ..]) {
         return Err(ambiguous());
+    }
+    for part in dos.split('\\') {
+        require_component(OsStr::new(part))?;
     }
     let reopened = Dir::open_ambient_dir(dos, cap_std::ambient_authority())
         .map_err(|e| io::Error::new(io::ErrorKind::Unsupported, e))?;

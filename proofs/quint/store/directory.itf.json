@@ -1,0 +1,29 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["op", "answer", "changed"],
+  "states": [
+    { "op": "start", "answer": "start", "changed": false },
+    { "op": "existing", "answer": "missing", "changed": false },
+    { "op": "claim", "answer": "claimed", "changed": true },
+    { "op": "existing", "answer": "missing", "changed": false },
+    { "op": "create", "answer": "occupied", "changed": false },
+    { "op": "lock", "answer": "acquired", "changed": false },
+    { "op": "existing", "answer": "missing", "changed": false },
+    { "op": "reset", "answer": "reset", "changed": true },
+    { "op": "create", "answer": "created", "changed": true },
+    { "op": "existing", "answer": "locked", "changed": false },
+    { "op": "create", "answer": "occupied", "changed": false },
+    { "op": "close", "answer": "closed", "changed": false },
+    { "op": "wrong", "answer": "foreign", "changed": false },
+    { "op": "create", "answer": "occupied", "changed": false },
+    { "op": "existing", "answer": "opened", "changed": true },
+    { "op": "close", "answer": "closed", "changed": false },
+    { "op": "checkpoint", "answer": "damaged", "changed": true },
+    { "op": "existing", "answer": "incompatible", "changed": false },
+    { "op": "reset", "answer": "reset", "changed": true },
+    { "op": "create", "answer": "created", "changed": true },
+    { "op": "close", "answer": "closed", "changed": false },
+    { "op": "wal", "answer": "damaged", "changed": true },
+    { "op": "existing", "answer": "incompatible", "changed": false }
+  ]
+}

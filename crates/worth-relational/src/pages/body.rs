@@ -64,7 +64,7 @@ pub(crate) fn write_body(
 
 /// The body `page` holds and the links written with it.
 pub(crate) fn read_body(
-    store: &PagedNodeStore,
+    store: &super::Pages,
     page: PageRef,
 ) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
     let bytes = store.read(page)?;

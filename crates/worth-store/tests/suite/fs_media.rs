@@ -1,6 +1,9 @@
 //! FsMedia: one confined directory of a real file system.
 
-use worth_store::{AchievedDurability, Durability, Error, FsMedia, Media, Store, SyncStrength};
+use worth_store::{
+    AchievedDurability, DirectoryMode, Durability, Error, FsMedia, Media, Store, StoreSource,
+    SyncStrength,
+};
 
 use crate::{config, scratch_dir};
 
@@ -319,4 +322,70 @@ fn a_staging_file_left_by_a_crash_does_not_block_atomic_replace() {
     media.atomic_replace("manifest", b"new").unwrap();
     assert_eq!(std::fs::read(dir.join("manifest")).unwrap(), b"new");
     assert!(!dir.join("manifest.0.tmp").exists());
+}
+
+/// A crash before the first application commit can leave a valid
+/// manifest and WAL header but no home. No recovery repair is authorized.
+#[test]
+fn an_epoch_reservation_alone_is_not_an_existing_home() {
+    let dir = scratch_dir("no-home-records");
+    let source = |mode| StoreSource::Directory(dir.clone(), mode);
+    let (store, recovery) = Store::open_from(source(DirectoryMode::CreateOnly), config(1)).unwrap();
+    assert!(recovery.records().is_empty());
+    drop(store);
+    let media = FsMedia::open(&dir).unwrap();
+    let name = format!("wal/{}", media.list("wal").unwrap()[0]);
+    let end = media.append(&name, b"torn").unwrap();
+    let manifest = std::fs::read(dir.join("manifest")).unwrap();
+    assert!(matches!(
+        Store::open_from(source(DirectoryMode::ExistingOnly), config(1)),
+        Err(Error::NotFound { .. })
+    ));
+    assert_eq!(manifest, std::fs::read(dir.join("manifest")).unwrap());
+    assert_eq!(media.read_range(&name, end, 4).unwrap(), b"torn");
+}
+
+/// Replayable schedules for DirectoryOpen.qnt. The first successful
+/// creator writes a record. All later admissions must recover that record.
+#[test]
+fn seeded_directory_opens_obey_occupancy_and_writer_ownership() {
+    use DirectoryMode::{CreateOnly, ExistingOnly};
+    let root = scratch_dir("directory-schedules");
+    for seed in 0..64 {
+        let mut rng = crate::Seed::new(seed);
+        let dir = root.join(seed.to_string());
+        let mut held = None;
+        let mut initialized = false;
+        let mut opens = 0;
+        for step in 0..8 {
+            let (mode, identity) = match rng.below(4) {
+                0 => (CreateOnly, 1),
+                1 => (ExistingOnly, 1),
+                2 => (ExistingOnly, 2),
+                _ => {
+                    drop(held.take());
+                    continue;
+                }
+            };
+            let allowed = held.is_none() && identity == 1 && (mode == ExistingOnly) == initialized;
+            let result =
+                Store::open_from(StoreSource::Directory(dir.clone(), mode), config(identity));
+            assert_eq!(result.is_ok(), allowed, "seed {seed}, step {step}");
+            if let Ok((store, recovery)) = result {
+                opens += 1;
+                assert_eq!(store.epoch().get(), opens, "seed {seed}, step {step}");
+                if initialized {
+                    assert_eq!(recovery.records()[0].payload(), seed.to_le_bytes());
+                } else {
+                    store
+                        .commit(&seed.to_le_bytes(), Durability::StrictFullSync, ())
+                        .unwrap()
+                        .durable()
+                        .unwrap();
+                    initialized = true;
+                }
+                held = Some(store);
+            }
+        }
+    }
 }

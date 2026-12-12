@@ -46,12 +46,17 @@ impl BlobStore {
 
     /// The whole blob.
     pub fn read_all(&self, blob: BlobId) -> Result<Vec<u8>, Error> {
+        self.read_bytes(blob, true)
+    }
+
+    /// Admission must report damaged chunks without quarantining them.
+    pub(crate) fn read_bytes(&self, blob: BlobId, quarantine: bool) -> Result<Vec<u8>, Error> {
         let _pin = self.pin(&mut *self.inner.state()?, blob);
         let record = self.object(blob)?;
         // The recorded length only sizes the buffer up front.
         let mut bytes = Vec::with_capacity(usize::try_from(record.len).unwrap_or(0));
         for chunk in &record.chunks {
-            bytes.extend_from_slice(&self.read_chunk(chunk)?);
+            bytes.extend_from_slice(&self.checked_chunk(chunk, quarantine)?);
         }
         Ok(bytes)
     }
@@ -113,12 +118,18 @@ impl BlobStore {
     /// A chunk's bytes; a chunk whose frame no longer verifies is
     /// quarantined and refused.
     pub(crate) fn read_chunk(&self, chunk: &ChunkId) -> Result<Vec<u8>, Error> {
+        self.checked_chunk(chunk, true)
+    }
+
+    fn checked_chunk(&self, chunk: &ChunkId, quarantine: bool) -> Result<Vec<u8>, Error> {
         let locate = |index: &BlobIndex| index.chunk(chunk);
         match self.read_verified(locate, |frame| verified_chunk(frame, chunk))? {
             Checked::Sound(bytes) => Ok(bytes),
             Checked::Gone => Err(Error::ChunkCorrupt { chunk: hex(chunk) }),
             Checked::Unsound { frame, mut state } => {
-                self.quarantine(&mut state, chunk, &frame)?;
+                if quarantine {
+                    self.quarantine(&mut state, chunk, &frame)?;
+                }
                 Err(Error::ChunkCorrupt { chunk: hex(chunk) })
             }
         }

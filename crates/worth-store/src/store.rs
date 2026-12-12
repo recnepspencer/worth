@@ -1,5 +1,6 @@
 //! The open store: one home's WAL, pages and blobs on one media.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -8,17 +9,24 @@ use worth_id::{CommitSeq, HomeId, RecoveryEpoch, Stamp};
 use crate::durability::mint;
 use crate::manifest::Manifest;
 use crate::media::FusedMedia;
-use crate::recovery::{recover, Recovered};
+use crate::recovery::{inspect, reserve, Recovered, RecoveredRecord, RecoveryReader};
 use crate::wal::{Need, RecordPayload, WalLog, WalSettings};
 use crate::{
-    BlobStore, Commit, Durability, DurablyCommitted, Error, Lsn, Media, MediaCounterSnapshot,
-    PagedNodeStore, PendingCommit, Recovery, StoreConfig,
+    BlobStore, Commit, DirectoryMode, Durability, DurablyCommitted, Error, FsMedia, Lsn, Media,
+    MediaCounterSnapshot, PageRef, PagedNodeStore, PendingCommit, Recovery, StoreConfig,
 };
 
 /// Numbers every open in this process, so a [`PendingCommit`] names the one
 /// open that issued it: two stores may share a home and an epoch (two copies
 /// of one home on different media), but never an open.
 static NEXT_OPEN: AtomicU64 = AtomicU64::new(1);
+
+/// The target of one open. Keep the path unopened until the caller's
+/// program and configuration have been admitted.
+pub enum StoreSource {
+    Shared(Arc<dyn Media>),
+    Directory(PathBuf, DirectoryMode),
+}
 
 /// One home's physical storage.
 ///
@@ -53,7 +61,23 @@ impl Store {
         media: Arc<dyn Media>,
         config: StoreConfig,
     ) -> Result<(Self, Recovery), Error> {
-        Self::recovered(media, config, None)
+        Self::open_from(StoreSource::Shared(media), config)
+    }
+
+    /// Opens the requested target under the store's writer lock.
+    pub fn open_from(source: StoreSource, config: StoreConfig) -> Result<(Self, Recovery), Error> {
+        Self::recovered(source, config, None, |_, _, _| Ok(()))
+            .map(|(store, recovery, ())| (store, recovery))
+    }
+
+    /// Rebuild the upper layer once, under the writer lock, before the
+    /// first recovery write. A refusal drops the scan and all repair work.
+    pub fn open_admitted<T, E: From<Error>>(
+        source: StoreSource,
+        config: StoreConfig,
+        admit: impl FnOnce(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
+    ) -> Result<(Self, T), E> {
+        Self::recovered(source, config, None, admit).map(|(store, _, value)| (store, value))
     }
 
     /// Starts a store on empty `media` whose log resumes strictly above
@@ -67,24 +91,53 @@ impl Store {
         config: StoreConfig,
         floor: Stamp,
     ) -> Result<(Self, Recovery), Error> {
-        Self::recovered(media, config, Some(floor))
+        Self::recovered(
+            StoreSource::Shared(media),
+            config,
+            Some(floor),
+            |_, _, _| Ok(()),
+        )
+        .map(|(store, recovery, ())| (store, recovery))
     }
 
-    fn recovered(
-        media: Arc<dyn Media>,
+    fn recovered<T, E: From<Error>>(
+        source: StoreSource,
         config: StoreConfig,
         floor: Option<Stamp>,
-    ) -> Result<(Self, Recovery), Error> {
+        admit: impl FnOnce(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
+    ) -> Result<(Self, Recovery, T), E> {
         config.validate()?;
+        let (media, mode): (Arc<dyn Media>, _) = match source {
+            StoreSource::Shared(media) => (media, None),
+            StoreSource::Directory(path, mode) => {
+                (Arc::new(FsMedia::open_path(&path, Some(mode))?), Some(mode))
+            }
+        };
         let fused = FusedMedia::new(media);
         let health = fused.health();
         let media: Arc<dyn Media> = Arc::new(fused);
+        let (pending, table) = inspect(media.as_ref(), config.home, floor, mode)?;
+        let pages = PagedNodeStore::open(media.clone(), config.home, config.cache_pool(), table);
+        let (blobs, repairs) = BlobStore::scan(
+            media.clone(),
+            health.clone(),
+            pending.epoch.get(),
+            config.lease_ttl_epochs,
+            config.blob,
+        )?;
+        let reader = RecoveryReader {
+            pages: pages.clone(),
+            blobs: blobs.clone(),
+        };
+        let value = admit(reader, pending.roots(), pending.records())?;
         let Recovered {
             manifest,
             tip,
-            table,
             recovery,
-        } = recover(media.as_ref(), config.home, floor)?;
+        } = reserve(media.as_ref(), pending)?;
+        for repair in repairs {
+            repair.apply(media.as_ref())?;
+        }
         let settings = WalSettings {
             home: config.home,
             epoch: manifest.epoch,
@@ -92,15 +145,7 @@ impl Store {
             segment_bytes: config.segment_bytes,
             envelope: config.envelope,
         };
-        let wal = WalLog::open(media.clone(), health.clone(), settings, tip);
-        let pages = PagedNodeStore::open(media.clone(), config.home, config.cache_pool(), table);
-        let blobs = BlobStore::open(
-            media.clone(),
-            health,
-            manifest.epoch,
-            config.lease_ttl_epochs,
-            config.blob,
-        )?;
+        let wal = WalLog::open(media.clone(), health, settings, tip);
         let store = Self {
             media,
             home: config.home,
@@ -111,7 +156,7 @@ impl Store {
             blobs,
             manifest: Mutex::new(manifest),
         };
-        Ok((store, recovery))
+        Ok((store, recovery, value))
     }
 
     /// Appends `record` to the WAL and returns once it is as durable as

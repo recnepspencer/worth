@@ -1,17 +1,20 @@
-//! The two positional contracts of retained snapshots. Indexes are addressed
+//! A retained snapshot belongs to one program. Indexes are addressed
 //! by slot, derived targets by (declaration number, entity). Deployment owns
 //! the executable code behind extractors and producers.
 
 use worth_authz::FieldPolicy;
 use worth_id::{usize_to_u64, Derivation, Domain};
 
+use crate::commit::DeclarationBinding;
 use crate::derived::decl_numbers;
 use crate::indexes::text_policy;
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 
 #[derive(Clone, Copy)]
-pub(super) struct Declarations(pub(super) [u8; 32]);
+pub(super) struct Declarations {
+    pub(super) binding: DeclarationBinding,
+}
 
 impl Declarations {
     /// Both sequences start with a u64 count, including empty sequences.
@@ -65,11 +68,25 @@ impl Declarations {
                 .fixed(&ordinal.to_le_bytes())
                 .fixed(&decl.output().get().to_le_bytes());
         }
-        Ok(Self(hash.finish()))
+        // Keep the program independently comparable so a layout change
+        // retains its own refusal. No second frame means an unnamed schema,
+        // distinct even from a supplied empty name. Versions may roll forward.
+        let program = Derivation::new(Domain::Name).framed(b"program");
+        let identity = match schema.program_name() {
+            Some(name) => program.framed(name.as_bytes()),
+            None => program,
+        };
+        Ok(Self {
+            binding: (identity.finish(), hash.finish()),
+        })
     }
 
-    pub(super) fn require(self, stored: [u8; 32]) -> Result<(), Error> {
-        if self.0 != stored {
+    pub(super) fn require(self, stored: DeclarationBinding) -> Result<(), Error> {
+        let (program, layout) = self.binding;
+        if program != stored.0 {
+            return Err(Error::Schema("incompatible program name"));
+        }
+        if layout != stored.1 {
             return Err(Error::Schema("incompatible index or derived declarations"));
         }
         Ok(())

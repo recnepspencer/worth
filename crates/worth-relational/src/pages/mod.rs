@@ -19,10 +19,10 @@ mod spill;
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use worth_ptree::{Node, NodeStore};
-use worth_store::{BlobId, BlobStore, PageRef, PagedNodeStore};
+use worth_store::{BlobId, BlobStore, PageRef, PagedNodeStore, RecoveryReader, RootPin, Store};
 use worth_value::BlobRef;
 
 use crate::Error;
@@ -40,13 +40,22 @@ pub(crate) struct Pages {
     shared: Arc<PagesShared>,
 }
 
+// Cold nodes built during replay keep their reader. The successful Store
+// open supplies the only write handles, shared by the same trees.
+enum Backing {
+    Standalone(PagedNodeStore),
+    Home {
+        reader: RecoveryReader,
+        writers: OnceLock<(PagedNodeStore, BlobStore)>,
+    },
+}
+
 struct PagesShared {
-    store: PagedNodeStore,
+    backing: Backing,
     loads: AtomicU64,
     persists: AtomicU64,
     memo: Mutex<Option<Memo>>,
     decoded: Arc<Ledger>,
-    blobs: Option<BlobStore>,
 }
 
 /// The share of the store's resident budget decoded nodes may hold.
@@ -65,21 +74,26 @@ struct Memo {
 
 impl Pages {
     pub(crate) fn new(store: PagedNodeStore) -> Self {
-        Self::build(store, None)
+        let bytes = store.cache_pool().envelope().cache_bytes();
+        Self::build(Backing::Standalone(store), bytes)
     }
 
-    /// Pages whose trees may read `blobs`, as index extractors do.
-    pub(crate) fn with_blobs(store: PagedNodeStore, blobs: BlobStore) -> Self {
-        Self::build(store, Some(blobs))
+    pub(crate) fn recovering(reader: RecoveryReader) -> Self {
+        let bytes = reader.cache_bytes();
+        Self::build(
+            Backing::Home {
+                reader,
+                writers: OnceLock::new(),
+            },
+            bytes,
+        )
     }
 
-    fn build(store: PagedNodeStore, blobs: Option<BlobStore>) -> Self {
-        let budget = store.cache_pool().envelope().cache_bytes() / DECODED_SHARE;
+    fn build(backing: Backing, bytes: u64) -> Self {
         Self {
             shared: Arc::new(PagesShared {
-                decoded: Arc::new(Ledger::new(budget)),
-                blobs,
-                store,
+                decoded: Arc::new(Ledger::new(bytes / DECODED_SHARE)),
+                backing,
                 loads: AtomicU64::new(0),
                 persists: AtomicU64::new(0),
                 memo: Mutex::new(None),
@@ -87,8 +101,44 @@ impl Pages {
         }
     }
 
-    pub(crate) fn store(&self) -> &PagedNodeStore {
-        &self.shared.store
+    pub(crate) fn activate(&self, store: &Store) -> Result<(), Error> {
+        let Backing::Home { writers, .. } = &self.shared.backing else {
+            return Err(Error::Schema("standalone tree has no home"));
+        };
+        writers
+            .set((store.pages().clone(), store.blobs().clone()))
+            .map_err(|_| Error::Schema("home pages already active"))
+    }
+
+    pub(crate) fn writer(&self) -> Result<&PagedNodeStore, Error> {
+        match &self.shared.backing {
+            Backing::Standalone(store) => Ok(store),
+            Backing::Home { writers, .. } => writers
+                .get()
+                .map(|(store, _)| store)
+                .ok_or(Error::Schema("cannot persist during recovery")),
+        }
+    }
+
+    fn read(&self, page: PageRef) -> Result<Arc<[u8]>, Error> {
+        Ok(match &self.shared.backing {
+            Backing::Standalone(store) => store.read(page)?,
+            Backing::Home { reader, .. } => reader.read(page)?,
+        })
+    }
+
+    fn children(&self, page: PageRef) -> Result<Vec<PageRef>, Error> {
+        Ok(match &self.shared.backing {
+            Backing::Standalone(store) => store.children(page)?,
+            Backing::Home { reader, .. } => reader.children(page)?,
+        })
+    }
+
+    pub(crate) fn pin_root(&self, page: PageRef) -> Result<RootPin, Error> {
+        Ok(match &self.shared.backing {
+            Backing::Standalone(store) => store.pin_root(page)?,
+            Backing::Home { reader, .. } => reader.pin_root(page)?,
+        })
     }
 
     /// Node loads through every tree of this home so far, whether decoded
@@ -99,12 +149,14 @@ impl Pages {
 
     /// The bytes `blob` refers to.
     pub(crate) fn blob(&self, blob: &BlobRef) -> Result<Vec<u8>, Error> {
-        let blobs = self
-            .shared
-            .blobs
-            .as_ref()
-            .ok_or(Error::Schema("these pages read no blobs"))?;
-        Ok(blobs.read_all(BlobId::from_bytes(blob.chunk_root()))?)
+        let id = BlobId::from_bytes(blob.chunk_root());
+        match &self.shared.backing {
+            Backing::Standalone(_) => Err(Error::Schema("these pages read no blobs")),
+            Backing::Home { reader, writers } => Ok(match writers.get() {
+                Some((_, blobs)) => blobs.read_all(id)?,
+                None => reader.read_blob(id)?,
+            }),
+        }
     }
 
     /// Bytes of decoded nodes every tree of this home keeps.

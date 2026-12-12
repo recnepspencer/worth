@@ -94,7 +94,7 @@
       "id": "store-subsystem-media-handles",
       "crates": ["worth-store"],
       "match": {"kind": "path", "call": true,
-                "paths": [["WalLog", "open"], ["PagedNodeStore", "open"], ["BlobStore", "open"]]},
+                "paths": [["WalLog", "open"], ["PagedNodeStore", "open"], ["BlobStore", "scan"]]},
       "allow": [{"file": "crates/worth-store/src/store.rs", "fn": "Store::recovered"}],
       "why": "opens a media-holding subsystem outside `Store::recovered`; the WAL, page store and blob store receive only the fused handle `Store::recovered` creates"
     },
@@ -104,6 +104,7 @@
       "match": {"kind": "ident", "names": ["fs", "File", "OpenOptions"]},
       "allow": [
         {"file": "crates/worth-store/src/media/fs_media.rs"},
+        {"file": "crates/worth-store/src/media/fs_media/opening.rs"},
         {"file": "crates/worth-store/src/media/fs_media/windows_namespace.rs"},
         {"file": "crates/worth-store/src/media/fs_media/windows_namespace/dos_path.rs"},
         {"file": "crates/worth-store/src/media/append_handles.rs"},

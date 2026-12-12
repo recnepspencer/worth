@@ -25,3 +25,12 @@ pub use seam::{AchievedDurability, Media, SyncStrength};
 
 pub(crate) use fused::{FusedMedia, Health};
 pub(crate) use seam::{read_all, sync_full};
+
+/// Which directory opens the caller authorizes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DirectoryMode {
+    /// Initialize missing or vacant media. Never recover an existing home.
+    CreateOnly,
+    /// Require an existing checkpoint or journal. Never initialize media.
+    ExistingOnly,
+}

@@ -2,7 +2,8 @@
 //! refuses a different interpretation of the same projected aspect.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthManagedIndex, WorthMultikeyIndex,
+    worth_program, BranchAuthorization, ProgramParts, RebacPolicy, WorthManagedIndex,
+    WorthMultikeyIndex, WorthProgram,
 };
 use worth_query_host::{Acted, CursorKey, Error, Home, HomeConfig, Probe, RamDisk, RamMedia, Run};
 
@@ -203,4 +204,137 @@ fn wal_only_reopen_binds_spatial_axes() {
 #[test]
 fn checkpoint_reopen_binds_spatial_axes() {
     check_spatial_axes(true);
+}
+
+// Keep even the nonempty index and producer layouts identical.
+struct Foreign;
+struct Upgrade;
+
+impl WorthProgram for Foreign {
+    const NAME: &'static str = "slate.other";
+    const VERSION: u16 = Slate::VERSION;
+    const PARTS: ProgramParts = Slate::PARTS;
+
+    fn authorization() -> BranchAuthorization {
+        Slate::authorization()
+    }
+}
+
+impl WorthProgram for Upgrade {
+    const NAME: &'static str = Slate::NAME;
+    const VERSION: u16 = Slate::VERSION + 1;
+    const PARTS: ProgramParts = Slate::PARTS;
+
+    fn authorization() -> BranchAuthorization {
+        Slate::authorization()
+    }
+}
+
+fn assert_foreign(error: Error) {
+    assert_eq!(error.spec().code, "REL_SCHEMA");
+    assert!(matches!(&error, Error::Relational(inner)
+        if matches!(&**inner, worth_relational::Error::Schema("incompatible program name"))));
+}
+
+fn check_program_name(checkpoint: bool, tail: bool) {
+    use super::super::directory_open::{image, in_directory};
+    use worth_query_host::{
+        DirectoryMode::{CreateOnly, ExistingOnly},
+        PrincipalStatus,
+    };
+
+    let directory = format!("program-{checkpoint}-{tail}");
+    in_directory(&directory, |path| {
+        let (home, created) = Home::<Slate>::directory(path, CreateOnly, config())
+            .open()
+            .unwrap();
+        let owner = principal(&home, "owner", EDITOR);
+        let session = home.session(owner).unwrap();
+        let row = insert(&session, slot(10, 20, "kept", "data"));
+        if checkpoint {
+            home.checkpoint().unwrap();
+        }
+        if tail {
+            edit(&session, |w| w.set(row, Slot::END, 30)).unwrap();
+        }
+        let foreign = || {
+            Home::<Foreign>::directory(path, ExistingOnly, config())
+                .open()
+                .err()
+                .expect("foreign program opened")
+        };
+        let held = image(path);
+        assert_eq!(foreign().spec().code, "STORE_WRITER_LOCKED");
+        assert!(held == image(path));
+        drop((session, home));
+        let stale = path.join("pages/index-unpublished");
+        if checkpoint {
+            std::fs::write(&stale, b"pending repair").unwrap();
+        }
+        let before = image(path);
+        assert_foreign(foreign());
+        assert!(before == image(path));
+
+        let (home, report) = Home::<Slate>::directory(path, ExistingOnly, config())
+            .open()
+            .unwrap();
+        assert!(!report.created);
+        assert_eq!(report.epoch, created.epoch + 1);
+        assert_eq!(report.from_checkpoint, checkpoint);
+        assert_eq!(report.replayed > 0, !checkpoint || tail);
+        assert!(!stale.exists());
+        assert_eq!(
+            home.governance().find_principal(b"owner").unwrap(),
+            (owner, PrincipalStatus::Active)
+        );
+        let reader = home.session(owner).unwrap();
+        assert_eq!(found(&reader, "kept"), [row.id()]);
+        assert_eq!(stabbed(&reader, 15), [row.id()]);
+        assert_eq!(stabbed(&reader, 25).is_empty(), !tail);
+    });
+}
+
+#[test]
+fn wal_binds_program_name_before_epoch_reservation() {
+    check_program_name(false, false);
+}
+
+#[test]
+fn checkpoint_binds_program_name_before_repair() {
+    check_program_name(true, false);
+}
+
+#[test]
+fn checkpoint_with_tail_binds_program_name_before_repair() {
+    check_program_name(true, true);
+}
+
+#[test]
+fn a_fork_keeps_the_program_name_but_allows_a_compatible_program_version() {
+    use worth_query_host::HomeId;
+
+    let (home, session) = super::slate();
+    let row = insert(&session, slot(10, 20, "kept", "data"));
+    let disk = RamDisk::new();
+    let fork_config = || {
+        HomeConfig::new(
+            HomeId::from_bytes([43; 16]),
+            clock(),
+            CursorKey::new([7; 32]),
+        )
+    };
+    let media = || RamMedia::new(&disk);
+    drop(home.environment_fork(media(), fork_config()).unwrap());
+    assert_foreign(
+        Home::<Foreign>::open(media(), fork_config())
+            .err()
+            .expect("foreign fork"),
+    );
+    let (upgraded, report) = Home::<Upgrade>::open(media(), fork_config()).unwrap();
+    assert!(report.from_checkpoint);
+    upgraded.checkpoint().unwrap();
+    drop(upgraded);
+    let (original, _) = Home::<Slate>::open(media(), fork_config()).unwrap();
+    let reader = original.session(session.principal()).unwrap();
+    assert_eq!(stabbed(&reader, 15), [row.id()]);
 }
