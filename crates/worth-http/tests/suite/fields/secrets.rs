@@ -28,7 +28,7 @@ fn only_a_fresh_reveal_returns_plaintext_even_after_rotation() -> Test {
     let seal = secret(&w, "owner", "seal", &bytes, 204)?;
     assert_eq!(read("viewer")?, before);
     assert_eq!(
-        w.home.session(w.viewer)?.pin()?.row(w.vault)?.pin.seal(),
+        w.home.session(w.viewer)?.pin()?.view(w.vault)?.pin.seal(),
         &Seal::Withheld
     );
     assert_eq!(secret(&w, "viewer", "reveal", b"first", 404)?, denied);
@@ -41,7 +41,7 @@ fn only_a_fresh_reveal_returns_plaintext_even_after_rotation() -> Test {
     assert_eq!(secret(&w, "owner", "reveal", b"first", 404)?, denied);
     w.keys.activate_version(KeyVersion::new(2), [5; 32])?;
     let rotated = secret(&w, "owner", "rotate", b"", 204)?;
-    let row = w.home.session(w.owner)?.pin()?.row(w.vault)?;
+    let row = w.home.session(w.owner)?.pin()?.view(w.vault)?;
     assert_eq!(
         row.pin.envelope().ok_or("sealed")?.summary().key_version(),
         KeyVersion::new(2)

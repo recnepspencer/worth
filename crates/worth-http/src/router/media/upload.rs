@@ -38,7 +38,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                 .framed(b"upload-v1")
                 .framed(path.as_bytes())
                 .framed(A::ACTION.name().as_bytes())
-                .framed(E::NAME.as_bytes())
+                .framed(E::ROW_NAME.as_bytes())
                 .framed(field.name().as_bytes())
                 .fixed(&I.to_le_bytes())
                 .finish(),
