@@ -22,7 +22,6 @@ const FEATURE: BranchId = BranchId::new(1);
 fn reader(home: &Home) {
     let enter = [Ability::Enter];
     grant(home, ALICE, &enter, GrantTarget::Branch(MAIN));
-    grant(home, ALICE, &enter, GrantTarget::Branch(FEATURE));
     grant(home, ALICE, &[Ability::Read], GrantTarget::Scope(SCOPE));
 }
 

@@ -18,6 +18,7 @@ mod suite {
     mod governance_twins;
     mod governed;
     mod group_publication;
+    mod inert_rollout;
 
     mod access_reuse;
     mod actuator_recovery;

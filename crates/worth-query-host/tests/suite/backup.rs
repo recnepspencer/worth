@@ -85,3 +85,106 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
 fn compile_fences_keep_storage_and_verification_operator_only() {
     trybuild::TestCases::new().compile_fail("tests/suite/ui/backup_*.rs");
 }
+
+#[test]
+fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
+    use super::effects_and_schedules::{builder, enroll, intent, ticket, Notify};
+    let clock = super::fixture::clock();
+    let builder = builder(&clock);
+    let release = builder.installed_release([1; 32]).unwrap();
+    let (home, _) = builder.open().unwrap();
+    use worth_query_host::{Ability, ArchivePlan, Grant, GrantTarget, Rights, MAIN};
+    let actor = enroll(&home, "editor");
+    let session = home.session(actor).unwrap();
+    let governance = home.governance();
+    governance
+        .grant(&Grant::allow(
+            governance.grant_id(b"delete"),
+            actor,
+            Rights::of(&[Ability::Delete]),
+            GrantTarget::Branch(MAIN),
+        ))
+        .unwrap();
+    let row = ticket(&session);
+    let branch = home.fork_environment(&session, "preview").unwrap();
+    session.branches().switch(branch).unwrap();
+    let id = session
+        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(9)))
+        .and_then(Acted::executed)
+        .unwrap()
+        .1
+        .effects()[0];
+    let parent = std::env::temp_dir().canonicalize().unwrap();
+    let dir = parent.join(format!("worth-preview-backup-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let limits = RecoveryLimits::default();
+    let request = BackupRequest {
+        attempt: [4; 32],
+        deployment: [1; 32],
+        limits,
+    };
+    let mut archive = BackupArchive::create(&dir).unwrap();
+    let storage = home.storage();
+    let receipt = storage.backup(&mut archive, request).unwrap();
+    let plan = ArchivePlan {
+        archive_id: [8; 32],
+        request: BackupRequest {
+            attempt: [5; 32],
+            ..request
+        },
+        hold_bytes_cap: 1 << 24,
+        max_frames_per_range: 16,
+    };
+    let base = storage.start_archive(&mut archive, plan).unwrap();
+    storage.activate_archive(&base).unwrap();
+    session.branches().switch(MAIN).unwrap();
+    let next = home.fork_environment(&session, "candidate").unwrap();
+    session.branches().switch(next).unwrap();
+    let (_, added) = session
+        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(10)))
+        .and_then(Acted::executed)
+        .unwrap();
+    assert!(home.effects().due_effects(8).unwrap().is_empty());
+    session.branches().switch(MAIN).unwrap();
+    session.branches().delete("candidate").unwrap();
+    let tip = storage
+        .archive_step(&mut archive, 16)
+        .unwrap()
+        .acknowledged
+        .unwrap();
+    drop(archive);
+    {
+        let archive = BackupArchive::open(&dir).unwrap();
+        let coverage = archive.coverage(tip, limits).unwrap();
+        let inspect = |lsn| {
+            let point = coverage.at_lsn(lsn).unwrap();
+            let report = coverage
+                .select(point)
+                .unwrap()
+                .inspect(&release, limits)
+                .unwrap();
+            assert_eq!(report.main_head, base.cut.main);
+            assert_eq!(report.applied, lsn - base.cut.through);
+            report
+        };
+        let before = inspect(base.cut.through);
+        let during = inspect(added.lsn());
+        let after = inspect(tip.through());
+        assert_eq!((before.branches, before.effects.pending), (2, 1));
+        assert_eq!((during.branches, during.effects.pending), (3, 2));
+        assert_eq!((after.branches, after.effects.pending), (2, 1));
+        assert_eq!(during.effects.cancelled, 0);
+        assert_eq!(after.effects.cancelled, 1);
+        assert!(during.home_grants > before.home_grants);
+        assert_eq!(after.home_grants, before.home_grants);
+    }
+    let verified = BackupArchive::open(&dir)
+        .unwrap()
+        .verify(receipt.id, limits)
+        .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(verified.inspect(&release, limits).unwrap().branches, 2);
+    let held = home.effects().effect(id).unwrap();
+    assert_eq!(held.origin(), branch);
+    assert!(!held.is_dispatchable());
+}

@@ -10,7 +10,7 @@ use worth_id::{BranchId, EntityId, ScopeKey};
 use super::inherited::InheritedTallies;
 use super::tally::Tally;
 use super::{Audience, Authorizer, Decision, DenialReason, PartitionAccess};
-use crate::facts::{Ability, Grant, GrantTarget, Rights, RowRef};
+use crate::facts::{Ability, Grant, GrantEffect, GrantTarget, Rights, RowRef};
 use crate::kernel::branch_row_share;
 use crate::Error;
 
@@ -163,8 +163,26 @@ impl<'a> Access<'a> {
         if !self.standing.active {
             return Decision::Denied(DenialReason::PrincipalInactive);
         }
-        self.tally(&[GrantTarget::Branch(branch)])
-            .decide(Rights::NONE.with(ability))
+        let target = GrantTarget::Branch(branch);
+        let needed = Rights::NONE.with(ability);
+        for effect in [GrantEffect::Deny, GrantEffect::Allow] {
+            let found = self.authorizer.facts().branch_vote(
+                branch,
+                &self.subjects,
+                ability,
+                effect,
+                self.audience.at(),
+                &mut |grant| {
+                    grant.effect() == effect && self.live_rights(target, grant).contains(ability)
+                },
+            );
+            match found {
+                None => return self.tally(&[target]).decide(needed),
+                Some(true) => return Tally::default().with_rights(effect, needed).decide(needed),
+                Some(false) => {}
+            }
+        }
+        Tally::default().decide(needed)
     }
 
     /// Whether `ability` is allowed on a row of `scope` holding no grant,
@@ -273,29 +291,28 @@ impl<'a> Access<'a> {
     /// through the caller's reusable `grants` buffer.
     pub(super) fn target_tally(&self, target: GrantTarget, grants: &mut Vec<Grant>) -> Tally {
         grants.clear();
-        self.authorizer.facts().grants_on(target, grants);
+        self.authorizer
+            .facts()
+            .grants_for(target, &self.subjects, grants);
+        grants.iter().fold(Tally::default(), |tally, grant| {
+            tally.with_rights(grant.effect(), self.live_rights(target, grant))
+        })
+    }
+
+    fn live_rights(&self, target: GrantTarget, grant: &Grant) -> Rights {
         let at = self.audience.at();
-        let purpose = self.audience.purpose();
-        grants
-            .iter()
-            .filter(|grant| {
-                grant.target() == target
-                    && grant.is_live_at(at)
-                    && grant.applies_to(purpose)
-                    && grant.applies_on(self.audience.branch())
-                    && match target {
-                        GrantTarget::Branch(branch) => grant.applies_on(branch),
-                        GrantTarget::Scope(_) | GrantTarget::Entity(_) => true,
-                    }
-                    && self.subjects.contains(&grant.subject())
-            })
-            .fold(Tally::default(), |tally, grant| {
-                let rights = self
-                    .authorizer
-                    .delegated_rights(grant, at)
-                    .unwrap_or(Rights::NONE);
-                tally.with_rights(grant.effect(), rights)
-            })
+        if grant.target() != target
+            || !grant.is_live_at(at)
+            || !grant.applies_to(self.audience.purpose())
+            || !grant.applies_on(self.audience.branch())
+            || !self.subjects.contains(&grant.subject())
+            || matches!(target,GrantTarget::Branch(branch) if !grant.applies_on(branch))
+        {
+            return Rights::NONE;
+        }
+        self.authorizer
+            .delegated_rights(grant, at)
+            .unwrap_or(Rights::NONE)
     }
 }
 

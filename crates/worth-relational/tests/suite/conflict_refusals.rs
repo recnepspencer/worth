@@ -20,12 +20,6 @@ fn world(conflicting: bool) -> Home {
     let home = home(schema(BranchPolicyDecl::new(POLICY), None));
     let merger = [Ability::Enter, Ability::Commit, Ability::Merge];
     grant(&home, ALICE, &merger, GrantTarget::Branch(MAIN));
-    grant(
-        &home,
-        ALICE,
-        &[Ability::Enter],
-        GrantTarget::Branch(FEATURE),
-    );
     let rows = [Ability::Read, Ability::Write];
     grant(&home, ALICE, &rows, GrantTarget::Scope(SCOPE));
     let label = home.act(MAIN, |tx| item(tx, "label", 1)).unwrap().0;

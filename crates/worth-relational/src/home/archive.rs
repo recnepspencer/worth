@@ -82,7 +82,12 @@ fn home_facts(root: &DbRoot, report: &mut PrefixReport) -> Result<(), Error> {
         SystemCluster::KeyedRuns,
         SystemCluster::HomeGrants,
     ] {
-        let range = RowKey::cluster_range(Scope::Home, cluster.id());
+        // Held preview markers share the cluster with their ledger records.
+        let range = if cluster == SystemCluster::Effects {
+            crate::effects::ledger_range()
+        } else {
+            RowKey::cluster_range(Scope::Home, cluster.id())
+        };
         let mut valid = Ok(());
         root.home_rows.scan(&range, |key, row| {
             if cluster == SystemCluster::KeyedRuns {
@@ -113,6 +118,10 @@ fn home_facts(root: &DbRoot, report: &mut PrefixReport) -> Result<(), Error> {
             }
         })?;
         valid?;
+    }
+    for branch in root.home_rows.grant_branches() {
+        root.home_rows
+            .branch_grants(branch, None, |_, _| report.home_grants += 1)?;
     }
     Ok(())
 }
@@ -184,7 +193,7 @@ pub fn inspect_prefix(
         applied: usize_to_u64(selected.len()),
         authority_floor: replay.clock,
         main_head: root.reference(MAIN)?.head,
-        branches: root.branches.len(),
+        branches: root.branches.keys().count(),
         commits: root.graph.by_id.len(),
         tags: reach.tags,
         blobs: blobs.len(),

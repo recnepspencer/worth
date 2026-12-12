@@ -20,6 +20,11 @@ pub struct HomeRecords {
 }
 
 impl HomeRecords {
+    /// Branches on this same snapshot, for joining host names to live references.
+    pub fn branches(&self) -> impl Iterator<Item = worth_id::BranchId> + '_ {
+        self.root.branches.keys().copied()
+    }
+
     /// The fields of global record `record`, if this root holds it.
     pub fn get(&self, record: EntityId) -> Result<Option<Vec<Value>>, Error> {
         Ok(self

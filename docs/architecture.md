@@ -319,8 +319,10 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   `Commit` on the branch before the host checks the key.
 - **Effects on speculative branches.** An action declared with
   `effect = external` is refused on a speculative branch (a memory-only fork
-  or an unadopted gesture). Environment forks start with an inert effect
-  posture.
+  or an unadopted gesture). Every non-genesis branch is permanently inert.
+  Durable previews may record held intents. Their origin prevents dispatch,
+  even after a merge or a change of Home posture. Deleting the preview
+  cancels its pending work and retains its ledger history.
 - **Required abilities.** An action declared `requires = <Ability>` runs
   only for a holder of it on its subject row. Admission decides it before
   a keyed run replays its receipt, and the commit decides it again
@@ -388,8 +390,7 @@ revocation by a holder of `Protect` on the target or by the grant's
 delegator; membership of a group whose row it holds `Protect` on, never a
 principal (registered, or any row of the principal table the spine's
 schema names), whose every grant a member would hold. The home rows
-these change reach every branch, so each change runs on `MAIN` wherever the
-session stands, and a row's `Protect` is decided on `MAIN`'s head for a
+these change reach every branch, so each change requires a session on `MAIN`, and a row's `Protect` is decided on `MAIN`'s head for a
 principal entering it by right: an edge or placement a fork holds protects
 no home row. Each change is judged on tracked facts when it begins and
 again as it seals, writes no branch (so needs no commit right there), and
@@ -509,9 +510,15 @@ Inspection never publishes a revision or wakes subscribers.
   footprint versions used by the resident memo decide reuse. Losing the
   base commit or exceeding the diff limit costs a recomputation. Ordinary
   `PinnedSnapshot::produce` remains a read with a resident cache.
-- Only the home owner can drive providers or fork the environment. The
+- `Home::fork_environment` names a durable preview of the captured session
+  branch. Its branch reference shares a commit and two grant roots, the
+  original basis and a flat overlay of edits and tombstones. Each right
+  remembers the newest fork that excluded it. A later fork can narrow
+  inherited rights without walking grants or past branches. Lookups still
+  evaluate current principal standing, memberships, windows and row policy.
+- Only the home owner can drive providers or seed a separate Home. The
   spine claims before dispatch and reconciles uncertain or orphaned claims
-  by key. An environment fork shares the lowered program and binds schedule
+  by key. A separate Home fork shares the lowered program and binds schedule
   handlers to its own core. Its distinct home id separates provider keys.
   Only newly enqueued effects can dispatch after opt-in.
 
@@ -744,6 +751,9 @@ keeps the hold. A missing or damaged interval breaks offline verification.
 A trusted range receipt bounds the entire check. Selection binds a base
 marker or exact epoch and digest to the inclusive LSN. Inspection applies
 the admitted prefix in private RAM via the same replay loop used at open.
+Both checkpoint and prefix inspection validate the grant partitions,
+including shadowed entries, and check held preview markers against their
+ledger records. Only ledger records contribute to effect counts.
 It can run deterministic index extraction. It never dispatches an effect,
 runs an action or creates a serving environment.
 

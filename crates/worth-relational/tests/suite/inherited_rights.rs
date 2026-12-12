@@ -224,11 +224,9 @@ fn an_ownership_edge_confined_to_a_fork_grants_no_home_lease_rights() {
     let fork = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
         .unwrap();
-    home.act(fork, |tx| {
-        lifecycle(tx, actor, fork)?;
-        tx.relate(OWNS, subject, parent)
-    })
-    .unwrap();
+    home.act(MAIN, |tx| lifecycle(tx, actor, fork)).unwrap();
+    home.act(fork, |tx| tx.relate(OWNS, subject, parent))
+        .unwrap();
     let mut tx = home.begin(fork, Some(actor)).unwrap();
     assert!(tx.permits(Ability::Write, subject).unwrap());
     assert_eq!(

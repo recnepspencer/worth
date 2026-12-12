@@ -140,8 +140,7 @@ pub(super) fn ops() -> Vec<Op> {
         poll,
         poll,
     ]);
-    // Schedules: one name on two branches (Bob forks before `MAIN` defines
-    // any, so his branch carries none of them), then Alice loses her row.
+    // Bob cannot define a schedule on his preview. Alice later loses her row.
     steps.extend([op("grant", BOB, (-1, 0, 0)), op("branch", BOB, (0, 0, 0))]);
     steps.extend([op("define", BOB, (2, 0, 0)), alice("define", (0, 0, 0))]);
     steps.extend([e("define", (1, 0, 0)), e("tick", (0, 0, 0))]);
@@ -161,5 +160,10 @@ pub(super) fn ops() -> Vec<Op> {
         e("advance", (10, 0, 0)),
     ]);
     steps.extend([e("tick", (0, 0, 0)), e("due", (0, 0, 0))]);
+    steps.extend([
+        e("held", (0, 0, 0)),
+        e("claim", (4, 0, 0)),
+        e("due", (0, 0, 0)),
+    ]);
     steps
 }

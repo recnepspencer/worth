@@ -12,6 +12,7 @@
 
 mod suite {
     mod fixture;
+    mod inert_rollout;
 
     mod action_approvals;
     mod action_required_abilities;

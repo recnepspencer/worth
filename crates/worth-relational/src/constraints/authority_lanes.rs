@@ -1,7 +1,7 @@
-//! Every principal, membership and grant row of a root's home rows, by the
+//! Principal, membership and global grant rows of a root's home rows, by the
 //! lane of authority it decides: a principal's or group's own rows (its
 //! status, the groups it joined and its grants on entities and scopes), and
-//! its grants on one branch. Built from the home rows the first time a
+//! branch grants loaded on demand. Built from the home rows the first time a
 //! posture is asked for, then carried across every commit by the rows it
 //! changes, like the membership closure. It is a function of the home rows
 //! alone, so a replay, a checkpoint and a reopen all reach the same lanes,
@@ -73,8 +73,44 @@ impl Lanes {
         self.timed != 0
     }
 
-    pub(crate) fn placement(&self, key: &RowKey) -> Option<Lane> {
-        self.placed.get(key).copied()
+    pub(crate) fn placement(&self, home: &RowSpace, key: &RowKey) -> Result<Option<Lane>, Error> {
+        if granted_branch(key).is_some() && key.cluster() == SystemCluster::HomeGrants.id() {
+            return home
+                .get(key)?
+                .map(|a| classify(key, a.cell(), a.stamp()).map(|(lane, _)| lane))
+                .transpose();
+        }
+        Ok(self.placed.get(key).copied())
+    }
+
+    /// Only the reached subjects of the inspected partition. A sibling
+    /// never contributes a holder of a branch-local delegation.
+    pub(crate) fn load_subject(
+        &mut self,
+        home: &RowSpace,
+        branch: BranchId,
+        subject: EntityId,
+    ) -> Result<(), Error> {
+        let mut result = Ok(());
+        home.branch_grants(
+            branch,
+            Some(&std::collections::BTreeSet::from([subject])),
+            |id, row| {
+                let key =
+                    super::grant_rows::grant_key(worth_authz::GrantTarget::Branch(branch), id);
+                if result.is_ok() {
+                    result = self.place(key, Some((row.cell(), row.stamp())));
+                }
+            },
+        )?;
+        result
+    }
+
+    pub(crate) fn for_lane<'a>(&'a self, local: &'a Self, lane: Lane) -> &'a Self {
+        match lane {
+            Lane::Subject(_) => self,
+            Lane::SubjectOn(..) => local,
+        }
     }
 
     /// The rows of `lane`, in key order.
@@ -172,6 +208,7 @@ fn classify(key: &RowKey, cell: &Cell, stamp: Stamp) -> Result<(Lane, LaneRow), 
 /// that names a subject. Branch protection is read whole by the posture.
 fn in_a_lane(key: &RowKey) -> bool {
     key.scope() == Scope::Home
+        && !(key.cluster() == SystemCluster::HomeGrants.id() && granted_branch(key).is_some())
         && ClusterSpec::of(key).is_ok_and(|spec| spec.disclosure == DisclosureInput::Decides)
         && key.cluster() != SystemCluster::BranchProtections.id()
 }

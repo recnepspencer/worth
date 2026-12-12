@@ -89,6 +89,7 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("UnboundedKeyRetired", HONEST, "Keyed"),
     ("KeyedEffectsUnprunedResurrection", HONEST, "Keyed"),
     ("StillUncertainRedispatches", HONEST, "Effects"),
+    ("InertClaim", HONEST, "Effects"),
     ("ScheduleOwnerGlobalOverwrite", SCHEDULES, "Schedules"),
     ("ScheduleHandlerFailureJamsBranch", SCHEDULES, "Schedules"),
 ]
@@ -111,6 +112,7 @@ WITNESSES: list[tuple[str, str]] = [
     ("ProductionWatch", "witnessThrottleHolds"),
     ("ProductionSchedules", "witnessRefusedFiringSpares"),
     ("ProductionEffects", "witnessStillUncertainKept"),
+    ("ProductionEffects", "witnessInertClaimRefused"),
     ("Production", "witnessBobDiverges"),
 ]
 

@@ -55,6 +55,15 @@ pub(super) fn schedule(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<
     Ok(MAIN)
 }
 
+/// Only the defining commit inserts the alarm. Its presence tracks the
+/// schedule row across history, independently of later writes to FIRED.
+pub(super) fn transfers_definition(sim: &Sim, target: BranchId, rows: &super::model::Rows) -> bool {
+    sim.model.schedule.is_some_and(|id| {
+        let key = (EntityId::new(ALARM, id.slot(), 0), super::model::DIR);
+        sim.model.rows(target).contains_key(&key) != rows.contains_key(&key)
+    })
+}
+
 /// What one candidate frontier does at `now`: the ordinal it fires, if
 /// any, and the frontier after.
 fn predict(front: Option<Front>, now: u64) -> (Option<u64>, Option<Front>) {

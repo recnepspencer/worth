@@ -138,7 +138,9 @@ impl Core {
         actor: Reader,
         at: Option<CommitId>,
     ) -> Result<Fenced, Error> {
-        self.decide(branch, actor, at, Ability::Enter)
+        let view = self.decide(branch, actor, at, Ability::Enter)?;
+        let posture = view.posture()?.into();
+        Ok(Fenced { posture, view })
     }
 
     /// Refuses unless `actor` holds `ability` on `branch` itself, through
@@ -171,7 +173,7 @@ impl Core {
             GrantTarget::Entity(_) | GrantTarget::Scope(_) => Ability::Commit,
         };
         match self.decide(branch, actor, None, gate) {
-            Ok(fenced) => Ok(fenced.view.permits(ability, target)?),
+            Ok(view) => Ok(view.permits(ability, target)?),
             Err(refused) if refuses(&refused, branch, gate) => Ok(false),
             Err(other) => Err(other),
         }
@@ -198,13 +200,12 @@ impl Core {
         actor: Reader,
         at: Option<CommitId>,
         ability: Ability,
-    ) -> Result<Fenced, Error> {
+    ) -> Result<ReadView, Error> {
         let opened =
             Unknown::Branch.absent(self.rel.view(branch, actor, at).map_err(Error::from))?;
         let view = opened.ok_or_else(|| missing(actor.principal(), ability, branch))?;
         view.require_on_branch(ability)?;
-        let posture = view.posture()?.into();
-        Ok(Fenced { posture, view })
+        Ok(view)
     }
 
     /// `principal`'s disclosure posture on `branch` now, without a view:

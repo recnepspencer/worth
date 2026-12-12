@@ -1,6 +1,11 @@
 {
-  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor"],
+  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment"],
   "theorems": [
+    {"name": "Environment.fork_bound", "type": "∀ (s : Environment.Snapshot) (depth : Nat), Environment.descend s depth = s ∧ (Environment.refs (Environment.descend s depth)).length ≤ 3"},
+    {"name": "Environment.shared_trace", "type": "Environment.trace (Environment.Snapshot.mk (some 0) (some 1) (some 2)) 3 = Environment.rootVector"},
+    {"name": "Environment.effective_intersection", "type": "∀ (w cut now : Nat) (keep : Bool), w < now → Environment.visible w (Environment.narrow cut now keep) = (Environment.visible w cut && keep)"},
+    {"name": "Environment.nested_narrowing", "type": "∀ (w cut a b : Nat) (x y : Bool), w < a → a < b → Environment.visible w (Environment.narrow (Environment.narrow cut a x) b y) = (Environment.visible w cut && x && y)"},
+    {"name": "Environment.reachable", "type": "[Environment.visible 1 0, Environment.visible 1 (Environment.narrow 0 2 false), Environment.visible 1 (Environment.narrow (Environment.narrow 0 2 false) 4 true), Environment.visible 3 (Environment.narrow (Environment.narrow 0 2 false) 4 true)].map Bool.toNat = Environment.vector"},
     {"name": "GroupSum.source_perm",
      "type": "open GroupSum in ∀ {xs ys : List Row}, xs.Perm ys → ∀ (o : Id) (b : Int), source xs o b = source ys o b"},
     {"name": "GroupSum.source_split",

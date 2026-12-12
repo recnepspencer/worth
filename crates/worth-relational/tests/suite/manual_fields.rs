@@ -26,12 +26,6 @@ fn repriced(price: ManualField, repriced: i64) -> (Home, EntityId) {
     grant(
         &home,
         ALICE,
-        &[Ability::Enter],
-        GrantTarget::Branch(FEATURE),
-    );
-    grant(
-        &home,
-        ALICE,
         &[Ability::Read, Ability::Write],
         GrantTarget::Scope(SCOPE),
     );

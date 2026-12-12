@@ -24,6 +24,7 @@ pub(super) const SENSITIVE: u8 = 2;
 
 #[derive(Clone, Debug)]
 pub(super) struct Node {
+    pub(super) branch: BranchId,
     pub(super) parents: Vec<CommitId>,
     pub(super) rows: Arc<Rows>,
     pub(super) effects: Vec<u64>,
@@ -73,6 +74,7 @@ pub(super) struct Model {
     pub(super) branches: BTreeMap<BranchId, Branch>,
     pub(super) grants: Grants,
     pub(super) effects: BTreeMap<u64, Effect>,
+    pub(super) origins: BTreeMap<u64, BranchId>,
     pub(super) receipts: BTreeMap<(BranchId, [u8; 32]), ([u8; 32], Timestamp)>,
     /// The simulation's one schedule, once defined.
     pub(super) schedule: Option<EntityId>,
@@ -100,6 +102,7 @@ pub(super) struct Merged {
 impl Model {
     pub(super) fn new(main: BranchId, genesis: CommitId) -> Self {
         let node = Node {
+            branch: main,
             parents: Vec::new(),
             rows: Arc::default(),
             effects: Vec::new(),
@@ -117,6 +120,7 @@ impl Model {
             branches: BTreeMap::from([(main, branch)]),
             grants: Grants::default(),
             effects: BTreeMap::new(),
+            origins: BTreeMap::new(),
             receipts: BTreeMap::new(),
             schedule: None,
             frontiers: vec![None],
@@ -149,11 +153,13 @@ impl Model {
         reference.redo = None;
         reference.group = group;
         for effect in &effects {
+            self.origins.insert(*effect, branch);
             self.effects.insert(*effect, Effect::Pending);
         }
         self.commits.insert(
             id,
             Node {
+                branch,
                 parents,
                 rows: Arc::new(rows),
                 effects,
@@ -189,10 +195,23 @@ impl Model {
                 );
                 // Its effects are home rows alone: no undo of the branch reaches them.
                 for effect in effects {
+                    self.origins.insert(effect, branch);
                     self.effects.insert(effect, Effect::Pending);
                 }
             }
         }
+    }
+
+    /// A shared commit can only move its own branch's ledger records.
+    pub(super) fn owned_effects<'a>(
+        &'a self,
+        branch: BranchId,
+        span: &'a [CommitId],
+    ) -> impl Iterator<Item = u64> + 'a {
+        span.iter()
+            .map(|id| &self.commits[id])
+            .filter(move |node| node.branch == branch)
+            .flat_map(|node| node.effects.iter().copied())
     }
 
     /// What `undo` of `branch` rewinds, and where to.

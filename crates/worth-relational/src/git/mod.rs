@@ -2,6 +2,7 @@
 //! content-addressed commit graph, and the structural three-way merge.
 
 mod branch_ref;
+pub(crate) use branch_ref::Execution;
 mod commit_meta;
 mod commit_page;
 mod conflict;

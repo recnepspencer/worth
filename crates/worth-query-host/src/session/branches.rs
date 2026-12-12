@@ -11,8 +11,9 @@
 //! revocation landing after this door's own check still refuses it. A branch the principal may not read is not found by
 //! name and is never listed.
 
+use crate::{EffectPosture, Home};
 use worth_authz::{Ability, BranchProtection};
-use worth_id::{BranchId, EntityId};
+use worth_id::BranchId;
 use worth_relational::{DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Sharing};
 
 use super::Session;
@@ -35,7 +36,8 @@ fn lookup(core: &Core, name: &str) -> Result<Option<BranchId>, Error> {
 /// `from`.
 fn fork_named(
     core: &Core,
-    (from, by): (BranchId, EntityId),
+    (from, by): (BranchId, worth_id::EntityId),
+    protection: ForkProtection,
     name: &str,
     durability: DurabilityPolicy,
     ceiling: ForkGrantCeiling,
@@ -43,7 +45,7 @@ fn fork_named(
     let plan = ForkPlan {
         durability,
         ceiling,
-        protection: ForkProtection::Set(core.program.protection_for(name)),
+        protection,
         by: Some(by),
     };
     // The name is checked and taken in the fork's own edit, against the
@@ -54,14 +56,47 @@ fn fork_named(
         if records.get::<BranchName>(name.as_bytes())?.is_some() {
             return Err(Error::BranchName { exists: true });
         }
-        records.put(&BranchName {
+        BranchName {
             name: name.to_owned(),
             branch,
-        })
+        }
+        .install(&mut records)
     })
 }
 
+impl<P: worth_query_decl::WorthProgram> Home<P> {
+    /// Shares the admitted branch head in a durable, permanently inert environment.
+    pub fn fork_environment(&self, source: &Session<P>, name: &str) -> Result<BranchId, Error> {
+        if !std::sync::Arc::ptr_eq(&self.core, &source.core) {
+            return Err(Error::BranchName { exists: false });
+        }
+        self.core.admit(FrontDoorOp::Branches)?;
+        let from = source.branch()?;
+        let reader = source.reader();
+        let protection =
+            ForkProtection::Environment(self.core.program.protection_for(name), reader);
+        fork_named(
+            &self.core,
+            (from, reader.principal()),
+            protection,
+            name,
+            DurabilityPolicy::PowerLossDurable,
+            ForkGrantCeiling::inherit_all(),
+        )
+    }
+}
+
 impl<'s, P> SessionBranches<'s, P> {
+    /// The effective dispatch policy at the captured branch.
+    pub fn effect_posture(&self) -> Result<EffectPosture, Error> {
+        let branch = self.session.branch()?;
+        self.require(branch, Ability::Enter)?;
+        if !self.core().rel.branch(branch)?.is_live() {
+            return Ok(EffectPosture::Inert);
+        }
+        Ok(self.core().rel.effect_posture()?)
+    }
+
     pub(super) fn new(session: &'s Session<P>) -> Self {
         Self { session }
     }
@@ -105,7 +140,14 @@ impl<'s, P> SessionBranches<'s, P> {
         let from = self.session.branch()?;
         self.require(from, Ability::Fork)?;
         let by = self.session.principal();
-        fork_named(self.core(), (from, by), name, durability, ceiling)
+        fork_named(
+            self.core(),
+            (from, by),
+            ForkProtection::Set(self.core().program.protection_for(name)),
+            name,
+            durability,
+            ceiling,
+        )
     }
 
     /// The branch named `name`; a branch the principal may not read is
@@ -124,7 +166,7 @@ impl<'s, P> SessionBranches<'s, P> {
         let core = self.core();
         core.admit(FrontDoorOp::Branches)?;
         let mut named = Vec::new();
-        for BranchName { name, branch } in core.records().list::<BranchName>()? {
+        for BranchName { name, branch } in core.records().names()? {
             if name.starts_with(prefix) && self.readable(branch)? {
                 named.push((name, branch));
             }
@@ -157,7 +199,11 @@ impl<'s, P> SessionBranches<'s, P> {
         let core = self.core();
         core.rel
             .delete_branch(branch, Some(self.session.principal()), |edit| {
-                RecordTxn::new(edit).remove::<BranchName>(name.as_bytes())
+                BranchName {
+                    name: name.to_owned(),
+                    branch,
+                }
+                .forget(&mut RecordTxn::new(edit))
             })?;
         Ok(())
     }
@@ -171,6 +217,10 @@ impl<'s, P> SessionBranches<'s, P> {
     /// refused unless it holds protect on the branch. A branch's
     /// protection is a home row no undo or checkout rewinds.
     pub fn protect(&self, branch: BranchId, protection: BranchProtection) -> Result<(), Error> {
+        let from = self.session.branch()?;
+        if from != branch {
+            self.core().require_live(from)?;
+        }
         self.require(branch, Ability::Protect)?;
         let sharing = Sharing::Shared(protection);
         let by = Some(self.session.principal());

@@ -208,7 +208,14 @@ impl EffectRecord {
     /// Whether the ledger permits driving this row. Inherited effects and
     /// duplicate operations owned by another ledger row stay inactive.
     pub fn is_dispatchable(&self) -> bool {
-        self.dispatchable && self.progress.waiting_on.is_none()
+        self.dispatchable && self.origin.get() == 0 && self.progress.waiting_on.is_none()
+    }
+
+    pub(crate) fn require_dispatchable(&self) -> Result<(), Error> {
+        if !self.is_dispatchable() {
+            return Err(Error::EffectDispatchHeld { effect: self.id });
+        }
+        Ok(())
     }
 
     pub(crate) fn cell(&self) -> Cell {

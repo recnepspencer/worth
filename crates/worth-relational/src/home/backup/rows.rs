@@ -37,7 +37,7 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
             }
             Ok(())
         }
-        SystemCluster::Effects => {
+        SystemCluster::Effects if *key == crate::effects::effect_key(key.entity().slot()) => {
             let record = crate::effects::record::EffectRecord::decode(fields)?;
             if *key != crate::effects::effect_key(record.id()) {
                 return Err(Error::Corrupt("effect ledger key"));
@@ -85,7 +85,8 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
             crate::home::due::decode_turn(fields).map(|_| ())
         }
         SystemCluster::EffectOperation => crate::home::operation::check_owner(root, *key),
-        SystemCluster::EffectDead
+        SystemCluster::Effects
+        | SystemCluster::EffectDead
         | SystemCluster::EffectDue
         | SystemCluster::EffectFlight
         | SystemCluster::EffectWait => {

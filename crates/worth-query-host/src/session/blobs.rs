@@ -23,6 +23,7 @@ impl<'s, P> SessionBlobs<'s, P> {
     pub fn writer(&self) -> Result<BlobUpload, Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::Blobs)?;
+        core.require_live(self.session.branch()?)?;
         Ok(core.rel.begin_upload(self.session.principal())?)
     }
 
@@ -38,6 +39,7 @@ impl<'s, P> SessionBlobs<'s, P> {
     pub fn resume(&self, id: StagedBlobId) -> Result<BlobUpload, Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::Blobs)?;
+        core.require_live(self.session.branch()?)?;
         Ok(core.rel.resume_upload(self.session.principal(), id)?)
     }
 
@@ -45,6 +47,7 @@ impl<'s, P> SessionBlobs<'s, P> {
     pub fn abort_staged(&self, id: StagedBlobId) -> Result<(), Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::Blobs)?;
+        core.require_live(self.session.branch()?)?;
         Ok(core.rel.abort_upload(self.session.principal(), id)?)
     }
 

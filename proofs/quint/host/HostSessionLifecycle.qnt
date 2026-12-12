@@ -238,7 +238,7 @@ module HostSessionLifecycle {
     memo: Set[{ post: Post, ver: int, value: int }],
     watch: Watch, agg: Agg, pin: Pin, lastFp: Post,
     receipts: Set[Receipt], watermark: int, runs: int, keyIdx: Set[(int, int)], executed: Set[(int, int)],
-    effects: int -> int, effRun: int -> int, dispatched: int -> int, resets: int -> int, nextEffect: int,
+    inert: Set[int], effects: int -> int, effRun: int -> int, dispatched: int -> int, resets: int -> int, nextEffect: int,
     scheds: int -> Sched, definedBy: int -> int,
     draft: bool, ahead: int, behind: int,
     last: Last, ghost: Ghost,
@@ -308,7 +308,7 @@ module HostSessionLifecycle {
       memo: Set(), watch: closedWatch, agg: closedAgg, pin: closedPin, lastFp: noPost,
       receipts: Set(), watermark: 0, runs: 0, keyIdx: Set(), executed: Set(),
       effects: EFFECTS.mapBy(_ => ABSENT), effRun: EFFECTS.mapBy(_ => -1),
-      dispatched: EFFECTS.mapBy(_ => 0), resets: EFFECTS.mapBy(_ => 0), nextEffect: 0,
+      inert: Set(), dispatched: EFFECTS.mapBy(_ => 0), resets: EFFECTS.mapBy(_ => 0), nextEffect: 0,
       scheds: SLOTS.mapBy(_ => noSched), definedBy: SLOTS.mapBy(_ => -1),
       draft: false, ahead: 0, behind: 0,
       last: { op: "open", outcome: "ok", v1: if (rb) 1 else 0, v2: 0 }, ghost: clean,
@@ -621,9 +621,18 @@ module HostSessionLifecycle {
       say(after, "retire", "ok", gone.size(), 0)
     }
 
+  // A9: commit/splice.rs binds the immutable origin at enqueue.
+  // effects/record.rs gates release. FOCUS 7 plants InertClaim by
+  // omitting this gate in the effect family. The operator stays live.
+  // A held intent keeps its enqueue origin, even when the host is live.
+  pure def heldIntent(w: World): World =
+    if (w.crashed or w.nextEffect >= 6) say(w,"held","refused",0,0)
+    else say({ ...w, effects: w.effects.set(w.nextEffect, PENDING),
+           inert: w.inert.union(Set(w.nextEffect)), nextEffect: w.nextEffect + 1 }, "held","ok",0,0)
+
   pure def claim(w: World, e: int): World =
     if (w.crashed) say(w, "claim", "crashed", 0, 0)
-    else if (w.effects.get(e) != PENDING) say(w, "claim", "refused", 0, 0)
+    else if ((FOCUS != 7 and w.inert.contains(e)) or w.effects.get(e) != PENDING) say(w, "claim", "refused", 0, 0)
     else {
       val again = w.dispatched.get(e) > w.resets.get(e)
       val after = { ...w, effects: w.effects.set(e, INFLIGHT), dispatched: w.dispatched.set(e, w.dispatched.get(e) + 1),
@@ -646,6 +655,7 @@ module HostSessionLifecycle {
     val s = w.effects.get(e)
     val open = s == INFLIGHT or s == UNCERTAIN
     if (w.crashed) say(w, "reconcile", "crashed", 0, 0)
+    else if (w.inert.contains(e)) say(w, "reconcile", "refused", 0, 0)
     else if (s == ABSENT) say(w, "reconcile", "absent", 0, 0)
     else if (s == PENDING) say(w, "reconcile", "retry", s, 0)
     else if (s == UNCERTAIN and k == 1) {
@@ -659,7 +669,7 @@ module HostSessionLifecycle {
     else say({ ...w, effects: w.effects.set(e, UNCERTAIN) }, "reconcile", "recorded", UNCERTAIN, 0)
   }
 
-  pure def due(w: World): World = say(w, "due", "ok", EFFECTS.filter(e => w.effects.get(e) == PENDING).size(), 0)
+  pure def due(w: World): World = say(w, "due", "ok", EFFECTS.filter(e => not(w.inert.contains(e)) and w.effects.get(e) == PENDING).size(), 0)
 
   // ---- schedules -----------------------------------------------------------------
 
@@ -669,6 +679,7 @@ module HostSessionLifecycle {
 
   pure def define(w: World, who: int, slot: int): World =
     if (w.crashed) say(w, "define", "crashed", 0, 0)
+    else if (branchOf(slot) != MAIN and not(OWNER_BY_NAME)) say(w, "define", "denied", 0, 0)
     else if (w.scheds.get(slot).defined) say(w, "define", "exists", 0, 0)
     else if (not(mayWrite(w, who, branchOf(slot)))) say(w, "define", "denied", 0, 0)
     else {
@@ -764,7 +775,7 @@ module HostSessionLifecycle {
   // effect ledger, 6 schedules. 0 offers every operation, as simulation
   // explores it. Bob's grant is in every family.
   pure def op0(name: str): Op = { op: name, who: ALICE, a: 0, b: 0, c: 0 }
-  pure def on(families: Set[int]): bool = FOCUS == 0 or families.contains(FOCUS)
+  pure def on(families: Set[int]): bool = FOCUS == 0 or families.contains(if (FOCUS == 7) 5 else FOCUS)
 
   var s: St
 
@@ -815,6 +826,7 @@ module HostSessionLifecycle {
             nondet n = oneOf(Set(0, 1)) s' = both(s, w => keyed(w, who, raw, mode, n)) },
     all { on(Set(5)), s' = both(s, w => keyed(w, ALICE, 1, 0, 1)) },
     all { on(Set(4)), nondet d = oneOf(Set(0, 300)) s' = both(s, w => retire(w, d)) },
+    all { on(Set(5)), s' = both(s, w => heldIntent(w)) },
     all { on(Set(5)), s' = both(s, w => claim(w, 0)) },
     all { on(Set(5)), nondet k = oneOf(Set(0, 1)) s' = both(s, w => settle(w, 0, k)) },
     all { on(Set(5)), nondet k = oneOf(Set(0, 1, 2)) s' = both(s, w => reconcile(w, 0, k)) },
@@ -850,12 +862,13 @@ module HostSessionLifecycle {
   }
 
   pure def honestW(w: World): bool =
-    not(w.ghost.doubleExec) and not(w.ghost.unboundedRetired) and not(w.ghost.resurrected)
+    w.inert.forall(e => w.effects.get(e) == PENDING and w.dispatched.get(e) == 0)
+      and not(w.ghost.doubleExec) and not(w.ghost.unboundedRetired) and not(w.ghost.resurrected)
       and not(w.ghost.redispatched) and w.receipts.forall(r => r.issued >= w.watermark)
   pure def honest(st: St): bool = honestW(st.w1) and honestW(st.w2)
 
   pure def schedW(w: World): bool =
-    not(w.ghost.jammed) and not(w.ghost.wrongActor)
+    not(w.scheds.get(2).defined) and not(w.ghost.jammed) and not(w.ghost.wrongActor)
       and SLOTS.forall(slot => not(w.scheds.get(slot).defined) or w.scheds.get(slot).definer == w.definedBy.get(slot))
   pure def schedules(st: St): bool = schedW(st.w1) and schedW(st.w2)
 
@@ -870,6 +883,7 @@ module HostSessionLifecycle {
   // ---- reachability witnesses -----------------------------------------------------------
 
   val ws = s.w2
+  val witnessInertClaimRefused = ws.inert.contains(0) and ws.last.op == "claim" and ws.last.outcome == "refused"
   val witnessNormalCommit = ws.last.op == "edit" and ws.last.outcome == "ok"
   val witnessRevocationReDecidesMemo =
     ws.last.op == "memo" and ws.last.outcome == "produced" and ws.last.v1 == -1 and ws.rows.get(0).live and ws.aliceChanges > 0

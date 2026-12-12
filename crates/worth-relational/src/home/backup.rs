@@ -184,7 +184,7 @@ pub(super) fn load_base(
         cut,
         pages: base.page_count(),
         blobs: base.blobs().len(),
-        branches: root.branches.len(),
+        branches: root.branches.keys().count(),
         commits: root.graph.by_id.len(),
         entries,
         tags: reach.tags,
@@ -234,11 +234,12 @@ pub(super) fn check_structure(
     reach: &Reachability,
     blobs: &BTreeMap<BlobId, u64>,
 ) -> Result<(), Error> {
-    for (branch, derived) in root.derived.entries() {
+    for (branch, derived) in root.derived.values().flat_map(|slot| slot.entries()) {
         if root.branches.get(branch).map(|reference| reference.head) != Some(derived.head()) {
             return Err(Error::Corrupt("derived branch head"));
         }
     }
+    root.home_rows.inspect_grants()?;
     rows(root, &root.home_rows, Scope::Home, schema, None)?;
     let graph = &root.graph;
     if graph.by_id.len() != graph.by_ordinal.len() {

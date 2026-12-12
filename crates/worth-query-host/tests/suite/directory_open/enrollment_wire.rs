@@ -43,15 +43,16 @@ fn only_canonical_genesis_can_enroll() {
     let [scope, branch] = grants();
     let record = incarnation("ordered", &[scope, branch]);
     assert_eq!(record, incarnation("reversed", &[branch, scope]));
-    // Column fingerprint, authority clock, tag, incarnation, declarations.
-    const OPTION: usize = 8 + 8 + 1 + 8 + 64;
+    // Column fingerprint, authority clock, tag, class, incarnation, declarations.
+    const OPTION: usize = 8 + 8 + 1 + 1 + 8 + 64;
     const STANDING: usize = OPTION + 1 + 4;
     assert_eq!(record[16], 5);
     assert_eq!(record[OPTION], 1);
     assert_eq!(record[OPTION + 1..STANDING], 3_u32.to_le_bytes());
     assert_eq!(record[STANDING], 1); // Home scope
     for (name, offset, byte, refusal) in [
-        ("non-genesis", 17, 2, "REL_CORRUPT"),
+        ("wrong-class", 17, 0, "REL_VALUE"),
+        ("non-genesis", 18, 2, "REL_CORRUPT"),
         ("invalid-option", OPTION, 2, "REL_VALUE"),
         ("branch-row", STANDING, 0, "REL_VALUE"),
         (
@@ -112,6 +113,47 @@ fn replay_requires_strict_grant_order_and_distinct_targets() {
             let [a, b] = replacement;
             append(path, &[prefix, a, b].concat());
             refused(path, ExistingOnly, HOME, "REL_VALUE");
+        });
+    }
+}
+
+#[test]
+fn a_missing_or_live_fork_class_refuses_open_before_any_write() {
+    let mut log = Vec::new();
+    in_directory("fork-class", |path| {
+        let (home, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+            .initial_owner(b"creator", grants())
+            .open()
+            .unwrap();
+        let actor = home.governance().find_principal(b"creator").unwrap().0;
+        home.fork_environment(&home.session(actor).unwrap(), "preview")
+            .unwrap();
+        drop(home);
+        let (_, recovery) = store(path);
+        log.extend(
+            recovery
+                .records()
+                .iter()
+                .map(|record| record.payload().to_vec()),
+        );
+    });
+    let [genesis, fork] = log.as_slice() else {
+        panic!("genesis and one atomic fork")
+    };
+    // Fingerprint, clock, fork tag, branch id, source id, durability.
+    const CLASS: usize = 8 + 8 + 1 + 8 + 8 + 1;
+    assert_eq!((fork[16], fork[CLASS]), (2, 0));
+    for (name, code) in [("live-fork", "REL_CORRUPT"), ("missing-class", "REL_VALUE")] {
+        in_directory(name, |path| {
+            let mut bad = fork.clone();
+            if name == "live-fork" {
+                bad[CLASS] = 1;
+            } else {
+                bad.truncate(CLASS);
+            }
+            append(path, genesis);
+            append(path, &bad);
+            refused(path, ExistingOnly, HOME, code);
         });
     }
 }

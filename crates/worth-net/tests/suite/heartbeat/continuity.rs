@@ -90,6 +90,28 @@ fn crossing_both_ends_of_a_deny_window_interrupts_entry() -> Test {
 }
 
 #[test]
+fn a_fork_keeps_its_entry_window_after_main_revokes_the_deny() -> Test {
+    let w = World::new()?;
+    let g = w.home.governance();
+    let deny = window(&w);
+    g.grant(&deny)?;
+    let planner = w.home.session(w.planner)?;
+    let fork = w.home.fork_environment(&planner, "preview")?;
+    g.revoke(deny.target(), deny.id())?;
+    let mut main = w.server(b"worker")?;
+    let mut preview = w.on_branch(b"worker", fork)?;
+    let mut live = w.open(&mut main)?;
+    let mut old = w.open(&mut preview)?;
+    let frame = old.request(1, 7)?;
+    // Skip the entire inherited deny interval between socket turns.
+    w.clock.advance(Duration::from_micros(200))?;
+    old.revoked(&mut preview, &frame)?;
+    live.submit(&mut main, 1, 8, ReportStatus::Accepted)?;
+    w.open(&mut preview)?
+        .submit(&mut preview, 1, 9, ReportStatus::Accepted)
+}
+
+#[test]
 fn entry_loss_is_permanent_whether_or_not_the_deny_was_observed() -> Test {
     for check in [true, false] {
         let w = World::new()?;

@@ -40,7 +40,7 @@ impl RowSpace {
         Ok(())
     }
 
-    fn write(
+    pub(super) fn write(
         &mut self,
         changes: &[RowChange],
         stamp_of: impl Fn(&RowChange) -> Stamp,
@@ -49,6 +49,10 @@ impl RowSpace {
         let mut bundled: BTreeMap<RowKey, Vec<AspectWrite>> = BTreeMap::new();
         for change in changes {
             let (key, stamp) = (change.key, stamp_of(change));
+            if let Some(branch) = super::grants::partition(&key) {
+                self.write_grant(branch, change, stamp)?;
+                continue;
+            }
             if !key.bundled() {
                 edits.push(match &change.after {
                     Some(cell) => Edit::Put(

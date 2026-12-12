@@ -29,6 +29,19 @@ impl<'r> RecordEdit<'r> {
         }
     }
 
+    /// Canonical address of a keyed host record. Lifecycle validation
+    /// uses the same address as the writer, including on removal.
+    pub fn record_id(space: &str, key: &[u8]) -> EntityId {
+        use worth_id::{derive, Domain, SystemTable};
+        let [a, b, c, d, e, f, g, h, i, j, k, l, ..] =
+            derive(Domain::Record, &[space.as_bytes(), key]);
+        EntityId::new(
+            SystemTable::HostRecords.table(),
+            u64::from_le_bytes([a, b, c, d, e, f, g, h]) >> 1,
+            u32::from_le_bytes([i, j, k, l]),
+        )
+    }
+
     /// The fields of global record `record`: this edit's last write of it,
     /// else the newest root's.
     pub fn get(&self, record: EntityId) -> Result<Option<Vec<Value>>, Error> {
@@ -92,5 +105,126 @@ impl Home {
             })
         })?;
         Ok((answer.ok_or(Error::Poisoned)?, receipt))
+    }
+}
+
+// A movement can carry a name and its reverse label, or a history
+// entry and the exact corresponding index edit. Validate the complete
+// pair against the pre-movement snapshot, never a callback-supplied tag.
+impl RecordEdit<'_> {
+    pub(super) fn check_lifecycle(
+        &self,
+        branch: BranchId,
+        adding: bool,
+        history: bool,
+    ) -> Result<(), Error> {
+        if self.writes.is_empty() {
+            return Ok(());
+        }
+        let refused = Error::EffectPosture { branch };
+        let [first, second, tail @ ..] = self.writes.as_slice() else {
+            return Err(refused);
+        };
+        let old = self.home.get(&first.key)?;
+        let row = if adding {
+            if old.is_some() {
+                return Err(refused);
+            }
+            first.after.as_deref()
+        } else {
+            if first.after.is_some() {
+                return Err(refused);
+            }
+            old.as_ref().map(|a| a.cell().as_ref())
+        };
+        let Some([Value::Bytes(tag), fields @ ..]) = row else {
+            return Err(refused);
+        };
+        let key = tag.as_bytes();
+        let id = branch.get();
+        let line = id.to_le_bytes();
+        let at = |space, key: &[u8]| record_key(Self::record_id(space, key));
+        if first.key == at("worth.host.branch-name", key) {
+            let label = at("worth.host.branch-label", &line);
+            let previous = self.home.get(&label)?;
+            let paired = if adding {
+                second.after.as_deref()
+            } else {
+                previous.as_ref().map(|a| a.cell().as_ref())
+            };
+            if fields == [Value::UInt(id)]
+                && second.key == label
+                && tail.is_empty()
+                && previous.is_none() == adding
+                && second.after.is_some() == adding
+                && matches!(paired, Some([Value::Bytes(b), Value::Text(n)])
+                    if b.as_bytes() == line && n.as_bytes() == key)
+            {
+                return Ok(());
+            }
+            return Err(refused);
+        }
+        if !history {
+            return Err(refused);
+        }
+        let space = match fields {
+            [Value::UInt(_), Value::Bytes(commit)]
+                if key == line && commit.as_bytes().len() == 32 =>
+            {
+                "worth.host.history-line"
+            }
+            [Value::Bytes(commit), Value::UInt(_), Value::UInt(pin)]
+                if *pin == id && commit.as_bytes().len() == 32 =>
+            {
+                "worth.host.bookmark"
+            }
+            _ => return Err(refused),
+        };
+        let index = at(space, b"\0index");
+        if first.key != at(space, key) || second.key != index || first.key == index {
+            return Err(refused);
+        }
+        let mut expected = self.home.get(&index)?.map_or_else(
+            || {
+                vec![Value::Bytes(worth_value::InlineBytes::from_array(
+                    b"\0index",
+                ))]
+            },
+            |row| row.cell().to_vec(),
+        );
+        let entry = Value::Bytes(tag.clone());
+        if adding {
+            expected.push(entry);
+        } else {
+            if let Some(pos) = expected.iter().skip(1).position(|v| *v == entry) {
+                expected.remove(pos + 1);
+            } else {
+                return Err(refused);
+            }
+        }
+        if second.after.as_deref() != Some(expected.as_slice()) {
+            return Err(refused);
+        }
+        if tail.is_empty() {
+            return Ok(());
+        }
+        let boundary = at("worth.host.history-boundary", &[]);
+        if !adding
+            && space == "worth.host.history-line"
+            && let [write] = tail
+            && write.key == boundary
+        {
+            let old = self.home.get(&boundary)?;
+            let limit = match old.as_ref().map(|a| a.cell().as_ref()) {
+                None => id,
+                Some([_, Value::UInt(n)]) => id.max(*n),
+                _ => return Err(refused),
+            };
+            if matches!(write.after.as_deref(),Some([Value::Bytes(b),Value::UInt(n)]) if b.as_bytes().is_empty() && *n==limit)
+            {
+                return Ok(());
+            }
+        }
+        Err(refused)
     }
 }

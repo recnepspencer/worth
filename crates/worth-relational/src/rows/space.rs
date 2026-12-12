@@ -71,7 +71,11 @@ pub(crate) struct RowDiffed {
 }
 
 #[derive(Clone)]
-pub(crate) struct RowSpace(pub(super) RowTree, pub(super) LeaseWake);
+pub(crate) struct RowSpace(
+    pub(super) RowTree,
+    pub(super) LeaseWake,
+    pub(super) super::grants::Partitions,
+);
 
 /// The bundle a tree entry holds at a bundled key; a cell there is corrupt.
 pub(super) fn as_bundle(row: Option<&RowVersion>) -> Result<Option<&Arc<EntityBundle>>, Error> {
@@ -111,11 +115,16 @@ impl RowSpace {
         Self(
             PTree::new(PagedTreeStore::over(pages)),
             LeaseWake::Resident(None),
+            Default::default(),
         )
     }
 
     pub(crate) fn from_tree(tree: RowTree) -> Self {
-        Self(tree, LeaseWake::Cold(Default::default()))
+        Self(
+            tree,
+            LeaseWake::Cold(Default::default()),
+            Default::default(),
+        )
     }
 
     /// The physical tree, for what persists it or tracks reads on it.
@@ -124,6 +133,9 @@ impl RowSpace {
     }
 
     pub(crate) fn get(&self, key: &RowKey) -> Result<Option<Atom>, Error> {
+        if let Some(branch) = super::grants::partition(key) {
+            return self.2.get(&branch).map_or(Ok(None), |g| g.get(key.item()));
+        }
         if key.bundled() && key.item() != NO_ITEM {
             return Ok(None);
         }
@@ -144,6 +156,9 @@ impl RowSpace {
     /// the range cuts through answers for its aspects inside the range.
     pub(crate) fn range_stamp(&self, range: &RangeInclusive<RowKey>) -> Result<RangeStamp, Error> {
         let (low, high) = (*range.start(), *range.end());
+        if let Some(branch) = super::grants::partition(&low) {
+            return Ok(self.2.get(&branch).map(|g| g.version()).unwrap_or_default());
+        }
         if low > high {
             return Ok(RangeStamp::default());
         }
@@ -202,6 +217,19 @@ impl RowSpace {
         range: &RangeInclusive<RowKey>,
         mut each: impl FnMut(&RowKey, &Atom) -> Result<bool, Error>,
     ) -> Result<(), Error> {
+        if let Some(branch) = super::grants::partition(range.start()) {
+            let mut ordered = std::collections::BTreeMap::new();
+            self.branch_grants(branch, None, |id, row| {
+                ordered.insert(id, row);
+            })?;
+            for (id, row) in ordered {
+                let key = range.start().with_item(id);
+                if range.contains(&key) && !each(&key, &row)? {
+                    break;
+                }
+            }
+            return Ok(());
+        }
         let start = range.start().physical();
         let running = std::cell::Cell::new(true);
         let mut result = Ok(true);

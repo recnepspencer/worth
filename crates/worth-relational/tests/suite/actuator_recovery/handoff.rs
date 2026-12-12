@@ -72,27 +72,44 @@ fn hot_fresh_sends_cannot_starve_a_ready_retry_beyond_the_sleeping_page() {
     );
 }
 
-fn original(home: &Home, name: &str) -> (worth_id::BranchId, u64) {
+// Only MAIN can own an operation. A Home-only duplicate survives
+// undo of the domain commit, independently of its history.
+fn duplicate(home: &Home) -> u64 {
+    let receipt = home
+        .act(MAIN, |tx| {
+            tx.enqueue_effect(intent(1));
+            Ok(())
+        })
+        .unwrap()
+        .1;
+    assert!(receipt.commit().is_none());
+    receipt.effects()[0]
+}
+
+fn delete_preview(home: &Home, owner: u64) {
+    let before = home.effect(owner).unwrap();
     let branch = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
         .unwrap();
-    let first = home
+    let held = home
         .act(branch, |tx| {
-            label(tx, name, 1);
             tx.enqueue_effect(intent(1));
             Ok(())
         })
         .unwrap()
         .1
         .effects()[0];
-    (branch, first)
+    home.delete_branch(branch, None, |_| Ok::<_, Error>(()))
+        .unwrap();
+    assert_eq!(home.effect(held).unwrap().state(), State::Cancelled);
+    assert_eq!(home.effect(owner).unwrap(), before);
 }
 
 fn withdrawn_owner(seen: bool, delete: bool) {
     let (disk, time) = (RamDisk::new(), clock());
     let home = open(&disk, schema(), &time);
-    let (branch, first) = original(&home, "original");
-    let second = enqueue(&home, 1);
+    let first = enqueue(&home, 1);
+    let second = duplicate(&home);
     assert_eq!(custody::dispatch(&home, Sent::Uncertain).effect(), first);
     if seen {
         assert_eq!(
@@ -107,37 +124,30 @@ fn withdrawn_owner(seen: bool, delete: bool) {
     assert_eq!(home.effect(first).unwrap().state(), State::Pending);
     let deadline = home.effect(first).unwrap().next_due().unwrap();
     if delete {
-        home.delete_branch(branch, None, |_| Ok::<_, Error>(()))
-            .unwrap();
-        advance(&time, &home);
-        home.drive_effects(&Adapter(no_send, no_probe), 1).unwrap();
-    } else {
-        home.undo(branch, None).unwrap();
+        delete_preview(&home, first);
+        assert!(!home.effect(second).unwrap().is_dispatchable());
     }
+    home.undo(MAIN, None).unwrap();
     assert_eq!(home.effect(first).unwrap().state(), State::Cancelled);
     let closed = home.effect(first).unwrap();
     home.checkpoint().unwrap();
     drop(home);
     let home = open(&disk, schema(), &time);
-    if !delete {
-        home.drive_effects(&Adapter(no_send, no_probe), 1).unwrap();
-        assert_eq!(home.next_due().unwrap(), Some(deadline));
-        advance_to(&time, &home, deadline);
-    }
+    home.drive_effects(&Adapter(no_send, no_probe), 1).unwrap();
+    assert_eq!(home.next_due().unwrap(), Some(deadline));
+    advance_to(&time, &home, deadline);
     assert_eq!(custody::dispatch(&home, Sent::Completed).effect(), second);
     let successor = home.effect(second).unwrap();
     assert_eq!(
         (successor.generation(), successor.sends()),
         (closed.generation() + 1, 1)
     );
-    if !delete {
-        home.redo(branch, None).unwrap();
-        assert_eq!(
-            home.drive_effects(&Adapter(no_send, no_probe), 2).unwrap(),
-            Default::default()
-        );
-        assert_eq!(home.next_due().unwrap(), None);
-    }
+    home.redo(MAIN, None).unwrap();
+    assert_eq!(
+        home.drive_effects(&Adapter(no_send, no_probe), 2).unwrap(),
+        Default::default()
+    );
+    assert_eq!(home.next_due().unwrap(), None);
 }
 
 #[test]
@@ -151,7 +161,7 @@ fn undo_wakes_a_duplicate_that_already_waited_and_redo_cannot_resend() {
 }
 
 #[test]
-fn deleting_a_proven_unsent_owner_wakes_its_waiter() {
+fn deleting_a_preview_keeps_the_waiter_blocked_until_the_owner_withdraws() {
     withdrawn_owner(true, true);
 }
 
@@ -166,8 +176,8 @@ fn exhausted_owner(waiting: bool, delete: bool) {
     )
     .unwrap()
     .0;
-    let (branch, owner) = original(&home, "original");
-    let duplicate = waiting.then(|| enqueue(&home, 1));
+    let owner = enqueue(&home, 1);
+    let duplicate = waiting.then(|| duplicate(&home));
     assert_eq!(custody::dispatch(&home, Sent::Uncertain).effect(), owner);
     if let Some(id) = duplicate {
         home.drive_effects(&Adapter(no_send, no_probe), 1).unwrap();
@@ -180,10 +190,9 @@ fn exhausted_owner(waiting: bool, delete: bool) {
     assert_eq!(exhausted.disposition(), Status::SendsExhausted);
     assert_eq!(home.dead_letters(None, 2).unwrap(), [exhausted]);
     if delete {
-        home.delete_branch(branch, None, |_| Ok::<_, Error>(()))
-            .unwrap();
+        delete_preview(&home, owner);
     } else {
-        home.undo(branch, None).unwrap();
+        home.undo(MAIN, None).unwrap();
     }
     let duplicate = duplicate.unwrap_or_else(|| enqueue(&home, 1));
     time.advance(sec).unwrap();
@@ -215,7 +224,7 @@ fn a_new_duplicate_cannot_restart_an_exhausted_operation_after_undo() {
 }
 
 #[test]
-fn deleting_the_origin_keeps_an_exhausted_operation_parked() {
+fn deleting_a_preview_keeps_an_exhausted_operation_parked() {
     exhausted_owner(true, true);
 }
 
@@ -223,9 +232,9 @@ fn deleting_the_origin_keeps_an_exhausted_operation_parked() {
 fn withdrawal_before_first_release_preserves_the_fence_for_the_next_waiter() {
     let (disk, time) = (RamDisk::new(), clock());
     let home = open(&disk, schema(), &time);
-    let (a, first) = original(&home, "original");
-    let (b, second) = original(&home, "intermediate");
-    let third = enqueue(&home, 1);
+    let first = enqueue(&home, 1);
+    let second = add(&home, "intermediate", [3], 1);
+    let third = duplicate(&home);
     assert_eq!(
         home.drive_effects(&provider(Sent::Uncertain), 3)
             .unwrap()
@@ -239,18 +248,19 @@ fn withdrawal_before_first_release_preserves_the_fence_for_the_next_waiter() {
     let close = Adapter(no_send, |_: &Probe<'_>| Answer::ProvenNotExecuted);
     assert_eq!(home.drive_effects(&close, 1).unwrap().reconciled, 1);
     let deadline = home.effect(first).unwrap().next_due().unwrap();
-    home.undo(a, None).unwrap();
-    assert_eq!(home.effect(second).unwrap().next_due(), Some(deadline));
+    // Withdraw the intermediate waiter before the owner, in MAIN history order.
+    home.undo(MAIN, None).unwrap();
+    assert_eq!(home.effect(second).unwrap().state(), State::Cancelled);
     assert_eq!(home.effect(second).unwrap().generation(), 0);
-    home.undo(b, None).unwrap();
+    home.undo(MAIN, None).unwrap();
     assert_eq!(home.effect(third).unwrap().next_due(), Some(deadline));
     drop(home);
     let home = open(&disk, schema(), &time);
     advance_to(&time, &home, deadline);
     assert_eq!(custody::dispatch(&home, Sent::Accepted).effect(), third);
     assert_eq!(home.effect(third).unwrap().generation(), 2);
-    home.redo(a, None).unwrap();
-    home.redo(b, None).unwrap();
+    home.redo(MAIN, None).unwrap();
+    home.redo(MAIN, None).unwrap();
     home.drive_effects(&Adapter(no_send, no_probe), 2).unwrap();
     assert_eq!(
         home.next_due().unwrap(),
@@ -262,8 +272,8 @@ fn withdrawal_before_first_release_preserves_the_fence_for_the_next_waiter() {
 fn confirmation_contradicting_a_transferred_fence_stops_the_successor() {
     let time = clock();
     let home = open(&RamDisk::new(), schema(), &time);
-    let (branch, _) = original(&home, "original");
-    let next = enqueue(&home, 1);
+    enqueue(&home, 1);
+    let next = duplicate(&home);
     let pin = custody::dispatch(&home, Sent::Uncertain);
     home.drive_effects(&Adapter(no_send, no_probe), 1).unwrap();
     advance(&time, &home);
@@ -272,7 +282,7 @@ fn confirmation_contradicting_a_transferred_fence_stops_the_successor() {
         1,
     )
     .unwrap();
-    home.undo(branch, None).unwrap();
+    home.undo(MAIN, None).unwrap();
     advance(&time, &home);
     assert!(matches!(
         home.report(pin, Answer::Confirmed).unwrap(),
@@ -289,11 +299,14 @@ fn confirmation_contradicting_a_transferred_fence_stops_the_successor() {
 }
 
 #[test]
-fn deletion_distinguishes_an_unclaimed_successor_from_an_unbound_request() {
+fn preview_deletion_cancels_unbound_work_without_withdrawing_the_live_successor() {
     let time = clock();
     let home = open(&RamDisk::new(), schema(), &time);
-    let (a, _) = original(&home, "original");
-    let (b, second) = original(&home, "successor");
+    let first = enqueue(&home, 1);
+    let second = duplicate(&home);
+    let b = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     let unbound = home
         .act(b, |tx| {
             label(tx, "unrelated", 1);
@@ -309,22 +322,23 @@ fn deletion_distinguishes_an_unclaimed_successor_from_an_unbound_request() {
             .dispatched,
         1
     );
-    home.delete_branch(b, None, |_| Ok::<_, Error>(())).unwrap();
-    home.drive_effects(&Adapter(no_send, no_probe), 1).unwrap();
-    let inactive = home.effect(unbound).unwrap();
-    assert_eq!(inactive.state(), State::Pending);
-    assert!(!inactive.is_dispatchable());
     advance(&time, &home);
     home.drive_effects(
         &Adapter(no_send, |_: &Probe<'_>| Answer::ProvenNotExecuted),
         1,
     )
     .unwrap();
-    home.undo(a, None).unwrap();
+    let deadline = home.effect(first).unwrap().next_due().unwrap();
+    home.undo(MAIN, None).unwrap();
+    let successor = home.effect(second).unwrap();
+    assert_eq!(successor.next_due(), Some(deadline));
+    assert_eq!(successor.generation(), 0);
+    home.delete_branch(b, None, |_| Ok::<_, Error>(())).unwrap();
+    let inactive = home.effect(unbound).unwrap();
+    assert_eq!(inactive.state(), State::Cancelled);
+    assert!(!inactive.is_dispatchable());
+    assert_eq!(home.effect(second).unwrap(), successor);
     advance(&time, &home);
-    home.drive_effects(&Adapter(no_send, no_probe), 1).unwrap();
-    assert_eq!(home.effect(second).unwrap().state(), State::Cancelled);
-    let third = enqueue(&home, 1);
-    assert_eq!(custody::dispatch(&home, Sent::Completed).effect(), third);
-    assert_eq!(home.effect(third).unwrap().generation(), 2);
+    assert_eq!(custody::dispatch(&home, Sent::Completed).effect(), second);
+    assert_eq!(home.effect(second).unwrap().generation(), 2);
 }

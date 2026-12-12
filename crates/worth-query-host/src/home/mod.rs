@@ -107,6 +107,14 @@ impl Core {
         Ok(self.rel.begin(MAIN, None)?)
     }
 
+    /// Refuse shared writes and calls into external custody before they start.
+    pub(crate) fn require_live(&self, branch: BranchId) -> Result<(), Error> {
+        if !self.rel.branch(branch)?.is_live() {
+            return Err(worth_relational::Error::EffectPosture { branch }.into());
+        }
+        Ok(())
+    }
+
     /// Whether `branch` is speculative: memory-only, or a gesture not yet
     /// adopted. What would outlive its rewind never runs on it.
     pub(crate) fn speculative(&self, branch: BranchId) -> Result<bool, Error> {

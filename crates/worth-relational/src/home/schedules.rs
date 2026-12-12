@@ -40,6 +40,9 @@ pub struct Fired {
 impl Home {
     fn definitions(&self, branch: BranchId) -> Result<Vec<Definition>, Error> {
         let root = self.root()?;
+        if !root.reference(branch)?.is_live() {
+            return Ok(Vec::new());
+        }
         let mut definitions = Vec::new();
         let mut failed = None;
         root.head(branch)?

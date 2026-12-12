@@ -162,6 +162,7 @@ HOST_METADATA: dict[str, str] = {
     "worth.host.history-line": "the history tree's named lines",
     "worth.host.bookmark": "bookmarks a user placed on history",
     "worth.host.history-boundary": "where a history line's retained steps begin",
+    "worth.host.branch-label": "reverse lookup of the human name by branch id for consistent listing",
     "worth.host.branch-name": "a branch's human name; the spine names branches by id",
     "worth.host.blob-lease": "which principal started an upload; the store keeps the lease itself",
 }

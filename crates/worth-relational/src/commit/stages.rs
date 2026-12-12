@@ -35,6 +35,26 @@ pub enum CommitStage {
 /// effects are declared once it is adopted. Only an auditing operation
 /// may record to the audit destination.
 pub(super) fn check_effect_posture(tx: &Tx) -> Result<(), Error> {
+    if !tx.reference.is_live() {
+        // The keyed owner hashes the branch into the receipt key. Review
+        // and lifecycle writes go through their own movement doors.
+        use crate::rows::SystemCluster;
+        if tx
+            .home
+            .written()
+            .iter()
+            .any(|k| !super::tx_home::local_write(*k, tx.branch))
+            || (tx.advancing.merge_source.is_none()
+                && tx.kind != crate::git::CommitKind::CherryPick
+                && tx
+                    .rows
+                    .written()
+                    .iter()
+                    .any(|k| k.cluster() == SystemCluster::Schedules.id()))
+        {
+            return Err(Error::EffectPosture { branch: tx.branch });
+        }
+    }
     if tx.effects.is_empty() {
         return Ok(());
     }
@@ -83,4 +103,67 @@ pub(super) fn discover_affected_scopes(tx: &mut Tx) -> Result<BTreeSet<ScopeKey>
         }
     }
     Ok(scopes.difference(&opened).copied().collect())
+}
+
+/// Only unchanged protected values from the admitted production snapshot
+/// may cross into an inert branch. A pick has one parent, so record its
+/// source separately even for trusted replays without an actor account.
+pub(crate) fn check_preview_changes(
+    branch: worth_id::BranchId,
+    changes: &[crate::rows::RowChange],
+    production: Option<&crate::rows::RowSpace>,
+) -> Result<(), Error> {
+    use worth_value::Value;
+    let secrets = |fields: &[Value], other: &[Value]| {
+        let secret = |(_, v): &(usize, &Value)| matches!(v, Value::Secret(_));
+        fields
+            .iter()
+            .enumerate()
+            .filter(secret)
+            .eq(other.iter().enumerate().filter(secret))
+    };
+    for change in changes {
+        let before = change.before.as_ref().map(|a| a.cell().as_ref());
+        let after = change.after.as_deref();
+        let schedule = change.key.cluster() == crate::rows::SystemCluster::Schedules.id();
+        if before == after
+            || (!schedule && secrets(before.unwrap_or_default(), after.unwrap_or_default()))
+        {
+            continue;
+        }
+        if let Some(source) = production {
+            let row = source.get(&change.key)?;
+            let admitted = row.as_ref().map(|a| a.cell().as_ref());
+            if admitted == after {
+                continue;
+            }
+        }
+        return Err(Error::EffectPosture { branch });
+    }
+    Ok(())
+}
+
+pub(super) fn check_transfer(
+    base: &super::DbRoot,
+    commit: &super::record::CommitRecord,
+    source: Option<worth_id::BranchId>,
+    changes: &[crate::rows::RowChange],
+) -> Result<(), Error> {
+    let production = if source == Some(super::MAIN) {
+        commit
+            .merge_source()
+            .map(|id| base.commit(id))
+            .transpose()?
+    } else if commit.kind == crate::git::CommitKind::CherryPick
+        && let Some(id) = commit.source
+    {
+        Some(base.commit(id)?).filter(|node| node.branch == super::MAIN)
+    } else {
+        None
+    };
+    check_preview_changes(
+        commit.branch,
+        changes,
+        production.as_ref().map(|node| &node.snapshot.rows),
+    )
 }
