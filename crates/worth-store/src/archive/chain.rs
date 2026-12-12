@@ -53,6 +53,10 @@ pub struct VerifiedChain {
 }
 
 impl VerifiedChain {
+    pub(super) fn without_archive_identity(mut self) -> Self {
+        for point in &mut self.points { point.archive = None; }
+        self
+    }
     pub fn base(&self) -> &VerifiedCheckpoint {
         &self.base
     }

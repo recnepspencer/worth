@@ -275,7 +275,7 @@ impl AuditPackage {
         Ok(Self {
             anchors,
             rollovers,
-            chain,
+            chain: chain.without_archive_identity(),
         })
     }
 

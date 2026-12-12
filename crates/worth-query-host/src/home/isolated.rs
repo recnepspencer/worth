@@ -22,11 +22,13 @@ impl RestoreReport {
 /// An immutable child. No session, handler registry, secret or driver capability.
 pub struct IsolatedHome<P> {
     pub(crate) home: Home<P>,
+    point: RecoveryPoint,
 }
 
 impl<P> IsolatedHome<P> {
-    pub(crate) fn new(core: Arc<Core>) -> Self {
+    pub(crate) fn new(core: Arc<Core>, point: RecoveryPoint) -> Self {
         Self {
+            point,
             home: Home {
                 core,
                 schedules: Arc::default(),
@@ -34,6 +36,8 @@ impl<P> IsolatedHome<P> {
             },
         }
     }
+
+    pub fn point(&self) -> RecoveryPoint { self.point }
 
     pub fn close(self) -> Result<(), Error> {
         self.home.close()

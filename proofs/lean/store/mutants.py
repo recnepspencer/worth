@@ -41,6 +41,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "decide (localLog <+: incoming) ||", "true ||"),
     ("audit: omit previous commitment", "AuditSequence.lean",
      "h prev (frame p)", "h 0 (frame p)"),
+    ("audit: truncate long bodies", "AuditSequence.lean",
+     "p.length :: p", "(min 51 p.length) :: p"),
     ("audit: drop length", "AuditSequence.lean",
      "p.length :: p", "p"),
     ("budget: admission allows one byte over the limit", "StoreBudgetEnvelope.lean",

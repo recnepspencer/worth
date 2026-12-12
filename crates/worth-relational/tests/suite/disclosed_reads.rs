@@ -138,7 +138,7 @@ fn isolated_effects_and_secrets(
     let config = || HomeConfig::new(HomeId::from_bytes([53; 16]), fixture::clock());
     let media = || StoreSource::Shared(Arc::new(RamMedia::new(&disk)));
     let identity = (base.cut.home, [2; 32], [3; 32]);
-    let (first, _) = Home::restore(
+    let (first, report) = Home::restore(
         media(),
         fixture::schema(),
         config(),
@@ -169,7 +169,7 @@ fn isolated_effects_and_secrets(
     };
     check(first);
     disk.crash();
-    check(Home::open_isolated(media(), fixture::schema(), config(), identity).unwrap());
+    check(Home::open_isolated(media(), fixture::schema(), config(), identity, report.point).unwrap());
     assert!(driver.sent.lock().unwrap().is_empty());
 }
 

@@ -372,13 +372,13 @@ fn audit_links_bind_optional_metadata_and_framed_original_bytes() {
             .collect::<Vec<_>>()
     };
     let mut digests = Vec::new();
-    for (lsn, n) in [29, 30].into_iter().zip(lean_vector(model, "lengthVector")) {
+    for (lsn, name) in [(29, "payload29"), (30, "payload30")] {
         let frame = chain
             .selected(chain.point(lsn).unwrap())
             .unwrap()
             .last()
             .unwrap();
-        assert_eq!(frame.payload().len() as u64, n);
+        assert_eq!(frame.payload(), bytes(name));
         let suffix = if lsn == 29 {
             vec![0; 6]
         } else {

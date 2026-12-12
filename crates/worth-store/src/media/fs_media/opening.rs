@@ -110,6 +110,10 @@ impl FsMedia {
         match self.mode {
             Some(DirectoryMode::ExistingOnly) => {
                 options.create(false);
+                if self.archive {
+                    // Verification needs only a read handle to the existing lock file.
+                    options.write(false);
+                }
             }
             // Do not add a lock file to an unrelated directory. This check
             // cannot authorize creation: check again under the writer lock.

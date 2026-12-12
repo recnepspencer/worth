@@ -363,6 +363,7 @@ fn audit_retry_and_rollover() {
             .installed_release([3; 32])
             .expect("release");
             history.replay(&release).expect("replay");
+            assert_eq!(history.summary().semantic_replay().unwrap().point.archive_id(), None);
             assert_eq!(
                 history
                     .summary()

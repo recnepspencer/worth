@@ -92,8 +92,11 @@ pub struct VerifiedBase<'a> {
 }
 
 impl VerifiedBase<'_> {
+    pub fn point(&self) -> Result<RecoveryPoint, Error> {
+        Ok(self.chain.point(self.chain.base().receipt().cut.through)?)
+    }
     pub(crate) fn prefix(&self) -> Result<VerifiedPrefix<'_>, Error> {
-        let point = self.chain.point(self.chain.base().receipt().cut.through)?;
+        let point = self.point()?;
         Ok(VerifiedPrefix {
             chain: &self.chain,
             point,

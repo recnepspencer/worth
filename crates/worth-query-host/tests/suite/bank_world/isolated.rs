@@ -203,12 +203,12 @@ fn checkpoint_drill_restores_governed_history_and_stays_inert_after_cold_open() 
         assert!(builder(DirectoryMode::ExistingOnly).open().is_err());
         assert!(builder(DirectoryMode::ExistingOnly)
             .recovery_source(HOME, [99; 32])
-            .open_isolated()
+            .open_isolated(report.point())
             .is_err());
         check(
             builder(DirectoryMode::ExistingOnly)
                 .recovery_source(HOME, request.deployment)
-                .open_isolated()
+                .open_isolated(report.point())
                 .unwrap(),
         );
         assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -267,7 +267,7 @@ fn isolated_seed_refuses_wrong_inputs_and_interrupted_checkpoints() {
             assert!(open().open().is_err());
             let reopened = open()
                 .recovery_source(HOME, request.deployment)
-                .open_isolated();
+                .open_isolated(verified().point().unwrap());
             if nth == 3 && effect == FaultEffect::CrashAfter {
                 let child = reopened.unwrap();
                 assert_eq!(child.inspect(who).unwrap().commit(), receipt.cut.main);
@@ -372,6 +372,10 @@ fn speculative_archive_point_is_inspectable_but_never_advanced_by_restore() {
             .restore_through(chain.select(end).unwrap())
             .unwrap();
         assert_eq!(report.point(), end);
+        assert_eq!(child.point(),end);
+        child.close().unwrap();
+        assert!(builder().open_isolated(point).is_err());
+        let child=builder().open_isolated(end).unwrap();
         child.close().unwrap();
     });
 }

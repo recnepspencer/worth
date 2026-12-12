@@ -20,6 +20,7 @@ type Identity = (HomeId, [u8; 32], [u8; 32]);
 fn isolation(
     config: &HomeConfig,
     (parent, deployment, release): Identity,
+    point: RecoveryPoint,
 ) -> Result<[u8; 32], Error> {
     if config.home == parent {
         return Err(Error::EnvironmentForkSharesHome { home: parent });
@@ -30,6 +31,13 @@ fn isolation(
         .fixed(&backup::recovery_lineage(parent, deployment))
         .fixed(&release)
         .fixed(&config.home.to_bytes())
+        .fixed(&point.home().to_bytes())
+        .fixed(&point.base().to_bytes())
+        .fixed(&[u8::from(point.archive_id().is_some())])
+        .fixed(&point.archive_id().unwrap_or_default())
+        .u64(point.lsn())
+        .u64(u64::from(point.epoch().unwrap_or_default()))
+        .fixed(&point.prefix_digest())
         .finish())
 }
 
@@ -58,7 +66,7 @@ impl Home {
         identity: Identity,
         (chain, point, limits): (&VerifiedChain, RecoveryPoint, RecoveryLimits),
     ) -> Result<(Self, PrefixReport), Error> {
-        let binding = isolation(&config, identity)?;
+        let binding = isolation(&config, identity, point)?;
         let (parent, deployment, release) = identity;
         if point.home() != parent {
             return Err(worth_store::Error::ForeignHome {
@@ -115,8 +123,9 @@ impl Home {
         schema: Schema,
         config: HomeConfig,
         identity: Identity,
+        point: RecoveryPoint,
     ) -> Result<Self, Error> {
-        let binding = isolation(&config, identity)?;
+        let binding = isolation(&config, identity, point)?;
         let declarations = Declarations::installed(&schema)?;
         if matches!(source, StoreSource::Directory(_, DirectoryMode::CreateOnly)) {
             return Err(Error::Schema("isolated reopen requires existing media"));

@@ -228,11 +228,11 @@ impl<P: WorthProgram> HomeBuilder<P> {
             release: identity.2,
         };
         let core = Core::attach(rel, program, Arc::new(lowered), self.config)?;
-        Ok((IsolatedHome::new(core), report))
+        Ok((IsolatedHome::new(core, source.point), report))
     }
 
     /// Reopen an immutable child without its parent or archive.
-    pub fn open_isolated(self) -> Result<IsolatedHome<P>, Error> {
+    pub fn open_isolated(self, point: crate::RecoveryPoint) -> Result<IsolatedHome<P>, Error> {
         let RecoveryProgram {
             program,
             lowered,
@@ -244,13 +244,14 @@ impl<P: WorthProgram> HomeBuilder<P> {
             lowered.schema.clone(),
             config,
             identity,
+            point,
         )?;
         Ok(IsolatedHome::new(Core::attach(
             rel,
             program,
             Arc::new(lowered),
             self.config,
-        )?))
+        )?,point))
     }
 
     fn isolated_program(&self) -> Result<RecoveryProgram, Error> {

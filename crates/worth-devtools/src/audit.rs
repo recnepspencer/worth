@@ -148,7 +148,7 @@ impl AuditVerifier {
             {
                 return Error::AuditRange { after: offset };
             }
-            Error::Audit("invalid or incomplete package", 0)
+            Error::AuditPackage("invalid or incomplete object stream")
         })?;
         self.admit(package, expected)
     }
@@ -160,18 +160,17 @@ impl AuditVerifier {
     ) -> Result<VerifiedHistory, Error> {
         let transitions = self.policy.endorsements(package.anchors(), expected)?;
         let chain = package.into_chain().map_err(|error| {
-            let at = if let worth_store::Error::Corrupt { offset, .. } = error {
-                offset
+            if let worth_store::Error::Corrupt { name, offset, .. } = error && name=="audit anchor" {
+                Error::Audit("anchor does not cover archive", offset)
             } else {
-                0
-            };
-            Error::Audit("anchor does not cover archive", at)
+                Error::AuditPackage("anchor interval does not cover archive")
+            }
         })?;
         if chain.base().receipt().cut.through != expected.base_lsn {
             return Err(Error::Audit("unexpected start", 0));
         }
         let publications = worth_query_host::audit_publications(&chain)
-            .map_err(|_| Error::Audit("invalid WAL evidence", 0))?;
+            .map_err(|_| Error::AuditPackage("invalid WAL evidence"))?;
         let mut summary = AuditSummary {
             expected,
             transitions,
