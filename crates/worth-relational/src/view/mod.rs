@@ -52,7 +52,7 @@ pub(crate) use lookup::DisclosedLookup;
 pub use merge::FieldMerge;
 pub use naming::EntityLineage;
 pub use posture::AuthorityPosture;
-pub(crate) use posture::{next_boundary, posture_of, relation_bound};
+pub(crate) use posture::{next_boundary, posture_lanes, posture_of, relation_bound, upcoming};
 
 type ViewFacts<'a> = Facts<'a, RowCursor<'a>, RowCursor<'a>>;
 pub use query::Select;

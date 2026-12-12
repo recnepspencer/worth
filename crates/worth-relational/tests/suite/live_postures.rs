@@ -9,6 +9,8 @@
 //! sees, before or after, is readopted silently, and a lag drained in the
 //! same poll forgets that adoption, whichever came first.
 
+mod dependencies;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;

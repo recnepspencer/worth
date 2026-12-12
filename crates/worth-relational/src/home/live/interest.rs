@@ -170,12 +170,16 @@ impl Subscription {
     pub fn poll(&self) -> Result<Polled, Error> {
         let mut live = self.home.shared.live.lock().map_err(|_| Error::Poisoned)?;
         let Live {
-            watches, ranges, ..
+            watches,
+            ranges,
+            authority,
+            ..
         } = &mut *live;
         let watch = watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
         let routes = ranges.get_mut(&self.branch).ok_or(Error::Poisoned)?;
-        let posture = self.home.posture(self.branch, self.reader);
-        watch.repost(self.id, routes, posture.ok());
+        let state = self.home.observe_watch(self.branch, self.reader);
+        let posture = authority.update(self.id, watch, state.ok());
+        watch.repost(self.id, routes, posture);
         let adopted = watch.posture;
         watch.interest(self.interest)?.drain(adopted)
     }
@@ -186,7 +190,10 @@ impl Drop for Subscription {
         let Ok(mut live) = self.home.shared.live.lock() else {
             return;
         };
-        let Some(watch) = live.watches.get_mut(&self.id) else {
+        let Live {
+            watches, authority, ..
+        } = &mut *live;
+        let Some(watch) = watches.get_mut(&self.id) else {
             return;
         };
         let posture = watch.posture;
@@ -196,14 +203,8 @@ impl Drop for Subscription {
             watch.shared.remove(&self.interest)
         };
         if watch.first.is_none() && watch.shared.is_empty() {
-            live.watches.remove(&self.id);
-            let principal = self.reader.principal();
-            if let Some(ids) = live.by_principal.get_mut(&principal) {
-                ids.remove(&self.id);
-                if ids.is_empty() {
-                    live.by_principal.remove(&principal);
-                }
-            }
+            authority.retire(self.id, &watch.inputs);
+            watches.remove(&self.id);
         }
         if let Some(query) = &retired
             && let Some(routes) = live.ranges.get_mut(&self.branch)

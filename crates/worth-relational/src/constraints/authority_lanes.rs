@@ -59,7 +59,6 @@ pub(crate) struct Lanes {
     rows: BTreeMap<Lane, BTreeMap<RowKey, LaneRow>>,
     placed: BTreeMap<RowKey, Lane>,
     entity_grants: usize,
-    delegated: usize,
     timed: usize,
     /// Grant id to the rows installing it, each with its subject.
     holders: BTreeMap<EntityId, BTreeMap<RowKey, EntityId>>,
@@ -74,14 +73,8 @@ impl Lanes {
         self.timed != 0
     }
 
-    pub(crate) fn has_delegations(&self) -> bool {
-        self.delegated != 0
-    }
-
-    pub(crate) fn subject(&self, key: &RowKey) -> Option<EntityId> {
-        self.placed.get(key).map(|&lane| match lane {
-            Lane::Subject(subject) | Lane::SubjectOn(subject, _) => subject,
-        })
+    pub(crate) fn placement(&self, key: &RowKey) -> Option<Lane> {
+        self.placed.get(key).copied()
     }
 
     /// The rows of `lane`, in key order.
@@ -108,7 +101,6 @@ impl Lanes {
         {
             if let Some(old) = rows.remove(&key) {
                 self.entity_grants -= usize::from(entity_grant);
-                self.delegated -= usize::from(matches!(old.reach, Reach::Parent(_)));
                 self.timed -= usize::from(old.window != [None, None]);
             }
             if rows.is_empty() {
@@ -137,7 +129,6 @@ impl Lanes {
                 .insert(key, subject);
         }
         self.entity_grants += usize::from(entity_grant);
-        self.delegated += usize::from(matches!(row.reach, Reach::Parent(_)));
         self.timed += usize::from(row.window != [None, None]);
         self.rows.entry(lane).or_default().insert(key, row);
         self.placed.insert(key, lane);

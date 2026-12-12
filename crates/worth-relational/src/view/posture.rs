@@ -66,9 +66,21 @@ pub(crate) fn posture_of(
     audience: Audience,
     head: &CommitNode,
 ) -> Result<AuthorityPosture, Error> {
+    posture_lanes(root, policy, audience, head).map(|(posture, _)| posture)
+}
+
+/// The digest and exactly the lanes it folded, including empty lanes where
+/// inserting the first row would change this posture.
+pub(crate) fn posture_lanes(
+    root: &DbRoot,
+    policy: &RebacPolicy,
+    audience: Audience,
+    head: &CommitNode,
+) -> Result<(AuthorityPosture, BTreeSet<Lane>), Error> {
     let epoch = relation_bound(policy).then(|| head.relation_epoch.to_bytes());
     let hash = Derivation::new(Domain::Posture);
-    authority(hash, root, audience, (true, epoch)).map(AuthorityPosture)
+    authority(hash, root, audience, (true, epoch))
+        .map(|(digest, lanes)| (AuthorityPosture(digest), lanes))
 }
 
 /// `audience`'s disclosure basis in `root`; `None` under `policy` when it
@@ -82,7 +94,7 @@ fn basis_of(
         return Ok(None);
     }
     let hash = Derivation::new(Domain::Disclosure);
-    authority(hash, root, audience, (false, None)).map(|basis| Some(DisclosureBasis(basis)))
+    authority(hash, root, audience, (false, None)).map(|(basis, _)| Some(DisclosureBasis(basis)))
 }
 
 /// Folds into `hash` the authority `audience` reads under, naming its
@@ -92,7 +104,7 @@ fn authority(
     root: &DbRoot,
     audience: Audience,
     (named, epoch): (bool, Option<[u8; 32]>),
-) -> Result<[u8; 32], Error> {
+) -> Result<([u8; 32], BTreeSet<Lane>), Error> {
     let (principal, branch) = (audience.principal(), audience.branch());
     let lanes = root.authority.of(&root.home_rows)?;
     let protection = BranchSharingRow::of(root.protection(branch)?).bits();
@@ -113,10 +125,11 @@ fn authority(
     } else {
         Fold::Basis(branch)
     };
-    for lane in reach(lanes, principal, branch) {
+    let reached = reach(lanes, principal, branch);
+    for &lane in &reached {
         hash = fold_lane(hash, lanes, (lane, fold), audience.at());
     }
-    Ok(hash.finish())
+    Ok((hash.finish(), reached))
 }
 
 /// The first instant after `audience`'s that one of the grant windows
@@ -125,14 +138,26 @@ fn authority(
 /// that decides it has a boundary still ahead.
 pub(crate) fn next_boundary(root: &DbRoot, audience: Audience) -> Result<Option<Timestamp>, Error> {
     let lanes = root.authority.of(&root.home_rows)?;
-    let at = audience.at();
-    Ok(reach(lanes, audience.principal(), audience.branch())
-        .into_iter()
-        .flat_map(|lane| lanes.lane(lane))
+    let reached = reach(lanes, audience.principal(), audience.branch());
+    Ok(upcoming(lanes, &reached, audience.at()))
+}
+
+/// The first future boundary in the same lanes that decided a posture.
+pub(crate) fn upcoming(
+    lanes: &Lanes,
+    reached: &BTreeSet<Lane>,
+    at: Timestamp,
+) -> Option<Timestamp> {
+    if !lanes.has_windows() {
+        return None;
+    }
+    reached
+        .iter()
+        .flat_map(|&lane| lanes.lane(lane))
         .flat_map(|(_, row)| row.window)
         .flatten()
         .filter(|bound| *bound > at)
-        .min())
+        .min()
 }
 
 /// Every lane that can decide what `principal` sees on `branch`, in order:

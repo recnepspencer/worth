@@ -22,11 +22,11 @@ use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
 use super::{scope_of, BranchRoutes, Live, LiveChange, Subscription, Watch};
-use crate::commit::{moves_relation, DbRoot, Staged, Step};
+use crate::commit::{moves_relation, DbRoot, Staged};
 use crate::constraints::Facts;
 use crate::home::shown::Transition;
 use crate::home::Home;
-use crate::rows::{ClusterSpec, DisclosureInput, RowChange, SystemCluster, NO_ITEM};
+use crate::rows::{RowChange, NO_ITEM};
 use crate::schema::Schema;
 use crate::view::{posture_of, AuthorityPosture};
 use crate::Error;
@@ -97,69 +97,6 @@ impl Watch {
     }
 }
 
-impl Live {
-    /// Only principal status and grant writes narrow. A group grant also
-    /// reaches every transitive member. Membership edits, branch planes,
-    /// mixed relation moves and unknown inputs use the full scan.
-    fn affected_watches(&self, transition: &Transition) -> Option<BTreeSet<u64>> {
-        let (before, after) = (&transition.before, &transition.after);
-        if !transition.change.authority || !transition.change.branches.is_empty() {
-            return None;
-        }
-        let old = before.authority.of(&before.home_rows).ok()?;
-        let new = after.authority.of(&after.home_rows).ok()?;
-        // A clock boundary may move a wholly unrelated watch. A delegated
-        // grant can reach its parent's holder outside the membership graph.
-        if [old, new]
-            .iter()
-            .any(|lanes| lanes.has_windows() || lanes.has_delegations())
-        {
-            return None;
-        }
-        let mut subjects = BTreeSet::new();
-        for step in &transition.staged.steps {
-            match step {
-                Step::Home { writes, .. } => {
-                    for write in writes {
-                        let key = &write.key;
-                        if ClusterSpec::of(key).ok()?.disclosure != DisclosureInput::Decides {
-                            continue;
-                        }
-                        if key.cluster() != SystemCluster::Principals.id()
-                            && key.cluster() != SystemCluster::HomeGrants.id()
-                        {
-                            return None;
-                        }
-                        // Include the former holder on revocation or reassignment.
-                        subjects.extend(old.subject(key));
-                        subjects.extend(new.subject(key));
-                    }
-                }
-                Step::Ref(branch, Some(reference)) => {
-                    if before.branches.get(branch)?.sharing != reference.sharing {
-                        return None;
-                    }
-                }
-                Step::Graph(_) | Step::Derived(..) => {}
-                Step::Ref(_, None)
-                | Step::DropPlane(_)
-                | Step::NextBranch(_)
-                | Step::Incarnation(_) => return None,
-            }
-        }
-        let membership = before.membership.of(&before.home_rows).ok()?;
-        let mut ids = BTreeSet::new();
-        for subject in subjects {
-            for principal in std::iter::once(subject).chain(membership.reaching(subject)) {
-                if let Some(watches) = self.by_principal.get(&principal) {
-                    ids.extend(watches);
-                }
-            }
-        }
-        Some(ids)
-    }
-}
-
 impl Home {
     /// Physical watch rechecks during publication, for operator diagnostics.
     pub fn live_posture_checks(&self) -> Result<u64, Error> {
@@ -187,7 +124,7 @@ impl Home {
         let change = &transition.change;
         let (before, after) = (&*transition.before, &*transition.after);
         let at = self.now().ok();
-        let affected = at.and_then(|_| live.affected_watches(transition));
+        let affected = at.and_then(|at| live.authority.affected_watches(transition, at));
         let policy = self.shared.schema.policy();
         let mut recheck = |id, watch: &mut Watch| {
             live.posture_checks = live.posture_checks.saturating_add(1);
@@ -196,13 +133,14 @@ impl Home {
                 let head = root.head(watch.branch).ok()?;
                 posture_of(root, policy, audience?, &head).ok()
             };
-            let now = posture(after);
+            let state = audience.and_then(|a| super::authority::observe(after, policy, a).ok());
             let unseen = !change.authority
                 && touched.branch == Some(watch.branch)
                 && posture(before) == Some(watch.posture)
                 && audience.is_some_and(|audience| {
                     matches!(self.sees_any(audience, (before, after), touched), Ok(false))
                 });
+            let now = live.authority.update(id, watch, state);
             let routes = live.ranges.entry(watch.branch).or_default();
             match (unseen, now) {
                 (true, Some(now)) => watch.adopt(id, routes, now),

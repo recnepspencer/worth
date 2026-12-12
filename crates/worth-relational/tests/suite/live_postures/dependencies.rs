@@ -1,0 +1,151 @@
+//! Compare publication wakes with recomputing every posture independently.
+//! Observe callbacks before polling, which could otherwise mask a missed move.
+use super::*;
+
+fn read(id: u64, subject: EntityId) -> Grant {
+    Grant::allow(
+        EntityId::new(TableId::new(95), id, 0),
+        subject,
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Scope(SCOPE),
+    )
+}
+
+#[test]
+fn expired_and_pending_grants_do_not_expand_a_status_change() {
+    let home = home();
+    let expired = read(1, principal(2)).expiring_at(Timestamp::from_unix_micros(999_999));
+    let pending = read(2, principal(3)).starting_at(Timestamp::from_unix_micros(1_000_001));
+    home.act(MAIN, |tx| {
+        tx.grant(&expired)?;
+        tx.grant(&pending)
+    })
+    .unwrap();
+    let pages: Vec<_> = (1..=1024)
+        .map(|i| home.subscribe(MAIN, principal(i)).unwrap())
+        .collect();
+    let calls = woken(&pages[0]);
+    let before = home.live_posture_checks().unwrap();
+    home.act(MAIN, |tx| tx.set_principal(principal(1), true))
+        .unwrap();
+    assert_eq!(home.live_posture_checks().unwrap() - before, 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert!(pages[1..]
+        .iter()
+        .all(|page| page.poll().unwrap().lagged == 0));
+}
+
+#[test]
+fn only_due_windows_join_the_changed_principal_and_poll_consumes_a_deadline() {
+    let time = clock();
+    let home = open(&RamDisk::new(), schema(), &time);
+    let start = Timestamp::from_unix_micros(1_000_002);
+    let end = Timestamp::from_unix_micros(1_000_004);
+    let users = [1, 2, 3, 4].map(principal);
+    let timed = read(1, users[1]).starting_at(start).expiring_at(end);
+    let polled = read(2, users[2]).starting_at(start);
+    home.act(MAIN, |tx| {
+        tx.grant(&timed)?;
+        tx.grant(&polled)
+    })
+    .unwrap();
+    let pages = users.map(|u| home.subscribe(MAIN, u).unwrap());
+    let calls = pages.each_ref().map(woken);
+    for tick in 1..=5 {
+        time.advance(Duration::from_micros(1)).unwrap();
+        if tick == 2 {
+            assert_eq!(pages[2].poll().unwrap().lagged, 1);
+        }
+        let prior = home.live_posture_checks().unwrap();
+        home.act(MAIN, |tx| tx.set_principal(users[0], tick % 2 == 1))
+            .unwrap();
+        let due = u64::from(tick == 2 || tick == 4);
+        assert_eq!(
+            home.live_posture_checks().unwrap() - prior,
+            1 + due,
+            "tick {tick}"
+        );
+        assert_eq!(
+            calls.each_ref().map(|n| n.swap(0, Ordering::SeqCst)),
+            [1, due as usize, 0, 0]
+        );
+        // Leave the timed watch unpolled across both transitions.
+    }
+    assert_eq!(pages[1].poll().unwrap().lagged, 2);
+}
+
+#[test]
+fn delegated_dependencies_follow_removal_replacement_and_restoration() {
+    let time = clock();
+    let home = open(&RamDisk::new(), schema(), &time);
+    let users = [1, 2, 3, 4, 5, 6].map(principal);
+    let [owner, middle, role, member, other, replacement] = users;
+    let item = labelled(&home, "delegated", 1);
+    let visible = || home.view(MAIN, member, None).unwrap().exists(item).unwrap();
+    let parent = read(1, owner).delegable();
+    // A separate window on the owner's lane changes every dependent
+    // posture without making the delegated grant outlive its parent.
+    let timed = read(4, owner).expiring_at(Timestamp::from_unix_micros(1_000_001));
+    let child = read(2, middle).delegated_from(parent.id()).delegable();
+    let leaf = read(3, role).delegated_from(child.id());
+    home.act(MAIN, |tx| {
+        tx.set_principal(member, true)?;
+        tx.grant(&timed)?;
+        tx.grant(&parent)?;
+        tx.grant(&child)?;
+        tx.grant(&leaf)?;
+        tx.add_member(member, role)
+    })
+    .unwrap();
+    let pages = users.map(|u| home.subscribe(MAIN, u).unwrap());
+    let calls = pages.each_ref().map(woken);
+    assert!(visible());
+    let scan = || users.map(|u| home.posture(MAIN, u).unwrap());
+    let mut last = scan();
+    let mut checked = home.live_posture_checks().unwrap();
+    let mut compare = || {
+        let now = scan();
+        let mut moves = 0;
+        for (i, page) in pages.iter().enumerate() {
+            let moved = u64::from(last[i] != now[i]);
+            assert_eq!(
+                calls[i].swap(0, Ordering::SeqCst),
+                moved as usize,
+                "watch {i}"
+            );
+            assert_eq!(page.poll().unwrap().lagged, moved);
+            moves += moved;
+        }
+        let total = home.live_posture_checks().unwrap();
+        assert_eq!(total - checked, moves);
+        checked = total;
+        last = now;
+    };
+    home.act(MAIN, |tx| tx.set_principal(other, true)).unwrap();
+    compare();
+    home.act(MAIN, |tx| tx.set_principal(owner, true)).unwrap();
+    compare();
+    time.advance(Duration::from_micros(1)).unwrap();
+    home.act(MAIN, |tx| tx.set_principal(other, false)).unwrap();
+    compare();
+    home.act(MAIN, |tx| tx.revoke(parent.target(), parent.id()))
+        .unwrap();
+    compare();
+    assert!(!visible());
+    home.act(MAIN, |tx| tx.grant(&read(1, replacement).delegable()))
+        .unwrap();
+    compare();
+    assert!(visible());
+    home.act(MAIN, |tx| tx.set_principal(owner, false)).unwrap();
+    compare();
+    home.act(MAIN, |tx| tx.set_principal(replacement, true))
+        .unwrap();
+    compare();
+    home.act(MAIN, |tx| tx.revoke(child.target(), child.id()))
+        .unwrap();
+    compare();
+    assert!(!visible());
+    home.act(MAIN, |tx| tx.set_principal(replacement, false))
+        .unwrap();
+    compare();
+}
