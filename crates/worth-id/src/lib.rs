@@ -30,6 +30,7 @@
 
 #![forbid(unsafe_code)]
 
+mod audit;
 mod band;
 mod collections;
 mod derive;
@@ -44,6 +45,7 @@ mod stamp;
 mod system_table;
 mod width;
 
+pub use audit::AuditStream;
 pub use band::package_in_band;
 pub use collections::{CanonicalUniqueVec, NonEmpty, NonEmptyIter};
 pub use derive::{derive, name_id, Derivation, Domain};

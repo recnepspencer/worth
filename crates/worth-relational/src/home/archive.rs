@@ -1,0 +1,199 @@
+use super::{backup, blob_gc::Reachability, declarations::Declarations, open::replay_prefix, Home};
+use crate::commit::{DbRoot, MAIN};
+use crate::rows::{RowKey, Scope, SystemCluster};
+use crate::{EffectState, Error, Schema};
+use worth_id::{usize_to_u64, CommitId, HomeId};
+use worth_store::{
+    ArchiveEnd, ArchiveId, ArchiveStatus, BackupArchive, BlobCharges, RecoveryLimits,
+    RecoveryPoint, VerifiedChain,
+};
+
+impl Home {
+    pub fn archive_step(
+        &self,
+        dst: &mut BackupArchive,
+        limit: u64,
+    ) -> Result<ArchiveStatus, Error> {
+        dst.archive_step(self.store(), limit, |records| {
+            let root = self.writer()?.root.clone();
+            let mut refs = BlobCharges::new();
+            for record in records {
+                let logged = Reachability::logged(record.payload())?;
+                refs.extend(Reachability::suffix(&root, &logged.delta)?);
+            }
+            Ok(refs)
+        })
+    }
+
+    pub fn end_archive(
+        &self,
+        expected: ArchiveId,
+        mode: ArchiveEnd,
+    ) -> Result<ArchiveStatus, Error> {
+        let _checkpoint = self.checkpoint_guard()?;
+        let _writer = self.writer()?;
+        Ok(self.store().end_archive(expected, mode)?)
+    }
+}
+
+pub fn authority_marks(chain: &VerifiedChain) -> Result<Vec<i64>, Error> {
+    let mut high = chain.base().receipt().cut.authority_floor;
+    let mut marks = vec![high];
+    for record in chain.records() {
+        high = high.max(Reachability::logged(record.payload())?.clock);
+        marks.push(high);
+    }
+    Ok(marks)
+}
+
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RetainedEffects {
+    pub pending: u64,
+    pub in_flight: u64,
+    pub accepted: u64,
+    pub completed: u64,
+    pub uncertain: u64,
+    pub failed: u64,
+    pub cancelled: u64,
+}
+
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PrefixReport {
+    pub point: RecoveryPoint,
+    pub applied: u64,
+    pub authority_floor: i64,
+    pub main_head: CommitId,
+    pub branches: usize,
+    pub commits: usize,
+    pub tags: u64,
+    pub blobs: usize,
+    pub keyed_receipts: u64,
+    pub keyed_watermark: Option<worth_value::Timestamp>,
+    pub home_grants: u64,
+    pub effects: RetainedEffects,
+    pub unknown_later_provider_history: bool,
+}
+
+fn home_facts(root: &DbRoot, report: &mut PrefixReport) -> Result<(), Error> {
+    for cluster in [
+        SystemCluster::Effects,
+        SystemCluster::KeyedRuns,
+        SystemCluster::HomeGrants,
+    ] {
+        let range = RowKey::cluster_range(Scope::Home, cluster.id());
+        let mut valid = Ok(());
+        root.home_rows.scan(&range, |key, row| {
+            if cluster == SystemCluster::KeyedRuns {
+                if key.aspect().get() == 0 {
+                    report.keyed_receipts += 1;
+                } else {
+                    match crate::rows::RetentionRow::decode(row.cell()) {
+                        Ok(mark) => report.keyed_watermark = Some(mark.watermark),
+                        Err(error) => valid = Err(error),
+                    }
+                }
+            } else if cluster == SystemCluster::HomeGrants {
+                report.home_grants += 1;
+            } else {
+                let effects = &mut report.effects;
+                match crate::effects::record::EffectRecord::decode(row.cell()) {
+                    Err(error) => valid = Err(error),
+                    Ok(record) => match record.state() {
+                        EffectState::Pending => effects.pending += 1,
+                        EffectState::InFlight { .. } => effects.in_flight += 1,
+                        EffectState::Accepted => effects.accepted += 1,
+                        EffectState::Completed => effects.completed += 1,
+                        EffectState::Uncertain => effects.uncertain += 1,
+                        EffectState::Failed => effects.failed += 1,
+                        EffectState::Cancelled => effects.cancelled += 1,
+                    },
+                }
+            }
+        })?;
+        valid?;
+    }
+    Ok(())
+}
+
+pub fn inspect_prefix(
+    chain: &VerifiedChain,
+    point: RecoveryPoint,
+    home: HomeId,
+    identity: ([u8; 32], [u8; 32]),
+    schema: &Schema,
+    limits: RecoveryLimits,
+) -> Result<PrefixReport, Error> {
+    chain.admit(limits)?;
+    let selected = chain.selected(point)?;
+    let (base, report) = backup::load_base(
+        chain.base(),
+        home,
+        identity.0,
+        identity.1,
+        schema,
+        (limits, Some(chain.blobs().clone())),
+    )?;
+    let cut = report.cut;
+    let replay = replay_prefix(
+        (base, cut.authority_floor),
+        selected,
+        schema,
+        Declarations::installed(schema)?,
+        true,
+        Some(cut.through),
+    )?;
+    let mut charges = replay.charges.into_iter();
+    for (records, inventory) in chain.ranges() {
+        let mut expected = BlobCharges::new();
+        for record in records.iter().take_while(|r| r.lsn().get() <= point.lsn()) {
+            let (lsn, refs) = charges
+                .next()
+                .ok_or(Error::Corrupt("missing archive frame"))?;
+            if record.lsn().get() != lsn {
+                return Err(Error::Corrupt("archive frame position"));
+            }
+            expected.extend(refs);
+        }
+        let complete = records.last().is_some_and(|r| r.lsn().get() <= point.lsn());
+        if (complete && expected != *inventory)
+            || expected
+                .iter()
+                .any(|(id, len)| inventory.get(id) != Some(len))
+        {
+            return Err(Error::Corrupt("archive blob closure"));
+        }
+    }
+    let root = replay.root;
+    let reach = Reachability::backup(&root)?;
+    let blobs = reach
+        .retained
+        .as_ref()
+        .ok_or(Error::Corrupt("missing selection inventory"))?;
+    if !selected.is_empty() {
+        backup::check_structure(&root, schema, &reach, blobs)?;
+    }
+    for (&id, &length) in blobs {
+        if chain.blobs().reader(id)?.len() != length {
+            return Err(Error::Corrupt("selected blob length"));
+        }
+    }
+    let mut result = PrefixReport {
+        point,
+        applied: usize_to_u64(selected.len()),
+        authority_floor: replay.clock,
+        main_head: root.reference(MAIN)?.head,
+        branches: root.branches.len(),
+        commits: root.graph.by_id.len(),
+        tags: reach.tags,
+        blobs: blobs.len(),
+        keyed_receipts: 0,
+        keyed_watermark: None,
+        home_grants: 0,
+        effects: RetainedEffects::default(),
+        unknown_later_provider_history: true,
+    };
+    home_facts(&root, &mut result)?;
+    Ok(result)
+}

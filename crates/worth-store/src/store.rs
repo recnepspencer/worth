@@ -1,5 +1,7 @@
 //! The open store: one home's WAL, pages and blobs on one media.
 
+mod cursor;
+pub use cursor::DurableRange;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -133,6 +135,8 @@ impl Store {
             config.blob,
         )?;
         let reader = RecoveryReader {
+            archive_after: pending.archive_after(),
+            archive_release: pending.archive_release(),
             pages: pages.clone(),
             blobs: blobs.clone(),
         };
@@ -163,6 +167,9 @@ impl Store {
             manifest: OpenManifest::new(manifest, health),
             checkpoints: Mutex::new(()),
         };
+        if let Some(enrollment) = store.manifest.lock()?.archive.filter(|a| a.live()) {
+            store.wal.resume_hold(enrollment.cap)?;
+        }
         Ok((store, recovery, value))
     }
 
@@ -175,7 +182,13 @@ impl Store {
         durability: Durability,
         value: T,
     ) -> Result<Commit<T>, Error> {
-        self.append(&[RecordPayload::new(record)?], durability, value)
+        self.append(
+            &[RecordPayload::new(record)?],
+            durability,
+            value,
+            &[],
+            false,
+        )
     }
 
     /// Maximum number of records assigned together under the WAL lock.
@@ -200,13 +213,32 @@ impl Store {
         records: &[&[u8]],
         durability: Durability,
     ) -> Result<Commit<()>, Error> {
+        self.commit_with_blobs(records, durability, &[], false)
+    }
+
+    pub fn commit_with_blobs(
+        &self,
+        records: &[&[u8]],
+        durability: Durability,
+        blobs: &[crate::BlobCharges],
+        maintenance: bool,
+    ) -> Result<Commit<()>, Error> {
+        if !blobs.is_empty() && records.len() != blobs.len() {
+            return Err(Error::ArchiveState);
+        }
         if !(1..=Self::MAX_BATCH_RECORDS).contains(&records.len()) {
             return Err(Error::InvalidConfig {
                 reason: "a WAL batch needs 1 to 256 records",
             });
         }
         if let [one] = records {
-            return self.commit(one, durability, ());
+            return self.append(
+                &[RecordPayload::new(one)?],
+                durability,
+                (),
+                blobs,
+                maintenance,
+            );
         }
         let payloads = records
             .iter()
@@ -222,7 +254,7 @@ impl Store {
                 limit: worth_id::usize_to_u64(Self::MAX_BATCH_BYTES),
             });
         }
-        self.append(&payloads, durability, ())
+        self.append(&payloads, durability, (), blobs, maintenance)
     }
 
     fn append<T>(
@@ -230,6 +262,8 @@ impl Store {
         records: &[RecordPayload<'_>],
         durability: Durability,
         value: T,
+        blobs: &[crate::BlobCharges],
+        maintenance: bool,
     ) -> Result<Commit<T>, Error> {
         let need = match durability {
             Durability::StrictFullSync => Some(Need::Durable),
@@ -237,7 +271,11 @@ impl Store {
             Durability::CheckpointSync => Some(Need::Written),
             Durability::MemoryOnly => None,
         };
-        let lsn = Lsn::new(self.wal.append(records, need)?);
+        let pins = blobs
+            .iter()
+            .map(|row| self.blobs.pin_charges(row))
+            .collect::<Result<_, _>>()?;
+        let lsn = Lsn::new(self.wal.append(records, need, pins, maintenance)?);
         let stamp = Stamp::new(self.epoch, CommitSeq::new(lsn.get()));
         let pending = PendingCommit::new(value, lsn, stamp, self.manifest.issuer());
         if durability != Durability::StrictFullSync && self.wal.synced_through() < lsn.get() {

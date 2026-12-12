@@ -12,6 +12,7 @@ use crate::Error;
 pub struct BlobPin {
     store: BlobStore,
     blob: BlobId,
+    archive: bool,
 }
 
 impl BlobPin {
@@ -21,11 +22,35 @@ impl BlobPin {
 }
 
 impl BlobStore {
+    /// Acquire before WAL assignment. The pin and the length come from
+    /// the same object, including for uploads older than the base.
+    pub(crate) fn pin_charges(
+        &self,
+        charges: &crate::BlobCharges,
+    ) -> Result<crate::PinnedBlobs, Error> {
+        charges
+            .iter()
+            .map(|(&id, &length)| {
+                *self.inner.state()?.archive_pins.entry(id).or_default() += 1;
+                let pin = BlobPin {
+                    store: self.clone(),
+                    blob: id,
+                    archive: true,
+                };
+                if self.object(id)?.len != length {
+                    return Err(Error::ArchiveDiverged);
+                }
+                Ok((id, (length, pin)))
+            })
+            .collect()
+    }
+
     pub(super) fn pin(&self, state: &mut super::store::BlobsState, blob: BlobId) -> BlobPin {
         *state.pins.entry(blob).or_default() += 1;
         BlobPin {
             store: self.clone(),
             blob,
+            archive: false,
         }
     }
 }
@@ -33,10 +58,15 @@ impl BlobStore {
 impl Drop for BlobPin {
     fn drop(&mut self) {
         let mut state = self.store.inner.state_unchecked();
-        if let Some(count) = state.pins.get_mut(&self.blob) {
+        let pins = if self.archive {
+            &mut state.archive_pins
+        } else {
+            &mut state.pins
+        };
+        if let Some(count) = pins.get_mut(&self.blob) {
             *count -= 1;
             if *count == 0 {
-                state.pins.remove(&self.blob);
+                pins.remove(&self.blob);
             }
         }
     }

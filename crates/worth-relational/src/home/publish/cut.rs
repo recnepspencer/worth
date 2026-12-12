@@ -10,6 +10,7 @@ use worth_value::Timestamp;
 
 use super::{Decided, Prepared};
 use crate::commit::{splice, DbRoot, LogPosition, Observations, Staged};
+use crate::home::blob_gc::Reachability;
 use crate::home::close::WriterGuard;
 use crate::home::group::Waiting;
 use crate::home::lanes::LaneSet;
@@ -78,6 +79,8 @@ pub(super) struct Cut {
     bytes: usize,
     steps: Vec<Step>,
     reconcile: bool,
+    charges: Vec<worth_store::BlobCharges>,
+    maintenance: bool,
 }
 
 impl Cut {
@@ -88,6 +91,8 @@ impl Cut {
             bytes: 0,
             steps: Vec::new(),
             reconcile: false,
+            charges: Vec::new(),
+            maintenance: true,
         }
     }
 
@@ -131,6 +136,14 @@ impl Cut {
         let effects = splice(&mut next, &mut prepared.staged, at)?;
         // The decision point. Release all revision locks before any I/O.
         home.check_publication_time(observations, lease_deadline)?;
+        if home.store().archive_holding() {
+            let logged = Reachability::logged(&prepared.bytes)?;
+            self.charges
+                .push(Reachability::suffix(&next, &logged.delta)?);
+            self.maintenance &=
+                matches!(logged.delta, crate::commit::RootDelta::Incarnation { .. })
+                    || home.lifecycle() == crate::lifecycle::HomeLifecycle::Closing;
+        }
         let staged = Arc::new(prepared.staged);
         let showing = Showing {
             posture: home.posture_change(lsn, &staged, (&self.root, &next)),
@@ -183,7 +196,13 @@ impl Cut {
     ) -> Result<(), Error> {
         let store = home.store();
         let records: Vec<_> = self.steps.iter().map(|s| s.bytes.as_slice()).collect();
-        let appended = match store.commit_batch(&records, Durability::MemoryOnly) {
+        let appended = match store.commit_with_blobs(
+            &records,
+            Durability::MemoryOnly,
+            &self.charges,
+            self.maintenance,
+        ) {
+            Err(StoreError::ArchivePressure) => return Err(StoreError::ArchivePressure.into()),
             Ok(appended) if appended.lsn().get() == self.last => appended,
             other => {
                 let failed = other
@@ -297,7 +316,7 @@ impl Home {
                         .as_ref()
                         .is_some_and(CommitOutcome::is_committed)
                 {
-                    caller.outcome = Some(CommitOutcome::Indeterminate(failed.clone()));
+                    caller.outcome = Some(CommitOutcome::append_failure(failed.clone()));
                 }
                 caller.finish();
             }

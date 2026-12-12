@@ -14,6 +14,7 @@ use crate::schema::RolloutPosture;
 #[derive(Clone)]
 pub struct HomeConfig {
     pub(crate) home: HomeId,
+    archive_program: Option<(&'static str, u16)>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) workers: ExecutionRequestPolicy,
     pub(crate) cache: Option<SharedCachePool>,
@@ -30,6 +31,7 @@ impl HomeConfig {
     pub fn new(home: HomeId, clock: Arc<dyn Clock>) -> Self {
         Self {
             home,
+            archive_program: None,
             clock,
             workers: ExecutionRequestPolicy::Serial,
             cache: None,
@@ -73,6 +75,26 @@ impl HomeConfig {
     pub fn rollout(mut self, posture: RolloutPosture) -> Self {
         self.rollout = posture;
         self
+    }
+
+    /// Bind a versioned host program before recovery runs extractors.
+    #[must_use]
+    pub fn archive_program(mut self, name: &'static str, version: u16) -> Self {
+        self.archive_program = Some((name, version));
+        self
+    }
+
+    pub(super) fn check_release(
+        &self,
+        deployment: [u8; 32],
+        expected: [u8; 32],
+    ) -> Result<(), crate::Error> {
+        if let Some((name, version)) = self.archive_program
+            && super::recovery_release(name, version, deployment) != expected
+        {
+            return Err(crate::Error::Schema("incompatible live archive release"));
+        }
+        Ok(())
     }
 
     pub(crate) fn store(&self) -> StoreConfig {

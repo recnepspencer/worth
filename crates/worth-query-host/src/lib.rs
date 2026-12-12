@@ -70,8 +70,9 @@ pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{
-    BackupArchive, DisclosureFingerprint, DueWork, Governance, Home, HomeStorage, InstalledRelease,
-    ObservedValue, PrincipalId, ReportConnection, ReportStatus, VerifiedBase,
+    BackupArchive, Coverage, DisclosureFingerprint, DueWork, Governance, Home, HomeStorage,
+    InstalledRelease, ObservedValue, PrincipalId, ReportConnection, ReportStatus, TimeSelection,
+    VerifiedBase, VerifiedPrefix,
 };
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
@@ -116,7 +117,7 @@ pub use worth_relational::MAX_FOLLOW_NODES;
 pub use worth_relational::{
     ActionReadiness, ApprovalOutcome, ApprovalProgress, BlobUpload, CausalBudget, CheckpointReport,
     DerivedCauseTree, DerivedReport, EntityLineage, GateReadiness, ImpactReport, LeaseGrant,
-    LeaseState, MergeReadiness, ReadinessReason, StagedBlobId,
+    LeaseState, MergeReadiness, PrefixReport, ReadinessReason, RetainedEffects, StagedBlobId,
 };
 pub use worth_relational::{
     AspectMerge, Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind,
@@ -137,9 +138,10 @@ pub use worth_relational::{
 };
 pub use worth_signal::{MissedTicks, Temporal, Tick, TickSpan};
 pub use worth_store::{
-    BackupCut, BackupId, BackupReceipt, BackupRequest, BlobReader, CacheStats, DirectoryMode,
-    FsMedia, Media, MediaCounterSnapshot, RamDisk, RamMedia, ReclaimLimits, ReclaimReport,
-    RecoveryLimits, ScrubReport, SharedCachePool, StorageBudgetEnvelope,
+    ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, BackupCut, BackupId,
+    BackupReceipt, BackupRequest, BlobReader, CacheStats, DirectoryMode, FsMedia, Media,
+    MediaCounterSnapshot, RamDisk, RamMedia, RangeReceipt, ReclaimLimits, ReclaimReport,
+    RecoveryLimits, RecoveryPoint, ScrubReport, SharedCachePool, StorageBudgetEnvelope,
 };
 pub use worth_value::{
     BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,

@@ -170,3 +170,19 @@ module DeletesBeforeAdmission {
 module StallsAfterFailure {
   import RecursiveRecovery(defect = "stall").* from "./RecursiveRecovery"
 }
+
+module Archives {
+  import ContinuousArchive(defect = "none").* from "./ContinuousArchive"
+}
+
+module RetireBeforeAck {
+  import ContinuousArchive(defect = "early").* from "./ContinuousArchive"
+}
+
+module SkipOneFrame {
+  import ContinuousArchive(defect = "skip").* from "./ContinuousArchive"
+}
+
+module FinalRootOnlyRetention {
+  import ContinuousArchive(defect = "final").* from "./ContinuousArchive"
+}

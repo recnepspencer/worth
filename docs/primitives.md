@@ -203,6 +203,10 @@ Undo cannot restore the deleted records.
 | Page copies | `worth-relational/src/pages/body.rs::transplant` | Copies a page graph between stores, bounded in depth. |
 | Exact backup | `worth-query-host::HomeStorage::backup` | Publishes a pinned checkpoint and retained content to an exclusively locked `BackupArchive`. Save the receipt's 64-byte `BackupId` externally. |
 | Completion recovery | `BackupArchive::confirm_completion` | Verifies and reinstalls the expected descriptor after uncertain replacement. Discovery alone is untrusted. |
+| Continuous enrollment | `HomeStorage::{start_archive, activate_archive, archive_status, end_archive}` | Store manifest owns the starting hold, custody acknowledgment, drain and explicit break. |
+| WAL and blob export | `HomeStorage::archive_step`, `Store::read_durable_range` | Borrow the durable frame extents, retain every suffix dependency, publish a single verified successor, then acknowledge. |
+| Prefix commitment | `worth_id::AuditStream` | Freeze the initial base and link each original stamped payload independently of range boundaries. |
+| Incident selection | `BackupArchive::coverage`, `Coverage::{at_lsn, at_high_water, select}`, `VerifiedPrefix::inspect` | Verify the trusted tip and replay one exact prefix offline. Time selection returns the recorded high-water tie span. |
 | Offline inspection | `BackupArchive::verify`, `VerifiedBase::inspect` | Checks the immutable closure, then the installed release and structural invariants in private scratch. Returns a `CheckpointReport`, not a live Home. |
 | Write-ahead log | `worth-store/src/wal/group_commit.rs::WalLog` | Group commit, sealing and recovery order of the journal. |
 | Directory storage | `worth-store/src/media/fs_media.rs::FsMedia` | Confined artifact names, writer lock, staged replacement and file and namespace sync through the platform's `os_synchronization` module. |

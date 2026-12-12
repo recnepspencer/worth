@@ -11,8 +11,10 @@
 //! checkpoint intact; one after it leaves at most stale files that the next
 //! recovery removes.
 
+use crate::enrollment::Enrollment;
 use crate::manifest::{Manifest, MANIFEST_NAME};
 use crate::{Error, Lsn, PageRef, Store};
+use std::sync::{MutexGuard, PoisonError};
 
 /// What a published checkpoint covered.
 // v2-guard: plain-data
@@ -25,7 +27,71 @@ pub struct CheckpointReceipt {
     pub retired_pages: usize,
 }
 
+/// A provisional reservation covering the interval while the captured
+/// root is flushing. Publication consumes it in the same manifest edit.
+pub struct ArchiveStart<'a> {
+    store: &'a Store,
+    enrollment: Enrollment,
+    _guard: MutexGuard<'a, ()>,
+}
+
+impl ArchiveStart<'_> {
+    pub fn publish(self, roots: &[PageRef]) -> Result<CheckpointReceipt, Error> {
+        self.store
+            .checkpoint_inner(roots, Lsn::new(self.enrollment.cut), Some(self.enrollment))
+    }
+}
+
+impl Drop for ArchiveStart<'_> {
+    fn drop(&mut self) {
+        if let Ok(manifest) = self.store.manifest.lock()
+            && !manifest
+                .archive
+                .is_some_and(|a| a.generation == self.enrollment.generation)
+        {
+            self.store.wal.end_hold();
+        }
+    }
+}
+
 impl Store {
+    pub(crate) fn reserve_start(
+        &self,
+        mut enrollment: Enrollment,
+    ) -> Result<ArchiveStart<'_>, Error> {
+        let guard = self
+            .checkpoints
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let manifest = self.manifest.lock()?;
+        if manifest
+            .archive
+            .is_some_and(|a| a.live() || a.archive == enrollment.archive)
+            || enrollment.max_frames == 0
+        {
+            return Err(Error::ArchiveState);
+        }
+        enrollment.generation = manifest
+            .checkpoint_generation
+            .checked_add(1)
+            .ok_or(Error::Exhausted)?;
+        drop(manifest);
+        self.wal.begin_hold(enrollment.cut, enrollment.cap)?;
+        Ok(ArchiveStart {
+            store: self,
+            enrollment,
+            _guard: guard,
+        })
+    }
+
+    pub fn check_checkpoint(&self, through: Lsn) -> Result<(), Error> {
+        if let Some(archive) = self.manifest.lock()?.archive.filter(|a| a.live())
+            && archive.ack.is_none_or(|ack| through.get() > ack.through())
+        {
+            return Err(Error::ArchiveBehind);
+        }
+        Ok(())
+    }
     /// Publishes `roots` as the durable page state that reflects every
     /// record through `through`, and retires the WAL before it.
     pub fn checkpoint(&self, roots: &[PageRef], through: Lsn) -> Result<CheckpointReceipt, Error> {
@@ -35,6 +101,16 @@ impl Store {
             .checkpoints
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.checkpoint_inner(roots, through, None)
+    }
+
+    fn checkpoint_inner(
+        &self,
+        roots: &[PageRef],
+        through: Lsn,
+        start: Option<Enrollment>,
+    ) -> Result<CheckpointReceipt, Error> {
+        self.check_checkpoint(through)?;
         let manifest = self.manifest.lock()?;
         let last = self.wal.last_lsn();
         if through.get() > last {
@@ -55,14 +131,20 @@ impl Store {
         let sealed = self.wal.seal()?;
         let pages = self.pages.checkpoint(roots, generation)?;
         let (retired, wal_first_segment) = self.wal.retirement(through.get());
-        let previous_index =
-            match self.publish_checkpoint(roots, through, generation, sealed, wal_first_segment) {
-                Ok(index) => index,
-                Err(error) => {
-                    self.pages.abandoned();
-                    return Err(error);
-                }
-            };
+        let previous_index = match self.publish_checkpoint(
+            roots,
+            through,
+            generation,
+            sealed,
+            wal_first_segment,
+            start,
+        ) {
+            Ok(index) => index,
+            Err(error) => {
+                self.pages.abandoned();
+                return Err(error);
+            }
+        };
         // Published: apply every in-memory effect before any deletion can
         // fail. A file a failed deletion leaves behind is stale to the next
         // recovery, which removes it.
@@ -88,10 +170,12 @@ impl Store {
         generation: u64,
         sealed: u64,
         wal_first_segment: u64,
+        start: Option<Enrollment>,
     ) -> Result<u64, Error> {
         // Recheck health and preserve every receipt published since sealing.
         let mut manifest = self.manifest.lock()?;
         let next = Manifest {
+            archive: start.or(manifest.archive),
             durable_through: manifest.durable_through.max(sealed).max(through.get()),
             checkpoint_lsn: through.get(),
             checkpoint_generation: generation,

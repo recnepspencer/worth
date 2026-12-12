@@ -30,6 +30,19 @@ pub struct RecoveredRecord {
     pub(crate) payload: Vec<u8>,
 }
 
+impl From<crate::wal::DecodedFrame<'_>> for RecoveredRecord {
+    fn from(frame: crate::wal::DecodedFrame<'_>) -> Self {
+        Self {
+            lsn: Lsn::new(frame.lsn),
+            stamp: Stamp::new(
+                RecoveryEpoch::new(frame.epoch),
+                worth_id::CommitSeq::new(frame.lsn),
+            ),
+            payload: frame.payload.to_vec(),
+        }
+    }
+}
+
 impl RecoveredRecord {
     pub fn lsn(&self) -> Lsn {
         self.lsn
@@ -134,6 +147,19 @@ pub(crate) struct PendingRecovery {
 struct AdmittedRepair(PendingRecovery);
 
 impl PendingRecovery {
+    pub(crate) fn archive_release(&self) -> Option<([u8; 32], [u8; 32])> {
+        self.previous
+            .archive
+            .filter(|a| a.live())
+            .map(|a| (a.deployment, a.release))
+    }
+
+    pub(crate) fn archive_after(&self) -> Option<u64> {
+        self.previous
+            .archive
+            .filter(|a| a.live())
+            .map(|a| a.ack.map_or(a.cut, crate::RangeReceipt::through))
+    }
     pub(crate) fn admit<T, E: From<Error>>(
         self,
         media: &dyn Media,
@@ -198,7 +224,8 @@ fn reserve(media: &dyn Media, AdmittedRepair(pending): AdmittedRepair) -> Result
         ..previous
     };
     media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
-    let (tip, truncated_bytes) = repair_tail(media, manifest.home, &scan)?;
+    let (mut tip, truncated_bytes) = repair_tail(media, manifest.home, &scan)?;
+    tip.ends = scan.ends;
     for &index in &scan.stale {
         media.remove(
             &Segment {
@@ -270,6 +297,7 @@ fn repair_tail(media: &dyn Media, home: HomeId, scan: &WalScan) -> Result<(WalTi
     };
     Ok((
         WalTip {
+            ends: Default::default(),
             sealed,
             active,
             active_len,

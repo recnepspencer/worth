@@ -5,7 +5,7 @@
 //! while it was being created, a torn header). Anything wrong earlier in the
 //! chain is corruption of records once reported durable, and is refused.
 
-use worth_id::{usize_to_u64, CommitSeq, RecoveryEpoch, Stamp};
+use worth_id::usize_to_u64;
 
 use crate::manifest::Manifest;
 use crate::media::read_all;
@@ -14,7 +14,7 @@ use crate::wal::{
     chain_ascends, decode_frames, decode_segment_header, frame_epoch_beyond, parse_segment,
     segment_header_torn, segment_name, Segment, SEGMENT_HEADER_BYTES, WAL_DIR,
 };
-use crate::{Error, Lsn, Media};
+use crate::{Error, Media};
 
 /// What recovery must do to the end of the log before it can be appended to.
 pub(super) enum TailRepair {
@@ -34,6 +34,7 @@ pub(super) enum TailRepair {
 
 /// The valid prefix of the WAL.
 pub(super) struct WalScan {
+    pub(crate) ends: std::collections::VecDeque<u64>,
     pub(crate) chain: Vec<Segment>,
     pub(crate) last_lsn: u64,
     /// Bytes of the last segment's valid prefix.
@@ -63,6 +64,7 @@ pub(super) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
         .into_iter()
         .partition(|&index| index < manifest.wal_first_segment);
     let mut scan = WalScan {
+        ends: Default::default(),
         chain: Vec::with_capacity(kept.len()),
         last_lsn: manifest.checkpoint_lsn,
         active_len: usize_to_u64(SEGMENT_HEADER_BYTES),
@@ -125,17 +127,18 @@ pub(super) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
         }
         scan.frames_scanned += decoded.frames.len();
         scan.scan_steps += decoded.scan_steps;
-        scan.last_lsn = first_lsn - 1 + usize_to_u64(decoded.frames.len());
+        scan.last_lsn = first_lsn
+            .checked_add(usize_to_u64(decoded.frames.len()))
+            .ok_or(Error::Exhausted)?
+            - 1;
         scan.active_len = usize_to_u64(decoded.valid_end);
+        let mut end = usize_to_u64(SEGMENT_HEADER_BYTES);
         for frame in decoded.frames {
+            end += usize_to_u64(crate::kernel::FRAME_HEADER_BYTES + frame.payload.len());
+            scan.ends.push_back(end);
             epoch_floor = frame.epoch;
             if frame.lsn > manifest.checkpoint_lsn {
-                let stamp = Stamp::new(RecoveryEpoch::new(frame.epoch), CommitSeq::new(frame.lsn));
-                scan.records.push(RecoveredRecord {
-                    lsn: Lsn::new(frame.lsn),
-                    stamp,
-                    payload: frame.payload.to_vec(),
-                });
+                scan.records.push(frame.into());
             }
         }
         scan.repair = if decoded.valid_end < bytes.len() {

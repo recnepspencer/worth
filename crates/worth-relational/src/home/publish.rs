@@ -255,7 +255,7 @@ impl Home {
         let outcome = cut.accept(self, decided, observations, lease_deadline)?;
         Ok(match cut.flush(self, writer, wakes) {
             Ok(()) => outcome,
-            Err(failed) => CommitOutcome::Indeterminate(failed),
+            Err(failed) => CommitOutcome::append_failure(failed),
         })
     }
 }

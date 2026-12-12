@@ -706,6 +706,44 @@ records retain content; upload tickets alone do not. Custody rows are
 historical evidence, not resumable uploads. Inspection neither opens a
 session nor runs application callbacks, effects or secret reveals.
 
+### Continuous archive and offline prefixes
+
+The single Store manifest owns one enrollment. The writer captures the
+root and seals the previous WAL segment. A provisional hold charges later
+appends while the checkpoint flushes. Its publication includes the cut,
+generation, archive and attempt identities, lineage, release, limits and
+`Starting` in one replacement. An external save followed by activation
+binds the completed base ID. Until then checkpoint turnover is fenced.
+After activation it cannot pass the acknowledged LSN. GC checks that fence
+before upload expiry. Close can retry after the operator drains the tail.
+
+The WAL lock protects projected segment lengths, encoded frame and header
+charges, and the last unacknowledged use of each distinct blob. A 4 KiB
+reserve leaves room for maintenance. Checkpoint retirement releases whole
+segments. A cursor borrows immutable frame offsets from the durable prefix,
+including an active segment. A borrowed generation stops prefix retirement
+until drop. Recovery rebuilds offsets from admitted spans and charges
+from every uncovered delta. A tag can bring older history back into scope.
+Replacement and deletion within one range never erase earlier dependencies.
+
+Each `WRTRNGE1` successor is located by archive ID, base ID and predecessor
+LSN and digest. Its little-endian header commits the Home, lineage, release,
+base, both prefix endpoints, frame count, inventory digest, total length,
+part count and framed WAL length. The range digest chains the previous range
+commitment, header and each u64-framed original WAL frame. The rolling audit
+digest separately links the original stamped payload in WAL order, independent
+of transport boundaries. These digests carry no signature.
+
+A visible successor fixes the retry end. The exporter checks the retained
+WAL and all parts again, replaces the identical descriptor and syncs its
+directory before comparing and advancing the manifest. An uncertain flush
+keeps the hold. A missing or damaged interval breaks offline verification.
+A trusted range receipt bounds the entire check. Selection binds a base
+marker or exact epoch and digest to the inclusive LSN. Inspection applies
+the admitted prefix in private RAM via the same replay loop used at open.
+It can run deterministic index extraction. It never dispatches an effect,
+runs an action or creates a serving environment.
+
 ## 4. Four-layer verification
 
 | Layer | Mechanism | Scope on `master` |

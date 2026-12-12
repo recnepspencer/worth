@@ -106,6 +106,9 @@ pub(crate) struct BlobsState {
     next_lease: u64,
     writers: usize,
     pub(crate) pins: BTreeMap<BlobId, usize>,
+    /// Retention obligations survive close via WAL replay. They are
+    /// independent of the application holder census.
+    pub(super) archive_pins: BTreeMap<BlobId, usize>,
     pub(crate) leases: BTreeMap<LeaseId, OpenLease>,
     /// Blobs committed since the last checkpoint: no caller's live set
     /// covers them yet, so collection keeps them.
@@ -142,6 +145,7 @@ impl BlobsState {
             next_lease: 0,
             writers: 0,
             pins: BTreeMap::new(),
+            archive_pins: BTreeMap::new(),
             leases,
             young: BTreeSet::new(),
             scrub_cursor: None,
