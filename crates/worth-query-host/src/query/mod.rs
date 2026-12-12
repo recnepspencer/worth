@@ -28,7 +28,7 @@ const DEFAULT_LIMIT: usize = 100;
 /// The access path a query ran on.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QueryPlan {
-    /// Candidates came from this declared ordered index.
+    /// The ordered index name, or the first query requiring this unique-key probe.
     Ordered { index: &'static str },
     /// Every visible row of the entity was read.
     Scan,

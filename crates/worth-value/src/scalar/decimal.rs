@@ -12,7 +12,7 @@ use crate::Error;
 /// The representation is normalized (no trailing zero digits after the
 /// point, and zero has scale 0), so equal numbers have equal representations
 /// and equal canonical bytes. Ordering is numeric.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct Decimal {
     coefficient: i128,
     scale: u8,

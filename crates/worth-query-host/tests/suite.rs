@@ -39,6 +39,7 @@ mod suite {
     mod daymark;
     mod delegated_grants;
     mod delegated_revocation;
+    mod derived_inserts;
     mod disclosure_twins;
     mod effect_dispatch;
     mod effects_and_schedules;

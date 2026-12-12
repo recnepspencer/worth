@@ -1,5 +1,5 @@
 //! General relation graph walks: breadth-first search from one or more
-//! roots, over one relation or along a path of relations, answered in
+//! roots, over a relation, a union or a path of relations, answered in
 //! canonical `(distance, EntityId)` order so the same graph walks the same
 //! way on every run and every worker count. Each level is sorted before
 //! the next is expanded. A walk over one relation visits every entity
@@ -50,8 +50,7 @@ impl WalkLimit {
 
 /// What a walk reached: each entity with its distance from the nearest
 /// root, in `(distance, EntityId)` order, and whether the row bound left
-/// out an entity within the depth bound. What is left out is always a
-/// suffix of the complete answer in that order.
+/// out an entity within the depth bound or an edge budget stopped expansion.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Walked {
     steps: Vec<(usize, EntityId)>,
@@ -67,8 +66,7 @@ impl Walked {
         self.steps
     }
 
-    /// Whether the row bound stopped the walk before an entity within the
-    /// depth bound was reached.
+    /// Whether a visible row or edge was omitted by a budget.
     pub fn truncated(&self) -> bool {
         self.truncated
     }
@@ -90,7 +88,9 @@ impl Walked {
 pub(crate) enum Route<'a> {
     /// One relation one way at every level; each entity is entered once,
     /// at its distance from the nearest root.
-    Along(u32, WalkDirection),
+    Along((u32, WalkDirection)),
+    /// Expand every relation at each level with a single visited set.
+    Union(&'a [(u32, WalkDirection)]),
     /// Level `d` expands along hop `d` of the path, and the walk ends
     /// with it. Each level is its own set: an entity a cycle brings back
     /// is entered again one level on, never twice in one level.
@@ -98,18 +98,18 @@ pub(crate) enum Route<'a> {
 }
 
 impl Route<'_> {
-    /// The hop that expands level `distance`, if the route goes on.
-    fn hop(self, distance: usize) -> Option<(u32, WalkDirection)> {
+    fn hops(&self, distance: usize) -> &[(u32, WalkDirection)] {
         match self {
-            Self::Along(relation, direction) => Some((relation, direction)),
-            Self::Path(hops) => hops.get(distance).copied(),
+            Self::Along(hop) => std::slice::from_ref(hop),
+            Self::Union(hops) => hops,
+            Self::Path(hops) => hops.get(distance).map_or(&[], std::slice::from_ref),
         }
     }
 }
 
 impl From<(u32, WalkDirection)> for Route<'_> {
     fn from((relation, direction): (u32, WalkDirection)) -> Self {
-        Self::Along(relation, direction)
+        Self::Along((relation, direction))
     }
 }
 
@@ -139,6 +139,10 @@ pub(crate) trait Adjacency {
     ) -> Result<(), Self::Fault>;
     /// Whether the walk may enter `entity`.
     fn admits(&mut self, entity: EntityId) -> Result<bool, Self::Fault>;
+    /// A budgeted reader stopped at a visible edge it could not take.
+    fn truncated(&self) -> bool {
+        false
+    }
 }
 
 /// Every neighbour of `entity` in `direction` the reader may follow, once
@@ -154,6 +158,9 @@ fn neighbours<A: Adjacency>(
         reader.scan(&range, &mut |neighbour| {
             found.insert(neighbour);
         })?;
+        if reader.truncated() {
+            break;
+        }
     }
     Ok(found)
 }
@@ -186,19 +193,28 @@ pub(crate) fn breadth_first<'r, A: Adjacency>(
             level.push(entity);
         }
         let found = target.is_some_and(|target| level.contains(&target));
-        let hop = route.hop(distance);
-        let Some((relation, direction)) = hop.filter(|_| !level.is_empty()) else {
-            return Ok(walked);
-        };
-        if walked.truncated || found || distance >= limit.depth {
+        let hops = route.hops(distance);
+        if walked.truncated
+            || found
+            || distance >= limit.depth
+            || level.is_empty()
+            || hops.is_empty()
+        {
             return Ok(walked);
         }
         if let Route::Path(_) = route {
             seen.clear();
         }
         candidates = BTreeSet::new();
-        for entity in &level {
-            candidates.extend(neighbours(reader, relation, direction, *entity)?);
+        'expand: for entity in level {
+            for &(relation, direction) in hops {
+                candidates.extend(neighbours(reader, relation, direction, entity)?);
+                if reader.truncated() {
+                    // Return the sorted part of the next level already reached.
+                    walked.truncated = true;
+                    break 'expand;
+                }
+            }
         }
         distance += 1;
     }

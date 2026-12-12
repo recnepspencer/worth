@@ -6,6 +6,7 @@
 //! never entered nor counted: it answers exactly as one that is absent.
 
 use std::collections::BTreeMap;
+use std::marker::PhantomData;
 
 use worth_id::EntityId;
 use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthProjection, WorthRelation};
@@ -14,6 +15,25 @@ use worth_relational::{ReadView, WalkDirection, WalkLimit, Walked};
 use super::PinnedSnapshot;
 use crate::disclose::DisclosedEntity;
 use crate::Error;
+
+/// One declared relation joining rows of `E` in program `P`.
+pub struct WalkRelation<P, E> {
+    name: &'static str,
+    marker: PhantomData<fn() -> (P, E)>,
+}
+
+impl<P, E: WorthEntity> WalkRelation<P, E> {
+    pub fn of<R>() -> Self
+    where
+        R: WorthRelation<From = E, To = E>,
+        P: Declares<R>,
+    {
+        Self {
+            name: R::RELATION.name(),
+            marker: PhantomData,
+        }
+    }
+}
 
 /// The rows a bounded graph read reached, as the reader observes them:
 /// each with its distance in edges from where the read began, in
@@ -37,8 +57,7 @@ impl<E> Walk<E> {
         self.steps.iter().map(|(_, row)| row)
     }
 
-    /// Whether the row bound left out a row within the depth bound: the
-    /// rows reached are then the first ones of the whole answer, in order.
+    /// Whether a visible row or component edge visit was left out.
     pub fn truncated(&self) -> bool {
         self.truncated
     }
@@ -54,13 +73,17 @@ impl<E> Walk<E> {
     {
         let (pin, view) = snapshot;
         let layout = pin.pinned().core.lowered.layout(E::ENTITY.table())?;
-        let truncated = walked.truncated();
         let ids: Vec<_> = walked.steps().iter().map(|&(_, id)| id).collect();
-        let mut rows: BTreeMap<_, _> = crate::query::entities(view, layout, &ids)?
-            .into_iter()
-            .map(|row| (row.entity(), row))
-            .collect();
-        let mut steps = Vec::with_capacity(ids.len());
+        Self::from_rows(walked, crate::query::entities(view, layout, &ids)?)
+    }
+
+    fn from_rows(
+        walked: Walked,
+        rows: impl IntoIterator<Item = DisclosedEntity<E>>,
+    ) -> Result<Self, Error> {
+        let truncated = walked.truncated();
+        let mut rows: BTreeMap<_, _> = rows.into_iter().map(|row| (row.entity(), row)).collect();
+        let mut steps = Vec::with_capacity(walked.steps().len());
         for (distance, entity) in walked.into_steps() {
             // The walk entered only rows the view shows, so each discloses.
             steps.push((
@@ -103,6 +126,40 @@ impl<Src, M: WorthProjection> NeighborBatch<Src, M> {
 }
 
 impl<P> PinnedSnapshot<P> {
+    /// The visible component of `from`, including the root, across all
+    /// supplied relations in both directions. Duplicate relations count
+    /// once. Each visible adjacency visit costs one edge, including a
+    /// return to an already visited row. An edge cutoff can leave the
+    /// last level partial. Check [`Walk::truncated`] before using it as a
+    /// complete component.
+    pub fn component<E: WorthEntity>(
+        &self,
+        from: EntityRef<E>,
+        relations: &[WalkRelation<P, E>],
+        rows: usize,
+        edges: usize,
+    ) -> Result<Walk<E>, Error> {
+        let pinned = self.pinned();
+        let kinds = relations
+            .iter()
+            .map(|r| pinned.core.lowered.relation(r.name))
+            .collect::<Result<Vec<_>, _>>()?;
+        let layout = pinned.core.lowered.layout(E::ENTITY.table())?;
+        let aspects: Vec<_> = layout.slots.iter().map(|slot| slot.aspect).collect();
+        let (walked, fields) =
+            pinned
+                .view()?
+                .component_fields(from.id(), &kinds, (rows, edges), &aspects)?;
+        let every: Vec<_> = (0..aspects.len()).collect();
+        let disclosed = crate::disclose::decode((layout, &every), fields)?;
+        Walk::from_rows(
+            walked,
+            disclosed
+                .into_iter()
+                .map(|(row, slots)| DisclosedEntity::new(row.entity(), slots)),
+        )
+    }
+
     /// Outgoing adjacency in source then target order. The bound counts
     /// disclosed pairs across all sources, including shared targets.
     pub fn neighbors_many<R, M>(

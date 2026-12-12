@@ -2,7 +2,7 @@
 //! entities with its graph laws.
 
 use proc_macro2::TokenStream;
-use quote::quote;
+use quote::{format_ident, quote};
 use syn::{DeriveInput, Error, Ident, Result, Visibility};
 
 use crate::ability_expr::{ability, rights};
@@ -21,10 +21,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let version = attrs.version()?;
         let name = entry.str()?;
         let indexes = field_index::take(&name, &mut fields, true)?;
+        let new = new_entity(ident, &input.vis, &fields);
         let row = emit_row(ident, &name, version, &mut fields)?;
         let entity = entity((ident, &input.vis), &name, &mut attrs, &fields, indexes)?;
         attrs.finish(ENTITY_KEYS)?;
-        Ok(quote!(#row #entity))
+        Ok(quote!(#row #entity #new))
     } else if let Some(entry) = attrs.take("relation")? {
         let version = attrs.version()?;
         let row = emit_row(ident, &entry.str()?, version, &mut fields)?;
@@ -36,6 +37,35 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             ident.span(),
             "declare what this schema is: #[worth(entity = \"acme.account\")] or #[worth(relation = \"acme.link\", from = A, to = B)]",
         ))
+    }
+}
+
+/// Only entities with computed slots need a separate input literal.
+fn new_entity(ident: &Ident, vis: &Visibility, fields: &[Field]) -> TokenStream {
+    if !fields.iter().any(|field| field.attrs.has("derived")) {
+        return TokenStream::new();
+    }
+    let new = format_ident!("New{}", ident);
+    let mut members = Vec::new();
+    let mut values = Vec::new();
+    for field in fields {
+        let (name, ty, visibility) = (&field.ident, &field.ty, &field.vis);
+        if field.attrs.has("derived") {
+            values.push(quote!(#name: ::core::default::Default::default()));
+        } else {
+            members.push(quote!(#visibility #name: #ty));
+            values.push(quote!(#name: self.#name));
+        }
+    }
+    quote! {
+        /// The authored fields of a new row.
+        #vis struct #new { #(#members),* }
+        impl #new {
+            /// Build the row for insertion. The commit computes its derived fields.
+            #vis fn build(self) -> #ident {
+                #ident { #(#values),* }
+            }
+        }
     }
 }
 

@@ -139,6 +139,27 @@ its commit settles it, and settles absent when it fails to evaluate
 A required producer (`ProducerReads::field`) may also read fields of rows
 disclosed with its subject's owner, when its `reads(..)` names them.
 
+For an entity with derived fields, `WorthSchema` generates a `New<Entity>`
+input with just the authored fields, including any formula sources. For
+example, insert a line without writing an amount.
+
+```rust
+#[derive(WorthSchema)]
+#[worth(entity = "orders.line")]
+pub struct Line {
+    pub quantity: i64,
+    pub unit_price_cents: i64,
+    #[worth(derived = "quantity * unit_price_cents")]
+    pub amount_cents: i64,
+}
+
+let id = draft.insert(NewLine { quantity: 3, unit_price_cents: 25 }.build())?;
+```
+
+`build()` returns a `Line` with default values in the derived slots.
+Read the row after commit to see `amount_cents` equal to 75. Existing
+`Line` literals still work.
+
 ## 3. Declare invariants, actions, queries and the program
 
 ```rust
@@ -709,6 +730,12 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   require_index)]` form. Assembly returns `Error::QueryRequiresIndex`
   unless an ordered index has open keys and a required equality,
   membership, range or text prefix parameter on its first key.
+  An open, orderable `unique(number)` or `unique(sku, revision)` also
+  qualifies. A bound on `sku` alone can drive the composite lookup.
+  A bound on `revision` alone cannot. Every key field must be open.
+  Assembly reuses a suitable index or adds one ordered probe on the
+  leading field, shared across queries. The implicit index in
+  `QueryPlan::Ordered` takes the name of the first query that needs it.
   An empty membership list matches no rows. The query's `limit` still
   controls page size.
 - **More reads.** `query_after(cursor)` continues a page. `search` and
@@ -752,6 +779,23 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   self-loop. `reaches` asks whether any path joins two rows. A hidden row,
   or an identified edge whose own row is hidden, is never entered nor
   counted: it answers exactly like one that does not exist.
+
+  To find a connected component, pass relations with the same entity at
+  both ends. The walk follows all of them in both directions at every hop.
+
+  ```rust
+  use worth_query_host::WalkRelation;
+  let links = [WalkRelation::of::<Power>(), WalkRelation::of::<Air>()];
+  let island = pin.component(machine, &links, 200, 1_000)?;
+  ```
+
+  This allows 200 distinct rows including the start and 1,000 visible
+  adjacency visits across the whole walk. Each edge costs one visit at
+  each endpoint, even when a cycle leads back to a known row. Repeated
+  relation names count once. Hidden endpoints and hidden edges cost
+  nothing. Check `island.truncated()` before treating the result as
+  complete. An edge cutoff can leave a partial last level, still sorted
+  by entity ID.
 - **Batch reads.** Derive `WorthProjection` on a struct with
   `#[worth(of = Part)]` and the desired fields of `Part`. Given that
   projection `PartSummary` and a projection `BinSummary` of `Bin`, two
