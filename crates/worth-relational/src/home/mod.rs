@@ -8,6 +8,8 @@
 mod action_plan;
 mod approval;
 mod archive;
+mod audit;
+pub use audit::{audit_publications, AuditEvent, AuditPublication, AuditWrite, RecordedAccount};
 mod authority_rows;
 pub use archive::{authority_marks, inspect_prefix, PrefixReport, RetainedEffects};
 mod backup;

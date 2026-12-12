@@ -5,14 +5,23 @@ use std::fmt;
 /// Why a developer-tools operation refused.
 #[derive(Debug)]
 pub enum Error {
+    Audit(&'static str, u64),
+    AuditRange {
+        after: u64,
+    },
     /// The home's front door refused.
     Host(Box<worth_query_host::Error>),
     /// The store refused while an offline command read it.
     Store(Box<worth_store::Error>),
     /// The operating system refused to read `path`.
-    Io { path: String, detail: String },
+    Io {
+        path: String,
+        detail: String,
+    },
     /// `path` holds no WORTH store: it has no manifest.
-    NotAStore { path: String },
+    NotAStore {
+        path: String,
+    },
     /// A command line the CLI does not accept.
     Usage(String),
     /// A lock inside the tools was poisoned by a panic.
@@ -22,6 +31,8 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::AuditRange { after } => write!(f, "invalid audit range after LSN {after}"),
+            Self::Audit(reason, serial) => write!(f, "audit refused at anchor {serial}: {reason}"),
             Self::Host(error) => write!(f, "host: {error}"),
             Self::Store(error) => write!(f, "store: {error}"),
             Self::Io { path, detail } => write!(f, "cannot read `{path}`: {detail}"),

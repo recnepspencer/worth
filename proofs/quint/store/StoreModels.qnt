@@ -1,13 +1,14 @@
 // The store models as built, and one mutant per rule they depend on. Each
-// mutant must violate `Safe` or `Recoverable` within a few steps.
+// mutant must violate its named invariant within a few steps.
 //
 // Assumptions & Code-Path Map
 //
 // System guarantee: DirectoryOpen.qnt (Safe, OpensDirectory) and
 // the conjunction of DoubleCrashRecovery.qnt (`Safe`),
-// UnifiedCheckpoint.qnt (`Recoverable`), BlobStagingGc.qnt (`Safe`) and
-// ContinuousArchive.qnt (`PromisedPrefixSurvives`, `AppliedEqualsSelected`)
-// for the production parameters (`Recovers`, `Checkpoints`, `Collects`, `Archives`).
+// UnifiedCheckpoint.qnt (`Recoverable`), BlobStagingGc.qnt (`Safe`),
+// ContinuousArchive.qnt (`PromisedPrefixSurvives`, `AppliedEqualsSelected`) and
+// WitnessedAudit.qnt (`WitnessedExtendsExpected`) for the production modules
+// `Recovers`, `Checkpoints`, `Collects`, `Archives` and `Examines`.
 // Assumptions: each mutant below negates one assumption the models list in
 // their own headers, each tied there to the Rust symbol enforcing it:
 //   Directory mutants                 -> DirectoryOpen.qnt header
@@ -22,9 +23,11 @@
 //   RetireBeforeAck                    -> checkpoint.rs `Store::check_checkpoint`
 //   SkipOneFrame                       -> worth-relational/src/home/open.rs `replay_prefix`
 //   FinalRootOnlyRetention             -> worth-relational/src/home/blob_gc.rs `Reachability::suffix`
+//   TrustsPackage                      -> worth-devtools/src/audit.rs `TrustedAuditPolicy::endorsements`
 // Reachability: check_models.py witnesses `witnessDoubleCrashReplay`,
 // `witnessPublishedAndRetired`, `witnessLeaseSurvivesSweep` and
-// `witnessPartialDoubleCrash` on the production modules.
+// `witnessPartialDoubleCrash` on the production modules. It also witnesses
+// `witnessRolloverPending` and replays audit.itf.json in WitnessedAuditTrace.
 // Modeled and unmodeled Rust paths: as listed in each model's header.
 module Recovers {
   import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "none").*
@@ -189,4 +192,11 @@ module SkipOneFrame {
 
 module FinalRootOnlyRetention {
   import ContinuousArchive(defect = "final").* from "./ContinuousArchive"
+}
+
+module Examines {
+  import WitnessedAudit(trustsPackage = false).* from "./WitnessedAudit"
+}
+module TrustsPackage {
+  import WitnessedAudit(trustsPackage = true).* from "./WitnessedAudit"
 }

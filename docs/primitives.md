@@ -206,6 +206,7 @@ Undo cannot restore the deleted records.
 | Continuous enrollment | `HomeStorage::{start_archive, activate_archive, archive_status, end_archive}` | Store manifest owns the starting hold, custody acknowledgment, drain and explicit break. |
 | WAL and blob export | `HomeStorage::archive_step`, `Store::read_durable_range` | Borrow the durable frame extents, retain every suffix dependency, publish a single verified successor, then acknowledge. |
 | Prefix commitment | `worth_id::AuditStream` | Freeze the initial base and link each original stamped payload independently of range boundaries. |
+| Witnessed history | `Coverage::{anchor_request, export_audit}`, `AuditVerifier::verify` | Store checks original archive objects, the host interprets logged evidence and offline devtools verifies endorsements against external custody. |
 | Incident selection | `BackupArchive::coverage`, `Coverage::{at_lsn, at_high_water, select}`, `VerifiedPrefix::inspect` | Verify the trusted tip and replay one exact prefix offline, including preview forks, grant partitions and held effects. Time selection returns the recorded high-water tie span. |
 | Offline inspection | `BackupArchive::verify`, `VerifiedBase::inspect` | Checks the immutable closure, then the installed release and structural invariants in private scratch. Returns a `CheckpointReport`, not a live Home. |
 | Write-ahead log | `worth-store/src/wal/group_commit.rs::WalLog` | Group commit, sealing and recovery order of the journal. |

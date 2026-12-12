@@ -1,0 +1,14 @@
+{
+  "vars": ["s"],
+  "states": [
+    {},
+    { "op": "archive", "archived": 1, "retired": 0, "pending": false, "verified": -1 },
+    { "op": "issue", "archived": 1, "retired": 0, "pending": true, "verified": -1 },
+    { "op": "fail", "archived": 1, "retired": 0, "pending": true, "verified": -1 },
+    { "op": "rollover", "archived": 1, "retired": 1, "pending": true, "verified": -1 },
+    { "op": "issue", "archived": 1, "retired": 1, "pending": true, "verified": -1 },
+    { "op": "older", "archived": 1, "retired": 1, "pending": true, "verified": -1 },
+    { "op": "sign", "archived": 1, "retired": 1, "pending": false, "verified": -1 },
+    { "op": "verify", "archived": 1, "retired": 1, "pending": false, "verified": 1 }
+  ]
+}
