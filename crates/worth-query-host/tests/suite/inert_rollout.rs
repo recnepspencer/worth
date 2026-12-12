@@ -1,4 +1,5 @@
 //! Same-home previews bind one source and never acquire live authority.
+mod ownership;
 mod scale;
 use super::branch_lifecycle_rights::insert;
 use super::effects_and_schedules::{intent, ops, ticket, Notify};

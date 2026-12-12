@@ -91,18 +91,29 @@ impl ReadView {
         let Some(at) = commit.snapshot.rows.placement(entity)? else {
             return Ok(false);
         };
-        let shape = self.shape(aspect)?;
         self.disclose_commit(commit, |d| {
-            let row = d.row(RowRef::new(entity, at.scope), &shape)?;
-            Ok(row.is_visible()
-                && (shape.is_empty()
-                    || (0..shape.len()).any(|i| {
-                        matches!(
-                            row.field_access(i),
-                            FieldAccess::Observed | FieldAccess::Revealable
-                        )
-                    })))
+            self.observes_aspect(d, RowRef::new(entity, at.scope), aspect)
         })
+    }
+
+    /// Would a row of this shape be observable here if present? This
+    /// judges the audience's rights without probing whether the row exists.
+    pub(super) fn observes_aspect(
+        &self,
+        disclosure: &Disclosure<'_>,
+        at: RowRef,
+        aspect: SchemaAspectId,
+    ) -> Result<bool, Error> {
+        let shape = self.shape(aspect)?;
+        let row = disclosure.row(at, &shape)?;
+        Ok(row.is_visible()
+            && (shape.is_empty()
+                || (0..shape.len()).any(|i| {
+                    matches!(
+                        row.field_access(i),
+                        FieldAccess::Observed | FieldAccess::Revealable
+                    )
+                })))
     }
 
     /// The aspect rows whose disclosed projection differs from the view

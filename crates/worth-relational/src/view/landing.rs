@@ -52,37 +52,40 @@ pub struct Landing {
     pub edges: Vec<LandedEdge>,
 }
 
-impl Landing {
-    /// Compare only secrets the reviewer can see. An unrelated visible
-    /// field changing on the same row grants no access to sealed values.
-    pub(crate) fn changes_secrets(&self, production: bool) -> bool {
-        fn secrets(row: &Option<DisclosedRow>) -> impl Iterator<Item = (usize, &DisclosedField)> {
-            row.iter()
-                .flat_map(DisclosedRow::fields)
-                .enumerate()
-                .filter(|(_, field)| matches!(field, DisclosedField::Revealable(_)))
+impl LandedRow {
+    /// Only comparable fields prove a mutation. In particular, gaining
+    /// or losing Reveal through a merged edge changes the projection.
+    fn differs_from(
+        &self,
+        view: &ReadView,
+        (prior, disclosure): (Option<&DisclosedRow>, &Disclosure<'_>),
+        after: &Disclosure<'_>,
+        secrets_only: bool,
+    ) -> Result<bool, Error> {
+        use DisclosedField::{Revealable, Value};
+        let (shown, missing) = match (prior, self.after.as_ref()) {
+            (Some(a), Some(b)) => {
+                // An optional slot can be visibly empty (a clear).
+                // Compare by position, including an unmatched last field.
+                let width = a.fields().len().max(b.fields().len());
+                return Ok((0..width).any(|i| match (a.field(i), b.field(i)) {
+                    (Some(Revealable(x)), Some(Revealable(y))) => x != y,
+                    (Some(Revealable(_)), None) | (None, Some(Revealable(_))) => true,
+                    (Some(Value(x)), Some(Value(y))) => !secrets_only && x != y,
+                    (Some(Value(_)), None) | (None, Some(Value(_))) => !secrets_only,
+                    _ => false,
+                }));
+            }
+            (None, Some(row)) => (row, disclosure),
+            (Some(row), None) => (row, after),
+            (None, None) => return Ok(false),
+        };
+        // A missing projection can also mean a hidden row or a sealed
+        // aspect. Test the known placement under the other side's edges.
+        if secrets_only && !shown.fields().iter().any(|f| matches!(f, Revealable(_))) {
+            return Ok(false);
         }
-        self.rows.iter().any(|row| {
-            if secrets(&row.before).eq(secrets(&row.after)) {
-                return false;
-            }
-            // Different rights on MAIN and the target can give the same
-            // stored row different projections. Only a difference between
-            // mutually visible values proves a departure from MAIN.
-            if !production {
-                return true;
-            }
-            let (Some(source), Some(after)) = (&row.source, &row.after) else {
-                return false;
-            };
-            source.fields().iter().zip(after.fields()).any(|(a, b)| {
-                use DisclosedField::{Revealable, Value};
-                matches!(
-                    (a, b),
-                    (Value(_), Value(_)) | (Revealable(_), Revealable(_))
-                ) && a != b
-            })
-        })
+        view.observes_aspect(missing, shown.row(), self.aspect)
     }
 }
 
@@ -95,6 +98,7 @@ impl ReadView {
         source: &ReadView,
         keys: BTreeSet<RowKey>,
     ) -> Result<Landing, Error> {
+        let production = source.root.reference(source.branch)?.is_live();
         let sides = (self.rows(), merged);
         let aspects = changed_aspects(sides, keys.iter().copied(), |key| {
             !self
@@ -110,13 +114,26 @@ impl ReadView {
                 source.disclose(|from| {
                     self.visit_diffs((before, after), sides, aspects, &mut |diff| {
                         let (entity, aspect) = (diff.entity, diff.aspect);
-                        landing.rows.push(LandedRow {
+                        let row = LandedRow {
                             entity,
                             aspect,
                             before: diff.before,
                             source: source.observed_aspect(source.rows(), from, entity, aspect)?,
                             after: diff.after,
-                        });
+                        };
+                        // MAIN may supply a protected value unchanged. A
+                        // disclosed refusal also needs visible evidence
+                        // that the proposed row differs from that source.
+                        let target_side = (row.before.as_ref(), before);
+                        let source_side = (row.source.as_ref(), from);
+                        if row.differs_from(self, target_side, after, true)?
+                            && (!production || row.differs_from(self, source_side, after, false)?)
+                        {
+                            return Err(Error::EffectPosture {
+                                branch: self.branch,
+                            });
+                        }
+                        landing.rows.push(row);
                         Ok(ControlFlow::Continue(()))
                     })
                     .map(drop)

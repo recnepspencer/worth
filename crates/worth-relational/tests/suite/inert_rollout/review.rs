@@ -12,6 +12,7 @@ enum Edit {
     Ordinary,
     Schedule,
     Secret,
+    DeleteSecret,
 }
 
 fn review(edit: Edit, diverge: bool) -> (Option<usize>, MergeReadiness) {
@@ -26,7 +27,11 @@ fn review(edit: Edit, diverge: bool) -> (Option<usize>, MergeReadiness) {
                 Rights::of(&[Ability::Enter, Ability::Approve]),
                 GrantTarget::Branch(MAIN),
             ))?;
-            Ok(label(tx, "hidden", 1))
+            let entity = label(tx, "hidden", 1);
+            if matches!(edit, Edit::DeleteSecret) {
+                tx.put(entity, PRIVATE, private_fields(entity))?;
+            }
+            Ok(entity)
         })
         .unwrap();
     let fork = || {
@@ -47,6 +52,7 @@ fn review(edit: Edit, diverge: bool) -> (Option<usize>, MergeReadiness) {
             Edit::Ordinary => Ok(()),
             Edit::Schedule => tx.define_schedule(spec()),
             Edit::Secret => tx.put(entity, PRIVATE, private_fields(entity)),
+            Edit::DeleteSecret => tx.remove(entity, PRIVATE),
         }
     })
     .unwrap();
@@ -58,7 +64,7 @@ fn review(edit: Edit, diverge: bool) -> (Option<usize>, MergeReadiness) {
     assert!(!answer.preview.up_to_date && answer.preview.conflicts.is_empty());
     let count = answer.landed.map(|l| l.rows.len() + l.edges.len());
     assert_eq!(count, Some(0));
-    if matches!(edit, Edit::Secret) {
+    if matches!(edit, Edit::Secret | Edit::DeleteSecret) {
         let grant = |rights| {
             home.act(MAIN, |tx| {
                 tx.grant(&Grant::allow(
@@ -97,7 +103,7 @@ fn review(edit: Edit, diverge: bool) -> (Option<usize>, MergeReadiness) {
             trusted.unwrap();
             publish.unwrap();
         }
-        Edit::Schedule | Edit::Secret => {
+        Edit::Schedule | Edit::Secret | Edit::DeleteSecret => {
             assert!(matches!(trusted, Err(Error::EffectPosture { .. })));
             assert!(matches!(publish, Err(Error::EffectPosture { .. })));
         }
@@ -108,10 +114,9 @@ fn review(edit: Edit, diverge: bool) -> (Option<usize>, MergeReadiness) {
 #[test]
 fn hidden_secrets_do_not_change_fast_forward_or_three_way_reviews() {
     for diverge in [false, true] {
-        assert_eq!(
-            review(Edit::Ordinary, diverge),
-            review(Edit::Secret, diverge)
-        );
+        let unchanged = review(Edit::Ordinary, diverge);
+        assert_eq!(unchanged, review(Edit::Secret, diverge));
+        assert_eq!(unchanged, review(Edit::DeleteSecret, diverge));
     }
 }
 
@@ -122,5 +127,125 @@ fn hidden_schedules_do_not_change_fast_forward_or_three_way_reviews() {
             review(Edit::Ordinary, diverge),
             review(Edit::Schedule, diverge)
         );
+    }
+}
+
+// A mixed aspect forces the merge landing to project the unchanged
+// secret alongside an actual edit to the open field.
+fn ownership(gain: bool, inherit_read: bool, diverge: bool, production: bool) {
+    use super::super::fixture::OWNS;
+    use worth_authz::DisclosedField;
+    use worth_value::Value;
+
+    let home = open(&RamDisk::new(), schema(), &clock());
+    let reader = principal(1);
+    let ((entity, parent), _) = home
+        .act(MAIN, |tx| {
+            let entity = label(tx, "private", 1);
+            let parent = label(tx, "owner", 2);
+            tx.put(entity, PRIVATE, private_fields(entity))?;
+            if !gain {
+                tx.relate(OWNS, entity, parent)?;
+            }
+            tx.set_principal(reader, true)?;
+            tx.grant(&Grant::allow(
+                principal(2),
+                reader,
+                Rights::of(&[Ability::Enter, Ability::Approve]),
+                GrantTarget::Branch(MAIN),
+            ))?;
+            tx.grant(&Grant::allow(
+                principal(3),
+                reader,
+                Rights::of(&[Ability::Read, Ability::Reveal]),
+                GrantTarget::Entity(parent),
+            ))?;
+            if !inherit_read {
+                tx.grant(&Grant::allow(
+                    principal(4),
+                    reader,
+                    Rights::of(&[Ability::Read]),
+                    GrantTarget::Scope(SCOPE),
+                ))?;
+            }
+            Ok((entity, parent))
+        })
+        .unwrap();
+    let fork = || {
+        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .unwrap()
+    };
+    let target = fork();
+    let source = if production { MAIN } else { fork() };
+    if diverge {
+        home.act(target, |tx| {
+            label(tx, "target", 3);
+            Ok(())
+        })
+        .unwrap();
+    }
+    home.act(source, |tx| {
+        if gain {
+            tx.relate(OWNS, entity, parent)?;
+        } else {
+            tx.unrelate(OWNS, entity, parent)?;
+        }
+        let mut fields = tx.get(entity, PRIVATE)?.unwrap();
+        fields[0] = Value::Int(7);
+        tx.put(entity, PRIVATE, fields)
+    })
+    .unwrap();
+    let plan = Default::default();
+    let trusted = home.preview_merge(target, source, &plan).unwrap();
+    assert_eq!(trusted.fast_forward, !diverge);
+    assert!(trusted.conflicts.is_empty());
+    let (review, _) = home
+        .review_merge((target, source), &plan, (reader.into(), reader))
+        .unwrap();
+    assert_eq!(review.preview.fast_forward, trusted.fast_forward);
+    let landing = review.landed.unwrap();
+    let row = landing
+        .rows
+        .iter()
+        .find(|r| r.entity == entity && r.aspect == PRIVATE)
+        .unwrap();
+    let (visible, other) = if gain {
+        (&row.after, &row.before)
+    } else {
+        (&row.before, &row.after)
+    };
+    assert!(matches!(
+        visible.as_ref().unwrap().field(2),
+        Some(DisclosedField::Revealable(_))
+    ));
+    if inherit_read {
+        assert!(other.is_none());
+    } else {
+        assert!(matches!(
+            other.as_ref().unwrap().field(2),
+            Some(DisclosedField::Redacted(_) | DisclosedField::Withheld)
+        ));
+    }
+    home.merge_branch(target, source, &Default::default(), None)
+        .unwrap();
+}
+
+#[test]
+fn inherited_reveal_can_appear_or_disappear_without_editing_the_secret() {
+    for gain in [true, false] {
+        for diverge in [false, true] {
+            for production in [false, true] {
+                ownership(gain, false, diverge, production);
+            }
+        }
+    }
+}
+
+#[test]
+fn inherited_read_can_show_or_hide_the_entire_unchanged_secret() {
+    for gain in [true, false] {
+        for diverge in [false, true] {
+            ownership(gain, true, diverge, false);
+        }
     }
 }

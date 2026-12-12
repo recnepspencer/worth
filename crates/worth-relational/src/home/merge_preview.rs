@@ -182,22 +182,15 @@ impl Home {
                 (conflicts, shown, merged.map(|tx| (RefMove::Merge, tx.rows)))
             }
         };
-        if conflicts.is_empty()
+        // Disclosed landings judge protected changes inside landing_onto,
+        // while both sides' disclosure decisions are available.
+        if reader.is_none()
+            && conflicts.is_empty()
             && !up_to_date
             && let Some((_, candidate)) = &draft
         {
             let production = root.reference(source)?.is_live().then_some(source_rows);
-            if reader.is_some() {
-                // S8: never turn an undisclosed change into a posture error.
-                // The landing contains no schedules and projects each field
-                // independently at the target, source and proposed placement.
-                if landed
-                    .as_ref()
-                    .is_some_and(|shown| shown.changes_secrets(production.is_some()))
-                {
-                    return Err(Error::EffectPosture { branch: target });
-                }
-            } else if fast_forward {
+            if fast_forward {
                 if production.is_none() {
                     crate::commit::check_preview_changes(
                         target,
