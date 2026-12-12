@@ -139,7 +139,7 @@ fn resume_requires_a_current_signed_page_bound_to_the_same_peer() -> Test {
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn resident_set_growth_for_established_peers() -> Test {
     fn rss() -> Test<usize> {

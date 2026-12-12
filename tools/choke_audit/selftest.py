@@ -211,9 +211,9 @@ LIVE_PLANTS = {
     "relational-manual-merge-by-law": ("crates/worth-relational/src/home/replay.rs",
                                        "fn bypass<'a>(b: &'a K) -> ManualMerge<'a> { ManualMerge::Escalate { blind: b } }"),
     "relational-stage-laws": ("crates/worth-relational/src/home/merge_preview.rs",
-                              "fn bypass(s: &S, d: &mut D, c: &[C]) { let _ = check_stage(s, d, c, Transition::Undo.laws()); }"),
+                              "fn bypass(s: &S, d: &mut D, c: &[C]) { let _ = check_stage(s, d, c, Transition::Undo.laws(), floors); }"),
     "relational-reconcile-by-law": ("crates/worth-relational/src/home/transition.rs",
-                                    "fn bypass(s: &S, d: Ds) { let _ = reconcile_by_law(Transition::Commit, V, s, d); }"),
+                                    "fn bypass(s: &S, d: Ds) { let _ = reconcile_by_law(Transition::Commit, V, s, d, floors); }"),
 }
 # Spellings a lexical rule could miss, planted into real files too.
 LIVE_SPELLINGS = [

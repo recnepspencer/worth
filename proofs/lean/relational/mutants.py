@@ -21,6 +21,17 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("floor: destination only", "GroupFloor.lean",
+     "old.filter (matchesRow o b) ≠ [] ∨ fresh.filter", "fresh.filter"),
+    ("floor: add parent totals", "GroupFloor.lean",
+     "(source [member 1 100, member 2 a, member 3 b] 1 7).2",
+     "(source [member 1 100, member 2 a] 1 7).2 + (source [member 1 100, member 3 b] 1 7).2"),
+    ("floor: skip old departure", "GroupFloor.lean",
+     "member 1 credit 8, member 2 debit", "member 1 credit 7, member 2 debit"),
+    ("floor: stamp unchecked history", "GroupFloor.lean",
+     "(selected : History h c) : History h c", "(selected : History h c) : History h true"),
+    ("prefix: omit touched source equality", "CommitExactness.lean",
+     "(land : current.Perm (old ++ right))", "(land : current.Perm right)"),
     ("group: skip old-key removal", "GroupSum.lean",
      "xs.filter (survives old) ++ fresh", "xs ++ fresh"),
     ("group: ignore value-only edits", "GroupSum.lean",

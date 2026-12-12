@@ -8,6 +8,7 @@ mod disclosure;
 mod group;
 mod index;
 mod invariant;
+pub(crate) use invariant::{InvariantInput, ScopeCheck, ScopePrepare};
 mod manual;
 mod naming;
 mod policy;
@@ -273,19 +274,18 @@ impl SchemaBuilder {
     pub fn build(self) -> Result<Schema, Error> {
         let mut catalog = self.0;
         group::install(&mut catalog)?;
+        group::bind_floors(&mut catalog)?;
         validate(&catalog)?;
         let isolated: Vec<SchemaAspectId> = (catalog.aspects.values())
             .filter(|decl| decl.partition() == PartitionRule::Isolated)
             .map(AspectDecl::id)
             .collect();
-        catalog.rules = Some(InvariantSetDigest::of(
-            &catalog.invariants,
-            &catalog.unique,
-            &catalog.one_of,
-            &isolated,
-            &catalog.classes,
-        ));
-        Ok(Schema(Arc::new(catalog)))
+        let mut schema = Schema(Arc::new(catalog));
+        let digest = InvariantSetDigest::of(&schema, &isolated)?;
+        Arc::get_mut(&mut schema.0)
+            .ok_or(Error::Schema("shared unfinished schema"))?
+            .rules = Some(digest);
+        Ok(schema)
     }
 }
 

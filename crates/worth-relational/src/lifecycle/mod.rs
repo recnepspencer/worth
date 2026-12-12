@@ -35,4 +35,4 @@ pub(crate) use pass::{
     TagFrontierOp, UndoOp, WriteRecordsOp,
 };
 pub(crate) use state::{Admission, Holder, Role};
-pub(crate) use transition::{EdgeLaw, ReconcileLaw, Transition, TransitionLaws};
+pub(crate) use transition::{EdgeLaw, Transition, TransitionLaws};

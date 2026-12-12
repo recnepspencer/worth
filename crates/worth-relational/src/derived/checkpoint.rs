@@ -12,16 +12,23 @@ use worth_ptree::{HeapNodeStore, PTree};
 use worth_signal::Batch;
 
 use super::fault::signal;
+use super::footprint::Footprint;
 use super::heads::{BranchDerived, DerivedHeads};
 use super::parts::ColdParts;
 use super::state::DerivedState;
-use crate::pages::{put_tree, take_tree, Incoming, Outgoing, TreeWire};
+use crate::pages::{put_tree, take_tree, Incoming, Outgoing, PageCodec, TreeWire};
 use crate::rows::{RowSpace, REPOINTED};
 use crate::Error;
 
 /// One persisted head: its branch, its head commit, and its parts' graph
-/// revision and tree.
-pub(crate) type HeadWire = (u64, ([u8; 32], (Stamp, TreeWire<u64>)));
+/// revision, deferred status and tree (including its root footprint).
+pub(crate) type HeadWire = (
+    u64,
+    (
+        [u8; 32],
+        ((Stamp, bool), TreeWire<<Footprint as PageCodec>::Wire>),
+    ),
+);
 
 /// Persists every head's parts and records where they are.
 pub(crate) fn put_heads(
@@ -37,7 +44,10 @@ pub(crate) fn put_heads(
         let tree = put_tree(&parts.tree, out)?;
         wires.push((
             branch.get(),
-            (entry.head().to_bytes(), (parts.revision, tree)),
+            (
+                entry.head().to_bytes(),
+                ((parts.revision, parts.deferred), tree),
+            ),
         ));
     }
     Ok(wires)
@@ -50,12 +60,13 @@ pub(crate) fn take_heads(
 ) -> Result<DerivedHeads, Error> {
     let mut entries = Vec::with_capacity(wires.len());
     let mut previous = None;
-    for (branch, (head, (revision, tree))) in wires {
+    for (branch, (head, ((revision, deferred), tree))) in wires {
         if previous.replace(branch).is_some_and(|last| last >= branch) {
             return Err(Error::Corrupt("derived head order"));
         }
         let parts = ColdParts {
             revision,
+            deferred,
             tree: take_tree(tree, incoming)?,
         };
         let head = CommitId::from_bytes(head);

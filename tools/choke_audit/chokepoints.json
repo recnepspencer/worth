@@ -264,7 +264,7 @@
       "id": "relational-stage-laws",
       "crates": ["worth-relational"],
       "match": {"kind": "path", "call": true, "paths": [["check_stage"]]},
-      "allow": [{"file": "crates/worth-relational/src/commit/tx.rs", "fn": "Tx::check"}],
+      "allow": [{"file": "crates/worth-relational/src/commit/tx_laws.rs", "fn": "Tx::check"}],
       "why": "runs the stage law checks outside `Tx::check`; the laws a stage checks are the registry row of the transition the transaction's operation fixed when it began"
     },
     {

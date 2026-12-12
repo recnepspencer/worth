@@ -11,7 +11,7 @@ use worth_id::{BranchId, CommitId};
 use super::advance::advance;
 use super::parts::ColdParts;
 use super::state::DerivedState;
-use crate::rows::{RowChange, RowSpace};
+use crate::rows::{phase_stamp, RowChange, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -75,9 +75,27 @@ impl DerivedHeads {
         }
     }
 
+    /// Only skip graph work when the exact cold head has no pending or
+    /// affected targets. Staging and the writer fence each recheck this
+    /// because they can see a different head than the seal saw.
+    pub(crate) fn stays_cold(
+        &self,
+        schema: &Schema,
+        branch: BranchId,
+        head: CommitId,
+        changes: &[RowChange],
+    ) -> Result<bool, Error> {
+        match self.entry(branch) {
+            Some(BranchDerived::Cold { head: at, parts }) if *at == head && !parts.deferred => {
+                parts.tree.summary().unaffected(schema, changes)
+            }
+            _ => Ok(false),
+        }
+    }
+
     /// `branch` moved by a commit from `from` (rows `rows`) to `to`
-    /// without settling: the head's state advanced over `changes` when it
-    /// has one, which is also returned to retain with the commit.
+    /// without settling. Advance the cold head in place when possible.
+    /// Only live graphs are also retained with the commit.
     pub(crate) fn advanced(
         &mut self,
         schema: &Schema,
@@ -86,6 +104,17 @@ impl DerivedHeads {
         rows: &RowSpace,
         (changes, clock): (&[RowChange], u64),
     ) -> Result<Option<DerivedState>, Error> {
+        if self.stays_cold(schema, branch, from, changes)?
+            && let Some(BranchDerived::Cold { head, parts }) = self.branches.get_mut(&branch)
+        {
+            *head = to;
+            // A later hydration starts at the newest row stamp, including
+            // unrelated writes. Advance the revision, never the read stamps.
+            if let Some(phase) = changes.iter().map(|change| change.phase).max() {
+                parts.revision = phase_stamp(clock, phase);
+            }
+            return Ok(None);
+        }
         let state = match self.branches.get(&branch) {
             Some(entry) if entry.head() == from => self.state_at(schema, branch, from, rows)?,
             _ => {

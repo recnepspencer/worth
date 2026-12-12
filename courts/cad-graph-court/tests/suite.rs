@@ -3,6 +3,7 @@
 mod suite {
     mod checkpointed_derived_parts;
     mod close_under_publication;
+    mod cold_derived;
     mod commit_pipeline;
     mod concurrent_branches;
     mod court_home;

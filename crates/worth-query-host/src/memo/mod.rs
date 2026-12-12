@@ -6,6 +6,6 @@
 mod store;
 mod versions;
 
-pub(crate) use store::MemoStore;
+pub(crate) use store::{FlightKey, Lookup, MemoStore};
 pub use store::{MemoBudget, MemoStats};
 pub(crate) use versions::{Cell, FootprintClock, Versions};

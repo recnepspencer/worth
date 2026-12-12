@@ -56,7 +56,7 @@ pub(super) fn check_uses(
         check_producer(catalog, producer)?;
     }
     let mut units = BTreeMap::new();
-    for index in indexes {
+    for index in indexes.iter() {
         if let IndexKind::GroupSum { amount, unit, .. } = index.kind()
             && units
                 .insert((index.on(), amount), unit)
@@ -69,8 +69,33 @@ pub(super) fn check_uses(
         }
         index.validate(catalog.fields(index.name(), index.on())?)?;
     }
+    let mut floors = std::collections::BTreeSet::new();
     for rule in parts.rules {
-        catalog.entity(rule.name(), rule.entity())?;
+        let entity = catalog.entity(rule.name(), rule.entity())?;
+        if let Some(index) = rule.measure() {
+            let IndexKind::GroupSum {
+                owner,
+                bucket,
+                amount,
+                ..
+            } = index.kind()
+            else {
+                return Err(Error::invalid(
+                    rule.name(),
+                    "nonnegative requires a group sum",
+                ));
+            };
+            if entity.table() != rule.table()
+                || index.on() != rule.entity()
+                || !indexes.contains(&index)
+                || !floors.insert((rule.table(), owner, bucket, amount))
+            {
+                return Err(Error::invalid(
+                    rule.name(),
+                    "expected one floor on a declared group sum",
+                ));
+            }
+        }
     }
     Ok(filters)
 }

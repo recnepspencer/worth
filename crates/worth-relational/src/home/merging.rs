@@ -15,7 +15,7 @@ use super::merge_policy::{authors_of, resolving, MergeEvidence};
 use super::receipt::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, Move, RootDelta, Tx};
-use crate::constraints::{reclaim_merged, reconcile_by_law};
+use crate::constraints::{reclaim_merged, reconcile_by_law, FloorCheck};
 use crate::git::{
     merge_rows, reconcile_holders, CommitKind, MergeConflict, MergeSides, Resolutions,
     SharedCounters,
@@ -194,8 +194,8 @@ impl Home {
     /// Merges `source` into `target`: up to date, a fast-forward, or a
     /// merge commit. Refused with the conflict count when any remain, when
     /// the plan differs from the previewed one, and when `target` moved
-    /// after the plan. A reviewed merge also refuses a source move
-    /// before publication. The merge gate reads its facts as the fast-forward
+    /// after the plan. Reviewed plans and measured rules also fence the
+    /// source head. The merge gate reads its facts as the fast-forward
     /// is decided or through the merge commit's tracked drafts, so a
     /// revocation racing the merge refuses it. `note`, when given, is
     /// written into the merge commit (not run for a fast-forward or an
@@ -214,12 +214,11 @@ impl Home {
         options: &MergeOptions,
         note: Option<super::CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
-        // Closing also refuses an up-to-date merge.
         let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;
         let rules = self.shared.schema.invariant_digest();
-        // The rule set the merged source head carries, as planned.
         let carried = root.reference(source)?.reconciled;
+        let fence_source = options.expected.is_some() || self.shared.schema.has_floors();
         let (into, from, (advance, bases), digest) =
             self.plan(&root, target, source, &options.resolutions)?;
         if options.expected.is_some_and(|expected| expected != digest) {
@@ -255,30 +254,35 @@ impl Home {
         if advance == MergeAdvance::FastForward
             && !self.lands_by_commit(&root, target, &inputs, keys)?
         {
-            // The rows checked are `from`'s own — the commit the target
-            // moves to — never the source's head, which may move on. A home
-            // grant naming a co-disclosed row is never written under this
-            // program, so none lands meanwhile.
+            // Reconcile the selected commit's own rows and root together.
             let drafts = (
                 &mut Draft::new(source_rows.clone()),
                 &mut Draft::new(root.home_rows.clone()),
             );
-            // An unfenced source already carries the rule set on its head.
             let schema = &self.shared.schema;
-            let fenced = reconcile_by_law(Transition::FastForward, carried, schema, drafts)?;
+            if schema.has_floors() && !carried.covers(rules) {
+                self.admit_on_head(
+                    &root,
+                    (target, source),
+                    (source_rows, keys),
+                    (options, None),
+                )?;
+            }
+            let selected = root.commit(from)?;
+            let floors = FloorCheck::Selected(&selected.snapshot.indexes);
+            let fenced =
+                reconcile_by_law(Transition::FastForward, carried, schema, drafts, floors)?;
             let reconciled = if fenced { rules } else { carried };
             let lanes = self.lanes(&[target, source])?;
             return self
                 .publish(&pass, lanes, &Default::default(), None, |now| {
-                    // What the target's policy demands is decided again on
-                    // the head published over: a merge that now needs a
-                    // commit to record its approvals on lands as one on retry.
+                    // Recheck whether the latest policy needs a commit for approvals.
                     if now.reference(target)?.head != into
                         || self.lands_by_commit(now, target, &inputs, keys)?
                     {
                         return Err(Error::HeadMoved { branch: target });
                     }
-                    if options.expected.is_some() && now.reference(source)?.head != from {
+                    if fence_source && now.reference(source)?.head != from {
                         return Err(Error::MergePlanChanged);
                     }
                     let judged = (options, Some(&landing));
@@ -299,8 +303,7 @@ impl Home {
                 })
                 .into_result();
         }
-        // A manual condition is never evaluated on a row the actor may not
-        // read: the change escalates there unjudged.
+        // Unreadable manual fields escalate without evaluating their conditions.
         let blind = match options.actor {
             Some(actor) => {
                 let views = self.views_of(&root, (target, source), Reader::new(actor))?;
@@ -310,6 +313,9 @@ impl Home {
             None => BTreeSet::new(),
         };
         let mut tx = self.begin_tx(&pass, target, None)?;
+        if fence_source && tx.base.reference(source)?.head != from {
+            return Err(Error::MergePlanChanged);
+        }
         tx.advancing = merge_advancing(from);
         let planning = match cached {
             Some((seen, plan)) if seen == blind && Arc::ptr_eq(&root, &tx.base) => {
@@ -343,7 +349,6 @@ impl Home {
         }
         let (reference, head) = (tx.reference, tx.rows.base().clone());
         let source_ref = *tx.base.reference(source)?;
-        // Judge settled deletions and reconciled holders alongside the source diff.
         let mut written = keys.clone();
         written.extend(tx.rows.written());
         let evidence = MergeEvidence {
@@ -360,18 +365,15 @@ impl Home {
                 facts,
             )
         })??;
-        tx.governed.mover = admitted.mover;
+        admitted.record(&mut tx, source)?;
         tx.governed.landing = Some((from, bases));
-        tx.governed.approvers = admitted.approvers;
-        tx.governed.bypassed = admitted.bypassed;
         tx.kind = CommitKind::Merge;
         if let Some(note) = note {
             note(&mut tx)?;
         }
         tx.reconcile(carried)?;
-        let conditional = options.expected.is_some();
         self.commit_with(&pass, tx, Some(source), move |now| {
-            if conditional && now.reference(source)?.head != from {
+            if fence_source && now.reference(source)?.head != from {
                 return Err(Error::MergePlanChanged);
             }
             Ok(())

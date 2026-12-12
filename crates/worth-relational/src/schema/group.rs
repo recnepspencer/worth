@@ -94,6 +94,41 @@ pub(super) fn install(catalog: &mut Catalog) -> Result<(), Error> {
     Ok(())
 }
 
+/// Bind causal dependencies to authored sources only. The projection is
+/// private and the physical slot is assigned by installation.
+pub(super) fn bind_floors(catalog: &mut Catalog) -> Result<(), Error> {
+    let mut names = std::collections::BTreeSet::new();
+    let mut floors = std::collections::BTreeSet::new();
+    for rule in &mut catalog.invariants {
+        if rule.name.is_empty() || !names.insert(rule.name) {
+            return Err(Error::Schema("expected a distinct invariant name"));
+        }
+        let super::InvariantInput::Nonnegative(aspect) = rule.input else {
+            continue;
+        };
+        let output = catalog
+            .aspects
+            .get(&aspect)
+            .ok_or(Error::UnknownAspect(aspect))?;
+        let Some(IndexDecl::GroupSum { sources, .. }) =
+            output.group_slot.and_then(|slot| catalog.indexes.get(slot))
+        else {
+            return Err(Error::Schema("expected a measured floor input"));
+        };
+        if rule.table != output.table()
+            || rule.owner.is_some()
+            || !rule.follows.is_empty()
+            || !floors.insert(*sources)
+        {
+            return Err(Error::Schema(
+                "expected one floor per measured input on its own table",
+            ));
+        }
+        rule.reads.extend(sources);
+    }
+    Ok(())
+}
+
 pub(crate) fn contribution(
     owner: TableId,
     fields: [Option<&[Value]>; 3],
@@ -109,6 +144,18 @@ pub(crate) fn contribution(
 }
 
 impl Schema {
+    pub(crate) fn protects_group(&self, table: TableId) -> bool {
+        self.invariants().iter().any(|rule| {
+            rule.table == table && matches!(rule.input, super::InvariantInput::Nonnegative(_))
+        })
+    }
+
+    pub(crate) fn has_floors(&self) -> bool {
+        self.invariants()
+            .iter()
+            .any(|rule| matches!(rule.input, super::InvariantInput::Nonnegative(_)))
+    }
+
     pub(crate) fn measured(&self, aspect: SchemaAspectId) -> bool {
         self.0
             .aspects

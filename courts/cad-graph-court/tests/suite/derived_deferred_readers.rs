@@ -32,6 +32,7 @@ const FALLBACK: SchemaAspectId = SchemaAspectId::new(112);
 const DOUBLED: SchemaAspectId = SchemaAspectId::new(113);
 /// Copy the positive scaled value or use the fallback.
 const COPIED: SchemaAspectId = SchemaAspectId::new(114);
+const NOTE: SchemaAspectId = SchemaAspectId::new(117);
 /// Items between the copier and its fallback: more tree entries than a
 /// leaf holds, so the fallback's row lives on a page of fillers alone.
 const FILLERS: usize = 120;
@@ -59,7 +60,7 @@ fn items(mode: CopyFrom) -> Schema {
     let mut builder = (Schema::builder().table(ITEM).table(OWNED.owner))
         .policy(OWNED.inherited(RebacPolicy::new()));
     builder = OWNED.declare(builder);
-    for aspect in [VALUE, SOURCE, FALLBACK, COPIED] {
+    for aspect in [VALUE, SOURCE, FALLBACK, COPIED, NOTE] {
         builder = builder.aspect(AspectDecl::fields(aspect, ITEM, &open));
     }
     let mut input = VALUE;
@@ -105,12 +106,9 @@ fn items(mode: CopyFrom) -> Schema {
 }
 
 fn directory(name: &str) -> PathBuf {
-    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
+    Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("derived-deferred-readers")
-        .join(name);
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).unwrap();
-    directory
+        .join(name)
 }
 
 fn read(home: &Home, entity: EntityId, aspect: SchemaAspectId) -> Result<i64, Error> {
@@ -153,6 +151,8 @@ const BUDGET: CausalBudget = CausalBudget {
 
 fn reopen_damaged(name: &str, mode: CopyFrom) -> (Home, EntityId, EntityId) {
     let directory = directory(name);
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).unwrap();
     let open = || {
         Home::open(
             FsMedia::open(&directory).unwrap(),
@@ -315,5 +315,42 @@ fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it()
         0,
         "nothing was left to settle: {:?}",
         unrelated.derived()
+    );
+}
+
+#[test]
+fn checkpointed_deferred_reads_are_retried_even_on_an_unrelated_edit() {
+    let name = "deferred-checkpoint";
+    let (home, source, copier) = reopen_damaged(name, CopyFrom::Point);
+    // FALLBACK is read by the copier, but on its own entity. Hydrate
+    // without waking the copier, so its fault survives the checkpoint.
+    home.act(MAIN, |tx| tx.put(source, FALLBACK, int(0)))
+        .unwrap();
+    check_deferred(
+        &home.view(MAIN, READER, None).unwrap(),
+        source,
+        copier,
+        BUDGET,
+    );
+    home.checkpoint().unwrap();
+    drop(home);
+    let (cold, _) = Home::open(
+        FsMedia::open(directory(name)).unwrap(),
+        items(CopyFrom::Point),
+        config(&clock()),
+    )
+    .unwrap();
+    let (_, receipt) = cold.act(MAIN, |tx| tx.put(source, NOTE, int(1))).unwrap();
+    assert_eq!(
+        receipt.derived().phases,
+        1,
+        "the cold head skipped admission"
+    );
+    assert_eq!(read(&cold, copier, COPIED).unwrap(), 7);
+    check_deferred(
+        &cold.view(MAIN, READER, None).unwrap(),
+        source,
+        copier,
+        BUDGET,
     );
 }

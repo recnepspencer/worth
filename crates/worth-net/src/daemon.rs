@@ -14,7 +14,9 @@ use std::{
 };
 use worker::Worker;
 use worth_http::WorthProgram;
-use worth_query_host::{DueWork, EffectDriver, Error as HostError, ReclaimLimits, MAIN};
+use worth_query_host::{
+    DueWork, EffectDriver, Error as HostError, ReclaimLimits, RefusalKind, MAIN,
+};
 
 const BACKOFF: i64 = 250_000;
 type Reporter = Arc<dyn Fn(&HostError) + Send + Sync>;
@@ -163,7 +165,9 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
     fn timeout(&self) -> Result<Option<Duration>, Error> {
         let now = self.server.now()?;
         let peers = self.server.core.next_timeout(now, |c| c.deadline());
-        if self.draining {
+        // A running worker has no timer. Its completion wakes the poller.
+        // Passing the sentinel as a duration overflows Darwin's poll timeout.
+        if self.draining || self.next == i64::MAX {
             return Ok(peers);
         }
         let at = self.next;
@@ -219,10 +223,17 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
                 break;
             }
             let mut io = self.server.core.take_socket(id)?;
-            if let Ok(Some(interest)) = self.service(id, &mut io, scratch, writable)
-                && self.server.core.rearm(id, io, interest).is_ok()
-            {
-                continue;
+            match self.service(id, &mut io, scratch, writable) {
+                Ok(Some(interest)) if self.server.core.rearm(id, io, interest).is_ok() => continue,
+                Err(Error::Host(error)) if error.is_fatal() => {
+                    self.fatal = Some(Error::Host(error));
+                    self.shutdown.request()?;
+                    break;
+                }
+                Err(Error::Host(error)) if error.spec().kind != RefusalKind::Authz => {
+                    (self.report)(&error)
+                }
+                Ok(_) | Err(_) => {}
             }
             self.server.disconnect(id);
         }

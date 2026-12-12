@@ -5,8 +5,11 @@
 
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use worth_value::Value;
+
+use crate::Error;
 
 /// How many memoized outputs one home keeps resident. A recording past
 /// the budget evicts the entry used least recently first, so the memo
@@ -44,14 +47,16 @@ impl Default for MemoBudget {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct MemoStats {
     pub resident: usize,
+    /// Reusable readings served by a resident entry or a concurrent producer.
     pub hits: u64,
+    /// Reusable producers elected to run, including unsuccessful attempts.
     pub misses: u64,
     pub evictions: u64,
     pub restarts: u64,
 }
 
 struct Entry {
-    output: Value,
+    output: Arc<Value>,
     used: u64,
 }
 
@@ -59,6 +64,9 @@ struct Entry {
 pub(crate) struct MemoStore {
     budget: MemoBudget,
     entries: BTreeMap<[u8; 32], Entry>,
+    flights: BTreeMap<FlightKey, Arc<Flight>>,
+    /// Only nested calls can create a cycle between producers.
+    dependencies: Vec<(std::thread::ThreadId, FlightKey)>,
     by_use: BTreeMap<u64, [u8; 32]>,
     tick: u64,
     stats: MemoStats,
@@ -69,6 +77,8 @@ impl MemoStore {
         Self {
             budget,
             entries: BTreeMap::new(),
+            flights: BTreeMap::new(),
+            dependencies: Vec::new(),
             by_use: BTreeMap::new(),
             tick: 0,
             stats: MemoStats::default(),
@@ -80,24 +90,23 @@ impl MemoStore {
         self.tick
     }
 
-    /// The output under `key`, counted as a hit and made most recent; a
-    /// miss is counted when there is none.
-    pub(crate) fn hit(&mut self, key: &[u8; 32]) -> Option<Value> {
+    fn hit(&mut self, key: &[u8; 32]) -> Option<Arc<Value>> {
         let now = self.touch();
-        let Some(entry) = self.entries.get_mut(key) else {
-            self.stats.misses += 1;
-            return None;
-        };
+        let entry = self.entries.get_mut(key)?;
         self.by_use.remove(&entry.used);
         entry.used = now;
         self.by_use.insert(now, *key);
         self.stats.hits += 1;
-        Some(entry.output.clone())
+        Some(Arc::clone(&entry.output))
+    }
+
+    pub(crate) fn shared_hit(&mut self) {
+        self.stats.hits += 1;
     }
 
     /// Records `output` under `key`, evicting least recently used entries
     /// until the budget holds.
-    pub(crate) fn record(&mut self, key: [u8; 32], output: Value) {
+    pub(crate) fn record(&mut self, key: [u8; 32], output: Arc<Value>) {
         let used = self.touch();
         if let Some(previous) = self.entries.insert(key, Entry { output, used }) {
             self.by_use.remove(&previous.used);
@@ -119,5 +128,135 @@ impl MemoStore {
             restarts,
             ..self.stats
         }
+    }
+}
+
+/// Computation uses the versioned key. Writes to one durable slot must
+/// serialize even when the callers are on different commits.
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub(crate) enum FlightKey {
+    Produce([u8; 32]),
+    Save([u8; 32]),
+}
+
+pub(crate) enum Lookup<'a> {
+    Resident(Arc<Value>),
+    Shared(Arc<Value>),
+    Retry,
+    Lead(Leader<'a>),
+}
+
+struct Flight {
+    owner: std::thread::ThreadId,
+    state: Mutex<FlightState>,
+    ready: Condvar,
+}
+
+enum FlightState {
+    Running,
+    Shared(Arc<Value>),
+    Retry,
+}
+
+impl MemoStore {
+    pub(crate) fn acquire(store: &Mutex<Self>, key: FlightKey) -> Result<Lookup<'_>, Error> {
+        let mut memo = store.lock()?;
+        if let FlightKey::Produce(digest) = key
+            && let Some(value) = memo.hit(&digest)
+        {
+            return Ok(Lookup::Resident(value));
+        }
+        // Identify the calling thread for cycle detection. All execution
+        // stays on the caller, including retries after an aborted flight.
+        let owner = std::thread::current().id();
+        if let Some(flight) = memo.flights.get(&key).cloned() {
+            memo.before_wait(owner, key, flight.owner)?;
+            drop(memo);
+            let mut state = flight.state.lock()?;
+            loop {
+                match &*state {
+                    FlightState::Running => state = flight.ready.wait(state)?,
+                    FlightState::Shared(value) => return Ok(Lookup::Shared(Arc::clone(value))),
+                    FlightState::Retry => return Ok(Lookup::Retry),
+                }
+            }
+        }
+        if matches!(key, FlightKey::Produce(_)) {
+            memo.stats.misses += 1;
+        }
+        memo.flights.insert(
+            key,
+            Arc::new(Flight {
+                owner,
+                state: Mutex::new(FlightState::Running),
+                ready: Condvar::new(),
+            }),
+        );
+        Ok(Lookup::Lead(Leader {
+            store,
+            key,
+            output: None,
+        }))
+    }
+
+    // Confined exposes no producer, but a closure can capture another pin.
+    // Refuse only the call that would close a cycle, including self-waits.
+    fn before_wait(
+        &mut self,
+        caller: std::thread::ThreadId,
+        key: FlightKey,
+        mut owner: std::thread::ThreadId,
+    ) -> Result<(), Error> {
+        if !self.flights.values().any(|f| f.owner == caller) {
+            return Ok(());
+        }
+        loop {
+            if owner == caller {
+                return Err(Error::unsupported("memo", "cyclic producer dependency"));
+            }
+            let Some((_, next)) = self.dependencies.iter().find(|(id, _)| *id == owner) else {
+                break;
+            };
+            let Some(target) = self.flights.get(next) else {
+                break;
+            };
+            owner = target.owner;
+        }
+        self.dependencies.push((caller, key));
+        Ok(())
+    }
+}
+
+/// Only the elected producer can publish. Dropping without an output
+/// (including on unwind) lets waiters retry with their own closures.
+pub(crate) struct Leader<'a> {
+    store: &'a Mutex<MemoStore>,
+    key: FlightKey,
+    output: Option<Arc<Value>>,
+}
+
+impl Leader<'_> {
+    pub(crate) fn publish(mut self, output: Arc<Value>) {
+        self.output = Some(output);
+    }
+}
+
+impl Drop for Leader<'_> {
+    fn drop(&mut self) {
+        let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(flight) = memo.flights.remove(&self.key) else {
+            return;
+        };
+        memo.dependencies.retain(|(_, key)| *key != self.key);
+        let finished = match (self.key, self.output.take()) {
+            (FlightKey::Produce(key), Some(output)) => {
+                memo.record(key, Arc::clone(&output));
+                FlightState::Shared(output)
+            }
+            _ => FlightState::Retry,
+        };
+        drop(memo);
+        *flight.state.lock().unwrap_or_else(PoisonError::into_inner) = finished;
+        flight.ready.notify_all();
     }
 }

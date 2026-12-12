@@ -5,11 +5,12 @@
 //! head, share every cold page.
 
 use worth_id::{u32_to_usize, Stamp};
-use worth_ptree::{Count, HeapNodeStore, PTree};
+use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, Value, WorthBinaryValue,
 };
 
+use super::footprint::Footprint;
 use super::persist::{DerivedParts, Read, Settled};
 use super::state::{DerivedState, Target};
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
@@ -19,7 +20,7 @@ use crate::Error;
 
 /// Every target of a head with its settled state, on pages.
 pub(crate) type PartsTree =
-    PTree<Target, Option<Settled>, Count, PagedTreeStore<Target, Option<Settled>, Count>>;
+    PTree<Target, Option<Settled>, Footprint, PagedTreeStore<Target, Option<Settled>, Footprint>>;
 
 /// Targets whose settled state may differ from a head's parts tree.
 pub(super) type Dirty = PTree<Target, (), Count, HeapNodeStore>;
@@ -30,6 +31,9 @@ pub(super) type Dirty = PTree<Target, (), Count, HeapNodeStore>;
 pub(crate) struct ColdParts {
     pub(crate) revision: Stamp,
     pub(crate) tree: PartsTree,
+    /// Deferred targets retain a settled value in the tree. Only the
+    /// live graph knows whether it could validate all of them.
+    pub(super) deferred: bool,
 }
 
 impl ColdParts {
@@ -61,37 +65,34 @@ impl DerivedState {
     /// exporting just those, so `k` changed targets cost `k` — or a tree
     /// of every target when it has none.
     pub(crate) fn persisted(&self, pages: &Pages) -> Result<ColdParts, Error> {
-        let (mut tree, written, settled) = match &self.base {
+        let tree = match &self.base {
             Some(base) => {
                 let dirty = self.dirty_targets();
-                let nodes = dirty.iter().filter_map(|t| self.node_of(*t)).collect();
-                (base.clone(), dirty, self.settled_of(nodes))
+                let nodes = dirty.iter().filter_map(|(_, node)| *node);
+                let mut settled = self.settled_of(nodes);
+                base.edit_batch(dirty.into_iter().map(|(target, node)| {
+                    if let Some(node) = node {
+                        Edit::Put(target, settled.remove(&node))
+                    } else if let Some(held) = self.deferred.get(&target) {
+                        Edit::Put(target, Some(held.settled.clone()))
+                    } else {
+                        Edit::Remove(target)
+                    }
+                }))?
             }
             None => {
-                let mut every: Vec<Target> =
-                    self.all_targets().into_iter().map(|(t, _)| t).collect();
-                every.extend(self.deferred.keys().copied());
                 let tree = PTree::new(PagedTreeStore::over(pages));
-                (tree, every, self.settled_by_node())
+                tree.edit_batch(
+                    self.export()
+                        .nodes
+                        .into_iter()
+                        .map(|(t, part)| Edit::Put(t, part)),
+                )?
             }
         };
-        if !written.is_empty() {
-            for target in written {
-                let part = match self.node_of(target) {
-                    Some(node) => Some(settled.get(&node).cloned()),
-                    None => self
-                        .deferred
-                        .get(&target)
-                        .map(|held| Some(held.settled.clone())),
-                };
-                tree = match part {
-                    Some(part) => tree.insert(target, part)?,
-                    None => tree.remove(&target)?,
-                };
-            }
-        }
         Ok(ColdParts {
             revision: self.revision(),
+            deferred: !self.deferred.is_empty(),
             tree,
         })
     }

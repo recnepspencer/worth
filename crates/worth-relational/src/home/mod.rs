@@ -83,7 +83,7 @@ pub use divergence::Divergence;
 pub use driving::{Dispatch, DriveReport, EffectDriver, Probe, ProviderAttempt, ProviderFence};
 pub use home_records::HomeRecords;
 pub use keyed::{KeyedOutcome, KeyedRun};
-pub use live::{LiveChange, Polled, Subscription};
+pub use live::{EntryWatch, LiveChange, Polled, Subscription};
 pub use merge_preview::MergeLanding;
 pub use merging::{MergeOptions, MergePreview};
 pub use noted::{ForkPlan, ForkProtection};

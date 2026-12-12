@@ -2,10 +2,14 @@ mod peer;
 use crate::{lease, projection::Routes, ConnectionId, Error, Identity, Progress};
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use peer::Peer;
-use std::{io::Write, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, io::Write, sync::Arc, time::Duration};
 use worth_http::{Declares, SlabReactor, WorthProgram, WorthQuery};
-use worth_query_host::{Home, PrincipalId, PrincipalStatus, Session};
+use worth_query_host::{
+    BranchId, Home, PrincipalId, PrincipalStatus, ReportConnection, Session, Timestamp,
+    WorthObservedChannel,
+};
 
+type Enroll<P> = fn(&Session<P>, Timestamp) -> Result<ReportConnection, worth_query_host::Error>;
 type Mapper = dyn Fn(&[u8]) -> Option<Vec<u8>> + Send + Sync;
 
 pub struct WorthNetServer<P> {
@@ -18,6 +22,7 @@ struct Service<P> {
     map: Box<Mapper>,
     signer: Ed25519KeyPair,
     routes: Routes<P>,
+    channels: BTreeMap<&'static str, (BranchId, Enroll<P>)>,
     capacity: usize,
     draining: bool,
 }
@@ -66,6 +71,7 @@ impl<P: WorthProgram> WorthNetServer<P> {
             map: Box::new(map),
             signer,
             routes: Routes::new(),
+            channels: BTreeMap::new(),
             capacity,
             draining: false,
         };
@@ -87,6 +93,23 @@ impl<P: WorthProgram> WorthNetServer<P> {
         P: Declares<Q>,
     {
         self.service.routes.register(decode)
+    }
+    /// Expose a declared report channel on a server-selected branch.
+    /// The worker never supplies a branch or a principal.
+    pub fn register_report<C: WorthObservedChannel>(
+        &mut self,
+        branch: BranchId,
+    ) -> Result<(), Error>
+    where
+        P: Declares<C>,
+    {
+        if self.service.channels.contains_key(C::NAME) {
+            return Err(Error::Configuration);
+        }
+        self.service
+            .channels
+            .insert(C::NAME, (branch, Session::enroll_reporter::<C>));
+        Ok(())
     }
     pub(crate) fn home(&self) -> &Home<P> {
         &self.service.home

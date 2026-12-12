@@ -281,6 +281,13 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   changed subjects and applies their before and after contributions to a
   shared copy of the measured root. The copy dies after the range read.
   Only ordinary settlement can publish a root.
+- **Measured invariants.** A `nonnegative` rule binds the installed slot,
+  owner class, ordered input fields and unit to the rule digest. Its
+  public dependencies are the authored fields. Every checked stage forms
+  the union of departed and arriving buckets, skipping equal contributions.
+  A single scratch root per slot supplies exact signed totals for all of
+  them. A negative sum refuses the stage before publication. Empty and
+  zero both pass. Blind writes record the same base probes as explicit reads.
 - **Publication after a group read.** The first base pair for each
   declaration, owner and bucket stays in the probe set across later reads
   and rollback. On movement the fence asks the receiving root for that
@@ -789,6 +796,12 @@ proofs are either inline or checked by executable vectors and traces.
   the merged result. A
   merge that breaks a budget each side kept on its own is refused, and
   nothing lands.
+- A measured floor checks the resolved candidate after field conflicts.
+  Two forks that each spend 60 of the same 100 cannot land together.
+  Picks, reverts, reapplied merges and gesture adoption check the target.
+  A fast-forward reuses compatible coverage, while an unchecked source
+  requires whole reconciliation. Personal undo and redo select the actual
+  historical root and rule digest, even across activation.
 - `preview_merge` computes the whole merge in memory over one root. It
   returns the conflicts and the landed rows and edges, and seals the plan as
   a `MergePlanDigest`.
@@ -796,6 +809,16 @@ proofs are either inline or checked by executable vectors and traces.
   `BranchProtection`: `forbid_merge_into`, and `require_distinct_approver`
   backed by a `MergeApproval` the approver's own session mints.
 - A reparent shows up in a merge as one owner edge removed and one added.
+
+**Disclosure of a floor decision.** Integrity uses all members. Before
+releasing a verdict to a writer, the spine checks access to the class
+at its old and incoming placements using committed authority, including
+equal writes and removals. A new owner created by the action uses creation
+authority. A history landing needs source and destination admission.
+A principal landing an unchecked source also needs the configured
+program-transition right. A reviewer sees a floor refusal only for a class
+disclosed on both contributing sides and at its proposed destination.
+A hidden violation cannot block a visible one or authorize a landing.
 
 **S8 non-interference.** Nothing a reader may not observe can change what
 that reader observes. This covers row values, row counts, ordering, page
@@ -825,7 +848,8 @@ spine, not by convention:
 - `Writes<E>` turns an undeclared write into a compile error.
 - `ProgramDecl::assemble` refuses invalid storage and governance
   declarations.
-- The spine runs every invariant on every head movement.
+- The transition registry chooses incremental checks, whole reconciliation
+  or personal ref selection. Only reconciled branches claim full coverage.
 
 Generated code can be produced quickly because forgetting a check is not a
 possible failure mode.

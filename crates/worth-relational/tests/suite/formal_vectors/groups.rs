@@ -162,3 +162,63 @@ fn retained_group_reads_need_the_older_edge_and_current_scope() {
         ],
     );
 }
+
+#[test]
+fn pocket_floor_vectors_preserve_member_images_and_check_combined_groups() {
+    use super::super::group_summary::floor::seeded;
+    use worth_relational::{
+        no_note, CommitOutcome, ConflictReason, DurabilityPolicy, MergeOptions,
+    };
+    let lean = include_str!("../../../../../proofs/lean/relational/GroupFloor.lean");
+    let [credit,hold,shifted,compensated,a,b,illegal,c,d,legal,positive,debit,departed]: [i64;13] =
+        lean_vector(lean,"floorVector").try_into().unwrap();
+    let (home, owner, [first, second, _]) = seeded(&RamDisk::new());
+    assert_eq!(total(&home, owner, 7), (3, i128::from(credit + hold)));
+    let mut tx = home.begin(MAIN, Some(principal(1))).unwrap();
+    tx.put(first, BUCKET, vec![Value::Int(8)]).unwrap();
+    assert_eq!(
+        tx.group_total(super::super::group_summary::SUM, owner, 7)
+            .unwrap(),
+        (2, 0)
+    );
+    tx.put(first, BUCKET, vec![Value::Int(7)]).unwrap();
+    tx.enqueue_effect(super::super::effect_ledger::intent(8));
+    home.act(MAIN, |tx| {
+        tx.put(first, PRICE, vec![Value::Int(shifted)])?;
+        tx.put(second, PRICE, vec![Value::Int(compensated)])
+    })
+    .unwrap();
+    assert_eq!(total(&home, owner, 7), (3, i128::from(credit + hold)));
+    assert!(matches!(
+        home.commit(tx),
+        CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged))
+    ));
+    for (left, right, expected) in [(a, b, illegal), (c, d, legal)] {
+        let (home, owner, [_, x, y]) = seeded(&RamDisk::new());
+        let fork = home
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .unwrap();
+        home.act(fork, |tx| tx.put(x, PRICE, vec![Value::Int(left)]))
+            .unwrap();
+        home.act(MAIN, |tx| tx.put(y, PRICE, vec![Value::Int(right)]))
+            .unwrap();
+        let result = home.merge_branch(MAIN, fork, &MergeOptions::default(), None);
+        if expected < 0 {
+            assert!(matches!(result, Err(Error::RuleViolated { .. })));
+        } else {
+            result.unwrap();
+            assert_eq!(total(&home, owner, 7).1, i128::from(expected));
+        }
+    }
+    let (home, _, [x, y, _]) = seeded(&RamDisk::new());
+    home.act(MAIN, |tx| {
+        tx.put(x, PRICE, vec![Value::Int(positive)])?;
+        tx.put(y, PRICE, vec![Value::Int(debit)])
+    })
+    .unwrap();
+    let result = home.act(MAIN, |tx| tx.put(x, BUCKET, vec![Value::Int(8)]));
+    assert_eq!(
+        matches!(result, Err(Error::RuleViolated { .. })),
+        departed < 0
+    );
+}

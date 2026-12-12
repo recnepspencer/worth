@@ -253,6 +253,12 @@ fn derived_holds(
         return Ok(());
     }
     let changes = changes_of(rows, &record.writes)?;
+    if now
+        .derived
+        .stays_cold(schema, record.branch, current.head, &changes)?
+    {
+        return Ok(());
+    }
     let holds = match now
         .derived
         .kept_at(schema, record.branch, current.head, rows)?

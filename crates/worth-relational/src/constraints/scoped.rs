@@ -16,10 +16,12 @@ use worth_id::{EntityId, ScopeKey, TableId};
 use worth_value::Value;
 
 use super::followed::{self, Touched};
+use super::FloorCheck;
 use crate::rows::{
     aspect_key, directory_key, directory_range, locate, targets, DirectoryRow, Draft,
 };
 use crate::schema::{ChangedRow, InvariantDecl, InvariantScope, OwnerEdge, Schema, ScopedRow};
+use crate::schema::{InvariantInput, ScopeCheck, ScopePrepare};
 use crate::Error;
 
 /// Decides every scoped invariant over the scopes `touched` reaches: the
@@ -29,8 +31,16 @@ pub(super) fn check_scoped(
     schema: &Schema,
     draft: &mut Draft,
     touched: &Touched<'_>,
+    mut floors: FloorCheck<'_>,
 ) -> Result<(), Error> {
     for invariant in schema.invariants() {
+        let (select, check) = match &invariant.input {
+            InvariantInput::Rows { prepare, check } => (prepare, check),
+            InvariantInput::Nonnegative(aspect) => {
+                floors.decide(schema, invariant, *aspect, draft, false)?;
+                continue;
+            }
+        };
         let mut subjects: BTreeSet<EntityId> = (touched.rows.iter())
             .filter(|e| e.table() == invariant.table)
             .copied()
@@ -39,35 +49,50 @@ pub(super) fn check_scoped(
         let mut scopes = BTreeSet::new();
         for entity in subjects {
             for changed in changed_rows(invariant, draft, entity)? {
-                scopes.insert(prepare(invariant, changed)?);
+                scopes.insert(prepare(invariant, select, changed)?);
             }
         }
-        decide(invariant, draft, scopes)?;
+        decide(invariant, check, draft, scopes)?;
     }
     Ok(())
 }
 
 /// Decides every scoped invariant over every row of its table, as a
 /// branch reconciling to a program's rules must.
-pub(super) fn check_every_scope(schema: &Schema, draft: &mut Draft) -> Result<(), Error> {
+pub(super) fn check_every_scope(
+    schema: &Schema,
+    draft: &mut Draft,
+    mut floors: FloorCheck<'_>,
+) -> Result<(), Error> {
     for invariant in schema.invariants() {
+        let (select, check) = match &invariant.input {
+            InvariantInput::Rows { prepare, check } => (prepare, check),
+            InvariantInput::Nonnegative(aspect) => {
+                floors.decide(schema, invariant, *aspect, draft, true)?;
+                continue;
+            }
+        };
         let mut scopes = BTreeSet::new();
         for (entity, _) in table_rows(draft, invariant.table)? {
             for changed in changed_rows(invariant, draft, entity)? {
-                scopes.insert(prepare(invariant, changed)?);
+                scopes.insert(prepare(invariant, select, changed)?);
             }
         }
-        decide(invariant, draft, scopes)?;
+        decide(invariant, check, draft, scopes)?;
     }
     Ok(())
 }
 
-fn prepare(invariant: &InvariantDecl, changed: ChangedRow) -> Result<InvariantScope, Error> {
+fn prepare(
+    invariant: &InvariantDecl,
+    select: &ScopePrepare,
+    changed: ChangedRow,
+) -> Result<InvariantScope, Error> {
     let violated = |message: String| Error::RuleViolated {
         rule: invariant.name,
         message,
     };
-    match (invariant.prepare)(changed).map_err(|refusal| violated(refusal.0))? {
+    match select(changed).map_err(|refusal| violated(refusal.0))? {
         InvariantScope::Changed => Err(violated(
             "an invariant chooses the scope each changed key reaches; the changed-rows scope is a gate's".into(),
         )),
@@ -80,6 +105,7 @@ fn prepare(invariant: &InvariantDecl, changed: ChangedRow) -> Result<InvariantSc
 
 fn decide(
     invariant: &InvariantDecl,
+    check: &ScopeCheck,
     draft: &mut Draft,
     scopes: BTreeSet<InvariantScope>,
 ) -> Result<(), Error> {
@@ -92,7 +118,7 @@ fn decide(
         };
         let mut rows = load_scope(&reading, draft, scope)?;
         followed::neighbors(invariant, draft, &mut rows)?;
-        (invariant.check)(scope, &rows).map_err(|refusal| Error::RuleViolated {
+        check(scope, &rows).map_err(|refusal| Error::RuleViolated {
             rule: invariant.name,
             message: refusal.0,
         })?;
@@ -214,7 +240,10 @@ pub(super) fn load_scope(
 /// Every entity of `table` with its scope, in id order. The scan is
 /// tracked as a range, so a concurrent create, delete or move in the
 /// table refuses the commit that relied on it.
-fn table_rows(draft: &mut Draft, table: TableId) -> Result<Vec<(EntityId, ScopeKey)>, Error> {
+pub(super) fn table_rows(
+    draft: &mut Draft,
+    table: TableId,
+) -> Result<Vec<(EntityId, ScopeKey)>, Error> {
     let mut found = Vec::new();
     let mut corrupt = false;
     draft.scan(

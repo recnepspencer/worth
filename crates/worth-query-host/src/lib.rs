@@ -71,7 +71,7 @@ pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{
     BackupArchive, DisclosureFingerprint, DueWork, Governance, Home, HomeStorage, InstalledRelease,
-    ObservedValue, PrincipalId, ReportStatus, VerifiedBase,
+    ObservedValue, PrincipalId, ReportConnection, ReportStatus, VerifiedBase,
 };
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
@@ -89,7 +89,7 @@ pub use session::{
     LiveId, MergeApproval, MergeReview, RowChange, Session, SessionBlobs, SessionBranches,
     SessionSecrets, SessionUndo, TagChange,
 };
-pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed};
+pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
     action_intent, Acted, Committed, Draft, EditStage, EditView, Run, RunKey, SecretSlot,
     Transition,

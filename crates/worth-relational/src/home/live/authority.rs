@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_authz::{Audience, RebacPolicy};
+use worth_authz::Audience;
 use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
@@ -13,6 +13,7 @@ use crate::commit::{DbRoot, Step};
 use crate::constraints::{Lane, Reach};
 use crate::home::shown::Transition;
 use crate::rows::{ClusterSpec, DisclosureInput, SystemCluster};
+use crate::schema::Schema;
 use crate::view::{posture_lanes, upcoming, AuthorityPosture};
 use crate::Error;
 
@@ -22,7 +23,7 @@ use crate::Error;
 pub(super) struct Inputs {
     subjects: Box<[EntityId]>,
     parents: Box<[EntityId]>,
-    next: Option<Timestamp>,
+    pub(super) next: Option<Timestamp>,
 }
 
 pub(super) struct Observation {
@@ -32,13 +33,18 @@ pub(super) struct Observation {
 
 pub(super) fn observe(
     root: &DbRoot,
-    policy: &RebacPolicy,
+    schema: &Schema,
     audience: Audience,
+    entry: bool,
 ) -> Result<Observation, Error> {
     let head = root.head(audience.branch())?;
-    let (posture, reached) = posture_lanes(root, policy, audience, &head)?;
+    let (posture, reached) = posture_lanes(root, schema.policy(), audience, &head)?;
     let lanes = root.authority.of(&root.home_rows)?;
-    let next = upcoming(lanes, &reached, audience.at());
+    let next = if entry {
+        super::entry::first_loss(root, schema, audience, lanes, &reached)?
+    } else {
+        upcoming(lanes, &reached, audience.at())
+    };
     let mut subjects = Vec::new();
     let mut parents = Vec::new();
     for lane in reached {

@@ -1,4 +1,13 @@
-//! Mutually authenticated binary live delivery for declared WORTH queries.
+//! Mutually authenticated binary streams for declared queries and observations.
+//!
+//! For heartbeats, register a declared channel with
+//! [`WorthNetServer::register_report`] on the intended branch. Call
+//! [`WorthNetClient::enroll`] on a fresh connection, then drive `step`
+//! through the signed `UpToDate` response. Send one [`WorthNetClient::report`]
+//! at a time and poll [`WorthNetClient::take_report_status`] after each
+//! step. Reconnect before `lease_deadline` with the same sequence floor.
+//! Only the latest connection can report. Unsubscribe or disconnect to
+//! release it. A new principal registration starts a new floor.
 //!
 //! ```
 //! use worth_net::{Error, ProjectionStream, WorthNetClient};
@@ -32,3 +41,4 @@ pub use server::WorthNetServer;
 pub use tls::Identity;
 pub use wire::{WorthBin, WorthFrame, LIVE, MAX_FRAME_BYTES};
 pub use worth_http::{ConnectionId, Progress, ProjectedRow, ProjectionValue, Scalar};
+pub use worth_query_host::ReportStatus;

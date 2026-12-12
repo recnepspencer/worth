@@ -43,7 +43,8 @@ pub(super) struct Settlement {
 }
 
 /// The settlement of a transaction's derived outputs; `None` when the
-/// schema declares no output or the action wrote nothing. `blobs` is
+/// schema declares no output, the action wrote nothing or the cold
+/// head proves its outputs still hold. `blobs` is
 /// `None` for a merge preview, which stores nothing.
 pub(super) fn settle_derived(
     tx: &mut Tx,
@@ -55,7 +56,12 @@ pub(super) fn settle_derived(
         return Ok(None);
     }
     let changes = tx.rows.changes()?;
-    if changes.is_empty() {
+    if changes.is_empty()
+        || tx
+            .base
+            .derived
+            .stays_cold(&schema, tx.branch, tx.reference.head, &changes)?
+    {
         return Ok(None);
     }
     let base = tx.rows.base().clone();
@@ -257,7 +263,11 @@ fn materialize(
             (Ok(output), _) => output,
             // A refusal a previewing reader may not observe never decides
             // its preview: the output is left as it stands.
-            (Err(_), Some(observes)) if !observes(entity, aspect)? => continue,
+            (Err(_), Some(observes))
+                if !observes(entity, crate::constraints::Observation::Field(aspect))? =>
+            {
+                continue
+            }
             (Err(reason), _) => return Err(Error::Producer(reason.clone())),
         };
         let Some(placement) = locate(&mut tx.rows, entity)? else {

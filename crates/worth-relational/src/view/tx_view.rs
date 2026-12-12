@@ -35,13 +35,24 @@ impl Tx {
         Ok(view)
     }
 
+    /// A history landing may depend on both source and target authority.
+    pub(crate) fn fence_group_access(&mut self, actor: Audience) -> Result<(), Error> {
+        self.rows.note_disclosure();
+        self.retain_boundary(next_boundary(&self.base, actor)?);
+        Ok(())
+    }
+
+    fn retain_boundary(&mut self, until: Option<Timestamp>) {
+        let deadline = &mut self.observations.valid_until;
+        *deadline = deadline.iter().chain(until.iter()).copied().min();
+    }
+
     /// Fence even caught denials and a grant expiring between seal and publication.
     pub(crate) fn group_audience(&mut self) -> Result<Audience, Error> {
-        self.rows.note_disclosure();
         let actor = self
             .actor
             .ok_or(Error::Schema("group reads require an actor"))?;
-        self.observations.valid_until = next_boundary(&self.base, actor)?;
+        self.fence_group_access(actor)?;
         if !self.allows_on_branch(Ability::Enter)? {
             return Err(Error::Authz(worth_authz::Error::MissingRight {
                 principal: actor.principal(),
@@ -125,7 +136,9 @@ impl Tx {
     /// Refuses the commit unless its audience, as of now, holds every
     /// ability [`Tx::require`] recorded; an unseen row refuses alike.
     pub(crate) fn decide_required(&mut self) -> Result<(), Error> {
-        for (ability, entity) in std::mem::take(&mut self.required) {
+        // A checked stage may be caught. Its authorization obligations
+        // still belong to the enclosing attempt.
+        for (ability, entity) in self.required.clone() {
             if !self.permits(ability, entity)? {
                 return Err(Error::Authz(worth_authz::Error::MissingRight {
                     principal: self.audience()?.principal(),
@@ -197,7 +210,7 @@ impl Tx {
         }
         // Waiting for another writer can cross a boundary even if the
         // action made no volatile observation and sealed immediately.
-        self.observations.valid_until = boundary;
+        self.retain_boundary(boundary);
         self.actor = self.actor.map(|actor| actor.as_of(now));
         self.observer = self.observer.map(|observer| observer.as_of(now));
         Ok(())

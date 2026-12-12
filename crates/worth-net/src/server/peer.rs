@@ -1,10 +1,13 @@
+mod reports;
 use super::{lease, Service};
+use crate::wire::report::Packet;
 use crate::{
     lease::Lease, projection::Slot, queue::Queue, tls::Channel, wire, Error, Progress,
     ProjectionValue, WorthFrame, MAX_FRAME_BYTES,
 };
 use aws_lc_rs::signature::KeyPair;
 use mio::Waker;
+use reports::Reporter;
 use rustls::ServerConfig;
 use std::{io::Write, sync::Arc};
 use worth_http::WorthProgram;
@@ -14,12 +17,17 @@ pub(crate) struct Peer {
     decoder: wire::Decoder,
     authenticated: bool,
     stream: Option<Box<Subscription>>,
+    reporter: Option<Box<Reporter>>,
     queue: Option<Box<Queue>>,
     until: i64,
     closing: bool,
     started: bool,
     pub(crate) read_again: bool,
     renew: bool,
+}
+enum Request {
+    Reports(String),
+    Projection(String, ProjectionValue, Option<String>),
 }
 struct Subscription {
     slot: Slot,
@@ -33,6 +41,7 @@ impl Peer {
             decoder: wire::Decoder::default(),
             authenticated: false,
             stream: None,
+            reporter: None,
             queue: None,
             until: now.saturating_add(lease::LIFETIME),
             closing: false,
@@ -59,6 +68,7 @@ impl Peer {
     }
     fn finish(&mut self, frame: WorthFrame, now: i64) -> Result<(), Error> {
         self.stream = None;
+        self.reporter = None;
         self.renew = false;
         self.queue.get_or_insert_default().terminal(frame)?;
         // Rustls has already spent the record number once encryption starts.
@@ -86,23 +96,40 @@ impl Peer {
             now,
         )
     }
-    fn authorized<P: WorthProgram>(&self, service: &Service<P>, now: i64) -> bool {
-        self.tls
-            .identity()
-            .and_then(|id| service.active(&id.directory))
-            .is_ok_and(|id| self.stream.as_ref().is_none_or(|s| s.slot.principal == id))
-            && self
-                .stream
-                .as_ref()
-                .is_none_or(|s| s.slot.boundary.is_none_or(|t| now < t) && s.slot.authorized())
+    fn authorized<P: WorthProgram>(&self, service: &Service<P>, now: i64) -> Result<bool, Error> {
+        let principal = match service.active(&self.tls.identity()?.directory) {
+            Ok(id) => id,
+            Err(Error::Unauthorized) => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        if let Some(reporter) = &self.reporter {
+            return Ok(reporter.connection.is_current()?);
+        }
+        Ok(self.stream.as_ref().is_none_or(|s| {
+            s.slot.principal == principal
+                && s.slot.boundary.is_none_or(|t| now < t)
+                && s.slot.authorized()
+        }))
     }
     fn command<P: WorthProgram>(
         &mut self,
         service: &mut Service<P>,
         waker: &Arc<Waker>,
         now: i64,
-        frame: WorthFrame,
+        packet: Packet,
     ) -> Result<(), Error> {
+        let frame = match packet {
+            Packet::Enroll(name) => {
+                return self.subscribe(service, waker, now, Request::Reports(name))
+            }
+            Packet::Report(name, seq, value) => return self.report(&name, seq, value),
+            Packet::Receipt(..) => return Err(Error::Invalid),
+            Packet::Frame(WorthFrame::Unsubscribe) => {
+                return self.finish(WorthFrame::Withdraw, now)
+            }
+            Packet::Frame(_) if self.reporter.is_some() => return Err(Error::Invalid),
+            Packet::Frame(frame) => frame,
+        };
         let (path, params, resume) = match frame {
             WorthFrame::Subscribe { path, params } => (path, params, None),
             WorthFrame::Resume {
@@ -119,8 +146,8 @@ impl Peer {
                 self.renew = true;
                 return Ok(());
             }
-            WorthFrame::Unsubscribe => return self.finish(WorthFrame::Withdraw, now),
-            WorthFrame::Reset { .. }
+            WorthFrame::Unsubscribe
+            | WorthFrame::Reset { .. }
             | WorthFrame::Delta { .. }
             | WorthFrame::Ack { .. }
             | WorthFrame::BlobChunk(_)
@@ -131,25 +158,32 @@ impl Peer {
             | WorthFrame::Answer(_)
             | WorthFrame::Action { .. } => return Err(Error::Invalid),
         };
-        self.subscribe(service, waker, now, path, params, resume)
+        self.subscribe(
+            service,
+            waker,
+            now,
+            Request::Projection(path, params, resume),
+        )
     }
     fn subscribe<P: WorthProgram>(
         &mut self,
         service: &mut Service<P>,
         waker: &Arc<Waker>,
         now: i64,
-        path: String,
-        params: ProjectionValue,
-        resume: Option<String>,
+        request: Request,
     ) -> Result<(), Error> {
-        if self.stream.is_some() {
+        if self.stream.is_some() || self.reporter.is_some() {
             return Err(Error::Invalid);
         }
-        let ProjectionValue::Params(params) = params else {
-            return Err(Error::Invalid);
-        };
         let identity = self.tls.identity()?;
         let session = service.open_session(&identity.directory)?;
+        let (path, params, resume) = match request {
+            Request::Reports(name) => return self.enroll(service, session, &name),
+            Request::Projection(path, ProjectionValue::Params(params), resume) => {
+                (path, params, resume)
+            }
+            Request::Projection(..) => return Err(Error::Invalid),
+        };
         let audience = lease::audience(&identity.fingerprint, &path, &params);
         let slot = service
             .routes
@@ -231,7 +265,7 @@ impl Peer {
             service.active(&self.tls.identity()?.directory)?;
             self.authenticated = true;
         }
-        if !self.authorized(service, now) {
+        if !self.authorized(service, now)? {
             return self.deny(service, now);
         }
         if now >= self.until {
@@ -248,7 +282,7 @@ impl Peer {
                 if matches!(error, Error::Edge(worth_http::Error::TooLarge)) {
                     return self.finish(WorthFrame::PageTooLarge, now);
                 }
-                if !self.authorized(service, now) {
+                if !self.authorized(service, now)? {
                     return self.deny(service, now);
                 }
                 return Err(error);
@@ -283,7 +317,10 @@ impl Peer {
             && self.tls.flush(out)?
         {
             self.started = false;
-            if !self.closing && self.stream.is_some() && !self.authorized(service, now) {
+            if !self.closing
+                && (self.stream.is_some() || self.reporter.is_some())
+                && !self.authorized(service, now)?
+            {
                 self.deny(service, now)?;
             }
             // A pending evaluation still owes the renewal. Keep its

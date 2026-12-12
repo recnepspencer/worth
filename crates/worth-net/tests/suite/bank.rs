@@ -1,8 +1,5 @@
+pub use super::keys::{Keys, Test};
 use bank_program::{Account, Bank, Board, Customer, EntityRef, Update};
-use rustls::{
-    pki_types::{CertificateDer, PrivatePkcs8KeyDer},
-    RootCertStore,
-};
 use std::sync::Arc;
 use worth_net::*;
 use worth_query_host::{
@@ -10,38 +7,10 @@ use worth_query_host::{
     RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
 };
 
-pub type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 pub type Server = WorthNetServer<Bank>;
 pub type Client = WorthNetClient<Bank>;
 pub const SCOPE: ScopeKey = ScopeKey::new(0);
 
-pub struct Keys {
-    pub cert: CertificateDer<'static>,
-    key: Vec<u8>,
-}
-impl Keys {
-    pub fn new() -> Test<Self> {
-        let id = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
-        Ok(Self {
-            cert: id.cert.der().clone(),
-            key: id.signing_key.serialize_der(),
-        })
-    }
-    pub fn identity(&self, peer: &Self) -> Test<Identity> {
-        self.trust(std::slice::from_ref(peer))
-    }
-    pub fn trust(&self, peers: &[Self]) -> Test<Identity> {
-        let mut roots = RootCertStore::empty();
-        for peer in peers {
-            roots.add(peer.cert.clone())?;
-        }
-        Ok(Identity::new(
-            vec![self.cert.clone()],
-            PrivatePkcs8KeyDer::from(self.key.clone()).into(),
-            roots,
-        ))
-    }
-}
 pub struct World {
     pub home: Home<Bank>,
     pub clock: Arc<ManualClock>,

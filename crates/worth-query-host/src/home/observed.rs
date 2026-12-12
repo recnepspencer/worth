@@ -2,6 +2,10 @@
 //! A branch rewind invalidates its slots, even if redo restores the same
 //! commit. Ordinary expiry retains the sequence and canonical bytes so a
 //! late duplicate cannot bring a stale worker back to life.
+mod connection;
+
+use connection::Enrollment;
+pub use connection::ReportConnection;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -9,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use worth_authz::{Ability, GrantTarget};
 use worth_id::{BranchId, Stamp};
 use worth_query_decl::{ObservedChannelDecl, WorthObservedChannel};
-use worth_relational::{ObservationRevision, ReadView, Reader, Tx};
+use worth_relational::{ObservationRevision, Reader, Tx};
 use worth_value::Timestamp;
 
 use super::{Core, PrincipalId};
@@ -40,28 +44,70 @@ fn deadline(now: Timestamp, ttl: u64) -> Result<Timestamp, Error> {
 }
 
 struct Slot {
-    registration: Stamp,
     revision: Arc<ObservationRevision>,
     bytes: Arc<[u8]>,
     observed_at: Timestamp,
     deadline: Timestamp,
 }
 
+// Enrollment reserves the same entry as a local report. A reservation
+// alone has no value, deadline or sequence and is invisible to readers.
+struct Entry {
+    registration: Stamp,
+    owner: Option<Arc<Enrollment>>,
+    slot: Option<Slot>,
+}
+
+impl Entry {
+    fn retained(&self, core: &Core, subject: PrincipalId, now: Timestamp) -> Result<bool, Error> {
+        if !core.rel.registration_current(subject, self.registration)? {
+            return Ok(false);
+        }
+        if self.slot.is_some() {
+            return Ok(true);
+        }
+        let Some(owner) = &self.owner else {
+            return Ok(false);
+        };
+        owner.valid(core, now)
+    }
+}
+
 #[derive(Default)]
 struct BranchSlots {
     epoch: u64,
-    entries: BTreeMap<PrincipalId, Slot>,
+    entries: BTreeMap<PrincipalId, Entry>,
 }
 
 impl BranchSlots {
-    /// A stale worker retains its floor. Only the end of a registration
-    /// frees capacity, checked lazily when a new worker needs the space.
-    fn make_room(&mut self, core: &Core, limit: usize) -> Result<(), Error> {
-        if self.entries.len() < limit {
-            return Ok(());
+    fn reserve(
+        &mut self,
+        core: &Core,
+        subject: PrincipalId,
+        registration: Stamp,
+        limit: usize,
+        now: Timestamp,
+    ) -> Result<&mut Entry, Error> {
+        if self.entries.len() >= limit && !self.entries.contains_key(&subject) {
+            self.reclaim(core, now)?;
         }
-        for (&subject, slot) in &self.entries {
-            if !core.rel.registration_current(subject, slot.registration)? {
+        let new = || Entry {
+            registration,
+            owner: None,
+            slot: None,
+        };
+        let entry = self.entries.entry(subject).or_insert_with(new);
+        if entry.registration != registration {
+            *entry = new();
+        }
+        Ok(entry)
+    }
+
+    // Expired observations keep their floor until registration loss.
+    // An unused reservation only lasts as long as its stream authority.
+    fn reclaim(&mut self, core: &Core, now: Timestamp) -> Result<(), Error> {
+        for (&subject, entry) in &self.entries {
+            if !entry.retained(core, subject, now)? {
                 self.entries.remove(&subject);
                 return Ok(());
             }
@@ -102,25 +148,38 @@ impl Channels {
 impl Core {
     pub(crate) fn report(
         &self,
-        view: &ReadView,
+        branch: BranchId,
+        actor: Reader,
         declaration: ObservedChannelDecl,
         sequence: u64,
         bytes: Vec<u8>,
+        connection: Option<&ReportConnection>,
     ) -> Result<ReportStatus, Error> {
         let channel = self.observations.channel(declaration)?;
         if bytes.len() > declaration.max_bytes() {
             return Err(Error::InvalidReport);
         }
-        let branch = view.branch();
-        let subject = view.audience().principal();
+        let subject = actor.principal();
         let mut slots = channel.slots.lock()?;
-        let epoch = self.rel.observation_epoch(view)?;
-        let registration = self.rel.report_registration(view)?;
+        let fenced = self.open_view(branch, actor, None)?;
+        let epoch = self.rel.observation_epoch(&fenced.view)?;
+        let registration = self.rel.report_registration(&fenced.view)?;
         let local = self.branch_slots(&mut slots, branch, epoch);
-        let prior = local
+        let now = self.now()?;
+        let entry = local
             .entries
             .get(&subject)
-            .filter(|slot| slot.registration == registration);
+            .filter(|e| e.registration == registration);
+        let owner = match entry.and_then(|e| e.owner.as_ref()) {
+            Some(owner) if owner.valid(self, now)? => Some(owner),
+            _ => None,
+        };
+        match (connection, owner) {
+            (None, None) => {}
+            (Some(conn), Some(current)) if conn.owns(current) => {}
+            _ => return Err(Error::InvalidReport),
+        }
+        let prior = entry.and_then(|e| e.slot.as_ref());
         if let Some(slot) = prior {
             match sequence.cmp(&slot.revision.current()?) {
                 Ordering::Less => return Ok(ReportStatus::Superseded),
@@ -129,34 +188,25 @@ impl Core {
                 Ordering::Greater => {}
             }
         }
-        let now = self.now()?;
         let deadline = deadline(now, declaration.stale_after_micros())?;
-        let revision = match prior {
+        let entry = local.reserve(self, subject, registration, declaration.max_entries(), now)?;
+        let revision = match &entry.slot {
             Some(slot) => {
                 slot.revision.advance(sequence)?;
                 slot.revision.clone()
             }
-            None => {
-                if !local.entries.contains_key(&subject) {
-                    local.make_room(self, declaration.max_entries())?;
-                }
-                Arc::new(ObservationRevision::new(
-                    declaration.name(),
-                    subject,
-                    sequence,
-                ))
-            }
+            None => Arc::new(ObservationRevision::new(
+                declaration.name(),
+                subject,
+                sequence,
+            )),
         };
-        local.entries.insert(
-            subject,
-            Slot {
-                registration,
-                revision,
-                bytes: bytes.into(),
-                observed_at: now,
-                deadline,
-            },
-        );
+        entry.slot = Some(Slot {
+            revision,
+            bytes: bytes.into(),
+            observed_at: now,
+            deadline,
+        });
         Ok(ReportStatus::Accepted)
     }
 
@@ -204,14 +254,17 @@ impl Core {
             return Err(Error::NotFound(subject));
         }
         let epoch = self.rel.observation_epoch(&view)?;
-        let Some(slot) = slots
+        let Some(entry) = slots
             .get(&branch)
             .filter(|local| local.epoch == epoch)
             .and_then(|local| local.entries.get(&subject))
         else {
             return Ok(ObservedValue::Absent);
         };
-        if !self.rel.registration_current(subject, slot.registration)? {
+        let Some(slot) = &entry.slot else {
+            return Ok(ObservedValue::Absent);
+        };
+        if !self.rel.registration_current(subject, entry.registration)? {
             return Ok(ObservedValue::Absent);
         }
         if view.audience().at() >= slot.deadline {
