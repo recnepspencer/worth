@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use worth_authz::DisclosedField;
 use worth_id::{BranchId, EntityId};
@@ -59,15 +59,16 @@ impl<E> RowDelta<E> {
 /// disclosed now; `None` where the field now holds nothing.
 pub struct FieldPatch<E> {
     fields: FieldChanges,
+    // A cache hit depends on the raw commit, which may have moved only
+    // through hidden edits. References handed to callers must never alias
+    // across deliveries based on that hit. Materialize only for iteration.
+    exposed: OnceLock<Box<[(usize, Option<DisclosedField>)]>>,
     row: PhantomData<fn() -> E>,
 }
 
 impl<E> Clone for FieldPatch<E> {
     fn clone(&self) -> Self {
-        Self {
-            fields: self.fields.clone(),
-            row: PhantomData,
-        }
+        Self::new(self.fields.clone())
     }
 }
 
@@ -78,6 +79,14 @@ impl<E> std::fmt::Debug for FieldPatch<E> {
 }
 
 impl<E> FieldPatch<E> {
+    fn new(fields: FieldChanges) -> Self {
+        Self {
+            fields,
+            exposed: OnceLock::new(),
+            row: PhantomData,
+        }
+    }
+
     /// The fields whose disclosure differs between `before` and `after`.
     fn between(before: &Slots, after: &Slots) -> Self {
         let width = before.len().max(after.len());
@@ -87,10 +96,7 @@ impl<E> FieldPatch<E> {
                 (before.get(field).and_then(Option::as_ref) != now).then(|| (field, now.cloned()))
             })
             .collect();
-        Self {
-            fields,
-            row: PhantomData,
-        }
+        Self::new(fields)
     }
 
     /// How many fields changed.
@@ -104,7 +110,8 @@ impl<E> FieldPatch<E> {
 
     /// Each changed field's index, and its disclosure now.
     pub fn iter(&self) -> impl Iterator<Item = (usize, Option<&DisclosedField>)> + '_ {
-        (self.fields.iter()).map(|(field, now)| (*field, now.as_ref()))
+        let exposed = self.exposed.get_or_init(|| self.fields.as_ref().into());
+        exposed.iter().map(|(field, now)| (*field, now.as_ref()))
     }
 
     fn apply(self, slots: &mut Slots) {
@@ -180,10 +187,7 @@ fn point_frame<E>(last: &PageRows, point: &Point) -> PageFrame<E> {
             .patch
             .get_or_init(|| (last.clone(), FieldPatch::<E>::between(before, after).fields));
         let fields = if baseline == last {
-            FieldPatch {
-                fields: fields.clone(),
-                row: PhantomData,
-            }
+            FieldPatch::new(fields.clone())
         } else {
             FieldPatch::between(before, after)
         };

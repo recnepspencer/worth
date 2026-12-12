@@ -137,13 +137,18 @@ impl Home {
         options: &MergeOptions,
     ) -> Result<(MergeInputs, Option<(BTreeSet<RowKey>, Box<Decisions>)>), Error> {
         let take = || {
+            let mut slot = self.shared.lanes.preview.0.lock().ok()?;
+            let p = slot.as_ref()?;
+            if p.root.strong_count() == 0 {
+                // No landing can ever match this publication again.
+                *slot = None;
+                return None;
+            }
             let digest = options.expected?;
             let published = self.shared.published.read().ok()?;
             if !Arc::ptr_eq(&published, root) {
                 return None;
             }
-            let mut slot = self.shared.lanes.preview.0.lock().ok()?;
-            let p = slot.as_ref()?;
             if p.pair != pair
                 || p.reader != options.actor.map(Reader::new)
                 || p.digest != digest

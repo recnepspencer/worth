@@ -112,7 +112,94 @@ fn overlapping_destinations_follow_the_proved_callback_order() {
 }
 
 #[test]
-fn identical_transitions_share_the_patch_but_a_lagged_reader_diffs_its_own_page() {
+fn sibling_patch_references_cannot_reveal_an_intervening_hidden_edit() {
+    use super::TopAccounts;
+    use worth_query_decl::Disclosed;
+    use worth_query_host::{Ability, Frame, Grant, GrantTarget, Rights, RowDelta};
+
+    let run = |same_row: bool, edit_before_poll: Option<usize>| {
+        let World {
+            home,
+            editor,
+            viewer,
+            ..
+        } = world();
+        let row = insert(&editor, "first", 1);
+        let hidden = if same_row {
+            row
+        } else {
+            let other = insert(&editor, "hidden", 2);
+            let gov = home.governance();
+            gov.grant(&Grant::deny(
+                gov.grant_id(b"hidden"),
+                viewer.principal(),
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Entity(other.id()),
+            ))
+            .unwrap();
+            other
+        };
+        let open = || {
+            let mut live = viewer.live(TopAccounts, Pace::immediate()).unwrap();
+            let Frame::Reset(page) = live.poll().unwrap() else {
+                panic!("expected initial page")
+            };
+            let [account] = page.rows() else {
+                panic!("expected one account")
+            };
+            assert_eq!(account.value(Account::RANK).unwrap(), Disclosed::Present(1));
+            assert_eq!(account.value(Account::RISK).unwrap(), Disclosed::Withheld);
+            live
+        };
+        let mut twins = [(0, open()), (1, open())];
+        set(&editor, row, Account::RANK, 12);
+        let [a, b] = twins.each_mut().map(|(index, live)| {
+            if edit_before_poll == Some(*index) {
+                if same_row {
+                    set(&editor, hidden, Account::RISK, 76);
+                } else {
+                    set(&editor, hidden, Account::RANK, 0);
+                }
+            }
+            let Frame::Delta(changes) = live.poll().unwrap() else {
+                panic!("expected delta")
+            };
+            let [RowDelta::Update { entity, fields }]: [_; 1] = changes.try_into().unwrap() else {
+                panic!("expected a single update")
+            };
+            assert_eq!(entity, row.id());
+            assert_eq!(fields.len(), 1);
+            assert_eq!(
+                fields.get(Account::RANK).unwrap(),
+                Some(Disclosed::Present(12))
+            );
+            assert_eq!(fields.get(Account::RISK).unwrap(), None);
+            fields
+        });
+        let aliases = std::ptr::eq(
+            a.iter().next().unwrap().1.unwrap(),
+            b.iter().next().unwrap().1.unwrap(),
+        );
+        let stats = twins.map(|(_, mut live)| {
+            assert!(matches!(live.poll().unwrap(), Frame::Quiet));
+            live.stats()
+        });
+        (aliases, stats)
+    };
+    for same_row in [true, false] {
+        let visible_only = run(same_row, None);
+        for index in [1, 0] {
+            assert_eq!(
+                run(same_row, Some(index)),
+                visible_only,
+                "same row {same_row}, before poll {index}"
+            );
+        }
+    }
+}
+
+#[test]
+fn sibling_patches_are_private_and_a_lagged_reader_diffs_its_own_page() {
     use super::TopAccounts;
     use worth_query_decl::Disclosed;
     use worth_query_host::{Frame, RowDelta};
@@ -150,8 +237,8 @@ fn identical_transitions_share_the_patch_but_a_lagged_reader_diffs_its_own_page(
     let a = patch(first.poll().unwrap());
     let b = patch(twin.poll().unwrap());
     assert_eq!((a.len(), b.len()), (1, 1));
-    // Both frames remain alive, so separate copies cannot alias.
-    assert!(std::ptr::eq(
+    // Even a shared diff must expose independent references to callers.
+    assert!(!std::ptr::eq(
         a.iter().next().unwrap().1.unwrap(),
         b.iter().next().unwrap().1.unwrap()
     ));
