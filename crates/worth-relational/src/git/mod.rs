@@ -5,6 +5,7 @@ mod branch_ref;
 mod commit_meta;
 mod commit_page;
 mod conflict;
+mod counter;
 mod decision;
 mod history;
 mod holders;
@@ -16,7 +17,9 @@ mod splits;
 mod transition;
 
 pub use branch_ref::{BranchRef, DurabilityPolicy, ExpectedHeadToken, Sharing};
+pub(crate) use commit_meta::Attribution;
 pub use commit_meta::{CommitMeta, MAX_COMMIT_SUMMARY};
+pub(crate) use counter::{SharedCounters, Transfer};
 pub use decision::MergeDecision;
 pub use history::CommitKind;
 pub(crate) use history::{commit_id, kind_of, kind_tag, CommitGraph, CommitNode, Snapshot};

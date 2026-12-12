@@ -91,9 +91,7 @@ fn decide(
             changed: None,
         };
         let mut rows = load_scope(&reading, draft, scope)?;
-        for row in &mut rows {
-            row.neighbors = followed::neighbors(invariant, draft, row.entity)?;
-        }
+        followed::neighbors(invariant, draft, &mut rows)?;
         (invariant.check)(scope, &rows).map_err(|refusal| Error::RuleViolated {
             rule: invariant.name,
             message: refusal.0,

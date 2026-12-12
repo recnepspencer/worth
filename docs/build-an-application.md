@@ -738,9 +738,14 @@ offset, including any short tail. The offset may have advanced since the
 inspection.
 Completion leaves the ticket available to its principal until attachment,
 `session.blobs().abort_staged(id)?` or expiry. Retry a keyed action with
-the same key and request digest. Open the attached content with
-`session.blobs().open(vault, Vault::DRAWING)?` and drop the reader
-when done. For maintenance, pass only the deletion limits to
+the same key and request digest.
+
+If you selected the row with `pin.view(vault)?`, use
+`pin.open_blob(vault, Vault::DRAWING)?` to read that revision even after
+another edit. For the current head, use `session.blobs().open(vault, Vault::DRAWING)?`.
+Both check disclosure at open time. An empty slot returns `None`. A reader
+keeps its bytes available after the pin drops, so drop it when done.
+For maintenance, pass only the deletion limits to
 `home.storage().reclaim_within_budget(limits)?`.
 
 ### Serve files and protected fields over HTTP
@@ -869,6 +874,25 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `home.produce_persisted::<W>(&pin, reading, produce)?` for a reusable
   fresh producer. Bump the program version when changing disclosure rules
   and the producer version when changing its computation.
+- **Display one face at a time.** Keep one pin for the frame. For each
+  face use `Reading::of(&scale.to_le_bytes()).rows(&[face.id()])` in the
+  call, include every other rendering option in the input bytes, and
+  read the declared dimensions through `confined.field`. Both producer
+  calls use the supplied pin. A persisted miss can write a Home memo
+  row without moving the branch head or consuming redo. The
+  [display history test](../crates/worth-query-host/tests/suite/display_history.rs)
+  exercises six named faces, a retained pin, cold reopen and redo.
+
+  Both calls encode the entire typed output as one atomic column.
+  The stored codec limits column bytes to `MAX_COLUMN_BYTES`, nesting to
+  64 and variable-length collections to 1,048,576 items in total. The
+  **entire encoded Home delta**, including the memo binding and commit
+  ID, must fit the 16 MiB WAL payload limit for persistence.
+  Neither memo stages or retains blob content. Encoding a `BlobField`
+  in the result only encodes its reference. `Draft::attach_blob` on a
+  branch row is an authored edit and can clear redo. A reader already
+  opened keeps its object, but `session.blobs().open` takes a fresh pin.
+  There is no way to pass the frame's pin to that call.
 - **Inspect a field.** Pass a `CausalBudget { max_depth, max_nodes }` to
   `pin.why_derived(row, field, budget)` for the visible inputs of a
   derived value, or `pin.impact(row, field, budget)` for downstream

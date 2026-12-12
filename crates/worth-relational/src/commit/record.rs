@@ -8,7 +8,7 @@ use worth_id::{u32_to_usize, BranchId, CommitId};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
 use crate::effects::{EffectIntent, EffectPayload};
-use crate::git::{kind_of, kind_tag, CommitKind, CommitMeta, DurabilityPolicy, Sharing};
+use crate::git::{kind_of, kind_tag, Attribution, CommitKind, DurabilityPolicy, Sharing};
 use crate::rows::{BranchSharingRow, LoggedWrite};
 use crate::schema::InvariantSetDigest;
 
@@ -33,7 +33,7 @@ pub(crate) struct CommitRecord {
     /// The rule set the commit's rows are known to keep, decided when it
     /// was sealed, so replay under a newer program stamps what was checked.
     pub(crate) reconciled: InvariantSetDigest,
-    pub(crate) meta: Option<CommitMeta>,
+    pub(crate) meta: Attribution,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -181,7 +181,8 @@ fn get_effects(input: &mut ColumnReader<'_>) -> Result<Vec<EffectIntent>, Error>
 }
 
 impl WorthBinaryValue for CommitRecord {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_record", 4);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_record", 5)
+        .field("attribution", Attribution::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -248,7 +249,8 @@ impl WorthBinaryValue for LoggedDelta {
 }
 
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 9);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 10)
+        .field("commit", CommitRecord::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

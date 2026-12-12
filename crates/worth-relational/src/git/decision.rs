@@ -2,15 +2,15 @@
 //! write and conflict, historical reads use the same decision without
 //! supplying resolutions. Neither records the reason on disk.
 
-use worth_authz::AbilityId;
 use worth_merge::{check_all_bases_agree, FieldOutcome};
 
 use super::laws::{agree, by_law, kept, law_of, Decision, Resolution, Sides};
 use super::manual::manual_escalation;
 use super::merge::{ConflictKind, MergeOutcome, MergeSides, Resolutions, Side};
 use super::placement::{only_holder_scopes, Placements};
+use super::SharedCounters;
 use crate::naming::{is_lineage_row, resolve_lineage, NameResolution, Record};
-use crate::rows::{directory_key, Atom, Cell, RowKey, RowSpace};
+use crate::rows::{aspect_key, directory_key, Atom, Cell, RowKey, RowSpace};
 use crate::schema::{AspectMerge, Schema};
 use crate::Error;
 
@@ -26,11 +26,34 @@ pub enum MergeDecision {
 }
 
 pub(crate) struct KeyResult {
+    pub(super) key: RowKey,
     pub(super) resolution: Resolution,
     reason: Option<MergeDecision>,
 }
 
 impl MergeSides<'_> {
+    /// Placement checks judge the original bundle. Only a replay whose
+    /// source counter kept its base value can follow a target move without
+    /// conflicting. Weigh its events and fence the row at the new key.
+    fn relocated_counter(
+        &self,
+        key: &RowKey,
+        bases: &[Option<Atom>],
+        source: &Option<Atom>,
+        shared: &SharedCounters,
+    ) -> Result<Option<RowKey>, Error> {
+        if !self.target_descends
+            && shared.touches(key)
+            && let ([Some(base)], Some(after)) = (bases, source)
+            && base.cell() == after.cell()
+            && let Some(at) = self.target.placement(key.entity())?
+            && at.cluster != key.cluster()
+        {
+            return Ok(Some(aspect_key(at, key.entity(), key.aspect())));
+        }
+        Ok(None)
+    }
+
     /// Infer the decision observable in the landed snapshot. A conflict
     /// or a result overriding the automatic value required a resolution.
     pub(crate) fn explain(
@@ -38,6 +61,7 @@ impl MergeSides<'_> {
         schema: &Schema,
         key: &RowKey,
         landed: &RowSpace,
+        mut shared: SharedCounters,
     ) -> Result<Option<MergeDecision>, Error> {
         let resolutions = Resolutions::new();
         let mut outcome = MergeOutcome::default();
@@ -47,7 +71,8 @@ impl MergeSides<'_> {
         } else {
             Placements::default()
         };
-        let result = self.resolve(schema, key, &moves, &resolutions, &mut outcome.resolved)?;
+        let result = self.resolve(schema, key, &moves, &resolutions, &mut outcome, &mut shared)?;
+        let key = &result.key;
         let automatic = match result.resolution {
             Ok(Some(write)) => write,
             Ok(None) => cell_of(&self.target.get(key)?),
@@ -65,15 +90,19 @@ impl MergeSides<'_> {
         key: &RowKey,
         moves: &Placements,
         resolutions: &Resolutions,
-        resolved: &mut Vec<(RowKey, AbilityId)>,
+        outcome: &mut MergeOutcome,
+        shared: &mut SharedCounters,
     ) -> Result<KeyResult, Error> {
-        let read = |rows: &RowSpace| rows.get(key);
-        let (target, source) = (read(self.target)?, read(self.source)?);
+        let source = self.source.get(key)?;
         let bases = self
             .bases
             .iter()
             .map(|base| moves.base(base, key))
             .collect::<Result<Vec<_>, _>>()?;
+        let moved = self.relocated_counter(key, &bases, &source, shared)?;
+        outcome.relocated_reads.extend(moved);
+        let key = moved.as_ref().unwrap_or(key);
+        let target = self.target.get(key)?;
         // A single-parent directory move refreshes the receiving holder's
         // scopes at seal. It carries no independent change to the name.
         let scope_move = if self.single_parent
@@ -87,50 +116,64 @@ impl MergeSides<'_> {
         } else {
             false
         };
-        if scope_move || (target == source && bases.iter().all(|base| base == &source)) {
+        if scope_move
+            || (target == source
+                && bases
+                    .iter()
+                    .enumerate()
+                    .all(|(index, base)| base == &source && shared.weight(key, index) == 0)
+                && !shared.touches(key))
+        {
             return Ok(KeyResult {
+                key: *key,
                 resolution: Ok(None),
                 reason: None,
             });
         }
         let law = law_of(schema, key);
-        let finish = |resolution: Resolution, reason| {
+        let finish = |resolution: Resolution, reason, shared: &SharedCounters| {
             let resolution = match resolution {
-                Ok(None) if !keeps_target(&bases, &target, &source) => {
+                Ok(None) if shared.touches(key) || !keeps_target(&bases, &target, &source) => {
                     Ok(cell_of(&target).map(Some))
                 }
                 other => other,
             };
             KeyResult {
+                key: *key,
                 resolution,
                 reason: Some(reason),
             }
         };
         if agree(law, &bases, (&target, &source)) {
-            return Ok(finish(Ok(None), MergeDecision::Converged));
+            return Ok(finish(Ok(None), MergeDecision::Converged, shared));
         }
-        let manual = |kind, choice| {
+        let manual = |kind, choice, shared: &mut SharedCounters| {
+            if let Some(side) = choice {
+                shared.resolve(key, side);
+            }
             let resolution = match choice {
                 Some(Side::Target) => Ok(None),
                 Some(Side::Source) => Ok(Some(cell_of(&source))),
                 None => Err(kind),
             };
-            finish(resolution, MergeDecision::ManualResolution)
+            finish(resolution, MergeDecision::ManualResolution, shared)
         };
         if self.manual.escalates() {
             let cells: Vec<_> = bases.iter().map(cell_of).collect();
             let three = (&cells[..], &cell_of(&target), &cell_of(&source));
             if let Some(abilities) = manual_escalation(schema, key, self.manual, three) {
                 let choice = moves.choice(key).or_else(|| resolutions.choice(key));
-                let chosen = manual(ConflictKind::Manual, choice);
+                let chosen = manual(ConflictKind::Manual, choice, shared);
                 if chosen.resolution.is_ok() {
-                    resolved.extend(abilities.into_iter().map(|ability| (*key, ability)));
+                    outcome
+                        .resolved
+                        .extend(abilities.into_iter().map(|ability| (*key, ability)));
                 }
                 return Ok(chosen);
             }
         }
         if let Some(side) = moves.choice(key) {
-            return Ok(manual(ConflictKind::PlacementConflict, Some(side)));
+            return Ok(manual(ConflictKind::PlacementConflict, Some(side), shared));
         }
         // Disputed typed records share one choice for the whole split.
         // Defer it until settle_splits has collected all conflicts.
@@ -143,11 +186,11 @@ impl MergeSides<'_> {
             choice = None;
         }
         let Some((resolution, reason)) =
-            self.agreement((law, key), &bases, (&target, &source), choice)?
+            self.agreement((law, key), &bases, (&target, &source), choice, shared)?
         else {
-            return Ok(manual(ConflictKind::BasesDisagree, choice));
+            return Ok(manual(ConflictKind::BasesDisagree, choice, shared));
         };
-        Ok(finish(resolution, reason))
+        Ok(finish(resolution, reason, shared))
     }
 
     fn agreement(
@@ -156,15 +199,20 @@ impl MergeSides<'_> {
         bases: &[Option<Atom>],
         (target, source): (&Option<Atom>, &Option<Atom>),
         choice: Option<Side>,
+        shared: &mut SharedCounters,
     ) -> Result<Option<(Resolution, MergeDecision)>, Error> {
         let mut outcomes = Vec::with_capacity(bases.len());
         let mut first = None;
         let mut reason = MergeDecision::Converged;
-        for base in bases {
+        for (index, base) in bases.iter().enumerate() {
             let sides = (base, target, source);
-            let ((resolution, kernel), why) =
-                decide((law, key), sides, (choice, self.target_descends))?;
-            first.get_or_insert(resolution);
+            let ((resolution, kernel), why) = decide(
+                (law, key),
+                sides,
+                (choice, self.target_descends),
+                shared.weight(key, index),
+            )?;
+            first.get_or_insert((resolution, why));
             outcomes.push(kernel);
             // Equal outcomes can include a one-sided choice against one
             // base and a law against another. Retain the law in either order.
@@ -182,7 +230,15 @@ impl MergeSides<'_> {
             }
         }
         Ok(if check_all_bases_agree(&outcomes) {
-            Some((first.ok_or(Error::Corrupt("merge without a base"))?, reason))
+            // The transfer uses the first base's agreed outcome. A retained
+            // choice that outcome did not use cannot replace its events.
+            let (resolution, decision) = first.ok_or(Error::Corrupt("merge without a base"))?;
+            if decision == MergeDecision::ManualResolution
+                && let Some(side) = choice
+            {
+                shared.resolve(key, side);
+            }
+            Some((resolution, reason))
         } else {
             None
         })
@@ -218,6 +274,7 @@ fn decide(
     (law, key): (Option<AspectMerge>, &RowKey),
     sides: Sides<'_>,
     (choice, target_lineage): (Option<Side>, bool),
+    overlap: i128,
 ) -> Result<(Decision, MergeDecision), Error> {
     let (base, target, source) = sides;
     let (kept_target, took_source) = (
@@ -228,6 +285,23 @@ fn decide(
     // lacking a counter, equal counts are two equal creations.
     if agree(law, std::slice::from_ref(base), (target, source)) {
         return Ok((kept_target, MergeDecision::Converged));
+    }
+    // A shared increment and an independent offset can net to zero.
+    // Weigh the overlap before taking either unchanged-side shortcut.
+    if overlap != 0
+        && let Some(counter @ AspectMerge::Counter { .. }) = law
+        && base.is_some()
+        && target.is_some()
+        && source.is_some()
+    {
+        return Ok(match choice {
+            Some(Side::Target) => (kept_target, MergeDecision::ManualResolution),
+            Some(Side::Source) => (took_source, MergeDecision::ManualResolution),
+            None => (
+                by_law(counter, sides, overlap),
+                MergeDecision::AutoLaw(counter),
+            ),
+        });
     }
     // The source is always one history with the base: a merge's or an
     // adoption's descends from it, a pick's commit is its child, and a
@@ -293,7 +367,7 @@ fn auto_resolve(
         ));
     }
     Ok(match law {
-        Some(law) => (by_law(law, sides), MergeDecision::AutoLaw(law)),
+        Some(law) => (by_law(law, sides, 0), MergeDecision::AutoLaw(law)),
         None => (
             conflict(ConflictKind::BothModified),
             MergeDecision::ManualResolution,

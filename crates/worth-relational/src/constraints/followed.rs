@@ -117,35 +117,40 @@ pub(super) fn read_row(
     }))
 }
 
-/// The rows `entity` reaches at the end of each of `invariant`'s paths, in
-/// declaration order and id order within each. Each level of a walk is a
-/// set, so a cycle or a self-loop reads each row at most once per hop, and
-/// a row no longer standing contributes nothing. A walk entering more than
-/// [`MAX_FOLLOW_NODES`] rows refuses the check rather than decide it over
-/// a truncated neighbourhood.
+/// Walk each path in declaration order for every subject. The candidate
+/// does not change during this check, so consecutive paths to the same
+/// endpoint can share its tracked read. Keep one row per declaration.
 pub(super) fn neighbors(
     invariant: &InvariantDecl,
     draft: &mut Draft,
-    entity: EntityId,
-) -> Result<Vec<Vec<ScopedRow>>, Error> {
-    let mut all = Vec::with_capacity(invariant.follows.len());
-    for follow in &invariant.follows {
-        let route = follow.route();
-        let walked = draft_path(draft, &route, &[entity], MAX_FOLLOW_NODES)?;
-        if walked.truncated() {
-            return Err(Error::FollowBudget {
-                rule: invariant.name,
-                limit: MAX_FOLLOW_NODES,
-            });
-        }
-        let end = follow.table();
-        let mut rows = Vec::new();
-        for (distance, reached) in walked.steps() {
-            if *distance == route.len() && Some(reached.table()) == end {
-                rows.extend(read_row(draft, *reached, &follow.reads)?);
+    subjects: &mut [ScopedRow],
+) -> Result<(), Error> {
+    let mut paths: Vec<_> = invariant
+        .follows
+        .iter()
+        .map(|follow| (follow, follow.route(), None::<ScopedRow>))
+        .collect();
+    for subject in subjects {
+        for (follow, route, last) in &mut paths {
+            let walked = draft_path(draft, route, &[subject.entity], MAX_FOLLOW_NODES)?;
+            if walked.truncated() {
+                return Err(Error::FollowBudget {
+                    rule: invariant.name,
+                    limit: MAX_FOLLOW_NODES,
+                });
             }
+            let mut rows = Vec::new();
+            for (distance, reached) in walked.steps() {
+                if *distance != route.len() || Some(reached.table()) != follow.table() {
+                    continue;
+                }
+                if last.as_ref().is_none_or(|row| row.entity != *reached) {
+                    *last = read_row(draft, *reached, &follow.reads)?;
+                }
+                rows.extend(last.iter().cloned());
+            }
+            subject.neighbors.push(rows);
         }
-        all.push(rows);
     }
-    Ok(all)
+    Ok(())
 }

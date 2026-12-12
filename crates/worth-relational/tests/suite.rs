@@ -39,6 +39,7 @@ mod suite {
     mod commit_fence;
     mod conflict_refusals;
     mod corrupt_blobs;
+    mod counter_replays;
     mod criss_cross_laws;
     mod criss_cross_merges;
     mod delegated_governance;

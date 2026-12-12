@@ -165,10 +165,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     at,
                 });
             }
-            Dep::Range {
-                source, low, high, ..
-            } => {
-                let (low, high) = (low.clone(), high.clone());
+            Dep::Range { source, keys, .. } => {
+                let (low, high) = (keys.low.clone(), keys.high.clone());
                 chain.push(Cause::Range {
                     source: SourceId::new(*source),
                     low,
@@ -189,10 +187,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 .row_stamp(*source, key)?
                 .or(*seen)
                 .unwrap_or(Stamp::ZERO),
-            Dep::Range {
-                source, low, high, ..
-            } => {
-                let rows = self.range_summary(*source, low, high)?;
+            Dep::Range { source, keys, .. } => {
+                let rows = self.range_summary(*source, &keys.low, &keys.high)?;
                 rows.max_stamp().unwrap_or(Stamp::ZERO)
             }
         })
@@ -216,19 +212,13 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 seen: *seen,
                 now: self.row_stamp(*source, key)?,
             },
-            Dep::Range {
-                source,
-                low,
-                high,
-                seen,
-                part,
-            } => {
-                let now = self.range_summary(*source, low, high)?;
+            Dep::Range { source, keys, seen } => {
+                let now = self.range_summary(*source, &keys.low, &keys.high)?;
                 Reading::Range {
                     source: SourceId::new(*source),
-                    low: low.clone(),
-                    high: high.clone(),
-                    part: part.clone(),
+                    low: keys.low.clone(),
+                    high: keys.high.clone(),
+                    part: keys.part.clone(),
                     rows_seen: seen.count(),
                     rows_now: now.count(),
                     newest_now: now.max_stamp(),

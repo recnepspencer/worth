@@ -7,7 +7,7 @@ use worth_value::Value;
 
 use super::Session;
 use crate::lifecycle::FrontDoorOp;
-use crate::Error;
+use crate::{Error, PinnedSnapshot};
 
 /// The session's blob plane.
 pub struct SessionBlobs<'s, P> {
@@ -48,8 +48,8 @@ impl<'s, P> SessionBlobs<'s, P> {
         Ok(core.rel.abort_upload(self.session.principal(), id)?)
     }
 
-    /// Opens only the object named by the disclosed value. Keep the
-    /// snapshot pinned until the reader has acquired its own hold.
+    /// Opens the attachment at a fresh session head. For a row selected
+    /// earlier, use [`PinnedSnapshot::open_blob`] on the selecting snapshot.
     pub fn open<E: WorthEntity + WorthRow, F: BlobSlot, const I: u16>(
         &self,
         id: EntityRef<E>,
@@ -58,8 +58,26 @@ impl<'s, P> SessionBlobs<'s, P> {
     where
         P: Declares<E>,
     {
-        let pin = self.session.pin()?;
-        let row = pin.disclosed(id)?.ok_or(Error::NotFound(id.id()))?;
+        self.session.pin()?.open_blob(id, field)
+    }
+}
+
+impl<P> PinnedSnapshot<P> {
+    /// Opens this commit's attachment under the reader's current authority.
+    /// An empty slot returns `None`, a hidden or missing row [`Error::NotFound`],
+    /// and a withheld field [`Error::Withheld`]. The reader acquires its own
+    /// hold before the snapshot can be released.
+    pub fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, const I: u16>(
+        &self,
+        id: EntityRef<E>,
+        field: FieldRef<E, F, I>,
+    ) -> Result<Option<BlobReader>, Error>
+    where
+        P: Declares<E>,
+    {
+        let core = &self.pinned().core;
+        core.admit(FrontDoorOp::Blobs)?;
+        let row = self.disclosed(id)?.ok_or(Error::NotFound(id.id()))?;
         let Some(value) = row.field(field) else {
             return Ok(None);
         };
@@ -71,7 +89,7 @@ impl<'s, P> SessionBlobs<'s, P> {
         let Value::Blob(blob) = value else {
             return Err(crate::home::corrupt("blob field"));
         };
-        let blobs = self.session.core.rel.store().blobs();
+        let blobs = core.rel.store().blobs();
         Ok(Some(blobs.reader(BlobId::from_bytes(blob.chunk_root()))?))
     }
 }

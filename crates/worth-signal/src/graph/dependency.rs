@@ -1,5 +1,7 @@
 //! A recorded dependency, and whether it still holds.
 
+use std::sync::Arc;
+
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::CountAndMaxStamp;
 
@@ -8,6 +10,15 @@ use crate::graph::source::{SourceId, SourceState};
 use crate::graph::Graph;
 use crate::kernel::{still_holds, Check};
 use crate::Error;
+
+/// Keep the three range keys out of every point dependency. Consecutive
+/// evaluations over the same interval can share these immutable bounds.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct RangeKeys<K> {
+    pub(crate) low: K,
+    pub(crate) high: K,
+    pub(crate) part: Option<K>,
+}
 
 /// One read a node's last evaluation made.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -27,9 +38,7 @@ pub(crate) enum Dep<K> {
     /// their produced keys, only those alike `part` when it is named.
     Range {
         source: usize,
-        low: K,
-        high: K,
-        part: Option<K>,
+        keys: Arc<RangeKeys<K>>,
         seen: CountAndMaxStamp,
     },
 }
@@ -71,20 +80,12 @@ impl<K> Dep<K> {
             ) => a == b && k == l,
             (
                 Self::Range {
-                    source: a,
-                    low: x,
-                    high: y,
-                    part: p,
-                    ..
+                    source: a, keys: x, ..
                 },
                 Self::Range {
-                    source: b,
-                    low: u,
-                    high: v,
-                    part: q,
-                    ..
+                    source: b, keys: u, ..
                 },
-            ) => a == b && x == u && y == v && p == q,
+            ) => a == b && x == u,
             _ => false,
         }
     }
@@ -132,13 +133,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 now: pack_newest(self.row_stamp(*source, key)?),
             },
             Dep::Range {
-                source,
-                low,
-                high,
-                seen,
-                ..
+                source, keys, seen, ..
             } => {
-                let now = self.range_summary(*source, low, high)?;
+                let now = self.range_summary(*source, &keys.low, &keys.high)?;
                 Check::Range {
                     seen_count: seen.count(),
                     seen_newest: pack_newest(seen.max_stamp()),
@@ -232,18 +229,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 key: key.clone(),
                 seen: self.row_stamp(*source, key)?,
             },
-            Dep::Range {
-                source,
-                low,
-                high,
-                part,
-                ..
-            } => Dep::Range {
+            Dep::Range { source, keys, .. } => Dep::Range {
                 source: *source,
-                low: low.clone(),
-                high: high.clone(),
-                part: part.clone(),
-                seen: self.range_summary(*source, low, high)?,
+                keys: keys.clone(),
+                seen: self.range_summary(*source, &keys.low, &keys.high)?,
             },
         })
     }

@@ -237,6 +237,16 @@ fn row_disclosure_masks_follow_rights_alone() {
     assert!(visible.is_visible());
     assert_eq!(visible.field_mask().fields().collect::<Vec<_>>(), [0, 1, 2]);
     assert_eq!(visible.reveal_mask().fields().collect::<Vec<_>>(), [2]);
+    let wide = RowShape::new((0..130).map(|index| match index {
+        0 | 63 | 64 | 129 => FieldPolicy::Secret,
+        _ => FieldPolicy::Open,
+    }));
+    let mask = disclosure.row(row(1, 1), &wide).expect("wide mask");
+    assert_eq!(
+        mask.reveal_mask().fields().collect::<Vec<_>>(),
+        [0, 63, 64, 129]
+    );
+    assert_eq!(mask.field_mask().count(), 130);
     let hidden = disclosure.row(row(2, 1), &shape()).expect("decides");
     assert!(!hidden.is_visible());
     assert_eq!(hidden.field_mask().count(), 0);

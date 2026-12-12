@@ -1,6 +1,6 @@
 //! One audience's resolved subjects, and the decisions made from them.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -28,6 +28,11 @@ pub struct Access<'a> {
     pub(super) audience: Audience,
     pub(super) subjects: BTreeSet<EntityId>,
     pub(super) standing: Standing,
+    // A field batch asks about the same row for presence and each aspect,
+    // and consecutive rows often share a scope. Both answers are fixed
+    // only within this access, including its audience, instant and facts.
+    last_row: Cell<Option<(RowRef, Rights)>>,
+    last_partition: Cell<Option<(ScopeKey, Tally)>>,
     pub(super) inherited: RefCell<InheritedTallies>,
 }
 
@@ -52,6 +57,8 @@ impl<'a> Access<'a> {
             audience,
             subjects,
             standing,
+            last_row: Cell::default(),
+            last_partition: Cell::default(),
             inherited: RefCell::default(),
         }
     }
@@ -82,7 +89,14 @@ impl<'a> Access<'a> {
         if !self.standing.active {
             return Ok(Rights::NONE);
         }
-        Ok(self.row_tally(row)?.effective())
+        if let Some((last, rights)) = self.last_row.get()
+            && last == row
+        {
+            return Ok(rights);
+        }
+        let rights = self.row_tally(row)?.effective();
+        self.last_row.set(Some((row, rights)));
+        Ok(rights)
     }
 
     /// The rights grants on `branch` itself give the audience: what it may
@@ -185,8 +199,16 @@ impl<'a> Access<'a> {
     /// denies on the audience's branch (its allows open the branch, never
     /// its rows).
     fn partition_tally(&self, scope: ScopeKey) -> Tally {
-        self.tally(&[GrantTarget::Scope(scope)])
-            .union(self.branch_row_share())
+        if let Some((last, tally)) = self.last_partition.get()
+            && last == scope
+        {
+            return tally;
+        }
+        let tally = self
+            .tally(&[GrantTarget::Scope(scope)])
+            .union(self.branch_row_share());
+        self.last_partition.set(Some((scope, tally)));
+        tally
     }
 
     /// What the grants on the audience's branch contribute to a decision on

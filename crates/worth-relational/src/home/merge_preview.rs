@@ -20,7 +20,8 @@ use worth_id::{BranchId, CommitId};
 use worth_merge::{MergeAdvance, MergePlanDigest};
 
 use super::blind::observing;
-use super::merging::{merge_advancing, merge_inputs, written, MergeInputs, MergePreview};
+use super::merge_inputs::{merge_inputs, written, MergeInputs};
+use super::merging::{merge_advancing, MergePreview};
 use super::Home;
 use crate::commit::{follow_identified_edges, settle_unsealed, DbRoot, Tx};
 use crate::constraints::Observes;
@@ -238,8 +239,7 @@ impl Home {
         inputs: &MergeInputs,
         decided: (&Resolutions, &BTreeSet<RowKey>),
     ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
-        let rows = (&inputs.bases[..], &inputs.source);
-        let (mut tx, conflicts) = match self.three_way_on(tx, rows, &inputs.keys, decided, true) {
+        let (mut tx, conflicts) = match self.merge_on(tx, inputs, decided) {
             Ok(merged) => merged,
             Err(refused) => return law_conflicts(Err(refused)).map(Err),
         };
@@ -305,7 +305,7 @@ pub(super) struct Reviewed {
 /// What the merge `tx` holds would land on `view`'s head, as its audience
 /// would see it there.
 fn landing(view: &ReadView, tx: &Tx, source: &ReadView) -> Result<Landing, Error> {
-    let rows = tx.candidate(tx.commit_clock()?)?.rows;
+    let rows = tx.candidate(None)?.rows;
     let changes = tx.rows.changes()?;
     let authored = changes.iter().filter(|change| change.phase != OUTPUTS);
     let keys = authored.map(|change| change.key).collect();

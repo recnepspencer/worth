@@ -25,6 +25,7 @@ mod keyed;
 mod lanes;
 mod live;
 mod merge_gate;
+mod merge_inputs;
 mod merge_policy;
 mod merge_preview;
 mod merge_review;

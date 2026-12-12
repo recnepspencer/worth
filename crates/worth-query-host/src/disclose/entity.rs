@@ -26,8 +26,18 @@ pub(crate) fn disclose_rows(
     layout: &EntityLayout,
     ids: &[EntityId],
 ) -> Result<Vec<(RowRef, Slots)>, Error> {
-    let every: Vec<_> = (0..layout.slots.len()).collect();
-    disclose_fields(view, (layout, &every), ids)
+    view.fields_many(ids, &layout.field_aspects())?
+        .into_iter()
+        .map(|(row, fields)| {
+            let slots = layout
+                .slots
+                .iter()
+                .zip(fields)
+                .map(|(slot, verdict)| slot.disclosed(verdict))
+                .collect::<Result<_, _>>()?;
+            Ok((row, slots))
+        })
+        .collect()
 }
 
 /// Only the requested fields, in declaration slots.

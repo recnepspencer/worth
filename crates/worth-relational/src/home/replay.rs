@@ -14,12 +14,12 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::{check_effect_rewind, CustodyVerdict};
 
 use super::merge_gate::touched_rows;
-use super::merging::merge_inputs;
+use super::merge_inputs::merge_inputs;
 use super::receipt::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Tx};
 use crate::effects::{effect_key, EffectRecord};
-use crate::git::{CommitKind, CommitNode, Resolutions};
+use crate::git::{CommitKind, CommitNode, Resolutions, SharedCounters};
 use crate::lifecycle::{
     admit, AdoptGestureOp, CherryPickOp, CommitOp, GatePass, ReapplyMergeOp, RevertCommitOp,
 };
@@ -140,7 +140,15 @@ impl Home {
             .ok_or(Error::Schema("the root commit changes nothing"))?;
         let parent = root.commit(parent)?;
         let (before, after) = (&parent.snapshot.rows, &node.snapshot.rows);
-        let keys = node.writes.load()?.iter().map(|write| write.key).collect();
+        let mut keys = node.writes.load()?.iter().map(|write| write.key).collect();
+        let shared = SharedCounters::replay(
+            &root.graph,
+            tx.reference.head,
+            &node,
+            kind,
+            &tx.schema,
+            &mut keys,
+        )?;
         if let Some(by) = by {
             // The replay carries the commit's rows out of the source: the
             // actor must read every one of them there, as a merge would.
@@ -167,7 +175,7 @@ impl Home {
             rows,
             &keys,
             (&Resolutions::new(), &BTreeSet::new()),
-            false,
+            shared,
         )?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
@@ -265,10 +273,9 @@ impl Home {
                 adopts: Some((gesture, from)),
             },
         );
-        let rows = (&inputs.bases[..], &inputs.source);
         let unjudged = BTreeSet::new();
         let decided = (&Resolutions::new(), &unjudged);
-        let (mut tx, conflicts) = self.three_way_on(tx, rows, &inputs.keys, decided, true)?;
+        let (mut tx, conflicts) = self.merge_on(tx, &inputs, decided)?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),

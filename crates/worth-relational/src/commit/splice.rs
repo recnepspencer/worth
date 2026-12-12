@@ -15,7 +15,7 @@ use super::root::DbRoot;
 use crate::constraints::drop_plane;
 use crate::derived::BranchDerived;
 use crate::effects::{effect_key, EffectIntent, EffectRecord, EffectState, AUDIT_DESTINATION};
-use crate::git::{BranchRef, CommitKind, CommitMeta, CommitNode, Snapshot};
+use crate::git::{Attribution, BranchRef, CommitKind, CommitNode, Snapshot};
 use crate::pages::Spilled;
 use crate::rows::{KeyedReceiptRow, LoggedWrite, RowChange, SystemCluster, AUTHORED};
 use crate::schema::InvariantSetDigest;
@@ -35,7 +35,7 @@ pub(crate) struct StagedNode {
     pub(crate) snapshot: Snapshot,
     pub(crate) reconciled: InvariantSetDigest,
     pub(crate) relation_epoch: CommitId,
-    pub(crate) meta: Option<CommitMeta>,
+    pub(crate) meta: Attribution,
 }
 
 /// A commit node to retain: staged, or built by the first splice.

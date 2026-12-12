@@ -70,7 +70,7 @@ impl DbRoot {
             },
             reconciled: InvariantSetDigest::VACUOUS,
             relation_epoch: root,
-            meta: None,
+            meta: crate::git::Attribution::default(),
         })?;
         let main = BranchRef {
             id: MAIN,

@@ -341,7 +341,7 @@ fn cold_text_policy_must_match_before_ranking_or_feeding() {
 }
 
 #[test]
-fn recovery_refuses_both_previous_incarnation_layouts_by_fingerprint() {
+fn recovery_refuses_previous_incarnation_layouts_by_fingerprint() {
     use worth_value::{TypeFingerprint, WorthBinaryValue};
 
     let tag = |version| {
@@ -363,11 +363,22 @@ fn recovery_refuses_both_previous_incarnation_layouts_by_fingerprint() {
         panic!("one incarnation")
     };
 
-    // Both predecessors used v8. One wrote the binding after the number,
-    // the other ended at the number. Neither may reach the body decoder.
+    // v8 existed with and without a declaration digest. The declaration
+    // branch used a plain v9 tag, while master at 4f1b7bc2d0 nested the
+    // commit fingerprint in v9 and still omitted the digest.
+    const COUNTER_V9: u64 = 726_621_899_258_659_106;
     let mut old = record.payload().to_vec();
-    old[..8].copy_from_slice(&tag(8).to_le_bytes());
-    for bytes in [&old[..], &old[..old.len() - 32]] {
+    let expected = u64::from_le_bytes(old[..8].try_into().unwrap());
+    let bound = old.len();
+    let unbound = bound - 32;
+    for (found, len) in [
+        (tag(8), bound),
+        (tag(8), unbound),
+        (tag(9), bound),
+        (COUNTER_V9, unbound),
+    ] {
+        old[..8].copy_from_slice(&found.to_le_bytes());
+        let bytes = &old[..len];
         let disk = RamDisk::new();
         let (store, _) = Store::open(RamMedia::new(&disk), StoreConfig::new(id)).unwrap();
         assert!(matches!(
@@ -378,8 +389,8 @@ fn recovery_refuses_both_previous_incarnation_layouts_by_fingerprint() {
         assert_eq!(
             Home::open(RamMedia::new(&disk), schema("open"), config(&clock)).err(),
             Some(Error::Value(worth_value::Error::FingerprintMismatch {
-                expected: tag(9),
-                found: tag(8),
+                expected,
+                found,
             }))
         );
     }
