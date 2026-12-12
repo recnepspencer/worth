@@ -86,6 +86,8 @@ MUTANTS: list[tuple[str, str, str]] = [
      "def tie (r : Row) : Nat := r.id", "def tie (r : Row) : Nat := r.scope * 100 + r.id"),
     ("a page repeats the row its cursor follows",
      "(p.1 == e.1 && p.2 < e.2.1)", "(p.1 == e.1 && p.2 ≤ e.2.1)"),
+    ("an exactly full final page offers another cursor",
+     "if rows.length > limit then", "if rows.length ≥ limit then"),
     ("the wake vector is wrong",
      "def wakeVector : List Nat := [1, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0]",
      "def wakeVector : List Nat := [1, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0]"),

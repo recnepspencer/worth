@@ -4,7 +4,7 @@
 use worth_id::{derive, Domain};
 use worth_query_host::{Cursor, CursorRefusal, EntityId, Error, ScopeKey};
 
-use super::{world, Item, Kind, World, SEEN};
+use super::{world, Item, Kind, SEEN};
 
 const KINDS: [Kind; 4] = [
     Kind::FirstOfCode(1),
@@ -77,20 +77,34 @@ fn scoped_token(cursor: &Cursor, scope: ScopeKey) -> Cursor {
 #[test]
 fn an_authentic_cursor_of_the_scoped_order_is_refused() {
     let world = world();
-    world.tied(5, SEEN[0]);
-    let World { reader, .. } = &world;
+    let rows = world.tied(5, SEEN[0]);
+    let expected: Vec<_> = rows.iter().map(|row| row.id()).collect();
+    let reader = &world.reader;
     for kind in KINDS {
         let page = kind.after(reader, None).unwrap();
         let cursor = page.next().unwrap();
-        // The same splice of the current version is the cursor itself.
+        // Start from a v3 position. Splicing a scope into an old cursor
+        // would create two scopes and even the old decoder would refuse it.
         let bytes = cursor.as_bytes();
+        assert_eq!(bytes[0], 3);
         let (payload, tag) = bytes.split_at(bytes.len() - 32);
         assert_eq!(derive(Domain::Cursor, &[b"tag", &[7; 32], payload]), tag);
-        assert!(matches!(
-            kind.after(reader, Some(&scoped_token(cursor, SEEN[0]))),
-            Err(Error::Cursor(CursorRefusal::Malformed))
-        ));
-        assert!(kind.after(reader, Some(cursor)).is_ok());
+        let old = scoped_token(cursor, SEEN[0]);
+        let refusal = kind.after(reader, Some(&old)).err().unwrap();
+        assert!(matches!(refusal, Error::Cursor(CursorRefusal::Malformed)));
+        assert_eq!(refusal.spec().code, "HOST_CURSOR");
+
+        let first = kind.after(reader, None).unwrap();
+        assert_eq!(first.next(), Some(cursor));
+        let last = kind.after(reader, first.next()).unwrap();
+        assert!(last.next().is_none());
+        let seen: Vec<_> = first
+            .rows()
+            .iter()
+            .chain(last.rows())
+            .map(|row| row.entity())
+            .collect();
+        assert_eq!(seen, expected, "{kind:?}");
     }
 }
 

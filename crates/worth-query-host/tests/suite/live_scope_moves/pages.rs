@@ -164,7 +164,13 @@ fn moves_between_unreadable_scopes_are_unobservable() {
             visible(reader),
         )
     };
+    // Register before the first poll so LiveStats counts every callback.
+    live.on_dirty(|| {}).unwrap();
     live.poll();
+    for view in &mut views {
+        view.settle(reader, "opened");
+    }
+    let stats = live.stats();
     let (before, folded) = (observe(), live.folded());
     for (step, to) in [DENIED, ScopeKey::new(40), HIDDEN, DENIED]
         .into_iter()
@@ -185,9 +191,11 @@ fn moves_between_unreadable_scopes_are_unobservable() {
             world.edit(|w| w.set(row, Item::RANK, step as i64)).unwrap();
         }
         assert_eq!(live.poll(), Seen::Quiet);
+        assert_eq!(live.stats(), stats);
         assert_eq!(live.folded(), folded);
         assert_eq!(observe(), before);
         for view in &mut views {
+            view.assert_asleep();
             view.settle(reader, "hidden move");
         }
     }

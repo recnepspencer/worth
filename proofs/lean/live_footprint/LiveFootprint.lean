@@ -112,7 +112,7 @@ between two evaluations; the mutant negating it):
      it (disclosed/page.rs). The model's rows carry the scope they stand in
      so an order reading it is expressible. Mutants: tied rows, and so the
      cursors after them, are placed by scope before entity; a page repeats
-     the row its cursor follows.
+     the row its cursor follows; the final page offers another cursor.
   A11 The modelled rows are those the audience reads: a move to or from a
      scope it may not read is a row removed or born (A9), and a move to one
      disclosing other fields changes a disclosure, which the fence tells at
@@ -248,19 +248,22 @@ abbrev Position := Int × Nat
 
 def follows (p : Position) (e : Entry) : Bool := p.1 < e.1 || (p.1 == e.1 && p.2 < e.2.1)
 
-/-- `RowOrder::page_keyed`: the first `limit` entries after `after`. -/
-def entriesAfter (q : Query) (h : List Nat) (limit : Nat) (after : Option Position)
+/-- All entries strictly after the cursor, before the page limit. -/
+def entriesAfter (q : Query) (h : List Nat) (after : Option Position)
     (w : List Row) : List Entry :=
-  ((sortEntries (w.filterMap (entry q h))).filter fun e => after.all (follows · e)).take limit
+  (sortEntries (w.filterMap (entry q h))).filter fun e => after.all (follows · e)
 
 /-- The limited page after `after`. -/
 def pageAfter (q : Query) (h : List Nat) (limit : Nat) (after : Option Position)
-    (w : List Row) : List PageRow := (entriesAfter q h limit after w).map (·.2.2)
+    (w : List Row) : List PageRow := ((entriesAfter q h after w).take limit).map (·.2.2)
 
-/-- The cursor of the page after that one. -/
+/-- Like `RowOrder::page_keyed`, issue a cursor only when more rows follow. -/
 def cursorAfter (q : Query) (h : List Nat) (limit : Nat) (after : Option Position)
     (w : List Row) : Option Position :=
-  (entriesAfter q h limit after w).getLast?.map fun e => (e.1, e.2.1)
+  let rows := entriesAfter q h after w
+  if rows.length > limit then
+    (rows.take limit).getLast?.map fun e => (e.1, e.2.1)
+  else none
 
 /-- A grouped view: rows the filter admits, folded by `value` per `key`. -/
 structure Grouping where
@@ -941,7 +944,7 @@ theorem visible_move_keeps_pages (q : Query) (h : List Nat) (limit : Nat)
     (after : Option Position) (w w' : List Row) (moved : Moved w w') :
     pageAfter q h limit after w = pageAfter q h limit after w' ∧
       cursorAfter q h limit after w = cursorAfter q h limit after w' := by
-  have same : entriesAfter q h limit after w = entriesAfter q h limit after w' := by
+  have same : entriesAfter q h after w = entriesAfter q h after w' := by
     unfold entriesAfter
     rw [entries_congr q h w w' (twins_agree _ h w w' (moved_twins h w w' moved))]
   exact ⟨by rw [pageAfter, pageAfter, same], by rw [cursorAfter, cursorAfter, same]⟩
@@ -1356,25 +1359,34 @@ theorem page_vector_conforms :
 /-- Six open accounts alike in label, so the order ties on every one. -/
 def tiedDesk : List Row := (List.range 6).map fun i => ⟨i, account 10 (i % 3) (i + 1), 0⟩
 
-/-- After each edit: the live page's frame; the first three rows; and the
+/-- Each page records its rows and whether another page follows. -/
+def movePage (q : Query) (h : List Nat) (after : Option Position) (w : List Row) : List Nat :=
+  let rows := pageAfter q h 3 after w
+  rows.length :: rows.map (·.1) ++ [bit (cursorAfter q h 3 after w).isSome]
+
+/-- After each edit record the live frame, the first three rows and the
 next three after the cursor the first page handed out before the edit. -/
 def moveTrace (q : Query) (h : List Nat) : List Row → List (Nat × Nat × Nat) → List Nat
   | _, [] => []
   | w, (r, f, v) :: rest =>
     let w' := edit w r f v
-    let first := pageAfter q h 3 none w'
-    let next := pageAfter q h 3 (cursorAfter q h 3 none w) w'
-    frameCode (poll q h false w w') ++ first.length :: first.map (·.1) ++
-      next.length :: next.map (·.1) ++ moveTrace q h w' rest
+    frameCode (poll q h false w w') ++ movePage q h none w' ++
+      movePage q h (cursorAfter q h 3 none w) w' ++ moveTrace q h w' rest
 
 def moveEdits : List Nat :=
   [0, 9, 1, 1, 2, 50, 5, 9, 1, 4, 9, 1, 0, 2, 60, 0, 9, 0, 2, 0, 12, 2, 9, 1, 2, 0, 10, 3, 9, 1]
 
 def moveVector : List Nat :=
-  [0, 3, 0, 1, 2, 3, 3, 4, 5, 2, 1, 2, 1, 1, 2, 3, 0, 1, 2, 3, 3, 4, 5, 0, 3, 0, 1, 2, 3, 3, 4, 5,
-    0, 3, 0, 1, 2, 3, 3, 4, 5, 2, 1, 2, 0, 1, 2, 3, 0, 1, 2, 3, 3, 4, 5, 0, 3, 0, 1, 2, 3, 3, 4, 5,
-    1, 6, 0, 1, 3, 4, 5, 2, 3, 0, 1, 3, 3, 3, 4, 5, 0, 3, 0, 1, 3, 3, 4, 5, 2, 1, 6, 0, 1, 2, 3, 4, 5,
-    3, 0, 1, 2, 2, 4, 5, 0, 3, 0, 1, 2, 3, 3, 4, 5]
+  [0, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0,
+   2, 1, 2, 1, 1, 2, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0,
+   0, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0,
+   0, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0,
+   2, 1, 2, 0, 1, 2, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0,
+   0, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0,
+   1, 6, 0, 1, 3, 4, 5, 2, 3, 0, 1, 3, 1, 3, 3, 4, 5, 1,
+   0, 3, 0, 1, 3, 1, 3, 4, 5, 2, 0,
+   1, 6, 0, 1, 2, 3, 4, 5, 3, 0, 1, 2, 1, 2, 4, 5, 0,
+   0, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0]
 
 theorem move_vector_conforms :
     moveTrace openAccounts viewer tiedDesk (triples moveEdits) = moveVector := by

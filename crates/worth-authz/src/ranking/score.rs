@@ -51,7 +51,7 @@ where
     N: CorpusStore<E> + NodeStore<DocumentKey, CorpusEntry, CorpusStats, Error = E>,
 {
     /// The `limit` best visible rows for `query`, best first; ties go to the
-    /// lower row reference.
+    /// lower entity ID.
     ///
     /// Repeated query terms count once. Documents the audience cannot see
     /// contribute nothing: not a candidate, not a document count, not a

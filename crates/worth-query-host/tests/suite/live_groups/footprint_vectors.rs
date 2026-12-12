@@ -209,6 +209,7 @@ fn production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves() {
         ] {
             told.push(page.rows().len() as u64);
             told.extend(page.rows().iter().map(|row| id[&row.entity()]));
+            told.push(u64::from(page.next().is_some()));
         }
     }
     assert_eq!(told, list("moveVector"));

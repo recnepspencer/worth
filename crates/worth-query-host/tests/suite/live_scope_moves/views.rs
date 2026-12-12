@@ -36,6 +36,10 @@ impl View {
         self.dirty.store(true, Ordering::SeqCst);
     }
 
+    pub fn assert_asleep(&self) {
+        assert!(!self.dirty.load(Ordering::SeqCst), "{} woke", self.label);
+    }
+
     /// Polls if woken, then holds the view to a fresh read.
     pub fn settle(&mut self, session: &Session<Moves>, context: &str) {
         let woken = self.dirty.swap(false, Ordering::SeqCst);
