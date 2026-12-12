@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_id::{SchemaAspectId, TableId};
+use worth_id::TableId;
 use worth_query_decl::{FollowDirection, KeyChange, RuleDecl, ScopeSelect, StoredRow};
 use worth_relational::{
     ChangedRow, FollowHop, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
@@ -22,10 +22,6 @@ const _: () = assert!(worth_query_decl::MAX_FOLLOW_HOPS == worth_relational::MAX
 
 use super::EntityLayout;
 use crate::Error;
-
-/// The layout a check reads one table's rows through, and the aspects of
-/// each row it is handed, in order.
-type Reading = (EntityLayout, Vec<SchemaAspectId>);
 
 /// `rule` over the rows its entity's layout stores, following each
 /// relation it lists by the kind `kinds` lowered it to.
@@ -63,19 +59,16 @@ pub(super) fn lower_rule(
             rule.name(),
             "an invariant follows relations into branch rows only",
         ))?;
-        let read = reading(neighbor);
         follows.push(InvariantFollow {
             hops,
-            reads: read.1.clone(),
+            reads: neighbor.field_aspects(),
         });
-        followed.push(read);
+        followed.push(neighbor.clone());
     }
-    let own = reading(layout);
-    let reads = own.1.clone();
-    let readings = Arc::new((own, followed));
+    let readings = Arc::new((layout.clone(), followed));
     let lowered = InvariantDecl::new(
         (rule.name(), layout.table),
-        &reads,
+        &layout.field_aspects(),
         move |changed| prepare(rule, changed),
         move |scope, scoped| check(rule, &readings, scope, scoped),
     );
@@ -87,11 +80,6 @@ pub(super) fn lower_rule(
         }),
         None => lowered,
     })
-}
-
-/// How a check reads rows of `layout`: each field's aspect, in order.
-fn reading(layout: &EntityLayout) -> Reading {
-    (layout.clone(), layout.field_aspects())
 }
 
 fn prepare(rule: RuleDecl, changed: ChangedRow) -> Result<InvariantScope, InvariantRefusal> {
@@ -126,7 +114,7 @@ pub(super) fn declared_scope(scope: InvariantScope) -> ScopeSelect {
 /// followed relation, in the order each row carries its neighbours.
 fn check(
     rule: RuleDecl,
-    readings: &(Reading, Vec<Reading>),
+    readings: &(EntityLayout, Vec<EntityLayout>),
     scope: InvariantScope,
     scoped: &[ScopedRow],
 ) -> Result<(), InvariantRefusal> {
@@ -139,27 +127,25 @@ fn check(
 
 /// One scoped row with its neighbours, each read through its own layout.
 fn subject(
-    ((layout, reads), followed): &(Reading, Vec<Reading>),
+    (layout, followed): &(EntityLayout, Vec<EntityLayout>),
     row: &ScopedRow,
 ) -> Result<StoredRow, Error> {
     let mut neighbors = Vec::with_capacity(row.neighbors.len());
-    for ((layout, reads), reached) in followed.iter().zip(&row.neighbors) {
-        let reached = (reached.iter()).map(|neighbor| stored(layout, reads, neighbor));
+    for (layout, reached) in followed.iter().zip(&row.neighbors) {
+        let reached = (reached.iter()).map(|neighbor| stored(layout, neighbor));
         neighbors.push(reached.collect::<Result<Vec<_>, Error>>()?);
     }
-    Ok(stored(layout, reads, row)?.with_neighbors(neighbors))
+    Ok(stored(layout, row)?.with_neighbors(neighbors))
 }
 
 /// One scoped row as a rule check reads it: one slot per declared field.
-pub(super) fn stored(
-    layout: &EntityLayout,
-    reads: &[SchemaAspectId],
-    row: &ScopedRow,
-) -> Result<StoredRow, Error> {
-    let slots = layout.slots(|aspect| {
-        let at = reads.iter().position(|read| *read == aspect);
-        Ok(at.and_then(|at| row.aspects.get(at)).cloned().flatten())
-    })?;
+pub(super) fn stored(layout: &EntityLayout, row: &ScopedRow) -> Result<StoredRow, Error> {
+    // Both gates and invariants request field_aspects in declaration
+    // order. Decode the borrowed cells directly, including clear slots.
+    let mut slots = Vec::with_capacity(layout.slots.len());
+    for (slot, cell) in layout.slots.iter().zip(&row.aspects) {
+        slots.push(slot.value(cell.as_deref().unwrap_or_default())?);
+    }
     Ok(StoredRow::new(row.entity, row.scope, slots))
 }
 

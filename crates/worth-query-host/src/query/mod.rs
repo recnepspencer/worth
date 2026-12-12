@@ -75,7 +75,7 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
         .map(|presented| cursor::verify(secret, &paging.binding, &paging.order, presented))
         .transpose()?;
     let (rows, plan) = matcher.candidates(None)?;
-    let mut found = Vec::new();
+    let mut found = Vec::with_capacity(rows.len().min(paging.limit));
     for (row, slots) in rows {
         if matcher.admits(&slots)? {
             found.push((paging.key(row, &slots), (row.entity(), slots)));

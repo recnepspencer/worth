@@ -21,7 +21,7 @@ use worth_id::EntityId;
 use crate::rows::{in_range, out_range, RowKey};
 use crate::schema::WalkDirection;
 
-pub(crate) use draft::{draft_orbit_within, draft_path, draft_reaches};
+pub(crate) use draft::{draft_orbit_within, draft_path, draft_reaches, PathMemo};
 
 /// How far a walk reaches: at most `depth` edges from its nearest root,
 /// and at most `rows` entities in all, roots included.
@@ -131,6 +131,31 @@ pub(crate) trait Adjacency {
     }
 }
 
+/// One sorted, distinct level. Linear paths (including a single root)
+/// need no tree allocation. Keep the least candidate inline so a fork
+/// still drains in exactly the same order as a single ordered set.
+#[derive(Default)]
+struct Level {
+    least: Option<EntityId>,
+    rest: BTreeSet<EntityId>,
+}
+
+impl Level {
+    fn insert(&mut self, mut entity: EntityId) {
+        let least = self.least.get_or_insert(entity);
+        if *least != entity {
+            if entity < *least {
+                std::mem::swap(least, &mut entity);
+            }
+            self.rest.insert(entity);
+        }
+    }
+
+    fn ordered(self) -> impl Iterator<Item = EntityId> {
+        self.least.into_iter().chain(self.rest)
+    }
+}
+
 /// Every neighbour of `entity` in `direction` the reader may follow, once
 /// each, in `EntityId` order; not yet judged admitted.
 fn neighbours<A: Adjacency>(
@@ -138,7 +163,7 @@ fn neighbours<A: Adjacency>(
     relation: u32,
     direction: WalkDirection,
     entity: EntityId,
-    found: &mut BTreeSet<EntityId>,
+    found: &mut Level,
 ) -> Result<(), A::Fault> {
     let mut add = |neighbour| {
         found.insert(neighbour);
@@ -168,11 +193,14 @@ pub(crate) fn breadth_first<'r, A: Adjacency>(
     let route = route.into();
     let mut walked = Walked::default();
     let mut seen = BTreeSet::new();
-    let mut candidates: BTreeSet<EntityId> = roots.iter().copied().collect();
+    let mut candidates = Level::default();
+    for &root in roots {
+        candidates.insert(root);
+    }
     let mut distance = 0;
     loop {
         let start = walked.steps.len();
-        for entity in candidates {
+        for entity in candidates.ordered() {
             if seen.contains(&entity) || !reader.admits(entity)? {
                 continue;
             }
@@ -196,7 +224,7 @@ pub(crate) fn breadth_first<'r, A: Adjacency>(
         {
             return Ok(walked);
         }
-        candidates = BTreeSet::new();
+        candidates = Level::default();
         'expand: for &(_, entity) in level {
             for &(relation, direction) in hops {
                 neighbours(reader, relation, direction, entity, &mut candidates)?;
@@ -226,9 +254,9 @@ pub(crate) fn adjacent<A: Adjacency>(
         return Ok(walked);
     }
     let limit = WalkLimit::new(1, rows);
-    let mut found = BTreeSet::new();
+    let mut found = Level::default();
     neighbours(reader, relation, direction, from, &mut found)?;
-    for neighbour in found {
+    for neighbour in found.ordered() {
         if reader.admits(neighbour)? && !walked.take((1, neighbour), limit) {
             break;
         }

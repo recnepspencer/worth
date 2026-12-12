@@ -321,3 +321,55 @@ fn a_merge_joining_a_link_and_an_archive_made_apart_is_refused() {
         refused(home.merge_branch(target, source, &options, None));
     }
 }
+
+#[test]
+fn table_paths_match_independent_row_walks_through_a_diamond_and_cycle() {
+    let log = Decided::default();
+    let hops = path(&[(BLOCKED_BY, TASK); 3], ACTIVE);
+    let recorded = log.clone();
+    let table = InvariantDecl::new(
+        ("all", TASK),
+        &[ACTIVE],
+        |_| Ok(InvariantScope::Table),
+        move |_, rows| {
+            for row in rows {
+                let reached = row.neighbors[0].iter().map(|r| r.entity).collect();
+                recorded.lock().unwrap().push(("all", row.entity, reached));
+            }
+            Ok(())
+        },
+    )
+    .follows(hops.clone());
+    let schema = Schema::builder()
+        .table(TASK)
+        .aspect(AspectDecl::fields(ACTIVE, TASK, &[FieldPolicy::Open]))
+        .relation(RelationDecl::new(BLOCKED_BY, TASK, TASK))
+        .invariant(rule(CHAIN, hops, false, &log))
+        .invariant(table)
+        .build()
+        .unwrap();
+    let (home, _) = Home::open(RamMedia::new(&RamDisk::new()), schema, config(&clock())).unwrap();
+    let ((a, b), _) = home
+        .act(MAIN, |tx| {
+            let mut make = || row(tx, (TASK, ACTIVE), false);
+            let (a, b, c, d, e) = (make(), make(), make(), make(), make());
+            for (from, to) in [(a, c), (a, d), (b, c), (b, d), (c, e), (d, e), (e, a)] {
+                tx.relate(BLOCKED_BY, from, to)?;
+            }
+            Ok((a, b))
+        })
+        .unwrap();
+    let log = log.lock().unwrap();
+    let results = |name| {
+        log.iter()
+            .filter(|(rule, ..)| *rule == name)
+            .map(|(_, row, reached)| (*row, reached.clone()))
+            .collect::<Vec<_>>()
+    };
+    let table = results("all");
+    assert_eq!(table, results(CHAIN));
+    assert_eq!(table.len(), 5);
+    for start in [a, b] {
+        assert!(table.contains(&(start, vec![a])));
+    }
+}

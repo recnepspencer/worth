@@ -91,7 +91,7 @@ fn as_cell(row: Option<&RowVersion>) -> Result<Option<Atom>, Error> {
     }
 }
 
-fn misshapen() -> Error {
+pub(super) fn misshapen() -> Error {
     Error::Corrupt("a row tree entry has the wrong shape for its key")
 }
 

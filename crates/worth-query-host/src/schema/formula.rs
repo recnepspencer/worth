@@ -149,10 +149,22 @@ pub(super) fn value(
 /// commit's settlement and an attempt's own reads both evaluate here.
 pub(crate) fn evaluate<E>(
     formula: &Formula,
-    operand: impl FnMut(FormulaRead) -> Result<Option<Value>, E>,
+    mut operand: impl FnMut(FormulaRead) -> Result<Option<Value>, E>,
 ) -> Result<Result<Value, String>, E> {
-    let values = formula.reads().iter().copied().map(operand);
-    Ok(formula.evaluate(&values.collect::<Result<Vec<_>, E>>()?))
+    // Keep unary and binary operands on the stack. All reads still
+    // precede evaluation, in the admitted order, even on a missing value.
+    Ok(match formula.reads() {
+        [a] => formula.evaluate(&[operand(*a)?]),
+        [a, b] => formula.evaluate(&[operand(*a)?, operand(*b)?]),
+        reads => {
+            let values = reads
+                .iter()
+                .copied()
+                .map(operand)
+                .collect::<Result<Vec<_>, E>>()?;
+            formula.evaluate(&values)
+        }
+    })
 }
 
 /// `formula`'s value on `row`, reading exactly the cells it names.

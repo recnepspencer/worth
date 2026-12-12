@@ -325,3 +325,44 @@ fn leaf_rows_are_re_read_while_their_shared_parent_is_remembered() {
         assert_eq!(facts.grant_reads_of(GrantTarget::Entity(leaf.entity())), 3);
     }
 }
+
+#[test]
+fn distinct_vendors_share_their_region_but_keep_local_denies() -> Result<(), Error> {
+    let mut world = FactWorld::new();
+    let region = folder(0);
+    let who = principal(1);
+    world.allow(
+        who,
+        &[Ability::Read, Ability::ReadSensitive],
+        GrantTarget::Entity(region),
+    );
+    world.deny(
+        who,
+        &[Ability::ReadSensitive],
+        GrantTarget::Entity(folder(2)),
+    );
+    for vendor in 1..=4 {
+        world.relate(folder(vendor), region);
+        world.relate(folder(10 + vendor), folder(vendor));
+    }
+    let facts = CountingFacts::new(&world, Voucher::Unknown);
+    let policy = RebacPolicy::new()
+        .inherit_through(PARENT)
+        .with_traversal_budget(3);
+    let audience = Audience::new(who, MAIN, at(0));
+    let shared = Authorizer::new(&facts, &policy).access(audience)?;
+    for vendor in [1, 2, 3, 4, 2] {
+        let item = row(1, 10 + vendor);
+        let fresh = Authorizer::new(&world, &policy).access(audience)?;
+        let rights = shared.rights_on_row(item)?;
+        assert_eq!(rights, fresh.rights_on_row(item)?);
+        assert!(rights.covers(Rights::of(&[Ability::Read])));
+        assert_eq!(
+            rights.covers(Rights::of(&[Ability::ReadSensitive])),
+            vendor != 2
+        );
+    }
+    assert_eq!(facts.expansions_of(region), 1);
+    assert_eq!(facts.grant_reads_of(GrantTarget::Entity(region)), 1);
+    Ok(())
+}

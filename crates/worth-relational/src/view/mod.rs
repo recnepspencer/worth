@@ -34,7 +34,7 @@ use crate::commit::{DbRoot, SnapshotPin, SnapshotPins};
 use crate::constraints::Facts;
 use crate::git::CommitNode;
 use crate::lifecycle::Holder;
-use crate::rows::RowSpace;
+use crate::rows::{RowCursor, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -52,7 +52,7 @@ pub use naming::EntityLineage;
 pub use posture::AuthorityPosture;
 pub(crate) use posture::{next_boundary, posture_of, relation_bound};
 
-type ViewFacts<'a> = Facts<'a, RowSpace, RowSpace>;
+type ViewFacts<'a> = Facts<'a, RowCursor<'a>, RowCursor<'a>>;
 pub use query::Select;
 pub use reader::Reader;
 pub use reveal::RevealRequest;
@@ -195,8 +195,11 @@ impl ReadView {
         commit: &CommitNode,
         read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        let selected = Facts::new(&self.root.home_rows, &commit.snapshot.rows);
-        let head = Facts::new(&self.root.home_rows, &self.head.snapshot.rows);
+        let home = RowCursor::new(&self.root.home_rows);
+        let selected_rows = RowCursor::new(&commit.snapshot.rows);
+        let head_rows = RowCursor::new(&self.head.snapshot.rows);
+        let selected = Facts::new(&home, &selected_rows);
+        let head = Facts::new(&home, &head_rows);
         let fence = (commit.id != self.head.id).then_some(&head);
         let read = self.disclosed_by(&selected, fence, read);
         selected.settle()?;
@@ -212,7 +215,9 @@ impl ReadView {
         rows: &RowSpace,
         read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        let facts = Facts::new(&self.root.home_rows, rows);
+        let home = RowCursor::new(&self.root.home_rows);
+        let branch = RowCursor::new(rows);
+        let facts = Facts::new(&home, &branch);
         let read = self.disclosed_by(&facts, None, read);
         facts.settle()?;
         read

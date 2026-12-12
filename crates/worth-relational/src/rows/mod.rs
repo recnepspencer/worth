@@ -29,6 +29,6 @@ pub(crate) use graph::{
 pub use key::RESERVED_CLUSTERS;
 pub use key::{cluster_of, PRESENCE};
 pub(crate) use key::{key_entities, RowKey, Scope, SystemCluster, NO_ITEM};
-pub(crate) use read::{Committed, RowRead};
+pub(crate) use read::{Committed, RowCursor, RowRead};
 pub(crate) use space::{aspect_of, RangeStamp, RowChange, RowSpace};
 pub(crate) use spec::{ClusterSpec, DisclosureInput, OnDelete, ReferentialRule, RowMergeMode};

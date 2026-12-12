@@ -16,7 +16,7 @@ use worth_id::{EntityId, SchemaAspectId};
 
 use crate::rows::{aspect_key, locate, Draft, Edge};
 use crate::schema::{InvariantDecl, ScopedRow, WalkDirection, MAX_FOLLOW_NODES};
-use crate::walks::draft_path;
+use crate::walks::{draft_path, PathMemo};
 use crate::Error;
 
 /// What one stage changed: the entities whose own rows moved (created,
@@ -76,7 +76,7 @@ fn back(
     let reversed: Vec<(u32, WalkDirection)> = (hops.iter().rev())
         .map(|(relation, direction)| (*relation, reverse(*direction)))
         .collect();
-    let walked = draft_path(draft, &reversed, &[from], usize::MAX)?;
+    let walked = draft_path(draft, &reversed, from, usize::MAX, None)?;
     let reached = (walked.steps().iter())
         .filter(|(distance, e)| *distance == hops.len() && e.table() == invariant.table)
         .map(|(_, e)| *e);
@@ -130,16 +130,26 @@ pub(super) fn neighbors(
         .iter()
         .map(|follow| (follow, follow.route(), None::<ScopedRow>))
         .collect();
+    // Every miss scans the tracked draft. Replay only within this fixed
+    // candidate, through the same per-level deduplication and row limit.
+    let mut memo = (subjects.len() > 1).then(PathMemo::default);
     for subject in subjects {
+        subject.neighbors.reserve(paths.len());
         for (follow, route, last) in &mut paths {
-            let walked = draft_path(draft, route, &[subject.entity], MAX_FOLLOW_NODES)?;
+            let walked = draft_path(
+                draft,
+                route,
+                subject.entity,
+                MAX_FOLLOW_NODES,
+                memo.as_mut(),
+            )?;
             if walked.truncated() {
                 return Err(Error::FollowBudget {
                     rule: invariant.name,
                     limit: MAX_FOLLOW_NODES,
                 });
             }
-            let mut rows = Vec::new();
+            let mut rows = Vec::with_capacity(1);
             for (distance, reached) in walked.steps() {
                 if *distance != route.len() || Some(reached.table()) != follow.table() {
                     continue;

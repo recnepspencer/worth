@@ -134,3 +134,35 @@ fn every_read_returns_a_failed_load_and_counts_need_no_load() {
     store.heal();
     assert_reads_as(&tree, &oracle);
 }
+
+#[test]
+fn nearby_probes_only_answer_for_a_complete_resident_range() {
+    let (cold, store, oracle, _) = world();
+    let mut cursor = cold.range_cursor();
+    store.fail_loads_after(0);
+    assert!(cursor.resident(&(6..=15)).is_none());
+    assert!(matches!(cold.get(&6), Err(Fault::Injected)));
+    store.heal();
+    assert!(cold.get(&6).expect("retry cold lookup").is_some());
+    assert_eq!(store.held_outside_cache(), 0);
+
+    let tree = PagedRows::new(store)
+        .edit_batch(oracle.iter().map(|(k, v)| Edit::Put(*k, *v)))
+        .expect("resident tree");
+    let mut cursor = tree.range_cursor();
+    assert!(cursor.resident(&(6..=15)).is_some());
+    assert!(cursor.resident(&(6..=8_999)).is_none());
+    let mut consumed = 6..=6;
+    assert_eq!(consumed.next(), Some(6));
+    assert_eq!(cursor.resident(&consumed), Some([].as_slice()));
+    for start in (0..350).chain((0..350).rev()) {
+        for end in [start, start + 2, start + 9, start + 150] {
+            if let Some(found) = cursor.resident(&(start..=end)) {
+                assert!(found
+                    .iter()
+                    .map(|(k, _)| k)
+                    .eq(oracle.range(start..=end).map(|(k, _)| k)));
+            }
+        }
+    }
+}

@@ -3,7 +3,7 @@
 //! and newest stamp, so the writer fence can prove later, without re-running
 //! the action, that nothing it depended on changed.
 
-use std::collections::BTreeMap;
+use std::collections::{btree_map::Entry, BTreeMap};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
@@ -118,7 +118,15 @@ impl Draft {
     }
 
     pub(crate) fn get(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
-        self.note_point(key)?;
+        // Record the base stamp and serve an unedited cell in one descent.
+        if let Entry::Vacant(entry) = self.reads.points.entry(*key) {
+            let base = self.candidate.base().get(key)?;
+            entry.insert(base.as_ref().map(super::Atom::stamp));
+            return Ok(self
+                .candidate
+                .pending(key)
+                .unwrap_or_else(|| base.map(|row| row.cell().clone())));
+        }
         self.candidate.get(key)
     }
 
@@ -231,18 +239,18 @@ impl Draft {
     }
 
     fn note_point(&mut self, key: &RowKey) -> Result<(), Error> {
-        if !self.reads.points.contains_key(key) {
+        if let Entry::Vacant(entry) = self.reads.points.entry(*key) {
             let seen = self.candidate.base().get(key)?.map(|row| row.stamp());
-            self.reads.points.insert(*key, seen);
+            entry.insert(seen);
         }
         Ok(())
     }
 
     fn note_range(&mut self, range: &RangeInclusive<RowKey>) -> Result<(), Error> {
         let bounds = (*range.start(), *range.end());
-        if !self.reads.ranges.contains_key(&bounds) {
+        if let Entry::Vacant(entry) = self.reads.ranges.entry(bounds) {
             let seen = self.candidate.base().range_stamp(range)?;
-            self.reads.ranges.insert(bounds, seen);
+            entry.insert(seen);
         }
         Ok(())
     }
