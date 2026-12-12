@@ -23,6 +23,7 @@ use crate::git::{CommitKind, CommitNode, Resolutions, SharedCounters};
 use crate::lifecycle::{
     admit, AdoptGestureOp, CherryPickOp, CommitOp, GatePass, ReapplyMergeOp, RevertCommitOp,
 };
+use crate::rows::directory_key;
 use crate::EffectRecord;
 use crate::Error;
 
@@ -316,8 +317,15 @@ fn read_protected(
     side: &crate::rows::RowSpace,
     keys: &BTreeSet<crate::rows::RowKey>,
 ) -> Result<(), Error> {
-    let mut rows = touched_rows(keys, [side])?;
-    rows.retain(|row| tx.schema.protects_group(row.entity().table()));
+    // Retired names retain their last holder even after its owner edge is gone.
+    let mut rows = Vec::new();
+    for row in touched_rows(keys, [side])? {
+        if tx.schema.protects_group(row.entity().table())
+            && side.get(&directory_key(row.entity()))?.is_some()
+        {
+            rows.push(row);
+        }
+    }
     if !rows.is_empty() {
         read_source(tx, reader, side, &rows)?;
     }

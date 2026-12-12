@@ -1,12 +1,16 @@
 //! Class authority is decided independently of the guessed field and the
 //! floor. History only discloses a child through edges present on that side.
+use super::super::fixture::NAMES;
 use super::floor::{protected, seeded};
 use super::{
-    admit, clock, insert, open, principal, total, Ability, EntityId, Error, Home, RamDisk, Value,
-    MAIN, OWNER, PRICE, SCOPE, SHEET,
+    admit, builder, clock, insert, measure, open, principal, total, view, Ability, EntityId, Error,
+    Home, RamDisk, Value, BUCKET, CELL, CELLS, MAIN, OWNER, PRICE, SCOPE, SHEET, SUM,
 };
 use worth_authz::{Grant, GrantTarget, Rights};
-use worth_relational::{no_note, CommitOutcome, DurabilityPolicy, ReplayAs};
+use worth_relational::{
+    no_note, CommitOutcome, DurabilityPolicy, EntityName, InvariantDecl, NameSelection, NameSpec,
+    NamingScheme, ReplayAs, ResolvedName,
+};
 
 fn denied(outcome: CommitOutcome) -> Error {
     match outcome {
@@ -125,4 +129,76 @@ fn replay_of_a_birth_reads_the_child_only_where_it_exists() {
     });
     home.revert_commit(MAIN, picked, by, None).unwrap();
     assert_eq!(total(&home, owner, 7), (3, 100));
+}
+
+const CLUSTER: u64 = 7;
+
+fn named_hold() -> (Home, EntityId, EntityId, EntityName) {
+    let schema = builder()
+        .naming(NamingScheme::new(NAMES))
+        .index(measure("bank.cent"))
+        .invariant(InvariantDecl::nonnegative("bank.pocket_floor", CELL, SUM))
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    admit(&home, principal(1), SCOPE, &[Ability::Read]);
+    let owner = CELLS.owner_of(CLUSTER);
+    let (hold, name) = home
+        .act(MAIN, |tx| {
+            tx.insert(owner, CLUSTER, SCOPE)?;
+            insert(tx, owner, 7, 100)?;
+            let hold = insert(tx, owner, 7, 0)?;
+            let (name, _) = tx.name_entity(hold, &NameSpec::new(NAMES, b"hold"))?;
+            Ok((hold, name))
+        })
+        .unwrap()
+        .0;
+    (home, owner, hold, name)
+}
+
+#[test]
+fn named_deletion_adopts_without_reading_a_retired_gesture_holder() {
+    let (home, owner, hold, name) = named_hold();
+    let actor = entity_reader(&home, owner, &[], &[Ability::Read, Ability::Write]);
+    let gesture = home.begin_gesture(MAIN).unwrap();
+    home.act(gesture, |tx| tx.delete(hold)).unwrap();
+    home.adopt_gesture(gesture, Some(actor), None).unwrap();
+    let pin = view(&home);
+    assert!(!pin.exists(hold).unwrap());
+    assert!(matches!(
+        pin.resolve(name, NameSelection::Exact).unwrap(),
+        ResolvedName::Retired { .. }
+    ));
+    assert_eq!(total(&home, owner, 7), (1, 100));
+}
+
+#[test]
+fn named_restoration_picks_without_reading_a_retired_parent_holder() {
+    let (home, owner, hold, name) = named_hold();
+    let actor = entity_reader(&home, owner, &[Ability::Write], &[Ability::Read]);
+    home.act(MAIN, |tx| tx.delete(hold)).unwrap();
+    let source = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    let restore = home
+        .act(source, |tx| {
+            let (row, restored, _) =
+                tx.create_named(CELL, CLUSTER, SCOPE, &NameSpec::new(NAMES, b"hold"))?;
+            assert_eq!((row, restored), (hold, name));
+            CELLS.adopt(tx, row, CLUSTER, SCOPE)?;
+            tx.put(row, OWNER, vec![Value::Entity(owner)])?;
+            tx.put(row, BUCKET, vec![Value::Int(7)])?;
+            tx.put(row, PRICE, vec![Value::Int(-40)])
+        })
+        .unwrap()
+        .1
+        .commit()
+        .unwrap();
+    let by = Some(ReplayAs { actor, source });
+    home.cherry_pick(MAIN, restore, by, None).unwrap();
+    assert_eq!(
+        view(&home).resolve(name, NameSelection::Exact).unwrap(),
+        ResolvedName::Exact(hold)
+    );
+    assert_eq!(total(&home, owner, 7), (2, 60));
 }
