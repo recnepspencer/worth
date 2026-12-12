@@ -2,6 +2,7 @@
 //! Alice's live page under every pace, and schedules on two branches, one
 //! of them Bob's.
 
+mod claims;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -198,53 +199,27 @@ impl Script {
                 self.watch.take().unwrap().close();
                 ("ok", 0, 0)
             }
+            "held" => {
+                let branch = self.home.fork_environment(editor, "rollout").unwrap();
+                editor.branches().switch(branch).unwrap();
+                let sent = editor
+                    .act::<Notify, _>(Run::Fresh, self.rows[0].id(), None, |w| {
+                        w.send_effect(intent(900))
+                    })
+                    .and_then(Acted::executed)
+                    .unwrap();
+                self.effects.extend(sent.1.effects());
+                editor.branches().switch(MAIN).unwrap();
+                ("ok", 0, 0)
+            }
             "run" => self.run(op.who, (a, b, c)),
             "retire" => {
                 let older = Duration::from_micros(u64::try_from(a * TICK_MICROS).unwrap());
                 let retired = self.home.storage().retire_keyed_runs(older).unwrap();
                 ("ok", i64::try_from(retired).unwrap(), 0)
             }
-            "claim" => {
-                let home = self.home.clone();
-                let (entered, pin) = std::sync::mpsc::channel();
-                let (finish, done) = std::sync::mpsc::channel();
-                let done = std::sync::Mutex::new(done);
-                let worker = std::thread::spawn(move || {
-                    home.effects()
-                        .drive_effects(
-                            &super::super::effect_dispatch::DuringCall {
-                                send: |s: &worth_query_host::Dispatch<'_>| {
-                                    entered.send(s.pin()).unwrap();
-                                    done.lock()
-                                        .unwrap()
-                                        .recv_timeout(Duration::from_secs(10))
-                                        .unwrap()
-                                },
-                                poll: |_: &worth_query_host::Probe<'_>| {
-                                    panic!("unexpected question")
-                                },
-                            },
-                            1,
-                        )
-                        .unwrap();
-                });
-                let pin = pin.recv_timeout(Duration::from_secs(10)).unwrap();
-                self.claims.insert(a, (pin, finish, worker));
-                ("ok", self.state_of(a), 0)
-            }
-            "settle" => {
-                let (pin, finish, worker) = self.claims.remove(&a).unwrap();
-                finish
-                    .send(if b == 0 {
-                        DriverOutcome::Completed
-                    } else {
-                        DriverOutcome::Uncertain
-                    })
-                    .unwrap();
-                worker.join().unwrap();
-                self.pins.insert(a, pin);
-                ("ok", self.state_of(a), 0)
-            }
+            "claim" => self.claim(a),
+            "settle" => self.settle(a, b),
             "reconcile" => self.reconcile(a, b),
             "due" => ("ok", self.due(), 0),
             "define" => self.define(op.who, a),
@@ -335,10 +310,17 @@ impl Script {
     fn define(&mut self, who: i64, slot: i64) -> Answer {
         let subject = self.rows[0].id();
         let session = self.session(who);
-        match slot {
+        let result = match slot {
             1 => schedule::<Notify>(session, subject, b"page"),
             _ => schedule::<File>(session, subject, b"daily"),
+        };
+        if slot == 2 {
+            assert!(
+                matches!(result,Err(Error::Relational(e)) if matches!(*e,worth_relational::Error::EffectPosture { .. }))
+            );
+            return ("denied", 0, 0);
         }
+        result.unwrap();
         ("ok", 0, 0)
     }
 
@@ -363,7 +345,11 @@ impl Script {
     }
 }
 
-fn schedule<A: WorthAction>(session: &Session<Ops>, subject: EntityId, name: &[u8])
+fn schedule<A: WorthAction>(
+    session: &Session<Ops>,
+    subject: EntityId,
+    name: &[u8],
+) -> Result<(), Error>
 where
     Ops: worth_query_decl::Declares<A>,
 {
@@ -372,7 +358,7 @@ where
             w.schedule::<A>(name, every_second())
         })
         .and_then(Acted::executed)
-        .unwrap();
+        .map(drop)
 }
 
 #[test]

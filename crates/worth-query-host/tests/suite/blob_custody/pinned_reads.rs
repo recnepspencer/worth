@@ -17,24 +17,21 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
     let vault = vault_with(&owner, upload(&owner, b"A"));
     let a = owner.pin().unwrap();
     let selected = a.view(vault).unwrap().drawing;
-    for (content, adopt) in [(b"cancel".as_slice(), false), (b"B", true)] {
-        let ticket = upload(&owner, content);
-        let preview = owner.begin_gesture().unwrap();
-        preview
-            .act::<Edit, _>(Run::Fresh, vault.id(), None, |draft| {
-                draft.attach_blob(vault, Vault::DRAWING, ticket)
-            })
-            .and_then(Acted::executed)
-            .unwrap();
-        assert_eq!(drawing(&preview.pin().unwrap(), vault), content);
-        assert_eq!(read_all(&owner, vault), b"A");
-        if adopt {
-            preview.adopt().unwrap();
-        } else {
-            preview.cancel().unwrap();
-            assert_eq!(owner.pin().unwrap().commit(), a.commit());
-        }
-    }
+    let ticket = upload(&owner, b"B");
+    let preview = owner.begin_gesture().unwrap();
+    assert!(preview
+        .act::<Edit, _>(Run::Fresh, vault.id(), None, |draft| draft.attach_blob(
+            vault,
+            Vault::DRAWING,
+            ticket
+        ))
+        .is_err());
+    assert_eq!(drawing(&preview.pin().unwrap(), vault), b"A");
+    preview.cancel().unwrap();
+    // Preview refusal did not spend the production ticket.
+    attach(&owner, vault, ticket, Run::Fresh)
+        .and_then(Acted::executed)
+        .unwrap();
     let b = owner.pin().unwrap();
     assert_ne!(selected, b.view(vault).unwrap().drawing);
     assert_eq!(read_all(&owner, vault), b"B");

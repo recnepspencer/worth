@@ -1,17 +1,15 @@
 //! The non-rewindable security plane of branches: each branch's protection
 //! and its branch grants are home rows keyed by the branch, so undoing,
-//! redoing or fast-forwarding the branch never moves them. A fork copies
-//! its source's branch grants to itself, each allow clamped to a
+//! redoing or fast-forwarding the branch never moves them. A fork shares
+//! its source grant roots, each inherited allow clamped on lookup to a
 //! [`ForkGrantCeiling`] and every deny copied whole, and copies the
 //! source's protection, all in the fork's own root delta.
 
 use worth_authz::{BranchProtection, Grant, GrantEffect, GrantParts, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, SchemaAspectId, SystemTable, TableId};
 
-use super::grant_rows::{decode_grant, grant_cell, grant_key};
-use crate::rows::{
-    BranchSharingRow, LoggedWrite, RowKey, RowRead, RowSpace, SystemCluster, NO_ITEM,
-};
+use super::grant_rows::rights_masks;
+use crate::rows::{BranchSharingRow, LoggedWrite, RowKey, RowRead, RowSpace, SystemCluster};
 use crate::Error;
 
 /// The stand-in entity a branch's protection row is keyed by.
@@ -33,6 +31,13 @@ enum Ceiling {
 }
 
 impl ForkGrantCeiling {
+    pub(crate) fn masks(self) -> (u64, u64) {
+        match self.0 {
+            Ceiling::Unclamped => (u64::MAX, u64::MAX),
+            Ceiling::Clamped(rights) => rights_masks(rights),
+        }
+    }
+
     /// Copies every branch grant as it stands, domain abilities included.
     pub fn inherit_all() -> Self {
         Self(Ceiling::Unclamped)
@@ -128,52 +133,23 @@ pub(crate) fn fork_plane(
     home: &RowSpace,
     from: BranchId,
     to: BranchId,
-    ceiling: ForkGrantCeiling,
 ) -> Result<Vec<LoggedWrite>, Error> {
-    let source = GrantTarget::Branch(from);
-    let mut grants = Vec::new();
-    let mut undecodable = None;
-    home.scan(
-        &grant_key(source, NO_ITEM).items_range(),
-        |_, row| match decode_grant(source, row.cell()) {
-            Ok(grant) => grants.push(grant),
-            Err(error) => undecodable = Some(error),
-        },
-    )?;
-    if let Some(error) = undecodable {
-        return Err(error);
-    }
-    let mut writes: Vec<LoggedWrite> = grants
-        .iter()
-        .filter_map(|grant| ceiling.clamp(grant, to))
-        .map(|grant| {
-            LoggedWrite::authored(
-                grant_key(grant.target(), grant.id()),
-                Some(grant_cell(&grant)),
-            )
-        })
-        .collect();
+    let mut writes = Vec::new();
     if let Some(row) = home.get(&protection_key(from))? {
         writes.push(LoggedWrite::authored(
             protection_key(to),
             Some(row.cell().clone()),
         ));
     }
-    writes.sort_by_key(|write| write.key);
     Ok(writes)
 }
 
 /// The home writes that drop the security plane of `branch`, which is
-/// going away: its branch grants and its protection.
+/// going away. The splice drops its grant roots with its reference.
 pub(crate) fn drop_plane(home: &RowSpace, branch: BranchId) -> Result<Vec<LoggedWrite>, Error> {
     let mut writes = Vec::new();
-    home.scan(
-        &grant_key(GrantTarget::Branch(branch), NO_ITEM).items_range(),
-        |key, _| writes.push(LoggedWrite::authored(*key, None)),
-    )?;
     if home.get(&protection_key(branch))?.is_some() {
         writes.push(LoggedWrite::authored(protection_key(branch), None));
     }
-    writes.sort_by_key(|write| write.key);
     Ok(writes)
 }

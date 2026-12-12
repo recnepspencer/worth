@@ -35,7 +35,7 @@ impl<P> Session<P> {
         let home = self.volatile(R::ROW_NAME)?;
         let slots = record.into_slots()?;
         let key = home.key_of(&slots)?;
-        self.admit_home(home, &key, Ability::Write)?;
+        self.admit_home(&key, Ability::Write)?;
         let fields = Some(home.encode(slots)?);
         (self.core.records()).observe(&program_space(home), &home.key_bytes(&key)?, fields)
     }
@@ -47,7 +47,7 @@ impl<P> Session<P> {
         P: Declares<R>,
     {
         let home = self.volatile(R::ROW_NAME)?;
-        self.admit_home(home, key, Ability::Write)?;
+        self.admit_home(key, Ability::Write)?;
         (self.core.records()).observe(&program_space(home), &home.key_bytes(key)?, None)
     }
 
@@ -70,7 +70,7 @@ impl<P> Session<P> {
     {
         let home = self.core.lowered.home(R::ROW_NAME)?;
         let bytes = home.key_bytes(key)?;
-        self.admit_home(home, key, Ability::Read)?;
+        self.admit_home(key, Ability::Read)?;
         let row = match home.scope {
             RowScope::Volatile => self.core.records().observed(&program_space(home), &bytes)?,
             RowScope::Branch | RowScope::Home => {
@@ -107,7 +107,7 @@ impl<P> Session<P> {
         P: Declares<E>,
     {
         let home = self.volatile(E::ROW_NAME)?;
-        self.admit_home(home, &[], Ability::Write)?;
+        self.admit_home(&[], Ability::Write)?;
         let fields = row.map(|row| home.encode(row.into_slots()?)).transpose()?;
         self.core
             .rel
@@ -122,7 +122,7 @@ impl<P> Session<P> {
         P: Declares<E>,
     {
         let home = self.core.lowered.home(E::ROW_NAME)?;
-        self.admit_home(home, &[], Ability::Read)?;
+        self.admit_home(&[], Ability::Read)?;
         let row = match home.scope {
             RowScope::Volatile => {
                 (self.core.rel).observed(id.id(), worth_id::SchemaAspectId::new(1))?
@@ -137,13 +137,12 @@ impl<P> Session<P> {
     }
 
     /// Refuses unless the session may use `ability` on a row of `home`
-    /// under `key`; a home write never runs on a speculative branch.
-    fn admit_home(&self, home: &HomeLayout, key: &[Value], ability: Ability) -> Result<(), Error> {
+    /// under `key`; a home write never runs on an inert branch.
+    fn admit_home(&self, key: &[Value], ability: Ability) -> Result<(), Error> {
         self.core.admit(FrontDoorOp::HomeRows)?;
         let branch = self.branch()?;
-        let durable = home.scope == RowScope::Home && ability == Ability::Write;
-        if durable && self.core.speculative(branch)? {
-            return Err(Error::SpeculativeEffect { action: home.name });
+        if ability == Ability::Write {
+            self.core.require_live(branch)?;
         }
         let opened = self.core.open_view(branch, self.reader(), None)?;
         // Reading is for the session's purpose, on the root the rows are

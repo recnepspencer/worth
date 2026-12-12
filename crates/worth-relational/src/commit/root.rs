@@ -2,7 +2,6 @@
 //! the retained commit graph. Readers clone an `Arc` of it; the writer
 //! fence replaces it whole.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation};
@@ -12,13 +11,13 @@ use worth_store::RootPin;
 use worth_authz::BranchProtection;
 
 use crate::constraints::{stored_protection, AuthorityLanes, MembershipClosure};
-use crate::derived::DerivedHeads;
+use crate::derived::{BranchDerived, DerivedHeads, DerivedState};
 use crate::git::{
     commit_id, BranchRef, CommitGraph, CommitKind, CommitNode, DurabilityPolicy, Sharing, Snapshot,
 };
 use crate::indexes::IndexSet;
 use crate::pages::{Pages, Spilled};
-use crate::rows::RowSpace;
+use crate::rows::{BranchCatalog, RowSpace};
 use crate::schema::{InvariantSetDigest, Schema};
 use crate::Error;
 
@@ -33,12 +32,12 @@ pub(crate) struct DbRoot {
     pub(crate) membership: MembershipClosure,
     /// The authorization rows of `home_rows`, by the lane they decide.
     pub(crate) authority: AuthorityLanes,
-    pub(crate) branches: BTreeMap<BranchId, BranchRef>,
+    pub(crate) branches: BranchCatalog<BranchRef>,
     pub(crate) graph: CommitGraph,
     pub(crate) incarnation: HomeIncarnation,
     pub(crate) next_branch: u64,
     /// Each branch head's long-lived derived graph.
-    pub(crate) derived: DerivedHeads,
+    pub(crate) derived: BranchCatalog<DerivedHeads>,
     /// Where every tree of this root keeps its nodes.
     pub(crate) pages: Pages,
     /// Keeps the checkpoint this root's cold pages came from alive while
@@ -74,6 +73,7 @@ impl DbRoot {
         })?;
         let main = BranchRef {
             id: MAIN,
+            execution: crate::git::Execution::Live,
             incarnation: HomeIncarnation::new(0),
             movement_generation: 0,
             head: root,
@@ -89,14 +89,14 @@ impl DbRoot {
         };
         Ok(Self {
             home,
-            home_rows: RowSpace::new(pages),
+            home_rows: RowSpace::home(pages, MAIN),
             membership: MembershipClosure::default(),
             authority: AuthorityLanes::default(),
-            branches: BTreeMap::from([(MAIN, main)]),
+            branches: [(MAIN, main)].into_iter().collect(),
             graph,
             incarnation: HomeIncarnation::new(0),
             next_branch: 1,
-            derived: DerivedHeads::default(),
+            derived: BranchCatalog::default(),
             pages: pages.clone(),
             _pin: None,
         })
@@ -160,5 +160,60 @@ impl DbRoot {
             }
         }
         Err(Error::UnknownCommit(id))
+    }
+}
+
+// Publication shares the same indexed directory design for settled head
+// state. Each slot is the one-branch scratch the derived engine consumes.
+// Only checkpointing joins the slots into a whole-home forest.
+impl BranchCatalog<DerivedHeads> {
+    pub(super) fn scratch(&self, branch: BranchId) -> DerivedHeads {
+        self.get(&branch).cloned().unwrap_or_default()
+    }
+
+    pub(super) fn entry(&self, branch: BranchId) -> Option<&BranchDerived> {
+        self.get(&branch)?.entry(branch)
+    }
+
+    pub(super) fn stays_cold(
+        &self,
+        schema: &Schema,
+        branch: BranchId,
+        head: CommitId,
+        changes: &[crate::rows::RowChange],
+    ) -> Result<bool, Error> {
+        self.get(&branch).map_or(Ok(false), |slot| {
+            slot.stays_cold(schema, branch, head, changes)
+        })
+    }
+
+    pub(crate) fn state_at(
+        &self,
+        schema: &Schema,
+        branch: BranchId,
+        head: CommitId,
+        rows: &RowSpace,
+    ) -> Result<DerivedState, Error> {
+        match self.get(&branch) {
+            Some(slot) => slot.state_at(schema, branch, head, rows),
+            None => DerivedHeads::default().state_at(schema, branch, head, rows),
+        }
+    }
+
+    pub(crate) fn checkpoint_heads(&self) -> DerivedHeads {
+        let mut heads = DerivedHeads::default();
+        for (&branch, slot) in self.iter() {
+            heads.put(branch, slot.entry(branch).cloned());
+        }
+        heads
+    }
+}
+
+impl From<DerivedHeads> for BranchCatalog<DerivedHeads> {
+    fn from(heads: DerivedHeads) -> Self {
+        heads
+            .entries()
+            .map(|(&branch, _)| (branch, heads.only(branch)))
+            .collect()
     }
 }

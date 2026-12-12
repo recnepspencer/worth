@@ -11,12 +11,12 @@
 //! lock, so a read-modify-write of a record or a space's index is atomic
 //! without any lock of the host's own.
 
-use worth_id::{derive, Domain, EntityId, SchemaAspectId, SystemTable};
+use worth_id::{EntityId, SchemaAspectId};
 use worth_relational::RecordEdit;
 use worth_value::{InlineBytes, Value};
 
 use super::Core;
-use crate::schema::{digest_u32_after_u64, digest_u64, HomeLayout};
+use crate::schema::HomeLayout;
 use crate::Error;
 
 /// A typed host record: the space its keys live in and the one codec of
@@ -37,17 +37,6 @@ pub(crate) fn corrupt(what: &'static str) -> Error {
     worth_relational::Error::Corrupt(what).into()
 }
 
-/// The global record `key` names in `space`.
-fn record_id(space: &str, key: &[u8]) -> EntityId {
-    let digest = derive(Domain::Record, &[space.as_bytes(), key]);
-    let table = SystemTable::HostRecords.table();
-    EntityId::new(
-        table,
-        digest_u64(&digest) >> 1,
-        digest_u32_after_u64(&digest),
-    )
-}
-
 /// `key` admitted as the bytes a record stores beside its fields: refused
 /// only past the longest byte string a value holds.
 fn key_bytes(key: &[u8]) -> Result<InlineBytes, Error> {
@@ -66,7 +55,7 @@ pub(crate) fn program_record(
     key: &[u8],
     fields: Option<Vec<Value>>,
 ) -> Result<(EntityId, Option<Vec<Value>>), Error> {
-    let id = record_id(&program_space(home), key);
+    let id = RecordEdit::record_id(&program_space(home), key);
     let stored = fields.map(|fields| key_bytes(key).map(|bytes| stored(bytes, fields)));
     Ok((id, stored.transpose()?))
 }
@@ -126,12 +115,14 @@ impl<'e, 'r> RecordTxn<'e, 'r> {
     }
 
     pub(crate) fn get<R: HostRecord>(&self, key: &[u8]) -> Result<Option<R>, Error> {
-        decoded(self.edit.get(record_id(R::SPACE, key))?, key)
+        decoded(self.edit.get(RecordEdit::record_id(R::SPACE, key))?, key)
     }
 
     /// Every key of `R`'s space, in insertion order.
     pub(crate) fn keys<R: HostRecord>(&self) -> Result<Vec<InlineBytes>, Error> {
-        Ok(indexed(self.edit.get(record_id(R::SPACE, INDEX))?))
+        Ok(indexed(
+            self.edit.get(RecordEdit::record_id(R::SPACE, INDEX))?,
+        ))
     }
 
     /// Writes `record`, replacing the one under its key.
@@ -175,7 +166,8 @@ impl<'e, 'r> RecordTxn<'e, 'r> {
         fields: Option<Vec<Value>>,
     ) -> Result<(), Error> {
         let stored = fields.map(|fields| key_bytes(key).map(|bytes| stored(bytes, fields)));
-        self.edit.put(record_id(space, key), stored.transpose()?);
+        self.edit
+            .put(RecordEdit::record_id(space, key), stored.transpose()?);
         Ok(())
     }
 }
@@ -198,7 +190,21 @@ impl HomeRecords<'_> {
     }
 
     pub(crate) fn get<R: HostRecord>(&self, key: &[u8]) -> Result<Option<R>, Error> {
-        decoded(self.row(record_id(R::SPACE, key))?, key)
+        decoded(self.row(RecordEdit::record_id(R::SPACE, key))?, key)
+    }
+
+    pub(crate) fn names(&self) -> Result<Vec<super::BranchName>, Error> {
+        use super::branch_records::{line_key, BranchLabel};
+        let snapshot = self.core.rel.home_records()?;
+        let mut names = Vec::new();
+        for id in snapshot.branches() {
+            let key = line_key(id);
+            let row = snapshot.get(RecordEdit::record_id(BranchLabel::SPACE, &key))?;
+            if let Some(label) = decoded::<BranchLabel>(row, &key)? {
+                names.push(label.0);
+            }
+        }
+        Ok(names)
     }
 
     /// Every record of indexed space `R`, in insertion order, read from
@@ -207,11 +213,11 @@ impl HomeRecords<'_> {
     pub(crate) fn list<R: HostRecord>(&self) -> Result<Vec<R>, Error> {
         const { assert!(R::INDEXED) };
         let snapshot = self.core.rel.home_records()?;
-        let index = snapshot.get(record_id(R::SPACE, INDEX))?;
+        let index = snapshot.get(RecordEdit::record_id(R::SPACE, INDEX))?;
         indexed(index)
             .iter()
             .map(|key| {
-                let row = snapshot.get(record_id(R::SPACE, key.as_bytes()))?;
+                let row = snapshot.get(RecordEdit::record_id(R::SPACE, key.as_bytes()))?;
                 decoded::<R>(row, key.as_bytes())?.ok_or_else(|| corrupt("record index"))
             })
             .collect()
@@ -219,7 +225,7 @@ impl HomeRecords<'_> {
 
     /// The untyped record `key` of `space`.
     pub(crate) fn fields(&self, space: &str, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
-        Ok(unstored(self.row(record_id(space, key))?, key))
+        Ok(unstored(self.row(RecordEdit::record_id(space, key))?, key))
     }
 
     /// The stored fields of home entity `id`.
@@ -246,7 +252,7 @@ impl HomeRecords<'_> {
         fields: Option<Vec<Value>>,
     ) -> Result<(), Error> {
         let stored = fields.map(|fields| key_bytes(key).map(|bytes| stored(bytes, fields)));
-        let id = record_id(space, key);
+        let id = RecordEdit::record_id(space, key);
         self.core
             .rel
             .observe(id, SchemaAspectId::new(1), stored.transpose()?)?;
@@ -255,7 +261,8 @@ impl HomeRecords<'_> {
 
     /// The latest observation of record `key` of `space`.
     pub(crate) fn observed(&self, space: &str, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
-        let found = (self.core.rel).observed(record_id(space, key), SchemaAspectId::new(1))?;
+        let found =
+            (self.core.rel).observed(RecordEdit::record_id(space, key), SchemaAspectId::new(1))?;
         Ok(unstored(found, key))
     }
 }

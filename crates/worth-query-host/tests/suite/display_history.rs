@@ -314,6 +314,18 @@ fn first_display_after_undo_is_reused_in_a_fresh_process_before_redo() {
 fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
     let home = open(&RamDisk::new());
     let (s, faces) = sheet(&home);
+    let personal = s.branch().unwrap();
+    assert!(s.blobs().writer().is_err());
+    s.branches().switch(worth_query_host::MAIN).unwrap();
+    let choices = worth_query_host::Resolutions::new();
+    let digest = s
+        .branches()
+        .preview_merge(personal, &choices)
+        .unwrap()
+        .digest();
+    s.branches()
+        .merge_branch(personal, &choices, Some(digest), None)
+        .unwrap();
     let face = faces[0].0;
     let attach = |pixel| {
         let bytes = encode_column(&Raster {

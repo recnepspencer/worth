@@ -131,7 +131,13 @@ pub(super) fn effect_state(state: worth_relational::EffectState) -> Effect {
 fn ledger(sim: &Sim) -> Result<(), Crash> {
     let found: Vec<(u64, Effect)> = must(sim.home().effects(), "effects")?
         .iter()
-        .map(|record| (record.id(), effect_state(record.state())))
+        .map(|record| {
+            assert_eq!(record.origin(), sim.model.origins[&record.id()]);
+            if record.origin() != worth_relational::MAIN {
+                assert!(!record.is_dispatchable());
+            }
+            (record.id(), effect_state(record.state()))
+        })
         .collect();
     let expected: Vec<(u64, Effect)> = sim
         .model

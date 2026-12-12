@@ -258,6 +258,51 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
         row.get(index).cloned()
     }
 
+    fn branch_vote(
+        &self,
+        branch: BranchId,
+        subjects: &BTreeSet<EntityId>,
+        ability: worth_authz::Ability,
+        effect: worth_authz::GrantEffect,
+        at: worth_value::Timestamp,
+        accept: &mut dyn FnMut(&Grant) -> bool,
+    ) -> Option<bool> {
+        let home = self.home.indexed()?;
+        let masks = super::grant_rows::rights_masks(worth_authz::Rights::NONE.with(ability));
+        Some(self.noted(home.branch_vote(
+            branch,
+            subjects,
+            masks,
+            effect == worth_authz::GrantEffect::Allow,
+            at,
+            |row| {
+                Ok(accept(&decode_grant(
+                    GrantTarget::Branch(branch),
+                    row.cell(),
+                )?))
+            },
+        )))
+    }
+
+    fn grants_for(
+        &self,
+        target: GrantTarget,
+        subjects: &BTreeSet<EntityId>,
+        grants: &mut Vec<Grant>,
+    ) {
+        if let GrantTarget::Branch(branch) = target
+            && let Some(home) = self.home.indexed()
+        {
+            self.noted(home.branch_grants(branch, Some(subjects), |_, row| {
+                if let Some(grant) = self.noted(decode_grant(target, row.cell()).map(Some)) {
+                    grants.push(grant);
+                }
+            }));
+        } else {
+            self.grants_on(target, grants);
+        }
+    }
+
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>) {
         let mut undecodable = Ok(());
         self.noted(

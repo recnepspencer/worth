@@ -36,6 +36,11 @@ impl ReadView {
         request: &RevealRequest<'_>,
         provider: &dyn KeyProvider,
     ) -> Result<RevealedSecret<T>, Error> {
+        if !self.root.reference(self.branch)?.is_live() {
+            return Err(Error::EffectPosture {
+                branch: self.branch,
+            });
+        }
         let (binding, envelope) = self.revealable(request)?;
         Ok(reveal_secret(provider, binding, &envelope)?)
     }

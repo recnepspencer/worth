@@ -97,7 +97,7 @@ fn sees_on(home: &Home, branch: BranchId, node: EntityId) -> bool {
 }
 
 #[test]
-fn an_elevation_applies_only_on_the_branch_it_was_broken_on() {
+fn an_inert_branch_cannot_install_an_emergency_grant() {
     let (home, _, sealed) = responder_home(false);
     let fork = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
@@ -115,8 +115,11 @@ fn an_elevation_applies_only_on_the_branch_it_was_broken_on() {
         branch: fork,
         ..request(TTL)
     };
-    home.activate_break_glass(&on_fork).unwrap();
-    assert!(sees_on(&home, fork, sealed), "elevated on the fork");
+    assert!(matches!(
+        home.activate_break_glass(&on_fork),
+        Err(Error::EffectPosture { .. })
+    ));
+    assert!(!sees_on(&home, fork, sealed));
     assert!(!sees(&home, sealed), "never on MAIN");
 }
 

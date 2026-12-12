@@ -27,6 +27,8 @@ pub enum ForkProtection {
     /// `protection`, whatever its source's; refused when the source forbids
     /// branching.
     Set(BranchProtection),
+    /// Durable environment bound to the reader captured at admission.
+    Environment(BranchProtection, crate::Reader),
     /// A line of the source's own history: every branch grant and the
     /// source's protection, its governing policy included, except
     /// `forbid_delete` (retention and bookmark removal must be able to
@@ -75,7 +77,8 @@ impl Home {
     /// A plan made [`by`](ForkPlan::by) a principal is refused unless it
     /// holds fork on the source as the root the fork publishes onto holds
     /// it, so no revocation slips between a front door's check and the
-    /// fork.
+    /// fork. On an inert source the note can only name this new branch
+    /// or register its history entry.
     pub fn fork<E: From<Error>>(
         &self,
         from: BranchId,
@@ -88,7 +91,7 @@ impl Home {
                 let pass = admit::<ForkHistoryLineOp>(&self.shared.admission)?;
                 self.fork_with(&pass, from, plan, note)
             }
-            ForkProtection::Inherit | ForkProtection::Set(_) => {
+            ForkProtection::Inherit | ForkProtection::Set(_) | ForkProtection::Environment(..) => {
                 let pass = admit::<ForkOp>(&self.shared.admission)?;
                 self.fork_with(&pass, from, plan, note)
             }
@@ -105,16 +108,34 @@ impl Home {
         let mut forked = None;
         self.moved_with(pass, &[from], |root| {
             pass.clear(from, root.protection(from)?)?;
-            self.require_right(root, (from, plan.by), Ability::Fork)?;
+            if let ForkProtection::Environment(_, reader) = plan.protection {
+                if plan.by != Some(reader.principal())
+                    || plan.durability != DurabilityPolicy::PowerLossDurable
+                {
+                    return Err(Error::Schema("environment fork binding").into());
+                }
+                require_branch_right(
+                    root,
+                    &self.shared.schema,
+                    Some(reader.on(from, self.now()?)),
+                    Ability::Fork,
+                )?;
+            } else {
+                self.require_right(root, (from, plan.by), Ability::Fork)?;
+            }
             let branch = BranchId::new(root.next_branch);
             let ceiling = match plan.protection {
                 ForkProtection::HistoryLine => ForkGrantCeiling::inherit_all(),
-                ForkProtection::Inherit | ForkProtection::Set(_) => plan.ceiling,
+                ForkProtection::Inherit
+                | ForkProtection::Set(_)
+                | ForkProtection::Environment(..) => plan.ceiling,
             };
-            let mut home = fork_plane(&root.home_rows, from, branch, ceiling)?;
+            let mut home = fork_plane(&root.home_rows, from, branch)?;
             let protection = match plan.protection {
                 ForkProtection::Inherit => None,
-                ForkProtection::Set(protection) => Some(protection),
+                ForkProtection::Set(protection) | ForkProtection::Environment(protection, _) => {
+                    Some(protection)
+                }
                 ForkProtection::HistoryLine => Some(
                     root.protection(from)?
                         .without(ProtectionRule::Forbid(BranchOperation::Delete)),
@@ -127,12 +148,21 @@ impl Home {
             }
             let mut records = RecordEdit::over(&root.home_rows);
             note(&mut records, branch, root.head(from)?.id)?;
+            if !root.reference(from)?.is_live() {
+                records.check_lifecycle(
+                    branch,
+                    true,
+                    plan.protection == ForkProtection::HistoryLine && plan.by.is_none(),
+                )?;
+            }
             forked = Some(branch);
             Ok::<_, E>(RootDelta::Fork {
                 branch,
                 from,
                 durability: plan.durability,
                 gesture_of: None,
+                live: false,
+                ceiling: ceiling.masks(),
                 home: records.settled(home)?,
             })
         })?;
@@ -142,7 +172,8 @@ impl Home {
     /// Deletes `branch`, writing the records `note` edits in the same
     /// delta. Bound to a principal by `by`, it is refused unless that
     /// principal holds delete on the branch as the root the deletion
-    /// publishes onto holds it.
+    /// publishes onto holds it. Notes may only retire this branch's name
+    /// or its history entry and the matching index.
     pub fn delete_branch<E: From<Error>>(
         &self,
         branch: BranchId,
@@ -158,6 +189,7 @@ impl Home {
             self.require_right(root, (branch, by), Ability::Delete)?;
             let mut records = RecordEdit::over(&root.home_rows);
             note(&mut records)?;
+            records.check_lifecycle(branch, false, by.is_none())?;
             Ok::<_, E>(RootDelta::Delete {
                 branch,
                 home: records.settled(Vec::new())?,

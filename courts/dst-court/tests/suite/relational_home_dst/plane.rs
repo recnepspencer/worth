@@ -6,7 +6,7 @@
 use dst_court::Trace;
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId};
-use worth_relational::{KeyedOutcome, KeyedRun, ReadView, Receipt};
+use worth_relational::{Error, KeyedOutcome, KeyedRun, ReadView, Receipt, MAIN};
 use worth_value::{Clock, Value};
 
 use super::checks::rights;
@@ -25,7 +25,16 @@ fn rights_of(bits: u8) -> Rights {
     }
 }
 
-/// Grants or revokes one of the guest's grants in a commit on some branch.
+pub(super) fn admin_grant(branch: BranchId) -> Grant {
+    Grant::allow(
+        EntityId::new(GRANT, 1 << 32 | branch.get(), 0),
+        ADMIN,
+        Rights::of(&[Ability::Enter, Ability::Commit]),
+        GrantTarget::Branch(branch),
+    )
+}
+
+/// Try the sampled issuer first. Only MAIN may change the guest's grants.
 pub(super) fn grant(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash> {
     let on = sim.branch();
     let target = sim.branch();
@@ -79,19 +88,28 @@ pub(super) fn grant(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
             if granted.is_some() { "grant" } else { "revoke" }
         ),
     );
-    let rows = (**after.rows(on)).clone();
-    let landed_model = after.clone();
+    let rows = (**after.rows(MAIN)).clone();
     let regrant = Regrant {
-        on,
         target: grant_target,
         id,
         bits: granted,
     };
-    let receipt = regrant.issue(sim, &landed_model).map_err(|crash| Crash {
+    if on != MAIN {
+        let grants = || must(sim.home().grants_on(grant_target), "read grants");
+        let before = grants()?;
+        let outcome = regrant.submit(sim, on)?;
+        assert!(matches!(
+            landed(outcome, &sim.model)?,
+            Err(Error::EffectPosture { branch }) if branch == on
+        ));
+        assert_eq!(grants()?, before, "refused preview changed shared grants");
+        trace.note("  preview refused, issue from MAIN");
+    }
+    let receipt = regrant.issue(sim, &after).map_err(|crash| Crash {
         regrant: Some(regrant),
         ..crash
     })?;
-    after.land(on, commit_of(&receipt), rows, Vec::new(), None);
+    after.land(MAIN, commit_of(&receipt), rows, Vec::new(), None);
     sim.model = after;
     Ok(target)
 }
@@ -99,7 +117,6 @@ pub(super) fn grant(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
 /// A grant (`bits`) or revoke of `id`: one idempotent home write.
 #[derive(Clone, Copy)]
 pub(super) struct Regrant {
-    on: BranchId,
     target: GrantTarget,
     id: EntityId,
     bits: Option<u8>,
@@ -108,7 +125,12 @@ pub(super) struct Regrant {
 impl Regrant {
     /// Commits the write; a crash leaves it ambiguous.
     pub(super) fn issue(&self, sim: &Sim, after: &Model) -> Result<Receipt, Crash> {
-        let mut tx = must(sim.home().begin(self.on, None), "begin")?;
+        Ok(landed(self.submit(sim, MAIN)?, after)?
+            .unwrap_or_else(|error| panic!("grant commit refused: {error:?}")))
+    }
+
+    fn submit(&self, sim: &Sim, on: BranchId) -> Result<worth_relational::CommitOutcome, Crash> {
+        let mut tx = must(sim.home().begin(on, None), "begin")?;
         match self.bits {
             Some(bits) => must(
                 tx.grant(&Grant::allow(self.id, GUEST, rights_of(bits), self.target)),
@@ -116,8 +138,7 @@ impl Regrant {
             )?,
             None => must(tx.revoke(self.target, self.id), "revoke")?,
         }
-        Ok(landed(sim.home().commit(tx), after)?
-            .unwrap_or_else(|error| panic!("grant commit refused: {error:?}")))
+        Ok(sim.home().commit(tx))
     }
 }
 
@@ -210,6 +231,12 @@ pub(super) fn keyed(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
     let mut after = sim.model.clone();
     after.receipts.insert((branch, key), (request, issued));
     after.advance(branch, UNSEEN, rows.clone(), Vec::new(), None, None);
+    if branch != MAIN && !sim.model.receipts.keys().any(|(id, _)| *id == branch) {
+        must(
+            sim.home().act(MAIN, |tx| tx.grant(&admin_grant(branch))),
+            "branch admin",
+        )?;
+    }
     let run = KeyedRun::new(branch, ADMIN, key, request, issued);
     let mut ran = 0;
     let outcome = attempt_after(

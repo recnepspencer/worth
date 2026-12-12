@@ -96,6 +96,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         let refused = Error::StepUpRequired(cell.entity);
         let policy = core.config.fresh_auth.as_ref().ok_or(refused)?;
         let snapshot = self.session.pin()?;
+        core.require_live(snapshot.pinned().branch())?;
         let step = StepUp {
             policy,
             intent: cell.intent,

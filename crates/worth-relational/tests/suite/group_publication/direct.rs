@@ -59,8 +59,8 @@ fn reenter(movement: Movement) {
         .unwrap();
     // Moving this edge onto or off MAIN changes the relation epoch.
     if matches!(movement, Movement::Fork) {
-        // The new fork inherits the branch grant, triggering a posture wake
-        // from the once-only home metadata path.
+        // The fork installs a new posture through the once-only Home
+        // metadata path. Its grant basis is shared with the source.
         admit(&home, principal(1), SCOPE, &[Ability::Read]);
     } else if !matches!(movement, Movement::Share) {
         let branch = if matches!(movement, Movement::Undo) {
@@ -97,6 +97,14 @@ fn reenter(movement: Movement) {
             .map(drop),
     });
     callback.await_parked();
+    if matches!(movement, Movement::Fork) {
+        let (changes, missed) = watch.poll().unwrap();
+        assert_eq!((changes.len(), missed), (1, 0));
+        assert!(!changes[0].authority);
+        assert_eq!(changes[0].branches.len(), 1);
+        assert_ne!(changes[0].branches[0], MAIN);
+        assert_ne!(changes[0].branches[0], fork);
+    }
     // Getting as far as manifest replacement proves MAIN is already free.
     manifest.arm();
     let owner = home.clone();

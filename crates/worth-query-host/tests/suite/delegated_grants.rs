@@ -232,6 +232,12 @@ fn a_fork_clamped_by_its_ceiling_delegates_only_what_the_clamp_left() {
         .fork("draft", DurabilityPolicy::PowerLossDurable, ceiling)
         .unwrap();
     teams.ada.branches().switch(draft).unwrap();
+    assert!(teams
+        .ada
+        .governance()
+        .revoke(GrantTarget::Branch(draft), on_main)
+        .is_err());
+    teams.ada.branches().switch(MAIN).unwrap();
     let on_draft = GrantTarget::Branch(draft);
     let bob = teams.bob.principal();
     let commit = child(

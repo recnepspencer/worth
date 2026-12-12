@@ -171,6 +171,7 @@ impl Home {
                 }
                 let mut records = RecordEdit::over(&root.home_rows);
                 note(&mut records, branch)?;
+                records.check_lifecycle(branch, false, true)?;
                 let home = records.settled(Vec::new())?;
                 Ok::<_, E>(Some((RootDelta::Delete { branch, home }, None)))
             });

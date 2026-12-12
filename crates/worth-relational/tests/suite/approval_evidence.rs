@@ -31,7 +31,6 @@ const MERGER: &[Ability] = &[Ability::Enter, Ability::Commit, Ability::Merge];
 fn world(home: &Home) {
     grant(home, ALICE, MERGER, GrantTarget::Branch(MAIN));
     grant(home, ALICE, ROWS, GrantTarget::Scope(SCOPE));
-    grant(home, ALICE, WRITER, GrantTarget::Branch(FEATURE));
     for approver in [BOB, CAROL, DAVE] {
         grant(
             home,

@@ -65,20 +65,23 @@
     { "#meta": { "index": 60 }, "op": "poll", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "quiet", "v1": { "#bigint": "0" }, "v2": { "#bigint": "2" } },
     { "#meta": { "index": 61 }, "op": "grant", "who": { "#bigint": "1" }, "a": { "#bigint": "-1" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
     { "#meta": { "index": 62 }, "op": "branch", "who": { "#bigint": "1" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
-    { "#meta": { "index": 63 }, "op": "define", "who": { "#bigint": "1" }, "a": { "#bigint": "2" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 63 }, "op": "define", "who": { "#bigint": "1" }, "a": { "#bigint": "2" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "denied", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
     { "#meta": { "index": 64 }, "op": "define", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
     { "#meta": { "index": 65 }, "op": "define", "who": { "#bigint": "2" }, "a": { "#bigint": "1" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
     { "#meta": { "index": 66 }, "op": "tick", "who": { "#bigint": "2" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
     { "#meta": { "index": 67 }, "op": "tick", "who": { "#bigint": "1" }, "a": { "#bigint": "1" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
     { "#meta": { "index": 68 }, "op": "advance", "who": { "#bigint": "2" }, "a": { "#bigint": "10" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
     { "#meta": { "index": 69 }, "op": "tick", "who": { "#bigint": "2" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "2" }, "v2": { "#bigint": "0" } },
-    { "#meta": { "index": 70 }, "op": "tick", "who": { "#bigint": "1" }, "a": { "#bigint": "1" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "1" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 70 }, "op": "tick", "who": { "#bigint": "1" }, "a": { "#bigint": "1" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
     { "#meta": { "index": 71 }, "op": "due", "who": { "#bigint": "2" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "1" }, "v2": { "#bigint": "0" } },
     { "#meta": { "index": 72 }, "op": "revoke", "who": { "#bigint": "0" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
     { "#meta": { "index": 73 }, "op": "advance", "who": { "#bigint": "2" }, "a": { "#bigint": "10" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
     { "#meta": { "index": 74 }, "op": "tick", "who": { "#bigint": "2" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "2" }, "v2": { "#bigint": "1" } },
     { "#meta": { "index": 75 }, "op": "advance", "who": { "#bigint": "2" }, "a": { "#bigint": "10" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
     { "#meta": { "index": 76 }, "op": "tick", "who": { "#bigint": "2" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "2" }, "v2": { "#bigint": "1" } },
-    { "#meta": { "index": 77 }, "op": "due", "who": { "#bigint": "2" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "3" }, "v2": { "#bigint": "0" } }
+    { "#meta": { "index": 77 }, "op": "due", "who": { "#bigint": "2" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "3" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 78 }, "op": "held", "who": { "#bigint": "2" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 79 }, "op": "claim", "who": { "#bigint": "2" }, "a": { "#bigint": "4" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "refused", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" } },
+    { "#meta": { "index": 80 }, "op": "due", "who": { "#bigint": "2" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "c": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "3" }, "v2": { "#bigint": "0" } }
   ]
 }

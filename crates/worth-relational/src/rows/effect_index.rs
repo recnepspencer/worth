@@ -2,7 +2,7 @@
 //! redo, and media forks. Only the ledger is authoritative.
 use super::{cell, EffectRow, RowChange, RowKey, RowSpace, SystemCluster, AUTHORED};
 use crate::Error;
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{BranchId, EntityId, SchemaAspectId, SystemTable, TableId};
 use worth_value::Value;
 
 pub(crate) const MAX_DESTINATIONS: usize = 256;
@@ -53,13 +53,33 @@ pub(crate) fn flight_key(dest: u64, owner: u64, id: u64) -> RowKey {
     ordered(SystemCluster::EffectFlight, dest, 0, owner, id)
 }
 
+// Ledger entries use table zero. Held markers share the tree but own no
+// payload and never enter the live scheduling or operation indexes.
+pub(crate) fn held(branch: BranchId) -> RowKey {
+    RowKey::system(
+        SystemCluster::Effects,
+        EntityId::new(SystemTable::BranchTargets.table(), branch.get(), 0),
+        SchemaAspectId::new(0),
+    )
+}
+
 impl EffectRow {
     pub(crate) fn projections(&self) -> [Option<RowKey>; 4] {
+        let [state, owner, ..] = self.state;
+        if self.origin != 0 {
+            let marker = (state == 0).then(|| {
+                held(BranchId::new(self.origin)).with_item(EntityId::new(
+                    TableId::new(0),
+                    self.id,
+                    0,
+                ))
+            });
+            return [marker, None, None, None];
+        }
         if !self.dispatchable {
             return [None; 4];
         }
         let p = self.progress;
-        let [state, owner, ..] = self.state;
         // A parked operation stays visible even when undo cancels its owner.
         if p.disposition.parked() {
             return [Some(dead_key(self.id)), None, None, None];
