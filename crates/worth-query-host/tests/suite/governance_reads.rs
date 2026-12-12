@@ -125,7 +125,7 @@ fn observed(session: &Session<Cad>, row: EntityRef<Part>) -> Vec<String> {
             "{:?}",
             rows.iter().map(|row| row.entity()).collect::<Vec<_>>()
         ),
-        format!("{:?}", pin.row(row).map(|row| (row.x, row.cost))),
+        format!("{:?}", pin.view(row).map(|row| (row.x, row.cost))),
     ];
     for ability in Ability::ALL {
         for target in [

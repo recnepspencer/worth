@@ -48,7 +48,7 @@ fn a_concurrent_edit_of_another_subject_field_invalidates_the_attempt() {
         });
     assert_eq!(outcome.unwrap_err().kind(), RefusalKind::StalePlan);
     assert_eq!(calls, 1);
-    assert_eq!(r.author.pin().unwrap().row(r.eco).unwrap().released, 0);
+    assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 0);
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn a_grant_expiring_during_the_write_removes_the_approval_at_seal() {
         });
     assert_eq!(result.unwrap_err().kind(), RefusalKind::Approval);
     assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::LacksAbility);
-    assert_eq!(r.author.pin().unwrap().row(r.eco).unwrap().released, 0);
+    assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 0);
     r.approve(2);
     r.release(Run::Fresh).unwrap();
 }

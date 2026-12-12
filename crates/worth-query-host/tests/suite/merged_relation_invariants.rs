@@ -127,5 +127,5 @@ fn merges_that_keep_every_task_behind_its_blockers_land() {
     merged.unwrap();
     set(&owner, a, true);
     let pinned = owner.pin().unwrap();
-    assert!(pinned.get(a).unwrap().done && pinned.get(b).unwrap().done);
+    assert!(pinned.row(a).unwrap().done && pinned.row(b).unwrap().done);
 }

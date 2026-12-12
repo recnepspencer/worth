@@ -111,7 +111,7 @@ impl WorthInvariant for ReadsUnfollowed {
 pub struct SpoofedBlockedBy;
 
 impl WorthRow for SpoofedBlockedBy {
-    const NAME: &'static str = "plan.blocked_by";
+    const ROW_NAME: &'static str = "plan.blocked_by";
     const VERSION: u16 = 1;
     const FIELDS: &'static [FieldDecl] = &[];
 

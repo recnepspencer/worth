@@ -1,10 +1,10 @@
 //! Placement changes preserve identity, graph laws and per-scope indexes.
 
-use worth_authz::{Ability, RebacPolicy};
+use worth_authz::{Ability, GrantTarget, RebacPolicy};
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{
-    cluster_of, no_note, ConflictKind, DurabilityPolicy, Error, Home, MergeOptions, NameSpec,
-    ReadView, RelationDecl, Resolutions, Schema, Side, MAIN,
+    cluster_of, no_note, ConflictKind, DurabilityPolicy, Error, Home, MergeDecision, MergeOptions,
+    NameSpec, ReadView, RelationDecl, Resolutions, Schema, Side, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::{GraphBreach, GraphLaw, Value};
@@ -210,6 +210,9 @@ fn unchanged_edges_are_checked_from_either_moving_endpoint_before_publication() 
 fn equal_moves_keep_independent_field_edits_against_the_original_base() {
     for dest in [LOWER, SAME] {
         let home = home();
+        let reader = principal(42);
+        admit(&home, reader, dest, &[Ability::Read]);
+        super::governed::grant(&home, 42, &[Ability::Read], GrantTarget::Branch(MAIN));
         let row = create(&home);
         let fork = home
             .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
@@ -226,6 +229,10 @@ fn equal_moves_keep_independent_field_edits_against_the_original_base() {
         .unwrap();
         home.merge_branch(MAIN, fork, &MergeOptions::default(), None)
             .unwrap();
+        let view = home.view(MAIN, reader, None).unwrap();
+        let decision = |aspect| view.why_merged(row, aspect).unwrap().unwrap().decision;
+        assert_eq!(decision(LABEL), MergeDecision::TookSource);
+        assert_eq!(decision(NOTE), MergeDecision::KeptTarget);
         let mut tx = home.begin(MAIN, None).unwrap();
         assert_eq!(tx.scope_of(row).unwrap(), Some(dest));
         assert_eq!(tx.get(row, NOTE).unwrap(), Some(vec![text("revised")]));

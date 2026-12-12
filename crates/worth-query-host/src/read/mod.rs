@@ -7,6 +7,7 @@ mod access;
 mod causal;
 mod fields;
 mod graph;
+mod history;
 mod memo;
 
 use std::marker::PhantomData;

@@ -75,7 +75,7 @@ impl ChooseField for Resolutions {
         side: Side,
     ) -> &mut Self {
         match E::FIELDS.get(field.index()) {
-            Some(decl) => self.choose_aspect(id.id(), field_aspect_id(E::NAME, decl), side),
+            Some(decl) => self.choose_aspect(id.id(), field_aspect_id(E::ROW_NAME, decl), side),
             // A handle names a declared field of `E`, so it is always found.
             None => self,
         }

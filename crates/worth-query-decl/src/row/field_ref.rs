@@ -78,7 +78,7 @@ impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
     /// The untyped coordinate a declaration records (a memo footprint, an
     /// index key); reading still requires the typed handle.
     pub const fn id(self) -> FieldId {
-        FieldId::new(R::NAME, self.index)
+        FieldId::new(R::ROW_NAME, self.index)
     }
 }
 
@@ -100,7 +100,7 @@ impl<R, T, const F: u16> Copy for FieldRef<R, T, F> {}
 
 impl<R: WorthRow, T: FieldType, const F: u16> fmt::Debug for FieldRef<R, T, F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "FieldRef({}.{})", R::NAME, self.name())
+        write!(f, "FieldRef({}.{})", R::ROW_NAME, self.name())
     }
 }
 
@@ -112,7 +112,8 @@ pub struct FieldId {
 }
 
 impl FieldId {
-    pub(crate) const fn new(row: &'static str, index: u16) -> Self {
+    /// An untyped coordinate, as recorded by a schema registry.
+    pub const fn new(row: &'static str, index: u16) -> Self {
         Self { row, index }
     }
 
@@ -142,4 +143,25 @@ const fn widen_index(index: u16) -> usize {
     let [first, second, ..] = &mut bytes;
     (*first, *second) = (low, high);
     usize::from_le_bytes(bytes)
+}
+
+mod sealed {
+    // v2-guard: law-trait
+    pub trait Handle<R> {}
+    impl<R, T, const I: u16> Handle<R> for super::FieldRef<R, T, I> {}
+}
+
+/// A field handle of one row, retaining its value type across positions.
+// v2-guard: law-trait
+pub trait RowField<R>: sealed::Handle<R> {
+    type Value: FieldType;
+    fn field_id(self) -> FieldId;
+}
+
+impl<R: WorthRow, T: FieldType, const I: u16> RowField<R> for FieldRef<R, T, I> {
+    type Value = T;
+
+    fn field_id(self) -> FieldId {
+        self.id()
+    }
 }

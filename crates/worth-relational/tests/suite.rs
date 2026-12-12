@@ -53,6 +53,7 @@ mod suite {
     mod elevation_confinement;
     mod emergency_elevation;
     mod environment_forks;
+    mod field_decisions;
     mod field_merge_vectors;
     mod field_merges;
     mod followed_invariants;

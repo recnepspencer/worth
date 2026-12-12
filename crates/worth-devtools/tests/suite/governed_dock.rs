@@ -41,7 +41,7 @@ fn row_view(session: &Session<Desk>, task: EntityRef<Task>) -> RowView {
     let row = session
         .pin()
         .expect("pins")
-        .row(task)
+        .view(task)
         .expect("the row is visible");
     RowView::new("desk.task", task.id())
         .field("title", FieldCell::open(&row.title))

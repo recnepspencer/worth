@@ -256,7 +256,7 @@ fn only_durable_whole_chunks_resume_after_close_and_cold_reopen() {
         upload(&session, &[bytes.as_slice(), b"final"].concat()),
     );
     let pin = session.pin().unwrap();
-    let reference = |key: EntityRef<Vault>| pin.row(key).unwrap().drawing;
+    let reference = |key: EntityRef<Vault>| pin.view(key).unwrap().drawing;
     assert_eq!(reference(direct), reference(vault));
 }
 

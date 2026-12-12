@@ -22,7 +22,7 @@ fn edit_hidden(twins: &mut [World], plan: &Plan, hidden: Hidden) {
                 .editor
                 .pin()
                 .expect("main")
-                .row(plan.doc(0, twin))
+                .view(plan.doc(0, twin))
                 .expect("doc")
                 .cost
                 .present()

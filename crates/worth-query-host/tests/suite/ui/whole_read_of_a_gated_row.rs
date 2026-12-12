@@ -55,11 +55,11 @@ fn priced(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Priced>) {
 }
 
 fn audited(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Audited>) {
-    let _ = snapshot.get(id);
+    let _ = snapshot.row(id);
 }
 
 fn vault(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Vault>) {
-    let _ = snapshot.get(id);
+    let _ = snapshot.row(id);
 }
 
 fn main() {}

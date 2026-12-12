@@ -26,25 +26,24 @@ impl<P> PinnedSnapshot<P> {
     {
         self.project_many::<M>(&[id])?
             .pop()
+            .map(|(_, value)| value)
             .ok_or(Error::NotFound(id.id()))
     }
 
-    /// One projection per distinct visible entity in entity order. Missing
-    /// and hidden rows are omitted. A withheld field refuses the batch.
+    /// One `(entity, projection)` pair per distinct visible entity, sorted
+    /// by ID. Missing and hidden rows are omitted. A withheld field
+    /// refuses the batch.
     pub fn project_many<M: WorthProjection>(
         &self,
         refs: &[EntityRef<M::Of>],
-    ) -> Result<Vec<M>, Error>
+    ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
     where
         P: Declares<M::Of>,
     {
         let pinned = self.pinned();
         let ids: Vec<_> = refs.iter().map(|id| id.id()).collect();
         let layout = pinned.core.lowered.layout(M::Of::ENTITY.table())?;
-        Ok(projected::<M>(&*pinned.view()?, layout, &ids)?
-            .into_iter()
-            .map(|(_, value)| value)
-            .collect())
+        projected::<M>(&*pinned.view()?, layout, &ids)
     }
 
     /// Field `index` of row `id` as the reader is disclosed it: one aspect

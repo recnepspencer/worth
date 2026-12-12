@@ -63,11 +63,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         #row
         impl ::worth_query_decl::WorthAction for #ident {
             const ACTION: ::worth_query_decl::ActionDecl = ::worth_query_decl::ActionDecl::new(
-                <Self as ::worth_query_decl::WorthRow>::NAME,
+                <Self as ::worth_query_decl::WorthRow>::ROW_NAME,
                 <Self as ::worth_query_decl::WorthRow>::VERSION,
             )
             .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS)
-            .writes(&[#(<#writes as ::worth_query_decl::WorthRow>::NAME),*])
+            .writes(&[#(<#writes as ::worth_query_decl::WorthRow>::ROW_NAME),*])
             #posture;
         }
         #field_writes

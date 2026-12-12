@@ -117,6 +117,11 @@ impl<P> SessionBranches<'_, P> {
         self.replay(TransactionKind::Revert, commit)
     }
 
+    /// Reapplies a merge in this branch's history, including its redo tip.
+    pub fn reapply_undone_merge(&self, commit: CommitId) -> Result<Receipt, Error> {
+        self.replay(TransactionKind::Merge, commit)
+    }
+
     /// Replays `commit` onto the session's branch bound to the principal,
     /// from the session's branch itself for a revert and from the branch
     /// [`Self::source_of`] finds for a pick. The replay's own transaction
@@ -126,10 +131,10 @@ impl<P> SessionBranches<'_, P> {
     fn replay(&self, kind: TransactionKind, commit: CommitId) -> Result<Receipt, Error> {
         let target = self.session.branch()?;
         self.require(target, Ability::Commit)?;
-        let reverting = kind == TransactionKind::Revert;
-        let source = match reverting {
-            true => target,
-            false => self.source_of(target, commit)?,
+        let source = if kind == TransactionKind::CherryPick {
+            self.source_of(target, commit)?
+        } else {
+            target
         };
         let (core, actor) = (self.core(), self.session.reader());
         let principal = actor.principal();
@@ -142,9 +147,13 @@ impl<P> SessionBranches<'_, P> {
         let mut note = |tx: &mut worth_relational::Tx| {
             crate::write::settle_movement(core, tx, principal, &mut refusal)
         };
-        let replayed = match reverting {
-            true => core.rel.revert_commit(target, commit, by, Some(&mut note)),
-            false => core.rel.cherry_pick(target, commit, by, Some(&mut note)),
+        let replayed = if kind == TransactionKind::Revert {
+            core.rel.revert_commit(target, commit, by, Some(&mut note))
+        } else if kind == TransactionKind::Merge {
+            core.rel
+                .reapply_undone_merge(target, commit, by, Some(&mut note))
+        } else {
+            core.rel.cherry_pick(target, commit, by, Some(&mut note))
         };
         let receipt = replayed.map_err(|refused| match refusal.take() {
             Some(refusal) => refusal,

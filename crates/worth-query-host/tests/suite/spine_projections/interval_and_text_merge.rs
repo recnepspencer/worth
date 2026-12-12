@@ -17,7 +17,7 @@ fn bounds_moved_apart_on_two_branches_merge_into_the_merged_interval() {
     let (conflicts, merged) = merge(&session, feature);
     assert_eq!(conflicts, []);
     merged.unwrap();
-    let landed = session.pin().unwrap().row(row).unwrap();
+    let landed = session.pin().unwrap().view(row).unwrap();
     assert_eq!((landed.start, landed.end), (0, 30));
     for point in [0, 5, 15, 25, 30] {
         assert_eq!(stabbed(&session, point), [row.id()], "point {point}");

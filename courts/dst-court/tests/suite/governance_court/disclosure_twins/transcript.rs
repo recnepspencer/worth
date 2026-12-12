@@ -150,7 +150,7 @@ fn memo(session: &Session<Gov>, public: &[EntityRef<Item>]) -> Result<i64, Error
             let mut sum = 0;
             for item in public {
                 if reads.exists(*item)? {
-                    sum += reads.row(*item)?.amount;
+                    sum += reads.view(*item)?.amount;
                 }
             }
             Ok(sum)

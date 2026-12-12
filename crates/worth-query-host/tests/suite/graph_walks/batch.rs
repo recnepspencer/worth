@@ -2,7 +2,8 @@
 use worth_query_decl::{BoundedString, WorthProjection};
 use worth_query_host::{Error, Reading, ScopeKey};
 
-use super::program::{edit, graph_home, nodes, Degree, Link, Node, HIDDEN};
+use super::super::fixture::text;
+use super::program::{edit, graph_home, nodes, Degree, Link, Node, Tag, HIDDEN};
 
 const SHARED: ScopeKey = ScopeKey::new(0);
 
@@ -16,6 +17,53 @@ pub(super) struct Label {
 #[worth(of = Node)]
 struct Weight {
     weight: i64,
+}
+
+#[derive(Debug, Eq, PartialEq, WorthProjection)]
+#[worth(of = Tag)]
+struct Name {
+    name: BoundedString<16>,
+}
+
+#[test]
+fn missing_and_hidden_rows_are_absent_from_full_reads_and_keyed_projections() {
+    let (_home, editor, reader) = graph_home();
+    let (first, second, hidden, gone) = edit(&editor, |w| {
+        let mut tag = |scope, name| w.in_scope(scope).insert(Tag { name: text(name) });
+        Ok((
+            tag(SHARED, "first")?,
+            tag(SHARED, "second")?,
+            tag(HIDDEN, "hidden")?,
+            tag(SHARED, "gone")?,
+        ))
+    });
+    edit(&editor, |w| w.delete(gone));
+    let pin = reader.pin().unwrap();
+    assert_eq!(pin.get(first).unwrap().unwrap().name, text("first"));
+    assert_eq!(pin.row(second).unwrap().name, text("second"));
+    let mut expected = [
+        (
+            first,
+            Name {
+                name: text("first"),
+            },
+        ),
+        (
+            second,
+            Name {
+                name: text("second"),
+            },
+        ),
+    ];
+    expected.sort_by_key(|(id, _)| *id);
+    for absent in [hidden, gone] {
+        assert!(pin.get(absent).unwrap().is_none());
+        assert!(matches!(pin.row(absent), Err(Error::NotFound(id)) if id == absent.id()));
+        let before = pin.rows_projected();
+        let refs = [absent, expected[1].0, expected[0].0, expected[1].0];
+        assert_eq!(pin.project_many::<Name>(&refs).unwrap(), expected);
+        assert_eq!(pin.rows_projected() - before, 2);
+    }
 }
 
 #[test]
@@ -98,11 +146,11 @@ fn hidden_neighbors_leave_the_visible_limit_and_projection_count_unchanged() {
         let weights = editor.pin().unwrap().project_many::<Weight>(&refs).unwrap();
         let mut ordered = [v[1], v[2]];
         ordered.sort();
-        let expected = ordered.map(|id| if id == v[1] { 10 } else { 20 });
+        let expected = ordered.map(|id| (id, if id == v[1] { 10 } else { 20 }));
         assert_eq!(
             weights
                 .into_iter()
-                .map(|row| row.weight)
+                .map(|(id, row)| (id, row.weight))
                 .collect::<Vec<_>>(),
             expected
         );

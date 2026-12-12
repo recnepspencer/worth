@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 
-use worth_query_decl::{EntityRef, WorthRow};
+use worth_query_decl::EntityRef;
 use worth_query_host::{
     ChangeKind, Disclosed, DisclosedEntity, DisclosureFingerprint, EntityId, Error, Frame, Reading,
     Resolutions, RowChange,
@@ -81,7 +81,7 @@ impl Last {
             return false;
         };
         let size = ChangeKind::Updated {
-            aspect_mask: 1 << (1 + Doc::SIZE.index()),
+            fields: vec![Doc::SIZE.id()],
         };
         let visible = |&(i, _): &(usize, i64)| i;
         self.visible
@@ -90,9 +90,7 @@ impl Last {
             .eq(now.visible.iter().map(visible))
             && self.disclosure() == now.disclosure()
             && !rows.is_empty()
-            && rows
-                .iter()
-                .all(|row| row.row == Doc::NAME && row.kind == size)
+            && rows.iter().all(|row| row.kind == size)
     }
 }
 
@@ -220,14 +218,14 @@ fn memo(
     let memoized = pin
         .produce::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
             Ok(match reads.exists(doc)? {
-                true => reads.row(doc)?.size,
+                true => reads.view(doc)?.size,
                 false => -1,
             })
         })
         .map_err(e)?;
     let exists = pin.exists(doc).map_err(e)?;
     let direct = match exists {
-        true => pin.row(doc).map_err(e)?.size,
+        true => pin.view(doc).map_err(e)?.size,
         false => -1,
     };
     if memoized != direct {
@@ -273,12 +271,12 @@ fn answers(
     for doc in plan.docs.iter().map(|doc| doc[twin]) {
         let code = |error: Error| error.spec().code;
         let exists = pin.exists(doc).map_err(code);
-        let size = pin.row(doc).map(|row| Some(row.size)).map_err(code);
+        let size = pin.view(doc).map(|row| Some(row.size)).map_err(code);
         let rows = [doc.id()];
         let memoized = pin
             .produce::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
                 Ok(match reads.exists(doc)? {
-                    true => reads.row(doc)?.size,
+                    true => reads.view(doc)?.size,
                     false => -1,
                 })
             })
@@ -294,7 +292,7 @@ fn settled(world: &World, doc: EntityRef<Doc>) -> Result<(), String> {
     if !snapshot.exists(doc).map_err(e)? {
         return Ok(());
     }
-    let row = snapshot.row(doc).map_err(e)?;
+    let row = snapshot.view(doc).map_err(e)?;
     let cost = (row.cost.present())
         .ok_or_else(|| format!("{doc:?} withholds its cost from the editor"))?;
     let produced = snapshot.produced::<Weight, Doc>(doc).map_err(e)?;

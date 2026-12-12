@@ -57,7 +57,7 @@ impl ProducerRegistry {
             let id = EntityRef::<E>::new(entity).map_err(refusal)?;
             encode_atomic(&produce(reads, id)?).map_err(refusal)
         });
-        let subject = (E::NAME, E::ENTITY.table());
+        let subject = (E::ROW_NAME, E::ENTITY.table());
         let registration = Registration {
             decl: W::PRODUCER,
             subject,

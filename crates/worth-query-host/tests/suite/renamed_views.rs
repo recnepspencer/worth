@@ -49,9 +49,9 @@ fn a_renamed_view_reads_beside_an_application_type_of_the_default_name() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let NoteRow { title, pages } = editor.pin().unwrap().row(note).unwrap();
+    let NoteRow { title, pages } = editor.pin().unwrap().view(note).unwrap();
     assert_eq!((title.as_str(), pages), ("margins", Disclosed::Present(12)));
-    let seen: NoteRow = viewer.pin().unwrap().row(note).unwrap();
+    let seen: NoteRow = viewer.pin().unwrap().view(note).unwrap();
     assert_eq!(seen.pages, Disclosed::Withheld);
     // Both names resolve in one module: neither shadows the other.
     let NoteView { page } = NoteView { page: 3 };

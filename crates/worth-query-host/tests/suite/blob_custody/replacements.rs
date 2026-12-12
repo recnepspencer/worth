@@ -10,7 +10,7 @@ fn row_and_field_edits_keep_disclosed_blobs_but_cannot_copy_another() {
     let other = vault_with(&editor, upload(&editor, b"other"));
     let replace = |from: super::EntityRef<Vault>| {
         let worth_query_host::Disclosed::Present(drawing) =
-            editor.pin().unwrap().row(from).unwrap().drawing
+            editor.pin().unwrap().view(from).unwrap().drawing
         else {
             panic!("the editor sees the drawing")
         };
@@ -36,7 +36,7 @@ fn row_and_field_edits_keep_disclosed_blobs_but_cannot_copy_another() {
     assert_eq!(super::sweep(&home).objects_removed, 0);
     for id in [vault, other] {
         assert_eq!(
-            editor.pin().unwrap().row(id).unwrap().label,
+            editor.pin().unwrap().view(id).unwrap().label,
             text("renamed")
         );
     }
@@ -58,7 +58,7 @@ fn replacing_a_withheld_blob_refuses_equal_and_unequal_guesses_identically() {
     let other = vault_with(&editor, upload(&editor, b"two"));
     let refused = |from: super::EntityRef<Vault>| {
         let worth_query_host::Disclosed::Present(drawing) =
-            editor.pin().unwrap().row(from).unwrap().drawing
+            editor.pin().unwrap().view(from).unwrap().drawing
         else {
             panic!("the editor sees the drawing")
         };

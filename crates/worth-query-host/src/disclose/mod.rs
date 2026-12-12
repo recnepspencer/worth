@@ -11,6 +11,7 @@ pub(crate) use entity::{
     disclose_fields, disclose_ordered, disclose_rows, disclose_scan, disclosed_cell, observed,
     projected, record_slots, Slots,
 };
+pub use pinned::FieldRevision;
 pub(crate) use pinned::Pinned;
 pub(crate) use probe::probe;
 pub use probe::Probe;

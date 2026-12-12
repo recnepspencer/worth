@@ -156,7 +156,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(session.pin().unwrap().get(id).unwrap().sent, 1);
+    assert_eq!(session.pin().unwrap().row(id).unwrap().sent, 1);
     let due = ledger.due_effects(8).unwrap();
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].state(), EffectState::Pending);
