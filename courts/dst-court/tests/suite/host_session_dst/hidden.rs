@@ -6,11 +6,30 @@
 //! runs keyed runs of his own.
 
 use dst_court::Rng;
-use worth_query_host::{Ability, Acted, Error, Grant, GrantTarget, Rights, Run, RunKey};
+use worth_query_host::{
+    Ability, Acted, CommitId, DisclosedField, EntityId, Error, Grant, GrantTarget, Rights, Run,
+    RunKey, Session, Value,
+};
 
 use super::plan::Plan;
-use super::program::{Doc, Edit, Ledger};
+use super::program::{Doc, Edit, Ledger, Vault};
 use super::world::{World, FOLDERS};
+
+/// Bob alone makes the extra commits. The editor can read their accounts
+/// even on an inherited or reopened feature. Follow only the private suffix
+/// of its first-parent history, leaving merges and earlier reverts intact.
+pub fn shared_tip(feature: &Session<Vault>, bob: EntityId) -> Result<(CommitId, usize), Error> {
+    let mut tip = feature.pin()?.commit();
+    let mut private = 0;
+    while let Some(record) = feature.commit_info(tip)? {
+        if record.actor() != &DisclosedField::Value(Value::Entity(bob)) {
+            break;
+        }
+        tip = *record.parents().first().expect("Bob's edit has a parent");
+        private += 1;
+    }
+    Ok((tip, private))
+}
 
 #[derive(Clone, Copy, Debug)]
 pub enum Hidden {
