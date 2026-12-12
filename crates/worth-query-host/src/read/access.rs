@@ -15,38 +15,44 @@ use crate::query::{self, Cursor, QueryCall, QueryPage, Ranked};
 use crate::Error;
 
 impl<P> PinnedSnapshot<P> {
-    /// Row `id` in full, for an entity whose every field is open ([`AllOpen`];
-    /// read any other with [`PinnedSnapshot::row`]). [`Error::NotFound`]
-    /// when it does not exist or is invisible to the reader.
-    pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
+    /// The full row, or `None` if absent or invisible. For entities with
+    /// restricted fields, use [`Self::view`].
+    pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
         P: Declares<E>,
     {
-        self.disclosed(id)?.decode()
+        self.disclosed(id)?.map(|row| row.decode()).transpose()
+    }
+
+    /// The full row, or [`Error::NotFound`] if absent or invisible.
+    pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
+    where
+        P: Declares<E>,
+    {
+        self.get(id)?.ok_or(Error::NotFound(id.id()))
     }
 
     /// Row `id` as the reader observes it: its [`WorthEntity::View`], where
     /// each field the reader may be refused says so in its type.
     /// [`Error::NotFound`] when it does not exist or is invisible to the
     /// reader.
-    pub fn row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
+    pub fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
         P: Declares<E>,
     {
-        self.disclosed(id)?.view()
+        self.disclosed(id)?.ok_or(Error::NotFound(id.id()))?.view()
     }
 
     /// Row `id` field by field as disclosed.
     pub(crate) fn disclosed<E: WorthEntity>(
         &self,
         id: EntityRef<E>,
-    ) -> Result<DisclosedEntity<E>, Error> {
+    ) -> Result<Option<DisclosedEntity<E>>, Error> {
         let pinned = self.pinned();
         let layout = pinned.core.lowered.layout(E::ENTITY.table())?;
-        match disclose_rows(&*pinned.view()?, layout, &[id.id()])?.pop() {
-            Some((_, slots)) => Ok(DisclosedEntity::new(id.id(), slots)),
-            None => Err(Error::NotFound(id.id())),
-        }
+        Ok(disclose_rows(&*pinned.view()?, layout, &[id.id()])?
+            .pop()
+            .map(|(row, slots)| DisclosedEntity::new(row.entity(), slots)))
     }
 
     /// Whether row `id` exists and is visible to the reader.
@@ -82,7 +88,7 @@ impl<P> PinnedSnapshot<P> {
         if !view.exists(entity.id())? {
             return Err(Error::NotFound(entity.id()));
         }
-        let aspect = pinned.core.lowered.aspect(R::NAME)?;
+        let aspect = pinned.core.lowered.aspect(R::ROW_NAME)?;
         Ok(view
             .get(entity.id(), aspect.aspect)?
             .map(|row| DisclosedEntity::new(entity.id(), record_slots(aspect.fields, &row))))

@@ -42,7 +42,7 @@ fn marking_a_task_done_while_its_blocker_is_open_is_refused() {
     refused_by(edit(&editor, |w| w.set(a, Task::DONE, true)), rule, message);
     edit(&editor, |w| w.set(b, Task::DONE, true)).unwrap();
     edit(&editor, |w| w.set(a, Task::DONE, true)).unwrap();
-    assert!(editor.pin().unwrap().get(a).unwrap().done);
+    assert!(editor.pin().unwrap().row(a).unwrap().done);
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn a_reopen_racing_its_dependent_marked_done_runs_again_and_is_refused() {
     let (rule, message) = INTEGRITY;
     refused_by(reopened, rule, message);
     let pinned = first.pin().unwrap();
-    assert!(pinned.get(a).unwrap().done && pinned.get(b).unwrap().done);
+    assert!(pinned.row(a).unwrap().done && pinned.row(b).unwrap().done);
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn release_under_hidden_risk(risk: i64) -> Result<(), worth_query_host::Error> {
     .unwrap();
     let writer = planner(&home, "writer", &[Ability::Read, Ability::Write]);
     assert!(
-        writer.pin().unwrap().row(part).is_ok(),
+        writer.pin().unwrap().view(part).is_ok(),
         "the writer reads the part"
     );
     edit(&writer, |w| w.set(part, Part::RELEASED, true))

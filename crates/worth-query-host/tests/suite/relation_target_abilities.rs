@@ -40,7 +40,7 @@ fn a_link_holder_relates_and_unrelates_a_part_it_may_not_write() {
         .and_then(Acted::executed);
     assert!(matches!(edit, Err(Error::Authz(_))), "{edit:?}");
     assert_eq!(
-        planner.pin().unwrap().row(part).unwrap().name,
+        planner.pin().unwrap().view(part).unwrap().name,
         text("m6 bolt")
     );
 }
@@ -76,7 +76,7 @@ fn a_link_without_read_answers_relate_as_for_an_absent_part() {
         .unwrap();
     let (planner, order) = planning(&home, &[LINK]);
     let pin = planner.pin().unwrap();
-    assert!(matches!(pin.row(part), Err(Error::NotFound(_))));
+    assert!(matches!(pin.view(part), Err(Error::NotFound(_))));
     assert!(pin.neighbors::<Uses>(order, 8).unwrap().steps().is_empty());
     let head = pin.commit();
     for (target, label) in [(part, "hidden"), (gone, "absent")] {
@@ -96,7 +96,7 @@ fn deleting_a_linked_part_detaches_sources_its_deleter_may_not_see() {
     let (planner, order) = planning(&home, &[Ability::Read, LINK]);
     relate::<Uses>(&planner, order, part).unwrap();
     let pin = curator.pin().unwrap();
-    assert!(matches!(pin.row(order), Err(Error::NotFound(_))));
+    assert!(matches!(pin.view(order), Err(Error::NotFound(_))));
     assert!(pin
         .neighbors_in::<Uses>(part, 8)
         .unwrap()
@@ -107,7 +107,7 @@ fn deleting_a_linked_part_detaches_sources_its_deleter_may_not_see() {
         .and_then(Acted::executed)
         .unwrap();
     let after = planner.pin().unwrap();
-    assert_eq!(after.row(order).unwrap().title, text("rebuild press"));
+    assert_eq!(after.view(order).unwrap().title, text("rebuild press"));
     assert!(after
         .neighbors::<Uses>(order, 8)
         .unwrap()
@@ -146,7 +146,7 @@ fn an_edge_its_deleter_unrelates_itself_needs_write_on_the_source() {
         // Deleting alone detaches the order, or is blocked by its citation.
         assert_eq!(deleted.is_ok(), detaching, "{deleted:?}");
         let pin = planner.pin().unwrap();
-        assert_eq!(pin.row(order).unwrap().title, text("rebuild press"));
+        assert_eq!(pin.view(order).unwrap().title, text("rebuild press"));
         let linked = match detaching {
             true => pin.neighbors::<Uses>(order, 8),
             false => pin.neighbors::<Cites>(order, 8),

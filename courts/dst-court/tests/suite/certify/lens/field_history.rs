@@ -69,7 +69,7 @@ fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Err
             .branches()
             .merge_branch(source, &Resolutions::new(), None, None)?;
         let pin = reader.pin()?;
-        assert_eq!(pin.row(row)?.amount, 3);
+        assert_eq!(pin.view(row)?.amount, 3);
         assert!(pin.why_changed(row, Item::AMOUNT, 1)?.is_empty());
         assert_eq!(pin.why_merged(row, Item::AMOUNT)?, None);
         allow(

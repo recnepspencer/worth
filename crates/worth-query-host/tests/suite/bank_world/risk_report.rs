@@ -122,7 +122,7 @@ fn a_field_footprint_memo_reads_nothing_beyond_its_fields() {
         "{label:?}"
     );
     let whole = pinned.produce::<Headroom>(Reading::of(b"whole").rows(&rows), |reads| {
-        reads.row(ada).map(|_| 0)
+        reads.view(ada).map(|_| 0)
     });
     assert!(
         matches!(whole, Err(Error::OutsideFootprint { .. })),

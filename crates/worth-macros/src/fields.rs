@@ -278,7 +278,7 @@ pub(crate) fn emit_row(
     let idents: Vec<_> = fields.iter().map(|field| &field.ident).collect();
     Ok(quote! {
         impl ::worth_query_decl::WorthRow for #ty {
-            const NAME: &'static str = #name;
+            const ROW_NAME: &'static str = #name;
             const VERSION: u16 = #version;
             const FIELDS: &'static [::worth_query_decl::FieldDecl] = &[#(#decls),*];
             fn into_slots(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {

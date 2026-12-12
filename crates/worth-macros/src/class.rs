@@ -53,7 +53,7 @@ pub(crate) fn disclosed_with(
         .map(|field| constant(&field.ident));
     let call = quote! {
         .disclosed_with(
-            <#owner as ::worth_query_decl::WorthRow>::NAME,
+            <#owner as ::worth_query_decl::WorthRow>::ROW_NAME,
             <#owner as ::worth_query_decl::WorthEntity>::ENTITY.table(),
             #index,
         )

@@ -66,7 +66,7 @@ impl<E: WorthEntity> Scope<E> {
                 let owned = E::ENTITY.owner();
                 if !owned.is_some_and(|owner| parent.table() == owner.table()) {
                     return Err(Error::invalid(
-                        E::NAME,
+                        E::ROW_NAME,
                         "a children scope names a row of the entity's owner",
                     ));
                 }
@@ -135,7 +135,7 @@ impl<'a, E: WorthEntity> ChangedKey<'a, E> {
             (Some(owner), Some(parent)) if parent.table() == owner.table() => {}
             _ => {
                 return Err(Error::invalid(
-                    E::NAME,
+                    E::ROW_NAME,
                     "a changed key carries a parent exactly when the entity is owned, and the parent is a row of the owner",
                 ))
             }

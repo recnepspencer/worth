@@ -25,7 +25,7 @@ impl WorthIndex for ByRelevanceThenPriority {
     type On = Note;
     const INDEX: IndexDecl = IndexDecl::new(
         "tie.by_relevance_then_priority",
-        <Note as WorthRow>::NAME,
+        <Note as WorthRow>::ROW_NAME,
         IndexKind::Bm25 {
             fields: &[0],
             extractor: None,
@@ -41,7 +41,7 @@ impl WorthIndex for ByRelevance {
     type On = Note;
     const INDEX: IndexDecl = IndexDecl::new(
         "tie.by_relevance",
-        <Note as WorthRow>::NAME,
+        <Note as WorthRow>::ROW_NAME,
         IndexKind::Bm25 {
             fields: &[0],
             extractor: None,

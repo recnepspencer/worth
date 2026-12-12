@@ -123,7 +123,7 @@ impl Elevated {
 /// The costs `pin`'s reader is disclosed, item by item.
 fn costs(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> Result<Vec<Option<i64>>, Error> {
     (items.iter())
-        .map(|item| Ok(pin.row(*item)?.cost.present()))
+        .map(|item| Ok(pin.view(*item)?.cost.present()))
         .collect()
 }
 
@@ -135,7 +135,7 @@ fn memo(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> (i64, i64) {
         .produce::<Seen>(Reading::of(b"costs").rows(&rows), |reads| {
             let mut sum = 0;
             for item in items {
-                sum += 1_000_000 + reads.row(*item)?.cost.present().unwrap_or(0);
+                sum += 1_000_000 + reads.view(*item)?.cost.present().unwrap_or(0);
             }
             Ok(sum)
         })

@@ -41,7 +41,7 @@ pub(crate) fn secret_binding<'a, E: WorthEntity>(
 ) -> Result<SecretBinding<'a>, Error> {
     let Some(decl) = E::FIELDS.get(field) else {
         return Err(Error::unsupported(
-            E::NAME,
+            E::ROW_NAME,
             "a secret is sealed, revealed or rotated in a declared field",
         ));
     };
@@ -54,7 +54,7 @@ pub(crate) fn secret_binding<'a, E: WorthEntity>(
     Ok(SecretBinding {
         home: core.config.home,
         entity: id.id(),
-        aspect: E::NAME,
+        aspect: E::ROW_NAME,
         field: decl.name(),
         scope: kms,
     })

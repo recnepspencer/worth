@@ -78,7 +78,7 @@ impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
     /// The untyped coordinate a declaration records (a memo footprint, an
     /// index key); reading still requires the typed handle.
     pub const fn id(self) -> FieldId {
-        FieldId::new(R::NAME, self.index)
+        FieldId::new(R::ROW_NAME, self.index)
     }
 }
 
@@ -100,7 +100,7 @@ impl<R, T, const F: u16> Copy for FieldRef<R, T, F> {}
 
 impl<R: WorthRow, T: FieldType, const F: u16> fmt::Debug for FieldRef<R, T, F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "FieldRef({}.{})", R::NAME, self.name())
+        write!(f, "FieldRef({}.{})", R::ROW_NAME, self.name())
     }
 }
 

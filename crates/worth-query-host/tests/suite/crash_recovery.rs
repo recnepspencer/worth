@@ -32,7 +32,7 @@ fn durable_batches_survive_a_crash_and_unadopted_gestures_do_not() {
     disk.crash();
     let home = open_on(RamMedia::new(&disk), config());
     let session = home.session(editor).unwrap();
-    assert_eq!(session.pin().unwrap().row(bolt).unwrap().x, 1);
+    assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 1);
 }
 
 #[test]

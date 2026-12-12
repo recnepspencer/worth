@@ -26,7 +26,7 @@ pub struct BilledTo;
 pub struct Forged;
 
 impl WorthRow for Forged {
-    const NAME: &'static str = "plan.forged";
+    const ROW_NAME: &'static str = "plan.forged";
     const VERSION: u16 = 1;
     const FIELDS: &'static [FieldDecl] = &[];
 
@@ -50,7 +50,7 @@ impl WorthRelation for Forged {
 pub struct MisplacedTask;
 
 impl WorthRow for MisplacedTask {
-    const NAME: &'static str = "plan.task";
+    const ROW_NAME: &'static str = "plan.task";
     const VERSION: u16 = 1;
     const FIELDS: &'static [FieldDecl] = Task::FIELDS;
 
@@ -78,7 +78,7 @@ impl WorthEntity for MisplacedTask {
 pub struct Misplaced;
 
 impl WorthRow for Misplaced {
-    const NAME: &'static str = "plan.misplaced";
+    const ROW_NAME: &'static str = "plan.misplaced";
     const VERSION: u16 = 1;
     const FIELDS: &'static [FieldDecl] = &[];
 

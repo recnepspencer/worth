@@ -326,14 +326,14 @@ live views at once.
 - `pin.why_changed(id, field, limit)` follows first parents from the pinned
   commit. The view filters writes by their disclosed effects. Branch read
   authority gates commit metadata and branch `ReadSensitive` gates the actor.
-- `pin.get::<E>(id)` compiles only for `E: AllOpen`, meaning every field is
-  open.
-- `pin.row::<E>(id)` returns the generated `<Entity>View`. Open fields appear
+- `pin.row(id)` requires a full row and `pin.get(id)` returns an optional
+  full row, as on a draft. Both snapshot reads require `E: AllOpen`.
+- `pin.view::<E>(id)` returns the generated `<Entity>View`. Open fields appear
   as values, `sensitive`/`capability` fields as `Disclosed<T>` (`Present`,
   `Absent` or `Withheld`), and `SecretField<T>` as `Sealed<T>`. Making a
   field's policy stricter makes every whole read of that entity fail to
   compile.
-- **A hidden row answers exactly like an absent one.** This holds for `get`,
+- **A hidden row answers exactly like an absent one.** This holds for `get`, `row`, `view`,
   `exists`, `query`, `walk`, `neighbors`, `edge`, branch `lookup` and merge
   previews; a graph read never enters a hidden row, nor follows an
   identified edge whose own row is hidden.
@@ -357,7 +357,8 @@ ordering and paging. `QueryPage::plan()` reports `Scan` when no index
 can narrow the read. A declaration with `require_index` must have a
 usable path even when all optional parameters are absent.
 
-`project_many` applies a `WorthProjection` to the visible IDs.
+`project_many` returns the typed entity reference alongside each projection,
+once per distinct visible ID in entity order.
 `neighbors_many` and `neighbors_in_many` reuse one-hop adjacency and
 count visible source-target pairs in canonical order. A shared target
 is projected once per batch. `PinnedSnapshot::rows_projected()` counts

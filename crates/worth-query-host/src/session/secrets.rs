@@ -69,7 +69,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         secret_binding(&self.session.core, id, field.index(), kms)?;
         let cell = Cell {
             entity: id.id(),
-            aspect_name: E::NAME,
+            aspect_name: E::ROW_NAME,
             field: field.index(),
             field_name: field.name(),
             intent: reveal_intent(id, field),

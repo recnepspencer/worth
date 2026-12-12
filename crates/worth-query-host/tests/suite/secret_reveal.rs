@@ -63,7 +63,7 @@ fn secret_reveal_needs_a_fresh_single_use_proof_and_survives_rotation() {
         .and_then(Acted::executed)
         .unwrap();
     assert!(matches!(
-        owner.pin().unwrap().row(vault).unwrap().pin.seal(),
+        owner.pin().unwrap().view(vault).unwrap().pin.seal(),
         Seal::Revealable(_)
     ));
     let first = proof(1, &owner, vault);
@@ -140,8 +140,8 @@ fn a_reader_who_may_not_reveal_cannot_tell_a_sealed_secret_from_none() {
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let (sealed, empty) = (
-        viewer.pin().unwrap().row(sealed).unwrap(),
-        viewer.pin().unwrap().row(empty).unwrap(),
+        viewer.pin().unwrap().view(sealed).unwrap(),
+        viewer.pin().unwrap().view(empty).unwrap(),
     );
     assert_eq!(sealed.pin, empty.pin);
     assert_eq!(sealed.pin.seal(), &Seal::Withheld);

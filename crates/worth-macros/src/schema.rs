@@ -104,7 +104,7 @@ fn entity(
             };
             let name = persisted(group_ident);
             groups.push(quote! {
-                ::worth_query_decl::OneOfDecl::new(#name, &[#(<#aspects as ::worth_query_decl::WorthRow>::NAME),*])
+                ::worth_query_decl::OneOfDecl::new(#name, &[#(<#aspects as ::worth_query_decl::WorthRow>::ROW_NAME),*])
             });
             members.extend(aspects.iter().cloned());
         }
@@ -122,7 +122,7 @@ fn entity(
             };
             (
                 quote!(.owned_by(
-                    <#parent as ::worth_query_decl::WorthRow>::NAME,
+                    <#parent as ::worth_query_decl::WorthRow>::ROW_NAME,
                     <#parent as ::worth_query_decl::WorthEntity>::ENTITY.table(),
                     #key,
                 )),
@@ -158,7 +158,7 @@ fn entity(
     Ok(quote! {
         impl ::worth_query_decl::WorthEntity for #ident {
             const ENTITY: ::worth_query_decl::EntityDecl = ::worth_query_decl::EntityDecl::new(
-                <Self as ::worth_query_decl::WorthRow>::NAME,
+                <Self as ::worth_query_decl::WorthRow>::ROW_NAME,
                 ::worth_query_decl::TableId::new(#table),
                 <Self as ::worth_query_decl::WorthRow>::VERSION,
                 #scope,
@@ -274,10 +274,10 @@ fn relation(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenS
             type From = #from;
             type To = #to;
             const RELATION: ::worth_query_decl::RelationDecl = ::worth_query_decl::RelationDecl::new(
-                <Self as ::worth_query_decl::WorthRow>::NAME,
+                <Self as ::worth_query_decl::WorthRow>::ROW_NAME,
                 <Self as ::worth_query_decl::WorthRow>::VERSION,
-                <#from as ::worth_query_decl::WorthRow>::NAME,
-                <#to as ::worth_query_decl::WorthRow>::NAME,
+                <#from as ::worth_query_decl::WorthRow>::ROW_NAME,
+                <#to as ::worth_query_decl::WorthRow>::ROW_NAME,
             )
             .laws(&[#(#laws),*])
             .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS)

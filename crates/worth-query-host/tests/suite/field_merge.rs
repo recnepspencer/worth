@@ -50,7 +50,7 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
         .branches()
         .merge_branch(feature, &Resolutions::new(), Some(review.digest()), None)
         .unwrap();
-    let merged = merger.pin().unwrap().row(bolt).unwrap();
+    let merged = merger.pin().unwrap().view(bolt).unwrap();
     assert_eq!((merged.x, merged.y), (5, 6));
     use worth_query_host::{MergeDecision, TransactionKind};
     let pin = merger.pin().unwrap();
@@ -70,10 +70,10 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
         (TransactionKind::Merge, Some(5))
     );
     merger.history().undo().unwrap();
-    assert_eq!(merger.pin().unwrap().row(bolt).unwrap().x, 0);
+    assert_eq!(merger.pin().unwrap().view(bolt).unwrap().x, 0);
     merger.branches().reapply_undone_merge(merge).unwrap();
     let pin = merger.pin().unwrap();
-    assert_eq!(pin.row(bolt).unwrap().x, 5);
+    assert_eq!(pin.view(bolt).unwrap().x, 5);
     let record = merger.commit_info(pin.commit()).unwrap().unwrap();
     assert_eq!(record.replayed_from(), Some(merge));
     assert_eq!(
@@ -83,7 +83,7 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
     let reapplied = pin.commit();
     merger.branches().revert_commit(reapplied).unwrap();
     let reverted = merger.pin().unwrap();
-    assert_eq!(reverted.row(bolt).unwrap().x, 0);
+    assert_eq!(reverted.view(bolt).unwrap().x, 0);
     assert_eq!(reverted.why_merged(bolt, Part::X).unwrap(), None);
     assert_eq!(
         reverted.why_changed(bolt, Part::X, 1).unwrap()[0].replayed_from,

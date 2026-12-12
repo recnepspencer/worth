@@ -86,7 +86,7 @@ fn edit(session: &Session<Cad>, y: i64) {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(session.pin().unwrap().row(bolt).unwrap().y, y);
+    assert_eq!(session.pin().unwrap().view(bolt).unwrap().y, y);
 }
 
 #[test]

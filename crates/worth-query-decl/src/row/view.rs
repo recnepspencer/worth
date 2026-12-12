@@ -182,12 +182,12 @@ impl<'a> ViewSlots<'a> {
     pub fn admit<R: WorthRow>(slots: &'a [Option<DisclosedField>]) -> Result<Self, Error> {
         if slots.len() != R::FIELDS.len() {
             return Err(Error::Value(worth_value::Error::SchemaMismatch {
-                field: R::NAME.to_owned(),
+                field: R::ROW_NAME.to_owned(),
                 reason: "row arity differs from the declared field count",
             }));
         }
         Ok(Self {
-            row: R::NAME,
+            row: R::ROW_NAME,
             fields: R::FIELDS,
             slots,
         })

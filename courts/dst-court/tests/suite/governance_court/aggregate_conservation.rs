@@ -153,15 +153,8 @@ fn total(
     theirs: &[(EntityRef<Debit>, CommitId, i64)],
 ) -> i64 {
     (ours.iter().chain(theirs))
-        .filter(|(debit, ..)| session.pin().expect("pins").exists(*debit).expect("reads"))
-        .map(|(debit, ..)| {
-            session
-                .pin()
-                .expect("pins")
-                .get(*debit)
-                .expect("reads")
-                .amount
-        })
+        .filter_map(|(debit, ..)| session.pin().expect("pins").get(*debit).expect("reads"))
+        .map(|row| row.amount)
         .sum()
 }
 

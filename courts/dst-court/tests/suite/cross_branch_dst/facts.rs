@@ -28,7 +28,7 @@ impl Facts {
             if !pin.exists(*item)? {
                 continue;
             }
-            let amount = Some(pin.row(*item)?.amount);
+            let amount = Some(pin.view(*item)?.amount);
             facts.rows.insert(item.id(), amount);
             for to in pin.neighbors::<Linked>(*item, world.items.len())?.rows() {
                 facts.links.insert((item.id(), to.id()?.id()));

@@ -183,7 +183,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     r.approve(1);
     assert_eq!(r.readiness().verdict, GateReadiness::Pass);
     assert!(matches!(r.release(KEYED).unwrap(), Acted::Executed(..)));
-    assert_eq!(r.author.pin().unwrap().row(r.eco).unwrap().released, 7);
+    assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 7);
     let log = r.author.commit_log(None, 1).unwrap();
     assert_eq!(log.records()[0].approvers().len(), 2);
     assert!(matches!(r.release(KEYED).unwrap(), Acted::Replayed { .. }));
@@ -267,7 +267,7 @@ fn a_revocation_before_or_during_execution_removes_the_approval() {
         assert_eq!(refused.unwrap_err().kind(), RefusalKind::Approval);
         assert_eq!(calls, usize::from(concurrent));
         assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::LacksAbility);
-        assert_eq!(r.author.pin().unwrap().row(r.eco).unwrap().released, 0);
+        assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 0);
         r.approve(2);
         r.release(Run::Fresh).unwrap();
     }
