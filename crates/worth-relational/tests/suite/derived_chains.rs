@@ -256,8 +256,7 @@ fn one_subject_table_cannot_have_two_rank_fields() {
     assert!(matches!(builder.build(), Err(Error::Schema(_))));
 }
 
-#[test]
-fn a_faulted_input_defers_its_transitive_readers_but_not_independent_edits() {
+fn damaged_chain(catch: bool) -> (Home, EntityId, EntityId, worth_store::Error) {
     const MARK: i64 = 0x4355_5252_454e_4359;
     let disk = RamDisk::new();
     let builder = Schema::builder()
@@ -269,12 +268,14 @@ fn a_faulted_input_defers_its_transitive_readers_but_not_independent_edits() {
         .aspect(AspectDecl::field(VALUE, CHAIN, FieldPolicy::Open))
         .aspect(AspectDecl::field(PREVIOUS, CHAIN, FieldPolicy::Open))
         .aspect(AspectDecl::field(TOTAL, CHAIN, FieldPolicy::Open))
-        .derived(DerivedDecl::tracked(TOTAL, |r, id| {
+        .derived(DerivedDecl::tracked(TOTAL, move |r, id| {
             let value = int_of(r.get(id, VALUE)?.as_deref());
             let prior = match r.follow(id, PREVIOUS, 0)? {
-                Some(parent) => match r.produced(parent, TOTAL)? {
-                    Some(DerivedOutput::Inline(fields)) => int_of(Some(fields)),
-                    _ => 0,
+                Some(parent) => match r.produced(parent, TOTAL) {
+                    Ok(Some(DerivedOutput::Inline(fields))) => int_of(Some(fields)),
+                    Ok(_) => 0,
+                    Err(_) if catch => 0,
+                    Err(error) => return Err(error),
                 },
                 None => 0,
             };
@@ -306,7 +307,7 @@ fn a_faulted_input_defers_its_transitive_readers_but_not_independent_edits() {
     // outputs, directory and the two readers' own inputs intact.
     let file = "pages/slots.dat";
     let pages = disk.contents(file).unwrap();
-    let home = pages
+    let (home, fault) = pages
         .windows(8)
         .enumerate()
         .filter(|(_, w)| *w == MARK.to_le_bytes())
@@ -316,14 +317,11 @@ fn a_faulted_input_defers_its_transitive_readers_but_not_independent_edits() {
                 worth_store::RamMedia::new(&disk),
                 schema.clone(),
                 super::fixture::config(&clock()),
-            ) && matches!(
-                candidate.act(MAIN, |tx| {
-                    tx.get(reader, VALUE)?;
-                    tx.get(source, VALUE)
-                }),
-                Err(Error::Store(_))
-            ) {
-                return Some(candidate);
+            ) && let Err(Error::Store(fault)) = candidate.act(MAIN, |tx| {
+                tx.get(reader, VALUE)?;
+                tx.get(source, VALUE)
+            }) {
+                return Some((candidate, fault));
             }
             assert!(disk.corrupt(file, at, &[pages[at]]));
             None
@@ -332,7 +330,40 @@ fn a_faulted_input_defers_its_transitive_readers_but_not_independent_edits() {
     let (_, receipt) = home.act(MAIN, |tx| tx.put(healthy, VALUE, int(7))).unwrap();
     assert_eq!(receipt.derived().evaluated, 1);
     assert_eq!(total(&home, healthy), 7);
+    (home, healthy, reader, fault)
+}
+
+#[test]
+fn a_faulted_input_defers_its_transitive_readers_but_not_independent_edits() {
+    let (home, _, reader, _) = damaged_chain(false);
     let edit = home.act(MAIN, |tx| tx.put(reader, VALUE, int(2)));
     assert!(matches!(edit, Err(Error::Store(_))), "{edit:?}");
     assert_eq!(total(&home, reader), 10);
+}
+
+fn link_to_deferred_reader(catch: bool) {
+    let (home, healthy, reader, fault) = damaged_chain(catch);
+    let edit = home.act(MAIN, |tx| {
+        tx.put(healthy, PREVIOUS, vec![Value::Entity(reader)])
+    });
+    assert!(
+        matches!(&edit, Err(Error::Store(error)) if *error == fault),
+        "{edit:?}"
+    );
+    assert!(home
+        .act(MAIN, |tx| tx.get(healthy, PREVIOUS))
+        .unwrap()
+        .0
+        .is_none());
+    assert_eq!(total(&home, healthy), 7);
+}
+
+#[test]
+fn a_new_link_to_a_deferred_reader_reports_the_original_page_fault() {
+    link_to_deferred_reader(false);
+}
+
+#[test]
+fn catching_a_deferred_output_read_cannot_commit_a_fallback() {
+    link_to_deferred_reader(true);
 }

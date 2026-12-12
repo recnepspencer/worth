@@ -6,6 +6,7 @@
 //! contradict are refused by the graph and its nodes simply settle again.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use worth_id::Stamp;
 use worth_signal::{EvaluationMode, NodeId};
@@ -133,19 +134,30 @@ impl DerivedState {
         mut faults: BTreeMap<Target, worth_store::Error>,
     ) -> Result<Self, Error> {
         let mut state = Self::fresh(rows)?;
+        // Every evaluator must see the full set of unavailable outputs,
+        // including targets sorted after it and first read on a later edit.
+        if !faults.is_empty() {
+            let deferred = Arc::make_mut(&mut state.deferred);
+            for (target, part) in &parts.nodes {
+                if let Some(fault) = faults.remove(target)
+                    && let Some(settled) = part
+                {
+                    deferred.insert(
+                        *target,
+                        Deferred {
+                            settled: settled.clone(),
+                            fault,
+                        },
+                    );
+                }
+            }
+        }
         let mut kept = Vec::with_capacity(parts.nodes.len());
         let mut unsettled = Vec::new();
         for (target, settled) in &parts.nodes {
             match settled {
                 Some(settled) => {
-                    if let Some(fault) = faults.remove(target) {
-                        state.defer(
-                            *target,
-                            Deferred {
-                                settled: settled.clone(),
-                                fault,
-                            },
-                        );
+                    if state.deferred.contains_key(target) {
                         continue;
                     }
                     let node = state.declare(schema, rows, *target)?;
@@ -182,12 +194,15 @@ impl DerivedState {
 
     /// A reader waking before its inputs must retry their producers in
     /// the same graph. Otherwise an unavailable output looks undeclared.
-    pub(super) fn with_inputs(&self, mut pending: Vec<Target>) -> BTreeSet<Target> {
+    pub(super) fn take_with_inputs(&mut self, mut pending: Vec<Target>) -> BTreeSet<Target> {
         let mut reached = BTreeSet::new();
+        if pending.is_empty() {
+            return reached;
+        }
+        let deferred = Arc::make_mut(&mut self.deferred);
         while let Some(target) = pending.pop() {
-            if let Some(held) = self.deferred.get(&target)
-                && reached.insert(target)
-            {
+            if let Some(held) = deferred.remove(&target) {
+                reached.insert(target);
                 pending.extend(held.settled.inputs());
             }
         }

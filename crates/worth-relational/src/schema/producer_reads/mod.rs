@@ -43,7 +43,14 @@ use crate::rows::{
 /// The paged row tree a producer reads.
 pub(crate) type RowStore = PagedTreeStore<RowKey, RowVersion, CountAndMaxStamp>;
 /// A producer's answer: its output, or why it refused its inputs.
-pub(crate) type Produced = Result<DerivedOutput, String>;
+pub(crate) type Produced = Result<DerivedOutput, ProducerFailure>;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum ProducerFailure {
+    Refused(String),
+    Store(Arc<worth_store::Error>),
+}
+
 type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
 
 /// Why a producer did not return an output.
@@ -72,7 +79,7 @@ impl Unproduced {
     pub(crate) fn into_output(self) -> Result<Produced, Pending> {
         match self.0 {
             Fault::Pending(pending) => Err(pending),
-            Fault::Refused(reason) => Ok(Err(reason)),
+            Fault::Refused(reason) => Ok(Err(ProducerFailure::Refused(reason))),
         }
     }
 }
@@ -123,6 +130,8 @@ pub struct DerivedReads<'r, 'g> {
     position: Option<rank::Position>,
     forward_read: bool,
     pending: Option<Pending>,
+    deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
+    fault: Option<Arc<worth_store::Error>>,
 }
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
@@ -131,6 +140,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         source: SourceId,
         (subject, output): (EntityId, SchemaAspectId),
         schema: &'r Schema,
+        deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
     ) -> Self {
         Self {
             reads,
@@ -143,6 +153,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             position: None,
             forward_read: false,
             pending: None,
+            deferred,
+            fault: None,
         }
     }
 
@@ -152,6 +164,9 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         let result = self.run(decl);
         if let Some(wait) = self.pending {
             return Err(wait);
+        }
+        if let Some(fault) = self.fault {
+            return Ok(Err(ProducerFailure::Store(fault)));
         }
         match result {
             Ok(output) => Ok(Ok(output)),
@@ -241,9 +256,20 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         match self.record(read)? {
             Some(Ok(DerivedOutput::Absent)) => Ok(None),
             Some(Ok(output)) => Ok(Some(output)),
-            Some(Err(reason)) => Err(Unproduced::refused(reason)),
-            None => Err(Unproduced::refused("no producer for this row aspect")),
+            Some(Err(ProducerFailure::Refused(reason))) => Err(Unproduced::refused(reason)),
+            Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable(Arc::clone(fault))),
+            // A live producer always takes precedence over the reopen
+            // snapshot. Only a disclosed, still undeclared target can fail here.
+            None => match (self.deferred)(key) {
+                Some(fault) => Err(self.unavailable(Arc::new(fault))),
+                None => Err(Unproduced::refused("no producer for this row aspect")),
+            },
         }
+    }
+
+    fn unavailable(&mut self, fault: Arc<worth_store::Error>) -> Unproduced {
+        self.fault.get_or_insert(fault);
+        Unproduced::refused("a producer input could not be loaded")
     }
 
     /// The entity `aspect` of `entity` points to through its field

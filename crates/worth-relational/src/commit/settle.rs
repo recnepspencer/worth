@@ -32,7 +32,7 @@ use crate::derived::{blob_ref, commit_phase, signal, DerivedReport, DerivedState
 use crate::rows::{
     aspect_key, locate, phase_stamp, Cell, RowChange, RowKey, Scope, AUTHORED, OUTPUTS,
 };
-use crate::schema::{DerivedOutput, Schema};
+use crate::schema::{DerivedOutput, ProducerFailure, Schema};
 use crate::Error;
 
 /// A transaction's settled head graph, what settling did, and every target
@@ -286,7 +286,10 @@ fn materialize(
             // A refusal a previewing reader may not observe never decides
             // its preview: the output is left as it stands.
             (Err(_), Some(observes)) if !observes(entity, Observation::Field(aspect))? => continue,
-            (Err(reason), _) => return Err(Error::Producer(reason.clone())),
+            (Err(ProducerFailure::Store(fault)), _) => return Err(Error::Store((**fault).clone())),
+            (Err(ProducerFailure::Refused(reason)), _) => {
+                return Err(Error::Producer(reason.clone()))
+            }
         };
         // A rank posting belongs only to the graph's produced-key index.
         if state

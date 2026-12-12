@@ -39,7 +39,7 @@ pub use naming::{NamingScheme, SplitLabel};
 pub use policy::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateRefusal, RefMove,
 };
-pub(crate) use producer_reads::{row_layout, Produced, RowStore};
+pub(crate) use producer_reads::{row_layout, Produced, ProducerFailure, RowStore};
 pub use producer_reads::{DerivedReads, Unproduced};
 pub use relation::{RelationDecl, WalkDirection};
 pub use rollout::{InvariantSetDigest, RolloutPosture};
