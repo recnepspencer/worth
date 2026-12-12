@@ -2,13 +2,12 @@
 
 use std::cmp::Ordering;
 
-use worth_id::{EntityId, ScopeKey};
+use worth_id::EntityId;
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
 use super::order::{KeyField, SortKey};
 use super::RowOrder;
 use crate::disclosure::DisclosedRow;
-use crate::facts::RowRef;
 use crate::Error;
 
 /// Where the next page starts: the order and the position of the last row
@@ -22,11 +21,6 @@ pub struct PageCursor {
 }
 
 impl PageCursor {
-    /// The last row of the page this cursor follows.
-    pub fn row(&self) -> RowRef {
-        self.key.row
-    }
-
     /// The cursor's position as bytes. The order is not among them: whoever
     /// hands the bytes out binds the order and presents it again to
     /// [`PageCursor::from_bytes`].
@@ -56,14 +50,10 @@ impl PageCursor {
                 _ => return None,
             });
         }
-        let scope = ScopeKey::new(u64::from_le_bytes(bytes.take(8)?.try_into().ok()?));
         let entity = EntityId::from_le_bytes(bytes.take(EntityId::WIRE_BYTES)?.try_into().ok()?);
         bytes.0.is_empty().then(|| Self {
             order: order.clone(),
-            key: SortKey {
-                fields,
-                row: RowRef::new(entity, scope),
-            },
+            key: SortKey { fields, entity },
         })
     }
 }
@@ -82,8 +72,7 @@ impl SortKey {
                 bytes.extend_from_slice(encoded.as_bytes());
             }
         }
-        bytes.extend_from_slice(&self.row.scope().get().to_le_bytes());
-        bytes.extend_from_slice(&self.row.entity().to_le_bytes());
+        bytes.extend_from_slice(&self.entity.to_le_bytes());
         Ok(bytes)
     }
 }

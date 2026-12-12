@@ -12,7 +12,10 @@ use worth_id::{derive, Derivation, Domain};
 
 use crate::{CursorRefusal, Error};
 
-const VERSION: u8 = 2;
+/// Names the order positions are taken in. Version 2 also placed a row by
+/// its disclosure scope, so its positions name no place in this order: one
+/// handed back is refused, and the query restarts from its first page.
+const VERSION: u8 = 3;
 const TAG: usize = 32;
 
 /// An opaque continuation token for the next page of a query.

@@ -51,7 +51,7 @@ where
     N: CorpusStore<E> + NodeStore<DocumentKey, CorpusEntry, CorpusStats, Error = E>,
 {
     /// The `limit` best visible rows for `query`, best first; ties go to the
-    /// lower row reference.
+    /// lower entity ID.
     ///
     /// Repeated query terms count once. Documents the audience cannot see
     /// contribute nothing: not a candidate, not a document count, not a
@@ -237,7 +237,10 @@ impl<'q> VisibleCorpus<'q> {
                 }
             })
             .collect();
-        ranked.sort_by(|left, right| right.score.cmp(&left.score).then(left.row.cmp(&right.row)));
+        // Equal scores rank by entity, never by the scope that holds them.
+        ranked.sort_by(|left, right| {
+            (right.score.cmp(&left.score)).then(left.row.entity().cmp(&right.row.entity()))
+        });
         ranked.truncate(limit);
         ranked
     }

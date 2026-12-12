@@ -1,0 +1,267 @@
+//! A row moved between two scopes its reader sees changes nothing the
+//! reader observes, so every page, cursor, fold, group and change stream
+//! stays what a fresh read discloses; and a move the reader cannot see
+//! changes nothing at all. Every order is checked against [`Kind::listing`],
+//! which sorts by sort key and then entity without the engine's help.
+
+mod histories;
+mod pages;
+mod paging;
+mod views;
+
+use worth_query_decl::{
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthManagedIndex,
+    WorthQuery, WorthSchema,
+};
+use worth_query_host::{
+    Ability, Acted, Cursor, DisclosedEntity, Draft, EntityId, Error, Grant, GrantTarget, Home,
+    QueryPage, RamDisk, RamMedia, Rights, Run, ScopeKey, Session,
+};
+
+use super::fixture::{config, grant, principal, OWNER, SCOPE, VIEWER};
+
+#[derive(WorthSchema)]
+#[worth(entity = "moves.item")]
+pub struct Item {
+    pub code: i64,
+    pub rank: i64,
+    #[worth(sensitive)]
+    pub risk: i64,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "moves.edit", writes(Item))]
+pub struct Edit {}
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "moves.codes", on = Item, ordered(code))]
+pub struct Codes;
+
+/// Every row of one code through the ordered index, by entity alone.
+#[derive(WorthQuery)]
+#[worth(query = "moves.of_code", from = Item, public, select(code, rank, risk))]
+pub struct OfCode {
+    pub code: i64,
+}
+
+/// The first three of one code through the ordered index.
+#[derive(WorthQuery)]
+#[worth(query = "moves.first_of_code", from = Item, public, order_by(rank),
+        select(code, rank, risk), limit = 3)]
+pub struct FirstOfCode {
+    pub code: i64,
+}
+
+#[derive(WorthQuery)]
+#[worth(query = "moves.lowest", from = Item, public, order_by(rank),
+        select(code, rank, risk), limit = 3)]
+pub struct Lowest;
+
+#[derive(WorthQuery)]
+#[worth(query = "moves.highest", from = Item, public, order_by(rank = desc),
+        select(code, rank, risk), limit = 3)]
+pub struct Highest;
+
+/// Ordered by a field only some scopes disclose, so withheld keys tie too.
+#[derive(WorthQuery)]
+#[worth(query = "moves.riskiest", from = Item, public, order_by(risk),
+        select(code, rank, risk), limit = 3)]
+pub struct ByRisk;
+
+worth_program! {
+    pub struct Moves;
+    name: "moves.core",
+    version: 1,
+    entities: [Item],
+    queries: [OfCode, FirstOfCode, Lowest, Highest, ByRisk],
+    indexes: [Codes],
+    actions: [Edit],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// Scopes the reader reads alike; the last shares `SCOPE`'s cluster, so a
+/// move there rewrites only the directory.
+pub const SEEN: [ScopeKey; 3] = [SCOPE, ScopeKey::new(1), ScopeKey::new(u64::MAX - 64)];
+/// The reader also reads sensitive fields here.
+pub const CLEARED: ScopeKey = ScopeKey::new(2);
+/// No grant names this scope for the reader.
+pub const HIDDEN: ScopeKey = ScopeKey::new(7);
+/// The reader is granted this scope and denied it.
+pub const DENIED: ScopeKey = ScopeKey::new(8);
+/// How many rows one page of every limited query holds.
+pub const LIMIT: usize = 3;
+pub const CODES: i64 = 3;
+
+pub struct World {
+    pub home: Home<Moves>,
+    pub editor: Session<Moves>,
+    pub reader: Session<Moves>,
+}
+
+pub fn world() -> World {
+    let home = Home::<Moves>::open(RamMedia::new(&RamDisk::new()), config())
+        .unwrap()
+        .0;
+    let editor = principal(&home, "editor", OWNER);
+    let reader = principal(&home, "reader", VIEWER);
+    for scope in [SEEN[1], SEEN[2], CLEARED, HIDDEN, DENIED] {
+        let at = GrantTarget::Scope(scope);
+        grant(&home, (&format!("edit{scope:?}"), editor), OWNER, at);
+        if scope != HIDDEN {
+            grant(&home, (&format!("read{scope:?}"), reader), VIEWER, at);
+        }
+    }
+    let cleared = &[Ability::ReadSensitive];
+    let at = GrantTarget::Scope(CLEARED);
+    grant(&home, ("cleared", reader), cleared, at);
+    let governance = home.governance();
+    let deny = Grant::deny(
+        governance.grant_id(b"denied"),
+        reader,
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Scope(DENIED),
+    );
+    governance.grant(&deny).unwrap();
+    World {
+        editor: home.session(editor).unwrap(),
+        reader: home.session(reader).unwrap(),
+        home,
+    }
+}
+
+impl World {
+    pub fn edit<R>(
+        &self,
+        edit: impl FnMut(&mut Draft<'_, Moves, Edit>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        (self.editor)
+            .act::<Edit, _>(Run::Fresh, self.editor.principal(), None, edit)
+            .and_then(Acted::executed)
+            .map(|(value, _)| value)
+    }
+
+    /// `count` rows of code 1 in `scope`, alike in every field.
+    pub fn tied(&self, count: usize, scope: ScopeKey) -> Vec<EntityRef<Item>> {
+        let mut rows: Vec<EntityRef<Item>> = self
+            .edit(|w| {
+                w.in_scope(scope);
+                (0..count).map(|_| w.insert(item(1, 5, 0))).collect()
+            })
+            .unwrap_or_else(|refused| panic!("inserts tied rows: {refused}"));
+        rows.sort_by_key(|row| row.id());
+        rows
+    }
+
+    pub fn place(&self, row: EntityRef<Item>, scope: ScopeKey) {
+        self.edit(|w| w.move_scope(row, scope)).unwrap();
+    }
+}
+
+pub fn item(code: i64, rank: i64, risk: i64) -> Item {
+    Item { code, rank, risk }
+}
+
+/// One row as its reader observes it; `None` where a field is withheld.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Shown {
+    pub entity: EntityId,
+    pub code: Option<i64>,
+    pub rank: Option<i64>,
+    pub risk: Option<i64>,
+}
+
+pub fn shown(rows: &[DisclosedEntity<Item>]) -> Vec<Shown> {
+    (rows.iter())
+        .map(|row| Shown {
+            entity: row.entity(),
+            code: row.value(Item::CODE).unwrap().present(),
+            rank: row.value(Item::RANK).unwrap().present(),
+            risk: row.value(Item::RISK).unwrap().present(),
+        })
+        .collect()
+}
+
+/// Every row `session` reads now, in entity order.
+pub fn visible(session: &Session<Moves>) -> Vec<Shown> {
+    let pin = session.pin().unwrap();
+    let mut rows: Vec<Shown> = (0..CODES)
+        .flat_map(|code| shown(pin.query(OfCode { code }).unwrap().rows()))
+        .collect();
+    rows.sort_by_key(|row| row.entity);
+    rows
+}
+
+/// What one declared query orders and admits.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Kind {
+    OfCode(i64),
+    FirstOfCode(i64),
+    Lowest,
+    Highest,
+    ByRisk,
+}
+
+impl Kind {
+    pub fn limit(self) -> usize {
+        match self {
+            Self::OfCode(_) => usize::MAX,
+            Self::FirstOfCode(_) | Self::Lowest | Self::Highest | Self::ByRisk => LIMIT,
+        }
+    }
+
+    /// The whole listing of `rows`: by this query's key, then by entity.
+    pub fn listing(self, rows: &[Shown]) -> Vec<Shown> {
+        let mut rows = rows.to_vec();
+        if let Self::OfCode(code) | Self::FirstOfCode(code) = self {
+            rows.retain(|row| row.code == Some(code));
+        }
+        rows.sort_by_key(|row| self.position(row));
+        rows
+    }
+
+    /// A row's place: withheld keys last, then the key, then the entity.
+    pub fn position(self, row: &Shown) -> (bool, i64, EntityId) {
+        let key = match self {
+            Self::OfCode(_) => Some(0),
+            Self::FirstOfCode(_) | Self::Lowest => row.rank,
+            Self::Highest => row.rank.map(|rank| -rank),
+            Self::ByRisk => row.risk,
+        };
+        (key.is_none(), key.unwrap_or(0), row.entity)
+    }
+
+    /// The page after `cursor`, or the first, as `session` reads it now.
+    pub fn after(
+        self,
+        session: &Session<Moves>,
+        cursor: Option<&Cursor>,
+    ) -> Result<QueryPage<Item>, Error> {
+        let pin = session.pin()?;
+        macro_rules! page {
+            ($query:expr) => {
+                match cursor {
+                    Some(cursor) => pin.query_after($query, cursor),
+                    None => pin.query($query),
+                }
+            };
+        }
+        match self {
+            Self::OfCode(code) => page!(OfCode { code }),
+            Self::FirstOfCode(code) => page!(FirstOfCode { code }),
+            Self::Lowest => page!(Lowest),
+            Self::Highest => page!(Highest),
+            Self::ByRisk => page!(ByRisk),
+        }
+    }
+
+    pub fn read(self, session: &Session<Moves>) -> Vec<Shown> {
+        shown(self.after(session, None).unwrap().rows())
+    }
+
+    /// The first page a fresh read of `session` must disclose.
+    pub fn expected(self, session: &Session<Moves>) -> Vec<Shown> {
+        let mut rows = self.listing(&visible(session));
+        rows.truncate(self.limit());
+        rows
+    }
+}

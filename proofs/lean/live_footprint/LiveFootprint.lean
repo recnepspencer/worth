@@ -36,6 +36,10 @@ System guarantees:
      `undisclosed_joins_no_bucket`.
   G4 Directory-only changes: `directory_visibility` and `directory_twins`
      cover a watched table at a fixed cluster and unchanged posture.
+  G5 Moves between scopes the audience reads alike: whatever rows move, the
+     page, every limited page and every cursor stay as they were, so a
+     `Quiet` poll is exact (`visible_move_is_quiet`,
+     `visible_move_keeps_pages`).
 
 Assumptions (enforcing Rust symbol; production paths that could break it
 between two evaluations; the mutant negating it):
@@ -101,7 +105,21 @@ between two evaluations; the mutant negating it):
      The environment supplies visibility at each scope. The directory
      mutant drops both halves. `directory_vector_conforms` reaches enter,
      leave and silence in the Rust footprint vector suite.
-  Reachability: `wake_vector_conforms`, `page_vector_conforms` and
+  A10 A row's position is its disclosed key, then its entity, and never the
+     scope that discloses it: `SortKey` holds no scope and
+     `RowOrder::compare_keys` ends in the entity
+     (crates/worth-authz/src/disclosed/order.rs), as do the cursors made of
+     it (disclosed/page.rs). The model's rows carry the scope they stand in
+     so an order reading it is expressible. Mutants: tied rows, and so the
+     cursors after them, are placed by scope before entity; a page repeats
+     the row its cursor follows; the final page offers another cursor.
+  A11 The modelled rows are those the audience reads: a move to or from a
+     scope it may not read is a row removed or born (A9), and a move to one
+     disclosing other fields changes a disclosure, which the fence tells at
+     each head's own scope (A3). Paths: `Tx::move_scope`, and an undo,
+     merge or branch switch carrying one.
+  Reachability: `move_vector_conforms` moves tied rows on and off a limited
+  page between edits. `wake_vector_conforms`, `page_vector_conforms` and
   `group_vector_conforms` evaluate the model on concrete edits that reach
   every wake verdict, an update, a leave, an enter, a reordering reset, a
   withheld edit's `Quiet`, a bucket move, a no-op, a removed bucket and its
@@ -114,11 +132,12 @@ Modeled Rust paths: worth-relational `WatchFootprint::covers`,
   `ReadView::changed_rows_within`; worth-query-host `query::footprint`,
   `Matcher::reading`, `Admitted::update` (`apply`, `rebuild`),
   `FoldTree::set`, `FoldTree::rebuild`, `delta::frame`,
-  `FieldPatch::between`, `RowDelta::apply`, `Live::poll`.
+  `FieldPatch::between`, `RowDelta::apply`, `Live::poll`; worth-authz
+  `RowOrder::compare_keys`, `RowOrder::page_keyed`.
 
-Unmodeled Rust paths: the page limit and cursors (`Paging`,
-  `RowOrder::page_keyed`); the order among withheld, absent or equal keys
-  (the model ranks by value, then id); pacing (`Pacer`, `plan_poll`, and
+Unmodeled Rust paths: a cursor's encoding and authentication
+  (query/cursor.rs); the order among withheld and absent keys (the model
+  ranks both below every value, then by id); pacing (`Pacer`, `plan_poll`, and
   `admit_page`, whose kernel is verified by Verus); `DensityAdaptive`'s
   choice to rebuild a dense batch (either path equals a fresh evaluation
   here); the reduction trees (`ReductionTree`, `Partial`): an `Aggregate`
@@ -147,6 +166,7 @@ inductive Slot where
 structure Row where
   id : Nat
   fields : List Stored
+  scope : Nat
   deriving DecidableEq, Repr
 
 /-- Field `f` of `r` as stored; past the row's fields, nothing. -/
@@ -199,10 +219,15 @@ def slotsOf (q : Query) (h : List Nat) (r : Row) : List Slot :=
   (List.range width).map fun f => if f ∈ pageReads q then disclose h r f else .absent
 
 abbrev PageRow := Nat × List Slot
-abbrev Entry := Int × Nat × List Slot
+/-- A row with its position: its rank, then its tie break. -/
+abbrev Entry := Int × Nat × PageRow
+
+/-- What orders rows of one rank: the entity (`SortKey::entity`). -/
+def tie (r : Row) : Nat := r.id
 
 def entry (q : Query) (h : List Nat) (r : Row) : Option Entry :=
-  if admits q.filter h r then some (rank (disclose h r q.order), r.id, slotsOf q h r) else none
+  if admits q.filter h r then some (rank (disclose h r q.order), tie r, r.id, slotsOf q h r)
+  else none
 
 def precedes (a b : Entry) : Bool := a.1 < b.1 || (a.1 == b.1 && a.2.1 < b.2.1)
 
@@ -216,7 +241,29 @@ def sortEntries : List Entry → List Entry
 
 /-- The page a fresh evaluation of `q` discloses over the rows `w`. -/
 def page (q : Query) (h : List Nat) (w : List Row) : List PageRow :=
-  (sortEntries (w.filterMap (entry q h))).map fun e => (e.2.1, e.2.2)
+  (sortEntries (w.filterMap (entry q h))).map fun e => e.2.2
+
+/-- A cursor: the position of the last row returned. -/
+abbrev Position := Int × Nat
+
+def follows (p : Position) (e : Entry) : Bool := p.1 < e.1 || (p.1 == e.1 && p.2 < e.2.1)
+
+/-- All entries strictly after the cursor, before the page limit. -/
+def entriesAfter (q : Query) (h : List Nat) (after : Option Position)
+    (w : List Row) : List Entry :=
+  (sortEntries (w.filterMap (entry q h))).filter fun e => after.all (follows · e)
+
+/-- The limited page after `after`. -/
+def pageAfter (q : Query) (h : List Nat) (limit : Nat) (after : Option Position)
+    (w : List Row) : List PageRow := ((entriesAfter q h after w).take limit).map (·.2.2)
+
+/-- Like `RowOrder::page_keyed`, issue a cursor only when more rows follow. -/
+def cursorAfter (q : Query) (h : List Nat) (limit : Nat) (after : Option Position)
+    (w : List Row) : Option Position :=
+  let rows := entriesAfter q h after w
+  if rows.length > limit then
+    (rows.take limit).getLast?.map fun e => (e.1, e.2.1)
+  else none
 
 /-- A grouped view: rows the filter admits, folded by `value` per `key`. -/
 structure Grouping where
@@ -263,8 +310,9 @@ theorem entry_congr {q : Query} {h : List Nat} {r r' : Row} (same : r.id = r'.id
     split
     · exact seen f (by assumption)
     · rfl
+  have place : tie r = tie r' := same
   unfold entry admits
-  rw [filter, order, slots, same]
+  rw [filter, order, slots, place, same]
 
 theorem entries_congr (q : Query) (h : List Nat) :
     ∀ (w w' : List Row), Agree (· ∈ pageReads q) h w w' →
@@ -776,14 +824,14 @@ theorem sort_perm : ∀ (l : List Entry), (sortEntries l).Perm l
   | x :: xs => (insert_perm x _).trans ((sort_perm xs).cons x)
 
 theorem entry_shape {q : Query} {h : List Nat} {r : Row} {e : Entry} (found : entry q h r = some e) :
-    e.2.1 = r.id ∧ e.2.2 = slotsOf q h r := by
+    e.2.2.1 = r.id ∧ e.2.2.2 = slotsOf q h r := by
   unfold entry at found
   split at found
   · cases found; exact ⟨rfl, rfl⟩
   · cases found
 
 theorem entry_ids (q : Query) (h : List Nat) :
-    ∀ (w : List Row), ((w.filterMap (entry q h)).map (·.2.1)).Sublist (w.map Row.id)
+    ∀ (w : List Row), ((w.filterMap (entry q h)).map (·.2.2.1)).Sublist (w.map Row.id)
   | [] => by simp
   | r :: rs => by
     rw [List.filterMap_cons, List.map_cons]
@@ -797,8 +845,8 @@ theorem page_unique (q : Query) (h : List Nat) (w : List Row) (unique : (w.map R
     ((page q h w).map (·.1)).Nodup := by
   unfold page
   rw [List.map_map]
-  have : ((sortEntries (w.filterMap (entry q h))).map (·.2.1)).Perm
-      ((w.filterMap (entry q h)).map (·.2.1)) := (sort_perm _).map _
+  have : ((sortEntries (w.filterMap (entry q h))).map (·.2.2.1)).Perm
+      ((w.filterMap (entry q h)).map (·.2.2.1)) := (sort_perm _).map _
   exact this.nodup_iff.mpr (unique.sublist (entry_ids q h w))
 
 theorem page_width (q : Query) (h : List Nat) (w : List Row) :
@@ -864,6 +912,42 @@ withheld from the audience polls `Quiet`. -/
 theorem withheld_edit_is_quiet (q : Query) (h : List Nat) (w w' : List Row) (twins : Twins h w w') :
     poll q h false w w' = .quiet := by
   simp [poll, withheld_edit_never_wakes (pageReads q) h w w' twins]
+
+/-! ## Moves between scopes the audience reads alike -/
+
+/-- Rows `w` and `w'` pair up by id and store the same fields; any of them
+may stand in another scope. -/
+def Moved : List Row → List Row → Prop
+  | [], [] => True
+  | r :: rs, r' :: rs' => r.id = r'.id ∧ r.fields = r'.fields ∧ Moved rs rs'
+  | _, _ => False
+
+theorem moved_twins (h : List Nat) : ∀ (w w' : List Row), Moved w w' → Twins h w w'
+  | [], [], _ => trivial
+  | _ :: rs, _ :: rs', ⟨same, fields, rest⟩ =>
+    ⟨same, fun _ _ => by simp [Row.stored, fields], moved_twins h rs rs' rest⟩
+  | [], _ :: _, m => m.elim
+  | _ :: _, [], m => m.elim
+
+/-- **Visible moves, live pages.** Moving rows between scopes the audience
+reads alike leaves the page a fresh evaluation discloses, and polls
+`Quiet`: no move needs telling, because none changes what is shown. -/
+theorem visible_move_is_quiet (q : Query) (h : List Nat) (w w' : List Row) (moved : Moved w w') :
+    page q h w = page q h w' ∧ poll q h false w w' = .quiet :=
+  have twins := moved_twins h w w' moved
+  ⟨page_congr (twins_agree _ h w w' twins), withheld_edit_is_quiet q h w w' twins⟩
+
+/-- **Visible moves, limited pages and cursors.** However the rows move
+between two reads, every limited page holds the same rows, and the cursor
+it hands out is the same position. -/
+theorem visible_move_keeps_pages (q : Query) (h : List Nat) (limit : Nat)
+    (after : Option Position) (w w' : List Row) (moved : Moved w w') :
+    pageAfter q h limit after w = pageAfter q h limit after w' ∧
+      cursorAfter q h limit after w = cursorAfter q h limit after w' := by
+  have same : entriesAfter q h after w = entriesAfter q h after w' := by
+    unfold entriesAfter
+    rw [entries_congr q h w w' (twins_agree _ h w w' (moved_twins h w w' moved))]
+  exact ⟨by rw [pageAfter, pageAfter, same], by rw [cursorAfter, cursorAfter, same]⟩
 
 /-! ## Grouped folds: `FoldTree::set` -/
 
@@ -1161,12 +1245,14 @@ def account (label region balance : Nat) : List Stored :=
 
 /-- Eight open accounts: the `i`-th labelled `10 + i`, in region `i % 3`,
 holding `i + 1`. -/
-def desk : List Row := (List.range 8).map fun i => ⟨i, account (10 + i) (i % 3) (i + 1)⟩
+def desk : List Row := (List.range 8).map fun i => ⟨i, account (10 + i) (i % 3) (i + 1), 0⟩
 
 /-- Sets field `field` of row `row` to `value`; field 8 inserts row `row`
-labelled `value` in region 0 holding 1. -/
+labelled `value` in region 0 holding 1, and field 9 moves row `row` to
+scope `value`, which the viewer reads as it reads scope 0. -/
 def edit (w : List Row) (row field value : Nat) : List Row :=
-  if field = 8 then w ++ [⟨row, account value 0 1⟩]
+  if field = 8 then w ++ [⟨row, account value 0 1, 0⟩]
+  else if field = 9 then w.map fun r => if r.id = row then { r with scope := value } else r
   else w.map fun r => if r.id = row then { r with fields := r.fields.set field (some ↑value) } else r
 
 def triples : List Nat → List (Nat × Nat × Nat)
@@ -1268,6 +1354,42 @@ def pageVector : List Nat :=
 theorem page_vector_conforms :
     frameCode (.reset (page openAccounts viewer desk)) ++
       pageTrace openAccounts viewer desk (triples pageEdits) = pageVector := by
+  decide
+
+/-- Six open accounts alike in label, so the order ties on every one. -/
+def tiedDesk : List Row := (List.range 6).map fun i => ⟨i, account 10 (i % 3) (i + 1), 0⟩
+
+/-- Each page records its rows and whether another page follows. -/
+def movePage (q : Query) (h : List Nat) (after : Option Position) (w : List Row) : List Nat :=
+  let rows := pageAfter q h 3 after w
+  rows.length :: rows.map (·.1) ++ [bit (cursorAfter q h 3 after w).isSome]
+
+/-- After each edit record the live frame, the first three rows and the
+next three after the cursor the first page handed out before the edit. -/
+def moveTrace (q : Query) (h : List Nat) : List Row → List (Nat × Nat × Nat) → List Nat
+  | _, [] => []
+  | w, (r, f, v) :: rest =>
+    let w' := edit w r f v
+    frameCode (poll q h false w w') ++ movePage q h none w' ++
+      movePage q h (cursorAfter q h 3 none w) w' ++ moveTrace q h w' rest
+
+def moveEdits : List Nat :=
+  [0, 9, 1, 1, 2, 50, 5, 9, 1, 4, 9, 1, 0, 2, 60, 0, 9, 0, 2, 0, 12, 2, 9, 1, 2, 0, 10, 3, 9, 1]
+
+def moveVector : List Nat :=
+  [0, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0,
+   2, 1, 2, 1, 1, 2, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0,
+   0, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0,
+   0, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0,
+   2, 1, 2, 0, 1, 2, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0,
+   0, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0,
+   1, 6, 0, 1, 3, 4, 5, 2, 3, 0, 1, 3, 1, 3, 3, 4, 5, 1,
+   0, 3, 0, 1, 3, 1, 3, 4, 5, 2, 0,
+   1, 6, 0, 1, 2, 3, 4, 5, 3, 0, 1, 2, 1, 2, 4, 5, 0,
+   0, 3, 0, 1, 2, 1, 3, 3, 4, 5, 0]
+
+theorem move_vector_conforms :
+    moveTrace openAccounts viewer tiedDesk (triples moveEdits) = moveVector := by
   decide
 
 def groupVector : List Nat :=
@@ -1406,8 +1528,8 @@ theorem directory_twins (fp h : List Nat) (r : Row) (c src dst : Nat) (reads : N
 def directoryTrace : List Nat :=
   [0, 1, 2].flatMap fun scope =>
     let reads := fun s : Nat => s == scope
-    let sent := directoryWake [] [] (Row.mk 1 []) 0 0 0 1 reads
-    let rows := fun s : Nat => if reads s then [Row.mk 1 []] else []
+    let sent := directoryWake [] [] (Row.mk 1 [] 0) 0 0 0 1 reads
+    let rows := fun s : Nat => if reads s then [Row.mk 1 [] 0] else []
     let changed := wakes [] [] false (rows 0) (rows 1)
     [sent.toNat, if sent && changed then (if reads 1 then 1 else 2) else 0]
 

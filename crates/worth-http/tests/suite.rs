@@ -7,6 +7,7 @@ mod suite {
     mod delivery;
     mod fences;
     mod fields;
+    mod live_sockets;
     mod mounts;
     mod publication;
     mod requests;

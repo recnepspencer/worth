@@ -1235,8 +1235,15 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   leading field, shared across queries. The implicit index in
   `QueryPlan::Ordered` takes the name of the first query that needs it.
   An empty membership list matches no rows. The query's `limit` still
-  controls page size.
-- **More reads.** `query_after(cursor)` continues a page. `search` and
+  controls page size. An ordered probe can project every matching candidate
+  before the query sorts the results and applies that limit.
+- **Row order.** Rows tie-break by entity, so a page's order is total. Moving a
+  row between scopes its reader sees alike changes no page and no cursor.
+  Use the same pin for `query(query)` and `query_after(query, cursor)` to walk
+  one snapshot. With a new pin, a sort-key edit can move a row across the
+  cursor and cause a skip or repeat. Each page still checks current access.
+  If a cursor is refused with `HOST_CURSOR`, restart from the first page.
+- **More reads.** `search` and
   `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
   aspects, stamps and names. `produce::<W>(Reading::of(b".."), |confined| ..)` returns a
   memoized producer output, confined to the producer's declared read set.

@@ -5,9 +5,9 @@
 use worth_authz::{
     Ability, AbilityId, Aggregate, AggregateValue, Audience, Authorizer, ClosureDelta,
     ClosureIndex, DisclosedOptional, DisclosedRow, Disclosure, FieldPolicy, GrantTarget,
-    RebacPolicy, RowFilter, RowOrder, RowShape, SortDirection,
+    RebacPolicy, RowFilter, RowOrder, RowRef, RowShape, SortDirection,
 };
-use worth_id::EntityId;
+use worth_id::{EntityId, ScopeKey};
 use worth_value::Value;
 
 use super::world::{at, principal, row, FactWorld, MAIN};
@@ -133,6 +133,8 @@ fn amount_above_ten() -> RowFilter {
 }
 
 /// The Lean fixture's filtered view, as principal 1 observes it in production.
+/// The model places a row by its id alone, so each row stands in a scope of
+/// its own, the later ids in the lower scopes.
 fn production_view() -> Vec<DisclosedRow> {
     let rows = fixture_rows();
     let mut world = FactWorld::new();
@@ -156,7 +158,11 @@ fn production_view() -> Vec<DisclosedRow> {
         .filter_map(|(id, _, values)| {
             let values: Vec<Value> = values.iter().map(|&v| Value::Int(v)).collect();
             disclosure
-                .project(row(1, *id), &shape, &values)
+                .project(
+                    RowRef::new(row(1, *id).entity(), ScopeKey::new(u64::MAX - id)),
+                    &shape,
+                    &values,
+                )
                 .expect("projects")
         })
         .collect();

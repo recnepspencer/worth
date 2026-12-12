@@ -17,7 +17,8 @@ impl RelationKind {
 }
 
 /// A row as disclosure sees it: the entity it stores and the disclosure
-/// partition it belongs to.
+/// partition it belongs to. Its order groups rows by partition, so it keys
+/// authorization's own maps and never the order an audience is shown.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct RowRef {
     scope: ScopeKey,
