@@ -6,6 +6,7 @@
 
 mod access;
 mod branch_rights;
+mod candidate;
 mod causal;
 mod commit_meta;
 mod fields;
@@ -69,6 +70,7 @@ pub struct ReadView {
     pub(crate) selected: Arc<CommitNode>,
     pub(crate) head: Arc<CommitNode>,
     pub(crate) audience: Audience,
+    pub(crate) candidate_source: Option<BranchId>,
     /// Rows this view and its clones have projected through disclosure.
     projected: Arc<AtomicU64>,
     access: Option<Arc<AccessCache>>,
@@ -102,6 +104,7 @@ impl ReadView {
             selected,
             head,
             audience,
+            candidate_source: None,
             projected: Arc::default(),
             access: None,
             disclosed: Arc::default(),

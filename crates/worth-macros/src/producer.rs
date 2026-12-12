@@ -24,20 +24,19 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         None => {
             return Err(Error::new(
                 attrs.span(),
-                "a producer declares how its output relates to its inputs: add `evaluation = fresh` (a pure function of the current inputs; may be memoized), `evaluation = history_dependent` (depends on its previous output; materialized) or `evaluation = merge_only` (settles when branches merge)",
+                "a producer declares how its output relates to its inputs: add `evaluation = fresh` (a pure function of the current inputs; may be memoized) or `evaluation = history_dependent` (depends on its previous output; materialized)",
             ))
         }
         Some(entry) => {
             let evaluation = match entry.word()?.as_str() {
                 "fresh" => quote!(Fresh),
                 "history_dependent" => quote!(HistoryDependent),
-                "merge_only" => quote!(MergeOnly),
-                _ => return Err(Error::new(entry.span(), "evaluation is `fresh`, `history_dependent` or `merge_only`")),
+                _ => return Err(Error::new(entry.span(), "evaluation is `fresh` or `history_dependent`")),
             };
             if entry.word()? != "fresh" && attrs.has("memo") {
                 return Err(Error::new(
                     entry.span(),
-                    "only `evaluation = fresh` producers memoize: a history_dependent or merge_only output depends on more than its current inputs, so a memo keyed by its footprint would return stale results. Remove `memo(..)` or make the producer fresh",
+                    "only `evaluation = fresh` producers memoize: a history_dependent output depends on more than its current inputs, so a memo keyed by its footprint would return stale results. Remove `memo(..)` or make the producer fresh",
                 ));
             }
             if entry.word()? != "fresh" {
@@ -49,12 +48,6 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                         ));
                     }
                 }
-            }
-            if entry.word()? == "merge_only" && attrs.has("required") {
-                return Err(Error::new(
-                    entry.span(),
-                    "a merge_only producer settles when branches merge, so it cannot be `required` on every edit. Remove `required` or choose `fresh` or `history_dependent`",
-                ));
             }
             evaluation
         }

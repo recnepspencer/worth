@@ -5,6 +5,8 @@
 
 mod apply;
 mod authorized;
+mod merge_plan;
+pub(crate) use merge_plan::{settled_digest, GraphPlan};
 mod blobs;
 mod detach;
 pub(crate) use detach::Destination;

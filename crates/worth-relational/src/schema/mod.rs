@@ -53,6 +53,7 @@ pub struct Schema(Arc<Catalog>);
 
 #[derive(Default)]
 struct Catalog {
+    graph_binding: Option<[u8; 32]>,
     program_name: Option<&'static str>,
     tables: BTreeSet<TableId>,
     aspects: BTreeMap<SchemaAspectId, AspectDecl>,
@@ -84,6 +85,10 @@ pub struct SchemaBuilder(Catalog);
 impl Schema {
     pub fn builder() -> SchemaBuilder {
         SchemaBuilder::default()
+    }
+
+    pub(crate) fn graph_binding(&self) -> Option<[u8; 32]> {
+        self.0.graph_binding
     }
 
     pub(crate) fn program_name(&self) -> Option<&'static str> {
@@ -191,6 +196,11 @@ impl SchemaBuilder {
     /// Bind the host's checked program name. Direct schemas default to unnamed.
     pub fn program_name(mut self, name: &'static str) -> Self {
         self.0.program_name = Some(name);
+        self
+    }
+
+    pub fn merge_graph_binding(mut self, binding: Option<[u8; 32]>) -> Self {
+        self.0.graph_binding = binding;
         self
     }
 

@@ -93,6 +93,11 @@ pub(crate) fn seal(
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     let (settled, checked) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
     let (writes, home) = checked.into_writes();
+    if let Some(plan) = &tx.governed.graph
+        && Some(super::settled_digest(plan.structural, &writes)?) != plan.expected
+    {
+        return Err(Error::MergePlanChanged);
+    }
     if !tx.reference.is_live()
         && home
             .iter()

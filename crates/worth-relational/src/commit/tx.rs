@@ -222,12 +222,16 @@ impl Tx {
 
     /// The identity of the next entity of `table` this action creates.
     pub(super) fn mint(&mut self, table: TableId) -> EntityId {
-        let slot = Derivation::new(Domain::Slot)
+        let seed = Derivation::new(Domain::Slot)
             .fixed(&self.branch.get().to_le_bytes())
-            .fixed(&self.reference.clock.to_le_bytes())
-            .fixed(&self.nonce.to_le_bytes())
-            .fixed(&self.created.to_le_bytes())
-            .slot();
+            .fixed(&self.reference.clock.to_le_bytes());
+        let slot = match &mut self.governed.graph {
+            Some(plan) => plan.slot(seed, self.reference.movement_generation()),
+            None => seed
+                .fixed(&self.nonce.to_le_bytes())
+                .fixed(&self.created.to_le_bytes())
+                .slot(),
+        };
         self.created += 1;
         EntityId::new(table, slot, 0)
     }
@@ -357,7 +361,7 @@ impl Tx {
         })
     }
 
-    pub(super) fn candidate_rows(&self, changes: &[RowChange]) -> Result<RowSpace, Error> {
+    pub(crate) fn candidate_rows(&self, changes: &[RowChange]) -> Result<RowSpace, Error> {
         let mut rows = self.rows.base().clone();
         rows.apply_phased(changes, self.commit_clock()?)?;
         Ok(rows)

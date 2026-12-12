@@ -109,7 +109,13 @@ impl Home {
         let touched = writes.touched();
         let audience = Audience::new(actor, target.id, self.now()?);
         let rules = match (policy, evidence) {
-            (Some(policy), Some(_)) => triggered(policy, keys, &touched, [rows.0, rows.1])?,
+            (Some(policy), Some(_)) => triggered(
+                policy,
+                keys,
+                &touched,
+                [rows.0, rows.1],
+                writes.candidate.as_ref(),
+            )?,
             _ => Vec::new(),
         };
         // Recorded approvals are read only for a quorum to count them.
@@ -253,7 +259,7 @@ impl MergeAdmitted {
     /// Keep both sides' authority live through publication of a checked merge.
     pub(super) fn record(self, tx: &mut Tx, source: BranchId) -> Result<(), Error> {
         if let Some(mover) = self.mover
-            && tx.schema.has_floors()
+            && (tx.schema.has_floors() || tx.governed.graph.is_some())
         {
             tx.fence_group_access(Audience::new(mover.principal(), source, mover.at()))?;
             tx.fence_group_access(mover)?;

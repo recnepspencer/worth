@@ -27,6 +27,7 @@ use worth_value::PersistentNameId;
 
 /// What settling a merge's deleted entities reads.
 pub(super) struct Deletions<'a> {
+    pub(super) graphs: Option<&'a super::merge_graph::Graphs>,
     pub(super) sides: &'a MergeSides<'a>,
     pub(super) derived: &'a BTreeSet<SchemaAspectId>,
     pub(super) resolutions: &'a Resolutions,
@@ -85,7 +86,7 @@ impl Deletions<'_> {
                 continue;
             }
             if let Some((side, keeper)) = self.kept_by(entity, keys)? {
-                writes.extend(restore(rows, (keeper, self.derived), entity)?);
+                writes.extend(restore(rows, (keeper, self.derived), entity, self.graphs)?);
                 restored.insert(entity, side);
                 continue;
             }
@@ -113,7 +114,9 @@ impl Deletions<'_> {
                     if !edges.insert(edge) {
                         continue;
                     }
-                    if self.removable(&key, &mut found)? {
+                    if self.graphs.is_some_and(|g| g.owns_edge(edge))
+                        || self.removable(&key, &mut found)?
+                    {
                         // An identified edge's row goes with it, as an
                         // action's delete of the endpoint takes it.
                         let followed = edge.row(rows)?;
@@ -274,6 +277,7 @@ fn restore(
     rows: &mut Draft,
     (keeper, derived): (&RowSpace, &BTreeSet<SchemaAspectId>),
     entity: EntityId,
+    graphs: Option<&super::merge_graph::Graphs>,
 ) -> Result<Vec<(RowKey, Option<Cell>)>, Error> {
     let mut kept: Vec<(RowKey, Cell)> = Vec::new();
     let Some(directory) = keeper.get(&directory_key(entity))? else {
@@ -301,6 +305,9 @@ fn restore(
         rows.put(*key, cell.clone())?;
     }
     for (edge, fields) in edges {
+        if graphs.is_some_and(|g| g.owns_edge(edge)) {
+            continue;
+        }
         let other = if edge.from == entity {
             edge.to
         } else {

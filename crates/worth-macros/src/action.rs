@@ -9,7 +9,7 @@ use crate::attr::{Attrs, Value};
 use crate::fields::{emit_row, named_fields};
 
 const KEYS: &str =
-    "action, version, writes(..), effect, fresh_auth(..), requires, quorum, bypassable_by";
+    "action, version, writes(..), recompute(..), effect, fresh_auth(..), requires, quorum, bypassable_by";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -27,6 +27,15 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
     };
     let mut posture = TokenStream::new();
+    if let Some(entry) = attrs.take("recompute")? {
+        let inputs = entry.names()?;
+        let Some((subject, fields)) = inputs.split_first() else {
+            return Err(Error::new(entry.span(), "recompute needs a subject entity"));
+        };
+        posture.extend(quote!(.recompute::<#subject>(&[
+            #(::worth_query_decl::EntityRef::<#subject>::graph_input(#fields)),*
+        ])));
+    }
     if let Some(entry) = attrs.take("effect")? {
         match entry.word()?.as_str() {
             "pure" => {}

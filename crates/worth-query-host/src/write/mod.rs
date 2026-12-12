@@ -95,17 +95,24 @@ pub(crate) fn write_in<P, A, R, E: From<Error>>(
     decl: Option<&ActionDecl>,
     write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, E>,
 ) -> Result<(R, Option<String>), E> {
+    let view = tx.view().map_err(Error::from)?;
+    write_over(core, tx, &view, decl, write)
+}
+
+/// Actions and graph steps share the same write set and draft vocabulary.
+/// The merge supplies the disclosure of its authored candidate.
+pub(crate) fn write_over<P, A, R, E: From<Error>>(
+    core: &Arc<Core>,
+    tx: &mut Tx,
+    view: &worth_relational::ReadView,
+    decl: Option<&ActionDecl>,
+    write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, E>,
+) -> Result<(R, Option<String>), E> {
     let mut log = WriteLog {
         effects_admitted: decl.is_some_and(action::sends_effects),
         ..WriteLog::default()
     };
-    let answer = {
-        // Visibility is judged at the head the transaction writes onto,
-        // on the very root it began on: the write door opens no second
-        // snapshot a commit landing in between could move.
-        let view = tx.view().map_err(Error::from)?;
-        write(&mut Draft::new(tx, core, &view, &mut log))?
-    };
+    let answer = write(&mut Draft::new(tx, core, view, &mut log))?;
     if let Some(decl) = decl {
         action::confine(decl, &log)?;
     }

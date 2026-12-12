@@ -73,6 +73,8 @@ impl From<worth_relational::Error> for Error {
             | Rel::MergeConflicts { .. }
             | Rel::StalePlan
             | Rel::ActionPlanSpent
+            | Rel::RecomputeRefused
+            | Rel::GraphReplayUnsupported
             | Rel::MergePlanChanged
             | Rel::Stage { .. }
             | Rel::DerivedCycle { .. }

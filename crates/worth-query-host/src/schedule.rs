@@ -12,12 +12,12 @@ use worth_query_decl::WorthAction;
 use worth_relational::{Fired, Occurrence, Receipt, SchedulePosture};
 use worth_signal::Tick;
 
-use crate::home::{Core, Handler, Home, ScheduleRegistry};
+use crate::home::{ActionRegistry, Core, Handler, Home};
 use crate::lifecycle::FrontDoorOp;
 use crate::write::{action_id, schedulable, write_in, Draft};
 use crate::Error;
 
-impl ScheduleRegistry {
+impl ActionRegistry {
     /// Registers `handler` as what every schedule of action `A` does when
     /// it fires: writes as the defining principal, confined to the rows
     /// `A` declares, sending effects only when `A`'s posture is external.

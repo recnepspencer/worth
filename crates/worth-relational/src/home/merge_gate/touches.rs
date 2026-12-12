@@ -108,6 +108,7 @@ pub(in crate::home) fn touched_rows<const N: usize>(
 #[derive(Default)]
 pub(in crate::home) struct Writes {
     pub(in crate::home) required: BTreeMap<RowRef, Rights>,
+    pub(super) candidate: Option<RowSpace>,
 }
 
 impl Writes {
@@ -118,7 +119,13 @@ impl Writes {
     ) -> Result<Self, Error> {
         let changes = Changes::merging(inputs, Some(&tx.rows));
         let judged = changes.authority_keys(&tx.schema, keys)?;
-        Self::merging(&tx.schema, &judged, [tx.rows.base(), &inputs.source])
+        let mut writes = Self::merging(&tx.schema, &judged, [tx.rows.base(), &inputs.source])?;
+        if tx.governed.graph.is_some() {
+            let candidate = tx.candidate(None)?;
+            writes.include(&tx.schema, &judged, [tx.rows.base(), &candidate.rows])?;
+            writes.candidate = Some(candidate.rows);
+        }
+        Ok(writes)
     }
 
     pub(super) fn merging(

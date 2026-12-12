@@ -32,7 +32,9 @@ mod keyed;
 mod lanes;
 mod leases;
 mod live;
+mod merge_candidate;
 mod merge_gate;
+mod merge_graph;
 mod merge_inputs;
 mod merge_policy;
 mod merge_preview;
@@ -91,6 +93,8 @@ pub use driving::{Dispatch, DriveReport, EffectDriver, Probe, ProviderAttempt, P
 pub use home_records::HomeRecords;
 pub use keyed::{KeyedOutcome, KeyedRun};
 pub use live::{EntryWatch, LiveChange, Polled, Subscription};
+pub use merge_candidate::MergeCandidate;
+pub use merge_graph::MergeGraph;
 pub use merge_preview::MergeLanding;
 pub use merging::{MergeOptions, MergePreview};
 pub use noted::{ForkPlan, ForkProtection};
@@ -124,6 +128,7 @@ pub(crate) struct Writer {
 }
 
 pub(crate) struct Shared {
+    graphs: std::sync::OnceLock<merge_graph::Graphs>,
     pub(crate) schema: Schema,
     declarations: declarations::Declarations,
     pub(crate) store: Store,

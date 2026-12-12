@@ -65,6 +65,9 @@ impl Declarations {
                 .fixed(&ordinal.to_le_bytes())
                 .fixed(&decl.output().get().to_le_bytes());
         }
+        if let Some(graphs) = schema.graph_binding() {
+            hash = hash.framed(b"merge-graphs").fixed(&graphs);
+        }
         // Keep the program independently comparable so a layout change
         // retains its own refusal. No second frame means an unnamed schema,
         // distinct even from a supplied empty name. Versions may roll forward.

@@ -71,7 +71,13 @@ impl<'a, P, A> Draft<'a, P, A> {
     /// transaction's read set, so the commit rebases onto a moved head
     /// only while the row stays visible there.
     pub(super) fn visible(&mut self, entity: EntityId) -> Result<(), Error> {
-        match self.log.created.contains(&entity) || self.tx.visible(entity)? {
+        let seen = self.log.created.contains(&entity)
+            || if self.view.is_candidate() {
+                self.view.exists(entity)?
+            } else {
+                self.tx.visible(entity)?
+            };
+        match seen {
             true => Ok(()),
             false => Err(Error::NotFound(entity)),
         }

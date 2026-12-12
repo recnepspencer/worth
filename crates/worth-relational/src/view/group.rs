@@ -57,7 +57,7 @@ impl ReadView {
         let now = self.root.reference(self.branch)?;
         // Compare grant lanes and time windows at the same relation epoch.
         // Unrelated relation churn is not evidence of a membership change.
-        if origin.commit() != old.head
+        if (!origin.is_candidate() && origin.commit() != old.head)
             || old.rewinds != now.rewinds
             || old.movement_generation > now.movement_generation
             || selected.row() != current.row()

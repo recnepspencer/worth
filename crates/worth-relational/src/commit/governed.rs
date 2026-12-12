@@ -37,6 +37,8 @@ pub(crate) struct Governed {
     /// The principal a movement is made for when its transaction binds no
     /// actor (a merge's), judged at the instant the movement was admitted.
     pub(crate) mover: Option<Audience>,
+    /// Structural plan and reviewed settlement, checked again after the final output.
+    pub(crate) graph: Option<Box<super::GraphPlan>>,
     /// For a merge: the source head and every base it lands from.
     pub(crate) landing: Option<(CommitId, Vec<CommitId>)>,
     /// The commit a pick or revert replays.

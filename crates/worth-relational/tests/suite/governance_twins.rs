@@ -136,7 +136,9 @@ fn reviewed(home: &Home) -> (String, Option<String>, MergeReadiness) {
             (principal(ALICE).into(), principal(ALICE)),
         )
         .unwrap();
-    let MergeLanding { preview, landed } = landing;
+    let MergeLanding {
+        preview, landed, ..
+    } = landing;
     let shown = format!(
         "conflicts {:?} fast-forward {} up-to-date {}",
         preview.conflicts, preview.fast_forward, preview.up_to_date

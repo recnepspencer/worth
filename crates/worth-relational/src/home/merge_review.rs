@@ -79,11 +79,16 @@ impl Home {
         let mut selected = Vec::new();
         let mut review = self.reviewed(preview, &root, pair, &accepted, Some(reader))?;
         let [into, from] = bound;
-        if choices
-            .plan(root.home, into, from, &review.plan.1)?
-            .digest()
-            != expected
-        {
+        let digest = if self.shared.graphs.get().is_some() {
+            self.reviewed(preview, &root, pair, choices, Some(reader))?
+                .plan
+                .2
+        } else {
+            choices
+                .plan(root.home, into, from, &review.plan.1)?
+                .digest()
+        };
+        if digest != expected {
             return Err(Error::MergePlanChanged);
         }
         // A parent choice can expose a second conflict on a holder or
@@ -135,7 +140,13 @@ impl Home {
             return Ok(None);
         }
         let choices = resolutions(&draft.choices);
-        let (_, _, _, digest) = self.plan(&root, pair.0, pair.1, &choices)?;
+        let digest = if self.shared.graphs.get().is_some() {
+            self.reviewed(&_pass, &root, pair, &choices, Some(reader))?
+                .plan
+                .2
+        } else {
+            self.plan(&root, pair.0, pair.1, &choices)?.3
+        };
         Ok(Some((choices, digest)))
     }
 

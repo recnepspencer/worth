@@ -7,7 +7,7 @@ use worth_id::{BranchId, CommitId};
 use worth_merge::MergePlanDigest;
 
 use super::{Home, MergeOptions};
-use crate::commit::DbRoot;
+use crate::commit::{Advance, Advancing, DbRoot};
 use crate::git::{MergeOutcome, Resolutions, SharedCounters};
 use crate::rows::{RowKey, RowSpace};
 use crate::view::Reader;
@@ -174,5 +174,16 @@ impl Home {
             keys: p.keys,
         };
         Ok((inputs, Some((p.blind, p.decisions))))
+    }
+}
+
+/// How a merge commit of source head `from` advances its target: its clock
+/// is one past both parents' (the Lamport merge clock), so the rows it
+/// writes are stamped newer than any row either history holds.
+pub(super) fn merge_advancing(from: CommitId) -> Advancing {
+    Advancing {
+        advance: Advance::Merge,
+        merge_source: Some(from),
+        adopts: None,
     }
 }

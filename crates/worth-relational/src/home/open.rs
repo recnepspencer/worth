@@ -284,6 +284,7 @@ impl Home {
         let pages = root.pages.clone();
         pages.activate(&store)?;
         let shared = Shared {
+            graphs: Default::default(),
             declarations,
             schema,
             config,

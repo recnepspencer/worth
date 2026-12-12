@@ -25,6 +25,13 @@ pub struct EntityRef<E> {
 }
 
 impl<E: WorthEntity> EntityRef<E> {
+    /// A merge input reference to a subject of this exact type.
+    pub const fn graph_input<R: WorthEntity, const I: u16>(
+        field: crate::FieldRef<R, Self, I>,
+    ) -> crate::FieldId {
+        field.id()
+    }
+
     /// Admits `id` as a row of `E`, refusing ids of any other table.
     pub fn new(id: EntityId) -> Result<Self, Error> {
         if id.table() != E::ENTITY.table() {

@@ -20,15 +20,16 @@ use worth_id::{BranchId, CommitId};
 use worth_merge::{MergeAdvance, MergePlanDigest};
 
 use super::blind::observing;
-use super::merge_inputs::{merge_inputs, written, MergeInputs, Planning};
-use super::merging::{merge_advancing, MergePreview};
+use super::merge_candidate::{landing, MergeCandidate};
+use super::merge_inputs::{merge_advancing, merge_inputs, written, MergeInputs, Planning};
+use super::merging::MergePreview;
 use super::Home;
 use crate::commit::{follow_identified_edges, settle_unsealed, DbRoot, Tx};
 use crate::constraints::{FloorCheck, Observes};
 use crate::git::{ConflictKind, MergeConflict, Resolutions};
 use crate::lifecycle::Transition;
 use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
-use crate::rows::{directory_key, Draft, RowKey, OUTPUTS};
+use crate::rows::{directory_key, Draft, RowKey};
 use crate::schema::RefMove;
 use crate::view::{Landing, ReadView, Reader};
 use crate::Error;
@@ -49,6 +50,7 @@ pub struct MergeLanding {
     /// Derived outputs are settled as the merge commit's own seal settles
     /// them, to judge the laws, but none is listed.
     pub landed: Option<Landing>,
+    pub candidate: Option<MergeCandidate>,
 }
 
 impl Home {
@@ -83,7 +85,7 @@ impl Home {
         resolutions: &Resolutions,
         reader: Option<Reader>,
     ) -> Result<Reviewed, Error> {
-        let (into, from, (advance, bases), digest) =
+        let (into, from, (advance, bases), mut digest) =
             self.plan(root, target, source, resolutions)?;
         let up_to_date = advance == MergeAdvance::UpToDate;
         let inputs = merge_inputs(root, (into, from), &bases)?;
@@ -114,6 +116,7 @@ impl Home {
             .as_ref()
             .map(|views| observing(views, (head, source_rows)));
         let mut captured = None;
+        let mut candidate = None;
         let (mut conflicts, landed, draft) = match (up_to_date, fast_forward) {
             (true, _) => {
                 let shown = views.as_ref().map(|_| Landing::default());
@@ -151,6 +154,10 @@ impl Home {
                     inputs: &inputs,
                     blind: &blind,
                     observes: observer,
+                    graph: (advance == MergeAdvance::Diverged
+                        && self.shared.graphs.get().is_some())
+                    .then_some(digest),
+                    reader,
                 };
                 let (conflicts, merged) = match (
                     self.merged_on(&merge, resolutions, Planning::Capture(&mut captured))?,
@@ -175,8 +182,18 @@ impl Home {
                         merge.observes.as_ref(),
                     )?;
                 }
+                if let Some(tx) = &merged
+                    && merge.graph.is_some()
+                {
+                    digest = tx.reviewed_digest(digest)?;
+                }
                 let shown = match (&merged, &views) {
-                    (Some(tx), Some((view, source))) => Some(landing(view, tx, source)?),
+                    (Some(tx), Some((view, other))) => {
+                        let snapshot = tx.candidate(None)?;
+                        let shown = landing(view, tx, other, &snapshot.rows)?;
+                        candidate = Some(MergeCandidate::new(view, source, from, digest, snapshot));
+                        Some(shown)
+                    }
                     _ => None,
                 };
                 (conflicts, shown, merged.map(|tx| (RefMove::Merge, tx.rows)))
@@ -227,6 +244,13 @@ impl Home {
                     up_to_date,
                 },
                 landed,
+                candidate: MergeCandidate::selected(
+                    candidate,
+                    &views,
+                    source,
+                    up_to_date,
+                    fast_forward,
+                ),
             },
             plan: (from, bases, digest),
             inputs,
@@ -236,9 +260,7 @@ impl Home {
         })
     }
 
-    /// The heads of `target` and `source` on `root`, how merging moves the
-    /// target with their merge bases, and the digest of the plan
-    /// `resolutions` make.
+    /// Structural plan before binding any graph results.
     pub(super) fn plan(
         &self,
         root: &DbRoot,
@@ -263,6 +285,15 @@ impl Home {
         let mut tx = self.begin_on(merge.pass, merge.root.clone(), target, None)?;
         tx.advancing = merge_advancing(from);
         tx.previewer = merge.observes.clone();
+        if let Some(plan) = merge.graph {
+            tx.governed.graph = Some(crate::commit::GraphPlan::new(plan, None));
+            tx.observer = Some(
+                merge
+                    .reader
+                    .ok_or(Error::RecomputeRefused)?
+                    .on(target, self.now()?),
+            );
+        }
         self.merged(tx, merge.inputs, (resolutions, merge.blind), planning)
     }
 
@@ -278,7 +309,7 @@ impl Home {
         decided: (&Resolutions, &BTreeSet<RowKey>),
         planning: Planning<'_>,
     ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
-        let (mut tx, conflicts) = match self.merge_on(tx, inputs, decided, planning) {
+        let (mut tx, conflicts) = match self.merge_on(tx, inputs, decided, planning, None) {
             Ok(merged) => merged,
             Err(refused) => return law_conflicts(Err(refused)).map(Err),
         };
@@ -290,6 +321,9 @@ impl Home {
         // from them with the claims they move, before the laws judge them,
         // exactly as sealing the merge commit will.
         let workers = self.shared.config.workers;
+        if tx.governed.graph.is_some() {
+            tx.refresh_scopes(&tx.rows.changes()?)?;
+        }
         let checked = follow_identified_edges(&mut tx)
             .and_then(|()| settle_unsealed(&mut tx, workers))
             .and_then(|()| tx.check());
@@ -323,6 +357,8 @@ pub(super) struct Merge<'m> {
     /// What its reader observes, when it has one: only those claim
     /// collisions and producer refusals decide its answer.
     pub(super) observes: Option<Observes>,
+    pub(super) graph: Option<MergePlanDigest>,
+    pub(super) reader: Option<Reader>,
 }
 
 /// A preview worked out on one root, with what readiness reads of it.
@@ -339,16 +375,6 @@ pub(super) struct Reviewed {
     pub(super) views: Option<(ReadView, ReadView)>,
     /// The source's changed keys the reader reads (all, with no reader).
     pub(super) visible: BTreeSet<RowKey>,
-}
-
-/// What the merge `tx` holds would land on `view`'s head, as its audience
-/// would see it there.
-fn landing(view: &ReadView, tx: &Tx, source: &ReadView) -> Result<Landing, Error> {
-    let rows = tx.candidate(None)?.rows;
-    let changes = tx.rows.changes()?;
-    let authored = changes.iter().filter(|change| change.phase != OUTPUTS);
-    let keys = authored.map(|change| change.key).collect();
-    view.landing_onto(&rows, source, keys)
 }
 
 /// A law or row-rule refusal of the merged rows as the one conflict it

@@ -122,6 +122,9 @@ impl Home {
         by: Option<ReplayAs>,
         note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
+        if self.shared.graphs.get().is_some() {
+            return Err(Error::GraphReplayUnsupported);
+        }
         let mut tx = self.begin_tx(pass, branch, by.map(|by| by.actor))?;
         let root = Arc::clone(&tx.base);
         let node = match by {
@@ -279,7 +282,11 @@ impl Home {
             .gesture_of
             .ok_or(Error::NotAGesture(gesture))?;
         let (into, from) = (root.reference(parent)?.head, root.reference(gesture)?.head);
-        let inputs = merge_inputs(&root, (into, from), &root.graph.merge_bases(into, from)?)?;
+        let (advance, bases) = root.graph.advance(into, from)?;
+        if self.shared.graphs.get().is_some() && advance == worth_merge::MergeAdvance::Diverged {
+            return Err(Error::GraphReplayUnsupported);
+        }
+        let inputs = merge_inputs(&root, (into, from), &bases)?;
         let mut tx = self.begin_tx(&pass, parent, by)?;
         if let Some(actor) = by
             && tx.schema.has_floors()
@@ -303,8 +310,13 @@ impl Home {
         );
         let unjudged = BTreeSet::new();
         let decided = (&Resolutions::new(), &unjudged);
-        let (mut tx, conflicts) =
-            self.merge_on(tx, &inputs, decided, super::merge_inputs::Planning::Compute)?;
+        let (mut tx, conflicts) = self.merge_on(
+            tx,
+            &inputs,
+            decided,
+            super::merge_inputs::Planning::Compute,
+            None,
+        )?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),

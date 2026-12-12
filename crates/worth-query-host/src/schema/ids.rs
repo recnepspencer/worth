@@ -68,3 +68,31 @@ pub(crate) fn empty_slot(kind: ValueKind) -> Value {
 pub(crate) fn holds(kind: ValueKind, value: &Value) -> bool {
     value.kind() == kind
 }
+
+/// Bind the ordered graph routes as part of the installed declarations.
+/// Existing programs without graph families retain their original binding.
+pub(super) fn graph_binding(program: &worth_query_decl::ProgramDecl) -> Option<[u8; 32]> {
+    let mut binding = None;
+    for action in program.parts().actions {
+        let Some((subject, via)) = action.merge_graph() else {
+            continue;
+        };
+        let mut hash = binding
+            .unwrap_or_else(|| worth_id::Derivation::new(Domain::Declarations))
+            .framed(action.name().as_bytes())
+            .fixed(&action.version().to_le_bytes())
+            .framed(subject.as_bytes())
+            .u64(usize_to_u64(via.len()));
+        for field in via {
+            hash = hash
+                .framed(field.row().as_bytes())
+                .u64(usize_to_u64(field.index()));
+        }
+        hash = hash.u64(usize_to_u64(action.written().len()));
+        for output in action.written() {
+            hash = hash.framed(output.row().as_bytes());
+        }
+        binding = Some(hash);
+    }
+    binding.map(worth_id::Derivation::finish)
+}

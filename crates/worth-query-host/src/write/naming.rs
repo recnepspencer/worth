@@ -9,6 +9,16 @@ use super::Draft;
 use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
+    /// The current name of a visible holder, including earlier writes in
+    /// this attempt. The holder-index read participates in the commit fence.
+    pub fn name_of<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<EntityName>, Error>
+    where
+        P: Declares<E>,
+    {
+        self.visible(id.id())?;
+        Ok(self.tx.name_of(id.id())?)
+    }
+
     /// Gives row `id` a persistent name of declared scheme `scheme`, born
     /// from `occurrence` (the stable bytes that identify how it arose).
     pub fn name_entity<E: WorthEntity>(

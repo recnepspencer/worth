@@ -166,10 +166,17 @@ pub(crate) fn triggered<'p>(
     keys: &BTreeSet<RowKey>,
     touched: &[RowRef],
     sides: [&RowSpace; 2],
+    candidate: Option<&RowSpace>,
 ) -> Result<Vec<&'p ApprovalDecl>, Error> {
     let mut rules = Vec::new();
     for rule in policy.approvals() {
-        if triggers(rule.touch(), keys, touched, sides)? {
+        if triggers(rule.touch(), keys, touched, sides)?
+            || (matches!(rule.touch(), ApprovalTouch::Aspect(_))
+                && match candidate {
+                    Some(after) => triggers(rule.touch(), keys, touched, [sides[0], after])?,
+                    None => false,
+                })
+        {
             rules.push(rule);
         }
     }
@@ -242,7 +249,7 @@ impl Home {
         };
         let sides = [head, &inputs.source];
         let touched = inputs.touched(schema, keys, head, None)?;
-        Ok(!triggered(policy, keys, &touched, sides)?.is_empty())
+        Ok(!triggered(policy, keys, &touched, sides, None)?.is_empty())
     }
 }
 

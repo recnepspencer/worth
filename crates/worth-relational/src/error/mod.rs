@@ -141,6 +141,10 @@ pub enum Error {
     },
     /// The merge plan presented is not the one previewed.
     MergePlanChanged,
+    /// A declared merge graph could not be built. Never carries application data.
+    RecomputeRefused,
+    /// A single-parent replay cannot carry a declared merge graph.
+    GraphReplayUnsupported,
     /// The approved action input or subject has changed.
     StalePlan,
     /// The action digest has already committed.
@@ -307,6 +311,8 @@ impl fmt::Display for Error {
             Self::MergeConflicts { conflicts } => write!(f, "{conflicts} merge conflicts remain; preview the merge and resolve them with a plan"),
             Self::StalePlan => f.write_str("the action plan changed"),
             Self::ActionPlanSpent => f.write_str("the action plan already committed"),
+            Self::RecomputeRefused => f.write_str("merge graph recomputation refused"),
+            Self::GraphReplayUnsupported => f.write_str("graph programs require a branch merge"),
             Self::MergePlanChanged => f.write_str("the merge plan no longer matches the previewed digest; preview again"),
             Self::Stage { stage, cause } => write!(f, "batch stage {stage} refused: {cause}"),
             Self::Naming(why) => write!(f, "naming: {why}"),

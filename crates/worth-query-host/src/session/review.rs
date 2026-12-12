@@ -22,6 +22,7 @@ pub struct MergeReview {
     fast_forward: bool,
     up_to_date: bool,
     landed: Option<Landed>,
+    candidate: Option<worth_relational::MergeCandidate>,
     pub(super) readiness: MergeReadiness,
 }
 
@@ -34,8 +35,28 @@ struct Landed {
 }
 
 impl MergeReview {
+    /// Pin the settled proposal under the reviewing session's disclosure.
+    /// There is no candidate until the visible conflicts are resolved.
+    /// A publication or authority change invalidates this speculative pin.
+    pub fn candidate<P>(
+        &self,
+        session: &super::Session<P>,
+    ) -> Result<Option<crate::PinnedSnapshot<P>>, Error> {
+        let Some(candidate) = &self.candidate else {
+            return Ok(None);
+        };
+        let reader = session.reader();
+        let mut fenced = session.core.open_view(session.branch()?, reader, None)?;
+        fenced.view = candidate.pin(&fenced.view)?;
+        Ok(Some(crate::PinnedSnapshot::from_view(
+            &session.core,
+            fenced,
+            reader,
+        )))
+    }
+
     /// The digest sealing the plan: the heads, the bases and every
-    /// resolution.
+    /// resolution, plus the settled branch delta for a recomputed graph.
     pub fn digest(&self) -> MergePlanDigest {
         self.digest
     }
@@ -135,6 +156,7 @@ pub(super) fn review(
     };
     Ok(MergeReview {
         digest: preview.digest,
+        candidate: landing.candidate,
         fields: attributed::field_conflicts(core, &preview.conflicts),
         conflicts: preview.conflicts,
         fast_forward: preview.fast_forward,

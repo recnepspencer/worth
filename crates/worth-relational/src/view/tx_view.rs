@@ -51,6 +51,7 @@ impl Tx {
     pub(crate) fn group_audience(&mut self) -> Result<Audience, Error> {
         let actor = self
             .actor
+            .or(self.governed.graph.as_ref().and(self.observer))
             .ok_or(Error::Schema("group reads require an actor"))?;
         self.fence_group_access(actor)?;
         if !self.allows_on_branch(Ability::Enter)? {
@@ -174,6 +175,11 @@ impl Tx {
     /// whose rows, or whose authority over them, it did not read. Costs
     /// one visibility decision per row of the table.
     pub fn read_table(&mut self, table: TableId) -> Result<(), Error> {
+        // A merge cannot rebase. Both heads and disclosure are fenced, so a
+        // subject-indexed query needs no scan of the committed directory.
+        if self.governed.graph.is_some() {
+            return self.fence_group_access(self.audience()?);
+        }
         let mut placed = Vec::new();
         self.rows
             .scan_committed(&directory_range(table), |key, cell| {

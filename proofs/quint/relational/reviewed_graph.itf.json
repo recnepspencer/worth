@@ -1,0 +1,13 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "diverged", "left": { "#bigint": "5" }, "right": { "#bigint": "2" }, "total": { "#bigint": "7" }, "names": { "#bigint": "1" }, "edges": { "#bigint": "1" }, "proposed": { "#bigint": "0" }, "outcome": "ok" },
+    { "#meta": { "index": 1 }, "op": "review", "left": { "#bigint": "5" }, "right": { "#bigint": "2" }, "total": { "#bigint": "7" }, "names": { "#bigint": "1" }, "edges": { "#bigint": "1" }, "proposed": { "#bigint": "11" }, "outcome": "ok" },
+    { "#meta": { "index": 2 }, "op": "refuse", "left": { "#bigint": "5" }, "right": { "#bigint": "2" }, "total": { "#bigint": "7" }, "names": { "#bigint": "1" }, "edges": { "#bigint": "1" }, "proposed": { "#bigint": "11" }, "outcome": "refused" },
+    { "#meta": { "index": 3 }, "op": "drift", "left": { "#bigint": "5" }, "right": { "#bigint": "2" }, "total": { "#bigint": "7" }, "names": { "#bigint": "1" }, "edges": { "#bigint": "1" }, "proposed": { "#bigint": "11" }, "outcome": "changed" },
+    { "#meta": { "index": 4 }, "op": "land", "left": { "#bigint": "5" }, "right": { "#bigint": "6" }, "total": { "#bigint": "11" }, "names": { "#bigint": "2" }, "edges": { "#bigint": "2" }, "proposed": { "#bigint": "11" }, "outcome": "ok" },
+    { "#meta": { "index": 5 }, "op": "undo", "left": { "#bigint": "5" }, "right": { "#bigint": "2" }, "total": { "#bigint": "7" }, "names": { "#bigint": "1" }, "edges": { "#bigint": "1" }, "proposed": { "#bigint": "11" }, "outcome": "ok" },
+    { "#meta": { "index": 6 }, "op": "redo", "left": { "#bigint": "5" }, "right": { "#bigint": "6" }, "total": { "#bigint": "11" }, "names": { "#bigint": "2" }, "edges": { "#bigint": "2" }, "proposed": { "#bigint": "11" }, "outcome": "ok" }
+  ]
+}

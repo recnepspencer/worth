@@ -49,7 +49,7 @@ impl Tx {
     /// Refreshes the recorded scopes without changing the name or lineage.
     /// A merge can bring a placement and its name from different parents.
     /// For an actor, return the lineage keys written for the first time here.
-    pub(super) fn refresh_scopes(
+    pub(crate) fn refresh_scopes(
         &mut self,
         changes: &[RowChange],
     ) -> Result<BTreeSet<RowKey>, Error> {
@@ -107,6 +107,11 @@ impl Tx {
             .collect())
     }
 
+    /// Read the current entity holder index through the tracked draft.
+    pub fn name_of(&mut self, entity: EntityId) -> Result<Option<EntityName>, Error> {
+        Ok(held_by(&mut self.rows, NameHolder::Entity(entity))?.map(PersistentName::minted))
+    }
+
     /// Split one live entity name under its declared typed rule. Read the
     /// parent's authority before exposing anything about its lineage.
     pub fn split_entity<D: WorthBinaryValue + Eq>(
@@ -150,6 +155,9 @@ impl Tx {
                     .rows
                     .get_committed(&crate::rows::directory_key(entity))?
                     .is_none()
+                || (self.governed.graph.is_some()
+                    && self.previewer.is_some()
+                    && self.visible(entity)?)
                 || self.permits(Ability::Write, entity)?))
     }
 

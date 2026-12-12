@@ -14,8 +14,6 @@ pub enum Evaluation {
     /// Depends on its own previous output; materialized, never cached by
     /// content.
     HistoryDependent,
-    /// Settles only when branches merge.
-    MergeOnly,
 }
 
 /// How far a fresh producer's output is a function of what it read, which
@@ -137,10 +135,6 @@ impl ProducerDecl {
 
     /// Settles in the same visible revision as every edit it depends on.
     pub const fn required(self) -> Self {
-        assert!(
-            !matches!(self.evaluation, Evaluation::MergeOnly),
-            "a merge_only producer settles at merge, so it cannot be required on every edit"
-        );
         Self {
             required: true,
             ..self

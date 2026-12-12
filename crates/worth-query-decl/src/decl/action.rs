@@ -54,6 +54,7 @@ pub struct ActionDecl {
     version: u16,
     fields: &'static [FieldDecl],
     writes: &'static [ActionWrite],
+    graph: Option<(&'static str, &'static [FieldId])>,
     effect: EffectPosture,
     fresh_auth: Option<AuthChallengePolicy>,
     required_ability: Option<Ability>,
@@ -67,6 +68,7 @@ impl ActionDecl {
             version,
             fields: &[],
             writes: &[],
+            graph: None,
             effect: EffectPosture::Pure,
             fresh_auth: None,
             required_ability: None,
@@ -81,6 +83,19 @@ impl ActionDecl {
     /// Whole entities, records, relations or individual fields the action writes.
     pub const fn writes(self, writes: &'static [ActionWrite]) -> Self {
         Self { writes, ..self }
+    }
+
+    /// The subject and the references from authored rows to their subject.
+    /// The whole-row write set owns the graph and its persistent names.
+    pub const fn recompute<S: crate::WorthEntity>(self, owners: &'static [FieldId]) -> Self {
+        Self {
+            graph: Some((S::ROW_NAME, owners)),
+            ..self
+        }
+    }
+
+    pub const fn merge_graph(&self) -> Option<(&'static str, &'static [FieldId])> {
+        self.graph
     }
 
     /// The action sends an external effect, so it is refused on

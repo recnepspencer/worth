@@ -98,10 +98,6 @@ pub struct LogicLevels;
 #[worth(producer = "netlist.slack", evaluation = fresh, output = Slack, reads(Cell, Drives), required, coupled(LogicLevels))]
 pub struct TimingSlack;
 
-#[derive(WorthProducer)]
-#[worth(producer = "netlist.merge_report", evaluation = merge_only, output = Slack, reads(Cell))]
-pub struct MergeReport;
-
 #[derive(WorthMultikeyIndex)]
 #[worth(index = "netlist.placement_grid", on = Placement, spatial(footprint))]
 pub struct PlacementGrid;
@@ -128,7 +124,7 @@ worth_program! {
     records: [Placement, Probe],
     relations: [Drives],
     actions: [Place],
-    producers: [LogicLevels, TimingSlack, MergeReport],
+    producers: [LogicLevels, TimingSlack],
     indexes: [PlacementGrid, WaveformTags, WaveformsByCell],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -169,7 +165,6 @@ fn netlist_producers_declare_evaluation_memo_and_coupled_required_outputs() {
     );
     assert_eq!(TimingSlack::PRODUCER.evaluation(), Evaluation::Fresh);
     assert_eq!(TimingSlack::PRODUCER.coupled_with(), ["netlist.levels"]);
-    assert_eq!(MergeReport::PRODUCER.evaluation(), Evaluation::MergeOnly);
     assert_ne!(
         Slack::FINGERPRINT.wire_tag(),
         Levels::FINGERPRINT.wire_tag()

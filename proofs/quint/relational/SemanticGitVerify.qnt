@@ -354,3 +354,77 @@ module ScopeMoveTrace {
   }
   def matches(o: State): bool = trace == o and Model::safe(model)
 }
+
+// Assumptions & Code-Path Map - reviewed graph publication.
+// Safe: the reviewer sees a fresh total and only the exact reviewed graph
+// lands. Threats: importing either branch's stale total, publishing a changed
+// recomputation, and publishing after refusal. Diverged starts after the
+// actual public fixture's edits (5,2) and (1,6) from (1,2). Both totals
+// equal 7. Only the independently merged inputs imply 11 and two names.
+// Graphs::run and Home::reviewed produce the candidate, seal compares the
+// settled digest, and undo/redo select immutable snapshots. Drift changes
+// the callback under fixed heads. The model assumes collision resistance,
+// atomic root publication and a disclosed order. It abstracts away the wire,
+// ACLs, arbitrary graph shapes, criss-cross resolution and store failures.
+module ReviewedGraphVerify {
+  const REBUILD: bool
+  const BIND: bool
+  type State = { op: str, left: int, right: int, total: int, names: int,
+                 edges: int, proposed: int, outcome: str }
+  pure val initial: State = { op: "diverged", left: 5, right: 2, total: 7,
+    names: 1, edges: 1, proposed: 0, outcome: "ok" }
+  pure def build(left: int, right: int): int = if (REBUILD) left + right else 7
+  pure def allowed(s: State, op: str): bool =
+    if (op == "review") s.proposed == 0 and s.right == 2
+    else if (op == "undo") s.right == 6
+    else if (op == "redo") s.op == "undo"
+    else Set("refuse", "drift", "land").contains(op) and s.right == 2 and s.proposed != 0
+
+  pure def apply(s: State, op: str): State =
+    val proposed = build(s.left, 6)
+    val result = if (op == "drift") proposed + 1 else proposed
+    if (op == "review") { ...s, op: op, proposed: proposed, outcome: "ok" }
+    else if (op == "refuse") { ...s, op: op, outcome: "refused" }
+    else if (op == "undo") { ...initial, op: op, proposed: s.proposed }
+    else if (BIND and result != s.proposed) { ...s, op: op, outcome: "changed" }
+    else { ...s, op: op, right: 6, total: result, names: 2, edges: 2, outcome: "ok" }
+
+  pure def safe(s: State): bool = all {
+    s.total == s.left + s.right,
+    s.names == (if (s.total >= 10) 2 else 1), s.edges == s.names,
+    s.proposed == 0 or s.proposed == s.left + 6,
+    s.right == 6 implies s.proposed == s.total,
+    s.op == "refuse" implies (s.outcome == "refused" and s.right == 2),
+    s.op == "drift" implies (s.outcome == "changed" and s.right == 2),
+  }
+  var s: State
+  action init = s' = initial
+  action step = {
+    nondet op = Set("review", "refuse", "drift", "land", "undo", "redo").oneOf()
+    all { allowed(s, op), s' = apply(s, op) }
+  }
+  val Safe = safe(s)
+  val witnessRedo = s.op == "redo" and s.total == 11
+  val witnessChanged = s.outcome == "changed"
+  val witnessRefused = s.outcome == "refused"
+}
+module ReviewedGraph {
+  import ReviewedGraphVerify(REBUILD = true, BIND = true).*
+}
+module ImportsBranchGraph {
+  import ReviewedGraphVerify(REBUILD = false, BIND = true).*
+}
+module PublishesChangedGraph {
+  import ReviewedGraphVerify(REBUILD = true, BIND = false).*
+}
+module ReviewedGraphTrace {
+  import ReviewedGraphVerify(REBUILD = true, BIND = true) as Model
+  var model: Model::State
+  action start = model' = Model::initial
+  action init = start
+  action step = model' = model
+  action replay(o: Model::State): bool = all {
+    Model::allowed(model, o.op), model' = Model::apply(model, o.op)
+  }
+  def matches(o: Model::State): bool = model == o and Model::safe(model)
+}

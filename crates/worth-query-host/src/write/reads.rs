@@ -103,6 +103,30 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<Q>,
     {
+        self.query_page(query, None)
+    }
+
+    /// Continue a declared query on the same attempt snapshot. A graph
+    /// sees the merged inputs for every page, before the family's writes.
+    pub fn query_after<Q: WorthQuery>(
+        &mut self,
+        query: Q,
+        cursor: &crate::Cursor,
+    ) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Q>,
+    {
+        self.query_page(query, Some(cursor))
+    }
+
+    fn query_page<Q: WorthQuery>(
+        &mut self,
+        query: Q,
+        after: Option<&crate::Cursor>,
+    ) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Q>,
+    {
         let audience = self.view.audience();
         // Reading the branch's grants for this fences them all, the
         // query's own branch right among them.
@@ -124,7 +148,7 @@ impl<P, A> Draft<'_, P, A> {
         let call = QueryCall {
             decl: &Q::QUERY,
             params: query.into_params()?,
-            after: None,
+            after,
         };
         query::run(&pinned, call)
     }
@@ -159,7 +183,13 @@ impl Fields<'_> {
         fields: &[usize],
     ) -> Result<Option<Vec<Option<Value>>>, Error> {
         let created = self.created.contains(&id);
-        if (!created && !self.tx.visible(id)?) || !self.tx.exists(id)? {
+        let visible = created
+            || if self.view.is_candidate() {
+                self.view.exists(id)?
+            } else {
+                self.tx.visible(id)?
+            };
+        if !visible || !self.tx.exists(id)? {
             return Ok(None);
         }
         let core = self.core;

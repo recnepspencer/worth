@@ -1786,6 +1786,84 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   Pick tags that every caller may see. Never select distinct tags based
   on a hidden value, identity or row's existence.
 
+### Rebuild a named graph on a diverged merge
+
+An order edit writes its lines and its totals in one action. If two branches
+each increase a different line by four, both branches may show a total of
+seven. Taking that value from either branch loses an increase. Declare the
+authored subject and its input references, and give the graph its own
+whole-row write set.
+
+```rust
+#[derive(WorthAction)]
+#[worth(action = "sale.rebuild", recompute(Order, Line::ORDER), writes(Total, Has))]
+pub struct Rebuild {}
+
+// Include Rebuild in the program's actions. Share the reconciliation
+// function with ordinary edits, which still maintain their own graph.
+let (home, _) = Home::<Sales>::builder(media, config)
+    .recompute::<Rebuild, Order>(|draft, order| {
+        let mut sum = 0_i64;
+        let mut page = draft.query(Lines { order })?;
+        loop {
+            for row in page.rows() {
+                sum += draft.row(row.id()?)?.amount;
+            }
+            let Some(cursor) = page.next() else { break };
+            page = draft.query_after(Lines { order }, cursor)?;
+        }
+        reconcile_totals(draft, order, sum)
+    })
+    .open()?;
+```
+
+Here `Line::ORDER` holds an `EntityRef<Order>`. Each changed order and
+the old and new owners of changed lines are scheduled once per evaluation,
+including deletion and moves. Declare every such input reference. Use open
+owner fields and keep the inputs and outputs together under the same
+disclosure rules. Handle a missing subject by removing its remaining graph.
+A family owns every row of its output tables, both directions of its
+relations, and the persistent names held by those entities and edges.
+Separate authored data into its own tables. A family cannot take another
+family's outputs as authored inputs. Register exactly one pure handler per
+declaration on every open. The installed declarations bind these routes.
+
+The normal merge decides the authored rows first. On a conflict, choose a
+side and preview again. The handler queries the merged inputs and the
+previous target graph, then uses the ordinary draft operations to update,
+insert, remove, relate, name, split or attach a staged blob. A query sees
+the snapshot before the steps. Point reads also see the draft's edits.
+Make the handler deterministic and free of external effects. A review,
+approval and landing can each run it. An error returns
+`REL_RECOMPUTE_REFUSED` without the handler's private details. Normal
+constraints, authorization and invariants still apply to the result.
+
+```rust
+let branches = session.branches();
+let review = branches.preview_merge(source, &choices)?;
+if let Some(candidate) = review.candidate(&session)? {
+    let totals = candidate.query(Totals { order })?;
+    inspect(totals)?;
+    branches.merge_branch(source, &choices, Some(review.digest()), None)?;
+}
+```
+
+The pin reads as this reviewer on this target. Unresolved visible conflicts
+leave no candidate. Reopen the review after a publication or a change in
+authority. The pin's proposal id is not a durable history entry. Dropping
+a review publishes nothing and leaves staged blobs under the normal upload
+retention rules. The digest binds both heads, merge bases, resolutions and
+the settled branch writes, including names and blob references. A changed
+result cannot land under the old digest. The merge writes one commit.
+
+Fast-forwards keep the source graph. Undo and redo move the whole snapshot.
+Programs with graph families refuse cherry-pick, revert, reapply of an
+undone merge and adoption of a diverged gesture with
+`REL_GRAPH_REPLAY_UNSUPPORTED`. These operations would replay already
+computed graph writes outside the reviewed two-parent merge.
+
+See the [order example and tests](../crates/worth-query-host/tests/suite/merge_graphs.rs).
+
 ## 9. Effects and schedules
 
 - **Sending.** An `effect = external` action calls `draft.send_effect(intent)`.

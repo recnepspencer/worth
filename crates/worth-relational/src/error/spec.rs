@@ -79,6 +79,8 @@ impl Error {
             Self::MergeConflicts { .. } => ErrorSpec::new("REL_MERGE_CONFLICTS", Conflict, FINAL, ORACLE, 409, "Preview the merge and resolve its conflicts with a plan."),
             Self::StalePlan => ErrorSpec::new("REL_STALE_PLAN", RefusalKind::StalePlan, FINAL, ORACLE, 409, "Preview the current action input and subject again."),
             Self::ActionPlanSpent => ErrorSpec::new("REL_ACTION_PLAN_SPENT", RefusalKind::Approval, FINAL, ORACLE, 409, "Use the original run key to retrieve its receipt."),
+            Self::RecomputeRefused => ErrorSpec::new("REL_RECOMPUTE_REFUSED", Conflict, FINAL, SAFE, 409, "Review the authored inputs and preview again."),
+            Self::GraphReplayUnsupported => ErrorSpec::new("REL_GRAPH_REPLAY_UNSUPPORTED", Validation, FINAL, SAFE, 422, "Merge a branch or move the private history pointer."),
             Self::MergePlanChanged => ErrorSpec::new("REL_MERGE_PLAN_CHANGED", Stale, FINAL, SAFE, 409, "Preview the merge again and resubmit the new plan."),
             Self::Stage { cause, .. } => staged(cause.spec()),
             Self::Naming(_) => ErrorSpec::new("REL_NAMING", Validation, FINAL, SAFE, 422, "Change the naming operation to fit the name's lineage."),

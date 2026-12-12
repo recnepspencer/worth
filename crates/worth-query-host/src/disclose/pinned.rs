@@ -130,6 +130,9 @@ impl Pinned {
         };
         let mut head = open()?;
         loop {
+            if self.origin.is_candidate() && !self.origin.candidate_current(&head.view)? {
+                return Err(stale());
+            }
             let result = head.view.group_total(&self.origin, slot, owner, bucket);
             let release = open()?;
             if head.posture == release.posture && head.view.same_movement(&release.view)? {
@@ -165,6 +168,15 @@ impl Pinned {
     pub(crate) fn posture(&self) -> Result<DisclosureFingerprint, Error> {
         if !self.follows_head {
             let current = self.current.lock()?;
+            return Ok(current.posture);
+        }
+        if self.origin.is_candidate() {
+            let current = self.core.open_view(self.branch(), self.reader, None)?;
+            if !self.origin.candidate_current(&current.view)? {
+                return Err(Error::SnapshotStale {
+                    commit: self.commit(),
+                });
+            }
             return Ok(current.posture);
         }
         let posture = Unknown::Branch.absent(self.core.posture(self.reader, self.branch()))?;

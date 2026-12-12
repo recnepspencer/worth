@@ -148,10 +148,28 @@ impl Home {
             gates.push((gate.id(), verdict));
         }
         let sides = [head, &reviewed.inputs.source];
-        let visible = &reviewed.visible;
+        let visible = &mut reviewed.visible;
         let landing = reviewed.draft.as_ref().map(|(_, draft)| draft);
-        let touched = reviewed.inputs.touched(schema, visible, head, landing)?;
-        let rules = triggered(policy, visible, &touched, sides)?;
+        let mut touched = reviewed.inputs.touched(schema, visible, head, landing)?;
+        let mut candidate = None;
+        if self.shared.graphs.get().is_some()
+            && let Some(draft) = landing
+            && let Some(proposed) = &reviewed.landing.candidate
+        {
+            let after = proposed.view();
+            let keys = draft.written().into_iter().collect();
+            let shown =
+                self.visible_keys(&(view.clone(), after.clone()), (head, after.rows()), &keys)?;
+            touched.extend(super::merge_gate::touched_rows(
+                &shown,
+                [head, after.rows()],
+            )?);
+            touched.sort();
+            touched.dedup();
+            visible.extend(shown);
+            candidate = Some(after.rows());
+        }
+        let rules = triggered(policy, visible, &touched, sides, candidate)?;
         let (approvers, stale) = approvals_of(&root.home_rows, (target, source), digest)?;
         let authors = authors_of(root, from, &bases)?;
         let audience = Audience::new(lander, target, self.now()?);

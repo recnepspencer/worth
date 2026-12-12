@@ -8,6 +8,7 @@ mod due;
 pub use due::DueWork;
 mod fenced;
 mod governance;
+mod graphs;
 mod isolated;
 pub use isolated::{IsolatedHome, RestoreReport};
 mod observed;
@@ -187,9 +188,10 @@ impl Core {
 pub(crate) type Handler =
     Arc<dyn Fn(&Arc<Core>, &mut Tx, &Occurrence) -> Result<(), Error> + Send + Sync>;
 
-/// The schedule handlers a home is opened with, by spine action id.
+/// The scheduled and merge action implementations a home is opened with.
 #[derive(Default)]
-pub(crate) struct ScheduleRegistry {
+pub(crate) struct ActionRegistry {
+    graphs: graphs::Registrations,
     pub(crate) handlers: BTreeMap<u64, (ActionDecl, Handler)>,
 }
 
@@ -197,7 +199,7 @@ pub(crate) struct ScheduleRegistry {
 /// same store, root and holders.
 pub struct Home<P> {
     pub(crate) core: Arc<Core>,
-    schedules: Arc<ScheduleRegistry>,
+    schedules: Arc<ActionRegistry>,
     program: PhantomData<fn() -> P>,
 }
 
@@ -212,7 +214,8 @@ impl<P> Clone for Home<P> {
 }
 
 impl<P> Home<P> {
-    fn from_core(core: Arc<Core>, schedules: Arc<ScheduleRegistry>) -> Result<Self, Error> {
+    fn from_core(core: Arc<Core>, schedules: Arc<ActionRegistry>) -> Result<Self, Error> {
+        schedules.install_graphs(&core)?;
         schedules.install(&core)?;
         Ok(Self {
             core,
@@ -259,10 +262,11 @@ impl<P: WorthProgram> Home<P> {
         source: StoreSource,
         config: HomeConfig,
         producers: &ProducerRegistry,
-        schedules: ScheduleRegistry,
+        schedules: ActionRegistry,
         owner: Option<InitialOwner>,
     ) -> Result<(Self, OpenReport), Error> {
         let program = P::declaration()?;
+        schedules.check_graphs(&program)?;
         let (core, report) = Core::open(
             source,
             program,

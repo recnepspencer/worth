@@ -6,16 +6,16 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{BranchId, EntityId};
 use worth_merge::{MergeAdvance, MergePlanDigest};
 
 use super::deleted::Deletions;
 use super::merge_gate::Writes;
-use super::merge_inputs::{Decisions, MergeInputs, Planning};
+use super::merge_inputs::{merge_advancing, Decisions, Planning};
 use super::merge_policy::{authors_of, resolving, MergeEvidence};
 use super::receipt::Receipt;
 use super::Home;
-use crate::commit::{Advance, Advancing, Move, RootDelta, Tx};
+use crate::commit::{Move, RootDelta, Tx};
 use crate::constraints::{reclaim_merged, reconcile_by_law, FloorCheck};
 use crate::git::{
     merge_rows, reconcile_holders, CommitKind, MergeConflict, MergeSides, Resolutions,
@@ -50,30 +50,6 @@ pub struct MergePreview {
 }
 
 impl Home {
-    /// Preview, merge and gesture adoption reconcile the same histories.
-    pub(super) fn merge_on(
-        &self,
-        tx: Tx,
-        inputs: &MergeInputs,
-        decided: (&Resolutions, &BTreeSet<RowKey>),
-        planning: Planning<'_>,
-    ) -> Result<(Tx, Vec<MergeConflict>), Error> {
-        let shared = if matches!(planning, Planning::Reuse(_)) {
-            SharedCounters::default()
-        } else {
-            SharedCounters::between(
-                &tx.base.graph,
-                inputs.heads,
-                &inputs.base_ids,
-                &tx.schema,
-                &inputs.keys,
-                tx.advancing.merge_source.is_some(),
-            )?
-        };
-        let rows = (&inputs.bases[..], &inputs.source);
-        self.three_way_on(tx, rows, &inputs.keys, decided, shared, planning)
-    }
-
     /// Track each inspected key for the commit fence. Only a replay has
     /// no shared ancestry with its supplied base. Derived outputs and
     /// unique claims are rebuilt from the merged rows.
@@ -174,6 +150,7 @@ impl Home {
         // with it, or conflicts with the side that still gives it them.
         let conflicted = conflicts.iter().map(|conflict| conflict.key).collect();
         let deletions = Deletions {
+            graphs: tx.governed.graph.as_ref().and(self.shared.graphs.get()),
             sides: &sides,
             derived: &derived,
             resolutions,
@@ -220,10 +197,13 @@ impl Home {
         let root = self.root()?;
         let rules = self.shared.schema.invariant_digest();
         let carried = root.reference(source)?.reconciled;
-        let fence_source = options.expected.is_some() || self.shared.schema.has_floors();
+        let fence_source = options.expected.is_some()
+            || self.shared.schema.has_floors()
+            || self.shared.graphs.get().is_some();
         let (into, from, (advance, bases), digest) =
             self.plan(&root, target, source, &options.resolutions)?;
-        if options.expected.is_some_and(|expected| expected != digest) {
+        let graph = advance == MergeAdvance::Diverged && self.shared.graphs.get().is_some();
+        if !graph && options.expected.is_some_and(|expected| expected != digest) {
             return Err(Error::MergePlanChanged);
         }
         let (inputs, cached) =
@@ -306,27 +286,54 @@ impl Home {
                 .into_result();
         }
         // Unreadable manual fields escalate without evaluating their conditions.
+        let mut graph_observer = None;
         let blind = match options.actor {
             Some(actor) => {
                 let views = self.views_of(&root, (target, source), Reader::new(actor))?;
                 let head = &root.head(target)?.snapshot.rows;
+                if graph {
+                    graph_observer = Some(super::blind::observing(&views, (head, source_rows)));
+                }
                 self.blind_keys(&views, (head, source_rows), &inputs.keys)?
             }
             None => BTreeSet::new(),
         };
         let mut tx = self.begin_tx(&pass, target, None)?;
-        if fence_source && tx.base.reference(source)?.head != from {
+        if (fence_source && tx.base.reference(source)?.head != from)
+            || (graph && !Arc::ptr_eq(&root, &tx.base))
+        {
             return Err(Error::MergePlanChanged);
         }
         tx.advancing = merge_advancing(from);
+        let digest = if graph {
+            let reader = Reader::new(options.actor.ok_or(Error::RecomputeRefused)?);
+            let reviewed = match options.expected {
+                Some(expected) => expected,
+                None => {
+                    self.graph_review(&root, (target, source), &options.resolutions, reader)?
+                        .plan
+                        .2
+                }
+            };
+            tx.observer = Some(reader.on(target, self.now()?));
+            tx.governed.graph = Some(crate::commit::GraphPlan::new(digest, Some(reviewed)));
+            reviewed
+        } else {
+            digest
+        };
         let planning = match cached {
             Some((seen, plan)) if seen == blind && Arc::ptr_eq(&root, &tx.base) => {
                 Planning::Reuse(plan)
             }
             _ => Planning::Compute,
         };
-        let (mut tx, conflicts) =
-            self.merge_on(tx, &inputs, (&options.resolutions, &blind), planning)?;
+        let (mut tx, conflicts) = self.merge_on(
+            tx,
+            &inputs,
+            (&options.resolutions, &blind),
+            planning,
+            graph_observer,
+        )?;
         if tx.reference.head != into {
             return Err(Error::HeadMoved { branch: target });
         }
@@ -382,16 +389,5 @@ impl Home {
             Ok(())
         })
         .into_result()
-    }
-}
-
-/// How a merge commit of source head `from` advances its target: its clock
-/// is one past both parents' (the Lamport merge clock), so the rows it
-/// writes are stamped newer than any row either history holds.
-pub(super) fn merge_advancing(from: CommitId) -> Advancing {
-    Advancing {
-        advance: Advance::Merge,
-        merge_source: Some(from),
-        adopts: None,
     }
 }

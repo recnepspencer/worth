@@ -35,17 +35,47 @@ impl Home {
         (resolutions, expected): (&Resolutions, MergePlanDigest),
     ) -> Result<Receipt, Error> {
         let pass = admit::<RecordApprovalOp>(&self.shared.admission)?;
+        // Application code must never run under the publication lock.
+        let reviewed = if self.shared.graphs.get().is_some() {
+            let root = self.root()?;
+            let review = self.graph_review(
+                &root,
+                (target, source),
+                resolutions,
+                crate::Reader::new(approver),
+            )?;
+            if review.plan.2 != expected || !review.landing.preview.conflicts.is_empty() {
+                return Err(Error::MergePlanChanged);
+            }
+            Some((root, review))
+        } else {
+            None
+        };
         let at = self.now()?;
         let key = approval_key(target, source, approver)?;
         let authorization = BranchAuthorization::all_from(self.shared.schema.policy().clone());
         self.moved(&pass, &[], |root| {
             let (into, from, (_, bases), digest) = self.plan(root, target, source, resolutions)?;
-            if digest != expected {
+            if reviewed.as_ref().map_or(digest != expected, |(seen, _)| {
+                !std::ptr::eq(seen.as_ref(), root)
+            }) {
                 return Err(Error::MergePlanChanged);
             }
             let inputs = merge_inputs(root, (into, from), &bases)?;
             let head = &root.commit(into)?.snapshot.rows;
-            let touched = inputs.touched(&self.shared.schema, &inputs.source_keys, head, None)?;
+            let mut touched =
+                inputs.touched(&self.shared.schema, &inputs.source_keys, head, None)?;
+            if let Some((_, review)) = &reviewed
+                && let Some((_, draft)) = &review.draft
+                && let Some(candidate) = &review.landing.candidate
+            {
+                touched.extend(super::merge_gate::touched_rows(
+                    &draft.written().into_iter().collect(),
+                    [head, candidate.view().rows()],
+                )?);
+                touched.sort();
+                touched.dedup();
+            }
             let facts = Facts::new(&root.home_rows, head);
             let at_source = facts.with_branch(&inputs.source);
             let admitted = authorization.authorize_approval(

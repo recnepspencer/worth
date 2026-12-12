@@ -75,6 +75,7 @@ impl Lowered {
         let policy = class::inheriting(program.parts().entities, policy);
         let mut builder = Schema::builder()
             .program_name(program.name())
+            .merge_graph_binding(ids::graph_binding(program))
             .policy(policy);
         if let Some(ability) = transitions {
             builder = builder.program_transitions(ability);

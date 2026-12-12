@@ -140,6 +140,8 @@ that owner; a second implementation is a review blocker. Paths are under
 | Generations | `worth-merge/src/history/merge_parents.rs::successor_generation` | A commit's generation: one past its newest parent. |
 | Conflict kinds | `worth-relational/src/git/conflict.rs::ConflictKind` | Every reason a key does not merge. |
 | Plan digests | `worth-merge/src/plan.rs::MergePlan` | Names a merge's decisions, independent of build order. |
+| Graph reconciliation | `worth-relational/src/home/merge_graph.rs::Graphs` | Excludes owned rows, relation kinds and lineage from three-way decisions. Routes changed authored subjects through one draft step per family. |
+| Reviewed graph result | `worth-relational/src/commit/merge_plan.rs::settled_digest` | Binds the canonical branch writes to the structural plan. The seal checks the same binding before publication. |
 | Persistent name grammar | `worth-relational/src/naming/name.rs::Grammar::mint` | Binds the kind, scheme, occurrence, roles, parents and finite or typed discriminator to one 32-byte name. |
 | Typed split label | `worth-relational/src/schema/naming.rs::NamingScheme::label` | Validates the declared role and type and frames the full fingerprint and bounded column for minting and selection. |
 | Split conflicts | `worth-relational/src/git/splits.rs::settle_splits` | Chooses a disputed subtree before holder reconciliation and checks that changed parent and child links agree. |
@@ -247,6 +249,7 @@ Undo cannot restore the deleted records.
 | Memoized readings | `worth-query-host/src/read/memo/mod.rs::PinnedSnapshot::produce` | `MemoStore::acquire` coalesces equivalent reusable readings and refuses wait cycles within a home. Publication and waiting readers check both disclosure fingerprint and pinned view identity. |
 | Persisted readings | `worth-query-host/src/read/memo/persisted.rs::Home::produce_persisted` | Uses the same computation flight. Writers serialize per slot and recheck `Home::memo` against the footprint and `ReadView::diff_from_within` before `Home::memo_put` in `worth-relational/src/home/git.rs`. |
 | Merges | `worth-query-host/src/session/merges.rs::SessionBranches::merge_branch` | `Home::merge_branch`: `CommitGraph::advance`, `by_law`. |
+| Candidate reads | `worth-query-host/src/session/review.rs::MergeReview::candidate` | Opens the settled proposal as a typed pin for its reviewing principal while both authority windows and the publication still match. |
 | Merge previews | `worth-query-host/src/session/merges.rs::SessionBranches::preview_merge` | `Home::review_merge` through `Home::reviewed`, disclosed per reader (S8). |
 | Action approvals | `worth-query-host/src/session/action_approval.rs::Session::act_approved` | `preview_action` returns the typed `ActionPlan<A>`. `approve_action` reports the caller's `ApprovalOutcome` at publication. `action_readiness_for` discloses the tally with an optional `ReadinessReason`. Only `ActionRun::seal` spends it. |
 | Merge approvals | `worth-query-host/src/session/approval.rs::MergeApproval` | `BranchAuthorization`, `quorum_progress`, approval rows. |

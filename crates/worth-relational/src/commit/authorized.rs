@@ -250,7 +250,7 @@ fn authorize_holders(
     Ok(())
 }
 
-fn logged(changes: &[crate::rows::RowChange]) -> Vec<LoggedWrite> {
+pub(crate) fn logged(changes: &[crate::rows::RowChange]) -> Vec<LoggedWrite> {
     changes
         .iter()
         .map(|change| LoggedWrite {

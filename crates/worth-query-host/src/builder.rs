@@ -15,7 +15,7 @@ use worth_relational::{InitialOwner, Occurrence, OpenReport, Unproduced};
 use worth_store::{DirectoryMode, Media, StoreSource};
 
 use crate::config::HomeConfig;
-use crate::home::{backup, Core, Home, ScheduleRegistry};
+use crate::home::{backup, ActionRegistry, Core, Home};
 use crate::produce::{ProducerReads, ProducerRegistry};
 use crate::write::Draft;
 use crate::Error;
@@ -70,7 +70,7 @@ pub struct HomeBuilder<P> {
     source: StoreSource,
     config: HomeConfig,
     producers: ProducerRegistry,
-    schedules: ScheduleRegistry,
+    schedules: ActionRegistry,
     owner: Result<Option<InitialOwner>, Error>,
     recovery: Option<(HomeId, [u8; 32])>,
     program: PhantomData<fn() -> P>,
@@ -89,7 +89,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             source,
             config,
             producers: ProducerRegistry::default(),
-            schedules: ScheduleRegistry::default(),
+            schedules: ActionRegistry::default(),
             owner: Ok(None),
             recovery: None,
             program: PhantomData,
@@ -136,6 +136,33 @@ impl<P: WorthProgram> HomeBuilder<P> {
         P: Declares<W> + Declares<E>,
     {
         self.producers.register::<W, E>(produce);
+        self
+    }
+
+    /// Register the one deterministic merge step for a graph action.
+    /// The draft sees the merged authored rows and the previous target graph.
+    /// Refusal details stay inside the application.
+    #[must_use]
+    pub fn recompute<A, S>(
+        mut self,
+        step: impl Fn(&mut Draft<'_, P, A>, EntityRef<S>) -> Result<(), Error> + Send + Sync + 'static,
+    ) -> Self
+    where
+        A: WorthAction,
+        S: WorthEntity,
+        P: Declares<A> + Declares<S> + 'static,
+    {
+        let decl = A::ACTION;
+        self.schedules.register_graph(
+            decl.name(),
+            S::ROW_NAME,
+            Arc::new(move |core, tx, view, id| {
+                crate::write::write_over(core, tx, view, Some(&decl), |draft| {
+                    step(draft, EntityRef::new(id)?)
+                })
+                .map(drop)
+            }),
+        );
         self
     }
 

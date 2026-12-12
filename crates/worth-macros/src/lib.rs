@@ -112,7 +112,7 @@ pub fn worth_query(input: TokenStream) -> TokenStream {
     emit(query::derive(parse_macro_input!(input as DeriveInput)))
 }
 
-/// A producer; `evaluation = fresh | history_dependent | merge_only` is
+/// A producer; `evaluation = fresh | history_dependent` is
 /// required.
 #[proc_macro_derive(WorthProducer, attributes(worth))]
 pub fn worth_producer(input: TokenStream) -> TokenStream {
