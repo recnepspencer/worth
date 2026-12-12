@@ -68,11 +68,13 @@ fn digest(
 
 /// A source or target the creator cannot use reads as one never created.
 fn hidden(error: Error) -> Error {
-    match error {
-        Error::UnknownBranch(_) | Error::Authz(worth_authz::Error::MissingRight { .. }) => {
-            Error::CreationNoLongerVisible
-        }
-        error => error,
+    if matches!(
+        error,
+        Error::UnknownBranch(_) | Error::Authz(worth_authz::Error::MissingRight { .. })
+    ) {
+        Error::CreationNoLongerVisible
+    } else {
+        error
     }
 }
 
