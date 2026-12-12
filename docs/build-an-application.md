@@ -153,12 +153,21 @@ pub struct Line {
     pub amount_cents: i64,
 }
 
-let id = draft.insert(NewLine { quantity: 3, unit_price_cents: 25 }.build())?;
+let line = NewLine { quantity: 3, unit_price_cents: 25 }.build()?;
+let id = draft.insert(line)?;
 ```
 
-`build()` returns a `Line` with default values in the derived slots.
-Read the row after commit to see `amount_cents` equal to 75. Existing
-`Line` literals still work.
+`build()` returns `Result<Line, worth_query_decl::Error>`. The generated
+input uses `FieldType::derived_placeholder()` for each derived slot.
+By default it decodes zero or `false` through the field type and propagates
+any refusal. A custom type can supply its own placeholder. No `Default`
+implementation is required. Read the row after commit to see
+`amount_cents` equal to 75. Existing `Line` literals still work.
+
+If your application already defines `NewOrder`, declare
+`#[worth(entity = "orders.order", new = "OrderInit")]` on `Order` to
+name its generated input `OrderInit`. The `new` attribute applies only to
+entities with derived fields.
 
 ## 3. Declare invariants, actions, queries and the program
 
@@ -780,8 +789,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   or an identified edge whose own row is hidden, is never entered nor
   counted: it answers exactly like one that does not exist.
 
-  To find a connected component, pass relations with the same entity at
-  both ends. The walk follows all of them in both directions at every hop.
+  To find a connected component, pass relations with the same declared
+  entity at both ends. The program must declare the root entity even for
+  an empty relation list. The walk checks both endpoint tables before
+  following the relations in both directions at every hop.
 
   ```rust
   use worth_query_host::WalkRelation;
@@ -791,7 +802,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
   This allows 200 distinct rows including the start and 1,000 visible
   adjacency visits across the whole walk. Each edge costs one visit at
-  each endpoint, even when a cycle leads back to a known row. Repeated
+  each endpoint, even when a cycle leads back to a known row. A symmetric
+  link between distinct rows stores both directions, so a full walk spends
+  four visits on it, two at each endpoint. Repeated
   relation names count once. Hidden endpoints and hidden edges cost
   nothing. Check `island.truncated()` before treating the result as
   complete. An edge cutoff can leave a partial last level, still sorted

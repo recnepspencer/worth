@@ -129,7 +129,8 @@ impl<P> PinnedSnapshot<P> {
     /// The visible component of `from`, including the root, across all
     /// supplied relations in both directions. Duplicate relations count
     /// once. Each visible adjacency visit costs one edge, including a
-    /// return to an already visited row. An edge cutoff can leave the
+    /// return to an already visited row. A symmetric link between two
+    /// rows costs four visits across both endpoints. An edge cutoff can leave the
     /// last level partial. Check [`Walk::truncated`] before using it as a
     /// complete component.
     pub fn component<E: WorthEntity>(
@@ -138,7 +139,10 @@ impl<P> PinnedSnapshot<P> {
         relations: &[WalkRelation<P, E>],
         rows: usize,
         edges: usize,
-    ) -> Result<Walk<E>, Error> {
+    ) -> Result<Walk<E>, Error>
+    where
+        P: Declares<E>,
+    {
         let pinned = self.pinned();
         let kinds = relations
             .iter()

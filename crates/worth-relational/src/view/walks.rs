@@ -108,7 +108,15 @@ impl ReadView {
     ) -> Result<(Walked, Vec<DisclosedFields>), Error> {
         let mut hops = Vec::new();
         for relation in relations.iter().copied().collect::<BTreeSet<_>>() {
-            self.schema.relation(relation)?;
+            let declared = self.schema.relation(relation)?;
+            for found in [declared.from, declared.to] {
+                if found != root.table() {
+                    return Err(Error::WrongTable {
+                        expected: root.table(),
+                        found,
+                    });
+                }
+            }
             hops.push((relation, WalkDirection::Both));
         }
         self.disclose(|disclosure| {

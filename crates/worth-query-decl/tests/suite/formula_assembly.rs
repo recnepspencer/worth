@@ -4,8 +4,8 @@
 //! never itself; each refusal names the declaration at fault.
 
 use worth_query_decl::{
-    Counter, Decimal, EntityRef, Error, FormulaField, ProgramDecl, ProgramParts, WorthEntity,
-    WorthSchema,
+    Counter, Decimal, EntityRef, Error, FieldShape, FieldType, FormulaField, ProgramDecl,
+    ProgramParts, TypeFingerprint, Value, WorthEntity, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -103,6 +103,80 @@ pub struct Tally {
     pub base: i64,
     #[worth(derived = "base + 1")]
     pub visits: Counter,
+}
+
+struct Units<const MIN: u16 = 0>(i64);
+
+impl<const MIN: u16> FieldType for Units<MIN> {
+    const SHAPE: FieldShape = i64::SHAPE;
+    const IDENTITY: TypeFingerprint =
+        TypeFingerprint::new("formula.units", 1).variant(MIN, "minimum");
+
+    fn to_value(self) -> Result<Value, Error> {
+        self.0.to_value()
+    }
+
+    fn from_value(value: &Value) -> Result<Self, Error> {
+        let units = i64::from_value(value)?;
+        if units < i64::from(MIN) {
+            return Err(worth_query_decl::ValueError::OutOfRange { what: "units" }.into());
+        }
+        Ok(Self(units))
+    }
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "formula.stock")]
+struct Stock {
+    count: i64,
+    #[worth(derived = "count * 2")]
+    doubled: Units,
+}
+
+#[test]
+fn derived_custom_fields_need_no_default_for_literals_or_generated_inputs() {
+    let literal = Stock {
+        count: 7,
+        doubled: Units(14),
+    };
+    let built = NewStock { count: 7 }.build().unwrap();
+    assert_eq!((literal.count, literal.doubled.0), (7, 14));
+    assert_eq!((built.count, built.doubled.0), (7, 0));
+}
+
+#[test]
+fn a_custom_field_can_refuse_the_placeholder_without_panicking() {
+    #[derive(WorthSchema)]
+    #[worth(entity = "formula.package")]
+    struct Package {
+        count: i64,
+        #[worth(derived = "count + 1")]
+        size: Units<1>,
+    }
+    assert!(matches!(
+        NewPackage { count: 7 }.build(),
+        Err(Error::Value(worth_query_decl::ValueError::OutOfRange {
+            what: "units"
+        }))
+    ));
+}
+
+struct NewOrder;
+
+#[derive(WorthSchema)]
+#[worth(entity = "formula.order", new = "OrderInit")]
+struct Order {
+    price: Decimal,
+    #[worth(derived = "price + price")]
+    total: Decimal,
+}
+
+#[test]
+fn a_named_input_leaves_the_applications_new_order_type_available() {
+    let _existing = NewOrder;
+    let price = Decimal::new(125, 2).unwrap();
+    let order = OrderInit { price }.build().unwrap();
+    assert_eq!((order.price, order.total), (price, Decimal::ZERO));
 }
 
 fn refused_as(entities: &'static [worth_query_decl::EntityDecl], item: &str, reason: &str) {

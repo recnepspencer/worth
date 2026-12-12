@@ -69,7 +69,7 @@ fn unique_probes_narrow_candidates_and_return_spine_computed_values() {
                     quantity: 3,
                     unit_price: 25,
                 }
-                .build();
+                .build()?;
                 assert_eq!((row.amount, row.full), (0, false));
                 w.insert(row)?;
             }

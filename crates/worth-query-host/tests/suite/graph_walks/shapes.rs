@@ -200,3 +200,37 @@ fn a_component_crosses_alternating_edges_in_both_directions_once() {
     assert_eq!(reached(&split), [(0, n[5].id()), (1, n[4].id())]);
     assert!(!split.truncated());
 }
+
+#[test]
+fn a_component_checks_both_resolved_endpoint_tables_before_walking() {
+    use super::super::fixture::text;
+    use super::program::{Tag, Tagged};
+    use worth_query_decl::{Declares, WorthSchema};
+    use worth_query_host::Error;
+
+    // Both aliases claim the name of the declared Node -> Tag relation.
+    #[derive(WorthSchema)]
+    #[worth(relation = "graph.tagged", from = Node, to = Node)]
+    struct NodeLink;
+    impl Declares<NodeLink> for Graph {}
+    #[derive(WorthSchema)]
+    #[worth(relation = "graph.tagged", from = Tag, to = Tag)]
+    struct TagLink;
+    impl Declares<TagLink> for Graph {}
+
+    let (_home, editor, _) = graph_home();
+    let (node, tag) = edit(&editor, |w| {
+        let node = nodes(w, SHARED, 1)?[0];
+        let tag = w.insert(Tag { name: text("t") })?;
+        w.relate::<Tagged>(node, tag)?;
+        Ok((node, tag))
+    });
+    let pin = editor.pin().unwrap();
+    let outgoing = pin.component(node, &[WalkRelation::of::<NodeLink>()], 2, 2);
+    let incoming = pin.component(tag, &[WalkRelation::of::<TagLink>()], 2, 2);
+    for error in [outgoing.err(), incoming.err()] {
+        assert!(matches!(error, Some(Error::Relational(reason))
+            if matches!(*reason, worth_relational::Error::WrongTable { .. })));
+    }
+    assert_eq!(pin.rows_projected(), 0);
+}

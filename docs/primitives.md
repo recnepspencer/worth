@@ -17,7 +17,7 @@ that owner; a second implementation is a review blocker. Paths are under
 | Followed paths over a candidate | `worth-relational/src/walks/draft.rs::draft_path` | An invariant's path walked forward or back over a draft, every range tracked, for `constraints/followed.rs`. |
 | Identified edge rows | `worth-relational/src/commit/identified.rs::follow_identified_edges` | Keeps each graph edge equal to its `RelationId` row before a seal. |
 | Typed graph reads | `worth-query-host/src/read/graph.rs::Walk` | The consumer's `walk`, `neighbors`, `edge`, `reaches` and `component` over typed `WalkRelation` values. |
-| Connected components | `worth-relational/src/view/walks.rs::ReadView::component_fields` | Traverse both directions and project under one disclosure, charging only visible adjacency entries across all relations. |
+| Connected components | `worth-relational/src/view/walks.rs::ReadView::component_fields` | Check both endpoint tables against the root, then traverse and project under one disclosure. A visible symmetric link between distinct rows costs four adjacency visits across its two endpoints. |
 | Table-scoped scans | `worth-relational/src/rows/key.rs::RowKey::tables_range` | The key range of one table, so a scan never reads another's rows. |
 
 ## 2. Authz, disclosure and capability probes
@@ -85,7 +85,7 @@ that owner; a second implementation is a review blocker. Paths are under
 |---|---|---|
 | Batch disclosure | `worth-relational/src/view/fields.rs::ReadView::fields_many` | One disclosure context for distinct visible rows and requested aspects. |
 | Required index | `worth-query-decl/src/program/uses.rs::require_index` | Reuse an open ordered path or lower a required leading bound on an open unique key to a shared ordered probe. |
-| Authored entity inputs | `worth-macros/src/schema.rs::new_entity` | Emit `NewLine { ... }.build()` for a `Line` with derived fields. The spine settles those fields at commit. |
+| Authored entity inputs | `worth-macros/src/schema.rs::new_entity` | Emit `NewLine { ... }.build()?` for a `Line` with derived fields. Rename the input with `new = "LineInit"`. Each derived slot uses `FieldType::derived_placeholder()` until the spine computes it. |
 | Query plan | `worth-query-host/src/query/matcher.rs::Matcher::candidates` | Report the ordered index used or the disclosed scan. |
 | Row and field names | `worth-query-decl/src/row/mod.rs::WorthRow` | `ROW_NAME` identifies the persisted row type. The derive generates `NAME` for a field called `name`. |
 | Single-row reads | `worth-query-host/src/read/access.rs::PinnedSnapshot`, `worth-query-host/src/write/reads.rs::Draft` | `row` requires a full row and `get` returns an optional full row. Snapshots require `AllOpen` for both and offer `view` for disclosed fields. |

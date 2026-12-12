@@ -10,7 +10,7 @@ use crate::attr::{Attrs, Entry, Value};
 use crate::field_index::{self, FieldIndexes};
 use crate::fields::{emit_row, named_fields, persisted, position, Field};
 
-const ENTITY_KEYS: &str = "entity, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, disclosed_with, via, view, principal";
+const ENTITY_KEYS: &str = "entity, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, disclosed_with, via, view, new, principal";
 const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, orbit, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), target_ability, valid_from, expires_at, identifiable";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
@@ -21,7 +21,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let version = attrs.version()?;
         let name = entry.str()?;
         let indexes = field_index::take(&name, &mut fields, true)?;
-        let new = new_entity(ident, &input.vis, &fields);
+        let new = new_entity(ident, &input.vis, &fields, &mut attrs)?;
         let row = emit_row(ident, &name, version, &mut fields)?;
         let entity = entity((ident, &input.vis), &name, &mut attrs, &fields, indexes)?;
         attrs.finish(ENTITY_KEYS)?;
@@ -40,33 +40,67 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
 }
 
-/// Only entities with computed slots need a separate input literal.
-fn new_entity(ident: &Ident, vis: &Visibility, fields: &[Field]) -> TokenStream {
-    if !fields.iter().any(|field| field.attrs.has("derived")) {
-        return TokenStream::new();
+/// Both generated types accept a single plain Rust identifier.
+fn generated_name(ident: &Ident, attrs: &mut Attrs, key: &str, default: Ident) -> Result<Ident> {
+    let Some(entry) = attrs.take(key)? else {
+        return Ok(default);
+    };
+    let name = entry.str()?;
+    let refuse = |why: &str| Error::new(entry.span(), format!("`{key} = \"{name}\"` {why}"));
+    let invalid = || refuse("is not a Rust type name: give one such as \"TaskRow\"");
+    let parsed: Ident = syn::parse_str(&name).map_err(|_| invalid())?;
+    if parsed != name || name.starts_with("r#") {
+        return Err(invalid());
     }
-    let new = format_ident!("New{}", ident);
+    if parsed == *ident {
+        let role = if key == "view" { "view" } else { "input" };
+        return Err(refuse(&format!(
+            "names the entity itself; its {role} is another type"
+        )));
+    }
+    Ok(Ident::new(&name, entry.span()))
+}
+
+/// Only entities with computed slots need a separate input literal.
+fn new_entity(
+    ident: &Ident,
+    vis: &Visibility,
+    fields: &[Field],
+    attrs: &mut Attrs,
+) -> Result<TokenStream> {
+    if !fields.iter().any(|field| field.attrs.has("derived")) {
+        if let Some(entry) = attrs.take("new")? {
+            return Err(Error::new(
+                entry.span(),
+                "only an entity with derived fields generates a new input type",
+            ));
+        }
+        return Ok(TokenStream::new());
+    }
+    let new = generated_name(ident, attrs, "new", format_ident!("New{}", ident))?;
     let mut members = Vec::new();
     let mut values = Vec::new();
     for field in fields {
         let (name, ty, visibility) = (&field.ident, &field.ty, &field.vis);
         if field.attrs.has("derived") {
-            values.push(quote!(#name: ::core::default::Default::default()));
+            values.push(
+                quote!(#name: <#ty as ::worth_query_decl::FieldType>::derived_placeholder()?),
+            );
         } else {
             members.push(quote!(#visibility #name: #ty));
             values.push(quote!(#name: self.#name));
         }
     }
-    quote! {
+    Ok(quote! {
         /// The authored fields of a new row.
         #vis struct #new { #(#members),* }
         impl #new {
             /// Build the row for insertion. The commit computes its derived fields.
-            #vis fn build(self) -> #ident {
-                #ident { #(#values),* }
+            #vis fn build(self) -> ::core::result::Result<#ident, ::worth_query_decl::Error> {
+                ::core::result::Result::Ok(#ident { #(#values),* })
             }
         }
-    }
+    })
 }
 
 /// The declared `scope = branch | home | volatile`, or `default`.
@@ -183,7 +217,7 @@ fn entity(
         ),
         false => (TokenStream::new(), TokenStream::new()),
     };
-    let view_name = crate::view::view_name(ident, attrs)?;
+    let view_name = generated_name(ident, attrs, "view", format_ident!("{}View", ident))?;
     let (view, view_items) = crate::view::emit_view((ident, &view_name), vis, fields);
     Ok(quote! {
         impl ::worth_query_decl::WorthEntity for #ident {
