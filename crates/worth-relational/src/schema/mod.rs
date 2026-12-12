@@ -36,7 +36,8 @@ pub use invariant::{
 pub use manual::{ManualField, ManualSides};
 pub use naming::{NamingScheme, SplitLabel};
 pub use policy::{
-    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateRefusal, RefMove,
+    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateReads, GateRefusal,
+    IndexQuery, RefMove,
 };
 pub(crate) use producer_reads::{row_layout, Produced, RowStore};
 pub use producer_reads::{DerivedReads, Unproduced};

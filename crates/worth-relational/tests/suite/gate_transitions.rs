@@ -33,7 +33,10 @@ type Decided = (EntityId, Option<RowBefore>, Option<Vec<Value>>);
 /// A gate over `scope` recording what it reads; it refuses nothing.
 fn recording(scope: InvariantScope, seen: &Seen) -> GateDecl {
     let seen = Arc::clone(seen);
-    let check = move |landing: &GateLanding, _: InvariantScope, rows: &[ScopedRow]| {
+    let check = move |landing: &GateLanding,
+                      _: InvariantScope,
+                      rows: &[ScopedRow],
+                      _: Option<worth_relational::GateReads<'_>>| {
         let decided = (rows.iter())
             .map(|row| {
                 let after = row.aspects.first().cloned().flatten();
@@ -183,7 +186,10 @@ fn a_changed_rows_gate_reads_a_deleted_row_as_it_stood() {
 /// its bypass holder makes it.
 fn refusing(seen: &Seen) -> GateDecl {
     let seen = Arc::clone(seen);
-    let check = move |landing: &GateLanding, _: InvariantScope, _: &[ScopedRow]| {
+    let check = move |landing: &GateLanding,
+                      _: InvariantScope,
+                      _: &[ScopedRow],
+                      _: Option<worth_relational::GateReads<'_>>| {
         seen.lock().unwrap().push((landing.clone(), Vec::new()));
         Err(worth_relational::GateRefusal(None))
     };

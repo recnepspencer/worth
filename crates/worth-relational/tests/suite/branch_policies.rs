@@ -280,7 +280,7 @@ fn only_nonempty_declared_gate_reasons_reach_commit_and_rewind_refusals() {
             (NO_BAD, super::fixture::NODE),
             &[NAME],
             |_| Ok(InvariantScope::Table),
-            move |_, _, _| Err(GateRefusal(Some(tag))),
+            move |_, _, _, _| Err(GateRefusal(Some(tag))),
         )
         .reasons(&["public", ""]);
         let home = home(schema(BranchPolicyDecl::new(POLICY).gate(gate), None));

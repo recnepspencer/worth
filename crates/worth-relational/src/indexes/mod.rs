@@ -23,12 +23,12 @@ use worth_authz::FieldPolicy;
 use worth_id::ScopeKey;
 use worth_value::Value;
 
+pub use crate::schema::IndexQuery;
 pub use arena::Arena;
 pub(crate) use corpus::corpus_error;
 pub(crate) use group::{Contribution, GroupEdit};
 pub(crate) use inverse::InversePredicates;
 pub(crate) use ordered::KeyRange;
-pub use probe::IndexQuery;
 pub(crate) use probe::{IndexImpact, IndexProbe, Wanted};
 pub use probes::KeyProbe;
 pub(crate) use spatial::aabb_of;

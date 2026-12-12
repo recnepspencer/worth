@@ -196,5 +196,6 @@ fn predicates_use_prefix_membership_and_disclose_only_visible_hits() {
         .unwrap();
 }
 
+mod rule;
 mod scaling;
 mod settlement;

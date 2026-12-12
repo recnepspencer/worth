@@ -13,6 +13,8 @@ mod disclosure;
 mod floor;
 pub(crate) use floor::{FloorCheck, FloorEdits};
 mod followed;
+mod gate_reads;
+pub(crate) use gate_reads::GateIndexes;
 mod gates;
 mod genesis;
 mod grant_rows;

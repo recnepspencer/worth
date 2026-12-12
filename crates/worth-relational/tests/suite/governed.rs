@@ -78,6 +78,7 @@ fn refuse_bad(
     _: &worth_relational::GateLanding,
     _: InvariantScope,
     rows: &[worth_relational::ScopedRow],
+    _: Option<worth_relational::GateReads<'_>>,
 ) -> Result<(), worth_relational::GateRefusal> {
     let bad = |row: &worth_relational::ScopedRow| matches!(row.aspects[0].as_deref(), Some([Value::Text(name)]) if &**name == "bad");
     match rows.iter().any(bad) {

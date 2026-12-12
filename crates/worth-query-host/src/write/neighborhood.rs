@@ -44,7 +44,7 @@ impl<P, A> EditView<'_, P, A> {
     {
         let name = I::INDEX.name();
         let index = self.fields.core.lowered.index(name)?;
-        let predicate = crate::disclose::Predicate::new(name, index.plan, probe)?;
+        let predicate = crate::schema::Predicate::new(name, index.plan, probe)?;
         let aspect = predicate.aspect;
         self.work().charge(1, worth_exec::ChargedBytes::ZERO)?;
         if let Some(id) = owner
@@ -67,7 +67,7 @@ impl<P, A> EditView<'_, P, A> {
                 continue;
             }
             if let Some(row) = self.disclosed(id)?
-                && predicate.matches(&row)
+                && row.matches(&predicate)
             {
                 self.work().charge(1, worth_exec::ChargedBytes::ZERO)?;
                 hits.push(row);

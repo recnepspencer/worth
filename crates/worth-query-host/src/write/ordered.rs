@@ -136,7 +136,7 @@ impl<P, A> Draft<'_, P, A> {
         &mut self,
         items: &[T],
         evaluate: impl Fn(&mut EditView<'_, P, A>, &T) -> Result<D, E> + Sync,
-        stage: impl Fn(&mut EditStage<'_, P, A>, D) -> Result<(), E>,
+        mut stage: impl FnMut(&mut EditStage<'_, P, A>, D) -> Result<(), E>,
     ) -> Result<(), E> {
         if items.is_empty() {
             return Ok(());

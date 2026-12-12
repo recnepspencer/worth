@@ -18,17 +18,7 @@ pub(crate) enum IndexProbe {
     },
 }
 
-/// A physical predicate over one installed index aspect.
-#[derive(Clone, Debug, PartialEq)]
-pub enum IndexQuery {
-    Exact(Value),
-    All(Vec<Value>),
-    Any(Vec<Value>),
-    Range(Value, Value),
-    Stab(Value),
-    Spatial(Aabb),
-}
-
+use crate::schema::IndexQuery;
 impl IndexQuery {
     pub(crate) fn answer(
         &self,

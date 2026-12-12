@@ -1,40 +1,14 @@
 //! Disclosed rows from postings, interval and spatial probes.
 
 use worth_authz::DisclosedField;
-use worth_id::SchemaAspectId;
+
 use worth_relational::{DisclosedFields, IndexQuery, KeyProbe};
-use worth_value::Value;
 
 use super::{entity::decode, DisclosedEntity, Pinned};
-use crate::schema::{bounds, grid, overlaps, EntityLayout, IndexPlan};
+use crate::schema::{EntityLayout, Predicate};
 use crate::Error;
 
-/// A probe of a declared postings, interval or spatial index.
-#[derive(Clone, Debug)]
-pub enum IndexProbe {
-    /// Rows posted under this key.
-    Exact(Value),
-    /// Rows posted under every key.
-    All(Vec<Value>),
-    /// Rows posted under any key.
-    Any(Vec<Value>),
-    /// Rows posted under a key in `low..=high`.
-    Range(Value, Value),
-    /// Rows of an interval index whose interval holds the point.
-    Stab(Value),
-    /// Rows of a spatial index whose box shares a point with this encoded
-    /// `SpatialBox` ([`IndexProbe::overlapping`]).
-    Overlaps(Value),
-}
-
-impl IndexProbe {
-    /// Rows of a spatial index whose box meets `area`.
-    pub fn overlapping<const D: usize>(
-        area: worth_query_decl::SpatialBox<D>,
-    ) -> Result<Self, Error> {
-        Ok(Self::Overlaps(worth_query_decl::FieldType::to_value(area)?))
-    }
-}
+use worth_query_decl::IndexProbe;
 
 /// The rows a declared postings, interval or spatial index answers for
 /// `probe`, in entity order.
@@ -59,77 +33,8 @@ pub(crate) fn probe<E>(
     };
     Ok(entities(layout, rows)?
         .into_iter()
-        .filter(|row| predicate.matches(row))
+        .filter(|row| row.matches(&predicate))
         .collect())
-}
-
-/// One physical lookup, followed for a spatial index by exact refinement.
-pub(crate) struct Predicate {
-    pub(crate) aspect: SchemaAspectId,
-    pub(crate) query: IndexQuery,
-    exact: Option<(usize, u8, ([f64; 3], [f64; 3]))>,
-}
-
-impl Predicate {
-    pub(crate) fn new(
-        index: &'static str,
-        plan: IndexPlan,
-        probe: &IndexProbe,
-    ) -> Result<Self, Error> {
-        let unsupported = || {
-            Error::unsupported(
-                index,
-                "the probe does not fit the declared index kind or key",
-            )
-        };
-        let key = |value: &Value| Value::ordered_key(value).is_some();
-        let mut exact = None;
-        let (aspect, query) = match (plan, probe) {
-            (IndexPlan::Postings { aspect }, IndexProbe::Exact(k)) if key(k) => {
-                (aspect, IndexQuery::Exact(k.clone()))
-            }
-            (IndexPlan::Postings { aspect }, IndexProbe::All(k)) if k.iter().all(key) => {
-                (aspect, IndexQuery::All(k.clone()))
-            }
-            (IndexPlan::Postings { aspect }, IndexProbe::Any(k)) if k.iter().all(key) => {
-                (aspect, IndexQuery::Any(k.clone()))
-            }
-            (IndexPlan::Postings { aspect }, IndexProbe::Range(a, b)) if key(a) && key(b) => {
-                (aspect, IndexQuery::Range(a.clone(), b.clone()))
-            }
-            (IndexPlan::Interval { aspect }, IndexProbe::Stab(p)) if key(p) => {
-                (aspect, IndexQuery::Stab(p.clone()))
-            }
-            (
-                IndexPlan::Spatial {
-                    aspect,
-                    field,
-                    axes,
-                },
-                IndexProbe::Overlaps(area),
-            ) => {
-                let area = bounds(area, axes).ok_or_else(unsupported)?;
-                exact = Some((field, axes, area));
-                (
-                    aspect,
-                    IndexQuery::Spatial(grid(area).ok_or_else(unsupported)?),
-                )
-            }
-            _ => return Err(unsupported()),
-        };
-        Ok(Self {
-            aspect,
-            query,
-            exact,
-        })
-    }
-
-    pub(crate) fn matches<E>(&self, row: &DisclosedEntity<E>) -> bool {
-        let Some((field, axes, area)) = self.exact else {
-            return true;
-        };
-        matches!(row.slots().get(field),Some(Some(DisclosedField::Value(value))) if bounds(value,axes).is_some_and(|found|overlaps(&found,&area)))
-    }
 }
 
 fn entities<E>(
@@ -141,4 +46,13 @@ fn entities<E>(
         .into_iter()
         .map(|(row, slots)| DisclosedEntity::new(row.entity(), slots))
         .collect())
+}
+
+impl<E> DisclosedEntity<E> {
+    pub(crate) fn matches(&self, predicate: &Predicate) -> bool {
+        predicate.matches(|field| match self.slots().get(field) {
+            Some(Some(DisclosedField::Value(value))) => Some(value),
+            _ => None,
+        })
+    }
 }

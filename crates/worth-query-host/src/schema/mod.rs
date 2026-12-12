@@ -9,6 +9,8 @@ mod formula;
 mod ids;
 mod index;
 mod policy;
+mod predicate;
+pub(crate) use predicate::Predicate;
 mod projection;
 mod record;
 mod rule;
@@ -148,7 +150,9 @@ impl Lowered {
             builder = builder.invariant(rule::lower_rule(*rule, &layouts, &kinds, &indexes)?);
         }
         for declared in policies {
-            builder = builder.branch_policy(policy::lower_policy(declared, entities, &layouts)?);
+            builder = builder.branch_policy(policy::lower_policy(
+                declared, entities, &layouts, &indexes, &kinds,
+            )?);
         }
         let mut produced = BTreeMap::new();
         for output in outputs(&layouts)? {

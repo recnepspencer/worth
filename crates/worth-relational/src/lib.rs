@@ -94,10 +94,11 @@ pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
 pub use schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangedRow,
     DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, FollowHop, GateDecl,
-    GateLanding, GateRefusal, IndexDecl, InvariantDecl, InvariantFollow, InvariantRefusal,
-    InvariantScope, InvariantSetDigest, ManualField, ManualSides, NamingScheme, OwnerEdge,
-    Producer, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow,
-    SplitLabel, UniqueDecl, Unproduced, WalkDirection, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
+    GateLanding, GateReads, GateRefusal, IndexDecl, InvariantDecl, InvariantFollow,
+    InvariantRefusal, InvariantScope, InvariantSetDigest, ManualField, ManualSides, NamingScheme,
+    OwnerEdge, Producer, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder,
+    ScopedRow, SplitLabel, UniqueDecl, Unproduced, WalkDirection, MAX_FOLLOW_HOPS,
+    MAX_FOLLOW_NODES,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
