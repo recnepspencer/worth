@@ -12,6 +12,7 @@ use worth_query_host::{
 use super::fixture::org::{organize, owner_grant, staff, Employee, Org, STAFF};
 use super::fixture::{clock, text, HOME};
 
+mod authority;
 mod recovery;
 
 const TTL: Duration = Duration::from_secs(10);

@@ -10,10 +10,10 @@ use worth_id::EntityId;
 use worth_value::Timestamp;
 
 use super::Home;
-use crate::commit::Tx;
+use crate::commit::{Tx, MAIN};
 use crate::constraints::principal_key;
 use crate::git::DurabilityPolicy;
-use crate::rows::{cell, expiry_key, PrincipalRow, RowKey, SystemCluster, PRESENCE};
+use crate::rows::{cell, directory_key, expiry_key, PrincipalRow, RowKey, SystemCluster, PRESENCE};
 use crate::view::ReadView;
 use crate::{Error, LeaseGrant, LeaseState};
 use transition::increment;
@@ -36,23 +36,19 @@ fn deadline(now: Timestamp, ttl: Duration) -> Result<Timestamp, Error> {
 }
 
 impl ReadView {
-    /// Inspect the Home row only after disclosing its subject.
+    /// MAIN's head decides disclosure on the same root as the Home row.
+    /// Neither a fork nor a historical pin can supply placement or edges.
     pub fn lease(&self, subject: EntityId) -> Result<Option<LeaseState>, Error> {
-        if !self.allows_on_branch(Ability::Enter)? || !self.exists(subject)? {
+        let main = ReadView::at(
+            self.schema.clone(),
+            self.root.clone(),
+            self.audience().on_branch(MAIN),
+            None,
+        )?;
+        if !main.allows_on_branch(Ability::Enter)? || !main.exists(subject)? {
             return Err(Error::UnknownEntity(subject));
         }
-        if self.commit() != self.head.id
-            && !ReadView::at(
-                self.schema.clone(),
-                self.root.clone(),
-                self.audience(),
-                None,
-            )?
-            .exists(subject)?
-        {
-            return Err(Error::UnknownEntity(subject));
-        }
-        self.root
+        main.root
             .home_rows
             .get(&lease_key(subject))?
             .map(|row| LeaseState::decode(subject, row.cell()))
@@ -124,6 +120,9 @@ impl Tx {
             return Err(Error::EffectPosture {
                 branch: self.branch,
             });
+        }
+        if self.branch() != MAIN {
+            return Err(Error::UnknownEntity(subject));
         }
         let actor = self.actor().ok_or(Error::UnknownEntity(subject))?;
         self.rows.note_disclosure();
@@ -217,6 +216,11 @@ impl Home {
     ) -> Result<LeaseGrant, Error> {
         let old = tx.lease_for_change(subject, true)?;
         tx.active_principal(holder)?;
+        // Unplaced workers are eligible. Fence even an absent placement,
+        // and never let a draft deletion hide a committed placement.
+        if tx.rows.get_committed(&directory_key(holder))?.is_some() && !tx.visible(holder)? {
+            return Err(Error::UnknownEntity(holder));
+        }
         let now = self.lease_now(tx)?;
         let expires_at = deadline(now, ttl)?;
         let next = transition::acquire(old, subject, holder, prior, now, expires_at)?;

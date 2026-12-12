@@ -15,8 +15,9 @@ use crate::query::{self, Cursor, QueryCall, QueryPage, Ranked};
 use crate::{Error, LeaseState, PrincipalId};
 
 impl<P> PinnedSnapshot<P> {
-    /// The current Home lease of a subject visible at this commit and
-    /// at the branch head. Home state never rewinds with a branch pin.
+    /// The current Home lease of a subject visible at MAIN's head.
+    /// The reader must still be able to enter both the pinned branch
+    /// and MAIN. A branch pin never rewinds Home state.
     pub fn lease(&self, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {
         let pinned = self.pinned();
         let fenced = pinned

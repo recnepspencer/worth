@@ -76,8 +76,10 @@ fn undo_redo_and_an_older_branch_share_the_committed_high_water() {
     assert_eq!(o.state(), Some(first));
     o.admin.branches().switch(other).unwrap();
     assert_eq!(o.state(), Some(first));
-    organize(&o.admin, |w| w.release_lease(s, 1)).unwrap();
+    assert!(organize(&o.admin, |w| w.release_lease(s, 1)).is_err());
     o.admin.branches().switch(MAIN).unwrap();
+    assert_eq!(o.state(), Some(first));
+    organize(&o.admin, |w| w.release_lease(s, 1)).unwrap();
     assert!(o.state().unwrap().released);
     assert_eq!(o.acquire(Some(1)).unwrap().generation, 2);
 }

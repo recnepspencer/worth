@@ -204,3 +204,48 @@ fn a_diff_across_branches_discloses_each_side_through_its_own_edges() {
          so its label there is not told through the edge here"
     );
 }
+
+#[test]
+fn an_ownership_edge_confined_to_a_fork_grants_no_home_lease_rights() {
+    let home = home();
+    let (subject, parent) = victim_and_allowed_parent(&home);
+    let actor = principal(WRITER);
+    let controller = principal(1);
+    admit(&home, controller, FOREIGN, &[Ability::Read, Ability::Write]);
+    home.act(MAIN, |tx| tx.set_principal(subject, true))
+        .unwrap();
+    let mut tx = home.begin(MAIN, Some(controller)).unwrap();
+    let ttl = std::time::Duration::from_secs(1);
+    let grant = home
+        .acquire_lease(&mut tx, subject, controller, None, ttl)
+        .unwrap();
+    home.commit(tx, None).into_result().unwrap();
+
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    home.act(fork, |tx| {
+        lifecycle(tx, actor, fork)?;
+        tx.relate(OWNS, subject, parent)
+    })
+    .unwrap();
+    let mut tx = home.begin(fork, Some(actor)).unwrap();
+    assert!(tx.permits(Ability::Write, subject).unwrap());
+    assert_eq!(
+        tx.view().unwrap().lease(subject),
+        Err(Error::UnknownEntity(subject))
+    );
+    assert_eq!(
+        tx.release_lease(subject, 1),
+        Err(Error::UnknownEntity(subject))
+    );
+
+    // Move the edge to MAIN alone. The same fork reader can now inspect.
+    home.act(fork, |tx| tx.unrelate(OWNS, subject, parent))
+        .unwrap();
+    home.act(MAIN, |tx| tx.relate(OWNS, subject, parent))
+        .unwrap();
+    let view = home.view(fork, actor, None).unwrap();
+    assert!(!view.exists(subject).unwrap());
+    assert_eq!(view.lease(subject).unwrap(), Some(grant));
+}

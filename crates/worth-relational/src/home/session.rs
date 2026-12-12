@@ -119,8 +119,10 @@ impl Home {
         if let Err(closed) = pass.recheck(&self.shared.admission) {
             return CommitOutcome::ProvenNoEffect(closed);
         }
-        if tx.base.home != self.store().home() {
-            return CommitOutcome::ProvenNoEffect(Error::Corrupt("transaction home"));
+        // Two open instances can share a logical id but have independent
+        // clocks and publication fences. Only the originating one may seal.
+        if tx.base.home != self.store().home() || !tx.held.1.belongs_to(&self.shared.pins) {
+            return CommitOutcome::ProvenNoEffect(Error::ForeignView);
         }
         if let Err(refused) = self.rollout_admits(&mut tx) {
             return CommitOutcome::ProvenNoEffect(refused);

@@ -192,3 +192,56 @@ fn a_co_committed_suspension_cannot_publish_a_live_grant() {
         worth_authz::PrincipalStatus::Active
     );
 }
+
+#[test]
+fn a_takeover_prepared_on_a_faster_home_cannot_commit_on_another_instance() {
+    use worth_relational::CommitOutcome;
+    use worth_store::RamDisk;
+
+    use super::fixture::{clock, open, schema};
+
+    let actor = principal(1);
+    let successor = principal(2);
+    let ttl = Duration::from_secs(1);
+    let instance = || {
+        let time = clock();
+        let home = open(&RamDisk::new(), schema(), &time);
+        let subject = labelled(&home, "subject", 0);
+        admit(&home, actor, SCOPE, &[Ability::Read, Ability::Write]);
+        home.act(MAIN, |tx| {
+            tx.set_principal(subject, true)?;
+            tx.set_principal(successor, true)
+        })
+        .unwrap();
+        let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+        let first = home
+            .acquire_lease(&mut tx, subject, actor, None, ttl)
+            .unwrap();
+        home.commit(tx, None).into_result().unwrap();
+        (home, time, first)
+    };
+    let (a, fast, first) = instance();
+    let (b, _slow, live) = instance();
+    assert_eq!(a.store().home(), b.store().home());
+    assert_eq!(first, live);
+    fast.advance(ttl).unwrap();
+    let mut tx = a.begin(MAIN, Some(actor)).unwrap();
+    let next = a
+        .acquire_lease(&mut tx, first.subject, successor, Some(1), ttl)
+        .unwrap();
+    assert_eq!(next.generation, 2);
+    assert_eq!(b.next_lease_expiry().unwrap(), Some(live.expires_at));
+    let outcome = b.commit(tx, None);
+    assert!(
+        matches!(outcome, CommitOutcome::ProvenNoEffect(Error::ForeignView)),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        b.view(MAIN, actor, None)
+            .unwrap()
+            .lease(live.subject)
+            .unwrap(),
+        Some(live)
+    );
+    assert_eq!(b.next_lease_expiry().unwrap(), Some(live.expires_at));
+}

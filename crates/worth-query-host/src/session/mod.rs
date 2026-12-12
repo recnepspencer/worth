@@ -190,6 +190,7 @@ impl<P> Session<P> {
     }
 
     /// The latest committed state, including expired or released grants.
+    /// The caller must be able to enter MAIN and see the subject there.
     /// A hidden subject refuses as absent. Before use, compare the holder,
     /// generation, release flag and deadline against the Home clock.
     pub fn lease(&self, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {

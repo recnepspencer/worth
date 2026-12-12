@@ -404,8 +404,11 @@ branch's edges alone, and an edge added or removed wakes the live reads it
 moves. A home refuses to open on a path rule whose hop predicate compares
 a field that is not open to every reader, whatever table the hop reaches.
 
-**Durable leases.** An action with write access to a placed principal can
-call `draft.acquire_lease(subject, holder, prior, ttl)` alongside its assignment
+**Durable leases.** Only actions on `MAIN` can change leases. Reading a lease
+from any branch requires entry to `MAIN` and visibility of the subject at
+its head. A holder may be unplaced, but a holder placed on `MAIN` must be
+visible to the caller acquiring the lease. With write access to the subject,
+call `draft.acquire_lease(subject, holder, prior, ttl)` alongside assignment
 writes. Use `None` only for the first grant. After release or expiry, pass
 `Some(generation)` from `session.lease(subject)?`. The holder with read access
 or a controller with write access can call `draft.renew_lease` to extend the

@@ -10,9 +10,10 @@ use crate::lifecycle::FrontDoorOp;
 use crate::{Error, Home, LeaseGrant, PrincipalId, Timestamp};
 
 impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
-    /// Acquire a first grant with `None`, or compare against the exact
+    /// On MAIN, acquire a first grant with `None`, or compare against the exact
     /// generation of a released or expired grant. TTLs are positive whole
     /// microseconds. The grant is provisional until the action commits.
+    /// A holder placed on MAIN must be visible to the caller there.
     pub fn acquire_lease(
         &mut self,
         subject: PrincipalId,
@@ -26,7 +27,7 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
             .acquire_lease(self.tx, subject, holder, prior, ttl)?)
     }
 
-    /// Extend a live grant to a strictly later deadline.
+    /// On MAIN, extend a live grant to a strictly later deadline.
     pub fn renew_lease(
         &mut self,
         subject: PrincipalId,
@@ -39,7 +40,7 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
             .renew_lease(self.tx, subject, generation, ttl)?)
     }
 
-    /// Release a generation without erasing its high-water mark.
+    /// On MAIN, release a generation without erasing its high-water mark.
     pub fn release_lease(&mut self, subject: PrincipalId, generation: u64) -> Result<(), Error> {
         Ok(self.tx.release_lease(subject, generation)?)
     }
