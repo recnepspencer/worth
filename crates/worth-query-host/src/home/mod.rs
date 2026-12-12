@@ -32,7 +32,8 @@ use worth_store::{Media, MediaCounterSnapshot, StoreSource};
 use worth_value::Timestamp;
 
 pub use backup::{
-    BackupArchive, Coverage, InstalledRelease, TimeSelection, VerifiedBase, VerifiedPrefix,
+    audit_publications, inspect_audit, BackupArchive, Coverage, InstalledRelease, TimeSelection,
+    VerifiedBase, VerifiedPrefix,
 };
 pub(crate) use branch_records::{line_key, BranchName};
 pub use branch_records::{Bookmark, HistoryLine};
@@ -222,7 +223,8 @@ impl<P> Home<P> {
 
     /// Seeds fresh media with this home's published state under a distinct
     /// home id. Reuses the program and rebinds schedule handlers to the new
-    /// home. Inherited effects cannot dispatch and new effects start held.
+    /// home. Schedules start paused. Inherited effects cannot dispatch
+    /// and new effects start held.
     pub fn environment_fork(
         &self,
         media: impl Media + 'static,

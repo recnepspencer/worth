@@ -27,7 +27,10 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
         }
         SystemCluster::Frontiers => crate::time::Frontier::decode(fields).map(|_| ()),
         SystemCluster::Principals => rows::PrincipalRow::decode(fields).map(|_| ()),
-        SystemCluster::HomeGrants => rows::GrantRow::decode(fields).map(|_| ()),
+        SystemCluster::HomeGrants => {
+            let grant = rows::GrantRow::decode(fields)?;
+            crate::constraints::rights_of(grant.builtin, grant.custom).map(drop)
+        }
         SystemCluster::Approvals => rows::ApprovalRow::decode(fields).map(|_| ()),
         SystemCluster::BranchProtections => rows::BranchSharingRow::decode(fields).map(|_| ()),
         SystemCluster::Leases => rows::LeaseState::decode(key.entity(), fields).map(|_| ()),
@@ -42,6 +45,7 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
             if *key != crate::effects::effect_key(record.id()) {
                 return Err(Error::Corrupt("effect ledger key"));
             }
+            crate::BreakGlassAudit::of(&record)?;
             if record.dispatchable {
                 crate::EffectRetry::load(&root.home_rows, record.policy_revision())?;
             }
@@ -56,13 +60,7 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
             }
             Ok(())
         }
-        SystemCluster::EffectPosture => {
-            let posture = rows::EffectPosture::decode(fields)?;
-            if *key != rows::posture_key() || posture.cell() != *fields {
-                return Err(Error::Corrupt("effect posture"));
-            }
-            Ok(())
-        }
+        SystemCluster::EffectPosture => rows::HomePosture::validate(key, Some(fields)),
         SystemCluster::EffectPolicy => {
             let slot = key.entity().slot();
             if *key != rows::policy_key(slot) {

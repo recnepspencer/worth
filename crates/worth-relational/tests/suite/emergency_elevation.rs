@@ -47,11 +47,16 @@ impl Clock for SetClock {
 /// labelled node in `SEALED` it cannot see; with `may_break_glass`, it
 /// also holds the break-glass ability on `MAIN`.
 pub(crate) fn responder_home(may_break_glass: bool) -> (Home, Arc<SetClock>, EntityId) {
+    responder_on(&RamDisk::new(), may_break_glass)
+}
+
+pub(super) fn responder_on(
+    disk: &RamDisk,
+    may_break_glass: bool,
+) -> (Home, Arc<SetClock>, EntityId) {
     let clock = Arc::new(SetClock(AtomicI64::new(1_000_000)));
     let config = HomeConfig::new(worth_id::HomeId::from_bytes([9; 16]), clock.clone());
-    let home = Home::open(RamMedia::new(&RamDisk::new()), schema(), config)
-        .unwrap()
-        .0;
+    let home = Home::open(RamMedia::new(disk), schema(), config).unwrap().0;
     admit(&home, principal(RESPONDER), SCOPE, &[Ability::Read]);
     if may_break_glass {
         home.act(MAIN, |tx| {
@@ -193,7 +198,9 @@ fn no_undo_or_revert_passes_an_elevations_audit() {
     let record = home.effect(*effect).unwrap();
     assert_eq!(record.state(), EffectState::Completed);
     assert!(!record.is_dispatchable());
-    let audit = BreakGlassAudit::of(&record).expect("an elevation audit");
+    let audit = BreakGlassAudit::of(&record)
+        .unwrap()
+        .expect("an elevation audit");
     assert_eq!(audit.principal, principal(RESPONDER));
     assert_eq!(audit.grant, elevation.grant.id());
     assert_eq!(audit.reason, "pager: incident 42");

@@ -9,7 +9,7 @@ retries = 0
 slow-timeout = { period = "10s", terminate-after = 6, grace-period = "0s" }
 
 [[profile.default.overrides]]
-filter = '(package(worth-query-host) & test(compile_fences)) | (package(worth-macros) & test(grammar_diagnostics))'
+filter = '(package(worth-query-host) & test(/(compile_fences|group_access_requires_a_declared_measured_index|only_declared_fields_can_be_staged|effect_permissions_cannot_escape|field_history_requires_a_handle|a_graph_read_typed_with_the_wrong_endpoint|undeclared_channels_are_refused|reading_a_field_of_another_entity|split_writes_and_discriminators|typed_operations_on_undeclared_rows|moving_a_row_requires_an_entity_write|whole_reads_of_rows_with_gated)/)) | (package(worth-macros) & test(grammar_diagnostics))'
 test-group = 'host-compile-fences'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 

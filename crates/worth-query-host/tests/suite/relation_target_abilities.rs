@@ -9,15 +9,16 @@
 
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthRelation};
 use worth_query_host::{
-    Ability, Acted, CursorKey, Error, Home, HomeConfig, RamDisk, RamMedia, Run,
+    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia,
+    Resolutions, Run, MAIN,
 };
 
 use super::fixture::shop::{
     catalogued, home, member, planning, relate, CatalogPart, Cites, Curate, Plan, Uses, CATALOG,
-    LINK,
+    LINK, WRITE,
 };
 use super::fixture::shop::{ApprovePo, PurchaseOrder, ShopAbility, WorkOrder};
-use super::fixture::{clock, text, HOME};
+use super::fixture::{clock, grant, text, HOME};
 
 #[test]
 fn a_link_holder_relates_and_unrelates_a_part_it_may_not_write() {
@@ -80,11 +81,18 @@ fn a_link_without_read_answers_relate_as_for_an_absent_part() {
     assert!(pin.neighbors::<Uses>(order, 8).unwrap().steps().is_empty());
     let head = pin.commit();
     for (target, label) in [(part, "hidden"), (gone, "absent")] {
-        let refused = relate::<Uses>(&planner, order, target);
-        assert!(
-            matches!(refused, Err(Error::NotFound(id)) if id == target.id()),
-            "{label}: {refused:?}"
-        );
+        let unlink = planner
+            .act::<Plan, _>(Run::Fresh, order.id(), None, |w| {
+                w.unrelate::<Uses>(order, target)
+            })
+            .and_then(Acted::executed)
+            .map(drop);
+        for refused in [relate::<Uses>(&planner, order, target), unlink] {
+            assert!(
+                matches!(refused, Err(Error::NotFound(id)) if id == target.id()),
+                "{label}: {refused:?}"
+            );
+        }
     }
     assert_eq!(planner.pin().unwrap().commit(), head, "nothing landed");
 }
@@ -181,4 +189,130 @@ fn a_policy_inheriting_through_a_linking_relation_is_refused_at_open() {
         ),
         "{refused:?}"
     );
+}
+
+#[test]
+fn target_ability_applies_to_fast_forward_and_three_way_merge() {
+    for diverge in [false, true] {
+        let home = home();
+        let (_, part) = catalogued(&home);
+        let (planner, order) = planning(&home, &[Ability::Read, LINK]);
+        let writer = member(&home, "writer", (WRITE, WRITE));
+        for (label, session) in [("merge planner", &planner), ("merge writer", &writer)] {
+            grant(
+                &home,
+                (label, session.principal()),
+                &[Ability::Merge],
+                GrantTarget::Branch(MAIN),
+            );
+        }
+        let source = planner.branches().create("plan").unwrap();
+        planner.branches().switch(source).unwrap();
+        relate::<Uses>(&planner, order, part).unwrap();
+        planner.branches().switch(MAIN).unwrap();
+        if diverge {
+            planner
+                .act::<Plan, _>(Run::Fresh, order.id(), None, |w| {
+                    w.set(order, WorkOrder::TITLE, text("urgent"))
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+        }
+        let head = planner.pin().unwrap().commit();
+        let refused = writer
+            .branches()
+            .merge_branch(source, &Resolutions::new(), None, None);
+        assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+        assert_eq!(planner.pin().unwrap().commit(), head);
+        planner
+            .branches()
+            .merge_branch(source, &Resolutions::new(), None, None)
+            .unwrap();
+        assert!(planner.pin().unwrap().edge::<Uses>(order, part).unwrap());
+    }
+}
+
+#[test]
+fn target_ability_survives_adoption_rewind_and_replay() {
+    let home = home();
+    let (_, part) = catalogued(&home);
+    let (planner, order) = planning(&home, &[Ability::Read, LINK]);
+    let gesture = planner.begin_gesture().unwrap();
+    gesture
+        .act::<Plan, _>(Run::Fresh, order.id(), None, |w| {
+            w.relate::<Uses>(order, part)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    gesture.adopt().unwrap();
+    let linked = || planner.pin().unwrap().edge::<Uses>(order, part).unwrap();
+    assert!(linked());
+    let added = planner.pin().unwrap().commit();
+    planner.history().undo().unwrap();
+    assert!(!linked());
+    planner.history().redo().unwrap();
+    assert!(linked());
+    planner.branches().revert_commit(added).unwrap();
+    assert!(!linked());
+    planner.branches().cherry_pick(added).unwrap();
+    assert!(linked());
+}
+
+#[test]
+fn target_ability_does_not_cover_a_field_merged_with_the_link() {
+    let home = home();
+    let (curator, part) = catalogued(&home);
+    let (planner, order) = planning(&home, &[Ability::Read, LINK]);
+    grant(
+        &home,
+        ("merge", planner.principal()),
+        &[Ability::Merge],
+        GrantTarget::Branch(MAIN),
+    );
+    let branch = planner.branches().create("reprice").unwrap();
+    planner.branches().switch(branch).unwrap();
+    relate::<Uses>(&planner, order, part).unwrap();
+    curator.branches().switch(branch).unwrap();
+    curator
+        .act::<Curate, _>(Run::Fresh, part.id(), None, |w| {
+            w.set(part, CatalogPart::COST, 15)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    planner.branches().switch(MAIN).unwrap();
+    let head = planner.pin().unwrap().commit();
+    let refused = planner
+        .branches()
+        .merge_branch(branch, &Resolutions::new(), None, None);
+    assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+    assert_eq!(planner.pin().unwrap().commit(), head);
+}
+
+#[test]
+fn target_ability_alone_cannot_adopt_a_link_after_read_is_revoked() {
+    let home = home();
+    let (_, part) = catalogued(&home);
+    let (planner, order) = planning(&home, &[LINK]);
+    let scope = GrantTarget::Scope(CATALOG);
+    grant(
+        &home,
+        ("temporary read", planner.principal()),
+        &[Ability::Read],
+        scope,
+    );
+    let gesture = planner.begin_gesture().unwrap();
+    gesture
+        .act::<Plan, _>(Run::Fresh, order.id(), None, |w| {
+            w.relate::<Uses>(order, part)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let head = planner.pin().unwrap().commit();
+    let governance = home.governance();
+    governance
+        .revoke(scope, governance.grant_id(b"temporary read"))
+        .unwrap();
+    let refused = gesture.adopt();
+    assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+    assert_eq!(planner.pin().unwrap().commit(), head);
 }

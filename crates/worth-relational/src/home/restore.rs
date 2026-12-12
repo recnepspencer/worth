@@ -7,7 +7,7 @@ use super::{
 use crate::commit::{DbRoot, MAIN};
 use crate::git::Execution;
 use crate::pages::Pages;
-use crate::rows::EffectPosture;
+use crate::rows::HomePosture;
 use crate::{Error, Schema};
 use worth_id::{CommitSeq, Derivation, Domain, HomeId, RecoveryEpoch, Stamp};
 use worth_store::{
@@ -44,8 +44,8 @@ fn load(
     let (root, clock) = checkpoint::load(&pages, home, roots, declarations, Some(binding))?
         .ok_or(Error::Corrupt("missing isolated checkpoint"))?;
     backup::durable_main(&root)?;
-    if EffectPosture::of(&root.home_rows)? != EffectPosture::Inert {
-        return Err(Error::Corrupt("isolated effect posture"));
+    if HomePosture::of(&root.home_rows)? != HomePosture::FORK {
+        return Err(Error::Corrupt("isolated home posture"));
     }
     Ok((root, clock))
 }

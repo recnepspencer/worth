@@ -142,7 +142,10 @@ impl<'h> Governance<'h> {
     pub fn break_glass_audits(&self) -> Result<Vec<BreakGlassAudit>, Error> {
         self.core.admit(FrontDoorOp::Governance)?;
         let effects = self.core.rel.effects()?;
-        Ok(effects.iter().filter_map(BreakGlassAudit::of).collect())
+        Ok(effects
+            .iter()
+            .filter_map(|record| BreakGlassAudit::of(record).transpose())
+            .collect::<Result<_, _>>()?)
     }
 
     /// `branch`'s protection as its home row holds it.

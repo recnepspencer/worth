@@ -38,7 +38,7 @@ def hits(out, expect):
 P = lambda r: S/r
 edge_cases = [
  (f"ban {dep}", f"crates/{crate}/Cargo.toml", "[lints]", f'[build-dependencies]\nalias = {{ package = "{dep}", version = "1" }}\n[lints]', f"{dep} is forbidden")
- for crate, dep in [("worth-id", "tokio"), ("worth-devtools","mio"), ("worth-id","rustls"), *(("worth-http", d) for d in ("axum", "tower", "multer", "ring", "hyper", "tokio"))]
+ for crate, dep in [("worth-id", "tokio"), *(("worth-devtools", d) for d in ("mio", "httparse", "rustls")), ("worth-id","aws-lc-rs"), ("worth-id","rustls"), *(("worth-http", d) for d in ("axum", "tower", "multer", "ring", "hyper", "tokio"))]
 ] + [("transitive runtime", "Cargo.lock", 'name = "worth-id"\nversion = "0.1.0"\ndependencies = [',
       'name = "worth-id"\nversion = "0.1.0"\ndependencies = [\n "rustls",', "aws-lc-rs is forbidden")]
 cases = edge_cases + [

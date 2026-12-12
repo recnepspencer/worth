@@ -1,0 +1,11 @@
+error[E0599]: no method named `schedule_posture` found for reference `&Session<P>` in the current scope
+ --> tests/suite/ui/session_schedule_posture.rs:4:21
+  |
+4 |     let _ = session.schedule_posture();
+  |                     ^^^^^^^^^^^^^^^^ method not found in `&Session<P>`
+
+error[E0599]: no method named `set_schedule_posture` found for reference `&Session<P>` in the current scope
+ --> tests/suite/ui/session_schedule_posture.rs:5:21
+  |
+5 |     let _ = session.set_schedule_posture(SchedulePosture::Running);
+  |                     ^^^^^^^^^^^^^^^^^^^^ method not found in `&Session<P>`

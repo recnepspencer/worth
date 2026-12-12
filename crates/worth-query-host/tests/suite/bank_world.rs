@@ -6,6 +6,7 @@
 //! and regional boards that move with exactly what a clerk may read.
 
 mod archive;
+mod audit;
 mod isolated;
 mod program;
 

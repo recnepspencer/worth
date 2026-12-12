@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use worth_id::BranchId;
 use worth_query_decl::WorthAction;
-use worth_relational::{Fired, Occurrence};
+use worth_relational::{Fired, Occurrence, Receipt, SchedulePosture};
 use worth_signal::Tick;
 
 use crate::home::{Core, Handler, Home, ScheduleRegistry};
@@ -57,6 +57,20 @@ impl ScheduleRegistry {
 }
 
 impl<P> Home<P> {
+    /// Primaries start running. Separate environment Homes start paused.
+    pub fn schedule_posture(&self) -> Result<SchedulePosture, Error> {
+        self.core.admit(FrontDoorOp::Schedules)?;
+        Ok(self.core.rel.schedule_posture()?)
+    }
+
+    /// Changes timer admission durably without enabling any provider.
+    pub fn set_schedule_posture(&self, posture: SchedulePosture) -> Result<Receipt, Error> {
+        self.core.admit(FrontDoorOp::Schedules)?;
+        let receipt = self.core.rel.set_schedule_posture(posture)?;
+        self.core.due.notify();
+        Ok(receipt)
+    }
+
     /// Fires every occurrence of `branch`'s schedules due by the home's
     /// clock now, each as its own commit; a firing whose defining
     /// principal may no longer see a row its handler reads, or write what

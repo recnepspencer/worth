@@ -18,7 +18,9 @@ through `DirectoryOpenTrace`, and the worth-store traces: `recovery.itf.json`
 through `UnifiedCheckpointTrace` and `BlobStagingGcTrace`, and `backup.itf.json`
 (tests/suite/backup.rs) through `CheckpointBackupTrace`. Replay `archive.itf.json`
 from worth-relational (tests/suite/blob_retention/archive.rs) through
-`ContinuousArchiveTrace`. Rows run
+`ContinuousArchiveTrace`. WitnessedAudit checks the independently expected
+terminal and pending rollover. Replay `audit.itf.json` from worth-devtools
+(tests/suite/audit.rs) through `WitnessedAuditTrace`. Rows run
 concurrently through `tools/quint/run_batch.py` (`--jobs N`, default
 min(4, CPU count)), each `run_quint.py` call in its own scratch directory with
 its own Apalache server, and print in the fixed order below. Needs quint on
@@ -73,6 +75,8 @@ RUNS: list[tuple[str, str, bool, str]] = [
     ("IgnoresReaders", "ReadersResolve", False, BLOBS),
     ("IgnoresLeases", "StagedChunksPresent", False, BLOBS),
     ("CollectsYoungBlobs", "ReferencesResolve", False, BLOBS),
+    ("Examines", "WitnessedExtendsExpected", True, "7"),
+    ("TrustsPackage", "WitnessedExtendsExpected", False, "2"),
     ("Archives", "Safe", True, "8"),
     ("RetireBeforeAck", "PromisedPrefixSurvives", False, "3"),
     ("SkipOneFrame", "AppliedEqualsSelected", False, "4"),
@@ -97,6 +101,7 @@ WITNESSES: list[tuple[str, str, str]] = [
     ("Collects", "witnessReaderAlone", BLOBS),
     ("Collects", "witnessLeaseSurvivesSweep", BLOBS),
     ("BacksUp", "witnessRetiredMidCopy", CHECKPOINT),
+    ("Examines", "witnessRolloverPending", "5"),
     ("Archives", "witnessPartialDoubleCrash", "8"),
     ("BacksUp", "witnessLostCompletion", CHECKPOINT),
 ]
@@ -108,6 +113,7 @@ TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (HERE / "DoubleCrashRecoveryTrace.qnt", "DoubleCrashRecoveryTrace", HERE / "recovery.itf.json"),
     (HERE / "UnifiedCheckpoint.qnt", "UnifiedCheckpointTrace", HERE / "checkpoint.itf.json"),
     (HERE / "BlobStagingGc.qnt", "BlobStagingGcTrace", HERE / "blob_gc.itf.json"),
+    (HERE / "WitnessedAudit.qnt", "WitnessedAuditTrace", HERE / "audit.itf.json"),
     (HERE / "ContinuousArchive.qnt", "ContinuousArchiveTrace", HERE / "archive.itf.json"),
     (HERE / "CheckpointBackup.qnt", "CheckpointBackupTrace", HERE / "backup.itf.json"),
 ]

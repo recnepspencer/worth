@@ -288,3 +288,32 @@ fn continuation_after_source_deletion_needs_only_the_declared_target_ability() {
         None
     );
 }
+
+#[test]
+fn adoption_requires_prior_source_write_to_transfer_a_name_during_detach() {
+    let (home, _, to, name) = named_link();
+    let curator = principal(2);
+    admit(&home, curator, SCOPE, &[Ability::Read]);
+    let catalog = ScopeKey::new(2);
+    let gesture = home.begin_gesture(MAIN).unwrap();
+    home.act(gesture, |tx| {
+        let from = tx.create(NODE, 0, catalog)?;
+        let replacement = tx.create(OTHER, 0, catalog)?;
+        tx.relate(LINK, from, replacement)?;
+        let mut batch = NamingBatch::<OfRelation>::new();
+        batch.preserve(
+            NameInput::Existing(name),
+            RelationEdge::new(LINK, from, replacement),
+        );
+        tx.name(&batch)?;
+        tx.delete(to)
+    })
+    .unwrap();
+    let head = home.branch(MAIN).unwrap().head();
+    let result = home.adopt_gesture(gesture, Some(curator), None);
+    assert!(
+        matches!(result, Err(worth_relational::Error::Authz(_))),
+        "{result:?}"
+    );
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+}

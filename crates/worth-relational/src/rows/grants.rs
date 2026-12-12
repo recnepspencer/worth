@@ -253,7 +253,10 @@ impl RowSpace {
 
     /// Offline inspection must also decode shadowed grants. The ordinary
     /// Home row walk cannot see the two private trees of each partition.
-    pub(crate) fn inspect_grants(&self) -> Result<(), Error> {
+    pub(crate) fn inspect_grants(
+        &self,
+        mut check: impl FnMut(&GrantRow) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         for grants in self.2.values() {
             for (space, local) in [(&grants.basis, false), (&grants.local, true)] {
                 let mut result = Ok(());
@@ -262,7 +265,7 @@ impl RowSpace {
                     |_| true,
                     |key, row| {
                         if result.is_ok() {
-                            result = inspect_entry(key, row, local);
+                            result = inspect_entry(key, row, local, &mut check);
                         }
                     },
                 )?;
@@ -326,7 +329,12 @@ impl RowSpace {
     }
 }
 
-fn inspect_entry(key: &RowKey, row: &super::RowVersion, local: bool) -> Result<(), Error> {
+fn inspect_entry(
+    key: &RowKey,
+    row: &super::RowVersion,
+    local: bool,
+    check: &mut impl FnMut(&GrantRow) -> Result<(), Error>,
+) -> Result<(), Error> {
     let super::RowVersion::Cell { cell, .. } = row else {
         return Err(Error::Corrupt("bundled grant"));
     };
@@ -338,5 +346,5 @@ fn inspect_entry(key: &RowKey, row: &super::RowVersion, local: bool) -> Result<(
     if *key != by_id(grant.id) && *key != by_subject(grant.subject).with_item(grant.id) {
         return Err(Error::Corrupt("grant index key"));
     }
-    Ok(())
+    check(&grant)
 }

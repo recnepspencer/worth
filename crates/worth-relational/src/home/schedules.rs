@@ -14,8 +14,9 @@ use worth_signal::Tick;
 
 use super::receipt::{CommitOutcome, Receipt};
 use super::Home;
+use crate::commit::DbRoot;
 use crate::lifecycle::{admit, FireScheduleOp, GatePass};
-use crate::rows::Cell;
+use crate::rows::{posture_key, Cell, HomePosture, SchedulePosture};
 use crate::time::{
     due, frontier_key, schedule_key, schedules_range, tick_of, Definition, Due, Frontier,
     Occurrence,
@@ -38,9 +39,10 @@ pub struct Fired {
 }
 
 impl Home {
-    fn definitions(&self, branch: BranchId) -> Result<Vec<Definition>, Error> {
-        let root = self.root()?;
-        if !root.reference(branch)?.is_live() {
+    fn definitions(root: &DbRoot, branch: BranchId) -> Result<Vec<Definition>, Error> {
+        if !root.reference(branch)?.is_live()
+            || HomePosture::of(&root.home_rows)?.schedules == SchedulePosture::Paused
+        {
             return Ok(Vec::new());
         }
         let mut definitions = Vec::new();
@@ -68,13 +70,24 @@ impl Home {
         // nothing, so this pass is spent here; each firing below is
         // admitted again on its own.
         admit::<FireScheduleOp>(&self.shared.admission)?;
+        let definitions = Self::definitions(&*self.root()?, branch)?;
+        if definitions.is_empty() {
+            return Ok(Vec::new());
+        }
         let now = tick_of(self.now()?);
         let mut fired = Vec::new();
-        for listed in self.definitions(branch)? {
+        for listed in definitions {
             for _ in 0..MAX_CATCH_UP {
                 // Each firing is one operation, admitted on its own.
                 let pass = admit::<FireScheduleOp>(&self.shared.admission)?;
                 let mut tx = self.begin_tx(&pass, branch, None)?;
+                // Draft::get records the stamp (including absence). The ordinary
+                // home read fence in admit_prepared rejects even pause/resume
+                // between admission and publication, including activation.
+                let posture = HomePosture::from_cell(tx.home.get(&posture_key())?.as_ref())?;
+                if posture.schedules == SchedulePosture::Paused {
+                    return Ok(fired);
+                }
                 let Some(stored) = tx.rows.get(&schedule_key(listed.spec.id))? else {
                     break;
                 };
@@ -84,7 +97,7 @@ impl Home {
                 }
                 let key = frontier_key(definition.spec.id, branch);
                 let seen = tx.home.get(&key)?;
-                let (frontier, activated) = frontier(&definition, seen.clone(), now)?;
+                let (frontier, activated) = frontier(&definition, seen, now)?;
                 match due(&definition, &frontier, now)? {
                     Due::Fire {
                         occurrence,
@@ -100,6 +113,7 @@ impl Home {
                             .cloned();
                         let action = action.ok_or(Error::UnknownAction(definition.spec.action))?;
                         tx.home.put(key, next.cell())?;
+                        let base = tx.base.clone();
                         let outcome = match action(&mut tx, &occurrence) {
                             Ok(()) => self.commit_checked(&pass, tx, |_| Ok(())),
                             // The definer's rights refused the handler itself:
@@ -116,11 +130,7 @@ impl Home {
                             CommitOutcome::ProvenNoEffect(
                                 refused @ (Error::Authz(_) | Error::UnknownEntity(_)),
                             ) => {
-                                let Some(receipt) =
-                                    self.refuse(&pass, branch, key, seen.as_ref(), &next)?
-                                else {
-                                    continue;
-                                };
+                                let receipt = self.refuse(&pass, base, branch, key, &next)?;
                                 (receipt, Some(refused))
                             }
                             outcome @ (CommitOutcome::Committed(_)
@@ -146,32 +156,34 @@ impl Home {
         Ok(fired)
     }
 
-    /// Moves a refused occurrence's frontier from what was `seen` to `next` and
-    /// writes nothing else; `None` when another firing moved it first.
+    /// Discard the refused edits but retain the attempt's original snapshot.
+    /// A fresh admission here could spend work across a pause and resume.
     fn refuse(
         &self,
         pass: &GatePass<FireScheduleOp>,
+        base: std::sync::Arc<DbRoot>,
         branch: BranchId,
         key: crate::rows::RowKey,
-        seen: Option<&Cell>,
         next: &Frontier,
-    ) -> Result<Option<Receipt>, Error> {
-        let mut tx = self.begin_tx(pass, branch, None)?;
-        if tx.home.get(&key)?.as_ref() != seen {
-            return Ok(None);
-        }
+    ) -> Result<Receipt, Error> {
+        let mut tx = self.begin_on(pass, base, branch, None)?;
+        tx.home.get(&posture_key())?;
+        tx.home.get(&key)?;
         tx.home.put(key, next.cell())?;
-        self.commit_checked(pass, tx, |_| Ok(()))
-            .into_result()
-            .map(Some)
+        self.commit_checked(pass, tx, |_| Ok(())).into_result()
     }
 
     /// The earliest tick at which one of `branch`'s schedules is due.
     pub fn next_wake(&self, branch: BranchId) -> Result<Option<Tick>, Error> {
-        let now = tick_of(self.now()?);
+        admit::<FireScheduleOp>(&self.shared.admission)?;
         let root = self.root()?;
+        let definitions = Self::definitions(&root, branch)?;
+        if definitions.is_empty() {
+            return Ok(None);
+        }
+        let now = tick_of(self.now()?);
         let mut earliest: Option<Tick> = None;
-        for definition in self.definitions(branch)? {
+        for definition in definitions {
             let stored = root
                 .home_rows
                 .get(&frontier_key(definition.spec.id, branch))?

@@ -6,6 +6,8 @@
 mod apply;
 mod authorized;
 mod blobs;
+mod detach;
+pub(crate) use detach::Destination;
 mod expect;
 mod feed;
 mod fence;

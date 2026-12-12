@@ -327,16 +327,29 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   only for a holder of it on its subject row. Admission decides it before
   a keyed run replays its receipt, and the commit decides it again
   through its tracked facts, so a revocation landing mid-attempt refuses
-  with nothing written. No schedule fires it (nor a `fresh_auth` action):
-  a firing has no subject or proof to decide.
-- **Linking without write.** Relating an edge of a relation declared
-  `target_ability = <Ability>` needs write on the source and that ability,
-  not write, on the target, judged per row by the spine's one write
-  authorization; the host still requires the target in sight. A half only
-  the erase of a deleted endpoint removed is that endpoint's cleanup, so
-  `on_delete = detach` never reaches sources the deleter cannot see; an
-  edge the action unrelates itself still needs write on its source. A
-  policy may not inherit grants through such a relation.
+  with nothing written. A fresh-auth challenge checks this same ability,
+  defaulting to `Write` only for actions without `requires`. A schedule
+  supplies neither a subject nor a proof, so it cannot fire either kind
+  of protected action.
+- **Linking without write.** For a relation with `target_ability = <Ability>`,
+  adding or removing a link needs `Write` on the source and the declared
+  ability plus `Read` on the existing target. Merges, replay, gesture
+  adoption and undo/redo preserve those requirements. Editing a target
+  field in the same change still needs `Write`. Deleting a target with
+  `on_delete = detach` cleans up even unreadable sources. An explicit
+  unlink still needs source write access. Branch movements apply the same
+  cleanup rule in the direction of travel. Undoing a deletion restores links
+  and requires permission on both ends, so a hidden endpoint can block undo.
+  Policies cannot inherit grants through such a relation.
+- **Approvals for automatic detach.** Deleting a shared target can detach
+  hidden links. This cleanup triggers neither `TouchedScope` nor
+  `TouchedEntity` (`ApprovalTouch::Table`) on the surviving orders, even when another branch has
+  already removed the links. Govern the deletion on the target's own scope
+  or table. Aspect rules cover application fields and set members only.
+  A relation kind sharing an aspect's number cannot trigger its rule.
+- **Persisted grants.** Both declarations use the existing 12 built-in
+  abilities and 64 custom slots. Unknown mask bits make an allow or deny
+  corrupt. Dropping even one deny bit could otherwise grant access.
 - **Placed principals.** A program's one principal entity
   (`#[worth(entity = "..", principal)]`) is the table principals are
   minted in: `Draft::place_principal` places a registered principal on a
@@ -519,8 +532,22 @@ Inspection never publishes a revision or wakes subscribers.
 - Only the home owner can drive providers or seed a separate Home. The
   spine claims before dispatch and reconciles uncertain or orphaned claims
   by key. A separate Home fork shares the lowered program and binds schedule
-  handlers to its own core. Its distinct home id separates provider keys.
-  Only newly enqueued effects can dispatch after opt-in.
+  handlers to its own core. Its distinct Home id separates provider keys
+  and binds secret decryption. Copied history and ordinary data remain
+  subject to the same disclosure policy. Only new effects can dispatch
+  after opt-in.
+- One durable Home row controls schedule execution and effect destinations
+  independently. A primary defaults to `Running` and `Live`. Every separate
+  environment fork seeds `Paused` and `Inert`, including a fork of an
+  already enabled preview. Both operator edits read and update the latest
+  row under the Home writer. Branch history cannot rewind it. A same-Home
+  preview stays permanently inert without changing the parent's controls.
+- A paused tick or wake lookup checks lifecycle and branch before skipping
+  the definition scan. Each running attempt reads the row through its draft.
+  The publication fence checks the original stamp even for first activation
+  and the frontier-only commit of a refused occurrence. A racing pause
+  leaves unfinished work due. Resuming preserves each schedule's missed-tick
+  policy and never enables dispatch.
 
 ### One live primitive: `Session::live`
 
@@ -777,10 +804,10 @@ point remains inspectable offline. Activation refuses that exact point.
 
 The child copies the retained blob closure and clears upload custody.
 Store reserves a log floor above the source stamps and publishes the
-checkpoint atomically with its inert MAIN, inert effect posture and
-binding to the parent lineage, release and child identity. An interrupted
-seed with only a reserved floor cannot open as a Home. A lost reply
-after publication can leave a complete isolated checkpoint.
+checkpoint atomically with its inert MAIN, paused schedules, inert effect
+posture and binding to the parent lineage, release and child identity.
+An interrupted seed with only a reserved floor cannot open as a Home.
+A lost reply after publication can leave a complete isolated checkpoint.
 
 Only `open_isolated` accepts that binding on a cold start. The child has
 no writable session, driver or secret plane. Inherited claims remain
@@ -824,6 +851,52 @@ base on fresh media and never delays a writer.
 | **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
 | **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, whole-system lifecycle |
 | **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, host session, governance |
+
+### Independent examination of a publication interval
+
+A custodian exports the original archive through `Coverage::export_audit`.
+The archive and the externally witnessed end serve different purposes.
+Store admits the byte stream into private RAM, verifies the checkpoint
+inventory, SHA-256 chunks and blob identities, and follows the original
+`WRTRNGE1` descriptors through its normal strict WAL reader. Relational
+decodes each original `LoggedDelta` with its stock budget and checks the
+canonical encoding and direct blob references. This includes Home changes,
+movements, unreachable branches and records with no account. Neither a
+checkpoint nor an export adds a publication.
+
+`WRTEXAM1` uses little-endian version 1 (u16), zero flags (u16) and object
+count (u64). Each object has a u8 tag and u64 byte length. In order come
+the enrollment base (1, attempt[32] followed by the exact `WRTBASE1`
+descriptor), signed anchors (2), any witnessed checkpoint descriptors
+(1, switch order), range descriptors (3), and parts (4). Parts are the
+enrollment inventory and its objects in inventory order, then each range's
+frame bundle, inventory and objects in order. Even an empty inventory has
+a part. Archive filenames and indexes never travel. Checkpoint switches
+commit descriptors only. Replay proceeds from the enrollment image.
+Recovery limits cover the entire stream including framing and all objects.
+
+`WRTAUD01` v1 signs a 356-byte message via the 32-byte
+`worth.audit.anchor.v1` digest. After magic and u16 version come Home[16],
+lineage, release, enrollment digest, serial u64, predecessor ID, both
+endpoints, current base digest, ordered range commitment, key ID and policy
+epoch u64. Each endpoint contains tag (0 base, 1 frame), LSN u64, epoch
+u32 and rolling digest. Other IDs and digests are 32 bytes. The inventory
+domain covers the fixed discriminator `WRTRLIST`, u64 count and ordered
+range digests since the preceding anchor. The signed object appends a u8
+count and one 64-byte detached Ed25519 signature, or outgoing then incoming
+signatures on key change. The serial-zero message has a zero predecessor
+and equal enrollment endpoints. A later equal endpoint requires a checkpoint
+switch or key change. The prefix continues through either.
+
+Only the offline devtools edge checks signatures with AWS-LC. Independently
+held enrollment and terminal IDs and both LSNs fix the claim. An older
+signed end cannot answer a newer demand. The Store Lean sequence proof
+assumes injective commitments and trusted endpoint comparison. The bounded
+Quint model covers retirement while signing is pending and exact retries.
+Neither proves cryptography, custody, pre-witness origin or detection of
+equivocation across isolated examinations.
+
+### Continuous verification
 
 `certify` judges three properties after every step:
 

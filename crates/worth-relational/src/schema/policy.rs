@@ -152,16 +152,21 @@ impl GateDecl {
 }
 
 /// What part of a merge's diff triggers an approval rule.
+///
+/// Table and scope rules follow the endpoints requiring authorization.
+/// Automatic detach on a `target_ability` relation does not touch the
+/// surviving endpoint for approval. Govern a shared target's deletion
+/// on its own table or scope.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ApprovalTouch {
     /// Every merge that lands anything.
     Always,
-    /// A merge changing any row of the table.
+    /// A merge touching a row of the table.
     Table(TableId),
-    /// A merge changing any row placed in the disclosure scope.
+    /// A merge touching a row placed in the disclosure scope.
     Scope(ScopeKey),
-    /// A merge changing aspect `aspect` on any row: any field of its cell,
-    /// any member of an additive set.
+    /// A change to a bundled application aspect, including a set member.
+    /// A relation with the same numeric identifier does not qualify.
     Aspect(SchemaAspectId),
 }
 

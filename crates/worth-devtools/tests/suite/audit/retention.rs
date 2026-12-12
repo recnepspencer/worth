@@ -1,0 +1,171 @@
+use super::{plan, A};
+use crate::suite::fixture::{owner, task, Desk, Edit, TempDir};
+use std::sync::Arc;
+use std::time::Duration;
+use worth_query_host::{
+    Ability, Acted, BackupArchive, CursorKey, Grant, GrantTarget, Home, HomeConfig, ManualClock,
+    RamDisk, RamMedia, RecoveryLimits, Rights, Run, RunKey, Timestamp, MAIN,
+};
+
+#[test]
+fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
+    let dir = TempDir::new("audit-retention");
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
+    let config = HomeConfig::new(
+        crate::suite::fixture::HOME,
+        clock.clone(),
+        CursorKey::new([7; 32]),
+    );
+    let home = Home::<Desk>::open(RamMedia::new(&RamDisk::new()), config)
+        .expect("home")
+        .0;
+    let editor = owner(&home);
+    let mut dst = BackupArchive::create(&dir.0).expect("archive");
+    let storage = home.storage();
+    let mut policy = plan();
+    policy.max_frames_per_range = 256;
+    let base = storage.start_archive(&mut dst, policy).expect("start");
+    storage.activate_archive(&base).expect("active");
+    let mut upload = editor.blobs().writer().expect("writer");
+    upload.push(&[0xa5; 1024]).expect("payload");
+    let staged = upload.commit().expect("staged");
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            use crate::suite::fixture::{text, Attachment};
+            let id = w.insert(Attachment {
+                name: text("audit blob"),
+                file: None,
+            })?;
+            w.attach_blob(id, Attachment::FILE, staged)
+        })
+        .and_then(Acted::executed)
+        .expect("attach");
+    let side = editor.branches().create("unreachable").expect("side");
+    let gov = home.governance();
+    gov.grant(&Grant::allow(
+        gov.grant_id(b"delete"),
+        editor.principal(),
+        Rights::of(&[Ability::Delete]),
+        GrantTarget::Branch(side),
+    ))
+    .expect("delete");
+    editor.branches().switch(side).expect("side");
+    let run = Run::Keyed {
+        key: RunKey::windowed(home.clock().expect("clock"), [6; 32]),
+        request: [7; 32],
+    };
+    let insert = |run| {
+        editor.act::<Edit, _>(run, editor.principal(), None, |w| {
+            w.summary("deleted side");
+            w.insert(task("item", 1))
+        })
+    };
+    insert(run).and_then(Acted::executed).expect("keyed");
+    clock.advance(Duration::from_secs(60)).expect("advance");
+    assert_eq!(
+        storage
+            .retire_keyed_runs(Duration::from_secs(30))
+            .expect("retire"),
+        1
+    );
+    assert!(matches!(
+        insert(run),
+        Err(worth_query_host::Error::IdempotencyUnknown { .. })
+    ));
+    for _ in 0..1025 {
+        insert(Run::Fresh)
+            .and_then(Acted::executed)
+            .expect("commit");
+    }
+    editor.branches().switch(MAIN).expect("main");
+    editor.branches().delete("unreachable").expect("deleted");
+    for i in 0..257u64 {
+        gov.grant(&Grant::allow(
+            gov.grant_id(&i.to_le_bytes()),
+            editor.principal(),
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Branch(MAIN),
+        ))
+        .expect("grant");
+    }
+    let mut tip = storage
+        .archive_status()
+        .expect("status")
+        .expect("active")
+        .acknowledged
+        .expect("ack");
+    loop {
+        let next = storage
+            .archive_step(&mut dst, 256)
+            .expect("step")
+            .acknowledged
+            .expect("ack");
+        if next == tip {
+            break;
+        }
+        tip = next;
+    }
+    home.checkpoint().expect("retired WAL");
+    let coverage = dst
+        .coverage(tip, RecoveryLimits::default())
+        .expect("complete");
+    let start = coverage
+        .anchor_request(None, base.cut.through, A, None)
+        .expect("start");
+    let end = coverage
+        .anchor_request(Some(&start), tip.through(), A, None)
+        .expect("tip");
+    use super::vectors::{LONG_ID0, LONG_ID1, LONG_SIG0, LONG_SIG1, RETAINED_KEY};
+    use worth_devtools::{AuditVerifier, ExpectedInterval, TrustedAuditPolicy};
+    use worth_query_host::{AuditInterval, RecordedAccount, SignedAnchor};
+    let anchors = vec![
+        SignedAnchor {
+            request: start,
+            signatures: vec![LONG_SIG0],
+        },
+        SignedAnchor {
+            request: end,
+            signatures: vec![LONG_SIG1],
+        },
+    ];
+    let mut bytes = Vec::new();
+    coverage
+        .export_audit(
+            AuditInterval {
+                anchors,
+                rollovers: vec![],
+            },
+            &mut bytes,
+        )
+        .expect("complete");
+    let mut pins = TrustedAuditPolicy::default();
+    pins.pin(A, RETAINED_KEY).expect("pin");
+    let expected = ExpectedInterval {
+        enrollment: LONG_ID0,
+        terminal: LONG_ID1,
+        base_lsn: 5,
+        last_lsn: 1295,
+    };
+    let verifier = AuditVerifier::new(pins, RecoveryLimits::default());
+    let history = verifier
+        .verify(&mut bytes.as_slice(), expected)
+        .expect("authenticated");
+    assert_eq!(history.summary().publications(), 1290);
+    assert!(history.summary().unattributed_publications() > 256);
+    assert_eq!(
+        history
+            .records()
+            .iter()
+            .filter(
+                |p| matches!(&p.account,RecordedAccount::Recorded(m) if m.summary=="deleted side")
+            )
+            .count(),
+        1026
+    );
+    let at = bytes
+        .windows(1024)
+        .position(|b| b == [0xa5; 1024])
+        .expect("chunk");
+    *bytes.get_mut(at).expect("byte") ^= 1;
+    assert!(verifier.verify(&mut bytes.as_slice(), expected).is_err());
+}

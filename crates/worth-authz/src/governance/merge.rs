@@ -1,11 +1,12 @@
 //! Admitting a merge: the actor's rights on both branches, its reach over
 //! every touched row, and the separation of merging from approving.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use worth_id::{BranchId, EntityId};
 
-use super::branch::require_on_rows;
+use super::branch::require_writes;
 use super::{
     require_distinct_recorded_actor, AuthorSet, BranchAuthorization, BranchOperation,
     BranchProtection, QuorumExpr, RuleId,
@@ -21,6 +22,7 @@ pub struct MergeRequest<'a> {
     pub(super) source: BranchId,
     pub(super) source_facts: Option<&'a dyn FactReader>,
     pub(super) touched: &'a [RowRef],
+    target_rights: Option<&'a BTreeMap<RowRef, Rights>>,
     protection: BranchProtection,
     source_protection: BranchProtection,
     required: Rights,
@@ -59,6 +61,7 @@ impl<'a> MergeRequest<'a> {
             source,
             source_facts: None,
             touched,
+            target_rights: None,
             protection: BranchProtection::open(),
             source_protection: BranchProtection::open(),
             required: Rights::NONE,
@@ -68,6 +71,15 @@ impl<'a> MergeRequest<'a> {
             quorum: &[],
             resolving: &[],
         }
+    }
+
+    /// The combined requirements of every edit and link on each target
+    /// row. An omitted or empty entry still requires write. Source reads
+    /// and approvals always cover the entire touched set.
+    #[must_use]
+    pub fn target_rights(mut self, rights: &'a BTreeMap<RowRef, Rights>) -> Self {
+        self.target_rights = Some(rights);
+        self
     }
 
     /// The target branch's protection.
@@ -159,8 +171,8 @@ impl<'a> RebacMergeGate<'a> {
     /// an active actor; a target that admits merges into it and a source that
     /// may merge into another branch; enter on the source branch, merge and
     /// every [required](MergeRequest::requiring) right on the target; read at
-    /// the source and write at the target on every touched row (each row's
-    /// own grants, never the branches'); and, when the target demands it or
+    /// the source and each touched row's required rights at the target
+    /// (from its own grants); and, when the target demands it or
     /// an approver is named, an active approver other than the actor holding
     /// approve on the target and reading every touched row at the target
     /// and at the source.
@@ -182,7 +194,16 @@ impl<'a> RebacMergeGate<'a> {
         for ability in request.required.iter() {
             require_on_branch(&at_target, ability, target)?;
         }
-        require_on_rows(&at_target, Ability::Write, request.touched)?;
+        require_writes(
+            &at_target,
+            request.touched.iter().flat_map(|&row| {
+                let rights = request.target_rights.and_then(|m| m.get(&row).copied());
+                let needed = rights
+                    .filter(|rights| !rights.is_empty())
+                    .unwrap_or(Rights::NONE.with(Ability::Write));
+                needed.iter().map(move |ability| (row, ability))
+            }),
+        )?;
         require_resolutions(&at_target, request.resolving)?;
         let approver = self.approval(facts, request)?;
         let approvers = self.authorization.require_quorum(facts, request)?;

@@ -239,7 +239,9 @@ pub(super) fn check_structure(
             return Err(Error::Corrupt("derived branch head"));
         }
     }
-    root.home_rows.inspect_grants()?;
+    root.home_rows.inspect_grants(|grant| {
+        crate::constraints::rights_of(grant.builtin, grant.custom).map(drop)
+    })?;
     rows(root, &root.home_rows, Scope::Home, schema, None)?;
     let graph = &root.graph;
     if graph.by_id.len() != graph.by_ordinal.len() {

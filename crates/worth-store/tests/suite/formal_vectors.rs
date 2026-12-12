@@ -357,3 +357,35 @@ fn blob_collection_matches_the_reclamation_safety_scenarios() {
         );
     }
 }
+
+#[test]
+fn audit_links_bind_optional_metadata_and_framed_original_bytes() {
+    let model = include_str!("../../../../proofs/lean/store/AuditSequence.lean");
+    let bank = include_bytes!("../../../worth-query-host/tests/suite/bank_world/audit.bin");
+    let package =
+        worth_store::AuditPackage::read(&mut bank.as_slice(), Default::default()).unwrap();
+    let chain = package.into_chain().unwrap();
+    let bytes = |name| {
+        lean_vector(model, name)
+            .into_iter()
+            .map(|n| u8::try_from(n).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let mut digests = Vec::new();
+    for (lsn, n) in [29, 30].into_iter().zip(lean_vector(model, "lengthVector")) {
+        let frame = chain
+            .selected(chain.point(lsn).unwrap())
+            .unwrap()
+            .last()
+            .unwrap();
+        assert_eq!(frame.payload().len() as u64, n);
+        let suffix = if lsn == 29 {
+            vec![0; 6]
+        } else {
+            bytes("suffixVector")
+        };
+        assert!(frame.payload().ends_with(&suffix));
+        digests.extend(chain.point(lsn).unwrap().prefix_digest());
+    }
+    assert_eq!(digests, bytes("digestVector"));
+}

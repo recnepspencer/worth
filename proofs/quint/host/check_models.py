@@ -34,7 +34,8 @@ after each transition apart, in far fewer solver calls.
 (`QUINT_PARTS` in tools/proof_scope.py) with every bound unchanged: `verify`
 (the as-built configs but schedules, the witnesses and the trace replays),
 `schedules` (the schedule family's config: its 5-step verification, the
-longest single Apalache call, and its witness), `mutants-reads` (the memo, watch, delivery and aggregate mutants) and
+longest single Apalache call, and its witness), `fork-schedules` (operator
+posture, publication interleavings and Rust replay), `mutants-reads` (the memo, watch, delivery and aggregate mutants) and
 `mutants-writes` (the keyed-run, effect and schedule mutants).
 """
 
@@ -121,7 +122,7 @@ TRACES = [HERE / "drive_session.itf.json", HERE / "ops_session.itf.json"]
 # (mode, module, property, run_quint.py arguments, verdict when passed, checker)
 Row = tuple[str, str, str, list[str], str, str]
 
-PARTS = ("verify", "schedules", "mutants-reads", "mutants-writes")
+PARTS = ("verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes")
 READS = {"Delivery", "Memo", "Watch", "Aggregate"}
 
 
@@ -129,6 +130,8 @@ def part_of(row: Row) -> str:
     mode, module = row[0], row[1]
     if module == "StaleRelease":
         return "mutants-reads"
+    if module in ("ForkSchedules", "SkipPostureFence"):
+        return "fork-schedules"
     if mode == "refute":
         family = next(f for m, _, f in MUTANTS if m == module)
         return "mutants-reads" if family in READS else "mutants-writes"
@@ -184,6 +187,22 @@ def rows() -> list[Row]:
     delivery = ["trace", str(HERE / "WatchDeliveryTrace.qnt"), str(HERE / "delivery.itf.json")]
     table.append(("trace", "WatchDeliveryTrace", "delivery.itf.json", delivery, "replayed",
                   "quint test (TypeScript), 1 sample"))
+    fork = str(HERE / "ForkSchedules.qnt")
+    sim = ["--samples", SAMPLES, "--steps", STEPS]
+    table.extend([
+        ("witness", "ForkSchedules", "PausedWithDueWork",
+         ["witness", fork, "ForkSchedules", "PausedWithDueWork", *sim, "--verify", "4"],
+         "reached", simulated + "; Apalache 4 steps"),
+        ("check", "ForkSchedules", "PausedIsInert",
+         ["check", fork, "ForkSchedules", "PausedIsInert", *sim, "--verify", "7", "--invariants-after"],
+         "holds", simulated + "; Apalache 7 steps"),
+        ("refute", "SkipPostureFence", "PausedIsInert",
+         ["refute", fork, "SkipPostureFence", "PausedIsInert", "--verify", "5", "--invariants-after"],
+         "refuted", "Apalache 5 steps"),
+        ("trace", "ForkSchedules", "fork_schedules.itf.json",
+         ["trace", fork, str(HERE / "fork_schedules.itf.json")],
+         "replayed", "quint test (TypeScript), 1 sample"),
+    ])
     return table + replica_rows()
 
 

@@ -10,7 +10,7 @@ use worth_authz::{AbilityId, Audience, AuthorSet, GateId, RowRef};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
-use super::merge_gate::touched_rows;
+use super::merge_gate::{touched_rows, Writes};
 use super::merge_inputs::MergeInputs;
 use super::Home;
 use crate::commit::{DbRoot, Tx};
@@ -34,6 +34,7 @@ pub(super) struct MergeAdmitted {
 /// The evidence a merge into a governed target is judged on, beyond its
 /// rows: the plan it lands and who authored what it carries.
 pub(crate) struct MergeEvidence {
+    pub(super) writes: Writes,
     pub(crate) digest: MergePlanDigest,
     pub(crate) authors: AuthorSet,
     /// Every row whose escalated conflict the merge resolves, with the
@@ -183,7 +184,7 @@ fn triggers(
 ) -> Result<bool, Error> {
     Ok(match touch {
         ApprovalTouch::Always => !keys.is_empty(),
-        ApprovalTouch::Table(table) => keys.iter().any(|key| key.entity().table() == table),
+        ApprovalTouch::Table(table) => touched.iter().any(|row| row.entity().table() == table),
         ApprovalTouch::Scope(scope) => touched.iter().any(|row| row.scope() == scope),
         ApprovalTouch::Aspect(aspect) => {
             // The whole cell: an additive set's members, every field.
@@ -191,7 +192,10 @@ fn triggers(
                 Ok(rows.get(key)?.map(|row| row.cell().clone()))
             };
             let mut changed = false;
-            for key in keys.iter().filter(|key| key.aspect() == aspect) {
+            for key in keys
+                .iter()
+                .filter(|key| key.bundled() && key.aspect() == aspect)
+            {
                 if value(head, key)? != value(source, key)? {
                     changed = true;
                     break;
@@ -237,7 +241,7 @@ impl Home {
             return Ok(false);
         };
         let sides = [head, &inputs.source];
-        let touched = touched_rows(keys, sides)?;
+        let touched = inputs.touched(schema, keys, head, None)?;
         Ok(!triggered(policy, keys, &touched, sides)?.is_empty())
     }
 }

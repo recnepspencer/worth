@@ -13,7 +13,7 @@ use worth_authz::{Audience, BranchAuthorization};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::{check_effect_rewind, CustodyVerdict};
 
-use super::merge_gate::touched_rows;
+use super::merge_gate::{touched_rows, Changes};
 use super::merge_inputs::merge_inputs;
 use super::receipt::Receipt;
 use super::Home;
@@ -154,12 +154,18 @@ impl Home {
         if let Some(by) = by {
             // The replay carries the commit's rows out of the source: the
             // actor must read every one of them there, as a merge would.
-            let rows = touched_rows(&keys, [before, after])?;
+            let sides = if reverting {
+                [after, before]
+            } else {
+                [before, after]
+            };
+            let judged = Changes::between(sides).authority_keys(&tx.schema, &keys)?;
+            let rows = touched_rows(&judged, sides)?;
             let reader = Audience::new(by.actor, by.source, self.now()?);
             read_source(&mut tx, reader, &root.head(by.source)?.snapshot.rows, &rows)?;
             if tx.schema.has_floors() {
                 for side in [before, after] {
-                    read_protected(&mut tx, reader, side, &keys)?;
+                    read_protected(&mut tx, reader, side, &judged)?;
                 }
             }
         }
@@ -278,11 +284,13 @@ impl Home {
         if let Some(actor) = by
             && tx.schema.has_floors()
         {
+            let judged =
+                Changes::merging(&inputs, None).authority_keys(&tx.schema, &inputs.source_keys)?;
             read_protected(
                 &mut tx,
                 Audience::new(actor, gesture, self.now()?),
                 &inputs.source,
-                &inputs.source_keys,
+                &judged,
             )?;
         }
         (tx.kind, tx.advancing) = (

@@ -108,7 +108,7 @@ The declarations below all come from the crate test suites.
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
 | `WorthInvariant` | a scoped rule the spine enforces | see below |
 | `WorthAbilities` | domain abilities | `#[worth(abilities = "x.abilities")]` on a `#[repr(u8)]` enum |
-| `WorthSchema` linking relation | relating needs a named ability on the target instead of write (write on the source still), and the target in sight | `#[worth(relation = "x.uses", from = Order, to = Part, on_delete = detach, target_ability = Shop::Link)]`; any built-in or `WorthAbilities` ability. Not with `symmetric`, `on_delete = cascade`, an owning or `identifiable` relation, a co-disclosure class at either end, or a policy inheriting through it |
+| `WorthSchema` linking relation | linking, unlinking and merging a link need `Write` on the source and `Read` plus the named ability on the target | `#[worth(relation = "x.uses", from = Order, to = Part, on_delete = detach, target_ability = Shop::Link)]`; any built-in or `WorthAbilities` ability. Not with `symmetric`, `on_delete = cascade`, an owning or `identifiable` relation, a co-disclosure class at either end, or a policy inheriting through it |
 | `WorthSchema` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(relation = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
 | `WorthSchema` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
 | `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names the entity's field and must have its type |
@@ -327,7 +327,9 @@ const TO_PROJECT: FollowPath<Task, Project> =
   runs the action only for a holder of that ability on its subject row,
   which it must see. It is decided before a keyed run replays its receipt
   and again inside the commit, so a revocation stops both. A step-up then
-  asks for that ability instead of `Write`. No schedule may fire it.
+  asks for that ability instead of `Write`. Pass the subject row's ID to
+  `act` or `try_act`. Writes inside the action still need their own grants.
+  No schedule may fire it.
 
 **Volatile observations.** Derive `WorthObservedChannel` on a binary payload,
 add `#[worth(observed = "cell.health", max_entries = 16384, max_bytes = 64,
@@ -1838,7 +1840,10 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   Ordinary branches share the Home ledger. To create a separate Home,
   call `home.environment_fork(media, config)?` with fresh media, a
   different Home id and the same program transition policy. A media
-  fork starts inert. Enabling it can release only its own new effects.
+  fork starts with schedules paused and dispatch inert. A nested fork
+  starts the same way. Use synthetic data. A distinct Home id prevents
+  revealing copied sealed fields even with the original keys, but the
+  copy still contains ordinary data and history.
 - **Same-Home previews.** `home.fork_environment(&session, "rollout")?`
   captures the current head and returns a new branch ID. Switch with
   `session.branches().switch(id)?` and inspect `session.branches().effect_posture()?`.
@@ -1848,6 +1853,34 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   schedules or write shared application records or governance. Use domain
   actions and synthetic inputs to rehearse a change. Shared Home data
   remains visible under the current disclosure policy.
+- **Replay a preview.** Only the trusted Home operator can inspect or set
+  schedule posture. A primary starts `Running`. While paused, a valid branch
+  has no wake and a tick leaves its frontier unchanged. Starting timers can
+  change application data. Keep providers inert while inspecting the new
+  backlog, including effects from each catch-up batch.
+
+  ```rust
+  assert_eq!(preview.schedule_posture()?, SchedulePosture::Paused);
+  assert_eq!(preview.effects().effect_posture()?, EffectPosture::Inert);
+  preview.set_schedule_posture(SchedulePosture::Running)?;
+  let fired = preview.tick_schedules(MAIN)?;
+  preview.set_schedule_posture(SchedulePosture::Paused)?;
+  for firing in fired {
+      for &id in firing.receipt.effects() {
+          let held = preview.effects().effect(id)?;
+          println!("held {id} for destination {}", held.intent().destination);
+      }
+  }
+  preview.checkpoint()?;
+  preview.close()?;
+  ```
+
+  A pause takes effect at its durable receipt. Earlier commits stand.
+  An in-flight handler can finish computing, but a stale attempt cannot
+  publish. Resume uses the original frontier and catches up at most 1,024
+  occurrences per schedule per tick. Check `next_wake(MAIN)?` again for
+  remaining work. Enabling a destination separately can release only the
+  fork's own effects, even while timers are paused.
 - **Schedules.** `draft.schedule::<A>(name, Temporal::..)` defines a
   schedule on `MAIN`. Other branches never fire schedules. `HomeBuilder::on_schedule::<A>(..)` registers what
   it does. `home.tick_schedules(branch)` fires everything due by the home's
@@ -2046,6 +2079,62 @@ child.close()?;
 before closing. Ordinary live open refuses the child, including after a
 restart. After an interrupted seed, try `open_isolated` on the existing
 destination. If publication never completed, restore to fresh media.
+
+### Send an interval to an independent examiner
+
+Keep the complete archive under whole-Home custody. A session's commit log,
+cursors and live updates remain subject to disclosure. Never distribute a
+global sequence, missing count or signing result to a clerk.
+
+At enrollment, at a base switch, before deleting protected ranges and at
+each requested close, have independent custody compare the previous anchor
+and verify the extending history through a separately controlled path.
+The witness must atomically accept a single successor and retain its ID.
+Keep every private key outside WORTH and every backup.
+
+```rust
+// signer names the accepted key ID and policy epoch. The external witness
+// returns detached signatures over request.id() after checking the interval.
+let start = coverage.anchor_request(None, base.cut.through, signer, None)?;
+let first = witness.endorse(&start)?;
+let close = coverage.anchor_request(Some(&start), tip.through(), signer, None)?;
+let last = witness.endorse(&close)?;
+let interval = AuditInterval {
+    anchors: vec![first, last], rollovers: vec![],
+};
+coverage.export_audit(interval, &mut media)?;
+```
+
+Here the tip is a later immutable range boundary. Include all intervening
+anchors. At rollover pass the new backup ID as the final argument and
+include it in `rollovers`. At rotation obtain both endorsements in outgoing,
+incoming order. A signing outage leaves the range unwitnessed. Retain the
+archive and retry the same request. Discard partial output on write failure.
+Preserve conflicts for investigation. After compromise establish a fresh
+trust start independently and flag the disputed interval.
+
+On an isolated machine run
+`worth-devtools audit verify PACKAGE PINS EXPECTED`. Supply separate binary
+files. PINS repeats the 32-byte key ID, u64 policy epoch and 32-byte
+Ed25519 public key of each accepted binding. Omit withdrawn bindings.
+EXPECTED contains the independently saved enrollment and terminal anchor
+IDs (32 bytes each) and the exclusive base and inclusive last LSN (u64 each).
+Use little-endian integers. Never reconstruct these inputs from the package.
+
+`AuditVerifier::verify` returns a history only after exact EOF and complete
+admission. Read `records()` and `original_payload(lsn)` in custody. Missing
+accounts remain `Unattributed`. Use `gate_evidence` with the exact landing,
+row key, expected scope, source, bases and your trusted application decoder.
+The landing records the target and source head. Supply merge bases from
+independent review. The verifier compares them with the decoded evidence
+row because the landing delta does not list the bases. An undo, redo or
+fast-forward on the target can change branch rows without logging their
+new values. Only branch writes after the last such move can establish
+inclusion. Home rows remain eligible across branch moves.
+`EvidenceUnavailable` affects only that claim. Inclusion authenticates
+neither the CI issuer nor the actor's identity. For a separate semantic
+pass, call `history.replay(&installed_release)` in isolation with your
+locally admitted deployment. The CLI executes no application code.
 
 - **Inspection.** `worth-devtools` docks an inspector on a session. It
   shows rows, history, branches and tapped transactions exactly as that

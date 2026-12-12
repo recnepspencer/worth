@@ -6,6 +6,7 @@
 )]
 
 mod suite {
+    mod audit;
     mod causal_inspection;
     mod fixture;
     mod governed_dock;

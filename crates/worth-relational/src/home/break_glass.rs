@@ -122,26 +122,28 @@ type AuditWire = (
 
 impl BreakGlassAudit {
     /// The elevation `record` audits, or `None` for any other effect.
-    pub fn of(record: &EffectRecord) -> Option<Self> {
+    /// A malformed elevation is corruption, never an absent audit.
+    pub fn of(record: &EffectRecord) -> Result<Option<Self>, Error> {
         let intent = record.intent();
-        let EffectPayload::Inline(bytes) = &intent.payload else {
-            return None;
-        };
         if intent.destination != AUDIT_DESTINATION || intent.operation != ELEVATE {
-            return None;
+            return Ok(None);
         }
-        let wire: AuditWire = decode_admitted(bytes.as_bytes(), DecodeBudget::STORED).ok()?;
+        let EffectPayload::Inline(bytes) = &intent.payload else {
+            return Err(Error::Corrupt("break-glass payload"));
+        };
+        let wire: AuditWire = decode_admitted(bytes.as_bytes(), DecodeBudget::STORED)
+            .map_err(|_| Error::Corrupt("break-glass audit"))?;
         let (principal, (grant, (branch, ((builtin, custom), (activated, (expires, reason)))))) =
             wire;
-        Some(Self {
+        Ok(Some(Self {
             principal,
             grant,
             branch: BranchId::new(branch),
-            rights: rights_of(builtin, custom),
+            rights: rights_of(builtin, custom)?,
             activated,
             expires,
             reason,
-        })
+        }))
     }
 
     fn intent(&self) -> Result<EffectIntent, Error> {

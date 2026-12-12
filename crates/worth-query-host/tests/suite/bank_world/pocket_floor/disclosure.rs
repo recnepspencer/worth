@@ -4,10 +4,10 @@ use super::{
 };
 use worth_query_host::MergeReview;
 
-fn denied() -> worth_authz::Error {
+fn denied(branch: worth_id::BranchId) -> worth_authz::Error {
     worth_authz::Error::RowsOutOfReach {
         ability: Ability::Read,
-        branch: MAIN,
+        branch,
         unreachable: 1,
     }
 }
@@ -62,7 +62,7 @@ fn limited_review(hidden: i64, visible: i64) -> Result<MergeReview, Error> {
     }
     let landed = reviewer.branches().merge_branch(fork, &choices, None, None);
     assert!(
-        matches!(landed, Err(Error::Authz(ref error)) if **error == denied()),
+        matches!(landed, Err(Error::Authz(ref error)) if **error == denied(fork)),
         "{landed:?}"
     );
     assert_eq!(total(&teller, &north), 40);
