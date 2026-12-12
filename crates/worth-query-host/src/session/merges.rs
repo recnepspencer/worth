@@ -72,6 +72,13 @@ impl<P> SessionBranches<'_, P> {
         resolutions: &Resolutions,
         lander: EntityId,
     ) -> Result<MergeReview, Error> {
+        let target = self.review_target(source)?;
+        self.core().admit(FrontDoorOp::PreviewMerge)?;
+        let reader = (self.session.reader(), lander);
+        review(self.core(), reader, (target, source), resolutions)
+    }
+
+    fn review_target(&self, source: BranchId) -> Result<BranchId, Error> {
         let target = self.session.branch()?;
         self.require(target, Ability::Enter)?;
         if let Err(refused) = self.require(target, Ability::Merge) {
@@ -79,9 +86,48 @@ impl<P> SessionBranches<'_, P> {
                 .map_err(|_| refused)?;
         }
         self.require(source, Ability::Enter)?;
+        Ok(target)
+    }
+
+    /// Replace your draft with all choices so far. Pass the digest from
+    /// previewing these choices, including when some conflicts remain.
+    pub fn save_merge_review_choices(
+        &self,
+        source: BranchId,
+        choices: &Resolutions,
+        expected: MergePlanDigest,
+    ) -> Result<(), Error> {
+        let target = self.review_target(source)?;
+        self.core().rel.save_merge_review_choices(
+            (target, source),
+            self.session.reader(),
+            choices,
+            expected,
+        )?;
+        Ok(())
+    }
+
+    /// Resume only at the saved heads and under today's disclosure.
+    pub fn resume_merge_review(
+        &self,
+        source: BranchId,
+    ) -> Result<Option<(Resolutions, MergePlanDigest)>, Error> {
+        let target = self.review_target(source)?;
         self.core().admit(FrontDoorOp::PreviewMerge)?;
-        let reader = (self.session.reader(), lander);
-        review(self.core(), reader, (target, source), resolutions)
+        Ok(self
+            .core()
+            .rel
+            .resume_merge_review((target, source), self.session.reader())?)
+    }
+
+    /// Forget your own choices even after access to the source has lapsed.
+    pub fn discard_merge_review(&self, source: BranchId) -> Result<(), Error> {
+        self.core().admit(FrontDoorOp::Branches)?;
+        let target = self.session.branch()?;
+        self.core()
+            .rel
+            .discard_merge_review((target, source), self.session.principal())?;
+        Ok(())
     }
 
     /// Merges `source` into the session's branch three-way, every conflict

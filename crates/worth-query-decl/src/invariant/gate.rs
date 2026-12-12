@@ -2,7 +2,7 @@
 //! movement of a governed branch's ref — a commit, a merge, a revert, a
 //! fast-forward, an undo or a redo. Like a [`WorthInvariant`], it chooses
 //! one scope from the movement alone and reads that scope's rows once; a
-//! refusal names only the gate. Unlike an invariant, it may judge the
+//! refusal names the gate and optionally a public schema tag. Unlike an invariant, it may judge the
 //! movement itself: who makes it ([`Landing::actor`]), how
 //! ([`Landing::movement`]), and how each row stood before it
 //! ([`Row::before`](crate::Row::before)), over only the rows it changed
@@ -56,6 +56,10 @@ pub struct Landing {
 pub trait WorthGate: 'static {
     /// The persisted gate name.
     const NAME: &'static str;
+    /// Public rule tags safe for every caller, including readers of only
+    /// part of the scope. Never distinguish hidden facts with these tags.
+    /// Unlisted reasons and all message text are withheld.
+    const REASONS: &'static [&'static str] = &[];
     type Entity: WorthEntity;
 
     fn prepare_scope(landing: &Landing) -> Scope<Self::Entity>;
@@ -79,7 +83,7 @@ enum Prepare {
 
 #[derive(Clone, Copy, Debug)]
 enum Decide {
-    Typed(fn(&Landing, ScopeSelect, &[StoredRow]) -> Result<(), Error>),
+    Typed(fn(&Landing, ScopeSelect, &[StoredRow]) -> Result<(), Violation>),
     /// Every row of the scope standing after the movement satisfies the
     /// boolean expression over the entity's fields.
     Expression(&'static str),
@@ -94,6 +98,7 @@ pub struct BranchGateDecl {
     table: worth_id::TableId,
     prepare: Prepare,
     decide: Decide,
+    reasons: &'static [&'static str],
     bypass: Option<AbilityId>,
 }
 
@@ -105,6 +110,7 @@ impl BranchGateDecl {
             table: <G::Entity as WorthEntity>::ENTITY.table(),
             prepare: Prepare::Typed(prepare::<G>),
             decide: Decide::Typed(check::<G>),
+            reasons: G::REASONS,
             bypass: None,
         }
     }
@@ -126,6 +132,7 @@ impl BranchGateDecl {
                 admit: admit_scope::<E>,
             },
             decide: Decide::Expression(expression),
+            reasons: &[],
             bypass: None,
         }
     }
@@ -142,6 +149,11 @@ impl BranchGateDecl {
 
     pub const fn name(&self) -> &'static str {
         self.name
+    }
+
+    /// Public tags the relational gate may disclose on refusal.
+    pub const fn reasons(&self) -> &'static [&'static str] {
+        self.reasons
     }
 
     pub const fn entity(&self) -> &'static str {
@@ -192,23 +204,21 @@ impl LoweredGate {
         landing: &Landing,
         scope: ScopeSelect,
         rows: &[StoredRow],
-    ) -> Result<(), Error> {
+    ) -> Result<(), Violation> {
         match (self.decl.decide, &self.filter) {
             (Decide::Typed(check), _) => check(landing, scope, rows),
             (Decide::Expression(_), Some(filter)) => {
                 // A row the movement deleted stands nowhere to hold it.
                 for row in rows.iter().filter(|row| !row.is_deleted()) {
                     if !filter.matches(row.values())? {
-                        return Err(Error::RuleViolated {
-                            rule: self.decl.name,
-                            message: "a row of the gate's scope fails its expression".into(),
-                        });
+                        return Err(Violation::new(
+                            "a row of the gate's scope fails its expression",
+                        ));
                     }
                 }
                 Ok(())
             }
-            (Decide::Expression(_), None) => Err(Error::invalid(
-                self.decl.name,
+            (Decide::Expression(_), None) => Err(Violation::new(
                 "an expression gate decides only once lowered",
             )),
         }
@@ -228,12 +238,19 @@ fn check<G: WorthGate>(
     landing: &Landing,
     select: ScopeSelect,
     rows: &[StoredRow],
-) -> Result<(), Error> {
+) -> Result<(), Violation> {
     let scope = Scope::admit(select)?;
     // A gate reads its scope's own rows and follows no relation.
     let rows = ScopeRows::admit(rows, &[])?;
-    G::check(landing, &scope, rows).map_err(|violation| Error::RuleViolated {
-        rule: G::NAME,
-        message: violation.described(),
+    // The public lowered check also keeps messages and witnesses private.
+    G::check(landing, &scope, rows).map_err(|violation| {
+        let refused = Violation::new("gate refused");
+        match G::REASONS
+            .iter()
+            .find(|tag| !tag.is_empty() && Some(**tag) == violation.reason())
+        {
+            Some(tag) => refused.with_reason(tag),
+            None => refused,
+        }
     })
 }

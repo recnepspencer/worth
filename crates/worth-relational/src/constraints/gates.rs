@@ -5,7 +5,7 @@
 //! lands on, read under the writer lock — and how each row it reads
 //! stood on the head before the movement ([`Moved`]), so a gate may judge
 //! a transition, or read only the rows the movement changed. A refused
-//! gate names only itself: its reasons may read rows the mover may not see.
+//! gate may disclose a static schema tag, never its rows or message.
 
 use std::collections::BTreeSet;
 
@@ -18,7 +18,7 @@ use crate::rows::{
     SystemCluster, RESERVED_CLUSTERS,
 };
 use crate::schema::{
-    BranchPolicyDecl, GateDecl, GateLanding, InvariantScope, RowBefore, ScopedRow,
+    BranchPolicyDecl, GateDecl, GateLanding, GateRefusal, InvariantScope, RowBefore, ScopedRow,
 };
 use crate::Error;
 
@@ -104,17 +104,16 @@ fn changed_entities<'k>(keys: impl Iterator<Item = &'k RowKey>) -> BTreeSet<Enti
         .collect()
 }
 
-/// Whether `gate` holds over the rows `draft` holds for `landing`. A
-/// refusal of its scope choice or of its check is a refusal of the gate.
+/// Keep a policy refusal distinct from a failure to read its scope.
 fn gate_holds(
     gate: &GateDecl,
     landing: &GateLanding,
-    (draft, moved): (&mut Draft, &Moved),
-) -> Result<bool, Error> {
-    let Some((scope, rows)) = gate_scope(gate, landing, (draft, moved))? else {
-        return Ok(false);
+    reading: (&mut Draft, &Moved),
+) -> Result<Result<(), GateRefusal>, Error> {
+    let Some((scope, rows)) = gate_scope(gate, landing, reading)? else {
+        return Ok(Err(GateRefusal(None)));
     };
-    Ok((gate.check)(landing, scope, &rows).is_ok())
+    Ok(gate.check(landing, scope, &rows))
 }
 
 /// The scope `gate` reads for `landing` and its rows standing after the
@@ -173,15 +172,15 @@ pub(crate) fn refused_gates(
     landing: &GateLanding,
     draft: &mut Draft,
     moved: impl FnOnce(&Draft) -> Result<Moved, Error>,
-) -> Result<Vec<(GateId, Bypass)>, Error> {
+) -> Result<Vec<(GateId, Bypass, GateRefusal)>, Error> {
     if policy.gates.is_empty() {
         return Ok(Vec::new());
     }
     let moved = moved(draft)?;
     let mut refused = Vec::new();
     for gate in &policy.gates {
-        if !gate_holds(gate, landing, (draft, &moved))? {
-            refused.push((gate.id, gate.bypass));
+        if let Err(refusal) = gate_holds(gate, landing, (draft, &moved))? {
+            refused.push((gate.id, gate.bypass, refusal));
         }
     }
     Ok(refused)
@@ -199,6 +198,6 @@ pub(crate) fn require_gates(
     let moved = |_: &Draft| Moved::between(before, after);
     match refused_gates(policy, landing, draft, moved)?.first() {
         None => Ok(()),
-        Some(&(gate, _)) => Err(Error::GateRefused { gate }),
+        Some(&(gate, _, GateRefusal(reason))) => Err(Error::GateRefused { gate, reason }),
     }
 }

@@ -81,10 +81,10 @@ pub use produce::ProducerReads;
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{Confined, NeighborBatch, PinnedSnapshot, Reading, Walk};
 pub use session::{
-    reveal_intent, ChangeKind, ChooseField, CommitLogPage, CommitRecord, DelegatedGovernance,
-    FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest, LiveId, MergeApproval,
-    MergeReview, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
-    TagChange,
+    reveal_intent, ActionPlan, ChangeKind, ChooseField, CommitLogPage, CommitRecord,
+    DelegatedGovernance, FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest,
+    LiveId, MergeApproval, MergeReview, RowChange, Session, SessionBlobs, SessionBranches,
+    SessionSecrets, SessionUndo, TagChange,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed};
 pub use write::{action_intent, Acted, Committed, Draft, Run, RunKey, SecretSlot, Transition};
@@ -108,8 +108,9 @@ pub use worth_query_decl::{ActionPlanDigest, ProgramDecl};
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;
 pub use worth_relational::{
-    ActionReadiness, ApprovalProgress, BlobUpload, CausalBudget, DerivedCauseTree, DerivedReport,
-    EntityLineage, GateReadiness, ImpactReport, MergeReadiness, StagedBlobId,
+    ActionReadiness, ApprovalOutcome, ApprovalProgress, BlobUpload, CausalBudget, DerivedCauseTree,
+    DerivedReport, EntityLineage, GateReadiness, ImpactReport, MergeReadiness, ReadinessReason,
+    StagedBlobId,
 };
 pub use worth_relational::{
     AspectMerge, Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind,

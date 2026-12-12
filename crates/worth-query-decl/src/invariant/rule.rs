@@ -11,6 +11,7 @@ use crate::{Error, FieldRef, FieldType, WorthEntity, WorthRow};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Violation {
     message: String,
+    reason: Option<&'static str>,
     witnesses: Vec<(&'static str, &'static str)>,
 }
 
@@ -18,8 +19,21 @@ impl Violation {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            reason: None,
             witnesses: Vec::new(),
         }
+    }
+
+    /// Select a public schema tag declared in `WorthGate::REASONS`.
+    /// The message and witnesses stay private on gate refusals.
+    #[must_use]
+    pub fn with_reason(mut self, reason: &'static str) -> Self {
+        self.reason = Some(reason);
+        self
+    }
+
+    pub fn reason(&self) -> Option<&'static str> {
+        self.reason
     }
 
     /// Names `field` of row type `R` as a witness of the violation: the

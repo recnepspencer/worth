@@ -240,10 +240,10 @@ pub enum Error {
     /// every movement of the branch refuses until it names one it does.
     UnknownBranchPolicy(BranchPolicyId),
     /// A quality gate of the target branch's policy refused the rows the
-    /// movement would leave. Only the gate is named: its reasons may read
-    /// rows the mover may not see.
+    /// movement would leave. Only its id and a public schema tag may leave.
     GateRefused {
         gate: GateId,
+        reason: Option<&'static str>,
     },
 }
 
@@ -317,7 +317,7 @@ impl fmt::Display for Error {
             Self::EffectDispatchHeld { effect } => write!(f, "effect {effect} is held back by this environment's effect posture and cannot be dispatched"),
             Self::EnvironmentForkSharesHome { home } => write!(f, "an environment fork cannot run under its parent's home id {home}; give it a home id of its own"),
             Self::UnknownBranchPolicy(policy) => write!(f, "the branch's protection names policy {:08x}, which the program does not declare; declare it or protect the branch with a declared policy", policy.get()),
-            Self::GateRefused { gate } => write!(f, "{gate} of the target branch's policy refused the movement; make it hold, or land it as a principal holding the gate's bypass ability"),
+            Self::GateRefused { gate, .. } => write!(f, "{gate} of the target branch's policy refused the movement; make it hold, or land it as a principal holding the gate's bypass ability"),
         }
     }
 }

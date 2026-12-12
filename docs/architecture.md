@@ -200,8 +200,8 @@ brought in from another partition stood nowhere in it (`Absent`), as a
 created row did not, so a reader of the partition is told the same
 readiness whatever the other partition held. A program transition moves
 the ref as the principal it was authorized for, judged, like an actor, at
-the instant it commits. A refusal names only the gate (`GateRefused`),
-never a row or the actor.
+the instant it commits. A `GateRefused` names the gate and optionally a public
+rule tag declared in `WorthGate::REASONS`. Messages and row data stay private.
 
 The host owns only the typed projection of the program, approved application
 metadata, and caches that can be dropped (memos and live controllers).
@@ -263,14 +263,17 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   like any other edge, so a path rule over them decides, and wakes live
   reads, on that branch alone.
 - **Action approvals.** A declared `quorum` uses the same `QuorumExpr`,
-  tally and bypass rules as a merge. The `ActionPlanDigest` binds the home,
+  tally and bypass rules as a merge. A typed `ActionPlan<A>` keeps the
+  subject, canonical input and digest together. The `ActionPlanDigest` binds the home,
   branch, action name and version, subject id, canonical input and ordered
   stored subject fields. Preview, approval and execution require complete
   subject disclosure before digest comparison. A withheld field and an
   absent subject both return `NotFound`. Execution rechecks disclosure at
   commit time. Readiness returns `Unknown` when the subject is withheld or the
   reader cannot see other principals. Hidden approvals never affect that
-  reader's counts or discards.
+  reader's counts or discards. `ReadinessReason` distinguishes hidden
+  accounts from missing author evidence. Each write reports only the
+  submitting principal's vote through `ApprovalOutcome`.
 - **Approval lifetime.** Home-tier `Approvals` holds one replaceable row per
   branch, action, subject and approver in a separate key range from merges.
   Before each write attempt, `ActionRun::seal` checks the digest and counts

@@ -69,6 +69,7 @@ pub(crate) struct Advancing {
 
 pub(crate) fn seal(
     mut tx: Tx,
+    merge_from: Option<BranchId>,
     policy: ExecutionRequestPolicy,
     blobs: &BlobStore,
 ) -> Result<Prepared, Error> {
@@ -125,18 +126,21 @@ pub(crate) fn seal(
         None
     };
     let delta = if commits {
-        Some(RootDelta::Commit(CommitRecord {
-            branch: tx.branch,
-            kind: tx.kind,
-            advance: tx.advancing.advance,
-            merge_source: tx.advancing.merge_source,
-            undo_group: tx.undo_group,
-            writes,
-            home,
-            effects,
-            reconciled,
-            meta: tx.account(),
-        }))
+        Some(RootDelta::Commit(
+            CommitRecord {
+                branch: tx.branch,
+                kind: tx.kind,
+                advance: tx.advancing.advance,
+                merge_source: tx.advancing.merge_source,
+                undo_group: tx.undo_group,
+                writes,
+                home,
+                effects,
+                reconciled,
+                meta: tx.account(),
+            },
+            merge_from,
+        ))
     } else if !home.is_empty() || !effects.is_empty() {
         Some(RootDelta::Home {
             writes: home,

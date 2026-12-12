@@ -44,7 +44,7 @@ impl<P> SessionBranches<'_, P> {
     /// fresh review. A principal no longer active or holding the
     /// rights the merge needs, a lapsed elevation and every gate and quorum
     /// are decided again by the merge itself — a gate readiness could not
-    /// judge for the requester too, refusing naming only the gate.
+    /// judge for the requester too. A refusal may name the gate and a public rule.
     pub fn try_land(&self, request: &LandingRequest) -> Result<LandingOutcome, Error> {
         let review = self.preview_merge(request.source, &request.resolutions)?;
         if !ready(&review) {

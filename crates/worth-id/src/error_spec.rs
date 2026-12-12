@@ -6,6 +6,8 @@
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ErrorSpec {
+    /// A declared public gate rule tag, including on a staged refusal.
+    pub gate_reason: Option<&'static str>,
     /// A stable SCREAMING_SNAKE identifier, unique within its error type.
     pub code: &'static str,
     /// What kind of refusal it is, for a caller to act on without reading
@@ -35,6 +37,7 @@ impl ErrorSpec {
         fix_hint: &'static str,
     ) -> Self {
         Self {
+            gate_reason: None,
             code,
             kind,
             retryable,
@@ -48,8 +51,8 @@ impl ErrorSpec {
 /// The kind of a refusal. It is a function of the refusal alone and only
 /// ever coarsens it: it tells the caller nothing the refusal did not, so a
 /// row withheld from the principal and a row that never existed are the
-/// same kind ([`RefusalKind::NotFound`]), and a gate refusal names no gate
-/// or reason.
+/// same kind ([`RefusalKind::NotFound`]), and [`RefusalKind::Gate`] carries
+/// neither a gate id nor a rule tag.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum RefusalKind {
     /// The principal lacks a right, a fresh step-up proof, or sight of a
