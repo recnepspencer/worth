@@ -18,6 +18,7 @@ mod declarations;
 mod deleted;
 mod divergence;
 mod driving;
+mod due;
 mod effects;
 mod git;
 mod home_records;
@@ -75,7 +76,7 @@ pub use break_glass::{
 pub use close::SessionHold;
 pub use config::HomeConfig;
 pub use divergence::Divergence;
-pub use driving::DriveReport;
+pub use driving::{Dispatch, DriveReport, EffectDriver, Probe, ProviderAttempt, ProviderFence};
 pub use home_records::HomeRecords;
 pub use keyed::{KeyedOutcome, KeyedRun};
 pub use live::{LiveChange, Polled, Subscription};

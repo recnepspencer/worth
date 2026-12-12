@@ -1,56 +1,8 @@
-//! The effect state machine. Every transition is pure: it takes a ledger
-//! record and returns the next one or refuses, and the home commits the
-//! result. A claim is fenced by home, incarnation and claim generation, so a
-//! worker of a dead process, or one whose claim was superseded, can never
-//! settle an effect.
-
+//! Pure scheduling transitions. The writer checks the observed revision
+//! before applying one, and publishes it together with both indexes.
+use super::{deadline, EffectRetry, EffectState};
+use crate::{EffectRecord, Error};
 use worth_id::{HomeId, HomeIncarnation};
-
-use super::record::{EffectRecord, EffectState};
-use crate::Error;
-
-/// A worker's right to send one effect: the generation it claimed and the
-/// home and incarnation it claimed under.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct EffectClaim {
-    home: HomeId,
-    pub(crate) effect: u64,
-    pub(crate) incarnation: HomeIncarnation,
-    pub(crate) claim: u64,
-}
-
-impl EffectClaim {
-    pub fn home_id(&self) -> HomeId {
-        self.home
-    }
-
-    pub fn effect(&self) -> u64 {
-        self.effect
-    }
-
-    pub fn incarnation(&self) -> HomeIncarnation {
-        self.incarnation
-    }
-
-    pub fn generation(&self) -> u64 {
-        self.claim
-    }
-
-    /// A replacement claim's lease never extends this worker's right to send.
-    pub(crate) fn lease_until(self, state: EffectState) -> Option<u64> {
-        if let EffectState::InFlight {
-            incarnation,
-            claim,
-            lease_until,
-        } = state
-            && incarnation == self.incarnation
-            && claim == self.claim
-        {
-            return Some(lease_until);
-        }
-        None
-    }
-}
 
 /// What a provider reported.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -62,7 +14,7 @@ pub enum DriverOutcome {
 }
 
 impl DriverOutcome {
-    fn state(self) -> EffectState {
+    pub(crate) fn state(self) -> EffectState {
         match self {
             Self::Accepted => EffectState::Accepted,
             Self::Completed => EffectState::Completed,
@@ -72,87 +24,90 @@ impl DriverOutcome {
     }
 }
 
-/// Claims `record` for a worker of `incarnation` until `lease_until`. A
-/// pending effect, or one in flight under an expired lease or a dead
-/// incarnation, may be claimed; the claim generation always moves forward.
-pub(crate) fn claim(
-    mut record: EffectRecord,
-    (home, incarnation): (HomeId, HomeIncarnation),
-    now: u64,
-    lease_until: u64,
-) -> Result<(EffectRecord, EffectClaim), Error> {
-    let claimable = record.dispatchable
-        && match record.state {
-            EffectState::Pending => true,
-            EffectState::InFlight {
-                incarnation: holder,
-                lease_until: until,
-                ..
-            } => holder != incarnation || until <= now,
-            EffectState::Accepted
-            | EffectState::Completed
-            | EffectState::Uncertain
-            | EffectState::Failed
-            | EffectState::Cancelled => false,
-        };
-    if !claimable {
-        return Err(Error::EffectState { effect: record.id });
+impl EffectRecord {
+    pub(crate) fn bump(&mut self) -> Result<(), Error> {
+        self.progress.revision = self
+            .progress
+            .revision
+            .checked_add(1)
+            .ok_or(Error::EffectState { effect: self.id })?;
+        Ok(())
     }
-    record.claims += 1;
-    record.state = EffectState::InFlight {
-        incarnation,
-        claim: record.claims,
-        lease_until,
-    };
-    let claim = EffectClaim {
-        home,
-        effect: record.id,
-        incarnation,
-        claim: record.claims,
-    };
-    Ok((record, claim))
-}
-
-/// Settles a current claim. Only the driver that has not yet called the
-/// provider can return an unsent claim to pending (no outcome).
-pub(crate) fn settle(
-    mut record: EffectRecord,
-    claim: EffectClaim,
-    (home, live): (HomeId, HomeIncarnation),
-    outcome: Option<DriverOutcome>,
-) -> Result<EffectRecord, Error> {
-    let current = match record.state {
-        EffectState::InFlight { .. } => claim.lease_until(record.state).is_some(),
-        EffectState::Accepted => outcome.is_some() && record.claims == claim.claim,
-        EffectState::Pending
-        | EffectState::Completed
-        | EffectState::Uncertain
-        | EffectState::Failed
-        | EffectState::Cancelled => false,
-    };
-    if !current || claim.home != home || claim.incarnation != live || claim.effect != record.id {
-        return Err(Error::StaleClaim { effect: record.id });
-    }
-    record.state = outcome.map_or(EffectState::Pending, DriverOutcome::state);
-    Ok(record)
-}
-
-/// Records what reconciling an uncertain effect with its provider found.
-/// Allowed after branch deletion or a change of authorization: the ledger
-/// is a home row and answers to the home alone.
-pub(crate) fn reconcile(
-    mut record: EffectRecord,
-    outcome: DriverOutcome,
-) -> Result<EffectRecord, Error> {
-    match record.state {
-        EffectState::Uncertain | EffectState::Accepted | EffectState::InFlight { .. } => {
-            record.state = outcome.state();
-            Ok(record)
+    pub(crate) fn reserve(
+        &mut self,
+        owner: HomeIncarnation,
+        now: u64,
+        policy: EffectRetry,
+    ) -> Result<bool, Error> {
+        self.bump()?;
+        let p = &mut self.progress;
+        if self.state == EffectState::Pending {
+            if p.sends >= policy.sends {
+                p.disposition = crate::EffectDisposition::SendsExhausted;
+                return Ok(false);
+            }
+            self.claims = self
+                .claims
+                .checked_add(1)
+                .ok_or(Error::EffectState { effect: self.id })?;
+            p.sends = p
+                .sends
+                .checked_add(1)
+                .ok_or(Error::EffectState { effect: self.id })?;
+            p.probes = 0;
+            p.start = now;
+            deadline(now, policy.max_runtime)?;
+            p.due = deadline(now, policy.lease)?;
+            self.state = EffectState::InFlight {
+                incarnation: owner,
+                claim: self.claims,
+                lease_until: p.due,
+            };
+        } else {
+            self.state = EffectState::Uncertain;
+            if p.probes >= policy.probes {
+                p.disposition = crate::EffectDisposition::ProbeExhausted;
+                p.reserved = 0;
+                return Ok(false);
+            }
+            p.probes = p
+                .probes
+                .checked_add(1)
+                .ok_or(Error::EffectState { effect: self.id })?;
+            p.reserved = deadline(now, policy.lease)?;
+            p.due = p.reserved;
         }
-        EffectState::Pending
-        | EffectState::Completed
-        | EffectState::Failed
-        | EffectState::Cancelled => Err(Error::EffectState { effect: record.id }),
+        p.disposition = crate::EffectDisposition::Waiting;
+        Ok(true)
+    }
+    pub(crate) fn schedule(
+        &mut self,
+        home: HomeId,
+        now: u64,
+        policy: EffectRetry,
+    ) -> Result<(), Error> {
+        self.bump()?;
+        let p = &mut self.progress;
+        p.reserved = 0;
+        if self.state.is_terminal() {
+            p.disposition = crate::EffectDisposition::Runnable;
+            p.due = 0;
+            return Ok(());
+        }
+        let probe = self.state != EffectState::Pending;
+        if probe && p.probes >= policy.probes {
+            p.disposition = crate::EffectDisposition::ProbeExhausted;
+            return Ok(());
+        }
+        if !probe && p.sends >= policy.sends {
+            p.disposition = crate::EffectDisposition::SendsExhausted;
+            return Ok(());
+        }
+        let n = if probe { p.probes.max(1) } else { p.sends };
+        let delay = policy.delay(&self.intent.key(home), self.claims, probe, n);
+        p.due = deadline(now, delay)?;
+        p.disposition = crate::EffectDisposition::Waiting;
+        Ok(())
     }
 }
 
@@ -160,6 +115,10 @@ pub(crate) fn reconcile(
 pub(crate) fn cancel(mut record: EffectRecord) -> Result<EffectRecord, Error> {
     match record.state {
         EffectState::Pending => {
+            if record.progress.disposition == crate::EffectDisposition::Contradictory {
+                return Err(Error::EffectAlreadySent { effect: record.id });
+            }
+            record.bump()?;
             record.state = EffectState::Cancelled;
             Ok(record)
         }
@@ -175,11 +134,12 @@ pub(crate) fn cancel(mut record: EffectRecord) -> Result<EffectRecord, Error> {
 /// Reinstates an effect an undo cancelled, when a redo re-applies its
 /// commit: the same record, under the same id the commit names, so a later
 /// undo cancels it again. Nothing was sent, so nothing can be sent twice.
-pub(crate) fn reinstate(mut record: EffectRecord) -> EffectRecord {
+pub(crate) fn reinstate(mut record: EffectRecord) -> Result<EffectRecord, Error> {
     if record.state == EffectState::Cancelled {
+        record.bump()?;
         record.state = EffectState::Pending;
     }
-    record
+    Ok(record)
 }
 
 /// An effect an environment fork inherits: kept for inspection, never

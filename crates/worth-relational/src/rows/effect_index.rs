@@ -1,0 +1,202 @@
+//! Home projections derived at the row batch boundary, including replay,
+//! redo, and media forks. Only the ledger is authoritative.
+use super::{cell, EffectRow, RowChange, RowKey, RowSpace, SystemCluster, AUTHORED};
+use crate::Error;
+use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_value::Value;
+
+pub(crate) const MAX_DESTINATIONS: usize = 256;
+
+fn single(cluster: SystemCluster, id: u64) -> RowKey {
+    RowKey::system(
+        cluster,
+        EntityId::new(TableId::new(0), id, 0),
+        SchemaAspectId::new(0),
+    )
+}
+pub(crate) fn dead_key(id: u64) -> RowKey {
+    single(SystemCluster::EffectDead, id)
+}
+pub(crate) fn policy_key(rev: u64) -> RowKey {
+    single(SystemCluster::EffectPolicy, rev)
+}
+pub(crate) fn turn_key() -> RowKey {
+    single(SystemCluster::EffectTurn, 0)
+}
+
+// EntityId compares table, slot, generation. Split the time across
+// aspect and item.table so the full unsigned id remains the tie breaker.
+fn ordered(cluster: SystemCluster, dest: u64, lane: u32, time: u64, id: u64) -> RowKey {
+    let [a, b, c, d, e, f, g, h] = time.to_be_bytes();
+    RowKey::system(
+        cluster,
+        EntityId::new(TableId::new(0), dest, lane),
+        SchemaAspectId::new(u32::from_be_bytes([a, b, c, d])),
+    )
+    .with_item(EntityId::new(
+        TableId::new(u32::from_be_bytes([e, f, g, h])),
+        id,
+        0,
+    ))
+}
+pub(crate) fn due_key(dest: u64, lane: u32, time: u64, id: u64) -> RowKey {
+    ordered(SystemCluster::EffectDue, dest, lane, time, id)
+}
+pub(crate) fn flight_key(dest: u64, owner: u64, id: u64) -> RowKey {
+    ordered(SystemCluster::EffectFlight, dest, 0, owner, id)
+}
+
+impl EffectRow {
+    fn projections(&self) -> [Option<RowKey>; 2] {
+        if !self.dispatchable {
+            return [None, None];
+        }
+        let p = self.progress;
+        if p.disposition.parked() {
+            return [Some(dead_key(self.id)), None];
+        }
+        let [state, owner, ..] = self.state;
+        if !matches!(state, 0 | 1 | 2 | 4) {
+            return [None, None];
+        }
+        [
+            Some(due_key(
+                self.destination,
+                u32::from(state != 0),
+                p.due,
+                self.id,
+            )),
+            (state == 1).then(|| flight_key(self.destination, owner, self.id)),
+        ]
+    }
+}
+
+pub(crate) fn ordered_time(key: &RowKey) -> u64 {
+    (u64::from(key.aspect().get()) << 32) | u64::from(key.item().table().get())
+}
+
+impl RowSpace {
+    /// Count outstanding releases even if their destinations are disabled.
+    pub(crate) fn current_flights(&self, owner: u64) -> Result<u64, Error> {
+        let mut count = 0;
+        let range = RowKey::cluster_range(super::Scope::Home, SystemCluster::EffectFlight.id());
+        self.scan(&range, |key, _| {
+            if ordered_time(key) == owner {
+                count += 1;
+            }
+        })?;
+        Ok(count)
+    }
+
+    /// Seek over each destination in one jump, regardless of backlog size.
+    pub(crate) fn destinations(&self) -> Result<Vec<u64>, Error> {
+        let mut result = Vec::new();
+        let mut start = 0;
+        loop {
+            let mut found = None;
+            self.scan_while(
+                &(due_key(start, 0, 0, 0)..=due_key(u64::MAX, 1, u64::MAX, u64::MAX)),
+                |key, _| {
+                    found = Some(key.entity().slot());
+                    Ok(false)
+                },
+            )?;
+            let Some(dest) = found else { break };
+            result.push(dest);
+            if result.len() > MAX_DESTINATIONS {
+                return Err(Error::Schema("too many active effect destinations"));
+            }
+            let Some(next) = dest.checked_add(1) else {
+                break;
+            };
+            start = next;
+        }
+        Ok(result)
+    }
+
+    /// Bind once at insertion, including the delta that installs a new policy.
+    fn bind_revision(
+        &self,
+        change: &mut RowChange,
+        setting: Option<&super::Cell>,
+    ) -> Result<(Option<EffectRow>, Option<EffectRow>), Error> {
+        let before = change
+            .before
+            .as_ref()
+            .map(|v| EffectRow::decode(v.cell()))
+            .transpose()?;
+        let mut after = change
+            .after
+            .as_ref()
+            .map(|v| EffectRow::decode(v))
+            .transpose()?;
+        if let Some(row) = after.as_mut()
+            && before.is_none()
+            && row.dispatchable
+        {
+            let active = match setting {
+                Some(value) => value.clone(),
+                None => self
+                    .get(&policy_key(0))?
+                    .ok_or(Error::Corrupt("missing effect policy"))?
+                    .cell()
+                    .clone(),
+            };
+            let [Value::UInt(revision)] = active.as_ref() else {
+                return Err(Error::Corrupt("effect policy revision"));
+            };
+            row.progress.policy = *revision;
+            row.progress.revision = 1;
+            change.after = Some(row.clone().cell());
+        }
+        Ok((before, after))
+    }
+
+    pub(super) fn project_effects(&self, changes: &mut Vec<RowChange>) -> Result<bool, Error> {
+        let setting = changes
+            .iter()
+            .find(|c| c.key == policy_key(0))
+            .and_then(|c| c.after.clone());
+        let mut extra = Vec::new();
+        let mut inserted = false;
+        for change in changes
+            .iter_mut()
+            .filter(|c| c.key.cluster() == SystemCluster::Effects.id())
+        {
+            let (before, after) = self.bind_revision(change, setting.as_ref())?;
+            let old = before.as_ref().map_or([None, None], EffectRow::projections);
+            let new = after.as_ref().map_or([None, None], EffectRow::projections);
+            for key in old
+                .into_iter()
+                .flatten()
+                .filter(|k| !new.contains(&Some(*k)))
+            {
+                extra.push(RowChange {
+                    key,
+                    before: None,
+                    after: None,
+                    phase: AUTHORED,
+                });
+            }
+            for key in new
+                .into_iter()
+                .flatten()
+                .filter(|k| !old.contains(&Some(*k)))
+            {
+                inserted |= key.cluster() == SystemCluster::EffectDue.id()
+                    && !old
+                        .iter()
+                        .flatten()
+                        .any(|k| k.cluster() == SystemCluster::EffectDue.id());
+                extra.push(RowChange {
+                    key,
+                    before: None,
+                    after: Some(cell(vec![])),
+                    phase: AUTHORED,
+                });
+            }
+        }
+        changes.extend(extra);
+        Ok(inserted)
+    }
+}

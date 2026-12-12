@@ -18,6 +18,21 @@ use crate::Error;
 impl RowSpace {
     /// Writes `changes` in one descent, stamping every written row `stamp`.
     pub(crate) fn apply(&mut self, changes: &[RowChange], stamp: Stamp) -> Result<(), Error> {
+        if changes
+            .iter()
+            .any(|c| c.key.cluster() == super::SystemCluster::Effects.id())
+        {
+            let mut batch = changes.to_vec();
+            let inserted = self.project_effects(&mut batch)?;
+            let mut next = self.clone();
+            next.write(&batch, |_| stamp)?;
+            if inserted && super::EffectPosture::of(&next)? == super::EffectPosture::Live {
+                next.destinations()?;
+            }
+            next.1.apply(changes)?;
+            *self = next;
+            return Ok(());
+        }
         self.write(changes, |_| stamp)?;
         self.1.apply(changes)
     }

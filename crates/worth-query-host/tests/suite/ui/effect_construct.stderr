@@ -1,0 +1,5 @@
+error: cannot construct `Dispatch<'_>` with struct literal syntax due to private fields
+ --> tests/suite/ui/effect_construct.rs:2:35
+  |
+2 | fn forge() -> Dispatch<'static> { Dispatch {} }
+  |                                   ^^^^^^^^

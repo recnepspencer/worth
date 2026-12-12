@@ -161,12 +161,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].state(), EffectState::Pending);
     assert_eq!(due[0].intent(), &intent(1));
-    let claim = ledger.claim_effect(due[0].id()).unwrap();
-    assert!(
-        ledger.due_effects(8).unwrap().is_empty(),
-        "a claimed effect is no longer due"
-    );
-    ledger.complete_effect(claim).unwrap();
+    super::effect_dispatch::dispatch_one(&ledger, worth_query_host::DriverOutcome::Completed);
     assert_eq!(
         ledger.effect(due[0].id()).unwrap().state(),
         EffectState::Completed

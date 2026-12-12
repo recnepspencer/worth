@@ -1,0 +1,5 @@
+error[E0599]: no method named `clone` found for struct `Dispatch<'a>` in the current scope
+ --> tests/suite/ui/effect_clone.rs:2:60
+  |
+2 | fn copy<'a>(send: &Dispatch<'a>) -> Dispatch<'a> { (*send).clone() }
+  |                                                            ^^^^^ method not found in `Dispatch<'a>`

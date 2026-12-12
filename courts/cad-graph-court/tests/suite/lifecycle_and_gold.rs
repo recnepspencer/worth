@@ -16,8 +16,8 @@ use worth_id::{EntityId, TableId};
 use worth_ptree::Aabb;
 use worth_relational::{
     no_note, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPayload,
-    EffectState, Error, HolderCensus, IdempotencyKey, Inbound, ReconcileOutcome, ScheduleSpec,
-    Sharing, Tx, WalkDirection, MAIN,
+    EffectState, Error, HolderCensus, Inbound, ReconcileOutcome, ScheduleSpec, Sharing, Tx,
+    WalkDirection, MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_value::{InlineBytes, Value};
@@ -32,12 +32,12 @@ const STAMP: u64 = 7;
 struct Unsure;
 
 impl EffectDriver for Unsure {
-    fn dispatch(&self, _: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, _: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         DriverOutcome::Uncertain
     }
 
-    fn reconcile(&self, _: &IdempotencyKey) -> DriverOutcome {
-        DriverOutcome::Uncertain
+    fn reconcile(&self, _: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
+        worth_relational::ReconcileOutcome::StillUncertain
     }
 }
 
@@ -45,11 +45,11 @@ impl EffectDriver for Unsure {
 struct Untouched;
 
 impl EffectDriver for Untouched {
-    fn dispatch(&self, _: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, _: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         panic!("a closing home sent an effect")
     }
 
-    fn reconcile(&self, _: &IdempotencyKey) -> DriverOutcome {
+    fn reconcile(&self, _: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
         panic!("a closing home asked a provider to reconcile")
     }
 }
@@ -148,15 +148,12 @@ fn a_closing_home_still_settles_the_effect_it_claimed_before_closing() {
         Ok(())
     });
     let effect = effect.unwrap().1.effects()[0];
-    let claim = parts.home.claim_effect(effect).unwrap();
+    let pin = super::effect_reports::abandon(&parts.home);
     match parts.home.close(worth_relational::no_record) {
         Err(Error::HoldersRemain(census)) => assert_eq!(census.in_flight_effects, 1),
         other => panic!("a claimed effect holds the home open, got {other:?}"),
     }
-    parts
-        .home
-        .settle_effect(claim, DriverOutcome::Completed)
-        .unwrap();
+    parts.home.report(pin, ReconcileOutcome::Confirmed).unwrap();
     assert_eq!(
         parts.home.effect(effect).unwrap().state(),
         EffectState::Completed
@@ -216,8 +213,11 @@ fn an_effect_enqueued_by_an_action_a_transition_retired_still_completes() {
     let effect = fired[0].receipt.effects()[0];
     parts.home.drive_effects(&Unsure, 4).unwrap();
     assert!(parts.home.retire_action(STAMP).unwrap());
-    let pin = parts.home.effect_pin(effect).unwrap();
-    let report = parts.home.complete_effect(pin, ReconcileOutcome::Confirmed);
+    let pin = parts
+        .home
+        .effect_pin(effect, &intent().key(parts.home.store().home()))
+        .unwrap();
+    let report = parts.home.report(pin, ReconcileOutcome::Confirmed);
     assert!(matches!(report.unwrap(), Inbound::Recorded(_)));
     assert_eq!(
         parts.home.effect(effect).unwrap().state(),
@@ -298,7 +298,7 @@ fn a_closed_home_publishes_nothing_of_any_kind() {
             .delete_branch(fork, None, |_| Ok::<_, worth_relational::Error>(())),
     );
     refused(parts.home.tag_frontier_expected(target, None, head));
-    refused(parts.home.claim_effect(effect));
+    refused(parts.home.drive_effects(&Untouched, 1));
     refused(parts.home.begin_gesture(MAIN));
     refused(parts.home.subscribe(MAIN, READER));
     refused(parts.home.stage_blob());
@@ -318,43 +318,40 @@ fn a_closed_home_publishes_nothing_of_any_kind() {
 fn a_closing_home_drains_a_provider_report_for_an_effect_in_flight_then_seals() {
     let parts = Parts::new(blank());
     let (effect, other) = (enqueue(&parts), enqueue(&parts));
-    parts.home.claim_effect(effect).unwrap();
+    let pin = super::effect_reports::abandon(&parts.home);
     match parts.home.close(worth_relational::no_record) {
         Err(Error::HoldersRemain(census)) => assert_eq!(census.in_flight_effects, 1),
         other => panic!("an effect in flight holds the home open, got {other:?}"),
     }
-    refused(parts.home.claim_effect(other));
-    let pin = parts.home.effect_pin(effect).unwrap();
-    let report = parts.home.complete_effect(pin, ReconcileOutcome::Confirmed);
+    refused(parts.home.drive_effects(&Untouched, 1));
+    assert_eq!(
+        parts.home.effect(other).unwrap().state(),
+        EffectState::Pending
+    );
+    let report = parts.home.report(pin, ReconcileOutcome::Confirmed);
     assert!(matches!(report.unwrap(), Inbound::Recorded(_)));
     assert_eq!(
         parts.home.effect(effect).unwrap().state(),
         EffectState::Completed
     );
     parts.home.close(worth_relational::no_record).unwrap();
-    refused(parts.home.complete_effect(pin, ReconcileOutcome::Confirmed));
+    refused(parts.home.report(pin, ReconcileOutcome::Confirmed));
 }
 
 #[test]
 fn a_closing_or_closed_home_asks_no_provider_anything() {
     let parts = Parts::new(blank());
     let (uncertain, held) = (enqueue(&parts), enqueue(&parts));
-    let claim = parts.home.claim_effect(uncertain).unwrap();
-    parts
-        .home
-        .settle_effect(claim, DriverOutcome::Uncertain)
-        .unwrap();
-    parts.home.claim_effect(held).unwrap();
+    parts.home.drive_effects(&Unsure, 1).unwrap();
+    let pin = super::effect_reports::abandon(&parts.home);
+    assert_eq!(pin.effect(), held);
     assert!(matches!(
         parts.home.close(worth_relational::no_record),
         Err(Error::HoldersRemain(_))
     ));
     refused(parts.home.drive_effects(&Untouched, 4));
-    let pin = parts.home.effect_pin(held).unwrap();
-    parts
-        .home
-        .complete_effect(pin, ReconcileOutcome::Confirmed)
-        .unwrap();
+
+    parts.home.report(pin, ReconcileOutcome::Confirmed).unwrap();
     parts.home.close(worth_relational::no_record).unwrap();
     refused(parts.home.drive_effects(&Untouched, 4));
     assert_eq!(

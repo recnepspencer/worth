@@ -161,6 +161,8 @@ def ast_cases(report: Report) -> None:
 # One real file and one planted line per real confinement rule. The plant
 # goes at the end of the file, inside no allowed function.
 LIVE_PLANTS = {
+    "relational-effect-dispatch": ("crates/worth-relational/src/home/effects.rs",
+                                   "fn bypass(d: D) { d.dispatch(send, intent); }"),
     "exec-worker-creation": ("crates/worth-signal/src/lib.rs", "fn bypass() { std::thread::spawn(|| ()); }"),
     "exec-thread-import": ("crates/worth-store/src/store.rs", "use std::thread;"),
     "action-approval-spend": ("crates/worth-query-host/src/write/action.rs",

@@ -18,11 +18,12 @@ use super::merge_inputs::merge_inputs;
 use super::receipt::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Tx};
-use crate::effects::{effect_key, EffectRecord};
+use crate::effects::effect_key;
 use crate::git::{CommitKind, CommitNode, Resolutions, SharedCounters};
 use crate::lifecycle::{
     admit, AdoptGestureOp, CherryPickOp, CommitOp, GatePass, ReapplyMergeOp, RevertCommitOp,
 };
+use crate::EffectRecord;
 use crate::Error;
 
 /// Writes an operation adds to the commit it makes, in the same delta: run

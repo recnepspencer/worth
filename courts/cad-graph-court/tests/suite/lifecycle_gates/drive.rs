@@ -10,8 +10,8 @@ use worth_id::{BranchId, EntityId, HomeId, TableId};
 use worth_relational::{
     no_note, CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent,
     EffectPosture, Error, ForkGrantCeiling, ForkPlan, ForkProtection, Home, HomeConfig,
-    HomeOperation, IdempotencyKey, KeyedOutcome, KeyedRun, MergeOptions, ReconcileOutcome,
-    ReplayAs, Resolutions, Sharing, Tx, MAIN,
+    HomeOperation, KeyedOutcome, KeyedRun, MergeOptions, ReconcileOutcome, ReplayAs, Resolutions,
+    Sharing, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Timestamp, Value};
@@ -26,12 +26,12 @@ pub(super) type Reached = Option<Result<(), Error>>;
 struct Completing;
 
 impl EffectDriver for Completing {
-    fn dispatch(&self, _: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
+    fn dispatch(&self, _: &worth_relational::Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         DriverOutcome::Completed
     }
 
-    fn reconcile(&self, _: &IdempotencyKey) -> DriverOutcome {
-        DriverOutcome::Completed
+    fn reconcile(&self, _: &worth_relational::Probe<'_>) -> worth_relational::ReconcileOutcome {
+        worth_relational::ReconcileOutcome::Confirmed
     }
 }
 
@@ -148,12 +148,6 @@ pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
     }
 }
 
-fn complete(home: &Home, effect: u64) -> Result<(), Error> {
-    let pin = home.effect_pin(effect)?;
-    home.complete_effect(pin, ReconcileOutcome::Confirmed)
-        .map(drop)
-}
-
 fn environment(world: &World) -> Result<(), Error> {
     let media = Arc::new(RamMedia::new(&RamDisk::new()));
     let config = HomeConfig::new(HomeId::from_bytes([9; 16]), world.clock.clone());
@@ -245,14 +239,8 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
         }
         HomeOperation::MemoPut => done(home.memo_put(tag, VALUE, Some(vec![Value::Int(1)]))),
         HomeOperation::WriteRecords => done(record(&home, tag)),
-        HomeOperation::ClaimEffect => done(home.claim_effect(world.pending)),
-        HomeOperation::SettleEffect => {
-            done(home.settle_effect(world.claim, DriverOutcome::Completed))
-        }
-        HomeOperation::ReconcileEffect => {
-            done(home.reconcile_effect(world.claimed, DriverOutcome::Uncertain))
-        }
-        HomeOperation::CompleteEffect => done(complete(&home, world.claimed)),
+        HomeOperation::ResumeProbe => done(home.resume_probe(world.pending, 0)),
+        HomeOperation::ReportEffect => done(home.report(world.claim, ReconcileOutcome::Confirmed)),
         HomeOperation::DriveEffects => done(home.drive_effects(&Completing, 4)),
         HomeOperation::RetireKeyedRuns => {
             done(home.retire_keyed_runs(Timestamp::from_unix_micros(1)))

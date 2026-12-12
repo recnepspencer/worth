@@ -4,6 +4,7 @@
 //! effect it answers, so a report meant for another home (an environment
 //! fork) or for an earlier incarnation of the branch is refused.
 
+use super::IdempotencyKey;
 use worth_id::{BranchId, HomeId, HomeIncarnation};
 
 use super::record::{EffectRecord, EffectState};
@@ -11,14 +12,31 @@ pub use crate::kernel::ReconcileOutcome;
 use crate::kernel::{reconcile, Reconciled, Standing};
 use crate::Error;
 
-/// The effect a report answers.
-// v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+/// Correlates an authenticated provider reply. Issued only at the
+/// provider boundary, before I/O. This is never permission to send.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EffectPin {
-    pub home: HomeId,
-    pub branch: BranchId,
-    pub incarnation: HomeIncarnation,
-    pub effect: u64,
+    pub(crate) key: IdempotencyKey,
+    pub(crate) branch: BranchId,
+    pub(crate) incarnation: HomeIncarnation,
+    pub(crate) effect: u64,
+    pub(crate) generation: u64,
+    pub(crate) revision: u64,
+}
+impl EffectPin {
+    pub fn effect(&self) -> u64 {
+        self.effect
+    }
+    pub(crate) fn new(home: HomeId, row: &EffectRecord) -> Self {
+        Self {
+            key: row.intent.key(home),
+            branch: row.origin,
+            incarnation: row.origin_incarnation,
+            effect: row.id,
+            generation: row.claims,
+            revision: row.revision(),
+        }
+    }
 }
 
 /// What the ledger did with a report.
@@ -69,7 +87,8 @@ pub(crate) fn report(
 
 /// Refuses a report whose pin does not name `record` in `home`.
 pub(crate) fn check_pin(record: &EffectRecord, home: HomeId, pin: &EffectPin) -> Result<(), Error> {
-    let answers = pin.home == home
+    let answers = pin.key == record.intent.key(home)
+        && record.dispatchable
         && pin.effect == record.id
         && pin.branch == record.origin
         && pin.incarnation == record.origin_incarnation;

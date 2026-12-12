@@ -11,13 +11,14 @@ use super::receipt::{CommitOutcome, Receipt};
 use super::Home;
 use crate::commit::{DbRoot, Move, RootDelta, Tx};
 use crate::constraints::{fork_plane, protection_key, ForkGrantCeiling};
-use crate::effects::{cancel, effect_key, reinstate, EffectRecord, EffectState};
+use crate::effects::{cancel, effect_key, reinstate, EffectState};
 use crate::git::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
 use crate::lifecycle::{
     admit, BeginGestureOp, CancelGestureOp, GatePass, GatedOp, MemoPutOp, RedoOp, SetSharingOp,
     UndoOp,
 };
 use crate::rows::{cell, BranchSharingRow, LoggedWrite, RowKey, SystemCluster};
+use crate::EffectRecord;
 use crate::Error;
 
 fn memo_key(key: EntityId, aspect: SchemaAspectId) -> RowKey {
@@ -238,7 +239,7 @@ impl Home {
                     if record.state == EffectState::Cancelled {
                         home.push(LoggedWrite::authored(
                             effect_key(*effect),
-                            Some(reinstate(record).cell()),
+                            Some(reinstate(record)?.cell()),
                         ));
                     }
                 }

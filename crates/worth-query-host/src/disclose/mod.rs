@@ -14,4 +14,4 @@ pub(crate) use entity::{
 pub use pinned::FieldRevision;
 pub(crate) use pinned::Pinned;
 pub(crate) use probe::probe;
-pub use probe::Probe;
+pub use probe::IndexProbe;

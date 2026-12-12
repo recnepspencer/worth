@@ -10,7 +10,7 @@ use crate::Error;
 
 /// A probe of a declared postings, interval or spatial index.
 #[derive(Clone, Debug)]
-pub enum Probe {
+pub enum IndexProbe {
     /// Rows posted under this key.
     Exact(Value),
     /// Rows posted under every key.
@@ -22,11 +22,11 @@ pub enum Probe {
     /// Rows of an interval index whose interval holds the point.
     Stab(Value),
     /// Rows of a spatial index whose box shares a point with this encoded
-    /// `SpatialBox` ([`Probe::overlapping`]).
+    /// `SpatialBox` ([`IndexProbe::overlapping`]).
     Overlaps(Value),
 }
 
-impl Probe {
+impl IndexProbe {
     /// Rows of a spatial index whose box meets `area`.
     pub fn overlapping<const D: usize>(
         area: worth_query_decl::SpatialBox<D>,
@@ -40,26 +40,26 @@ impl Probe {
 pub(crate) fn probe<E>(
     pinned: &Pinned,
     index: &'static str,
-    probe: &Probe,
+    probe: &IndexProbe,
 ) -> Result<Vec<DisclosedEntity<E>>, Error> {
     let lowered = pinned.core.lowered.index(index)?;
     let layout = pinned.core.lowered.layout(lowered.table)?;
     let view = &*pinned.view()?;
     let fields = layout.field_aspects();
     let rows = match (lowered.plan, probe) {
-        (IndexPlan::Postings { aspect }, Probe::Exact(key)) => {
+        (IndexPlan::Postings { aspect }, IndexProbe::Exact(key)) => {
             view.probe_fields(aspect, KeyProbe::Exact(key), &fields)?
         }
-        (IndexPlan::Postings { aspect }, Probe::All(keys)) => {
+        (IndexPlan::Postings { aspect }, IndexProbe::All(keys)) => {
             view.probe_fields(aspect, KeyProbe::All(keys), &fields)?
         }
-        (IndexPlan::Postings { aspect }, Probe::Any(keys)) => {
+        (IndexPlan::Postings { aspect }, IndexProbe::Any(keys)) => {
             view.probe_fields(aspect, KeyProbe::Any(keys), &fields)?
         }
-        (IndexPlan::Postings { aspect }, Probe::Range(low, high)) => {
+        (IndexPlan::Postings { aspect }, IndexProbe::Range(low, high)) => {
             view.probe_fields(aspect, KeyProbe::Range(low, high), &fields)?
         }
-        (IndexPlan::Interval { aspect }, Probe::Stab(point)) => {
+        (IndexPlan::Interval { aspect }, IndexProbe::Stab(point)) => {
             view.stab_fields(aspect, point, &fields)?
         }
         (
@@ -68,7 +68,7 @@ pub(crate) fn probe<E>(
                 field,
                 axes,
             },
-            Probe::Overlaps(area),
+            IndexProbe::Overlaps(area),
         ) => return overlapping(view, layout, (aspect, field, axes), area, &fields),
         _ => {
             return Err(Error::unsupported(
