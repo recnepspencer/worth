@@ -47,7 +47,7 @@ impl EffectDriver for Provider {
 fn config(wall: Arc<Wall>) -> HomeConfig {
     HomeConfig::new(HOME, wall, CursorKey::new([7; 32]))
 }
-fn plan() -> ArchivePlan {
+pub(super) fn plan() -> ArchivePlan {
     ArchivePlan {
         archive_id: [12; 32],
         request: BackupRequest {
@@ -87,15 +87,20 @@ fn inspect(path: &Path, lsn: u64, head: CommitId, stage: &str) {
             .cut
             .through
     );
-    assert_eq!(report.keyed_watermark, None);
+    assert_eq!(point.archive_id(), Some(tip.archive_id()));
+    assert_eq!(
+        report.keyed_watermark,
+        (stage != "base").then_some(Timestamp::from_unix_micros(110))
+    );
     assert_eq!(report.main_head, head);
     // Undo retains a separate history line after the named fork is gone.
     assert_eq!(report.branches, if stage == "base" { 1 } else { 2 });
     assert_eq!(
         report.keyed_receipts,
-        u64::from(matches!(stage, "wrong" | "tip"))
+        u64::from(matches!(stage, "wrong" | "claim" | "tip"))
     );
     assert_eq!(report.effects.pending, u64::from(stage == "wrong"));
+    assert_eq!(report.effects.in_flight, u64::from(stage == "claim"));
     assert_eq!(report.effects.completed, u64::from(stage == "tip"));
     assert_eq!(
         report.authority_floor,
@@ -109,6 +114,50 @@ fn inspect(path: &Path, lsn: u64, head: CommitId, stage: &str) {
     );
     assert_eq!(point.epoch().is_none(), stage == "base");
     assert!(report.unknown_later_provider_history);
+    let id = |name| {
+        worth_query_host::EntityId::from_le_bytes(
+            fs::read(path.with_extension(name))
+                .unwrap()
+                .try_into()
+                .unwrap(),
+        )
+    };
+    let owner = worth_query_decl::EntityRef::<Account>::new(id("owner")).unwrap();
+    let builder = Home::<Bank>::directory(
+        path.with_extension(format!("child-{stage}")),
+        DirectoryMode::CreateOnly,
+        HomeConfig::new(
+            worth_query_host::HomeId::from_bytes([8; 16]),
+            Arc::new(Wall(AtomicI64::new(0))),
+            CursorKey::new([8; 32]),
+        ),
+    )
+    .recovery_source(HOME, [3; 32]);
+    let (child, restored) = builder.restore_through(verified).unwrap();
+    assert_eq!(restored.point(), point);
+    assert_eq!(restored.prefix, report);
+    let teller = child.inspect(id("teller")).unwrap();
+    assert_eq!(teller.commit(), head);
+    assert_eq!(
+        teller.view(owner).unwrap().balance.total(),
+        if stage == "base" { 100 } else { 130 }
+    );
+    assert_eq!(
+        super::pocket_totals::pair(&teller, owner, 7),
+        if matches!(stage, "wrong" | "claim" | "tip") {
+            (3, 45)
+        } else if stage == "before" {
+            (2, 105)
+        } else {
+            (1, 100)
+        }
+    );
+    assert_eq!(
+        child.inspect(id("clerk")).unwrap().exists(owner).unwrap(),
+        stage == "base"
+    );
+    drop(teller);
+    child.close().unwrap();
     assert_eq!(
         report.applied,
         lsn - coverage
@@ -119,7 +168,7 @@ fn inspect(path: &Path, lsn: u64, head: CommitId, stage: &str) {
 }
 
 #[test]
-fn bank_archive_selects_exact_authority_history_and_effect_boundary() {
+fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundary() {
     const CHILD: &str = "WORTH_ARCHIVE_INSPECT";
     if let Some(path) = std::env::var_os(CHILD) {
         let head = CommitId::from_bytes(
@@ -143,7 +192,7 @@ fn bank_archive_selects_exact_authority_history_and_effect_boundary() {
                 .open()
                 .unwrap();
         let teller = member(&home, "teller", TELLER);
-        let _clerk = member(&home, "clerk", CLERK);
+        let clerk = member(&home, "clerk", CLERK);
         let hub = open_hub(&teller);
         let owner = open_account(&teller, NORTH, hub, "ada").account;
         let other = open_account(&teller, NORTH, hub, "bea").account;
@@ -165,6 +214,9 @@ fn bank_archive_selects_exact_authority_history_and_effect_boundary() {
         assert!(matches!(home.checkpoint(), Err(Error::ArchiveBehind)));
         storage.activate_archive(&base).unwrap();
         wall.0.store(110, Ordering::SeqCst);
+        storage
+            .retire_keyed_runs(std::time::Duration::ZERO)
+            .unwrap();
         let g = home.governance();
         g.revoke(GrantTarget::Scope(NORTH), g.grant_id(b"clerk@10"))
             .unwrap();
@@ -186,6 +238,10 @@ fn bank_archive_selects_exact_authority_history_and_effect_boundary() {
         teller.branches().switch(MAIN).unwrap();
         teller.branches().cherry_pick(pick).unwrap();
         let before = teller.pin().unwrap().commit();
+        assert_eq!(
+            super::pocket_totals::pair(&teller.pin().unwrap(), owner, 7),
+            (2, 105)
+        );
         teller.history().undo().unwrap();
         assert_eq!(teller.pin().unwrap().commit(), merged);
         teller.history().redo().unwrap();
@@ -231,6 +287,7 @@ fn bank_archive_selects_exact_authority_history_and_effect_boundary() {
             tip = next;
         }
         let limits = RecoveryLimits::default();
+        assert_eq!(tip.through(), wrong.lsn() + 2);
         let chain = dst.coverage(tip, limits).unwrap();
         let tie = chain
             .at_high_water(Timestamp::from_unix_micros(120))
@@ -255,16 +312,24 @@ fn bank_archive_selects_exact_authority_history_and_effect_boundary() {
             .end_archive(plan().archive_id, ArchiveEnd::Drain)
             .unwrap();
         fs::write(path.with_extension("tip"), tip.to_bytes()).unwrap();
+        for (name, id) in [
+            ("teller", teller.principal()),
+            ("clerk", clerk.principal()),
+            ("owner", owner.id()),
+        ] {
+            fs::write(path.with_extension(name), id.to_le_bytes()).unwrap();
+        }
         drop(chain);
         drop(dst);
         for (stage, lsn, head) in [
             ("base", base.cut.through, base.cut.main),
             ("before", wrong.lsn() - 1, before),
             ("wrong", wrong.lsn(), after),
+            ("claim", wrong.lsn() + 1, after),
             ("tip", tip.through(), after),
         ] {
             fs::write(path.with_extension("head"), head.to_bytes()).unwrap();
-            let name = "suite::bank_world::archive::bank_archive_selects_exact_authority_history_and_effect_boundary";
+            let name = "suite::bank_world::archive::before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundary";
             let status = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", name])
                 .env(CHILD, &path)

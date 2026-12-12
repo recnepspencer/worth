@@ -12,6 +12,7 @@ mod blobs;
 mod branches;
 mod changes;
 mod governance;
+mod isolated;
 mod landing;
 mod log;
 mod merges;

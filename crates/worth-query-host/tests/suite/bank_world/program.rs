@@ -67,6 +67,8 @@ pub struct Account {
     pub available_credit: i64,
     /// A fee the bank's staff write as a formula over the account.
     pub fee: FormulaField<Decimal>,
+    #[worth(sensitive)]
+    pub collateral: Option<worth_query_decl::BlobField<super::super::fixture::Drawing>>,
 }
 
 /// A sub-account rolling up into its parent account, disclosed exactly
@@ -307,6 +309,7 @@ pub fn account(owner: EntityRef<Customer>, hub: EntityRef<ClearingHub>, label: &
         tax_id: text("TX-1"),
         ssn: None,
         pin: None,
+        collateral: None,
         note: None,
         rate: decimal("0.05"),
         available_credit: 0,

@@ -38,7 +38,7 @@ fn rows_outside_the_audiences_scopes_are_hidden() {
 }
 
 #[test]
-fn secret_fields_stay_redacted_unless_revealed_with_the_reveal_ability() {
+fn secret_fields_require_reveal_ability_and_remain_sealed_on_isolated_restore() {
     let home = home();
     let provider = LocalKmsProvider::from_master_key([5; 32]);
     let kms = KmsScope::new("suite").unwrap();
@@ -99,6 +99,78 @@ fn secret_fields_stay_redacted_unless_revealed_with_the_reveal_ability() {
         .reveal_field::<String>(&request, &provider)
         .unwrap();
     assert_eq!(revealed.expose(), "hunter2");
+    isolated_effects_and_secrets(&home, revealer, &request, &provider);
+}
+
+fn isolated_effects_and_secrets(
+    home: &worth_relational::Home,
+    revealer: worth_id::EntityId,
+    request: &RevealRequest<'_>,
+    provider: &LocalKmsProvider,
+) {
+    use super::{effect_ledger, fixture};
+    use std::sync::Arc;
+    use worth_relational::{DriverOutcome, EffectPosture, Error, Home, HomeConfig};
+    use worth_store::{
+        BackupArchive, BackupRequest, DirectoryMode, RamDisk, RamMedia, RecoveryLimits, StoreSource,
+    };
+    let id = effect_ledger::enqueue(home, 17);
+    let original = home.effect(id).unwrap();
+    let mut archive = BackupArchive::on_media(
+        Arc::new(RamMedia::new(&RamDisk::new())),
+        DirectoryMode::CreateOnly,
+    )
+    .unwrap();
+    let limits = RecoveryLimits::default();
+    let base = home
+        .backup(
+            &mut archive,
+            BackupRequest {
+                attempt: [1; 32],
+                deployment: [2; 32],
+                limits,
+            },
+            [3; 32],
+        )
+        .unwrap();
+    let chain = archive.verify_base(base.id, limits).unwrap();
+    let disk = RamDisk::new();
+    let config = || HomeConfig::new(HomeId::from_bytes([53; 16]), fixture::clock());
+    let media = || StoreSource::Shared(Arc::new(RamMedia::new(&disk)));
+    let identity = (base.cut.home, [2; 32], [3; 32]);
+    let (first, _) = Home::restore(
+        media(),
+        fixture::schema(),
+        config(),
+        identity,
+        (&chain, chain.point(base.cut.through).unwrap(), limits),
+    )
+    .unwrap();
+    let driver = effect_ledger::provider(DriverOutcome::Completed);
+    let check = |child: Home| {
+        assert!(!child.branch(MAIN).unwrap().is_live());
+        assert_eq!(child.effect(id).unwrap(), original);
+        assert_eq!(child.effect_posture().unwrap(), EffectPosture::Inert);
+        assert!(matches!(
+            child.set_effect_posture(EffectPosture::Live),
+            Err(Error::EffectPosture { branch: MAIN })
+        ));
+        assert!(matches!(
+            child.drive_effects(&driver, 1),
+            Err(Error::EffectPosture { branch: MAIN })
+        ));
+        assert!(matches!(
+            child
+                .view(MAIN, revealer, None)
+                .unwrap()
+                .reveal_field::<String>(request, provider),
+            Err(Error::EffectPosture { branch: MAIN })
+        ));
+    };
+    check(first);
+    disk.crash();
+    check(Home::open_isolated(media(), fixture::schema(), config(), identity).unwrap());
+    assert!(driver.sent.lock().unwrap().is_empty());
 }
 
 #[test]

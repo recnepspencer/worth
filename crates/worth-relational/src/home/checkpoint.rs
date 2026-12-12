@@ -120,6 +120,7 @@ fn flush(
     root: &DbRoot,
     clock: i64,
     declarations: Declarations,
+    isolation: Option<[u8; 32]>,
 ) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
     root.pages.flushing(|| {
         let mut out = Outgoing::new(&root.pages);
@@ -135,7 +136,13 @@ fn flush(
             commits: put_tree(&root.graph.by_ordinal, &mut out)?,
             derived: put_heads(&root.derived.checkpoint_heads(), &mut out)?,
         };
-        Ok((encode_column(&manifest)?.into_vec(), out.into_links()))
+        // A child carries a distinct wire tag. Live checkpoints and archive
+        // bases keep their existing manifest format.
+        let body = match isolation {
+            None => encode_column(&manifest)?.into_vec(),
+            Some(binding) => encode_column(&(binding, manifest))?.into_vec(),
+        };
+        Ok((body, out.into_links()))
     })
 }
 
@@ -149,9 +156,24 @@ struct Opened {
     pin: Arc<RootPin>,
 }
 
-fn open_manifest(pages: &Pages, top: PageRef, declarations: Declarations) -> Result<Opened, Error> {
+fn open_manifest(
+    pages: &Pages,
+    top: PageRef,
+    declarations: Declarations,
+    isolation: Option<[u8; 32]>,
+) -> Result<Opened, Error> {
     let (body, links) = read_body(pages, top)?;
-    let mut manifest: Manifest = decode_admitted(&body, DecodeBudget::STORED)?;
+    let mut manifest: Manifest = match isolation {
+        None => decode_admitted(&body, DecodeBudget::STORED)?,
+        Some(expected) => {
+            let (binding, manifest): ([u8; 32], Manifest) =
+                decode_admitted(&body, DecodeBudget::STORED)?;
+            if binding != expected {
+                return Err(Error::Schema("isolated recovery release mismatch"));
+            }
+            manifest
+        }
+    };
     declarations.require(manifest.declarations)?;
     if !manifest
         .branches
@@ -163,7 +185,10 @@ fn open_manifest(pages: &Pages, top: PageRef, declarations: Declarations) -> Res
     let mut incoming = Incoming::new(pages, links);
     let mut home_rows = RowSpace::from_tree(take_tree(manifest.home_rows.take(), &mut incoming)?);
     home_rows.take_grants(std::mem::take(&mut manifest.grants), &mut incoming)?;
-    if manifest.branches.first().is_none_or(|b| !b.is_live())
+    if manifest
+        .branches
+        .first()
+        .is_none_or(|b| b.id != crate::MAIN || b.is_live() != isolation.is_none())
         || home_rows
             .grant_branches()
             .ne(manifest.branches.iter().map(BranchRef::id))
@@ -196,11 +221,12 @@ pub(super) fn load(
     home: HomeId,
     roots: &[PageRef],
     declarations: Declarations,
+    isolation: Option<[u8; 32]>,
 ) -> Result<Option<(DbRoot, i64)>, Error> {
     let Some(top) = roots.first() else {
         return Ok(None);
     };
-    let opened = open_manifest(pages, *top, declarations)?;
+    let opened = open_manifest(pages, *top, declarations, isolation)?;
     let clock = opened.manifest.authority_clock;
     let root = DbRoot {
         home,
@@ -223,23 +249,19 @@ pub(super) fn load(
     Ok(Some((root, clock)))
 }
 
-/// Seeds a fresh store on `media` with `root` as its checkpoint, its
-/// authority clock at `clock` and its log resuming strictly above `floor`
-/// (at or above every stamp and LSN `root` holds): `root` is flushed into
+/// Seeds a fresh store above the selected log floor. The root is flushed into
 /// its own store and every page it reaches is copied across.
 /// The caller keeps `root`'s home from checkpointing (see
 /// [`Home::with_pages_kept`]), so no page is reclaimed while it is copied.
 pub(super) fn seed(
-    media: Arc<dyn worth_store::Media>,
-    config: &super::HomeConfig,
+    store: &Store,
+    isolation: Option<[u8; 32]>,
     (root, clock): (&DbRoot, i64),
-    floor: worth_id::Stamp,
     blobs: &worth_store::BlobStore,
     declarations: Declarations,
-) -> Result<(), Error> {
-    let (store, _) = Store::open_above(media, config.store(), floor)?;
+) -> Result<PageRef, Error> {
     super::blob_gc::seed_blobs(root, blobs, store.blobs())?;
-    let (body, links) = flush(root, clock, declarations)?;
+    let (body, links) = flush(root, clock, declarations, isolation)?;
     let mut copied = BTreeMap::new();
     let source = root.pages.writer()?;
     let links = links
@@ -252,7 +274,7 @@ pub(super) fn seed(
         .collect::<Result<Vec<_>, Error>>()?;
     let top = write_body(store.pages(), &body, &links)?;
     store.checkpoint(&[top], store.last_lsn())?;
-    Ok(())
+    Ok(top)
 }
 
 impl Home {
@@ -286,6 +308,11 @@ impl Home {
         trace: impl FnOnce(&DbRoot) -> Result<T, Error>,
         finish: impl FnOnce(PublishedCut, T, &DbRoot, &[(Arc<Staged>, LogPosition)]) -> Result<R, Error>,
     ) -> Result<R, Error> {
+        if !writer.root.reference(crate::MAIN)?.is_live() {
+            return Err(Error::EffectPosture {
+                branch: crate::MAIN,
+            });
+        }
         self.store().check_checkpoint(self.store().last_lsn())?;
         writer.since_checkpoint = Some(Vec::new());
         let base = Arc::clone(&writer.root);
@@ -322,13 +349,18 @@ impl Home {
         let store = &self.shared.store;
         // The clock read now: no later reading is ever earlier, so the
         // mark recorded never runs ahead of what readers were shown.
-        let (body, links) = flush(base, self.now()?.unix_micros(), self.shared.declarations)?;
+        let (body, links) = flush(
+            base,
+            self.now()?.unix_micros(),
+            self.shared.declarations,
+            None,
+        )?;
         let top = write_body(store.pages(), &body, &links)?;
         let receipt = match start {
             Some(reserved) => reserved.publish_held(&[top])?,
             None => store.checkpoint(&[top], lsn)?,
         };
-        let opened = open_manifest(&base.pages, top, self.shared.declarations)?;
+        let opened = open_manifest(&base.pages, top, self.shared.declarations, None)?;
         let rows_of = |head| Ok(opened.graph.get(head)?.snapshot.rows.clone());
         let derived = repointed(&base.derived.checkpoint_heads(), rows_of, &opened.derived)?.into();
         let cold = DbRoot {

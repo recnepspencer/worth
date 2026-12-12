@@ -69,6 +69,9 @@ pub struct PrefixReport {
     pub commits: usize,
     pub tags: u64,
     pub blobs: usize,
+    pub excluded_uploads: u64,
+    pub excluded_finished: u64,
+    pub attached_tickets: u64,
     pub keyed_receipts: u64,
     pub keyed_watermark: Option<worth_value::Timestamp>,
     pub home_grants: u64,
@@ -134,6 +137,17 @@ pub fn inspect_prefix(
     schema: &Schema,
     limits: RecoveryLimits,
 ) -> Result<PrefixReport, Error> {
+    reconstruct(chain, point, home, identity, schema, limits).map(|(_, report)| report)
+}
+
+pub(super) fn reconstruct(
+    chain: &VerifiedChain,
+    point: RecoveryPoint,
+    home: HomeId,
+    identity: ([u8; 32], [u8; 32]),
+    schema: &Schema,
+    limits: RecoveryLimits,
+) -> Result<(DbRoot, PrefixReport), Error> {
     chain.admit(limits)?;
     let selected = chain.selected(point)?;
     let (base, report) = backup::load_base(
@@ -197,6 +211,9 @@ pub fn inspect_prefix(
         commits: root.graph.by_id.len(),
         tags: reach.tags,
         blobs: blobs.len(),
+        excluded_uploads: reach.uploading,
+        excluded_finished: reach.finished,
+        attached_tickets: reach.attached,
         keyed_receipts: 0,
         keyed_watermark: None,
         home_grants: 0,
@@ -204,5 +221,5 @@ pub fn inspect_prefix(
         unknown_later_provider_history: true,
     };
     home_facts(&root, &mut result)?;
-    Ok(result)
+    Ok((root, result))
 }

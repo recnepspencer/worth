@@ -74,9 +74,12 @@ fn rebuild(
     declarations: Declarations,
     home: worth_id::HomeId,
 ) -> Result<Rebuilt, Error> {
+    if roots.is_empty() && reader.checkpoint_lsn() != 0 {
+        return Err(Error::Corrupt("incomplete child checkpoint"));
+    }
     let archive_after = reader.archive_after();
     let pages = Pages::recovering(reader);
-    let checkpointed = load(&pages, home, roots, declarations)?;
+    let checkpointed = load(&pages, home, roots, declarations, None)?;
     let checkpoint_loads = pages.loads();
     let from_checkpoint = checkpointed.is_some();
     let (root, clock) = match checkpointed {
@@ -238,6 +241,46 @@ impl Home {
         for (lsn, refs) in charges {
             store.recover_archive_blobs(lsn, refs)?;
         }
+        let home = Self::assemble(store, schema, config, declarations, root, (last, clock))?;
+        if checkpoint_before_open {
+            // The checkpoint fence already compares this exact writer tip
+            // with durable coverage. Defer only while the archive lags.
+            match home.checkpoint() {
+                Ok(_) | Err(Error::Store(worth_store::Error::ArchiveBehind)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let pass = admit::<OpenOp>(&home.shared.admission)?;
+        home.publish_home(&pass, LaneSet::none(), |_| {
+            Ok::<_, Error>(Some((
+                RootDelta::Incarnation {
+                    number: incarnation,
+                    declarations: declarations.binding,
+                    bootstrap,
+                },
+                None,
+            )))
+        })?
+        .into_result()?;
+        let report = OpenReport {
+            created: !from_checkpoint && replayed == 0,
+            from_checkpoint,
+            checkpoint_loads,
+            replayed,
+            incarnation,
+            epoch: home.shared.store.epoch().get(),
+        };
+        Ok((home, report))
+    }
+
+    pub(super) fn assemble(
+        store: Store,
+        schema: Schema,
+        config: HomeConfig,
+        declarations: Declarations,
+        root: DbRoot,
+        (last, clock): (u64, i64),
+    ) -> Result<Self, Error> {
         let pages = root.pages.clone();
         pages.activate(&store)?;
         let shared = Shared {
@@ -270,37 +313,8 @@ impl Home {
             access: Default::default(),
             store,
         };
-        let home = Self {
+        Ok(Self {
             shared: Arc::new(shared),
-        };
-        if checkpoint_before_open {
-            // The checkpoint fence already compares this exact writer tip
-            // with durable coverage. Defer only while the archive lags.
-            match home.checkpoint() {
-                Ok(_) | Err(Error::Store(worth_store::Error::ArchiveBehind)) => {}
-                Err(error) => return Err(error),
-            }
-        }
-        let pass = admit::<OpenOp>(&home.shared.admission)?;
-        home.publish_home(&pass, LaneSet::none(), |_| {
-            Ok::<_, Error>(Some((
-                RootDelta::Incarnation {
-                    number: incarnation,
-                    declarations: declarations.binding,
-                    bootstrap,
-                },
-                None,
-            )))
-        })?
-        .into_result()?;
-        let report = OpenReport {
-            created: !from_checkpoint && replayed == 0,
-            from_checkpoint,
-            checkpoint_loads,
-            replayed,
-            incarnation,
-            epoch: home.shared.store.epoch().get(),
-        };
-        Ok((home, report))
+        })
     }
 }

@@ -50,6 +50,10 @@ pub enum Error {
         id: Box<worth_store::BackupId>,
     },
     SpeculativeBranches,
+    SpeculativeCut {
+        point: Box<worth_store::RecoveryPoint>,
+        gesture: Option<BranchId>,
+    },
     Authz(Box<worth_authz::Error>),
     /// Work stopped: cancelled, timed out or over budget.
     Exec(worth_exec::Error),
@@ -180,6 +184,8 @@ impl fmt::Display for Error {
             Self::Declaration(e) => write!(f, "declaration: {e}"),
             Self::Relational(e) => write!(f, "{e}"),
             Self::Store(e) => write!(f, "store: {e}"),
+            Self::SpeculativeCut { point, gesture: Some(branch) } => write!(f, "active gesture on {branch:?} at recovery point {point:?}"),
+            Self::SpeculativeCut { point, gesture: None } => write!(f, "memory-only branch at recovery point {point:?}"),
             Self::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.fmt(f),
             Self::ArchiveBehind => worth_store::Error::ArchiveBehind.fmt(f),
             Self::ArchivePressure => worth_store::Error::ArchivePressure.fmt(f),
@@ -235,6 +241,7 @@ impl Error {
             Self::Relational(error) => error.stop(),
             Self::Declaration(_)
             | Self::Store(_)
+            | Self::SpeculativeCut { .. }
             | Self::SpeculativeBranches
             | Self::ArchiveBehind
             | Self::ArchivePressure
@@ -305,6 +312,7 @@ impl Error {
             | Self::ArchiveLimit { .. }
             | Self::OutsideCoverage
             | Self::BackupIndeterminate { .. }
+            | Self::SpeculativeCut { .. }
             | Self::SpeculativeBranches
             | Self::AggregateOverflow { .. }
             | Self::Declaration(_)

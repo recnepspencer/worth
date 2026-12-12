@@ -89,17 +89,12 @@ impl Store {
     /// that the state already holds. Media that already hold a store refuse
     /// with [`Error::SeedOverHistory`].
     pub fn open_above(
-        media: Arc<dyn Media>,
+        source: StoreSource,
         config: StoreConfig,
         floor: Stamp,
     ) -> Result<(Self, Recovery), Error> {
-        Self::recovered(
-            StoreSource::Shared(media),
-            config,
-            Some(floor),
-            |_, _, _| Ok(()),
-        )
-        .map(|(store, recovery, ())| (store, recovery))
+        Self::recovered(source, config, Some(floor), |_, _, _| Ok(()))
+            .map(|(store, recovery, ())| (store, recovery))
     }
 
     fn recovered<T, E: From<Error>>(
@@ -134,12 +129,7 @@ impl Store {
             config.lease_ttl_epochs,
             config.blob,
         )?;
-        let reader = RecoveryReader {
-            archive_after: pending.archive_after(),
-            archive_release: pending.archive_release(),
-            pages: pages.clone(),
-            blobs: blobs.clone(),
-        };
+        let reader = pending.reader(&pages, &blobs);
         let (recovered, value) = pending.admit(media.as_ref(), reader, admit)?;
         let Recovered {
             manifest,
@@ -315,6 +305,15 @@ impl Store {
     /// The recovery epoch this open reserved.
     pub fn epoch(&self) -> RecoveryEpoch {
         self.epoch
+    }
+
+    /// Read a newly seeded checkpoint without releasing the writer lock.
+    pub fn checkpoint_reader(&self) -> Result<RecoveryReader, Error> {
+        Ok(RecoveryReader::new(
+            &*self.manifest.lock()?,
+            &self.pages,
+            &self.blobs,
+        ))
     }
 
     pub fn pages(&self) -> &PagedNodeStore {

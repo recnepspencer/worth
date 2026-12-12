@@ -9,7 +9,7 @@ retries = 0
 slow-timeout = { period = "10s", terminate-after = 6, grace-period = "0s" }
 
 [[profile.default.overrides]]
-filter = 'package(worth-query-host) & test(compile_fences)'
+filter = '(package(worth-query-host) & test(compile_fences)) | (package(worth-macros) & test(grammar_diagnostics))'
 test-group = 'host-compile-fences'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
