@@ -21,6 +21,10 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("audit: omit previous commitment", "AuditSequence.lean",
+     "h prev (frame p)", "h 0 (frame p)"),
+    ("audit: drop length", "AuditSequence.lean",
+     "p.length :: p", "p"),
     ("budget: admission allows one byte over the limit", "StoreBudgetEnvelope.lean",
      "held + more ≤ limit)", "held + more ≤ limit + 1)"),
     ("budget: a pin is charged to the dirty budget", "StoreBudgetEnvelope.lean",

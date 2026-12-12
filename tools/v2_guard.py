@@ -116,6 +116,9 @@ class Guard(SourceChecks):
 
     def check_edge(self, name: str, where: str, prod: dict, every: dict) -> None:
         banned = FORBIDDEN if name in EDGE_SHELLS else FORBIDDEN | RUNTIMES
+        if name == "worth-devtools":
+            # Offline Ed25519 verification only. Transport remains forbidden.
+            banned = banned - {"aws-lc-rs"}
         seen = set()
         todo = list(self.resolved.get(name, set()) | set(every))
         while todo:

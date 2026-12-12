@@ -44,6 +44,11 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod audit;
+pub use audit::{
+    AuditSummary, AuditVerifier, EvidenceCoverage, ExpectedInterval, GateEvidence,
+    TrustedAuditPolicy, VerifiedHistory,
+};
 mod catalog;
 mod dock;
 mod error;

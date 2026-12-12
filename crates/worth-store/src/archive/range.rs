@@ -10,7 +10,7 @@ use crate::{
 use worth_id::{usize_to_u64, Derivation, Domain};
 
 const MAGIC: &[u8] = b"WRTRNGE1\x01\0\0\0";
-const HEADER: usize = 332;
+pub(super) const HEADER: usize = 332;
 
 pub(super) fn key(prev: RangeReceipt) -> Digest {
     Derivation::new(Domain::RecoveryRange)
@@ -28,7 +28,7 @@ pub(super) fn namespace(prev: RangeReceipt, through: u64) -> Digest {
         .finish()
 }
 
-fn path(key: Digest) -> String {
+pub(super) fn path(key: Digest) -> String {
     format!("{}-range", hex(&key))
 }
 
@@ -86,7 +86,11 @@ impl Interval {
         }
     }
 
-    fn decode(bytes: &[u8], base: BackupReceipt, prev: RangeReceipt) -> Result<Self, Error> {
+    pub(super) fn decode(
+        bytes: &[u8],
+        base: BackupReceipt,
+        prev: RangeReceipt,
+    ) -> Result<Self, Error> {
         let mut input = LeReader::new("range", bytes);
         input.expect(&Self::header(base, prev).finish(), "range predecessor")?;
         let value = Self {

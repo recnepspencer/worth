@@ -1,3 +1,7 @@
+mod anchor;
+mod exam;
+pub use anchor::{AnchorRequest, AuditInterval, AuditSigner, SignedAnchor};
+pub use exam::AuditPackage;
 mod chain;
 mod format;
 mod lifecycle;

@@ -48,6 +48,8 @@ pub struct VerifiedChain {
     points: Vec<RecoveryPoint>,
     ranges: Vec<(std::ops::Range<usize>, BlobCharges)>,
     used: RecoveryLimits,
+    pub(super) intervals: Vec<(RangeReceipt, super::range::Interval)>,
+    pub(super) limits: RecoveryLimits,
 }
 
 impl VerifiedChain {
@@ -171,6 +173,8 @@ impl BackupArchive {
             points: vec![point],
             ranges: Vec::new(),
             used,
+            limits,
+            intervals: Vec::new(),
         })
     }
 
@@ -179,10 +183,20 @@ impl BackupArchive {
         tip: RangeReceipt,
         limits: RecoveryLimits,
     ) -> Result<VerifiedChain, Error> {
+        self.check_chain(tip, limits, &mut None)
+    }
+
+    pub(super) fn check_chain(
+        &self,
+        tip: RangeReceipt,
+        limits: RecoveryLimits,
+        after: &mut Option<u64>,
+    ) -> Result<VerifiedChain, Error> {
         let mut chain = self.start_chain(tip.base, Some(tip.archive), limits)?;
         let receipt = chain.base.receipt();
         let mut prev = receipt.initial(tip.archive);
         while prev.through < tip.through {
+            *after = Some(prev.through);
             let interval = self
                 .successor(receipt, prev)?
                 .ok_or(Error::OutsideCoverage)?;
@@ -228,7 +242,9 @@ impl BackupArchive {
             chain
                 .ranges
                 .push((start..chain.records.len(), range.blobs().clone()));
-            prev = interval.receipt(prev);
+            let next = interval.receipt(prev);
+            chain.intervals.push((prev, interval));
+            prev = next;
         }
         if prev != tip {
             return Err(Error::ArchiveDiverged);
