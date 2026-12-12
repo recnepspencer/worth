@@ -1,7 +1,7 @@
 //! The open store: one home's WAL, pages and blobs on one media.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use worth_id::{CommitSeq, HomeId, RecoveryEpoch, Stamp};
 
@@ -36,6 +36,7 @@ pub struct Store {
     pub(crate) pages: PagedNodeStore,
     pub(crate) blobs: BlobStore,
     pub(crate) manifest: OpenManifest,
+    pub(crate) checkpoints: Mutex<()>,
 }
 
 impl Store {
@@ -145,6 +146,7 @@ impl Store {
             pages,
             blobs,
             manifest: OpenManifest::new(manifest, health),
+            checkpoints: Mutex::new(()),
         };
         Ok((store, recovery, value))
     }
@@ -174,8 +176,7 @@ impl Store {
         self.receipt(pending).map(Commit::Durable)
     }
 
-    // No WAL lock or leadership across publication. Checkpoint takes
-    // manifest first and may wait for exactly this commit's WAL round.
+    // Enter publication without WAL leadership or the WAL state lock.
     fn receipt<T>(&self, pending: PendingCommit<T>) -> Result<DurablyCommitted<T>, Error> {
         let coverage = self
             .manifest

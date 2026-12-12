@@ -54,9 +54,10 @@ takes the manifest lock, then briefly locks the WAL to sample the contiguous
 synced end, including cohorts synced while it waited. It releases the WAL
 lock before reusing existing coverage or atomically replacing the
 current manifest and flushes its directory. This adds a staged file sync
-and namespace flush per publication. Failure fuses the open. Checkpoint
-takes the manifest lock first and retains the sealed end even when its
-roots cover a shorter prefix. Only the checkpoint cut permits retirement.
+and namespace flush per publication. Failure fuses the open. Checkpoints
+serialize separately. They release the manifest lock during WAL sealing,
+page flush and cleanup. Publication retains both the sealed end and the
+latest receipt floor. Only the checkpoint cut permits retirement.
 
 Recovery verifies a gap-free sequence from the checkpoint through the
 greatest of checkpoint, recovery cut and durable end before changing bytes.

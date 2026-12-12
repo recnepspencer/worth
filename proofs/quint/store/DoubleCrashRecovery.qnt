@@ -2,14 +2,16 @@
 // Safe: never reissue a stamp, roll back a published prefix, issue outside
 // reservation, or answer beyond synced and manifest-covered ends. Permanent
 // damage below coverage must refuse without changing the evidence.
-// crates/worth-store/src/recovery/mod.rs::reserve syncs before publishing
+// crates/worth-store/src/recovery/mod.rs::reserve syncs the retained WAL
+// and its namespace (modeled as one stable prefix) before publishing
 // (RecordsAnUnsyncedCut), reserves durably before repair (ReservesInMemory,
 // ReusesTheEpoch), completes repair before serving (SkipsTailRepair).
 // recovery/scan.rs::scan checks the readable prefix before
 // repair (RepairsBeforeChecking). store.rs::make_durable and commit require
 // wal/group_commit.rs::drive then manifest coverage (MintsBeforeSync,
-// AnswersOnSync). checkpoint.rs::checkpoint retains the sealed end even for
-// a trailing cut (ResetsCoverage). Atomic replacement and prefix-preserving
+// AnswersOnSync). checkpoint.rs::checkpoint retains the sealed end and
+// the latest published floor even for a trailing cut (ResetsCoverage).
+// Atomic replacement and prefix-preserving
 // crashes are media assumptions. Damage is a separate offline loss of
 // readability within protected WAL, with the original log as ghost evidence.
 // Witnesses cover interrupted recovery, repeated crashes and damage refusal.

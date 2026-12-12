@@ -156,10 +156,13 @@ impl OpenManifest {
         self.open
     }
 
-    pub(crate) fn lock(&self) -> MutexGuard<'_, Manifest> {
-        self.current
+    pub(crate) fn lock(&self) -> Result<MutexGuard<'_, Manifest>, Error> {
+        let current = self
+            .current
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.health.check()?;
+        Ok(current)
     }
 
     /// Enter without WAL leadership or its lock. Sample under the manifest
@@ -171,7 +174,7 @@ impl OpenManifest {
         wal: &WalLog,
         requested: u64,
     ) -> Result<Coverage, Error> {
-        let mut current = self.lock();
+        let mut current = self.lock()?;
         let synced = wal.synced_through();
         if synced < requested {
             return Err(Error::ForeignCommit);
