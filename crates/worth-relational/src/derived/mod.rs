@@ -13,10 +13,10 @@
 //!
 //! The graph forks with its branch in O(1), retains with each commit for
 //! undo, and is persisted at a checkpoint as a paged tree of settled parts
-//! keyed by target, rewritten only where targets changed, that a reopened
-//! home hydrates on first use with no producer run. An undo, redo or
-//! fast-forward to a commit whose graph was let go hydrates the moved rows
-//! from the head's own graph, settling again only what the move changed.
+//! keyed by target, rewritten only where targets changed. After reopen,
+//! unaffected commits, undos, redos and fast-forwards carry the cold tree
+//! forward. A move that needs the graph hydrates the moved rows from the
+//! head's own graph, settling again only what the move changed.
 
 mod advance;
 mod checkpoint;

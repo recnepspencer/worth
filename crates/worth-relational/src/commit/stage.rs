@@ -16,8 +16,7 @@ use super::splice::{Node, Staged, StagedNode, Step};
 use crate::git::{commit_id, transition, BranchRef, Movement, Snapshot};
 use crate::pages::Spilled;
 use crate::rows::{
-    ClusterSpec, DisclosureInput, LoggedWrite, MergeReviewRow, RowChange, RowSpace, SystemCluster,
-    AUTHORED,
+    ClusterSpec, DisclosureInput, LoggedWrite, MergeReviewRow, RowChange, SystemCluster,
 };
 use crate::schema::Schema;
 use crate::Error;
@@ -82,7 +81,7 @@ pub(crate) fn stage(
                 origin: (*branch, moved.clock),
             });
             staged.steps.push(Step::Ref(*branch, Some(moved)));
-            staged.changes = diff_rows(&before, &after.snapshot.rows)?;
+            staged.changes = before.move_changes(&after.snapshot.rows)?;
             if moved.head != reference.head {
                 let mut scratch = base.derived.only(*branch);
                 match after.snapshot.derived.as_ref() {
@@ -100,6 +99,11 @@ pub(crate) fn stage(
                     .steps
                     .push(Step::Derived(*branch, scratch.entry(*branch).cloned()));
             }
+            // Graph reads observe stamps even when a value changed back.
+            // Only publish the rows whose fields actually differ.
+            staged
+                .changes
+                .retain(|row| row.before.as_ref().map(|row| row.cell()) != row.after.as_ref());
             staged.branch = Some(*branch);
             staged.commit = Some(moved.head);
             staged.footprint = vec![*branch];
@@ -365,26 +369,6 @@ pub(crate) fn moves_relation(compared: &[SchemaAspectId], change: &RowChange) ->
                     && compared.binary_search(&change.key.aspect()).is_ok())
         }
     }
-}
-
-/// The branch rows whose fields differ between two heads, found by
-/// diffing their row trees: a row restamped with its fields unchanged is
-/// no change.
-fn diff_rows(before: &RowSpace, after: &RowSpace) -> Result<Vec<RowChange>, Error> {
-    Ok(before
-        .diff(after)?
-        .0
-        .into_iter()
-        .filter(|row| {
-            row.before.as_ref().map(|row| row.cell()) != row.after.as_ref().map(|row| row.cell())
-        })
-        .map(|row| RowChange {
-            key: row.key,
-            after: row.after.map(|row| row.cell().clone()),
-            before: row.before,
-            phase: AUTHORED,
-        })
-        .collect())
 }
 
 /// The branches `footprint` names, ascending and once each.

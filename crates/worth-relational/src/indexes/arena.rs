@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::{usize_to_u64, EntityId};
-use worth_ptree::{Count, PTree};
+use worth_ptree::{Count, Edit, PTree};
 use worth_value::Value;
 
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages, Spilled};
@@ -137,7 +137,7 @@ impl DenseArena {
     }
 
     /// Applies one batch of `(cluster, entity, fields)` changes, copying
-    /// each touched cluster's arena once.
+    /// each touched cluster's arena once and installing them in one descent.
     pub(super) fn update<'a>(
         &mut self,
         changes: impl IntoIterator<Item = (u64, EntityId, Option<&'a [Value]>)>,
@@ -156,9 +156,11 @@ impl DenseArena {
                 None => part.remove(entity),
             }
         }
-        for (cluster, part) in touched {
-            self.0 = self.0.insert(cluster, Spilled::new(part))?;
-        }
+        self.0 = self.0.edit_batch(
+            touched
+                .into_iter()
+                .map(|(cluster, part)| Edit::Put(cluster, Spilled::new(part))),
+        )?;
         Ok(())
     }
 
