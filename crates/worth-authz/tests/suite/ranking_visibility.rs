@@ -216,3 +216,53 @@ fn replacing_and_removing_documents_keeps_the_index_exact() {
     assert_eq!(rank(&world, &corpus, &["beta"], 0), Err(Error::ZeroLimit));
     assert_eq!(rank(&world, &corpus, &["beta"], 5).expect("ranks").len(), 1);
 }
+
+#[test]
+fn corpus_batch_moves_replace_old_terms_and_count_only_the_final_visible_documents() {
+    use worth_authz::CorpusEdit::{Remove, Upsert};
+    let mut world = FactWorld::new();
+    world.allow_scopes(principal(1), &[Ability::Read], &[1, 2]);
+    let mut corpus = ScopedCorpus::new(FieldPolicy::Open).expect("open field");
+    let a = row(1, 1);
+    let b = row(1, 2);
+    let c = row(2, 3);
+    let hidden = RowRef::new(a.entity(), ScopeKey::new(3));
+    let moved = RowRef::new(c.entity(), ScopeKey::new(1));
+    let put = |at, tokens: &[&str]| Upsert(TextDocument::new(at, tokens));
+    corpus
+        .edit_batch([put(a, &["old"]), put(b, &["beta", "old"]), put(c, &["old"])])
+        .expect("initial documents");
+    let mut sequential = corpus.clone();
+    let edits = [
+        put(a, &["discarded"]),
+        Remove(c.entity()),
+        put(hidden, &["secret", "beta", "beta"]),
+        put(b, &["beta", "beta", "alpha"]),
+        put(moved, &["alpha"]),
+        put(row(2, 4), &["discarded"]),
+        put(row(1, 5), &[]),
+        Remove(row(2, 4).entity()),
+    ];
+    for edit in edits.clone() {
+        match edit {
+            Upsert(doc) => sequential.upsert(doc).expect("upsert"),
+            Remove(id) => {
+                sequential.remove(id).expect("remove");
+            }
+        }
+    }
+    corpus.edit_batch(edits).expect("apply batch");
+    assert_eq!(corpus.len(), 4);
+    let visible = BTreeMap::from([
+        (b, vec!["beta", "beta", "alpha"]),
+        (moved, vec!["alpha"]),
+        (row(1, 5), vec![]),
+    ]);
+    let query = ["alpha", "beta", "old", "discarded", "secret"];
+    let actual = rank(&world, &corpus, &query, 10).expect("batch ranking");
+    assert_eq!(
+        actual,
+        rank(&world, &sequential, &query, 10).expect("sequential ranking")
+    );
+    assert_agrees(&actual, &oracle(&visible, &query));
+}

@@ -1,5 +1,6 @@
 //! Inverse predicates: stored intervals, found by the points they contain.
 
+use crate::edit::Edit;
 use crate::error::Error;
 use crate::store::{HeapNodeStore, NodeStore};
 use crate::summary::Summary;
@@ -106,6 +107,13 @@ impl<B: Ord + Clone, Id> Summary<(B, Id), B> for IntervalSummary<B> {
     }
 }
 
+/// A validated interval replacement or a removal identified by its lower bound.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum IntervalEdit<B, Id> {
+    Put(Id, Interval<B>),
+    Remove(Id, B),
+}
+
 /// Closed intervals by identity, for the predicates a changed value
 /// satisfies. Each is keyed by its lower bound and identity.
 #[derive(Clone, Debug)]
@@ -146,13 +154,25 @@ where
     }
 
     pub fn insert(&self, id: Id, interval: Interval<B>) -> Result<Self, N::Error> {
-        let Interval { lower, upper } = interval;
-        self.tree.insert((lower, id), upper).map(Self::from_tree)
+        self.edit_batch([IntervalEdit::Put(id, interval)])
     }
 
     /// The index without the interval `id` registered with `lower`.
     pub fn remove(&self, id: Id, lower: B) -> Result<Self, N::Error> {
-        self.tree.remove(&(lower, id)).map(Self::from_tree)
+        self.edit_batch([IntervalEdit::Remove(id, lower)])
+    }
+
+    /// Apply in order. To move an interval, remove its old lower bound
+    /// before the put. The last edit per (lower bound, identity) wins.
+    pub fn edit_batch(
+        &self,
+        edits: impl IntoIterator<Item = IntervalEdit<B, Id>>,
+    ) -> Result<Self, N::Error> {
+        let edits = edits.into_iter().map(|edit| match edit {
+            IntervalEdit::Put(id, Interval { lower, upper }) => Edit::Put((lower, id), upper),
+            IntervalEdit::Remove(id, lower) => Edit::Remove((lower, id)),
+        });
+        self.tree.edit_batch(edits).map(Self::from_tree)
     }
 
     /// The index with its unpersisted nodes persisted; see [`PTree::flush`].

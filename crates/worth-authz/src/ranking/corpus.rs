@@ -1,6 +1,8 @@
 //! A text corpus partitioned by disclosure scope, kept in persistent trees
 //! over any node store.
 
+use std::collections::BTreeMap;
+
 use worth_id::{EntityId, ScopeKey, TableId};
 use worth_ptree::{Count, Edit, HeapNodeStore, NodeStore, PTree};
 
@@ -12,6 +14,13 @@ use crate::Error;
 
 pub(crate) const FIRST: EntityId = EntityId::new(TableId::new(0), 0, 0);
 pub(crate) const LAST: EntityId = EntityId::new(TableId::new(u32::MAX), u64::MAX, u32::MAX);
+
+/// Replace an entity's entire document, including its scope, or drop it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CorpusEdit {
+    Upsert(TextDocument),
+    Remove(EntityId),
+}
 
 /// A BM25 corpus over one text field, partitioned by disclosure scope.
 ///
@@ -79,69 +88,97 @@ where
     /// whichever partition. Only the store can fail (never on the heap), and
     /// a failure leaves the corpus as it was.
     pub fn upsert(&mut self, document: TextDocument) -> Result<(), E> {
-        *self = self.upserted(document)?;
-        Ok(())
+        self.edit_batch([CorpusEdit::Upsert(document)])
     }
 
-    /// Drops `entity`'s document; `false` when none was indexed. Only the
-    /// store can fail (never on the heap), and a failure leaves the corpus as
-    /// it was.
+    /// Drops the document, returning whether the entity was indexed.
     pub fn remove(&mut self, entity: EntityId) -> Result<bool, E> {
-        let removed = self.without(entity)?;
-        Ok(removed.map(|next| *self = next).is_some())
+        let before = self.len();
+        self.edit_batch([CorpusEdit::Remove(entity)])?;
+        Ok(self.len() < before)
     }
 
-    /// The corpus with `document` replacing its entity's document.
-    fn upserted(&self, document: TextDocument) -> Result<Self, E> {
-        let mut next = self
-            .without(document.row().entity())?
-            .unwrap_or_else(|| self.clone());
-        next.insert(document)?;
-        Ok(next)
-    }
-
-    /// Adds `document`, whose entity holds no document.
-    fn insert(&mut self, document: TextDocument) -> Result<(), E> {
-        let row = document.row();
-        let (scope, entity) = (row.scope(), row.entity());
-        let entry = CorpusEntry::from(document);
-        let postings = entry
-            .terms()
-            .iter()
-            .map(|(term, frequency)| Edit::Put((scope, term.clone(), entity), *frequency));
-        self.postings = self.postings.edit_batch(postings)?;
-        self.documents = self.documents.insert((scope, entity), entry)?;
-        self.located = self.located.insert(entity, scope)?;
-        self.adjust_scope(scope, 1)
-    }
-
-    /// The corpus without `entity`'s document, or `None` when it has none.
-    fn without(&self, entity: EntityId) -> Result<Option<Self>, E> {
-        let Some(scope) = self.located.get(&entity)?.as_deref().copied() else {
-            return Ok(None);
-        };
-        let mut next = self.clone();
-        if let Some(entry) = self.documents.get(&(scope, entity))? {
-            let postings = entry
-                .terms()
-                .iter()
-                .map(|(term, _)| Edit::Remove((scope, term.clone(), entity)));
-            next.postings = next.postings.edit_batch(postings)?;
+    /// Apply whole-document replacements in order, publishing all four
+    /// trees together. Only the last image per entity affects the result.
+    pub fn edit_batch(&mut self, edits: impl IntoIterator<Item = CorpusEdit>) -> Result<(), E> {
+        let mut latest = BTreeMap::new();
+        for edit in edits {
+            let (entity, document) = match edit {
+                CorpusEdit::Upsert(doc) => (doc.row().entity(), Some(doc)),
+                CorpusEdit::Remove(entity) => (entity, None),
+            };
+            latest.insert(entity, document);
         }
-        next.documents = next.documents.remove(&(scope, entity))?;
-        next.located = next.located.remove(&entity)?;
-        next.adjust_scope(scope, -1)?;
-        Ok(Some(next))
+        self.replace_documents(latest)
     }
 
-    fn adjust_scope(&mut self, scope: ScopeKey, change: i64) -> Result<(), E> {
-        let before = self.scopes.get(&scope)?.as_deref().copied();
-        let after = before.unwrap_or(0).saturating_add_signed(change);
-        self.scopes = match after {
-            0 => self.scopes.remove(&scope)?,
-            _ => self.scopes.insert(scope, after)?,
+    fn replace_documents(
+        &mut self,
+        latest: BTreeMap<EntityId, Option<TextDocument>>,
+    ) -> Result<(), E> {
+        let mut documents = Vec::new();
+        let mut postings = Vec::new();
+        let mut located = Vec::new();
+        let mut counts = BTreeMap::<ScopeKey, i64>::new();
+        for (entity, document) in latest {
+            let old = self.located.get(&entity)?.as_deref().copied();
+            if let Some(scope) = old {
+                if let Some(entry) = self.documents.get(&(scope, entity))? {
+                    postings.extend(
+                        entry
+                            .terms()
+                            .iter()
+                            .map(|(term, _)| Edit::Remove((scope, term.clone(), entity))),
+                    );
+                }
+                documents.push(Edit::Remove((scope, entity)));
+                *counts.entry(scope).or_default() -= 1;
+            }
+            if let Some(document) = document {
+                let scope = document.row().scope();
+                let entry = CorpusEntry::from(document);
+                postings.extend(
+                    entry.terms().iter().map(|(term, frequency)| {
+                        Edit::Put((scope, term.clone(), entity), *frequency)
+                    }),
+                );
+                documents.push(Edit::Put((scope, entity), entry));
+                if old != Some(scope) {
+                    located.push(Edit::Put(entity, scope));
+                }
+                *counts.entry(scope).or_default() += 1;
+            } else if old.is_some() {
+                located.push(Edit::Remove(entity));
+            }
+        }
+
+        *self = Self {
+            needs: self.needs,
+            documents: self.documents.edit_batch(documents)?,
+            postings: self.postings.edit_batch(postings)?,
+            located: self.located.edit_batch(located)?,
+            scopes: self.edit_scopes(counts)?,
         };
         Ok(())
+    }
+
+    /// Each partition count changes by the net arrivals less departures.
+    fn edit_scopes(
+        &self,
+        counts: BTreeMap<ScopeKey, i64>,
+    ) -> Result<PTree<ScopeKey, u64, Count, N>, E> {
+        let mut scopes = Vec::new();
+        for (scope, change) in counts {
+            if change == 0 {
+                continue;
+            }
+            let before = self.scopes.get(&scope)?.map_or(0, |count| *count);
+            scopes.push(match before.saturating_add_signed(change) {
+                0 => Edit::Remove(scope),
+                count => Edit::Put(scope, count),
+            });
+        }
+        self.scopes.edit_batch(scopes)
     }
 }
 

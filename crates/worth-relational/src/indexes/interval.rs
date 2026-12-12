@@ -3,7 +3,7 @@
 //! tree's summary prunes every subtree that cannot hold the point.
 
 use worth_id::EntityId;
-use worth_ptree::{Interval, IntervalIndex, IntervalSummary};
+use worth_ptree::{Interval, IntervalEdit, IntervalIndex, IntervalSummary};
 use worth_value::Value;
 
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
@@ -29,23 +29,23 @@ impl IntervalSlot {
         Self(IntervalIndex::new(PagedTreeStore::over(pages)))
     }
 
-    /// Moves `entity` from its interval in `before` to its interval in
-    /// `after`.
     pub(super) fn update(
         &mut self,
-        entity: EntityId,
-        before: Option<(Bound, Bound)>,
-        after: Option<(Bound, Bound)>,
+        changes: impl IntoIterator<Item = (EntityId, Option<(Bound, Bound)>, Option<(Bound, Bound)>)>,
     ) -> Result<(), Error> {
-        if before == after {
-            return Ok(());
+        let mut edits = Vec::new();
+        for (entity, before, after) in changes {
+            if before == after {
+                continue;
+            }
+            if let Some((lower, _)) = before {
+                edits.push(IntervalEdit::Remove(entity, lower));
+            }
+            if let Some((lower, upper)) = after {
+                edits.push(IntervalEdit::Put(entity, Interval::new(lower, upper)?));
+            }
         }
-        if let Some((lower, _)) = before {
-            self.0 = self.0.remove(entity, lower)?;
-        }
-        if let Some((lower, upper)) = after {
-            self.0 = self.0.insert(entity, Interval::new(lower, upper)?)?;
-        }
+        self.0 = self.0.edit_batch(edits)?;
         Ok(())
     }
 

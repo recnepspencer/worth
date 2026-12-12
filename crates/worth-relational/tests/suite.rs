@@ -31,6 +31,7 @@ mod suite {
     mod branch_lanes;
     mod branch_policies;
     mod branch_scoped_history;
+    mod bulk_index_load;
     mod co_disclosure_fields;
     mod co_disclosure_laws;
     mod co_disclosure_placement;
@@ -72,6 +73,7 @@ mod suite {
     mod graph_laws;
     mod group_summary;
     mod hop_predicate_policies;
+    mod index_batches;
     mod inherited_rights;
     mod law_parity;
     mod live_and_naming;
@@ -84,6 +86,7 @@ mod suite {
     mod merge_authority;
     mod merged_uniqueness;
     mod moved_uniqueness;
+    mod multikey_numbers;
     mod named_edge_authority;
     mod naming_replay;
     mod observed_publication;

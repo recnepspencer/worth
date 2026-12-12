@@ -6,11 +6,11 @@
 //! forward incrementally, a checkpoint flushes it with the head, and a
 //! reopen opens it on its cold roots without re-indexing a document.
 
-use worth_authz::{FieldPolicy, RowRef, ScopedCorpus, TextDocument};
-use worth_id::{EntityId, ScopeKey};
+use worth_authz::{CorpusEdit, FieldPolicy, RowRef, ScopedCorpus, TextDocument};
 use worth_value::Value;
 
 use super::corpus::{corpus_error, corpus_roots, root_pages, CorpusPages, CorpusRootPages};
+use super::IndexedChange;
 use crate::pages::Pages;
 use crate::Error;
 
@@ -23,7 +23,7 @@ pub(super) fn tokens(text: &str) -> Vec<String> {
 }
 
 /// The tokens of every text value of `values`, in order.
-pub(super) fn text_tokens(values: &[Value]) -> Vec<String> {
+fn text_tokens(values: &[Value]) -> Vec<String> {
     values
         .iter()
         .filter_map(|value| {
@@ -82,22 +82,25 @@ impl TextIndex {
         Ok((corpus, pages))
     }
 
-    /// Indexes `tokens` as `entity`'s document in `scope`, or drops its
-    /// document when it has none.
-    pub(super) fn update(
+    pub(super) fn update<'a, 'b: 'a>(
         &mut self,
-        entity: EntityId,
-        scope: ScopeKey,
-        tokens: Option<Vec<String>>,
+        changes: impl Iterator<Item = &'a IndexedChange<'b>>,
+        keys: impl Fn(Option<&[Value]>) -> Result<Option<Vec<Value>>, Error>,
     ) -> Result<(), Error> {
-        match tokens {
-            Some(tokens) => self
-                .corpus
-                .upsert(TextDocument::new(RowRef::new(entity, scope), tokens))?,
-            None => {
-                self.corpus.remove(entity)?;
-            }
+        let mut edits = Vec::new();
+        for change in changes {
+            let entity = change.key.entity();
+            let scope = change
+                .text_scope
+                .ok_or(Error::Schema("missing text index scope"))?;
+            edits.push(match keys(change.after)? {
+                Some(text) => CorpusEdit::Upsert(TextDocument::new(
+                    RowRef::new(entity, scope),
+                    text_tokens(&text),
+                )),
+                None => CorpusEdit::Remove(entity),
+            });
         }
-        Ok(())
+        self.corpus.edit_batch(edits)
     }
 }

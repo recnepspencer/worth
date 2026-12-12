@@ -1,21 +1,20 @@
-//! Posting lists of the keys each row yields. Every entity the index ever
-//! held keeps one document number, so a posting is `(key, number)` and a
+//! Posting lists of the keys each row yields. Every entity with keys
+//! holds one document number, so a posting is `(key, number)` and a
 //! key's documents are one key range with an O(log N) count.
+
+mod edits;
 
 use std::collections::BTreeSet;
 
-use worth_id::{usize_to_u64, EntityId};
+use worth_id::EntityId;
 use worth_ptree::{Count, PTree, Postings};
 use worth_value::Value;
 
 use crate::pages::{PagedTreeStore, Pages};
 use crate::Error;
 
-type Key = Vec<u8>;
+use edits::Key;
 
-/// The `numbers` entry holding the next document number to hand out, so a
-/// number freed by a removed entity is never handed out again.
-const NEXT: EntityId = EntityId::new(worth_id::TableId::new(u32::MAX), u64::MAX, u32::MAX);
 pub(super) type PostingTree = Postings<Key, PagedTreeStore<(Key, u64), (), Count>>;
 pub(super) type NumberTree = PTree<EntityId, u64, Count, PagedTreeStore<EntityId, u64, Count>>;
 pub(super) type EntityTree = PTree<u64, EntityId, Count, PagedTreeStore<u64, EntityId, Count>>;
@@ -41,40 +40,19 @@ impl MultikeySlot {
         }
     }
 
-    /// Moves `entity`'s postings from the keys `before` to the keys `after`;
-    /// an entity left with no keys gives up its document number.
+    /// Prepare the three roots together so a failed load changes none.
     pub(super) fn update(
         &mut self,
-        entity: EntityId,
-        before: &BTreeSet<Key>,
-        after: &BTreeSet<Key>,
+        changes: impl IntoIterator<Item = (EntityId, BTreeSet<Key>, BTreeSet<Key>)>,
     ) -> Result<(), Error> {
-        if before == after {
-            return Ok(());
-        }
-        let number = match self.numbers.get(&entity)? {
-            Some(number) => *number,
-            None => {
-                let number = match self.numbers.get(&NEXT)? {
-                    Some(next) => *next,
-                    None => usize_to_u64(self.entities.len()),
-                };
-                self.numbers = self
-                    .numbers
-                    .insert(NEXT, number + 1)?
-                    .insert(entity, number)?;
-                self.entities = self.entities.insert(number, entity)?;
-                number
-            }
+        let edits = edits::plan(changes, |entity| {
+            Ok(self.numbers.get(&entity)?.as_deref().copied())
+        })?;
+        *self = Self {
+            postings: self.postings.edit_batch(edits.postings)?,
+            numbers: self.numbers.edit_batch(edits.numbers)?,
+            entities: self.entities.edit_batch(edits.entities)?,
         };
-        self.postings = self
-            .postings
-            .remove(number, before.difference(after).cloned())?
-            .add(number, after.difference(before).cloned())?;
-        if after.is_empty() {
-            self.numbers = self.numbers.remove(&entity)?;
-            self.entities = self.entities.remove(&number)?;
-        }
         Ok(())
     }
 

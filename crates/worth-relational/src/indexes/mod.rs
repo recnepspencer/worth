@@ -40,7 +40,7 @@ use interval::{interval_of, IntervalSlot};
 use multikey::{keys_of, MultikeySlot};
 use ordered::OrderedIndex;
 use spatial::GridIndex;
-use text::{text_tokens, TextIndex};
+use text::TextIndex;
 
 #[derive(Clone)]
 enum IndexSlot {
@@ -193,41 +193,33 @@ impl IndexSet {
                         )
                     }))?
                 }
-                (IndexDecl::Spatial { .. }, IndexSlot::Spatial(index)) => {
-                    for change in mine() {
-                        index.update(change.key.entity(), change.before, change.after)?;
-                    }
-                }
+                (IndexDecl::Spatial { .. }, IndexSlot::Spatial(index)) => index.update(
+                    mine().map(|change| (change.key.entity(), change.before, change.after)),
+                )?,
                 (IndexDecl::Text { .. }, IndexSlot::Text(index)) => {
-                    for change in mine() {
-                        let tokens = keys(change.after, decl)?.map(|text| text_tokens(&text));
-                        let scope = change
-                            .text_scope
-                            .ok_or(Error::Schema("missing text index scope"))?;
-                        index.update(change.key.entity(), scope, tokens)?;
-                    }
+                    index.update(mine(), |fields| keys(fields, decl))?;
                 }
                 (IndexDecl::Interval { low, high, .. }, IndexSlot::Interval(index)) => {
-                    for change in mine() {
-                        let of = |fields: Option<&[Value]>| {
-                            fields.and_then(|fields| interval_of(fields, *low, *high))
-                        };
-                        index.update(change.key.entity(), of(change.before), of(change.after))?;
-                    }
+                    let of = |fields: &[Value]| interval_of(fields, *low, *high);
+                    index.update(mine().map(|change| {
+                        (
+                            change.key.entity(),
+                            change.before.and_then(of),
+                            change.after.and_then(of),
+                        )
+                    }))?;
                 }
                 (IndexDecl::Multikey { .. }, IndexSlot::Multikey(index)) => {
+                    let of = |fields| -> Result<BTreeSet<Vec<u8>>, Error> {
+                        Ok(keys(fields, decl)?
+                            .map(|values| keys_of(&values))
+                            .unwrap_or_default())
+                    };
+                    let mut postings = Vec::new();
                     for change in mine() {
-                        let of = |fields| -> Result<BTreeSet<Vec<u8>>, Error> {
-                            Ok(keys(fields, decl)?
-                                .map(|values| keys_of(&values))
-                                .unwrap_or_default())
-                        };
-                        index.update(
-                            change.key.entity(),
-                            &of(change.before)?,
-                            &of(change.after)?,
-                        )?;
+                        postings.push((change.key.entity(), of(change.before)?, of(change.after)?));
                     }
+                    index.update(postings)?;
                 }
                 (IndexDecl::Arena { .. }, IndexSlot::Arena(index)) => index.update(
                     mine().map(|change| (change.key.cluster(), change.key.entity(), change.after)),
