@@ -242,10 +242,12 @@ fn receive<P: WorthProgram>(
 
 fn lease_error(error: worth_query_host::Error) -> Error {
     let spec = error.spec();
-    if spec.s8_oracle_safe && spec.retryable {
-        Error::Busy
-    } else {
+    if !spec.s8_oracle_safe || !spec.retryable {
         Error::Missing
+    } else if spec.http_status == 503 {
+        Error::Host(error)
+    } else {
+        Error::Busy
     }
 }
 
@@ -277,15 +279,13 @@ impl Upload {
         }
     }
 
-    pub fn ready(&mut self) -> Result<bool, Error> {
+    pub fn ready(&mut self, verified_chunk: &mut bool) -> Result<bool, Error> {
         if !self.complete || self.form.is_some() {
             return Ok(true);
         }
-        self.writer
-            .as_mut()
-            .ok_or(Error::Transport)?
-            .prepare_commit()
-            .map_err(|_| Error::Transport)
+        let writer = self.writer.as_mut().ok_or(Error::Transport)?;
+        *verified_chunk = writer.durable_len() != 0;
+        writer.prepare_commit().map_err(|_| Error::Transport)
     }
 
     pub fn finish(mut self) -> Result<Reply, Error> {

@@ -699,11 +699,18 @@ routes reject `Idempotency-Key` and WebSocket upgrades.
 
 Use whole 64 KiB chunks for intermediate appends. After interruption,
 query the offset and resend from that byte. If the previous writer is
-still attached, the server returns a retryable 503. Keep the token and
-query again after the previous connection closes or times out. Only
-`finish` retains a short tail. The upload cap covers the complete multipart
-body or the cumulative resumable file. `max_body_bytes` bounds JSON and
-secret requests.
+still attached, the server returns a retryable 503 with code
+`STORE_LEASE_BUSY`. Keep the token and query again after the previous
+connection closes or times out. Only `finish` retains a short tail.
+The upload cap covers the complete multipart body or the cumulative
+resumable file. `max_body_bytes` bounds JSON and secret requests.
+
+If a finish acknowledgement is lost, offset queries and repeated finishes
+return a retryable 503 with code `REL_UPLOAD_FINISHED` to the owner until
+the ticket expires. This means the bytes were committed. Attachment may
+still be pending. Check the destination field before retrying. The ticket
+cannot attach the same upload twice. Foreign and expired tickets return
+404.
 
 Configure a trusted `FreshAuthIssuer` with a single-use challenge policy.
 The issuer must verify the credential for the principal, intent and target

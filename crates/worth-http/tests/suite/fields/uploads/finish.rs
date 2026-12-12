@@ -1,0 +1,161 @@
+use super::*;
+use crate::suite::{bank::Stalled, transport};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::time::Duration;
+use worth_query_decl::{decode_admitted, DecodeBudget};
+use worth_query_host::StagedBlobId;
+
+fn staged(token: &str) -> Test<StagedBlobId> {
+    let bytes = BASE.decode(token)?;
+    let (id, _) = bytes.split_last_chunk::<32>().ok_or("tag")?;
+    Ok(decode_admitted(id, DecodeBudget::STORED)?)
+}
+
+#[test]
+fn pipelined_finishes_share_one_verification_per_turn() -> Test {
+    let w = world()?;
+    let mut wire = Vec::new();
+    for n in 1..=6u8 {
+        let token = create(&w)?;
+        exchange(&w, &append(&token, 0, "append", &vec![n; CHUNK]), 204)?;
+        wire.extend(append(&token, CHUNK, "finish", &[]));
+    }
+    let mut r = w.server.reactor()?;
+    let id = r.connect(None)?;
+    let mut rest = wire.as_slice();
+    for turn in 1..=6 {
+        let mut reply = Vec::new();
+        let before = w.home.media_counters();
+        let p = r.step(id, rest, &mut reply)?;
+        let read = w.home.media_counters().since(&before).read_bytes;
+        assert!(
+            (65536..131072).contains(&read),
+            "turn {turn} read {read} bytes"
+        );
+        assert!(reply.starts_with(b"HTTP/1.1 204 "));
+        assert!(split(&reply)?.1.is_empty());
+        assert!(p.consumed > 0 && !p.closed);
+        rest = rest.split_at(p.consumed).1;
+        assert_eq!(p.needs_step, turn < 6);
+    }
+    assert!(rest.is_empty());
+    assert_eq!(split(&get(&w, "", 200)?)?.1, vec![6; CHUNK]);
+    Ok(())
+}
+
+#[test]
+fn the_listener_requeues_verification_without_another_client_write() -> Test {
+    let w = world()?;
+    let token = create(&w)?;
+    let data = vec![3; 6 * CHUNK];
+    exchange(&w, &append(&token, 0, "append", &data), 204)?;
+    let mut wire = append(&token, data.len(), "finish", b"tail");
+    wire.extend(request("GET", "/file", "owner", "Range: bytes=-4\r\n", b""));
+    let (tls, config) = transport::configs()?;
+    let listener = mio::net::TcpListener::bind("127.0.0.1:0".parse()?)?;
+    let addr = listener.local_addr()?;
+    let r = w.server.reactor()?;
+    let client = || -> Test<(String, [u8; 4])> {
+        let sock = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(5))?;
+        sock.set_read_timeout(Some(Duration::from_secs(5)))?;
+        sock.set_write_timeout(Some(Duration::from_secs(5)))?;
+        let conn = rustls::ClientConnection::new(config, "localhost".try_into()?)?;
+        let mut stream = rustls::StreamOwned::new(conn, sock);
+        stream.write_all(&wire)?;
+        stream.flush()?;
+        let mut reader = BufReader::new(stream);
+        let mut heads = String::new();
+        for _ in 0..2 {
+            loop {
+                match reader.read_line(&mut heads)? {
+                    0 => return Err("incomplete reply".into()),
+                    2 if heads.ends_with("\r\n\r\n") => break,
+                    _ => {}
+                }
+            }
+        }
+        let mut tail = [0; 4];
+        reader.read_exact(&mut tail)?;
+        Ok((heads, tail))
+    };
+    let (heads, tail) = std::thread::scope(|scope| -> Test<_> {
+        let server = scope.spawn(move || r.serve(listener, &tls));
+        let result = client();
+        w.server.begin_drain();
+        server.join().map_err(|_| "listener failed")??;
+        result
+    })?;
+    assert!(heads.starts_with("HTTP/1.1 204 "));
+    assert!(heads.contains("\r\n\r\nHTTP/1.1 206 "));
+    assert_eq!(&tail, b"tail");
+    Ok(())
+}
+
+fn check_completion(w: &World, token: &str, expired: bool) -> Test {
+    let headers = format!("Upload-Token: {token}\r\n");
+    let finish = format!("{headers}Upload-Operation: finish\r\nUpload-Offset: 0\r\n");
+    for (method, fields) in [("GET", &headers), ("POST", &finish)] {
+        let body = if method == "POST" {
+            b"landed".as_slice()
+        } else {
+            b""
+        };
+        let input = |who| request(method, "/file", who, fields, body);
+        let denied = exchange(w, &input("viewer"), 404)?;
+        if expired {
+            assert_eq!(exchange(w, &input("owner"), 404)?, denied);
+        } else {
+            let reply = exchange(w, &input("owner"), 503)?;
+            let problem: serde_json::Value = serde_json::from_slice(split(&reply)?.1)?;
+            assert_eq!(
+                problem.get("code").and_then(serde_json::Value::as_str),
+                Some("REL_UPLOAD_FINISHED")
+            );
+            assert_eq!(
+                problem.get("retryable"),
+                Some(&serde_json::Value::Bool(true))
+            );
+        }
+    }
+    let viewer = w.home.session(w.viewer)?;
+    let denied = viewer.blobs().upload_offset(staged(token)?);
+    assert!(matches!(denied, Err(e) if e.spec().code == "STORE_LEASE_MISSING"));
+    Ok(())
+}
+
+#[test]
+fn finished_tickets_survive_lost_acknowledgements_until_expiry() -> Test {
+    let disk = RamDisk::new();
+    let w = open(&disk, 1, true)?;
+    let pending = create(&w)?;
+    let attached = create(&w)?;
+    let mut writer = w.home.session(w.owner)?.blobs().resume(staged(&pending)?)?;
+    writer.push(b"awaiting attachment")?;
+    writer.commit()?;
+    {
+        let mut r = w.server.reactor()?;
+        let id = r.connect(None)?;
+        let p = r.step(id, &append(&attached, 0, "finish", b"landed"), &mut Stalled)?;
+        assert!(p.wants_write);
+        r.disconnect(id);
+    }
+    assert_eq!(split(&get(&w, "", 200)?)?.1, b"landed");
+    for token in [&attached, &pending] {
+        check_completion(&w, token, false)?;
+    }
+    let (owner, viewer, vault) = (w.owner, w.viewer, w.vault);
+    drop(w);
+    disk.crash();
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(42)));
+    let (home, issuer) = database_at(RamMedia::new(&disk), 1, true, clock.clone())?;
+    let w = make(home, owner, viewer, vault, issuer, MAIN)?;
+    for token in [&pending, &attached] {
+        check_completion(&w, token, false)?;
+    }
+    assert_eq!(split(&get(&w, "", 200)?)?.1, b"landed");
+    clock.advance(Duration::from_secs(86400))?;
+    for token in [&pending, &attached] {
+        check_completion(&w, token, true)?;
+    }
+    Ok(())
+}

@@ -23,6 +23,7 @@ struct Turn<'a, W> {
     output: &'a mut W,
     read_left: usize,
     write_left: usize,
+    verified_chunk: bool,
 }
 
 impl<'a, W> Turn<'a, W> {
@@ -31,11 +32,12 @@ impl<'a, W> Turn<'a, W> {
             output,
             read_left: QUANTUM,
             write_left: QUANTUM,
+            verified_chunk: false,
         }
     }
 
     fn exhausted(&self) -> bool {
-        self.read_left == 0 || self.write_left == 0
+        self.read_left == 0 || self.write_left == 0 || self.verified_chunk
     }
 }
 
@@ -175,7 +177,8 @@ impl<P: WorthProgram> Reactor<'_, P> {
 
     /// Advance one connection. Pass an empty slice for a timer, writable
     /// event or dirty wake. A turn accepts and writes at most 128 KiB
-    /// each. Resubmit unconsumed input and drive pending writes again.
+    /// each and verifies at most one resumed chunk. Resubmit unconsumed
+    /// input and drive pending writes again.
     pub fn step(
         &mut self,
         id: ConnectionId,
@@ -225,7 +228,7 @@ fn drive<P: WorthProgram>(
     waker: &Arc<Waker>,
     now: i64,
     input: &[u8],
-    output: &mut impl Write,
+    turn: &mut Turn<'_, impl Write>,
     scratch: &mut [u8],
 ) -> Result<Progress, Error> {
     conn.prepare(now, server);
@@ -247,9 +250,11 @@ fn drive<P: WorthProgram>(
         };
         let original = plain.len();
         loop {
-            conn.consume(server, &mut plain, now, waker);
-            conn.flush(output, scratch, now, server)?;
-            if plain.is_empty() || conn.wants_write() || conn.verifying() || conn.finished() {
+            conn.consume(server, &mut plain, now, waker, &mut turn.verified_chunk);
+            conn.flush(turn, scratch, now, server)?;
+            // The last verified chunk may have already published the file
+            // and drained its reply. Stop before the next pipelined finish.
+            if plain.is_empty() || conn.wants_write() || turn.verified_chunk || conn.finished() {
                 break;
             }
         }
@@ -268,7 +273,8 @@ fn drive<P: WorthProgram>(
         queued_frames,
         queued_bytes,
         wants_write: conn.wants_write(),
-        needs_step: conn.verifying() && !conn.finished(),
+        needs_step: !conn.finished()
+            && (conn.verifying() || (turn.verified_chunk && !conn.deferred.is_empty())),
         closed: conn.finished(),
     })
 }

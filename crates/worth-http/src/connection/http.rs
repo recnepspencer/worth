@@ -81,6 +81,7 @@ impl ParkedConn {
         server: &WorthHttpServer<P>,
         input: &mut &[u8],
         waker: &Arc<Waker>,
+        verified_chunk: &mut bool,
     ) -> Result<(), Error> {
         if let Some(req) = &self.request {
             server.check_standing(&req.caller)?;
@@ -123,7 +124,7 @@ impl ParkedConn {
             return Ok(());
         }
         if let Input::Field(Payload::Upload(upload)) = &mut request.body
-            && !upload.ready()?
+            && !upload.ready(verified_chunk)?
         {
             request.verifying = true;
             self.read_deadline = None;

@@ -93,11 +93,25 @@ struct World {
 }
 
 fn database(media: RamMedia, home: u8, once: bool) -> Test<(Home<Files>, FreshAuthIssuer<Auth>)> {
+    database_at(
+        media,
+        home,
+        once,
+        Arc::new(ManualClock::new(Timestamp::from_unix_micros(42))),
+    )
+}
+
+fn database_at(
+    media: RamMedia,
+    home: u8,
+    once: bool,
+    clock: Arc<ManualClock>,
+) -> Test<(Home<Files>, FreshAuthIssuer<Auth>)> {
     let issuer = FreshAuthIssuer::new(Auth);
     let policy = AuthChallengePolicy::new(1000).trusting(&issuer);
     let config = HomeConfig::new(
         HomeId::from_bytes([home; 16]),
-        Arc::new(ManualClock::new(Timestamp::from_unix_micros(42))),
+        clock,
         CursorKey::new([7; 32]),
     )
     .fresh_auth(if once { policy.single_use() } else { policy });

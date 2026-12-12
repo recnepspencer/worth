@@ -71,22 +71,22 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,259 | 1,500 | 125,812 |
-| `worth-value` | 4,081 | 12,000 | 94,137 |
-| `worth-expr` | 12,098 | 16,000 | 43,697 |
-| `worth-ptree` | 2,681 | 8,000 | 90,088 |
-| `worth-exec` | 3,164 | 7,000 | 73,675 |
-| `worth-merge` | 4,954 | 8,500 | 66,016 |
-| `worth-signal` | 9,449 | 20,000 | 70,511 |
-| `worth-store` | 10,130 | 42,000 | 71,192 |
-| `worth-authz` | 8,242 | 10,000 | 77,958 |
-| `worth-relational` | 38,117 | 58,000 | 61,062 |
-| `worth-macros` | 3,202 | 10,000 | 34,801 |
-| `worth-query-decl` | 8,654 | 10,000 | 31,599 |
-| `worth-query-host` | 15,650 | 24,000 | 22,945 |
-| `worth-http` | 4,343 | 8,000 | 4,343 |
+| `worth-id` | 1,259 | 1,500 | 125,852 |
+| `worth-value` | 4,081 | 12,000 | 94,177 |
+| `worth-expr` | 12,098 | 16,000 | 43,706 |
+| `worth-ptree` | 2,681 | 8,000 | 90,128 |
+| `worth-exec` | 3,164 | 7,000 | 73,715 |
+| `worth-merge` | 4,954 | 8,500 | 66,056 |
+| `worth-signal` | 9,449 | 20,000 | 70,551 |
+| `worth-store` | 10,130 | 42,000 | 71,232 |
+| `worth-authz` | 8,242 | 10,000 | 77,998 |
+| `worth-relational` | 38,148 | 58,000 | 61,102 |
+| `worth-macros` | 3,202 | 10,000 | 34,810 |
+| `worth-query-decl` | 8,654 | 10,000 | 31,608 |
+| `worth-query-host` | 15,651 | 24,000 | 22,954 |
+| `worth-http` | 4,351 | 8,000 | 4,351 |
 | `worth-devtools` | 2,952 | 7,000 | 2,952 |
-| **total** | **128,976** | 246,000 | |
+| **total** | **129,016** | 246,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -521,11 +521,13 @@ ticket held by another principal receive the same refusal.
 A whole-row replacement can preserve a disclosed, unchanged blob slot.
 A withheld slot refuses matching and mismatching references alike. The
 writer registers an attachment only after the target write succeeds.
-Sealing checks the actor at the home clock, compares the settled field
-with the staged object and deletes custody in the same delta that publishes
-the field. The read fence rejects a competing spend. A refusal leaves
-custody intact, and the keyed receipt answers a retry before the action
-can try to spend its ticket again. Undo moves a branch without restoring
+Sealing checks the actor at the home clock and compares the settled field
+with the staged object. The same delta publishes the field and replaces
+the custody row with an owner-only receipt. This receipt holds no blob
+reference and expires at the original ticket deadline. The read fence
+rejects a competing spend. A refusal leaves custody intact, and the
+keyed receipt answers a retry before the action can spend its ticket
+again. Undo moves a branch without restoring
 spent custody.
 
 Whole 64 KiB chunks become durable after the segment and lease log sync.
@@ -765,8 +767,9 @@ TLS 1.3 and AWS-LC. Its bounded accept loop, also available for socket
 handoff through `Reactor::accept_ready`, isolates failed accepts and
 registrations. One reactor owns its slab and 16 KiB scratch buffers.
 Each socket gets up to 128 KiB of input and 128 KiB of output per poll.
-A resumed finish yields between verified chunks. The poller includes
-sockets that yielded in the next turn even without a new readiness edge.
+All reads and pipelined requests on that socket share a budget of one
+resumed chunk verification per turn. The poller includes sockets that
+yielded in the next turn even without a new readiness edge.
 When `Progress::needs_step` is true, call `Reactor::step` again without
 waiting for I/O. Handlers run synchronously on the reactor thread.
 Multiple reactors can share the server's admission limits. Dirty callbacks

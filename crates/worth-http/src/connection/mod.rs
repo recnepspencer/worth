@@ -219,6 +219,7 @@ impl ParkedConn {
         input: &mut &[u8],
         now: i64,
         waker: &Arc<Waker>,
+        verified_chunk: &mut bool,
     ) {
         while (!input.is_empty() || self.verifying()) && !self.abort {
             match &self.mode {
@@ -231,7 +232,7 @@ impl ParkedConn {
                     if !self.out.empty() {
                         break;
                     }
-                    if let Err(e) = self.dispatch(server, input, waker) {
+                    if let Err(e) = self.dispatch(server, input, waker, verified_chunk) {
                         self.out.control(framing::problem(&e));
                         self.mode = Mode::Closing(None);
                         self.request = None;

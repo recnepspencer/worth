@@ -2,6 +2,8 @@ use super::*;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
 use worth_query_host::BlobRef;
 
+mod finish;
+
 const CHUNK: usize = 65536;
 
 #[test]
@@ -193,7 +195,7 @@ fn offsets_survive_drop_and_cold_reopen_but_short_tails_do_not() -> Test {
     );
     get(&w, "", 404)?;
     exchange(&w, &append(&token, 2 * CHUNK, "finish", b"tail"), 204)?;
-    get(&w, &offset, 404)?;
+    get(&w, &offset, 503)?;
     let expected = [
         vec![7; CHUNK].as_slice(),
         vec![9; CHUNK].as_slice(),
