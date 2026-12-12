@@ -3,6 +3,7 @@
 //! returns a directory key, never a principal chosen by the remote caller.
 //!
 //! ```
+//! # #[cfg(feature="http")] {
 //! use worth_http::{HttpLimits, HttpAuthenticator, WorthHttpRouter, WorthHttpServer};
 //! use worth_query_decl::WorthProgram;
 //! use worth_query_host::Home;
@@ -14,28 +15,55 @@
 //!     let limits = HttpLimits { max_connections: 64, ..HttpLimits::default() };
 //!     WorthHttpServer::new(home, routes, credentials, limits)
 //! }
+//! # }
 //! ```
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "http")]
 mod admission;
+mod binary;
+#[cfg(feature = "http")]
 mod codec;
+#[cfg(feature = "http")]
 mod connection;
 mod error;
+#[cfg(feature = "http")]
 mod framing;
+#[cfg(feature = "http")]
 mod live;
+#[cfg(feature = "http")]
 mod reactor;
+#[cfg(feature = "http")]
 mod router;
+#[cfg(feature = "http")]
 mod server;
+mod slab_reactor;
+#[cfg(feature = "http")]
 mod socket;
+mod source;
 mod tls;
+#[cfg(feature = "http")]
 mod wire;
 
+#[cfg(feature = "http")]
 pub use admission::{BackpressurePolicy, HttpAuthenticator, HttpLimits};
+pub use binary::{BinaryCodec, BinaryFrame, ExpectedHead, MAX_FRAME_BYTES};
+pub use binary::{ProjectedRow, ProjectionValue, Scalar};
+#[cfg(feature = "http")]
 pub use codec::{ActionCodec, GroupCodec, QueryCodec};
 pub use error::Error;
-pub use reactor::{ConnectionId, Progress, Reactor};
+#[cfg(feature = "http")]
+pub use reactor::Reactor;
+#[cfg(feature = "http")]
 pub use router::WorthHttpRouter;
+#[cfg(feature = "http")]
 pub use server::WorthHttpServer;
+pub use slab_reactor::{ConnectionId, Progress, SlabReactor};
+pub use source::LiveSource;
+pub use tls::RecordLayer;
+#[cfg(feature = "http")]
 pub use tls::TlsConfig;
-pub use wire::{ExpectedHead, WorthBin, WorthFrame, MAX_FRAME_BYTES};
+#[cfg(feature = "http")]
+pub use wire::{WorthBin, WorthFrame};
+pub use worth_query_decl::{Declares, WorthProgram, WorthQuery};
 pub use worth_query_host::LiveStreamController;

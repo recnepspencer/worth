@@ -62,6 +62,7 @@ worth-query-decl (12) ← id, value, expr, authz, macros
      worth-query-host (13) ← decl, relational, signal, store, exec, authz, merge, id, value
             │
      worth-http (14) ← decl, host
+     worth-net (15) ← http, host
      worth-devtools (16) ← host, store
      packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
      courts/*                    ← tier-2 test crates; no core package may depend on one
@@ -71,28 +72,29 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,259 | 1,500 | 128,544 |
-| `worth-value` | 4,081 | 12,000 | 96,861 |
-| `worth-expr` | 12,098 | 16,000 | 44,430 |
-| `worth-ptree` | 2,681 | 8,000 | 92,812 |
-| `worth-exec` | 3,172 | 7,000 | 76,374 |
-| `worth-merge` | 4,954 | 8,500 | 68,707 |
-| `worth-signal` | 9,449 | 20,000 | 73,202 |
-| `worth-store` | 10,130 | 42,000 | 73,883 |
-| `worth-authz` | 8,242 | 10,000 | 80,682 |
-| `worth-relational` | 40,108 | 58,000 | 63,753 |
-| `worth-macros` | 3,210 | 10,000 | 35,542 |
-| `worth-query-decl` | 8,687 | 10,000 | 32,332 |
-| `worth-query-host` | 16,340 | 24,000 | 23,645 |
-| `worth-http` | 4,348 | 8,000 | 4,348 |
+| `worth-id` | 1,262 | 1,500 | 133,937 |
+| `worth-value` | 4,081 | 12,000 | 102,197 |
+| `worth-expr` | 12,098 | 16,000 | 47,902 |
+| `worth-ptree` | 2,681 | 8,000 | 98,166 |
+| `worth-exec` | 3,172 | 7,000 | 81,587 |
+| `worth-merge` | 4,954 | 8,500 | 73,902 |
+| `worth-signal` | 9,467 | 20,000 | 78,415 |
+| `worth-store` | 10,130 | 42,000 | 79,078 |
+| `worth-authz` | 8,269 | 10,000 | 86,018 |
+| `worth-relational` | 41,945 | 58,000 | 68,948 |
+| `worth-macros` | 3,246 | 10,000 | 39,050 |
+| `worth-query-decl` | 8,801 | 10,000 | 35,804 |
+| `worth-query-host` | 17,241 | 24,000 | 27,003 |
+| `worth-http` | 4,734 | 8,000 | 6,805 |
+| `worth-net` | 2,071 | 4,000 | 2,071 |
 | `worth-devtools` | 2,957 | 7,000 | 2,957 |
-| **total** | **131,716** | 246,000 | |
+| **total** | **137,109** | 246,000 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
 leaves stay small:
 
-- `worth-id` sits under thirteen packages, so it holds only opaque handles,
+- `worth-id` sits under fifteen packages, so it holds only opaque handles,
   fences and the registries every package shares: derivation domains
   (`Domain`), reserved system tables (`SystemTable`) and refusal specs
   (`ErrorSpec`).
@@ -721,7 +723,7 @@ branch lands through the same governed fence as a human change:
   gates and the DST court. They install their own global allocator, so the
   core stays `#![forbid(unsafe_code)]`.
 - **`worth-http`** owns HTTP/1.1, SSE and RFC 6455 at slot 14. Slot 15 is
-  reserved for `worth-net`. `worth-signal-wasm` is deferred.
+  the `worth-net` binary edge. `worth-signal-wasm` is deferred.
 
 ### Serving a program
 
@@ -768,7 +770,7 @@ cursor matching the disclosed page receives `UpToDate`.
 `Reactor::serve` feeds `Reactor::step` from a mio listener with unbuffered
 TLS 1.3 and AWS-LC. Its bounded accept loop, also available for socket
 handoff through `Reactor::accept_ready`, isolates failed accepts and
-registrations. One reactor owns its slab and 16 KiB scratch buffers.
+registrations. One reactor owns its slab and shared scratch space.
 Each socket gets up to 128 KiB of input and 128 KiB of output per poll.
 All reads and pipelined requests on that socket share a budget of one
 resumed chunk verification per turn. The poller includes sockets that
@@ -797,3 +799,31 @@ unsent frames. If a partial frame or encrypted record prevents a clean
 close, the reactor drops the connection immediately. Call `shutdown` from
 the owner while reactors continue driving admitted requests. A timeout
 leaves the home open for a later drain attempt.
+
+### Binary projections
+
+Slot 15 imports the slab reactor, typed live source and WorthBin codec from
+slot 14 with the HTTP feature disabled. Both edges use the same host
+`LiveStreamController` and continuous disclosure fence. A binary subscription
+uses the query name and parameter bytes. Its visible row handles and delivery
+counter carry no database position. Each length-prefixed frame fits a 16 KiB
+TLS plaintext record. The queue holds one coalescing live frame, an ack and
+up to six blob chunks. Control replaces the queue on withdrawal or revocation.
+A partially encrypted or written data record forces an immediate disconnect
+on revocation, because the TLS record sequence cannot skip it.
+
+Both endpoints require TLS 1.3, X25519MLKEM768, AES-256-GCM and ALPN
+`worth/1`. After mutual verification the server maps the leaf certificate
+to a directory key and requires active standing. Rustls retains the peer
+chain. To bound parked memory, chain DER plus its slice descriptors and the
+directory key must fit 896 bytes. The key may be 1 to 256 bytes.
+The server hands the completed unbuffered handshake to rustls's kernel
+connection API. Rustls manages key updates and provides the negotiated
+AWS-LC record cipher. The server creates its cipher context per record,
+enforces the suite's record limit and closes on invalid input.
+
+An Ed25519 signature binds the client certificate, query, parameters,
+disclosed page, sequence and lease expiry. The lease lasts at most 30
+seconds and ends at an earlier authority boundary. Resume always reopens
+the current authorized projection. An unexpired matching cursor receives
+`UpToDate`. Other cursors receive a fresh `Reset`.

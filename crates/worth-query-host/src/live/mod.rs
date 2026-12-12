@@ -29,7 +29,7 @@ use worth_query_decl::{Counter, FieldType};
 use worth_signal::{Temporal, Tick, TickSpan};
 
 pub use changes::Changes;
-pub use controller::LiveStreamController;
+pub use controller::{ImmediatePages, LiveStreamController};
 pub(crate) use cursor::LiveCursor;
 pub use cursor::LiveDelivery;
 pub use delta::{FieldPatch, RowDelta};

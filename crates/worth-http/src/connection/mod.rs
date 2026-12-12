@@ -372,6 +372,10 @@ impl ParkedConn {
             | WorthFrame::Answer(_)
             | WorthFrame::Reset { .. }
             | WorthFrame::Delta { .. }
+            | WorthFrame::Credit { .. }
+            | WorthFrame::PageTooLarge
+            | WorthFrame::Withdraw
+            | WorthFrame::Ack { .. }
             | WorthFrame::Revoked => return Err(Error::Invalid),
         };
         if self.peer.is_some() {

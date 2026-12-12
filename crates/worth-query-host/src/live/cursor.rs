@@ -54,9 +54,18 @@ type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// A non-owning check on a live query's original delivery authority.
 /// It expires when that subscription closes or the query follows a switch.
-pub struct LiveDelivery(Weak<Subscription>);
+pub struct LiveDelivery(pub(super) Weak<Subscription>);
 
 impl LiveDelivery {
+    /// Whether a group assignment was withdrawn since this delivery opened.
+    pub fn assignment_withdrawn(&self) -> Result<bool, Error> {
+        Ok(self
+            .0
+            .upgrade()
+            .map(|s| s.assignment_withdrawn())
+            .transpose()?
+            .unwrap_or(false))
+    }
     /// The adopted fingerprint, or None once a posture change makes
     /// previously queued bytes unsafe. This does not drain the query.
     pub fn posture(&self) -> Result<Option<crate::DisclosureFingerprint>, Error> {

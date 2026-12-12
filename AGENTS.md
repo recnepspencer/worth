@@ -46,7 +46,7 @@ never describe a focused pass as a full gate pass.
 
 ## The crate DAG
 
-The workspace has one Cargo DAG of 14 core packages and an HTTP edge. `tools/v2_guard.py`
+The workspace has one Cargo DAG of 16 core packages including two transport edges. `tools/v2_guard.py`
 pins every edge:
 
 ```text
@@ -64,13 +64,14 @@ pins every edge:
 12 worth-query-decl  ← id, value, expr, authz, macros
 13 worth-query-host  ← id, value, decl, relational, signal, store, exec, authz, merge
 14 worth-http        ← decl, host
+15 worth-net         ← http, host
 16 worth-devtools    ← host, store
 ```
 
 - `packages/*` are userland and may import only `worth-query-decl`,
   `worth-query-host` and `worth-macros`.
 - `courts/*` are tier-2 test crates. No core package may depend on one.
-- Slot 15 remains reserved for `worth-net`, which will reuse `worth-http`.
+- `worth-net` uses the binary transport in `worth-http` with its HTTP feature disabled.
 - Each package has a production-LOC ceiling. The guard prints the current
   table and each package's blast radius.
 

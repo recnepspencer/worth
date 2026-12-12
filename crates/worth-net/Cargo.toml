@@ -1,0 +1,29 @@
+[package]
+name = "worth-net"
+description = "Mutually authenticated binary projection streams for WORTH."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-http.workspace = true
+worth-query-host.workspace = true
+mio = { version = "1", features = ["os-poll", "net"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "prefer-post-quantum"] }
+aws-lc-rs = "1"
+
+[dev-dependencies]
+bank-program = { path = "../../packages/bank-program" }
+allocation-counter = "0.8"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+memory-stats = "1.2"
+
+[lints]
+workspace = true

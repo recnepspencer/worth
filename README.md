@@ -190,7 +190,7 @@ Correctness is checked at four independent layers. See
 
 ## Workspace layout
 
-The workspace is a single strictly acyclic Cargo DAG of 14 core packages.
+The workspace is a single strictly acyclic Cargo DAG of 16 core packages.
 `tools/v2_guard.py` enforces the dependency edges, the LOC ceilings and the
 banned tokens on every PR.
 
@@ -209,6 +209,8 @@ banned tokens on every PR.
 | | `worth-macros` | Declaration derives and `worth_program!` | 2.8k |
 | | `worth-query-decl` | **Consumer facade:** declarations as types | 5.8k |
 | | `worth-query-host` | **Consumer facade:** `Home`, `Session`, the write/read/live doors | 10.9k |
+| | `worth-http` | Typed HTTP, SSE, WebSocket and shared binary framing | 4.7k |
+| | `worth-net` | Mutual TLS, binary live projections and the daemon | 2.1k |
 | | `worth-devtools` | Governed inspector dock, transaction tap, offline store inspection CLI | 3.0k |
 | `packages/` | `worth-review-pkg` | Userland change review built on the two facades alone (the firewall proof) | — |
 | `courts/` | `dst-court`, `store-perf-court`, `signal-perf-court`, `cad-graph-court` | Deterministic simulation and allocation/perf gates, outside the core | — |

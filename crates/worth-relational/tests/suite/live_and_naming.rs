@@ -47,6 +47,29 @@ fn a_commit_touching_only_hidden_rows_wakes_no_subscriber() {
 }
 
 #[test]
+fn rebuilding_watch_coalesces_only_visible_changes_and_rearms_on_poll() -> Result<(), Error> {
+    let home = home();
+    let reader = principal(1);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = count.clone();
+    let watch = home.subscribe_invalidations(MAIN, reader.into(), move || {
+        seen.fetch_add(1, Ordering::SeqCst);
+    })?;
+    home.act(MAIN, |tx| tx.create(NODE, 0, ScopeKey::new(2)))?;
+    assert_eq!(count.load(Ordering::SeqCst), 0);
+    labelled(&home, "first", 1);
+    labelled(&home, "second", 2);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    assert_eq!(told(&watch), (Vec::new(), 2));
+    assert_eq!(told(&watch), (Vec::new(), 0));
+    labelled(&home, "third", 3);
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+    assert_eq!(told(&watch), (Vec::new(), 1));
+    Ok(())
+}
+
+#[test]
 fn a_range_subscription_wakes_only_for_values_in_its_range() {
     let home = home();
     let reader = principal(2);

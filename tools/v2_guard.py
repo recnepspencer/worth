@@ -177,6 +177,8 @@ class Guard(SourceChecks):
         self.deps[name] = {dep for dep in prod if dep in CORE}
         self.check_edge(name, where, prod, every)
         for dep in prod:
+            if name == "worth-net" and dep not in allowed | {"mio", "rustls", "aws-lc-rs"}:
+                self.error(where, f"{dep} is not an allowed dependency of worth-net")
             if dep.startswith("worth-") and dep not in allowed:
                 self.error(where, f"{dep} is not an allowed dependency of {name} (allowed: {sorted(allowed) or 'none'})")
         upstream = self.closure(name)
@@ -235,6 +237,13 @@ class Guard(SourceChecks):
             self.error("Cargo.lock", "cannot resolve TLS providers: " + tree.stderr.strip())
         elif re.search(r"(?m)^ring v", tree.stdout):
             self.error("Cargo.lock", "ring is forbidden; use AWS-LC")
+        if "crates/worth-net" in workspace:
+            net = subprocess.run(["cargo", "tree", "--locked", "-p", "worth-net", "--target", "all",
+                                  "--all-features", "--prefix", "none"], cwd=ROOT, text=True, capture_output=True)
+            if net.returncode:
+                self.error("Cargo.lock", "cannot resolve worth-net dependencies: " + net.stderr.strip())
+            elif re.search(r"(?m)^serde_json v", net.stdout):
+                self.error("crates/worth-net/Cargo.toml", "serde_json is banned in the binary transport")
         courts = {pathlib.Path(m).name for m in workspace if m.startswith("courts/")}
         for member in workspace:
             name = pathlib.Path(member).name

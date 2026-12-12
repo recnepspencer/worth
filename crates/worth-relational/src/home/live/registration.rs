@@ -118,7 +118,7 @@ impl BranchRoutes {
         if watch.posture == next {
             return;
         }
-        for (&interest, query) in &watch.interests {
+        for (interest, query) in watch.interests() {
             if let Some(range) = query.range
                 && matches!(range.key, RangeKey::Row(..))
             {

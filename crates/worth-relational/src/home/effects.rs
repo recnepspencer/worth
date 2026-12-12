@@ -60,6 +60,54 @@ impl Home {
         effects_in(&*self.root()?)
     }
 
+    /// Oldest pending, dispatchable intents. Stop reading when the requested
+    /// number is found, including when the requested window is empty.
+    pub fn due_effects(&self, limit: usize) -> Result<Vec<EffectRecord>, Error> {
+        Ok(self.effect_batch(0, usize::MAX, limit, 0)?.0)
+    }
+
+    /// Bound materialization independently from the number of ledger rows
+    /// visited. A resumable pump limits both, including terminal rows.
+    pub(super) fn effect_batch(
+        &self,
+        start: u64,
+        mut visits: usize,
+        mut pending: usize,
+        mut reconcile: usize,
+    ) -> Result<(Vec<EffectRecord>, Option<u64>), Error> {
+        use crate::EffectState;
+        let root = self.root()?;
+        let posture = EffectPosture::of(&root.home_rows)?;
+        let mut records = Vec::new();
+        if visits == 0 || (pending == 0 && reconcile == 0) {
+            return Ok((records, None));
+        }
+        let mut next = None;
+        let range = effect_key(start)..=*ledger_range().end();
+        root.home_rows.scan_while(&range, |_, row| {
+            let record = EffectRecord::decode(row.cell())?;
+            visits -= 1;
+            if visits == 0 {
+                next = record.id.checked_add(1);
+            }
+            if record.is_dispatchable() && posture.admits(record.intent.destination) {
+                let orphaned = matches!(
+                    record.state,
+                    EffectState::InFlight { incarnation, .. } if incarnation != root.incarnation
+                );
+                if pending > 0 && record.state == EffectState::Pending {
+                    pending -= 1;
+                    records.push(record);
+                } else if reconcile > 0 && (record.state == EffectState::Uncertain || orphaned) {
+                    reconcile -= 1;
+                    records.push(record);
+                }
+            }
+            Ok(visits != 0 && (pending != 0 || reconcile != 0))
+        })?;
+        Ok((records, next))
+    }
+
     pub fn effect(&self, id: u64) -> Result<EffectRecord, Error> {
         record(&*self.root()?, id)
     }

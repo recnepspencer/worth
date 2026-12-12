@@ -77,7 +77,7 @@ impl Watch {
             self.posture = posture;
         }
         if moved {
-            for listener in self.interests.values_mut() {
+            for (_, listener) in self.interests_mut() {
                 listener.interrupted = true;
                 listener.lagged += 1;
             }
@@ -90,8 +90,8 @@ impl Watch {
     fn adopt(&mut self, id: u64, routes: &mut BranchRoutes, posture: AuthorityPosture) {
         routes.rekey(id, self, posture);
         self.posture = posture;
-        for listener in self.interests.values_mut() {
-            listener.readopted = Some(posture);
+        for (_, listener) in self.interests_mut() {
+            listener.readopted = true;
         }
     }
 }
@@ -130,7 +130,14 @@ impl Home {
                 (true, Some(now)) => watch.adopt(id, routes, now),
                 (true, None) | (false, _) => {
                     if watch.repost(id, routes, now) {
-                        woken.extend(watch.interests.values().filter_map(|i| i.dirty.clone()));
+                        if change.authority
+                            && lost_assignment(watch, before, after).unwrap_or(false)
+                        {
+                            for (_, interest) in watch.interests_mut() {
+                                interest.withdrawn = true;
+                            }
+                        }
+                        woken.extend(watch.interests().filter_map(|(_, i)| i.dirty.clone()));
                     }
                 }
             }
@@ -238,7 +245,28 @@ pub struct Polled {
     pub readopted: Option<AuthorityPosture>,
 }
 
+// Only a membership removal is an assignment withdrawal. A grant
+// revocation or a suspended directory principal remains a revocation.
+fn lost_assignment(watch: &Watch, before: &DbRoot, after: &DbRoot) -> Result<bool, Error> {
+    let groups = |root: &DbRoot| -> Result<Vec<EntityId>, Error> {
+        let head = root.head(watch.branch)?;
+        let facts = Facts::new(&root.home_rows, &head.snapshot.rows);
+        let mut ids = Vec::new();
+        facts.groups_of(watch.reader.principal(), &mut ids);
+        facts.settle()?;
+        Ok(ids)
+    };
+    let now = groups(after)?;
+    Ok(groups(before)?.iter().any(|g| !now.contains(g)))
+}
+
 impl Subscription {
+    /// A direct assignment was removed since admission, including a
+    /// remove followed by re-add before the next socket turn.
+    pub fn assignment_withdrawn(&self) -> Result<bool, Error> {
+        self.with(|w| Ok(w.interest(self.interest)?.withdrawn))
+    }
+
     /// The current posture if this interest has had continuous authority
     /// since it opened. A silent adoption keeps continuity. Polling never
     /// consumes this fence, and a grant boundary needs no commit to trip it.

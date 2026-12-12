@@ -88,9 +88,12 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, signal| {
             let live = controller.live(C::decode(params)?, pace)?;
             let mut held = Vec::new();
-            Source::new(controller, live, signal, move |live| {
-                codec::rows::<Q, C>(&mut held, live.poll()?)
-            })
+            Source::new(
+                controller,
+                live,
+                move || signal.wake(),
+                move |live| codec::rows::<Q, C>(&mut held, live.poll()?),
+            )
         });
         self.check_path(path)?;
         insert(
@@ -116,9 +119,12 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, signal| {
             let live = C::group(controller.live(C::decode(params)?, pace)?);
             let mut held = BTreeMap::new();
-            Source::new(controller, live, signal, move |live| {
-                codec::groups::<Q, C>(&mut held, live.poll()?)
-            })
+            Source::new(
+                controller,
+                live,
+                move || signal.wake(),
+                move |live| codec::groups::<Q, C>(&mut held, live.poll()?),
+            )
         });
         self.check_path(path)?;
         insert(

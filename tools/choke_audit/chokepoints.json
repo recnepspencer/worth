@@ -31,6 +31,27 @@
       "why": "opens a session without an authenticated Caller"
     },
     {
+      "id": "net-handshake-handoff",
+      "crates": ["worth-net"],
+      "match": {"kind": "method", "names": ["dangerous_into_kernel_connection", "dangerous_extract_secrets"]},
+      "allow": [{"file": "crates/worth-net/src/tls/parked.rs", "fn": "Channel::establish"}],
+      "why": "only the authenticated TLS state transition may transfer record state"
+    },
+    {
+      "id": "net-session-path",
+      "crates": ["worth-net"],
+      "match": {"kind": "method", "names": ["open_session"]},
+      "allow": [{"file": "crates/worth-net/src/server/peer.rs", "fn": "Peer::subscribe"}],
+      "why": "only an authenticated subscription may request a session"
+    },
+    {
+      "id": "net-authenticated-dispatch",
+      "crates": ["worth-net"],
+      "match": {"kind": "method", "names": ["session"]},
+      "allow": [{"file": "crates/worth-net/src/server.rs", "fn": "Service::open_session"}],
+      "why": "only a verified client certificate with active standing may open a session"
+    },
+    {
       "id": "http-dispatch-path",
       "crates": ["worth-http"],
       "match": {"kind": "method", "names": ["open_session"]},
@@ -44,12 +65,12 @@
       "id": "http-transport-admission",
       "crates": ["worth-http"],
       "match": {"kind": "path", "call": true, "paths": [["ParkedConn", "new"]]},
-      "allow": [{"file": "crates/worth-http/src/reactor.rs", "fn": "Reactor::connect"}],
+      "allow": [{"file": "crates/worth-http/src/reactor.rs", "fn": "Reactor::admit"}],
       "why": "creates a connection outside the shared connection and drain fence"
     },
     {
       "id": "http-no-registration",
-      "crates": ["worth-http"],
+      "crates": ["worth-http","worth-net"],
       "match": {"kind": "method", "names": ["register_principal"]},
       "allow": [],
       "why": "registration would reactivate a suspended caller"

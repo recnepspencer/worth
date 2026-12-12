@@ -64,10 +64,16 @@ impl<P> Home<P> {
     /// branch's other schedules still fire.
     pub fn tick_schedules(&self, branch: BranchId) -> Result<Vec<Fired>, Error> {
         self.core.admit(FrontDoorOp::Schedules)?;
-        let _ticking = self.core.ticking.lock()?;
+        let ticking = self.core.ticking.lock()?;
         self.core.fault.lock()?.take();
         match self.core.rel.fire_due(branch) {
-            Ok(fired) => Ok(fired),
+            Ok(fired) => {
+                drop(ticking);
+                if !fired.is_empty() {
+                    self.core.due.notify();
+                }
+                Ok(fired)
+            }
             Err(error) => Err(self
                 .core
                 .fault
@@ -82,5 +88,18 @@ impl<P> Home<P> {
     pub fn next_wake(&self, branch: BranchId) -> Result<Option<Tick>, Error> {
         self.core.admit(FrontDoorOp::Schedules)?;
         Ok(self.core.rel.next_wake(branch)?)
+    }
+}
+
+impl Error {
+    /// A due occurrence may be retried on the very next driver turn.
+    pub fn is_conflict(&self) -> bool {
+        matches!(self, Self::Relational(e) if matches!(**e, worth_relational::Error::Conflict(_)))
+            || matches!(self, Self::Contended { .. })
+    }
+    /// The home can no longer serve requests.
+    pub fn is_fatal(&self) -> bool {
+        use worth_relational::Error as Rel;
+        matches!(self, Self::Relational(e) if matches!(**e, Rel::HomeClosed | Rel::Poisoned | Rel::Corrupt(_)))
     }
 }
