@@ -10,7 +10,7 @@
 //! | 4..8   | CRC32C of bytes `8..24` and the payload |
 //! | 8..16  | LSN                                     |
 //! | 16..20 | recovery epoch the frame was written in |
-//! | 20     | kind (`1`: record)                      |
+//! | 20     | kind (`1`: record, `2`: cluster v1)      |
 //! | 21..24 | zero                                    |
 
 use worth_id::{u32_to_usize, usize_to_u64, HomeId};
@@ -23,6 +23,7 @@ use crate::Error;
 const SEGMENT_MAGIC: &[u8; 8] = b"WRSTWAL1";
 pub(crate) const SEGMENT_HEADER_BYTES: usize = 40;
 const KIND_RECORD: u8 = 1;
+pub(crate) const CLUSTER_FRAME: u8 = 2;
 /// The artifact a frame header's read errors name.
 const FRAME_NAME: &str = "WAL frame header";
 
@@ -92,6 +93,7 @@ fn segment_header(bytes: &[u8]) -> Option<&[u8]> {
 #[derive(Clone, Copy)]
 pub(crate) struct RecordPayload<'a> {
     bytes: &'a [u8],
+    cluster_epoch: Option<u32>,
     declared_len: u32,
 }
 
@@ -107,8 +109,19 @@ impl<'a> RecordPayload<'a> {
         let declared_len = u32::try_from(bytes.len()).map_err(|_| too_large())?;
         Ok(Self {
             bytes,
+            cluster_epoch: None,
             declared_len,
         })
+    }
+
+    pub(crate) fn clustered(bytes: &'a [u8], epoch: u32) -> Result<Self, Error> {
+        Ok(Self {
+            cluster_epoch: Some(epoch),
+            ..Self::new(bytes)?
+        })
+    }
+    pub(super) fn is_cluster(self) -> bool {
+        self.cluster_epoch.is_some()
     }
 
     /// The bytes the encoded frame occupies.
@@ -120,7 +133,7 @@ impl<'a> RecordPayload<'a> {
 /// Appends one record frame to `out`.
 pub(super) fn encode_frame(out: &mut Vec<u8>, lsn: u64, epoch: u32, payload: RecordPayload<'_>) {
     let [s0, s1, s2, s3, s4, s5, s6, s7] = lsn.to_le_bytes();
-    let [e0, e1, e2, e3] = epoch.to_le_bytes();
+    let [e0, e1, e2, e3] = payload.cluster_epoch.unwrap_or(epoch).to_le_bytes();
     let fields = [
         s0,
         s1,
@@ -134,7 +147,11 @@ pub(super) fn encode_frame(out: &mut Vec<u8>, lsn: u64, epoch: u32, payload: Rec
         e1,
         e2,
         e3,
-        KIND_RECORD,
+        if payload.is_cluster() {
+            CLUSTER_FRAME
+        } else {
+            KIND_RECORD
+        },
         0,
         0,
         0,
@@ -210,12 +227,22 @@ pub(crate) fn strict_frame(
     min_epoch: u32,
     max_epoch: u32,
 ) -> Result<DecodedFrame<'_>, Error> {
+    strict_kind(bytes, lsn, min_epoch, max_epoch, KIND_RECORD)
+}
+
+pub(crate) fn strict_kind(
+    bytes: &[u8],
+    lsn: u64,
+    min_epoch: u32,
+    max_epoch: u32,
+    kind: u8,
+) -> Result<DecodedFrame<'_>, Error> {
     let spans = frame_spans(bytes, 0);
     if spans.ends.as_slice() != [bytes.len()] {
         return Err(Error::ArchiveDiverged);
     }
     let (header, payload) = FrameHeader::parse(bytes)?;
-    if !header.valid(payload, lsn, min_epoch, max_epoch) {
+    if !header.valid(payload, lsn, min_epoch, max_epoch, kind) {
         return Err(Error::ArchiveDiverged);
     }
     Ok(DecodedFrame {
@@ -226,9 +253,9 @@ pub(crate) fn strict_frame(
 }
 
 impl FrameHeader {
-    fn valid(&self, payload: &[u8], lsn: u64, min_epoch: u32, max_epoch: u32) -> bool {
+    fn valid(&self, payload: &[u8], lsn: u64, min_epoch: u32, max_epoch: u32, kind: u8) -> bool {
         self.checksum_matches(payload)
-            && self.kind == KIND_RECORD
+            && self.kind == kind
             && self.reserved == [0; 3]
             && self.lsn == lsn
             && (min_epoch..=max_epoch).contains(&self.epoch)
@@ -243,7 +270,8 @@ pub(crate) fn decode_frames(
     next_lsn: u64,
     min_epoch: u32,
     max_epoch: u32,
-) -> SegmentFrames<'_> {
+    clustered: bool,
+) -> Result<SegmentFrames<'_>, Error> {
     let spans = frame_spans(bytes, SEGMENT_HEADER_BYTES);
     let mut frames = Vec::with_capacity(spans.ends.len());
     let (mut start, mut lsn, mut epoch_floor) = (SEGMENT_HEADER_BYTES, next_lsn, min_epoch);
@@ -256,7 +284,19 @@ pub(crate) fn decode_frames(
         else {
             break;
         };
-        let well_formed = header.valid(payload_bytes, lsn, epoch_floor, max_epoch);
+        let kind = if clustered {
+            CLUSTER_FRAME
+        } else {
+            KIND_RECORD
+        };
+        if header.kind != kind && header.checksum_matches(payload_bytes) {
+            return Err(Error::corrupt(
+                FRAME_NAME,
+                usize_to_u64(start),
+                "frame kind disagrees with store role",
+            ));
+        }
+        let well_formed = header.valid(payload_bytes, lsn, epoch_floor, max_epoch, kind);
         if !well_formed {
             break;
         }
@@ -267,11 +307,11 @@ pub(crate) fn decode_frames(
         });
         (start, lsn, epoch_floor) = (end, lsn.saturating_add(1), header.epoch);
     }
-    SegmentFrames {
+    Ok(SegmentFrames {
         frames,
         valid_end: start,
         scan_steps: spans.steps,
-    }
+    })
 }
 
 /// Whether a frame whose checksum verifies carries an epoch newer than the

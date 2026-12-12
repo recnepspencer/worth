@@ -268,8 +268,9 @@ fn a_checksummed_manifest_without_a_durable_floor_is_unsupported() {
     let disk = RamDisk::new();
     drop(open_ram(&disk, config(1)));
     let mut old = disk.contents("manifest").unwrap();
-    assert_eq!(&old[..8], b"WRSTMAN2");
+    assert_eq!(&old[..8], b"WRSTMAN3");
     old[..8].copy_from_slice(b"WRSTMAN1");
+    old.remove(80); // no role tag in the precut layout
     old.drain(36..44);
     old.truncate(old.len() - 4);
     old.extend(crc32c(&old).to_le_bytes());

@@ -39,6 +39,7 @@ mod backup_id;
 mod blob;
 mod cache;
 mod checkpoint;
+mod cluster;
 mod config;
 mod crc32c;
 mod durability;
@@ -67,11 +68,16 @@ pub use cache::{
     CacheStats, SharedCachePool, StorageBudgetEnvelope, StorageRequest, StorageUsage, CACHE_SHARDS,
 };
 pub use checkpoint::{ArchiveStart, CheckpointReceipt};
+pub use cluster::{
+    AppendRequest, ClusterLeaderToken, ClusterSnapshot, ClusterStatus, ClusterStore, DurableMatch,
+    QuorumCommitted, ReadIndex, RequestVote, Vote,
+};
 pub use config::StoreConfig;
 pub use crc32c::crc32c;
 pub use durability::{Commit, Durability, DurablyCommitted, Lsn, PendingCommit};
 pub use enrollment::{ArchiveEnd, ArchiveId, ArchiveState, ArchiveStatus, RangeReceipt};
 pub use error::{BudgetResource, Error, MediaOp};
+pub use manifest::{ClusterConfig, ClusterGenesis, ClusterId, LogCoord, MemberKey, StoreRole};
 pub use media::{
     AchievedDurability, DirectoryMode, FaultEffect, FaultPlan, FsMedia, Media,
     MediaCounterObserver, MediaCounterSnapshot, RamDisk, RamMedia, SyncStrength, WriterLease,

@@ -1,0 +1,12 @@
+{
+  "#meta": { "format": "ITF", "source": "crates/worth-store/tests/suite/voter_recovery/conformance.rs" },
+  "vars": ["s"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "init", "term": { "#bigint": "0" }, "leader": { "#bigint": "0" }, "vote": { "#bigint": "0" }, "firstA": { "#bigint": "0" }, "firstB": { "#bigint": "0" }, "firstC": { "#bigint": "0" }, "committed": { "#bigint": "0" }, "snap": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "electA", "term": { "#bigint": "1" }, "leader": { "#bigint": "1" }, "vote": { "#bigint": "1" }, "firstA": { "#bigint": "1" }, "firstB": { "#bigint": "0" }, "firstC": { "#bigint": "0" }, "committed": { "#bigint": "0" }, "snap": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "electB", "term": { "#bigint": "2" }, "leader": { "#bigint": "2" }, "vote": { "#bigint": "2" }, "firstA": { "#bigint": "1" }, "firstB": { "#bigint": "2" }, "firstC": { "#bigint": "0" }, "committed": { "#bigint": "0" }, "snap": { "#bigint": "0" } },
+    { "#meta": { "index": 3 }, "op": "commitA", "term": { "#bigint": "2" }, "leader": { "#bigint": "2" }, "vote": { "#bigint": "2" }, "firstA": { "#bigint": "2" }, "firstB": { "#bigint": "2" }, "firstC": { "#bigint": "0" }, "committed": { "#bigint": "2" }, "snap": { "#bigint": "0" } },
+    { "#meta": { "index": 4 }, "op": "snapshot", "term": { "#bigint": "2" }, "leader": { "#bigint": "2" }, "vote": { "#bigint": "2" }, "firstA": { "#bigint": "2" }, "firstB": { "#bigint": "2" }, "firstC": { "#bigint": "0" }, "committed": { "#bigint": "2" }, "snap": { "#bigint": "2" } },
+    { "#meta": { "index": 5 }, "op": "restart", "term": { "#bigint": "2" }, "leader": { "#bigint": "0" }, "vote": { "#bigint": "2" }, "firstA": { "#bigint": "2" }, "firstB": { "#bigint": "2" }, "firstC": { "#bigint": "0" }, "committed": { "#bigint": "2" }, "snap": { "#bigint": "2" } }
+  ]
+}

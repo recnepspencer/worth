@@ -8,9 +8,12 @@ Each model as built is simulated (`quint run`) and then verified by Apalache
 up to its step bound; each mutant must be refuted (Apalache finds the
 invariant violated) within the same bound. The bound covers every
 counterexample the mutants need (a second creation takes 11 steps, a reused epoch takes 9;
-the blob mutants take at most 6). Except for the solver-only recursive witnesses, each scenario must be
+the blob mutants take at most 6). Except for the solver-only recursive and quorum witnesses, each scenario must be
 reached on the unmutated model by simulation and by Apalache within the same
-bound, so no invariant holds vacuously. Then replay the ITF traces:
+bound, so no invariant holds vacuously. The three-voter check explores five
+macro-steps and three terms. Replay cluster.itf.json from worth-store
+(tests/suite/voter_recovery/conformance.rs) through ClusterTrace and require
+an early publication in the same trace to fail. Also replay the ITF traces
 `directory.itf.json` from worth-query-host (tests/suite/directory_open/trace.rs)
 through `DirectoryOpenTrace`, and the worth-store traces: `recovery.itf.json`
 (tests/suite/formal_vectors.rs) through `DoubleCrashRecoveryTrace`, and
@@ -30,6 +33,8 @@ PATH (or QUINT) and a JRE.
 from __future__ import annotations
 
 import argparse
+import json
+import tempfile
 import pathlib
 import sys
 
@@ -108,6 +113,7 @@ WITNESSES: list[tuple[str, str, str]] = [
 
 # (model file, trace module, recorded trace)
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
+    (HERE / "ClusterFailover.qnt", "ClusterTrace", HERE / "cluster.itf.json"),
     (HERE / "RecursiveRecovery.qnt", "RecursiveRecoveryTrace", HERE / "recursive.itf.json"),
     (HERE / "DirectoryOpen.qnt", "DirectoryOpenTrace", HERE / "directory.itf.json"),
     (HERE / "DoubleCrashRecoveryTrace.qnt", "DoubleCrashRecoveryTrace", HERE / "recovery.itf.json"),
@@ -134,6 +140,29 @@ def report(row: Row, outcome: run_batch.Outcome) -> bool:
 def rows() -> list[Row]:
     simulated = f"quint run {SAMPLES} samples x {STEPS} steps"
     table: list[Row] = []
+    cluster = str(HERE / "ClusterFailover.qnt")
+    for mode, module, prop, bound in [
+        ("check", "Agreement", "Safe", "5"),
+        ("witness", "Agreement", "witnessSupersededMinority", "3"),
+        ("witness", "Agreement", "witnessLostClaim", "2"),
+        ("witness", "Agreement", "witnessLateSend", "5"),
+        ("witness", "Agreement", "witnessDelayedAppend", "4"),
+        ("refute", "VoteBeforePersist", "OneLeaderPerTerm", "2"),
+        ("refute", "RepeatedVoter", "OneLeaderPerTerm", "2"),
+        ("refute", "OldCommit", "CommittedPrefixNeverChanges", "3"),
+        ("refute", "SnapshotVote", "SuccessSurvivesElection", "4"),
+        ("refute", "ScanPublishes", "CommittedPrefixNeverChanges", "2"),
+        ("refute", "NoFence", "NoSecondAcceptance", "5"),
+    ]:
+        args = [mode, cluster, module, prop, "--verify", bound]
+        checker = f"Apalache {bound} steps"
+        if mode == "check":
+            args.extend(["--samples", SAMPLES, "--steps", STEPS, "--invariants-after"])
+            checker = f"{simulated}; {checker}"
+        elif mode == "witness":
+            args.extend(["--samples", "0"])
+        verdict = {"check": "holds", "witness": "reached", "refute": "refuted"}[mode]
+        table.append((mode, module, prop, args, verdict, checker))
     for module, invariant, holds, steps in RUNS:
         if holds:
             args = ["check", str(MODELS), module, invariant, "--samples", SAMPLES, "--steps", STEPS,
@@ -159,6 +188,20 @@ def rows() -> list[Row]:
     return table
 
 
+def rejects_early_publication() -> bool:
+    trace = json.loads((HERE / "cluster.itf.json").read_text(encoding="utf-8"))
+    trace["states"][2]["committed"] = 1
+    with tempfile.TemporaryDirectory() as tmp:
+        path = pathlib.Path(tmp) / "premature.itf.json"
+        path.write_text(json.dumps(trace), encoding="utf-8")
+        args = ["trace", str(HERE / "ClusterFailover.qnt"), str(path), "--module", "ClusterTrace"]
+        outcome = next(run_batch.outcomes([args], 1))
+    rejected = outcome.returncode == 1 and "QNT508" in outcome.output
+    verdict = "rejected" if rejected else "FAILED"
+    print(f"| trace | ClusterTrace | premature publication | {verdict} | quint test, 1 sample |")
+    return rejected
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--jobs", type=int, default=run_batch.default_jobs())
@@ -167,6 +210,7 @@ def main(argv: list[str]) -> int:
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
+    passed.append(rejects_early_publication())
     return 0 if all(passed) else 1
 
 

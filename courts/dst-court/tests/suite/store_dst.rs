@@ -10,6 +10,7 @@
 mod blobs;
 mod checkpoints;
 mod model;
+mod replica_election;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_id::HomeId;

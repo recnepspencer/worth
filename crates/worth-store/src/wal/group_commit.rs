@@ -87,6 +87,7 @@ pub(crate) struct WalLog {
     media: Arc<dyn Media>,
     home: HomeId,
     epoch: u32,
+    clustered: bool,
     policy: WalGroupCommitPolicy,
     segment_bytes: u64,
     envelope: StorageBudgetEnvelope,
@@ -105,6 +106,7 @@ use leadership::Leadership;
 pub(crate) struct WalSettings {
     pub(crate) home: HomeId,
     pub(crate) epoch: u32,
+    pub(crate) clustered: bool,
     pub(crate) policy: WalGroupCommitPolicy,
     pub(crate) segment_bytes: u64,
     pub(crate) envelope: StorageBudgetEnvelope,
@@ -117,27 +119,12 @@ impl WalLog {
         settings: WalSettings,
         tip: WalTip,
     ) -> Self {
-        let mut ends = tip.ends;
-        ends.reserve(256usize.saturating_sub(ends.len()));
-        let state = WalState {
-            ends,
-            hold: None,
-            loans: Default::default(),
-            next_lsn: tip.last_lsn + 1,
-            tail: UnflushedWalTail::default(),
-            written: tip.last_lsn,
-            ordered: tip.last_lsn,
-            durable: tip.last_lsn,
-            leader: false,
-            demand: Need::Written,
-            sealed: tip.sealed,
-            active: tip.active,
-            active_len: tip.active_len,
-        };
+        let state = WalState::from_tip(tip);
         Self {
             media,
             home: settings.home,
             epoch: settings.epoch,
+            clustered: settings.clustered,
             policy: settings.policy,
             segment_bytes: settings.segment_bytes,
             envelope: settings.envelope,
@@ -162,6 +149,11 @@ impl WalLog {
         blobs: Vec<crate::PinnedBlobs>,
         maintenance: bool,
     ) -> Result<u64, Error> {
+        if records.iter().any(|p| p.is_cluster() != self.clustered) {
+            return Err(Error::InvalidConfig {
+                reason: "mixed WAL frame kinds",
+            });
+        }
         let (lsn, spill) = {
             let mut state = self.lock();
             self.health.check()?;

@@ -194,6 +194,15 @@ def drift() -> list[str]:
             if len(owners) != 1:
                 problems.append(f"`{path.relative_to(ROOT)}` belongs to {len(owners)} Quint tracks "
                                 f"{owners}; add it to exactly one in QUINT_TRACKS")
+    # Directory ownership alone cannot catch an ITF fixture omitted from
+    # the Store replay table. Each trace must also reach the runner once.
+    store = load_tool("store_models", "proofs/quint/store/check_models.py")
+    fixtures = sorted(path for path, owners in claimed.items()
+                      if "store" in owners and path.name.endswith(".itf.json"))
+    replays = sorted(pathlib.Path(args[2]) for mode, _, _, args, _, _ in store.rows()
+                     if mode == "trace")
+    if fixtures != replays:
+        problems.append("Store Quint runner must replay each owned ITF fixture exactly once")
     for track, parts in QUINT_PARTS.items():
         if track not in QUINT_TRACKS:
             problems.append(f"QUINT_PARTS splits `{track}`, which is not a Quint track")

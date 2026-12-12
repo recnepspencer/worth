@@ -551,8 +551,11 @@ the I/O fault, then open a fresh handle. A damaged or missing required
 journal prefix returns `STORE_CORRUPT` before repair. Preserve that image
 and use an independently verified recovery source. Checksums cannot identify
 a complete rollback, recover lost media or compensate for false flushes.
-This preproduction format requires `WRSTMAN2`. Recreate disposable older
-homes or use an independently verified export.
+New standalone homes use `WRSTMAN3`. Existing `WRSTMAN2` homes retain
+their format. Recreate disposable older homes or use an independently
+verified export. Standalone opens refuse cluster voter media. Preserve
+the original voter media and identity together. A backup cannot replace
+lost vote state.
 
 **Configuration.** `HomeConfig::desktop_default` and `server_default` choose
 production clocks and budgets. Builder methods tune the config further:

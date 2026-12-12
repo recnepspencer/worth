@@ -66,10 +66,32 @@ until the last store, page or blob handle drops. Keeping a raw media
 `Arc` allows later reuse without admitting two simultaneous writers.
 
 Store records a separate little-endian `u64` durable end immediately after
-the recovery cut in the CRC32C-protected `WRSTMAN2` manifest. A fresh home
-starts at zero and a seeded home starts at its seed LSN. Older manifests
-lack this evidence and are refused. The recovery cut still names the last
-open's accepted prefix.
+the recovery cut in the CRC32C-protected manifest. New `WRSTMAN3` media
+tags the role after the root list. Existing `WRSTMAN2` homes stay standalone
+and keep their encoding. Earlier manifests lack the durable end and are
+refused. A fresh standalone home starts at zero and a seeded home starts
+at its seed LSN. The recovery cut names the last open's accepted prefix.
+
+The Store voter kernel has a separate open on the same media abstraction.
+Provisioning requires empty media and a common genesis with three sorted
+member keys. A manifest binds one member, its term and vote, the committed
+prefix, the installed image, any pending trim and the archive hold. Boot
+preserves a complete private suffix for voting and starts as a follower.
+Cluster WAL kind 2 binds configuration and term into the audit chain.
+Only a durable match from a second member for a current-term proposal
+advances the leader's commit. Each new term begins with an incarnation
+barrier. An independent request and matching reply fence each read. This
+kernel has no application or network entry point yet.
+
+A voter persists its term before accepting frames. A replacement first
+records the matching prefix as a trim intent. Reopening completes the cut,
+syncs the segment names and clears the intent before appending. A snapshot
+carries a committed coordinate, an authority floor and a content-addressed
+image. Its caller supplies a complete application image and stages it on
+the recipient. Installation preserves the local vote and term. When an
+archive hold is active, the archive owner must verify the external prefix
+again after a restart or leadership change before compaction can proceed.
+The voter checks that observation against the local committed log.
 
 A WAL leader syncs a cohort and releases its turn. Before issuing any
 durable proof, including a barrier promotion or pending upgrade, Store

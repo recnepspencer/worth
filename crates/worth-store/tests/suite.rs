@@ -35,6 +35,7 @@ mod suite {
     mod recovery_oracle;
     mod recursive_recovery;
     mod refusal_specs;
+    mod voter_recovery;
     mod writer_ownership;
 }
 
@@ -61,7 +62,6 @@ pub fn open_ram(disk: &RamDisk, config: StoreConfig) -> (Store, Recovery) {
     Store::open(RamMedia::new(disk), config).expect("a RamDisk store opens")
 }
 
-/// A small deterministic generator, so seeded tests need no seed plumbing.
 pub struct Seed(pub u64);
 
 impl Seed {

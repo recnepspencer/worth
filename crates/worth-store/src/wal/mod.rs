@@ -11,7 +11,7 @@ pub use policy::WalGroupCommitPolicy;
 
 pub(crate) use frame::{
     decode_frames, decode_segment_header, frame_epoch_beyond, segment_header_torn, strict_frame,
-    DecodedFrame, RecordPayload, SEGMENT_HEADER_BYTES,
+    strict_kind, DecodedFrame, RecordPayload, CLUSTER_FRAME, SEGMENT_HEADER_BYTES,
 };
 pub(crate) use group_commit::{Need, WalLog, WalSettings, WalTip};
 pub(crate) use segments::{

@@ -7,9 +7,12 @@ use std::sync::{Arc, Mutex};
 
 use worth_id::{CommitSeq, HomeId, RecoveryEpoch, Stamp};
 
+use crate::manifest::Manifest;
 use crate::manifest::{OpenManifest, MANIFEST_NAME};
-use crate::media::FusedMedia;
+use crate::media::{FusedMedia, Health};
+use crate::pages::PageTable;
 use crate::recovery::{inspect, Recovered, RecoveredRecord, RecoveryReader};
+use crate::wal::WalTip;
 use crate::wal::{Need, RecordPayload, WalLog, WalSettings};
 use crate::{
     BlobStore, Commit, DirectoryMode, Durability, DurablyCommitted, Error, FsMedia, Lsn, Media,
@@ -41,6 +44,16 @@ pub struct Store {
     pub(crate) checkpoints: Mutex<()>,
 }
 
+pub(crate) struct Opened<T> {
+    pub(crate) media: Arc<dyn Media>,
+    pub(crate) health: Health,
+    pub(crate) manifest: Manifest,
+    pub(crate) pages: PagedNodeStore,
+    pub(crate) blobs: BlobStore,
+    pub(crate) wal: WalLog,
+    pub(crate) value: T,
+}
+
 impl Store {
     /// Locks `media`, recovers it and opens the store.
     pub fn open(
@@ -60,7 +73,7 @@ impl Store {
 
     /// Opens the requested target under the store's writer lock.
     pub fn open_from(source: StoreSource, config: StoreConfig) -> Result<(Self, Recovery), Error> {
-        Self::recovered(source, config, None, |_, _, _| Ok(()))
+        Self::standalone(source, config, None, |_, _, _| Ok(()))
             .map(|(store, recovery, ())| (store, recovery))
     }
 
@@ -79,7 +92,7 @@ impl Store {
         config: StoreConfig,
         admit: impl FnOnce(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
     ) -> Result<(Self, T), E> {
-        Self::recovered(source, config, None, admit).map(|(store, _, value)| (store, value))
+        Self::standalone(source, config, None, admit).map(|(store, _, value)| (store, value))
     }
 
     /// Starts a store on empty `media` whose log resumes strictly above
@@ -93,16 +106,73 @@ impl Store {
         config: StoreConfig,
         floor: Stamp,
     ) -> Result<(Self, Recovery), Error> {
-        Self::recovered(source, config, Some(floor), |_, _, _| Ok(()))
+        Self::standalone(source, config, Some(floor), |_, _, _| Ok(()))
             .map(|(store, recovery, ())| (store, recovery))
     }
 
-    fn recovered<T, E: From<Error>>(
+    fn standalone<T, E: From<Error>>(
         source: StoreSource,
         config: StoreConfig,
         floor: Option<Stamp>,
         admit: impl FnOnce(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
     ) -> Result<(Self, Recovery, T), E> {
+        let Opened {
+            media,
+            health,
+            manifest,
+            pages,
+            blobs,
+            wal,
+            value: (recovery, value),
+        } = Self::recovered::<_, _, E>(
+            source,
+            &config,
+            |fused, mode| {
+                let (pending, table) = inspect(fused, config.home, floor, mode)?;
+                Ok((pending.epoch.get(), table, pending))
+            },
+            |pending, media, pages, blobs| {
+                let reader = pending.reader(pages, blobs);
+                let (
+                    Recovered {
+                        manifest,
+                        tip,
+                        recovery,
+                    },
+                    value,
+                ) = pending.admit(media, reader, admit)?;
+                Ok((manifest, tip, (recovery, value)))
+            },
+        )?;
+        let store = Self {
+            media,
+            home: config.home,
+            epoch: RecoveryEpoch::new(manifest.epoch),
+            wal,
+            pages,
+            blobs,
+            manifest: OpenManifest::new(manifest, health),
+            checkpoints: Mutex::new(()),
+        };
+        if let Some(enrollment) = store.manifest.lock()?.archive.filter(|a| a.live()) {
+            store.wal.resume_hold(enrollment.cap)?;
+        }
+        Ok((store, recovery, value))
+    }
+
+    /// Both roles acquire the same exclusive writer lease and one failure
+    /// fuse. Admission completes before any deferred blob repair is applied.
+    pub(crate) fn recovered<P, T, E: From<Error>>(
+        source: StoreSource,
+        config: &StoreConfig,
+        prepare: impl FnOnce(&FusedMedia, Option<DirectoryMode>) -> Result<(u32, PageTable, P), E>,
+        admit: impl FnOnce(
+            P,
+            &dyn Media,
+            &PagedNodeStore,
+            &BlobStore,
+        ) -> Result<(Manifest, WalTip, T), E>,
+    ) -> Result<Opened<T>, E> {
         config.validate()?;
         let (media, mode): (Arc<dyn Media>, _) = match source {
             StoreSource::Shared(media) => (media, None),
@@ -119,48 +189,38 @@ impl Store {
         }
         let fused = FusedMedia::new(media)?;
         let health = fused.health();
-        let (pending, table) = inspect(&fused, config.home, floor, mode)?;
+        let (lease_epoch, table, pending) = prepare(&fused, mode)?;
         let media: Arc<dyn Media> = Arc::new(fused);
         let pages = PagedNodeStore::open(media.clone(), config.home, config.cache_pool(), table);
         let (blobs, repairs) = BlobStore::scan(
             media.clone(),
             health.clone(),
-            pending.epoch.get(),
+            lease_epoch,
             config.lease_ttl_epochs,
             config.blob,
         )?;
-        let reader = pending.reader(&pages, &blobs);
-        let (recovered, value) = pending.admit(media.as_ref(), reader, admit)?;
-        let Recovered {
-            manifest,
-            tip,
-            recovery,
-        } = recovered;
+        let (manifest, tip, value) = admit(pending, media.as_ref(), &pages, &blobs)?;
         for repair in repairs {
             repair.apply(media.as_ref())?;
         }
         let settings = WalSettings {
             home: config.home,
             epoch: manifest.epoch,
+            clustered: manifest.voter.is_some(),
             policy: config.group_commit,
             segment_bytes: config.segment_bytes,
             envelope: config.envelope,
         };
         let wal = WalLog::open(media.clone(), health.clone(), settings, tip);
-        let store = Self {
+        Ok(Opened {
             media,
-            home: config.home,
-            epoch: RecoveryEpoch::new(manifest.epoch),
-            wal,
+            health,
+            manifest,
             pages,
             blobs,
-            manifest: OpenManifest::new(manifest, health),
-            checkpoints: Mutex::new(()),
-        };
-        if let Some(enrollment) = store.manifest.lock()?.archive.filter(|a| a.live()) {
-            store.wal.resume_hold(enrollment.cap)?;
-        }
-        Ok((store, recovery, value))
+            wal,
+            value,
+        })
     }
 
     /// Appends `record` to the WAL and returns once it is as durable as

@@ -1,9 +1,38 @@
-use super::{Segment, TailBatch, WalLog, WalState, SEGMENT_HEADER_BYTES};
+use super::{
+    Need, Segment, TailBatch, UnflushedWalTail, WalLog, WalState, WalTip, SEGMENT_HEADER_BYTES,
+};
 use crate::wal::segments::retirable;
 use crate::Error;
 use worth_id::usize_to_u64;
 
+impl WalLog {
+    /// Exclusive voter only, after a durable trim or snapshot switch.
+    /// All loans have ended and retention is rebuilt from the new prefix.
+    pub(crate) fn reset_tip(&mut self, tip: WalTip) {
+        self.state = std::sync::Mutex::new(WalState::from_tip(tip));
+    }
+}
+
 impl WalState {
+    pub(super) fn from_tip(tip: WalTip) -> Self {
+        let mut ends = tip.ends;
+        ends.reserve(256usize.saturating_sub(ends.len()));
+        Self {
+            ends,
+            hold: None,
+            loans: Default::default(),
+            next_lsn: tip.last_lsn + 1,
+            tail: UnflushedWalTail::default(),
+            written: tip.last_lsn,
+            ordered: tip.last_lsn,
+            durable: tip.last_lsn,
+            leader: false,
+            demand: Need::Written,
+            sealed: tip.sealed,
+            active: tip.active,
+            active_len: tip.active_len,
+        }
+    }
     // Indexed only after the actual leader round. A following seal may
     // change the segment but never the offset of a settled frame.
     pub(super) fn index_batch(&mut self, batch: &TailBatch, rolls: &[Segment]) {
@@ -48,6 +77,14 @@ impl Drop for WalLoan<'_> {
 }
 
 impl WalLog {
+    pub(crate) fn after_active(&self) -> Result<u64, Error> {
+        self.lock()
+            .active
+            .index
+            .checked_add(1)
+            .ok_or(Error::Exhausted)
+    }
+
     pub(crate) fn loan(&self, after: u64, through: u64) -> Result<WalLoan<'_>, Error> {
         let mut s = self.lock();
         self.health.check()?;

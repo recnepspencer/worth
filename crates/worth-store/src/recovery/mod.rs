@@ -10,6 +10,7 @@
 
 mod reader;
 mod scan;
+pub(crate) use scan::scan as scan_log;
 
 pub use reader::RecoveryReader;
 
@@ -126,6 +127,11 @@ fn admitted_manifest(
         (false, None) => Manifest::fresh(home),
         (false, Some(floor)) => Manifest::above(home, floor),
     };
+    if previous.role() != crate::StoreRole::Standalone {
+        return Err(Error::InvalidConfig {
+            reason: "a cluster voter requires a voter open",
+        });
+    }
     if previous.home != home {
         return Err(Error::ForeignHome {
             expected: home,
@@ -253,7 +259,11 @@ fn reserve(media: &dyn Media, AdmittedRepair(pending): AdmittedRepair) -> Result
 
 /// Cuts the torn tail (only after the epoch reservation is durable) and
 /// makes sure an active segment exists.
-fn repair_tail(media: &dyn Media, home: HomeId, scan: &WalScan) -> Result<(WalTip, u64), Error> {
+pub(crate) fn repair_tail(
+    media: &dyn Media,
+    home: HomeId,
+    scan: &WalScan,
+) -> Result<(WalTip, u64), Error> {
     // A clean or cut tail keeps the scanned last segment active; a created
     // one follows every scanned segment.
     let sealed_before_last = || {
