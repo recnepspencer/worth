@@ -1,15 +1,18 @@
 //! The winning creator gets exactly its requested rights, even if it exits
 //! without making an application write. Recovery never repairs an owner.
 
-use worth_query_decl::WorthEntity;
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity,
+    WorthRelation, WorthSchema,
+};
 use worth_query_host::{
     Ability, Acted, EntityId, Error, Grant, GrantTarget, HomeId, RamDisk, RamMedia, RefusalKind,
-    Rights, Run, MAIN,
+    Rights, RolloutPosture, Run, MAIN,
 };
 
 use super::super::causal_inspection::{Detail, Trace};
 use super::super::fixture::org::{Employee, Org};
-use super::super::fixture::SCOPE;
+use super::super::fixture::{FiledIn, Folder, SeenSize, SCOPE};
 use super::{
     config, image, in_directory, open, CreateOnly, Doc, Docs, Drive, DriveEdit, ExistingOnly, Home,
     Path, PrincipalStatus, HOME,
@@ -212,4 +215,128 @@ fn no_repair(path: &Path, suspend: bool) {
 fn reopen_and_environment_fork_preserve_revocation_and_suspension() {
     in_directory("owner-revoke", |path| no_repair(path, false));
     in_directory("owner-suspend", |path| no_repair(path, true));
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "drive.member", principal)]
+struct Member {
+    pub badge: BoundedString<16>,
+}
+
+worth_program! {
+    struct DriveWithMember;
+    name: "drive.core",
+    version: 2,
+    entities: [Folder, Doc, Member],
+    relations: [FiledIn],
+    queries: [Docs],
+    actions: [DriveEdit],
+    producers: [SeenSize],
+    authorization: BranchAuthorization::all_from(
+        RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
+    ),
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "rollout.cabinet")]
+struct Cabinet {
+    pub label: BoundedString<16>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "rollout.note")]
+struct NoteBeforeClass {
+    pub cabinet: EntityRef<Cabinet>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "rollout.note", disclosed_with = Cabinet)]
+struct NoteAfterClass {
+    pub cabinet: EntityRef<Cabinet>,
+}
+
+worth_program! {
+    struct RolloutBeforeClass;
+    name: "rollout.owner_class",
+    version: 1,
+    entities: [Cabinet, NoteBeforeClass],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+worth_program! {
+    struct RolloutAfterClass;
+    name: "rollout.owner_class",
+    version: 2,
+    entities: [Cabinet, NoteAfterClass],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn reopen_before_checkpoint_survives_adding_a_principal_entity() {
+    in_directory("owner-add-principal", |path| {
+        let (created, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+            .initial_owner(b"owner", grants())
+            .open()
+            .unwrap();
+        let (owner, status) = created.governance().find_principal(b"owner").unwrap();
+        assert_eq!(status, PrincipalStatus::Active);
+        drop(created);
+
+        let (reopened, report) =
+            Home::<DriveWithMember>::directory(path, ExistingOnly, config(HOME))
+                .open()
+                .unwrap();
+        assert!(!report.from_checkpoint);
+        assert_eq!(report.replayed, 1);
+        check_grants(&reopened, owner);
+        reopened
+            .session(owner)
+            .unwrap()
+            .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+                draft.insert(Doc { size: 31 })
+            })
+            .unwrap()
+            .executed()
+            .unwrap();
+    });
+}
+
+#[test]
+fn reopen_before_checkpoint_allows_revoking_a_newly_co_disclosed_owner_grant() {
+    in_directory("owner-add-class", |path| {
+        let note = EntityId::new(NoteBeforeClass::ENTITY.table(), 1, 0);
+        let note_target = GrantTarget::Entity(note);
+        let [_, branch] = grants();
+        let read = Rights::of(&[Ability::Read]);
+        let (created, _) = Home::<RolloutBeforeClass>::directory(path, CreateOnly, config(HOME))
+            .initial_owner(b"owner", [branch, (note_target, read)])
+            .open()
+            .unwrap();
+        drop(created);
+
+        let (reopened, report) = Home::<RolloutAfterClass>::directory(
+            path,
+            ExistingOnly,
+            config(HOME).rollout(RolloutPosture::Ratchet),
+        )
+        .open()
+        .unwrap();
+        assert!(!report.from_checkpoint);
+        assert_eq!(report.replayed, 1);
+        assert_eq!(
+            reopened.reconciliation_status().unwrap().pending,
+            vec![MAIN]
+        );
+        let refusal = reopened.reconcile_branch(MAIN).unwrap_err();
+        assert_eq!(refusal.spec().code, "REL_CO_DISCLOSED_GRANT");
+
+        let installed = reopened.governance().list_grants(note_target).unwrap();
+        assert_eq!(installed.len(), 1);
+        reopened
+            .governance()
+            .revoke(note_target, installed[0].id())
+            .unwrap();
+        reopened.reconcile_branch(MAIN).unwrap();
+        assert!(reopened.reconciliation_status().unwrap().pending.is_empty());
+    });
 }

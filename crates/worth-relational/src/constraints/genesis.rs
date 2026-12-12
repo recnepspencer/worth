@@ -74,17 +74,8 @@ impl Genesis {
         Ok(Self(writes))
     }
 
-    pub(crate) fn writes(&self, schema: &Schema) -> Result<Vec<LoggedWrite>, Error> {
-        let Some((first, grants)) = self.0.split_first() else {
-            return Err(Error::Corrupt("empty owner enrollment"));
-        };
-        if first.key.entity().table() != schema.registration_table() {
-            return Err(Error::Corrupt("initial owner principal table"));
-        }
-        for row in grants {
-            check_grant_target(schema, target_of(row.key)?)?;
-        }
-        Ok(self.0.clone())
+    pub(crate) fn writes(&self) -> Vec<LoggedWrite> {
+        self.0.clone()
     }
 }
 

@@ -180,7 +180,7 @@ pub(crate) fn stage(
                     return Err(Error::Corrupt("owner enrollment outside genesis"));
                 }
                 staged.steps.push(Step::Home {
-                    writes: owner.writes(schema)?,
+                    writes: owner.writes(),
                     effects: Vec::new(),
                     origin: (MAIN, 0),
                 });
