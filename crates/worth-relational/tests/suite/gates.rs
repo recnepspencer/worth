@@ -6,14 +6,15 @@
 //! by a channel deadline that only ever fails the test.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use worth_store::{
-    AchievedDurability, Error, Media, MediaCounterObserver, RamDisk, RamMedia, SyncStrength,
+    AchievedDurability, Error, Media, MediaCounterObserver, MediaOp, RamDisk, RamMedia,
+    SyncStrength,
 };
 
 /// How long a test waits for work that must finish before it calls a
@@ -76,6 +77,7 @@ impl Gate {
 pub(crate) enum Gated {
     /// A sync of the write-ahead log.
     WalSync,
+    Manifest,
     /// A spill of the in-memory WAL tail.
     WalAppend,
     /// A write to the page file: what a checkpoint's flush does first.
@@ -90,8 +92,12 @@ pub(crate) struct GatedMedia {
     inner: RamMedia,
     gated: Gated,
     gate: Arc<Gate>,
+    pub(crate) pages: Gate,
+    panic_at: AtomicUsize,
+    pub(crate) before_panic: Gate,
     dead: AtomicBool,
     pub(crate) reads: Mutex<BTreeMap<String, usize>>,
+    fault: Mutex<Option<(MediaOp, Error)>>,
 }
 
 impl GatedMedia {
@@ -100,8 +106,12 @@ impl GatedMedia {
             inner: RamMedia::new(disk),
             gated,
             gate: Arc::clone(gate),
+            pages: Gate::default(),
+            panic_at: AtomicUsize::new(0),
+            before_panic: Gate::default(),
             dead: AtomicBool::new(false),
             reads: Mutex::default(),
+            fault: Mutex::default(),
         })
     }
 
@@ -112,6 +122,22 @@ impl GatedMedia {
         disk.crash();
     }
 
+    pub(crate) fn fail_next(&self, op: MediaOp, error: Error) {
+        *self.fault.lock().unwrap() = Some((op, error));
+    }
+
+    pub(crate) fn panic_on_wal_append(&self, nth: usize) {
+        self.panic_at.store(nth, Ordering::SeqCst);
+    }
+
+    fn check_fault(&self, op: MediaOp) -> Result<(), Error> {
+        let mut fault = self.fault.lock().unwrap();
+        if let Some((_, error)) = fault.take_if(|(which, _)| *which == op) {
+            return Err(error);
+        }
+        Ok(())
+    }
+
     fn alive(&self) -> Result<(), Error> {
         match self.dead.load(Ordering::SeqCst) {
             true => Err(Error::Crashed),
@@ -120,8 +146,11 @@ impl GatedMedia {
     }
 
     fn page_write(&self, name: &str) -> Result<(), Error> {
-        if matches!(self.gated, Gated::PageWrite) && name.starts_with("pages/") {
-            self.gate.pass();
+        if name.starts_with("pages/") {
+            self.pages.pass();
+            if matches!(self.gated, Gated::PageWrite) {
+                self.gate.pass();
+            }
         }
         self.alive()
     }
@@ -155,6 +184,16 @@ impl Media for GatedMedia {
         if matches!(self.gated, Gated::WalAppend) && name.starts_with("wal") && !bytes.is_empty() {
             self.gate.pass();
         }
+        self.check_fault(MediaOp::Append)?;
+        if name.starts_with("wal")
+            && self
+                .panic_at
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                == Ok(1)
+        {
+            self.before_panic.pass();
+            panic!("interrupted WAL append");
+        }
         self.inner.append(name, bytes)
     }
 
@@ -163,6 +202,7 @@ impl Media for GatedMedia {
             self.gate.pass();
         }
         self.alive()?;
+        self.check_fault(MediaOp::Sync)?;
         self.inner.sync(name, strength)
     }
 
@@ -173,6 +213,12 @@ impl Media for GatedMedia {
 
     fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
         self.page_write(name)?;
+        if name == "manifest" {
+            self.check_fault(MediaOp::AtomicReplace)?;
+            if matches!(self.gated, Gated::Manifest) {
+                self.gate.pass();
+            }
+        }
         self.inner.atomic_replace(name, bytes)
     }
 

@@ -211,7 +211,7 @@ impl Home {
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
         let lanes = self.lanes(&[])?;
         let mut more = false;
-        self.publish_home(&pass, &lanes, |root| {
+        self.publish_home(&pass, lanes, |root| {
             let low = *RowKey::cluster_range(Scope::Home, SystemCluster::BlobCustody.id()).start();
             let high = StagedBlobId {
                 home: root.home,

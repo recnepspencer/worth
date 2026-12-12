@@ -175,14 +175,69 @@ impl Store {
         durability: Durability,
         value: T,
     ) -> Result<Commit<T>, Error> {
-        let record = RecordPayload::new(record)?;
+        self.append(&[RecordPayload::new(record)?], durability, value)
+    }
+
+    /// Maximum number of records assigned together under the WAL lock.
+    pub const MAX_BATCH_RECORDS: usize = 256;
+
+    /// Combined encoded payload limit. A larger individual action stays
+    /// intact and is subject to the ordinary single-frame limit.
+    pub const MAX_BATCH_BYTES: usize = 256 << 10;
+
+    /// Check single-frame admission without assigning a WAL position.
+    /// A caller building a batch can refuse this record independently.
+    pub fn validate_record(record: &[u8]) -> Result<(), Error> {
+        RecordPayload::new(record).map(drop)
+    }
+
+    /// Assign contiguous LSNs in input order. The receipt for the final
+    /// LSN covers the entire prefix, including every record in this batch.
+    /// Validate every length before reserving anything. Each record remains
+    /// an independent crash-recovery unit. A failed flush is indeterminate.
+    pub fn commit_batch(
+        &self,
+        records: &[&[u8]],
+        durability: Durability,
+    ) -> Result<Commit<()>, Error> {
+        if !(1..=Self::MAX_BATCH_RECORDS).contains(&records.len()) {
+            return Err(Error::InvalidConfig {
+                reason: "a WAL batch needs 1 to 256 records",
+            });
+        }
+        if let [one] = records {
+            return self.commit(one, durability, ());
+        }
+        let payloads = records
+            .iter()
+            .map(|bytes| RecordPayload::new(bytes))
+            .collect::<Result<Vec<_>, _>>()?;
+        let bytes = records
+            .iter()
+            .map(|record| worth_id::usize_to_u64(record.len()))
+            .sum::<u64>();
+        if bytes > worth_id::usize_to_u64(Self::MAX_BATCH_BYTES) {
+            return Err(Error::TooLarge {
+                bytes,
+                limit: worth_id::usize_to_u64(Self::MAX_BATCH_BYTES),
+            });
+        }
+        self.append(&payloads, durability, ())
+    }
+
+    fn append<T>(
+        &self,
+        records: &[RecordPayload<'_>],
+        durability: Durability,
+        value: T,
+    ) -> Result<Commit<T>, Error> {
         let need = match durability {
             Durability::StrictFullSync => Some(Need::Durable),
             Durability::BarrierSync => Some(Need::Ordered),
             Durability::CheckpointSync => Some(Need::Written),
             Durability::MemoryOnly => None,
         };
-        let lsn = Lsn::new(self.wal.append(record, need)?);
+        let lsn = Lsn::new(self.wal.append(records, need)?);
         let stamp = Stamp::new(self.epoch, CommitSeq::new(lsn.get()));
         let pending = PendingCommit::new(value, lsn, stamp, self.manifest.issuer());
         if durability != Durability::StrictFullSync && self.wal.synced_through() < lsn.get() {

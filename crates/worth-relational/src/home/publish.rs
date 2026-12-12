@@ -1,10 +1,8 @@
 //! Publication: the one path by which a root delta becomes visible.
 //!
-//! Under the lanes of the branches it moves, the delta is decided against
-//! the newest root, staged (its head, indexes and derived graph built) and
-//! encoded; no other branch waits on any of it. The home lane is then held
-//! only to take the next log position, splice the staged delta onto the
-//! newest root and append its record to the WAL, which may spill. Outside
+//! A lone caller stages and encodes under its branch lanes. A queued group
+//! decides each sealed action under the home lane against the preceding
+//! successful splice. Both paths append under the home lane. Outside
 //! the home lane the record is synced if its branch asks for it — the store's
 //! group commit lets syncs of several branches share one flush — and the
 //! delta is shown to readers (see [`super::shown`]). Readers never see a
@@ -16,24 +14,25 @@
 //! root before it is spliced: the newest home rows may refuse it. Branch
 //! state cannot have moved: the lanes held it.
 
+mod cut;
+
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitSeq, Stamp};
-use worth_store::{Commit, Durability, Error as StoreError};
+use worth_id::BranchId;
 use worth_value::{encode_column, Timestamp};
 
 use super::close::WriterGuard;
+use super::group::Submission;
 use super::lanes::LaneSet;
-use super::receipt::{CommitOutcome, Receipt};
-use super::shown::Showing;
+use super::posture::PostureWakes;
+use super::receipt::CommitOutcome;
 use super::Home;
-use crate::commit::{
-    splice, stage, DbRoot, LogPosition, LoggedDelta, Observations, RootDelta, Staged,
-};
+use crate::commit::{stage, DbRoot, LoggedDelta, Observations, RootDelta, Staged};
 use crate::git::{DurabilityPolicy, Snapshot};
 use crate::lifecycle::{GatePass, GatedOp};
 use crate::Error;
+use cut::Cut;
 
 /// Whether `delta` must survive a power loss before it is shown.
 fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
@@ -78,13 +77,45 @@ impl Home {
     pub(crate) fn publish<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
-        lanes: &LaneSet,
+        lanes: LaneSet,
         observations: &Observations,
         lease_deadline: Option<Timestamp>,
         decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
     ) -> CommitOutcome {
-        self.publish_decided(pass, lanes, decide, observations, lease_deadline)
-            .unwrap_or_else(CommitOutcome::ProvenNoEffect)
+        let mut wakes = PostureWakes::default();
+        let result = self.publish_decided(
+            pass,
+            &lanes,
+            decide,
+            observations,
+            lease_deadline,
+            &mut wakes,
+        );
+        self.release_lanes(lanes, wakes);
+        result.unwrap_or_else(CommitOutcome::ProvenNoEffect)
+    }
+
+    /// The idle queue leader owns a single branch and delivers wakes
+    /// only after handing off admission.
+    pub(super) fn publish_one<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
+        action: Submission,
+        wakes: &mut PostureWakes,
+    ) -> CommitOutcome {
+        let lanes = match self.lanes(&[action.branch]) {
+            Ok(lanes) => lanes,
+            Err(error) => return CommitOutcome::ProvenNoEffect(error),
+        };
+        self.publish_decided(
+            pass,
+            &lanes,
+            action.decide,
+            &action.observations,
+            action.lease_deadline,
+            wakes,
+        )
+        .unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
 
     fn prepare<E: From<Error>>(
@@ -139,6 +170,7 @@ impl Home {
         mut decide: impl FnMut(&DbRoot) -> Result<Decision, E>,
         observations: &Observations,
         lease_deadline: Option<Timestamp>,
+        wakes: &mut PostureWakes,
     ) -> Result<CommitOutcome, E> {
         let (base, version) = match self.enter_writer(pass) {
             Ok(writer) => (writer.root.clone(), writer.home_version),
@@ -155,9 +187,9 @@ impl Home {
         {
             let base = writer.root.clone();
             let decided = self.prepare(&base, lanes, &mut decide);
-            return self.publish_prepared(writer, base, decided, observations, lease_deadline);
+            return self.publish_prepared(writer, decided, observations, lease_deadline, wakes);
         }
-        self.publish_prepared(writer, base, decided, observations, lease_deadline)
+        self.publish_prepared(writer, decided, observations, lease_deadline, wakes)
     }
 
     /// Decides a delta once, under the home lane, and publishes it: for
@@ -166,7 +198,7 @@ impl Home {
     pub(crate) fn publish_home<Op: GatedOp, E: From<Error>>(
         &self,
         pass: &GatePass<Op>,
-        lanes: &LaneSet,
+        lanes: LaneSet,
         decide: impl FnOnce(&Arc<DbRoot>) -> Result<Decision, E>,
     ) -> Result<CommitOutcome, E> {
         let writer = match self.enter_writer(pass) {
@@ -175,11 +207,15 @@ impl Home {
         };
         let base = writer.root.clone();
         let mut once = Some(decide);
-        let decided = self.prepare(&base, lanes, &mut |_| match once.take() {
+        let decided = self.prepare(&base, &lanes, &mut |_| match once.take() {
             Some(decide) => decide(&base),
             None => Err(Error::Poisoned.into()),
         });
-        self.publish_prepared(writer, base, decided, &Observations::default(), None)
+        let mut wakes = PostureWakes::default();
+        let result =
+            self.publish_prepared(writer, decided, &Observations::default(), None, &mut wakes);
+        self.release_lanes(lanes, wakes);
+        result
     }
 
     /// Judge both deadlines at one instant under the writer. With observations,
@@ -197,7 +233,8 @@ impl Home {
             }
             Ok(at)
         };
-        if observations.is_empty() && lease_deadline.is_some() {
+        if observations.is_empty() && observations.valid_until.is_none() && lease_deadline.is_some()
+        {
             now().map(drop)
         } else {
             observations.check_fresh(now)
@@ -208,117 +245,17 @@ impl Home {
     /// then syncs and shows it outside the home lane.
     fn publish_prepared<E>(
         &self,
-        mut writer: WriterGuard<'_>,
-        base: Arc<DbRoot>,
+        writer: WriterGuard<'_>,
         decided: Decided<E>,
         observations: &Observations,
         lease_deadline: Option<Timestamp>,
+        wakes: &mut PostureWakes,
     ) -> Result<CommitOutcome, E> {
-        let shared = &self.shared;
-        let mut prepared = match decided {
-            Decided::Ready(prepared) => prepared,
-            Decided::Nothing => {
-                return Ok(
-                    match self.check_publication_time(observations, lease_deadline) {
-                        Ok(()) => CommitOutcome::Committed(Receipt::unchanged()),
-                        Err(refused) => CommitOutcome::ProvenNoEffect(refused),
-                    },
-                )
-            }
-            Decided::Refused(refused) => return Err(refused),
-            Decided::NoEffect(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
-        };
-        // What readers saw before this delta: a live watch is told only
-        // what shown roots disclose, never through an unshown grant.
-        let seen = self.root();
-        let lsn = shared.store.last_lsn().get() + 1;
-        let at = LogPosition {
-            lsn,
-            stamp: Stamp::new(shared.store.epoch(), CommitSeq::new(lsn)),
-        };
-        let mut next = (*writer.root).clone();
-        let effects = match splice(&mut next, &mut prepared.staged, at) {
-            Ok(effects) => effects,
-            Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
-        };
-        // This check under the writer is the decision point. Release all
-        // revisions before even a MemoryOnly append, which can spill to disk.
-        if let Err(refused) = self.check_publication_time(observations, lease_deadline) {
-            return Ok(CommitOutcome::ProvenNoEffect(refused));
-        }
-        let appended = match shared
-            .store
-            .commit(&prepared.bytes, Durability::MemoryOnly, ())
-        {
-            Ok(appended) if appended.lsn().get() == lsn => appended,
-            Ok(_) => {
-                writer.poisoned = true;
-                return Ok(CommitOutcome::Indeterminate(Error::Corrupt(
-                    "the WAL assigned an unexpected position",
-                )));
-            }
-            Err(failed @ StoreError::TooLarge { .. }) => {
-                return Ok(CommitOutcome::ProvenNoEffect(failed.into()))
-            }
-            Err(failed) => {
-                writer.poisoned = true;
-                return Ok(CommitOutcome::Indeterminate(failed.into()));
-            }
-        };
-        let staged = Arc::new(prepared.staged);
-        let root = Arc::new(next);
-        if staged.touches_home() || staged.moves_branch_set() {
-            writer.home_version += 1;
-        }
-        if let Some(log) = writer.since_checkpoint.as_mut() {
-            log.push((Arc::clone(&staged), at));
-        }
-        let showing = Showing {
-            posture: self.posture_change(lsn, &staged, (&writer.root, &root)),
-            ready: !prepared.sync,
-            ordered: staged.touches_home() || staged.moves_branch_set(),
-        };
-        writer.root = root;
-        let shown = self.show(&mut writer, |shown, roots| {
-            shown.admit(roots, Arc::clone(&staged), at, showing)
-        });
-        drop(writer);
-        match shown {
-            Ok(wakes) => wakes.notify(),
-            Err(failed) => return Ok(CommitOutcome::Indeterminate(self.poisoned_by(failed))),
-        }
-        if prepared.sync {
-            if let Commit::Pending(pending) = appended
-                && let Err(failed) = shared.store.make_durable(pending)
-            {
-                return Ok(CommitOutcome::Indeterminate(
-                    self.poisoned_by(failed.into()),
-                ));
-            }
-            shared.synced.fetch_max(lsn, Ordering::AcqRel);
-            if let Err(failed) = self.synced_through(lsn) {
-                return Ok(CommitOutcome::Indeterminate(failed));
-            }
-        }
-        if let Err(failed) = self.await_shown(lsn) {
-            return Ok(CommitOutcome::Indeterminate(failed));
-        }
-        if let (Some(branch), false, Ok(seen), Ok(shown)) =
-            (staged.branch, staged.changes.is_empty(), seen, self.root())
-        {
-            // The branch's lane, held until now, keeps its head between
-            // the two shown roots this delta's own.
-            self.notify_live(branch, &seen, &shown, &staged.changes);
-        }
-        if staged.moves_reconciliation(&base) {
-            self.reconciliation_moved();
-        }
-        Ok(CommitOutcome::Committed(Receipt {
-            commit: staged.commit,
-            branch: staged.branch,
-            lsn,
-            effects,
-            ..Receipt::unchanged()
-        }))
+        let mut cut = Cut::new(self, &writer.root);
+        let outcome = cut.accept(self, decided, observations, lease_deadline)?;
+        Ok(match cut.flush(self, writer, wakes) {
+            Ok(()) => outcome,
+            Err(failed) => CommitOutcome::Indeterminate(failed),
+        })
     }
 }

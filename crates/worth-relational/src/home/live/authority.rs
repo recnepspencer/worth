@@ -157,7 +157,8 @@ impl WatchIndex {
         at: Timestamp,
     ) -> Option<BTreeSet<u64>> {
         let (before, after) = (&transition.before, &transition.after);
-        if !transition.change.authority || !transition.change.branches.is_empty() {
+        let change = transition.change.as_ref()?;
+        if !change.authority || !change.branches.is_empty() {
             return None;
         }
         let old = before.authority.of(&before.home_rows).ok()?;

@@ -22,37 +22,35 @@ impl Home {
     pub(super) fn show(
         &self,
         writer: &mut Writer,
+        wakes: &mut PostureWakes,
         step: impl FnOnce(&mut Shown, Roots<'_>) -> Result<Option<Publication>, Error>,
-    ) -> Result<PostureWakes, Error> {
+    ) -> Result<(), Error> {
         let published = self.root()?;
         let Writer { shown, root, .. } = writer;
         if let Some(next) = step(shown, (&published, root))? {
-            let wakes = self.install(next)?;
+            self.install(next, wakes)?;
             self.shared.shown.notify_all();
-            return Ok(wakes);
         }
-        Ok(PostureWakes::default())
+        Ok(())
     }
 
     /// Shows what a sync through `lsn` made durable.
-    pub(super) fn synced_through(&self, lsn: u64) -> Result<(), Error> {
+    pub(super) fn synced_through(&self, lsn: u64, wakes: &mut PostureWakes) -> Result<(), Error> {
         let mut writer = self.writer()?;
-        let shown = self.show(&mut writer, |shown, roots| shown.synced(lsn, roots));
+        let shown = self.show(&mut writer, wakes, |shown, roots| shown.synced(lsn, roots));
         drop(writer);
-        shown
-            .map(PostureWakes::notify)
-            .map_err(|failed| self.poisoned_by(failed))
+        shown.map_err(|failed| self.poisoned_by(failed))
     }
 
     /// Waits until the delta at `lsn` is shown, or the home is poisoned.
     pub(super) fn await_shown(&self, lsn: u64) -> Result<(), Error> {
         let mut writer = self.shared.writer.lock().map_err(|_| Error::Poisoned)?;
         loop {
-            if writer.shown.shows(lsn) {
-                return Ok(());
-            }
             if writer.poisoned {
                 return Err(Error::Poisoned);
+            }
+            if writer.shown.shows(lsn) {
+                return Ok(());
             }
             writer = self
                 .shared
@@ -87,6 +85,13 @@ impl Home {
     pub(super) fn poisoned_by(&self, failed: Error) -> Error {
         if let Ok(mut writer) = self.shared.writer.lock() {
             writer.poisoned = true;
+            // Only recovery can decide the WAL suffix. Retain the last
+            // visible head, including independent speculative branches.
+            if let Ok(visible) = self.root() {
+                writer.root = visible;
+                writer.shown = Shown::default();
+                writer.since_checkpoint = None;
+            }
         }
         self.shared.shown.notify_all();
         failed
@@ -109,15 +114,20 @@ impl Home {
     /// Releases `lanes` once their delta is shown, forgetting the lanes of
     /// branches it removed. A poisoned root keeps them: nothing commits on
     /// a poisoned home.
-    pub(super) fn release_lanes(&self, lanes: LaneSet) {
+    pub(super) fn release_lanes(&self, lanes: LaneSet, wakes: PostureWakes) {
         let held: Vec<BranchId> = lanes.branches().collect();
         drop(lanes);
-        let Ok(now) = self.root() else { return };
-        for branch in held {
-            if !now.branches.contains_key(&branch) {
-                self.shared.lanes.retire(branch);
+        if !held.is_empty()
+            && let Ok(now) = self.root()
+        {
+            for branch in held {
+                if !now.branches.contains_key(&branch) {
+                    self.shared.lanes.retire(branch);
+                }
             }
         }
+        // A callback can need any released lane, including via a queued leader.
+        wakes.notify();
     }
 
     /// Branch lanes the home keeps now, idle or held.

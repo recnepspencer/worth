@@ -66,7 +66,7 @@ impl Dispatch<'_> {
         let pass = admit::<DriveEffectsOp>(&home.shared.admission)?;
         let pin = self.pin();
         let mut renewed = None;
-        home.publish_home(&pass, &LaneSet::none(), |root| {
+        home.publish_home(&pass, LaneSet::none(), |root| {
             let mut row = record(root, pin.effect)?;
             let now = home.effect_time()?;
             let stale = || Error::StaleClaim { effect: pin.effect };
@@ -262,7 +262,7 @@ impl Home {
             let mut candidate = false;
             let mut job = None;
 
-            self.publish_home(&admitted.pass, &LaneSet::none(), |root| {
+            self.publish_home(&admitted.pass, LaneSet::none(), |root| {
                 let now = self.effect_time()?;
                 let page = due::lanes(root)?;
                 for (index, &(dest, lane)) in page.lanes.iter().enumerate() {
@@ -309,7 +309,7 @@ impl Home {
 
     fn finish_send(&self, pin: EffectPin, outcome: Option<DriverOutcome>) -> Result<(), Error> {
         let pass = admit::<ReportEffectOp>(&self.shared.admission)?;
-        self.publish_home(&pass, &LaneSet::none(), |root| {
+        self.publish_home(&pass, LaneSet::none(), |root| {
             let mut row = record(root, pin.effect)?;
             let EffectState::InFlight {
                 incarnation,
@@ -343,7 +343,7 @@ impl Home {
 
     fn finish_probe(&self, pin: EffectPin, outcome: ReconcileOutcome) -> Result<(), Error> {
         let pass = admit::<ReportEffectOp>(&self.shared.admission)?;
-        self.publish_home(&pass, &LaneSet::none(), |root| {
+        self.publish_home(&pass, LaneSet::none(), |root| {
             let row = record(root, pin.effect)?;
             let now = self.effect_time()?;
             if EffectPin::new(root.home, &row) != pin || now >= row.progress.reserved {

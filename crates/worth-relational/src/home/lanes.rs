@@ -1,9 +1,10 @@
 //! Branch writer lanes: one exclusive lane per branch. An operation holds
 //! the lanes of every branch its delta moves from deciding it (a commit's
 //! fence) until readers can see it — staging, encoding, the sync its
-//! branch asks for — so two branches never wait on each other, and a
-//! branch's next delta always stages on state the last one left visible.
-//! A commit is sealed before it takes any lane.
+//! branch asks for — so the next delta stages on visible state. Strict
+//! single-branch commits share a bounded group-commit queue. They seal
+//! before admission and wait without holding lanes. Their leader takes
+//! the lanes of the group together.
 //!
 //! An operation on several branches (a merge, an adoption, a gesture's
 //! open or close) takes their lanes in ascending [`BranchId`] order, all

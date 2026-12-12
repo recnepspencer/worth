@@ -116,7 +116,7 @@ impl Home {
     /// generation and exhausted revision in the same durable publication.
     pub fn resume_probe(&self, id: u64, expected_generation: u64) -> Result<Receipt, Error> {
         let pass = admit::<ResumeProbeOp>(&self.shared.admission)?;
-        self.publish_home(&pass, &LaneSet::none(), |root| {
+        self.publish_home(&pass, LaneSet::none(), |root| {
             let mut row = record(root, id)?;
             if !row.dispatchable
                 || row.claims != expected_generation
@@ -163,7 +163,7 @@ impl Home {
             return Err(Error::Schema("too many enabled effect destinations"));
         }
         let row = posture.cell();
-        self.publish_home(&pass, &LaneSet::none(), |_| {
+        self.publish_home(&pass, LaneSet::none(), |_| {
             Ok::<_, Error>(Some((
                 RootDelta::Home {
                     writes: vec![LoggedWrite::authored(posture_key(), Some(row))],
@@ -201,7 +201,7 @@ impl Home {
         let pass = admit::<ReportEffectOp>(&self.shared.admission)?;
         let mut answer = None;
         let receipt = self
-            .publish_home(&pass, &LaneSet::none(), |root| {
+            .publish_home(&pass, LaneSet::none(), |root| {
                 let mut found = record(root, pin.effect)?;
                 let decision = adjudicate(&found, root.home, &pin, outcome)?;
                 match decision {

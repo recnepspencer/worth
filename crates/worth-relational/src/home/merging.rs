@@ -269,7 +269,7 @@ impl Home {
             let reconciled = if fenced { rules } else { carried };
             let lanes = self.lanes(&[target, source])?;
             return self
-                .publish(&pass, &lanes, &Default::default(), None, |now| {
+                .publish(&pass, lanes, &Default::default(), None, |now| {
                     // What the target's policy demands is decided again on
                     // the head published over: a merge that now needs a
                     // commit to record its approvals on lands as one on retry.
@@ -369,8 +369,9 @@ impl Home {
             note(&mut tx)?;
         }
         tx.reconcile(carried)?;
-        self.commit_with(&pass, tx, Some(source), |now| {
-            if options.expected.is_some() && now.reference(source)?.head != from {
+        let conditional = options.expected.is_some();
+        self.commit_with(&pass, tx, Some(source), move |now| {
+            if conditional && now.reference(source)?.head != from {
                 return Err(Error::MergePlanChanged);
             }
             Ok(())

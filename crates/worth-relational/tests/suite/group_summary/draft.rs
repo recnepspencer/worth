@@ -259,8 +259,10 @@ fn home_recheck_rejects_authority_lost_after_first_admission() {
         .act(MAIN, |tx| tx.create_owner(SHEET, SCOPE))
         .unwrap()
         .0;
+    // The parked commit leads the durable queue. Use a direct fork so the
+    // revocation can pass it. Its home-row write still requires a sync.
     let other = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
         .unwrap();
     let mut tx = read(&home);
     assert_eq!(tx.group_total(SUM, owner, 7), Ok((0, 0)));
@@ -270,7 +272,9 @@ fn home_recheck_rejects_authority_lost_after_first_admission() {
     let writer = home.clone();
     let pending = spawn(move || writer.commit(tx));
     time.gate.await_parked();
-    home.act(other, |r| r.revoke(GrantTarget::Scope(SCOPE), grant))
+    let revoker = home.clone();
+    spawn(move || revoker.act(other, |r| r.revoke(GrantTarget::Scope(SCOPE), grant)))
+        .finish("revoke while the durable writer is parked")
         .unwrap();
     time.gate.release();
     stale(pending.finish("home-only effect recheck"));

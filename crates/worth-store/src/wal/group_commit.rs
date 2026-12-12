@@ -91,6 +91,9 @@ pub(crate) struct WalLog {
     health: Health,
 }
 
+mod leadership;
+use leadership::Leadership;
+
 /// The settings a log is opened with.
 pub(crate) struct WalSettings {
     pub(crate) home: HomeId,
@@ -138,31 +141,36 @@ impl WalLog {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Assigns the next LSN to `payload` and drives it to `need` (`None`:
+    /// Assigns a contiguous run and drives its last LSN to `need` (`None`:
     /// leave it in the tail unless the tail is over its byte budget).
     pub(crate) fn append(
         &self,
-        payload: RecordPayload<'_>,
+        records: &[RecordPayload<'_>],
         need: Option<Need>,
     ) -> Result<u64, Error> {
         let (lsn, spill) = {
             let mut state = self.lock();
             self.health.check()?;
-            let lsn = state.next_lsn;
-            state.next_lsn = lsn.checked_add(1).ok_or(Error::Exhausted)?;
+            let first = state.next_lsn;
+            let next = first
+                .checked_add(usize_to_u64(records.len()))
+                .ok_or(Error::Exhausted)?;
+            let bytes = records
+                .iter()
+                .map(|record| usize_to_u64(record.frame_len()))
+                .sum();
             let usage = StorageUsage {
                 wal_tail: usize_to_u64(state.tail.len_bytes()),
                 ..StorageUsage::default()
             };
-            let spill = !self.envelope.admits(
-                &usage,
-                StorageRequest::WalTail(usize_to_u64(payload.frame_len())),
-            );
-            let epoch = self.epoch;
-            state
-                .tail
-                .push(lsn, |out| encode_frame(out, lsn, epoch, payload));
-            (lsn, spill)
+            let spill = !self.envelope.admits(&usage, StorageRequest::WalTail(bytes));
+            for (lsn, &payload) in (first..next).zip(records) {
+                state
+                    .tail
+                    .push(lsn, |out| encode_frame(out, lsn, self.epoch, payload));
+            }
+            state.next_lsn = next;
+            (next - 1, spill)
         };
         match need {
             Some(need) => self.drive(lsn, need)?,
@@ -192,7 +200,6 @@ impl WalLog {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 continue;
             }
-            state.leader = true;
             let round_need = need.max(std::mem::replace(&mut state.demand, Need::Written));
             let batch = state.tail.take(
                 self.policy.max_cohort_records(),
@@ -200,10 +207,9 @@ impl WalLog {
             );
             let active = state.active;
             let active_len = state.active_len;
-            drop(state);
+            let leader = Leadership::take(self, state);
             let outcome = self.write_round(&batch, round_need, active, active_len);
-            state = self.lock();
-            state.leader = false;
+            state = leader.finish();
             match outcome {
                 Ok(round) => {
                     Self::apply(&mut state, &batch, round);
@@ -213,11 +219,9 @@ impl WalLog {
                 }
                 Err(error) => {
                     self.health.fuse(&error);
-                    self.turn.notify_all();
                     return Err(error);
                 }
             }
-            self.turn.notify_all();
         }
     }
 
@@ -322,14 +326,11 @@ impl WalLog {
             if state.durable >= state.written {
                 break;
             }
-            state.leader = true;
             let active = state.active;
             let written = state.written;
-            drop(state);
+            let leader = Leadership::take(self, state);
             let synced = sync_full(self.media.as_ref(), &active.name());
-            state = self.lock();
-            state.leader = false;
-            self.turn.notify_all();
+            state = leader.finish();
             if let Err(error) = synced {
                 self.health.fuse(&error);
                 return Err(error);

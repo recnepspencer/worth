@@ -10,6 +10,46 @@ use worth_store::{
 
 use crate::{config, Landing, ScriptedMedia};
 
+#[test]
+fn a_full_batch_assigns_one_contiguous_durable_prefix_or_refuses_before_append() {
+    let disk = RamDisk::new();
+    let (store, _) = crate::open_ram(&disk, config(1));
+    let bytes: Vec<_> = (0..=255_u8).map(|n| [n; 12]).collect();
+    let mut frames: Vec<_> = bytes.iter().map(|frame| frame.as_slice()).collect();
+    let strict = Durability::StrictFullSync;
+    let before = store.media_counters();
+    assert!(store.commit_batch(&[], strict).is_err());
+    frames.push(b"overflow");
+    assert!(store.commit_batch(&frames, strict).is_err());
+    frames.pop();
+    let large = vec![0; Store::MAX_BATCH_BYTES];
+    assert!(matches!(
+        store.commit_batch(&[b"x", &large], strict),
+        Err(Error::TooLarge { .. })
+    ));
+    assert_eq!(store.last_lsn().get(), 0);
+    assert_eq!(store.media_counters(), before);
+    let last = store
+        .commit_batch(&frames, strict)
+        .unwrap()
+        .durable()
+        .unwrap();
+    assert_eq!(last.lsn().get(), 256);
+    let spent = store.media_counters().since(&before);
+    assert_eq!(
+        (spent.writes, spent.full_syncs, spent.atomic_replaces),
+        (1, 1, 1)
+    );
+    disk.crash();
+    drop(store);
+    let (_, recovered) = crate::open_ram(&disk, config(1));
+    assert_eq!(recovered.records().len(), frames.len());
+    for (i, (record, bytes)) in recovered.records().iter().zip(frames).enumerate() {
+        assert_eq!(record.lsn().get(), i as u64 + 1);
+        assert_eq!(record.payload(), bytes);
+    }
+}
+
 const THREADS: usize = 16;
 const PER_THREAD: usize = 8;
 
@@ -136,6 +176,57 @@ fn cohort_policies_need_room_for_at_least_one_record() {
         WalGroupCommitPolicy::new(1, 0),
         Err(Error::InvalidConfig { .. })
     ));
+}
+
+#[test]
+fn panicking_append_fuses_the_open_and_releases_the_assigned_follower() {
+    let disk = RamDisk::new();
+    let gate = Arc::new(Barrier::new(2));
+    let parked = gate.clone();
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_payload_hook(Box::new(
+        move |op, _, at, bytes| {
+            if op == MediaOp::Append && bytes.ends_with(b"leader") && at == Landing::After {
+                parked.wait();
+                parked.wait();
+                panic!("device interrupted after append");
+            }
+            Ok(())
+        },
+    ));
+    let store = Arc::new(Store::open(media, config(1)).unwrap().0);
+    let strict = Durability::StrictFullSync;
+    let owner = store.clone();
+    let leader = std::thread::spawn(move || owner.commit(b"leader", strict, ()));
+    gate.wait();
+    let (send, receive) = std::sync::mpsc::channel();
+    let owner = store.clone();
+    let follower = std::thread::spawn(move || {
+        send.send(owner.commit(b"follower", strict, ())).unwrap();
+    });
+    while store.last_lsn().get() < 2 {
+        assert!(!follower.is_finished());
+        std::thread::yield_now();
+    }
+    gate.wait();
+    assert!(leader.join().is_err());
+    assert!(matches!(
+        receive.recv_timeout(Duration::from_secs(30)),
+        Ok(Err(Error::Poisoned))
+    ));
+    follower.join().unwrap();
+    assert!(matches!(
+        store.commit(b"later", strict, ()),
+        Err(Error::Poisoned)
+    ));
+    drop(store);
+    disk.crash();
+    let (again, recovered) = crate::open_ram(&disk, config(1));
+    assert!(recovered.records().is_empty());
+    assert!(again
+        .commit(b"fresh", strict, ())
+        .unwrap()
+        .durable()
+        .is_some());
 }
 
 #[test]

@@ -4,6 +4,7 @@
 //! a revocation instead of waiting for its next read.
 
 use std::num::NonZeroUsize;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_id::BranchId;
@@ -166,8 +167,7 @@ impl Home {
     /// Watch creation, polling and delivery all read the published root
     /// under the live lock. Install an authority-changing root and its
     /// decisions in that same critical section. No callback runs here.
-    pub(super) fn install(&self, next: Publication) -> Result<PostureWakes, Error> {
-        let mut wakes = PostureWakes::default();
+    pub(super) fn install(&self, next: Publication, wakes: &mut PostureWakes) -> Result<(), Error> {
         let mut live = if next.transitions.is_empty() {
             None
         } else {
@@ -175,8 +175,11 @@ impl Home {
         };
         if let Some(live) = live.as_mut() {
             for transition in &next.transitions {
-                let touched = Touched::of(&self.shared.schema, &transition.staged);
-                self.live_postures_moved(live, transition, &touched, &mut wakes.0);
+                if transition.change.is_some() {
+                    let touched = Touched::of(&self.shared.schema, &transition.staged);
+                    self.live_postures_moved(live, transition, &touched, &mut wakes.0);
+                }
+                self.notify_live(live, transition, &mut wakes.0);
             }
         }
         {
@@ -191,21 +194,29 @@ impl Home {
             let mut state = self.shared.posture.state();
             if state.watching != 0 {
                 for transition in next.transitions {
-                    wakes.0.push(state.window.publish(transition.change));
+                    if let Some(change) = transition.change {
+                        wakes.0.push(state.window.publish(change));
+                    }
                 }
             }
         }
-        Ok(wakes)
+        Ok(())
     }
 }
 
 #[derive(Default)]
-pub(super) struct PostureWakes(Vec<Wakes>);
+pub(super) struct PostureWakes(pub(super) Vec<Wakes>);
 
 impl PostureWakes {
     pub(super) fn notify(self) {
+        // Each delivery already consumed its one-shot arm. Visit every
+        // live callback and window before propagating the first panic.
+        let mut result = Ok(());
         for wakes in self.0 {
-            wakes.notify();
+            result = result.and(catch_unwind(AssertUnwindSafe(|| wakes.notify())));
+        }
+        if let Err(failure) = result {
+            resume_unwind(failure);
         }
     }
 }

@@ -191,7 +191,7 @@ impl Home {
         }
         // Custody again on the root the commit lands on: an effect claimed
         // since the replay began is sent, and its commit no longer rewinds.
-        self.commit_checked(pass, tx, |now| custody_admits(now, &node, reverting))
+        self.commit_checked(pass, tx, move |now| custody_admits(now, &node, reverting))
             .into_result()
     }
 

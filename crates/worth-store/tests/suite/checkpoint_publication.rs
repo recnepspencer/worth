@@ -37,9 +37,9 @@ fn a_checkpoint_preserves_receipts_published_during_page_flush() {
     std::thread::scope(|scope| {
         scope.spawn(|| store.checkpoint(&[root], Lsn::ZERO).unwrap());
         gate.wait();
-        let receipt = store.commit(b"later", Durability::StrictFullSync, ());
+        let receipt = store.commit_batch(&[b"later", b"latest"], Durability::StrictFullSync);
         gate.wait();
-        assert_eq!(receipt.unwrap().durable().unwrap().lsn().get(), 1);
+        assert_eq!(receipt.unwrap().durable().unwrap().lsn().get(), 2);
     });
     drop(store);
     disk.crash();

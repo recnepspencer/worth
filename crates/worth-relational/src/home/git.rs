@@ -84,8 +84,8 @@ impl Home {
         let lanes = self.lanes(branches)?;
         let mut decide = |root: &DbRoot| delta(root).map(|delta| Some((delta, None)));
         let outcome = match branches.is_empty() {
-            true => self.publish_home(pass, &lanes, |root| decide(root))?,
-            false => self.publish(pass, &lanes, &Default::default(), None, decide),
+            true => self.publish_home(pass, lanes, |root| decide(root))?,
+            false => self.publish(pass, lanes, &Default::default(), None, decide),
         };
         outcome.into_result()
     }
@@ -100,7 +100,7 @@ impl Home {
         delta: impl FnOnce(&DbRoot) -> Result<RootDelta, E>,
     ) -> Result<Receipt, E> {
         let lanes = self.lanes(branches)?;
-        let decided = self.publish_home(pass, &lanes, |root| {
+        let decided = self.publish_home(pass, lanes, |root| {
             delta(root).map(|delta| Some((delta, None)))
         });
         Ok(decided?.into_result()?)
@@ -137,23 +137,19 @@ impl Home {
             .gesture_of
             .ok_or(Error::NotAGesture(gesture))?;
         let lanes = self.lanes(&[gesture, parent])?;
-        let receipt = self
-            .publish(&pass, &lanes, &Default::default(), None, |root| {
-                root.reference(gesture)?
-                    .gesture_of
-                    .ok_or(Error::NotAGesture(gesture))?;
-                Ok(Some((
-                    RootDelta::Delete {
-                        branch: gesture,
-                        home: Vec::new(),
-                    },
-                    None,
-                )))
-            })
-            .into_result()?;
-        drop(lanes);
-        self.shared.lanes.retire(gesture);
-        Ok(receipt)
+        self.publish(&pass, lanes, &Default::default(), None, |root| {
+            root.reference(gesture)?
+                .gesture_of
+                .ok_or(Error::NotAGesture(gesture))?;
+            Ok(Some((
+                RootDelta::Delete {
+                    branch: gesture,
+                    home: Vec::new(),
+                },
+                None,
+            )))
+        })
+        .into_result()
     }
 
     /// `branch`'s protection, every flag of it, as its home row holds it.

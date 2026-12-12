@@ -151,7 +151,7 @@ impl Home {
 
     /// After a shown delta moved a branch's stamp or the set of branches:
     /// delivers the status to watchers if the pending set just emptied.
-    pub(super) fn reconciliation_moved(&self) {
+    pub(super) fn reconciliation_moved(&self, wakes: &mut super::posture::PostureWakes) {
         let mut state = self.shared.reconciliation.state();
         if state.watching == 0 {
             return;
@@ -162,9 +162,7 @@ impl Home {
         let emptied = now.all_reconciled && !state.all;
         state.all = now.all_reconciled;
         if emptied {
-            let wakes = state.window.publish(now);
-            drop(state);
-            wakes.notify();
+            wakes.0.push(state.window.publish(now));
         }
     }
 

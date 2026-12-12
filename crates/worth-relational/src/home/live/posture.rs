@@ -121,7 +121,9 @@ impl Home {
         if live.watches.is_empty() {
             return;
         }
-        let change = &transition.change;
+        let Some(change) = &transition.change else {
+            return;
+        };
         let (before, after) = (&*transition.before, &*transition.after);
         let at = self.now().ok();
         let affected = at.and_then(|at| live.authority.affected_watches(transition, at));
