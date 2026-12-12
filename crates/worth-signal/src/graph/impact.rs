@@ -80,9 +80,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                                     .deps
                                     .get(worth_id::u32_to_usize(i))
                             });
-                            if let Some(Dep::Range {
-                                part: Some(part), ..
-                            }) = dep
+                            if let Some(Dep::Range { keys, .. }) = dep
+                                && let Some(part) = &keys.part
                                 && !state.layout.alike(part, key)
                             {
                                 return;

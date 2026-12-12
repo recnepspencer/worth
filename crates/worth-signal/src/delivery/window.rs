@@ -65,7 +65,7 @@ impl<T> DeliveryWindow<T> {
     pub fn new(capacity: NonZeroUsize) -> Self {
         Self {
             ring: ring_new(worth_id::usize_to_u64(capacity.get())),
-            slots: (0..capacity.get()).map(|_| None).collect(),
+            slots: Vec::new(),
             max_bytes: None,
             retained_bytes: 0,
             subscribers: BTreeMap::new(),
@@ -83,7 +83,7 @@ impl<T> DeliveryWindow<T> {
     }
 
     pub fn capacity(&self) -> usize {
-        self.slots.len()
+        usize::try_from(self.ring.capacity).unwrap_or(usize::MAX)
     }
 
     /// The byte bound, when one is set.
@@ -160,7 +160,7 @@ impl<T> DeliveryWindow<T> {
     }
 
     /// Publishes `item`, charged at no bytes, evicting the oldest item if
-    /// the window is full. Constant work, whatever the subscribers; returns
+    /// the window is full. Amortized constant work, whatever the subscribers; returns
     /// the wakes owed to subscribers that were caught up.
     pub fn publish(&mut self, item: T) -> Wakes {
         self.publish_charged(item, ChargedBytes::ZERO)
@@ -175,11 +175,10 @@ impl<T> DeliveryWindow<T> {
         let (ring, _evicted) = ring_push(before, self.retired_by(bytes.get()));
         self.release(&before, ring.oldest.min(before.next));
         self.ring = ring;
+        self.grow();
         if ring.oldest < ring.next {
             let slot = ring_slot(&ring, ring.next - 1);
             let item = Arc::new(item);
-            // `ring_slot` answers below the ring's capacity, which is the
-            // slot count.
             if let Some(retained) = self.slots.get_mut(slot) {
                 *retained = Some(Retained {
                     item,
@@ -189,6 +188,23 @@ impl<T> DeliveryWindow<T> {
             }
         }
         Wakes(std::mem::take(&mut self.armed))
+    }
+
+    fn grow(&mut self) {
+        // Before the first wrap each publication advances by one physical
+        // slot, even when the byte bound immediately retires its item.
+        // Grow geometrically, without reserving beyond the item bound.
+        if self.slots.len() < self.capacity() {
+            if self.slots.len() == self.slots.capacity() {
+                let extra = self
+                    .slots
+                    .len()
+                    .max(1)
+                    .min(self.capacity() - self.slots.len());
+                self.slots.reserve_exact(extra);
+            }
+            self.slots.push(None);
+        }
     }
 
     /// How many items beyond the one the item bound evicts must leave so

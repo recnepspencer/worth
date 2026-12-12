@@ -349,9 +349,7 @@ fn dep_of<K>(read: SettledRead<K>) -> Dep<K> {
             newest,
         } => Dep::Range {
             source: source.index(),
-            low,
-            high,
-            part,
+            keys: std::sync::Arc::new(super::dependency::RangeKeys { low, high, part }),
             seen: CountAndMaxStamp::new(count, newest),
         },
     }

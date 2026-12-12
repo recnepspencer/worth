@@ -113,20 +113,6 @@ impl From<(u32, WalkDirection)> for Route<'_> {
     }
 }
 
-/// The adjacency ranges `entity` has in `direction` over `relation`, each
-/// a key range whose rows' items are the neighbours.
-fn ranges(
-    entity: EntityId,
-    relation: u32,
-    direction: WalkDirection,
-) -> Vec<std::ops::RangeInclusive<RowKey>> {
-    match direction {
-        WalkDirection::Out => vec![out_range(entity, relation)],
-        WalkDirection::In => vec![in_range(entity, relation)],
-        WalkDirection::Both => vec![out_range(entity, relation), in_range(entity, relation)],
-    }
-}
-
 /// What a walk reads.
 pub(crate) trait Adjacency {
     type Fault;
@@ -152,17 +138,21 @@ fn neighbours<A: Adjacency>(
     relation: u32,
     direction: WalkDirection,
     entity: EntityId,
-) -> Result<BTreeSet<EntityId>, A::Fault> {
-    let mut found = BTreeSet::new();
-    for range in ranges(entity, relation, direction) {
-        reader.scan(&range, &mut |neighbour| {
-            found.insert(neighbour);
-        })?;
+    found: &mut BTreeSet<EntityId>,
+) -> Result<(), A::Fault> {
+    let mut add = |neighbour| {
+        found.insert(neighbour);
+    };
+    if matches!(direction, WalkDirection::Out | WalkDirection::Both) {
+        reader.scan(&out_range(entity, relation), &mut add)?;
         if reader.truncated() {
-            break;
+            return Ok(());
         }
     }
-    Ok(found)
+    if matches!(direction, WalkDirection::In | WalkDirection::Both) {
+        reader.scan(&in_range(entity, relation), &mut add)?;
+    }
+    Ok(())
 }
 
 /// The canonical breadth-first walk from `roots` along `route` within
@@ -181,7 +171,7 @@ pub(crate) fn breadth_first<'r, A: Adjacency>(
     let mut candidates: BTreeSet<EntityId> = roots.iter().copied().collect();
     let mut distance = 0;
     loop {
-        let mut level = Vec::new();
+        let start = walked.steps.len();
         for entity in candidates {
             if seen.contains(&entity) || !reader.admits(entity)? {
                 continue;
@@ -189,10 +179,14 @@ pub(crate) fn breadth_first<'r, A: Adjacency>(
             if !walked.take((distance, entity), limit) {
                 break;
             }
-            seen.insert(entity);
-            level.push(entity);
+            // A path deduplicates within a level only, which the
+            // candidate set already guarantees.
+            if let Route::Along(_) | Route::Union(_) = route {
+                seen.insert(entity);
+            }
         }
-        let found = target.is_some_and(|target| level.contains(&target));
+        let level = walked.steps.get(start..).unwrap_or_default();
+        let found = target.is_some_and(|target| level.iter().any(|(_, id)| *id == target));
         let hops = route.hops(distance);
         if walked.truncated
             || found
@@ -202,13 +196,10 @@ pub(crate) fn breadth_first<'r, A: Adjacency>(
         {
             return Ok(walked);
         }
-        if let Route::Path(_) = route {
-            seen.clear();
-        }
         candidates = BTreeSet::new();
-        'expand: for entity in level {
+        'expand: for &(_, entity) in level {
             for &(relation, direction) in hops {
-                candidates.extend(neighbours(reader, relation, direction, entity)?);
+                neighbours(reader, relation, direction, entity, &mut candidates)?;
                 if reader.truncated() {
                     // Return the sorted part of the next level already reached.
                     walked.truncated = true;
@@ -235,7 +226,9 @@ pub(crate) fn adjacent<A: Adjacency>(
         return Ok(walked);
     }
     let limit = WalkLimit::new(1, rows);
-    for neighbour in neighbours(reader, relation, direction, from)? {
+    let mut found = BTreeSet::new();
+    neighbours(reader, relation, direction, from, &mut found)?;
+    for neighbour in found {
         if reader.admits(neighbour)? && !walked.take((1, neighbour), limit) {
             break;
         }

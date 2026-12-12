@@ -291,3 +291,36 @@ fn a_nonmatching_edit_does_not_delay_revocation_of_a_paced_page() {
     assert_eq!(calls.load(Ordering::SeqCst), before.wakes_delivered + 1);
     assert_eq!(page.poll(), Seen::Rows(0));
 }
+
+#[test]
+fn simultaneous_point_pages_keep_distinct_predicates_and_recheck_revocation() {
+    let World {
+        editor,
+        viewer,
+        home,
+        ..
+    } = world();
+    let a = insert(&editor, "one", 1);
+    let b = insert(&editor, "two", 2);
+    set(&editor, b, Account::CODE, 2);
+    let page = |code| {
+        let (mut page, _) = held(viewer.live(OpenByCode { code }, Pace::immediate()).unwrap());
+        assert_eq!(page.poll(), Seen::Rows(1));
+        page
+    };
+    let (mut first, mut twin, mut other, mut delayed) = (page(1), page(1), page(2), page(2));
+    commit(&editor, |draft| {
+        draft.set(a, Account::RANK, 41)?;
+        draft.set(b, Account::RANK, 42)
+    });
+    for (page, code) in [(&mut first, 1), (&mut twin, 1), (&mut other, 2)] {
+        assert_eq!(page.poll(), Seen::Rows(1));
+        fresh(page, &viewer, code);
+    }
+    let gov = home.governance();
+    gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"viewer"))
+        .unwrap();
+    assert_eq!(delayed.poll(), Seen::Rows(0));
+    assert_eq!(twin.poll(), Seen::Rows(0));
+    assert_eq!(first.poll(), Seen::Rows(0));
+}

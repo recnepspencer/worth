@@ -15,7 +15,7 @@ use worth_value::Value;
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::rows::{directory_range, EntityBundle, RowKey, Scope, PRESENCE};
+use crate::rows::{directory_range, DirectoryRow, EntityBundle, RowKey, Scope, PRESENCE};
 use crate::Error;
 
 /// An entity's requested field cells as one audience observes them, with
@@ -43,6 +43,10 @@ impl ReadView {
         entities: &[EntityId],
         aspects: &[SchemaAspectId],
     ) -> Result<Vec<DisclosedFields>, Error> {
+        if entities.len() == 1 {
+            return self
+                .disclose(|disclosure| self.fields_in(disclosure, entities, None, aspects, None));
+        }
         self.batch_fields(entities.to_vec(), None, aspects, None)
     }
 
@@ -55,12 +59,31 @@ impl ReadView {
         aspects: &[SchemaAspectId],
         charge: Option<(&Work, ChargedBytes)>,
     ) -> Result<Vec<DisclosedFields>, Error> {
-        self.batch_fields(
-            self.table_candidates(table, cluster)?,
-            cluster,
-            aspects,
-            charge,
-        )
+        if cluster.is_some() {
+            return self.batch_fields(
+                self.table_candidates(table, cluster)?,
+                cluster,
+                aspects,
+                charge,
+            );
+        }
+        // The directory has exactly one placement per entity, in entity
+        // order. Reuse it instead of descending the same tree per row.
+        let mut placements = Vec::new();
+        let mut failure = None;
+        self.rows().scan(
+            &directory_range(table),
+            |key, atom| match DirectoryRow::decode(atom.cell()) {
+                Ok(at) => placements.push((key.entity(), Some(at))),
+                Err(error) => failure = Some(error),
+            },
+        )?;
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        self.disclose(|disclosure| {
+            self.project_fields(disclosure, placements.into_iter(), None, aspects, charge)
+        })
     }
 
     fn batch_fields(
@@ -84,10 +107,32 @@ impl ReadView {
         aspects: &[SchemaAspectId],
         charge: Option<(&Work, ChargedBytes)>,
     ) -> Result<Vec<DisclosedFields>, Error> {
+        self.project_fields(
+            disclosure,
+            ids.iter().map(|&id| (id, None)),
+            cluster,
+            aspects,
+            charge,
+        )
+    }
+
+    fn project_fields(
+        &self,
+        disclosure: &Disclosure<'_>,
+        candidates: impl ExactSizeIterator<Item = (EntityId, Option<DirectoryRow>)>,
+        cluster: Option<u64>,
+        aspects: &[SchemaAspectId],
+        charge: Option<(&Work, ChargedBytes)>,
+    ) -> Result<Vec<DisclosedFields>, Error> {
         let selection = self.selection(aspects)?;
+        let count = candidates.len();
         let mut rows = Vec::new();
-        for &entity in ids {
-            let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
+        for (entity, placement) in candidates {
+            let located = match placement {
+                Some(at) => Self::disclose_placement(entity, at, disclosure)?,
+                None => self.locate_in(entity, disclosure)?,
+            };
+            let DisclosedLookup::Visible(at) = located else {
                 continue;
             };
             if cluster.is_some_and(|id| at.cluster() != id) {
@@ -101,7 +146,7 @@ impl ReadView {
             let bundle = self.rows().bundle(&at.key(PRESENCE))?;
             rows.push(selection.read(disclosure, at.row(), bundle.as_deref(), None)?);
         }
-        self.note_projected(ids.len(), rows.len());
+        self.note_projected(count, rows.len());
         self.note_fields(rows.len(), aspects.len());
         Ok(rows)
     }

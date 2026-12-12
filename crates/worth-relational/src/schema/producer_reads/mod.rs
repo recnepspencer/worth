@@ -114,6 +114,9 @@ pub struct DerivedReads<'r, 'g> {
     schema: &'r Schema,
     /// The owner entity the subject is disclosed with, once read.
     discloser_of_subject: Option<Option<EntityId>>,
+    // The first lookup records the directory dependency for this
+    // evaluation. All the subject's other aspects share that placement.
+    subject_placement: Option<Option<DirectoryRow>>,
 }
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
@@ -130,15 +133,26 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             output,
             schema,
             discloser_of_subject: None,
+            subject_placement: None,
         }
     }
 
     /// Where `entity` lives on the branch, or `None` if it does not exist.
     fn placement(&mut self, entity: EntityId) -> Result<Option<DirectoryRow>, Unproduced> {
-        self.tracked(&directory_key(entity))?
+        if entity == self.subject
+            && let Some(known) = self.subject_placement
+        {
+            return Ok(known);
+        }
+        let placement = self
+            .tracked(&directory_key(entity))?
             .map(|cell| DirectoryRow::decode(&cell))
             .transpose()
-            .map_err(|_| Unproduced::refused("an entity directory row does not decode"))
+            .map_err(|_| Unproduced::refused("an entity directory row does not decode"))?;
+        if entity == self.subject {
+            self.subject_placement = Some(placement);
+        }
+        Ok(placement)
     }
 
     /// Whether `entity` exists on the branch.

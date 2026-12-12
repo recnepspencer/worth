@@ -25,8 +25,8 @@ use crate::indexes::IndexSet;
 use crate::lifecycle::{CommitOp, GatePass, Holder, Transition};
 use crate::naming::PostureCheck;
 use crate::rows::{
-    aspect_key, cell, locate, require, Committed, DirectoryRow, Draft, RowKey, Scope,
-    RESERVED_CLUSTERS,
+    aspect_key, cell, locate, require, Committed, DirectoryRow, Draft, RowChange, RowKey, RowSpace,
+    Scope, RESERVED_CLUSTERS,
 };
 use crate::schema::Schema;
 use crate::Error;
@@ -316,21 +316,24 @@ impl Tx {
             query: *query,
             seen,
         });
-        spatial_answer(
-            &self.schema,
-            &self.candidate(self.commit_clock()?)?.indexes,
-            aspect,
-            query,
-        )
+        spatial_answer(&self.schema, &self.candidate(None)?.indexes, aspect, query)
     }
 
-    /// The head this action would publish at branch clock `clock`: its row
-    /// changes applied to the base rows and fed to the base indexes, exactly
-    /// as recovery replay rebuilds them.
-    pub(crate) fn candidate(&self, clock: u64) -> Result<Snapshot, Error> {
+    /// Share the graph's final row tree only for this transaction's
+    /// identical phased changes. Later writes require a fresh application.
+    pub(crate) fn candidate(
+        &self,
+        materialized: Option<(Vec<RowChange>, RowSpace)>,
+    ) -> Result<Snapshot, Error> {
         let changes = self.rows.changes()?;
-        let mut rows = self.rows.base().clone();
-        rows.apply_phased(&changes, clock)?;
+        let rows = match materialized {
+            Some((applied, rows)) if applied == changes => rows,
+            _ => {
+                let mut rows = self.rows.base().clone();
+                rows.apply_phased(&changes, self.commit_clock()?)?;
+                rows
+            }
+        };
         let indexes = feed_indexes(
             &self.schema,
             self.indexes.clone(),

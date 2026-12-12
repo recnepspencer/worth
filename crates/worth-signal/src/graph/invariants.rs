@@ -47,7 +47,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     Dep::Row { source, key, .. } => {
                         row_reads.insert((*source, key.clone(), node));
                     }
-                    Dep::Range { low, high, .. } => range_reads += usize::from(low <= high),
+                    Dep::Range { keys, .. } => range_reads += usize::from(keys.low <= keys.high),
                 }
             }
             assert_eq!(

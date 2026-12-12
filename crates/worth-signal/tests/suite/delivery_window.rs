@@ -19,6 +19,15 @@ fn items(delivery: Delivery<u64>) -> Vec<u64> {
 }
 
 #[test]
+fn a_large_logical_window_needs_only_the_slots_published() {
+    let mut window = window(usize::MAX);
+    let reader = window.subscribe();
+    assert_eq!(window.capacity(), usize::MAX);
+    window.publish(7).notify();
+    assert_eq!(items(window.poll(reader).expect("poll")), [7]);
+}
+
+#[test]
 fn burst_of_10_into_capacity_4_reports_exactly_6_missed_then_keeps_the_newest() {
     let mut window = window(4);
     let reader = window.subscribe();
