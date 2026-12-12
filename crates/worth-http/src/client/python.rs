@@ -52,6 +52,8 @@ pub(super) fn module_name(name: String) -> String {
 fn attribute(name: &str) -> String {
     if !matches!(name, "bool" | "int" | "str" | "Omitted")
         && !name.starts_with("nested_")
+        && !name.contains("__")
+        && !name.ends_with('_')
         && !keyword(name)
         && name.starts_with(|c: char| c.is_ascii_alphabetic())
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
@@ -71,6 +73,10 @@ fn scalar(kind: Scalar) -> (&'static str, &'static str, &'static str) {
         Scalar::Text | Scalar::Decimal | Scalar::Entity => ("str", "text", ""),
         Scalar::Signed | Scalar::Timestamp => ("int", "integer", ""),
         Scalar::Unsigned => ("int", "integer", ", True"),
+        Scalar::I8 => ("int", "integer", ", False, 8"),
+        Scalar::I16 => ("int", "integer", ", False, 16"),
+        Scalar::U8 => ("int", "integer", ", True, 8"),
+        Scalar::U16 => ("int", "integer", ", True, 16"),
         Scalar::I32 => ("int", "integer", ", False, 32"),
         Scalar::U32 => ("int", "integer", ", True, 32"),
     }
@@ -147,7 +153,7 @@ fn record(name: &str, fields: &[JsonField], input: bool, exports: &mut String) -
     let mut members = String::new();
     let mut values = String::new();
     let mut keys = String::new();
-    for (index, field) in fields.iter().enumerate() {
+    for field in fields {
         let key = quote(field.name);
         let attr = attribute(field.name);
         let source = if input {
@@ -161,7 +167,7 @@ fn record(name: &str, fields: &[JsonField], input: bool, exports: &mut String) -
                 (ty.to_owned(), format!("{decoder}({source}{bounds})"))
             }
             FieldKind::Record(children) => {
-                let child = format!("nested_{name}_{index}");
+                let child = format!("nested_{name}__{attr}");
                 exports.push_str(&format!(", {child}"));
                 nested.push_str(&record(&child, children, input, exports));
                 (child.clone(), format!("_{child}({source})"))
@@ -174,7 +180,7 @@ fn record(name: &str, fields: &[JsonField], input: bool, exports: &mut String) -
         if input {
             let line = format!("data[{key}] = {decode}\n");
             if field.optional() {
-                ty.push_str(" | Omitted = _field(default=Omitted.FIELD, kw_only=True)");
+                ty.push_str(" | Omitted = _field(default=Omitted.FIELD)");
                 values.push_str(&format!(
                     "    if {source} is not Omitted.FIELD:\n        {line}"
                 ));
@@ -200,8 +206,9 @@ fn record(name: &str, fields: &[JsonField], input: bool, exports: &mut String) -
     } else {
         format!("def _{name}(value: object) -> {name}:\n    fields = record(value, ({keys}))\n    return {name}(\n{values}    )")
     };
+    let kw = if input { ", kw_only=True" } else { "" };
     format!(
-        "{nested}@dataclass(frozen=True, slots=True)\nclass {name}:\n{members}\n\n{function}\n\n\n"
+        "{nested}@dataclass(frozen=True, slots=True{kw})\nclass {name}:\n{members}\n\n{function}\n\n\n"
     )
 }
 

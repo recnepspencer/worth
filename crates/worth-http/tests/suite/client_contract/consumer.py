@@ -3,7 +3,7 @@ import json
 from http.client import HTTPConnection
 from os import environ
 
-from client import (Response, get_board, get_flags, get_owners, post_flags,
+from client import (live_regions, Response, get_board, get_flags, get_owners, post_flags,
                     post_flags_input, post_flags_output, post_wide, post_wide_input)
 
 
@@ -15,6 +15,14 @@ def request(method, path, body=None, headers=None, *, identity="verified"):
     conn.close()
     return response
 
+
+reset, delta, fresh = json.loads(environ["REGIONS"])
+regions = live_regions.hold(lambda _: None)
+regions.receive(reset)
+regions.receive(delta)
+latest = live_regions.decode(fresh).value
+assert [b.key for b in regions.page] == [-(2**63), 4]
+assert regions.page == latest.page and regions.cursor == latest.cursor
 
 page = get_owners(request)
 assert page.etag.startswith('"') and page.etag.endswith('"')
@@ -32,20 +40,26 @@ assert refusal.problem.code == "UNAUTHENTICATED" and not refusal.problem.retryab
 for body in ("{", '[{"id":"id","fields":{"owner":false}}]', '[{"id":"id","fields":{}}]'):
     assert get_owners(lambda m, p: Response(200, body, page.etag)).kind == "decode"
 
-from client import post_edit, post_edit_input, nested_post_edit_input_2
+try:
+    post_flags_input(True, 1)
+    raise AssertionError("input order is not a contract")
+except TypeError:
+    pass
 
-edit = post_edit_input(True, 4, nested_post_edit_input_2("hello"))
+from client import post_edit, post_edit_input, nested_post_edit_input__detail
+
+edit = post_edit_input(enabled=True, revision=4, detail=nested_post_edit_input__detail(mro="hello"))
 edited = post_edit(request, edit)
 assert edited.ok and edited.value.detail.mro == "hello"
 assert edited.value.detail.count == 0 and edited.value.detail.note is None
-assert post_edit(request, post_edit_input(True, 4, nested_post_edit_input_2("hi", note="n"))).value.detail.note == "n"
+assert post_edit(request, post_edit_input(enabled=True, revision=4, detail=nested_post_edit_input__detail(mro="hi", note="n"))).value.detail.note == "n"
 try:
     post_edit(request, edit, if_match=page.etag)
     raise AssertionError("unconditional action exposed If-Match")
 except TypeError:
     pass
 
-flag = post_flags_input(True, 2**32 - 1)
+flag = post_flags_input(enabled=True, revision=2**32 - 1)
 tag = get_flags(request).etag
 for bad_tag in ('W/"weak"', 'bare', '"a"b"', '"line\n"', '*'):
     assert post_flags(lambda *_: 1 / 0, flag, if_match=bad_tag).kind == "decode"
@@ -56,7 +70,7 @@ assert asdict(get_flags(request).page[0].fields)["_key_636c617373"] is True
 replay = post_flags(request, flag, idempotency_key="flag", if_match=tag)
 assert replay.outcome == "Replayed" and replay.route == "/flags" and replay.committed
 assert not hasattr(replay, "value")
-conflict = post_flags(request, post_flags_input(False, 0), idempotency_key="flag", if_match=tag)
+conflict = post_flags(request, post_flags_input(enabled=False, revision=0), idempotency_key="flag", if_match=tag)
 assert conflict.kind == "problem" and conflict.problem.status == 409 and conflict.problem.code == "KEY_CONFLICT"
 stale = post_flags(request, flag, if_match=tag)
 assert stale.kind == "problem" and stale.problem.status == 412
@@ -65,9 +79,9 @@ assert denied.kind == "problem" and denied.problem.status == 401
 for body in ("{", '{"outcome":"Executed","result":{"applied":true,"revision":true}}',
              '{"outcome":"Replayed","route":"/other","committed":true}'):
     assert post_flags(lambda *_: Response(200, body), flag).kind == "decode"
-wide = post_wide(request, post_wide_input(-(2**63), 2**64 - 1))
+wide = post_wide(request, post_wide_input(signed=-(2**63), unsigned=2**64 - 1))
 assert wide.outcome == "Executed" and asdict(wide.value) == {"signed": -(2**63), "unsigned": 2**64 - 1}
-assert post_wide(request, post_wide_input(0, 2**64)).kind == "decode"
+assert post_wide(request, post_wide_input(signed=0, unsigned=2**64)).kind == "decode"
 
 from base64 import b64encode
 from os import urandom
@@ -117,9 +131,10 @@ for length in (5, 2**64):
 ticket = media_file.create(media).value
 appended = media_file.append(media, ticket, bytes(65536)).value
 assert appended.offset == 65536 and media_file.inspect(media, ticket.token).value == appended
-for n in (0, appended.offset + 6):
+for n in (0, appended.offset, appended.offset + 6):
     ack = lambda *_: MediaResponse(204, b"", {"Upload-Offset": str(n)})
-    assert media_file.append(ack, appended, data).kind == "decode"
+    assert media_file.finish(ack, appended, data).kind == "decode"
+    assert media_file.append(ack, appended, data).ok == (n == appended.offset)
 assert media_file.append(media, appended, data).value == appended
 assert media_file.finish(media, ticket, data).problem.code == "UPLOAD_OFFSET"
 assert media_file.finish(media, appended, data).value == 204
@@ -164,7 +179,7 @@ groups = listen(live_by_owner, held=buckets)
 initial = groups()
 assert isinstance(initial, Reset) and initial.page[0].key == owner.fields.owner
 assert initial.page[0].sum == 2**63 - 1 and initial.page[0].count == 1
-assert post_change(request, post_change_input(False)).outcome == "Executed"
+assert post_change(request, post_change_input(enabled=False)).outcome == "Executed"
 update = flags()
 assert isinstance(update, Delta) and update.cursor != reset.cursor
 assert resume() == update
@@ -204,6 +219,6 @@ assert held.page == () and held.cursor == "c"
 
 from awkward import get_labels
 key = 'x"\\\n]; raise Exception() #'
-labels = get_labels(lambda *_: Response(200, json.dumps([{"id":"a","fields":{key:True,"mro":True,"__init__":False,"bool":True}}]), '"tag"'))
+labels = get_labels(lambda *_: Response(200, json.dumps([{"id":"a","fields":{key:True,"mro":True,"__init__":False,"bool":-2147483648}}]), '"tag"'))
 assert labels.ok and labels.page[0].fields.mro is True
-assert list(asdict(labels.page[0].fields).values()) == [True, True, False, True]
+assert list(asdict(labels.page[0].fields).values()) == [True, True, False, -2147483648]

@@ -919,6 +919,19 @@ Handle a server `Problem` separately from a local `decode` failure.
 Generated TypeScript uses extensionless imports for CommonJS or bundlers.
 NodeNext in ESM mode requires explicit file extensions.
 
+```ts
+import {get_owners} from './generated';
+
+const result = await get_owners(request);
+if (result.ok) {
+  for (const row of result.page) showOwner(row.id, row.fields.owner);
+} else if (result.kind === 'problem') {
+  showProblem(result.problem);
+} else {
+  showDecodeFailure();
+}
+```
+
 In Python 3.10+, the result tag tells the type checker which payload exists.
 Mypy accepts `if res.ok`. With Pyright use the explicit comparison below.
 
@@ -937,8 +950,11 @@ else:
 
 For a typed action use `json_record!` to declare the Rust records once.
 Enable the `derive` feature of `serde` in the service. The macro generates
-both serde directions and the client fields. Mount the action on the same
-router before planning.
+both serde directions and a typed record codec. Mounting with `JsonAction::of()`
+uses that codec for the wire data and the client fields. It accepts doc
+comments, derives such as `#[derive(Debug, Clone)]` and combined field
+attributes such as `#[serde(rename = "version", default)]`. Mount the
+action on the same router before planning.
 
 ```rust
 use worth_http::{json_record, ActionCodec, JsonAction};
@@ -964,18 +980,20 @@ routes.action::<Update, SetFlag>("/flags", set_flag)?;
 ```
 
 Fields can be `bool`, `String`, `i32`, `u32`, `i64`, `u64` or nested
-records. Inputs may omit `Option` and defaulted fields. Only `Option`
+records. Inputs may omit `Option` and defaulted fields. TypeScript also
+accepts `undefined` for omission. Only `Option`
 accepts null. Outputs contain every field, including nulls. Other serde
 transforms and unsupported types fail compilation. The router rejects
 unexpected fields before execution and checks results before commit.
-Python gives each nested record a constructor named after its enclosing
-type and zero-based field position. Optional arguments are keyword-only.
+Python action inputs use keyword-only arguments at every depth. Each
+nested constructor uses its enclosing type and field name, so changing
+the declaration order preserves the call.
 Reserved or non-identifier field names use `_key_` plus UTF-8 hex.
 
 An `ActionAdapter` receives method, path, JSON body text and headers. Add
 authentication and forward the supplied headers unchanged. Call
 `await post_flags(send, {enabled: true, details: {label: "A"}}, {idempotencyKey: "edit-1"})` in
-TypeScript or `post_flags(send, post_flags_input(True, nested_post_flags_input_1("A")), idempotency_key="edit-1")`
+TypeScript or `post_flags(send, post_flags_input(enabled=True, details=nested_post_flags_input__details(label="A")), idempotency_key="edit-1")`
 in Python. For `conditional_action`, pass the quoted ETag as `ifMatch` or
 `if_match`. The generated clients refuse weak and malformed tags locally.
 Only conditional mounts expose that option and the OpenAPI header. An `Executed` result
@@ -983,10 +1001,11 @@ has a typed value; `Replayed` confirms the route and commit without returning
 the value again. Handle `problem` (including a 409 key conflict or 412 stale
 ETag) separately from `decode` (invalid input or malformed response).
 
-Use `ClientTarget::Python` for exact 64-bit integers or
-`ClientTarget::OpenApi` for an OpenAPI 3.1 document. TypeScript refuses
-signed and unsigned 64-bit action fields, selected query fields, group keys
-and microsecond timestamps with `LossyNumber`. Every mount must be
+Python decodes integers as `int`. TypeScript pages, patches and group keys
+use `number` through 32 bits and `bigint` for 64-bit integers and microsecond
+timestamps. Wide values require a JSON reviver with source access, such as
+Node 24. TypeScript refuses 64-bit **action** fields with `LossyNumber`.
+Use `ClientTarget::OpenApi` for an OpenAPI 3.1 document. Every mount must be
 describable. Custom codecs without `PAGE` or `JSON`, parameterized queries,
 custom group key encoders, custom blob resolvers, secret mounts and
 unsupported scalars fail generation with the method, path and reason.
@@ -1004,10 +1023,11 @@ distinct paths. Symlinks and parent traversal are refused.
 Sync preserves unchanged mtimes, replaces changed files by sibling rename,
 removes only retired entries and publishes the manifest last. Each rename
 is atomic. A failed I/O operation can leave a partially applied bundle.
-Restore the last clean bundle before retrying. The watcher and startup
-sync share a `.worth-client-sync` directory lock. Startup fails if busy,
-and the watcher waits up to 30 seconds per attempt. After an abrupt process
-exit, remove an abandoned lock only after checking that all writers stopped.
+Retry the same revision. Both writers accept files that already match the
+incoming bytes, including files written before the first manifest. They
+serialize publication with an OS lock on `.worth-client-sync/writer`.
+The OS releases it on exit. Ignore that directory in version control and
+leave it in place while writers are running.
 On macOS, canonicalize `/tmp` before joining the output path because
 `sync_dir` rejects symlinked ancestors.
 
@@ -1079,8 +1099,10 @@ finally:
 
 The subscription applies row `Enter` at its index, `Leave` by ID and `Update` only to fields in
 the patch. An omitted key (Python `Omitted.FIELD`) leaves the previous
-value intact. An explicit null clears it. Groups replace a bucket on
-`Upsert` and discard the key on `Remove`. Aggregate count, sum and non-null
+value intact. An explicit null clears it. Groups discard a key on `Remove`.
+Each `Upsert` carries `at` and `bucket`. The subscription inserts or
+replaces at that server position, preserving reset order even for keys
+whose encoded strings sort differently. Aggregate count, sum and non-null
 bounds decode to Python `int` or TypeScript `bigint`. The latter requires
 a JSON.parse reviver with source access, such as Node 24. Decoding fails
 on engines that cannot recover the original integer token.

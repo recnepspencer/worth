@@ -72,7 +72,7 @@ fn shared_board_wakes_for_one_disclosed_field_and_transmits_only_its_patch() -> 
     };
     assert_eq!(
         changes,
-        vec![json!({"Upsert":{"key":4,"sum":65,"count":1,"min":65,"max":65}})]
+        vec![json!({"Upsert":{"at":0,"bucket":{"key":4,"sum":65,"count":1,"min":65,"max":65}}})]
     );
     for id in [socket, events, resumed] {
         r.disconnect(id);

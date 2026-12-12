@@ -65,6 +65,7 @@ class Bucket(Generic[K]):
 
 @dataclass(frozen=True, slots=True)
 class Upsert(Generic[K]):
+    at: int
     bucket: Bucket[K]
 
 
@@ -211,22 +212,24 @@ def group_route(path: str, key: Callable[[object], K]) -> LiveRoute[Bucket[K], U
     def change(v: object) -> Upsert[K] | Remove[K]:
         tag, body = _tag(v)
         if tag == "Upsert":
-            return Upsert(bucket(body))
+            data = record(body, ("at", "bucket"))
+            return Upsert(integer(data["at"], True), bucket(data["bucket"]))
         if tag == "Remove":
             return Remove(key(record(body, ("key",))["key"]))
         raise ValueError
 
     def apply(page: list[Bucket[K]], delta: Upsert[K] | Remove[K]) -> None:
-        identity = delta.key if isinstance(delta, Remove) else delta.bucket.key
-        for index, held in enumerate(page):
-            if held.key == identity:
-                if isinstance(delta, Remove):
-                    del page[index]
-                else:
-                    page[index] = delta.bucket
-                return
         if isinstance(delta, Remove):
+            for index, held in enumerate(page):
+                if held.key == delta.key:
+                    del page[index]
+                    return
             raise ValueError
-        page.append(delta.bucket)
+        if delta.at > len(page):
+            raise ValueError
+        if delta.at < len(page) and page[delta.at].key == delta.bucket.key:
+            page[delta.at] = delta.bucket
+        else:
+            page.insert(delta.at, delta.bucket)
 
     return LiveRoute(path, bucket, change, apply)

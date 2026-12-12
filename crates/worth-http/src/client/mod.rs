@@ -268,7 +268,7 @@ impl<'a> ClientContract<'a> {
             }
         }
         let bytes =
-            serde_json::to_vec(&("worth.http.client.v1", &routes, &actions, &groups, &media))
+            serde_json::to_vec(&("worth.http.client.v2", &routes, &actions, &groups, &media))
                 .map_err(|_| ClientContractError::Encoding)?;
         Ok(Self {
             routes,
@@ -287,13 +287,6 @@ impl<'a> ClientContract<'a> {
 
     pub fn plan(&self, target: ClientTarget) -> Result<ClientBundle, ClientContractError> {
         if target == ClientTarget::TypeScript {
-            let queries = self.routes.iter().flat_map(|route| {
-                route
-                    .projection
-                    .fields
-                    .iter()
-                    .map(|&(field, kind)| ("GET", route.path, field, kind))
-            });
             for route in &self.actions {
                 if let Some(reason) = route
                     .shape
@@ -306,19 +299,6 @@ impl<'a> ClientContract<'a> {
                         method: "POST",
                         path: route.path,
                         reason,
-                    });
-                }
-            }
-            let keys = self
-                .groups
-                .iter()
-                .map(|group| ("WS", group.path, "key", group.key));
-            for (method, path, field, scalar) in queries.chain(keys) {
-                if scalar.wide() {
-                    return Err(ClientContractError::LossyNumber {
-                        method,
-                        path,
-                        reason: field,
                     });
                 }
             }

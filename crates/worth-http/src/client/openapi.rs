@@ -5,6 +5,10 @@ fn schema(kind: Scalar) -> Value {
     match kind {
         Scalar::Bool => json!({"type":"boolean"}),
         Scalar::Text | Scalar::Decimal | Scalar::Entity => json!({"type":"string"}),
+        Scalar::I8 => json!({"type":"integer","minimum":i8::MIN,"maximum":i8::MAX}),
+        Scalar::I16 => json!({"type":"integer","minimum":i16::MIN,"maximum":i16::MAX}),
+        Scalar::U8 => json!({"type":"integer","minimum":0,"maximum":u8::MAX}),
+        Scalar::U16 => json!({"type":"integer","minimum":0,"maximum":u16::MAX}),
         Scalar::I32 => json!({"type":"integer","minimum":i32::MIN,"maximum":i32::MAX}),
         Scalar::U32 => json!({"type":"integer","minimum":0,"maximum":u32::MAX}),
         Scalar::Signed | Scalar::Timestamp => {
@@ -94,7 +98,7 @@ fn grouped(path: &str, key: Scalar) -> Value {
     let bucket = object(
         json!({"key":key,"count":schema(Scalar::Unsigned),"sum":signed,"min":bound,"max":bound}),
     );
-    let changes = json!({"oneOf":[object(json!({"Upsert":bucket})),
+    let changes = json!({"oneOf":[object(json!({"Upsert":object(json!({"at":schema(Scalar::Unsigned),"bucket":bucket}))})),
         object(json!({"Remove":object(json!({"key":key}))}))]});
     subscription(path, &bucket, changes)
 }

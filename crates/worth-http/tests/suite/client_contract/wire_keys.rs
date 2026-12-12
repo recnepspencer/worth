@@ -4,7 +4,7 @@ use worth_http::{ClientTarget, WorthHttpRouter};
 use worth_query_decl::*;
 
 const KEY: &str = "x\"\\\n]; raise Exception() #";
-struct Label(bool, bool, bool, bool);
+struct Label(bool, bool, bool, i32);
 impl WorthRow for Label {
     const ROW_NAME: &'static str = Customer::ROW_NAME;
     const VERSION: u16 = Customer::VERSION;
@@ -12,7 +12,7 @@ impl WorthRow for Label {
         FieldDecl::of::<bool>(KEY),
         FieldDecl::of::<bool>("mro"),
         FieldDecl::of::<bool>("__init__"),
-        FieldDecl::of::<bool>("bool"),
+        FieldDecl::of::<i32>("bool"),
     ];
     fn into_slots(self) -> Result<Vec<Option<Value>>, Error> {
         Ok(vec![
@@ -67,5 +67,9 @@ pub(super) fn generate(dir: &super::Output, target: ClientTarget) -> Test {
         serde_json::from_str(spec.files().get("openapi.json").ok_or("spec")?)?;
     let fields=doc.pointer("/paths/~1labels/get/responses/200/content/application~1json/schema/items/properties/fields/properties").ok_or("fields")?;
     assert!(fields.get(KEY).is_some());
+    assert_eq!(
+        fields.pointer("/bool/maximum"),
+        Some(&serde_json::json!(i32::MAX))
+    );
     Ok(())
 }

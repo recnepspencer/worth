@@ -4,9 +4,24 @@ fn scalar(kind: Scalar) -> &'static str {
     match kind {
         Scalar::Bool => "boolean",
         Scalar::Text | Scalar::Decimal | Scalar::Entity => "string",
-        Scalar::Signed | Scalar::Unsigned | Scalar::Timestamp | Scalar::I32 | Scalar::U32 => {
-            "number"
+        Scalar::Signed | Scalar::Unsigned | Scalar::Timestamp => "bigint",
+        Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::U8 | Scalar::U16 | Scalar::U32 => "number",
+    }
+}
+
+fn scalar_guard(kind: Scalar, value: &str) -> String {
+    match kind {
+        Scalar::Bool | Scalar::Text | Scalar::Decimal | Scalar::Entity => {
+            format!("typeof {value} === '{}'", scalar(kind))
         }
+        Scalar::Signed | Scalar::Timestamp => format!("wire.wideInteger({value})"),
+        Scalar::Unsigned => format!("wire.wideInteger({value}, true)"),
+        Scalar::I8 => format!("wire.integer({value}, false, 8)"),
+        Scalar::I16 => format!("wire.integer({value}, false, 16)"),
+        Scalar::U8 => format!("wire.integer({value}, true, 8)"),
+        Scalar::U16 => format!("wire.integer({value}, true, 16)"),
+        Scalar::I32 => format!("wire.integer({value}, false)"),
+        Scalar::U32 => format!("wire.integer({value}, true)"),
     }
 }
 
@@ -20,21 +35,28 @@ pub(super) fn emit(route: &Operation<'_>, types: &mut String, exports: &mut Stri
     } = route;
     let row = format!("{slug}_row");
     if types.is_empty() {
-        types.push_str("import { record } from '../runtime';\n");
+        types.push_str("import * as wire from '../runtime';\n");
     }
     let mut fields = String::new();
-    let mut guard = String::new();
+    let mut cases = String::new();
+    let mut wide = Vec::new();
     for &(name, kind) in &projection.fields {
         let key = quote(name);
         let ty = scalar(kind);
         fields.push_str(&format!("    {key}: {ty} | null;\n"));
-        guard.push_str(&format!(
-            "\n      case {key}: return value === null || typeof value === '{ty}';"
+        let check = scalar_guard(kind, "value");
+        if kind.wide() {
+            wide.push(key.clone());
+        }
+        cases.push_str(&format!(
+            "\n      case {key}: return value === null || {check};"
         ));
     }
+    let wide = wide.join(", ");
     let count = projection.fields.len();
     types.push_str(&format!(
         r#"
+export const {slug}_wide = [{wide}];
 export interface {row} {{
   id: string;
   fields: {{
@@ -42,13 +64,13 @@ export interface {row} {{
 }}
 
 export function is_{row}(v: unknown): v is {row} {{
-  if (!record(v) || Object.keys(v).length !== 2 || typeof v.id !== 'string') return false;
+  if (!wire.record(v) || Object.keys(v).length !== 2 || typeof v.id !== 'string') return false;
   return is_{slug}_patch(v.fields) && Object.keys(v.fields).length === {count};
 }}
 
 export function is_{slug}_patch(f: unknown): f is Partial<{row}['fields']> {{
-  return record(f) && Object.entries(f).every(([key, value]) => {{
-    switch (key) {{{guard}
+  return wire.record(f) && Object.entries(f).every(([key, value]) => {{
+    switch (key) {{{cases}
       default: return false;
     }}
   }});
@@ -59,18 +81,18 @@ export function is_{slug}_patch(f: unknown): f is Partial<{row}['fields']> {{
     let path = quote(path);
     format!(
         r#"import {{ get, type ClientResult, type RequestAdapter }} from '../runtime';
-import {{ is_{row}, type {row} }} from '../types/{entity}';
+import {{ is_{row}, {slug}_wide, type {row} }} from '../types/{entity}';
 export type {{ {row} }};
 export const {slug}_path = {path};
 
 export function {slug}(request: RequestAdapter): Promise<ClientResult<{row}[]>> {{
-  return get(request, {slug}_path, is_{row});
+  return get(request, {slug}_path, is_{row}, {slug}_wide);
 }}
 "#
     )
 }
 
-fn record(name: &str, fields: &[JsonField], input: bool, integer: &mut bool) -> String {
+fn record(name: &str, fields: &[JsonField], input: bool) -> String {
     let mut nested = String::new();
     let mut members = String::new();
     let mut guard = String::new();
@@ -78,19 +100,13 @@ fn record(name: &str, fields: &[JsonField], input: bool, integer: &mut bool) -> 
     for (index, field) in fields.iter().enumerate() {
         let key = quote(field.name);
         let (mut ty, mut check) = match &field.kind {
-            FieldKind::Scalar(kind) => {
-                let ty = scalar(*kind);
-                let check = if ty == "number" {
-                    *integer = true;
-                    format!("integer(value[{key}], {})", *kind == Scalar::U32)
-                } else {
-                    format!("typeof value[{key}] === '{ty}'")
-                };
-                (ty.to_owned(), check)
-            }
+            FieldKind::Scalar(kind) => (
+                scalar(*kind).to_owned(),
+                scalar_guard(*kind, &format!("value[{key}]")),
+            ),
             FieldKind::Record(children) => {
                 let child = format!("{name}_{index}");
-                nested.push_str(&record(&child, children, input, integer));
+                nested.push_str(&record(&child, children, input));
                 (child.clone(), format!("is_{child}(value[{key}])"))
             }
         };
@@ -100,7 +116,10 @@ fn record(name: &str, fields: &[JsonField], input: bool, integer: &mut bool) -> 
         }
         let has = format!("Object.prototype.hasOwnProperty.call(value, {key})");
         let optional = if input && field.optional() {
-            guard.push_str(&format!(" &&\n    (!{has} || {check})"));
+            ty.push_str(" | undefined");
+            guard.push_str(&format!(
+                " &&\n    (!{has} || value[{key}] === undefined || {check})"
+            ));
             "?"
         } else {
             guard.push_str(&format!(" &&\n    {has} && {check}"));
@@ -128,7 +147,7 @@ fn record(name: &str, fields: &[JsonField], input: bool, integer: &mut bool) -> 
 {members}}}
 
 function is_{name}(value: unknown): value is {name} {{
-  return record(value) && {allowed}{guard};
+  return wire.record(value) && {allowed}{guard};
 }}
 "#
     )
@@ -138,33 +157,21 @@ pub(super) fn action(route: &Post<'_>, exports: &mut String) -> String {
     let slug = &route.slug;
     let path = quote(route.path);
     exports.push_str(&format!("export * from './routes/{slug}';\n"));
-    let mut numbers = false;
-    let input = record(
-        &format!("{slug}_input"),
-        &route.shape.input,
-        true,
-        &mut numbers,
-    );
-    let output = record(
-        &format!("{slug}_output"),
-        &route.shape.output,
-        false,
-        &mut numbers,
-    );
-    let integer = if numbers { "integer, " } else { "" };
+    let input = record(&format!("{slug}_input"), &route.shape.input, true);
+    let output = record(&format!("{slug}_output"), &route.shape.output, false);
     let (options, conditional) = if route.shape.conditional {
         ("ConditionalOptions", "true")
     } else {
         ("ActionOptions", "false")
     };
     format!(
-        r#"import {{ {integer}post, record, type ActionAdapter, type {options}, type ActionResult }} from '../runtime';
+        r#"import * as wire from '../runtime';
 export const {slug}_path = {path};
 {input}{output}
-export async function {slug}(request: ActionAdapter, input: {slug}_input,
-    options: {options} = {{}}): Promise<ActionResult<{slug}_output>> {{
-  if (!is_{slug}_input(input)) return {{ok: false, error: 'decode'}};
-  return post(request, {slug}_path, input, is_{slug}_output, options, {conditional});
+export async function {slug}(request: wire.ActionAdapter, input: {slug}_input,
+    options: wire.{options} = {{}}): Promise<wire.ActionResult<{slug}_output>> {{
+  if (!is_{slug}_input(input)) return {{ok: false, kind: 'decode'}};
+  return wire.post(request, {slug}_path, input, is_{slug}_output, options, {conditional});
 }}
 "#
     )
@@ -176,9 +183,9 @@ pub(super) fn subscription(route: &Operation<'_>) -> String {
     } = route;
     format!(
         r#"import {{ pageRoute }} from '../live';
-import {{ is_{slug}_row, is_{slug}_patch }} from '../types/{entity}';
+import {{ is_{slug}_row, is_{slug}_patch, {slug}_wide }} from '../types/{entity}';
 import {{ {slug}_path }} from './{slug}';
-export const {live} = pageRoute({slug}_path, is_{slug}_row, is_{slug}_patch);
+export const {live} = pageRoute({slug}_path, is_{slug}_row, is_{slug}_patch, {slug}_wide);
 "#
     )
 }
@@ -187,9 +194,16 @@ pub(super) fn group(route: &Group) -> String {
     let slug = &route.slug;
     let path = quote(route.path);
     let ty = scalar(route.key);
+    let check = scalar_guard(route.key, "key");
+    let wide = route.key.wide();
+    let import = if matches!(ty, "number" | "bigint") {
+        "import * as wire from '../runtime';\n"
+    } else {
+        ""
+    };
     format!(
         r#"import {{ groupRoute }} from '../live';
-export const {slug} = groupRoute({path}, (key): key is {ty} => typeof key === '{ty}');
+{import}export const {slug} = groupRoute({path}, (key): key is {ty} => {check}, {wide});
 "#
     )
 }

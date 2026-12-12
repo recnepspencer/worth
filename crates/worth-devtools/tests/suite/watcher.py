@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from threading import Event
 from urllib.parse import unquote
@@ -61,3 +63,25 @@ with TemporaryDirectory() as tmp, ThreadPoolExecutor(2) as pool:
         assert path.read_bytes() == b"mine"
         assert (root / MANIFEST).read_bytes() == second("manifest")
         assert not (root / "routes/get_old.py").exists()
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp).resolve()
+    route = root / "runtime.py"
+    # Simulate termination after publishing a module but before the manifest.
+    subprocess.run([sys.executable, "-B", "-c", """
+from client_contract import writer
+import os, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+with writer(root):
+    (root / "runtime.py").write_bytes(b"first")
+    os._exit(0)
+""", str(root)], check=True)
+    normal_mode = route.stat().st_mode
+    synchronize(root, first)
+    assert (root / MANIFEST).stat().st_mode == normal_mode
+    route.write_bytes(b"next")
+    (root / ".worth-client-sync").mkdir(exist_ok=True)
+    synchronize(root, second)
+    assert (root / MANIFEST).read_bytes() == second("manifest")
+    assert (root / "routes/get_new.py").stat().st_mode == normal_mode

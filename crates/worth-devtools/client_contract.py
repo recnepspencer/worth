@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import stat
 import sys
-import tempfile
+from uuid import uuid4
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -147,26 +147,29 @@ def downloader(url: str, target: str, token: str):
 @contextmanager
 def writer(root: Path):
     root.mkdir(parents=True, exist_ok=True)
-    lock = root / ".worth-client-sync"
-    deadline = time.monotonic() + 30
-    while True:
-        try:
-            lock.mkdir()
-            break
-        except FileExistsError:
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"busy output directory {lock}") from None
-            time.sleep(0.05)
-    try:
+    directory = root / ".worth-client-sync"
+    check(directory, True)
+    directory.mkdir(exist_ok=True)
+    lock = directory / "writer"
+    check(lock, False)
+    # Compatible with Rust File::lock. Close releases the lock even after
+    # process death. Never unlink a lock that another writer can be waiting on.
+    with lock.open("a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX)
         yield
-    finally:
-        lock.rmdir()
 
 
 def replace(path: Path, body: bytes) -> None:
     path.parent.mkdir(exist_ok=True)
-    f = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
-    temp = Path(f.name)
+    temp = path.with_name(f".worth-{uuid4().hex}.tmp")
+    # Exclusive normal creation honors the same umask as startup sync.
+    f = temp.open("xb")
     try:
         with f:
             f.write(body)
@@ -190,12 +193,15 @@ def synchronize(root: Path, fetch, last: bytes | None = None) -> bytes:
         for name in sorted(files.keys() | owned.keys()):
             path = root / name
             current = read(path)
-            if current is not None and digest(current) != owned.get(name):
+            actual_digest = digest(current) if current is not None else None
+            if actual_digest == files.get(name):
+                continue
+            if current is not None and actual_digest != owned.get(name):
                 raise ValueError(f"{path} is untracked or modified")
             if name not in files:
                 if current is not None:
                     retired.append(path)
-            elif current is None or owned.get(name) != files[name]:
+            else:
                 body = fetch("file?" + urlencode({"path": name}))
                 if digest(body) != files[name]:
                     raise ValueError(f"changed during download: {name}")
@@ -203,7 +209,7 @@ def synchronize(root: Path, fetch, last: bytes | None = None) -> bytes:
         # A developer can edit a module while the downloads are in flight.
         for path in [*pending, *retired]:
             actual = read(path)
-            if actual is not None and digest(actual) != owned.get(path.relative_to(root).as_posix()):
+            if actual is not None and actual != pending.get(path) and digest(actual) != owned.get(path.relative_to(root).as_posix()):
                 raise ValueError(f"{path} changed during download")
         for path, body in pending.items():
             replace(path, body)

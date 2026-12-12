@@ -108,6 +108,12 @@ fn openapi_separates_group_only_subscriptions_from_http_operations() -> Test {
         Some(&json!(["boolean", "null"]))
     );
     assert_eq!(live.pointer("/live_by_owner/receive/oneOf/0/properties/Reset/properties/page/items/properties/count/maximum"),Some(&json!(u64::MAX)));
+    let upsert = live.pointer("/live_by_owner/receive/oneOf/1/properties/Delta/properties/changes/items/oneOf/0/properties/Upsert/properties").ok_or("upsert")?;
+    assert_eq!(upsert.pointer("/at/minimum"), Some(&json!(0)));
+    assert_eq!(
+        upsert.pointer("/bucket/properties/key/type"),
+        Some(&json!("string"))
+    );
     let file = spec.pointer("/paths/~1file").ok_or("blob")?;
     assert!(file
         .pointer("/get/responses/206/headers/Content-Range")
@@ -122,7 +128,7 @@ fn openapi_separates_group_only_subscriptions_from_http_operations() -> Test {
 }
 
 #[test]
-fn opaque_resolvers_and_custom_keys_refuse_before_sync_and_wide_keys_require_python() -> Test {
+fn opaque_resolvers_and_custom_keys_refuse_before_sync() -> Test {
     let world = open()?;
     let dir = Output::new("invalid-mount")?;
     let account = world.account;
@@ -154,14 +160,7 @@ fn opaque_resolvers_and_custom_keys_refuse_before_sync_and_wide_keys_require_pyt
     ));
     let mut routes = actions::bank(&world)?;
     routes.grouped::<Owners, Page>("/regions", Pace::immediate())?;
-    assert!(matches!(
-        sync(&routes),
-        Err(Error::LossyNumber {
-            method: "WS",
-            path: "/regions",
-            reason: "key"
-        })
-    ));
+    routes.client_contract()?.plan(ClientTarget::TypeScript)?;
     routes.client_contract()?.plan(ClientTarget::Python)?;
     routes.client_contract()?.plan(ClientTarget::OpenApi)?;
     assert_eq!(fs::read_dir(&dir.0)?.count(), 0);

@@ -18,13 +18,6 @@ struct Manifest {
     files: Files,
 }
 
-struct Writer(std::path::PathBuf);
-impl Drop for Writer {
-    fn drop(&mut self) {
-        drop(fs::remove_dir(&self.0));
-    }
-}
-
 #[derive(Debug, Eq, PartialEq)]
 // v2-guard: plain-data
 pub struct SyncReport {
@@ -107,28 +100,17 @@ fn file_digest(data: &[u8]) -> String {
     super::digest_hex(&digest)
 }
 
-fn inspect_file(
-    root: &Path,
-    name: &str,
-    previous: Option<&String>,
-    writing: bool,
-) -> io::Result<Option<Vec<u8>>> {
-    let actual = read(root, name)?;
-    if writing && let Some(current) = &actual {
-        let Some(previous) = previous else {
-            return Err(invalid(
-                &root.join(name),
-                "untracked file would be overwritten",
-            ));
-        };
-        if file_digest(current) != *previous {
-            return Err(invalid(&root.join(name), "modified generated file"));
-        }
+fn require_owned(path: &Path, previous: Option<&String>, current: &[u8]) -> io::Result<()> {
+    let Some(previous) = previous else {
+        return Err(invalid(path, "untracked file would be overwritten"));
+    };
+    if file_digest(current) != *previous {
+        return Err(invalid(path, "modified generated file"));
     }
-    Ok(actual)
+    Ok(())
 }
 
-fn ownership(dir: &Path) -> io::Result<(Option<Vec<u8>>, Files)> {
+fn validate_root(dir: &Path) -> io::Result<()> {
     let root = dir.components().collect::<std::path::PathBuf>();
     let root = root.as_path();
     if root.as_os_str().is_empty() || root.components().any(|c| c == Component::ParentDir) {
@@ -140,6 +122,10 @@ fn ownership(dir: &Path) -> io::Result<(Option<Vec<u8>>, Files)> {
     for ancestor in root.ancestors().filter(|p| !p.as_os_str().is_empty()) {
         check(ancestor, true)?;
     }
+    Ok(())
+}
+
+fn ownership(root: &Path) -> io::Result<(Option<Vec<u8>>, Files)> {
     let prior = read(root, MANIFEST)?;
     let owned = match &prior {
         Some(bytes) => {
@@ -176,12 +162,15 @@ impl ClientBundle {
                 drift.push(format!("manifest entry {name}"));
             }
             manifest.insert(name.clone(), digest);
-            let actual = inspect_file(root, name, tracked.as_ref(), writing)?;
+            let actual = read(root, name)?;
             if actual.as_deref() == Some(bytes) {
                 report.unchanged.push(name.clone());
                 continue;
             }
-            let reason = if actual.is_some() {
+            let reason = if let Some(current) = actual {
+                if writing {
+                    require_owned(&root.join(name), tracked.as_ref(), &current)?;
+                }
                 "changed"
             } else {
                 "missing"
@@ -191,7 +180,10 @@ impl ClientBundle {
         }
         for (name, previous) in owned {
             drift.push(format!("extra {name}"));
-            if inspect_file(root, &name, Some(&previous), writing)?.is_some() {
+            if let Some(current) = read(root, &name)? {
+                if writing {
+                    require_owned(&root.join(&name), Some(&previous), &current)?;
+                }
                 report.removed.push(name);
             }
         }
@@ -219,6 +211,7 @@ impl ClientBundle {
 
     /// Check actual bytes and manifest membership without modifying the directory.
     pub fn verify_dir(&self, dir: impl AsRef<Path>) -> io::Result<()> {
+        validate_root(dir.as_ref())?;
         let inspection = self.inspect(dir.as_ref(), false)?;
         if inspection.drift.is_empty() {
             Ok(())
@@ -234,16 +227,26 @@ impl ClientBundle {
     }
 
     fn sync(&self, root: &Path) -> io::Result<SyncReport> {
-        let initial = self.inspect(root, true)?;
-        if initial.drift.is_empty() {
-            return Ok(initial.report);
+        validate_root(root)?;
+        let dir = root.join(".worth-client-sync");
+        let lock = dir.join("writer");
+        if !check(&dir, true)? || !check(&lock, false)? {
+            // Before creating even the lock, refuse a first-sync collision.
+            let initial = self.inspect(root, true)?;
+            if initial.drift.is_empty() {
+                return Ok(initial.report);
+            }
+            fs::create_dir_all(&dir)?;
         }
-        // The devtools watcher takes this same directory lease. Check again
-        // under the lease in case another writer finished after preflight.
-        fs::create_dir_all(root)?;
-        let lock = root.join(".worth-client-sync");
-        fs::create_dir(&lock).map_err(|e| invalid(&lock, &e.to_string()))?;
-        let _writer = Writer(lock);
+        // The watcher uses the same OS lock. Keep its inode stable across
+        // writers. Process exit releases the lease even on an interrupted sync.
+        let writer = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(lock)?;
+        writer.lock()?;
         let Inspection {
             report, manifest, ..
         } = self.inspect(root, true)?;

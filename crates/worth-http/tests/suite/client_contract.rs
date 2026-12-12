@@ -128,14 +128,7 @@ fn losslessness_depends_on_the_target_and_selected_fields() -> Test {
     let mut routes = router("/flags")?;
     routes.query::<Board, Page>("/board")?;
     let contract = routes.client_contract()?;
-    assert!(matches!(
-        contract.plan(ClientTarget::TypeScript),
-        Err(ClientContractError::LossyNumber {
-            method: "GET",
-            path: "/board",
-            reason: "region"
-        })
-    ));
+    contract.plan(ClientTarget::TypeScript)?;
     contract.plan(ClientTarget::Python)?;
     contract.plan(ClientTarget::OpenApi)?;
     Ok(())
@@ -337,5 +330,26 @@ fn only_literal_round_trippable_paths_mount() -> Test {
         assert!(router(path).is_err(), "{path}");
     }
     router("/sales-report/2026")?;
+    Ok(())
+}
+
+#[test]
+fn restart_adopts_only_exact_outputs_before_manifest_publication() -> Test {
+    let dir = Output::new("interrupted")?;
+    let root = &dir.0;
+    let original = router("/all-flags")?
+        .client_contract()?
+        .plan(ClientTarget::TypeScript)?;
+    let next = router("/all_flags")?
+        .client_contract()?
+        .plan(ClientTarget::TypeScript)?;
+    fs::create_dir_all(root.join("routes"))?;
+    fs::create_dir_all(root.join(".worth-client-sync"))?;
+    let path = "routes/get_all_flags.ts";
+    for bundle in [original, next] {
+        fs::write(root.join(path), bundle.files().get(path).ok_or("route")?)?;
+        assert!(bundle.sync_dir(root)?.unchanged.iter().any(|n| n == path));
+        bundle.verify_dir(root)?;
+    }
     Ok(())
 }

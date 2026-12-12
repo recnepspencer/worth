@@ -13,7 +13,7 @@ def use(request: RequestAdapter, send: ActionAdapter, media: MediaAdapter) -> No
         print(problem.code)
     else:
         print(page.kind)
-    result = post_flags(send, post_flags_input(True, 1))
+    result = post_flags(send, post_flags_input(enabled=True, revision=1))
     if result.ok:
         if result.outcome == "Executed":
             print(result.value.revision + 1)

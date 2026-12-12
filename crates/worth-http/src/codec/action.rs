@@ -1,5 +1,5 @@
 use super::{ActionCodec, Json, Scalar, WorthAction};
-use std::marker::PhantomData;
+use crate::Error;
 
 /// Declare a closed serde record and its client projection together.
 /// Only rename and default can change the wire contract. The caller needs
@@ -20,47 +20,92 @@ use std::marker::PhantomData;
 /// use worth_http::json_record;
 /// json_record! { struct Edit { label: String, extra: Vec<String> } }
 /// ~~~
+///
+/// A hand-written list cannot describe an unrelated serde type.
+/// ~~~compile_fail
+/// use worth_http::{JsonObject, JsonRecord, json_record};
+/// json_record! { struct Old { name: String } }
+/// #[derive(serde::Serialize, serde::Deserialize)]
+/// struct New { name: String, count: u32 }
+/// impl JsonRecord for New {
+///     fn record() -> JsonObject<Self> { Old::record() }
+/// }
+/// ~~~
+///
+/// ~~~
+/// use worth_http::json_record;
+/// json_record! {
+///     /// Human readable label
+///     #[derive(Debug, Clone)]
+///     pub struct Label {
+///         /// Visible text
+///         #[serde(rename = "display", default)]
+///         pub text: String,
+///     }
+/// }
+/// let label: Label = serde_json::from_str("{}")?;
+/// assert_eq!(serde_json::to_string(&label.clone())?, r#"{"display":""}"#);
+/// # Ok::<(), serde_json::Error>(())
+/// ~~~
 #[macro_export]
 macro_rules! json_record {
-    ($vis:vis struct $name:ident {
-        $($(#[serde($attr:ident $(= $arg:literal)?)])* $fv:vis $key:ident: $ty:ty),* $(,)?
+    ($(#[$outer:ident $(= $text:literal)? $(($($derive:path),* $(,)?))?])*
+     $vis:vis struct $name:ident {
+        $($(#[$attr:ident $(= $doc:literal)? $(($($opt:ident $(= $arg:literal)?),* $(,)?))?])*
+          $fv:vis $key:ident: $ty:ty),* $(,)?
     }) => {
+        $( $crate::json_record!(@struct $outer); )*
+        $(#[$outer $(= $text)? $(($($derive),*))?])*
         #[derive(::serde::Serialize, ::serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         $vis struct $name {
-            $($(#[serde($attr $(= $arg)?)])* $fv $key: $ty,)*
+            $($(#[$attr $(= $doc)? $(($($opt $(= $arg)?),*))?])* $fv $key: $ty,)*
         }
         impl $crate::JsonRecord for $name {
-            fn fields() -> Vec<$crate::JsonField> {
-                vec![$({
-                    let field = <$ty as $crate::JsonValue>::field(stringify!($key));
-                    $(let field = $crate::json_record!(@attr field $attr $(= $arg)?);)*
-                    field
-                }),*]
+            fn record() -> $crate::JsonObject<Self> {
+                $(
+                    let $key = <$ty as $crate::JsonValue>::field(stringify!($key));
+                    $(
+                        $crate::json_record!(@field $attr);
+                        $($(let $key = $crate::json_record!(@attr $key $opt $(= $arg)?);)*)?
+                    )*
+                )*
+                $crate::json_record!(@object $($key),*).map(
+                    |$crate::json_record!(@tuple $($key),*)| Self { $($key),* },
+                    |Self { $($key),* }| $crate::json_record!(@tuple $($key),*),
+                )
             }
         }
         impl $crate::JsonValue for $name {
-            fn field(name: &'static str) -> $crate::JsonField {
-                $crate::JsonField::nested::<Self>(name)
+            fn field(name: &'static str) -> $crate::JsonMember<Self> {
+                <Self as $crate::JsonRecord>::record().nested(name)
             }
         }
     };
+    (@struct doc) => {};
+    (@struct derive) => {};
+    (@field doc) => {};
+    (@field serde) => {};
     (@attr $f:ident rename = $key:literal) => { $f.renamed($key) };
     (@attr $f:ident default) => { $f.defaulted() };
+    (@object) => { $crate::JsonObject::empty() };
+    (@object $k:ident $(,$rest:ident)*) => {
+        $crate::JsonObject::cons($k, $crate::json_record!(@object $($rest),*))
+    };
+    (@tuple) => { () };
+    (@tuple $k:ident $(,$rest:ident)*) => { ($k, $crate::json_record!(@tuple $($rest),*)) };
 }
 
-/// Macro implementation detail. Implementing this separately would
-/// decouple serialization from the mounted projection.
 #[doc(hidden)]
 // v2-guard: law-trait
-pub trait JsonRecord: serde::Serialize + serde::de::DeserializeOwned {
-    fn fields() -> Vec<JsonField>;
+pub trait JsonRecord: Sized + 'static {
+    fn record() -> JsonObject<Self>;
 }
 
 #[doc(hidden)]
 // v2-guard: law-trait
-pub trait JsonValue {
-    fn field(name: &'static str) -> JsonField;
+pub trait JsonValue: Sized + 'static {
+    fn field(name: &'static str) -> JsonMember<Self>;
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -69,9 +114,8 @@ pub(crate) enum FieldKind {
     Record(Vec<JsonField>),
 }
 
-#[doc(hidden)]
 #[derive(Debug, serde::Serialize)]
-pub struct JsonField {
+pub(crate) struct JsonField {
     pub(crate) name: &'static str,
     pub(crate) kind: FieldKind,
     pub(crate) nullable: bool,
@@ -88,23 +132,6 @@ impl JsonField {
         }
     }
 
-    #[doc(hidden)]
-    pub fn nested<T: JsonRecord>(name: &'static str) -> Self {
-        Self::new(name, FieldKind::Record(T::fields()))
-    }
-
-    #[doc(hidden)]
-    pub fn renamed(mut self, key: &'static str) -> Self {
-        self.name = key;
-        self
-    }
-
-    #[doc(hidden)]
-    pub fn defaulted(mut self) -> Self {
-        self.default = true;
-        self
-    }
-
     pub(crate) fn optional(&self) -> bool {
         self.default || self.nullable
     }
@@ -117,11 +144,50 @@ impl JsonField {
     }
 }
 
+type Decode<T> = Box<dyn Fn(Option<Json>) -> Result<T, Error> + Send + Sync>;
+type Encode<T> = Box<dyn Fn(T) -> Result<Json, Error> + Send + Sync>;
+type Object = serde_json::Map<String, Json>;
+
+// A member's type and both directions of its conversion travel together.
+// Only this module can supply the scalar codecs or name their wire kinds.
+#[doc(hidden)]
+pub struct JsonMember<T> {
+    field: JsonField,
+    decode: Decode<T>,
+    encode: Encode<T>,
+}
+
+impl<T: 'static> JsonMember<T> {
+    pub fn renamed(mut self, key: &'static str) -> Self {
+        self.field.name = key;
+        self
+    }
+
+    pub fn defaulted(mut self) -> Self
+    where
+        T: Default,
+    {
+        self.field.default = true;
+        let decode = self.decode;
+        self.decode = Box::new(move |value| match value {
+            None => Ok(T::default()),
+            Some(v) => decode(Some(v)),
+        });
+        self
+    }
+}
+
 macro_rules! scalar {
     ($ty:ty, $kind:ident) => {
         impl JsonValue for $ty {
-            fn field(name: &'static str) -> JsonField {
-                JsonField::new(name, FieldKind::Scalar(Scalar::$kind))
+            fn field(name: &'static str) -> JsonMember<Self> {
+                JsonMember {
+                    field: JsonField::new(name, FieldKind::Scalar(Scalar::$kind)),
+                    decode: Box::new(|v| {
+                        serde_json::from_value(v.ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)
+                    }),
+                    encode: Box::new(|v| Ok(Json::from(v))),
+                }
             }
         }
     };
@@ -134,14 +200,118 @@ scalar!(i64, Signed);
 scalar!(u64, Unsigned);
 
 impl<T: JsonValue> JsonValue for Option<T> {
-    fn field(name: &'static str) -> JsonField {
-        let mut field = T::field(name);
+    fn field(name: &'static str) -> JsonMember<Self> {
+        let JsonMember {
+            mut field,
+            decode,
+            encode,
+        } = T::field(name);
         field.nullable = true;
-        field
+        JsonMember {
+            field,
+            decode: Box::new(move |v| match v {
+                None | Some(Json::Null) => Ok(None),
+                Some(value) => decode(Some(value)).map(Some),
+            }),
+            encode: Box::new(move |v| v.map_or(Ok(Json::Null), &encode)),
+        }
     }
 }
 
-pub struct JsonAction<A, C: ?Sized>(fn(bool) -> ActionShape, PhantomData<fn(&C) -> A>);
+type Read<T> = Box<dyn Fn(&mut Object) -> Result<T, Error> + Send + Sync>;
+type Write<T> = Box<dyn Fn(T, &mut Object) -> Result<(), Error> + Send + Sync>;
+
+/// Each field extends the typed product consumed by the record constructor.
+/// There is no API to attach a field list to an independent serde decoder.
+#[doc(hidden)]
+pub struct JsonObject<T> {
+    fields: Vec<JsonField>,
+    read: Read<T>,
+    write: Write<T>,
+}
+
+impl JsonObject<()> {
+    pub fn empty() -> Self {
+        Self {
+            fields: Vec::new(),
+            read: Box::new(|_| Ok(())),
+            write: Box::new(|(), _| Ok(())),
+        }
+    }
+}
+
+impl<T: 'static> JsonObject<T> {
+    pub fn cons<H: 'static>(head: JsonMember<H>, tail: Self) -> JsonObject<(H, T)> {
+        let JsonMember {
+            field,
+            decode,
+            encode,
+        } = head;
+        let name = field.name;
+        let Self {
+            mut fields,
+            read,
+            write,
+        } = tail;
+        fields.insert(0, field);
+        JsonObject {
+            fields,
+            read: Box::new(move |data| Ok((decode(data.remove(name))?, read(data)?))),
+            write: Box::new(move |(h, t), data| {
+                data.insert(name.to_owned(), encode(h)?);
+                write(t, data)
+            }),
+        }
+    }
+
+    pub fn map<R: 'static>(self, build: fn(T) -> R, split: fn(R) -> T) -> JsonObject<R> {
+        JsonObject {
+            fields: self.fields,
+            read: Box::new(move |data| (self.read)(data).map(build)),
+            write: Box::new(move |v, data| (self.write)(split(v), data)),
+        }
+    }
+
+    pub fn nested(self, name: &'static str) -> JsonMember<T> {
+        let (fields, decode, encode) = self.parts();
+        JsonMember {
+            field: JsonField::new(name, FieldKind::Record(fields)),
+            decode,
+            encode,
+        }
+    }
+
+    fn parts(self) -> (Vec<JsonField>, Decode<T>, Encode<T>) {
+        let Self {
+            fields,
+            read,
+            write,
+        } = self;
+        (
+            fields,
+            Box::new(move |v| {
+                let Some(Json::Object(mut data)) = v else {
+                    return Err(Error::Invalid);
+                };
+                let value = read(&mut data)?;
+                if !data.is_empty() {
+                    return Err(Error::Invalid);
+                }
+                Ok(value)
+            }),
+            Box::new(move |value| {
+                let mut data = Object::new();
+                write(value, &mut data)?;
+                Ok(Json::Object(data))
+            }),
+        )
+    }
+}
+
+pub struct JsonAction<A: WorthAction, C: ActionCodec<A> + ?Sized> {
+    input: fn() -> JsonObject<C::Input>,
+    output: fn() -> JsonObject<C::Output>,
+}
 
 impl<A: WorthAction, C: ActionCodec<A>> JsonAction<A, C>
 where
@@ -149,14 +319,10 @@ where
     C::Output: JsonRecord,
 {
     pub const fn of() -> Self {
-        Self(
-            |conditional| ActionShape {
-                input: C::Input::fields(),
-                output: C::Output::fields(),
-                conditional,
-            },
-            PhantomData,
-        )
+        Self {
+            input: C::Input::record,
+            output: C::Output::record,
+        }
     }
 }
 
@@ -167,36 +333,33 @@ pub(crate) struct ActionShape {
     pub(crate) conditional: bool,
 }
 
-impl ActionShape {
-    pub(crate) fn of<A: WorthAction, C: ActionCodec<A>>(conditional: bool) -> Option<Self> {
-        C::JSON.map(|descriptor| (descriptor.0)(conditional))
-    }
+pub(crate) struct ActionWire<I, O> {
+    pub(crate) shape: Option<ActionShape>,
+    pub(crate) decode: Decode<I>,
+    pub(crate) encode: Encode<O>,
+}
 
-    pub(crate) fn accepts(fields: &[JsonField], value: &Json, input: bool) -> bool {
-        let Some(object) = value.as_object() else {
-            return false;
+impl<A: WorthAction, C: ActionCodec<A>> JsonAction<A, C> {
+    pub(crate) fn mount(conditional: bool) -> ActionWire<C::Input, C::Output> {
+        let Some(codec) = C::JSON else {
+            return ActionWire {
+                shape: None,
+                decode: Box::new(|v| {
+                    serde_json::from_value(v.ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)
+                }),
+                encode: Box::new(|v| serde_json::to_value(v).map_err(|_| Error::Encoding)),
+            };
         };
-        object
-            .keys()
-            .all(|key| fields.iter().any(|f| f.name == key))
-            && fields.iter().all(|field| {
-                let Some(v) = object.get(field.name) else {
-                    return input && field.optional();
-                };
-                if v.is_null() {
-                    return field.nullable;
-                }
-                match &field.kind {
-                    FieldKind::Record(children) => Self::accepts(children, v, input),
-                    FieldKind::Scalar(kind) => match kind {
-                        Scalar::Bool => v.is_boolean(),
-                        Scalar::Text | Scalar::Decimal | Scalar::Entity => v.is_string(),
-                        Scalar::I32 => v.as_i64().is_some_and(|n| i32::try_from(n).is_ok()),
-                        Scalar::U32 => v.as_u64().is_some_and(|n| u32::try_from(n).is_ok()),
-                        Scalar::Signed | Scalar::Timestamp => v.is_i64(),
-                        Scalar::Unsigned => v.is_u64(),
-                    },
-                }
-            })
+        let (input_fields, decode, _) = (codec.input)().parts();
+        let (output_fields, _, encode) = (codec.output)().parts();
+        ActionWire {
+            shape: Some(ActionShape {
+                input: input_fields,
+                output: output_fields,
+                conditional,
+            }),
+            decode,
+            encode,
+        }
     }
 }

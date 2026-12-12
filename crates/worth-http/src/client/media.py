@@ -102,7 +102,7 @@ class MediaRoute:
 
     def finish(self, send: MediaAdapter, upload: Upload, data: bytes) -> Result[int]:
         reply = send("POST", self.path, data, upload.headers("finish"))
-        if reply.status == 204 and reply.body == b"":
+        if reply.status == 204 and reply.body == b"" and all(k.lower() != "upload-offset" for k in reply.headers):
             return Success(204)
         return _refusal(reply)
 

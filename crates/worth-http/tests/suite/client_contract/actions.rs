@@ -222,9 +222,13 @@ fn changing_one_action_preserves_all_other_module_mtimes() -> Test {
     Ok(())
 }
 
-json_record! { struct Detail {
+json_record! {
+    /// Details for the edit.
+    #[derive(Debug, Clone)]
+    struct Detail {
     #[serde(rename = "mro")] title: String,
-    #[serde(default)] count: u32,
+    /// Defaults to zero.
+    #[serde(rename = "count", default)] total: u32,
     note: Option<String>,
 } }
 json_record! { struct Edit { enabled: bool, revision: u32, detail: Detail } }
@@ -241,7 +245,7 @@ pub(super) fn edit(routes: &mut WorthHttpRouter<Bank>) -> Test {
             revision: v.revision,
             detail: Detail {
                 title: v.detail.title.clone(),
-                count: v.detail.count,
+                total: v.detail.total,
                 note: v.detail.note.clone(),
             },
         })
@@ -310,5 +314,61 @@ fn changed_rust_record_and_mount_capability_reach_every_target() -> Test {
             String::from_utf8_lossy(&reply)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn mounted_record_supplies_both_wire_directions_even_with_different_serde_names() -> Test {
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Local {
+        local_name: bool,
+        revision: u32,
+    }
+    impl JsonRecord for Local {
+        fn record() -> JsonObject<Self> {
+            Flag::record().map(
+                |flag| Self {
+                    local_name: flag.enabled,
+                    revision: flag.revision,
+                },
+                |local| Flag {
+                    enabled: local.local_name,
+                    revision: local.revision,
+                },
+            )
+        }
+    }
+    impl ActionCodec<Update> for Local {
+        type Input = Self;
+        type Output = Self;
+        const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
+    }
+    let mut routes = WorthHttpRouter::<Bank>::new();
+    routes.action::<Update, Local>("/local", |_, value| {
+        Ok(Local {
+            local_name: !value.local_name,
+            revision: value.revision,
+        })
+    })?;
+    let spec = routes.client_contract()?.plan(ClientTarget::OpenApi)?;
+    let doc: Value = serde_json::from_str(spec.files().get("openapi.json").ok_or("spec")?)?;
+    let post = doc.pointer("/paths/~1local/post").ok_or("action")?;
+    assert_eq!(
+        post.pointer("/requestBody/content/application~1json/schema/required"),
+        Some(&json!(["enabled", "revision"]))
+    );
+    let server = WorthHttpServer::new(open()?.home, routes, Auth, HttpLimits::default())?;
+    let mut reactor = server.reactor()?;
+    let id = reactor.connect(None)?;
+    let body = r#"{"enabled":true,"revision":1}"#;
+    let reply = step(&mut reactor, id, &request("POST", "/local", "", body))?;
+    let (_, text) = std::str::from_utf8(&reply)?
+        .split_once("\r\n\r\n")
+        .ok_or("response")?;
+    let result: Value = serde_json::from_str(text)?;
+    assert_eq!(
+        result.get("result"),
+        Some(&json!({"enabled":false, "revision":1}))
+    );
     Ok(())
 }

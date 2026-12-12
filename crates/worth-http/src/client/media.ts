@@ -6,7 +6,7 @@ export interface MediaResponse {
   headers: {get(name: string): string | null};
 }
 
-export type MediaAdapter = (method: 'GET' | 'POST', path: string, body: Uint8Array | undefined,
+export type MediaAdapter = (method: 'GET' | 'POST', path: string, body: Uint8Array<ArrayBuffer> | undefined,
   headers: Record<string, string>) => Promise<MediaResponse>;
 
 export interface DownloadOptions {
@@ -28,7 +28,7 @@ export interface Upload {
 }
 
 type Result<T> = {ok: true; value: T} | Failure;
-const invalid: Failure = Object.freeze({ok: false, error: 'decode'});
+const invalid: Failure = Object.freeze({ok: false, kind: 'decode'});
 const binary = 'application/octet-stream';
 
 function refusal({status, body, headers}: MediaResponse): Failure {
@@ -36,7 +36,7 @@ function refusal({status, body, headers}: MediaResponse): Failure {
       headers.get('Content-Type') !== 'application/problem+json') return invalid;
   try {
     const v: unknown = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(body));
-    if (problem(v, status)) return {ok: false, error: 'problem', problem: v};
+    if (problem(v, status)) return {ok: false, kind: 'problem', problem: v};
   } catch { return invalid; }
   return invalid;
 }
@@ -58,10 +58,12 @@ const limit = 1n << 64n;
 
 function interval(range: string, length: bigint): string | undefined {
   const match = /^bytes=\s*(\d*)-(\d*)\s*$/i.exec(range);
-  if (!match || !length || (!match[1] && !match[2])) return;
+  if (!match || !length) return;
+  const [, left = '', right = ''] = match;
+  if (!left && !right) return;
   const last = length - 1n;
-  const start = match[1] ? BigInt(match[1]) : length - BigInt(match[2]);
-  const end = match[1] && match[2] ? BigInt(match[2]) : last;
+  const start = left ? BigInt(left) : length - BigInt(right);
+  const end = left && right ? BigInt(right) : last;
   if (start > end || start > last) return;
   return 'bytes ' + (start < 0n ? 0n : start) + '-' + (end > last ? last : end) + '/' + length;
 }
@@ -72,7 +74,12 @@ function matches(tags: string | undefined, etag: string, weak = false): boolean 
 }
 
 export class MediaRoute {
-  constructor(readonly path: string, readonly field: string) {}
+  readonly path: string;
+  readonly field: string;
+  constructor(path: string, field: string) {
+    this.path = path;
+    this.field = field;
+  }
 
   async create(send: MediaAdapter): Promise<Result<Upload>> {
     const reply = await send('POST', this.path, new Uint8Array(), {'Upload-Operation': 'create'});
@@ -84,7 +91,7 @@ export class MediaRoute {
     return offset(await send('GET', this.path, undefined, {'Upload-Token': token}), token, 204);
   }
 
-  async append(send: MediaAdapter, upload: Upload, bytes: Uint8Array): Promise<Result<Upload>> {
+  async append(send: MediaAdapter, upload: Upload, bytes: Uint8Array<ArrayBuffer>): Promise<Result<Upload>> {
     if (!/^[0-9]{1,20}$/.test(upload.offset) || BigInt(upload.offset) >= limit) return invalid;
     const start = BigInt(upload.offset);
     const end = start + BigInt(bytes.length);
@@ -93,13 +100,14 @@ export class MediaRoute {
     return result;
   }
 
-  async finish(send: MediaAdapter, upload: Upload, bytes: Uint8Array): Promise<Result<204>> {
+  async finish(send: MediaAdapter, upload: Upload, bytes: Uint8Array<ArrayBuffer>): Promise<Result<204>> {
     const reply = await send('POST', this.path, bytes, chunk('finish', upload));
-    if (reply.status === 204 && reply.body instanceof Uint8Array && reply.body.length === 0) return {ok: true, value: 204};
+    if (reply.status === 204 && reply.body instanceof Uint8Array && reply.body.length === 0 &&
+        reply.headers.get("Upload-Offset") === null) return {ok: true, value: 204};
     return refusal(reply);
   }
 
-  async upload(send: MediaAdapter, bytes: Uint8Array): Promise<Result<204>> {
+  async upload(send: MediaAdapter, bytes: Uint8Array<ArrayBuffer>): Promise<Result<204>> {
     if (!(bytes instanceof Uint8Array)) return invalid;
     const start = await this.create(send);
     return start.ok ? this.finish(send, start.value, bytes) : start;
@@ -119,9 +127,9 @@ export class MediaRoute {
     if (headers.get('Accept-Ranges') !== 'bytes') return invalid;
     const contentRange = headers.get('Content-Range');
     if (status === 416) {
-      const length = /^bytes [*]\/(\d{1,20})$/.exec(contentRange ?? '');
+      const length = /^bytes [*]\/(\d{1,20})$/.exec(contentRange ?? '')?.[1];
       return !bytes.length && range !== undefined && contentRange && length &&
-        BigInt(length[1]) < limit && !interval(range, BigInt(length[1])) && ifNoneMatch !== '*'
+        BigInt(length) < limit && !interval(range, BigInt(length)) && ifNoneMatch !== '*'
         ? {ok: true, value: {status, contentRange}} : invalid;
     }
     const etag = headers.get('ETag');
@@ -135,7 +143,7 @@ export class MediaRoute {
     if (status === 200) return partial || contentRange !== null ? invalid : {ok: true, value: {status, bytes, etag, contentType}};
     if (!partial || !contentRange) return invalid;
     const span = /^bytes (\d{1,20})-(\d{1,20})\/(\d{1,20})$/.exec(contentRange);
-    if (!span || !bytes.length || BigInt(span[3]) >= limit || interval(range, BigInt(span[3])) !== contentRange ||
+    if (!span?.[1] || !span[2] || !span[3] || !bytes.length || BigInt(span[3]) >= limit || interval(range, BigInt(span[3])) !== contentRange ||
         BigInt(span[2]) - BigInt(span[1]) + 1n !== BigInt(bytes.length)) return invalid;
     return {ok: true, value: {status, bytes, etag, contentType, contentRange}};
   }

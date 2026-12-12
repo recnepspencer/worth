@@ -1,4 +1,4 @@
-import {problem, record, type Failure} from './runtime';
+import {parse, problem, record, wideInteger, type Failure} from './runtime';
 
 export type LiveFrame<T, D> =
   | {Reset: {page: T[]; cursor: string}}
@@ -19,7 +19,7 @@ export interface Bucket<K> {
   max: bigint | null;
 }
 
-export type GroupDelta<K> = {Upsert: Bucket<K>} | {Remove: {key: K}};
+export type GroupDelta<K> = {Upsert: {at: number; bucket: Bucket<K>}} | {Remove: {key: K}};
 type Guard<T> = (value: unknown) => value is T;
 
 function size(v: unknown, n: number): v is Record<string, unknown> {
@@ -37,26 +37,25 @@ function frame<T, D>(v: unknown, item: Guard<T>, delta: Guard<D>): v is LiveFram
          (size(UpToDate, 1) && typeof UpToDate.cursor === 'string');
 }
 
-// JSON.parse may have rounded a total before the reviver runs. Use the
-// original token, and fail closed on engines without source access.
-function aggregate(key: string, value: unknown, context?: {source?: string}): unknown {
-  if (typeof value !== 'number' || !['count', 'sum', 'min', 'max'].includes(key)) return value;
-  if (!context?.source || !/^-?[0-9]{1,20}$/.test(context.source)) throw Error();
-  return BigInt(context.source);
-}
-
 type EventResult<T, D> = {ok: true; value: LiveFrame<T, D>} | Failure;
 type Apply<T, D> = (page: T[], change: D) => void;
 
 export class Subscription<T, D> {
   private rows: T[] = [];
-  private position?: string;
+  private position: string | undefined;
   private closed = false;
   get page(): readonly T[] { return this.rows; }
   get cursor(): string | undefined { return this.position; }
 
-  constructor(private route: LiveRoute<T, D>, private apply: Apply<T, D>,
-              private notify: (event: EventResult<T, D>) => void) {}
+  private readonly route: LiveRoute<T, D>;
+  private readonly apply: Apply<T, D>;
+  private readonly notify: (event: EventResult<T, D>) => void;
+
+  constructor(route: LiveRoute<T, D>, apply: Apply<T, D>, notify: (event: EventResult<T, D>) => void) {
+    this.route = route;
+    this.apply = apply;
+    this.notify = notify;
+  }
 
   close(): void {
     this.rows = [];
@@ -82,11 +81,11 @@ export class Subscription<T, D> {
           this.position = event.Delta.cursor;
         } catch {
           this.close();
-          result = {ok: false, error: 'decode'};
+          result = {ok: false, kind: 'decode'};
         }
       } else if (event.UpToDate.cursor !== this.position) {
         this.close();
-        result = {ok: false, error: 'decode'};
+        result = {ok: false, kind: 'decode'};
       }
     }
     this.notify(result);
@@ -98,8 +97,19 @@ export class LiveRoute<T, D> {
   readonly unsubscribe = '"Unsubscribe"';
   readonly keepAlive = '"KeepAlive"';
 
-  constructor(readonly path: string, private item: Guard<T>, private delta: Guard<D>,
-              private apply: Apply<T, D>, private grouped = false) {}
+  readonly path: string;
+  private readonly item: Guard<T>;
+  private readonly delta: Guard<D>;
+  private readonly apply: Apply<T, D>;
+  private readonly wide: readonly string[];
+
+  constructor(path: string, item: Guard<T>, delta: Guard<D>, apply: Apply<T, D>, wide: readonly string[]) {
+    this.path = path;
+    this.item = item;
+    this.delta = delta;
+    this.apply = apply;
+    this.wide = wide;
+  }
 
   hold(notify: (event: EventResult<T, D>) => void): Subscription<T, D> {
     return new Subscription(this, this.apply, notify);
@@ -111,20 +121,20 @@ export class LiveRoute<T, D> {
   }
 
   decode(raw: unknown): EventResult<T, D> {
-    if (typeof raw !== 'string') return {ok: false, error: 'decode'};
+    if (typeof raw !== 'string') return {ok: false, kind: 'decode'};
     let v: unknown;
-    try { v = JSON.parse(raw, this.grouped ? aggregate : undefined); }
-    catch { return {ok: false, error: 'decode'}; }
+    try { v = parse(raw, this.wide); }
+    catch { return {ok: false, kind: 'decode'}; }
     if (frame(v, this.item, this.delta)) return {ok: true, value: v};
     if (size(v, 1) && record(v.Answer) && typeof v.Answer.status === 'number' &&
         Number.isInteger(v.Answer.status) && v.Answer.status >= 400 && v.Answer.status <= 599 &&
-        problem(v.Answer, v.Answer.status)) return {ok: false, error: 'problem', problem: v.Answer};
-    return {ok: false, error: 'decode'};
+        problem(v.Answer, v.Answer.status)) return {ok: false, kind: 'problem', problem: v.Answer};
+    return {ok: false, kind: 'decode'};
   }
 }
 
 export function pageRoute<R extends {id: string; fields: object}>(path: string, row: Guard<R>,
-    patch: Guard<Partial<R['fields']>>): LiveRoute<R, RowDelta<R>> {
+    patch: Guard<Partial<R['fields']>>, wide: readonly string[]): LiveRoute<R, RowDelta<R>> {
   function change(v: unknown): v is RowDelta<R> {
     if (!size(v, 1)) return false;
     const {Enter, Leave, Update} = v;
@@ -146,31 +156,34 @@ export function pageRoute<R extends {id: string; fields: object}>(path: string, 
     if ('Leave' in delta) page.splice(index, 1);
     else {
       const held = page[index];
+      if (!held) throw Error();
       page[index] = {...held, fields: {...held.fields, ...delta.Update.patch}};
     }
-  });
+  }, wide);
 }
 
-function signed(n: unknown): n is bigint {
-  return typeof n === 'bigint' && n >= -(1n << 63n) && n < (1n << 63n);
-}
-
-export function groupRoute<K>(path: string, key: Guard<K>): LiveRoute<Bucket<K>, GroupDelta<K>> {
+export function groupRoute<K>(path: string, key: Guard<K>, wideKey: boolean): LiveRoute<Bucket<K>, GroupDelta<K>> {
   function bucket(v: unknown): v is Bucket<K> {
-    return size(v, 5) && key(v.key) && typeof v.count === 'bigint' && v.count >= 0n &&
-      v.count < (1n << 64n) && signed(v.sum) && (v.min === null || signed(v.min)) &&
-      (v.max === null || signed(v.max));
+    return size(v, 5) && key(v.key) && wideInteger(v.count, true) && wideInteger(v.sum) &&
+      (v.min === null || wideInteger(v.min)) && (v.max === null || wideInteger(v.max));
   }
   function change(v: unknown): v is GroupDelta<K> {
-    return size(v, 1) && (bucket(v.Upsert) || (size(v.Remove, 1) && key(v.Remove.key)));
+    if (!size(v, 1)) return false;
+    const {Upsert, Remove} = v;
+    return (size(Upsert, 2) && typeof Upsert.at === 'number' && Number.isSafeInteger(Upsert.at) &&
+      Upsert.at >= 0 && bucket(Upsert.bucket)) || (size(Remove, 1) && key(Remove.key));
   }
+  const wide = ['count', 'sum', 'min', 'max'];
+  if (wideKey) wide.push('key');
   return new LiveRoute(path, bucket, change, (page, delta) => {
-    const id = 'Remove' in delta ? delta.Remove.key : delta.Upsert.key;
-    const index = page.findIndex(b => b.key === id);
     if ('Remove' in delta) {
+      const index = page.findIndex(b => b.key === delta.Remove.key);
       if (index < 0) throw Error();
       page.splice(index, 1);
-    } else if (index < 0) page.push(delta.Upsert);
-    else page[index] = delta.Upsert;
-  }, true);
+    } else {
+      const {at, bucket} = delta.Upsert;
+      if (at > page.length) throw Error();
+      page.splice(at, page[at]?.key === bucket.key ? 1 : 0, bucket);
+    }
+  }, wide);
 }

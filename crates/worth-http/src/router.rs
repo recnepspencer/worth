@@ -21,8 +21,7 @@ type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Valu
     + Send
     + Sync;
 type Validator<P, A, I> = dyn Fn(&mut Draft<'_, P, A>, &I) -> Result<String, Error> + Send + Sync;
-type Write<P> =
-    dyn Fn(&Session<P>, Action, Option<&ActionShape>) -> Result<Value, Error> + Send + Sync;
+type Write<P> = dyn Fn(&Session<P>, Action) -> Result<Value, Error> + Send + Sync;
 
 pub(crate) struct Action {
     pub path: String,
@@ -229,8 +228,9 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         P: Declares<A>,
     {
         self.check_path(path)?;
-        let shape = ActionShape::of::<A, C>(validator.is_some());
-        let write: Box<Write<P>> = Box::new(move |session, action, shape| {
+        let wire = codec::JsonAction::<A, C>::mount(validator.is_some());
+        let shape = wire.shape;
+        let write: Box<Write<P>> = Box::new(move |session, action| {
             // Reject an unsupported precondition even if a prior mount
             // executed the same keyed request and the handler would not run.
             let expected = action
@@ -243,10 +243,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                         .ok_or(Error::Precondition)
                 })
                 .transpose()?;
-            if shape.is_some_and(|shape| !ActionShape::accepts(&shape.input, &action.input, true)) {
-                return Err(Error::Invalid);
-            }
-            let input = serde_json::from_value(action.input.clone()).map_err(|_| Error::Invalid)?;
+            let input = (wire.decode)(Some(action.input.clone()))?;
             let subject = C::subject(&input, session.principal());
             let run = action.run(session.principal(), subject, A::ACTION.name())?;
             let acted = session.try_act::<A, _, Error>(run, subject, None, |draft| {
@@ -256,11 +253,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
                     return Err(Error::Precondition);
                 }
                 let output = handler(draft, &input)?;
-                let value = serde_json::to_value(output).map_err(|_| Error::Encoding)?;
-                if shape.is_some_and(|shape| !ActionShape::accepts(&shape.output, &value, false)) {
-                    return Err(Error::Encoding);
-                }
-                Ok(value)
+                (wire.encode)(output)
             })?;
             match acted {
                 Acted::Executed(result, _) => Ok(json!({"outcome":"Executed","result":result})),
@@ -307,7 +300,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
             .actions
             .get(action.path.as_str())
             .ok_or(Error::Missing)?;
-        (route.write)(session, action, route.shape.as_ref())
+        (route.write)(session, action)
     }
 
     pub(crate) fn subscribe(

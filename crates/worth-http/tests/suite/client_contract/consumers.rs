@@ -9,6 +9,7 @@ use std::{
 // Let the language's HTTP library make the request. Feed its actual bytes
 // through the public plaintext reactor and return the actual HTTP reply.
 pub(super) fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>, world: World) -> Test {
+    command.env("REGIONS", region_frames()?);
     let server = WorthHttpServer::new(world.home.clone(), routes, Auth, HttpLimits::default())?;
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     let addr = listener.local_addr()?;
@@ -63,6 +64,10 @@ pub(super) fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>, worl
                 live.push((id, stream));
             } else {
                 reactor.disconnect(id);
+                // A stale upload may be rejected at its headers. Drain any
+                // trailing body so a TCP reset cannot discard the response.
+                stream.shutdown(std::net::Shutdown::Write)?;
+                io::copy(&mut stream, &mut io::sink())?;
                 // The next HTTP request after the write is the consumer's
                 // barrier: it has received the deltas and is listening again.
                 if delivered {
@@ -104,6 +109,7 @@ fn python_reads_pages_writes_and_preserves_full_width_integers() -> Test {
     let mut routes = subscriptions::bank(&world, "/by-owner", "/file")?;
     actions::wide(&mut routes, &world)?;
     routes.query::<Board, Page>("/board")?;
+    routes.grouped::<Owners, Page>("/regions", worth_query_host::Pace::immediate())?;
     routes
         .client_contract()?
         .plan(ClientTarget::Python)?
@@ -138,7 +144,9 @@ fn strict_typescript_reads_selected_fields_and_checks_write_outcomes() -> Test {
     let dir = Output::new("ts")?;
     let world = open()?;
     world.balance(i64::MAX)?;
-    let routes = subscriptions::bank(&world, "/by-owner", "/file")?;
+    let mut routes = subscriptions::bank(&world, "/by-owner", "/file")?;
+    routes.query::<Board, Page>("/board")?;
+    routes.grouped::<Owners, Page>("/regions", worth_query_host::Pace::immediate())?;
     routes
         .client_contract()?
         .plan(ClientTarget::TypeScript)?
@@ -147,15 +155,62 @@ fn strict_typescript_reads_selected_fields_and_checks_write_outcomes() -> Test {
     fs::write(dir.0.join("consumer.ts"), include_str!("consumer.ts"))?;
     fs::write(
         dir.0.join("tsconfig.json"),
-        r#"{"compilerOptions":{"module":"Node16","target":"ES2022","noEmitOnError":true}}"#,
+        r#"{"compilerOptions":{"module":"Node16","target":"ES2022","noEmitOnError":true,
+          "erasableSyntaxOnly":true,"noUncheckedIndexedAccess":true,"exactOptionalPropertyTypes":true,
+          "noUnusedParameters":true,"noFallthroughCasesInSwitch":true,"isolatedModules":true}}"#,
     )?;
-    assert!(Command::new(if cfg!(windows) { "tsc.cmd" } else { "tsc" })
-        .current_dir(&dir.0)
-        .args(["--strict", "--noUnusedLocals", "--incremental"])
-        .status()
-        .map_err(|e| format!("failed to run tsc: {e}"))?
-        .success());
+    for options in [
+        &[
+            "--module",
+            "ESNext",
+            "--moduleResolution",
+            "bundler",
+            "--verbatimModuleSyntax",
+            "--noEmit",
+        ][..],
+        &["--incremental"],
+    ] {
+        assert!(Command::new(if cfg!(windows) { "tsc.cmd" } else { "tsc" })
+            .current_dir(&dir.0)
+            .args(["--strict", "--noUnusedLocals"])
+            .args(options)
+            .status()
+            .map_err(|e| format!("failed to run tsc: {e}"))?
+            .success());
+    }
     let mut node = Command::new("node");
     node.current_dir(&dir.0).arg("consumer.js");
     exercise(node, routes, world)
+}
+
+// Insert a key before an existing group. Compare the incremental page with a
+// second subscription to the same server after that commit.
+fn region_frames() -> Test<String> {
+    fn event(bytes: Vec<u8>) -> Test<String> {
+        Ok(std::str::from_utf8(&bytes)?
+            .split_once("data: ")
+            .ok_or("SSE")?
+            .1
+            .trim()
+            .to_owned())
+    }
+    let world = open()?;
+    let session = world.home.session(world.teller)?;
+    let extra = create(&session, MAIN_SCOPE, 900)?;
+    let mut routes = WorthHttpRouter::new();
+    routes.grouped::<Owners, Page>("/regions", worth_query_host::Pace::immediate())?;
+    let server = WorthHttpServer::new(world.home.clone(), routes, Auth, HttpLimits::default())?;
+    let mut reactor = server.reactor()?;
+    let subscribe = request("GET", "/regions", "Accept: text/event-stream\r\n", "");
+    let id = reactor.connect(None)?;
+    let reset = event(step(&mut reactor, id, &subscribe)?)?;
+    session
+        .act::<Update, _>(worth_query_host::Run::Fresh, world.teller, None, |draft| {
+            draft.set(extra, Account::REGION, i64::MIN)
+        })?
+        .executed()?;
+    let delta = event(step(&mut reactor, id, &[])?)?;
+    let fresh = reactor.connect(None)?;
+    let latest = event(step(&mut reactor, fresh, &subscribe)?)?;
+    Ok(serde_json::to_string(&[reset, delta, latest])?)
 }
