@@ -106,6 +106,7 @@ mod suite {
     mod same_branch_rebase;
     mod schedule_definers;
     mod schedule_reads;
+    mod scope_twins;
     mod secret_reveal;
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;
