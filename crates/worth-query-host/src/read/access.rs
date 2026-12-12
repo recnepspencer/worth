@@ -118,23 +118,16 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<W> + Declares<E>,
     {
         let pinned = self.pinned();
-        let (table, aspect) = pinned.core.lowered.produced(W::NAME)?;
-        if table != E::ENTITY.table() {
-            return Err(Error::unsupported(
-                W::NAME,
-                "the producer settles over the rows of another entity",
-            ));
-        }
-        let view = pinned.view()?;
-        if !view.exists(entity.id())? {
-            return Err(Error::NotFound(entity.id()));
-        }
-        let Some(row) = view.get(entity.id(), aspect)? else {
-            return Ok(None);
-        };
-        match row.field(0) {
-            Some(DisclosedField::Value(value)) => Ok(Some(decode_atomic(value)?)),
-            Some(_) => Err(Error::Withheld { field: W::NAME }),
+        match read_output(pinned, entity.id(), W::NAME)? {
+            Some(worth_value::Value::Blob(blob)) => {
+                let id = worth_store::BlobId::from_bytes(blob.chunk_root());
+                let bytes = pinned.core.rel.store().blobs().read_all(id)?;
+                Ok(Some(worth_value::decode_admitted(
+                    &bytes,
+                    worth_value::DecodeBudget::STORED,
+                )?))
+            }
+            Some(value) => Ok(Some(decode_atomic(&value)?)),
             None => Ok(None),
         }
     }
@@ -232,5 +225,31 @@ impl<P> PinnedSnapshot<P> {
     /// The entity name `bytes` encode, if the reader may see it.
     pub fn verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
         Ok(self.pinned().view()?.verify_name(bytes)?)
+    }
+}
+
+fn read_output(
+    pinned: &disclose::Pinned,
+    entity: EntityId,
+    name: &'static str,
+) -> Result<Option<worth_value::Value>, Error> {
+    let (table, aspect) = pinned.core.lowered.produced(name)?;
+    if table != entity.table() {
+        return Err(Error::unsupported(
+            name,
+            "the producer settles over the rows of another entity",
+        ));
+    }
+    let view = pinned.view()?;
+    if !view.exists(entity)? {
+        return Err(Error::NotFound(entity));
+    }
+    let Some(row) = view.get(entity, aspect)? else {
+        return Ok(None);
+    };
+    match row.field(0) {
+        Some(DisclosedField::Value(value)) => Ok(Some(value.clone())),
+        Some(_) => Err(Error::Withheld { field: name }),
+        None => Ok(None),
     }
 }

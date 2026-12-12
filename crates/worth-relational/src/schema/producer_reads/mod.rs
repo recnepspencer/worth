@@ -179,6 +179,31 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         self.tracked(&aspect_key(placement, entity, aspect))
     }
 
+    /// The settled value behind an output row, including bytes that will
+    /// only reach the blob store when the transaction materializes. Missing
+    /// and undisclosed entities both answer absent. A missing producer on
+    /// an existing entity cannot supply an authoritative value.
+    pub fn produced(
+        &mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+    ) -> Result<Option<&'g DerivedOutput>, Unproduced> {
+        self.admit_fields(aspect)?;
+        if !self.disclosed_with_subject(entity)? {
+            return Ok(None);
+        }
+        let Some(place) = self.placement(entity)? else {
+            return Ok(None);
+        };
+        let key = aspect_key(place, entity, aspect);
+        match self.reads.producer_value(self.source, &key)? {
+            Some(Ok(DerivedOutput::Absent)) => Ok(None),
+            Some(Ok(output)) => Ok(Some(output)),
+            Some(Err(reason)) => Err(Unproduced::refused(reason)),
+            None => Err(Unproduced::refused("no producer for this row aspect")),
+        }
+    }
+
     /// The entity `aspect` of `entity` points to through its field
     /// `field`, if that field holds one.
     pub fn follow(

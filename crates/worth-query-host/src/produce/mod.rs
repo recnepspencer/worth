@@ -16,10 +16,10 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    encode_atomic, EntityDecl, EntityRef, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
+    EntityDecl, EntityRef, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
 };
 use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Unproduced};
-use worth_value::Value;
+use worth_value::{encode_column, InlineBytes, Value};
 
 pub use reads::ProducerReads;
 
@@ -28,7 +28,9 @@ use crate::Error;
 
 /// One producer's implementation, its output type and subject erased.
 type Run = Arc<
-    dyn Fn(&mut ProducerReads<'_, '_, '_>, EntityId) -> Result<Value, Unproduced> + Send + Sync,
+    dyn Fn(&mut ProducerReads<'_, '_, '_>, EntityId) -> Result<DerivedOutput, Unproduced>
+        + Send
+        + Sync,
 >;
 
 struct Registration {
@@ -55,7 +57,14 @@ impl ProducerRegistry {
     ) {
         let run: Run = Arc::new(move |reads, entity| {
             let id = EntityRef::<E>::new(entity).map_err(refusal)?;
-            encode_atomic(&produce(reads, id)?).map_err(refusal)
+            let bytes = encode_column(&produce(reads, id)?)
+                .map_err(refusal)?
+                .into_vec();
+            if bytes.len() > worth_store::MAX_PAGE_BYTES {
+                return Ok(DerivedOutput::Blob(bytes));
+            }
+            let inline = InlineBytes::try_new(bytes).map_err(refusal)?;
+            Ok(DerivedOutput::Inline(vec![Value::Bytes(inline)]))
         });
         let subject = (E::ROW_NAME, E::ENTITY.table());
         let registration = Registration {
@@ -113,10 +122,19 @@ impl ProducerRegistry {
             "only a required producer settles in the commit",
         ))?;
         let aspect = aspect_id(name, "produced", 0);
-        let (read, run) = (Arc::new(read), run.clone());
+        let read = reads::Inputs {
+            layouts: read,
+            relations: program.parts().relations,
+            outputs: self
+                .registered
+                .iter()
+                .map(|(&name, r)| (name, r.subject.1))
+                .collect(),
+        };
+        let run = run.clone();
         let derived = DerivedDecl::tracked(aspect, move |reads, entity| {
             let mut reads = ProducerReads::new(reads, &read, (name, entity));
-            Ok(DerivedOutput::Inline(vec![run(&mut reads, entity)?]))
+            run(&mut reads, entity)
         });
         Ok(ProducedOutput {
             producer: name,
