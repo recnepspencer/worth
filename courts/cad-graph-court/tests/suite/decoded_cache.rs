@@ -4,9 +4,10 @@ mod cache;
 
 use cache::{Ledger, NodeCache};
 use cad_graph_court::{allocations_during, Allocated};
-use std::{hint::black_box, sync::Arc, time::Instant};
+use std::{hint::black_box, sync::Arc};
 use worth_ptree::{Count, Node};
 use worth_store::PageRef;
+use worth_value::{Clock, SystemClock};
 
 type Cache = NodeCache<u64, u64, Count>;
 type Leaf = Node<u64, u64, Count, PageRef>;
@@ -42,7 +43,8 @@ fn measure(capacity: u64, scan: bool) -> Allocated {
     } else {
         81_920 * scale / width
     };
-    let start = Instant::now();
+    let clock = SystemClock::new();
+    let start = clock.monotonic();
     let ((hits, reloads), allocated) = allocations_during(|| {
         let mut hits = 0;
         let mut reloads = 0;
@@ -75,7 +77,7 @@ fn measure(capacity: u64, scan: bool) -> Allocated {
         }
         (hits, reloads)
     });
-    let elapsed = start.elapsed();
+    let elapsed = clock.monotonic().saturating_duration_since(start);
     println!("cap={capacity} scan={scan} hot={hits}/{} rewarm_misses={reloads} scan_loads={} {elapsed:?} {allocated:?}", rounds * width, if scan {rounds*capacity*4} else {0});
     assert!(ledger.held() <= budget);
     assert_eq!(hits, rounds * width);
