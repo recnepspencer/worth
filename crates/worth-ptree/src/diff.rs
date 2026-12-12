@@ -44,13 +44,15 @@ where
     ) -> Result<usize, N::Error> {
         let mut old = Side::new(&self.store);
         let mut new = Side::new(&after.store);
-        match (&self.root, &after.root) {
-            (Some(left), Some(right)) if same(&left.link, &right.link) => return Ok(0),
-            (left, right) => {
-                old.enter_root(left.as_ref().map(|root| &root.link))?;
-                new.enter_root(right.as_ref().map(|root| &root.link))?;
-            }
+        let left = self.root.as_ref().map(|root| root.link());
+        let right = after.root.as_ref().map(|root| root.link());
+        if let (Some(a), Some(b)) = (&left, &right)
+            && same(a, b)
+        {
+            return Ok(0);
         }
+        old.enter_root(left.as_deref())?;
+        new.enter_root(right.as_deref())?;
         loop {
             match decide(old.front(), new.front()) {
                 Step::Done => return Ok(old.entered + new.entered),

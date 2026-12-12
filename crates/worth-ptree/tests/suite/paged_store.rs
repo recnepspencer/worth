@@ -45,6 +45,7 @@ type Cached<K, V, S> = Arc<Node<K, V, S, PageId>>;
 struct Pages<K, V, S> {
     pages: Vec<Page>,
     cache: BTreeMap<PageId, Cached<K, V, S>>,
+    capacity: usize,
     counts: Counts,
     /// Loads and persists that still succeed before every later one fails.
     loads_left: Option<u64>,
@@ -65,6 +66,7 @@ impl<K, V, S> Default for PageStore<K, V, S> {
         Self(Rc::new(RefCell::new(Pages {
             pages: Vec::new(),
             cache: BTreeMap::new(),
+            capacity: usize::MAX,
             counts: Counts::default(),
             loads_left: None,
             persists_left: None,
@@ -73,6 +75,13 @@ impl<K, V, S> Default for PageStore<K, V, S> {
 }
 
 impl<K, V, S> PageStore<K, V, S> {
+    pub fn with_capacity(pages: usize) -> Self {
+        assert!(pages > 0);
+        let store = Self::default();
+        store.0.borrow_mut().capacity = pages;
+        store
+    }
+
     pub fn counts(&self) -> Counts {
         self.0.borrow().counts
     }
@@ -154,6 +163,9 @@ where
         let page = &pages.pages[handle.0];
         let node =
             Arc::new(decode(&mut page.bytes.as_slice(), &page.children).ok_or(Fault::Undecodable)?);
+        if pages.cache.len() >= pages.capacity {
+            pages.cache.pop_first();
+        }
         pages.cache.insert(*handle, Arc::clone(&node));
         Ok(node)
     }

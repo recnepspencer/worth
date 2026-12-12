@@ -3,8 +3,9 @@
 //! are loaded.
 
 use std::ops::{Bound, RangeBounds, RangeInclusive};
+use std::sync::Arc;
 
-use crate::node::{Body, Child, Link};
+use crate::node::{Body, Child, Link, Node};
 use crate::store::NodeStore;
 use crate::summary::Summary;
 use crate::tree::PTree;
@@ -21,7 +22,7 @@ where
     /// so only the two boundary paths are loaded.
     pub fn range_summary<R: RangeBounds<K>>(&self, range: R) -> Result<S, N::Error> {
         match &self.root {
-            Some(root) if !inverted(&range) => summarize(&range, &root.link, false, &self.store),
+            Some(root) if !inverted(&range) => summarize(&range, &root.link(), false, &self.store),
             _ => Ok(S::empty()),
         }
     }
@@ -47,7 +48,7 @@ where
             each: &mut each,
             entered: 0,
         };
-        visit.walk(&root.link, &self.store)?;
+        visit.walk(&root.link(), &self.store)?;
         Ok(visit.entered)
     }
 }
@@ -209,11 +210,12 @@ fn before_start<K: Ord>(next: &K, start: Bound<&K>) -> bool {
 }
 
 /// Nearby probes of one immutable tree. A resident leaf can answer a
-/// whole probe between its first and last keys. Never retain a cold page
-/// or infer absence across a leaf boundary.
+/// whole probe between its first and last keys. Point lookups may also
+/// hold one fetched leaf for the duration of the walk.
 pub struct RangeCursor<'a, K, V, S, N: NodeStore<K, V, S>> {
     tree: &'a PTree<K, V, S, N>,
     entries: &'a [(K, V)],
+    leaf: Option<Arc<Node<K, V, S, N::Handle>>>,
     next: usize,
 }
 
@@ -222,6 +224,7 @@ impl<K, V, S, N: NodeStore<K, V, S>> PTree<K, V, S, N> {
         RangeCursor {
             tree: self,
             entries: &[],
+            leaf: None,
             next: 0,
         }
     }
@@ -254,8 +257,52 @@ impl<'a, K: Ord, V, S, N: NodeStore<K, V, S>> RangeCursor<'a, K, V, S, N> {
         entries.get(first..end)
     }
 
+    /// Probe nearby keys in one immutable snapshot. Release the previous
+    /// leaf on a miss and propagate every error from the next descent.
+    pub fn get(&mut self, key: &K) -> Result<Option<&V>, N::Error> {
+        if !self.covers(key) {
+            self.leaf = None;
+            self.leaf = self.load_leaf(key)?;
+            self.next = 0;
+        }
+        let Some(Body::Leaf(entries)) = self.leaf.as_ref().map(|node| &node.body) else {
+            return Ok(None);
+        };
+        if entries.get(self.next).is_none_or(|(k, _)| k != key) {
+            self.next = entries.partition_point(|(k, _)| k < key);
+        }
+        let found = entries.get(self.next).filter(|(k, _)| k == key);
+        self.next += usize::from(found.is_some());
+        Ok(found.map(|(_, v)| v))
+    }
+
+    fn covers(&self, key: &K) -> bool {
+        self.leaf.as_ref().is_some_and(|node| match &node.body {
+            Body::Leaf(entries) => {
+                entries.get(self.next).is_some_and(|(k, _)| k == key)
+                    || (entries.first().is_some_and(|(k, _)| k <= key)
+                        && entries.last().is_some_and(|(k, _)| k >= key))
+            }
+            Body::Branch(_) => false,
+        })
+    }
+
+    fn load_leaf(&self, key: &K) -> Result<Option<Arc<Node<K, V, S, N::Handle>>>, N::Error> {
+        let Some(root) = &self.tree.root else {
+            return Ok(None);
+        };
+        let mut node = root.link().shared(&self.tree.store)?;
+        while let Body::Branch(_) = &node.body {
+            let Some(child) = node.covering_link(key) else {
+                return Ok(None);
+            };
+            node = child.shared(&self.tree.store)?;
+        }
+        Ok(Some(node))
+    }
+
     fn seek(&mut self, low: &K) -> Option<()> {
-        let mut link = &self.tree.root.as_ref()?.link;
+        let mut link = self.tree.root.as_ref()?.fixed()?;
         while let Link::Resident(node) = link {
             if let Body::Leaf(entries) = &node.body {
                 self.entries = entries;

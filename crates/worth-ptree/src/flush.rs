@@ -4,7 +4,7 @@
 use crate::node::{Body, Child, Link, Node};
 use crate::store::NodeStore;
 use crate::summary::Summary;
-use crate::tree::{PTree, Root};
+use crate::tree::PTree;
 
 impl<K, V, S, N> PTree<K, V, S, N>
 where
@@ -17,21 +17,27 @@ where
     /// root and every link below it are store handles. Subtrees already
     /// persisted are neither loaded nor visited, so a flush costs one
     /// `persist` per node built since the last flush. A persist failure
-    /// leaves `self` as it was; nodes persisted before it are unreachable
-    /// from any tree.
+    /// leaves this root resident. With [`Self::evict_on_flush`], the
+    /// original and its clones can also go cold when the store installs
+    /// their protected reader.
     pub fn flush(&self) -> Result<Self, N::Error> {
-        let root = match &self.root {
-            Some(root) => Some(Root {
-                len: root.len,
-                summary: root.summary.clone(),
-                link: Link::Cold(persisted(&root.link, &self.store)?),
-            }),
-            None => None,
+        let Some(root) = &self.root else {
+            return Ok(self.clone());
         };
-        Ok(Self {
-            root,
-            store: self.store.clone(),
-        })
+        if self.root_handle().is_some() {
+            return Ok(self.clone());
+        }
+        let handle = persisted(&root.link(), &self.store)?;
+        root.schedule(&self.store, handle.clone());
+        if self.root_handle().is_some() {
+            return Ok(self.clone());
+        }
+        Ok(Self::from_cold_root(
+            self.store.clone(),
+            handle,
+            root.len,
+            root.summary.clone(),
+        ))
     }
 }
 

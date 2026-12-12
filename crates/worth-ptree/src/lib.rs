@@ -56,4 +56,4 @@ pub use query::RangeCursor;
 pub use spatial::{Aabb, BoxSummary, GridKey, SpatialIndex};
 pub use store::{HeapNodeStore, HeapPage, NodeStore};
 pub use summary::{Count, CountAndMaxStamp, Stamped, Summary};
-pub use tree::{PTree, ValueRef};
+pub use tree::{Eviction, PTree, ValueRef};

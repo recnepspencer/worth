@@ -138,10 +138,8 @@ impl<'a> RowCursor<'a> {
     }
 
     pub(crate) fn bundle(&mut self, presence: RowKey) -> Result<Option<Arc<EntityBundle>>, Error> {
-        match self.cursor.get_mut().resident(&(presence..=presence)) {
-            Some(rows) => Ok(as_bundle(rows.first().map(|(_, row)| row))?.cloned()),
-            None => self.space.bundle(&presence),
-        }
+        let row = self.cursor.get_mut().get(&presence)?;
+        Ok(as_bundle(row)?.cloned())
     }
 }
 

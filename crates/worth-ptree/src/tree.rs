@@ -1,11 +1,16 @@
 //! The persistent tree: O(1) snapshots, O(1) length and summary, O(log N)
 //! lookups that load only the nodes on their path.
 
+mod root;
+
+pub use root::Eviction;
+use root::Root;
+use std::borrow::Cow;
 use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Deref;
 
-use crate::node::{Body, Child, Link, Node};
+use crate::node::{Body, Link, Node};
 use crate::store::{Fetched, HeapNodeStore, NodeStore};
 use crate::summary::Summary;
 
@@ -21,32 +26,8 @@ pub struct PTree<K, V, S, N = HeapNodeStore>
 where
     N: NodeStore<K, V, S>,
 {
-    pub(crate) root: Option<Root<K, V, S, N::Handle>>,
+    pub(crate) root: Option<Root<K, V, S, N>>,
     pub(crate) store: N,
-}
-
-/// The root link with the length and summary of the whole tree.
-pub(crate) struct Root<K, V, S, H> {
-    pub(crate) len: usize,
-    pub(crate) summary: S,
-    pub(crate) link: Link<K, V, S, H>,
-}
-
-impl<K, V, S: Clone, H: Clone> Clone for Root<K, V, S, H> {
-    fn clone(&self) -> Self {
-        Self {
-            len: self.len,
-            summary: self.summary.clone(),
-            link: self.link.clone(),
-        }
-    }
-}
-
-impl<K, V, S, H> From<Child<K, V, S, H>> for Root<K, V, S, H> {
-    fn from(child: Child<K, V, S, H>) -> Self {
-        let (len, summary, link) = child.into_parts();
-        Self { len, summary, link }
-    }
 }
 
 impl<K, V, S: Clone, N: NodeStore<K, V, S> + Clone> Clone for PTree<K, V, S, N> {
@@ -84,24 +65,35 @@ where
     /// The tree a flush left behind `root`, opened without loading a node:
     /// `len` and `summary` are the ones the flushed tree reported.
     pub fn from_cold_root(store: N, root: N::Handle, len: usize, summary: S) -> Self {
-        let link = Link::Cold(root);
         Self {
-            root: Some(Root { len, summary, link }),
+            root: Some(Root::cold(root, len, summary)),
             store,
+        }
+    }
+
+    /// Share the residency of this root with subsequent clones. Each
+    /// flush of the resident root offers the store an eviction request.
+    /// Install it only once the store protects the complete page graph.
+    pub fn evict_on_flush(&mut self, schedule: fn(&N, Eviction<K, V, S, N>)) {
+        if let Some(root) = &mut self.root {
+            root.retain(schedule);
         }
     }
 
     /// The store handle of the root, for a manifest to record; `None` for
     /// an empty tree or one whose root was built since the last flush.
     pub fn root_handle(&self) -> Option<&N::Handle> {
-        match &self.root.as_ref()?.link {
+        match self.root.as_ref()?.fixed()? {
             Link::Cold(handle) => Some(handle),
             Link::Resident(_) => None,
         }
     }
 
     pub fn store(&self) -> &N {
-        &self.store
+        self.root
+            .as_ref()
+            .and_then(Root::protected)
+            .unwrap_or(&self.store)
     }
 
     /// The number of entries, in O(1).
@@ -124,26 +116,42 @@ where
     /// an empty tree.
     pub fn height(&self) -> Result<usize, N::Error> {
         match &self.root {
-            Some(root) => height_below(&root.link, &self.store),
+            Some(root) => height_below(&root.link(), &self.store),
             None => Ok(0),
         }
     }
 
-    /// The value at `key`, loading one node per level. A value in a resident
-    /// leaf is lent in place; a value in a leaf loaded from the store is
-    /// cloned out of it, so no loaded leaf outlives the lookup.
+    /// The value at `key`, loading one node per level. Fixed resident
+    /// leaves lend in place. A loaded or evictable leaf lends only for
+    /// the lookup, so its value is cloned before the leaf is released.
     pub fn get(&self, key: &K) -> Result<Option<ValueRef<'_, K, V, S, N::Handle>>, N::Error> {
         let Some(root) = &self.root else {
             return Ok(None);
         };
-        let mut node = root.link.fetch(&self.store)?;
+        let held = match root.link() {
+            Cow::Borrowed(link) => self.lookup(link, key)?,
+            Cow::Owned(link) => self.lookup(&link, key)?.map(|held| match held {
+                Held::Resident(value) => Held::Loaded(value.clone()),
+                Held::Loaded(value) => Held::Loaded(value),
+            }),
+        };
+        Ok(held.map(ValueRef::new))
+    }
+
+    #[inline]
+    fn lookup<'a>(
+        &self,
+        link: &'a Link<K, V, S, N::Handle>,
+        key: &K,
+    ) -> Result<Option<Held<'a, V>>, N::Error> {
+        let mut node = link.fetch(&self.store)?;
         loop {
             if matches!(node.body, Body::Leaf(_)) {
                 let held = match node {
                     Fetched::Resident(leaf) => leaf_value(leaf, key).map(Held::Resident),
                     Fetched::Loaded(leaf) => leaf_value(&leaf, key).cloned().map(Held::Loaded),
                 };
-                return Ok(held.map(ValueRef::new));
+                return Ok(held);
             }
             node = match node {
                 Fetched::Resident(parent) => match parent.covering_link(key) {
