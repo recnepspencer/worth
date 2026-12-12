@@ -5,6 +5,7 @@ mod aspect;
 mod authority;
 mod derived;
 mod disclosure;
+mod group;
 mod index;
 mod invariant;
 mod manual;
@@ -132,7 +133,7 @@ impl Schema {
         Ok(self.aspect(derived.output)?.table())
     }
 
-    pub(crate) fn indexes(&self) -> &[IndexDecl] {
+    pub fn indexes(&self) -> &[IndexDecl] {
         &self.0.indexes
     }
 
@@ -270,6 +271,7 @@ impl SchemaBuilder {
 
     pub fn build(self) -> Result<Schema, Error> {
         let mut catalog = self.0;
+        group::install(&mut catalog)?;
         validate(&catalog)?;
         let isolated: Vec<SchemaAspectId> = (catalog.aspects.values())
             .filter(|decl| decl.partition() == PartitionRule::Isolated)
@@ -368,22 +370,7 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
             return Err(Error::Schema("two derived outputs write one aspect"));
         }
     }
-    for index in &catalog.indexes {
-        let decl = aspect(&index.aspect())?;
-        let fits = match *index {
-            IndexDecl::Ordered { field, .. } | IndexDecl::Text { field, .. } => {
-                field < decl.width()
-            }
-            IndexDecl::Spatial { .. } => decl.width() >= 6,
-            IndexDecl::Arena { .. } | IndexDecl::Multikey { .. } => decl.width() >= 1,
-            IndexDecl::Interval { low, high, .. } => low < decl.width() && high < decl.width(),
-        };
-        if !fits {
-            return Err(Error::Schema(
-                "an index names fields its aspect does not have",
-            ));
-        }
-    }
+    index::validate(catalog)?;
     authority::validate(catalog, &aspect)?;
     for aspect in catalog.extractors.keys() {
         let fed = catalog.indexes.iter().any(|index| {

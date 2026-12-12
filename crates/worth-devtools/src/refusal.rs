@@ -6,6 +6,7 @@ use worth_query_host::Error as HostError;
 /// The stable code of `error`'s kind.
 pub fn refusal_code(error: &HostError) -> &'static str {
     match error {
+        HostError::AggregateOverflow { .. } => "worth.aggregate_overflow",
         HostError::Declaration(_) => "worth.declaration",
         HostError::Relational(_) => relational_code(error),
         HostError::Store(_) => "worth.store",

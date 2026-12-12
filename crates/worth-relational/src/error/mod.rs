@@ -41,6 +41,8 @@ pub enum Error {
     /// The storage engine refused, including a page that failed its
     /// integrity check while a tree loaded it.
     Store(worth_store::Error),
+    AggregateOverflow,
+    SnapshotStale(CommitId),
     UnknownBranch(BranchId),
     UnknownCommit(CommitId),
     UnknownTable(TableId),
@@ -266,6 +268,8 @@ impl fmt::Display for Error {
             Self::Signal(e) => write!(f, "signal: {e}"),
             Self::Authz(e) => write!(f, "authorization: {e}"),
             Self::Store(e) => write!(f, "store: {e}"),
+            Self::AggregateOverflow=>f.write_str("group measure overflow"),
+            Self::SnapshotStale(commit)=>write!(f,"group pin {commit} no longer has a continuous class basis"),
             Self::UnknownBranch(b) => write!(f, "branch {} does not exist; list the home's branches and name one of them", b.get()),
             Self::UnknownCommit(c) => write!(f, "commit {c} is not retained by this home"),
             Self::UnknownTable(t) => write!(f, "table {} is not declared in the schema; declare it before writing to it", t.get()),

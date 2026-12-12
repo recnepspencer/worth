@@ -97,6 +97,14 @@ pub(crate) fn check_stage(
         } else if change.key.scope() == Scope::Branch && change.key.cluster() < RESERVED_CLUSTERS {
             entities.insert(change.key.entity());
             rows.insert(change.key.entity());
+            if schema
+                .classes()
+                .child(change.key.entity().table())
+                .and_then(|class| class.reference)
+                == Some(change.key.aspect())
+            {
+                linked.insert(change.key.entity());
+            }
             if isolation && let Some(cell) = &change.after {
                 rules::check_isolated(schema, draft, &change.key, cell)?;
             }

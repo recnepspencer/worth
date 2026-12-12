@@ -93,11 +93,13 @@ that owner; a second implementation is a review blocker. Paths are under
 | Query plan | `worth-query-host/src/query/matcher.rs::Matcher::candidates` | Report the ordered index used or the disclosed scan. |
 | Row and field names | `worth-query-decl/src/row/mod.rs::WorthRow` | `ROW_NAME` identifies the persisted row type. The derive generates `NAME` for a field called `name`. |
 | Single-row reads | `worth-query-host/src/read/access.rs::PinnedSnapshot`, `worth-query-host/src/write/reads.rs::Draft` | `row` requires a full row and `get` returns an optional full row. Snapshots require `AllOpen` for both and offer `view` for disclosed fields. |
+| Exact group total | `worth-query-host/src/read/group.rs::PinnedSnapshot::group_total` | Resolve the installed slot and unit, then check current and pinned owner visibility and class membership in `worth-relational/src/view/group.rs` before reading any measured page. |
 | Batch projection | `worth-query-host/src/read/fields.rs::PinnedSnapshot::project_many` | Return one `(EntityRef<M::Of>, M)` per distinct visible ID in order. Omit hidden and missing rows. |
 | Batch adjacency | `worth-query-host/src/read/graph.rs::NeighborBatch` | Attribute visible neighbors to each source and share target projections in either direction. |
 | Disclosed selection | `worth-relational/src/view/query.rs::Select` | Filter, order, page and aggregate after disclosure. |
 | Aspect rows | `worth-relational/src/view/query.rs::ReadView::aspect_rows` | The rows of one aspect, scanning only its table. |
-| Index set | `worth-relational/src/indexes/mod.rs::IndexSet` | Every index a head keeps, fed incrementally by row changes. |
+| Index set | `worth-relational/src/indexes/mod.rs::IndexSet` | Every index a head keeps. The measured slot in `indexes/group.rs` removes departed members and inserts final contributions by owner, bucket and child ID. Subtree summaries carry an exact `u64` count and `i128` sum. |
+| Group contribution | `worth-relational/src/schema/group.rs::install` | Reserve the projection and track the child's class reference, bucket and amount. The class law checks the final reference against the actual via edge. |
 | Synthetic projections | `worth-query-host/src/schema/projection.rs::Projection` | A unique key's digest, joined texts, interval bounds and box corners, lowered as tracked derived outputs of their source fields; never written by a draft, never merged. |
 | Query matcher | `worth-query-host/src/query/matcher.rs::Matcher` | Which rows a declared query admits, the fields it reads, its footprint. |
 | Row space | `worth-relational/src/rows/space.rs::RowSpace` | The keyed rows of one head and their structural diff. |

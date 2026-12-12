@@ -119,7 +119,8 @@ where
     S: PageCodec + Summary<K, V>,
 {
     let (body, links) = read_body(pages, page)?;
-    let wire: NodeWire<K::Wire, V::Wire, S::Wire> = decode_admitted(&body, DecodeBudget::STORED)?;
+    let wire: NodeWire<K::Wire, V::Wire, S::Wire> = decode_admitted(&body, DecodeBudget::STORED)
+        .map_err(|_| Error::Corrupt("invalid tree node encoding"))?;
     let mut incoming = Incoming::new(pages, links);
     let node = match wire {
         NodeWire::Leaf(entries) => Node::leaf(
@@ -141,6 +142,7 @@ where
                     let handle = incoming.link()?;
                     let len = usize::try_from(len).map_err(|_| Error::Corrupt("child length"))?;
                     let summary = S::unwire(summary, &mut incoming)?;
+                    summary.validate_length(len)?;
                     Ok(Child::cold(first, len, summary, handle))
                 })
                 .collect::<Result<_, Error>>()?,

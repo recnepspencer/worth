@@ -8,8 +8,7 @@ Each model as built is simulated (`quint run`) and then verified by Apalache
 up to its step bound; each mutant must be refuted (Apalache finds `Safe`
 violated) within the same bound. The bound covers every counterexample the
 mutants need. Apalache must reach each witness on the unmutated model.
-Simulation also checks common scenarios. Aggregate protocol traces await
-the Rust implementation (GroupSum.md). The existing traces recorded
+Simulation also checks common scenarios. See GroupSum.md for aggregate coverage. The traces recorded
 from a real home (`tests/suite/quint_traces.rs`) are replayed through the trace
 modules. Rows run concurrently through `tools/quint/run_batch.py`
 (`--jobs N`, default min(4, CPU count)), each `run_quint.py` call in its own
@@ -100,10 +99,14 @@ TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
 Row = tuple[str, str, str, list[str], str, str]
 
 
-# Keep the protocol prerequisites together. GroupSum.md lists the pending ITF bindings.
+# Keep the protocol prerequisites and their production traces together.
 GROUP_SUM = HERE / "GroupSum.qnt"
 GROUP_PIN = HERE / "GroupPin.qnt"
 GROUP_MODELS = (GROUP_SUM, GROUP_PIN)
+TRACES.extend([
+    (GROUP_SUM, "GroupSumTrace", CONFORMANCE / "group_sum.itf.json"),
+    (GROUP_PIN, "GroupPinTrace", CONFORMANCE / "group_pin.itf.json"),
+])
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
     (GROUP_SUM, "GroupPublication",

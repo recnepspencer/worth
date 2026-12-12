@@ -9,6 +9,13 @@ use worth_value::Value;
 use crate::pages::{PagedTreeStore, Pages};
 use crate::Error;
 
+pub(super) fn entity_bounds() -> (EntityId, EntityId) {
+    (
+        EntityId::new(TableId::new(0), 0, 0),
+        EntityId::new(TableId::new(u32::MAX), u64::MAX, u32::MAX),
+    )
+}
+
 pub(super) type OrderedKey = (Vec<u8>, EntityId);
 pub(super) type OrderedTree = PTree<OrderedKey, (), Count, PagedTreeStore<OrderedKey, (), Count>>;
 
@@ -97,8 +104,7 @@ impl KeyRange {
 
     /// The index entries of the range's values, whichever entity holds one.
     fn entries(&self) -> (Bound<OrderedKey>, Bound<OrderedKey>) {
-        let first = EntityId::new(TableId::new(0), 0, 0);
-        let last = EntityId::new(TableId::new(u32::MAX), u64::MAX, u32::MAX);
+        let (first, last) = entity_bounds();
         let low = match &self.low {
             Bound::Included(key) => Bound::Included((key.clone(), first)),
             Bound::Excluded(key) => Bound::Excluded((key.clone(), last)),

@@ -31,6 +31,8 @@ pub(crate) struct CoDisclosed {
     pub(crate) owner: TableId,
     /// The relation from a child row to its owner row.
     pub(crate) via: u32,
+    /// Authored mirror of the via target used by measured projections.
+    pub(crate) reference: Option<SchemaAspectId>,
 }
 
 /// The schema's one registry of co-disclosure classes.
@@ -47,9 +49,37 @@ impl CoDisclosure {
     pub(super) fn declare(&mut self, child: TableId, owner: TableId, via: u32) {
         self.twice |= self
             .children
-            .insert(child, CoDisclosed { owner, via })
+            .insert(
+                child,
+                CoDisclosed {
+                    owner,
+                    via,
+                    reference: None,
+                },
+            )
             .is_some();
         self.owners.insert(owner);
+    }
+
+    pub(super) fn bind_reference(
+        &mut self,
+        table: TableId,
+        reference: SchemaAspectId,
+    ) -> Result<TableId, Error> {
+        let class = self
+            .children
+            .get_mut(&table)
+            .ok_or(Error::Schema("group requires a co-disclosed child"))?;
+        if class
+            .reference
+            .is_some_and(|previous| previous != reference)
+        {
+            return Err(Error::Schema(
+                "group projections of a child must share its class reference",
+            ));
+        }
+        class.reference = Some(reference);
+        Ok(class.owner)
     }
 
     /// How `table` is disclosed with its owner, if it is a child table.
@@ -220,6 +250,9 @@ impl AspectDecl {
         disclosure: &Disclosure<'_>,
         row: RowRef,
     ) -> Result<bool, Error> {
+        if self.measured {
+            return Ok(false);
+        }
         let seen = disclosure.row(row, &self.shape())?;
         Ok((0..self.width()).all(|field| {
             matches!(

@@ -246,6 +246,9 @@ impl ReadView {
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Result<Option<DisclosedRow>, Error> {
+        if self.schema.measured(aspect) {
+            return Ok(None);
+        }
         let Some(at) = rows.placement(entity)? else {
             return Ok(None);
         };

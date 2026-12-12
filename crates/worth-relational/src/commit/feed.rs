@@ -29,12 +29,13 @@ pub(crate) fn feed_indexes(
     changes: &[RowChange],
 ) -> Result<IndexSet, Error> {
     let mut watched = Vec::new();
-    let moved = crate::rows::scope_updates(rows.0, changes, |key| {
+    let text = |key: &crate::rows::RowKey| {
         schema
             .indexes()
             .iter()
             .any(|decl| matches!(decl, IndexDecl::Text { aspect, .. } if *aspect == key.aspect()))
-    })?;
+    };
+    let moved = crate::rows::scope_updates(rows.0, changes, text)?;
     for change in changes.iter().chain(&moved) {
         if !IndexSet::watches(schema, &change.key) {
             continue;
@@ -43,7 +44,11 @@ pub(crate) fn feed_indexes(
             key: &change.key,
             before: change.before.as_ref().map(|row| row.cell().as_ref()),
             after: change.after.as_deref(),
-            scope: scope_of(rows, change)?,
+            // Measured membership uses both projection images. Neither side's
+            // visibility can be inferred from the surviving directory row.
+            text_scope: text(&change.key)
+                .then(|| scope_of(rows, change))
+                .transpose()?,
         });
     }
     // A rekey has two physical rows but one posting per entity and

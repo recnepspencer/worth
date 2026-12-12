@@ -10,6 +10,7 @@ use worth_value::{
 };
 
 use super::arena::DenseArena;
+use super::group::GroupSlot;
 use super::interval::IntervalSlot;
 use super::multikey::MultikeySlot;
 use super::ordered::OrderedIndex;
@@ -24,6 +25,7 @@ type IntervalWire = (u64, (Option<Vec<u8>>, Option<Vec<u8>>));
 
 /// One index slot's root.
 pub(crate) enum SlotWire {
+    GroupSum([u8; 32], TreeWire<(u64, i128)>),
     Ordered(TreeWire<u64>),
     Spatial(TreeWire<BoxWire>),
     /// The corpus's four root pages are the slot's links, in order, for
@@ -43,7 +45,9 @@ pub(crate) enum SlotWire {
 }
 
 impl WorthBinaryValue for SlotWire {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.index_slot", 2)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.index_slot", 3)
+        .field("group_binding", <[u8; 32]>::FINGERPRINT)
+        .field("group_root", TreeWire::<(u64, i128)>::FINGERPRINT)
         .field("ordered", TreeWire::<u64>::FINGERPRINT)
         .field("spatial", TreeWire::<BoxWire>::FINGERPRINT)
         .field("text_field", u64::FINGERPRINT)
@@ -57,6 +61,11 @@ impl WorthBinaryValue for SlotWire {
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
         match self {
+            Self::GroupSum(binding, root) => {
+                out.write_tag_u8(6);
+                out.write(binding)?;
+                out.write(root)
+            }
             Self::Ordered(root) => {
                 out.write_tag_u8(0);
                 out.write(root)
@@ -98,6 +107,7 @@ impl WorthBinaryValue for SlotWire {
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
         Ok(match input.read_tag_u8()? {
+            6 => Self::GroupSum(input.read()?, input.read()?),
             0 => Self::Ordered(input.read()?),
             1 => Self::Spatial(input.read()?),
             2 => Self::Text {
@@ -128,6 +138,9 @@ impl IndexSet {
             .iter()
             .map(|slot| {
                 Ok(match slot {
+                    IndexSlot::GroupSum(index) => {
+                        SlotWire::GroupSum(index.binding, put_tree(&index.tree, out)?)
+                    }
                     IndexSlot::Ordered(index) => SlotWire::Ordered(put_tree(&index.0, out)?),
                     IndexSlot::Spatial(index) => SlotWire::Spatial(put_tree(index.0.tree(), out)?),
                     IndexSlot::Text(index) => {
@@ -165,6 +178,10 @@ impl IndexSet {
             .into_iter()
             .map(|slot| {
                 Ok(match slot {
+                    SlotWire::GroupSum(binding, root) => IndexSlot::GroupSum(GroupSlot {
+                        binding,
+                        tree: take_tree(root, incoming)?,
+                    }),
                     SlotWire::Ordered(root) => {
                         IndexSlot::Ordered(OrderedIndex(take_tree(root, incoming)?))
                     }

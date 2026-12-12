@@ -1,7 +1,7 @@
 // Assumptions & Code-Path Map
 // GroupPublication.Safe: one exact measured root per published or recovered
-// source image, including refusal and loss of a process. Protocol prerequisite
-// only. No aggregate implementation or production conformance yet.
+// source image, including refusal and loss of a process. Rust replay in
+// tests/suite/quint_traces/groups.rs (see GroupSum.md).
 // In crates/worth-relational/src (see GroupSum.md for the full ledger):
 // commit/feed.rs feed_indexes, commit/stage.rs stage_commit (LeavesDeparture,
 // KeepsPrice, KeepsEqualPair, EarlyRoot, WalLeaks; witnessSwap, witnessMerge, witnessWaiting).

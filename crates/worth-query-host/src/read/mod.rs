@@ -7,6 +7,7 @@ mod access;
 mod causal;
 mod fields;
 mod graph;
+mod group;
 mod history;
 mod memo;
 
@@ -16,6 +17,7 @@ use std::sync::Arc;
 use worth_id::{BranchId, CommitId, EntityId};
 
 pub use graph::{NeighborBatch, Walk, WalkRelation};
+pub use group::GroupTotal;
 pub use memo::{Confined, Reading};
 
 use worth_authz::PurposeId;

@@ -222,6 +222,28 @@ fn check_keys(entity: &EntityDecl) -> Result<(), Error> {
 fn check_index(catalog: &Catalog<'_>, index: &IndexDecl) -> Result<(), Error> {
     let fields = catalog.fields(index.name(), index.on())?;
     let sources = match index.kind() {
+        IndexKind::GroupSum {
+            owner,
+            bucket,
+            amount,
+            ..
+        } => {
+            let entity = catalog.entity(index.name(), index.on())?;
+            let reference = fields
+                .get(usize::from(owner))
+                .and_then(|f| f.shape().target());
+            if entity.scope() != RowScope::Branch
+                || !entity.disclosure_owner().is_some_and(|class| {
+                    class.via() == usize::from(owner) && reference == Some(class.owner())
+                })
+            {
+                return Err(Error::invalid(
+                    index.name(),
+                    "group owner must be the disclosed_with reference",
+                ));
+            }
+            vec![owner, bucket, amount]
+        }
         // Ordered and interval keys read the row itself, under each field's
         // own policy.
         IndexKind::Ordered { .. } | IndexKind::Interval { .. } => return Ok(()),

@@ -24,7 +24,11 @@ fn sub_account(teller: &Session<Bank>, parent: EntityRef<Account>) -> EntityRef<
 }
 
 /// A principal holding only `Read` on `account` itself.
-fn reader_of(home: &Home<Bank>, name: &str, account: EntityRef<Account>) -> Session<Bank> {
+pub(super) fn reader_of(
+    home: &Home<Bank>,
+    name: &str,
+    account: EntityRef<Account>,
+) -> Session<Bank> {
     let session = member(home, name, &[]);
     let governance = home.governance();
     let id = governance.grant_id(format!("{name}@account").as_bytes());

@@ -55,7 +55,7 @@ pub(super) fn check_classes(
         let Some(at) = locate(draft, entity)? else {
             continue;
         };
-        check_entity(classes, draft, entity, at)?;
+        check_entity(schema, draft, entity, at)?;
         if placed.moved.contains(&entity) {
             check_children(classes, draft, entity, at)?;
         }
@@ -75,7 +75,7 @@ pub(super) fn check_every_class(
     }
     for entity in entities {
         if let Some(at) = locate(draft, *entity)? {
-            check_entity(classes, draft, *entity, at)?;
+            check_entity(schema, draft, *entity, at)?;
         }
     }
     Ok(())
@@ -84,13 +84,23 @@ pub(super) fn check_every_class(
 /// A child's one owner shares its placement; `entity`'s cluster holds no
 /// row of another class or of another owner.
 fn check_entity(
-    classes: &CoDisclosure,
+    schema: &Schema,
     draft: &mut Draft,
     entity: EntityId,
     at: DirectoryRow,
 ) -> Result<(), Error> {
+    let classes = schema.classes();
     let owner = match classes.child(entity.table()) {
-        Some(child) => Some(owner_of(draft, entity, child.via, at)?),
+        Some(child) => {
+            let target = owner_of(draft, entity, child.via, at)?;
+            if let Some(reference) = child.reference {
+                let value = draft.get(&crate::rows::aspect_key(at, entity, reference))?;
+                if value.as_deref() != Some(&[worth_value::Value::Entity(target)][..]) {
+                    return Err(refuse(GraphBreach::SamePartition, entity));
+                }
+            }
+            Some(target)
+        }
         None => classes.class_of(entity.table()).map(|_| entity),
     };
     let foreign = match owner {

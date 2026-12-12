@@ -25,6 +25,11 @@ use crate::Error;
 pub trait PageCodec: Sized {
     type Wire: WorthBinaryValue;
 
+    /// Cross-check redundant metadata before constructing a cold link.
+    fn validate_length(&self, _len: usize) -> Result<(), Error> {
+        Ok(())
+    }
+
     fn wire(&self, out: &mut Outgoing<'_>) -> Result<Self::Wire, Error>;
 
     fn unwire(wire: Self::Wire, incoming: &mut Incoming<'_>) -> Result<Self, Error>;
@@ -284,5 +289,6 @@ where
     let root = incoming.link()?;
     let len = usize::try_from(len).map_err(|_| Error::Corrupt("tree length"))?;
     let summary = S::unwire(summary, incoming)?;
+    summary.validate_length(len)?;
     Ok(PTree::from_cold_root(store, root, len, summary))
 }

@@ -4,6 +4,7 @@
 
 mod arena;
 mod corpus;
+mod group;
 mod interval;
 mod inverse;
 mod multikey;
@@ -33,6 +34,7 @@ use crate::rows::{RowKey, Scope, RESERVED_CLUSTERS};
 use crate::schema::{ExtractInput, IndexDecl, Schema};
 use crate::Error;
 use arena::DenseArena;
+use group::GroupSlot;
 use interval::{interval_of, IntervalSlot};
 use multikey::{keys_of, MultikeySlot};
 use ordered::OrderedIndex;
@@ -41,6 +43,7 @@ use text::{text_tokens, TextIndex};
 
 #[derive(Clone)]
 enum IndexSlot {
+    GroupSum(GroupSlot),
     Ordered(OrderedIndex),
     Spatial(GridIndex),
     Text(TextIndex),
@@ -54,8 +57,8 @@ pub(crate) struct IndexedChange<'a> {
     pub(crate) key: &'a RowKey,
     pub(crate) before: Option<&'a [Value]>,
     pub(crate) after: Option<&'a [Value]>,
-    /// The disclosure scope of the changed entity.
-    pub(crate) scope: ScopeKey,
+    /// Only text postings use a placement as part of their index state.
+    pub(crate) text_scope: Option<ScopeKey>,
 }
 
 #[derive(Clone)]
@@ -69,8 +72,12 @@ impl IndexSet {
         let slots = schema
             .indexes()
             .iter()
-            .map(|decl| {
+            .enumerate()
+            .map(|(position, decl)| {
                 Ok(match *decl {
+                    IndexDecl::GroupSum { aspect, unit, .. } => IndexSlot::GroupSum(
+                        GroupSlot::new(GroupSlot::binding(schema, position, aspect, unit)?, pages),
+                    ),
                     IndexDecl::Ordered { .. } => IndexSlot::Ordered(OrderedIndex::new(pages)),
                     IndexDecl::Spatial { .. } => IndexSlot::Spatial(GridIndex::new(pages)),
                     IndexDecl::Text { aspect, field } => {
@@ -107,7 +114,8 @@ impl IndexSet {
         }
         Ok(match *decl {
             IndexDecl::Text { field, .. } => fields.get(field).cloned().into_iter().collect(),
-            IndexDecl::Ordered { .. }
+            IndexDecl::GroupSum { .. }
+            | IndexDecl::Ordered { .. }
             | IndexDecl::Spatial { .. }
             | IndexDecl::Arena { .. }
             | IndexDecl::Interval { .. }
@@ -131,8 +139,10 @@ impl IndexSet {
         if schema.indexes().len() != self.slots.len() {
             return Err(Error::Corrupt("index slot count"));
         }
-        for (decl, slot) in schema.indexes().iter().zip(self.slots.iter()) {
+        for (position, (decl, slot)) in schema.indexes().iter().zip(self.slots.iter()).enumerate() {
             match (decl, slot) {
+                (IndexDecl::GroupSum { aspect, unit, .. }, IndexSlot::GroupSum(index))
+                    if index.binding == GroupSlot::binding(schema, position, *aspect, unit)? => {}
                 (IndexDecl::Ordered { .. }, IndexSlot::Ordered(_))
                 | (IndexDecl::Spatial { .. }, IndexSlot::Spatial(_))
                 | (IndexDecl::Arena { .. }, IndexSlot::Arena(_))
@@ -172,6 +182,7 @@ impl IndexSet {
                     .filter(|change| change.key.aspect() == decl.aspect())
             };
             match (decl, slot) {
+                (IndexDecl::GroupSum { .. }, IndexSlot::GroupSum(index)) => index.update(mine())?,
                 (IndexDecl::Ordered { field, .. }, IndexSlot::Ordered(index)) => {
                     index.update(mine().map(|change| {
                         (
@@ -189,7 +200,10 @@ impl IndexSet {
                 (IndexDecl::Text { .. }, IndexSlot::Text(index)) => {
                     for change in mine() {
                         let tokens = keys(change.after, decl)?.map(|text| text_tokens(&text));
-                        index.update(change.key.entity(), change.scope, tokens)?;
+                        let scope = change
+                            .text_scope
+                            .ok_or(Error::Schema("missing text index scope"))?;
+                        index.update(change.key.entity(), scope, tokens)?;
                     }
                 }
                 (IndexDecl::Interval { low, high, .. }, IndexSlot::Interval(index)) => {

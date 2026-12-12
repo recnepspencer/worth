@@ -1,0 +1,21 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "branch": true, "head": { "#bigint": "0" }, "selected": { "#bigint": "-1" }, "granted": true, "local": false, "status": "none", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "birth", "branch": true, "head": { "#bigint": "1" }, "selected": { "#bigint": "-1" }, "granted": true, "local": false, "status": "none", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "addB", "branch": true, "head": { "#bigint": "11" }, "selected": { "#bigint": "-1" }, "granted": true, "local": false, "status": "none", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" } },
+    { "#meta": { "index": 3 }, "op": "pin", "branch": true, "head": { "#bigint": "11" }, "selected": { "#bigint": "11" }, "granted": true, "local": false, "status": "none", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" } },
+    { "#meta": { "index": 4 }, "op": "read", "branch": true, "head": { "#bigint": "11" }, "selected": { "#bigint": "11" }, "granted": true, "local": false, "status": "none", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" } },
+    { "#meta": { "index": 5 }, "op": "release", "branch": true, "head": { "#bigint": "11" }, "selected": { "#bigint": "11" }, "granted": true, "local": false, "status": "ok", "count": { "#bigint": "2" }, "sum": { "#bigint": "40" } },
+    { "#meta": { "index": 6 }, "op": "deleteA", "branch": true, "head": { "#bigint": "12" }, "selected": { "#bigint": "11" }, "granted": true, "local": false, "status": "none", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" } },
+    { "#meta": { "index": 7 }, "op": "read", "branch": true, "head": { "#bigint": "12" }, "selected": { "#bigint": "11" }, "granted": true, "local": false, "status": "none", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" } },
+    { "#meta": { "index": 8 }, "op": "release", "branch": true, "head": { "#bigint": "12" }, "selected": { "#bigint": "11" }, "granted": true, "local": false, "status": "stale", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" } },
+    { "#meta": { "index": 9 }, "op": "pin", "branch": true, "head": { "#bigint": "12" }, "selected": { "#bigint": "12" }, "granted": true, "local": false, "status": "none", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" } },
+    { "#meta": { "index": 10 }, "op": "read", "branch": true, "head": { "#bigint": "12" }, "selected": { "#bigint": "12" }, "granted": true, "local": false, "status": "none", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" } },
+    { "#meta": { "index": 11 }, "op": "release", "branch": true, "head": { "#bigint": "12" }, "selected": { "#bigint": "12" }, "granted": true, "local": false, "status": "ok", "count": { "#bigint": "1" }, "sum": { "#bigint": "-60" } },
+    { "#meta": { "index": 12 }, "op": "grant", "branch": true, "head": { "#bigint": "12" }, "selected": { "#bigint": "12" }, "granted": false, "local": false, "status": "none", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" } },
+    { "#meta": { "index": 13 }, "op": "read", "branch": true, "head": { "#bigint": "12" }, "selected": { "#bigint": "12" }, "granted": false, "local": false, "status": "none", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" } },
+    { "#meta": { "index": 14 }, "op": "release", "branch": true, "head": { "#bigint": "12" }, "selected": { "#bigint": "12" }, "granted": false, "local": false, "status": "missing", "count": { "#bigint": "0" }, "sum": { "#bigint": "0" } }
+  ]
+}

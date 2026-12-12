@@ -25,6 +25,10 @@ use worth_value::{
 
 use crate::Error;
 
+pub(crate) const fn reference_identity(target: &'static str) -> TypeFingerprint {
+    TypeFingerprint::new("worth.entity_ref", 1).field(target, worth_id::EntityId::FINGERPRINT)
+}
+
 const KEY: u8 = 1;
 const TEXT: u8 = 2;
 const MULTIKEY: u8 = 4;
