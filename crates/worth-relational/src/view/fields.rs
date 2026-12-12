@@ -15,7 +15,9 @@ use worth_value::Value;
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::rows::{directory_range, DirectoryRow, EntityBundle, RowKey, Scope, PRESENCE};
+use crate::rows::{
+    directory_range, DirectoryRow, EntityBundle, RowCursor, RowKey, Scope, PRESENCE,
+};
 use crate::Error;
 
 /// An entity's requested field cells as one audience observes them, with
@@ -126,6 +128,7 @@ impl ReadView {
     ) -> Result<Vec<DisclosedFields>, Error> {
         let selection = self.selection(aspects)?;
         let count = candidates.len();
+        let mut bundles = RowCursor::new(self.rows());
         let mut rows = Vec::new();
         for (entity, placement) in candidates {
             let located = match placement {
@@ -143,7 +146,7 @@ impl ReadView {
             if let Some((work, bytes)) = charge {
                 work.charge(1, bytes)?;
             }
-            let bundle = self.rows().bundle(&at.key(PRESENCE))?;
+            let bundle = bundles.bundle(at.key(PRESENCE))?;
             rows.push(selection.read(disclosure, at.row(), bundle.as_deref(), None)?);
         }
         self.note_projected(count, rows.len());

@@ -118,3 +118,40 @@ fn an_entity_moved_before_its_output_was_materialized_is_produced_at_its_new_clu
     assert_eq!(edited.derived().evaluated, 2, "{:?}", edited.derived());
     assert_eq!(shown(&home, reader, COPIED), Some(int(10)));
 }
+
+#[test]
+fn switching_a_batch_to_another_producer_fences_its_output_even_on_cutoff() {
+    use worth_relational::{CommitOutcome, ConflictReason, Error};
+    let home = open(&RamDisk::new(), items(), &clock());
+    let ((next, readers), _) = home
+        .act(MAIN, |tx| {
+            let prior = ITEMS.create(tx, 0, SCOPE)?;
+            let next = ITEMS.create(tx, 0, SCOPE)?;
+            for item in [prior, next] {
+                tx.put(item, VALUE, int(3))?;
+            }
+            let readers = [ITEMS.create(tx, 0, SCOPE)?, ITEMS.create(tx, 0, SCOPE)?];
+            for reader in readers {
+                tx.put(reader, SOURCE, vec![Value::Entity(prior)])?;
+            }
+            Ok((next, readers))
+        })
+        .unwrap();
+    let mut switch = home.begin(MAIN, None).unwrap();
+    for reader in readers {
+        switch
+            .put(reader, SOURCE, vec![Value::Entity(next)])
+            .unwrap();
+    }
+    // On the old head, switching leaves both values equal. No output
+    // writes overlap the winner. Only the new producer read can conflict.
+    home.act(MAIN, |tx| tx.put(next, VALUE, int(8))).unwrap();
+    assert!(matches!(
+        home.commit(switch, None),
+        CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged))
+    ));
+    assert_eq!(shown(&home, next, DOUBLED), Some(int(16)));
+    for reader in readers {
+        assert_eq!(shown(&home, reader, COPIED), Some(int(6)));
+    }
+}

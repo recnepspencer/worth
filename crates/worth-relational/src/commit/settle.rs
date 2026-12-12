@@ -29,7 +29,7 @@ use super::seal::store_blob;
 use super::tx::Tx;
 use crate::constraints::{check_shape, move_claims, Held};
 use crate::derived::{blob_ref, commit_phase, signal, DerivedReport, DerivedState, Target};
-use crate::rows::{aspect_key, cell, locate, phase_stamp, RowChange, AUTHORED, OUTPUTS};
+use crate::rows::{aspect_key, locate, phase_stamp, Cell, RowChange, AUTHORED, OUTPUTS};
 use crate::schema::{DerivedOutput, Schema};
 use crate::Error;
 
@@ -148,14 +148,9 @@ fn settle_passes(
         report.verified += settled.verified();
         report.range_checks += settled.range_checks();
         report.phases += 1;
-        let outputs: Vec<_> = unsettled
-            .iter()
-            .chain(settled.changed())
-            .filter_map(|node| state.output_of(*node))
-            .collect();
+        let woken = state.wake_readers_of(unsettled.iter().chain(settled.changed()).copied());
         touched.extend(unsettled);
         changed.extend_from_slice(settled.changed());
-        let woken = state.wake_readers_of(&outputs);
         if woken.is_empty() {
             return Ok((touched, changed, report));
         }
@@ -227,7 +222,7 @@ fn materialize(
     blobs: Option<&BlobStore>,
 ) -> Result<bool, Error> {
     let (mut released, mut taken): (Vec<Held>, Vec<Held>) = (Vec::new(), Vec::new());
-    let mut rows = Vec::new();
+    let mut rows = Vec::with_capacity(settled.len());
     for node in settled {
         let Some((decl, entity)) = state.target_of(*node) else {
             continue;
@@ -236,8 +231,7 @@ fn materialize(
             .graph
             .peek(*node)
             .map_err(signal)?
-            .cloned()
-            .ok_or(Error::Producer("a settled output is missing".into()))?;
+            .ok_or_else(|| Error::Producer("a settled output is missing".into()))?;
         let aspect = tx
             .schema
             .derived()
@@ -249,43 +243,47 @@ fn materialize(
             // A refusal a previewing reader may not observe never decides
             // its preview: the output is left as it stands.
             (Err(_), Some(observes)) if !observes(entity, aspect)? => continue,
-            (Err(reason), _) => return Err(Error::Producer(reason)),
+            (Err(reason), _) => return Err(Error::Producer(reason.clone())),
         };
         let Some(placement) = locate(&mut tx.rows, entity)? else {
             continue;
         };
         let key = aspect_key(placement, entity, aspect);
         let current = tx.rows.get(&key)?;
-        let fields = match output {
-            DerivedOutput::Inline(fields) if current.as_deref() == Some(&fields[..]) => continue,
-            DerivedOutput::Inline(fields) => Some(fields),
-            DerivedOutput::Blob(bytes) if holds_blob(current.as_deref(), &bytes) => continue,
-            DerivedOutput::Blob(bytes) => Some(vec![Value::blob(stored(
+        let after = match output {
+            DerivedOutput::Inline(fields) if current.as_deref() == Some(fields.as_slice()) => {
+                continue
+            }
+            DerivedOutput::Inline(fields) => Some(Cell::from(fields.as_slice())),
+            DerivedOutput::Blob(bytes) if holds_blob(current.as_deref(), bytes) => continue,
+            DerivedOutput::Blob(bytes) => Some(Cell::from([Value::blob(stored(
                 blobs,
-                &bytes,
+                bytes,
                 &mut tx.blobs.outputs,
-            )?)]),
+            )?)])),
             DerivedOutput::Absent if current.is_none() => continue,
             DerivedOutput::Absent => None,
         };
-        if let Some(fields) = &fields {
+        if let Some(fields) = &after {
             check_shape(&tx.schema, entity, aspect, fields)?;
         }
-        let after = fields.map(cell);
         tx.note_endpoints(aspect);
-        released.push((entity, placement, aspect, current));
-        taken.push((entity, placement, aspect, after.clone()));
+        if !tx.schema.unique().is_empty() {
+            released.push((entity, placement, aspect, current));
+            taken.push((entity, placement, aspect, after.clone()));
+        }
         rows.push((key, after));
     }
     let observes = tx.previewer.as_ref();
     move_claims(&tx.schema, &mut tx.rows, (&released, &taken), observes)?;
-    for (key, after) in &rows {
+    let wrote = !rows.is_empty();
+    for (key, after) in rows {
         match after {
-            Some(after) => tx.rows.put(*key, after.clone())?,
-            None => tx.rows.delete(*key)?,
+            Some(after) => tx.rows.put(key, after)?,
+            None => tx.rows.delete(key)?,
         }
     }
-    Ok(!rows.is_empty())
+    Ok(wrote)
 }
 
 /// The reference `bytes` are stored under: stored in `blobs`, or only

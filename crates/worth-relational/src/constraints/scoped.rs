@@ -108,40 +108,43 @@ fn changed_rows(
     invariant: &InvariantDecl,
     draft: &mut Draft,
     entity: EntityId,
-) -> Result<Vec<ChangedRow>, Error> {
+) -> Result<impl Iterator<Item = ChangedRow> + use<>, Error> {
     let before = match draft.base().get(&directory_key(entity))? {
         Some(row) => Some(DirectoryRow::decode(row.cell())?),
         None => None,
     };
     let after = locate(draft, entity)?;
-    let mut rows = Vec::with_capacity(2);
-    if let Some(placement) = before {
+    let prior = if let Some(placement) = before {
         let parent = match invariant.owner {
             Some(owner) => parent_of(
                 draft
                     .base()
                     .get(&aspect_key(placement, entity, owner.parent))?
-                    .map(|row| row.cell().to_vec()),
+                    .as_ref()
+                    .map(|row| row.cell().as_ref()),
             ),
             None => None,
         };
-        rows.push(changed(entity, placement.scope, parent));
-    }
-    if let Some(placement) = after {
+        Some(changed(entity, placement.scope, parent))
+    } else {
+        None
+    };
+    let current = if let Some(placement) = after {
         let parent = match invariant.owner {
             Some(owner) => parent_of(
                 draft
                     .get(&aspect_key(placement, entity, owner.parent))?
-                    .map(|cell| cell.to_vec()),
+                    .as_deref(),
             ),
             None => None,
         };
-        let row = changed(entity, placement.scope, parent);
-        if !rows.contains(&row) {
-            rows.push(row);
-        }
-    }
-    Ok(rows)
+        Some(changed(entity, placement.scope, parent))
+    } else {
+        None
+    };
+    Ok(prior
+        .into_iter()
+        .chain(current.filter(|row| Some(*row) != prior)))
 }
 
 fn changed(entity: EntityId, scope: ScopeKey, parent: Option<EntityId>) -> ChangedRow {
@@ -152,8 +155,8 @@ fn changed(entity: EntityId, scope: ScopeKey, parent: Option<EntityId>) -> Chang
     }
 }
 
-fn parent_of(cell: Option<Vec<Value>>) -> Option<EntityId> {
-    match cell.as_deref() {
+fn parent_of(cell: Option<&[Value]>) -> Option<EntityId> {
+    match cell {
         Some([Value::Entity(parent)]) => Some(*parent),
         _ => None,
     }

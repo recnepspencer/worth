@@ -290,11 +290,14 @@ impl DerivedState {
         declare
     }
 
-    /// Takes every deferred target whose reads `outputs`, rows the
-    /// settlement just produced, touch: a deferred reader of an output
-    /// settles in the pass that changed it.
-    pub(crate) fn wake_readers_of(&mut self, outputs: &[RowKey]) -> Vec<Target> {
-        if self.deferred.is_empty() || outputs.is_empty() {
+    /// Wake deferred targets that read any output of these nodes so they
+    /// settle in the pass that changed it.
+    pub(crate) fn wake_readers_of(&mut self, nodes: impl Iterator<Item = NodeId>) -> Vec<Target> {
+        if self.deferred.is_empty() {
+            return Vec::new();
+        }
+        let outputs: Vec<_> = nodes.filter_map(|node| self.output_of(node)).collect();
+        if outputs.is_empty() {
             return Vec::new();
         }
         let woken: Vec<Target> = self

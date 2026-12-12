@@ -50,7 +50,7 @@ pub(super) fn lower_policy(
 
 fn lower_gate(decl: &BranchGateDecl, gate: LoweredGate, layout: &EntityLayout) -> GateDecl {
     let reads = layout.field_aspects();
-    let rows = Arc::new((layout.clone(), reads.clone()));
+    let rows = Arc::new(layout.clone());
     let gate = Arc::new(gate);
     let checked = Arc::clone(&gate);
     let lowered = GateDecl::new(
@@ -96,12 +96,12 @@ fn prepare(gate: &LoweredGate, at: &GateLanding) -> Result<InvariantScope, Invar
 
 fn check(
     gate: &LoweredGate,
-    (layout, reads): &(EntityLayout, Vec<worth_id::SchemaAspectId>),
+    layout: &EntityLayout,
     (at, scope): (&GateLanding, InvariantScope),
     scoped: &[ScopedRow],
 ) -> Result<(), GateRefusal> {
     let rows = (scoped.iter())
-        .map(|row| gated(layout, reads, row))
+        .map(|row| gated(layout, row))
         .collect::<Result<Vec<_>, Error>>()
         .map_err(|_| GateRefusal(None))?;
     let select = declared_scope(scope);
@@ -111,11 +111,7 @@ fn check(
 
 /// One row of a gate's scope with how it stood before the movement, or
 /// as it stood alone when the movement deleted it.
-fn gated(
-    layout: &EntityLayout,
-    reads: &[worth_id::SchemaAspectId],
-    row: &ScopedRow,
-) -> Result<StoredRow, Error> {
+fn gated(layout: &EntityLayout, row: &ScopedRow) -> Result<StoredRow, Error> {
     let prior = match &row.before {
         None => Prior::Unread,
         Some(RowBefore::Unchanged) => Prior::Unchanged,
@@ -129,14 +125,14 @@ fn gated(
                 before: None,
                 deleted: false,
             };
-            let stood = stored(layout, reads, &stood)?;
+            let stood = stored(layout, &stood)?;
             if row.deleted {
                 return Ok(StoredRow::deleted(stood));
             }
             Prior::Stood(Box::new(stood))
         }
     };
-    Ok(stored(layout, reads, row)?.with_prior(prior))
+    Ok(stored(layout, row)?.with_prior(prior))
 }
 
 pub(super) fn lower_approval(

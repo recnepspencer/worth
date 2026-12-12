@@ -43,9 +43,13 @@ impl RowCandidate {
         &self.base
     }
 
+    pub(super) fn pending(&self, key: &RowKey) -> Option<Option<Cell>> {
+        self.writes.get(key).map(|(written, _)| written.clone())
+    }
+
     pub(crate) fn get(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
-        match self.writes.get(key) {
-            Some((written, _)) => Ok(written.clone()),
+        match self.pending(key) {
+            Some(written) => Ok(written),
             None => Ok(self.base.get(key)?.map(|row| row.cell().clone())),
         }
     }

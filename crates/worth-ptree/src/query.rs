@@ -2,9 +2,9 @@
 //! cached key and summary before loading it, so only the nodes they enter
 //! are loaded.
 
-use std::ops::{Bound, RangeBounds};
+use std::ops::{Bound, RangeBounds, RangeInclusive};
 
-use crate::node::{Body, Link};
+use crate::node::{Body, Child, Link};
 use crate::store::NodeStore;
 use crate::summary::Summary;
 use crate::tree::PTree;
@@ -79,6 +79,31 @@ fn before_end<K: Ord>(next: &K, end: Bound<&K>) -> bool {
     }
 }
 
+/// Skip entire children whose successor starts at or before the lower
+/// bound. Keep the covering child even for an excluded bound: the child
+/// can still hold keys above it.
+fn overlapping<'a, K: Ord, V, S, H>(
+    children: &'a [Child<K, V, S, H>],
+    start: Bound<&K>,
+) -> &'a [Child<K, V, S, H>] {
+    let after = children.partition_point(|child| before_start(child.first(), start));
+    children.get(after.saturating_sub(1)..).unwrap_or_default()
+}
+
+/// A narrow probe need only examine the matching part of a sorted leaf.
+fn matching<'a, K: Ord, V>(
+    entries: &'a [(K, V)],
+    range: &'a impl RangeBounds<K>,
+) -> impl Iterator<Item = &'a (K, V)> {
+    let first = entries.partition_point(|(key, _)| !from_start(key, range.start_bound()));
+    let end = range.end_bound();
+    entries
+        .get(first..)
+        .unwrap_or_default()
+        .iter()
+        .take_while(move |(key, _)| !after_end(key, end))
+}
+
 /// The summary of `range` below `link`; `high_inside`: every key below
 /// `link` lies within the range's end.
 fn summarize<K, V, S, N, R>(
@@ -95,22 +120,18 @@ where
 {
     let node = link.fetch(store)?;
     match &node.body {
-        Body::Leaf(entries) => Ok(entries
-            .iter()
-            .filter(|(key, _)| range.contains(key))
+        Body::Leaf(entries) => Ok(matching(entries, range)
             .fold(S::empty(), |summary, (key, value)| {
                 summary.combine(&S::entry(key, value))
             })),
         Body::Branch(children) => {
+            let children = overlapping(children, range.start_bound());
             let mut summary = S::empty();
             for (at, child) in children.iter().enumerate() {
                 if after_end(child.first(), range.end_bound()) {
                     break;
                 }
                 let next = children.get(at + 1).map(|next| next.first());
-                if next.is_some_and(|next| before_start(next, range.start_bound())) {
-                    continue;
-                }
                 let inside_high =
                     next.map_or(high_inside, |next| before_end(next, range.end_bound()));
                 let part = if from_start(child.first(), range.start_bound()) && inside_high {
@@ -151,18 +172,14 @@ impl<R, E, F> Visit<'_, R, E, F> {
         self.entered += 1;
         match &node.body {
             Body::Leaf(entries) => {
-                for (key, value) in entries.iter().filter(|(key, _)| self.range.contains(key)) {
+                for (key, value) in matching(entries, self.range) {
                     (self.each)(key, value);
                 }
             }
             Body::Branch(children) => {
-                for (at, child) in children.iter().enumerate() {
+                for child in overlapping(children, self.range.start_bound()) {
                     if after_end(child.first(), self.range.end_bound()) {
                         break;
-                    }
-                    let next = children.get(at + 1).map(|next| next.first());
-                    if next.is_some_and(|next| before_start(next, self.range.start_bound())) {
-                        continue;
                     }
                     if (self.enter)(child.summary()) {
                         self.walk(&child.link, store)?;
@@ -188,5 +205,79 @@ fn before_start<K: Ord>(next: &K, start: Bound<&K>) -> bool {
     match start {
         Bound::Included(start) | Bound::Excluded(start) => next <= start,
         Bound::Unbounded => false,
+    }
+}
+
+/// Nearby probes of one immutable tree. A resident leaf can answer a
+/// whole probe between its first and last keys. Never retain a cold page
+/// or infer absence across a leaf boundary.
+pub struct RangeCursor<'a, K, V, S, N: NodeStore<K, V, S>> {
+    tree: &'a PTree<K, V, S, N>,
+    entries: &'a [(K, V)],
+    next: usize,
+}
+
+impl<K, V, S, N: NodeStore<K, V, S>> PTree<K, V, S, N> {
+    pub fn range_cursor(&self) -> RangeCursor<'_, K, V, S, N> {
+        RangeCursor {
+            tree: self,
+            entries: &[],
+            next: 0,
+        }
+    }
+}
+
+impl<'a, K: Ord, V, S, N: NodeStore<K, V, S>> RangeCursor<'a, K, V, S, N> {
+    /// Return the matching entries only when both ends of the probe
+    /// are known to be in this leaf. A gap between adjacent entries is
+    /// enough to prove an empty result.
+    fn local(&mut self, low: &K, high: &K) -> Option<&'a [(K, V)]> {
+        let entries = self.entries;
+        let mut first = self.next;
+        if first == 0 || entries.get(first - 1)?.0 >= *low || entries.get(first)?.0 < *low {
+            if entries.first()?.0 > *low {
+                return None;
+            }
+            first = entries.partition_point(|(key, _)| key < low);
+        }
+        let mut end = first;
+        while let Some((key, _)) = entries.get(end) {
+            if key > high {
+                break;
+            }
+            end += 1;
+        }
+        if end == entries.len() && entries.last()?.0 < *high {
+            return None;
+        }
+        self.next = end;
+        entries.get(first..end)
+    }
+
+    fn seek(&mut self, low: &K) -> Option<()> {
+        let mut link = &self.tree.root.as_ref()?.link;
+        while let Link::Resident(node) = link {
+            if let Body::Leaf(entries) = &node.body {
+                self.entries = entries;
+                self.next = 0;
+                return Some(());
+            }
+            link = node.covering_link(low)?;
+        }
+        None
+    }
+
+    /// Borrow the entire result if a single resident leaf proves it.
+    /// `None` means the caller must use its ordinary tree lookup. This
+    /// probe never loads a page, even on a miss.
+    pub fn resident(&mut self, range: &RangeInclusive<K>) -> Option<&'a [(K, V)]> {
+        if range.is_empty() {
+            return Some(&[]);
+        }
+        let (low, high) = (range.start(), range.end());
+        self.local(low, high).or_else(|| {
+            self.seek(low)?;
+            self.local(low, high)
+        })
     }
 }
