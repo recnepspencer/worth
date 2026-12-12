@@ -29,8 +29,8 @@ pub struct PostureChange {
     /// Whether it changed authorization rows or a branch's protection, so
     /// any principal's posture may have moved.
     pub authority: bool,
-    /// The branches whose relation epoch it moved, under a policy that
-    /// discloses through relations, ascending.
+    /// New branch postures and branches whose relation epoch moved under
+    /// a policy that discloses through relations, ascending.
     pub branches: Vec<BranchId>,
 }
 
@@ -153,6 +153,15 @@ impl Home {
         staged: &Staged,
         (before, after): (&DbRoot, &DbRoot),
     ) -> Option<PostureChange> {
+        // A fork installs a new posture. Notify the Home's posture stream
+        // after lane release without invalidating existing branch readers.
+        if let Some(branch) = staged.forked_branch() {
+            return Some(PostureChange {
+                lsn,
+                authority: false,
+                branches: vec![branch],
+            });
+        }
         let change = PostureChange {
             lsn,
             authority: moves_authority(staged, before),
@@ -175,7 +184,7 @@ impl Home {
         };
         if let Some(live) = live.as_mut() {
             for transition in &next.transitions {
-                if transition.change.is_some() {
+                if transition.change.is_some() && transition.staged.forked_branch().is_none() {
                     let touched = Touched::of(&self.shared.schema, &transition.staged);
                     self.live_postures_moved(live, transition, &touched, &mut wakes.0);
                 }
@@ -224,10 +233,6 @@ impl PostureWakes {
 /// Whether `staged` writes an authorization home row, drops a branch's
 /// plane, or changes a branch's sharing.
 fn moves_authority(staged: &Staged, before: &DbRoot) -> bool {
-    // A new plane cannot change the authority of an existing reader.
-    if staged.steps.iter().any(|s| matches!(s, Step::Fork(..))) {
-        return false;
-    }
     let decides =
         |key| ClusterSpec::of(key).is_ok_and(|spec| spec.disclosure == DisclosureInput::Decides);
     staged.steps.iter().any(|step| match step {

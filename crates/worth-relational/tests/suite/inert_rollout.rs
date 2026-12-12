@@ -141,10 +141,15 @@ fn ordinary_branch_cannot_cancel_parent_or_drive_after_recovery() {
     assert_eq!(home.drive_effects(&driver, 10).unwrap().dispatched, 1);
     assert_eq!(driver.sent.lock().unwrap().len(), 1);
     assert_eq!(home.effect(held).unwrap().origin(), child);
-    assert!(home.claim_effect(held).is_err());
+    assert_eq!(
+        home.effect(parent).unwrap().state(),
+        worth_relational::EffectState::Completed
+    );
     assert!(home
-        .reconcile_effect(held, DriverOutcome::Completed)
+        .effect_pin(held, &intent(2).key(home.store().home()))
         .is_err());
+    assert!(home.resume_probe(held, 0).is_err());
+    assert_eq!(home.next_due().unwrap(), None);
 }
 
 #[test]

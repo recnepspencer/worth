@@ -125,7 +125,7 @@ pub fn inspect_checkpoint(
     {
         return Err(Error::Corrupt("checkpoint cut mismatch"));
     }
-    for (branch, derived) in root.derived.entries() {
+    for (branch, derived) in root.derived.values().flat_map(|slot| slot.entries()) {
         if root.branches.get(branch).map(|reference| reference.head) != Some(derived.head()) {
             return Err(Error::Corrupt("derived branch head"));
         }
@@ -134,6 +134,7 @@ pub fn inspect_checkpoint(
     if reach.retained.as_ref() != Some(base.blobs()) {
         return Err(Error::Corrupt("checkpoint retained blobs"));
     }
+    root.home_rows.inspect_grants()?;
     rows(&root, &root.home_rows, Scope::Home, schema, None)?;
     let graph = &root.graph;
     if graph.by_id.len() != graph.by_ordinal.len() {
@@ -155,7 +156,7 @@ pub fn inspect_checkpoint(
         cut,
         pages: base.page_count(),
         blobs: base.blobs().len(),
-        branches: root.branches.len(),
+        branches: root.branches.keys().count(),
         commits: graph.by_id.len(),
         entries,
         tags: reach.tags,
@@ -236,7 +237,7 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
             }
             Ok(())
         }
-        SystemCluster::Effects => {
+        SystemCluster::Effects if *key == crate::effects::effect_key(key.entity().slot()) => {
             let record = crate::effects::record::EffectRecord::decode(fields)?;
             if *key != crate::effects::effect_key(record.id()) {
                 return Err(Error::Corrupt("effect ledger key"));
@@ -284,7 +285,8 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
             super::due::decode_turn(fields).map(|_| ())
         }
         SystemCluster::EffectOperation => super::operation::check_owner(root, *key),
-        SystemCluster::EffectDead
+        SystemCluster::Effects
+        | SystemCluster::EffectDead
         | SystemCluster::EffectDue
         | SystemCluster::EffectFlight
         | SystemCluster::EffectWait => {

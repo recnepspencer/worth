@@ -8,7 +8,6 @@ use worth_value::Timestamp;
 
 use super::{authority, Home, Listener, Reader, Subscription, Watch};
 use crate::commit::DbRoot;
-use crate::constraints::{Lane, Lanes};
 use crate::schema::Schema;
 use crate::view::require_branch_right;
 use crate::Error;
@@ -87,22 +86,11 @@ pub(super) fn first_loss(
     root: &DbRoot,
     schema: &Schema,
     audience: Audience,
-    lanes: &Lanes,
-    reached: &BTreeSet<Lane>,
+    boundaries: impl Iterator<Item = Timestamp>,
 ) -> Result<Option<Timestamp>, Error> {
     let enter = |a| require_branch_right(root, schema, Some(a), Ability::Enter);
     enter(audience)?;
-    if !lanes.has_windows() {
-        return Ok(None);
-    }
-    let boundaries = reached
-        .iter()
-        .flat_map(|&lane| lanes.lane(lane))
-        .flat_map(|(_, row)| row.window)
-        .flatten()
-        .filter(|&at| at > audience.at())
-        .collect::<BTreeSet<_>>();
-    for at in boundaries {
+    for at in boundaries.collect::<BTreeSet<_>>() {
         match enter(audience.as_of(at)) {
             Ok(()) => {}
             Err(Error::Authz(worth_authz::Error::MissingRight { .. })) => return Ok(Some(at)),

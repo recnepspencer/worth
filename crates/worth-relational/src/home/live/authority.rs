@@ -41,7 +41,12 @@ pub(super) fn observe(
     let (posture, reached) = posture_lanes(root, schema.policy(), audience, &head)?;
     let lanes = root.authority.of(&root.home_rows)?;
     let next = if entry {
-        super::entry::first_loss(root, schema, audience, lanes, &reached)?
+        super::entry::first_loss(
+            root,
+            schema,
+            audience,
+            reached.boundaries(lanes, audience.at()),
+        )?
     } else {
         upcoming(lanes, &reached, audience.at())
     };

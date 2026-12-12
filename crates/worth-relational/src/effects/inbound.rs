@@ -91,7 +91,7 @@ pub(crate) fn report(
 /// Refuses a report whose pin does not name `record` in `home`.
 pub(crate) fn check_pin(record: &EffectRecord, home: HomeId, pin: &EffectPin) -> Result<(), Error> {
     let answers = pin.key == record.intent.key(home)
-        && record.dispatchable
+        && record.is_dispatchable()
         && pin.effect == record.id
         && pin.branch == record.origin
         && pin.incarnation == record.origin_incarnation;

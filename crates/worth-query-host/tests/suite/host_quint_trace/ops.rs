@@ -2,6 +2,7 @@
 //! Alice's live page under every pace, and schedules on two branches, one
 //! of them Bob's.
 
+mod claims;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -217,47 +218,8 @@ impl Script {
                 let retired = self.home.storage().retire_keyed_runs(older).unwrap();
                 ("ok", i64::try_from(retired).unwrap(), 0)
             }
-            "claim" => {
-                let home = self.home.clone();
-                let (entered, pin) = std::sync::mpsc::channel();
-                let (finish, done) = std::sync::mpsc::channel();
-                let done = std::sync::Mutex::new(done);
-                let worker = std::thread::spawn(move || {
-                    home.effects()
-                        .drive_effects(
-                            &super::super::effect_dispatch::DuringCall {
-                                send: |s: &worth_query_host::Dispatch<'_>| {
-                                    entered.send(s.pin()).unwrap();
-                                    done.lock()
-                                        .unwrap()
-                                        .recv_timeout(Duration::from_secs(10))
-                                        .unwrap()
-                                },
-                                poll: |_: &worth_query_host::Probe<'_>| {
-                                    panic!("unexpected question")
-                                },
-                            },
-                            1,
-                        )
-                        .unwrap();
-                });
-                let pin = pin.recv_timeout(Duration::from_secs(10)).unwrap();
-                self.claims.insert(a, (pin, finish, worker));
-                ("ok", self.state_of(a), 0)
-            }
-            "settle" => {
-                let (pin, finish, worker) = self.claims.remove(&a).unwrap();
-                finish
-                    .send(if b == 0 {
-                        DriverOutcome::Completed
-                    } else {
-                        DriverOutcome::Uncertain
-                    })
-                    .unwrap();
-                worker.join().unwrap();
-                self.pins.insert(a, pin);
-                ("ok", self.state_of(a), 0)
-            }
+            "claim" => self.claim(a),
+            "settle" => self.settle(a, b),
             "reconcile" => self.reconcile(a, b),
             "due" => ("ok", self.due(), 0),
             "define" => self.define(op.who, a),

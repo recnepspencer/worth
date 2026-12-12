@@ -259,26 +259,45 @@ fn home_recheck_rejects_authority_lost_after_first_admission() {
         .act(MAIN, |tx| tx.create_owner(SHEET, SCOPE))
         .unwrap()
         .0;
-    // The parked commit leads the durable queue. Use a direct fork so the
-    // revocation can pass it. Its home-row write still requires a sync.
+    // Park a direct, branch-local keyed receipt so MAIN can revoke the
+    // grant through the durable queue. The receipt alone changes Home rows.
     let other = home
         .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
         .unwrap();
-    let mut tx = read(&home);
-    assert_eq!(tx.group_total(SUM, owner, 7), Ok((0, 0)));
-    tx.enqueue_effect(intent(9));
-    time.samples.store(0, Ordering::SeqCst);
-    time.gate.arm();
+    let head = home.expected_head(other).unwrap();
+    let run = worth_relational::KeyedRun::new(
+        other,
+        principal(1),
+        [1; 32],
+        [2; 32],
+        worth_relational::KeyedRun::NEVER_RETIRED,
+    );
     let writer = home.clone();
-    let pending = spawn(move || writer.commit(tx));
+    let parked = time.clone();
+    let attempt = run.clone();
+    let pending = spawn(move || {
+        writer.run_with_key(attempt, |tx| {
+            tx.expect_head(&head)?;
+            assert_eq!(tx.group_total(SUM, owner, 7), Ok((0, 0)));
+            parked.samples.store(0, Ordering::SeqCst);
+            parked.gate.arm();
+            Ok::<_, Error>(())
+        })
+    });
     time.gate.await_parked();
     let revoker = home.clone();
-    spawn(move || revoker.act(other, |r| r.revoke(GrantTarget::Scope(SCOPE), grant)))
-        .finish("revoke while the durable writer is parked")
-        .unwrap();
+    let revoked = spawn(move || revoker.act(MAIN, |r| r.revoke(GrantTarget::Scope(SCOPE), grant)))
+        .finish("revoke while the direct writer is parked");
     time.gate.release();
-    stale(pending.finish("home-only effect recheck"));
-    assert!(home.effects().unwrap().is_empty());
+    revoked.unwrap();
+    assert!(matches!(
+        pending.finish("home-only receipt recheck"),
+        Err(Error::Conflict(ConflictReason::ReadSetChanged))
+    ));
+    assert!(
+        matches!(home.run_with_key(run, |tx| tx.group_total(SUM, owner, 7)),
+        Err(Error::UnknownEntity(id)) if id == owner)
+    );
 }
 
 #[test]

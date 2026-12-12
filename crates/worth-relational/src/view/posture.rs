@@ -159,22 +159,30 @@ pub(crate) fn next_boundary(root: &DbRoot, audience: Audience) -> Result<Option<
 
 /// The first future boundary in the same lanes that decided a posture.
 pub(crate) fn upcoming(lanes: &Lanes, reached: &Reached, at: Timestamp) -> Option<Timestamp> {
-    if !lanes.has_windows() && !reached.local.has_windows() {
-        return None;
-    }
-    reached
-        .lanes
-        .iter()
-        .flat_map(|&lane| lanes.for_lane(&reached.local, lane).lane(lane))
-        .flat_map(|(_, row)| row.window)
-        .flatten()
-        .filter(|bound| *bound > at)
-        .min()
+    reached.boundaries(lanes, at).min()
 }
 
 pub(crate) struct Reached {
     pub(crate) lanes: BTreeSet<Lane>,
     pub(crate) local: Lanes,
+}
+
+impl Reached {
+    /// Both shared facts and the effective branch overlay can end entry.
+    pub(crate) fn boundaries<'a>(
+        &'a self,
+        lanes: &'a Lanes,
+        at: Timestamp,
+    ) -> impl Iterator<Item = Timestamp> + 'a {
+        (lanes.has_windows() || self.local.has_windows())
+            .then_some(&self.lanes)
+            .into_iter()
+            .flatten()
+            .flat_map(|&lane| lanes.for_lane(&self.local, lane).lane(lane))
+            .flat_map(|(_, row)| row.window)
+            .flatten()
+            .filter(move |bound| *bound > at)
+    }
 }
 
 /// Every lane that can decide what `principal` sees on `branch`, in order:

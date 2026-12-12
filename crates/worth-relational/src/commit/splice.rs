@@ -89,6 +89,17 @@ impl Staged {
         })
     }
 
+    /// Only the new reference gains authority when a grant basis is shared.
+    pub(crate) fn forked_branch(&self) -> Option<BranchId> {
+        self.steps.iter().find_map(|step| {
+            if let Step::Fork(_, branch, _) = step {
+                Some(*branch)
+            } else {
+                None
+            }
+        })
+    }
+
     /// Whether the delta adds or removes a branch, or allocates a branch
     /// id: a delta decided before it may have read a stale branch set.
     pub(crate) fn moves_branch_set(&self) -> bool {
@@ -109,7 +120,7 @@ impl Staged {
     pub(crate) fn moves_reconciliation(&self, before: &DbRoot) -> bool {
         // A new branch inherits its source's reconciliation stamp. It
         // cannot change whether every branch is reconciled.
-        if self.steps.iter().any(|s| matches!(s, Step::Fork(..))) {
+        if self.forked_branch().is_some() {
             return false;
         }
         self.steps.iter().any(|step| match step {

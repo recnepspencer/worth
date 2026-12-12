@@ -25,7 +25,7 @@ use super::merging::{merge_advancing, MergePreview};
 use super::Home;
 use crate::commit::{follow_identified_edges, settle_unsealed, DbRoot, Tx};
 use crate::constraints::{FloorCheck, Observes};
-use crate::git::{ConflictKind, MergeConflict, Resolutions, Side};
+use crate::git::{ConflictKind, MergeConflict, Resolutions};
 use crate::lifecycle::Transition;
 use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
 use crate::rows::{directory_key, Draft, RowKey, OUTPUTS};
@@ -250,40 +250,6 @@ impl Home {
         let (advance, bases) = root.graph.advance(into, from)?;
         let digest = resolutions.plan(root.home, into, from, &bases)?.digest();
         Ok((into, from, (advance, bases), digest))
-    }
-
-    /// The conflicts of `conflicts` the principal may see (on an entity it
-    /// may read on the target or the source), and what the merge would land
-    /// when every other one is kept on the target and none it sees is left.
-    fn unseen_kept(
-        &self,
-        merge: &Merge<'_>,
-        resolutions: &Resolutions,
-        conflicts: Vec<MergeConflict>,
-        (into, from): &(ReadView, ReadView),
-    ) -> Result<(Vec<MergeConflict>, Option<Tx>), Error> {
-        let (mut seen, mut unseen) = (Vec::new(), Resolutions::new());
-        for conflict in conflicts {
-            let visible = if crate::naming::is_lineage_row(&conflict.key) {
-                super::blind::lineage_visible(&conflict.key, [into, from], true)?
-            } else {
-                into.exists(conflict.entity())? || from.exists(conflict.entity())?
-            };
-            match visible {
-                true => seen.push(conflict),
-                false => {
-                    unseen.choose(&conflict, Side::Target);
-                }
-            }
-        }
-        if !seen.is_empty() || unseen == Resolutions::new() {
-            return Ok((seen, None));
-        }
-        let assumed = resolutions.clone().merged_with(&unseen);
-        Ok((
-            seen,
-            self.merged_on(merge, &assumed, Planning::Compute)?.ok(),
-        ))
     }
 
     /// [`Home::merged`] on a transaction begun on `merge`'s root.

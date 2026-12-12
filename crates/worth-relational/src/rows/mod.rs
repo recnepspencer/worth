@@ -33,8 +33,8 @@ pub(crate) use codec::{
 pub use codec::{EffectDisposition, LeaseState};
 pub(crate) use draft::{Draft, ReadCheck, ReadSet};
 pub(crate) use effect_index::{
-    dead_key, due_key, flight_key, held, ordered_time, policy_key, turn_key, wait_key, ALL_DESTINATIONS,
-    MAX_DESTINATIONS,
+    dead_key, due_key, flight_key, held, ordered_time, policy_key, turn_key, wait_key,
+    ALL_DESTINATIONS, MAX_DESTINATIONS,
 };
 pub(crate) use graph::{
     all_edges, aspect_key, directory_key, directory_range, in_key, in_range, incident, locate,

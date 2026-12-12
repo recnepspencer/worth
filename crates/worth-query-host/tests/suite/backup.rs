@@ -85,3 +85,43 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
 fn compile_fences_keep_storage_and_verification_operator_only() {
     trybuild::TestCases::new().compile_fail("tests/suite/ui/backup_*.rs");
 }
+
+#[test]
+fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
+    use super::effects_and_schedules::{builder, enroll, intent, ticket, Notify};
+    let clock = super::fixture::clock();
+    let builder = builder(&clock);
+    let release = builder.installed_release([1; 32]).unwrap();
+    let (home, _) = builder.open().unwrap();
+    let session = home.session(enroll(&home, "editor")).unwrap();
+    let row = ticket(&session);
+    let branch = home.fork_environment(&session, "preview").unwrap();
+    session.branches().switch(branch).unwrap();
+    let id = session
+        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(9)))
+        .and_then(Acted::executed)
+        .unwrap()
+        .1
+        .effects()[0];
+    let parent = std::env::temp_dir().canonicalize().unwrap();
+    let dir = parent.join(format!("worth-preview-backup-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let limits = RecoveryLimits::default();
+    let request = BackupRequest {
+        attempt: [4; 32],
+        deployment: [1; 32],
+        limits,
+    };
+    let mut archive = BackupArchive::create(&dir).unwrap();
+    let receipt = home.storage().backup(&mut archive, request).unwrap();
+    drop(archive);
+    let verified = BackupArchive::open(&dir)
+        .unwrap()
+        .verify(receipt.id, limits)
+        .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(verified.inspect(&release, limits).unwrap().branches, 2);
+    let held = home.effects().effect(id).unwrap();
+    assert_eq!(held.origin(), branch);
+    assert!(!held.is_dispatchable());
+}

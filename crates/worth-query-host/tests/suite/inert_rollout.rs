@@ -75,27 +75,37 @@ fn effect_only_preview_and_parent_claim_have_disjoint_custody() {
     };
     let ledger = home.effects();
     let parent = send();
-    let claim = ledger.claim_effect(parent).unwrap();
-    let before = ledger.effect(parent).unwrap();
-    let branch = home.fork_environment(&session, "preview").unwrap();
-    session.branches().switch(branch).unwrap();
-    let preview = send();
-    assert_eq!(ledger.effect(preview).unwrap().origin(), branch);
-    ledger.set_effect_posture(EffectPosture::Live).unwrap();
-    assert!(!ledger.effect(preview).unwrap().is_dispatchable());
-    assert!(ledger.due_effects(8).unwrap().is_empty());
-    assert!(ledger.claim_effect(preview).is_err());
-    assert!(ledger
-        .reconcile_effect(preview, worth_query_host::ReconcileOutcome::Confirmed)
-        .is_err());
-    session.branches().switch(MAIN).unwrap();
-    session.branches().delete("preview").unwrap();
+    let driver = super::effect_dispatch::DuringCall {
+        send: |call: &worth_query_host::Dispatch<'_>| {
+            assert_eq!(call.pin().effect(), parent);
+            let before = ledger.effect(parent).unwrap();
+            let branch = home.fork_environment(&session, "preview").unwrap();
+            session.branches().switch(branch).unwrap();
+            let preview = send();
+            assert_eq!(ledger.effect(preview).unwrap().origin(), branch);
+            ledger.set_effect_posture(EffectPosture::Live).unwrap();
+            assert!(!ledger.effect(preview).unwrap().is_dispatchable());
+            assert!(ledger.due_effects(8).unwrap().is_empty());
+            assert!(ledger.effect_pin(preview, call.key()).is_err());
+            assert!(ledger.resume_probe(preview, 0).is_err());
+            session.branches().switch(MAIN).unwrap();
+            session.branches().delete("preview").unwrap();
+            assert_eq!(
+                ledger.effect(preview).unwrap().state(),
+                EffectState::Cancelled
+            );
+            assert_eq!(ledger.effect(parent).unwrap(), before);
+            clock.advance(std::time::Duration::from_micros(1)).unwrap();
+            call.renew().unwrap();
+            worth_query_host::DriverOutcome::Completed
+        },
+        poll: |_: &worth_query_host::Probe<'_>| panic!("unexpected probe"),
+    };
+    assert_eq!(ledger.drive_effects(&driver, 8).unwrap().dispatched, 1);
     assert_eq!(
-        ledger.effect(preview).unwrap().state(),
-        EffectState::Cancelled
+        ledger.effect(parent).unwrap().state(),
+        EffectState::Completed
     );
-    assert_eq!(ledger.effect(parent).unwrap(), before);
-    ledger.complete_effect(claim).unwrap();
 }
 
 #[test]

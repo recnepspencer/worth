@@ -65,9 +65,14 @@ pub(crate) fn held(branch: BranchId) -> RowKey {
 
 impl EffectRow {
     pub(crate) fn projections(&self) -> [Option<RowKey>; 4] {
+        let [state, owner, ..] = self.state;
         if self.origin != 0 {
-            let marker = (matches!(self.state, [0, ..])).then(|| {
-                held(BranchId::new(self.origin)).with_item(EntityId::new(TableId::new(0), self.id, 0))
+            let marker = (state == 0).then(|| {
+                held(BranchId::new(self.origin)).with_item(EntityId::new(
+                    TableId::new(0),
+                    self.id,
+                    0,
+                ))
             });
             return [marker, None, None, None];
         }
@@ -75,7 +80,6 @@ impl EffectRow {
             return [None; 4];
         }
         let p = self.progress;
-        let [state, owner, ..] = self.state;
         // A parked operation stays visible even when undo cancels its owner.
         if p.disposition.parked() {
             return [Some(dead_key(self.id)), None, None, None];

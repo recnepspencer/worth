@@ -7,6 +7,8 @@ pub(crate) mod record;
 mod retry;
 mod transition;
 
+use crate::rows::{held, LoggedWrite, RowKey, RowSpace};
+use crate::Error;
 pub(crate) use inbound::{check_pin, report};
 pub use inbound::{EffectPin, Inbound, ReconcileOutcome};
 pub(crate) use record::effect_key;
@@ -15,8 +17,6 @@ pub(crate) use retry::deadline;
 pub use retry::EffectRetry;
 pub use transition::DriverOutcome;
 pub(crate) use transition::{cancel, inherit, reinstate};
-use crate::rows::{held, LoggedWrite, RowKey, RowSpace};
-use crate::Error;
 use worth_id::{BranchId, HomeIncarnation};
 
 /// Retire only unsent evidence owned by the discarded reference. The

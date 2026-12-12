@@ -125,7 +125,8 @@ fn eligible(root: &DbRoot, row: &EffectRecord, probe: bool) -> bool {
     row.is_dispatchable()
         && match root.branches.get(&row.origin) {
             Some(branch) => {
-                branch.is_live() && branch.gesture_of.is_none()
+                branch.is_live()
+                    && branch.gesture_of.is_none()
                     && branch.durability() == crate::DurabilityPolicy::PowerLossDurable
             }
             None => probe && row.generation() > 0,
