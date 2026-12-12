@@ -1,4 +1,5 @@
 mod authority;
+mod continuity;
 mod loopback;
 mod malformed;
 mod memory;

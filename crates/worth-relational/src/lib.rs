@@ -66,7 +66,7 @@ pub use git::{
 pub use home::{
     no_note, no_record, ActionPlan, ActionReadiness, ApprovalOutcome, ApprovalProgress, BlobUpload,
     BreakGlassAudit, BreakGlassReason, BreakGlassRequest, CommitNote, CommitOutcome, Dispatch,
-    Divergence, DriveReport, EffectDriver, Elevation, Fired, ForkPlan, ForkProtection,
+    Divergence, DriveReport, EffectDriver, Elevation, EntryWatch, Fired, ForkPlan, ForkProtection,
     GateReadiness, Home, HomeConfig, HomeRecords, KeyedOutcome, KeyedRun, LiveChange, MergeLanding,
     MergeOptions, MergePreview, MergeReadiness, OpenReport, Polled, PostureChange, PostureWatch,
     Probe, ProviderAttempt, ProviderFence, ReadinessReason, Receipt, ReconciliationStatus,

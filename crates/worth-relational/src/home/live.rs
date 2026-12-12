@@ -26,6 +26,7 @@ use crate::view::{AuthorityPosture, Reader, WatchFootprint};
 use crate::Error;
 
 mod authority;
+mod entry;
 mod footprint;
 mod interest;
 mod posture;
@@ -33,6 +34,7 @@ mod range;
 mod registration;
 mod release;
 
+pub use entry::EntryWatch;
 pub use posture::Polled;
 pub(in crate::home) use posture::Touched;
 
@@ -48,6 +50,7 @@ pub struct LiveChange {
 }
 
 enum Listener {
+    Entry,
     Changes(Box<(DeliveryWindow<LiveChange>, SubscriberId)>),
     Invalidations(DirtySignal),
 }
@@ -92,9 +95,10 @@ pub(crate) struct Live {
 }
 
 impl Live {
-    /// Subscriptions open now.
+    /// Only readers hold the home open. An entry fence has no delivery
+    /// queue or callback and cannot admit a report once closing starts.
     pub(crate) fn len(&self) -> usize {
-        self.watches.len()
+        self.watches.values().filter(|w| !w.entry_only()).count()
     }
 }
 
@@ -114,7 +118,12 @@ impl Home {
         branch: BranchId,
         reader: impl Into<Reader>,
     ) -> Result<Subscription, Error> {
-        self.watch(branch, reader.into(), None, None)
+        self.watch(
+            branch,
+            reader.into(),
+            None,
+            Listener::changes(self.shared.config.live_capacity),
+        )
     }
 
     /// Invalidate a page rebuilt from the head on every wake. Each visible
@@ -125,7 +134,12 @@ impl Home {
         reader: Reader,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Subscription, Error> {
-        self.watch(branch, reader, None, Some(DirtySignal::new(wake)))
+        self.watch(
+            branch,
+            reader,
+            None,
+            Listener::Invalidations(DirtySignal::new(wake)),
+        )
     }
 
     /// Only changes to rows whose `Int` `field` of `aspect` is, before or
@@ -143,7 +157,7 @@ impl Home {
             branch,
             reader.into(),
             Some((RangeKey::Aspect(aspect, field), range)),
-            None,
+            Listener::changes(self.shared.config.live_capacity),
         )
     }
 
@@ -151,12 +165,14 @@ impl Home {
         &self,
         branch: BranchId,
         reader: Reader,
+        entry: bool,
     ) -> Result<authority::Observation, Error> {
         let root = self.root()?;
         authority::observe(
             &root,
-            self.shared.schema.policy(),
+            &self.shared.schema,
             reader.on(branch, self.now()?),
+            entry,
         )
     }
 
@@ -165,13 +181,15 @@ impl Home {
         branch: BranchId,
         reader: Reader,
         range: Option<(RangeKey, (i64, i64))>,
-        signal: Option<DirtySignal>,
+        listener: Listener,
     ) -> Result<Subscription, Error> {
         // Checked under the lock the close's census reads, so a watch is
         // either counted or refused.
         let mut live = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
         admit::<SubscribeOp>(&self.shared.admission)?;
-        let authority::Observation { posture, inputs } = self.observe_watch(branch, reader)?;
+        let entry = matches!(listener, Listener::Entry);
+        let authority::Observation { posture, inputs } =
+            self.observe_watch(branch, reader, entry)?;
         let range = match range {
             Some((key, (low, high))) => Some(FieldRange {
                 key,
@@ -182,15 +200,17 @@ impl Home {
 
         let id = live.next;
         live.next = id.checked_add(1).ok_or(Error::Poisoned)?;
-        let first = Interest::new(self.shared.config.live_capacity, range, signal);
-        live.ranges.entry(branch).or_default().replace(
-            Destination {
-                watch: id,
-                interest: id,
-            },
-            None,
-            Some(Posting::of(range, posture)),
-        );
+        let first = Interest::new(range, listener);
+        if !entry {
+            live.ranges.entry(branch).or_default().replace(
+                Destination {
+                    watch: id,
+                    interest: id,
+                },
+                None,
+                Some(Posting::of(range, posture)),
+            );
+        }
         let watch = Watch {
             branch,
             reader,
@@ -257,6 +277,7 @@ impl Home {
             });
             match observed {
                 Ok(Some(change)) => match &mut interest.listener {
+                    Listener::Entry => {}
                     Listener::Changes(stream) => wakes.push(stream.0.publish(change)),
                     Listener::Invalidations(signal) => {
                         if interest.lagged == 0 {

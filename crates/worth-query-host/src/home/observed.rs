@@ -59,13 +59,7 @@ struct Entry {
 }
 
 impl Entry {
-    fn retained(
-        &self,
-        core: &Core,
-        branch: BranchId,
-        subject: PrincipalId,
-        now: Timestamp,
-    ) -> Result<bool, Error> {
+    fn retained(&self, core: &Core, subject: PrincipalId, now: Timestamp) -> Result<bool, Error> {
         if !core.rel.registration_current(subject, self.registration)? {
             return Ok(false);
         }
@@ -75,10 +69,7 @@ impl Entry {
         let Some(owner) = &self.owner else {
             return Ok(false);
         };
-        let Some(fenced) = core.try_open_view(branch, owner.actor, None)? else {
-            return Ok(false);
-        };
-        owner.valid(core, &fenced.view, now)
+        owner.valid(core, now)
     }
 }
 
@@ -92,14 +83,13 @@ impl BranchSlots {
     fn reserve(
         &mut self,
         core: &Core,
-        branch: BranchId,
         subject: PrincipalId,
         registration: Stamp,
         limit: usize,
         now: Timestamp,
     ) -> Result<&mut Entry, Error> {
         if self.entries.len() >= limit && !self.entries.contains_key(&subject) {
-            self.reclaim(core, branch, now)?;
+            self.reclaim(core, now)?;
         }
         let new = || Entry {
             registration,
@@ -115,9 +105,9 @@ impl BranchSlots {
 
     // Expired observations keep their floor until registration loss.
     // An unused reservation only lasts as long as its stream authority.
-    fn reclaim(&mut self, core: &Core, branch: BranchId, now: Timestamp) -> Result<(), Error> {
+    fn reclaim(&mut self, core: &Core, now: Timestamp) -> Result<(), Error> {
         for (&subject, entry) in &self.entries {
-            if !entry.retained(core, branch, subject, now)? {
+            if !entry.retained(core, subject, now)? {
                 self.entries.remove(&subject);
                 return Ok(());
             }
@@ -181,12 +171,12 @@ impl Core {
             .get(&subject)
             .filter(|e| e.registration == registration);
         let owner = match entry.and_then(|e| e.owner.as_ref()) {
-            Some(owner) if owner.valid(self, &fenced.view, now)? => Some(owner),
+            Some(owner) if owner.valid(self, now)? => Some(owner),
             _ => None,
         };
         match (connection, owner) {
             (None, None) => {}
-            (Some(conn), Some(current)) if Arc::ptr_eq(current, &conn.generation) => {}
+            (Some(conn), Some(current)) if conn.owns(current) => {}
             _ => return Err(Error::InvalidReport),
         }
         let prior = entry.and_then(|e| e.slot.as_ref());
@@ -199,14 +189,7 @@ impl Core {
             }
         }
         let deadline = deadline(now, declaration.stale_after_micros())?;
-        let entry = local.reserve(
-            self,
-            branch,
-            subject,
-            registration,
-            declaration.max_entries(),
-            now,
-        )?;
+        let entry = local.reserve(self, subject, registration, declaration.max_entries(), now)?;
         let revision = match &entry.slot {
             Some(slot) => {
                 slot.revision.advance(sequence)?;

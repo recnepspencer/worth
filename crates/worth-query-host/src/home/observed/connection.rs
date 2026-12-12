@@ -1,11 +1,11 @@
 //! Ownership and lifetime of an authenticated reporter.
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use worth_id::{BranchId, RecoveryEpoch};
 use worth_query_decl::ObservedChannelDecl;
-use worth_relational::{ReadView, Reader};
+use worth_relational::{EntryWatch, Reader};
 use worth_value::Timestamp;
 
-use super::{Core, Entry, ReportStatus};
+use super::{Core, ReportStatus};
 use crate::{Error, FrontDoorOp};
 
 /// A single authenticated report stream. The generation is an allocation
@@ -15,27 +15,24 @@ pub struct ReportConnection {
     core: Arc<Core>,
     branch: BranchId,
     channel: ObservedChannelDecl,
-    pub(super) generation: Arc<Enrollment>,
+    actor: Reader,
+    generation: Weak<Enrollment>,
     validate: fn(&[u8]) -> Result<(), Error>,
 }
 
 pub(super) struct Enrollment {
-    pub(super) actor: Reader,
-    witness: [u8; 32],
+    watch: EntryWatch,
     epoch: RecoveryEpoch,
     until: Timestamp,
 }
 
 impl Enrollment {
-    pub(super) fn valid(
-        &self,
-        core: &Core,
-        view: &ReadView,
-        now: Timestamp,
-    ) -> Result<bool, Error> {
-        Ok(self.epoch == core.rel.store().epoch()
-            && now < self.until
-            && self.witness == view.report_entry_witness()?)
+    pub(super) fn valid(&self, core: &Core, now: Timestamp) -> Result<bool, Error> {
+        Ok(
+            self.epoch == core.rel.store().epoch()
+                && now < self.until
+                && self.watch.continuous()?,
+        )
     }
 }
 
@@ -57,39 +54,37 @@ impl Core {
         if now >= until {
             return Err(Error::InvalidReport);
         }
-        let witness = fenced.view.report_entry_witness()?;
+        let watch = self.rel.watch_entry(branch, actor)?;
         let local = self.branch_slots(&mut slots, branch, epoch);
         let entry = local.reserve(
             self,
-            branch,
             actor.principal(),
             registration,
             declaration.max_entries(),
             now,
         )?;
         let generation = Arc::new(Enrollment {
-            actor,
-            witness,
+            watch,
             epoch: self.rel.store().epoch(),
             until,
         });
+        // Only the slot owns the watch. Replacing it retires the old
+        // interest immediately, even if its socket is still parked.
         entry.owner = Some(generation.clone());
         Ok(ReportConnection {
             core: self.clone(),
             branch,
             channel: declaration,
-            generation,
+            actor,
+            generation: Arc::downgrade(&generation),
             validate,
         })
     }
 }
 
 impl ReportConnection {
-    fn owns(&self, entry: &Entry) -> bool {
-        entry
-            .owner
-            .as_ref()
-            .is_some_and(|current| Arc::ptr_eq(current, &self.generation))
+    pub(super) fn owns(&self, owner: &Arc<Enrollment>) -> bool {
+        self.generation.ptr_eq(&Arc::downgrade(owner))
     }
 
     /// Recheck Enter before flushing a queued reply. The branch's disclosure
@@ -98,7 +93,7 @@ impl ReportConnection {
         self.core.admit(FrontDoorOp::HomeRows)?;
         let channel = self.core.observations.channel(self.channel)?;
         let slots = channel.slots.lock()?;
-        let actor = self.generation.actor;
+        let actor = self.actor;
         let Some(fenced) = self.core.try_open_view(self.branch, actor, None)? else {
             return Ok(false);
         };
@@ -110,10 +105,11 @@ impl ReportConnection {
         else {
             return Ok(false);
         };
-        Ok(self.owns(entry)
-            && self
-                .generation
-                .valid(&self.core, &fenced.view, self.core.now()?)?
+        let Some(owner) = &entry.owner else {
+            return Ok(false);
+        };
+        Ok(self.owns(owner)
+            && owner.valid(&self.core, self.core.now()?)?
             && self
                 .core
                 .rel
@@ -129,7 +125,7 @@ impl ReportConnection {
         (self.validate)(&bytes)?;
         self.core.report(
             self.branch,
-            self.generation.actor,
+            self.actor,
             self.channel,
             sequence,
             bytes,
@@ -140,12 +136,12 @@ impl ReportConnection {
 
 impl Drop for ReportConnection {
     fn drop(&mut self) {
-        let subject = self.generation.actor.principal();
+        let subject = self.actor.principal();
         if let Ok(channel) = self.core.observations.channel(self.channel)
             && let Ok(mut slots) = channel.slots.lock()
             && let Some(local) = slots.get_mut(&self.branch)
             && let Some(entry) = local.entries.get_mut(&subject)
-            && self.owns(entry)
+            && entry.owner.as_ref().is_some_and(|owner| self.owns(owner))
         {
             entry.owner = None;
             if entry.slot.is_none() {
