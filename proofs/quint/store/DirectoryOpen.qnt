@@ -11,7 +11,7 @@
 // are outside this directory model and tested by suite/writer_ownership.rs.
 // worth-relational/src/home/open.rs Home::open_from loads the checkpoint
 // and decodes/applies the WAL in upper. store.rs Store::recovered calls
-// recovery/mod.rs reserve after admission (WritesOnRefusal).
+// manifest.rs reserve after admission or on activation (WritesOnRefusal).
 // Ghost creates counts winners. epoch counts durable reservations since
 // initial. before remembers the count at lock acquisition. changed observes
 // directory bytes attributable to each request, including repair effects.
@@ -59,7 +59,7 @@ module DirectoryOpen {
     { ...x, epoch: x.epoch + 1, phase: "reserved", changed: true }
   pure def finish(x: State): State = {
     val creating = x.owner == "create"
-    { ...x, phase: "held", disk: "home", changed: x.epoch != x.before,
+    { ...x, phase: "held", disk: if (x.disk == "clean") "clean" else "home", changed: x.epoch != x.before,
       answer: if (creating) "created" else "opened",
       creates: x.creates + (if (creating) 1 else 0) }
   }
@@ -70,16 +70,19 @@ module DirectoryOpen {
       if (defect == "early") reserve(x) else upper(x)
     }
     else if (x.phase == "reserved") upper(x)
-    else if (x.phase == "validated") finish(if (x.epoch == x.before) reserve(x) else x)
+    else if (x.phase == "validated") finish(if (x.disk != "clean" and x.epoch == x.before) reserve(x) else x)
     else if (x.phase == "held") release({ ...x, before: x.epoch }, "closed")
     else x
 
+  pure def seal(x: State): State =
+    { ...x, phase: "idle", owner: "", disk: "clean", answer: "sealed", changed: true }
   action init = {
     nondet disk = Set("missing", "vacant", "empty", "invalid", "home", "checkpoint", "wal").oneOf()
     s' = initial(disk)
   }
   action step = any {
     s' = advance(s),
+    all { s.phase == "held", s.disk == "home", s' = seal(s) },
     {
       nondet op = Set("create", "existing", "wrong").oneOf()
       s' = begin(s, op)
@@ -88,7 +91,8 @@ module DirectoryOpen {
   val Safe = and {
     s.exclusive, s.creates <= 1,
     s.disk != "bare" or s.owner == "create",
-    s.phase != "validated" or s.owner == "create" or (s.owner == "existing" and s.disk == "home"),
+    s.phase != "validated" or s.owner == "create" or (s.owner == "existing" and Set("home","clean").contains(s.disk)),
+    s.disk != "clean" or s.answer != "opened" or (not(s.changed) and s.epoch == s.before),
     not(Set("incompatible", "foreign", "missing", "occupied", "locked", "corrupt").contains(s.answer)) or not(s.changed),
     s.disk != "bare" or s.answer != "locked",
   }
@@ -111,12 +115,13 @@ module DirectoryOpenTrace {
   }
   action replay(o: Observation): bool = any {
     all { Set("create", "existing", "wrong").contains(o.op), s' = complete(s, o.op) },
+    all { o.op == "seal", s.phase == "held", s.disk == "home", s' = seal(s) },
     all { o.op == "close", s.phase == "held", s' = advance(s) },
     all { o.op == "claim", fresh(s), s' = begin(s, "create") },
     all { o.op == "lock", s.phase == "claim", s' = advance(s) },
     all { o.op == "reset", Set("bare", "checkpoint").contains(s.disk),
           s' = { ...initial("missing"), answer: "reset", changed: true } },
-    all { Set("checkpoint", "wal").contains(o.op), s.phase == "idle", s.disk == "home",
+    all { Set("checkpoint", "wal").contains(o.op), s.phase == "idle", Set("home","clean").contains(s.disk),
           s' = { ...s, disk: o.op, answer: "damaged", changed: true } },
   }
   def matches(o: Observation): bool = Safe and s.answer == o.answer and s.changed == o.changed

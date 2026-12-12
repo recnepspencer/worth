@@ -6,7 +6,7 @@ use super::{
 
 const OPERATIONS: &str = "
     start existing claim existing create lock existing reset
-    create existing create close wrong create existing close
+    create existing create close wrong create existing seal existing existing close
     checkpoint existing reset create close wal existing
 ";
 
@@ -45,7 +45,7 @@ fn attempt(path: &Path, op: &str, held: &mut Option<Home<Drive>>) -> &'static st
 fn explicit_open_trace_matches_the_store_model() {
     const COMMITTED: &str = include_str!("../../../../../proofs/quint/store/directory.itf.json");
     in_directory("trace", |path| {
-        let mut held = None;
+        let mut held: Option<Home<Drive>> = None;
         let mut lock = None;
         let mut states = Vec::new();
         for op in OPERATIONS.split_whitespace() {
@@ -72,6 +72,10 @@ fn explicit_open_trace_matches_the_store_model() {
                 "wal" => {
                     append_incompatible_record(path);
                     "damaged"
+                }
+                "seal" => {
+                    held.take().unwrap().close().unwrap();
+                    "sealed"
                 }
                 "close" => {
                     drop(held.take());

@@ -22,7 +22,7 @@
 //      mutant `RetiresPastTheCutoff`.
 //   A3 A segment is created durably before any frame lands in it:
 //      `create_segment` (wal/segments.rs), called by `write_round` and
-//      `seal` (wal/group_commit.rs). On reopen, recovery/mod.rs::reserve
+//      `seal` (wal/group_commit.rs). On reopen, manifest.rs::reserve
 //      syncs retained segment names before publishing the recovered cut.
 //   A4 Environment: a crash loses exactly what was not durable
 //      (`committed` falls back to `durable`); `atomic_replace` is atomic.

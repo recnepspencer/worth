@@ -136,11 +136,17 @@ fn audit_bank_window_preserves_every_durable_move() {
         };
         drain(&home, &mut dst);
         home.checkpoint().unwrap();
+        let who = teller.principal();
         drop((teller, clerk));
         home.close().unwrap();
         drop(home);
         let reopened = open();
+        // The signed interval ends with a new writer incarnation. Enter
+        // the writer without adding a business delta to the audited log.
+        let reader_tip = drain(&reopened, &mut dst);
+        super::program::act::<Teller, _>(&reopened.session(who).unwrap(), |_| Ok(())).unwrap();
         let tip = drain(&reopened, &mut dst);
+        assert_eq!(tip.through(), reader_tip.through() + 1);
         let coverage = dst.coverage(tip, limits).unwrap();
         let signer = AuditSigner {
             key_id: [10; 32],

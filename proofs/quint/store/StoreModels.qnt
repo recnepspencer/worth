@@ -12,8 +12,8 @@
 // Assumptions: each mutant below negates one assumption the models list in
 // their own headers, each tied there to the Rust symbol enforcing it:
 //   Directory mutants                 -> DirectoryOpen.qnt header
-//   ReusesTheEpoch, ReservesInMemory   -> recovery/mod.rs `reserve` (A2)
-//   RecordsAnUnsyncedCut               -> recovery/mod.rs `reserve` (A1)
+//   ReusesTheEpoch, ReservesInMemory   -> manifest.rs `reserve` (A2)
+//   RecordsAnUnsyncedCut               -> manifest.rs `reserve` (A1)
 //   MintsBeforeSync                    -> wal/group_commit.rs durable rounds
 //   DeletesBeforePublishing, PublishesBeforeTheIndex, PublishesUnsealed
 //                                      -> checkpoint.rs `Store::checkpoint`
@@ -66,6 +66,11 @@ module ResetsCoverage {
 
 module RepairsBeforeChecking {
   import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "repair").*
+    from "./DoubleCrashRecovery"
+}
+
+module IssuesBeforeReservation {
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "early").*
     from "./DoubleCrashRecovery"
 }
 

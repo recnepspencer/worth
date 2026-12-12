@@ -222,6 +222,7 @@ impl Home {
         if !tx.held.1.belongs_to(&self.shared.pins) {
             return Err(Error::ForeignView);
         }
+        self.activate_writer()?;
         self.now()
     }
 

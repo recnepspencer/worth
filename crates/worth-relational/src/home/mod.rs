@@ -127,6 +127,7 @@ pub(crate) struct Shared {
     pub(crate) schema: Schema,
     declarations: declarations::Declarations,
     pub(crate) store: Store,
+    deferred: Option<open::Deferred>,
     pub(crate) config: HomeConfig,
     pub(crate) writer: Mutex<Writer>,
     group: group::Queue,

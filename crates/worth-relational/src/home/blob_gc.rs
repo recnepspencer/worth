@@ -226,6 +226,9 @@ impl Home {
     ) -> Result<R, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
         let _held = self.hold(&pass, Role::PinnedSnapshot)?;
+        if backup {
+            self.activate_writer()?;
+        }
         let guard = self.checkpoint_guard()?;
         let writer = self.writer()?;
         pass.recheck(&self.shared.admission)?;

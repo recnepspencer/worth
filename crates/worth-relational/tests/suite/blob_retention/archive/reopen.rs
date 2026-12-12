@@ -101,12 +101,14 @@ fn archive_reopen_bounds_an_acknowledged_incarnation_run() {
         .start_archive(&mut dst, plan(1 << 20), [3; 32])
         .unwrap();
     home.store().activate_archive(&base).unwrap();
+    // An unarchived user record requires recovery on every restart.
+    assert!(write(&home, 1).is_committed());
     for i in 1..=129 {
         home = reopen(home, &disk, i);
     }
     // A lagging archive still fences the automatic checkpoint at open.
     let last = home.store().last_lsn().get();
-    assert_eq!(last, base.cut.through + 129);
+    assert_eq!(last, base.cut.through + 130);
     drain(&home, &mut dst);
     home = reopen(home, &disk, 130);
     assert_eq!(home.store().last_lsn().get(), last + 1);

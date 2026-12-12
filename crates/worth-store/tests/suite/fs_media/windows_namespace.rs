@@ -7,6 +7,25 @@ use worth_store::{Error, FsMedia, Media, MediaOp, SyncStrength};
 
 use crate::scratch_dir;
 
+#[test]
+fn page_reads_follow_replacement_truncation_and_removal_without_creating_a_file() {
+    let media = FsMedia::open(scratch_dir("slots")).unwrap();
+    let name = "pages/slots.dat";
+    assert!(media.read_range(name, 0, 1).is_err());
+    assert_eq!(media.stat(name).unwrap(), None);
+    media.atomic_replace(name, b"first").unwrap();
+    assert_eq!(media.read_range(name, 1, 4).unwrap(), b"irst");
+    media.write_at(name, 1, b"our").unwrap();
+    assert_eq!(media.read_range(name, 0, 4).unwrap(), b"four");
+    media.truncate(name, 2).unwrap();
+    assert!(media.read_range(name, 0, 4).is_err());
+    media.atomic_replace(name, b"new").unwrap();
+    assert_eq!(media.read_range(name, 0, 3).unwrap(), b"new");
+    media.remove(name).unwrap();
+    assert!(media.read_range(name, 0, 1).is_err());
+    assert_eq!(media.stat(name).unwrap(), None);
+}
+
 // Exercise the production identity check with different path observations
 // without changing a machine's drive mappings or mounting a test volume.
 #[path = "../../../src/media/fs_media/windows_namespace/dos_path.rs"]

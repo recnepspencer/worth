@@ -7,16 +7,16 @@
 //! checkpoint still needs.
 
 mod voter;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 pub(crate) use voter::VoterState;
 pub use voter::{ClusterConfig, ClusterGenesis, ClusterId, LogCoord, MemberKey, StoreRole};
 
-use worth_id::{HomeId, Stamp};
+use worth_id::{HomeId, RecoveryEpoch, Stamp};
 
 use crate::little_endian::{LeReader, LeWriter};
-use crate::media::Health;
-use crate::wal::WalLog;
+use crate::media::{sync_full, Health};
+use crate::wal::{Segment, WalLog, WAL_DIR};
 use crate::{Error, Media, PageRef};
 
 pub(crate) const MANIFEST_NAME: &str = "manifest";
@@ -203,10 +203,36 @@ impl Manifest {
 // Even copies of a home at the same epoch have distinct pending receipts.
 static NEXT_OPEN: AtomicU64 = AtomicU64::new(1);
 
+/// Only the admitted standalone writer can reserve. Publish a copy so a
+/// failed replace never changes the in-memory epoch.
+pub(crate) fn reserve(
+    media: &dyn Media,
+    previous: &Manifest,
+    segment: Option<Segment>,
+    last: u64,
+    epoch: RecoveryEpoch,
+) -> Result<Manifest, Error> {
+    if let Some(segment) = segment {
+        sync_full(media, &segment.name())?;
+        media.sync_namespace(WAL_DIR)?;
+    }
+    let manifest = Manifest {
+        epoch: epoch.get(),
+        recovery_cut: last,
+        durable_through: last,
+        ..previous.clone()
+    };
+    media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
+    Ok(manifest)
+}
+
 /// Serializes receipt publication with checkpoints of this open.
 pub(crate) struct OpenManifest {
     open: u64,
     current: Mutex<Manifest>,
+    durable_epoch: AtomicU32,
+    // Only the header of an admitted, otherwise empty WAL can be deferred.
+    deferred: Option<(Segment, RecoveryEpoch)>,
     health: Health,
 }
 
@@ -223,12 +249,43 @@ impl Coverage {
 }
 
 impl OpenManifest {
-    pub(crate) fn new(current: Manifest, health: Health) -> Self {
+    pub(crate) fn new(
+        current: Manifest,
+        health: Health,
+        deferred: Option<(Segment, RecoveryEpoch)>,
+    ) -> Self {
         Self {
             open: NEXT_OPEN.fetch_add(1, Ordering::Relaxed),
+            deferred,
+            durable_epoch: AtomicU32::new(current.epoch),
             current: Mutex::new(current),
             health,
         }
+    }
+
+    pub(crate) fn epoch(&self) -> RecoveryEpoch {
+        RecoveryEpoch::new(self.durable_epoch.load(Ordering::Acquire))
+    }
+
+    /// WAL stamps and blob lease IDs share this gate, including through
+    /// cloned blob handles that outlive the original Store.
+    pub(crate) fn reserve(&self, media: &dyn Media) -> Result<(), Error> {
+        if let Some((segment, epoch)) = self.deferred
+            && self.epoch() != epoch
+        {
+            let mut current = self.lock()?;
+            if current.epoch != epoch.get() {
+                *current = reserve(
+                    media,
+                    &current,
+                    Some(segment),
+                    current.checkpoint_lsn,
+                    epoch,
+                )?;
+                self.durable_epoch.store(epoch.get(), Ordering::Release);
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn issuer(&self) -> u64 {

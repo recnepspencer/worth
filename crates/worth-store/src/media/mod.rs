@@ -23,6 +23,9 @@ pub use ram_disk::RamDisk;
 pub use ram_media::RamMedia;
 pub use seam::{AchievedDurability, Media, SyncStrength, WriterLease};
 
+/// Random-access page file shared by the pager and retained-handle policy.
+pub(crate) const SLOTS_NAME: &str = "pages/slots.dat";
+
 pub(crate) use fused::{FusedMedia, Health};
 pub(crate) use seam::{read_all, sync_full};
 

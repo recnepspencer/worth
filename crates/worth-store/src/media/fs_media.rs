@@ -78,6 +78,21 @@ impl FsMedia {
         Self::read_write(true)
     }
 
+    fn retained(&self, name: &str, create: bool) -> io::Result<Arc<Mutex<AppendHandle>>> {
+        self.appends.get_or_open(name, || {
+            let file = self.open_file(name, Self::retained_file().create(create))?;
+            let len = file.metadata()?.len();
+            Ok(AppendHandle { file, len })
+        })
+    }
+
+    fn slots(&self, name: &str, create: bool) -> io::Result<Option<Arc<Mutex<AppendHandle>>>> {
+        if cfg!(windows) && !self.archive && name == crate::media::SLOTS_NAME {
+            return self.retained(name, create).map(Some);
+        }
+        Ok(None)
+    }
+
     fn read_write(create: bool) -> OpenOptions {
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(create);
@@ -174,11 +189,21 @@ impl Media for FsMedia {
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
         self.check(name)?;
         let fail = |e: &io::Error| Error::io(MediaOp::Read, name, e);
-        let file = self
-            .open_file(name, OpenOptions::new().read(true))
-            .map_err(|e| fail(&e))?;
         let mut bytes = vec![0; len];
-        read_exact_at(&file, &mut bytes, offset).map_err(|e| {
+        // Cold page walks revisit one artifact. Keep its checked handle
+        // under the same seek lock and eviction rules as retained writes.
+        // A read-only artifact needs only the ordinary read permission.
+        let read = match self.slots(name, false) {
+            Ok(Some(handle)) => read_exact_at(&Self::guard(&handle).file, &mut bytes, offset),
+            Err(e) if e.kind() != io::ErrorKind::PermissionDenied => return Err(fail(&e)),
+            Ok(None) | Err(_) => {
+                let file = self
+                    .open_file(name, OpenOptions::new().read(true))
+                    .map_err(|e| fail(&e))?;
+                read_exact_at(&file, &mut bytes, offset)
+            }
+        };
+        read.map_err(|e| {
             if e.kind() == io::ErrorKind::UnexpectedEof {
                 Error::corrupt(name, offset, "read past the end")
             } else {
@@ -193,7 +218,11 @@ impl Media for FsMedia {
         self.check(name)?;
         let fail = |e: io::Error| Error::io(MediaOp::Write, name, &e);
         self.ensure_parent(name).map_err(fail)?;
-        if let Some(handle) = self.appends.get(name) {
+        if let Some(handle) = self
+            .slots(name, true)
+            .map_err(fail)?
+            .or_else(|| self.appends.get(name))
+        {
             let mut handle = Self::guard(&handle);
             write_all_at(&handle.file, bytes, offset).map_err(fail)?;
             handle.len = handle.len.max(offset + usize_to_u64(bytes.len()));
@@ -211,14 +240,7 @@ impl Media for FsMedia {
         self.check(name)?;
         let fail = |e: io::Error| Error::io(MediaOp::Append, name, &e);
         self.ensure_parent(name).map_err(fail)?;
-        let handle = self
-            .appends
-            .get_or_open(name, || {
-                let file = self.open_file(name, &Self::retained_file())?;
-                let len = file.metadata()?.len();
-                Ok(AppendHandle { file, len })
-            })
-            .map_err(fail)?;
+        let handle = self.retained(name, true).map_err(fail)?;
         let mut handle = Self::guard(&handle);
         let offset = handle.len;
         write_all_at(&handle.file, bytes, offset).map_err(fail)?;

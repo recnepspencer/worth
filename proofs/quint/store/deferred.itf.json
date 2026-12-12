@@ -1,0 +1,12 @@
+{"#meta":{"format":"ITF","source":"crates/worth-store/tests/suite/formal_vectors.rs"},
+"vars":["op","epoch","lsn","receipts","cut","covered","synced","readable","refused"],
+"states":[
+{"#meta":{"index":0},"op":"open","epoch":{"#bigint":"1"},"lsn":{"#bigint":"0"},"receipts":{"#bigint":"0"},"cut":{"#bigint":"0"},"covered":{"#bigint":"0"},"synced":{"#bigint":"0"},"readable":{"#bigint":"0"},"refused":false},
+{"#meta":{"index":1},"op":"strict","epoch":{"#bigint":"1"},"lsn":{"#bigint":"1"},"receipts":{"#bigint":"1"},"cut":{"#bigint":"0"},"covered":{"#bigint":"1"},"synced":{"#bigint":"1"},"readable":{"#bigint":"1"},"refused":false},
+{"#meta":{"index":2},"op":"seal","epoch":{"#bigint":"1"},"lsn":{"#bigint":"1"},"receipts":{"#bigint":"1"},"cut":{"#bigint":"0"},"covered":{"#bigint":"1"},"synced":{"#bigint":"1"},"readable":{"#bigint":"1"},"refused":false},
+{"#meta":{"index":3},"op":"read","epoch":{"#bigint":"1"},"lsn":{"#bigint":"1"},"receipts":{"#bigint":"1"},"cut":{"#bigint":"0"},"covered":{"#bigint":"1"},"synced":{"#bigint":"1"},"readable":{"#bigint":"1"},"refused":false},
+{"#meta":{"index":4},"op":"read","epoch":{"#bigint":"1"},"lsn":{"#bigint":"1"},"receipts":{"#bigint":"1"},"cut":{"#bigint":"0"},"covered":{"#bigint":"1"},"synced":{"#bigint":"1"},"readable":{"#bigint":"1"},"refused":false},
+{"#meta":{"index":5},"op":"memory","epoch":{"#bigint":"2"},"lsn":{"#bigint":"2"},"receipts":{"#bigint":"1"},"cut":{"#bigint":"1"},"covered":{"#bigint":"1"},"synced":{"#bigint":"1"},"readable":{"#bigint":"1"},"refused":false},
+{"#meta":{"index":6},"op":"read","epoch":{"#bigint":"2"},"lsn":{"#bigint":"1"},"receipts":{"#bigint":"1"},"cut":{"#bigint":"1"},"covered":{"#bigint":"1"},"synced":{"#bigint":"1"},"readable":{"#bigint":"1"},"refused":false},
+{"#meta":{"index":7},"op":"strict","epoch":{"#bigint":"3"},"lsn":{"#bigint":"2"},"receipts":{"#bigint":"2"},"cut":{"#bigint":"1"},"covered":{"#bigint":"2"},"synced":{"#bigint":"2"},"readable":{"#bigint":"2"},"refused":false}
+]}

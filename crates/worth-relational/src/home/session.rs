@@ -118,6 +118,10 @@ impl Home {
         if let Err(refused) = self.rollout_admits(&mut tx) {
             return CommitOutcome::ProvenNoEffect(refused);
         }
+        // Sealing may stage derived blob outputs before writer entry.
+        if let Err(error) = self.activate_writer() {
+            return CommitOutcome::ProvenNoEffect(error);
+        }
         // The actor, and the principal a program transition was authorized
         // for, are judged at the instant the commit seals, not when it
         // began: a grant or elevation that lapsed meanwhile admits nothing,

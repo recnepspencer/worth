@@ -15,7 +15,7 @@ pub(crate) use crate::cache::PAGE_SLOT_BYTES;
 const PAGE_HEADER_BYTES: usize = 16;
 /// The largest page payload.
 pub const MAX_PAGE_BYTES: usize = PAGE_SLOT_BYTES - PAGE_HEADER_BYTES;
-const SLOTS_NAME: &str = "pages/slots.dat";
+use crate::media::SLOTS_NAME;
 
 /// One page: its slot and the generation the slot was allocated at.
 ///

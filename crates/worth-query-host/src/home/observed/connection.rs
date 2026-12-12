@@ -1,6 +1,6 @@
 //! Ownership and lifetime of an authenticated reporter.
 use std::sync::{Arc, Weak};
-use worth_id::{BranchId, RecoveryEpoch};
+use worth_id::BranchId;
 use worth_query_decl::ObservedChannelDecl;
 use worth_relational::{EntryWatch, Reader};
 use worth_value::Timestamp;
@@ -22,17 +22,15 @@ pub struct ReportConnection {
 
 pub(super) struct Enrollment {
     watch: EntryWatch,
-    epoch: RecoveryEpoch,
     until: Timestamp,
 }
 
 impl Enrollment {
-    pub(super) fn valid(&self, core: &Core, now: Timestamp) -> Result<bool, Error> {
-        Ok(
-            self.epoch == core.rel.store().epoch()
-                && now < self.until
-                && self.watch.continuous()?,
-        )
+    // Enrollment and slots belong to one Core. A connection holds that
+    // Core (and its writer lock) and checks allocation identity, including
+    // across activation of a previously read-only Home.
+    pub(super) fn valid(&self, now: Timestamp) -> Result<bool, Error> {
+        Ok(now < self.until && self.watch.continuous()?)
     }
 }
 
@@ -63,11 +61,7 @@ impl Core {
             declaration.max_entries(),
             now,
         )?;
-        let generation = Arc::new(Enrollment {
-            watch,
-            epoch: self.rel.store().epoch(),
-            until,
-        });
+        let generation = Arc::new(Enrollment { watch, until });
         // Only the slot owns the watch. Replacing it retires the old
         // interest immediately, even if its socket is still parked.
         entry.owner = Some(generation.clone());
@@ -109,7 +103,7 @@ impl ReportConnection {
             return Ok(false);
         };
         Ok(self.owns(owner)
-            && owner.valid(&self.core, self.core.now()?)?
+            && owner.valid(self.core.now()?)?
             && self
                 .core
                 .rel

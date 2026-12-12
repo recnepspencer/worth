@@ -17,8 +17,8 @@ use super::{Home, Writer};
 use crate::commit::{DbRoot, RootDelta};
 use crate::git::DurabilityPolicy;
 use crate::lifecycle::{
-    admit, CloseOp, GatePass, GatedOp, HoldSessionOp, Holder, HolderCensus, HomeLifecycle, Role,
-    StageBlobOp,
+    admit, CloseOp, GatePass, GatedOp, HoldSessionOp, Holder, HolderCensus, HomeLifecycle, OpenOp,
+    Role, StageBlobOp,
 };
 use crate::Error;
 
@@ -39,12 +39,18 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
     ) -> Result<WriterGuard<'_>, Error> {
+        if Op::LIFECYCLE != OpenOp::LIFECYCLE {
+            self.activate_writer()?;
+        }
         let writer = self.writer()?;
         pass.recheck(&self.shared.admission)?;
         if !writer.root.reference(crate::MAIN)?.is_live() {
             return Err(Error::EffectPosture {
                 branch: crate::MAIN,
             });
+        }
+        if Op::LIFECYCLE == OpenOp::LIFECYCLE {
+            self.store().reserve_epoch()?;
         }
         Ok(WriterGuard { writer })
     }
@@ -85,7 +91,7 @@ impl Home {
             .count();
         let subscriptions = self.shared.live.lock().map_err(|_| Error::Poisoned)?.len();
         // An archived claim is evidence, never a holder of this process.
-        let in_flight = if root.reference(crate::MAIN)?.is_live() {
+        let in_flight = if root.reference(crate::MAIN)?.is_live() && self.owns_flights(root) {
             root.home_rows.current_flights(root.incarnation.get())?
         } else {
             0
@@ -124,7 +130,13 @@ impl Home {
         if self.drained(true)? {
             return Ok(());
         }
-        if self.branch(crate::MAIN)?.is_live() {
+        // A read may have observed a later authority boundary. A clean
+        // close must carry that latch even when there was no publication.
+        let unchanged = self.shared.deferred.as_ref().is_some_and(|opening| {
+            !self.store().epoch_reserved()
+                && self.shared.latest.load(std::sync::atomic::Ordering::SeqCst) == opening.clock
+        });
+        if !unchanged && self.branch(crate::MAIN)?.is_live() {
             self.checkpoint_unlocked()?;
         }
         self.shared.admission.advance(HomeLifecycle::Closed);
@@ -207,6 +219,7 @@ impl Home {
     pub fn stage_blob(&self) -> Result<BlobWriter, Error> {
         // The lease exists before the fence is checked, as a holder is
         // counted first: a close either counts it or this aborts it.
+        self.activate_writer()?;
         let writer = self.shared.store.blobs().writer()?;
         if let Err(closed) = admit::<StageBlobOp>(&self.shared.admission) {
             writer.abort()?;

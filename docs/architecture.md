@@ -108,9 +108,29 @@ latest receipt floor. Only the checkpoint cut permits retirement.
 
 Recovery verifies a gap-free sequence from the checkpoint through the
 greatest of checkpoint, recovery cut and durable end before changing bytes.
-It syncs the accepted prefix and retained WAL directory entries, then
-publishes its cut and floor together with
-a new epoch before repairing any torn suffix. A crash can interrupt this
+For standalone Homes, the exclusive lock and the checkpoint, declaration
+and release checks run on every open. A single empty WAL segment at an
+admitted checkpoint with no outstanding repairs allows reads immediately.
+OpenReport then gives the durable epoch and incarnation already on disk
+with `writer_active` false. These values describe the image and may repeat
+across processes. Reporter connections belong to one in-memory Core and
+one enrollment allocation.
+
+The first writer syncs the retained WAL and its directory, atomically
+reserves the next epoch and cut, then publishes the new incarnation with
+full durability before admitting work. The WAL and blob lease allocator
+share the reservation, including through a cloned blob handle. Backups
+activate before pinning the cut. Pre-activation flights count as abandoned
+for scheduling and the close census, even through an older pinned root.
+An unchanged close can skip its checkpoint unless a read advanced the
+authority clock. In that case close checkpoints the higher floor.
+
+Creation, suffix replay, abandoned gestures, speculative branches and
+outstanding repairs keep eager recovery. A surviving staging lease needs
+repair on every open, so its expiry still counts each reservation. An
+adopted blob segment also requires a namespace sync. Recovery syncs the
+accepted prefix and retained WAL directory entries, then publishes its
+cut and floor together with a new epoch before repairing any torn suffix. A crash can interrupt this
 sequence again. Loss of protected bytes is corruption and prevents open.
 The guarantee assumes surviving media that honor sync and atomic replace.
 It does not authenticate history or certify unread lazy pages.

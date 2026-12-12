@@ -1,6 +1,7 @@
 //! Inspect the image under lock, reserve an epoch after admission, then repair.
 //!
-//! The order is the point. Recovery finds the WAL's valid prefix, makes it
+//! An admitted checkpoint with an empty WAL and no repairs may defer this
+//! sequence until the first writer. Recovery finds the WAL's valid prefix, makes it
 //! durable, and then durably reserves the next recovery epoch together with
 //! the recovery cut (the prefix's last LSN) in the manifest. Only after that
 //! does it truncate the torn tail. A crash anywhere in this sequence leaves a
@@ -16,11 +17,11 @@ pub use reader::RecoveryReader;
 
 use worth_id::{usize_to_u64, HomeId, RecoveryEpoch, Stamp};
 
-use crate::manifest::{Manifest, MANIFEST_NAME};
-use crate::media::{read_all, sync_full, FusedMedia};
+use crate::manifest::{reserve, Manifest, MANIFEST_NAME};
+use crate::media::{read_all, FusedMedia};
 use crate::pages::{index_name, PageTable};
 use crate::recovery::scan::{TailRepair, WalScan};
-use crate::wal::{create_segment, Segment, WalTip, SEGMENT_HEADER_BYTES, WAL_DIR};
+use crate::wal::{create_segment, Segment, WalTip, SEGMENT_HEADER_BYTES};
 use crate::{DirectoryMode, Error, Lsn, Media, PageRef};
 
 /// One record the WAL held beyond the last checkpoint.
@@ -167,10 +168,11 @@ impl PendingRecovery {
         self,
         media: &dyn Media,
         reader: RecoveryReader,
+        may_defer: bool,
         rebuild: impl FnOnce(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
     ) -> Result<(Recovered, T), E> {
         let value = rebuild(reader, &self.previous.roots, &self.scan.records)?;
-        Ok((reserve(media, AdmittedRepair(self))?, value))
+        Ok((finish(media, AdmittedRepair(self), may_defer)?, value))
     }
 }
 
@@ -206,27 +208,38 @@ pub(crate) fn inspect(
     ))
 }
 
-/// Make the accepted prefix durable before publishing its cut. Only the
-/// durable reservation permits repair, retirement and further appends.
-fn reserve(media: &dyn Media, AdmittedRepair(pending): AdmittedRepair) -> Result<Recovered, Error> {
+fn finish(
+    media: &dyn Media,
+    AdmittedRepair(pending): AdmittedRepair,
+    may_defer: bool,
+) -> Result<Recovered, Error> {
     let PendingRecovery {
         previous,
         scan,
         epoch,
     } = pending;
-    if let Some(segment) = scan.chain.last() {
-        sync_full(media, &segment.name())?;
-        // A process may have exited after syncing the header but before
-        // persisting its name. Even an empty retained tip will serve appends.
-        media.sync_namespace(WAL_DIR)?;
-    }
-    let manifest = Manifest {
-        epoch: epoch.get(),
-        recovery_cut: scan.last_lsn,
-        durable_through: scan.last_lsn,
-        ..previous
+    let stale_indexes = unpublished_indexes(media, &previous)?;
+    // A checkpoint with just its empty active segment has no replay or
+    // repair obligations. Even an empty tip must be synced before use.
+    let clean = may_defer
+        && !previous.roots.is_empty()
+        && matches!(scan.repair, TailRepair::Clean { .. })
+        && scan.chain.len() == 1
+        && scan.frames_scanned == 0
+        && scan.last_lsn == previous.checkpoint_lsn
+        && scan.stale.is_empty()
+        && stale_indexes.is_empty();
+    let manifest = if clean {
+        previous
+    } else {
+        reserve(
+            media,
+            &previous,
+            scan.chain.last().copied(),
+            scan.last_lsn,
+            epoch,
+        )?
     };
-    media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
     let (mut tip, truncated_bytes) = repair_tail(media, manifest.home, &scan)?;
     tip.ends = scan.ends;
     for &index in &scan.stale {
@@ -238,9 +251,11 @@ fn reserve(media: &dyn Media, AdmittedRepair(pending): AdmittedRepair) -> Result
             .name(),
         )?;
     }
-    remove_unpublished_indexes(media, &manifest)?;
+    for name in stale_indexes {
+        media.remove(&name)?;
+    }
     let report = RecoveryReport {
-        epoch,
+        epoch: RecoveryEpoch::new(manifest.epoch),
         recovery_cut: Lsn::new(scan.last_lsn),
         checkpoint_lsn: Lsn::new(manifest.checkpoint_lsn),
         segments_scanned: scan.chain.len(),
@@ -324,13 +339,14 @@ pub(crate) fn load_pages(media: &dyn Media, manifest: &Manifest) -> Result<PageT
     PageTable::decode_index(&current, &read_all(media, &current)?)
 }
 
-fn remove_unpublished_indexes(media: &dyn Media, manifest: &Manifest) -> Result<(), Error> {
+fn unpublished_indexes(media: &dyn Media, manifest: &Manifest) -> Result<Vec<String>, Error> {
+    let mut stale = Vec::new();
     let current = index_name(manifest.page_index);
     for file in media.list("pages")? {
         let name = format!("pages/{file}");
         if file.starts_with("index-") && name != current {
-            media.remove(&name)?;
+            stale.push(name);
         }
     }
-    Ok(())
+    Ok(stale)
 }
