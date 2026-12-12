@@ -11,15 +11,20 @@ fn staged(token: &str) -> Test<StagedBlobId> {
     Ok(decode_admitted(id, DecodeBudget::STORED)?)
 }
 
+fn pipelined_finishes(w: &World) -> Test<Vec<u8>> {
+    let mut wire = Vec::new();
+    for n in 1..=6u8 {
+        let token = create(w)?;
+        exchange(w, &append(&token, 0, "append", &vec![n; CHUNK]), 204)?;
+        wire.extend(append(&token, CHUNK, "finish", &[]));
+    }
+    Ok(wire)
+}
+
 #[test]
 fn pipelined_finishes_share_one_verification_per_turn() -> Test {
     let w = world()?;
-    let mut wire = Vec::new();
-    for n in 1..=6u8 {
-        let token = create(&w)?;
-        exchange(&w, &append(&token, 0, "append", &vec![n; CHUNK]), 204)?;
-        wire.extend(append(&token, CHUNK, "finish", &[]));
-    }
+    let wire = pipelined_finishes(&w)?;
     let mut r = w.server.reactor()?;
     let id = r.connect(None)?;
     let mut rest = wire.as_slice();
@@ -40,6 +45,68 @@ fn pipelined_finishes_share_one_verification_per_turn() -> Test {
     }
     assert!(rest.is_empty());
     assert_eq!(split(&get(&w, "", 200)?)?.1, vec![6; CHUNK]);
+    Ok(())
+}
+
+#[test]
+fn tls_drains_pipelined_finishes_before_consuming_more_ciphertext() -> Test {
+    let w = world()?;
+    let mut wire = pipelined_finishes(&w)?;
+    let token = create(&w)?;
+    let data = vec![7; CHUNK];
+    wire.extend(append(&token, 0, "append", &data));
+
+    let (tls, config) = transport::configs()?;
+    let mut r = w.server.reactor()?;
+    let id = r.connect(Some(&tls))?;
+    let mut client = rustls::ClientConnection::new(config, "localhost".try_into()?)?;
+    transport::exchange(&mut r, id, &mut client)?;
+    let mut encrypted = Vec::new();
+    for block in wire.chunks(16384) {
+        client.writer().write_all(block)?;
+        while client.wants_write() {
+            assert_ne!(client.write_tls(&mut encrypted)?, 0);
+        }
+    }
+
+    // Offer the entire remaining ciphertext even on verification turns.
+    let mut rest = encrypted.as_slice();
+    let mut response = Vec::new();
+    let mut deferred = 0;
+    for _ in 0..32 {
+        let p = r.step(id, rest, &mut response)?;
+        assert!(!p.closed);
+        if !rest.is_empty() && p.consumed == 0 {
+            assert!(p.needs_step);
+            deferred += 1;
+        }
+        rest = rest.split_at(p.consumed).1;
+        if rest.is_empty() && !p.needs_step && !p.wants_write {
+            break;
+        }
+    }
+    assert!(rest.is_empty() && deferred >= 5);
+    let mut records = response.as_slice();
+    let mut replies = Vec::new();
+    while !records.is_empty() {
+        assert_ne!(client.read_tls(&mut records)?, 0);
+        let n = client.process_new_packets()?.plaintext_bytes_to_read();
+        client
+            .reader()
+            .take(u64::try_from(n)?)
+            .read_to_end(&mut replies)?;
+    }
+    let mut remaining = replies.as_slice();
+    for _ in 0..6 {
+        let (head, next) = split(remaining)?;
+        assert!(head.starts_with("HTTP/1.1 204 "));
+        remaining = next;
+    }
+    assert!(remaining.starts_with(b"HTTP/1.1 204 "));
+    assert_eq!(header(remaining, "Upload-Offset: ")?, CHUNK.to_string());
+    assert!(split(remaining)?.1.is_empty());
+    exchange(&w, &append(&token, CHUNK, "finish", b""), 204)?;
+    assert_eq!(split(&get(&w, "", 200)?)?.1, data);
     Ok(())
 }
 

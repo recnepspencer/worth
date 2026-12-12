@@ -233,10 +233,13 @@ fn drive<P: WorthProgram>(
 ) -> Result<Progress, Error> {
     conn.prepare(now, server);
     let mut consumed = 0;
+    // Drain the previous TLS record's work before decrypting another.
+    // The caller retains the ciphertext until we report it consumed.
+    let drain_tls = conn.tls.is_some() && (conn.verifying() || !conn.deferred.is_empty());
     if !conn.finished() {
         let mut deferred = std::mem::take(&mut conn.deferred);
         let mut plain = if let Some(tls) = conn.tls.as_mut() {
-            if !input.is_empty() {
+            if !drain_tls && !input.is_empty() {
                 consumed = input.len().min(SCRATCH);
                 tls.receive(
                     input.get(..consumed).ok_or(Error::Transport)?,
@@ -274,7 +277,9 @@ fn drive<P: WorthProgram>(
         queued_bytes,
         wants_write: conn.wants_write(),
         needs_step: !conn.finished()
-            && (conn.verifying() || (turn.verified_chunk && !conn.deferred.is_empty())),
+            && (conn.verifying()
+                || (turn.verified_chunk && !conn.deferred.is_empty())
+                || (drain_tls && !input.is_empty() && !conn.wants_write())),
         closed: conn.finished(),
     })
 }
