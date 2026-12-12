@@ -34,6 +34,7 @@ mod merge_review;
 mod merging;
 mod noted;
 mod open;
+mod operation;
 mod posture;
 mod publish;
 mod readiness;

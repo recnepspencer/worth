@@ -180,7 +180,7 @@ impl EffectRecord {
         self.progress.disposition
     }
     pub fn next_due(&self) -> Option<worth_value::Timestamp> {
-        (self.dispatchable && !self.state.is_terminal() && !self.progress.disposition.parked())
+        (self.is_dispatchable() && !self.state.is_terminal() && !self.progress.disposition.parked())
             .then(|| {
                 i64::try_from(self.progress.due)
                     .ok()
@@ -208,7 +208,7 @@ impl EffectRecord {
     /// Whether the ledger permits driving this row. Inherited effects and
     /// duplicate operations owned by another ledger row stay inactive.
     pub fn is_dispatchable(&self) -> bool {
-        self.dispatchable
+        self.dispatchable && self.progress.waiting_on.is_none()
     }
 
     pub(crate) fn cell(&self) -> Cell {

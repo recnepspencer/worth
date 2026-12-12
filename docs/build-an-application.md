@@ -1442,8 +1442,11 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   and the Home's due-work notification to wake the worker. Register the
   driver with `WorthNetDaemon::set_effect_driver` when serving over Net.
   Keep keys, provider evidence and diagnostics off session projections.
-  The first claim binds the provider key to one ledger row. A duplicate
-  enqueue cannot start another delivery or reset that row's retry budget.
+  The first claim binds the provider key to one ledger row. Duplicate
+  requests wait while that row owns the operation. If the provider closes
+  every attempt without execution and the origin withdraws the request,
+  a standing duplicate can take over after the retry deadline. It starts
+  above the closed generation and uses its own send budget.
   Use a distinct operation for each new business decision.
 - **Sending once.** Authenticate the destination, stable key and
   `send.attempt().generation()` together on the provider channel. Start

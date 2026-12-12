@@ -33,11 +33,17 @@ pub(super) fn record(root: &DbRoot, id: u64) -> Result<EffectRecord, Error> {
 }
 
 pub(super) fn rewrite(record: &EffectRecord) -> RootDelta {
+    rewrite_with(record, Vec::new())
+}
+
+pub(super) fn rewrite_with(record: &EffectRecord, mut writes: Vec<LoggedWrite>) -> RootDelta {
+    writes.push(LoggedWrite::authored(
+        effect_key(record.id),
+        Some(record.cell()),
+    ));
+    writes.sort_by_key(|write| write.key);
     RootDelta::Home {
-        writes: vec![LoggedWrite::authored(
-            effect_key(record.id),
-            Some(record.cell()),
-        )],
+        writes,
         effects: Vec::new(),
     }
 }
@@ -209,10 +215,10 @@ impl Home {
                         if found.progress.disposition == crate::EffectDisposition::Contradictory {
                             return Ok(None);
                         }
-                        found.bump()?;
-                        found.progress.disposition = crate::EffectDisposition::Contradictory;
-                        found.progress.reserved = 0;
-                        Ok(Some((rewrite(&found), None)))
+                        Ok(Some((
+                            super::operation::quarantine(root, &mut found)?,
+                            None,
+                        )))
                     }
                     Inbound::AlreadyRecorded => {
                         answer = Some(Inbound::AlreadyRecorded);

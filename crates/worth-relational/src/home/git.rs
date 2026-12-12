@@ -52,11 +52,16 @@ fn cancel_effects(
     commits: &[std::sync::Arc<CommitNode>],
 ) -> Result<Vec<LoggedWrite>, Error> {
     let mut writes = Vec::new();
-    for effect in commits.iter().flat_map(|commit| commit.effects.iter()) {
+    let withdrawing: std::collections::BTreeSet<_> = commits
+        .iter()
+        .flat_map(|commit| commit.effects.iter().copied())
+        .collect();
+    for effect in &withdrawing {
         let Some(row) = root.home_rows.get(&effect_key(*effect))? else {
             continue;
         };
         let cancelled = cancel(EffectRecord::decode(row.cell())?)?;
+        super::operation::release(root, &cancelled, &withdrawing, &mut writes)?;
         writes.push(LoggedWrite::authored(
             effect_key(*effect),
             Some(cancelled.cell()),

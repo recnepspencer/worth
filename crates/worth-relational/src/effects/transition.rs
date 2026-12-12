@@ -119,6 +119,7 @@ pub(crate) fn cancel(mut record: EffectRecord) -> Result<EffectRecord, Error> {
                 return Err(Error::EffectAlreadySent { effect: record.id });
             }
             record.bump()?;
+            record.progress.waiting_on = None;
             record.state = EffectState::Cancelled;
             Ok(record)
         }

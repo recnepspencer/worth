@@ -3,48 +3,31 @@
 use super::{effects::record, Home};
 use crate::commit::{DbRoot, RootDelta};
 use crate::rows::{cell, dead_key, due_key, flight_key, turn_key, LoggedWrite};
-use crate::rows::{key_entities, RowKey, SystemCluster, ALL_DESTINATIONS, MAX_DESTINATIONS};
+use crate::rows::{ALL_DESTINATIONS, MAX_DESTINATIONS};
 use crate::{EffectPosture, EffectRecord, EffectRetry, Error};
-use worth_id::{Derivation, Domain, HomeId, SchemaAspectId};
 use worth_value::{Timestamp, Value};
 
-/// The provider sees a logical operation, independent of enqueue row and
-/// generation. Bind the entire key in the same writer turn as first claim.
-fn operation_key(home: HomeId, row: &EffectRecord) -> RowKey {
-    let key = row.intent().key(home);
-    let digest = Derivation::new(Domain::Effect)
-        .fixed(b"owner\0")
-        .fixed(&key.home.to_bytes())
-        .fixed(&key.destination.to_le_bytes())
-        .fixed(&key.operation.to_le_bytes())
-        .fixed(&key.payload_digest)
-        .finish();
-    let (entity, item) = key_entities(digest);
-    RowKey::system(
-        SystemCluster::EffectOperation,
-        entity,
-        SchemaAspectId::new(0),
-    )
-    .with_item(item)
+/// A global deadline outside the bounded page is a fallback. Taking it
+/// must advance past the page just searched, not restart at the fallback.
+pub(super) struct Page {
+    pub(super) lanes: Vec<(u64, u32)>,
+    scanned: Option<(usize, (u64, u32))>,
 }
 
-pub(super) fn owns_operation(root: &DbRoot, row: &EffectRecord) -> Result<bool, Error> {
-    let owner = root.home_rows.get(&operation_key(root.home, row))?;
-    match owner.as_ref().map(|v| v.cell().as_ref()) {
-        None if row.generation() == 0 => Ok(true),
-        Some([Value::UInt(id)]) if *id == row.id() => Ok(true),
-        Some([Value::UInt(_)]) if row.generation() == 0 => Ok(false),
-        _ => Err(Error::Corrupt("effect operation owner")),
+impl Page {
+    pub(super) fn turn(&self, index: usize, lane: (u64, u32)) -> LoggedWrite {
+        let (dest, lane) = match self.scanned {
+            Some((last, end)) if index > last => end,
+            _ => lane,
+        };
+        LoggedWrite::authored(
+            turn_key(),
+            Some(cell(vec![Value::UInt(dest), Value::UInt(u64::from(lane))])),
+        )
     }
 }
-pub(super) fn bind_operation(home: HomeId, row: &EffectRecord) -> LoggedWrite {
-    LoggedWrite::authored(
-        operation_key(home, row),
-        Some(cell(vec![Value::UInt(row.id())])),
-    )
-}
 
-pub(super) fn lanes(root: &DbRoot) -> Result<Vec<(u64, u32)>, Error> {
+pub(super) fn lanes(root: &DbRoot) -> Result<Page, Error> {
     let rows = &root.home_rows;
     let posture = EffectPosture::of(rows)?;
     let last = if let Some(turn) = rows.get(&turn_key())? {
@@ -55,8 +38,9 @@ pub(super) fn lanes(root: &DbRoot) -> Result<Vec<(u64, u32)>, Error> {
     } else {
         None
     };
+    let mut end = None;
     let destinations = match posture {
-        EffectPosture::Inert => return Ok(Vec::new()),
+        EffectPosture::Inert => Vec::new(),
         EffectPosture::Scoped(set) => set
             .into_iter()
             .filter(|dest| *dest != ALL_DESTINATIONS)
@@ -71,6 +55,7 @@ pub(super) fn lanes(root: &DbRoot) -> Result<Vec<(u64, u32)>, Error> {
             });
             let mut page = rows.destinations(start)?;
             if page.len() == MAX_DESTINATIONS - 2 {
+                end = page.last().map(|&d| (d, 1));
                 // A page of future deadlines must not hide ready work.
                 for lane in [0, 1] {
                     if let Some((_, id)) = first(root, ALL_DESTINATIONS, lane, u64::MAX)? {
@@ -91,14 +76,13 @@ pub(super) fn lanes(root: &DbRoot) -> Result<Vec<(u64, u32)>, Error> {
         let start = lanes.partition_point(|&(dest, lane)| (dest, u64::from(lane)) <= cursor);
         lanes.rotate_left(start);
     }
-    Ok(lanes)
-}
-
-pub(super) fn turn(dest: u64, lane: u32) -> LoggedWrite {
-    LoggedWrite::authored(
-        turn_key(),
-        Some(cell(vec![Value::UInt(dest), Value::UInt(u64::from(lane))])),
-    )
+    let scanned = end.and_then(|end| {
+        lanes
+            .iter()
+            .position(|&lane| lane == end)
+            .map(|index| (index, end))
+    });
+    Ok(Page { lanes, scanned })
 }
 
 pub(super) fn first(
@@ -174,7 +158,7 @@ impl Home {
         let enabled = match EffectPosture::of(&root.home_rows)? {
             EffectPosture::Live => vec![(ALL_DESTINATIONS, 0), (ALL_DESTINATIONS, 1)],
             EffectPosture::Inert => return Ok(None),
-            EffectPosture::Scoped(_) => lanes(&root)?,
+            EffectPosture::Scoped(_) => lanes(&root)?.lanes,
         };
         for (d, l) in enabled {
             if let Some((time, _)) = first(&root, d, l, u64::MAX)? {
@@ -207,7 +191,7 @@ impl Home {
         }
         let root = self.root()?;
         let now = self.effect_time()?;
-        for (dest, lane) in lanes(&root)? {
+        for (dest, lane) in lanes(&root)?.lanes {
             if lane != 0 {
                 continue;
             }

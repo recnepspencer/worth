@@ -1,5 +1,6 @@
 //! Provider evidence, reservation races, and durable retry schedules.
 mod custody;
+mod handoff;
 mod policy;
 
 use super::{

@@ -63,6 +63,8 @@ pub(crate) struct EffectProgress {
     pub(crate) reserved: u64,
     pub(crate) policy: u64,
     pub(crate) disposition: EffectDisposition,
+    /// Stable queue prefix while another row holds this provider key.
+    pub(crate) waiting_on: Option<u64>,
 }
 
 /// A ledger row: id, destination, operation, payload, origin branch and
@@ -98,7 +100,7 @@ impl EffectRow {
             state: [state, incarnation, claim, lease_until],
             origin_incarnation,
         } = self;
-        cell(vec![
+        let mut fields = vec![
             Value::UInt(id),
             Value::UInt(destination),
             Value::UInt(operation),
@@ -123,11 +125,15 @@ impl EffectRow {
             Value::UInt(p.reserved),
             Value::UInt(p.policy),
             Value::UInt(p.disposition.tag()),
-        ])
+        ];
+        if let Some(anchor) = p.waiting_on {
+            fields.push(Value::UInt(anchor));
+        }
+        cell(fields)
     }
 
     pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
-        let [Value::UInt(id), Value::UInt(destination), Value::UInt(operation), payload, Value::UInt(origin), Value::UInt(origin_clock), Value::UInt(claims), Value::Bool(dispatchable), Value::UInt(state), Value::UInt(incarnation), Value::UInt(claim), Value::UInt(lease_until), Value::UInt(origin_incarnation), Value::UInt(sends), Value::UInt(probes), Value::UInt(revision), Value::UInt(start), Value::UInt(due), Value::UInt(reserved), Value::UInt(policy), Value::UInt(disposition)] =
+        let [Value::UInt(id), Value::UInt(destination), Value::UInt(operation), payload, Value::UInt(origin), Value::UInt(origin_clock), Value::UInt(claims), Value::Bool(dispatchable), Value::UInt(state), Value::UInt(incarnation), Value::UInt(claim), Value::UInt(lease_until), Value::UInt(origin_incarnation), Value::UInt(sends), Value::UInt(probes), Value::UInt(revision), Value::UInt(start), Value::UInt(due), Value::UInt(reserved), Value::UInt(policy), Value::UInt(disposition), queue @ ..] =
             fields
         else {
             return Err(Error::Corrupt("effect ledger row"));
@@ -150,15 +156,26 @@ impl EffectRow {
             | Value::Stamp(_) => return Err(Error::Corrupt("effect ledger row")),
         };
         let corrupt = Error::Corrupt("effect progress");
+        // Generations span ownership transfers. Send budgets are per row.
         if i64::try_from(*start).is_err()
             || i64::try_from(*due).is_err()
             || i64::try_from(*reserved).is_err()
-            || *claims != *sends
+            || *claims < *sends
+            || (*sends == 0 && *claims != 0)
         {
             return Err(corrupt);
         }
+        let disposition = EffectDisposition::decode(*disposition)?;
+        let waiting_on = match queue {
+            [] => None,
+            [Value::UInt(anchor)] if *state == 0 && disposition == EffectDisposition::Waiting => {
+                Some(*anchor)
+            }
+            _ => return Err(corrupt),
+        };
         Ok(Self {
             progress: EffectProgress {
+                waiting_on,
                 sends: u32::try_from(*sends).map_err(|_| Error::Corrupt("effect attempts"))?,
                 probes: u32::try_from(*probes).map_err(|_| Error::Corrupt("effect probes"))?,
                 revision: *revision,
@@ -166,7 +183,7 @@ impl EffectRow {
                 due: *due,
                 reserved: *reserved,
                 policy: *policy,
-                disposition: EffectDisposition::decode(*disposition)?,
+                disposition,
             },
             id: *id,
             destination: *destination,

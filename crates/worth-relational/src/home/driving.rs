@@ -3,11 +3,11 @@
 //! No writer, lifecycle or publication lock crosses provider I/O.
 use super::{
     due,
-    effects::{record, rewrite},
+    effects::{record, rewrite, rewrite_with},
     lanes::LaneSet,
     Home,
 };
-use crate::commit::{DbRoot, RootDelta};
+use crate::commit::DbRoot;
 use crate::effects::{deadline, report};
 use crate::lifecycle::{admit, DriveEffectsOp, GatePass, ReportEffectOp};
 use crate::{
@@ -167,6 +167,7 @@ fn reserve(
     lane: u32,
     now: u64,
     id: u64,
+    writes: &mut Vec<crate::rows::LoggedWrite>,
 ) -> Result<(EffectRecord, Option<Reservation>), Error> {
     let mut row = record(root, id)?;
     let probe = lane == 1;
@@ -186,19 +187,17 @@ fn reserve(
         if probe {
             return Err(Error::Corrupt("inactive origin in effect probe index"));
         }
-        if row.generation() == 0 {
+        if row.generation() == 0 && !super::operation::owns_key(root, &row)? {
             row.bump()?;
             row.dispatchable = false;
         } else {
-            // The provider already closed every attempt. Deletion withdraws
-            // the remaining unsent retry, just as undo would.
+            // A successor may already hold the key before its first claim.
             row = crate::effects::cancel(row)?;
+            super::operation::release(root, &row, &Default::default(), writes)?;
         }
         return Ok((row, None));
     }
-    if !probe && !due::owns_operation(root, &row)? {
-        row.bump()?;
-        row.dispatchable = false;
+    if !probe && !super::operation::admit(root, &mut row, now, writes)? {
         return Ok((row, None));
     }
     let policy = EffectRetry::load(&root.home_rows, row.policy_revision())?;
@@ -265,20 +264,16 @@ impl Home {
 
             self.publish_home(&admitted.pass, &LaneSet::none(), |root| {
                 let now = self.effect_time()?;
-                for (dest, lane) in due::lanes(root)? {
+                let page = due::lanes(root)?;
+                for (index, &(dest, lane)) in page.lanes.iter().enumerate() {
                     let Some((_, id)) = due::first(root, dest, lane, now)? else {
                         continue;
                     };
                     candidate = true;
-                    let (row, reserved) = reserve(root, dest, lane, now, id)?;
+                    let mut additions = vec![page.turn(index, (dest, lane))];
+                    let (row, reserved) = reserve(root, dest, lane, now, id, &mut additions)?;
                     job = reserved;
-                    let mut delta = rewrite(&row);
-                    if let RootDelta::Home { writes, .. } = &mut delta {
-                        writes.push(due::turn(dest, lane));
-                        if job.as_ref().is_some_and(|job| !job.probe) && row.generation() == 1 {
-                            writes.push(due::bind_operation(root.home, &row));
-                        }
-                    }
+                    let delta = rewrite_with(&row, additions);
                     return Ok::<_, Error>(Some((delta, None)));
                 }
                 Ok(None)

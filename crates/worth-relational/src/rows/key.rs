@@ -170,6 +170,9 @@ system_clusters! {
     /// The one ledger owner of a provider operation, including its retries.
     EffectOperation = 30 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// Deferred duplicates by stable operation anchor, then ledger id.
+    EffectWait = 31 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
 }
 
 impl SystemCluster {

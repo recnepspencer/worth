@@ -46,6 +46,9 @@ fn ordered(cluster: SystemCluster, dest: u64, lane: u32, time: u64, id: u64) -> 
 pub(crate) fn due_key(dest: u64, lane: u32, time: u64, id: u64) -> RowKey {
     ordered(SystemCluster::EffectDue, dest, lane, time, id)
 }
+pub(crate) fn wait_key(anchor: u64, id: u64) -> RowKey {
+    ordered(SystemCluster::EffectWait, anchor, 0, 0, id)
+}
 pub(crate) fn flight_key(dest: u64, owner: u64, id: u64) -> RowKey {
     ordered(SystemCluster::EffectFlight, dest, 0, owner, id)
 }
@@ -66,6 +69,9 @@ impl EffectRow {
         }
         if p.disposition.parked() {
             return [Some(dead_key(self.id)), None, None, None];
+        }
+        if let Some(anchor) = p.waiting_on {
+            return [Some(wait_key(anchor, self.id)), None, None, None];
         }
         [
             Some(due_key(
