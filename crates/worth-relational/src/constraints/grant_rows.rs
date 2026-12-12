@@ -2,11 +2,30 @@
 //! home's rows, and every field of it as its row stores it.
 
 use worth_authz::{Ability, AbilityId, Grant, GrantEffect, GrantTarget, PurposeId, Rights};
-use worth_id::{BranchId, EntityId, SchemaAspectId, SystemTable, TableId};
+use worth_id::{BranchId, Domain, EntityId, SchemaAspectId, ScopeKey, SystemTable, TableId};
 use worth_value::Value;
 
 use crate::rows::{Cell, GrantRow, RowKey, SystemCluster, NO_ITEM};
+use crate::schema::Schema;
 use crate::Error;
+
+/// The grant id a governance label names in every home.
+pub fn grant_named(label: &[u8]) -> EntityId {
+    EntityId::new(
+        SystemTable::HostGrants.table(),
+        Domain::Grant.slot(label),
+        0,
+    )
+}
+
+pub(crate) fn check_grant_target(schema: &Schema, target: GrantTarget) -> Result<(), Error> {
+    if let GrantTarget::Entity(entity) = target
+        && schema.classes().child(entity.table()).is_some()
+    {
+        return Err(Error::CoDisclosedGrant { entity });
+    }
+    Ok(())
+}
 
 /// Stand-in entity ids for scope and branch grant targets.
 const SCOPE_TARGETS: TableId = SystemTable::ScopeTargets.table();
@@ -15,11 +34,21 @@ const BRANCH_TARGETS: TableId = SystemTable::BranchTargets.table();
 /// The aspect tag of grants that target one entity.
 pub(super) const ENTITY_TARGET: SchemaAspectId = SchemaAspectId::new(0);
 
-fn target_slot(target: GrantTarget) -> (EntityId, u32) {
+pub(super) fn target_slot(target: GrantTarget) -> (EntityId, u32) {
     match target {
         GrantTarget::Entity(entity) => (entity, ENTITY_TARGET.get()),
         GrantTarget::Scope(scope) => (EntityId::new(SCOPE_TARGETS, scope.get(), 0), 1),
         GrantTarget::Branch(branch) => (EntityId::new(BRANCH_TARGETS, branch.get(), 0), 2),
+    }
+}
+
+pub(super) fn target_of(key: RowKey) -> Result<GrantTarget, Error> {
+    let slot = key.entity();
+    match key.aspect().get() {
+        0 => Ok(GrantTarget::Entity(slot)),
+        1 => Ok(GrantTarget::Scope(ScopeKey::new(slot.slot()))),
+        2 => Ok(GrantTarget::Branch(BranchId::new(slot.slot()))),
+        _ => Err(Error::Corrupt("initial grant target")),
     }
 }
 

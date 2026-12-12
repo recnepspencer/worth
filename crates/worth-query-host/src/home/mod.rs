@@ -20,7 +20,9 @@ use std::sync::{Arc, Mutex};
 use worth_authz::BranchOperation;
 use worth_id::BranchId;
 use worth_query_decl::{ActionDecl, ProgramDecl, WorthProgram};
-use worth_relational::{HolderCensus, Occurrence, OpenReport, Reader, Sharing, Tx, MAIN};
+use worth_relational::{
+    HolderCensus, InitialOwner, Occurrence, OpenReport, Reader, Sharing, Tx, MAIN,
+};
 use worth_store::{Media, MediaCounterSnapshot, StoreSource};
 use worth_value::Timestamp;
 
@@ -28,7 +30,6 @@ pub(crate) use branch_records::{line_key, BranchName};
 pub use branch_records::{Bookmark, HistoryLine};
 pub use fenced::DisclosureFingerprint;
 pub(crate) use fenced::{discloses_alike, Fenced, Mark};
-pub(crate) use governance::grant_named;
 pub use governance::{Governance, PrincipalId};
 pub use observed::{ObservedValue, ReportStatus};
 pub(crate) use records::{corrupt, program_record, program_space, HostRecord, RecordTxn};
@@ -239,9 +240,17 @@ impl<P: WorthProgram> Home<P> {
         config: HomeConfig,
         producers: &ProducerRegistry,
         schedules: ScheduleRegistry,
+        owner: Option<InitialOwner>,
     ) -> Result<(Self, OpenReport), Error> {
         let program = P::declaration()?;
-        let (core, report) = Core::open(source, program, P::authorization(), config, producers)?;
+        let (core, report) = Core::open(
+            source,
+            program,
+            P::authorization(),
+            config,
+            producers,
+            owner,
+        )?;
         Ok((Self::from_core(core, Arc::new(schedules))?, report))
     }
 }
@@ -253,6 +262,7 @@ impl Core {
         authorization: worth_query_decl::BranchAuthorization,
         config: HomeConfig,
         producers: &ProducerRegistry,
+        owner: Option<InitialOwner>,
     ) -> Result<(Arc<Self>, OpenReport), Error> {
         config.check(&program)?;
         let governed = program.governed(&authorization);
@@ -262,8 +272,12 @@ impl Core {
             governed.policy().clone(),
             (config.transitions, &outputs),
         )?;
-        let (rel, report) =
-            worth_relational::Home::open_from(source, lowered.schema.clone(), config.relational())?;
+        let (rel, report) = worth_relational::Home::open_from(
+            source,
+            lowered.schema.clone(),
+            config.relational(),
+            owner,
+        )?;
         Ok((
             Self::attach(rel, program, Arc::new(lowered), config)?,
             report,

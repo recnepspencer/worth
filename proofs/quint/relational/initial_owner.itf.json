@@ -1,0 +1,15 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["op", "accepted", "owner", "active", "scope", "branch"],
+  "states": [
+    { "op": "start", "accepted": false, "owner": 0, "active": false, "scope": false, "branch": false },
+    { "op": "lost", "accepted": false, "owner": 0, "active": false, "scope": false, "branch": false },
+    { "op": "rival", "accepted": false, "owner": 0, "active": false, "scope": false, "branch": false },
+    { "op": "reopen", "accepted": true, "owner": 1, "active": true, "scope": true, "branch": true },
+    { "op": "revoke", "accepted": true, "owner": 1, "active": true, "scope": false, "branch": true },
+    { "op": "checkpoint", "accepted": true, "owner": 1, "active": true, "scope": false, "branch": true },
+    { "op": "reopen", "accepted": true, "owner": 1, "active": true, "scope": false, "branch": true },
+    { "op": "suspend", "accepted": true, "owner": 1, "active": false, "scope": false, "branch": true },
+    { "op": "reopen", "accepted": true, "owner": 1, "active": false, "scope": false, "branch": true }
+  ]
+}

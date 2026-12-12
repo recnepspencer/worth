@@ -470,10 +470,16 @@ the builder. A drive application can enroll its owner on creation and look
 up that same principal on reopen.
 
 ```rust
-use worth_query_host::{DirectoryMode, Home, PrincipalStatus};
+use worth_query_host::{Ability, DirectoryMode, GrantTarget, Home, PrincipalStatus, Rights, ScopeKey, MAIN};
 
-let (drive, _) = Home::<Drive>::directory(&path, DirectoryMode::CreateOnly, config.clone()).open()?;
-let owner = drive.governance().register_principal(b"owner")?;
+let grants = [
+    (GrantTarget::Scope(ScopeKey::new(0)), Rights::of(&[Ability::Read, Ability::Write])),
+    (GrantTarget::Branch(MAIN), Rights::of(&[Ability::Enter, Ability::Commit, Ability::Fork])),
+];
+let (drive, _) = Home::<Drive>::directory(&path, DirectoryMode::CreateOnly, config.clone())
+    .initial_owner(b"owner", grants)
+    .open()?;
+let (owner, _) = drive.governance().find_principal(b"owner")?;
 drop(drive);
 
 let (drive, _) = Home::<Drive>::directory(&path, DirectoryMode::ExistingOnly, config).open()?;
@@ -490,8 +496,18 @@ registrations. Under that lock, recovery loads the checkpoint manifest
 and replays the journal suffix before changing any stored bytes. A foreign
 Home or incompatible image refused during admission keeps its epoch and
 all its artifacts. A successful reopen runs normal recovery and advances
-the epoch. Enrollment is a separate governance write while the creator holds
-the lock. If interrupted, opening an existing home never retries enrollment.
+the epoch.
+
+`initial_owner` is optional. It registers an active principal and exactly the
+requested grants in the first durable journal record. It adds no administrative
+rights. Use it once with `CreateOnly`, a nonempty key and at least one distinct
+target with nonempty rights. Invalid configurations fail before touching the
+path. A crash before that record may leave a reserved directory. Preserve it
+for explicit operator inspection. After that record, reopen with
+`ExistingOnly` and check the current standing and grants. Opening never
+elects another owner, restores revoked rights or reactivates a suspended
+principal. Write application data separately through an authorized action.
+
 Alongside `HomeId`, recovery requires the same declared program name,
 ordered index slots and derived output ordinals. A different name returns
 `REL_SCHEMA` with `incompatible program name`, even with identical layouts.

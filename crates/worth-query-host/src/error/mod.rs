@@ -256,6 +256,7 @@ impl From<worth_relational::Error> for Error {
                 Self::ObservationUnavailable
             }
             Rel::HeadMoved { branch } => Self::HeadMoved { branch },
+            Rel::InvalidInitialOwner(why) => Self::unsupported("initial_owner", why),
             Rel::LeaseChanged => Self::LeaseChanged,
             Rel::ForeignView => Self::ForeignView,
             Rel::UnknownEntity(entity) => Self::NotFound(entity),

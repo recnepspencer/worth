@@ -54,6 +54,7 @@ every_variant! {
     Error::WrongTable { .. } => Error::WrongTable { expected: TableId::new(1), found: TableId::new(2) },
     Error::Shape { .. } => Error::Shape { aspect: SchemaAspectId::new(1), expected: 2, found: 3 },
     Error::ReservedCluster(_) => Error::ReservedCluster(u64::MAX),
+    Error::InvalidInitialOwner(_) => Error::InvalidInitialOwner("empty key"),
     Error::Schema(_) => Error::Schema("a naming scheme is declared twice"),
     Error::Law { .. } => Error::Law { law: GraphBreach::Acyclicity, entity: entity() },
     Error::OneOf { .. } => Error::OneOf { entity: entity() },

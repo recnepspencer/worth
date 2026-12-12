@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, AtomicU64};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 
-use worth_store::{Media, PageRef, RecoveredRecord, RecoveryReader, Store, StoreSource};
+use worth_store::{
+    DirectoryMode, Media, PageRef, RecoveredRecord, RecoveryReader, Store, StoreSource,
+};
 use worth_value::{decode_admitted, DecodeBudget};
 
 use super::checkpoint::load;
@@ -17,6 +19,7 @@ use super::declarations::Declarations;
 use super::lanes::LaneSet;
 use super::{Home, HomeConfig, Shared, Writer};
 use crate::commit::{apply, DbRoot, LogPosition, LoggedDelta, RootDelta, MAIN};
+use crate::constraints::{Genesis, InitialOwner};
 use crate::lifecycle::{admit, OpenOp};
 use crate::pages::Pages;
 use crate::rows::RowSpace;
@@ -79,10 +82,14 @@ fn rebuild(
         let logged: LoggedDelta = decode_admitted(record.payload(), DecodeBudget::STORED)?;
         if let RootDelta::Incarnation {
             declarations: stored,
+            bootstrap,
             ..
         } = &logged.delta
         {
             declarations.require(*stored)?;
+            if bound && bootstrap.is_some() {
+                return Err(Error::Corrupt("owner enrollment after declaration binding"));
+            }
             bound = true;
         } else if !bound {
             return Err(Error::Corrupt("WAL mutation before declaration binding"));
@@ -127,16 +134,33 @@ impl Home {
         schema: Schema,
         config: HomeConfig,
     ) -> Result<(Self, OpenReport), Error> {
-        Self::open_from(StoreSource::Shared(media), schema, config)
+        Self::open_from(StoreSource::Shared(media), schema, config, None)
     }
 
     /// The schema is admitted before the source acquires the writer lock.
+    /// The caller supplies configuration, never a set of Home writes.
+    ///
+    /// ```compile_fail,E0603
+    /// use worth_relational::constraints::Genesis;
+    /// let forged = Genesis(Vec::new());
+    /// ```
     pub fn open_from(
         source: StoreSource,
         schema: Schema,
         config: HomeConfig,
+        owner: Option<InitialOwner>,
     ) -> Result<(Self, OpenReport), Error> {
         let declarations = Declarations::installed(&schema)?;
+        if owner.is_some()
+            && !matches!(source, StoreSource::Directory(_, DirectoryMode::CreateOnly))
+        {
+            return Err(Error::InvalidInitialOwner(
+                "requires a create-only directory",
+            ));
+        }
+        let bootstrap = owner
+            .map(|request| Genesis::enroll(&schema, request))
+            .transpose()?;
         let (store, recovered) =
             Store::open_admitted(source, config.store(), |reader, roots, records| {
                 rebuild(reader, roots, records, &schema, declarations, config.home)
@@ -190,6 +214,7 @@ impl Home {
                 RootDelta::Incarnation {
                     number: incarnation,
                     declarations: declarations.binding,
+                    bootstrap,
                 },
                 None,
             )))
