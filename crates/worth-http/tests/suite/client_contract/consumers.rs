@@ -8,9 +8,7 @@ use std::{
 
 // Let the language's HTTP library make the request. Feed its actual bytes
 // through the public plaintext reactor and return the actual HTTP reply.
-fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>) -> Test {
-    let world = open()?;
-    world.balance(i64::MAX)?;
+pub(super) fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>, world: World) -> Test {
     let server = WorthHttpServer::new(world.home, routes, Auth, HttpLimits::default())?;
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     let addr = listener.local_addr()?;
@@ -38,7 +36,10 @@ fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>) -> Test {
             }
             let id = reactor.connect(None)?;
             loop {
-                let response = step(&mut reactor, id, buffer.get(..n).ok_or("oversize")?)?;
+                let mut response = Vec::new();
+                let input = buffer.get(..n).ok_or("oversize")?;
+                let progress = reactor.step(id, input, &mut response)?;
+                assert!(progress.consumed == n || progress.closed);
                 if !response.is_empty() {
                     stream.write_all(&response)?;
                     break;
@@ -58,26 +59,34 @@ fn exercise(mut command: Command, routes: WorthHttpRouter<Bank>) -> Test {
     })
 }
 
+pub(super) fn python() -> Command {
+    Command::new(if cfg!(windows) { "python" } else { "python3" })
+}
+
 #[test]
-fn python_reads_disclosed_pages_and_preserves_full_width_integers() -> Test {
+fn python_reads_pages_writes_and_preserves_full_width_integers() -> Test {
     let dir = Output::new("python")?;
-    let mut routes = router("/flags")?;
+    let world = open()?;
+    world.balance(i64::MAX)?;
+    let mut routes = actions::bank(&world)?;
+    actions::wide(&mut routes, &world)?;
     routes.query::<Board, Page>("/board")?;
     routes
         .client_contract()?
         .plan(ClientTarget::Python)?
         .sync_dir(dir.0.join("client"))?;
-    let mut python = Command::new("python3");
+    let mut python = python();
     python
         .current_dir(&dir.0)
         .args(["-B", "-c", include_str!("consumer.py")]);
-    exercise(python, routes)
+    exercise(python, routes, world)
 }
 
 #[test]
-fn strict_typescript_reads_only_selected_fields_and_checks_responses() -> Test {
+fn strict_typescript_reads_selected_fields_and_checks_write_outcomes() -> Test {
     let dir = Output::new("ts")?;
-    let routes = router("/flags")?;
+    let world = open()?;
+    let routes = actions::bank(&world)?;
     routes
         .client_contract()?
         .plan(ClientTarget::TypeScript)?
@@ -87,7 +96,7 @@ fn strict_typescript_reads_only_selected_fields_and_checks_responses() -> Test {
         dir.0.join("tsconfig.json"),
         r#"{"compilerOptions":{"module":"Node16","target":"ES2022","noEmitOnError":true}}"#,
     )?;
-    assert!(Command::new("tsc")
+    assert!(Command::new(if cfg!(windows) { "tsc.cmd" } else { "tsc" })
         .current_dir(&dir.0)
         .args(["--strict", "--incremental"])
         .status()
@@ -95,5 +104,5 @@ fn strict_typescript_reads_only_selected_fields_and_checks_responses() -> Test {
         .success());
     let mut node = Command::new("node");
     node.current_dir(&dir.0).arg("consumer.js");
-    exercise(node, routes)
+    exercise(node, routes, world)
 }

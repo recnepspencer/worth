@@ -78,15 +78,11 @@ fn read(root: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
 }
 
 fn file_digest(data: &[u8]) -> String {
-    Derivation::new(Domain::HttpRepresentation)
+    let digest = Derivation::new(Domain::HttpRepresentation)
         .framed(b"client-file")
         .framed(data)
-        .finish()
-        .iter()
-        .fold(String::with_capacity(64), |mut out, b| {
-            out.push_str(&format!("{b:02x}"));
-            out
-        })
+        .finish();
+    super::digest_hex(&digest)
 }
 
 fn ownership(dir: &Path) -> io::Result<(Option<Vec<u8>>, Manifest)> {

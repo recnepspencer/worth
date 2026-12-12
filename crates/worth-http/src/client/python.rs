@@ -1,4 +1,4 @@
-use super::{quote, Operation, Scalar};
+use super::{quote, Operation, Post, Scalar};
 
 fn keyword(name: &str) -> bool {
     matches!(
@@ -63,6 +63,17 @@ fn attribute(name: &str) -> String {
     out
 }
 
+fn scalar(kind: Scalar) -> (&'static str, &'static str, &'static str) {
+    match kind {
+        Scalar::Bool => ("bool", "boolean", ""),
+        Scalar::Text | Scalar::Decimal | Scalar::Entity => ("str", "text", ""),
+        Scalar::Signed | Scalar::Timestamp => ("int", "integer", ""),
+        Scalar::Unsigned => ("int", "integer", ", True"),
+        Scalar::I32 => ("int", "integer", ", False, 32"),
+        Scalar::U32 => ("int", "integer", ", True, 32"),
+    }
+}
+
 pub(super) fn emit(route: &Operation<'_>, types: &mut String, exports: &mut String) -> String {
     let Operation {
         slug,
@@ -78,20 +89,11 @@ pub(super) fn emit(route: &Operation<'_>, types: &mut String, exports: &mut Stri
     let mut values = String::new();
     for &(name, kind) in &projection.fields {
         let key = quote(name);
-        let (ty, decoder) = match kind {
-            Scalar::Bool => ("bool", "boolean"),
-            Scalar::Text | Scalar::Decimal | Scalar::Entity => ("str", "text"),
-            Scalar::Signed | Scalar::Unsigned | Scalar::Timestamp => ("int", "integer"),
-        };
-        let unsigned = if kind == Scalar::Unsigned {
-            ", True"
-        } else {
-            ""
-        };
+        let (ty, decoder, bounds) = scalar(kind);
         keys.push_str(&format!("{key},"));
         fields.push_str(&format!("    {}: {ty} | None\n", attribute(name)));
         values.push_str(&format!(
-            "        None if f[{key}] is None else {decoder}(f[{key}]{unsigned}),\n"
+            "        None if f[{key}] is None else {decoder}(f[{key}]{bounds}),\n"
         ));
     }
     if fields.is_empty() {
@@ -130,6 +132,73 @@ from ..types.{entity} import decode_{slug}, {slug}_row
 
 def {slug}(request: RequestAdapter) -> ClientResult[list[{slug}_row]]:
     return get(request, {slug}_path, decode_{slug})
+"#
+    )
+}
+
+fn record(name: &str, fields: &[(&str, Scalar)]) -> String {
+    let mut body = format!("@dataclass(frozen=True, slots=True)\nclass {name}:\n");
+    if fields.is_empty() {
+        body.push_str("    pass\n");
+    }
+    for &(key, kind) in fields {
+        body.push_str(&format!("    {}: {}\n", attribute(key), scalar(kind).0));
+    }
+    body
+}
+
+pub(super) fn action(route: &Post<'_>, exports: &mut String) -> String {
+    let slug = &route.slug;
+    let path = quote(route.path);
+    exports.push_str(&format!(
+        "from .routes.{slug} import {slug}, {slug}_path, {slug}_input, {slug}_output\n"
+    ));
+    let input = record(&format!("{slug}_input"), &route.shape.input);
+    let output = record(&format!("{slug}_output"), &route.shape.output);
+    let mut data = String::new();
+    let mut keys = String::new();
+    let mut values = String::new();
+    for &(field, kind) in &route.shape.input {
+        let (_, decoder, bounds) = scalar(kind);
+        data.push_str(&format!(
+            "            {}: {decoder}(value.{}{bounds}),\n",
+            quote(field),
+            attribute(field)
+        ));
+    }
+    for &(field, kind) in &route.shape.output {
+        let (_, decoder, bounds) = scalar(kind);
+        let key = quote(field);
+        keys.push_str(&format!("{key},"));
+        values.push_str(&format!("        {decoder}(fields[{key}]{bounds}),\n"));
+    }
+    format!(
+        r#"from dataclasses import dataclass
+from ..runtime import ActionAdapter, ActionResult, boolean, integer, post, record, text
+
+{slug}_path = {path}
+
+
+{input}
+
+{output}
+
+def _decode(value: object) -> {slug}_output:
+    fields = record(value, ({keys}))
+    return {slug}_output(
+{values}    )
+
+
+def {slug}(request: ActionAdapter, value: {slug}_input, *, idempotency_key: str | None = None,
+           if_match: str | None = None) -> ActionResult[{slug}_output]:
+    if not isinstance(value, {slug}_input):
+        return ActionResult(error="decode")
+    try:
+        data: dict[str, object] = {{
+{data}        }}
+    except ValueError:
+        return ActionResult(error="decode")
+    return post(request, {slug}_path, data, _decode, idempotency_key, if_match)
 "#
     )
 }

@@ -3,7 +3,6 @@
 use crate::{Error, HttpLimits};
 use bytes::Bytes;
 use http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
-use serde_json::Value;
 
 pub(crate) struct Head {
     pub path: String,
@@ -236,18 +235,24 @@ impl Chunk {
 
 pub(crate) fn problem(e: &Error) -> Bytes {
     let (status, body) = e.problem();
-    reply(status, &body, None, true)
+    reply(
+        status,
+        "application/problem+json",
+        &body.to_string(),
+        None,
+        true,
+    )
 }
 
-pub(crate) fn reply(status: StatusCode, body: &Value, etag: Option<&str>, close: bool) -> Bytes {
-    let media = if status.is_success() {
-        "application/json"
-    } else {
-        "application/problem+json"
-    };
+pub(crate) fn reply(
+    status: StatusCode,
+    media: &str,
+    body: &str,
+    etag: Option<&str>,
+    close: bool,
+) -> Bytes {
     let tag = etag.map_or_else(String::new, |s| format!("ETag: \"{s}\"\r\n"));
     let connection = if close { "Connection: close\r\n" } else { "" };
-    let body = body.to_string();
     Bytes::from(format!("HTTP/1.1 {status}\r\nContent-Type: {media}\r\nCache-Control: private, no-store\r\n{tag}{connection}Content-Length: {}\r\n\r\n{body}",body.len()))
 }
 
