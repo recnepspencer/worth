@@ -117,8 +117,10 @@ impl WalLog {
         settings: WalSettings,
         tip: WalTip,
     ) -> Self {
+        let mut ends = tip.ends;
+        ends.reserve(256usize.saturating_sub(ends.len()));
         let state = WalState {
-            ends: tip.ends,
+            ends,
             hold: None,
             loans: Default::default(),
             next_lsn: tip.last_lsn + 1,
