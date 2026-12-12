@@ -51,6 +51,9 @@ impl Error {
             Self::Formula { .. } => ErrorSpec::new("HOST_FORMULA_REFUSED", Validation, FINAL, SAFE, 422, "Correct the formula at the reported span: name fields of the row or its owner, of matching types, disclosed no more strictly than the field."),
             Self::OutsideFootprint { .. } => ErrorSpec::new("HOST_OUTSIDE_FOOTPRINT", Validation, FINAL, SAFE, 422, "Declare every row a memoized reading reads in its Footprint."),
             Self::UndeclaredEffect => ErrorSpec::new("HOST_UNDECLARED_EFFECT", Validation, FINAL, SAFE, 422, "Send external effects only from an action declaring `effect = external`."),
+            Self::ObservationUnavailable => ErrorSpec::new("HOST_OBSERVATION_UNAVAILABLE", Conflict, RETRY, SAFE, 409, "Retry after a fresh report."),
+            Self::InvalidReport => ErrorSpec::new("HOST_INVALID_REPORT", Validation, FINAL, SAFE, 422, "Use a positive increasing sequence and a representable deadline."),
+            Self::ObservationCapacity => ErrorSpec::new("HOST_OBSERVATION_CAPACITY", Unavailable, FINAL, ORACLE, 503, "Review the channel entry limit."),
             Self::LiveClosed => ErrorSpec::new("HOST_LIVE_CLOSED", Unavailable, FINAL, SAFE, 410, "Open a new live handle with Session::live or Session::changes."),
         }
     }

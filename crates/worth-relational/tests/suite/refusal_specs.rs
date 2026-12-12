@@ -64,6 +64,7 @@ every_variant! {
     Error::Conflict(ConflictReason::ReadSetChanged) => Error::Conflict(ConflictReason::ReadSetChanged),
     Error::Conflict(ConflictReason::WriteWrite) => Error::Conflict(ConflictReason::WriteWrite),
     Error::Conflict(ConflictReason::Rewound) => Error::Conflict(ConflictReason::Rewound),
+    Error::Conflict(ConflictReason::ObservationUnavailable) => Error::Conflict(ConflictReason::ObservationUnavailable),
     Error::Conflict(ConflictReason::BranchGone) => Error::Conflict(ConflictReason::BranchGone),
     Error::HeadMoved { .. } => Error::HeadMoved { branch: BranchId::new(1) },
     Error::TagMoved => Error::TagMoved,

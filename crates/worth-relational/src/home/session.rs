@@ -134,6 +134,7 @@ impl Home {
         {
             return CommitOutcome::ProvenNoEffect(error);
         }
+        let observations = std::mem::take(&mut tx.observations);
         match seal(
             tx,
             merge_from,
@@ -152,9 +153,18 @@ impl Home {
                 let mut stages = prepared.stages.clone();
                 let admitted = |root: &DbRoot| {
                     check(root)?;
+                    // A read-only action has no delta to validate against a
+                    // rewind, but may still return a volatile decision.
+                    if !observations.is_empty()
+                        && root.reference(prepared.branch)?.rewinds != prepared.seen.rewinds
+                    {
+                        return Err(Error::Conflict(
+                            crate::ConflictReason::ObservationUnavailable,
+                        ));
+                    }
                     admit_prepared(root, &prepared)
                 };
-                match self.publish(pass, &lanes, admitted) {
+                match self.publish(pass, &lanes, &observations, admitted) {
                     CommitOutcome::Committed(mut receipt) => {
                         // An adoption removes its gesture: its lane goes too.
                         self.release_lanes(lanes);

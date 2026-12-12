@@ -88,6 +88,11 @@ impl BranchRef {
         self.id
     }
 
+    /// Undo and redo invalidate volatile state without reviving old slots.
+    pub fn rewinds(&self) -> u64 {
+        self.rewinds
+    }
+
     pub fn incarnation(&self) -> HomeIncarnation {
         self.incarnation
     }

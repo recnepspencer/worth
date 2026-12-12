@@ -28,7 +28,9 @@ use super::lanes::LaneSet;
 use super::receipt::{CommitOutcome, Receipt};
 use super::shown::Showing;
 use super::Home;
-use crate::commit::{splice, stage, DbRoot, LogPosition, LoggedDelta, RootDelta, Staged};
+use crate::commit::{
+    splice, stage, DbRoot, LogPosition, LoggedDelta, Observations, RootDelta, Staged,
+};
 use crate::git::{DurabilityPolicy, Snapshot};
 use crate::lifecycle::{GatePass, GatedOp};
 use crate::Error;
@@ -77,9 +79,10 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         lanes: &LaneSet,
+        observations: &Observations,
         decide: impl FnMut(&DbRoot) -> Result<Decision, Error>,
     ) -> CommitOutcome {
-        self.publish_decided(pass, lanes, decide)
+        self.publish_decided(pass, lanes, decide, observations)
             .unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
 
@@ -130,6 +133,7 @@ impl Home {
         pass: &GatePass<Op>,
         lanes: &LaneSet,
         mut decide: impl FnMut(&DbRoot) -> Result<Decision, E>,
+        observations: &Observations,
     ) -> Result<CommitOutcome, E> {
         let (base, version) = match self.enter_writer(pass) {
             Ok(writer) => (writer.root.clone(), writer.home_version),
@@ -143,9 +147,9 @@ impl Home {
         if matches!(decided, Decided::Ready(_)) && writer.home_version != version {
             let base = writer.root.clone();
             let decided = self.prepare(&base, lanes, &mut decide);
-            return self.publish_prepared(writer, base, decided);
+            return self.publish_prepared(writer, base, decided, observations);
         }
-        self.publish_prepared(writer, base, decided)
+        self.publish_prepared(writer, base, decided, observations)
     }
 
     /// Decides a delta once, under the home lane, and publishes it: for
@@ -167,7 +171,7 @@ impl Home {
             Some(decide) => decide(&base),
             None => Err(Error::Poisoned.into()),
         });
-        self.publish_prepared(writer, base, decided)
+        self.publish_prepared(writer, base, decided, &Observations::default())
     }
 
     /// Splices and appends a decided delta under the home lane `writer`,
@@ -177,11 +181,17 @@ impl Home {
         mut writer: WriterGuard<'_>,
         base: Arc<DbRoot>,
         decided: Decided<E>,
+        observations: &Observations,
     ) -> Result<CommitOutcome, E> {
         let shared = &self.shared;
         let mut prepared = match decided {
             Decided::Ready(prepared) => prepared,
-            Decided::Nothing => return Ok(CommitOutcome::Committed(Receipt::unchanged())),
+            Decided::Nothing => {
+                return Ok(match observations.lock_fresh(|| self.now()) {
+                    Ok(_held) => CommitOutcome::Committed(Receipt::unchanged()),
+                    Err(refused) => CommitOutcome::ProvenNoEffect(refused),
+                })
+            }
             Decided::Refused(refused) => return Err(refused),
             Decided::NoEffect(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
@@ -196,6 +206,12 @@ impl Home {
         let mut next = (*writer.root).clone();
         let effects = match splice(&mut next, &mut prepared.staged, at) {
             Ok(effects) => effects,
+            Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
+        };
+        // The in-memory append is the decision point. Keep the exact
+        // revisions stable through it, never through sync or notification.
+        let held = match observations.lock_fresh(|| self.now()) {
+            Ok(held) => held,
             Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
         let appended = match shared
@@ -217,6 +233,7 @@ impl Home {
                 return Ok(CommitOutcome::Indeterminate(failed.into()));
             }
         };
+        drop(held);
         let staged = Arc::new(prepared.staged);
         let root = Arc::new(next);
         if staged.touches_home() || staged.moves_branch_set() {

@@ -40,6 +40,7 @@ impl<'a> Catalog<'a> {
             indexes,
             rules,
             naming,
+            observed,
             // Named in governance; none is a row or an operation.
             abilities: _,
             branches: _,
@@ -63,6 +64,10 @@ impl<'a> Catalog<'a> {
             rows.insert(name, fields);
         }
         others.try_for_each(&mut claim)?;
+        for channel in observed {
+            claim(channel.name())?;
+            channel.validate()?;
+        }
         let mut entities = BTreeMap::new();
         for entity in parts.entities {
             entity.check_tables()?;

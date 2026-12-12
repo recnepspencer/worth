@@ -81,6 +81,7 @@ mod suite {
     mod merge_review_rights;
     mod merged_invariants;
     mod merged_relation_invariants;
+    mod observed_channels;
     mod pinned_revocation;
     mod placed_principals;
     mod posture_isolation;

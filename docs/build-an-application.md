@@ -329,6 +329,22 @@ const TO_PROJECT: FollowPath<Task, Project> =
   and again inside the commit, so a revocation stops both. A step-up then
   asks for that ability instead of `Write`. No schedule may fire it.
 
+**Volatile observations.** Derive `WorthObservedChannel` on a binary payload,
+add `#[worth(observed = "cell.health", max_entries = 16384, max_bytes = 64,
+stale_after_micros = 15000000)]`, and list the type in `observed: [Health]`
+in `worth_program!`. The byte limit includes the eight-byte column tag.
+A worker with branch entry calls `session.report(sequence, health)?` for
+itself. Start at a positive sequence and increase it for each new report.
+A duplicate cannot renew freshness. The entry limit covers all branches
+of the home, including stale slots that retain their sequence.
+
+Place the worker's principal on the branch and grant readers `Read` on
+that row. Use `session.observed::<Health>(worker)?` for status and
+`draft.require_fresh::<Health>(worker)?` for a decision. Publication refuses
+a changed or expired input with `Error::ObservationUnavailable`. Only the
+action's durable result survives recovery. Reopening, forking and rewinding
+start with no reports on the new or rewound branch.
+
 **Authorization.** `RebacPolicy::new().inherit_through(Rel::RELATION.kind())`
 makes grants flow along a relation. For example, a grant on a folder covers
 the documents filed in it.

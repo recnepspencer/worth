@@ -15,6 +15,7 @@ mod governance;
 mod landing;
 mod log;
 mod merges;
+mod observed;
 mod records;
 mod review;
 mod secrets;

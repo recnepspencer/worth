@@ -137,6 +137,13 @@ pub enum Error {
     /// A batch sent an external effect without running an action whose
     /// declared effect posture is external.
     UndeclaredEffect,
+    /// A required observation is absent, stale or replaced.
+    ObservationUnavailable,
+    /// A report has an invalid sequence, conflicts with its predecessor
+    /// or cannot have a representable deadline.
+    InvalidReport,
+    /// This channel has reached its declared subject capacity.
+    ObservationCapacity,
     /// The live handle was closed; open a new one.
     LiveClosed,
 }
@@ -182,6 +189,9 @@ impl fmt::Display for Error {
             Self::Formula { entity, field, span: None, reason } => write!(f, "the formula written to `{entity}.{field}` does not admit: {reason}"),
             Self::OutsideFootprint { reading, row } => write!(f, "reading `{reading}` read `{row}`, outside its declared footprint; declare it in the reading's Footprint"),
             Self::UndeclaredEffect => f.write_str("a write sent an external effect from an action that does not declare `effect = external`"),
+            Self::ObservationUnavailable => f.write_str("a required observation is unavailable"),
+            Self::InvalidReport => f.write_str("invalid observation sequence or deadline"),
+            Self::ObservationCapacity => f.write_str("observation channel at capacity"),
             Self::LiveClosed => f.write_str("the live handle is closed; open another with Session::live or Session::changes"),
         }
     }
@@ -221,6 +231,9 @@ impl Error {
             | Self::Formula { .. }
             | Self::OutsideFootprint { .. }
             | Self::UndeclaredEffect
+            | Self::ObservationUnavailable
+            | Self::InvalidReport
+            | Self::ObservationCapacity
             | Self::LiveClosed => None,
         }
     }
@@ -235,6 +248,9 @@ impl From<worth_relational::Error> for Error {
         use worth_relational::Error as Rel;
         match error {
             Rel::Store(error @ worth_store::Error::LeaseMissing { .. }) => Self::from(error),
+            Rel::Conflict(worth_relational::ConflictReason::ObservationUnavailable) => {
+                Self::ObservationUnavailable
+            }
             Rel::HeadMoved { branch } => Self::HeadMoved { branch },
             Rel::ForeignView => Self::ForeignView,
             Rel::UnknownEntity(entity) => Self::NotFound(entity),

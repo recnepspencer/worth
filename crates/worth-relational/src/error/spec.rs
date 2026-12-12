@@ -58,6 +58,7 @@ impl Error {
             Self::Conflict(ConflictReason::ReadSetChanged) => ErrorSpec::new("REL_CONFLICT_READ_SET", Conflict, RETRY, ORACLE, 409, "Re-run the action against the current head."),
             Self::Conflict(ConflictReason::WriteWrite) => ErrorSpec::new("REL_CONFLICT_WRITE_WRITE", Conflict, RETRY, ORACLE, 409, "Re-run the action against the current head."),
             Self::Conflict(ConflictReason::Rewound) => ErrorSpec::new("REL_CONFLICT_REWOUND", Conflict, RETRY, SAFE, 409, "Re-run the action against the current head."),
+            Self::Conflict(ConflictReason::ObservationUnavailable) => ErrorSpec::new("REL_OBSERVATION_UNAVAILABLE", Conflict, RETRY, SAFE, 409, "Re-run the action with a fresh report."),
             Self::Conflict(ConflictReason::BranchGone) => ErrorSpec::new("REL_CONFLICT_BRANCH_GONE", Conflict, FINAL, SAFE, 409, "Run the action on a branch that still exists."),
             Self::HeadMoved { .. } => ErrorSpec::new("REL_HEAD_MOVED", Stale, FINAL, SAFE, 409, "Re-read the branch head and retry with the new token."),
             Self::TagMoved => ErrorSpec::new("REL_TAG_MOVED", Stale, FINAL, SAFE, 409, "Re-read the tag frontier and retry with the new value."),

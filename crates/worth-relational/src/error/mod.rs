@@ -24,6 +24,8 @@ pub enum ConflictReason {
     Rewound,
     /// The branch the action prepared against was deleted.
     BranchGone,
+    /// A volatile input expired or changed before publication.
+    ObservationUnavailable,
 }
 
 /// Why a WORTH relational operation refused.

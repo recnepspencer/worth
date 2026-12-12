@@ -51,6 +51,7 @@ mod field_index;
 mod fields;
 mod index;
 mod naming;
+mod observed;
 mod producer;
 mod program;
 mod projection;
@@ -72,6 +73,12 @@ fn emit(result: syn::Result<proc_macro2::TokenStream>) -> TokenStream {
 #[proc_macro_derive(WorthBinaryValue, attributes(worth))]
 pub fn worth_binary_value(input: TokenStream) -> TokenStream {
     emit(binary::derive(parse_macro_input!(input as DeriveInput)))
+}
+
+/// A bounded, volatile observation with a canonical binary payload.
+#[proc_macro_derive(WorthObservedChannel, attributes(worth))]
+pub fn worth_observed_channel(input: TokenStream) -> TokenStream {
+    emit(observed::derive(parse_macro_input!(input as DeriveInput)))
 }
 
 /// An entity (`entity = "..."`) or a relation (`relation = "..."`).

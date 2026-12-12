@@ -13,6 +13,7 @@ pub(super) const fn conflict_cause(reason: ConflictReason) -> &'static str {
         ConflictReason::ReadSetChanged => "a row or range the action read has changed",
         ConflictReason::WriteWrite => "another commit wrote a row the action wrote",
         ConflictReason::Rewound => "the branch was rewound by undo or redo",
+        ConflictReason::ObservationUnavailable => "a required observation changed or expired",
         ConflictReason::BranchGone => "the branch the action began on was deleted",
     }
 }

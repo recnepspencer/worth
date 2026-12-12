@@ -7,7 +7,7 @@ use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{bracketed, Error, Ident, LitInt, LitStr, Result, Token, Type, Visibility};
 
-const LISTS: [&str; 12] = [
+const LISTS: [&str; 13] = [
     "entities",
     "records",
     "relations",
@@ -20,6 +20,7 @@ const LISTS: [&str; 12] = [
     "branches",
     "policies",
     "naming",
+    "observed",
 ];
 
 pub(crate) struct Program {
@@ -133,8 +134,9 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
     let branches = list("branches");
     let policies = list("policies");
     let naming = list("naming");
+    let observed = list("observed");
     let declared = [
-        entities, records, relations, actions, queries, producers, indexes, rules, naming,
+        entities, records, relations, actions, queries, producers, indexes, rules, naming, observed,
     ]
     .concat();
     Ok(quote! {
@@ -155,6 +157,7 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
                 .abilities(&[#(<#abilities as ::worth_query_decl::WorthAbilities>::ABILITIES),*])
                 .branches(&[#(<#branches as ::worth_query_decl::WorthBranch>::RULE),*])
                 .policies(&[#(<#policies as ::worth_query_decl::WorthBranchPolicy>::POLICY),*])
+                .observed(&[#(::worth_query_decl::ObservedChannelDecl::of::<#observed>()),*])
                 .naming(&[#(<#naming as ::worth_query_decl::WorthNamingScheme>::SCHEME),*]);
             fn authorization() -> ::worth_query_decl::BranchAuthorization {
                 #authorization

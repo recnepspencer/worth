@@ -87,6 +87,7 @@ impl Lowered {
             records,
             relations,
             naming,
+            observed: _, // Volatile channels have no stored schema.
             // Field indexes come with the entities and records, so the
             // index list is read through `ProgramDecl::indexes`.
             indexes: _,
