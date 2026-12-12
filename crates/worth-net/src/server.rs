@@ -23,7 +23,7 @@ struct Service<P> {
     signer: Ed25519KeyPair,
     routes: Routes<P>,
     channels: BTreeMap<&'static str, (BranchId, Enroll<P>)>,
-    site: Option<worth_query_host::ReplicaSite>,
+    sites: BTreeMap<[u8; 32], (worth_query_host::ReplicaSite, crate::ReplicaRegistration)>,
     capacity: usize,
     draining: bool,
 }
@@ -73,7 +73,7 @@ impl<P: WorthProgram> WorthNetServer<P> {
             signer,
             routes: Routes::new(),
             channels: BTreeMap::new(),
-            site: None,
+            sites: BTreeMap::new(),
             capacity,
             draining: false,
         };
@@ -83,13 +83,23 @@ impl<P: WorthProgram> WorthNetServer<P> {
         })
     }
     /// Bind a dedicated replication purpose to this Home and deployment.
-    pub fn serve_replica(&mut self, site: worth_query_host::ReplicaSite) -> Result<(), Error> {
-        if self.service.site.is_some() {
+    pub fn serve_replica(
+        &mut self,
+        site: worth_query_host::ReplicaSite,
+    ) -> Result<crate::ReplicaRegistration, Error> {
+        let channel = self.home().replica_source(site.clone())?.channel();
+        self.service.sites.retain(|_, (_, r)| !r.status().cancelled);
+        if self.service.sites.contains_key(&channel)
+            || self.service.sites.len() >= self.service.capacity
+        {
             return Err(Error::Configuration);
         }
-        self.home().replica_source(site.clone())?;
-        self.service.site = Some(site);
-        Ok(())
+        let registration = crate::ReplicaRegistration::default();
+        registration.wake_with(self.core.waker().clone());
+        self.service
+            .sites
+            .insert(channel, (site, registration.clone()));
+        Ok(registration)
     }
     pub fn verifying_key(&self) -> Vec<u8> {
         self.service.signer.public_key().as_ref().to_vec()

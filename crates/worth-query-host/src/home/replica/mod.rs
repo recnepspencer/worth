@@ -118,7 +118,7 @@ impl ReplicaSite {
             authority: Replica::authority(&self.key),
         })
     }
-    fn import_tag(&self, channel: Digest, token: Digest, data: &[u8]) -> Digest {
+    fn import_tag(&self, channel: Digest, token: Digest, previous: Digest, data: &[u8]) -> Digest {
         derive(
             Domain::RecoveryRange,
             &[
@@ -126,6 +126,7 @@ impl ReplicaSite {
                 self.key.as_ref().as_ref(),
                 &channel,
                 &token,
+                &previous,
                 data,
             ],
         )
@@ -185,8 +186,7 @@ impl<P> ReplicaSource<'_, P> {
             .core
             .replica_reseed
             .lock()?
-            .filter(|(channel, _)| *channel == self.channel())
-            .map(|(_, reason)| reason))
+            .get(&self.channel()).copied())
     }
     pub fn released_rows(&self) -> u64 {
         self.home
@@ -226,7 +226,7 @@ impl<P> ReplicaSource<'_, P> {
         &self,
         principal: PrincipalId,
         resume: &[u8],
-    ) -> Result<Option<(ReplicaPoint, Vec<u8>)>, Error> {
+    ) -> Result<Option<ReplicaShipment>, Error> {
         self.authorize(principal)?;
         let after = self.resume(resume)?;
         let Some(transfer) = self.home.core.rel.replica_transfer(
@@ -237,13 +237,49 @@ impl<P> ReplicaSource<'_, P> {
         else {
             return Ok(None);
         };
-        let point = transfer.point();
-        let bytes = transfer.into_bytes();
-        let token = self.token(point);
-        let tag = self.site.import_tag(self.channel(), token, &bytes);
         self.authorize(principal)?;
-        Ok(Some((point, [token.as_slice(), &tag, &bytes].concat())))
+        Ok(Some(ReplicaShipment {
+            transfer,
+            channel: self.channel(),
+            previous: [0; 32],
+            principal,
+        }))
     }
+    pub fn part(&self, shipment: &mut ReplicaShipment) -> Result<(Vec<u8>, bool), Error> {
+        if shipment.channel != self.channel() {
+            return Err(Error::ReplicaRole);
+        }
+        self.authorize(shipment.principal)?;
+        let (bytes, last) = shipment.transfer.part()?;
+        let token = if last {
+            self.token(shipment.point())
+        } else {
+            [0; 32]
+        };
+        let body = [&[u8::from(last)][..], &bytes].concat();
+        let tag = self
+            .site
+            .import_tag(self.channel(), token, shipment.previous, &body);
+        shipment.previous = tag;
+        Ok(([token.as_slice(), &tag, &body].concat(), last))
+    }
+}
+pub struct ReplicaShipment {
+    transfer: ReplicaTransfer,
+    channel: Digest,
+    previous: Digest,
+    principal: PrincipalId,
+}
+impl ReplicaShipment {
+    pub fn point(&self) -> ReplicaPoint {
+        self.transfer.point()
+    }
+}
+
+#[derive(Default)]
+pub struct ReplicaInbox {
+    stage: worth_store::ReplicaStage,
+    previous: Digest,
 }
 
 struct Follower {
@@ -265,7 +301,7 @@ impl<P> Clone for ReadReplica<P> {
     }
 }
 impl<P> ReadReplica<P> {
-    pub const MAX_TRANSFER: usize = ReplicaTransfer::MAX_BYTES + 64;
+    pub const MAX_PART: usize = ReplicaTransfer::MAX_PART + 65;
     pub(crate) fn open(
         source: StoreSource,
         config: worth_relational::HomeConfig,
@@ -310,15 +346,33 @@ impl<P> ReadReplica<P> {
                 [token.as_slice(), &point.to_bytes()].concat()
             }))
     }
-    pub fn receive(&self, packet: &[u8]) -> Result<ReplicaPoint, Error> {
+    pub fn receive(
+        &self,
+        inbox: &mut ReplicaInbox,
+        packet: &[u8],
+    ) -> Result<Option<ReplicaPoint>, Error> {
         let (token, rest) = packet.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
-        let (tag, data) = rest.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
-        if packet.len() > Self::MAX_TRANSFER
-            || *tag != self.site().import_tag(self.channel(), *token, data)
+        let (tag, body) = rest.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
+        if packet.len() > Self::MAX_PART
+            || *tag
+                != self
+                    .site()
+                    .import_tag(self.channel(), *token, inbox.previous, body)
         {
             return Err(Error::ReplicaRole);
         }
-        Ok(self.inner.rel.receive(data, *token)?)
+        match body {
+            [0, bytes @ ..] => {
+                self.inner.rel.stage(&mut inbox.stage, bytes)?;
+                inbox.previous = *tag;
+                Ok(None)
+            }
+            [1, bytes @ ..] => {
+                let stage = std::mem::take(inbox).stage;
+                Ok(Some(self.inner.rel.receive(stage, bytes, *token)?))
+            }
+            _ => Err(Error::ReplicaRole),
+        }
     }
     pub fn apply(&self) -> Result<(), Error> {
         Ok(self.inner.rel.apply()?)

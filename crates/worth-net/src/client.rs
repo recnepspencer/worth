@@ -1,3 +1,4 @@
+mod managed;
 use crate::{
     lease::{self, Lease},
     tls::ALPN,
@@ -19,6 +20,8 @@ pub struct WorthNetClient<P> {
     follower: Option<Box<crate::replica::Follower<P>>>,
     cert: [u8; 32],
     verifier: Vec<u8>,
+    config: std::sync::Arc<rustls::ClientConfig>,
+    name: ServerName<'static>,
     audience: Option<[u8; 32]>,
     lease: Option<Lease>,
     channel: Option<&'static str>,
@@ -34,9 +37,12 @@ impl<P> WorthNetClient<P> {
         verifier: Vec<u8>,
     ) -> Result<Self, Error> {
         let cert = lease::digest(&[identity.chain.first().ok_or(Error::Configuration)?]);
-        let tls = UnbufferedClientConnection::new(identity.client()?, name)
+        let config = identity.client()?;
+        let tls = UnbufferedClientConnection::new(config.clone(), name.clone())
             .map_err(|_| Error::Configuration)?;
         Ok(Self {
+            config,
+            name,
             tls: RecordLayer::new(tls),
             follower: None,
             cert,
@@ -54,15 +60,19 @@ impl<P> WorthNetClient<P> {
     }
     /// Follow on a fresh mutually authenticated connection. Drive step
     /// until the source closes or the operator chooses to disconnect.
-    pub fn follow(&mut self, replica: &worth_query_host::ReadReplica<P>) -> Result<(), Error> {
+    pub fn follow(
+        &mut self,
+        replica: &worth_query_host::ReadReplica<P>,
+    ) -> Result<crate::ReplicaRegistration, Error> {
         if self.closed || self.audience.is_some() || !self.outgoing.is_empty() {
             return Err(Error::Busy);
         }
-        let (follower, hello) = crate::replica::Follower::new(replica)?;
+        let registration = crate::ReplicaRegistration::default();
+        let (follower, hello) = crate::replica::Follower::new(replica, registration.hold()?)?;
         self.audience = Some(replica.channel());
         self.follower = Some(Box::new(follower));
         self.outgoing.push_back(hello);
-        Ok(())
+        Ok(registration)
     }
     /// Completed evaluations at this admitted follower, before release.
     pub fn replica_executions(&self) -> u64 {
@@ -238,6 +248,13 @@ impl<P> WorthNetClient<P> {
         out: &mut impl Write,
         now: Timestamp,
     ) -> Result<Vec<WorthFrame>, Error> {
+        if self
+            .follower
+            .as_ref()
+            .is_some_and(|f| f.session.registration.status().cancelled)
+        {
+            self.withdraw();
+        }
         if self.closed {
             return Err(Error::Draining);
         }

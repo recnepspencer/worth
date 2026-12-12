@@ -129,8 +129,7 @@ impl ReplicaEnrollment {
             || base.epoch > durable.epoch
             || durable.epoch > epoch
             || (role == Role::InstallingReplica) != (cut == 0)
-            || prepared
-                .is_some_and(|next| through.checked_add(1) != Some(next.lsn) || next.epoch != epoch)
+            || prepared.is_some_and(|next| next.lsn <= through || next.epoch != epoch)
         {
             return Err(Error::corrupt("manifest", 0, "invalid imported prefix"));
         }

@@ -25,6 +25,7 @@ enum Progress {
 }
 
 pub(super) struct Shipping {
+    session: crate::replica::Session,
     sealed: Sealed,
     site: ReplicaSite,
     principal: PrincipalId,
@@ -35,18 +36,22 @@ pub(super) struct Shipping {
     object: Vec<u8>,
     offset: usize,
     credit: bool,
+    shipment: Option<worth_query_host::ReplicaShipment>,
     pub(super) poll: i64,
     heartbeat: i64,
     ping_outstanding: bool,
 }
 impl Shipping {
     pub(super) fn current(&self, principal: PrincipalId) -> bool {
-        self.principal == principal && self.route.current().unwrap_or(false)
+        !self.session.registration.status().cancelled
+            && self.principal == principal
+            && self.route.current().unwrap_or(false)
     }
     fn stop(&mut self, reason: ReseedReason) -> Result<(), Error> {
+        self.session.registration.issue(match reason {ReseedReason::Retired=>crate::ReplicaIssue::Reseeding,ReseedReason::Diverged=>crate::ReplicaIssue::Diverged});
         self.route.require_reseed(reason)?;
         self.progress = Progress::Stopped;
-        self.pending = None;
+        if self.pending.take().is_some(){self.handle=self.handle.checked_add(1).ok_or(Error::Invalid)?;}
         self.credit = false;
         Ok(())
     }
@@ -56,7 +61,7 @@ impl Shipping {
         } else if matches!(error, HostError::ArchiveDiverged) {
             ReseedReason::Diverged
         } else {
-            return Err(Error::Unauthorized);
+            return Err(Error::Host(error));
         };
         self.stop(reason)?;
         self.progress = Progress::Reseed(reason);
@@ -66,13 +71,15 @@ impl Shipping {
         let Progress::Reseed(reason) = self.progress else {
             return Ok(None);
         };
-        self.progress = Progress::Stopped;
+        self.progress = match reason {
+          ReseedReason::Retired=> Progress::AwaitingResume, ReseedReason::Diverged=>Progress::Stopped,
+        };
         self.sealed.control(RESEED, &reseed_code(reason)).map(Some)
     }
     fn receive<P>(&mut self, source: ReplicaSource<'_, P>, packet: &[u8]) -> Result<(), Error> {
         let msg = self.sealed.open(packet)?;
         let opening = matches!(self.progress, Progress::AwaitingResume);
-        let ack_due = self.pending.is_some() && !self.credit && self.object.is_empty();
+        let ack_due = self.shipment.is_none() && self.pending.is_some() && !self.credit && self.object.is_empty();
         match msg.kind {
             RESUME | ACK if (msg.kind == RESUME && opening) || (msg.kind == ACK && ack_due) => {
                 if let Err(error) = self.route.acknowledge(&source, &msg.data, self.pending) {
@@ -87,8 +94,18 @@ impl Shipping {
             RESEED if opening || ack_due => {
                 self.stop(reseed_reason(&msg.data)?)?;
             }
-            CREDIT if !self.credit && !self.object.is_empty() && msg.data.is_empty() => {
+            CREDIT
+                if !self.credit
+                    && (!self.object.is_empty() || self.shipment.is_some())
+                    && msg.data.is_empty() =>
+            {
                 self.credit = true
+            }
+            crate::replica::REFUSED => {
+                self.session
+                    .registration
+                    .issue(crate::ReplicaIssue::parse(&msg.data)?);
+                return Err(Error::Draining);
             }
             ANSWER => self.route.answer(&msg.data)?,
             PING if self.ping_outstanding && msg.data.is_empty() => self.ping_outstanding = false,
@@ -115,10 +132,9 @@ impl Shipping {
         }
         if self.pending.is_none() {
             match source.next(self.principal, resume) {
-                Ok(Some((point, bytes))) => {
-                    self.pending = Some(point);
-                    self.object = bytes;
-                    self.offset = 0;
+                Ok(Some(shipment)) => {
+                    self.pending = Some(shipment.point());
+                    self.shipment = Some(shipment);
                 }
                 Ok(None) if !self.ping_outstanding && now >= self.heartbeat => {
                     self.ping_outstanding = true;
@@ -132,6 +148,15 @@ impl Shipping {
                 }
             }
         }
+        if self.object.is_empty() {
+            let shipment = self.shipment.as_mut().ok_or(Error::Invalid)?;
+            let (bytes, last) = source.part(shipment)?;
+            if last {
+                self.shipment = None;
+            }
+            self.object = bytes;
+            self.offset = 0;
+        }
         let end = (self.offset + CHUNK).min(self.object.len());
         let last = end == self.object.len();
         let chunk = self.object.get(self.offset..end).ok_or(Error::Invalid)?;
@@ -141,6 +166,9 @@ impl Shipping {
         self.offset = end;
         if last {
             self.object = Vec::new();
+            if self.shipment.is_some() {
+                self.handle = self.handle.checked_add(1).ok_or(Error::Invalid)?;
+            }
         }
         self.credit = false;
         Ok(Some(frame))
@@ -166,7 +194,16 @@ impl Peer {
         if self.queue.is_some() {
             return Err(Error::Invalid);
         }
-        let site = service.site.clone().ok_or(Error::Unauthorized)?;
+        let [HELLO, rest @ ..] = packet else {
+            return Err(Error::Invalid);
+        };
+        let (channel, _) = rest.split_first_chunk::<32>().ok_or(Error::Invalid)?;
+        let (site, registration) = service
+            .sites
+            .get(channel)
+            .cloned()
+            .ok_or(Error::Unauthorized)?;
+        let mut session = registration.hold()?;
         let identity = self.tls.identity()?;
         if identity.fingerprint != lease::digest(&[site.destination_certificate()]) {
             return Err(Error::Unauthorized);
@@ -181,7 +218,9 @@ impl Peer {
         let route = source
             .connect(principal, sealed.id, move || drop(wake.wake()))
             .map_err(|_| Error::Unauthorized)?;
+        session.connected(sealed.id);
         self.shipping = Some(Box::new(Shipping {
+            session,
             sealed,
             site,
             principal,
@@ -192,6 +231,7 @@ impl Peer {
             object: Vec::new(),
             offset: 0,
             credit: false,
+            shipment: None,
             ping_outstanding: false,
             poll: now,
             heartbeat: now.saturating_add(lease::LIFETIME / 3),
@@ -213,7 +253,22 @@ impl Peer {
                 return Ok(());
             }
             let source = service.home.replica_source(shipping.site.clone())?;
-            if let Some(bytes) = shipping.send(source, now)? {
+            let output = match shipping.send(source, now) {
+                Ok(output) => output,
+                Err(Error::Host(e)) => {
+                    let issue = crate::ReplicaIssue::classify(&e);
+                    shipping.session.registration.issue(issue);
+                    shipping.credit = false;
+                    shipping.shipment = None;
+                    Some(
+                        shipping
+                            .sealed
+                            .control(crate::replica::REFUSED, &[issue.byte()])?,
+                    )
+                }
+                Err(e) => return Err(e),
+            };
+            if let Some(bytes) = output {
                 self.queue.get_or_insert_default().reply(bytes)?;
             }
         }

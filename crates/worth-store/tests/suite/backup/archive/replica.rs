@@ -43,8 +43,27 @@ fn next(store: &Store, point: ReplicaPoint) -> Result<ReplicaTransfer, Error> {
         .replica_extension(point, |_| Ok::<_, Error>(Default::default()))?
         .ok_or(Error::OutsideCoverage)
 }
+fn install(replica:&mut ReplicaStore,mut base:ReplicaTransfer){
+    let mut stage = Default::default();
+    let descriptor = loop {
+        let (data, last) = base.part().unwrap();
+        if last {
+            break data;
+        }
+        replica.stage(&mut stage, &data).unwrap();
+    };
+    replica
+        .install(stage, &descriptor, [7; 32], |_| Ok::<_, Error>(()))
+        .unwrap();
+}
 fn receive(r: &mut ReplicaStore, bytes: &[u8]) -> Result<Option<()>, Error> {
-    r.receive(bytes, [8; 32], |_| Ok(((), Default::default())))
+    r.receive(
+        Default::default(),
+        bytes,
+        [8; 32],
+        |_| Ok(((), Default::default())),
+        |_, _| Err(Error::ReplicaRole),
+    )
 }
 #[test]
 fn replica_retries_gaps_and_rejects_conflicting_duplicate_frames() {
@@ -54,9 +73,7 @@ fn replica_retries_gaps_and_rejects_conflicting_duplicate_frames() {
     let cut = base.point();
     let disk = RamDisk::new();
     let mut replica = open(&disk);
-    replica
-        .install(&base.into_bytes(), [7; 32], |_| Ok::<_, Error>(()))
-        .unwrap();
+    install(&mut replica,base);
     // Stage a delayed, conflicting delivery while both sources genuinely
     // match the installed receipt. Reconnect itself is exercised over Net.
     let (fork, _) = open_ram(&RamDisk::new(), config(1));
@@ -64,12 +81,13 @@ fn replica_retries_gaps_and_rejects_conflicting_duplicate_frames() {
     let _ = fork
         .commit(b"other history", Durability::StrictFullSync, ())
         .unwrap();
-    let conflict = next(&fork, replica.point().unwrap()).unwrap().into_bytes();
-    append(&store, 2);
-    let a = next(&store, replica.point().unwrap()).unwrap();
-    let b = next(&store, a.point()).unwrap();
+    let conflict = next(&fork, replica.point().unwrap()).unwrap().part().unwrap().0;
+    append(&store,1);
+    let mut a=next(&store,cut).unwrap();
+    append(&store,1);
+    let mut b=next(&store,a.point()).unwrap();
     let end = b.point();
-    let (a, b) = (a.into_bytes(), b.into_bytes());
+    let (a, b) = (a.part().unwrap().0, b.part().unwrap().0);
     assert!(matches!(
         receive(&mut replica, &b),
         Err(Error::OutsideCoverage)
@@ -101,8 +119,14 @@ fn replica_cursor_does_not_prevent_checkpoint_retirement() {
     let (store, _) = open_ram(&RamDisk::new(), config(1).with_segment_bytes(4096));
     append(&store, 1);
     let cut = export(&store).point();
-    append(&store, 12);
+    append(&store, 150);
+    append(&store, 150);
     let stalled = next(&store, cut).unwrap();
+    for _ in 0..5 {
+        append(&store, 2);
+        store.checkpoint(&[], store.last_lsn()).unwrap();
+    }
+    append(&store, 2);
     assert!(
         store
             .checkpoint(&[], store.last_lsn())
@@ -167,15 +191,11 @@ fn a_different_retransmission_cannot_certify_a_prepared_successor() {
     let (source, _) = open_ram(&RamDisk::new(), config(1));
     append(&source, 1);
     let mut replica = open(&disk);
-    replica
-        .install(&export(&source).into_bytes(), [1; 32], |_| {
-            Ok::<_, Error>(())
-        })
-        .unwrap();
+    install(&mut replica,export(&source));
     let certified = replica.point().unwrap();
     drop(replica);
     append(&source, 1);
-    let transfer = next(&source, certified).unwrap();
+    let mut transfer = next(&source, certified).unwrap();
     let media = RamMedia::with_faults(
         &disk,
         FaultPlan::crash_at(MediaOp::AtomicReplace, 2, FaultEffect::CrashBefore),
@@ -183,7 +203,7 @@ fn a_different_retransmission_cannot_certify_a_prepared_successor() {
     let (mut replica, _) =
         ReplicaStore::open(StoreSource::Shared(Arc::new(media)), config(1), binding()).unwrap();
     let prepared = transfer.point();
-    assert!(receive(&mut replica, &transfer.into_bytes()).is_err());
+    assert!(receive(&mut replica, &transfer.part().unwrap().0).is_err());
     drop(replica);
     let mut replica = open(&disk);
     assert_eq!(replica.received(), Some(prepared));
@@ -193,9 +213,9 @@ fn a_different_retransmission_cannot_certify_a_prepared_successor() {
     let _ = restored
         .commit(b"replacement", Durability::StrictFullSync, ())
         .unwrap();
-    let retry = next(&restored, replica.point().unwrap()).unwrap();
+    let mut retry = next(&restored, replica.point().unwrap()).unwrap();
     assert!(matches!(
-        receive(&mut replica, &retry.into_bytes()),
+        receive(&mut replica, &retry.part().unwrap().0),
         Err(Error::ArchiveDiverged)
     ));
     drop(replica);

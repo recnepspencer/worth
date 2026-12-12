@@ -117,7 +117,7 @@ impl WorthBinaryValue for Manifest {
 /// links. Some flushed trees are built for the pass and dropped
 /// in it (each branch's derived parts); the content-keyed memo is what
 /// keeps their reused addresses from aliasing.
-fn flush(
+pub(super) fn flush(
     root: &DbRoot,
     clock: i64,
     declarations: Declarations,

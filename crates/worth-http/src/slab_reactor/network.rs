@@ -93,7 +93,25 @@ impl<C> SlabReactor<C> {
         entry.socket = Some(io);
         Ok(())
     }
-    fn register_socket(&mut self, id: ConnectionId, mut io: TcpStream) -> Result<(), Error> {
+    /// Attach a nonblocking outbound connection to the same readiness
+    /// owner as inbound peers. The initial writable edge completes connect.
+    pub fn connect(
+        &mut self,
+        conn: C,
+        address: std::net::SocketAddr,
+    ) -> Result<ConnectionId, Error> {
+        let io = TcpStream::connect(address).map_err(|_| Error::Transport)?;
+        let id = self.insert(conn)?;
+        self.register_socket(id, io, Interest::READABLE.add(Interest::WRITABLE))?;
+        self.get_mut(id)?;
+        Ok(id)
+    }
+    fn register_socket(
+        &mut self,
+        id: ConnectionId,
+        mut io: TcpStream,
+        interest: Interest,
+    ) -> Result<(), Error> {
         let entry = self
             .connections
             .get_mut(id.index)
@@ -109,7 +127,7 @@ impl<C> SlabReactor<C> {
         if self
             .poll
             .registry()
-            .register(&mut io, Token(id.index), Interest::READABLE)
+            .register(&mut io, Token(id.index), interest)
             .is_err()
         {
             self.disconnect(id);
@@ -130,7 +148,7 @@ impl<C> SlabReactor<C> {
             match next() {
                 Ok(io) => {
                     if let Some(id) = admit(self)? {
-                        self.register_socket(id, io)?;
+                        self.register_socket(id, io, Interest::READABLE)?;
                     }
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(()),

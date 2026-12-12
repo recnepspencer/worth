@@ -1,5 +1,8 @@
 //! Import-only ownership. Never return Store, writable pages or a blob
 //! writer from this open, including during incomplete installation.
+mod checkpoint;
+mod pack;
+pub use checkpoint::ReplicaPages;
 mod transfer;
 use crate::enrollment::replica::{ReplicaEnrollment, Role};
 use crate::manifest::{Manifest, MANIFEST_NAME};
@@ -11,7 +14,7 @@ use crate::{
     RecoveryReader, ReplicaBinding, ReplicaPoint, Store, StoreConfig, StoreSource, VerifiedChain,
 };
 use std::sync::Arc;
-pub use transfer::{MatchedPrefix, ReplicaTransfer};
+pub use transfer::{MatchedPrefix,ReplicaStage, ReplicaTransfer};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReseedReason {
@@ -51,6 +54,10 @@ impl ReplicaStore {
         })?;
         for repair in repairs {
             repair.apply(media.as_ref())?;
+        }
+        // Only importer-owned staging leases exist on this role.
+        for lease in blobs.staged_leases() {
+            blobs.abort_staged(lease)?;
         }
         let mut store = Self {
             media,
@@ -118,6 +125,12 @@ impl ReplicaStore {
         let m = &self.manifest;
         let media = self.media.as_ref();
         let mut scan = scan(media, m)?;
+        if let Some(end) = self.state.prepared
+            && scan.last_lsn < end.lsn
+            && scan.last_lsn > m.durable_through
+        {
+            scan = crate::recovery::scan::scan_to(media, m, Some(m.durable_through))?;
+        }
         let mut point = self.state.base;
         for r in &scan.records {
             point = point.next(m.home, r)?;
@@ -132,15 +145,22 @@ impl ReplicaStore {
             }
             // Preserve the physical tail, but replay only certified records.
             // A fresh delivery must confirm this exact successor.
-            scan.records.pop();
+            scan.records.retain(|r| r.lsn().get() <= m.durable_through);
             let segment = scan.chain.last().ok_or(Error::ArchiveDiverged)?;
             sync_full(media, &segment.name())?;
             media.sync_namespace(WAL_DIR)?;
         }
+        for &index in scan.stale.iter().rev() {
+            media.remove(&crate::wal::segment_name(index))?;
+        }
         let (mut tip, _) = repair_tail(media, m.home, &scan)?;
         tip.ends = scan.ends;
-        let open = self.open_wal.take().ok_or(Error::ReplicaRole)?;
-        self.wal = Some(open(tip));
+        if let Some(wal) = &mut self.wal {
+            wal.reset_tip(tip)
+        } else {
+            let open = self.open_wal.take().ok_or(Error::ReplicaRole)?;
+            self.wal = Some(open(tip));
+        }
         if !complete && self.state.prepared.is_some() {
             self.publish(ReplicaEnrollment {
                 prepared: None,
@@ -195,109 +215,47 @@ impl ReplicaStore {
             &self.manifest.roots,
         )
     }
-    pub fn install<E: From<Error>>(
-        &mut self,
-        bytes: &[u8],
-        token: [u8; 32],
-        inspect: impl FnOnce(&VerifiedChain) -> Result<(), E>,
-    ) -> Result<(), E> {
-        if let Some((chain, point)) = self.base(bytes)? {
-            inspect(&chain)?;
-            self.install_checked(chain, point, token)?;
-        }
-        Ok(())
-    }
-    fn base(&mut self, bytes: &[u8]) -> Result<Option<(VerifiedChain, ReplicaPoint)>, Error> {
-        let (kind, input) = transfer::open(bytes)?;
-        if kind != 1 || self.reseed().is_some() {
-            return Err(Error::ReplicaRole);
-        }
-        let (chain, point) = transfer::unpack(input)?;
-        let base = chain.base();
-        let receipt = base.receipt();
-        let cut = receipt.cut;
-        if cut.home != self.manifest.home
-            || cut.lineage != self.state.binding.lineage
-            || cut.release != self.state.binding.release
-            || cut.through == 0
-        {
-            return Err(Error::ReplicaRole);
-        }
-        if self.point().is_some() {
-            if self.state.base == point {
-                return Ok(None);
-            }
-            return Err(self.diverged()?);
-        }
-        self.received = Some(point);
-        Ok(Some((chain, point)))
-    }
-    fn install_checked(
-        &mut self,
-        chain: VerifiedChain,
-        point: ReplicaPoint,
-        token: [u8; 32],
-    ) -> Result<(), Error> {
-        let base = chain.base();
-        let cut = base.receipt().cut;
-        for &id in base.blobs().keys() {
-            let mut writer = self.blobs.writer()?;
-            chain
-                .blobs()
-                .reader(id)?
-                .visit_chunks(|bytes| writer.push(bytes))?;
-            if writer.commit()? != id {
-                return Err(Error::ArchiveDiverged);
-            }
-        }
-        let _pins = self.blobs.pin_charges(base.blobs())?;
-        self.blobs.persist_index()?;
-        let top = base.rehydrate(&self.pages, ReplicaTransfer::limits())?;
-        self.pages.checkpoint(&[top], 1)?;
-        self.manifest.roots = vec![top];
-        self.manifest.page_index = 1;
-        self.manifest.checkpoint_generation = cut.generation;
-        self.manifest.checkpoint_lsn = cut.through;
-        self.manifest.recovery_cut = cut.through;
+    fn diverged(&mut self) -> Result<Error, Error> {
         self.publish(ReplicaEnrollment {
-            base: point,
-            durable: point,
-            token,
-            role: Role::Replica,
+            role: Role::Quarantined,
             ..self.state
         })?;
-        self.pages.published(0)?;
-        self.restart()?;
-        Ok(())
-    }
-    fn diverged(&mut self) -> Result<Error, Error> {
-        self.require_reseed(ReseedReason::Diverged)?;
         Ok(Error::ArchiveDiverged)
     }
     /// Validate against the previous root before writing. Return the
     /// candidate only after both object custody and WAL publication.
     pub fn receive<T, E: From<Error>>(
         &mut self,
+        stage: ReplicaStage,
         bytes: &[u8],
         token: [u8; 32],
-        validate: impl FnOnce(&RecoveredRecord) -> Result<(T, BlobCharges), E>,
+        validate: impl FnOnce(&[RecoveredRecord]) -> Result<(T, BlobCharges), E>,
+        flush: impl FnOnce(&T, ReplicaPages) -> Result<PageRef, E>,
     ) -> Result<Option<T>, E> {
-        let Some(ext) = self.extension(bytes)? else {
+        let Some(ext) = self.extension(stage, bytes)? else {
             return Ok(None);
         };
-        let (candidate, expected) = validate(&ext.record)?;
+        let (candidate, expected) = validate(&ext.records)?;
         if expected != ext.refs {
             return Err(Error::ArchiveDiverged.into());
         }
         self.commit_import(ext, token)?;
+        self.compact(&candidate, flush)?;
         Ok(Some(candidate))
     }
-    fn extension<'a>(&mut self, bytes: &'a [u8]) -> Result<Option<transfer::Extension<'a>>, Error> {
-        let (kind, input) = transfer::open(bytes)?;
-        if kind != 2 || self.state.role != Role::Replica {
+    fn extension<'a>(
+        &mut self,
+        stage: ReplicaStage,
+        bytes: &'a [u8],
+    ) -> Result<Option<transfer::Extension<'a>>, Error> {
+        if self.state.role != Role::Replica {
             return Err(Error::ReplicaRole);
         }
-        let ext = transfer::Extension::decode(input, self.manifest.home)?;
+        let ext = transfer::Extension::decode(
+            bytes,
+            stage,
+            self.manifest.home,
+        )?;
         if ext.point.lsn <= self.state.durable.lsn {
             if self.known_point(ext.point.lsn)? == ext.point {
                 return Ok(None);
@@ -307,11 +265,16 @@ impl ReplicaStore {
         if ext.previous.lsn != self.state.durable.lsn {
             return Err(Error::OutsideCoverage);
         }
-        if ext.previous != self.state.durable
-            || ext.point.epoch < self.manifest.epoch
-            || self.state.prepared.is_some_and(|p| p != ext.point)
-        {
+        if ext.previous != self.state.durable || ext.point.epoch < self.manifest.epoch {
             return Err(self.diverged()?);
+        }
+        if let Some(prepared) = self.state.prepared {
+            let mut at = ext.previous;
+            for record in &ext.records {
+                at = at.next(self.manifest.home,record)?;
+                if at.lsn == prepared.lsn {break;}
+            }
+            if at != prepared {return Err(self.diverged()?);}
         }
         self.received = Some(ext.point);
         Ok(Some(ext))
@@ -323,12 +286,12 @@ impl ReplicaStore {
             return Ok(self.state.durable);
         }
         let mut point = self.state.base;
-        let home = self.manifest.home;
+        let stream = self.manifest.home;
         for r in scan(self.media.as_ref(), &self.manifest)?.records {
             if point.lsn >= lsn {
                 break;
             }
-            point = point.next(home, &r)?;
+            point = point.next(stream, &r)?;
         }
         if point.lsn != lsn {
             return Err(Error::OutsideCoverage);
@@ -340,32 +303,18 @@ impl ReplicaStore {
         ext: transfer::Extension<'_>,
         token: [u8; 32],
     ) -> Result<(), Error> {
-        for (id, bytes) in ext.objects {
-            if self.blobs.put(bytes)? != id {
-                return Err(Error::ArchiveDiverged);
-            }
-        }
         let _pins = self.blobs.pin_charges(&ext.refs)?;
-        if self.state.prepared.is_some() {
-            // Only a complete WAL tail recovered above can skip the append.
-            if self
-                .wal
-                .as_ref()
-                .ok_or(Error::ReplicaRole)?
-                .synced_through()
-                != ext.point.lsn
-            {
-                return Err(Error::ReplicaRole);
-            }
-        } else {
-            self.publish(ReplicaEnrollment {
-                prepared: Some(ext.point),
-                ..self.state
-            })?;
-            self.wal
-                .as_ref()
-                .ok_or(Error::ReplicaRole)?
-                .import(ext.point.lsn, ext.frame)?;
+        let prior = self.state.prepared.unwrap_or(ext.previous);
+        if prior != ext.point {
+        let skip = usize::try_from(prior.lsn-ext.previous.lsn).map_err(|_| Error::Exhausted)?;
+        self.publish(ReplicaEnrollment {
+            prepared: Some(ext.point),
+            ..self.state
+        })?;
+        self.wal
+            .as_ref()
+            .ok_or(Error::ReplicaRole)?
+            .import(prior.lsn + 1, ext.frames.get(skip..).ok_or(Error::ArchiveDiverged)?)?;
         }
         self.publish(ReplicaEnrollment {
             prepared: None,

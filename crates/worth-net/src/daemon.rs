@@ -341,7 +341,7 @@ impl Deadlines {
         if now >= self.maintenance {
             self.maintenance = match home
                 .storage()
-                .reclaim_within_budget(ReclaimLimits::new(64, 4 * 1024 * 1024))
+                .maintain(ReclaimLimits::new(64, 4 * 1024 * 1024))
             {
                 Ok(_) => now.saturating_add(MAINTENANCE),
                 Err(err) => retry(err, now, report)?,

@@ -21,6 +21,7 @@ impl WalState {
             ends,
             history: tip.history,
             hold: None,
+            shipping: false,
             loans: Default::default(),
             next_lsn: tip.last_lsn + 1,
             tail: UnflushedWalTail::default(),
@@ -88,17 +89,21 @@ impl WalLog {
 
     /// Only the replica receiver owns this log. Preserve the source frame
     /// verbatim, including its epoch. The ordinary cohort owns sync and rolls.
-    pub(crate) fn import(&self, lsn: u64, bytes: &[u8]) -> Result<(), Error> {
-        {
-            let mut state = self.lock();
-            self.health.check()?;
-            if state.next_lsn != lsn {
-                return Err(Error::ArchiveDiverged);
-            }
-            state.next_lsn = lsn.checked_add(1).ok_or(Error::Exhausted)?;
+    pub(crate) fn import(&self, first: u64, frames: &[&[u8]]) -> Result<(), Error> {
+        let mut state = self.lock();
+        self.health.check()?;
+        if state.next_lsn != first || frames.is_empty() {
+            return Err(Error::ArchiveDiverged);
+        }
+        state.next_lsn = first
+            .checked_add(usize_to_u64(frames.len()))
+            .ok_or(Error::Exhausted)?;
+        for (lsn, bytes) in (first..).zip(frames) {
             state.tail.push(lsn, |out| out.extend_from_slice(bytes));
         }
-        self.drive(lsn, super::Need::Durable)
+        let last = state.next_lsn - 1;
+        drop(state);
+        self.drive(last, super::Need::Durable)
     }
 
     pub(crate) fn loan(&self, after: u64, through: u64) -> Result<WalLoan<'_>, Error> {
@@ -148,11 +153,40 @@ impl WalLog {
             ends,
         })
     }
+    pub(crate) fn shipping(&self) {
+        self.lock().shipping = true;
+    }
+
     /// The segments a checkpoint through `cutoff` retires, and the index of
     /// the first segment it keeps.
     pub(crate) fn retirement(&self, cutoff: u64) -> (Vec<Segment>, u64) {
         let state = self.lock();
         let count = retirable(&state.sealed, state.active, cutoff);
+        // Keep at most four whole segments and 8 MiB behind recovery.
+        // No obligation follows the peer. An archive's charged hold wins.
+        let mut count = count;
+        if state.shipping && state.hold.is_none() {
+            let mut budget = 8u64 << 20;
+            for _ in 0..4 {
+                if count == 0 {
+                    break;
+                }
+                let next = state.sealed.get(count).unwrap_or(&state.active);
+                let Some(end) = next
+                    .first_lsn
+                    .checked_sub(state.first_lsn() + 1)
+                    .and_then(|n| usize::try_from(n).ok())
+                    .and_then(|i| state.ends.get(i))
+                else {
+                    break;
+                };
+                let Some(rest) = budget.checked_sub(*end) else {
+                    break;
+                };
+                budget = rest;
+                count -= 1;
+            }
+        }
         let count = state.loans.first_key_value().map_or(count, |(&index, _)| {
             count.min(state.sealed.partition_point(|s| s.index < index))
         });

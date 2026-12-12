@@ -156,7 +156,7 @@ pub(super) fn reconstruct(
         identity.0,
         identity.1,
         schema,
-        (limits, Some(chain.blobs().clone())),
+        (limits, Some(chain.blobs().clone()), false),
     )?;
     let cut = report.cut;
     let replay = replay_prefix(

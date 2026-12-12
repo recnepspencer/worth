@@ -46,7 +46,11 @@ impl Home {
             return Err(worth_store::Error::ReplicaRole.into());
         }
         if let Some(point) = after {
-            self.store().replica_extension(point, |r| {
+            let store = self.store();
+            if point.lsn() == store.durable_lsn() && point.lsn() < store.last_lsn().get() {
+                store.sync_replica_prefix(store.last_lsn().get())?;
+            }
+            store.replica_extension(point, |r| {
                 let root = self.writer()?.root.clone();
                 let logged = Reachability::logged(r.payload())?;
                 // A historical tag may name a commit or page already pruned
@@ -72,7 +76,7 @@ impl Home {
             };
             self.store()
                 .replica_base(request, |archive, request| {
-                    self.backup(archive, request, binding.release)
+                    self.replica_base(archive, request, binding.release)
                 })
                 .map(Some)
         }
@@ -177,12 +181,8 @@ impl Replica {
         for (_, charges) in replay.charges {
             refs.extend(charges)
         }
-        let (reader, _) = store.checkpoint();
         for (id, len) in refs {
-            let bytes = reader.read_blob(id)?;
-            if worth_id::usize_to_u64(bytes.len()) != len {
-                return Err(Error::Corrupt("replica blob length"));
-            }
+            store.verify_blob(id, len)?;
         }
         Ok(Applied {
             root: Arc::new(replay.root),
@@ -209,6 +209,9 @@ impl Replica {
     }
     pub fn resume(&self) -> Result<Option<(ReplicaPoint, [u8; 32])>, Error> {
         let import = self.import.lock().map_err(|_| Error::Poisoned)?;
+        if import.store.reseed() == Some(ReseedReason::Retired) {
+            return Ok(None);
+        }
         if import.pending.is_some() || import.store.reseed().is_some() {
             return Err(worth_store::Error::ReplicaRole.into());
         }
@@ -222,29 +225,38 @@ impl Replica {
             .store
             .require_reseed(reason)?)
     }
-    pub fn receive(&self, bytes: &[u8], token: [u8; 32]) -> Result<ReplicaPoint, Error> {
+    pub fn stage(&self, stage: &mut worth_store::ReplicaStage, bytes: &[u8]) -> Result<(), Error> {
+        Ok(self
+            .import
+            .lock()
+            .map_err(|_| Error::Poisoned)?
+            .store
+            .stage(stage, bytes)?)
+    }
+    pub fn receive(
+        &self,
+        stage: worth_store::ReplicaStage,
+        bytes: &[u8],
+        token: [u8; 32],
+    ) -> Result<ReplicaPoint, Error> {
         let mut import = self.import.lock().map_err(|_| Error::Poisoned)?;
         let pending = import.pending.is_some();
         let store = &mut import.store;
-        let candidate = if bytes.first() == Some(&1) {
-            store.install(bytes, token, |chain| {
+        let candidate = if stage.is_base() {
+            let installing =
+                store.point().is_none() || store.reseed() == Some(ReseedReason::Retired);
+            store.install(stage, bytes, token, |chain| {
                 backup::load_base(
                     chain.base(),
                     self.home,
                     self.deployment,
                     self.binding.release,
                     &self.schema,
-                    (ReplicaTransfer::limits(), Some(chain.blobs().clone())),
+                    (ReplicaTransfer::limits(), Some(chain.blobs().clone()), true),
                 )
                 .map(drop)
             })?;
-            if !pending
-                && self
-                    .published
-                    .read()
-                    .map_err(|_| Error::Poisoned)?
-                    .is_none()
-            {
+            if installing && !pending {
                 Some(self.rebuild(
                     store,
                     store.point().ok_or(Error::Corrupt("uninstalled replica"))?,
@@ -256,12 +268,39 @@ impl Replica {
         } else {
             let published = self.published.read().map_err(|_| Error::Poisoned)?;
             let prev = published.as_ref().ok_or(worth_store::Error::ReplicaRole)?;
-            let next = store.receive(bytes, token, |r| {
-                if pending {
-                    return Err(worth_store::Error::ReplicaRole.into());
-                }
-                self.advance(prev, r)
-            })?;
+            let next = store.receive(
+                stage,
+                bytes,
+                token,
+                |r| {
+                    if pending {
+                        return Err(worth_store::Error::ReplicaRole.into());
+                    }
+                    self.advance(prev, r)
+                },
+                |(root, clock), pages| {
+                    root.pages.flush_replica(pages, || {
+                        let (body, links) =
+                            checkpoint::flush(root, *clock, self.declarations, None)?;
+                        root.pages.persist(&body, &links)
+                    })
+                },
+            )?;
+            let (reader, roots) = store.checkpoint();
+            let next = if next.is_some() && reader.checkpoint_lsn() > prev.point.lsn() {
+                Some(
+                    checkpoint::load(
+                        &Pages::recovering(reader),
+                        self.home,
+                        roots,
+                        self.declarations,
+                        None,
+                    )?
+                    .ok_or(Error::Corrupt("missing replica compaction"))?,
+                )
+            } else {
+                next
+            };
             next.map(|(root, clock)| Applied {
                 point: store.point().unwrap_or(prev.point),
                 root: Arc::new(root),
@@ -277,20 +316,21 @@ impl Replica {
     fn advance(
         &self,
         prev: &Applied,
-        record: &RecoveredRecord,
+        records: &[RecoveredRecord],
     ) -> Result<((DbRoot, i64), BlobCharges), Error> {
-        let mut replay = replay_prefix(
+        let replay = replay_prefix(
             ((*prev.root).clone(), prev.clock),
-            std::slice::from_ref(record),
+            records,
             &self.schema,
             self.declarations,
             true,
             Some(prev.point.lsn()),
         )?;
-        let (_, refs) = replay
+        let refs = replay
             .charges
-            .pop()
-            .ok_or(Error::Corrupt("missing replica dependencies"))?;
+            .into_iter()
+            .flat_map(|(_, deps)| deps)
+            .collect();
         Ok(((replay.root, replay.clock), refs))
     }
     pub fn apply(&self) -> Result<(), Error> {

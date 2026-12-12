@@ -1,0 +1,15 @@
+{
+  "vars": ["s"],
+  "states": [
+    {},
+    { "op": "checkpoint", "ack": 0, "applied": 0, "local": 0 },
+    { "op": "checkpoint", "ack": 0, "applied": 0, "local": 0 },
+    { "op": "checkpoint", "ack": 0, "applied": 0, "local": 0 },
+    { "op": "checkpoint", "ack": 0, "applied": 0, "local": 0 },
+    { "op": "checkpoint", "ack": 0, "applied": 0, "local": 0 },
+    { "op": "retired", "ack": 0, "applied": 0, "local": 0 },
+    { "op": "part", "ack": 0, "applied": 0, "local": 0 },
+    { "op": "restart", "ack": 0, "applied": 0, "local": 0 },
+    { "op": "replace", "ack": 5, "applied": 5, "local": 0 }
+  ]
+}

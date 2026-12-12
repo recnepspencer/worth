@@ -62,6 +62,7 @@ struct PagesShared {
     persists: AtomicU64,
     memo: Mutex<Option<Memo>>,
     readers: Mutex<Vec<PendingReader>>,
+    replica: Mutex<Option<worth_store::ReplicaPages>>,
     decoded: Arc<Ledger>,
 }
 
@@ -109,6 +110,7 @@ impl Pages {
                 persists: AtomicU64::new(0),
                 memo: Mutex::new(None),
                 readers: Mutex::default(),
+                replica: Mutex::default(),
             }),
         }
     }

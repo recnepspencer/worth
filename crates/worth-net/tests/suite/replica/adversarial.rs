@@ -122,8 +122,8 @@ fn grant_is_single_use_and_discarded_on_expiry_or_source_close() -> Test {
         let site = site(&w, &Keys::new()?, &Keys::new()?)?;
         let r = open_replica(&w, &RamDisk::new(), &site)?;
         let source = w.home.replica_source(site.clone())?;
-        let (point, base) = source.next(w.reader, &[])?.ok_or("no base")?;
-        r.receive(&base)?;
+        let (point, base) = packets(&w, &site, &[])?;
+        deliver(&r, &base)?;
         r.apply()?;
         let client = r.challenge()?;
         let server = site.challenge()?;

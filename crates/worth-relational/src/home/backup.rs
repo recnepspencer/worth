@@ -90,31 +90,87 @@ impl Home {
             true,
             start.map(|plan| (plan, lineage, release)),
             |published, _, readers, (main, incarnation)| {
-                let store = self.store();
-                let cut = BackupCut {
-                    home: store.home(),
-                    lineage,
+                self.export_cut(
+                    dst,
+                    request,
                     release,
-                    declarations: self.shared.declarations.binding.1,
-                    generation: published.generation,
-                    through: published.lsn,
-                    epoch: store.epoch().get(),
-                    incarnation,
-                    authority_floor: published.authority_floor,
-                    main: main.ok_or(Error::UnknownBranch(MAIN))?,
-                };
-                let mut parts = dst.begin(request)?;
-                let top = transplant(
-                    store.pages(),
-                    published.pin.root(),
-                    &mut BTreeMap::new(),
-                    |body, links| Ok(parts.page(body, links)?),
-                )?;
-                for reader in readers {
-                    parts.blob(reader)?;
-                }
-                Ok(parts.finish(cut, top)?)
+                    published,
+                    readers,
+                    (main, incarnation),
+                )
             },
+        )
+    }
+    fn export_cut(
+        &self,
+        dst: &mut BackupArchive,
+        request: BackupRequest,
+        release: [u8; 32],
+        published: PublishedCut,
+        readers: Vec<worth_store::BlobReader>,
+        (main, incarnation): (Option<CommitId>, u64),
+    ) -> Result<BackupReceipt, Error> {
+        let lineage = recovery_lineage(self.store().home(), request.deployment);
+        let store = self.store();
+        let cut = BackupCut {
+            home: store.home(),
+            lineage,
+            release,
+            declarations: self.shared.declarations.binding.1,
+            generation: published.generation,
+            through: published.lsn,
+            epoch: store.epoch().get(),
+            incarnation,
+            authority_floor: published.authority_floor,
+            main: main.ok_or(Error::UnknownBranch(MAIN))?,
+        };
+        let mut parts = dst.begin(request)?;
+        let top = transplant(
+            store.pages(),
+            published.pin.root(),
+            &mut BTreeMap::new(),
+            |body, links| Ok(parts.page(body, links)?),
+        )?;
+        for reader in readers {
+            parts.blob(reader)?;
+        }
+        Ok(parts.finish(cut, top)?)
+    }
+    // A replica consumes the exact live prefix, including transient members.
+    // Persist its checkpoint pages without moving the archive's recovery cut.
+    pub(super) fn replica_base(
+        &self,
+        dst: &mut BackupArchive,
+        request: BackupRequest,
+        release: [u8; 32],
+    ) -> Result<BackupReceipt, Error> {
+        let guard = self.checkpoint_guard()?;
+        let writer = self.writer()?;
+        let root = writer.root.clone();
+        let store = self.store();
+        let lsn = store.last_lsn().get();
+        drop(writer);
+        store.sync_replica_prefix(lsn)?;
+        let authority_floor = self.now()?.unix_micros();
+        let (body, links) =
+            checkpoint::flush(&root, authority_floor, self.shared.declarations, None)?;
+        let top = crate::pages::write_body(store.pages(), &body, &links)?;
+        let pin = Arc::new(store.pages().pin_root(top)?);
+        let readers = self.retained_readers(&Reachability::backup(&root)?)?;
+        drop(guard);
+        let published = PublishedCut {
+            lsn,
+            pin,
+            generation: lsn,
+            authority_floor,
+        };
+        self.export_cut(
+            dst,
+            request,
+            release,
+            published,
+            readers,
+            (Some(root.reference(MAIN)?.head), root.incarnation.get()),
         )
     }
 }
@@ -142,7 +198,15 @@ pub fn inspect_checkpoint(
     schema: &Schema,
     limits: RecoveryLimits,
 ) -> Result<CheckpointReport, Error> {
-    Ok(load_base(base, home, deployment, release, schema, (limits, None))?.1)
+    Ok(load_base(
+        base,
+        home,
+        deployment,
+        release,
+        schema,
+        (limits, None, false),
+    )?
+    .1)
 }
 
 pub(super) fn load_base(
@@ -151,9 +215,9 @@ pub(super) fn load_base(
     deployment: [u8; 32],
     release: [u8; 32],
     schema: &Schema,
-    inspection: (RecoveryLimits, Option<worth_store::BlobStore>),
+    inspection: (RecoveryLimits, Option<worth_store::BlobStore>, bool),
 ) -> Result<(DbRoot, CheckpointReport), Error> {
-    let (limits, blobs) = inspection;
+    let (limits, blobs, replica) = inspection;
     let cut = base.receipt().cut;
     let declarations = Declarations::installed(schema)?;
     if cut.home != home
@@ -171,7 +235,8 @@ pub(super) fn load_base(
     let entries = pages.finish_inspection(limits.max_entries)?;
     if floor != cut.authority_floor
         || root.incarnation.get() != cut.incarnation
-        || durable_main(&root)? != cut.main
+        || root.reference(MAIN)?.head != cut.main
+        || (!replica && durable_main(&root)? != cut.main)
     {
         return Err(Error::Corrupt("checkpoint cut mismatch"));
     }

@@ -237,6 +237,13 @@ impl BlobStore {
         self.inner.media.remove(&lease_name(lease))
     }
 
+    pub fn has_artifacts(&self) -> bool {
+        let state = self.inner.state_unchecked();
+        !state.leases.is_empty()
+            || state.index.objects().next().is_some()
+            || state.index.chunks().next().is_some()
+    }
+
     /// How many staging leases are open: attached to a live writer, or
     /// left resumable, until committed or aborted.
     pub fn open_leases(&self) -> usize {

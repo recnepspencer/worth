@@ -45,18 +45,19 @@ impl<P> Session<P> {
         let branch = self.branch()?;
         let actor = self.reader();
         let admitted = core.open_view(branch, actor, None)?;
-        let route = core.replica.lock()?.upgrade();
-        if let Some(route) = route
-            && route.current(core)
-            && let Some((row, expiry)) = route.request(core, &admitted, id)
-            && let Some(slots) = decode(row, core.lowered.layout(id.table())?.slots.len())
-            && route.current(core)
-            && self.branch()? == branch
-            && core.releases(&admitted, actor, expiry)
-        {
-            core.released_rows
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            return Ok(Some(slots));
+        let routes = core.replica.lock()?.clone();
+        for route in routes.iter().filter_map(std::sync::Weak::upgrade) {
+            if route.current(core)
+                && let Some((row, expiry)) = route.request(core, &admitted, id)
+                && let Some(slots) = decode(row, core.lowered.layout(id.table())?.slots.len())
+                && route.current(core)
+                && self.branch()? == branch
+                && core.releases(&admitted, actor, expiry)
+            {
+                core.released_rows
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                return Ok(Some(slots));
+            }
         }
         Ok(None)
     }

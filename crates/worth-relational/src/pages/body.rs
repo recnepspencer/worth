@@ -49,17 +49,24 @@ pub(crate) fn write_body(
     body: &[u8],
     links: &[PageRef],
 ) -> Result<PageRef, Error> {
+    framed_body(|bytes, links| store.write(bytes, links), body, links)
+}
+pub(super) fn framed_body(
+    write: impl Fn(&[u8], &[PageRef]) -> Result<PageRef, worth_store::Error>,
+    body: &[u8],
+    links: &[PageRef],
+) -> Result<PageRef, Error> {
     if body.len() < MAX_PAGE_BYTES - PageSecurity::WIRE_BYTES {
-        return Ok(store.write(&framed(INLINE, body), links)?);
+        return Ok(write(&framed(INLINE, body), links)?);
     }
     let chunks = body
         .chunks(CHUNK_BYTES)
-        .map(|chunk| store.write(&framed(CHUNK, chunk), &[]))
+        .map(|chunk| write(&framed(CHUNK, chunk), &[]))
         .collect::<Result<Vec<_>, _>>()?;
     let count = u32::try_from(chunks.len()).map_err(|_| Error::Corrupt("page chunk count"))?;
     let mut all = chunks;
     all.extend_from_slice(links);
-    Ok(store.write(&framed(CHUNKED, &count.to_le_bytes()), &all)?)
+    Ok(write(&framed(CHUNKED, &count.to_le_bytes()), &all)?)
 }
 
 /// The body `page` holds and the links written with it.
@@ -144,4 +151,27 @@ pub(crate) fn transplant<T: Copy>(
         .get(&root)
         .copied()
         .ok_or(Error::Corrupt("missing root"))
+}
+
+impl super::Pages {
+    pub(crate) fn flush_replica(
+        &self,
+        permit: worth_store::ReplicaPages,
+        flush: impl FnOnce() -> Result<PageRef, Error>,
+    ) -> Result<PageRef, Error> {
+        *self.shared.replica.lock().map_err(|_| Error::Poisoned)? = Some(permit);
+        let result = flush();
+        *self.shared.replica.lock().map_err(|_| Error::Poisoned)? = None;
+        result
+    }
+    pub(crate) fn persist(&self, bytes: &[u8], links: &[PageRef]) -> Result<PageRef, Error> {
+        if let Ok(store) = self.writer() {
+            return write_body(store, bytes, links);
+        }
+        let guard = self.shared.replica.lock().map_err(|_| Error::Poisoned)?;
+        let permit = guard
+            .as_ref()
+            .ok_or(Error::Schema("cannot persist during recovery"))?;
+        framed_body(|bytes, links| permit.write(bytes, links), bytes, links)
+    }
 }

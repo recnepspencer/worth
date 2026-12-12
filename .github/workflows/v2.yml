@@ -124,3 +124,8 @@ jobs:
         run: cargo test --release -p signal-perf-court
       - name: Deterministic simulation court (seeded crash, merge and authority matrix)
         run: cargo test --release -p dst-court
+      - name: Replica streaming, TCP interruption and restart
+        run: |
+          cargo test --release -p worth-net --test suite replica::outcome
+          cargo build --release -p worth-net --example replica
+          python3 -B tools/replica_processes.py target/release/examples/replica

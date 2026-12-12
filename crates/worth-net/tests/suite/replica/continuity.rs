@@ -2,7 +2,7 @@
 //! Lost checkpoint history, in contrast, requires a fresh base.
 use super::*;
 use bank_program::{BoundedString, Print, Statement};
-use worth_query_host::{ReclaimLimits, ReseedReason, Run};
+use worth_query_host::{ReclaimLimits, Run};
 
 fn decline(
     w: &World,
@@ -90,7 +90,7 @@ fn expired_grant_wakes_local_reader_and_shipping_continues() -> Test {
 }
 
 #[test]
-fn reclaimed_upload_requires_reseed_on_reconnect() -> Test {
+fn reclaimed_upload_reseeds_and_reopens_the_new_generation() -> Test {
     let w = World::new()?;
     let (server, client) = (Keys::new()?, Keys::new()?);
     let site = site(&w, &server, &client)?;
@@ -113,17 +113,11 @@ fn reclaimed_upload_requires_reseed_on_reconnect() -> Test {
     let mut resumed = Link::new(&w, &server, &client, &r)?;
     resumed.sync(&r)?;
     let status = r.status()?;
-    assert_eq!(status.applied, before);
-    assert_eq!(status.reseed, Some(ReseedReason::Retired));
-    assert_eq!(
-        w.home.replica_source(site.clone())?.reseed_reason()?,
-        status.reseed
-    );
+    assert_ne!(status.applied, before);
+    assert_eq!(status.reseed, None);
+    resumed.read(&w, &site, false)?;
     drop(resumed);
     drop(r);
-    assert_eq!(
-        open_replica(&w, &disk, &site)?.status()?.reseed,
-        Some(ReseedReason::Retired)
-    );
+    assert_eq!(open_replica(&w, &disk, &site)?.status()?, status);
     Ok(())
 }

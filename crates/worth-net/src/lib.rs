@@ -38,6 +38,7 @@ pub use client::WorthNetClient;
 pub use daemon::{Shutdown, WorthNetDaemon};
 pub use error::Error;
 pub use projection::ProjectionStream;
+pub use replica::{RegistrationStatus, ReplicaIssue, ReplicaRegistration};
 pub use server::WorthNetServer;
 pub use tls::Identity;
 pub use wire::{WorthBin, WorthFrame, LIVE, MAX_FRAME_BYTES};

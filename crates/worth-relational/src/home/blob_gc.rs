@@ -245,6 +245,12 @@ impl Home {
             },
             |checkpoint, reach, _, _| Ok((checkpoint, reach)),
         )?;
+        let readers = self.retained_readers(&reach)?;
+        drop(guard);
+        read(cut, reach, readers, (main, incarnation))
+    }
+
+    pub(super) fn retained_readers(&self, reach: &Reachability) -> Result<Vec<BlobReader>, Error> {
         let mut readers = Vec::new();
         for id in &reach.live {
             let reader = self.store().blobs().reader(*id)?;
@@ -257,8 +263,7 @@ impl Home {
             }
             readers.push(reader);
         }
-        drop(guard);
-        read(cut, reach, readers, (main, incarnation))
+        Ok(readers)
     }
 
     /// Retire one batch of expired uploads, then collect against a durable

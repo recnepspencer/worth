@@ -2,6 +2,10 @@
 //! travel inside mutually authenticated TLS. Each direction has an independent
 //! AES-GCM key, and exactly one accepted sequence at any instant.
 mod follow;
+mod registration;
+pub(crate) use registration::Session;
+pub use registration::{RegistrationStatus, ReplicaIssue, ReplicaRegistration};
+pub(crate) const REFUSED: u8 = 10;
 use crate::{wire::report::packet, Error, MAX_FRAME_BYTES};
 use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 pub(crate) use follow::Follower;

@@ -72,8 +72,8 @@ pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{
     audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint, DueWork,
     Governance, Home, HomeStorage, InstalledRelease, IsolatedHome, ObservedValue, PrincipalId,
-    ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource, ReportConnection, ReportStatus,
-    RestoreReport, TimeSelection, VerifiedBase, VerifiedPrefix,
+    ReadReplica, ReplicaConnection, ReplicaInbox, ReplicaShipment, ReplicaSite, ReplicaSource,
+    ReportConnection, ReportStatus, RestoreReport, TimeSelection, VerifiedBase, VerifiedPrefix,
 };
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{

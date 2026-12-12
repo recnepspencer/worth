@@ -31,6 +31,28 @@ fn follower(disk: &RamDisk, plan: FaultPlan) -> Replica {
     .unwrap()
 }
 
+fn parts(mut transfer: worth_store::ReplicaTransfer) -> Vec<Vec<u8>> {
+    let mut parts = Vec::new();
+    loop {
+        let (data, last) = transfer.part().unwrap();
+        parts.push(data);
+        if last {
+            return parts;
+        }
+    }
+}
+fn deliver(
+    r: &Replica,
+    parts: &[Vec<u8>],
+    token: [u8; 32],
+) -> Result<worth_store::ReplicaPoint, Error> {
+    let (last, body) = parts.split_last().unwrap();
+    let mut stage = Default::default();
+    for data in body {
+        r.stage(&mut stage, data)?;
+    }
+    r.receive(stage, last, token)
+}
 fn no_writer(disk: &RamDisk) {
     assert!(matches!(
         Store::open(RamMedia::new(disk), StoreConfig::new(HOME)),
@@ -48,7 +70,7 @@ fn replica_crashes_around_blob_and_wal_sync_never_lose_an_ack() {
         .unwrap()
         .unwrap();
     let cut = base.point();
-    let base = base.into_bytes();
+    let base = parts(base);
     let id = source.store().blobs().put(b"x").unwrap();
     source
         .act(MAIN, |tx| tx.put_record(principal(4), vec![reference(id)]))
@@ -58,7 +80,7 @@ fn replica_crashes_around_blob_and_wal_sync_never_lose_an_ack() {
         .unwrap()
         .unwrap();
     let end = delta.point();
-    let bytes = delta.into_bytes();
+    let bytes = parts(delta);
     let mut recovered_synced = false;
     let mut retried = false;
     let mut prepared = false;
@@ -69,7 +91,7 @@ fn replica_crashes_around_blob_and_wal_sync_never_lose_an_ack() {
         drop(follower(&disk, FaultPlan::none()));
         no_writer(&disk);
         let r = follower(&disk, FaultPlan::none());
-        r.receive(&base, [0; 32]).unwrap();
+        deliver(&r, &base, [0; 32]).unwrap();
         r.apply().unwrap();
         let incarnation = r.status().unwrap().incarnation;
         drop(r);
@@ -77,7 +99,7 @@ fn replica_crashes_around_blob_and_wal_sync_never_lose_an_ack() {
             &disk,
             FaultPlan::crash_at(MediaOp::AtomicReplace, nth, effect),
         );
-        if r.receive(&bytes, [1; 32]).is_ok() {
+        if deliver(&r, &bytes, [1; 32]).is_ok() {
             break;
         }
         assert_eq!(disk.crashes(), 1);
@@ -108,7 +130,7 @@ fn replica_crashes_around_blob_and_wal_sync_never_lose_an_ack() {
             .replica_transfer(binding(), DEPLOYMENT, Some(r.resume().unwrap().unwrap().0))
             .unwrap();
         if let Some(transfer) = retry {
-            assert_eq!(r.receive(&transfer.into_bytes(), [1; 32]).unwrap(), end);
+            assert_eq!(deliver(&r, &parts(transfer), [1; 32]).unwrap(), end);
             r.apply().unwrap();
         }
         let after = r.status().unwrap();
@@ -174,7 +196,7 @@ fn replica_grant_keeps_one_old_row_coherent_during_apply() {
         .replica_transfer(binding(), DEPLOYMENT, None)
         .unwrap()
         .unwrap();
-    let point = r.receive(&base.into_bytes(), [0; 32]).unwrap();
+    let point = deliver(&r, &parts(base), [0; 32]).unwrap();
     r.apply().unwrap();
     let key = [7; 32];
     let client = r.challenge(&key).unwrap();
@@ -203,7 +225,7 @@ fn replica_grant_keeps_one_old_row_coherent_during_apply() {
         .replica_transfer(binding(), DEPLOYMENT, Some(point))
         .unwrap()
         .unwrap();
-    let end = r.receive(&next.into_bytes(), [1; 32]).unwrap();
+    let end = deliver(&r, &parts(next), [1; 32]).unwrap();
     r.apply().unwrap();
     assert_eq!(r.status().unwrap().applied, Some(end));
     let (_, fields) = grant.fields(&[LABEL]).unwrap().unwrap();
@@ -220,7 +242,7 @@ fn replica_reclaimed_branch_blob_ends_coverage_even_with_readable_wal() {
     let disk = RamDisk::new();
     let r = follower(&disk, FaultPlan::none());
     let base = send(None).unwrap().unwrap();
-    let cut = r.receive(&base.into_bytes(), [0; 32]).unwrap();
+    let cut = deliver(&r, &parts(base), [0; 32]).unwrap();
     r.apply().unwrap();
     drop(r);
 
@@ -241,12 +263,9 @@ fn replica_reclaimed_branch_blob_ends_coverage_even_with_readable_wal() {
     let r = follower(&disk, FaultPlan::none());
     let (resume, _) = r.resume().unwrap().unwrap();
     assert_eq!(resume, cut);
-    let fork = send(Some(resume)).unwrap().unwrap();
-    let before = r.receive(&fork.into_bytes(), [1; 32]).unwrap();
-    r.apply().unwrap();
-    assert!(store
-        .read_durable_range(before.lsn(), before.lsn() + 1)
-        .is_ok());
+    // The missing object anywhere in the batch ends coverage before
+    // even its leading fork becomes visible.
+    let before = resume;
     assert!(matches!(
         send(Some(before)),
         Err(Error::Store(worth_store::Error::OutsideCoverage))

@@ -46,6 +46,7 @@ pub(crate) struct WalTip {
 struct WalState {
     history: History,
     ends: std::collections::VecDeque<u64>,
+    shipping: bool,
     loans: std::collections::BTreeMap<u64, usize>,
     hold: Option<hold::Hold>,
     next_lsn: u64,

@@ -9,7 +9,7 @@ use worth_value::{
     TypeFingerprint, WorthBinaryValue,
 };
 
-use super::body::{read_body, write_body};
+use super::body::read_body;
 use super::codec::{Incoming, Outgoing, PageCodec};
 use super::security::PageSecurity;
 use super::Pages;
@@ -102,7 +102,7 @@ where
     if let Some(page) = pages.remembered(key) {
         return Ok(page);
     }
-    let page = write_body(pages.writer()?, &body, &links)?;
+    let page = pages.persist(&body, &links)?;
     pages.persisted();
     pages.remember(key, page);
     Ok(page)

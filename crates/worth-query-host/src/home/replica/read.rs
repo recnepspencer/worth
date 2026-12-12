@@ -56,7 +56,11 @@ impl<P> ReplicaSource<'_, P> {
             wake: Box::new(wake),
         });
         let core = &self.home.core;
-        *core.replica.lock()? = Arc::downgrade(&route);
+        {
+            let mut routes = core.replica.lock()?;
+            routes.retain(|r| r.upgrade().is_some_and(|old| old.channel != route.channel));
+            routes.push(Arc::downgrade(&route));
+        }
         Ok(ReplicaConnection {
             core: Arc::downgrade(core),
             route,
@@ -87,7 +91,7 @@ impl ReplicaConnection {
         }
         self.route.lane.lock()?.applied = point;
         if point.is_some() {
-            *source.home.core.replica_reseed.lock()? = None;
+            source.home.core.replica_reseed.lock()?.remove(&self.route.channel);
         }
         Ok(())
     }
@@ -99,7 +103,7 @@ impl ReplicaConnection {
         let mut lane = self.route.lane.lock()?;
         lane.applied = None;
         lane.pending = None;
-        *core.replica_reseed.lock()? = Some((self.route.channel, reason));
+        core.replica_reseed.lock()?.insert(self.route.channel, reason);
         Ok(())
     }
     pub fn take_request(&self) -> Result<Option<Vec<u8>>, Error> {
@@ -129,9 +133,8 @@ impl Drop for ReplicaConnection {
     fn drop(&mut self) {
         if let Some(core) = self.core.upgrade()
             && let Ok(mut route) = core.replica.lock()
-            && route.ptr_eq(&Arc::downgrade(&self.route))
         {
-            *route = Weak::new();
+            route.retain(|r| !r.ptr_eq(&Arc::downgrade(&self.route)));
         }
         if let Ok(mut slot) = self.route.lane.lock() {
             slot.pending = None;
@@ -143,7 +146,7 @@ impl Route {
     pub(crate) fn current(self: &Arc<Self>, core: &Core) -> bool {
         core.replica
             .lock()
-            .is_ok_and(|r| r.ptr_eq(&Arc::downgrade(self)))
+            .is_ok_and(|routes| routes.iter().any(|r| r.ptr_eq(&Arc::downgrade(self))))
             && self.site.authorize(core, self.principal).is_ok()
     }
     pub(crate) fn request(&self, core: &Core, fenced: &Fenced, id: EntityId) -> Option<(Row, i64)> {
@@ -179,7 +182,9 @@ impl Route {
         let Ok(bytes) = receive.recv_timeout(Duration::from_millis(500)) else {
             let mut lane = self.lane.lock().ok()?;
             if lane.pending.as_ref().is_some_and(|p| p.digest == digest) {
+                // Stop placement until this peer proves progress again.
                 lane.pending = None;
+                lane.applied = None;
             }
             return None;
         };

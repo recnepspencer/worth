@@ -6,24 +6,31 @@ use crate::Error;
 use worth_query_host::ReadReplica;
 
 pub(crate) struct Follower<P> {
-    replica: ReadReplica<P>,
+    pub session: super::Session,
+    pub replica: ReadReplica<P>,
     nonce: Digest,
     sealed: Option<Sealed>,
     handle: u64,
     staged: Vec<u8>,
+    inbox: worth_query_host::ReplicaInbox,
     pub executed: u64,
 }
 impl<P> Follower<P> {
-    pub fn new(replica: &ReadReplica<P>) -> Result<(Self, Vec<u8>), Error> {
+    pub fn new(
+        replica: &ReadReplica<P>,
+        session: super::Session,
+    ) -> Result<(Self, Vec<u8>), Error> {
         let nonce = replica.challenge()?;
         let hello = handshake(HELLO, &replica.channel(), &nonce)?;
         Ok((
             Self {
+                session,
                 replica: replica.clone(),
                 nonce,
                 sealed: None,
                 handle: 1,
                 staged: Vec::new(),
+                inbox: Default::default(),
                 executed: 0,
             },
             hello,
@@ -40,9 +47,10 @@ impl<P> Follower<P> {
             let mut sealed = Sealed::new(site, channel, self.nonce, server, false)?;
             self.replica.connected(self.nonce, server)?;
             let packet = match self.replica.status()?.reseed {
-                Some(reason) => sealed.control(RESEED, &reseed_code(reason))?,
-                None => sealed.control(RESUME, &self.replica.resume()?)?,
+                Some(reason @ worth_query_host::ReseedReason::Diverged) => sealed.control(RESEED, &reseed_code(reason))?,
+                _ => sealed.control(RESUME, &self.replica.resume()?)?,
             };
+            self.session.connected(sealed.id);
             self.sealed = Some(sealed);
             return Ok(Some(packet));
         };
@@ -50,7 +58,18 @@ impl<P> Follower<P> {
             return Err(Error::Unauthorized);
         }
         let msg = sealed.open(bytes)?;
-        self.process(msg)
+        match self.process(msg) {
+            Err(Error::Host(error)) => {
+                let issue = super::ReplicaIssue::classify(&error);
+                self.session.registration.issue(issue);
+                self.sealed
+                    .as_mut()
+                    .ok_or(Error::Invalid)?
+                    .control(super::REFUSED, &[issue.byte()])
+                    .map(Some)
+            }
+            result => result,
+        }
     }
     fn process(&mut self, msg: super::Message) -> Result<Option<Vec<u8>>, Error> {
         let sealed = self.sealed.as_mut().ok_or(Error::Invalid)?;
@@ -59,21 +78,19 @@ impl<P> Follower<P> {
                 && msg.offset == self.staged.len()
                 && !msg.data.is_empty() =>
             {
-                if self.staged.len() + msg.data.len() > ReadReplica::<P>::MAX_TRANSFER {
+                if self.staged.len() + msg.data.len() > ReadReplica::<P>::MAX_PART {
                     return Err(Error::TooLarge);
                 }
                 self.staged.extend_from_slice(&msg.data);
                 if msg.last {
                     let bytes = std::mem::take(&mut self.staged);
-                    if self.replica.receive(&bytes).is_err() {
-                        if let Some(reason) = self.replica.status()?.reseed {
-                            return sealed.control(RESEED, &reseed_code(reason)).map(Some);
-                        }
-                        return Err(Error::Invalid);
-                    }
-                    self.replica.apply().map_err(|_| Error::Invalid)?;
                     self.handle = self.handle.checked_add(1).ok_or(Error::Invalid)?;
-                    sealed.control(ACK, &self.replica.resume()?)?
+                    if self.replica.receive(&mut self.inbox, &bytes)?.is_some() {
+                        self.replica.apply()?;
+                        sealed.control(ACK, &self.replica.resume()?)?
+                    } else {
+                        sealed.control(CREDIT, &[])?
+                    }
                 } else {
                     sealed.control(CREDIT, &[])?
                 }
@@ -92,8 +109,20 @@ impl<P> Follower<P> {
                 }
             }
             RESEED => {
-                self.replica.require_reseed(reseed_reason(&msg.data)?)?;
-                return Ok(None);
+                let reason=reseed_reason(&msg.data)?;
+                self.replica.require_reseed(reason)?;
+                if reason == worth_query_host::ReseedReason::Diverged {
+                    self.session.registration.issue(super::ReplicaIssue::Diverged);
+                    return Ok(None);
+                }
+                self.session.registration.issue(super::ReplicaIssue::Reseeding);
+                sealed.control(RESUME, &self.replica.resume()?)?
+            }
+            super::REFUSED => {
+                self.session
+                    .registration
+                    .issue(super::ReplicaIssue::parse(&msg.data)?);
+                return Err(Error::Draining);
             }
             PING if msg.data.is_empty() => sealed.control(PING, &[])?,
             _ => return Err(Error::Invalid),

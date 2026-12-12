@@ -83,6 +83,22 @@ impl<'h> HomeStorage<'h> {
         self.core.rel.store().pages().cache_pool().envelope()
     }
 
+    /// Periodic maintenance can skip a checkpoint when no object or
+    /// upload exists and replay is still short.
+    pub fn maintain(&self, limits: ReclaimLimits) -> Result<ReclaimReport, Error> {
+        let store = self.core.rel.store();
+        if !store.blobs().has_artifacts()
+            && store
+                .last_lsn()
+                .get()
+                .saturating_sub(store.checkpoint_reader()?.checkpoint_lsn())
+                < 4096
+        {
+            return Ok(ReclaimReport::default());
+        }
+        self.reclaim_within_budget(limits)
+    }
+
     /// Collects objects outside retained history, snapshots, home records,
     /// staging and active readers. Limits apply to object and chunk deletion.
     pub fn reclaim_within_budget(&self, limits: ReclaimLimits) -> Result<ReclaimReport, Error> {

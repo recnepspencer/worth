@@ -150,11 +150,13 @@ def replica_rows() -> list[Row]:
     ]:
         args = [mode, spec, model, prop, "--samples", "2000", "--steps", "10", "--verify", "8"]
         table.append((mode, model, prop, args, result, "quint run 2000 x 10, Apalache 8 steps"))
-    for mutant in ['AckBeforeBlobSync', 'LocalIncarnationAppend', 'PublishPrepared', 'TrustDifferentRetry']:
+    args = ["witness", spec, model, "witnessReseed", "--samples", "5000", "--steps", "30"]
+    table.append(("witness", model, "witnessReseed", args, "reached", "quint run 5000 x 30"))
+    for mutant in ['PublishPartial', 'InfiniteWindow', 'AckBeforeBlobSync', 'LocalIncarnationAppend', 'PublishPrepared', 'TrustDifferentRetry']:
         args = ["refute", spec, mutant, invariant, "--verify", "8"]
         table.append(("refute", mutant, invariant, args, "refuted", "Apalache 8 steps"))
     trace = model + "Trace"
-    for name in ("replica.itf.json", "prepared.itf.json"):
+    for name in ("replica.itf.json", "prepared.itf.json", "reseed.itf.json"):
         args = ["trace", spec, str(HERE / name), "--module", trace]
         table.append(("trace", trace, name, args, "replayed", "quint test"))
     return table

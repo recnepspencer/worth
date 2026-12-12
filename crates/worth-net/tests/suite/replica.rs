@@ -2,6 +2,7 @@ mod adversarial;
 mod bank_recovery;
 mod continuity;
 mod outcome;
+mod stream;
 use super::bank::*;
 use bank_program::{Bank, Operations};
 use std::time::Duration;
@@ -78,10 +79,13 @@ impl Link {
         Ok(())
     }
     fn sync(&mut self, r: &ReadReplica<Bank>) -> Test {
-        for _ in 0..128 {
+        for _ in 0..8192 {
             let request = self.request()?;
             self.send(&request)?;
-            if r.status()?.applied.is_some() && self.response.is_empty() {
+            if r.status()?.applied.is_some()
+                && r.status()?.reseed.is_none()
+                && self.response.is_empty()
+            {
                 return Ok(());
             }
         }
@@ -120,6 +124,32 @@ impl Link {
             Ok(())
         })
     }
+}
+
+fn packets(
+    w: &World,
+    site: &ReplicaSite,
+    resume: &[u8],
+) -> Test<(worth_query_host::ReplicaPoint, Vec<Vec<u8>>)> {
+    let source = w.home.replica_source(site.clone())?;
+    let mut shipment = source.next(w.reader, resume)?.ok_or("missing transfer")?;
+    let mut packets = Vec::new();
+    loop {
+        let (bytes, last) = source.part(&mut shipment)?;
+        packets.push(bytes);
+        if last {
+            return Ok((shipment.point(), packets));
+        }
+    }
+}
+fn deliver(r: &ReadReplica<Bank>, packets: &[Vec<u8>]) -> Test<worth_query_host::ReplicaPoint> {
+    let mut inbox = Default::default();
+    let (end, parts) = packets.split_last().ok_or("no descriptor")?;
+    for p in parts {
+        assert!(r.receive(&mut inbox, p)?.is_none());
+    }
+    r.receive(&mut inbox, end)?
+        .ok_or_else(|| "incomplete".into())
 }
 
 fn trace(path: &str, states: &[String], expected: &str) -> Test {
@@ -183,25 +213,24 @@ fn replicated_row_executes_remotely_and_rechecks_standing() -> Test {
 fn replica_durable_before_apply_survives_crash_without_writer_open() -> Test {
     let w = World::new()?;
     let site = site(&w, &Keys::new()?, &Keys::new()?)?;
-    let source = w.home.replica_source(site.clone())?;
     let disk = RamDisk::new();
     let r = open_replica(&w, &disk, &site)?;
-    let (cut, base) = source.next(w.reader, &[])?.ok_or("missing base")?;
-    assert!(r.receive(base.split_at(base.len() - 1).0).is_err());
+    let (cut, base) = packets(&w, &site, &[])?;
+    let mut truncated = base.clone();
+    truncated.last_mut().ok_or("no descriptor")?.pop();
+    assert!(deliver(&r, &truncated).is_err());
     assert_eq!(r.status()?.durable, None);
-    assert_eq!(r.receive(&base)?, cut);
+    assert_eq!(deliver(&r, &base)?, cut);
     r.apply()?;
-    assert_eq!(r.receive(&base)?, cut);
+    assert_eq!(deliver(&r, &base)?, cut);
     let old = r.status()?;
     w.balance(73)?;
-    let (point, delta) = source
-        .next(w.reader, &r.resume()?)?
-        .ok_or("missing extension")?;
-    assert_eq!(r.receive(&delta)?, point);
+    let (point, delta) = packets(&w, &site, &r.resume()?)?;
+    assert_eq!(deliver(&r, &delta)?, point);
     assert_eq!(r.status()?.durable, Some(point));
     assert_eq!(r.status()?.applied, Some(cut));
     assert!(r.resume().is_err());
-    assert_eq!(r.receive(&delta)?, point);
+    assert_eq!(deliver(&r, &delta)?, point);
     let sample = |op: &str, r: &ReadReplica<Bank>| -> Test<String> {
         let s = r.status()?;
         let ack = s.durable.ok_or("missing ack")?.lsn() - cut.lsn();
@@ -221,7 +250,7 @@ fn replica_durable_before_apply_survives_crash_without_writer_open() -> Test {
     let r = open_replica(&w, &disk, &site)?;
     assert_eq!(r.status()?.incarnation, old.incarnation);
     assert_eq!(r.status()?.applied, Some(point));
-    assert_eq!(r.receive(&delta)?, point);
+    assert_eq!(deliver(&r, &delta)?, point);
     assert_eq!(
         r.status()?.main_head,
         Some(w.home.session(w.author)?.pin()?.commit())

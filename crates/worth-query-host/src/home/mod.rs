@@ -13,7 +13,9 @@ pub use isolated::{IsolatedHome, RestoreReport};
 mod observed;
 mod records;
 mod replica;
-pub use replica::{ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource};
+pub use replica::{
+    ReadReplica, ReplicaConnection, ReplicaInbox, ReplicaShipment, ReplicaSite, ReplicaSource,
+};
 mod standing;
 mod storage;
 
@@ -63,8 +65,8 @@ pub(crate) struct Core {
     pub(crate) volatile: AtomicU64,
     observations: observed::Channels,
     pub(crate) released_rows: AtomicU64,
-    replica_reseed: Mutex<Option<([u8; 32], crate::ReseedReason)>>,
-    pub(crate) replica: Mutex<std::sync::Weak<replica::Route>>,
+    replica_reseed: Mutex<std::collections::BTreeMap<[u8; 32], crate::ReseedReason>>,
+    pub(crate) replica: Mutex<Vec<std::sync::Weak<replica::Route>>>,
     pub(crate) transactions: Arc<Mutex<TransactionLog>>,
     /// Where live sessions stand.
     pub(crate) occupied: Occupancy,
