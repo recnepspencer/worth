@@ -816,11 +816,19 @@ A visible successor fixes the retry end. The exporter checks the retained
 WAL and all parts again, replaces the identical descriptor and syncs its
 directory before comparing and advancing the manifest. An uncertain flush
 keeps the hold. A missing or damaged interval breaks offline verification.
+Export holds a WAL loan and derives references, epochs and the prefix one
+frame at a time. It hashes and writes bounded batches, then checks the
+synced body against the original byte digest while binding it to the final
+inventory and range header. A surviving successor requires an exact byte
+comparison. Only an unpublished body may be rebuilt.
 A trusted range receipt bounds the entire check. Selection binds a base
 marker or exact epoch and digest to the inclusive LSN. Inspection applies
 the admitted prefix via the same replay loop used at open. Store stages
 verified pages, blobs, original frames, point offsets and range inventories
-in private temporary files. Readers check one frame at a time and replay
+on private scratch devices. Each device keeps up to 1 MiB of contents
+resident and spills growing artifacts to anonymous temporary files without
+durability barriers. Unix requires zero links before the first write.
+Windows requires an exclusive delete-on-close handle. Readers check one frame at a time and replay
 checks dependencies as each selected range ends. Every 32 records or
 4 MiB of logged payload, replay can flush trees to scratch pages and
 reopen them on cold roots without publishing a checkpoint. The record

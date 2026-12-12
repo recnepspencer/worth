@@ -227,7 +227,7 @@ impl Home {
         &self,
         read: impl FnOnce(u64, &RootPin, &BTreeSet<BlobId>, &BTreeSet<CommitId>) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        self.pinned_inventory(None, false, None, |cut, reach, _, _, _| {
+        self.pinned_inventory(None, None, None, |cut, reach, _, _, _| {
             read(cut.lsn, &cut.pin, &reach.live, &reach.seen)
         })
     }
@@ -235,7 +235,7 @@ impl Home {
     pub(super) fn pinned_inventory<R>(
         &self,
         mut dst: Option<&mut worth_store::BackupArchive>,
-        rotate: bool,
+        rotate: Option<worth_store::RecoveryLimits>,
         archive: Option<(worth_store::ArchivePlan, [u8; 32], [u8; 32])>,
         read: impl FnOnce(
             PublishedCut,
@@ -249,7 +249,8 @@ impl Home {
         let _held = self.hold(&pass, Role::PinnedSnapshot)?;
         let guard = self.checkpoint_guard()?;
         let backup = dst.is_some();
-        let writer = self.capture_writer(if rotate { dst.as_deref_mut() } else { None })?;
+        let writer =
+            self.capture_writer(dst.as_deref_mut().filter(|_| rotate.is_some()), rotate)?;
         pass.recheck(&self.shared.admission)?;
         let main = backup.then(|| durable_main(&writer.root)).transpose()?;
         let incarnation = writer.root.incarnation.get();
@@ -302,7 +303,7 @@ impl Home {
         let more = self.expire_uploads()?;
         let _one = self.checkpoint_guard()?;
         pass.recheck(&self.shared.admission)?;
-        let writer = self.capture_writer(dst)?;
+        let writer = self.capture_writer(dst, None)?;
         let root = self.root()?;
         let snapshots = self.shared.pins.retained()?;
         let pending: Vec<_> = writer.shown.pending().cloned().collect();

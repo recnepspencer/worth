@@ -292,7 +292,7 @@ impl Home {
     ) -> Result<u64, Error> {
         let _one = self.checkpoint_guard()?;
         self.checkpoint_locked(
-            self.capture_writer(archive)?,
+            self.capture_writer(archive, None)?,
             None,
             |_| Ok(()),
             |cut, (), _, _| Ok(cut.lsn),

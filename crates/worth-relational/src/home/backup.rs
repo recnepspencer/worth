@@ -101,7 +101,7 @@ impl Home {
         let lineage = recovery_lineage(self.store().home(), request.deployment);
         self.pinned_inventory(
             Some(dst),
-            rotate,
+            rotate.then_some(request.limits),
             start.map(|plan| (plan, lineage, release)),
             |published, reach, readers, (main, incarnation), dst| {
                 let dst = dst.ok_or(worth_store::Error::ArchiveState)?;

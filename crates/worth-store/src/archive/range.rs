@@ -1,3 +1,4 @@
+mod frames;
 use super::{
     encode_inventory, hex, inventory_digest, sync_full, BackupArchive, BackupParts, BackupReceipt,
     BackupRequest, Digest, Inventory, RecoveryLimits,
@@ -157,33 +158,41 @@ impl BackupArchive {
         &mut self,
         store: &Store,
         limit: u64,
-        references: impl FnOnce(&[RecoveredRecord]) -> Result<BlobCharges, E>,
+        limits: Option<RecoveryLimits>,
+        references: impl FnMut(&RecoveredRecord) -> Result<BlobCharges, E>,
     ) -> Result<ArchiveStatus, E> {
-        let pending = match self.prepare(store, limit) {
-            Ok(Some(pending)) => pending,
-            Ok(None) => return Ok(store.verify_archive(self, RecoveryLimits::default())?),
-            Err(error) => {
-                // Losing the acknowledged descriptor is different from a
-                // conflict in a pending successor. Recheck the held prefix
-                // on the error path before classifying the stop.
-                if matches!(error, Error::ArchiveDiverged | Error::Corrupt { .. }) {
-                    store.verify_archive(self, RecoveryLimits::default())?;
-                }
-                return Err(error.into());
-            }
-        };
-        let mut blobs = references(&pending.records)?;
-        store.wal.uncovered(&mut blobs);
-        Ok(self.finish_range(store, pending, blobs)?)
-    }
-
-    fn prepare<'a>(&self, store: &'a Store, limit: u64) -> Result<Option<Pending<'a>>, Error> {
         let a = store
             .manifest
             .lock()?
             .archive
             .filter(|a| a.state == ArchiveState::Active)
             .ok_or(Error::ArchiveState)?;
+        let limits = limits.unwrap_or(a.limits);
+        // A conflict reading the successor or its source frames must still
+        // distinguish an intact prefix from loss of acknowledged coverage.
+        let classify = |error| {
+            if matches!(error, Error::ArchiveDiverged | Error::Corrupt { .. })
+                && let Err(cause) = store.verify_archive(self, limits)
+            {
+                return cause;
+            }
+            error
+        };
+        let Some(pending) = self.prepare(store, limit, a, limits).map_err(classify)? else {
+            return Ok(store.verify_archive(self, limits)?);
+        };
+        let mut frames = pending.stream(self, references, classify)?;
+        store.wal.uncovered(&mut frames.blobs);
+        Ok(self.finish_range(store, pending, frames)?)
+    }
+
+    fn prepare<'a>(
+        &self,
+        store: &'a Store,
+        limit: u64,
+        a: crate::enrollment::Enrollment,
+        limits: RecoveryLimits,
+    ) -> Result<Option<Pending<'a>>, Error> {
         let prev = a.ack.ok_or(Error::ArchiveState)?;
         if store.last_lsn().get() == prev.through {
             return Ok(None);
@@ -191,7 +200,7 @@ impl BackupArchive {
         // A checkpoint can omit objects from earlier, retired ranges.
         // Rebuild their membership once, before the first resumed export.
         if store.wal.needs_inventory() {
-            store.verify_archive(self, RecoveryLimits::default())?;
+            store.verify_archive(self, limits)?;
         }
         let bytes = self.descriptor(prev.base.attempt)?;
         if crate::BackupId::bind(prev.base.attempt, &bytes) != prev.base {
@@ -224,16 +233,6 @@ impl BackupArchive {
         let end = prev.through.checked_add(count).ok_or(Error::Exhausted)?;
         store.wal.drive(end, Need::Durable)?;
         let cursor = store.read_durable_range(prev.through, end)?;
-        let mut bundle = LeWriter::default();
-        let mut prefix = prev.prefix;
-        let mut records = Vec::new();
-        for (bytes, record) in cursor.frames(a.floor)? {
-            bundle.u64(usize_to_u64(bytes.len())).bytes(&bytes);
-            prefix = base
-                .stream()
-                .link(prefix, record.stamp(), 1, record.payload());
-            records.push(record);
-        }
         Ok(Some(Pending {
             a,
             prev,
@@ -241,10 +240,7 @@ impl BackupArchive {
             existing,
             end,
             count,
-            prefix,
-            records,
-            bundle,
-            _loan: cursor,
+            cursor,
         }))
     }
 
@@ -252,7 +248,7 @@ impl BackupArchive {
         &mut self,
         store: &Store,
         pending: Pending<'_>,
-        blobs: BlobCharges,
+        frames: frames::Frames,
     ) -> Result<ArchiveStatus, Error> {
         let Pending {
             a,
@@ -261,11 +257,16 @@ impl BackupArchive {
             existing,
             end,
             count,
-            prefix,
-            bundle,
             ..
         } = pending;
-        let frame_bytes = bundle.finish();
+        let frames::Frames {
+            blobs,
+            prefix,
+            epoch,
+            file,
+            len,
+            digest,
+        } = frames;
         let mut range = Interval {
             through: end,
             prefix,
@@ -273,7 +274,7 @@ impl BackupArchive {
             inventory: [0; 32],
             total: 0,
             parts: 0,
-            frame_bytes: usize_to_u64(frame_bytes.len()),
+            frame_bytes: len,
             digest: [0; 32],
         };
         let retry = existing.is_some();
@@ -314,7 +315,8 @@ impl BackupArchive {
             .bytes
             .checked_add(range.frame_bytes)
             .ok_or(Error::Exhausted)?;
-        range.digest = range.hasher(base, prev).fixed(&frame_bytes).finish();
+        range.digest =
+            frames::readback(parts.archive, &file, len, digest, range.hasher(base, prev))?;
         if existing.is_some_and(|old| {
             old.encode(base, prev) != range.encode(base, prev) || old.digest != range.digest
         }) {
@@ -323,19 +325,8 @@ impl BackupArchive {
         let next = range.receipt(prev);
         parts
             .archive
-            .publish_range(&range, base, prev, &inventory, &frame_bytes, retry)?;
-        store.acknowledge(
-            a,
-            next,
-            pending
-                .records
-                .last()
-                .ok_or(Error::ArchiveDiverged)?
-                .stamp()
-                .epoch()
-                .get(),
-            blobs,
-        )
+            .publish_range(&range, base, prev, &inventory, retry)?;
+        store.acknowledge(a, next, epoch, blobs)
     }
 
     fn publish_range(
@@ -344,12 +335,10 @@ impl BackupArchive {
         base: BackupReceipt,
         prev: RangeReceipt,
         inventory: &[u8],
-        frames: &[u8],
         retry: bool,
     ) -> Result<(), Error> {
         let namespace = format!("r-{}", hex(&namespace(prev, range.through)));
         self.range_part(&format!("{namespace}-inventory"), inventory, retry)?;
-        self.range_part(&format!("{namespace}-frames"), frames, retry)?;
         if !retry {
             self.media.sync_namespace("")?;
         }
@@ -366,8 +355,5 @@ struct Pending<'a> {
     existing: Option<Interval>,
     end: u64,
     count: u64,
-    prefix: Digest,
-    records: Vec<RecoveredRecord>,
-    bundle: LeWriter,
-    _loan: crate::DurableRange<'a>,
+    cursor: crate::DurableRange<'a>,
 }

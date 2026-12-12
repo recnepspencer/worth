@@ -59,4 +59,13 @@ impl RecoveryReader {
     pub fn read_blob(&self, id: BlobId) -> Result<Vec<u8>, Error> {
         self.blobs.read_bytes(id, false)
     }
+
+    /// Verify each chunk without permitting recovery to quarantine the source.
+    pub fn visit_blob(
+        &self,
+        id: BlobId,
+        visit: impl FnMut(&[u8]) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        self.blobs.visit_bytes(id, false, visit)
+    }
 }

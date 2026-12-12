@@ -111,3 +111,15 @@ fn a_blob_flipped_on_disk_is_refused_as_corrupt_naming_its_chunk() {
         Err(Error::CorruptBlob { .. })
     ));
 }
+
+#[test]
+fn contiguous_blob_extraction_refuses_oversized_input_before_indexing() {
+    let dir = scratch("extract-limit");
+    let home = Home::open(FsMedia::open(&dir).unwrap(), schema(), config(&clock()))
+        .unwrap()
+        .0;
+    let blob = stored(&home, &vec![7; (4 << 20) + 1]);
+    assert!(
+        matches!(attach(&home,blob),Err(Error::Store(worth_store::Error::TooLarge{bytes,limit})) if bytes==limit+1 && limit==4<<20)
+    );
+}

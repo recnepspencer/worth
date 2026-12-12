@@ -20,6 +20,7 @@ impl Home {
     pub(super) fn capture_writer(
         &self,
         dst: Option<&mut BackupArchive>,
+        limits: Option<RecoveryLimits>,
     ) -> Result<std::sync::MutexGuard<'_, super::Writer>, Error> {
         let Some(dst) = dst else { return self.writer() };
         let gate = self
@@ -34,7 +35,7 @@ impl Home {
             .archive_status()?
             .ok_or(worth_store::Error::ArchiveState)?;
         while status.acknowledged.is_none_or(|ack| ack.through() < tip) {
-            status = self.archive_step(dst, u64::MAX)?;
+            status = self.export_range(dst, u64::MAX, limits)?;
         }
         self.store().seal_archive_cut(tip)?;
         let writer = self.writer()?;
@@ -47,14 +48,24 @@ impl Home {
         dst: &mut BackupArchive,
         limit: u64,
     ) -> Result<ArchiveStatus, Error> {
-        dst.archive_step(self.store(), limit, |records| {
-            let root = self.writer()?.root.clone();
-            let mut refs = BlobCharges::new();
-            for record in records {
-                let logged = Reachability::logged(record.payload())?;
-                refs.extend(Reachability::suffix(&root, &logged.delta)?);
-            }
-            Ok(refs)
+        self.export_range(dst, limit, None)
+    }
+
+    fn export_range(
+        &self,
+        dst: &mut BackupArchive,
+        limit: u64,
+        limits: Option<RecoveryLimits>,
+    ) -> Result<ArchiveStatus, Error> {
+        let mut snapshot = None;
+        dst.archive_step(self.store(), limit, limits, |record| {
+            // Take one snapshot after the WAL loan fixes the end of the range.
+            let root = match &snapshot {
+                Some(root) => root,
+                None => snapshot.insert(self.writer()?.root.clone()),
+            };
+            let logged = Reachability::logged(record.payload())?;
+            Reachability::suffix(root, &logged.delta)
         })
     }
 

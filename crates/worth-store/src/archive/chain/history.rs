@@ -22,6 +22,7 @@ impl VerifiedChain {
         bytes: &[u8],
         epoch: u32,
         digest: Digest,
+        points: &mut Vec<u8>,
     ) -> Result<(), Error> {
         let media = &self.scratch.media;
         let offset = media.append("frames", bytes)?;
@@ -31,7 +32,11 @@ impl VerifiedChain {
             .u64(usize_to_u64(self.range_count))
             .u32(epoch)
             .bytes(&digest);
-        media.append("points", &row.finish_with_crc())?;
+        points.extend_from_slice(&row.finish_with_crc());
+        if points.len() >= 64 << 10 {
+            media.append("points", points)?;
+            points.clear();
+        }
         self.count = self.count.checked_add(1).ok_or(Error::Exhausted)?;
         Ok(())
     }

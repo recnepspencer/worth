@@ -63,6 +63,7 @@ every_variant! {
     Error::PinRefused { .. } => Error::PinRefused { reason: "unpinned" },
     Error::Poisoned => Error::Poisoned,
     Error::FullSyncUnavailable { .. } => Error::FullSyncUnavailable { name: "wal/0".into() },
+    Error::UnsupportedArchiveFormat=>Error::UnsupportedArchiveFormat,
     Error::ArchiveBehind=>Error::ArchiveBehind,
     Error::ArchivePressure=>Error::ArchivePressure,
     Error::ArchiveState=>Error::ArchiveState,

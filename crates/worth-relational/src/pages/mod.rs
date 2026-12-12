@@ -182,21 +182,24 @@ impl Pages {
         self.shared.loads.load(Ordering::Relaxed)
     }
 
-    /// The bytes `blob` refers to.
-    pub(crate) fn blob(&self, blob: &BlobRef) -> Result<Vec<u8>, Error> {
+    pub(crate) fn visit_blob(
+        &self,
+        blob: &BlobRef,
+        visit: impl FnMut(&[u8]) -> Result<(), worth_store::Error>,
+    ) -> Result<(), Error> {
         let id = BlobId::from_bytes(blob.chunk_root());
-        match &self.shared.backing {
-            Backing::Standalone(_) => Ok(self
+        let store = match &self.shared.backing {
+            Backing::Standalone(_) => self
                 .audit
                 .as_ref()
                 .and_then(|a| a.blobs.as_ref())
-                .ok_or(Error::Schema("these pages read no blobs"))?
-                .read_all(id)?),
-            Backing::Home { reader, writers } => Ok(match writers.get() {
-                Some((_, blobs)) => blobs.read_all(id)?,
-                None => reader.read_blob(id)?,
-            }),
-        }
+                .ok_or(Error::Schema("these pages read no blobs"))?,
+            Backing::Home { reader, writers } => match writers.get() {
+                Some((_, blobs)) => blobs,
+                None => return Ok(reader.visit_blob(id, visit)?),
+            },
+        };
+        Ok(store.reader(id)?.visit_chunks(visit)?)
     }
 
     /// Bytes of decoded nodes every tree of this home keeps.

@@ -321,3 +321,62 @@ fn selected_frames_are_private_and_impossible_lengths_fail_before_allocation() {
     assert_eq!(records.next().unwrap().unwrap().payload(), vec![1; 1200]);
     assert!(records.next().is_none());
 }
+
+#[test]
+fn a_late_frame_error_stops_streaming_without_advancing_the_receipt() {
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1));
+    let sink = RamDisk::new();
+    let mut dst = archive(&sink);
+    let base = start(&store, &mut dst, 8 << 20);
+    let initial = store.activate_archive(&base).unwrap().acknowledged;
+    for i in 1..=3 {
+        let _ = store
+            .commit(&vec![i; 600 << 10], Durability::StrictFullSync, ())
+            .unwrap();
+    }
+    let (path, len) = RamMedia::new(&disk)
+        .list("wal")
+        .unwrap()
+        .into_iter()
+        .find_map(|name| {
+            let path = format!("wal/{name}");
+            let bytes = disk.contents(&path)?;
+            (bytes.last() == Some(&3)).then_some((path, bytes.len()))
+        })
+        .unwrap();
+    assert!(disk.corrupt(&path, len - 1, &[4]));
+    let mut seen = Vec::new();
+    let result = dst.archive_step::<Error>(&store, 3, None, |record| {
+        seen.push(record.lsn().get());
+        Ok(Default::default())
+    });
+    assert!(result.is_err());
+    assert_eq!(seen, [1, 2]);
+    assert_eq!(
+        store.archive_status().unwrap().unwrap().acknowledged,
+        initial
+    );
+    let frames = object(&sink, "-frames");
+    assert!(RamMedia::new(&sink).stat(&frames).unwrap().unwrap() > 1 << 20);
+    // A bad source frame must not hide independent damage to the held base.
+    let inventory = object(&sink, "-inventory");
+    let original = sink.contents(&inventory).unwrap();
+    assert!(sink.corrupt(&inventory, 0, &[original[0] ^ 1]));
+    assert!(step(&mut dst, &store, 3).is_err());
+    assert_eq!(
+        store.archive_status().unwrap().unwrap().state,
+        ArchiveState::CoverageLost
+    );
+    assert!(sink.corrupt(&inventory, 0, &original));
+    store.verify_archive(&dst, request().limits).unwrap();
+    assert!(disk.corrupt(&path, len - 1, &[3]));
+    let tip = step(&mut dst, &store, 3).unwrap().acknowledged.unwrap();
+    assert_eq!(
+        dst.verify_chain(tip, request().limits)
+            .unwrap()
+            .records()
+            .len(),
+        3
+    );
+}

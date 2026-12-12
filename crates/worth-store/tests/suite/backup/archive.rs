@@ -34,7 +34,7 @@ fn start(store: &Store, dst: &mut BackupArchive, cap: u64) -> BackupReceipt {
 }
 
 fn step(dst: &mut BackupArchive, store: &Store, limit: u64) -> Result<ArchiveStatus, Error> {
-    dst.archive_step(store, limit, |_| Ok(Default::default()))
+    dst.archive_step(store, limit, None, |_| Ok(Default::default()))
 }
 
 fn archive(disk: &RamDisk) -> BackupArchive {

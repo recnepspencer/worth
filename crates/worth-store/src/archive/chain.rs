@@ -99,7 +99,6 @@ pub struct VerifiedChain {
     count: usize,
     range_count: usize,
     used: RecoveryLimits,
-    pub(super) limits: RecoveryLimits,
 }
 
 impl VerifiedChain {
@@ -167,6 +166,7 @@ impl VerifiedChain {
         }
         let mut read = source.media.range_reader(name)?;
         let mut hash = interval.hasher(base, prev);
+        let mut points = Vec::new();
         let mut point = self.tip;
         let mut offset = 0u64;
         for _ in 0..interval.count {
@@ -196,7 +196,10 @@ impl VerifiedChain {
             point.digest = base
                 .stream()
                 .link(point.digest, record.stamp(), 1, record.payload);
-            self.save_frame(&bytes, record.epoch, point.digest)?;
+            self.save_frame(&bytes, record.epoch, point.digest, &mut points)?;
+        }
+        if !points.is_empty() {
+            self.scratch.media.append("points", &points)?;
         }
         if offset != interval.frame_bytes
             || hash.finish() != interval.digest
@@ -258,7 +261,6 @@ impl BackupArchive {
             count: 0,
             range_count: 0,
             used,
-            limits,
         })
     }
 

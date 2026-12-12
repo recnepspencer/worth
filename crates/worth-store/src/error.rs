@@ -66,6 +66,7 @@ pub enum Error {
     },
     /// A create-only open found an occupied directory.
     DirectoryOccupied,
+    UnsupportedArchiveFormat,
     ArchiveBehind,
     ArchivePressure,
     ArchiveDiverged,
@@ -202,6 +203,7 @@ impl fmt::Display for Error {
                 f,
                 "the media holds home {found} but home {expected} was requested; open the media that belongs to this home"
             ),
+            Self::UnsupportedArchiveFormat => f.write_str("unsupported WRTBASE1 archive format. Create a fresh WRTBASE2 archive from the source"),
             Self::ArchiveBehind => f.write_str("archive must catch up before checkpoint or drain"),
             Self::ArchivePressure => f.write_str("archive hold capacity reached before append"),
             Self::ArchiveDiverged => f.write_str("archive successor differs from retained history"),
@@ -295,6 +297,7 @@ impl Error {
             Self::Corrupt { .. } => ErrorSpec::new("STORE_CORRUPT", Internal, FINAL, true, 500, "Restore the artifact from a replica or run scrub."),
             Self::ForeignHome { .. } => ErrorSpec::new("STORE_FOREIGN_HOME", Validation, FINAL, true, 409, "Open the media that belongs to this home."),
             Self::DirectoryOccupied => ErrorSpec::new("STORE_DIRECTORY_OCCUPIED", Conflict, FINAL, true, 409, "Create a home in an empty directory."),
+            Self::UnsupportedArchiveFormat => ErrorSpec::new("STORE_UNSUPPORTED_ARCHIVE_FORMAT", Validation, FINAL, true, 422, "Create a fresh WRTBASE2 archive from the source."),
             Self::ArchiveBehind => ErrorSpec::new("STORE_ARCHIVE_BEHIND", Conflict, FINAL, true, 409, "Archive through the checkpoint first."),
             Self::ArchivePressure => ErrorSpec::new("STORE_ARCHIVE_PRESSURE", Unavailable, FINAL, true, 503, "Drain and checkpoint before retrying."),
             Self::ArchiveDiverged => ErrorSpec::new("STORE_ARCHIVE_DIVERGED", Conflict, FINAL, true, 409, "Check archive custody and contents."),
@@ -340,6 +343,7 @@ impl From<Error> for io::Error {
             Error::DirectoryOccupied => io::ErrorKind::AlreadyExists,
             Error::SeekBeforeStart => io::ErrorKind::InvalidInput,
             Error::InvalidName { .. }
+            | Error::UnsupportedArchiveFormat
             | Error::ArchiveBehind
             | Error::ArchivePressure
             | Error::ArchiveDiverged

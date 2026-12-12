@@ -14,11 +14,12 @@ pub use retention::PruneReport;
 mod verify;
 
 use crate::blob::{hex, CHUNK_BYTES};
+pub use crate::enrollment::RecoveryLimits;
 use crate::little_endian::LeWriter;
 use crate::media::sync_full;
 use crate::{BackupId, BlobPin, BlobReader, DirectoryMode, Error, FsMedia, Media, WriterLease};
 use format::{check, encode_inventory, inventory_digest, page_bytes, Header, HEADER};
-pub use format::{BackupCut, BackupReceipt, BackupRequest, RecoveryLimits};
+pub use format::{BackupCut, BackupReceipt, BackupRequest};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -86,7 +87,11 @@ impl BackupArchive {
                 archive.media.sync_namespace("")?;
             }
             DirectoryMode::ExistingOnly => {
-                if archive.read(MARKER, FORMAT.len())? != FORMAT {
+                let marker = archive.read(MARKER, FORMAT.len())?;
+                if marker == b"WRTBASE1" {
+                    return Err(Error::UnsupportedArchiveFormat);
+                }
+                if marker != FORMAT {
                     return Err(bad("archive marker"));
                 }
             }

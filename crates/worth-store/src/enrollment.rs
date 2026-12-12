@@ -2,6 +2,28 @@ pub(crate) mod replica;
 use crate::little_endian::{LeReader, LeWriter};
 use crate::{BackupId, Error};
 
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RecoveryLimits {
+    pub max_parts: u64,
+    pub max_bytes: u64,
+    pub max_depth: usize,
+    pub max_logical_bytes: u64,
+    pub max_entries: u64,
+}
+
+impl Default for RecoveryLimits {
+    fn default() -> Self {
+        Self {
+            max_parts: 1_000_000,
+            max_bytes: 1 << 30,
+            max_depth: 128,
+            max_logical_bytes: 1 << 34,
+            max_entries: 100_000_000,
+        }
+    }
+}
+
 type Digest = [u8; 32];
 pub type ArchiveId = Digest;
 
@@ -107,6 +129,7 @@ pub(crate) struct Enrollment {
     pub(crate) drill: Option<u64>,
     pub(crate) cap: u64,
     pub(crate) max_frames: u64,
+    pub(crate) limits: RecoveryLimits,
 }
 
 fn optional(n: u64) -> Option<u64> {
@@ -137,14 +160,18 @@ impl Enrollment {
         }
     }
     pub(crate) fn encode(self, out: &mut LeWriter) {
-        out.u8(match self.state {
-            ArchiveState::Starting => 1,
-            ArchiveState::Active => 2,
-            ArchiveState::Drained => 3,
-            ArchiveState::Broken => 4,
-            ArchiveState::SourceDamaged => 9,
-            ArchiveState::CoverageLost => 10,
-        })
+        // The high bit marks an explicit recovery budget. Default enrollments
+        // retain their original encoding and remain readable on upgrade.
+        let explicit = self.limits != RecoveryLimits::default();
+        out.u8((u8::from(explicit) << 7)
+            | match self.state {
+                ArchiveState::Starting => 1,
+                ArchiveState::Active => 2,
+                ArchiveState::Drained => 3,
+                ArchiveState::Broken => 4,
+                ArchiveState::SourceDamaged => 9,
+                ArchiveState::CoverageLost => 10,
+            })
         .bytes(&self.archive)
         .bytes(&self.attempt)
         .bytes(&self.lineage)
@@ -155,6 +182,13 @@ impl Enrollment {
         .u64(self.cap)
         .u64(self.max_frames)
         .u32(self.floor);
+        if explicit {
+            out.u64(self.limits.max_parts)
+                .u64(self.limits.max_bytes)
+                .u64(worth_id::usize_to_u64(self.limits.max_depth))
+                .u64(self.limits.max_logical_bytes)
+                .u64(self.limits.max_entries);
+        }
         for n in [self.verified, self.witness, self.drill] {
             out.u64(n.unwrap_or(u64::MAX));
         }
@@ -172,7 +206,8 @@ impl Enrollment {
         if input.rest().is_empty() {
             return Ok(None);
         }
-        let state = match input.u8()? {
+        let tag = input.u8()?;
+        let state = match tag & 0x7f {
             1 => ArchiveState::Starting,
             2 => ArchiveState::Active,
             3 => ArchiveState::Drained,
@@ -193,6 +228,17 @@ impl Enrollment {
             cap: input.u64()?,
             max_frames: input.u64()?,
             floor: input.u32()?,
+            limits: if tag & 0x80 == 0 {
+                RecoveryLimits::default()
+            } else {
+                RecoveryLimits {
+                    max_parts: input.u64()?,
+                    max_bytes: input.u64()?,
+                    max_depth: usize::try_from(input.u64()?).map_err(|_| bad())?,
+                    max_logical_bytes: input.u64()?,
+                    max_entries: input.u64()?,
+                }
+            },
             verified: optional(input.u64()?),
             witness: optional(input.u64()?),
             drill: optional(input.u64()?),

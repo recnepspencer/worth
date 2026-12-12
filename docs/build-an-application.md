@@ -1961,6 +1961,22 @@ floor, structural counts and excluded upload custody. Protect the archive
 as you would the original storage. Offline verification and inspection
 leave the destination untouched.
 
+The default encoded-byte limit is 1 GiB, including descriptors, pages,
+unique chunks and range frames. Raise it for larger backups. The default
+logical blob limit is 16 GiB and the part limit is 1,000,000. A distinct
+64 KiB chunk costs one part, alongside one part per blob descriptor and
+page. Deduplication reduces physical bytes but does not reduce the logical
+budget. Index memory grows with the number of distinct chunks and objects.
+The verifier uses private temporary storage for larger inputs. Allow space
+for the verified data and replay pages in addition to the restored Home.
+If the archive directory uses WRTBASE1, create a fresh WRTBASE2 archive
+from the source.
+
+An index that passes a contiguous byte slice to a declared extractor
+accepts blobs up to 4 MiB. Larger inputs return the Store TooLarge refusal
+during indexing or replay. Relational extractors can process larger inputs
+with ExtractInput::visit_blob, which checks each chunk in order.
+
 ### Archive a running Home and inspect an incident boundary
 
 Give the storage operator a separate archive directory and an independent
@@ -1996,6 +2012,13 @@ receipt with independent custody before selecting a shorter history.
 After repair repeat verification. `SourceDamaged` means local attachment
 recovery failed. The owner can still open the Home and explicitly break
 coverage. Retired enrollment IDs cannot be reused.
+
+Resumed export rebuilds attachment coverage using the recovery limits saved
+at enrollment. Rotation uses the new request's limits for that check and
+saves them when the new base becomes active. Size the request for both the
+held chain and the new base. Keep up with archive checkpoints to bound the
+source WAL suffix. Opening the source loads all records since its last
+checkpoint, independently of the archive recovery limits.
 
 `storage.rotate_archive(&mut archive, request)` returns the old terminal
 receipt and the reloaded successor base. Retain both. After independent

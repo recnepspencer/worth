@@ -51,14 +51,27 @@ impl BlobStore {
 
     /// Admission must report damaged chunks without quarantining them.
     pub(crate) fn read_bytes(&self, blob: BlobId, quarantine: bool) -> Result<Vec<u8>, Error> {
-        let _pin = self.pin(&mut *self.inner.state()?, blob);
-        let record = self.object(blob)?;
-        // The recorded length only sizes the buffer up front.
-        let mut bytes = Vec::with_capacity(usize::try_from(record.len).unwrap_or(0));
-        for chunk in &record.chunks {
-            bytes.extend_from_slice(&self.checked_chunk(chunk, quarantine)?);
-        }
+        let mut bytes = Vec::new();
+        self.visit_bytes(blob, quarantine, |chunk| {
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })?;
         Ok(bytes)
+    }
+
+    pub(crate) fn visit_bytes(
+        &self,
+        blob: BlobId,
+        quarantine: bool,
+        mut visit: impl FnMut(&[u8]) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        self.reader(blob)?.visit_ids(|id, len| {
+            let bytes = self.checked_chunk(id, quarantine)?;
+            if usize_to_u64(bytes.len()) != len {
+                return Err(Error::corrupt("blob object", 0, "chunk length"));
+            }
+            visit(&bytes)
+        })
     }
 
     pub(crate) fn frame(&self, at: Location) -> Result<Vec<u8>, Error> {

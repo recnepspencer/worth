@@ -79,7 +79,7 @@ impl BackupArchive {
         interval: AuditInterval,
         out: &mut Sink<'_>,
     ) -> Result<AnchorRequest, Error> {
-        let limits = chain.limits;
+        let limits = chain.base().limits;
         check(usize_to_u64(interval.anchors.len()), limits.max_parts)?;
         check(usize_to_u64(interval.rollovers.len()), limits.max_parts)?;
         let bases = interval

@@ -61,6 +61,7 @@ impl Store {
             ack: None,
             cap: plan.hold_bytes_cap,
             max_frames: plan.max_frames_per_range,
+            limits: plan.request.limits,
         })
     }
 
@@ -259,6 +260,7 @@ impl Store {
             floor: cut.epoch,
             cut: cut.through,
             drill: Some(cut.through),
+            limits: verified.limits,
             witness: None,
             ..a
         };

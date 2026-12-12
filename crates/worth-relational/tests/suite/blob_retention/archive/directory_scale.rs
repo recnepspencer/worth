@@ -32,8 +32,15 @@ fn release() -> Schema {
                 let Some(Value::Blob(blob)) = input.fields().first() else {
                     return Ok(Vec::new());
                 };
-                let bytes = input.blob(blob)?;
-                Ok(vec![Value::UInt(u64::from(bytes[0]))])
+                let mut first = None;
+                input.visit_blob(blob, |chunk| {
+                    assert!(chunk.len() <= 65536);
+                    first = first.or_else(|| chunk.first().copied());
+                })?;
+                Ok(first
+                    .map(|byte| Value::UInt(u64::from(byte)))
+                    .into_iter()
+                    .collect())
             }),
         )
         .build()

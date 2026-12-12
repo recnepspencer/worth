@@ -74,9 +74,37 @@ impl<'a> ExtractInput<'a> {
         self.fields
     }
 
-    /// The bytes `blob` refers to, from the home's blob store.
+    /// Visit verified chunks in order, including during cold replay. A key
+    /// derived from a prefix still requires verification of every later chunk.
+    pub fn visit_blob(&self, blob: &BlobRef, mut visit: impl FnMut(&[u8])) -> Result<(), Error> {
+        self.pages.visit_blob(blob, |bytes| {
+            visit(bytes);
+            Ok(())
+        })
+    }
+
+    /// Extractors requiring a contiguous slice accept at most 4 MiB.
+    /// Use visit_blob to derive keys from larger attachments.
     pub fn blob(&self, blob: &BlobRef) -> Result<Vec<u8>, Error> {
-        self.pages.blob(blob)
+        const LIMIT: u64 = 4 << 20;
+        let check = |bytes| {
+            if bytes > LIMIT {
+                Err(worth_store::Error::TooLarge {
+                    bytes,
+                    limit: LIMIT,
+                })
+            } else {
+                Ok(())
+            }
+        };
+        check(blob.length())?;
+        let mut bytes = Vec::new();
+        self.pages.visit_blob(blob, |chunk| {
+            check(worth_id::usize_to_u64(bytes.len() + chunk.len()))?;
+            bytes.extend_from_slice(chunk);
+            Ok(())
+        })?;
+        Ok(bytes)
     }
 }
 

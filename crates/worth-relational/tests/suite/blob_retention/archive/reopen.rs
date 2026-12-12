@@ -144,3 +144,44 @@ fn archive_close_can_discard_a_speculative_branch_above_the_cap() {
     drain(&home, &mut dst);
     home.close(no_record).unwrap();
 }
+
+#[test]
+fn resumed_inventory_honors_enrollment_and_rotation_limits() {
+    let disk = RamDisk::new();
+    let home = open(&disk, schema(), &clock());
+    let mut dst = archive(&RamDisk::new());
+    let mut p = plan(1 << 20);
+    p.request.limits.max_entries = 0;
+    let base = home.start_archive(&mut dst, p, [3; 32]).unwrap();
+    home.store().activate_archive(&base).unwrap();
+    assert!(matches!(write(&home, 12), CommitOutcome::Committed(_)));
+    drain(&home, &mut dst);
+    let home = reopen(home, &disk, 1);
+    let before = home.store().archive_status().unwrap().unwrap();
+    assert!(matches!(
+        home.archive_step(&mut dst, 16),
+        Err(Error::Store(Storage::TooLarge { limit: 0, .. }))
+    ));
+    let mut request = BackupRequest {
+        attempt: [29; 32],
+        ..p.request
+    };
+    assert!(matches!(
+        home.rotate_archive(&mut dst, request, [3; 32]),
+        Err(Error::Store(Storage::TooLarge { limit: 0, .. }))
+    ));
+    assert_eq!(home.store().archive_status().unwrap().unwrap(), before);
+    request.limits.max_entries = 100;
+    let (_, next) = home.rotate_archive(&mut dst, request, [3; 32]).unwrap();
+    let home = reopen(home, &disk, 2);
+    drain(&home, &mut dst);
+    let tip = home
+        .store()
+        .archive_status()
+        .unwrap()
+        .unwrap()
+        .acknowledged
+        .unwrap();
+    assert_eq!(tip.base(), next.id);
+    dst.verify_chain(tip, request.limits).unwrap();
+}

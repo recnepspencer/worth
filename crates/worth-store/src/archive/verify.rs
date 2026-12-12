@@ -50,6 +50,7 @@ pub struct VerifiedCheckpoint {
     depth: u64,
     blobs: BTreeMap<BlobId, u64>,
     pub(super) logical: u64,
+    pub(super) limits: RecoveryLimits,
 }
 
 impl VerifiedCheckpoint {
@@ -150,6 +151,7 @@ impl VerifiedCheckpoint {
 
     fn blob(
         &mut self,
+        file: &str,
         read: &mut Option<crate::media::RangeReader<'_>>,
         scratch: Option<&crate::BlobStore>,
         bytes: &[u8],
@@ -175,11 +177,11 @@ impl VerifiedCheckpoint {
                 .and_then(|i| chunks.get_mut(i))
                 .ok_or(bad("missing chunk"))?;
             if chunk.len != len {
-                return Err(bad("chunk length"));
+                return Err(Error::corrupt(file, chunk.offset, "chunk length"));
             }
             let body = read.as_mut().ok_or(bad("missing chunk"))?(chunk.offset, size(len)?)?;
             if sha256(&body) != digest {
-                return Err(bad("chunk digest"));
+                return Err(Error::corrupt(file, chunk.offset, "chunk digest"));
             }
             if let Some(writer) = &mut writer {
                 writer.push(&body)?;
@@ -260,6 +262,7 @@ impl BackupArchive {
             depth: 0,
             blobs: BTreeMap::new(),
             logical: 0,
+            limits,
         };
         let mut input = LeReader::new("inventory", &inventory);
         let mut previous = None;
@@ -310,8 +313,18 @@ impl BackupArchive {
             result.postorder(top, limits.max_depth)?;
         }
         let file = super::chunks::path(&namespace);
-        if !chunks.is_empty() && self.media.stat(&file)? != Some(chunk_bytes) {
-            return Err(bad("missing or wrong-sized archive object"));
+        if !chunks.is_empty() {
+            let actual = self
+                .media
+                .stat(&file)?
+                .ok_or_else(|| Error::corrupt(&file, 0, "missing chunk file"))?;
+            if actual != chunk_bytes {
+                let offset = chunks
+                    .iter()
+                    .find(|chunk| chunk.offset + chunk.len > actual)
+                    .map_or(chunk_bytes, |chunk| chunk.offset);
+                return Err(Error::corrupt(&file, offset, "chunk file length"));
+            }
         }
         drop(inventory);
         let mut read = (!chunks.is_empty())
@@ -322,7 +335,7 @@ impl BackupArchive {
             if part_digest(BLOB, &descriptor) != digest {
                 return Err(bad("part digest"));
             }
-            result.blob(&mut read, scratch, &descriptor, &mut chunks, limits)?;
+            result.blob(&file, &mut read, scratch, &descriptor, &mut chunks, limits)?;
         }
         if chunks.iter().any(|chunk| !chunk.used) {
             return Err(bad("unreferenced chunk"));
