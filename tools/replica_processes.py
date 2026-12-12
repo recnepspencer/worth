@@ -150,11 +150,18 @@ def exercise(root, cleanup):
             assert source.call(f"set {lag * 10 + n}") == "ok"
             assert source.call("checkpoint") == "ok"
         follower = start("follower")
+        if lag == 5:
+            # Observe the control on each end as it happens. A later timeout
+            # during disk verification can legitimately change last_issue.
+            for peer in (source, follower):
+                until = time.monotonic() + 30
+                while "Reseeding" not in peer.call("status"):
+                    if time.monotonic() >= until:
+                        raise RuntimeError(peer.call("status"))
+                    time.sleep(0.02)
         remote(source, follower)
         assert ("reseeds: 1" if lag == 5 else "reseeds: 0") in follower.call("status")
-    for peer in (source, follower):
-        status = peer.call("status")
-        assert "Reseeding" in status and "reseeds: 1" in status, status
+    assert "reseeds: 1" in source.call("status")
     print("checkpoint interruptions passed", flush=True)
     source.kill()
     source = start("source")
