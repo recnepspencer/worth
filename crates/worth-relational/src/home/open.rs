@@ -13,6 +13,7 @@ use worth_store::{Media, Store};
 use worth_value::{decode_admitted, DecodeBudget};
 
 use super::checkpoint::load;
+use super::declarations::Declarations;
 use super::lanes::LaneSet;
 use super::{Home, HomeConfig, Shared, Writer};
 use crate::commit::{apply, DbRoot, LogPosition, LoggedDelta, RootDelta};
@@ -56,9 +57,10 @@ impl Home {
         schema: Schema,
         config: HomeConfig,
     ) -> Result<(Self, OpenReport), Error> {
+        let declarations = Declarations::installed(&schema)?;
         let (store, recovery) = Store::open_shared(media, config.store())?;
         let pages = Pages::with_blobs(store.pages().clone(), store.blobs().clone());
-        let checkpointed = load(&store, &pages, config.home, recovery.roots())?;
+        let checkpointed = load(&store, &pages, config.home, recovery.roots(), declarations)?;
         let checkpoint_loads = pages.loads();
         let from_checkpoint = checkpointed.is_some();
         let records = recovery.into_records();
@@ -67,8 +69,21 @@ impl Home {
             Some((root, clock)) => (root, clock),
             None => (DbRoot::genesis(&schema, config.home, &pages)?, i64::MIN),
         };
+        // A checkpoint binds its plain suffix. Without one only an
+        // incarnation may precede the first mutation.
+        let mut bound = from_checkpoint;
         for record in &records {
             let logged: LoggedDelta = decode_admitted(record.payload(), DecodeBudget::STORED)?;
+            if let RootDelta::Incarnation {
+                declarations: stored,
+                ..
+            } = &logged.delta
+            {
+                declarations.require(*stored)?;
+                bound = true;
+            } else if !bound {
+                return Err(Error::Corrupt("WAL mutation before declaration binding"));
+            }
             clock = clock.max(logged.clock);
             let at = LogPosition {
                 lsn: record.lsn().get(),
@@ -79,6 +94,7 @@ impl Home {
         let last = records.last().map_or(0, |record| record.lsn().get());
         let incarnation = root.incarnation.get() + 1;
         let shared = Shared {
+            declarations,
             schema,
             config,
             writer: Mutex::new(Writer {
@@ -110,7 +126,13 @@ impl Home {
         };
         let pass = admit::<OpenOp>(&home.shared.admission)?;
         home.publish_home(&pass, &LaneSet::none(), |_| {
-            Ok::<_, Error>(Some((RootDelta::Incarnation(incarnation), None)))
+            Ok::<_, Error>(Some((
+                RootDelta::Incarnation {
+                    number: incarnation,
+                    declarations: declarations.0,
+                },
+                None,
+            )))
         })?
         .into_result()?;
         let report = OpenReport {

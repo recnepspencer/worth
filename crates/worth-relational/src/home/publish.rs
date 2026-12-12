@@ -45,7 +45,7 @@ fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
         RootDelta::Move { branch, .. } => durable(branch) || staged.touches_home(),
         RootDelta::Fork { durability, .. } => *durability == DurabilityPolicy::PowerLossDurable,
         RootDelta::Delete { branch, home } => durable(branch) || !home.is_empty(),
-        RootDelta::Home { .. } | RootDelta::Incarnation(_) => true,
+        RootDelta::Home { .. } | RootDelta::Incarnation { .. } => true,
     }
 }
 

@@ -1,0 +1,24 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "accepted": true, "rows": { "#bigint": "0" }, "checkpoint": false },
+    { "#meta": { "index": 1 }, "op": "open", "accepted": true, "rows": { "#bigint": "0" }, "checkpoint": false },
+    { "#meta": { "index": 2 }, "op": "write", "accepted": true, "rows": { "#bigint": "1" }, "checkpoint": false },
+    { "#meta": { "index": 3 }, "op": "index", "accepted": false, "rows": { "#bigint": "-1" }, "checkpoint": false },
+    { "#meta": { "index": 4 }, "op": "insert", "accepted": false, "rows": { "#bigint": "-1" }, "checkpoint": false },
+    { "#meta": { "index": 5 }, "op": "swap", "accepted": false, "rows": { "#bigint": "-1" }, "checkpoint": false },
+    { "#meta": { "index": 6 }, "op": "open", "accepted": true, "rows": { "#bigint": "1" }, "checkpoint": false },
+    { "#meta": { "index": 7 }, "op": "checkpoint", "accepted": true, "rows": { "#bigint": "1" }, "checkpoint": true },
+    { "#meta": { "index": 8 }, "op": "index", "accepted": false, "rows": { "#bigint": "-1" }, "checkpoint": false },
+    { "#meta": { "index": 9 }, "op": "insert", "accepted": false, "rows": { "#bigint": "-1" }, "checkpoint": false },
+    { "#meta": { "index": 10 }, "op": "swap", "accepted": false, "rows": { "#bigint": "-1" }, "checkpoint": false },
+    { "#meta": { "index": 11 }, "op": "open", "accepted": true, "rows": { "#bigint": "1" }, "checkpoint": true },
+    { "#meta": { "index": 12 }, "op": "checkpoint", "accepted": true, "rows": { "#bigint": "1" }, "checkpoint": true },
+    { "#meta": { "index": 13 }, "op": "write", "accepted": true, "rows": { "#bigint": "2" }, "checkpoint": true },
+    { "#meta": { "index": 14 }, "op": "index", "accepted": false, "rows": { "#bigint": "-1" }, "checkpoint": false },
+    { "#meta": { "index": 15 }, "op": "insert", "accepted": false, "rows": { "#bigint": "-1" }, "checkpoint": false },
+    { "#meta": { "index": 16 }, "op": "swap", "accepted": false, "rows": { "#bigint": "-1" }, "checkpoint": false },
+    { "#meta": { "index": 17 }, "op": "open", "accepted": true, "rows": { "#bigint": "2" }, "checkpoint": true }
+  ]
+}

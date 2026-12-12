@@ -306,7 +306,9 @@ fn private_reviewers_never_change_the_merge_id_and_landing_clears_both_drafts() 
 
 #[test]
 fn fast_forward_retires_a_dormant_draft_even_when_the_old_heads_return() {
-    let (_home, actor, source, bolt) = diverged(&RamDisk::new(), 42);
+    let disk = RamDisk::new();
+    let (home, actor, source, bolt) = diverged(&disk, 42);
+    let who = actor.principal();
     let branches = actor.branches();
     let original = branches.create("original").unwrap();
     let choices = partial(bolt);
@@ -325,6 +327,18 @@ fn fast_forward_retires_a_dormant_draft_even_when_the_old_heads_return() {
             .merge_branch(branch, &empty, Some(preview.digest()), None)
             .unwrap();
     }
+    assert_eq!(
+        branches.preview_merge(source, &choices).unwrap().digest(),
+        digest
+    );
+    assert_eq!(branches.resume_merge_review(source).unwrap(), None);
+
+    // Replay must retire the same source's draft, even with both heads restored.
+    drop((actor, home));
+    disk.crash();
+    let home = open_on(RamMedia::new(&disk), config());
+    let actor = home.session(who).unwrap();
+    let branches = actor.branches();
     assert_eq!(
         branches.preview_merge(source, &choices).unwrap().digest(),
         digest

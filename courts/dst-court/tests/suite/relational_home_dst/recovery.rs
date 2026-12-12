@@ -47,7 +47,7 @@ pub(super) fn open(
         trace.note(format_args!("open with {plan:?}"));
         match Home::open(
             RamMedia::with_faults(disk, plan),
-            schema(),
+            schema((0, 1)),
             config(clock, pool),
         ) {
             Ok((home, _)) => {
@@ -75,6 +75,17 @@ pub(super) fn open(
 pub(super) fn reopen_final(sim: &mut Sim, trace: &mut Trace) {
     sim.process = None;
     sim.disk.crash();
+    // Reverse only the interval endpoints, keeping every slot kind and
+    // every producer. Refusal must leave the acknowledged model recoverable.
+    trace.note("refuse swapped interval endpoints");
+    assert!(matches!(
+        Home::open(
+            RamMedia::new(&sim.disk),
+            schema((1, 0)),
+            config(&sim.clock, &sim.pool),
+        ),
+        Err(worth_relational::Error::Schema(_))
+    ));
     let home = open(&sim.disk, &sim.clock, &sim.pool, &mut sim.rng, trace, false);
     sim.process = Some(home);
     if settle(sim, &Crash::lost(), trace).is_err() {

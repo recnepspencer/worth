@@ -98,10 +98,9 @@ pub(super) fn lower_indexes(
                 let (start, end) = (usize::from(start), usize::from(end));
                 let aspect = aspect_id(layout.name, "interval", position);
                 let policy = derived_policy(index, layout, &[start, end])?;
-                let (start, end) = (layout.slot(start)?, layout.slot(end)?);
-                builder = builder
-                    .aspect(AspectDecl::fields(aspect, table, &[policy; 2]))
-                    .derived(Projection::Interval { start, end }.settled_into(aspect))
+                let bounds = Projection::Interval([layout.slot(start)?, layout.slot(end)?]);
+                builder = bounds
+                    .install_index(builder, AspectDecl::fields(aspect, table, &[policy; 2]))
                     .index(IndexDecl::Interval {
                         aspect,
                         low: 0,
@@ -121,9 +120,8 @@ pub(super) fn lower_indexes(
                     (None, _) => {
                         let aspect = aspect_id(layout.name, "text", position);
                         let joined = Projection::Joined(layout.slots_of(&fields)?);
-                        builder = builder
-                            .aspect(AspectDecl::fields(aspect, table, &[policy]))
-                            .derived(joined.settled_into(aspect));
+                        builder =
+                            joined.install_index(builder, AspectDecl::field(aspect, table, policy));
                         aspect
                     }
                     (Some(_), _) => {
@@ -161,9 +159,8 @@ pub(super) fn lower_indexes(
                     field: layout.slot(field)?,
                     axes,
                 };
-                builder = builder
-                    .aspect(AspectDecl::fields(aspect, table, &[policy; 6]))
-                    .derived(corners.settled_into(aspect))
+                builder = corners
+                    .install_index(builder, AspectDecl::fields(aspect, table, &[policy; 6]))
                     .index(IndexDecl::Spatial { aspect });
                 IndexPlan::Spatial {
                     aspect,

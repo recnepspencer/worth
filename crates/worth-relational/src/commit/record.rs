@@ -82,7 +82,10 @@ pub(crate) enum RootDelta {
         writes: Vec<LoggedWrite>,
         effects: Vec<EffectIntent>,
     },
-    Incarnation(u64),
+    Incarnation {
+        number: u64,
+        declarations: [u8; 32],
+    },
 }
 
 fn put_commit(out: &mut ColumnWriter, id: CommitId) -> Result<(), Error> {
@@ -246,7 +249,7 @@ impl WorthBinaryValue for LoggedDelta {
 }
 
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 9)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 10)
         .field("commit", CommitRecord::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
 
@@ -318,9 +321,13 @@ impl WorthBinaryValue for RootDelta {
                 out.write(writes)?;
                 put_effects(out, effects)
             }
-            Self::Incarnation(incarnation) => {
+            Self::Incarnation {
+                number,
+                declarations,
+            } => {
                 out.write_tag_u8(5);
-                out.write(incarnation)
+                out.write(number)?;
+                out.write(declarations)
             }
         }
     }
@@ -374,7 +381,10 @@ impl WorthBinaryValue for RootDelta {
                 writes: input.read()?,
                 effects: get_effects(input)?,
             },
-            5 => Self::Incarnation(input.read()?),
+            5 => Self::Incarnation {
+                number: input.read()?,
+                declarations: input.read()?,
+            },
             _ => return Err(bad("root delta")),
         })
     }

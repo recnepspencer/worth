@@ -14,6 +14,7 @@ mod break_glass;
 mod checkpoint;
 mod close;
 mod config;
+mod declarations;
 mod deleted;
 mod divergence;
 mod driving;
@@ -111,6 +112,7 @@ pub(crate) struct Writer {
 
 pub(crate) struct Shared {
     pub(crate) schema: Schema,
+    declarations: declarations::Declarations,
     pub(crate) store: Store,
     pub(crate) config: HomeConfig,
     pub(crate) writer: Mutex<Writer>,

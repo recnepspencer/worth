@@ -32,15 +32,7 @@ fn int(value: i64) -> Vec<Value> {
     vec![Value::Int(value)]
 }
 
-fn int_of(fields: Option<&[Value]>) -> i64 {
-    match fields.and_then(|fields| fields.first()) {
-        Some(Value::Int(value)) => *value,
-        _ => 0,
-    }
-}
-
-/// The item schema, with its two outputs declared when `derived`.
-fn items(derived: bool) -> Schema {
+fn items() -> Schema {
     let open_field = [FieldPolicy::Open];
     let mut builder = (Schema::builder().table(ITEM).table(ITEMS.owner))
         .policy(ITEMS.inherited(RebacPolicy::new()));
@@ -48,40 +40,45 @@ fn items(derived: bool) -> Schema {
     for aspect in [VALUE, SOURCE, DOUBLED, COPIED] {
         builder = builder.aspect(AspectDecl::fields(aspect, ITEM, &open_field));
     }
-    if derived {
-        builder = builder
-            .derived(DerivedDecl::tracked(DOUBLED, |reads, entity| {
-                let value = int_of(reads.get(entity, VALUE)?.as_deref());
-                Ok(DerivedOutput::Inline(int(value * 2)))
-            }))
-            .derived(DerivedDecl::tracked(COPIED, |reads, entity| {
-                let copied = match reads.follow(entity, SOURCE, 0)? {
-                    Some(source) => int_of(reads.get(source, DOUBLED)?.as_deref()),
-                    None => 0,
-                };
-                Ok(DerivedOutput::Inline(int(copied)))
-            }));
-    }
-    builder.build().expect("the item schema is valid")
+    builder
+        .derived(DerivedDecl::tracked(DOUBLED, |reads, entity| {
+            let Some(fields) = reads.get(entity, VALUE)? else {
+                return Ok(DerivedOutput::Absent);
+            };
+            let [Value::Int(value)] = fields.as_ref() else {
+                panic!("expected one integer")
+            };
+            Ok(DerivedOutput::Inline(int(value * 2)))
+        }))
+        .derived(DerivedDecl::tracked(COPIED, |reads, entity| {
+            let Some(source) = reads.follow(entity, SOURCE, 0)? else {
+                return Ok(DerivedOutput::Absent);
+            };
+            Ok(match reads.get(source, DOUBLED)? {
+                Some(fields) => DerivedOutput::Inline(fields.to_vec()),
+                None => DerivedOutput::Absent,
+            })
+        }))
+        .build()
+        .expect("the item schema is valid")
 }
 
-fn shown(home: &Home, entity: EntityId, aspect: SchemaAspectId) -> i64 {
+fn shown(home: &Home, entity: EntityId, aspect: SchemaAspectId) -> Option<Vec<Value>> {
     home.act(MAIN, |tx| tx.get(entity, aspect))
         .expect("reads")
         .0
-        .map_or(0, |fields| int_of(Some(&fields)))
+        .map(|fields| fields.to_vec())
 }
 
 #[test]
 fn an_entity_moved_before_its_output_was_materialized_is_produced_at_its_new_cluster() {
     let disk = RamDisk::new();
     let clock = clock();
-    // The items exist before their outputs are declared, so no output row
-    // has been materialized when the first of them moves.
-    let (moved, reader) = open(&disk, items(false), &clock)
+    // Both producers are installed from genesis. The first VALUE arrives
+    // with the move, so neither output has a row at the old placement.
+    let (moved, reader) = open(&disk, items(), &clock)
         .act(MAIN, |tx| {
             let moved = ITEMS.create(tx, 0, SCOPE)?;
-            tx.put(moved, VALUE, int(3))?;
             let reader = ITEMS.create(tx, 0, SCOPE)?;
             tx.put(reader, SOURCE, vec![Value::Entity(moved)])?;
             Ok((moved, reader))
@@ -90,7 +87,9 @@ fn an_entity_moved_before_its_output_was_materialized_is_produced_at_its_new_clu
         .0;
 
     // The class moves whole: its owner and both its items.
-    let home = open(&disk, items(true), &clock);
+    let home = open(&disk, items(), &clock);
+    assert_eq!(shown(&home, moved, DOUBLED), None);
+    assert_eq!(shown(&home, reader, COPIED), None);
     let owner = ITEMS.owner_of(0);
     let (_, receipt) = home
         .act(MAIN, |tx| {
@@ -106,10 +105,10 @@ fn an_entity_moved_before_its_output_was_materialized_is_produced_at_its_new_clu
         })
         .expect("the move commits");
     assert_eq!(receipt.derived().phases, 1, "{:?}", receipt.derived());
-    assert_eq!(shown(&home, moved, DOUBLED), 8);
+    assert_eq!(shown(&home, moved, DOUBLED), Some(int(8)));
     assert_eq!(
         shown(&home, reader, COPIED),
-        8,
+        Some(int(8)),
         "the reader read the moved output from its producer"
     );
 
@@ -117,5 +116,5 @@ fn an_entity_moved_before_its_output_was_materialized_is_produced_at_its_new_clu
         .act(MAIN, |tx| tx.put(moved, VALUE, int(5)))
         .expect("an edit at the new cluster commits");
     assert_eq!(edited.derived().evaluated, 2, "{:?}", edited.derived());
-    assert_eq!(shown(&home, reader, COPIED), 10);
+    assert_eq!(shown(&home, reader, COPIED), Some(int(10)));
 }

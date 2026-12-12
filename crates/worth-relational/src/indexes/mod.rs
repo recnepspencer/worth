@@ -125,6 +125,28 @@ impl IndexSet {
                 .any(|decl| decl.aspect() == key.aspect())
     }
 
+    /// Cold slots are positional. A partial zip or an absent probe would
+    /// silently turn a damaged snapshot into a plausible incomplete answer.
+    fn check_slots(&self, schema: &Schema) -> Result<(), Error> {
+        if schema.indexes().len() != self.slots.len() {
+            return Err(Error::Corrupt("index slot count"));
+        }
+        for (decl, slot) in schema.indexes().iter().zip(self.slots.iter()) {
+            match (decl, slot) {
+                (IndexDecl::Ordered { .. }, IndexSlot::Ordered(_))
+                | (IndexDecl::Spatial { .. }, IndexSlot::Spatial(_))
+                | (IndexDecl::Arena { .. }, IndexSlot::Arena(_))
+                | (IndexDecl::Interval { .. }, IndexSlot::Interval(_))
+                | (IndexDecl::Multikey { .. }, IndexSlot::Multikey(_)) => {}
+                (IndexDecl::Text { aspect, field }, IndexSlot::Text(index))
+                    if *field == index.field
+                        && text_policy(schema, *aspect, *field)? == index.policy => {}
+                _ => return Err(Error::Corrupt("index slot does not match its declaration")),
+            }
+        }
+        Ok(())
+    }
+
     /// Feeds one batch of watched row changes to every index of their
     /// aspect; each index applies its share as one batch.
     pub(crate) fn apply(
@@ -132,6 +154,7 @@ impl IndexSet {
         schema: &Schema,
         changes: &[IndexedChange<'_>],
     ) -> Result<(), Error> {
+        self.check_slots(schema)?;
         if changes.is_empty() {
             return Ok(());
         }
@@ -206,20 +229,20 @@ impl IndexSet {
 /// any field. Neither a sealed secret field nor a capability field can feed
 /// a text index: a persisted text index records only whether it is
 /// sensitive, so it could not carry the capability its postings need.
-fn text_policy(
+pub(crate) fn text_policy(
     schema: &Schema,
     aspect: worth_id::SchemaAspectId,
     field: usize,
 ) -> Result<FieldPolicy, Error> {
     let decl = schema.aspect(aspect)?;
-    let shape = decl.shape();
+    let policies = decl.policies();
     let fields = match schema.extractor(aspect) {
         Some(_) => 0..decl.width(),
         None => field..field + 1,
     };
     let mut policy = FieldPolicy::Open;
     for field in fields {
-        match shape.policy(field).ok_or(Error::Schema("text field"))? {
+        match policies.get(field).ok_or(Error::Schema("text field"))? {
             FieldPolicy::Open => {}
             FieldPolicy::Sensitive => policy = FieldPolicy::Sensitive,
             FieldPolicy::Capability(_) => {

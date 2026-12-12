@@ -18,6 +18,7 @@ use worth_value::{
     TypeFingerprint, WorthBinaryValue,
 };
 
+use super::declarations::Declarations;
 use super::{Home, Writer};
 use crate::commit::{resplice, sharing_fields, sharing_of, DbRoot, LogPosition, Staged};
 use crate::constraints::{AuthorityLanes, MembershipClosure};
@@ -34,6 +35,7 @@ use crate::Error;
 /// What a checkpoint's manifest page holds; the tree roots' pages are its
 /// links, in field order.
 struct Manifest {
+    declarations: [u8; 32],
     incarnation: u64,
     /// The latest authority-clock reading handed out before the checkpoint,
     /// in unix micros: a reopened home's clock never reads earlier.
@@ -104,7 +106,8 @@ fn corrupt(what: &'static str) -> ValueError {
 }
 
 impl WorthBinaryValue for Manifest {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 6)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 7)
+        .field("declarations", <[u8; 32]>::FINGERPRINT)
         .field("incarnation", u64::FINGERPRINT)
         .field("authority_clock", i64::FINGERPRINT)
         .field("next_branch", u64::FINGERPRINT)
@@ -112,9 +115,10 @@ impl WorthBinaryValue for Manifest {
         .field("commit_ids", TreeWire::<u64>::FINGERPRINT)
         .field("commits", TreeWire::<u64>::FINGERPRINT)
         .field("derived", Vec::<HeadWire>::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = 8 + 8 + 8 + 8 + 3 + 4;
+    const MIN_WIRE_BYTES: usize = 32 + 8 + 8 + 8 + 8 + 3 + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
+        out.write(&self.declarations)?;
         out.write(&(self.incarnation, self.next_branch))?;
         out.write(&self.authority_clock)?;
         out.write(&usize_to_u64(self.branches.len()))?;
@@ -128,6 +132,7 @@ impl WorthBinaryValue for Manifest {
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
+        let declarations = input.read()?;
         let (incarnation, next_branch) = input.read()?;
         let authority_clock = input.read()?;
         let mut branches = Vec::new();
@@ -138,6 +143,7 @@ impl WorthBinaryValue for Manifest {
             );
         }
         Ok(Self {
+            declarations,
             incarnation,
             authority_clock,
             next_branch,
@@ -155,10 +161,15 @@ impl WorthBinaryValue for Manifest {
 /// links. Some flushed trees are built for the pass and dropped
 /// in it (each branch's derived parts); the content-keyed memo is what
 /// keeps their reused addresses from aliasing.
-fn flush(root: &DbRoot, clock: i64) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
+fn flush(
+    root: &DbRoot,
+    clock: i64,
+    declarations: Declarations,
+) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
     root.pages.flushing(|| {
         let mut out = Outgoing::new(&root.pages);
         let manifest = Manifest {
+            declarations: declarations.0,
             incarnation: root.incarnation.get(),
             authority_clock: clock,
             next_branch: root.next_branch,
@@ -182,9 +193,15 @@ struct Opened {
     pin: Arc<RootPin>,
 }
 
-fn open_manifest(store: &Store, pages: &Pages, top: PageRef) -> Result<Opened, Error> {
+fn open_manifest(
+    store: &Store,
+    pages: &Pages,
+    top: PageRef,
+    declarations: Declarations,
+) -> Result<Opened, Error> {
     let (body, links) = read_body(store.pages(), top)?;
     let mut manifest: Manifest = decode_admitted(&body, DecodeBudget::STORED)?;
+    declarations.require(manifest.declarations)?;
     let mut incoming = Incoming::new(pages, links);
     let home_rows = RowSpace::from_tree(take_tree(manifest.home_rows.take(), &mut incoming)?);
     let graph = CommitGraph {
@@ -204,16 +221,17 @@ fn open_manifest(store: &Store, pages: &Pages, top: PageRef) -> Result<Opened, E
 
 /// The root a store's checkpoint holds with its authority clock's
 /// high-water mark, or `None` when it has none.
-pub(crate) fn load(
+pub(super) fn load(
     store: &Store,
     pages: &Pages,
     home: HomeId,
     roots: &[PageRef],
+    declarations: Declarations,
 ) -> Result<Option<(DbRoot, i64)>, Error> {
     let Some(top) = roots.first() else {
         return Ok(None);
     };
-    let opened = open_manifest(store, pages, *top)?;
+    let opened = open_manifest(store, pages, *top, declarations)?;
     let clock = opened.manifest.authority_clock;
     let root = DbRoot {
         home,
@@ -248,10 +266,11 @@ pub(super) fn seed(
     (root, clock): (&DbRoot, i64),
     floor: worth_id::Stamp,
     blobs: &worth_store::BlobStore,
+    declarations: Declarations,
 ) -> Result<(), Error> {
     let (store, _) = Store::open_above(media, config.store(), floor)?;
     super::blob_gc::seed_blobs(root, blobs, store.blobs())?;
-    let (body, links) = flush(root, clock)?;
+    let (body, links) = flush(root, clock, declarations)?;
     let mut copied = BTreeMap::new();
     let links = links
         .into_iter()
@@ -335,10 +354,10 @@ impl Home {
         let store = &self.shared.store;
         // The clock read now: no later reading is ever earlier, so the
         // mark recorded never runs ahead of what readers were shown.
-        let (body, links) = flush(base, self.now()?.unix_micros())?;
+        let (body, links) = flush(base, self.now()?.unix_micros(), self.shared.declarations)?;
         let top = write_body(store.pages(), &body, &links)?;
         store.checkpoint(&[top], lsn)?;
-        let opened = open_manifest(store, &base.pages, top)?;
+        let opened = open_manifest(store, &base.pages, top, self.shared.declarations)?;
         let rows_of = |head| Ok(opened.graph.get(head)?.snapshot.rows.clone());
         let derived = repointed(&base.derived, rows_of, &opened.derived)?;
         let cold = DbRoot {

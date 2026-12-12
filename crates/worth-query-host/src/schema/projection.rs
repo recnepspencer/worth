@@ -9,7 +9,9 @@
 //! apart, land the key the merged fields make.
 
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId};
-use worth_relational::{DerivedDecl, DerivedOutput, DerivedReads, Unproduced};
+use worth_relational::{
+    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, SchemaBuilder, Unproduced,
+};
 use worth_value::{encode_column, InlineBytes, Value};
 
 use super::entity::FieldSlot;
@@ -29,12 +31,33 @@ pub(crate) enum Projection {
     /// The text fields joined, for a text index over several fields.
     Joined(Vec<FieldSlot>),
     /// An interval index's two bound fields, side by side.
-    Interval { start: FieldSlot, end: FieldSlot },
+    Interval([FieldSlot; 2]),
     /// A `SpatialBox` field of `axes` axes as six integer grid corners.
     Corners { field: FieldSlot, axes: u8 },
 }
 
 impl Projection {
+    /// The same field order drives tracked reads and durable index identity.
+    fn fields(&self) -> &[FieldSlot] {
+        match self {
+            Self::Key { fields, .. } | Self::Joined(fields) => fields,
+            Self::Interval(bounds) => bounds,
+            Self::Corners { field, .. } => std::slice::from_ref(field),
+        }
+    }
+
+    pub(super) fn install_index(self, builder: SchemaBuilder, aspect: AspectDecl) -> SchemaBuilder {
+        let output = aspect.id();
+        let inputs = self.fields().iter().map(|slot| slot.aspect).collect();
+        let spatial_axes = match &self {
+            Self::Corners { axes, .. } => Some(*axes),
+            Self::Key { .. } | Self::Joined(_) | Self::Interval(_) => None,
+        };
+        builder
+            .aspect(aspect.projected_from(inputs, spatial_axes))
+            .derived(self.settled_into(output))
+    }
+
     /// The spine's derived output keeping `aspect` this projection of its
     /// row.
     pub(crate) fn settled_into(self, aspect: SchemaAspectId) -> DerivedDecl {
@@ -53,23 +76,22 @@ impl Projection {
         reads: &mut DerivedReads<'_, '_>,
         row: EntityId,
     ) -> Result<Option<Vec<Value>>, Unproduced> {
-        let mut read = |slots: &[FieldSlot]| -> Result<Vec<Option<Value>>, Unproduced> {
-            slots
-                .iter()
-                .map(|slot| value(reads, row, Some(slot)))
-                .collect()
-        };
+        let mut parts = self
+            .fields()
+            .iter()
+            .map(|slot| value(reads, row, Some(slot)))
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(match self {
-            Self::Key { fields, parent } => {
-                let parts = read(fields)?;
+            Self::Key { parent, .. } => {
                 let parent = match parent {
                     Some(owner) => Some(reads.get(row, *owner)?),
                     None => None,
                 };
                 digest(parent.as_ref().map(|cell| cell.as_deref()), &parts)?
             }
-            Self::Joined(fields) => {
-                let texts: Vec<String> = (read(fields)?.into_iter())
+            Self::Joined(_) => {
+                let texts: Vec<String> = parts
+                    .into_iter()
                     .filter_map(|value| match value {
                         Some(Value::Text(text)) => Some(text.to_string()),
                         _ => None,
@@ -77,13 +99,14 @@ impl Projection {
                     .collect();
                 (!texts.is_empty()).then(|| vec![Value::text(texts.join("\n"))])
             }
-            Self::Interval { start, end } => match &read(&[*start, *end])?[..] {
+            Self::Interval(_) => match parts.as_slice() {
                 [Some(start), Some(end)] => Some(vec![start.clone(), end.clone()]),
                 _ => None,
             },
-            Self::Corners { field, axes } => {
-                (read(&[*field])?.pop().flatten()).and_then(|value| corners(&value, *axes))
-            }
+            Self::Corners { axes, .. } => parts
+                .pop()
+                .flatten()
+                .and_then(|value| corners(&value, *axes)),
         })
     }
 }

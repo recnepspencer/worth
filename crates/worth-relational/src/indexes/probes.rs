@@ -23,12 +23,17 @@ pub enum KeyProbe<'a> {
 }
 
 impl IndexSet {
-    fn slot(&self, schema: &Schema, wanted: impl Fn(&IndexDecl) -> bool) -> Option<&IndexSlot> {
-        schema
+    fn slot(
+        &self,
+        schema: &Schema,
+        wanted: impl Fn(&IndexDecl) -> bool,
+    ) -> Result<Option<&IndexSlot>, Error> {
+        self.check_slots(schema)?;
+        Ok(schema
             .indexes()
             .iter()
             .position(wanted)
-            .and_then(|at| self.slots.get(at))
+            .and_then(|at| self.slots.get(at)))
     }
 
     /// Entities whose `field` of `aspect` lies in `range`; `None` when no
@@ -40,7 +45,7 @@ impl IndexSet {
         field: usize,
         range: &KeyRange,
     ) -> Result<Option<Vec<EntityId>>, Error> {
-        match self.slot(schema, |decl| *decl == IndexDecl::Ordered { aspect, field }) {
+        match self.slot(schema, |decl| *decl == IndexDecl::Ordered { aspect, field })? {
             Some(IndexSlot::Ordered(index)) => index.range(range).map(Some),
             _ => Ok(None),
         }
@@ -54,7 +59,7 @@ impl IndexSet {
         aspect: worth_id::SchemaAspectId,
         query: &Aabb,
     ) -> Result<Option<Vec<EntityId>>, Error> {
-        match self.slot(schema, |decl| *decl == IndexDecl::Spatial { aspect }) {
+        match self.slot(schema, |decl| *decl == IndexDecl::Spatial { aspect })? {
             Some(IndexSlot::Spatial(index)) => index.query(query).map(Some),
             _ => Ok(None),
         }
@@ -68,7 +73,7 @@ impl IndexSet {
         match self.slot(
             schema,
             |decl| matches!(decl, IndexDecl::Text { aspect: a, .. } if *a == aspect),
-        ) {
+        )? {
             Some(IndexSlot::Text(index)) => Ok(Some(&index.corpus)),
             _ => Ok(None),
         }
@@ -80,7 +85,7 @@ impl IndexSet {
         aspect: worth_id::SchemaAspectId,
         cluster: u64,
     ) -> Result<Option<Arc<Arena>>, Error> {
-        match self.slot(schema, |decl| *decl == IndexDecl::Arena { aspect }) {
+        match self.slot(schema, |decl| *decl == IndexDecl::Arena { aspect })? {
             Some(IndexSlot::Arena(index)) => index.part(cluster),
             _ => Ok(None),
         }
@@ -96,7 +101,7 @@ impl IndexSet {
         match self.slot(
             schema,
             |decl| matches!(decl, IndexDecl::Interval { aspect: a, .. } if *a == aspect),
-        ) {
+        )? {
             Some(IndexSlot::Interval(index)) => index.stab(point).map(Some),
             _ => Ok(None),
         }
@@ -110,7 +115,7 @@ impl IndexSet {
         probe: KeyProbe<'_>,
     ) -> Result<Option<Vec<EntityId>>, Error> {
         let Some(IndexSlot::Multikey(index)) =
-            self.slot(schema, |decl| *decl == IndexDecl::Multikey { aspect })
+            self.slot(schema, |decl| *decl == IndexDecl::Multikey { aspect })?
         else {
             return Ok(None);
         };
