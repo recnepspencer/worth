@@ -216,7 +216,7 @@ fn before_start<K: Ord>(next: &K, start: Bound<&K>) -> bool {
 pub struct RangeCursor<'a, K, V, S, N: NodeStore<K, V, S>> {
     store: &'a N,
     root: Option<Cow<'a, Link<K, V, S, N::Handle>>>,
-    leaf: Option<Arc<Node<K, V, S, N::Handle>>>,
+    leaf: Option<Cow<'a, Arc<Node<K, V, S, N::Handle>>>>,
     next: usize,
 }
 
@@ -263,9 +263,9 @@ impl<'a, K: Ord, V, S, N: NodeStore<K, V, S>> RangeCursor<'a, K, V, S, N> {
     /// Probe nearby keys in one immutable snapshot. Release the previous
     /// leaf on a miss and propagate every error from the next descent.
     pub fn get(&mut self, key: &K) -> Result<Option<&V>, N::Error> {
-        if !self.covers(key) {
+        if !self.covers(key) && self.seek(key).is_none() {
             self.leaf = None;
-            self.leaf = self.load_leaf(key)?;
+            self.leaf = self.load_leaf(key)?.map(Cow::Owned);
             self.next = 0;
         }
         let Some(Body::Leaf(entries)) = self.leaf.as_ref().map(|node| &node.body) else {
@@ -305,33 +305,66 @@ impl<'a, K: Ord, V, S, N: NodeStore<K, V, S>> RangeCursor<'a, K, V, S, N> {
     }
 
     fn seek(&mut self, low: &K) -> Option<()> {
-        let mut link = self.root.as_deref()?;
-        while let Link::Resident(node) = link {
-            if matches!(node.body, Body::Leaf(_)) {
-                self.leaf = Some(node.clone());
-                self.next = 0;
-                return Some(());
-            }
-            link = node.covering_link(low)?;
-        }
-        None
+        let leaf = match self.root.as_ref()? {
+            Cow::Borrowed(link) => Cow::Borrowed(resident_leaf(link, low)?),
+            Cow::Owned(link) => Cow::Owned(resident_leaf(link, low)?.clone()),
+        };
+        self.leaf = Some(leaf);
+        self.next = 0;
+        Some(())
     }
 
-    /// Borrow the entire result if a single resident leaf proves it.
-    /// `None` means the caller must use its ordinary tree lookup. This
-    /// probe never loads a page, even on a miss.
-    pub fn resident(&mut self, range: &RangeInclusive<K>) -> Option<&[(K, V)]> {
+    /// Borrow from the tree for a reader that outlives this cursor.
+    /// Only a fixed resident root can lend its leaf for that long.
+    pub fn resident(&mut self, range: &RangeInclusive<K>) -> Option<&'a [(K, V)]> {
         if range.is_empty() {
             return Some(&[]);
         }
-        let (low, high) = (range.start(), range.end());
-        let found = self.local(low, high).or_else(|| {
-            self.seek(low)?;
-            self.local(low, high)
-        })?;
+        let Cow::Borrowed(_) = self.root.as_ref()? else {
+            return None;
+        };
+        let found = self.interval(range)?;
+        let Cow::Borrowed(node) = self.leaf.as_ref()? else {
+            return None;
+        };
+        match &node.body {
+            Body::Leaf(entries) => entries.get(found),
+            Body::Branch(_) => None,
+        }
+    }
+
+    /// Borrow for the current probe only. The cursor can also lend a
+    /// shared root's leaf while a checkpoint releases the original.
+    /// Neither kind of borrow loads a page on a miss.
+    pub fn window(&mut self, range: &RangeInclusive<K>) -> Option<&[(K, V)]> {
+        if range.is_empty() {
+            return Some(&[]);
+        }
+        let found = self.interval(range)?;
         match &self.leaf.as_ref()?.body {
             Body::Leaf(entries) => entries.get(found),
             Body::Branch(_) => None,
         }
     }
+
+    fn interval(&mut self, range: &RangeInclusive<K>) -> Option<Range<usize>> {
+        let (low, high) = (range.start(), range.end());
+        self.local(low, high).or_else(|| {
+            self.seek(low)?;
+            self.local(low, high)
+        })
+    }
+}
+
+fn resident_leaf<'a, K: Ord, V, S, H>(
+    mut link: &'a Link<K, V, S, H>,
+    low: &K,
+) -> Option<&'a Arc<Node<K, V, S, H>>> {
+    while let Link::Resident(node) = link {
+        if matches!(node.body, Body::Leaf(_)) {
+            return Some(node);
+        }
+        link = node.covering_link(low)?;
+    }
+    None
 }

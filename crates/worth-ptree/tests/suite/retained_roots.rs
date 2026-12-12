@@ -122,15 +122,24 @@ fn a_range_cursor_keeps_its_shared_resident_path_across_publication() {
     let mut tree = PagedRows::new(store.clone())
         .edit_batch((0..512).map(|k| Edit::Put(k, stamp(k))))
         .unwrap();
+    // A wave can keep a fixed tree's sample after its temporary cursor
+    // drops. An evictable root can lend only while its cursor stays alive.
+    let sample = tree.range_cursor().resident(&(1..=3)).unwrap();
+    assert_eq!(sample[0], (1, stamp(1)));
+    let mut fixed = tree.range_cursor();
+    assert_eq!(fixed.get(&2).unwrap(), Some(&stamp(2)));
+    assert_eq!(fixed.resident(&(1..=3)).unwrap(), sample);
+    drop(fixed);
     tree.evict_on_flush(|store, request| request.install(store.clone(), ()));
     let mut cursor = tree.range_cursor();
-    assert_eq!(cursor.resident(&(1..=3)).unwrap().len(), 3);
+    assert!(cursor.resident(&(1..=3)).is_none());
+    assert_eq!(cursor.window(&(1..=3)).unwrap().len(), 3);
     tree.flush().unwrap();
     store.fail_loads_after(0);
-    assert_eq!(cursor.resident(&(4..=6)).unwrap()[0], (4, stamp(4)));
-    assert_eq!(cursor.resident(&(500..=502)).unwrap()[2], (502, stamp(502)));
+    assert_eq!(cursor.window(&(4..=6)).unwrap()[0], (4, stamp(4)));
+    assert_eq!(cursor.window(&(500..=502)).unwrap()[2], (502, stamp(502)));
     assert_eq!(cursor.get(&501).unwrap(), Some(&stamp(501)));
-    assert!(tree.range_cursor().resident(&(1..=3)).is_none());
+    assert!(tree.range_cursor().window(&(1..=3)).is_none());
 }
 
 #[test]

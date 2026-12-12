@@ -171,7 +171,8 @@ impl Draft {
         range: &RangeInclusive<RowKey>,
         each: &mut dyn FnMut(&RowKey, &Cell),
     ) -> bool {
-        let Some((seen, rows)) = RowCursor::new(self.candidate.base()).adjacency(range) else {
+        let mut cursor = RowCursor::new(self.candidate.base());
+        let Some((seen, rows)) = cursor.adjacency(range) else {
             return false;
         };
         self.reads
