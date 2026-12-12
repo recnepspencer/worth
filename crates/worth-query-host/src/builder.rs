@@ -4,13 +4,14 @@
 //! required producer refuses to open.
 
 use std::marker::PhantomData;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use worth_query_decl::{
     Declares, EntityRef, WorthAction, WorthEntity, WorthProducer, WorthProgram,
 };
 use worth_relational::{Occurrence, OpenReport, Unproduced};
-use worth_store::Media;
+use worth_store::{DirectoryMode, Media, StoreSource};
 
 use crate::config::HomeConfig;
 use crate::home::{Home, ScheduleRegistry};
@@ -37,20 +38,27 @@ impl<P: WorthProgram> Home<P> {
     /// A home on `media`, opened once it is given the implementations its
     /// program declares.
     pub fn builder(media: impl Media + 'static, config: HomeConfig) -> HomeBuilder<P> {
-        HomeBuilder {
-            media: Arc::new(media),
-            config,
-            producers: ProducerRegistry::default(),
-            schedules: ScheduleRegistry::default(),
-            program: PhantomData,
-        }
+        HomeBuilder::new(StoreSource::Shared(Arc::new(media)), config)
+    }
+
+    /// A directory builder for separate New and Open commands. Nothing
+    /// touches the path until [`HomeBuilder::open`] admits the program.
+    /// Enroll the initial owner only after [`DirectoryMode::CreateOnly`]
+    /// succeeds, while the returned home still holds the writer lock.
+    /// [`DirectoryMode::ExistingOnly`] never initializes missing or empty media.
+    pub fn directory(
+        path: impl Into<PathBuf>,
+        mode: DirectoryMode,
+        config: HomeConfig,
+    ) -> HomeBuilder<P> {
+        HomeBuilder::new(StoreSource::Directory(path.into(), mode), config)
     }
 }
 
 /// A home of program `P` not opened yet, gathering the implementations
 /// its program declares.
 pub struct HomeBuilder<P> {
-    media: Arc<dyn Media>,
+    source: StoreSource,
     config: HomeConfig,
     producers: ProducerRegistry,
     schedules: ScheduleRegistry,
@@ -58,6 +66,16 @@ pub struct HomeBuilder<P> {
 }
 
 impl<P: WorthProgram> HomeBuilder<P> {
+    fn new(source: StoreSource, config: HomeConfig) -> Self {
+        Self {
+            source,
+            config,
+            producers: ProducerRegistry::default(),
+            schedules: ScheduleRegistry::default(),
+            program: PhantomData,
+        }
+    }
+
     /// Registers `produce` as required producer `W`, settled over every
     /// row of `E` inside each commit that changes what it reads. Its
     /// refusal refuses that commit.
@@ -101,6 +119,6 @@ impl<P: WorthProgram> HomeBuilder<P> {
     /// ability or a step-up.
     pub fn open(self) -> Result<(Home<P>, OpenReport), Error> {
         self.schedules.admit()?;
-        Home::open_with(self.media, self.config, &self.producers, self.schedules)
+        Home::open_with(self.source, self.config, &self.producers, self.schedules)
     }
 }

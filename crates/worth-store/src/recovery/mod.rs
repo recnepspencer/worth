@@ -17,7 +17,7 @@ use crate::media::{read_all, sync_full};
 use crate::pages::{index_name, PageTable};
 use crate::recovery::scan::{TailRepair, WalScan};
 use crate::wal::{create_segment, Segment, WalTip, SEGMENT_HEADER_BYTES};
-use crate::{Error, Lsn, Media, PageRef};
+use crate::{DirectoryMode, Error, Lsn, Media, PageRef};
 
 /// One record the WAL held beyond the last checkpoint.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -95,19 +95,31 @@ pub(crate) struct Recovered {
     pub(crate) recovery: Recovery,
 }
 
-/// Locks the media and runs recovery. With a `floor`, the media must be
-/// empty, and the store it starts resumes strictly above the floor.
-pub(crate) fn recover(
+/// Establish ownership before any recovery effect, including cleanup.
+fn admitted_manifest(
     media: &dyn Media,
     home: HomeId,
     floor: Option<Stamp>,
-) -> Result<Recovered, Error> {
+    mode: Option<DirectoryMode>,
+) -> Result<Manifest, Error> {
+    // A competing reopen must not take the lock between the creator's
+    // exclusive creation of the lock file and its try_lock. Absence can
+    // refuse early, but only read_all under the lock can admit a manifest.
+    let existing = mode == Some(DirectoryMode::ExistingOnly);
+    if existing && media.stat(MANIFEST_NAME)?.is_none() {
+        return Err(Error::NotFound {
+            name: MANIFEST_NAME.into(),
+        });
+    }
     media.lock()?;
-    let previous = match (media.stat(MANIFEST_NAME)?, floor) {
-        (Some(_), None) => Manifest::decode(&read_all(media, MANIFEST_NAME)?)?,
-        (Some(_), Some(_)) => return Err(Error::SeedOverHistory),
-        (None, None) => Manifest::fresh(home),
-        (None, Some(floor)) => Manifest::above(home, floor),
+    let previous = match (existing || media.stat(MANIFEST_NAME)?.is_some(), floor) {
+        (true, None) if mode == Some(DirectoryMode::CreateOnly) => {
+            return Err(Error::DirectoryOccupied)
+        }
+        (true, None) => Manifest::decode(&read_all(media, MANIFEST_NAME)?)?,
+        (true, Some(_)) => return Err(Error::SeedOverHistory),
+        (false, None) => Manifest::fresh(home),
+        (false, Some(floor)) => Manifest::above(home, floor),
     };
     if previous.home != home {
         return Err(Error::ForeignHome {
@@ -115,7 +127,30 @@ pub(crate) fn recover(
             found: previous.home,
         });
     }
+    Ok(previous)
+}
+
+/// Locks the media and runs recovery. With a `floor`, the media must be
+/// empty, and the store it starts resumes strictly above the floor.
+pub(crate) fn recover(
+    media: &dyn Media,
+    home: HomeId,
+    floor: Option<Stamp>,
+    mode: Option<DirectoryMode>,
+) -> Result<Recovered, Error> {
+    let previous = admitted_manifest(media, home, floor, mode)?;
     let scan = scan::scan(media, &previous)?;
+    // An interrupted initialization may have reserved an epoch and
+    // written a segment header without ever committing a home.
+    if mode == Some(DirectoryMode::ExistingOnly)
+        && previous.roots.is_empty()
+        && scan.records.is_empty()
+    {
+        return Err(Error::NotFound {
+            name: "committed home".into(),
+        });
+    }
+    let table = load_pages(media, &previous)?;
     if let Some(segment) = scan.chain.last() {
         sync_full(media, &segment.name())?;
     }
@@ -136,7 +171,7 @@ pub(crate) fn recover(
             .name(),
         )?;
     }
-    let table = load_pages(media, &manifest)?;
+    remove_unpublished_indexes(media, &manifest)?;
     let report = RecoveryReport {
         epoch,
         recovery_cut: Lsn::new(scan.last_lsn),
@@ -208,9 +243,17 @@ fn repair_tail(media: &dyn Media, home: HomeId, scan: &WalScan) -> Result<(WalTi
     ))
 }
 
-/// The page table the manifest names; index files of unpublished
-/// checkpoints are removed.
+/// Decode the published index before reserving the epoch. A broken
+/// index must not advance the manifest or discard other indexes.
 fn load_pages(media: &dyn Media, manifest: &Manifest) -> Result<PageTable, Error> {
+    if manifest.page_index == 0 {
+        return Ok(PageTable::default());
+    }
+    let current = index_name(manifest.page_index);
+    PageTable::decode_index(&current, &read_all(media, &current)?)
+}
+
+fn remove_unpublished_indexes(media: &dyn Media, manifest: &Manifest) -> Result<(), Error> {
     let current = index_name(manifest.page_index);
     for file in media.list("pages")? {
         let name = format!("pages/{file}");
@@ -218,8 +261,5 @@ fn load_pages(media: &dyn Media, manifest: &Manifest) -> Result<PageTable, Error
             media.remove(&name)?;
         }
     }
-    if manifest.page_index == 0 {
-        return Ok(PageTable::default());
-    }
-    PageTable::decode_index(&current, &read_all(media, &current)?)
+    Ok(())
 }

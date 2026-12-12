@@ -56,6 +56,8 @@ pub enum Error {
     },
     /// The media belongs to another home.
     ForeignHome { expected: HomeId, found: HomeId },
+    /// A create-only open found an occupied directory.
+    DirectoryOccupied,
     /// A seeded open found media that already holds a store.
     SeedOverHistory,
     /// A configuration value is outside its legal range.
@@ -151,6 +153,9 @@ impl fmt::Display for Error {
                 f,
                 "the media holds home {found} but home {expected} was requested; open the media that belongs to this home"
             ),
+            Self::DirectoryOccupied => f.write_str(
+                "the directory is occupied; create a home in an empty directory",
+            ),
             Self::SeedOverHistory => write!(
                 f,
                 "the media already holds a store; seed a store only onto empty media"
@@ -231,6 +236,7 @@ impl Error {
             Self::Crashed => ErrorSpec::new("STORE_CRASHED", Internal, FINAL, true, 503, "Reopen the store to run recovery."),
             Self::Corrupt { .. } => ErrorSpec::new("STORE_CORRUPT", Internal, FINAL, true, 500, "Restore the artifact from a replica or run scrub."),
             Self::ForeignHome { .. } => ErrorSpec::new("STORE_FOREIGN_HOME", Validation, FINAL, true, 409, "Open the media that belongs to this home."),
+            Self::DirectoryOccupied => ErrorSpec::new("STORE_DIRECTORY_OCCUPIED", Conflict, FINAL, true, 409, "Create a home in an empty directory."),
             Self::SeedOverHistory => ErrorSpec::new("STORE_SEED_OVER_HISTORY", Validation, FINAL, true, 409, "Seed a store only onto empty media."),
             Self::InvalidConfig { .. } => ErrorSpec::new("STORE_INVALID_CONFIG", Validation, FINAL, true, 422, "Correct the configuration value the message names."),
             Self::BudgetExceeded { .. } => ErrorSpec::new("STORE_BUDGET_EXCEEDED", Unavailable, RETRY, true, 503, "Retry after pins are released or a checkpoint runs, or raise the budget."),
@@ -264,6 +270,7 @@ impl From<Error> for io::Error {
         let kind = match &error {
             Error::Media { kind, .. } => *kind,
             Error::NotFound { .. } | Error::BlobMissing { .. } => io::ErrorKind::NotFound,
+            Error::DirectoryOccupied => io::ErrorKind::AlreadyExists,
             Error::SeekBeforeStart => io::ErrorKind::InvalidInput,
             Error::InvalidName { .. }
             | Error::WriterLocked

@@ -1,0 +1,16 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["op", "answer", "changed"],
+  "states": [
+    { "op": "start", "answer": "start", "changed": false },
+    { "op": "existing", "answer": "refused", "changed": false },
+    { "op": "create", "answer": "created", "changed": true },
+    { "op": "existing", "answer": "refused", "changed": false },
+    { "op": "create", "answer": "refused", "changed": false },
+    { "op": "close", "answer": "closed", "changed": false },
+    { "op": "wrong", "answer": "refused", "changed": false },
+    { "op": "create", "answer": "refused", "changed": false },
+    { "op": "existing", "answer": "opened", "changed": true },
+    { "op": "close", "answer": "closed", "changed": false }
+  ]
+}

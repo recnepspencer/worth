@@ -130,8 +130,8 @@ pub use worth_relational::{
 };
 pub use worth_signal::{MissedTicks, Temporal, Tick, TickSpan};
 pub use worth_store::{
-    BlobReader, CacheStats, FsMedia, Media, MediaCounterSnapshot, RamDisk, RamMedia, ReclaimLimits,
-    ReclaimReport, ScrubReport, SharedCachePool, StorageBudgetEnvelope,
+    BlobReader, CacheStats, DirectoryMode, FsMedia, Media, MediaCounterSnapshot, RamDisk, RamMedia,
+    ReclaimLimits, ReclaimReport, ScrubReport, SharedCachePool, StorageBudgetEnvelope,
 };
 pub use worth_value::{
     BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,

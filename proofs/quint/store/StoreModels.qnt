@@ -3,11 +3,13 @@
 //
 // Assumptions & Code-Path Map
 //
-// System guarantee: the conjunction of DoubleCrashRecovery.qnt (`Safe`),
+// System guarantee: DirectoryOpen.qnt (Safe, OpensDirectory) and
+// the conjunction of DoubleCrashRecovery.qnt (`Safe`),
 // UnifiedCheckpoint.qnt (`Recoverable`) and BlobStagingGc.qnt (`Safe`) for the
 // production parameters (`Recovers`, `Checkpoints`, `Collects`).
 // Assumptions: each mutant below negates one assumption the models list in
 // their own headers, each tied there to the Rust symbol enforcing it:
+//   Directory mutants                 -> DirectoryOpen.qnt header
 //   ReusesTheEpoch, ReservesInMemory   -> recovery/mod.rs `recover` (A2)
 //   RecordsAnUnsyncedCut               -> recovery/mod.rs `recover` (A1)
 //   MintsBeforeSync                    -> wal/group_commit.rs durable rounds
@@ -93,4 +95,23 @@ module CollectsYoungBlobs {
 module IgnoresReaders {
   import BlobStagingGc(HONOUR_PINS = false, ABORT_DELETES_CHUNKS = false, HONOUR_LEASES = true, SPARE_YOUNG = true).*
     from "./BlobStagingGc"
+}
+
+module OpensDirectory {
+  import DirectoryOpen(defect = "none").* from "./DirectoryOpen"
+}
+module IgnoresWriter {
+  import DirectoryOpen(defect = "writer").* from "./DirectoryOpen"
+}
+module Recreates {
+  import DirectoryOpen(defect = "recreate").* from "./DirectoryOpen"
+}
+module OpensEmpty {
+  import DirectoryOpen(defect = "empty").* from "./DirectoryOpen"
+}
+module IgnoresHome {
+  import DirectoryOpen(defect = "foreign").* from "./DirectoryOpen"
+}
+module WritesOnRefusal {
+  import DirectoryOpen(defect = "early").* from "./DirectoryOpen"
 }

@@ -1,5 +1,6 @@
 //! The open store: one home's WAL, pages and blobs on one media.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -11,14 +12,21 @@ use crate::media::FusedMedia;
 use crate::recovery::{recover, Recovered};
 use crate::wal::{Need, RecordPayload, WalLog, WalSettings};
 use crate::{
-    BlobStore, Commit, Durability, DurablyCommitted, Error, Lsn, Media, MediaCounterSnapshot,
-    PagedNodeStore, PendingCommit, Recovery, StoreConfig,
+    BlobStore, Commit, DirectoryMode, Durability, DurablyCommitted, Error, FsMedia, Lsn, Media,
+    MediaCounterSnapshot, PagedNodeStore, PendingCommit, Recovery, StoreConfig,
 };
 
 /// Numbers every open in this process, so a [`PendingCommit`] names the one
 /// open that issued it: two stores may share a home and an epoch (two copies
 /// of one home on different media), but never an open.
 static NEXT_OPEN: AtomicU64 = AtomicU64::new(1);
+
+/// The target of one open. Keep the path unopened until the caller's
+/// program and configuration have been admitted.
+pub enum StoreSource {
+    Shared(Arc<dyn Media>),
+    Directory(PathBuf, DirectoryMode),
+}
 
 /// One home's physical storage.
 ///
@@ -53,7 +61,12 @@ impl Store {
         media: Arc<dyn Media>,
         config: StoreConfig,
     ) -> Result<(Self, Recovery), Error> {
-        Self::recovered(media, config, None)
+        Self::open_from(StoreSource::Shared(media), config)
+    }
+
+    /// Opens the requested target under the store's writer lock.
+    pub fn open_from(source: StoreSource, config: StoreConfig) -> Result<(Self, Recovery), Error> {
+        Self::recovered(source, config, None)
     }
 
     /// Starts a store on empty `media` whose log resumes strictly above
@@ -67,15 +80,21 @@ impl Store {
         config: StoreConfig,
         floor: Stamp,
     ) -> Result<(Self, Recovery), Error> {
-        Self::recovered(media, config, Some(floor))
+        Self::recovered(StoreSource::Shared(media), config, Some(floor))
     }
 
     fn recovered(
-        media: Arc<dyn Media>,
+        source: StoreSource,
         config: StoreConfig,
         floor: Option<Stamp>,
     ) -> Result<(Self, Recovery), Error> {
         config.validate()?;
+        let (media, mode): (Arc<dyn Media>, _) = match source {
+            StoreSource::Shared(media) => (media, None),
+            StoreSource::Directory(path, mode) => {
+                (Arc::new(FsMedia::open_path(&path, Some(mode))?), Some(mode))
+            }
+        };
         let fused = FusedMedia::new(media);
         let health = fused.health();
         let media: Arc<dyn Media> = Arc::new(fused);
@@ -84,7 +103,7 @@ impl Store {
             tip,
             table,
             recovery,
-        } = recover(media.as_ref(), config.home, floor)?;
+        } = recover(media.as_ref(), config.home, floor, mode)?;
         let settings = WalSettings {
             home: config.home,
             epoch: manifest.epoch,

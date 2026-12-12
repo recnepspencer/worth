@@ -10,8 +10,9 @@ invariant violated) within the same bound. The bound covers every
 counterexample the mutants need (the longest, a reused epoch, takes 9 steps;
 the blob mutants take at most 6). Each model's witness scenario must be
 reached on the unmutated model by simulation and by Apalache within the same
-bound, so no invariant holds vacuously. Then the ITF traces the worth-store
-suite records from the real store are replayed: `recovery.itf.json`
+bound, so no invariant holds vacuously. Then replay the ITF traces:
+`directory.itf.json` from worth-query-host (tests/suite/directory_open.rs)
+through `DirectoryOpenTrace`, and the worth-store traces: `recovery.itf.json`
 (tests/suite/formal_vectors.rs) through `DoubleCrashRecoveryTrace`, and
 `checkpoint.itf.json` and `blob_gc.itf.json` (tests/suite/quint_traces.rs)
 through `UnifiedCheckpointTrace` and `BlobStagingGcTrace`. Rows run
@@ -37,6 +38,12 @@ SAMPLES, STEPS = "5000", "14"
 
 # (module, invariant, must hold, Apalache step bound)
 RUNS: list[tuple[str, str, bool, str]] = [
+    ("OpensDirectory", "Safe", True, "4"),
+    ("IgnoresWriter", "Safe", False, "4"),
+    ("Recreates", "Safe", False, "4"),
+    ("OpensEmpty", "Safe", False, "4"),
+    ("IgnoresHome", "Safe", False, "4"),
+    ("WritesOnRefusal", "Safe", False, "4"),
     ("Recovers", "Safe", True, RECOVERY),
     ("ReusesTheEpoch", "StampsNeverReissued", False, RECOVERY),
     ("ReservesInMemory", "FramesWithinReservation", False, RECOVERY),
@@ -56,6 +63,9 @@ RUNS: list[tuple[str, str, bool, str]] = [
 
 # (module, witness scenario, Apalache step bound)
 WITNESSES: list[tuple[str, str, str]] = [
+    ("OpensDirectory", "witnessCompetition", "4"),
+    ("OpensDirectory", "witnessReopen", "4"),
+    ("OpensDirectory", "witnessInterrupted", "4"),
     ("Recovers", "witnessDoubleCrashReplay", RECOVERY),
     ("Checkpoints", "witnessPublishedAndRetired", CHECKPOINT),
     ("Collects", "witnessReaderAlone", BLOBS),
@@ -64,6 +74,7 @@ WITNESSES: list[tuple[str, str, str]] = [
 
 # (model file, trace module, recorded trace)
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
+    (HERE / "DirectoryOpen.qnt", "DirectoryOpenTrace", HERE / "directory.itf.json"),
     (HERE / "DoubleCrashRecoveryTrace.qnt", "DoubleCrashRecoveryTrace", HERE / "recovery.itf.json"),
     (HERE / "UnifiedCheckpoint.qnt", "UnifiedCheckpointTrace", HERE / "checkpoint.itf.json"),
     (HERE / "BlobStagingGc.qnt", "BlobStagingGcTrace", HERE / "blob_gc.itf.json"),

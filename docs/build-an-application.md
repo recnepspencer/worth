@@ -399,6 +399,33 @@ learns nothing about grants or groups it may not see.
   functions (`.produce::<W, E>(..)`) and schedule handlers
   (`.on_schedule::<A>(..)`) before `.open()`.
 
+For separate **New** and **Open** commands, pass the path directly to
+the builder. A drive application can enroll its owner on creation and look
+up that same principal on reopen.
+
+```rust
+use worth_query_host::{DirectoryMode, Home, PrincipalStatus};
+
+let (drive, _) = Home::<Drive>::directory(&path, DirectoryMode::CreateOnly, config.clone()).open()?;
+let owner = drive.governance().register_principal(b"owner")?;
+drop(drive);
+
+let (drive, _) = Home::<Drive>::directory(&path, DirectoryMode::ExistingOnly, config).open()?;
+let (found, status) = drive.governance().find_principal(b"owner")?;
+assert_eq!((found, status), (owner, PrincipalStatus::Active));
+```
+
+`CreateOnly` accepts a missing or empty directory. A competing creator
+cannot reopen the winner's home, even after it closes. `ExistingOnly`
+requires an existing lock file, a matching `HomeId` and a checkpoint
+root or journal record. It leaves missing paths and empty media untouched.
+Both use the ordinary writer lock and accept the same producer and schedule
+registrations. A successful reopen runs normal recovery and advances the
+epoch. Enrollment is a separate governance write while the creator holds
+the lock. If interrupted, opening an existing home never retries enrollment.
+The physical identity check compares `HomeId` only. It does not verify that
+two programs using the same ID have matching declarations.
+
 **Configuration.** `HomeConfig::desktop_default` and `server_default` choose
 production clocks and budgets. Builder methods tune the config further:
 `workers`, `storage_budget`, `execution_budget`, `live_capacity`, `fresh_auth`, `memo_budget`,

@@ -1,12 +1,12 @@
 //! Production [`Media`] over one directory of a real filesystem.
 
+mod opening;
 #[cfg(windows)]
 mod windows_namespace;
 
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, Write};
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -44,6 +44,7 @@ fn validate_path(name: &str) -> Result<(), Error> {
 /// reparse points beneath the root are refused.
 pub struct FsMedia {
     root: Dir,
+    mode: Option<crate::DirectoryMode>,
     lock: Mutex<Option<File>>,
     known_dirs: Mutex<BTreeSet<String>>,
     appends: ArtifactAppendHandleCache,
@@ -54,29 +55,6 @@ pub struct FsMedia {
 }
 
 impl FsMedia {
-    /// Opens (creating if missing) the directory at `path` as media.
-    pub fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
-        Self::open_path(path.as_ref())
-    }
-
-    fn open_path(path: &Path) -> Result<Self, Error> {
-        let display = path.display().to_string();
-        std::fs::create_dir_all(path).map_err(|e| Error::io(MediaOp::Lock, &display, &e))?;
-        let root = Dir::open_ambient_dir(path, cap_std::ambient_authority())
-            .map_err(|e| Error::io(MediaOp::Lock, &display, &e))?;
-        #[cfg(windows)]
-        windows_namespace::require_local_ntfs(&root)
-            .map_err(|e| Error::io(MediaOp::SyncNamespace, &display, &namespace_error(e)))?;
-        Ok(Self {
-            root,
-            lock: Mutex::new(None),
-            known_dirs: Mutex::new(BTreeSet::from([String::new()])),
-            appends: ArtifactAppendHandleCache::default(),
-            counters: Arc::default(),
-            staging: AtomicU64::new(0),
-        })
-    }
-
     fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         mutex
             .lock()
@@ -178,21 +156,7 @@ impl FsMedia {
 
 impl Media for FsMedia {
     fn lock(&self) -> Result<(), Error> {
-        let mut held = Self::guard(&self.lock);
-        if held.is_some() {
-            return Ok(());
-        }
-        let file = self
-            .open_file(LOCK_NAME, &Self::retained_file())
-            .map_err(|e| Error::io(MediaOp::Lock, LOCK_NAME, &e))?;
-        match file.try_lock() {
-            Ok(()) => {
-                *held = Some(file);
-                Ok(())
-            }
-            Err(std::fs::TryLockError::WouldBlock) => Err(Error::WriterLocked),
-            Err(std::fs::TryLockError::Error(e)) => Err(Error::io(MediaOp::Lock, LOCK_NAME, &e)),
-        }
+        self.lock_directory()
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {

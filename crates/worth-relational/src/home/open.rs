@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, AtomicU64};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 
-use worth_store::{Media, Store};
+use worth_store::{Media, Store, StoreSource};
 use worth_value::{decode_admitted, DecodeBudget};
 
 use super::checkpoint::load;
@@ -56,7 +56,16 @@ impl Home {
         schema: Schema,
         config: HomeConfig,
     ) -> Result<(Self, OpenReport), Error> {
-        let (store, recovery) = Store::open_shared(media, config.store())?;
+        Self::open_from(StoreSource::Shared(media), schema, config)
+    }
+
+    /// The schema is admitted before the source acquires the writer lock.
+    pub fn open_from(
+        source: StoreSource,
+        schema: Schema,
+        config: HomeConfig,
+    ) -> Result<(Self, OpenReport), Error> {
+        let (store, recovery) = Store::open_from(source, config.store())?;
         let pages = Pages::with_blobs(store.pages().clone(), store.blobs().clone());
         let checkpointed = load(&store, &pages, config.home, recovery.roots())?;
         let checkpoint_loads = pages.loads();
