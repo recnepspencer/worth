@@ -278,7 +278,7 @@ pub(crate) fn take_tree<K, V, S>(
 where
     K: PageCodec + Ord + Clone,
     V: PageCodec + Clone,
-    S: PageCodec + Summary<K, V> + Send + Sync + 'static,
+    S: PageCodec + Summary<K, V> + PartialEq + Send + Sync + 'static,
     K: Send + Sync + 'static,
     V: Send + Sync + 'static,
 {
@@ -290,5 +290,8 @@ where
     let len = usize::try_from(len).map_err(|_| Error::Corrupt("tree length"))?;
     let summary = S::unwire(summary, incoming)?;
     summary.validate_length(len)?;
+    if incoming.pages().inspecting() {
+        super::inspect::tree::<K, V, S>(incoming.pages(), root, len, &summary)?;
+    }
     Ok(PTree::from_cold_root(store, root, len, summary))
 }

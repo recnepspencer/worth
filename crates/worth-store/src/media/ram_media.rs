@@ -32,6 +32,7 @@ pub struct RamMedia {
 /// How a write lands: whole, or torn after `keep` bytes.
 #[derive(Clone, Copy)]
 enum Landing {
+    Visible,
     Whole,
     Torn(usize),
 }
@@ -91,7 +92,15 @@ impl RamMedia {
             FaultAction::Proceed => apply(&mut state, Landing::Whole),
             FaultAction::Crash(effect) => {
                 match effect {
-                    FaultEffect::CrashBefore => {}
+                    FaultEffect::VisibleReplaceSyncFailure if op == MediaOp::AtomicReplace => {
+                        apply(&mut state, Landing::Visible)?;
+                        return Err(Error::io(
+                            MediaOp::SyncNamespace,
+                            name,
+                            &std::io::Error::other("replacement directory flush failed"),
+                        ));
+                    }
+                    FaultEffect::VisibleReplaceSyncFailure | FaultEffect::CrashBefore => {}
                     // The crash supersedes what the landed operation would
                     // have returned: the caller only ever sees `Crashed`.
                     FaultEffect::CrashAfter => {
@@ -125,7 +134,7 @@ fn land(
     landing: Landing,
 ) -> Result<(), Error> {
     match landing {
-        Landing::Whole => state.write_at(name, offset, bytes, 0),
+        Landing::Whole | Landing::Visible => state.write_at(name, offset, bytes, 0),
         Landing::Torn(keep) => {
             let torn = bytes.get(..keep).unwrap_or(bytes);
             state.write_at(name, offset, torn, torn.len())
@@ -184,8 +193,12 @@ impl Media for RamMedia {
     }
 
     fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
-        self.run(MediaOp::AtomicReplace, name, |state, _| {
-            state.atomic_replace(name, bytes);
+        self.run(MediaOp::AtomicReplace, name, |state, landing| {
+            if matches!(landing, Landing::Visible) {
+                state.replace_visible(name, bytes);
+            } else {
+                state.atomic_replace(name, bytes);
+            }
             Ok(())
         })?;
         self.counters.atomic_replace(bytes.len());

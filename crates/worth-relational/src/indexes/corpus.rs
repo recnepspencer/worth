@@ -36,6 +36,14 @@ impl CorpusPages {
 /// scopes order.
 pub(super) type CorpusRootPages = [Option<PageRef>; 4];
 
+pub(super) fn inspect_roots(pages: &Pages, roots: CorpusRootPages) -> Result<(), Error> {
+    let [documents, postings, located, scopes] = roots;
+    pages.inspect_root::<DocumentKey, CorpusEntry, CorpusStats>(documents)?;
+    pages.inspect_root::<PostingKey, u32, Count>(postings)?;
+    pages.inspect_root::<EntityId, ScopeKey, Count>(located)?;
+    pages.inspect_root::<ScopeKey, u64, Count>(scopes)
+}
+
 pub(super) fn root_pages(roots: &CorpusRoots<CorpusPages>) -> CorpusRootPages {
     [
         roots.documents().copied(),

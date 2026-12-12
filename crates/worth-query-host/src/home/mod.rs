@@ -2,6 +2,7 @@
 //! census and close fence are the spine's own, and the handles every other
 //! subsystem reaches the spine through.
 
+mod backup;
 mod branch_records;
 mod due;
 pub use due::DueWork;
@@ -26,6 +27,7 @@ use worth_relational::{
 use worth_store::{Media, MediaCounterSnapshot, StoreSource};
 use worth_value::Timestamp;
 
+pub use backup::{BackupArchive, InstalledRelease, VerifiedBase};
 pub(crate) use branch_records::{line_key, BranchName};
 pub use branch_records::{Bookmark, HistoryLine};
 pub use fenced::DisclosureFingerprint;
@@ -264,14 +266,7 @@ impl Core {
         producers: &ProducerRegistry,
         owner: Option<InitialOwner>,
     ) -> Result<(Arc<Self>, OpenReport), Error> {
-        config.check(&program)?;
-        let governed = program.governed(&authorization);
-        let outputs = |layouts: &_| producers.outputs(&program, layouts);
-        let lowered = Lowered::lower(
-            &program,
-            governed.policy().clone(),
-            (config.transitions, &outputs),
-        )?;
+        let lowered = backup::lower(&program, &authorization, &config, producers)?;
         let (rel, report) = worth_relational::Home::open_from(
             source,
             lowered.schema.clone(),

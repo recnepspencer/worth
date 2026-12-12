@@ -60,7 +60,11 @@ pub(crate) fn take_heads(
     incoming: &mut Incoming<'_>,
 ) -> Result<DerivedHeads, Error> {
     let mut entries = Vec::with_capacity(wires.len());
+    let mut previous = None;
     for (branch, (head, ((revision, deferred), tree))) in wires {
+        if previous.replace(branch).is_some_and(|last| last >= branch) {
+            return Err(Error::Corrupt("derived head order"));
+        }
         let parts = ColdParts {
             revision,
             deferred,

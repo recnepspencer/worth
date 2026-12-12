@@ -38,6 +38,10 @@ pub enum Error {
     /// The relational spine refused.
     Relational(Box<worth_relational::Error>),
     Store(Box<worth_store::Error>),
+    BackupIndeterminate {
+        id: Box<worth_store::BackupId>,
+    },
+    SpeculativeBranches,
     Authz(Box<worth_authz::Error>),
     /// Work stopped: cancelled, timed out or over budget.
     Exec(worth_exec::Error),
@@ -168,6 +172,8 @@ impl fmt::Display for Error {
             Self::Declaration(e) => write!(f, "declaration: {e}"),
             Self::Relational(e) => write!(f, "{e}"),
             Self::Store(e) => write!(f, "store: {e}"),
+            Self::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.fmt(f),
+            Self::BackupIndeterminate { id } => worth_store::Error::BackupIndeterminate { id: **id }.fmt(f),
             Self::Authz(e) => write!(f, "authorization: {e}"),
             Self::Exec(e) => write!(f, "execution stopped: {e}"),
             Self::Unsupported { item, why } => write!(f, "`{item}` cannot open: {why}"),
@@ -215,6 +221,8 @@ impl Error {
             Self::Relational(error) => error.stop(),
             Self::Declaration(_)
             | Self::Store(_)
+            | Self::SpeculativeBranches
+            | Self::BackupIndeterminate { .. }
             | Self::Authz(_)
             | Self::Unsupported { .. }
             | Self::Undeclared { .. }
@@ -270,7 +278,9 @@ impl Error {
                     None
                 }
             }
-            Self::AggregateOverflow { .. }
+            Self::BackupIndeterminate { .. }
+            | Self::SpeculativeBranches
+            | Self::AggregateOverflow { .. }
             | Self::Declaration(_)
             | Self::Authz(_)
             | Self::Exec(_)

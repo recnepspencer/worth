@@ -1835,6 +1835,46 @@ before closing the home. Release any independently held sessions first.
 
 ## 10. Inspect and certify
 
+**Back up an exact cut.** Use the trusted Home, never a Session. Assign a
+unique 32-byte deployment identity to the installed build and lineage. Keep
+it with the release configuration, not just in the archive. Supply a fresh
+32-byte attempt for each copy and a separate empty directory for the first
+archive. Use `BackupArchive::open` for later attempts in that directory.
+
+```rust
+let release = builder.installed_release(deployment)?;
+let (home, _) = builder.open()?;
+let mut archive = BackupArchive::create(destination)?;
+let request = BackupRequest { attempt, deployment, limits };
+let receipt = home.storage().backup(&mut archive, request)?;
+let trusted_id = receipt.id.to_bytes();
+```
+
+Save all 64 bytes of `trusted_id` outside the backup. The attempt locates
+the descriptor; its digest authenticates it against that external record.
+For `Error::BackupIndeterminate { id }`, retain that exact ID. A visible
+descriptor may not survive a crash. `archive.confirm_completion(*id, limits)`
+rechecks the entire copy and durably reinstalls the same descriptor under
+one lock. Repeat with the same ID if still indeterminate. If absent or
+conflicting, investigate and use a fresh attempt for a new copy. Never use
+`discover(attempt)` as the source of an expected digest.
+
+On a disconnected machine rebuild `release` with `installed_release` on
+the matching builder without opening the source.
+
+```rust
+let archive = BackupArchive::open(destination)?;
+let verified = archive.verify(BackupId::from_bytes(trusted_id), limits)?;
+let report = verified.inspect(&release, limits)?;
+```
+
+Set `RecoveryLimits` for unique parts, part bytes,
+page depth, logical blob bytes and inspected entries. Limits are inclusive;
+zero is not unlimited. The report describes the exact cut, MAIN, clock
+floor, structural counts and excluded upload custody. Protect the archive
+as you would the original storage. This is structural verification, not a
+restore, permission to resume work, or replay to a later point in time.
+
 - **Inspection.** `worth-devtools` docks an inspector on a session. It
   shows rows, history, branches and tapped transactions exactly as that
   session may see them. The `worth-devtools` binary inspects, verifies and

@@ -44,6 +44,7 @@ fn validate_path(name: &str) -> Result<(), Error> {
 /// reparse points beneath the root are refused.
 pub struct FsMedia {
     root: Dir,
+    archive: bool,
     mode: Option<crate::DirectoryMode>,
     lock: Mutex<Option<File>>,
     writer: Arc<AtomicBool>,
@@ -145,6 +146,14 @@ impl FsMedia {
 
     fn check(&self, name: &str) -> Result<(), Error> {
         validate_path(name)?;
+        if self.archive {
+            match self.root.symlink_metadata(name) {
+                Ok(metadata) if !metadata.is_file() => return Err(Error::DirectoryOccupied),
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(Error::io(MediaOp::Stat, name, &error)),
+            }
+        }
         if name == LOCK_NAME {
             return Err(Error::InvalidName {
                 name: name.to_owned(),

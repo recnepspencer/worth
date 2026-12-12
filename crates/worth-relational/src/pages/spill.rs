@@ -83,9 +83,13 @@ impl<T: PageCodec> PageCodec for Spilled<T> {
         if wire != 0 {
             return Err(Error::Corrupt("spilled value tag"));
         }
-        Ok(Self::Cold {
+        let value = Self::Cold {
             pages: incoming.pages().clone(),
             page: incoming.link()?,
-        })
+        };
+        if incoming.pages().inspecting() {
+            value.load()?;
+        }
+        Ok(value)
     }
 }

@@ -75,6 +75,7 @@ impl Gate {
 /// Which media operation a [`GatedMedia`] gates.
 #[derive(Clone, Copy)]
 pub(crate) enum Gated {
+    ArchiveSync,
     /// A sync of the write-ahead log.
     WalSync,
     Manifest,
@@ -198,6 +199,9 @@ impl Media for GatedMedia {
     }
 
     fn sync(&self, name: &str, strength: SyncStrength) -> Result<AchievedDurability, Error> {
+        if matches!(self.gated, Gated::ArchiveSync) && name.contains("-1-") {
+            self.gate.pass();
+        }
         if matches!(self.gated, Gated::WalSync) && name.starts_with("wal") {
             self.gate.pass();
         }

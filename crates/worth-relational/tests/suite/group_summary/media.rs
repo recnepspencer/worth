@@ -74,14 +74,22 @@ fn damaged(change: &str) -> (RamDisk, EntityId, EntityId) {
         }
         // Inline frame and column tag, branch tag and child count, first
         // typed key (40 bytes), then adjacent length and measured count.
-        if change == "child" {
+        if matches!(change, "child" | "sum") {
             if bytes.get(16) == Some(&1)
                 && bytes.get(21..37) == Some(&owner.to_le_bytes())
                 && bytes.get(37..45) == Some(&7i64.to_le_bytes())
                 && !links.is_empty()
             {
                 assert_eq!(bytes[61..69], bytes[69..77]);
-                bytes[69] ^= 1;
+                if change == "sum" {
+                    for (offset, delta) in [(77, 1), (149, -1)] {
+                        let field = &mut bytes[offset..offset + 16];
+                        let amount = i128::from_le_bytes(field[..].try_into().unwrap());
+                        field.copy_from_slice(&(amount + delta).to_le_bytes());
+                    }
+                } else {
+                    bytes[69] ^= 1;
+                }
                 changed.set(true);
             }
             return;
@@ -121,6 +129,37 @@ fn damaged(change: &str) -> (RamDisk, EntityId, EntityId) {
     assert!(changed.get(), "no {change} mutation");
     store.checkpoint(&[top], store.last_lsn()).unwrap();
     (disk, owner, row)
+}
+
+#[test]
+fn backup_recomputes_child_sums_even_when_the_parent_total_and_counts_match() {
+    use worth_store::{BackupArchive, BackupRequest, DirectoryMode, RecoveryLimits};
+    let (disk, _, _) = damaged("sum");
+    let home = super::open(&disk, schema(), &clock());
+    let mut archive = BackupArchive::on_media(
+        std::sync::Arc::new(RamMedia::new(&RamDisk::new())),
+        DirectoryMode::CreateOnly,
+    )
+    .unwrap();
+    let limits = RecoveryLimits::default();
+    let request = BackupRequest {
+        attempt: [1; 32],
+        deployment: [2; 32],
+        limits,
+    };
+    let receipt = home.backup(&mut archive, request, [3; 32]).unwrap();
+    let verified = archive.verify(receipt.id, limits).unwrap();
+    assert_eq!(
+        worth_relational::inspect_checkpoint(
+            &verified,
+            receipt.cut.home,
+            [2; 32],
+            [3; 32],
+            &schema(),
+            limits
+        ),
+        Err(Error::Corrupt("checkpoint subtree measure"))
+    );
 }
 
 #[test]

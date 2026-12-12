@@ -6,11 +6,11 @@
     clippy::indexing_slicing,
     clippy::as_conversions,
     clippy::let_underscore_must_use,
-    reason = "tests fail loudly on an unexpected refusal, index fixtures they built, \
-              and discard commit receipts whose content the scenario does not inspect"
+    reason = "tests index known fixtures, fail loudly and discard unrelated receipts"
 )]
 mod suite {
     mod acknowledged_wal;
+    mod backup;
     mod blob_compaction_crashes;
     mod blob_disk;
     mod blob_lease_log_bounds;

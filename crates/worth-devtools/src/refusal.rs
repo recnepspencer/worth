@@ -10,6 +10,8 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::Declaration(_) => "worth.declaration",
         HostError::Relational(_) => relational_code(error),
         HostError::Store(_) => "worth.store",
+        HostError::BackupIndeterminate { .. } => "worth.backup_indeterminate",
+        HostError::SpeculativeBranches => "worth.speculative_branches",
         HostError::Authz(_) => "worth.authorization",
         HostError::Exec(_) => "worth.execution_stopped",
         HostError::Unsupported { .. } => "worth.unsupported",

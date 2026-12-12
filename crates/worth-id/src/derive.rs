@@ -115,6 +115,11 @@ domains! {
     HttpKey => "worth.http.key.v1",
     HttpRequest => "worth.http.request.v1",
     HttpRepresentation => "worth.http.representation.v1",
+    RecoveryPage => "worth.recovery.page.v1",
+    RecoveryPart => "worth.recovery.part.v1",
+    RecoveryInventory => "worth.recovery.inventory.v1",
+    RecoveryBase => "worth.recovery.base.v1",
+    RecoveryLineage => "worth.recovery.lineage.v1",
 }
 
 /// A running domain-separated SHA-256 over one domain's input grammar.

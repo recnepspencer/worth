@@ -200,6 +200,9 @@ impl IndexSet {
                         } else {
                             FieldPolicy::Open
                         };
+                        if roots & !0x0f != 0 {
+                            return Err(Error::Corrupt("text root mask"));
+                        }
                         let mut pages = [None; 4];
                         for (bit, page) in pages.iter_mut().enumerate() {
                             if roots & (1 << bit) != 0 {

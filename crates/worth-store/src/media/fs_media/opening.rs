@@ -13,6 +13,52 @@ use super::{ArtifactAppendHandleCache, FsMedia, LOCK_NAME};
 use crate::{DirectoryMode, Error, MediaOp};
 
 impl FsMedia {
+    pub(crate) fn archive_directory(path: &Path, mode: DirectoryMode) -> Result<Self, Error> {
+        for component in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
+            if component.as_os_str().is_empty() {
+                continue;
+            }
+            match std::fs::symlink_metadata(component) {
+                Ok(metadata) => {
+                    if !metadata.is_dir() {
+                        return Err(Error::DirectoryOccupied);
+                    }
+                    #[cfg(windows)]
+                    {
+                        use std::os::windows::fs::MetadataExt;
+                        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+                        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                            return Err(Error::DirectoryOccupied);
+                        }
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(Error::io(
+                        MediaOp::Lock,
+                        &path.display().to_string(),
+                        &error,
+                    ))
+                }
+            }
+        }
+        let mut media = Self::open_path(path, Some(mode))?;
+        media.archive = true;
+        media.require_plain_files()?;
+        Ok(media)
+    }
+
+    pub(crate) fn require_plain_files(&self) -> Result<(), Error> {
+        let fail = |error| Error::io(MediaOp::List, "", &error);
+        for entry in self.root.entries().map_err(fail)? {
+            let entry = entry.map_err(fail)?;
+            if !entry.file_type().map_err(fail)?.is_file() {
+                return Err(Error::DirectoryOccupied);
+            }
+        }
+        Ok(())
+    }
+
     /// Opens (creating if missing) the directory at `path` as media.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
         Self::open_path(path.as_ref(), None)
@@ -33,6 +79,7 @@ impl FsMedia {
             .map_err(|e| Error::io(MediaOp::SyncNamespace, &display, &namespace_error(e)))?;
         Ok(Self {
             root,
+            archive: false,
             mode,
             lock: Mutex::new(None),
             writer: Arc::default(),

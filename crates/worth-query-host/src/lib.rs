@@ -70,8 +70,8 @@ pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{
-    DisclosureFingerprint, DueWork, Governance, Home, HomeStorage, ObservedValue, PrincipalId,
-    ReportConnection, ReportStatus,
+    BackupArchive, DisclosureFingerprint, DueWork, Governance, Home, HomeStorage, InstalledRelease,
+    ObservedValue, PrincipalId, ReportConnection, ReportStatus, VerifiedBase,
 };
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
@@ -114,9 +114,9 @@ pub use worth_query_decl::{ActionPlanDigest, ProgramDecl};
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;
 pub use worth_relational::{
-    ActionReadiness, ApprovalOutcome, ApprovalProgress, BlobUpload, CausalBudget, DerivedCauseTree,
-    DerivedReport, EntityLineage, GateReadiness, ImpactReport, LeaseGrant, LeaseState,
-    MergeReadiness, ReadinessReason, StagedBlobId,
+    ActionReadiness, ApprovalOutcome, ApprovalProgress, BlobUpload, CausalBudget, CheckpointReport,
+    DerivedCauseTree, DerivedReport, EntityLineage, GateReadiness, ImpactReport, LeaseGrant,
+    LeaseState, MergeReadiness, ReadinessReason, StagedBlobId,
 };
 pub use worth_relational::{
     AspectMerge, Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind,
@@ -137,8 +137,9 @@ pub use worth_relational::{
 };
 pub use worth_signal::{MissedTicks, Temporal, Tick, TickSpan};
 pub use worth_store::{
-    BlobReader, CacheStats, DirectoryMode, FsMedia, Media, MediaCounterSnapshot, RamDisk, RamMedia,
-    ReclaimLimits, ReclaimReport, ScrubReport, SharedCachePool, StorageBudgetEnvelope,
+    BackupCut, BackupId, BackupReceipt, BackupRequest, BlobReader, CacheStats, DirectoryMode,
+    FsMedia, Media, MediaCounterSnapshot, RamDisk, RamMedia, ReclaimLimits, ReclaimReport,
+    RecoveryLimits, ScrubReport, SharedCachePool, StorageBudgetEnvelope,
 };
 pub use worth_value::{
     BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,

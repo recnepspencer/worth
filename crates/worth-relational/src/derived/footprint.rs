@@ -12,7 +12,7 @@ use crate::rows::{RowChange, RowKey};
 use crate::schema::Schema;
 use crate::Error;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub(crate) struct Footprint {
     aspects: u64,
     points: u128,

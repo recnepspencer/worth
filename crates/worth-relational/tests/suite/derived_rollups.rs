@@ -113,6 +113,69 @@ fn check_rollup_dependencies(home: &Home, total: EntityId, cells: &[EntityId]) {
 }
 
 #[test]
+fn backup_refolds_the_cold_derived_range_footprint() {
+    use worth_id::HomeId;
+    use worth_relational::{inspect_checkpoint, Error};
+    use worth_store::{
+        BackupArchive, BackupRequest, DirectoryMode, RamMedia, RecoveryLimits, Store, StoreConfig,
+    };
+
+    let disk = RamDisk::new();
+    let home = open(&disk, sheet(), &clock());
+    home.act(MAIN, |tx| {
+        let cell = CELLS.create(tx, SHEET, SCOPE)?;
+        tx.put(cell, VALUE, int(7))?;
+        TOTALLED.create(tx, SHEET, SCOPE)
+    })
+    .unwrap();
+    let inspect = |home: Home| {
+        let limits = RecoveryLimits::default();
+        let request = BackupRequest {
+            attempt: [1; 32],
+            deployment: [2; 32],
+            limits,
+        };
+        let mut archive = BackupArchive::on_media(
+            std::sync::Arc::new(RamMedia::new(&RamDisk::new())),
+            DirectoryMode::CreateOnly,
+        )
+        .unwrap();
+        let receipt = home.backup(&mut archive, request, [3; 32]).unwrap();
+        drop(home);
+        let base = archive.verify(receipt.id, limits).unwrap();
+        inspect_checkpoint(
+            &base,
+            receipt.cut.home,
+            request.deployment,
+            [3; 32],
+            &sheet(),
+            limits,
+        )
+    };
+    inspect(home).unwrap();
+    {
+        let config = StoreConfig::new(HomeId::from_bytes([9; 16]));
+        let (store, recovery) = Store::open(RamMedia::new(&disk), config).unwrap();
+        let root = recovery.roots()[0];
+        let pages = store.pages();
+        let mut manifest = pages.read(root).unwrap().to_vec();
+        assert_eq!(manifest[0], 0);
+        let footprint = manifest.last_chunk_mut::<41>().unwrap();
+        let ranges = &mut footprint[16..32];
+        assert_ne!(ranges, &[0; 16]);
+        ranges.fill(0);
+        let forged = pages
+            .write(&manifest, &pages.children(root).unwrap())
+            .unwrap();
+        store.checkpoint(&[forged], store.last_lsn()).unwrap();
+    }
+    assert_eq!(
+        inspect(open(&disk, sheet(), &clock())),
+        Err(Error::Corrupt("checkpoint subtree measure"))
+    );
+}
+
+#[test]
 fn totals_inside_the_cluster_they_sum_settle_in_one_pass_and_hydrate_cold() {
     let disk = RamDisk::new();
     let clock = clock();

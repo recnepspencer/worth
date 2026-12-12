@@ -12,6 +12,7 @@
 mod body;
 mod cache;
 mod codec;
+mod inspect;
 mod node;
 mod security;
 mod spill;
@@ -38,6 +39,7 @@ pub(crate) use spill::Spilled;
 #[derive(Clone)]
 pub(crate) struct Pages {
     shared: Arc<PagesShared>,
+    audit: Option<Arc<inspect::Audit>>,
 }
 
 // Cold nodes built during replay keep their reader. The successful Store
@@ -99,6 +101,7 @@ impl Pages {
 
     fn build(backing: Backing, bytes: u64) -> Self {
         Self {
+            audit: None,
             shared: Arc::new(PagesShared {
                 decoded: Arc::new(Ledger::new(bytes / DECODED_SHARE)),
                 backing,

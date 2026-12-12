@@ -93,6 +93,16 @@ pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
+pub(crate) fn content_id(
+    chunks: impl Iterator<Item = Result<Vec<u8>, crate::Error>>,
+) -> Result<BlobId, crate::Error> {
+    let mut hash = Sha256::new();
+    for chunk in chunks {
+        hash.update(chunk?);
+    }
+    Ok(BlobId(hash.finalize().into()))
+}
+
 /// Lowercase hexadecimal, two digits per byte.
 pub(crate) fn hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);

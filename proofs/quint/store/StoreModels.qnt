@@ -92,6 +92,22 @@ module PublishesUnsealed {
     from "./UnifiedCheckpoint"
 }
 
+module BacksUp {
+  import CheckpointBackup(HOLD = true, SYNC_FIRST = true, REQUIRE_VISIBLE = true).* from "./CheckpointBackup"
+}
+
+module DropsBackupPin {
+  import CheckpointBackup(HOLD = false, SYNC_FIRST = true, REQUIRE_VISIBLE = true).* from "./CheckpointBackup"
+}
+
+module PublishesBackupEarly {
+  import CheckpointBackup(HOLD = true, SYNC_FIRST = false, REQUIRE_VISIBLE = true).* from "./CheckpointBackup"
+}
+
+module ConfirmsMissingBackup {
+  import CheckpointBackup(HOLD = true, SYNC_FIRST = true, REQUIRE_VISIBLE = false).* from "./CheckpointBackup"
+}
+
 module Collects {
   import BlobStagingGc(HONOUR_PINS = true, ABORT_DELETES_CHUNKS = false, HONOUR_LEASES = true, SPARE_YOUNG = true).*
     from "./BlobStagingGc"

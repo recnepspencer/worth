@@ -75,6 +75,13 @@ pub struct HomeBuilder<P> {
 }
 
 impl<P: WorthProgram> HomeBuilder<P> {
+    pub fn installed_release(
+        &self,
+        deployment: [u8; 32],
+    ) -> Result<crate::InstalledRelease<P>, Error> {
+        crate::InstalledRelease::new(&self.config, &self.producers, deployment)
+    }
+
     fn new(source: StoreSource, config: HomeConfig) -> Self {
         Self {
             source,

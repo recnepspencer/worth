@@ -18,6 +18,7 @@ use worth_value::{
     TypeFingerprint, WorthBinaryValue,
 };
 
+use super::backup::PublishedCut;
 use super::declarations::Declarations;
 use super::{Home, Writer};
 use crate::commit::{
@@ -199,6 +200,13 @@ fn open_manifest(pages: &Pages, top: PageRef, declarations: Declarations) -> Res
     let (body, links) = read_body(pages, top)?;
     let mut manifest: Manifest = decode_admitted(&body, DecodeBudget::STORED)?;
     declarations.require(manifest.declarations)?;
+    if !manifest
+        .branches
+        .windows(2)
+        .all(|pair| matches!(pair, [left, right] if left.id < right.id))
+    {
+        return Err(Error::Corrupt("branch order"));
+    }
     let mut incoming = Incoming::new(pages, links);
     let home_rows = RowSpace::from_tree(take_tree(manifest.home_rows.take(), &mut incoming)?);
     let graph = CommitGraph {
@@ -271,7 +279,11 @@ pub(super) fn seed(
     let source = root.pages.writer()?;
     let links = links
         .into_iter()
-        .map(|link| transplant(source, store.pages(), link, &mut copied))
+        .map(|link| {
+            transplant(source, link, &mut copied, |body, links| {
+                Ok(store.pages().write(body, links)?)
+            })
+        })
         .collect::<Result<Vec<_>, Error>>()?;
     let top = write_body(store.pages(), &body, &links)?;
     store.checkpoint(&[top], store.last_lsn())?;
@@ -297,7 +309,7 @@ impl Home {
     /// [`Home::checkpoint`] past the admission fence, for a close.
     pub(super) fn checkpoint_unlocked(&self) -> Result<u64, Error> {
         let _one = self.checkpoint_guard()?;
-        self.checkpoint_locked(self.writer()?, |_| Ok(()), |(lsn, _), (), _, _| Ok(lsn))
+        self.checkpoint_locked(self.writer()?, |_| Ok(()), |cut, (), _, _| Ok(cut.lsn))
     }
 
     /// Keep checkpoint pages and blobs stable while other writers continue.
@@ -314,12 +326,7 @@ impl Home {
         &self,
         mut writer: MutexGuard<'_, Writer>,
         trace: impl FnOnce(&DbRoot) -> Result<T, Error>,
-        finish: impl FnOnce(
-            (u64, Arc<RootPin>),
-            T,
-            &DbRoot,
-            &[(Arc<Staged>, LogPosition)],
-        ) -> Result<R, Error>,
+        finish: impl FnOnce(PublishedCut, T, &DbRoot, &[(Arc<Staged>, LogPosition)]) -> Result<R, Error>,
     ) -> Result<R, Error> {
         writer.since_checkpoint = Some(Vec::new());
         let base = Arc::clone(&writer.root);
@@ -328,7 +335,7 @@ impl Home {
         let cold = self.cold_root(&base, lsn).map(|root| (root, trace(&base)));
         let mut writer = self.writer()?;
         let logged = writer.since_checkpoint.take().unwrap_or_default();
-        let ((mut cold, pin), traced) = cold?;
+        let ((mut cold, cut), traced) = cold?;
         for (staged, at) in &logged {
             resplice(&mut cold, staged, *at)?;
         }
@@ -336,7 +343,7 @@ impl Home {
         if writer.shown.is_empty() {
             *self.shared.published.write().map_err(|_| Error::Poisoned)? = Arc::clone(&writer.root);
         }
-        let result = finish((lsn.get(), pin), traced?, &writer.root, &logged);
+        let result = finish(cut, traced?, &writer.root, &logged);
         drop(writer);
         result
     }
@@ -347,13 +354,13 @@ impl Home {
         &self,
         base: &DbRoot,
         lsn: worth_store::Lsn,
-    ) -> Result<(DbRoot, Arc<RootPin>), Error> {
+    ) -> Result<(DbRoot, PublishedCut), Error> {
         let store = &self.shared.store;
         // The clock read now: no later reading is ever earlier, so the
         // mark recorded never runs ahead of what readers were shown.
         let (body, links) = flush(base, self.now()?.unix_micros(), self.shared.declarations)?;
         let top = write_body(store.pages(), &body, &links)?;
-        store.checkpoint(&[top], lsn)?;
+        let receipt = store.checkpoint(&[top], lsn)?;
         let opened = open_manifest(&base.pages, top, self.shared.declarations)?;
         let rows_of = |head| Ok(opened.graph.get(head)?.snapshot.rows.clone());
         let derived = repointed(&base.derived, rows_of, &opened.derived)?;
@@ -364,7 +371,15 @@ impl Home {
             _pin: Some(opened.pin.clone()),
             ..base.clone()
         };
-        Ok((cold, opened.pin))
+        Ok((
+            cold,
+            PublishedCut {
+                lsn: lsn.get(),
+                pin: opened.pin,
+                generation: receipt.generation,
+                authority_floor: opened.manifest.authority_clock,
+            },
+        ))
     }
 
     /// Runs `copy` over the root readers see while no checkpoint runs: the
@@ -375,19 +390,5 @@ impl Home {
     ) -> Result<R, Error> {
         let _one = self.checkpoint_guard()?;
         copy(&*self.root()?)
-    }
-
-    /// Tree nodes this home has persisted to its store's pages since it
-    /// opened. A checkpoint persists only the nodes it built since the
-    /// last: whatever is still on the pages it last wrote is linked again.
-    pub fn tree_persists(&self) -> Result<u64, Error> {
-        Ok(self.root()?.pages.persists())
-    }
-
-    /// Tree nodes this home has loaded from its store's pages since it
-    /// opened. A root a checkpoint left cold loads each node a read
-    /// reaches; a resident root loads none.
-    pub fn tree_loads(&self) -> Result<u64, Error> {
-        Ok(self.root()?.pages.loads())
     }
 }

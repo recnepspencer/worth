@@ -1,0 +1,5 @@
+error[E0599]: no method named `storage` found for reference `&Session<P>` in the current scope
+ --> tests/suite/ui/backup_session.rs:4:13
+  |
+4 |     session.storage();
+  |             ^^^^^^^ method not found in `&Session<P>`

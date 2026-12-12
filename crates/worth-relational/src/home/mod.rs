@@ -8,6 +8,7 @@
 mod action_plan;
 mod approval;
 mod authority_rows;
+mod backup;
 mod blind;
 mod blob_gc;
 mod break_glass;
@@ -71,6 +72,7 @@ use crate::view::{ReadView, Reader};
 use crate::Error;
 
 pub use action_plan::{ActionPlan, ActionReadiness, ApprovalOutcome, ReadinessReason};
+pub use backup::{inspect_checkpoint, CheckpointReport};
 pub use break_glass::{
     BreakGlassAudit, BreakGlassReason, BreakGlassRequest, Elevation, MAX_BREAK_GLASS_REASON,
     MAX_BREAK_GLASS_TTL,
@@ -160,6 +162,20 @@ pub struct Home {
 }
 
 impl Home {
+    /// Tree nodes this home has persisted to its store's pages since it
+    /// opened. A checkpoint persists only the nodes it built since the
+    /// last: whatever is still on the pages it last wrote is linked again.
+    pub fn tree_persists(&self) -> Result<u64, Error> {
+        Ok(self.root()?.pages.persists())
+    }
+
+    /// Tree nodes this home has loaded from its store's pages since it
+    /// opened. A root a checkpoint left cold loads each node a read
+    /// reaches; a resident root loads none.
+    pub fn tree_loads(&self) -> Result<u64, Error> {
+        Ok(self.root()?.pages.loads())
+    }
+
     /// The home lane, refused once a lost WAL append poisoned it: no
     /// publish, checkpoint or fork may build on a root the WAL may not hold.
     /// Maintenance (a checkpoint's snapshot and swap, a close's census)

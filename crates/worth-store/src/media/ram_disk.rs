@@ -193,6 +193,14 @@ impl DiskState {
         }
     }
 
+    pub(crate) fn replace_visible(&mut self, name: &str, bytes: &[u8]) {
+        self.live.remove(name);
+        *self.node_mut_or_create(name) = Node {
+            data: bytes.to_vec(),
+            synced: bytes.to_vec(),
+        };
+    }
+
     pub(crate) fn atomic_replace(&mut self, name: &str, bytes: &[u8]) {
         // The disk lock spans replacement and namespace sync. No handle
         // observes node identity, so reuse the slot instead of retaining

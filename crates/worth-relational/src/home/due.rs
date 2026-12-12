@@ -27,14 +27,20 @@ impl Page {
     }
 }
 
+pub(super) fn decode_turn(fields: &[Value]) -> Result<(u64, u64), Error> {
+    match fields {
+        [Value::UInt(dest), Value::UInt(lane)] if *lane <= 1 && *dest != ALL_DESTINATIONS => {
+            Ok((*dest, *lane))
+        }
+        _ => Err(Error::Corrupt("effect turn")),
+    }
+}
+
 pub(super) fn lanes(root: &DbRoot) -> Result<Page, Error> {
     let rows = &root.home_rows;
     let posture = EffectPosture::of(rows)?;
     let last = if let Some(turn) = rows.get(&turn_key())? {
-        let [Value::UInt(d), Value::UInt(l)] = turn.cell().as_ref() else {
-            return Err(Error::Corrupt("effect turn"));
-        };
-        Some((*d, *l))
+        Some(decode_turn(turn.cell())?)
     } else {
         None
     };

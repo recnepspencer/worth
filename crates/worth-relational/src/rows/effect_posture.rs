@@ -46,7 +46,7 @@ impl EffectPosture {
         cell(fields)
     }
 
-    fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
         const CORRUPT: Error = Error::Corrupt("effect posture row");
         let mut numbers = fields.iter().map(|field| {
             if let Value::UInt(number) = field {

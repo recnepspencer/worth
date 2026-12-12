@@ -21,6 +21,18 @@ fn outcomes(views: &[TapView]) -> Vec<(String, &'static str)> {
 }
 
 #[test]
+fn backup_refusals_have_distinct_stable_codes() {
+    let id = worth_query_host::BackupId::from_bytes([1; 64]);
+    let error = HostError::from(worth_store::Error::BackupIndeterminate { id });
+    assert_eq!(refusal_code(&error), "worth.backup_indeterminate");
+    assert!(matches!(error, HostError::BackupIndeterminate { id: actual } if *actual == id));
+    assert_eq!(
+        refusal_code(&HostError::SpeculativeBranches),
+        "worth.speculative_branches"
+    );
+}
+
+#[test]
 fn observation_refusals_have_distinct_stable_codes() {
     assert_eq!(
         refusal_code(&HostError::ObservationUnavailable),
