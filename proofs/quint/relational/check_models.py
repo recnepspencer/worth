@@ -2,18 +2,15 @@
 """Check the relational Quint models, witness their scenarios, refute every
 mutant and replay every recorded trace.
 
-Usage: python3 proofs/quint/relational/check_models.py [--jobs N]
+Usage: python3 proofs/quint/relational/check_models.py [--jobs N] [--groups-only]
 
 Each model as built is simulated (`quint run`) and then verified by Apalache
 up to its step bound; each mutant must be refuted (Apalache finds `Safe`
 violated) within the same bound. The bound covers every counterexample the
-mutants need (the longest, a merge over a conflict, takes 5 steps; the undo
-mutants take 3). Each witness scenario (a three-way merge, a merge conflict,
-a stale and a rewound commit fenced, a redo re-enqueueing an effect, an undo
-fenced by a sent effect) must be reached on the unmutated model by
-simulation and by Apalache within the same bound, so `Safe` never holds
-vacuously. Then the ITF traces the worth-relational suite records from a
-real home (`tests/suite/quint_traces.rs`) are replayed through the trace
+mutants need. Apalache must reach each witness on the unmutated model.
+Simulation also checks common scenarios. Aggregate protocol traces await
+the Rust implementation (GroupSum.md). The existing traces recorded
+from a real home (`tests/suite/quint_traces.rs`) are replayed through the trace
 modules. Rows run concurrently through `tools/quint/run_batch.py`
 (`--jobs N`, default min(4, CPU count)), each `run_quint.py` call in its own
 scratch directory with its own Apalache server, and print in the fixed order
@@ -91,6 +88,27 @@ TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
 Row = tuple[str, str, str, list[str], str, str]
 
 
+# Keep the protocol prerequisites together. GroupSum.md lists the pending ITF bindings.
+GROUP_SUM = HERE / "GroupSum.qnt"
+GROUP_PIN = HERE / "GroupPin.qnt"
+GROUP_MODELS = (GROUP_SUM, GROUP_PIN)
+COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
+for model, clean, defects, scenarios in (
+    (GROUP_SUM, "GroupPublication",
+     ("LeavesDeparture", "KeepsPrice", "KeepsEqualPair", "EarlyRoot", "WalLeaks", "TrustsField",
+      "TrustsEdge", "UsesParent", "DropsTail", "TornRoot"),
+     ("Swap", "Merge", "Field", "Edge", "Recovery", "Wal", "Waiting", "Abort", "Rollback")),
+    (GROUP_PIN, "GroupReads",
+     ("RetroactivePin", "AllowsABA", "CheckCountOnly", "OldPlacement", "ProbeHidden",
+      "LatestValue", "MissesGeneration", "MissesRevocation", "SelectedOnly"),
+     ("Empty", "Retained", "Second", "Tip", "ABA", "Replacement", "Scope",
+      "Hidden", "Race", "Revoked", "MovedOut")),
+):
+    RUNS.append((model, clean, True))
+    RUNS.extend((model, mutant, False) for mutant in defects)
+    WITNESSES.extend((model, clean, f"witness{name}") for name in scenarios)
+
+
 def report(row: Row, outcome: run_batch.Outcome) -> bool:
     mode, module, prop, _, verdict, checker = row
     print(f"| {mode} | {module} | `{prop}` | {verdict if outcome.passed else 'FAILED'} | {checker} |", flush=True)
@@ -99,11 +117,13 @@ def report(row: Row, outcome: run_batch.Outcome) -> bool:
     return outcome.passed
 
 
-def rows() -> list[Row]:
+def rows(groups_only: bool = False) -> list[Row]:
     both = f"quint run {SAMPLES} samples x {STEPS} steps"
     table: list[Row] = []
     for spec, module, holds in RUNS:
-        bound = "10" if spec == BINDING else BOUND
+        if groups_only and spec not in GROUP_MODELS:
+            continue
+        bound = "10" if spec in (BINDING, GROUP_SUM) else BOUND
         if holds:
             args = ["check", str(spec), module, "Safe", "--samples", SAMPLES, "--steps", STEPS, "--verify", bound]
             table.append(("check", module, "Safe", args, "holds", f"{both}; Apalache {bound} steps"))
@@ -111,10 +131,18 @@ def rows() -> list[Row]:
             args = ["refute", str(spec), module, "Safe", "--verify", bound]
             table.append(("refute", module, "Safe", args, "refuted", f"Apalache {bound} steps"))
     for spec, module, scenario in WITNESSES:
-        bound = "10" if spec == BINDING else BOUND
-        args = ["witness", str(spec), module, scenario, "--samples", SAMPLES, "--steps", STEPS, "--verify", bound]
-        table.append(("witness", module, scenario, args, "reached", f"{both}; Apalache {bound} steps"))
+        if groups_only and spec not in GROUP_MODELS:
+            continue
+        bound = "10" if spec in (BINDING, GROUP_SUM) else BOUND
+        # Rare ordered histories need deterministic reachability, independent of seed.
+        simulate = spec not in GROUP_MODELS or scenario in COMMON_GROUP_WITNESSES
+        args = ["witness", str(spec), module, scenario, "--samples", SAMPLES if simulate else "0",
+                "--steps", STEPS, "--verify", bound]
+        checker = f"Apalache {bound} steps"
+        table.append(("witness", module, scenario, args, "reached", f"{both}; {checker}" if simulate else checker))
     for spec, module, trace in TRACES:
+        if groups_only and spec not in GROUP_MODELS:
+            continue
         args = ["trace", str(spec), str(trace), "--module", module]
         table.append(("trace", module, f"matches on {trace.name}", args, "replayed",
                       "quint test (TypeScript), 1 sample"))
@@ -124,8 +152,10 @@ def rows() -> list[Row]:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--jobs", type=int, default=run_batch.default_jobs())
-    jobs = parser.parse_args(argv[1:]).jobs
-    table = rows()
+    parser.add_argument("--groups-only", action="store_true", help="only the group publication and pin protocols")
+    options = parser.parse_args(argv[1:])
+    jobs = options.jobs
+    table = rows(options.groups_only)
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
