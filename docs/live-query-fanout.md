@@ -3,8 +3,9 @@
 A rank edit with 10,000 distinct codes now visits one destination in
 both layouts. The earlier [measurement and ceiling](#original-measurement-at-0c866023ff)
 are preserved below. This comparison uses the same one-viewer workload
-on `a2a930d727` and the indexed implementation. The baseline still walks
-all watches and interests. The indexed run uses no known-ID shortcut.
+on `a2a930d727` and the indexed implementation at `096c14e8b740`. The
+baseline still walks all watches and interests. The indexed run uses
+no known-ID shortcut.
 
 ## What the dispatcher did
 
@@ -59,7 +60,9 @@ first in trials 1 and 3, indexed first in trial 2. Times in milliseconds
 sum 200 commits through callback return at capacity one. No probes or
 counting allocator in the timed processes. Host contention was substantial
 and times varied widely. The visit counts are the repeatable result.
-In particular the two-page medians increased in this sample.
+At two pages the median rose from 7.212 to 9.145 ms for independent
+watches and from 7.995 to 11.825 ms for shared interests. At ten
+independent pages it also rose, from 11.649 to 12.570 ms.
 
 | Pages | Layout | Walk (ms) | Indexed (ms) |
 |---:|---|---|---|
@@ -105,6 +108,13 @@ failure. A posture transition may rekey every row posting on a watch.
 This fixture does not time either cost, cold reopen, checkpoint depth,
 multiple readers, HTTP dispatch or socket fan-out. No wall-clock gate
 or overall logarithmic commit bound follows from these measurements.
+
+The dispatch change selects destinations and passes them to the existing
+release and window code. Data publications use the signal path. Disclosure
+failures and posture changes still invoke captured callbacks directly.
+Routing these interrupts through `DirtySignal` and checking overlapping
+raises are separate delivery work. These measurements establish no
+callback serialization guarantee for those interrupts.
 
 ## Original measurement at `0c866023ff`
 
