@@ -89,6 +89,9 @@ impl ReplicaConnection {
         if expected.is_some() && expected != point.map(MatchedPrefix::point) {
             return Err(Error::ReplicaRole);
         }
+        if expected.is_none() && point.is_some() {
+            source.verify_tail()?;
+        }
         self.route.lane.lock()?.applied = point;
         if point.is_some() {
             source
@@ -100,14 +103,19 @@ impl ReplicaConnection {
         }
         Ok(())
     }
+    /// Withdraw a route without invalidating the durable follower receipt.
+    pub fn suspend(&self) -> Result<(), Error> {
+        let mut lane = self.route.lane.lock()?;
+        lane.applied = None;
+        lane.pending = None;
+        Ok(())
+    }
     pub fn require_reseed(&self, reason: ReseedReason) -> Result<(), Error> {
         let core = self.core.upgrade().ok_or(Error::ReplicaRole)?;
         if !self.route.current(&core) {
             return Err(Error::ReplicaRole);
         }
-        let mut lane = self.route.lane.lock()?;
-        lane.applied = None;
-        lane.pending = None;
+        self.suspend()?;
         core.replica_reseed
             .lock()?
             .insert(self.route.channel, reason);

@@ -12,6 +12,21 @@ impl MatchedPrefix {
     }
 }
 
+struct VerifiedBatch {
+    point: ReplicaPoint,
+    frames: Vec<(Vec<u8>, RecoveredRecord)>,
+}
+
+// After admission there is no peer input in the range read. A malformed
+// frame or a mismatch against our own index is damage on this source.
+fn source_error(error: Error) -> Error {
+    if matches!(error, Error::ArchiveDiverged) {
+        Error::corrupt("source WAL", 0, "durable history mismatch")
+    } else {
+        error
+    }
+}
+
 impl Store {
     pub fn durable_lsn(&self) -> u64 {
         self.wal.synced_through()
@@ -36,41 +51,58 @@ impl Store {
         }
         Ok(MatchedPrefix(local))
     }
-    fn replica_frames(
-        &self,
-        after: ReplicaPoint,
-    ) -> Result<Vec<(Vec<u8>, RecoveredRecord)>, Error> {
-        self.wal.shipping();
-        self.match_replica(after)?;
-        let durable = self.durable_lsn();
-        if after.lsn == durable {
-            return Ok(Vec::new());
-        }
-        let through = after
-            .lsn
-            .saturating_add(usize_to_u64(Self::MAX_BATCH_RECORDS))
-            .min(durable);
+    fn verified_batch(&self, after: ReplicaPoint, through: u64) -> Result<VerifiedBatch, Error> {
         let cursor = self.read_durable_range(after.lsn, through)?;
-        cursor.bounded_frames(Self::MAX_BATCH_BYTES)
+        let frames = cursor.bounded_frames(Self::MAX_BATCH_BYTES)?;
+        let mut point = after;
+        for (_, record) in &frames {
+            point = point.next(self.home, record)?;
+        }
+        self.match_replica(point)?;
+        Ok(VerifiedBatch { point, frames })
     }
+
+    /// Recheck one retained frame on admission and idle heartbeats. The
+    /// ordinary placement and empty-poll paths remain memory-only.
+    pub fn verify_replica_tail(&self) -> Result<(), Error> {
+        let through = self.durable_lsn();
+        let Some(previous) = through.checked_sub(1) else {
+            return Ok(());
+        };
+        let result = self
+            .wal
+            .point(previous)
+            .and_then(|after| self.verified_batch(after, through));
+        match result {
+            // A checkpoint may have retired the whole durable tail.
+            Ok(_) | Err(Error::OutsideCoverage) => Ok(()),
+            Err(error) => Err(source_error(error)),
+        }
+    }
+
     pub fn replica_extension<E: From<Error>>(
         &self,
         after: ReplicaPoint,
         mut references: impl FnMut(&RecoveredRecord) -> Result<BlobCharges, E>,
     ) -> Result<Option<ReplicaTransfer>, E> {
-        let frames = self.replica_frames(after)?;
-        if frames.is_empty() {
+        self.wal.shipping();
+        self.match_replica(after)?;
+        let durable = self.durable_lsn();
+        if after.lsn == durable {
             return Ok(None);
         }
-        let mut point = after;
+        let through = after
+            .lsn
+            .saturating_add(usize_to_u64(Self::MAX_BATCH_RECORDS))
+            .min(durable);
+        let VerifiedBatch { point, frames } =
+            self.verified_batch(after, through).map_err(source_error)?;
         let mut refs = BlobCharges::new();
         let mut body = LeWriter::default();
         for (bytes, r) in &frames {
-            point = point.next(self.home, r)?;
             refs.extend(references(r)?);
             body.count(bytes.len())?.bytes(bytes);
         }
-        self.match_replica(point)?;
         Ok(Some(self.pack_extension(
             after,
             point,

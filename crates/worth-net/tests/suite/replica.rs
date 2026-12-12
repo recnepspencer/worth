@@ -2,6 +2,7 @@ mod adversarial;
 mod bank_recovery;
 mod continuity;
 mod outcome;
+mod source_damage;
 mod stream;
 use super::bank::*;
 use bank_program::{Bank, Operations};
@@ -51,21 +52,37 @@ struct Link {
 }
 impl Link {
     fn new(w: &World, server: &Keys, client: &Keys, r: &ReadReplica<Bank>) -> Test<Self> {
+        Ok(Self::registered(w, server, client, r)?.0)
+    }
+    fn registered(
+        w: &World,
+        server: &Keys,
+        client: &Keys,
+        r: &ReadReplica<Bank>,
+    ) -> Test<(
+        Self,
+        worth_net::ReplicaRegistration,
+        worth_net::ReplicaRegistration,
+    )> {
         let mut s = w.server(server, client, b"reader")?;
-        s.serve_replica(r.site().clone())?;
+        let serving = s.serve_replica(r.site().clone())?;
         let mut c = Client::new(
             client.identity(server)?,
             "localhost".try_into()?,
             s.verifying_key(),
         )?;
-        c.follow(r)?;
+        let following = c.follow(r)?;
         let id = s.connect()?;
-        Ok(Self {
-            s,
-            c,
-            id,
-            response: Vec::new(),
-        })
+        Ok((
+            Self {
+                s,
+                c,
+                id,
+                response: Vec::new(),
+            },
+            serving,
+            following,
+        ))
     }
     fn request(&mut self) -> Test<Vec<u8>> {
         let mut request = Vec::new();

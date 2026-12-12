@@ -19,8 +19,24 @@ pub enum ReplicaIssue {
     Storage,
     Invalid,
     Timeout,
+    /// The source could not verify its own stored history or objects.
+    SourceCorrupt,
+    /// Source media was missing or unreadable.
+    SourceStorage,
 }
 impl ReplicaIssue {
+    pub(crate) fn source(e: &worth_query_host::Error) -> Self {
+        match e.spec().code {
+            "STORE_CORRUPT"
+            | "STORE_CHUNK_CORRUPT"
+            | "STORE_ARCHIVE_DIVERGED"
+            | "STORE_FOREIGN_HOME" => Self::SourceCorrupt,
+            "STORE_MEDIA" | "STORE_NOT_FOUND" | "STORE_BLOB_MISSING" | "STORE_CRASHED" => {
+                Self::SourceStorage
+            }
+            _ => Self::classify(e),
+        }
+    }
     pub(crate) fn classify(e: &worth_query_host::Error) -> Self {
         match e.spec().code {
             "STORE_TOO_LARGE" | "STORE_ARCHIVE_LIMIT" => Self::TooLarge,
@@ -42,6 +58,8 @@ impl ReplicaIssue {
             Self::Storage => 6,
             Self::Invalid => 7,
             Self::Timeout => 8,
+            Self::SourceCorrupt => 9,
+            Self::SourceStorage => 10,
         }
     }
     pub(crate) fn parse(bytes: &[u8]) -> Result<Self, Error> {
@@ -55,6 +73,8 @@ impl ReplicaIssue {
             [6] => Ok(Self::Storage),
             [7] => Ok(Self::Invalid),
             [8] => Ok(Self::Timeout),
+            [9] => Ok(Self::SourceCorrupt),
+            [10] => Ok(Self::SourceStorage),
             _ => Err(Error::Invalid),
         }
     }

@@ -1601,6 +1601,11 @@ confirmation after a crash. `source.reseed_reason()?` reports the current
 reason for this channel. Reads fall back to the source during lag,
 interruption and reseeding.
 
+If either registration reports `SourceCorrupt`, the source failed to verify
+its own history or objects. `SourceStorage` indicates missing or unreadable
+source media. Repair the source and keep the follower directory. The managed
+client retries from its durable receipt while that history remains covered.
+
 When coverage expires, `Retired` automatically starts a fresh installation.
 Keep enough temporary space for a checkpoint copy on each side. A large
 attachment can span many transfers. A conflicting history (`Diverged`)

@@ -213,3 +213,45 @@ fn compacted_follower_reopens_and_serves_the_next_group() -> Test {
     link.sync(&r)?;
     link.read(&w, &site, false)
 }
+
+#[test]
+fn checkpoint_progress_does_not_depend_on_replica_credit() -> Test {
+    let (send, done) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        drop(send.send(race_checkpoints().map_err(|error| error.to_string())));
+    });
+    done.recv_timeout(Duration::from_secs(30))??;
+    worker.join().map_err(|_| "checkpoint worker failed")?;
+    Ok(())
+}
+
+fn race_checkpoints() -> Test {
+    let w = World::new()?;
+    let (server, client) = (Keys::new()?, Keys::new()?);
+    let site = site(&w, &server, &client)?;
+    let r = open_replica(&w, &RamDisk::new(), &site)?;
+    let mut link = Link::new(&w, &server, &client, &r)?;
+    link.sync(&r)?;
+    let before = r.status()?;
+    w.balance(51)?;
+    link.send(&[])?;
+    assert!(!link.response.is_empty());
+    // Leave the response unread until a checkpoint has returned. The
+    // source must not hold the WAL loan across the network turn.
+    w.home.checkpoint()?;
+    assert_eq!(r.status()?, before);
+    link.sync(&r)?;
+    for n in 52..68 {
+        w.balance(n)?;
+        std::thread::scope(|scope| -> Test {
+            let checkpoint = scope.spawn(|| w.home.checkpoint());
+            link.sync(&r)?;
+            checkpoint
+                .join()
+                .map_err(|_| "checkpoint worker failed")??;
+            Ok(())
+        })?;
+    }
+    assert_eq!(r.status()?.reseed, None);
+    link.read(&w, &site, false)
+}

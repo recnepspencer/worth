@@ -22,6 +22,7 @@ enum Progress {
     AwaitingResume,
     Following(Vec<u8>),
     Reseed(ReseedReason),
+    Refused(crate::ReplicaIssue),
     Stopped,
 }
 
@@ -67,19 +68,32 @@ impl Shipping {
         self.credit = false;
         Ok(())
     }
-    fn refuse(&mut self, error: HostError) -> Result<(), Error> {
+    fn reject_receipt(&mut self, error: HostError) -> Result<(), Error> {
         let reason = if matches!(error, HostError::OutsideCoverage) {
             ReseedReason::Retired
         } else if matches!(error, HostError::ArchiveDiverged) {
             ReseedReason::Diverged
         } else {
-            return Err(Error::Host(error));
+            self.progress = Progress::Refused(crate::ReplicaIssue::source(&error));
+            return Ok(());
         };
         self.stop(reason)?;
         self.progress = Progress::Reseed(reason);
         Ok(())
     }
-    fn send_reseed(&mut self) -> Result<Option<Vec<u8>>, Error> {
+    fn refusal(&mut self, issue: crate::ReplicaIssue) -> Result<Vec<u8>, Error> {
+        self.report(issue);
+        self.route.suspend()?;
+        self.credit = false;
+        self.shipment = None;
+        self.progress = Progress::Stopped;
+        self.sealed
+            .control(crate::replica::REFUSED, &[issue.byte()])
+    }
+    fn send_control(&mut self) -> Result<Option<Vec<u8>>, Error> {
+        if let Progress::Refused(issue) = self.progress {
+            return self.refusal(issue).map(Some);
+        }
         let Progress::Reseed(reason) = self.progress else {
             return Ok(None);
         };
@@ -99,7 +113,7 @@ impl Shipping {
         match msg.kind {
             RESUME | ACK if (msg.kind == RESUME && opening) || (msg.kind == ACK && ack_due) => {
                 if let Err(error) = self.route.acknowledge(&source, &msg.data, self.pending) {
-                    return self.refuse(error);
+                    return self.reject_receipt(error);
                 }
                 self.progress = Progress::Following(msg.data);
                 if self.pending.take().is_some() {
@@ -170,7 +184,7 @@ impl Shipping {
         now: i64,
     ) -> Result<Option<Vec<u8>>, Error> {
         let Progress::Following(resume) = &self.progress else {
-            return self.send_reseed();
+            return self.send_control();
         };
         // An unacknowledged extension can advance the follower past the grant.
         if self.pending.is_none()
@@ -194,6 +208,9 @@ impl Shipping {
                     self.shipment = Some(shipment);
                 }
                 Ok(None) if !self.ping_outstanding && now >= self.heartbeat => {
+                    if !installing {
+                        source.verify_tail()?;
+                    }
                     self.ping_outstanding = true;
                     self.heartbeat = now.saturating_add(lease::LIFETIME / 3);
                     return self.sealed.control(PING, &[]).map(Some);
@@ -202,10 +219,14 @@ impl Shipping {
                 // Checkpoints can retire the captured cut during export.
                 // There is no installed successor to retire on this peer.
                 Err(HostError::OutsideCoverage) if installing => return Ok(None),
-                Err(error) => {
-                    self.refuse(error)?;
-                    return self.send_reseed();
+                Err(HostError::OutsideCoverage) => {
+                    self.stop(ReseedReason::Retired)?;
+                    self.progress = Progress::Reseed(ReseedReason::Retired);
+                    return self.send_control();
                 }
+                // The receipt already matched. Local export failures cannot
+                // establish a conflicting follower history.
+                Err(error) => return Err(Error::Host(error)),
             }
         }
         if self.object.is_empty() {
@@ -320,17 +341,7 @@ impl Peer {
             let source = service.home.replica_source(shipping.site.clone())?;
             let output = match shipping.send(service, source, now) {
                 Ok(output) => output,
-                Err(Error::Host(e)) => {
-                    let issue = crate::ReplicaIssue::classify(&e);
-                    shipping.session.registration.issue(issue);
-                    shipping.credit = false;
-                    shipping.shipment = None;
-                    Some(
-                        shipping
-                            .sealed
-                            .control(crate::replica::REFUSED, &[issue.byte()])?,
-                    )
-                }
+                Err(Error::Host(e)) => Some(shipping.refusal(crate::ReplicaIssue::source(&e))?),
                 Err(e) => return Err(e),
             };
             if let Some(bytes) = output {

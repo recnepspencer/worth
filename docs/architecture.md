@@ -1255,6 +1255,10 @@ registration off the socket loop. The reactor emits at most one 16 KiB
 frame per turn. Fragment credit acknowledges no durability. Only the
 terminal receipt follows durable import and publication. Resume and
 acknowledgment require a valid token and a matching source prefix.
+The source verifies each outgoing group against its history index before
+export. On resume and idle heartbeats it also checks the last retained
+durable WAL frame. A local integrity failure withdraws the route and sends
+a sealed source refusal. The follower keeps its receipt for reconnect.
 A timed-out row suppresses further placement until the peer proves progress.
 
 The client reactor reconnects with fresh challenges. Sealed controls

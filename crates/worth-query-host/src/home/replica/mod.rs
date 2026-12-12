@@ -223,6 +223,10 @@ impl<P> ReplicaSource<'_, P> {
         }
         Ok(Some(self.home.core.rel.store().match_replica(point)?))
     }
+    /// Verify the source's retained WAL tip independently of a peer receipt.
+    pub fn verify_tail(&self) -> Result<(), Error> {
+        Ok(self.home.core.rel.store().verify_replica_tail()?)
+    }
     pub fn next(
         &self,
         principal: PrincipalId,

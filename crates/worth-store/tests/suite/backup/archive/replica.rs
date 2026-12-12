@@ -162,6 +162,45 @@ fn replica_missing_blob_is_fatal_until_its_frame_is_checkpointed() {
 }
 
 #[test]
+fn a_well_formed_record_that_disagrees_with_the_source_index_is_local_damage() {
+    let disk = RamDisk::new();
+    let other = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1));
+    let (alternate, _) = open_ram(&other, config(1));
+    append(&store, 1);
+    append(&alternate, 1);
+    let receipt = export(&store).point();
+    let _ = store
+        .commit(b"first", Durability::StrictFullSync, ())
+        .unwrap();
+    let _ = alternate
+        .commit(b"other", Durability::StrictFullSync, ())
+        .unwrap();
+    let file = RamMedia::new(&disk).list("wal").unwrap().pop().unwrap();
+    let name = format!("wal/{file}");
+    let original = disk.contents(&name).unwrap();
+    let replacement = other.contents(&name).unwrap();
+    assert_eq!(original.len(), replacement.len());
+    assert!(disk.corrupt(&name, 0, &replacement));
+    // The record is intact, including its checksum, but it was never committed here.
+    assert_eq!(
+        store.read_durable_range(1, 2).unwrap().records().unwrap()[0].payload(),
+        b"other"
+    );
+    assert!(matches!(
+        store.verify_replica_tail(),
+        Err(Error::Corrupt { .. })
+    ));
+    assert!(matches!(next(&store, receipt), Err(Error::Corrupt { .. })));
+    assert!(disk.corrupt(&name, 0, &original));
+    store.verify_replica_tail().unwrap();
+    assert_eq!(
+        next(&store, receipt).unwrap().point(),
+        export(&store).point()
+    );
+}
+
+#[test]
 fn durable_history_lookup_checks_each_field_without_reading_the_log() {
     let disk = RamDisk::new();
     let (store, _) = open_ram(&disk, config(1));
