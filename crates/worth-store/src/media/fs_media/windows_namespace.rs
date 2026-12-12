@@ -7,6 +7,7 @@ mod dos_path;
 
 use std::fs::File;
 use std::io;
+use std::path::Path;
 
 use cap_std::fs::{Dir, Metadata, MetadataExt, OpenOptions, OpenOptionsExt};
 use windows_namespace_request_sys::{FinalPathFlags, QueryFinalPath, QueryVolumeInformation};
@@ -55,6 +56,30 @@ pub(super) fn require_local_ntfs(root: &Dir) -> io::Result<()> {
         .perform()
         .map_err(|e| io::Error::new(io::ErrorKind::Unsupported, e))?;
     require_dos_path(root)
+}
+
+/// An existing root gets its own handle check in open_path. For a missing
+/// root, check the nearest existing ancestor (possibly a mount point)
+/// before create_dir_all can leave even the first new component behind.
+pub(super) fn require_creation_volume(path: &Path) -> io::Result<()> {
+    for ancestor in path.ancestors() {
+        let dir = if ancestor.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            ancestor
+        };
+        match Dir::open_ambient_dir(dir, cap_std::ambient_authority()) {
+            Ok(_) if ancestor == path => return Ok(()),
+            Ok(parent) => return require_local_ntfs(&parent),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if let Some(name) = ancestor.file_name() {
+                    dos_path::require_component(name)?;
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::ErrorKind::NotFound.into())
 }
 
 fn ordinary(meta: Metadata) -> io::Result<Metadata> {

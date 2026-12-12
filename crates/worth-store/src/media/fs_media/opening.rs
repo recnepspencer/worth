@@ -21,6 +21,9 @@ impl FsMedia {
     pub(crate) fn open_path(path: &Path, mode: Option<DirectoryMode>) -> Result<Self, Error> {
         let display = path.display().to_string();
         if mode != Some(DirectoryMode::ExistingOnly) {
+            #[cfg(windows)]
+            windows_namespace::require_creation_volume(path)
+                .map_err(|e| Error::io(MediaOp::SyncNamespace, &display, &namespace_error(e)))?;
             std::fs::create_dir_all(path).map_err(|e| Error::io(MediaOp::Lock, &display, &e))?;
         }
         let root = Dir::open_ambient_dir(path, cap_std::ambient_authority())
