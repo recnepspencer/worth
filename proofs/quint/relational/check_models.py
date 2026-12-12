@@ -2,7 +2,11 @@
 """Check the relational Quint models, witness their scenarios, refute every
 mutant and replay every recorded trace.
 
-Usage: python3 proofs/quint/relational/check_models.py [--jobs N] [--groups-only]
+Usage: python3 proofs/quint/relational/check_models.py [--jobs N] [--groups-only | --part PART]
+
+CI runs one job per --part (QUINT_PARTS in tools/proof_scope.py). Each
+model's checks, mutants, witnesses and trace replays stay together.
+Without either filter the full table runs in its original order.
 
 Each model as built is simulated (`quint run`) and then verified by Apalache
 up to its step bound; each mutant must be refuted (Apalache finds `Safe`
@@ -22,6 +26,7 @@ from __future__ import annotations
 import argparse
 import pathlib
 import sys
+from collections import Counter
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "tools/quint"))
@@ -121,6 +126,15 @@ for model, clean, defects, scenarios in (
     WITNESSES.extend((model, clean, f"witness{name}") for name in scenarios)
 
 
+PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads")
+PART_MODELS = {
+    "owner-binding": (OWNER, BINDING),
+    "git-undo": (GIT, UNDO),
+    "group-publication": (GROUP_SUM,),
+    "group-reads": (GROUP_PIN,),
+}
+
+
 def report(row: Row, outcome: run_batch.Outcome) -> bool:
     mode, module, prop, _, verdict, checker = row
     print(f"| {mode} | {module} | `{prop}` | {verdict if outcome.passed else 'FAILED'} | {checker} |", flush=True)
@@ -161,13 +175,41 @@ def rows(groups_only: bool = False) -> list[Row]:
     return table
 
 
+def partition(table: list[Row]) -> dict[str, list[Row]]:
+    """Check the exact calls CI will dispatch, including their arguments and bounds."""
+    if tuple(PART_MODELS) != PARTS:
+        raise ValueError("PART_MODELS must name each relational PARTS entry once, in order")
+    parts = {part: [row for row in table if pathlib.Path(row[3][1]) in models]
+             for part, models in PART_MODELS.items()}
+    full = Counter(tuple(row[3]) for row in table)
+    assigned = Counter(tuple(row[3]) for rows in parts.values() for row in rows)
+    for call in full | assigned:
+        if full[call] != 1 or assigned[call] != 1:
+            raise ValueError(f"{' '.join(call)}: expected exactly one occurrence per full run "
+                             f"and across parts, found {full[call]} in full table and {assigned[call]} across parts")
+    for part, selected in parts.items():
+        if not selected:
+            raise ValueError(f"empty relational part: {part}")
+    return parts
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--jobs", type=int, default=run_batch.default_jobs())
-    parser.add_argument("--groups-only", action="store_true", help="only the group publication and pin protocols")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--groups-only", action="store_true", help="only the group publication and pin protocols")
+    selection.add_argument("--part", choices=PARTS, help="run only this part of the table")
     options = parser.parse_args(argv[1:])
     jobs = options.jobs
-    table = rows(options.groups_only)
+    table = rows()
+    try:
+        parts = partition(table)
+    except ValueError as error:
+        parser.error(str(error))
+    if options.part:
+        table = parts[options.part]
+    elif options.groups_only:
+        table = rows(groups_only=True)
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
