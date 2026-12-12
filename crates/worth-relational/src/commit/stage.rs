@@ -35,6 +35,7 @@ pub(crate) fn stage(
         steps: Vec::new(),
         commit: None,
         branch: None,
+        rewind: None,
         changes: Vec::new(),
         footprint: Vec::new(),
     };
@@ -72,6 +73,7 @@ pub(crate) fn stage(
             };
             let after = base.commit(moved.head)?;
             if matches!(movement, Move::Undo { .. } | Move::Redo { .. }) {
+                staged.rewind = Some(*branch);
                 moved.reconciled = after.reconciled;
             }
             staged.steps.push(Step::Home {

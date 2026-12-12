@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use worth_authz::{Ability, GrantTarget};
-use worth_id::BranchId;
+use worth_id::{BranchId, Stamp};
 use worth_query_decl::{ObservedChannelDecl, WorthObservedChannel};
 use worth_relational::{ObservationRevision, ReadView, Reader, Tx};
 use worth_value::Timestamp;
@@ -31,19 +31,48 @@ pub enum ReportStatus {
     Superseded,
 }
 
+fn deadline(now: Timestamp, ttl: u64) -> Result<Timestamp, Error> {
+    i64::try_from(ttl)
+        .ok()
+        .and_then(|micros| now.unix_micros().checked_add(micros))
+        .map(Timestamp::from_unix_micros)
+        .ok_or(Error::InvalidReport)
+}
+
 struct Slot {
-    rewinds: u64,
+    registration: Stamp,
     revision: Arc<ObservationRevision>,
     bytes: Arc<[u8]>,
     observed_at: Timestamp,
     deadline: Timestamp,
 }
 
-type Slots = BTreeMap<(BranchId, PrincipalId), Slot>;
+#[derive(Default)]
+struct BranchSlots {
+    epoch: u64,
+    entries: BTreeMap<PrincipalId, Slot>,
+}
+
+impl BranchSlots {
+    /// A stale worker retains its floor. Only the end of a registration
+    /// frees capacity, checked lazily when a new worker needs the space.
+    fn make_room(&mut self, core: &Core, limit: usize) -> Result<(), Error> {
+        if self.entries.len() < limit {
+            return Ok(());
+        }
+        for (&subject, slot) in &self.entries {
+            if !core.rel.registration_current(subject, slot.registration)? {
+                self.entries.remove(&subject);
+                return Ok(());
+            }
+        }
+        Err(Error::ObservationCapacity)
+    }
+}
 
 struct Channel {
     declaration: ObservedChannelDecl,
-    slots: Mutex<Slots>,
+    slots: Mutex<BTreeMap<BranchId, BranchSlots>>,
 }
 
 pub(super) struct Channels(BTreeMap<&'static str, Channel>);
@@ -83,13 +112,15 @@ impl Core {
             return Err(Error::InvalidReport);
         }
         let branch = view.branch();
-        let key = (branch, view.audience().principal());
+        let subject = view.audience().principal();
         let mut slots = channel.slots.lock()?;
-        let rewinds = view.rewinds()?;
-        if self.rel.branch(branch)?.rewinds() != rewinds {
-            return Err(Error::ObservationUnavailable);
-        }
-        let prior = slots.get(&key).filter(|slot| slot.rewinds == rewinds);
+        let epoch = self.rel.observation_epoch(view)?;
+        let registration = self.rel.report_registration(view)?;
+        let local = self.branch_slots(&mut slots, branch, epoch);
+        let prior = local
+            .entries
+            .get(&subject)
+            .filter(|slot| slot.registration == registration);
         if let Some(slot) = prior {
             match sequence.cmp(&slot.revision.current()?) {
                 Ordering::Less => return Ok(ReportStatus::Superseded),
@@ -99,29 +130,27 @@ impl Core {
             }
         }
         let now = self.now()?;
-        let deadline = i64::try_from(declaration.stale_after_micros())
-            .ok()
-            .and_then(|ttl| now.unix_micros().checked_add(ttl))
-            .map(Timestamp::from_unix_micros)
-            .ok_or(Error::InvalidReport)?;
+        let deadline = deadline(now, declaration.stale_after_micros())?;
         let revision = match prior {
             Some(slot) => {
                 slot.revision.advance(sequence)?;
                 slot.revision.clone()
             }
             None => {
-                self.make_room(&mut slots, declaration.max_entries())?;
+                if !local.entries.contains_key(&subject) {
+                    local.make_room(self, declaration.max_entries())?;
+                }
                 Arc::new(ObservationRevision::new(
                     declaration.name(),
-                    key.1,
+                    subject,
                     sequence,
                 ))
             }
         };
-        slots.insert(
-            key,
+        local.entries.insert(
+            subject,
             Slot {
-                rewinds,
+                registration,
                 revision,
                 bytes: bytes.into(),
                 observed_at: now,
@@ -131,29 +160,28 @@ impl Core {
         Ok(ReportStatus::Accepted)
     }
 
-    /// Only enrollment at capacity needs to reclaim deleted or rewound
-    /// branch slots. No expiry queue or branch history is retained.
-    fn make_room(&self, slots: &mut Slots, limit: usize) -> Result<(), Error> {
-        if slots.len() < limit {
-            return Ok(());
+    fn branch_slots<'a>(
+        &self,
+        slots: &'a mut BTreeMap<BranchId, BranchSlots>,
+        branch: BranchId,
+        epoch: u64,
+    ) -> &'a mut BranchSlots {
+        if !slots.contains_key(&branch) {
+            // Deleted ids are never reused. Sweep when adding a branch,
+            // without charging other branches against this one's limit.
+            slots.retain(|id, _| {
+                !matches!(
+                    self.rel.branch(*id),
+                    Err(worth_relational::Error::UnknownBranch(_))
+                )
+            });
         }
-        // Keys group subjects by branch. Consult each branch just once
-        // and reclaim only the one entry this enrollment needs.
-        let mut current = None;
-        for (&key, slot) in slots.iter() {
-            if current.is_none_or(|(branch, _)| branch != key.0) {
-                current = match self.rel.branch(key.0) {
-                    Ok(branch) => Some((key.0, branch.rewinds())),
-                    Err(worth_relational::Error::UnknownBranch(_)) => None,
-                    Err(error) => return Err(error.into()),
-                };
-            }
-            if current != Some((key.0, slot.rewinds)) {
-                slots.remove(&key);
-                return Ok(());
-            }
+        let local = slots.entry(branch).or_default();
+        if local.epoch != epoch {
+            local.entries.clear();
+            local.epoch = epoch;
         }
-        Err(Error::ObservationCapacity)
+        local
     }
 
     pub(crate) fn observation<C: WorthObservedChannel>(
@@ -175,13 +203,17 @@ impl Core {
         if !view.permits(Ability::Read, GrantTarget::Entity(subject))? {
             return Err(Error::NotFound(subject));
         }
-        let rewinds = view.rewinds()?;
+        let epoch = self.rel.observation_epoch(&view)?;
         let Some(slot) = slots
-            .get(&(branch, subject))
-            .filter(|slot| slot.rewinds == rewinds)
+            .get(&branch)
+            .filter(|local| local.epoch == epoch)
+            .and_then(|local| local.entries.get(&subject))
         else {
             return Ok(ObservedValue::Absent);
         };
+        if !self.rel.registration_current(subject, slot.registration)? {
+            return Ok(ObservedValue::Absent);
+        }
         if view.audience().at() >= slot.deadline {
             return Ok(ObservedValue::Stale {
                 expired_at: slot.deadline,

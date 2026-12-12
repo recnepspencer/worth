@@ -4,8 +4,8 @@
 //! the newest root, staged (its head, indexes and derived graph built) and
 //! encoded; no other branch waits on any of it. The home lane is then held
 //! only to take the next log position, splice the staged delta onto the
-//! newest root and append its record to the WAL in memory. Outside the home
-//! lane the record is synced when its own branch asks for it — the store's
+//! newest root and append its record to the WAL, which may spill. Outside
+//! the home lane the record is synced if its branch asks for it — the store's
 //! group commit lets syncs of several branches share one flush — and the
 //! delta is shown to readers (see [`super::shown`]). Readers never see a
 //! change a power loss could take back from a durable branch, and no branch
@@ -144,7 +144,10 @@ impl Home {
             Ok(writer) => writer,
             Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
-        if matches!(decided, Decided::Ready(_)) && writer.home_version != version {
+        if writer.home_version != version
+            && (matches!(decided, Decided::Ready(_))
+                || matches!(decided, Decided::Nothing) && !observations.is_empty())
+        {
             let base = writer.root.clone();
             let decided = self.prepare(&base, lanes, &mut decide);
             return self.publish_prepared(writer, base, decided, observations);
@@ -187,8 +190,8 @@ impl Home {
         let mut prepared = match decided {
             Decided::Ready(prepared) => prepared,
             Decided::Nothing => {
-                return Ok(match observations.lock_fresh(|| self.now()) {
-                    Ok(_held) => CommitOutcome::Committed(Receipt::unchanged()),
+                return Ok(match observations.check_fresh(|| self.now()) {
+                    Ok(()) => CommitOutcome::Committed(Receipt::unchanged()),
                     Err(refused) => CommitOutcome::ProvenNoEffect(refused),
                 })
             }
@@ -208,12 +211,11 @@ impl Home {
             Ok(effects) => effects,
             Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
-        // The in-memory append is the decision point. Keep the exact
-        // revisions stable through it, never through sync or notification.
-        let held = match observations.lock_fresh(|| self.now()) {
-            Ok(held) => held,
-            Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
-        };
+        // This check under the writer is the decision point. Release all
+        // revisions before even a MemoryOnly append, which can spill to disk.
+        if let Err(refused) = observations.check_fresh(|| self.now()) {
+            return Ok(CommitOutcome::ProvenNoEffect(refused));
+        }
         let appended = match shared
             .store
             .commit(&prepared.bytes, Durability::MemoryOnly, ())
@@ -233,7 +235,6 @@ impl Home {
                 return Ok(CommitOutcome::Indeterminate(failed.into()));
             }
         };
-        drop(held);
         let staged = Arc::new(prepared.staged);
         let root = Arc::new(next);
         if staged.touches_home() || staged.moves_branch_set() {

@@ -1,5 +1,7 @@
 //! Reports are volatile. Only a decision made while its inputs are still
 //! current crosses the publication fence.
+mod authority;
+mod branches;
 mod publication;
 
 use std::sync::Arc;
@@ -81,11 +83,14 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let disk = RamDisk::new();
         let clock = clock();
-        let home = Home::<Cell>::open(RamMedia::new(&disk), config(HOME, &clock))
-            .unwrap()
-            .0;
+        Self::with_clock(clock.clone(), clock)
+    }
+
+    fn with_clock(clock: Arc<ManualClock>, authority: Arc<dyn worth_query_host::Clock>) -> Self {
+        let disk = RamDisk::new();
+        let config = HomeConfig::new(HOME, authority, CursorKey::new([7; 32]));
+        let home = Home::<Cell>::open(RamMedia::new(&disk), config).unwrap().0;
         let planner = home.session(principal(&home, "planner", OWNER)).unwrap();
         let worker = home.session(entrant(&home, "worker")).unwrap();
         let (row, receipt) = planner
@@ -331,32 +336,6 @@ fn deadline_overflow_preserves_the_last_accepted_sequence() {
     ));
     assert_eq!(
         worker.report(1, health(1)).unwrap(),
-        ReportStatus::Duplicate
-    );
-}
-
-#[test]
-fn deleted_branches_release_capacity_without_displacing_a_live_slot() {
-    let w = World::new();
-    w.worker.report(1, health(20)).unwrap();
-    let branch = w.planner.branches().create("sandbox").unwrap();
-    w.worker.branches().switch(branch).unwrap();
-    assert_eq!(
-        w.worker.report(1, health(30)).unwrap(),
-        ReportStatus::Accepted
-    );
-    w.worker.branches().switch(MAIN).unwrap();
-    assert!(matches!(
-        w.planner.report(1, health(40)),
-        Err(Error::ObservationCapacity)
-    ));
-    w.planner.branches().delete("sandbox").unwrap();
-    assert_eq!(
-        w.planner.report(1, health(40)).unwrap(),
-        ReportStatus::Accepted
-    );
-    assert_eq!(
-        w.worker.report(1, health(20)).unwrap(),
         ReportStatus::Duplicate
     );
 }

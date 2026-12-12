@@ -1,7 +1,7 @@
 //! Volatile transaction dependencies. Only the revision lock crosses
 //! into the spine. No payload or dependency enters a commit record.
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use worth_id::EntityId;
 use worth_value::Timestamp;
@@ -52,7 +52,10 @@ struct Required {
 }
 
 #[derive(Default)]
-pub(crate) struct Observations(BTreeMap<Key, Required>);
+pub(crate) struct Observations {
+    slots: BTreeMap<Key, Required>,
+    pub(crate) valid_until: Option<Timestamp>,
+}
 
 impl Tx {
     /// Retain the first revision read, even when the action reads twice.
@@ -61,10 +64,15 @@ impl Tx {
         slot: &Arc<ObservationRevision>,
         deadline: Timestamp,
     ) -> Result<(), Error> {
+        self.rows.note_disclosure();
+        // Retirement of the reporter invalidates the slot, even if its
+        // revision is still pinned here after capacity was reclaimed.
+        self.home
+            .get_committed(&crate::constraints::principal_key(slot.key.1))?;
         let sequence = slot.current()?;
         let first = self
             .observations
-            .0
+            .slots
             .entry(slot.key)
             .or_insert_with(|| Required {
                 slot: slot.clone(),
@@ -83,18 +91,18 @@ impl Tx {
 
 impl Observations {
     pub(crate) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.slots.is_empty()
     }
 
     /// Lock once per slot in channel/subject order. Sample the authority
     /// clock after acquiring the last lock, including any wait in the age.
-    pub(crate) fn lock_fresh(
+    pub(crate) fn check_fresh(
         &self,
         now: impl FnOnce() -> Result<Timestamp, Error>,
-    ) -> Result<Vec<MutexGuard<'_, u64>>, Error> {
-        let mut held = Vec::with_capacity(self.0.len());
-        let mut earliest = None;
-        for required in self.0.values() {
+    ) -> Result<(), Error> {
+        let mut held = Vec::with_capacity(self.slots.len());
+        let mut earliest = self.valid_until;
+        for required in self.slots.values() {
             let revision = required.slot.sequence.lock().map_err(|_| Error::Poisoned)?;
             if *revision != required.sequence {
                 return Err(unavailable());
@@ -107,6 +115,6 @@ impl Observations {
         {
             return Err(unavailable());
         }
-        Ok(held)
+        Ok(())
     }
 }

@@ -153,16 +153,7 @@ impl Home {
                 let mut stages = prepared.stages.clone();
                 let admitted = |root: &DbRoot| {
                     check(root)?;
-                    // A read-only action has no delta to validate against a
-                    // rewind, but may still return a volatile decision.
-                    if !observations.is_empty()
-                        && root.reference(prepared.branch)?.rewinds != prepared.seen.rewinds
-                    {
-                        return Err(Error::Conflict(
-                            crate::ConflictReason::ObservationUnavailable,
-                        ));
-                    }
-                    admit_prepared(root, &prepared)
+                    admit_prepared(root, &prepared, !observations.is_empty())
                 };
                 match self.publish(pass, &lanes, &observations, admitted) {
                     CommitOutcome::Committed(mut receipt) => {

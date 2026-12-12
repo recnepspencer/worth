@@ -157,11 +157,6 @@ impl ReadView {
         self.branch
     }
 
-    /// Rewinds of this branch at the same root that disclosed the view.
-    pub fn rewinds(&self) -> Result<u64, Error> {
-        Ok(self.root.reference(self.branch)?.rewinds())
-    }
-
     /// The commit this view reads.
     pub fn commit(&self) -> CommitId {
         self.selected.id
