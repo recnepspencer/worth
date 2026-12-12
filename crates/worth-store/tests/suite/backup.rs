@@ -331,3 +331,47 @@ fn scratch_is_private_after_process_exit_and_refuses_unavailable_storage() {
         cut()
     );
 }
+
+#[test]
+fn packed_files_from_equal_sized_backups_are_not_interchangeable() {
+    let (source, _) = open_ram(&RamDisk::new(), config(1));
+    let media = Arc::new(RamMedia::new(&RamDisk::new()));
+    let mut archive = BackupArchive::on_media(media.clone(), DirectoryMode::CreateOnly).unwrap();
+    let [first, second] = [1, 2].map(|byte| {
+        let mut parts = archive
+            .begin(BackupRequest {
+                attempt: [byte; 32],
+                ..request()
+            })
+            .unwrap();
+        let top = parts.page(b"root", &[]).unwrap();
+        let id = source.blobs().put(&[byte; 17]).unwrap();
+        parts.blob(source.blobs().reader(id).unwrap()).unwrap();
+        parts.finish(cut(), top).unwrap().id
+    });
+    let names: Vec<_> = media
+        .list("")
+        .unwrap()
+        .into_iter()
+        .filter(|n| n.ends_with("-chunks"))
+        .collect();
+    let [a, b] = &names[..] else {
+        panic!("one pack per backup")
+    };
+    let left = media.read_range(a, 0, 17).unwrap();
+    let right = media.read_range(b, 0, 17).unwrap();
+    media.write_at(a, 0, &right).unwrap();
+    media.write_at(b, 0, &left).unwrap();
+    let verify = |id| archive.verify_base(id, request().limits);
+    for id in [first, second] {
+        assert!(verify(id).is_err());
+    }
+    media.write_at(a, 0, &left).unwrap();
+    media.write_at(b, 0, &right).unwrap();
+    assert!(verify(first).is_ok());
+    assert!(verify(second).is_ok());
+    media.truncate(a, 16).unwrap();
+    assert!(verify(first).is_err());
+    media.remove(b).unwrap();
+    assert!(verify(second).is_err());
+}
