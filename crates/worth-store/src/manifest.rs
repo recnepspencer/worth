@@ -1,4 +1,4 @@
-//! The `WRSTMAN2` manifest: the one durable root of a store.
+//! The `WRSTMAN3` manifest: the one durable root of a store.
 //!
 //! The manifest is only ever published by `atomic_replace`, so after any
 //! crash it is either the previous version or the next one. It records the
@@ -6,8 +6,11 @@
 //! LSN, generation, page index and roots), and the first WAL segment that
 //! checkpoint still needs.
 
+mod voter;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
+pub(crate) use voter::VoterState;
+pub use voter::{ClusterConfig, ClusterGenesis, ClusterId, LogCoord, MemberKey, StoreRole};
 
 use worth_id::{HomeId, Stamp};
 
@@ -17,10 +20,11 @@ use crate::wal::WalLog;
 use crate::{Error, Media, PageRef};
 
 pub(crate) const MANIFEST_NAME: &str = "manifest";
-const MAGIC: &[u8; 8] = b"WRSTMAN2";
+const MAGIC: &[u8; 8] = b"WRSTMAN3";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Manifest {
+    pub(crate) voter: Option<Box<VoterState>>,
     pub(crate) home: HomeId,
     /// The recovery epoch reserved by the last open; commits carry it.
     pub(crate) epoch: u32,
@@ -43,6 +47,7 @@ impl Manifest {
     pub(crate) fn fresh(home: HomeId) -> Self {
         Self {
             home,
+            voter: None,
             epoch: 0,
             recovery_cut: 0,
             durable_through: 0,
@@ -71,12 +76,19 @@ impl Manifest {
         }
     }
 
+    pub(crate) fn role(&self) -> StoreRole {
+        if self.voter.is_some() {
+            StoreRole::ClusterVoter
+        } else {
+            StoreRole::Standalone
+        }
+    }
     pub(crate) fn encode(&self) -> Result<Vec<u8>, Error> {
         self.encode_through(self.durable_through)
     }
 
     fn encode_through(&self, through: u64) -> Result<Vec<u8>, Error> {
-        let mut writer = LeWriter::with_capacity(84 + 16 * self.roots.len());
+        let mut writer = LeWriter::with_capacity(85 + 16 * self.roots.len());
         writer
             .bytes(MAGIC)
             .bytes(&self.home.to_bytes())
@@ -91,6 +103,15 @@ impl Manifest {
         for root in &self.roots {
             writer.bytes(&root.to_bytes());
         }
+        match self.voter.as_deref() {
+            None => {
+                writer.u8(0);
+            }
+            Some(voter) => {
+                writer.u8(1);
+                voter.write(&mut writer);
+            }
+        }
         if let Some(value) = self.replica {
             value.encode(&mut writer);
         } else if let Some(value) = self.archive {
@@ -101,7 +122,7 @@ impl Manifest {
 
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let mut reader = LeReader::checked(MANIFEST_NAME, bytes)?;
-        reader.expect(MAGIC, "unsupported manifest format; expected WRSTMAN2")?;
+        reader.expect(MAGIC, "unsupported manifest format")?;
         let home = HomeId::from_bytes(reader.array()?);
         let epoch = reader.u32()?;
         let recovery_cut = reader.u64()?;
@@ -115,6 +136,32 @@ impl Manifest {
         for _ in 0..count {
             roots.push(PageRef::from_bytes(reader.array()?));
         }
+        let voter = match reader.u8()? {
+            0 => None,
+            1 => {
+                let state = VoterState::read(&mut reader, home)?;
+                if u64::from(epoch) != state.term
+                    || checkpoint_lsn != state.snapshot_boundary.lsn
+                    || durable_through < state.committed.lsn
+                    || durable_through == u64::MAX
+                    || state.pending_trim.is_some_and(|p| p.lsn != durable_through)
+                    || wal_first_segment == 0
+                    || recovery_cut != 0
+                    || checkpoint_generation != 0
+                    || !roots.is_empty()
+                    || page_index != 0
+                    || !reader.rest().is_empty()
+                {
+                    return Err(Error::corrupt(
+                        MANIFEST_NAME,
+                        0,
+                        "inconsistent voter manifest",
+                    ));
+                }
+                Some(Box::new(state))
+            }
+            _ => return Err(Error::corrupt(MANIFEST_NAME, 0, "unknown store role")),
+        };
         let (replica, archive) = if matches!(reader.rest().first(), Some(5..=8)) {
             (
                 Some(crate::enrollment::replica::ReplicaEnrollment::decode(
@@ -137,6 +184,7 @@ impl Manifest {
         };
         reader.end()?;
         Ok(Self {
+            voter,
             home,
             epoch,
             recovery_cut,

@@ -193,6 +193,7 @@ impl Store {
             wal_first_segment,
             page_index: generation,
             roots: roots.to_vec(),
+            voter: None,
             ..*manifest
         };
         self.media.atomic_replace(MANIFEST_NAME, &next.encode()?)?;

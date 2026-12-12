@@ -41,6 +41,11 @@ pub struct Store {
     pub(crate) checkpoints: Mutex<()>,
 }
 
+pub(crate) enum OpenEpoch {
+    Standalone(u32),
+    Voter { term: u32, lease: u32 },
+}
+
 pub(crate) type OpenWal = Box<dyn FnOnce(crate::wal::WalTip) -> WalLog + Send + Sync>;
 pub(crate) struct Opening<T> {
     pub(crate) media: Arc<FusedMedia>,
@@ -107,7 +112,7 @@ impl Store {
             .map(|(store, recovery, ())| (store, recovery))
     }
 
-    /// Fuse and lock exactly once for either role. The single-use WAL opener
+    /// Fuse and lock exactly once for all roles. The single-use WAL opener
     /// captures this same handle. During base install the tip is not known
     /// until the imported checkpoint and its manifest are durable.
     pub(crate) fn recovered<T>(
@@ -116,7 +121,7 @@ impl Store {
         scan: impl FnOnce(
             &FusedMedia,
             Option<DirectoryMode>,
-        ) -> Result<(T, crate::pages::PageTable, u32), Error>,
+        ) -> Result<(T, crate::pages::PageTable, OpenEpoch), Error>,
     ) -> Result<Opening<T>, Error> {
         config.validate()?;
         let (media, mode): (Arc<dyn Media>, _) = match source {
@@ -134,19 +139,24 @@ impl Store {
         }
         let fused = FusedMedia::new(media)?;
         let health = fused.health();
-        let (pending, table, epoch) = scan(&fused, mode)?;
+        let (pending, table, epochs) = scan(&fused, mode)?;
+        let (epoch, lease, clustered) = match epochs {
+            OpenEpoch::Standalone(epoch) => (epoch, epoch, false),
+            OpenEpoch::Voter { term, lease } => (term, lease, true),
+        };
         let media = Arc::new(fused);
         let pages = PagedNodeStore::open(media.clone(), config.home, config.cache_pool(), table);
         let (blobs, repairs) = BlobStore::scan(
             media.clone(),
             health.clone(),
-            epoch,
+            lease,
             config.lease_ttl_epochs,
             config.blob,
         )?;
         let settings = WalSettings {
             home: config.home,
             epoch,
+            clustered,
             policy: config.group_commit,
             segment_bytes: config.segment_bytes,
             envelope: config.envelope,
@@ -179,7 +189,7 @@ impl Store {
         } = Self::recovered(source, &config, |fused, mode| {
             let (pending, table) = inspect(fused, config.home, floor, mode)?;
             let epoch = pending.epoch.get();
-            Ok((pending, table, epoch))
+            Ok((pending, table, OpenEpoch::Standalone(epoch)))
         })?;
         let health = media.health();
         let reader = pending.reader(&pages, &blobs);

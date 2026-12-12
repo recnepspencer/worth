@@ -77,10 +77,23 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
         scan_steps: 0,
     };
     let mut epoch_floor = 0;
+    let trim = manifest
+        .voter
+        .as_ref()
+        .and_then(|v| v.pending_trim)
+        .map(|p| p.lsn);
     for (position, &index) in kept.iter().enumerate() {
+        if trim.is_some_and(|lsn| scan.last_lsn >= lsn) {
+            scan.stale.push(index);
+            continue;
+        }
         let last = position + 1 == kept.len();
         let name = segment_name(index);
-        if index != manifest.wal_first_segment + usize_to_u64(position) {
+        if Some(index)
+            != manifest
+                .wal_first_segment
+                .checked_add(usize_to_u64(position))
+        {
             return Err(Error::corrupt(&name, 0, "the WAL segment chain has a gap"));
         }
         let bytes = read_all(media, &name)?;
@@ -110,7 +123,26 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
         }
         let segment = Segment { index, first_lsn };
         scan.chain.push(segment);
-        let decoded = decode_frames(&bytes, first_lsn, epoch_floor, manifest.epoch);
+        let mut decoded = decode_frames(
+            &bytes,
+            first_lsn,
+            epoch_floor,
+            manifest.epoch,
+            manifest.voter.is_some(),
+        )?;
+        if let Some(lsn) = trim {
+            let keep = usize::try_from((lsn + 1).saturating_sub(first_lsn))
+                .map_err(|_| Error::Exhausted)?;
+            if keep < decoded.frames.len() {
+                decoded.frames.truncate(keep);
+                decoded.valid_end = SEGMENT_HEADER_BYTES
+                    + decoded
+                        .frames
+                        .iter()
+                        .map(|f| crate::kernel::FRAME_HEADER_BYTES + f.payload.len())
+                        .sum::<usize>();
+            }
+        }
         if frame_epoch_beyond(&bytes, decoded.valid_end, manifest.epoch) {
             return Err(Error::corrupt(
                 &name,
@@ -118,7 +150,7 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
                 "a frame names an epoch no recovery reserved",
             ));
         }
-        if decoded.valid_end < bytes.len() && !last {
+        if decoded.valid_end < bytes.len() && !last && trim.is_none() {
             return Err(Error::corrupt(
                 &name,
                 usize_to_u64(decoded.valid_end),

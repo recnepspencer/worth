@@ -10,6 +10,7 @@
 
 mod reader;
 pub(crate) mod scan;
+pub(crate) use scan::scan as scan_log;
 
 pub use reader::RecoveryReader;
 
@@ -126,6 +127,11 @@ fn admitted_manifest(
         (false, None) => Manifest::fresh(home),
         (false, Some(floor)) => Manifest::above(home, floor),
     };
+    if previous.role() != crate::StoreRole::Standalone {
+        return Err(Error::InvalidConfig {
+            reason: "a cluster voter requires a voter open",
+        });
+    }
     if previous.replica.is_some() {
         return Err(Error::ReplicaRole);
     }

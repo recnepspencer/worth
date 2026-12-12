@@ -34,10 +34,10 @@ fn assert_cost(spent: MediaCounterSnapshot, records: u64, cohorts: u64, publicat
     assert_eq!(spent.barrier_syncs, 0);
     assert_eq!(spent.atomic_replaces, publications);
     assert_eq!(spent.namespace_syncs, publications);
-    // One 24-byte frame header per payload and one rootless WRSTMAN2 per replace.
+    // One 24-byte frame header per payload and one rootless WRSTMAN3 per replace.
     assert_eq!(
         spent.write_bytes,
-        records * (24 + RECORD.len() as u64) + publications * 84
+        records * (24 + RECORD.len() as u64) + publications * 85
     );
 }
 

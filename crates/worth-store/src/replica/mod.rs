@@ -76,7 +76,14 @@ impl ReplicaStore {
         mode: Option<DirectoryMode>,
         home: worth_id::HomeId,
         binding: ReplicaBinding,
-    ) -> Result<((Manifest, ReplicaEnrollment), crate::pages::PageTable, u32), Error> {
+    ) -> Result<
+        (
+            (Manifest, ReplicaEnrollment),
+            crate::pages::PageTable,
+            crate::store::OpenEpoch,
+        ),
+        Error,
+    > {
         let manifest = if media.stat(MANIFEST_NAME)?.is_some() {
             if mode == Some(DirectoryMode::CreateOnly) {
                 return Err(Error::DirectoryOccupied);
@@ -103,7 +110,7 @@ impl ReplicaStore {
             .filter(|s| s.binding == binding && manifest.home == home)
             .ok_or(Error::ReplicaRole)?;
         let table = load_pages(media, &manifest)?;
-        let epoch = manifest.epoch;
+        let epoch = crate::store::OpenEpoch::Standalone(manifest.epoch);
         Ok(((manifest, state), table, epoch))
     }
 

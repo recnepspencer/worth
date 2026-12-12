@@ -22,6 +22,19 @@ impl BlobPin {
 }
 
 impl BlobStore {
+    pub(crate) fn verify_object(&self, id: BlobId) -> Result<(), Error> {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        self.reader(id)?.visit_chunks(|chunk| {
+            hash.update(chunk);
+            Ok(())
+        })?;
+        if <[u8; 32]>::from(hash.finalize()) != id.to_bytes() {
+            return Err(Error::ArchiveDiverged);
+        }
+        Ok(())
+    }
+
     /// Acquire before WAL assignment. The pin and the length come from
     /// the same object, including for uploads older than the base.
     pub(crate) fn pin_charges(
