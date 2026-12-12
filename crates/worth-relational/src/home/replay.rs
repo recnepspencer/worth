@@ -154,7 +154,12 @@ impl Home {
         if let Some(by) = by {
             // The replay carries the commit's rows out of the source: the
             // actor must read every one of them there, as a merge would.
-            let rows = touched_rows(&keys, [before, after])?;
+            let sides = if reverting {
+                [after, before]
+            } else {
+                [before, after]
+            };
+            let rows = touched_rows(&tx.schema, &keys, sides)?;
             let reader = Audience::new(by.actor, by.source, self.now()?);
             read_source(&mut tx, reader, &root.head(by.source)?.snapshot.rows, &rows)?;
             if tx.schema.has_floors() {
@@ -319,7 +324,7 @@ fn read_protected(
 ) -> Result<(), Error> {
     // Retired names retain their last holder even after its owner edge is gone.
     let mut rows = Vec::new();
-    for row in touched_rows(keys, [side])? {
+    for row in touched_rows(&tx.schema, keys, [side])? {
         if tx.schema.protects_group(row.entity().table())
             && side.get(&directory_key(row.entity()))?.is_some()
         {

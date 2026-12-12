@@ -21,6 +21,12 @@ use crate::naming::is_lineage_row;
 use crate::schema::{GateLanding, RefMove, Schema};
 use crate::Error;
 
+#[derive(Clone, Copy)]
+pub(super) enum Direction {
+    Undo,
+    Redo,
+}
+
 /// Judge each step of a group against its own parent. A move writes both
 /// placements, even an intermediate one. Only an actual naming change
 /// also touches the prior and new holders.
@@ -28,6 +34,7 @@ fn rewind_touches(
     schema: &Schema,
     root: &DbRoot,
     passed: &[Arc<CommitNode>],
+    direction: Direction,
 ) -> Result<Writes, Error> {
     let mut writes = Writes::default();
     for node in passed {
@@ -47,7 +54,12 @@ fn rewind_touches(
             }
             keys.insert(write.key);
         }
-        writes.include(schema, &keys, [before, after])?;
+        // Undo of a delete reattaches links and requires both endpoints.
+        let sides = match direction {
+            Direction::Undo => [after, before],
+            Direction::Redo => [before, after],
+        };
+        writes.include(schema, &keys, sides, None)?;
     }
     Ok(writes)
 }
@@ -59,6 +71,7 @@ impl Home {
         &self,
         root: &DbRoot,
         (branch, by): (BranchId, Option<EntityId>),
+        direction: Direction,
         (passed, to): (&[Arc<CommitNode>], CommitId),
     ) -> Result<(), Error> {
         let reference = root.reference(branch)?;
@@ -69,7 +82,7 @@ impl Home {
         let admitted = match by {
             None => Ok(()),
             Some(actor) => {
-                let writes = rewind_touches(&self.shared.schema, root, passed)?;
+                let writes = rewind_touches(&self.shared.schema, root, passed, direction)?;
                 let mut rows = Vec::new();
                 let mut linked = BTreeSet::new();
                 for (row, rights) in writes.required {
@@ -81,7 +94,6 @@ impl Home {
                         linked.extend(other.iter().map(|ability| (row, ability)));
                     }
                 }
-                linked.extend(writes.read.into_iter().map(|row| (row, Ability::Read)));
                 let linked = Vec::from_iter(linked);
                 let audience = Audience::new(actor, branch, self.now()?);
                 BranchAuthorization::all_from(self.shared.schema.policy().clone())

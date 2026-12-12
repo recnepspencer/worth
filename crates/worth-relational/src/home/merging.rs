@@ -10,6 +10,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::{MergeAdvance, MergePlanDigest};
 
 use super::deleted::Deletions;
+use super::merge_gate::Writes;
 use super::merge_inputs::{Decisions, MergeInputs, Planning};
 use super::merge_policy::{authors_of, resolving, MergeEvidence};
 use super::receipt::Receipt;
@@ -185,6 +186,7 @@ impl Home {
         // Claims are decided for a complete merge only; until every conflict
         // is resolved there is none to commit, only conflicts to report.
         if conflicts.is_empty() {
+            tx.note_detachments(&writes)?;
             tx.prepare_merged_placements(&writes)?;
             reclaim_merged(&tx.schema, &mut tx.rows, &writes, tx.previewer.as_ref())?;
         }
@@ -351,7 +353,9 @@ impl Home {
         let source_ref = *tx.base.reference(source)?;
         let mut written = keys.clone();
         written.extend(tx.rows.written());
+        let sides = [&head, source_rows];
         let evidence = MergeEvidence {
+            writes: Writes::merging(&tx.schema, &written, sides, Some(&tx.rows))?,
             digest,
             authors: authors_of(&root, from, &bases)?,
             resolving: resolving(&tx, source_rows)?,

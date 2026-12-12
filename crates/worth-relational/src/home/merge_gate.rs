@@ -6,10 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::{
-    Ability, Audience, Authorizer, BranchAuthorization, BranchOperation, BranchProtection,
-    MergeRequest, RowRef,
-};
+use worth_authz::{Audience, BranchAuthorization, BranchOperation, BranchProtection, MergeRequest};
 use worth_id::BranchId;
 
 use super::merge_policy::{triggered, MergeAdmitted, MergeEvidence};
@@ -50,33 +47,6 @@ mod touches;
 pub(super) use touches::{touched_rows, Writes};
 
 impl Home {
-    fn require_reads(
-        &self,
-        facts: &dyn worth_authz::FactReader,
-        audience: Audience,
-        rows: &BTreeSet<RowRef>,
-    ) -> Result<(), Error> {
-        if rows.is_empty() {
-            return Ok(());
-        }
-        let access = Authorizer::new(facts, self.shared.schema.policy()).access(audience)?;
-        let mut unreachable = 0;
-        for &row in rows {
-            if !access.check(Ability::Read, row)?.is_allowed() {
-                unreachable += 1;
-            }
-        }
-        if unreachable > 0 {
-            return Err(worth_authz::Error::RowsOutOfReach {
-                ability: Ability::Read,
-                branch: audience.branch(),
-                unreachable,
-            }
-            .into());
-        }
-        Ok(())
-    }
-
     /// Admits a merge into `target` through the merge gate, reading grants,
     /// relations, both branches' protection and the recorded approvals of
     /// the plan through `facts`, and the source's own relations and fields
@@ -127,19 +97,15 @@ impl Home {
                 ))
             }
         };
-        let mut writes = Writes::default();
-        writes.include(schema, keys, [rows.0, rows.1])?;
+        let direct;
+        let writes = if let Some(evidence) = evidence {
+            &evidence.writes
+        } else {
+            direct = Writes::merging(schema, keys, [rows.0, rows.1], None)?;
+            &direct
+        };
         let touched = writes.touched();
-        // Source admission alone does not disclose the target balance.
-        // Include old and incoming placements even on a ref-only landing.
-        writes.read.extend(
-            touched
-                .iter()
-                .filter(|row| schema.protects_group(row.entity().table()))
-                .copied(),
-        );
         let audience = Audience::new(actor, target.id, self.now()?);
-        self.require_reads(facts, audience, &writes.read)?;
         let rules = match (policy, evidence) {
             (Some(policy), Some(_)) => triggered(policy, keys, &touched, [rows.0, rows.1])?,
             _ => Vec::new(),
@@ -208,8 +174,7 @@ impl Home {
         actor: Option<worth_id::EntityId>,
     ) -> Result<(), Error> {
         let head = tx.rows.base().clone();
-        let mut writes = Writes::default();
-        writes.include(&self.shared.schema, keys, [&head, source_rows])?;
+        let writes = Writes::merging(&tx.schema, keys, [&head, source_rows], Some(&tx.rows))?;
         let touched = writes.touched();
         let now = self.now()?;
         let policy = self.shared.schema.policy().clone();
@@ -234,7 +199,6 @@ impl Home {
             };
             let at_source = facts.with_branch(source_rows);
             let audience = Audience::new(actor, target.id, now);
-            self.require_reads(facts, audience, &writes.read)?;
             let request = MergeRequest::new(audience, source.id, &touched)
                 .target_rights(&writes.required)
                 .protected_by(merging)

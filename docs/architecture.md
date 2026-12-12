@@ -335,8 +335,10 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   adoption and undo/redo preserve those requirements. Editing a target
   field in the same change still needs `Write`. Deleting a target with
   `on_delete = detach` cleans up even unreadable sources. An explicit
-  unlink still needs source write access. Policies cannot inherit grants
-  through such a relation.
+  unlink still needs source write access. Branch movements apply the same
+  cleanup rule in the direction of travel. Undoing a deletion restores links
+  and requires permission on both ends, so a hidden endpoint can block undo.
+  Policies cannot inherit grants through such a relation.
 - **Persisted grants.** Both declarations use the existing 12 built-in
   abilities and 64 custom slots. Unknown mask bits make an allow or deny
   corrupt. Dropping even one deny bit could otherwise grant access.

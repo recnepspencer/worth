@@ -46,7 +46,11 @@ impl Home {
             }
             let inputs = merge_inputs(root, (into, from), &bases)?;
             let head = &root.commit(into)?.snapshot.rows;
-            let touched = touched_rows(&inputs.source_keys, [head, &inputs.source])?;
+            let touched = touched_rows(
+                &self.shared.schema,
+                &inputs.source_keys,
+                [head, &inputs.source],
+            )?;
             let facts = Facts::new(&root.home_rows, head);
             let at_source = facts.with_branch(&inputs.source);
             let admitted = authorization.authorize_approval(

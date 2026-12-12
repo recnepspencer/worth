@@ -150,7 +150,7 @@ impl Home {
         }
         let sides = [head, &reviewed.inputs.source];
         let visible = &reviewed.visible;
-        let touched = touched_rows(visible, sides)?;
+        let touched = touched_rows(schema, visible, sides)?;
         let rules = triggered(policy, visible, &touched, sides)?;
         let (approvers, stale) = approvals_of(&root.home_rows, (target, source), digest)?;
         let authors = authors_of(root, from, &bases)?;

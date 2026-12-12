@@ -77,22 +77,32 @@ fn planted(allow: bool) -> (RamDisk, EntityId) {
     (disk, node)
 }
 
+fn corrupt_record(disk: &RamDisk, from: &[u8], to: &[u8]) {
+    assert_eq!(from.len(), to.len());
+    let config = StoreConfig::new(HomeId::from_bytes([9; 16]));
+    let (store, recovery) = Store::open(RamMedia::new(disk), config).unwrap();
+    let mut roots = recovery.roots().to_vec();
+    let mut found = 0;
+    for root in &mut roots {
+        let (forged, at) = forge(store.pages(), *root, (from, to));
+        (*root, found) = (forged, found + at);
+    }
+    assert_eq!(found, 1, "the planted record is stored once");
+    store.checkpoint(&roots, store.last_lsn()).unwrap();
+}
+
+fn corrupt_grant(disk: &RamDisk, allow: bool) {
+    corrupt_record(
+        disk,
+        &grant_bytes(KNOWN, allow),
+        &grant_bytes(UNKNOWN, allow),
+    );
+}
+
 /// Reopens `disk` after setting the unknown bit in the planted grant row,
 /// and answers whether `READER` sees `node`.
 fn reread_with_unknown_bit(disk: &RamDisk, node: EntityId, allow: bool) -> Result<bool, Error> {
-    {
-        let config = StoreConfig::new(HomeId::from_bytes([9; 16]));
-        let (store, recovery) = Store::open(RamMedia::new(disk), config).unwrap();
-        let (from, to) = (grant_bytes(KNOWN, allow), grant_bytes(UNKNOWN, allow));
-        let mut roots = recovery.roots().to_vec();
-        let mut found = 0;
-        for root in &mut roots {
-            let (forged, at) = forge(store.pages(), *root, (&from, &to));
-            (*root, found) = (forged, found + at);
-        }
-        assert_eq!(found, 1, "the planted grant row is stored once");
-        store.checkpoint(&roots, store.last_lsn()).unwrap();
-    }
+    corrupt_grant(disk, allow);
     let (home, _) = Home::open(RamMedia::new(disk), schema(), config(&clock()))?;
     home.view(MAIN, principal(READER), None)?.exists(node)
 }
@@ -116,4 +126,77 @@ fn rights_of_preserves_the_highest_custom_slot_after_reopen() {
     let grants = home.grants_on(GrantTarget::Entity(node)).unwrap();
     assert_eq!(grants.len(), 1);
     assert_eq!(grants[0].rights(), Rights::of(PLANTED));
+}
+
+#[test]
+fn backup_inspection_rejects_an_unknown_right_on_a_deny() {
+    use std::sync::Arc;
+    use worth_store::{BackupArchive, BackupRequest, DirectoryMode, RecoveryLimits};
+
+    let (disk, _) = planted(false);
+    corrupt_grant(&disk, false);
+    let home = open(&disk, schema(), &clock());
+    let mut archive = BackupArchive::on_media(
+        Arc::new(RamMedia::new(&RamDisk::new())),
+        DirectoryMode::CreateOnly,
+    )
+    .unwrap();
+    let limits = RecoveryLimits::default();
+    let request = BackupRequest {
+        attempt: [1; 32],
+        deployment: [2; 32],
+        limits,
+    };
+    let receipt = home.backup(&mut archive, request, [3; 32]).unwrap();
+    let base = archive.verify(receipt.id, limits).unwrap();
+    let checked = worth_relational::inspect_checkpoint(
+        &base,
+        receipt.cut.home,
+        [2; 32],
+        [3; 32],
+        &schema(),
+        limits,
+    );
+    assert!(matches!(
+        checked,
+        Err(Error::Corrupt("unknown built-in ability"))
+    ));
+}
+
+#[test]
+fn break_glass_audit_with_unknown_right_is_corrupt_instead_of_absent() {
+    use super::emergency_elevation::{request, responder_on, TTL};
+    use worth_relational::BreakGlassAudit;
+    let disk = RamDisk::new();
+    let (home, _, _) = responder_on(&disk, true);
+    let elevation = home.activate_break_glass(&request(TTL)).unwrap();
+    let id = elevation.receipt.effects()[0];
+    let record = home.effect(id).unwrap();
+    let audit = BreakGlassAudit::of(&record).unwrap().unwrap();
+    home.checkpoint().unwrap();
+    drop(home);
+    // Replace only the audit payload, leaving the grant itself valid.
+    let wire = |mask: u64| {
+        worth_value::encode_column(&(
+            audit.principal,
+            (
+                audit.grant,
+                (
+                    audit.branch.get(),
+                    (
+                        (mask, 0_u64),
+                        (audit.activated, (audit.expires, audit.reason.clone())),
+                    ),
+                ),
+            ),
+        ))
+        .unwrap()
+        .into_vec()
+    };
+    corrupt_record(&disk, &wire(1), &wire(1 | (1 << 12)));
+    let home = open(&disk, schema(), &clock());
+    assert!(matches!(
+        BreakGlassAudit::of(&home.effect(id).unwrap()),
+        Err(Error::Corrupt("unknown built-in ability"))
+    ));
 }

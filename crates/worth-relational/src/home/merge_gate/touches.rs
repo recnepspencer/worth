@@ -6,17 +6,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::{Ability, Rights, RowRef};
 
+use crate::commit::Destination;
 use crate::naming::{is_lineage_row, NameHolder, Record};
-use crate::rows::{ClusterSpec, Edge, RowKey, RowSpace};
+use crate::rows::{ClusterSpec, Draft, Edge, RowKey, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
 pub(in crate::home) fn touched_rows<const N: usize>(
+    schema: &Schema,
     keys: &BTreeSet<RowKey>,
     sides: [&RowSpace; N],
 ) -> Result<Vec<RowRef>, Error> {
     let mut rows = BTreeSet::new();
-    visit(keys, sides, |row, _, _| {
+    visit(schema, keys, (sides, None), |row, _, _| {
         rows.insert(row);
     })?;
     Ok(rows.into_iter().collect())
@@ -25,23 +27,40 @@ pub(in crate::home) fn touched_rows<const N: usize>(
 #[derive(Default)]
 pub(in crate::home) struct Writes {
     pub(in crate::home) required: BTreeMap<RowRef, Rights>,
-    pub(in crate::home) read: BTreeSet<RowRef>,
 }
 
 impl Writes {
+    pub(in crate::home) fn merging(
+        schema: &Schema,
+        keys: &BTreeSet<RowKey>,
+        sides: [&RowSpace; 2],
+        candidate: Option<&Draft>,
+    ) -> Result<Self, Error> {
+        let mut writes = Self::default();
+        writes.include(schema, keys, sides, candidate)?;
+        // Source admission alone does not disclose the target balance.
+        for (row, rights) in &mut writes.required {
+            if schema.protects_group(row.entity().table()) {
+                *rights = rights.with(Ability::Read);
+            }
+        }
+        Ok(writes)
+    }
+
     pub(in crate::home) fn include(
         &mut self,
         schema: &Schema,
         keys: &BTreeSet<RowKey>,
         sides: [&RowSpace; 2],
+        candidate: Option<&Draft>,
     ) -> Result<(), Error> {
-        visit(keys, sides, |row, target, holder| {
+        visit(schema, keys, (sides, candidate), |row, target, holder| {
             let ability = target.and_then(|kind| schema.relation(kind).ok()?.target_ability);
-            if holder || ability.is_some() {
-                self.read.insert(row);
-            }
             let needed = self.required.entry(row).or_insert(Rights::NONE);
             *needed = needed.with(ability.unwrap_or(Ability::Write));
+            if holder || ability.is_some() {
+                *needed = needed.with(Ability::Read);
+            }
         })
     }
 
@@ -54,11 +73,25 @@ impl Writes {
 /// including last known placements of retired names. Each half alone
 /// identifies both endpoints, in opposite key order.
 fn visit<const N: usize>(
+    schema: &Schema,
     keys: &BTreeSet<RowKey>,
-    sides: [&RowSpace; N],
+    (sides, candidate): ([&RowSpace; N], Option<&Draft>),
     mut touch: impl FnMut(RowRef, Option<u32>, bool),
 ) -> Result<(), Error> {
     for key in keys {
+        // A resolved merge may keep the endpoint or transfer the name.
+        // Exempt only cleanup shared by the source and the actual landing.
+        if let [before, after] = sides.as_slice()
+            && let Some(edge) = Destination::Snapshot(after).detached(schema, before, key)?
+            && match candidate {
+                Some(rows) => {
+                    Destination::Candidate(rows).detached(schema, before, key)? == Some(edge)
+                }
+                None => true,
+            }
+        {
+            continue;
+        }
         if is_lineage_row(key) {
             for side in sides {
                 if let Some(row) = side.get(key)? {

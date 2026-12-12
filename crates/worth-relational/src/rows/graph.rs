@@ -195,11 +195,13 @@ impl Edge {
     /// same endpoint authority.
     pub(crate) fn from_row_or_name(key: &RowKey) -> Option<Self> {
         Self::from_row(key).or_else(|| {
-            (key.cluster() == SystemCluster::EdgeNames.id()).then(|| Self {
-                kind: key.aspect().get(),
-                from: key.entity(),
-                to: key.item(),
-            })
+            (key.scope() == Scope::Branch && key.cluster() == SystemCluster::EdgeNames.id()).then(
+                || Self {
+                    kind: key.aspect().get(),
+                    from: key.entity(),
+                    to: key.item(),
+                },
+            )
         })
     }
 

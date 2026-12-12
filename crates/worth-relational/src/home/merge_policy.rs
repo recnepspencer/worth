@@ -10,7 +10,7 @@ use worth_authz::{AbilityId, Audience, AuthorSet, GateId, RowRef};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
-use super::merge_gate::touched_rows;
+use super::merge_gate::{touched_rows, Writes};
 use super::merge_inputs::MergeInputs;
 use super::Home;
 use crate::commit::{DbRoot, Tx};
@@ -34,6 +34,7 @@ pub(super) struct MergeAdmitted {
 /// The evidence a merge into a governed target is judged on, beyond its
 /// rows: the plan it lands and who authored what it carries.
 pub(crate) struct MergeEvidence {
+    pub(super) writes: Writes,
     pub(crate) digest: MergePlanDigest,
     pub(crate) authors: AuthorSet,
     /// Every row whose escalated conflict the merge resolves, with the
@@ -237,7 +238,7 @@ impl Home {
             return Ok(false);
         };
         let sides = [head, &inputs.source];
-        let touched = touched_rows(keys, sides)?;
+        let touched = touched_rows(schema, keys, sides)?;
         Ok(!triggered(policy, keys, &touched, sides)?.is_empty())
     }
 }
@@ -250,7 +251,7 @@ pub(crate) fn resolving(tx: &Tx, source: &RowSpace) -> Result<Vec<(RowRef, Abili
     let mut rows = Vec::new();
     for &(key, ability) in &tx.governed.resolved {
         let keys = BTreeSet::from([key]);
-        for row in touched_rows(&keys, [tx.rows.base(), source])? {
+        for row in touched_rows(&tx.schema, &keys, [tx.rows.base(), source])? {
             rows.push((row, ability));
         }
     }
